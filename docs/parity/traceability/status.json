@@ -296,8 +296,11 @@
       ]
     },
     "AC-41": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M5-03, M5-05 in the requirements crosswalk."
+      "status": "Partial",
+      "note": "On PostgreSQL: advance, final, time and other firm invoices are aged at prior UTC dates from back-dated, append-only posting, receipt, allocation and credit rows. A receipt and a credit recorded after the as-of date leave the earlier report unchanged; due dates come from the last payment-terms revision approved before the cutoff; buckets follow the source policy; drafts and another firm's invoices are excluded; every row and currency subtotal reconciles exactly and riyals and dollars are never combined. Still open: no client bookkeeping invoice is created in the test, so their exclusion rests on the report reading firm billing invoices only, and no separate firm ledger receivables balance is compared.",
+      "evidence": [
+        "apps/api/tests/acceptance-receivables-aging-ui.integration.ts"
+      ]
     },
     "AC-42": {
       "status": "Unverified",

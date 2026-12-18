@@ -11,7 +11,7 @@ Each identifier is classified as Implemented and verified, Partial, Missing, Unv
 Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 165 procedures, 54 scenarios, 10 decisions). Modules, the 34 functional groups and the 7 phases are subsets of these and are not counted twice.
 
 - Implemented and verified: 7 of 314 applicable (2.2%)
-- Partial: 233 (74.2%)
+- Partial: 234 (74.5%)
 
 | Family | Total | Implemented and verified | Partial | Missing | Unverified | Not applicable |
 |---|---:|---:|---:|---:|---:|---:|
@@ -19,7 +19,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 0 | 28 | 0 | 22 | 0 |
 | Canonical audit states | 11 | 0 | 11 | 0 | 0 | 0 |
 | Audit procedures (WF-01 to WF-20) | 165 | 0 | 165 | 0 | 0 | 0 |
-| Acceptance scenarios | 54 | 7 | 5 | 0 | 42 | 0 |
+| Acceptance scenarios | 54 | 7 | 6 | 0 | 41 | 0 |
 | Decision references | 10 | 0 | 0 | 0 | 10 | 0 |
 
 ## Coverage counts
@@ -97,7 +97,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | AC-38 | M3-08, M4-01 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-08, M4-01 in the requirements crosswalk. |
 | AC-39 | M5-01, M5-02 | Partial | `apps/api/tests/acceptance-practice-economics-ui.integration.ts` | apps/api/tests/acceptance-practice-economics-ui.integration.ts (practice analytics route on PostgreSQL): 80 billable hours against 100 available hours (13 Sunday-to-Thursday days less recorded leave) report 80% utilization and 80 period hours, and a department whose period is entirely leave reports no utilization figure. Not verified: time here has no no-charge or non-billable classification (docs/parity D-P23), so the 20 no-charge hours, their zero standard value and the 100-hour total cannot be recorded; and a charge-out rate is required on every entry, so the missing-rate case cannot arise. |
 | AC-40 | M5-02 | Implemented and verified | `apps/api/tests/acceptance-practice-economics-ui.integration.ts` | apps/api/tests/acceptance-practice-economics-ui.integration.ts (practice analytics route on PostgreSQL): a QAR 20,000 fee agreement on retained accepted proposal and approved quotation records, against 100 lifetime billable hours at QAR 250, reports lifetime standard value 25000.000000 and contracted fee less standard value -5000.000000; actual cost, profit and margin are null with costComplete false because no staff cost rate exists (D-P66); the published definition states the contribution is separate from firm ledger profit. |
-| AC-41 | M5-03, M5-05 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M5-03, M5-05 in the requirements crosswalk. |
+| AC-41 | M5-03, M5-05 | Partial | `apps/api/tests/acceptance-receivables-aging-ui.integration.ts` | On PostgreSQL: advance, final, time and other firm invoices are aged at prior UTC dates from back-dated, append-only posting, receipt, allocation and credit rows. A receipt and a credit recorded after the as-of date leave the earlier report unchanged; due dates come from the last payment-terms revision approved before the cutoff; buckets follow the source policy; drafts and another firm's invoices are excluded; every row and currency subtotal reconciles exactly and riyals and dollars are never combined. Still open: no client bookkeeping invoice is created in the test, so their exclusion rests on the report reading firm billing invoices only, and no separate firm ledger receivables balance is compared. |
 | AC-42 | M5-04, M5-05 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M5-04, M5-05 in the requirements crosswalk. |
 | AC-43 | SEC-01, ARCH-04 | Partial | `apps/api/tests/acceptance-cross-firm-ids-ui.integration.ts` | On PostgreSQL over HTTP: another firm's client, engagement and lead identifiers are refused on 18 detail, preview and list reads, two previews, lead qualification, a cross-firm relationship and a two-case bulk confirmation request, with no other-firm data or counts in any response and nothing stored; lead lists, counts and searches, the portfolio and pipeline pages and the portfolio CSV export show only the caller's firm. A technical administrator assigned as Partner with a lifecycle grant is refused the command, while the real Partner is judged on the professional gate. Still open: file download paths are not swapped in this test. |
 | AC-44 | SEC-01, ARCH-06 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: SEC-01, ARCH-06 in the requirements crosswalk. |
