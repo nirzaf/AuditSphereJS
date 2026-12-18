@@ -388,6 +388,12 @@ model Engagement {
   auditReleaseCandidates          AuditReleaseCandidate[]
   auditReleaseCheckpoints         AuditReleaseCheckpoint[]
   portalBundleAcknowledgments       PortalBundleAcknowledgment[]
+  auditProcedureTailorings        AuditProcedureTailoring[]
+  auditProcedureEvidences         AuditProcedureEvidence[]
+  auditSelectionSubsequentMatches AuditSelectionSubsequentMatch[]
+  fieldworkScheduleSourceReceipts FieldworkScheduleSourceReceipt[]
+  fieldworkScheduleIntakes        FieldworkScheduleIntake[]
+  fieldworkScheduleIntakeReviews  FieldworkScheduleIntakeReview[]
 
   @@unique([firmId, clientId, id])
 }
@@ -1153,6 +1159,7 @@ model DocumentUploadSession {
   actor               User             @relation(fields: [actorId], references: [id], onDelete: Restrict)
   document            Document?        @relation(fields: [engagementId, documentId], references: [engagementId, id], onDelete: Restrict, map: "DocumentUploadSession_document_scope_fkey")
   documentVersion     DocumentVersion? @relation(fields: [engagementId, documentId, documentVersionId], references: [engagementId, documentId, id], onDelete: Restrict, map: "DocumentUploadSession_version_scope_fkey")
+  procedureEvidence   AuditProcedureEvidence[]
 
   @@unique([engagementId, id])
   @@unique([firmId, clientId, engagementId, id])
@@ -9396,6 +9403,7 @@ model NativeTbScheduleEvent {
 }
 model NativeTbSampleItem {
   nativeTbItemLimitations NativeTbItemLimitationEvent[]
+  auditSelectionSubsequentMatches AuditSelectionSubsequentMatch[]
   id String @id @db.Uuid
   firmId String @db.Uuid
   clientId String @db.Uuid
@@ -10633,4 +10641,198 @@ model PortalBundleAcknowledgment {
 
   @@unique([firmId, bundleId, portalUserId], map: "portal_bundle_ack_user_key")
   @@index([firmId, clientId, engagementId, bundleId], map: "portal_bundle_ack_bundle_idx")
+}
+
+/// Append-only procedure wording tailoring / ad-hoc wording revisions.
+model AuditProcedureTailoring {
+  id                 String   @id @db.Uuid
+  firmId             String   @db.Uuid
+  clientId           String   @db.Uuid
+  engagementId       String   @db.Uuid
+  procedureId        String   @db.Uuid
+  sourceType         String   @db.VarChar(24)
+  commandId          String   @db.Uuid
+  definitionRevision Int
+  title              String   @db.VarChar(500)
+  previousWording    String
+  customWording      String
+  rationale          String   @db.VarChar(1000)
+  actorUserId        String   @db.Uuid
+  createdAt          DateTime @default(now()) @db.Timestamptz(6)
+  engagement         Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, map: "audit_proc_tailoring_eng_fk")
+
+  @@unique([firmId, actorUserId, commandId], map: "audit_proc_tailoring_cmd_key")
+  @@unique([engagementId, procedureId, definitionRevision], map: "audit_proc_tailoring_rev_key")
+  @@index([firmId, clientId, engagementId, procedureId, definitionRevision], map: "audit_proc_tailoring_eng_idx")
+}
+
+/// Append-only link between a verified upload session document and an audit procedure.
+model AuditProcedureEvidence {
+  id                String   @id @db.Uuid
+  firmId            String   @db.Uuid
+  clientId          String   @db.Uuid
+  engagementId      String   @db.Uuid
+  procedureId       String   @db.Uuid
+  uploadSessionId   String   @db.Uuid
+  documentId        String?  @db.Uuid
+  documentVersionId String?  @db.Uuid
+  fileName          String   @db.VarChar(255)
+  contentSha256     String   @db.Char(64)
+  note              String?  @db.VarChar(2000)
+  linkedByUserId    String   @db.Uuid
+  linkedAt          DateTime @default(now()) @db.Timestamptz(6)
+  engagement        Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, map: "audit_proc_evidence_eng_fk")
+  uploadSession     DocumentUploadSession @relation(fields: [firmId, clientId, engagementId, uploadSessionId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, map: "audit_proc_evidence_upload_fk")
+
+  @@unique([engagementId, procedureId, uploadSessionId], map: "audit_proc_evidence_pair_key")
+  @@index([firmId, clientId, engagementId, procedureId, linkedAt], map: "audit_proc_evidence_proc_idx")
+}
+
+/// Append-only subsequent-match settlement testing on a sampled TB item.
+model AuditSelectionSubsequentMatch {
+  id                        String   @id @db.Uuid
+  firmId                    String   @db.Uuid
+  clientId                  String   @db.Uuid
+  engagementId              String   @db.Uuid
+  selectionId               String   @db.Uuid
+  selectionItemId           String   @db.Uuid
+  revision                  Int
+  matchedAmount             Decimal  @db.Decimal(19,6)
+  subsequentState           String   @db.VarChar(24)
+  subsequentSourceReference String   @db.VarChar(500)
+  subsequentDate            DateTime? @db.Date
+  evidenceReference         String   @db.VarChar(500)
+  unmatchedReason           String?  @db.VarChar(2000)
+  recordedByUserId          String   @db.Uuid
+  recordedAt                DateTime @default(now()) @db.Timestamptz(6)
+  engagement                Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, map: "audit_sel_sub_match_eng_fk")
+  selectionItem             NativeTbSampleItem @relation(fields: [selectionItemId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "audit_sel_sub_match_item_fk")
+
+  @@unique([engagementId, selectionItemId, revision], map: "audit_sel_sub_match_rev_key")
+  @@index([firmId, clientId, engagementId, selectionId, selectionItemId, revision], map: "audit_sel_sub_match_item_idx")
+}
+
+/// Append-only accepted CSV listing source receipt for fieldwork schedule intake.
+model FieldworkScheduleSourceReceipt {
+  id               String   @id @db.Uuid
+  firmId           String   @db.Uuid
+  clientId         String   @db.Uuid
+  engagementId     String   @db.Uuid
+  fileName         String   @db.VarChar(255)
+  byteCount        Int
+  contentSha256    String   @db.Char(64)
+  entityScope      String   @db.VarChar(64)
+  periodStart      DateTime @db.Date
+  periodEnd        DateTime @db.Date
+  contentBytes     Bytes
+  acceptedByUserId String   @db.Uuid
+  acceptedAt       DateTime @default(now()) @db.Timestamptz(6)
+  engagement       Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, map: "fw_sched_src_eng_fk")
+
+  @@unique([firmId, engagementId, id], map: "fw_sched_src_scope_key")
+  @@index([firmId, clientId, engagementId, acceptedAt], map: "fw_sched_src_eng_idx")
+}
+
+/// Append-only captured schedule intake record tied to an accepted PBC listing and accepted TB decision.
+model FieldworkScheduleIntake {
+  id                         String   @id @db.Uuid
+  firmId                     String   @db.Uuid
+  clientId                   String   @db.Uuid
+  engagementId               String   @db.Uuid
+  actorUserId                String   @db.Uuid
+  actorSessionId             String   @db.Uuid
+  actorEpoch                 BigInt
+  requestId                  String   @db.Uuid
+  scheduleType               String   @db.VarChar(40)
+  pbcAcceptanceReceiptId     String   @db.Uuid
+  acceptedSourceDecisionId   String   @db.Uuid
+  trialBalanceDatasetId      String   @db.Uuid
+  periodId                   String   @db.Uuid
+  periodCode                 String   @db.VarChar(50)
+  periodStart                DateTime @db.Date
+  periodEnd                  DateTime @db.Date
+  periodRevision             BigInt
+  datasetRevision            BigInt
+  inputGeneration            BigInt
+  bookId                     String?  @db.Uuid
+  bookRevision               BigInt?
+  basis                      String?  @db.VarChar(50)
+  legalEntityKey             String   @db.VarChar(32)
+  currency                   String   @db.Char(3)
+  sourceDate                 DateTime @db.Date
+  fileName                   String   @db.VarChar(255)
+  profileVersion             String   @db.VarChar(64)
+  rawFileSha256              String   @db.Char(64)
+  byteCount                  Int
+  rowCount                   Int
+  controlBasis               String   @db.VarChar(40)
+  signedTotal                Decimal  @db.Decimal(19,6)
+  closingControl             Decimal  @db.Decimal(19,6)
+  residual                   Decimal  @db.Decimal(19,6)
+  hasCompleteListingCoverage Boolean
+  allAccountsReconciled      Boolean
+  status                     String   @db.VarChar(24)
+  manifestHash               String   @db.Char(64)
+  captureHash                String   @db.Char(64)
+  requestHash                String   @db.Char(64)
+  receiptHash                String   @db.Char(64)
+  headersJson                Json
+  canonicalInputJson         Json
+  accountsJson               Json
+  receiptJson                Json
+  capturedAt                 DateTime @default(now()) @db.Timestamptz(6)
+  engagement                 Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, map: "fw_sched_intake_eng_fk")
+  rows                       FieldworkScheduleIntakeRow[]
+  reviews                    FieldworkScheduleIntakeReview[]
+
+  @@unique([firmId, engagementId, id], map: "fw_sched_intake_scope_key")
+  @@unique([firmId, engagementId, actorUserId, requestId], map: "fw_sched_intake_req_key")
+  @@index([firmId, clientId, engagementId, capturedAt], map: "fw_sched_intake_eng_idx")
+}
+
+/// Append-only parsed schedule intake rows used for independent paged source inspection.
+model FieldworkScheduleIntakeRow {
+  id               String   @id @db.Uuid
+  scheduleId       String   @db.Uuid
+  firmId           String   @db.Uuid
+  clientId         String   @db.Uuid
+  engagementId     String   @db.Uuid
+  ordinal          Int
+  sourceLineNumber Int
+  stableRowId      String   @db.VarChar(255)
+  accountCode      String   @db.VarChar(100)
+  signedAmount     Decimal  @db.Decimal(19,6)
+  cellsJson        Json
+  schedule         FieldworkScheduleIntake @relation(fields: [firmId, engagementId, scheduleId], references: [firmId, engagementId, id], onDelete: Restrict, map: "fw_sched_row_sched_fk")
+
+  @@unique([scheduleId, ordinal], map: "fw_sched_row_ord_key")
+  @@unique([scheduleId, stableRowId], map: "fw_sched_row_stable_key")
+}
+
+/// Append-only independent review decision on a captured schedule intake.
+model FieldworkScheduleIntakeReview {
+  id                String   @id @db.Uuid
+  firmId            String   @db.Uuid
+  clientId          String   @db.Uuid
+  engagementId      String   @db.Uuid
+  scheduleId        String   @db.Uuid
+  actorUserId       String   @db.Uuid
+  actorSessionId    String   @db.Uuid
+  actorEpoch        BigInt
+  requestId         String   @db.Uuid
+  action            String   @db.VarChar(16)
+  reason            String   @db.VarChar(2000)
+  evidenceReference String   @db.VarChar(2000)
+  captureHash       String   @db.Char(64)
+  inputGeneration   BigInt
+  reviewBasis       String   @db.Char(64)
+  requestHash       String   @db.Char(64)
+  receiptHash       String   @db.Char(64)
+  receiptJson       Json
+  reviewedAt        DateTime @default(now()) @db.Timestamptz(6)
+  engagement        Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, map: "fw_sched_rev_eng_fk")
+  schedule          FieldworkScheduleIntake @relation(fields: [firmId, engagementId, scheduleId], references: [firmId, engagementId, id], onDelete: Restrict, map: "fw_sched_rev_sched_fk")
+
+  @@unique([firmId, engagementId, scheduleId], map: "fw_sched_rev_once_key")
+  @@unique([firmId, engagementId, actorUserId, requestId], map: "fw_sched_rev_req_key")
 }
