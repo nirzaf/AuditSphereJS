@@ -282,7 +282,7 @@ export async function getRecordsArchive(actor: StaffSessionActor, archiveId: str
   return db.$transaction(async (tx) => {
     await requireStaffSession(tx, actor);
     const { archive, canManageArchive } = await authorizeArchiveScope(tx, actor, archiveId);
-    const [latestManifest, activeHoldCount] = await Promise.all([
+    const [latestManifest, activeHoldCount, latestCopy] = await Promise.all([
       tx.recordsArchiveManifest.findFirst({
         where: { archiveId: archive.id },
         orderBy: { manifestVersion: 'desc' },
@@ -290,6 +290,10 @@ export async function getRecordsArchive(actor: StaffSessionActor, archiveId: str
       }),
       tx.engagementHold.count({
         where: { firmId: archive.firmId, clientId: archive.clientId, engagementId: archive.engagementId, releasedAt: null },
+      }),
+      tx.recordsArchiveCopyOperation.findFirst({
+        where: { archiveId: archive.id },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       }),
     ]);
 
@@ -354,7 +358,22 @@ export async function getRecordsArchive(actor: StaffSessionActor, archiveId: str
       observedLabel: null,
       actionState: null,
       externalReference: null,
-      secondarySharePointCopy: null,
+      secondarySharePointCopy: latestCopy
+        ? {
+          state: latestCopy.operationStatus === 'OBSERVED'
+            ? 'OBSERVED'
+            : latestCopy.operationStatus === 'REQUESTED'
+              ? 'REQUESTED'
+              : 'BLOCKED_EXTERNAL',
+          operationId: latestCopy.id,
+          targetRevision: latestCopy.targetRevision,
+          manifestVersion: latestCopy.manifestVersion,
+          manifestSha256: latestCopy.manifestSha256,
+          latestFileReadBackAt: null,
+          permissionReadBackAt: null,
+          note: 'Secondary SharePoint archive copy verification plan recorded; external Graph upload/read-back awaits configured SharePoint credentials.',
+        }
+        : null,
     };
   });
 }

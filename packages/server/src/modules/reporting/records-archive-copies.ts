@@ -1,0 +1,405 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { Prisma } from '../../generated/prisma/client.js';
+import { hasCapability, type Scope } from '../../platform/authorization.js';
+import { db } from '../../platform/db.js';
+import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
+import { UiError } from '../../platform/ui-errors.js';
+
+const NIL = '00000000-0000-0000-0000-000000000000';
+const uuid = z.string().trim().pipe(z.guid()).transform((v) => v.toLowerCase()).refine((v) => v !== NIL, 'Non-nil UUID required.');
+const trimmed = (min: number, max: number) => z.string().trim().min(min).max(max).refine((v) => !/[\u0000-\u001f\u007f]/.test(v), 'Control characters are not allowed.');
+const sha256Hex = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');
+
+const createTargetSchema = z.strictObject({
+  tenantId: trimmed(1, 128),
+  siteId: trimmed(1, 500),
+  driveId: trimmed(1, 500),
+  libraryRootItemId: trimmed(1, 500),
+  staffGroupId: trimmed(1, 200),
+  reviewed: z.literal(true).optional(),
+});
+
+const createCopyOperationSchema = z.strictObject({
+  archiveId: uuid,
+  targetRevisionId: uuid.optional(),
+  reviewed: z.literal(true).optional(),
+});
+
+type CopyPlanFile = {
+  sourceKind: string;
+  sourceKeySha256: string;
+  sourceId: string | null;
+  manifestEntryId: string | null;
+  sourceVersion: string;
+  sourceSha256: string;
+  sourceByteCount: number;
+  relativePath: string;
+};
+
+/** Derive a deterministic RFC-4122-shaped non-nil UUID when a profile identifier is a symbolic code. */
+function deterministicUuid(seed: string): string {
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(seed) && seed.toLowerCase() !== NIL) {
+    return seed.toLowerCase();
+  }
+  const hex = sha256Hex(`auditsphere:uuid:${seed}`).slice(0, 32);
+  const chars = hex.split('');
+  chars[12] = '5';
+  chars[16] = ['8', '9', 'a', 'b'][Number.parseInt(chars[16]!, 16) % 4]!;
+  const s = chars.join('');
+  return `${s.slice(0, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}-${s.slice(16, 20)}-${s.slice(20, 32)}`;
+}
+
+async function isFirmAdmin(tx: Prisma.TransactionClient, actor: StaffSessionActor): Promise<boolean> {
+  const now = new Date();
+  const [identity, grant] = await Promise.all([
+    tx.user.findUnique({ where: { id: actor.userId }, select: { active: true, role: true } }),
+    tx.roleGrant.findFirst({
+      where: {
+        firmId: actor.firmId,
+        userId: actor.userId,
+        clientId: null,
+        engagementId: null,
+        revokedAt: null,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      },
+      select: { id: true },
+    }),
+  ]);
+  return Boolean(identity?.active && identity.role === 'ADMIN' && grant);
+}
+
+async function authorizeArchiveRead(tx: Prisma.TransactionClient, actor: StaffSessionActor, archiveId: string) {
+  const archive = await tx.recordsArchive.findUnique({ where: { id: archiveId } });
+  if (!archive || archive.firmId !== actor.firmId) {
+    throw new UiError(403, 'scope.denied', 'The archive is not available in the current scope.');
+  }
+  const scope: Scope = { firmId: archive.firmId, clientId: archive.clientId, engagementId: archive.engagementId };
+  const [membership, canRead, canLifecycle] = await Promise.all([
+    tx.membership.findUnique({
+      where: { userId_engagementId: { userId: actor.userId, engagementId: archive.engagementId } },
+      select: { firmId: true, clientId: true, role: true },
+    }),
+    hasCapability(tx, actor.userId, 'ENGAGEMENT_READ', scope),
+    hasCapability(tx, actor.userId, 'LIFECYCLE_COMMAND', scope),
+  ]);
+  if (!membership || membership.firmId !== actor.firmId || membership.clientId !== archive.clientId || !canRead) {
+    throw new UiError(403, 'scope.denied', 'The archive is not available in the current scope.');
+  }
+  const canManage = canLifecycle && (membership.role === 'APPROVER' || membership.role === 'REVIEWER');
+  return { archive, canManage };
+}
+
+/**
+ * Register a versioned immutable SharePoint destination target for secondary archive copies
+ * (`POST /api/ui/records/archive-copy-targets`).
+ */
+export async function createArchiveCopyTarget(actor: StaffSessionActor, body: unknown) {
+  const parsed = createTargetSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new UiError(400, 'request.invalid', 'Provide valid tenantId, siteId, driveId, libraryRootItemId, and staffGroupId.');
+  }
+  const input = parsed.data;
+
+  return db.$transaction(async (tx) => {
+    await lockStaffSession(tx, actor);
+    if (!(await isFirmAdmin(tx, actor))) {
+      throw new UiError(403, 'scope.denied', 'Current firm-wide Administrator access is required to register archive copy targets.');
+    }
+
+    await tx.$queryRaw`SELECT id FROM "Firm" WHERE id = ${actor.firmId}::uuid FOR UPDATE`;
+    const latest = await tx.recordsArchiveCopyTarget.findFirst({
+      where: { firmId: actor.firmId },
+      orderBy: { targetRevision: 'desc' },
+      select: { targetRevision: true },
+    });
+    const targetRevision = (latest?.targetRevision ?? 0) + 1;
+    const targetConfigurationSha256 = sha256Hex(
+      JSON.stringify({
+        firmId: actor.firmId,
+        targetRevision,
+        tenantId: input.tenantId,
+        siteId: input.siteId,
+        driveId: input.driveId,
+        libraryRootItemId: input.libraryRootItemId,
+        staffGroupId: input.staffGroupId,
+      }),
+    );
+
+    const now = new Date();
+    const id = randomUUID();
+    await tx.recordsArchiveCopyTarget.create({
+      data: {
+        id,
+        firmId: actor.firmId,
+        targetRevision,
+        tenantId: input.tenantId,
+        siteId: input.siteId,
+        driveId: input.driveId,
+        libraryRootItemId: input.libraryRootItemId,
+        staffGroupId: input.staffGroupId,
+        targetConfigurationSha256,
+        createdByUserId: actor.userId,
+        createdAt: now,
+      },
+    });
+
+    return {
+      value: {
+        targetRevisionId: id,
+        firmId: actor.firmId,
+        targetRevision,
+        tenantId: input.tenantId,
+        siteId: input.siteId,
+        driveId: input.driveId,
+        libraryRootItemId: input.libraryRootItemId,
+        staffGroupId: input.staffGroupId,
+        targetConfigurationSha256,
+        createdAt: now.toISOString(),
+      },
+    };
+  });
+}
+
+/**
+ * Request an immutable secondary SharePoint archive copy operation and build its deterministic
+ * verification plan (`POST /api/ui/records/archive-copies`).
+ */
+export async function createArchiveCopyOperation(actor: StaffSessionActor, body: unknown) {
+  const parsed = createCopyOperationSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new UiError(400, 'request.invalid', 'Provide a valid archiveId and optional targetRevisionId.');
+  }
+  const input = parsed.data;
+
+  return db.$transaction(async (tx) => {
+    await lockStaffSession(tx, actor);
+    const { archive, canManage } = await authorizeArchiveRead(tx, actor, input.archiveId);
+    const admin = await isFirmAdmin(tx, actor);
+    if (!canManage && !admin) {
+      throw new UiError(403, 'scope.denied', 'Reviewer, Approver, or Administrator authority is required to request archive copies.');
+    }
+
+    const latestManifest = await tx.recordsArchiveManifest.findFirst({
+      where: { archiveId: archive.id },
+      orderBy: { manifestVersion: 'desc' },
+      include: {
+        reviews: { take: 1 },
+        entries: { orderBy: { ordinal: 'asc' }, take: 1000 },
+      },
+    });
+    if (!latestManifest || latestManifest.reviews.length === 0 || latestManifest.completenessStatus !== 'COMPLETE') {
+      throw new UiError(409, 'archive.manifest-not-reviewed', 'Build and independently review a COMPLETE archive manifest before requesting a secondary copy.');
+    }
+
+    const target = input.targetRevisionId
+      ? await tx.recordsArchiveCopyTarget.findFirst({
+        where: { firmId: actor.firmId, id: input.targetRevisionId },
+      })
+      : await tx.recordsArchiveCopyTarget.findFirst({
+        where: { firmId: actor.firmId },
+        orderBy: { targetRevision: 'desc' },
+      });
+    if (!target) {
+      throw new UiError(409, 'archive.copy-target-missing', 'Register an approved archive copy target before requesting a secondary SharePoint copy.');
+    }
+
+    const [memberships, latestReleaseDoc, workspace] = await Promise.all([
+      tx.membership.findMany({
+        where: { firmId: archive.firmId, engagementId: archive.engagementId, role: { in: ['PREPARER', 'REVIEWER', 'APPROVER'] } },
+        select: { userId: true, user: { select: { entraObjectId: true, active: true } } },
+      }),
+      tx.auditDeliverableRelease.findUnique({
+        where: { id: archive.releaseId },
+        select: { id: true },
+      }),
+      tx.clientWorkspace.findFirst({
+        where: { firmId: archive.firmId, clientId: archive.clientId, purpose: 'PRIMARY' },
+        select: { id: true },
+      }),
+    ]);
+
+    const staffIdentities = memberships
+      .filter((m) => m.user.active)
+      .map((m) => (m.user.entraObjectId ?? m.userId).toLowerCase())
+      .sort();
+    const authorizedStaffSha256 = sha256Hex(JSON.stringify({ firmId: archive.firmId, engagementId: archive.engagementId, staffIdentities }));
+    const expectedPermissionsSha256 = sha256Hex(
+      JSON.stringify({
+        tenantId: target.tenantId,
+        siteId: target.siteId,
+        driveId: target.driveId,
+        libraryRootItemId: target.libraryRootItemId,
+        staffGroupId: target.staffGroupId,
+        authorizedStaffSha256,
+        uniquePermissionScope: true,
+      }),
+    );
+
+    const files: CopyPlanFile[] = latestManifest.entries.map((entry) => ({
+      sourceKind: entry.entryKind,
+      sourceKeySha256: sha256Hex(`${archive.id}:${latestManifest.id}:${entry.ordinal}:${entry.relativeName}`),
+      sourceId: archive.id,
+      manifestEntryId: entry.id,
+      sourceVersion: `v${latestManifest.manifestVersion}`,
+      sourceSha256: entry.contentHash,
+      sourceByteCount: entry.byteCount,
+      relativePath: entry.relativeName,
+    }));
+
+    const operationId = randomUUID();
+    const recordsProfileId = deterministicUuid(archive.profileId);
+    const releasedArtifactId = deterministicUuid(`released-artifact:${latestReleaseDoc?.id ?? archive.releaseId}`);
+    const checkpointId = deterministicUuid(`checkpoint:${archive.id}:${latestManifest.id}`);
+    const operationStatus = 'BLOCKED_EXTERNAL';
+    const now = new Date();
+
+    await tx.recordsArchiveCopyOperation.create({
+      data: {
+        id: operationId,
+        firmId: archive.firmId,
+        clientId: archive.clientId,
+        engagementId: archive.engagementId,
+        archiveId: archive.id,
+        manifestId: latestManifest.id,
+        manifestVersion: latestManifest.manifestVersion,
+        manifestSha256: latestManifest.digest,
+        recordsProfileId,
+        recordsProfileVersion: archive.profileVersion,
+        releaseId: archive.releaseId,
+        releasedArtifactId,
+        checkpointId,
+        clientSharePointSiteId: workspace?.id ?? null,
+        targetRevisionId: target.id,
+        targetRevision: target.targetRevision,
+        targetConfigurationSha256: target.targetConfigurationSha256,
+        authorizedStaffSha256,
+        destinationTenantId: target.tenantId,
+        destinationSiteId: target.siteId,
+        destinationDriveId: target.driveId,
+        destinationLibraryRootItemId: target.libraryRootItemId,
+        staffGroupId: target.staffGroupId,
+        expectedPermissionsSha256,
+        operationStatus,
+        operationResultDigest: null,
+        filesJson: files as unknown as Prisma.InputJsonValue,
+        requestedByUserId: actor.userId,
+        createdAt: now,
+      },
+    });
+
+    await tx.auditEvent.create({
+      data: {
+        engagementId: archive.engagementId,
+        actorId: actor.userId,
+        action: 'RECORDS_ARCHIVE_COPY_REQUESTED',
+        payload: {
+          operationId,
+          archiveId: archive.id,
+          manifestId: latestManifest.id,
+          targetRevisionId: target.id,
+          targetRevision: target.targetRevision,
+          operationStatus,
+          fileCount: files.length,
+        },
+      },
+    });
+
+    return {
+      value: {
+        operationId,
+        archiveId: archive.id,
+        manifestId: latestManifest.id,
+        manifestVersion: latestManifest.manifestVersion,
+        manifestSha256: latestManifest.digest,
+        targetRevisionId: target.id,
+        targetRevision: target.targetRevision,
+        operationStatus,
+        fileCount: files.length,
+        createdAt: now.toISOString(),
+      },
+    };
+  });
+}
+
+/**
+ * Read observed secondary archive copy evidence (`GET /api/ui/records/archive-copies/:operationId/evidence`).
+ * Matches `decodeArchiveCopyEvidence` in `apps/ui/src/app/features/audit/records.ts`.
+ */
+export async function getArchiveCopyEvidence(actor: StaffSessionActor, operationIdRaw: string) {
+  const parsedId = uuid.safeParse(operationIdRaw);
+  if (!parsedId.success) throw new UiError(400, 'request.invalid', 'Valid operationId is required.');
+
+  return db.$transaction(async (tx) => {
+    await requireStaffSession(tx, actor);
+    const op = await tx.recordsArchiveCopyOperation.findUnique({ where: { id: parsedId.data } });
+    if (!op || op.firmId !== actor.firmId) {
+      throw new UiError(404, 'archive-copy.not-found', 'Archive copy operation not found in your current scope.');
+    }
+    await authorizeArchiveRead(tx, actor, op.archiveId);
+
+    return {
+      operationId: op.id,
+      firmId: op.firmId,
+      clientId: op.clientId,
+      engagementId: op.engagementId,
+      operationStatus: op.operationStatus,
+      operationResultDigest: op.operationResultDigest,
+      result: null,
+      fileReceipts: [],
+      permissionObservations: [],
+    };
+  });
+}
+
+/**
+ * Read the deterministic verification plan for a secondary archive copy operation
+ * (`GET /api/ui/records/archive-copies/:operationId/verification-plan`).
+ * Matches `decodeArchiveCopyVerificationPlan` in `apps/ui/src/app/features/audit/records.ts`.
+ */
+export async function getArchiveCopyVerificationPlan(actor: StaffSessionActor, operationIdRaw: string) {
+  const parsedId = uuid.safeParse(operationIdRaw);
+  if (!parsedId.success) throw new UiError(400, 'request.invalid', 'Valid operationId is required.');
+
+  return db.$transaction(async (tx) => {
+    await requireStaffSession(tx, actor);
+    const op = await tx.recordsArchiveCopyOperation.findUnique({ where: { id: parsedId.data } });
+    if (!op || op.firmId !== actor.firmId) {
+      throw new UiError(404, 'archive-copy.not-found', 'Archive copy operation not found in your current scope.');
+    }
+    await authorizeArchiveRead(tx, actor, op.archiveId);
+
+    const files = Array.isArray(op.filesJson) ? (op.filesJson as CopyPlanFile[]) : [];
+
+    return {
+      schemaVersion: 1,
+      operationId: op.id,
+      firmId: op.firmId,
+      tenantId: op.destinationTenantId,
+      clientId: op.clientId,
+      engagementId: op.engagementId,
+      archiveId: op.archiveId,
+      manifestId: op.manifestId,
+      manifestVersion: op.manifestVersion,
+      manifestSha256: op.manifestSha256,
+      recordsProfileId: op.recordsProfileId,
+      recordsProfileVersion: op.recordsProfileVersion,
+      releaseId: op.releaseId,
+      releasedArtifactId: op.releasedArtifactId,
+      checkpointId: op.checkpointId,
+      clientSharePointSiteId: op.clientSharePointSiteId,
+      targetRevisionId: op.targetRevisionId,
+      targetRevision: op.targetRevision,
+      targetConfigurationSha256: op.targetConfigurationSha256,
+      authorizedStaffSha256: op.authorizedStaffSha256,
+      destinationTenantId: op.destinationTenantId,
+      destinationSiteId: op.destinationSiteId,
+      destinationDriveId: op.destinationDriveId,
+      destinationLibraryRootItemId: op.destinationLibraryRootItemId,
+      staffGroupId: op.staffGroupId,
+      expectedPermissionsSha256: op.expectedPermissionsSha256,
+      files,
+    };
+  });
+}

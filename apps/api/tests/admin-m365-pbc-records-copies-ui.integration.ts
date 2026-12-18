@@ -1,0 +1,983 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
+
+const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
+const sha256 = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
+
+test('Slice 9 administration directory, managed groups, M365 operations, PBC storage & records archive copies', { timeout: 240_000 }, async () => {
+  const container = await new PostgreSqlContainer('postgres:18.6')
+    .withDatabase('auditsphere_slice9')
+    .withUsername('test_owner')
+    .withPassword(randomBytes(24).toString('hex'))
+    .start();
+  let app: NestFastifyApplication | undefined;
+  let disconnect: (() => Promise<void>) | undefined;
+
+  try {
+    const uri = container.getConnectionUri();
+    const tenantId = randomUUID();
+    const env = {
+      ...process.env,
+      NODE_ENV: 'test',
+      SERVICE_NAME: 'integration',
+      DATABASE_URL: uri,
+      MIGRATION_DATABASE_URL: uri,
+      DEV_AUTH_ENABLED: 'true',
+      DEV_AUTH_TOKEN: 'slice9-token',
+      AUTH_PROVIDER: 'development',
+      M365_TENANT_ID: tenantId,
+      M365_CLIENT_SITES_ENABLED: 'true',
+    };
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 60_000, stdio: 'pipe' });
+    Object.assign(process.env, env);
+
+    const {
+      db,
+      approveFirmPostingPolicy,
+      issueInvoice,
+      createStaffSession,
+      staffXsrfToken,
+      STAFF_SESSION_COOKIE,
+      STAFF_XSRF_COOKIE,
+      StaffSessionController,
+      StaffSignInController,
+      StaffSessionGuard,
+      AdminDirectoryGroupsM365UiController,
+      RecordsArchiveUiController,
+      RecordsArchiveCopiesUiController,
+      computeMailAttestationDigest,
+    } = await import('@auditsphere/server');
+    disconnect = () => db.$disconnect();
+
+    @Module({
+      controllers: [
+        StaffSessionController,
+        StaffSignInController,
+        AdminDirectoryGroupsM365UiController,
+        RecordsArchiveUiController,
+        RecordsArchiveCopiesUiController,
+      ],
+      providers: [StaffSessionGuard],
+    })
+    class Slice9TestModule {}
+
+    app = await NestFactory.create<NestFastifyApplication>(Slice9TestModule, createFastifyAdapter(), { logger: false });
+    await configureHttpSecurity(app, { NODE_ENV: 'test', WEB_ORIGIN: 'http://127.0.0.1:4200' });
+    await app.listen(0, '127.0.0.1');
+    const address = app.getHttpServer().address();
+    assert.ok(address && typeof address === 'object');
+    const origin = `http://127.0.0.1:${address.port}`;
+    process.env.WEB_ORIGIN = origin;
+
+    const firmId = randomUUID();
+    const clientId = randomUUID();
+    const engagementId = randomUUID();
+    const adminId = randomUUID();
+    const partnerId = randomUUID();
+    const reviewerId = randomUUID();
+    const billingId = randomUUID();
+    const boundStaffId = randomUUID();
+    const boundStaffObjId = randomUUID();
+    const newBindObjId = randomUUID();
+    const groupObjId = randomUUID();
+    const now = new Date();
+    const past = new Date(now.getTime() - 120_000);
+
+    await db.firm.create({ data: { id: firmId, name: 'Slice 9 Advisory LLP' } });
+    await db.user.createMany({
+      data: [
+        { id: adminId, email: 'admin9@firm.test', displayName: 'Admin Nine', role: 'ADMIN', active: true, tenantId, entraObjectId: randomUUID() },
+        { id: partnerId, email: 'partner9@firm.test', displayName: 'Partner Nine', role: 'APPROVER', active: true, tenantId, entraObjectId: randomUUID() },
+        { id: reviewerId, email: 'rev9@firm.test', displayName: 'Reviewer Nine', role: 'REVIEWER', active: true, tenantId, entraObjectId: randomUUID() },
+        { id: billingId, email: 'billing9@firm.test', displayName: 'Billing Nine', role: 'BILLING', active: true, tenantId, entraObjectId: randomUUID() },
+        { id: boundStaffId, email: 'alice.staff@firm.test', displayName: 'Alice Staff', role: 'PREPARER', active: true, tenantId, entraObjectId: boundStaffObjId },
+      ],
+    });
+    await db.client.create({
+      data: { id: clientId, firmId, name: 'Gulf Energy Holdings Q.S.C.', status: 'ACTIVE' },
+    });
+    await db.engagement.create({
+      data: {
+        id: engagementId,
+        firmId,
+        clientId,
+        name: 'FY2026 Statutory Audit',
+        serviceRoute: 'FinancialStatementAudit',
+        state: 'DELIVERABLE_RELEASE',
+        version: 1,
+      },
+    });
+    await db.membership.createMany({
+      data: [
+        { userId: partnerId, firmId, clientId, engagementId, role: 'APPROVER' },
+        { userId: reviewerId, firmId, clientId, engagementId, role: 'REVIEWER' },
+        { userId: billingId, firmId, clientId, engagementId, role: 'BILLING' },
+        { userId: boundStaffId, firmId, clientId, engagementId, role: 'PREPARER' },
+      ],
+    });
+    const scope = { firmId, clientId, engagementId };
+    await db.roleGrant.createMany({
+      data: [
+        { userId: adminId, firmId, capability: 'PRACTICE_MANAGE', grantedBy: adminId, grantedAt: past, reason: 'firm admin manage' },
+        { userId: adminId, firmId, capability: 'PRACTICE_POST', grantedBy: adminId, grantedAt: past, reason: 'firm admin post' },
+        { userId: adminId, firmId, capability: 'PRACTICE_READ', grantedBy: adminId, grantedAt: past, reason: 'read' },
+        { userId: adminId, ...scope, capability: 'ENGAGEMENT_READ', grantedBy: adminId, grantedAt: past, reason: 'read' },
+        { userId: adminId, ...scope, capability: 'LIFECYCLE_COMMAND', grantedBy: adminId, grantedAt: past, reason: 'lifecycle' },
+        { userId: reviewerId, firmId, capability: 'PRACTICE_READ', grantedBy: adminId, grantedAt: past, reason: 'read' },
+        { userId: reviewerId, ...scope, capability: 'ENGAGEMENT_READ', grantedBy: adminId, grantedAt: past, reason: 'read' },
+        { userId: reviewerId, ...scope, capability: 'LIFECYCLE_COMMAND', grantedBy: adminId, grantedAt: past, reason: 'lifecycle' },
+        { userId: billingId, firmId, capability: 'PRACTICE_MANAGE', grantedBy: adminId, grantedAt: past, reason: 'billing manage' },
+        { userId: billingId, firmId, capability: 'PRACTICE_POST', grantedBy: adminId, grantedAt: past, reason: 'billing post' },
+        { userId: boundStaffId, firmId, capability: 'PRACTICE_READ', grantedBy: adminId, grantedAt: past, reason: 'read' },
+      ],
+    });
+    await db.firmIdentityBinding.create({
+      data: {
+        id: randomUUID(),
+        firmId,
+        userId: boundStaffId,
+        tenantId,
+        objectId: boundStaffObjId,
+        email: 'alice.staff@firm.test',
+        displayName: 'Alice Staff',
+        source: 'VERIFIED_SIGN_IN',
+        created: true,
+        boundByUserId: adminId,
+        boundAt: past,
+      },
+    });
+
+    // M365 connection, setup session/draft, and verified capability for activate-archive
+    const connRevId = randomUUID();
+    const setupSessionId = randomUUID();
+    const draftId = randomUUID();
+    const capVerifId = randomUUID();
+    await db.m365SetupSession.create({
+      data: {
+        id: setupSessionId,
+        firmId,
+        installationId: `slice9-install-${firmId.slice(0, 8)}`,
+        bootstrapProofHash: sha256('bootstrap-proof'),
+        capabilityHash: sha256('capability-hash'),
+        state: 'CLAIMED',
+        revision: 1n,
+        claimedByUserId: adminId,
+        claimedAt: past,
+        consumedAt: past,
+        expiresAt: new Date(now.getTime() + 3600_000),
+      },
+    });
+    await db.m365ConnectionRevision.create({
+      data: {
+        id: connRevId,
+        firmId,
+        revision: 1n,
+        tenantId,
+        loginClientIdReference: 'env:ENTRA_CLIENT_ID',
+        runtimeCredentialReference: 'env:ENTRA_CLIENT_SECRET',
+        state: 'VERIFIED',
+        consentState: 'VERIFIED',
+        createdByUserId: adminId,
+        createdAt: past,
+        verifiedAt: past,
+      },
+    });
+    await db.m365SetupDraft.create({
+      data: {
+        id: draftId,
+        firmId,
+        setupSessionId,
+        revision: 3n,
+        state: 'VERIFIED',
+        expectedTenantId: tenantId,
+        siteUrl: 'https://contoso.sharepoint.com/sites/auditsphere-archive',
+        siteId: 'contoso.sharepoint.com,site-1,web-1',
+        driveId: 'b!drive-archive-1',
+        rootFolderId: '01ARCHIVEFOLDERROOT',
+        connectionRevisionId: connRevId,
+        accessProfile: 'APP_MEDIATED',
+        createdAt: past,
+        updatedAt: past,
+      },
+    });
+    await db.m365TenantCapabilityVerification.create({
+      data: {
+        id: capVerifId,
+        firmId,
+        connectionRevisionId: connRevId,
+        tenantId,
+        capability: 'SELECTED_SITE',
+        permission: 'Sites.Selected',
+        state: 'VERIFIED',
+        diagnosticCode: 'exact-resource-and-control-denial',
+        observedByUserId: adminId,
+        observedAt: past,
+      },
+    });
+
+    // PBC storage backfill candidate (StoredObject) & expired upload session (DocumentUploadSession)
+    const storedObjId = randomUUID();
+    await db.storedObject.create({
+      data: {
+        id: storedObjId,
+        engagementId,
+        key: `pbc/${engagementId}/bank-statement.pdf`,
+        reference: null,
+        sha256: sha256('bank-statement-bytes'),
+        status: 'PENDING',
+        createdAt: past,
+      },
+    });
+    const expiredUploadId = randomUUID();
+    await db.documentUploadSession.create({
+      data: {
+        id: expiredUploadId,
+        firmId,
+        clientId,
+        engagementId,
+        actorId: boundStaffId,
+        category: '03_Fieldwork & Testing',
+        originalFilename: 'stale-upload.pdf',
+        declaredContentType: 'application/pdf',
+        declaredSizeBytes: 1024,
+        maxSizeBytes: 1024,
+        status: 'INITIATED',
+        storageKey: `uploads/${expiredUploadId}/stale-upload.pdf`,
+        expiresAt: new Date(now.getTime() - 30_000),
+      },
+    });
+
+    // Records archive fixture (specimens -> opinion -> signature approval -> deliverable release -> archive -> manifest -> review)
+    const pngBytes = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+    const sigSpecimenId = randomUUID();
+    const sealSpecimenId = randomUUID();
+    await db.signatureSpecimen.create({
+      data: {
+        id: sigSpecimenId,
+        firmId,
+        userId: partnerId,
+        pngContent: pngBytes,
+        sha256: sha256(pngBytes),
+        widthPixels: 200,
+        heightPixels: 80,
+        registeredAt: past,
+      },
+    });
+    await db.firmSealSpecimen.create({
+      data: {
+        id: sealSpecimenId,
+        firmId,
+        version: 1n,
+        pngContent: pngBytes,
+        sha256: sha256(pngBytes),
+        registeredByUserId: adminId,
+        registeredAt: past,
+      },
+    });
+    const reportBytes = Buffer.from('%PDF-1.4 unsigned audit report');
+    const signedReportBytes = Buffer.from('%PDF-1.4 signed audit report');
+    const opinionId = randomUUID();
+    await db.auditOpinionRecord.create({
+      data: {
+        id: opinionId,
+        firmId,
+        clientId,
+        engagementId,
+        serviceRoute: 'FinancialStatementAudit',
+        opinionType: 'UNMODIFIED',
+        basisOfOpinion: 'Unmodified opinion for Slice 9 archive copy verification.',
+        materialityAssessmentId: randomUUID(),
+        reportDigest: sha256(reportBytes),
+        reportBytes,
+        recordedByUserId: adminId,
+        recordedAt: past,
+        version: 1,
+      },
+    });
+    const partnerAssignmentId = randomUUID();
+    await db.engagementStaffAssignment.create({
+      data: {
+        id: partnerAssignmentId,
+        firmId,
+        clientId,
+        engagementId,
+        userId: partnerId,
+        staffingLevel: 'ENGAGEMENT_PARTNER',
+        membershipRole: 'APPROVER',
+        assignedAt: past,
+        assignedByUserId: reviewerId,
+      },
+    });
+    const sigApprovalId = randomUUID();
+    await db.auditReportSignatureApproval.create({
+      data: {
+        id: sigApprovalId,
+        firmId,
+        clientId,
+        engagementId,
+        opinionRecordId: opinionId,
+        reportSha256: sha256(reportBytes),
+        partnerUserId: partnerId,
+        partnerStaffAssignmentId: partnerAssignmentId,
+        signatureSpecimenId: sigSpecimenId,
+        signatureSpecimenSha256: sha256(pngBytes),
+        firmSealSpecimenId: sealSpecimenId,
+        firmSealSha256: sha256(pngBytes),
+        signedReportBytes,
+        signedReportSha256: sha256(signedReportBytes),
+        approvedAt: past,
+        requestKey: randomUUID(),
+      },
+    });
+    // Seed verified LOR scan & final invoice for AuditDeliverableRelease FK
+    const portalUserId = randomUUID();
+    const portalMembershipId = randomUUID();
+    const firstSignInId = randomUUID();
+    const oldPortalSessionId = randomUUID();
+    const portalSessionId = randomUUID();
+    const acceptanceDecisionId = randomUUID();
+    const activationId = randomUUID();
+    const repPolicyId = randomUUID();
+    const mandateId = randomUUID();
+    const repDraftId = randomUUID();
+    const disclosureId = randomUUID();
+    const ackId = randomUUID();
+    const certId = randomUUID();
+    const certReviewId = randomUUID();
+    const staffChangeId = randomUUID();
+    const scanPolicyId = randomUUID();
+    const scanId = randomUUID();
+    const scanVerificationId = randomUUID();
+    await db.$transaction(async (tx) => {
+      await tx.portalUser.create({
+        data: { id: portalUserId, email: 'client9@firm.test', passwordHash: 'synthetic-hash', mustChangePassword: false, active: true },
+      });
+      await tx.portalMembership.create({
+        data: { id: portalMembershipId, portalUserId, ...scope, version: 1, advanceClearedAt: past },
+      });
+      await tx.portalSession.createMany({
+        data: [
+          { id: oldPortalSessionId, portalUserId, tokenHash: sha256('old-ps9'), csrfHash: sha256('old-pc9'), mustChangePassword: true, revokedAt: now, expiresAt: new Date(now.getTime() + 3_600_000) },
+          { id: portalSessionId, portalUserId, tokenHash: sha256('new-ps9'), csrfHash: sha256('new-pc9'), mustChangePassword: false, expiresAt: new Date(now.getTime() + 3_600_000) },
+        ],
+      });
+      await tx.nativePortalPasswordRotation.create({
+        data: { portalUserId, oldSessionId: oldPortalSessionId, newSessionId: portalSessionId },
+      });
+      await tx.portalFirstSignInReceipt.create({
+        data: { id: firstSignInId, ...scope, portalUserId, membershipId: portalMembershipId, termsVersion: 'v1' },
+      });
+      await tx.nativePortalTermsConsent.create({
+        data: { receiptId: firstSignInId, portalUserId, portalSessionId, membershipVersion: 1, termsDigest: '1'.repeat(64) },
+      });
+    });
+
+    const proposalId = randomUUID();
+    const proposalTokenId = randomUUID();
+    const presentedSnapshot = { revision: 1, service: 'FinancialStatementAudit', periodStart: '2026-01-01', periodEnd: '2026-12-31', totalAmount: '50000.00', currency: 'QAR' };
+    const termsDigest = sha256(JSON.stringify(presentedSnapshot));
+    await db.commercialProposal.create({
+      data: {
+        id: proposalId, ...scope, service: 'FinancialStatementAudit', periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31'),
+        totalAmount: '50000.00', currency: 'QAR', status: 'ACCEPTED', revision: 1, presentedSnapshot,
+        clientResponse: { acceptedByPortalUserId: portalUserId, tokenId: proposalTokenId, acceptedAt: past.toISOString(), revision: 1, termsDigest },
+        createdBy: adminId,
+      },
+    });
+    await db.portalCredentialToken.create({
+      data: {
+        id: proposalTokenId, portalUserId, portalMembershipId, tokenHash: sha256('prop-tok9'), purpose: 'PROPOSAL_ACCEPTANCE',
+        expiresAt: new Date(now.getTime() + 86400_000), consumedAt: past, proposalId, proposalRevision: 1, termsDigest,
+      },
+    });
+    await db.engagementLetterRecord.create({
+      data: { ...scope, proposalId, letterText: 'ISA 210 engagement letter for Slice 9', issuedBy: adminId },
+    });
+    await db.practiceAccount.createMany({
+      data: [
+        { firmId, code: '100', name: 'Cash and bank', kind: 'ASSET' },
+        { firmId, code: '120', name: 'Client receivables', kind: 'ASSET' },
+        { firmId, code: '200', name: 'Deferred engagement fees', kind: 'LIABILITY' },
+      ],
+    });
+    await db.practicePeriod.create({
+      data: { firmId, startsOn: new Date('2000-01-01T00:00:00.000Z'), endsOn: new Date('2100-12-31T00:00:00.000Z') },
+    });
+    await approveFirmPostingPolicy(billingId, engagementId, {
+      policyVersion: 'SLICE9-V1', revenueTreatment: 'DEFERRED_UNTIL_RELEASE', taxTreatment: 'NO_TAX', idempotencyKey: randomUUID(),
+    });
+    await issueInvoice(billingId, engagementId, { idempotencyKey: randomUUID(), kind: 'ADVANCE_50', dueOn: '2026-12-31' });
+    const finalInvoice = (await issueInvoice(billingId, engagementId, {
+      idempotencyKey: randomUUID(), kind: 'FINAL_50', dueOn: '2027-01-15',
+    })) as { id: string };
+
+    await db.clientAcceptanceDecision.create({
+      data: {
+        id: acceptanceDecisionId, ...scope, decision: 'Accepted', serviceRoute: 'FinancialStatementAudit', generation: BigInt(1),
+        path: 'NEW_CLIENT', rationale: 'Slice 9 acceptance', evaluationTemplateVersion: 'CE-1.1', evaluationSnapshotDigest: 'c'.repeat(64),
+        decidedByUserId: adminId, decidedAt: past,
+      },
+    });
+    await db.engagementActivation.create({
+      data: {
+        id: activationId, ...scope, actorId: adminId, actorGeneration: '1', requestId: randomUUID(), requestHash: 'd'.repeat(64),
+        reviewBasis: 'e'.repeat(64), acceptanceDecisionId, acceptancePath: 'NEW_CLIENT', clientGeneration: BigInt(1),
+        engagementGeneration: 1, resultGeneration: 2, activatedAt: past, evidence: {},
+      },
+    });
+    const repTemplateText = 'Management representation letter template for Slice 9 archive copy verification and statutory archival witness test.';
+    const repTemplateSha = sha256(repTemplateText);
+    const repDraftBytes = Buffer.alloc(240, 0x45);
+    const repDraftSha = sha256(repDraftBytes);
+    const scanPdf = Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\nSigned\n%%EOF\n', 'utf8');
+    const scanSha = sha256(scanPdf);
+    await db.nativeRepresentationPolicy.create({
+      data: {
+        id: repPolicyId, ...scope, activationId, templateText: repTemplateText, templateSha256: repTemplateSha,
+        templateVersion: 'LOCAL-REPRESENTATION-V1', approvalReference: 'REP-POLICY-001', approvalEvidenceSha256: '2'.repeat(64),
+        authoredByUserId: reviewerId, approvedByUserId: adminId, validFrom: new Date(now.getTime() - 3600_000), validUntil: new Date(now.getTime() + 86400_000),
+      },
+    });
+    await db.nativeRepresentationMandate.create({
+      data: {
+        id: mandateId, ...scope, policyId: repPolicyId, membershipId: portalMembershipId, membershipVersion: 1, portalUserId,
+        termsReceiptId: firstSignInId, termsDigest: '1'.repeat(64), authorityReference: 'BOARD-MANDATE-001', authorityEvidenceSha256: '3'.repeat(64),
+        approvedByUserId: adminId, validFrom: new Date(now.getTime() - 3600_000), validUntil: new Date(now.getTime() + 86400_000),
+      },
+    });
+    await db.nativeRepresentationDraft.create({
+      data: {
+        id: repDraftId, ...scope, policyId: repPolicyId, activationId, version: 1, artifactDate: new Date('2026-12-18'),
+        templateSha256: repTemplateSha, sourceDigest: '4'.repeat(64), sourceModel: { title: 'FY2026 LOR' }, artifactSha256: repDraftSha,
+        content: repDraftBytes, fileName: `representation-letter-${repDraftId}-v1.docx`, actorUserId: reviewerId, actorSessionId: randomUUID(), actorEpoch: BigInt(1),
+        requestId: repDraftId, reviewBasis: '5'.repeat(64), requestHash: '6'.repeat(64), receipt: { draftId: repDraftId }, createdAt: past,
+      },
+    });
+    await db.nativeRepresentationDisclosure.create({
+      data: {
+        id: disclosureId, ...scope, draftId: repDraftId, mandateId, membershipId: portalMembershipId, membershipVersion: 1, portalUserId,
+        termsReceiptId: firstSignInId, artifactSha256: repDraftSha, sourceDigest: '4'.repeat(64), actorUserId: reviewerId,
+        actorSessionId: randomUUID(), actorEpoch: BigInt(1), requestId: disclosureId, reviewBasis: '7'.repeat(64),
+        requestHash: '8'.repeat(64), receipt: { disclosureId }, createdAt: past,
+      },
+    });
+    await db.nativeRepresentationAcknowledgement.create({
+      data: { id: ackId, ...scope, reviewId: disclosureId, portalUserId, portalSessionId, artifactSha256: repDraftSha, reviewed: true, createdAt: past },
+    });
+    await db.staffCertification.create({
+      data: { id: certId, firmId, userId: partnerId, name: 'CPA', issuer: 'QFCRA', recordedAt: past, recordedByUserId: reviewerId },
+    });
+    await db.staffCertificationReview.create({
+      data: {
+        id: certReviewId, firmId, certificationId: certId, revision: BigInt(1), requestId: randomUUID(), requestDigest: '9'.repeat(64),
+        subjectUserId: partnerId, sourceName: 'CPA', sourceIssuer: 'QFCRA', sourceRecordedAt: past, sourceRecordedByUserId: reviewerId,
+        sourceDigest: 'a'.repeat(64), decision: 'VERIFIED', reviewedByUserId: adminId, reviewedAt: past, evidenceReference: 'CERT-9', reason: 'Verified',
+      },
+    });
+    await db.engagementStaffingChange.create({
+      data: {
+        id: staffChangeId, firmId, engagementId, assignmentId: partnerAssignmentId, targetUserId: partnerId, actorId: reviewerId,
+        actorGeneration: '1', requestId: randomUUID(), action: 'ASSIGN', requestHash: 'b'.repeat(64), reviewBasis: 'c'.repeat(64), previewJson: '{}', createdAt: past,
+      },
+    });
+    await db.nativeRepresentationScanPolicy.create({
+      data: {
+        id: scanPolicyId, ...scope, representationPolicyId: repPolicyId, mandateId, assignmentId: partnerAssignmentId,
+        assignmentReceiptId: staffChangeId, certificationId: certId, certificationReviewId: certReviewId, certificationSourceDigest: 'a'.repeat(64),
+        authorizedSignatory: 'Authorized Client Signatory', signatoryAuthorityDigest: '3'.repeat(64), approvedByUserId: partnerId,
+        validFrom: new Date(now.getTime() - 3600_000), validUntil: new Date(now.getTime() + 86400_000),
+      },
+    });
+    await db.nativeRepresentationScan.create({
+      data: {
+        id: scanId, ...scope, policyId: scanPolicyId, deliverableId: repDraftId, reviewId: disclosureId, acknowledgementId: ackId,
+        mandateId, membershipId: portalMembershipId, membershipVersion: 1, consentReceiptId: firstSignInId,
+        actorPortalUserId: portalUserId, actorPortalSessionId: portalSessionId, letterSha256: repDraftSha, sourceDigest: '4'.repeat(64),
+        scanSha256: scanSha, signatory: 'Authorized Client Signatory', content: scanPdf, uploadedAt: past,
+      },
+    });
+    await db.nativeRepresentationScanVerification.create({
+      data: {
+        id: scanVerificationId, ...scope, scanId, policyId: scanPolicyId, assignmentId: partnerAssignmentId, assignmentReceiptId: staffChangeId,
+        certificationId: certId, certificationReviewId: certReviewId, actorUserId: partnerId, actorSessionId: randomUUID(), actorEpoch: BigInt(0),
+        letterSha256: repDraftSha, scanSha256: scanSha, signatoryAuthorityDigest: '3'.repeat(64),
+        reason: 'Verified signed LOR scan', reviewed: true, verifiedAt: now, receipt: { verificationId: scanVerificationId },
+      },
+    });
+
+    const releaseId = randomUUID();
+    await db.auditDeliverableRelease.create({
+      data: {
+        id: releaseId,
+        firmId,
+        clientId,
+        engagementId,
+        signatureApprovalId: sigApprovalId,
+        representationScanVerificationId: scanVerificationId,
+        finalInvoiceId: finalInvoice.id,
+        bundleManifestJson: { files: ['report.pdf'] },
+        bundleManifestSha256: sha256('bundle-manifest'),
+        portalUploadsFrozenAt: past,
+        issuedByUserId: adminId,
+        issuedAt: past,
+        requestKey: randomUUID(),
+      },
+    });
+    const archiveId = randomUUID();
+    await db.recordsArchive.create({
+      data: {
+        id: archiveId,
+        firmId,
+        clientId,
+        engagementId,
+        releaseId,
+        profileId: 'FSA_STATUTORY_ARCHIVE',
+        profileVersion: 1,
+        status: 'BUILT',
+        createdByUserId: adminId,
+        createdAt: past,
+      },
+    });
+    const manifestId = randomUUID();
+    const entry1Bytes = Buffer.from('%PDF-1.4 signed report');
+    const entry2Bytes = Buffer.from('{"manifest":"audit-trail"}');
+    const manifestDigest = sha256('manifest-v1-digest');
+    await db.recordsArchiveManifest.create({
+      data: {
+        id: manifestId,
+        ...scope,
+        archiveId,
+        manifestVersion: 1,
+        status: 'BUILT',
+        completenessStatus: 'COMPLETE',
+        digest: manifestDigest,
+        entryCount: 2,
+        builtByUserId: adminId,
+        builtAt: past,
+        requestKey: randomUUID(),
+      },
+    });
+    await db.recordsArchiveManifestEntry.createMany({
+      data: [
+        {
+          id: randomUUID(),
+          manifestId,
+          ordinal: 1,
+          entryKind: 'DELIVERABLE_REPORT',
+          relativeName: '05_Final_Archive/signed-report.pdf',
+          contentHash: sha256(entry1Bytes),
+          byteCount: entry1Bytes.byteLength,
+          payloadBytes: entry1Bytes,
+        },
+        {
+          id: randomUUID(),
+          manifestId,
+          ordinal: 2,
+          entryKind: 'CORRESPONDENCE_LOG',
+          relativeName: '05_Final_Archive/correspondence.json',
+          contentHash: sha256(entry2Bytes),
+          byteCount: entry2Bytes.byteLength,
+          payloadBytes: entry2Bytes,
+        },
+      ],
+    });
+    await db.recordsArchiveManifestReview.create({
+      data: {
+        id: randomUUID(),
+        ...scope,
+        archiveId,
+        manifestId,
+        manifestVersion: 1,
+        manifestDigest,
+        reviewedByUserId: reviewerId,
+        reviewedAt: past,
+        requestKey: randomUUID(),
+      },
+    });
+
+    const adminSession = await createStaffSession(adminId, now);
+    const revSession = await createStaffSession(reviewerId, now);
+
+    const req = async (
+      session: { sessionToken: string },
+      method: 'GET' | 'POST',
+      path: string,
+      body?: unknown,
+    ) => {
+      const xsrf = staffXsrfToken(session.sessionToken);
+      const headers: Record<string, string> = {
+        cookie: `${STAFF_SESSION_COOKIE}=${session.sessionToken}; ${STAFF_XSRF_COOKIE}=${xsrf}`,
+        origin,
+        'x-xsrf-token': xsrf,
+      };
+      if (body !== undefined) headers['content-type'] = 'application/json';
+      const response = await fetch(`${origin}${path}`, {
+        method,
+        headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+      const text = await response.text();
+      return { status: response.status, json: text ? JSON.parse(text) : null };
+    };
+
+    // 0. Non-admin denial across administration routes
+    const deniedSearch = await req(revSession, 'POST', '/api/ui/administration/directory/search', {
+      prefix: 'Al',
+      domain: '',
+      browse: false,
+      pageToken: null,
+    });
+    assert.equal(deniedSearch.status, 403);
+
+    // 1–5. Directory routes (search, binding, bind, create, invite)
+    const searchRes = await req(adminSession, 'POST', '/api/ui/administration/directory/search', {
+      prefix: 'Al',
+      domain: 'firm.test',
+      browse: false,
+      pageToken: null,
+    });
+    assert.equal(searchRes.status, 200);
+    assert.equal(searchRes.json.value.users.length, 1);
+    assert.equal(searchRes.json.value.users[0].objectId, boundStaffObjId);
+
+    const unboundCheck = await req(
+      adminSession,
+      'GET',
+      `/api/ui/administration/directory/binding?tenantId=${tenantId}&objectId=${newBindObjId}`,
+    );
+    assert.equal(unboundCheck.status, 200);
+    assert.equal(unboundCheck.json.bound, false);
+    assert.equal(unboundCheck.json.userId, null);
+
+    const bindRes = await req(adminSession, 'POST', '/api/ui/administration/directory/bind', {
+      objectId: newBindObjId,
+      guest: false,
+      reviewed: true,
+    });
+    assert.equal(bindRes.status, 200);
+    assert.match(bindRes.json.value, /^[0-9a-f-]{36}$/);
+
+    const boundCheck = await req(
+      adminSession,
+      'GET',
+      `/api/ui/administration/directory/binding?tenantId=${tenantId}&objectId=${newBindObjId}`,
+    );
+    assert.equal(boundCheck.status, 200);
+    assert.equal(boundCheck.json.bound, true);
+    assert.equal(boundCheck.json.userId, bindRes.json.value);
+    assert.equal(boundCheck.json.userKind, 'Staff');
+    assert.equal(boundCheck.json.localDisabled, false);
+
+    const createKey = `slice9-create-${randomUUID()}`;
+    const createBody = {
+      request: {
+        idempotencyKey: createKey,
+        displayName: 'New Auditor',
+        userPrincipalName: 'new.auditor@firm.test',
+        mailNickname: 'newauditor',
+        accountEnabled: true,
+        role: 'Staff',
+        scopeKind: 'CLIENT',
+        clientId,
+        engagementId: null,
+        reason: 'Onboard new engagement auditor',
+      },
+      reviewed: true,
+      reviewedPasswordHandling: true,
+    };
+    const createRes = await req(adminSession, 'POST', '/api/ui/administration/directory/create', createBody);
+    assert.equal(createRes.status, 200);
+    assert.equal(createRes.json.value.state, 'BLOCKED_EXTERNAL');
+    assert.equal(createRes.json.value.temporaryPassword, null);
+    const createOpId = createRes.json.value.operationId;
+
+    // Idempotent replay + conflict check
+    const createReplay = await req(adminSession, 'POST', '/api/ui/administration/directory/create', createBody);
+    assert.equal(createReplay.status, 200);
+    assert.equal(createReplay.json.value.operationId, createOpId);
+
+    const createConflict = await req(adminSession, 'POST', '/api/ui/administration/directory/create', {
+      ...createBody,
+      request: { ...createBody.request, userPrincipalName: 'other.auditor@firm.test' },
+    });
+    assert.equal(createConflict.status, 409);
+
+    const inviteRes = await req(adminSession, 'POST', '/api/ui/administration/directory/invite', {
+      request: {
+        idempotencyKey: `slice9-invite-${randomUUID()}`,
+        email: 'cfo@gulfenergy.test',
+        clientId,
+        engagementId,
+        reason: 'Invite client CFO to PBC portal',
+      },
+      reviewed: true,
+      reviewedPasswordHandling: false,
+    });
+    assert.equal(inviteRes.status, 200);
+    assert.equal(inviteRes.json.value.state, 'BLOCKED_EXTERNAL');
+    assert.equal(inviteRes.json.value.temporaryPassword, null);
+
+    // 6–10. Managed Groups routes (approve, members, preview, change, retire)
+    const approveGroupRes = await req(adminSession, 'POST', '/api/ui/administration/groups/approve', {
+      groupObjectId: groupObjId,
+      purpose: 'Audit Engagement Collaboration',
+      reason: 'Approve managed SharePoint collaboration group',
+      reviewed: true,
+    });
+    assert.equal(approveGroupRes.status, 200);
+    const managedGroupId = approveGroupRes.json.value.id;
+
+    const membersRes = await req(adminSession, 'POST', `/api/ui/administration/groups/${managedGroupId}/members`, {
+      pageToken: null,
+    });
+    assert.equal(membersRes.status, 200);
+    assert.deepEqual(membersRes.json.value.members, []);
+
+    const previewGroupRes = await req(adminSession, 'POST', `/api/ui/administration/groups/${managedGroupId}/preview`, {
+      userId: boundStaffId,
+    });
+    assert.equal(previewGroupRes.status, 200);
+    assert.equal(previewGroupRes.json.value.managedGroupId, managedGroupId);
+    assert.equal(previewGroupRes.json.value.userObjectId, boundStaffObjId);
+    assert.equal(previewGroupRes.json.value.existingMembership, false);
+
+    const changeGroupRes = await req(adminSession, 'POST', '/api/ui/administration/groups/change', {
+      request: {
+        idempotencyKey: `slice9-grp-${randomUUID()}`,
+        managedGroupId,
+        userId: boundStaffId,
+        add: true,
+        reason: 'Grant collaboration membership for fieldwork',
+        expectedExistingMembership: false,
+      },
+      reviewed: true,
+    });
+    assert.equal(changeGroupRes.status, 200);
+    assert.equal(changeGroupRes.json.value.state, 'BLOCKED_EXTERNAL');
+
+    const retireGroupRes = await req(adminSession, 'POST', `/api/ui/administration/groups/${managedGroupId}/retire`, {
+      reason: 'Retire allowlist entry after engagement completion',
+      reviewed: true,
+    });
+    assert.equal(retireGroupRes.status, 200);
+
+    // Retired group refuses further member reads
+    const membersAfterRetire = await req(adminSession, 'POST', `/api/ui/administration/groups/${managedGroupId}/members`, {
+      pageToken: null,
+    });
+    assert.equal(membersAfterRetire.status, 409);
+
+    // 11–17. M365 Client Sites, Operations Recovery, Mail Auth Evidence, Secondary Archive Resource
+    const siteReviewRes = await req(adminSession, 'GET', `/api/ui/administration/microsoft365/client-sites/${clientId}/review`);
+    assert.equal(siteReviewRes.status, 200);
+    assert.equal(siteReviewRes.json.clientId, clientId);
+    assert.equal(siteReviewRes.json.eligible, true);
+
+    const staffReviewRes = await req(adminSession, 'GET', `/api/ui/administration/microsoft365/client-sites/${clientId}/staff-review`);
+    assert.equal(staffReviewRes.status, 200);
+    assert.equal(staffReviewRes.json.clientId, clientId);
+    assert.equal(staffReviewRes.json.eligible, false); // site is NOT_PROVISIONED yet
+
+    // Stale reviewToken rejected
+    const staleSiteReq = await req(adminSession, 'POST', `/api/ui/administration/microsoft365/client-sites/${clientId}/request`, {
+      reviewToken: '0'.repeat(64),
+      reconcileOnly: false,
+      reason: 'Provision dedicated client site',
+      reviewed: true,
+    });
+    assert.equal(staleSiteReq.status, 409);
+
+    const siteReqRes = await req(adminSession, 'POST', `/api/ui/administration/microsoft365/client-sites/${clientId}/request`, {
+      reviewToken: siteReviewRes.json.reviewToken,
+      reconcileOnly: false,
+      reason: 'Provision dedicated client site',
+      reviewed: true,
+    });
+    assert.equal(siteReqRes.status, 200);
+    assert.equal(siteReqRes.json.value.clientId, clientId);
+    assert.equal(siteReqRes.json.value.state, 'BLOCKED_EXTERNAL');
+
+    const getOpRes = await req(adminSession, 'GET', `/api/ui/administration/microsoft365/operations/${createOpId}`);
+    assert.equal(getOpRes.status, 200);
+    assert.equal(getOpRes.json.operationId, createOpId);
+    assert.equal(getOpRes.json.kind, 'CREATE_TENANT_USER');
+
+    const resumeOpRes = await req(adminSession, 'POST', `/api/ui/administration/microsoft365/operations/${createOpId}/resume`, {
+      reviewed: true,
+    });
+    assert.equal(resumeOpRes.status, 200);
+    assert.equal(resumeOpRes.json.value.operationId, createOpId);
+    assert.equal(resumeOpRes.json.value.temporaryPassword, null);
+
+    const mailPayload = Buffer.from('{"policy":"LEGACY_APPLICATION_ACCESS_POLICY","sender":"noreply@firm.test"}');
+    const mailCms = Buffer.from('DETACHED-CMS-SIGNATURE-BYTES');
+    const enrollRes = await req(adminSession, 'POST', '/api/ui/administration/microsoft365/mail-authorization-evidence/enroll', {
+      canonicalPayloadBase64: mailPayload.toString('base64'),
+      detachedCmsBase64: mailCms.toString('base64'),
+      reviewed: true,
+    });
+    assert.equal(enrollRes.status, 200);
+    assert.match(enrollRes.json.value, /^[0-9a-f-]{36}$/);
+    const enrolledRow = await db.m365MailAuthorizationEvidence.findUnique({ where: { id: enrollRes.json.value } });
+    assert.ok(enrolledRow);
+    assert.equal(enrolledRow.attestationSha256, computeMailAttestationDigest(mailPayload, mailCms));
+
+    // Stale draft revision rejected on activate-archive
+    const staleActivate = await req(adminSession, 'POST', '/api/ui/administration/microsoft365/resources/activate-archive', {
+      draftId,
+      expectedRevision: '2',
+      connectionRevisionId: connRevId,
+      capabilityVerificationId: capVerifId,
+      tenantId,
+      siteId: 'contoso.sharepoint.com,site-1,web-1',
+      driveId: 'b!drive-archive-1',
+      rootFolderId: '01ARCHIVEFOLDERROOT',
+      displayUrl: 'https://contoso.sharepoint.com/sites/auditsphere-archive',
+      accessProfile: 'APP_MEDIATED',
+      reviewed: true,
+    });
+    assert.equal(staleActivate.status, 409);
+
+    const activateRes = await req(adminSession, 'POST', '/api/ui/administration/microsoft365/resources/activate-archive', {
+      draftId,
+      expectedRevision: '3',
+      connectionRevisionId: connRevId,
+      capabilityVerificationId: capVerifId,
+      tenantId,
+      siteId: 'contoso.sharepoint.com,site-1,web-1',
+      driveId: 'b!drive-archive-1',
+      rootFolderId: '01ARCHIVEFOLDERROOT',
+      displayUrl: 'https://contoso.sharepoint.com/sites/auditsphere-archive',
+      accessProfile: 'APP_MEDIATED',
+      reviewed: true,
+    });
+    assert.equal(activateRes.status, 200);
+    assert.equal(activateRes.json.value.draftId, draftId);
+
+    // 18–23. PBC Storage routes (backfill/plan, cleanup/plan, commands/state, preview, actions, receipts/:requestId)
+    const backfillPlan = await req(adminSession, 'GET', '/api/ui/administration/pbc-storage/backfill/plan');
+    assert.equal(backfillPlan.status, 200);
+    assert.equal(backfillPlan.json.candidateCount, 1);
+
+    const cleanupPlan = await req(adminSession, 'GET', '/api/ui/administration/pbc-storage/cleanup/plan');
+    assert.equal(cleanupPlan.status, 200);
+    assert.equal(cleanupPlan.json.candidateCount, 1);
+
+    const pbcState = await req(adminSession, 'GET', '/api/ui/administration/pbc-storage/commands/state');
+    assert.equal(pbcState.status, 200);
+    assert.equal(pbcState.json.cleanup.candidateCount, 1);
+
+    const cleanupReqId = randomUUID();
+    const cleanupPreview = await req(adminSession, 'POST', '/api/ui/administration/pbc-storage/commands/preview', {
+      requestId: cleanupReqId,
+      action: 'CLEANUP',
+      reason: 'Expire stale unfinalized PBC upload sessions',
+    });
+    assert.equal(cleanupPreview.status, 200);
+    assert.equal(cleanupPreview.json.value.candidateCount, 1);
+
+    const cleanupExec = await req(adminSession, 'POST', '/api/ui/administration/pbc-storage/commands/actions', {
+      requestId: cleanupReqId,
+      action: 'CLEANUP',
+      reason: 'Expire stale unfinalized PBC upload sessions',
+      reviewBasis: cleanupPreview.json.value.reviewBasis,
+      requestHash: cleanupPreview.json.value.requestHash,
+      reviewed: true,
+    });
+    assert.equal(cleanupExec.status, 200);
+    assert.equal(cleanupExec.json.value.status, 'COMPLETED');
+    assert.equal(cleanupExec.json.value.replayed, false);
+
+    // Idempotent replay returns exact same receipt
+    const cleanupReplay = await req(adminSession, 'POST', '/api/ui/administration/pbc-storage/commands/actions', {
+      requestId: cleanupReqId,
+      action: 'CLEANUP',
+      reason: 'Expire stale unfinalized PBC upload sessions',
+      reviewBasis: cleanupPreview.json.value.reviewBasis,
+      requestHash: cleanupPreview.json.value.requestHash,
+      reviewed: true,
+    });
+    assert.equal(cleanupReplay.status, 200);
+    assert.equal(cleanupReplay.json.value.replayed, true);
+    assert.equal(cleanupReplay.json.value.receiptId, cleanupExec.json.value.receiptId);
+
+    const cleanupReceipt = await req(
+      adminSession,
+      'GET',
+      `/api/ui/administration/pbc-storage/commands/receipts/${cleanupReqId}?requestHash=${cleanupPreview.json.value.requestHash}`,
+    );
+    assert.equal(cleanupReceipt.status, 200);
+    assert.equal(cleanupReceipt.json.status, 'COMPLETED');
+
+    // Confirm expired session actually transitioned to EXPIRED
+    const cleanupPlanAfter = await req(adminSession, 'GET', '/api/ui/administration/pbc-storage/cleanup/plan');
+    assert.equal(cleanupPlanAfter.status, 200);
+    assert.equal(cleanupPlanAfter.json.candidateCount, 0);
+
+    // 24–27. Records Archive Copy routes (targets, copies, evidence, verification-plan)
+    const deniedTarget = await req(revSession, 'POST', '/api/ui/records/archive-copy-targets', {
+      tenantId,
+      siteId: 'contoso.sharepoint.com,site-1,web-1',
+      driveId: 'b!drive-archive-1',
+      libraryRootItemId: '01ARCHIVEFOLDERROOT',
+      staffGroupId: groupObjId,
+      reviewed: true,
+    });
+    assert.equal(deniedTarget.status, 403);
+
+    const targetRes = await req(adminSession, 'POST', '/api/ui/records/archive-copy-targets', {
+      tenantId,
+      siteId: 'contoso.sharepoint.com,site-1,web-1',
+      driveId: 'b!drive-archive-1',
+      libraryRootItemId: '01ARCHIVEFOLDERROOT',
+      staffGroupId: groupObjId,
+      reviewed: true,
+    });
+    assert.equal(targetRes.status, 200);
+    assert.equal(targetRes.json.value.targetRevision, 1);
+
+    const copyRes = await req(revSession, 'POST', '/api/ui/records/archive-copies', {
+      archiveId,
+      targetRevisionId: targetRes.json.value.targetRevisionId,
+      reviewed: true,
+    });
+    assert.equal(copyRes.status, 200);
+    assert.equal(copyRes.json.value.operationStatus, 'BLOCKED_EXTERNAL');
+    assert.equal(copyRes.json.value.fileCount, 2);
+    const copyOpId = copyRes.json.value.operationId;
+
+    const evidenceRes = await req(revSession, 'GET', `/api/ui/records/archive-copies/${copyOpId}/evidence`);
+    assert.equal(evidenceRes.status, 200);
+    assert.equal(evidenceRes.json.operationId, copyOpId);
+    assert.equal(evidenceRes.json.operationStatus, 'BLOCKED_EXTERNAL');
+    assert.deepEqual(evidenceRes.json.fileReceipts, []);
+    assert.deepEqual(evidenceRes.json.permissionObservations, []);
+
+    const planRes = await req(revSession, 'GET', `/api/ui/records/archive-copies/${copyOpId}/verification-plan`);
+    assert.equal(planRes.status, 200);
+    assert.equal(planRes.json.schemaVersion, 1);
+    assert.equal(planRes.json.operationId, copyOpId);
+    assert.equal(planRes.json.manifestSha256, manifestDigest);
+    assert.equal(planRes.json.files.length, 2);
+    assert.equal(planRes.json.files[0].relativePath, '05_Final_Archive/signed-report.pdf');
+
+    // Verify GET /api/ui/records/archives/:id now surfaces secondarySharePointCopy
+    const archiveDetail = await req(revSession, 'GET', `/api/ui/records/archives/${archiveId}`);
+    assert.equal(archiveDetail.status, 200);
+    assert.equal(archiveDetail.json.secondarySharePointCopy?.operationId, copyOpId);
+    assert.equal(archiveDetail.json.secondarySharePointCopy?.state, 'BLOCKED_EXTERNAL');
+  } finally {
+    if (app) await app.close();
+    if (disconnect) await disconnect();
+    await container.stop();
+  }
+});

@@ -221,29 +221,29 @@ HTTP	api/ui/administration	GET	/api/ui/administration/access/invitations/{id}	mo
 HTTP	api/ui/administration	POST	/api/ui/administration/access/invitations/{id}/copied	modules/microsoft365/administration-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/access/preview	modules/microsoft365/administration-controller.ts	Review behavior	Partial - docs/evidence/C02/platform-2026-12-16.md and apps/api/tests/m365-tenant-connection.integration.ts
 HTTP	api/ui/administration	POST	/api/ui/administration/access/revoke	modules/microsoft365/administration-controller.ts	Review behavior	Partial - docs/evidence/C02/platform-2026-12-16.md and apps/api/tests/m365-tenant-connection.integration.ts
-HTTP	api/ui/administration	POST	/api/ui/administration/directory/bind		No literal handler found	Unverified
-HTTP	api/ui/administration	GET	/api/ui/administration/directory/binding		No literal handler found	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/directory/create		No literal handler found	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/directory/invite		No literal handler found	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/directory/search		No literal handler found	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/groups/{id}/members		No literal handler found	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/groups/{id}/preview		No literal handler found	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/groups/{id}/retire		No literal handler found	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/groups/approve		No literal handler found	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/groups/change		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/directory/bind	modules/microsoft365/admin-directory-groups-m365-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/directory/binding	modules/microsoft365/admin-directory-groups-m365-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/directory/create	modules/microsoft365/admin-directory-groups-m365-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/directory/invite	modules/microsoft365/admin-directory-groups-m365-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/directory/search	modules/microsoft365/admin-directory-groups-m365-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/groups/{id}/members	modules/microsoft365/admin-directory-groups-m365-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/groups/{id}/preview	modules/microsoft365/admin-directory-groups-m365-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/groups/{id}/retire	modules/microsoft365/admin-directory-groups-m365-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/groups/approve	modules/microsoft365/admin-directory-groups-m365-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/groups/change	modules/microsoft365/admin-directory-groups-m365-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365	modules/microsoft365/tenant-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/client-sites	modules/microsoft365/selected-resources-controller.ts	Review behavior	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/client-sites/{id}/request		No literal handler found	Unverified
-HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/client-sites/{id}/review		No literal handler found	Unverified
-HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/client-sites/{id}/staff-review		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/client-sites/{id}/request	modules/microsoft365/admin-directory-groups-m365-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/client-sites/{id}/review	modules/microsoft365/admin-directory-groups-m365-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/client-sites/{id}/staff-review	modules/microsoft365/admin-directory-groups-m365-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/connect	modules/microsoft365/tenant-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/mail-authorization-evidence/enroll		No literal handler found	Unverified
-HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/operations/{id}		No literal handler found	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/operations/{id}/resume		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/mail-authorization-evidence/enroll	modules/microsoft365/admin-directory-groups-m365-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/operations/{id}	modules/microsoft365/admin-directory-groups-m365-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/operations/{id}/resume	modules/microsoft365/admin-directory-groups-m365-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/prepare	modules/microsoft365/tenant-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/resources	modules/microsoft365/selected-resources-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/resources/activate	modules/microsoft365/selected-resources-controller.ts	Review behavior	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/resources/activate-archive		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/resources/activate-archive	modules/microsoft365/admin-directory-groups-m365-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/resources/save	modules/microsoft365/selected-resources-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/resources/verify	modules/microsoft365/selected-resources-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/setup/commands	modules/microsoft365/tenant-ui-controller.ts	Review behavior	Unverified
@@ -259,12 +259,12 @@ HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/workspaces/en
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/workspaces/engagements/provision	modules/microsoft365/selected-resources-controller.ts	Review apps/api/tests/m365-workspace-provisioning-ui.integration.ts	Partial: synthetic provider only - docs/evidence/C03/workspace-targets-2026-12-16.md
 HTTP	api/ui/administration	GET	/api/ui/administration/oversight-access	modules/microsoft365/administration-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/overview	modules/microsoft365/administration-controller.ts	Review behavior	Partial - docs/evidence/C02/platform-2026-12-16.md and apps/api/tests/m365-tenant-connection.integration.ts
-HTTP	api/ui/administration	GET	/api/ui/administration/pbc-storage/backfill/plan		No literal handler found	Unverified
-HTTP	api/ui/administration	GET	/api/ui/administration/pbc-storage/cleanup/plan		No literal handler found	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/pbc-storage/commands/actions		No literal handler found	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/pbc-storage/commands/preview		No literal handler found	Unverified
-HTTP	api/ui/administration	GET	/api/ui/administration/pbc-storage/commands/receipts/{requestId}		No literal handler found	Unverified
-HTTP	api/ui/administration	GET	/api/ui/administration/pbc-storage/commands/state		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/pbc-storage/backfill/plan	modules/microsoft365/admin-directory-groups-m365-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/pbc-storage/cleanup/plan	modules/microsoft365/admin-directory-groups-m365-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/pbc-storage/commands/actions	modules/microsoft365/admin-directory-groups-m365-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/pbc-storage/commands/preview	modules/microsoft365/admin-directory-groups-m365-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/pbc-storage/commands/receipts/{requestId}	modules/microsoft365/admin-directory-groups-m365-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/pbc-storage/commands/state	modules/microsoft365/admin-directory-groups-m365-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/project-progress	modules/microsoft365/administration-controller.ts	Review apps/api/tests/m365-tenant-connection.integration.ts	Partial: protected JS ledger cards, not accounting-module or audit-phase parity - docs/evidence/C02/project-progress-publication.md
 HTTP	api/ui/administration	GET	/api/ui/administration/role-catalogue	modules/microsoft365/administration-controller.ts	Review behavior	Partial - docs/evidence/C02/platform-2026-12-16.md and apps/api/tests/m365-tenant-connection.integration.ts
 HTTP	api/ui/administration	GET	/api/ui/administration/runtime	modules/microsoft365/administration-controller.ts	Review behavior	Partial - docs/evidence/C02/platform-2026-12-16.md and apps/api/tests/m365-tenant-connection.integration.ts
@@ -817,10 +817,10 @@ HTTP	api/ui/proposals	POST	/api/ui/proposals/{id}/sent	modules/commercial/worksp
 HTTP	api/ui/quotations	POST	/api/ui/quotations/{id}/approve	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/quotations	POST	/api/ui/quotations/{id}/submit	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/quotations	POST	/api/ui/quotations/approvals/{id}/revoke	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/records	POST	/api/ui/records/archive-copies		No literal handler found	Unverified
-HTTP	api/ui/records	GET	/api/ui/records/archive-copies/{operationId}/evidence		No literal handler found	Unverified
-HTTP	api/ui/records	GET	/api/ui/records/archive-copies/{operationId}/verification-plan		No literal handler found	Unverified
-HTTP	api/ui/records	POST	/api/ui/records/archive-copy-targets		No literal handler found	Unverified
+HTTP	api/ui/records	POST	/api/ui/records/archive-copies	modules/reporting/records-archive-copies-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/records	GET	/api/ui/records/archive-copies/{operationId}/evidence	modules/reporting/records-archive-copies-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/records	GET	/api/ui/records/archive-copies/{operationId}/verification-plan	modules/reporting/records-archive-copies-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/records	POST	/api/ui/records/archive-copy-targets	modules/reporting/records-archive-copies-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/records	POST	/api/ui/records/archives	modules/reporting/records-archive-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/records	GET	/api/ui/records/archives/{id}	modules/reporting/records-archive-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/records	POST	/api/ui/records/archives/{id}/build	modules/reporting/records-archive-ui-controller.ts	Review behavior	Unverified

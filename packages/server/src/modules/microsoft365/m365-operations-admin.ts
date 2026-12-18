@@ -1,0 +1,495 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { db } from '../../platform/db.js';
+import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { UiError } from '../../platform/ui-errors.js';
+import {
+  addEvent,
+  currentAdministrator,
+  fingerprint,
+  parseRevision,
+  tenantOptions,
+  type TenantActor,
+} from './tenant-administration.js';
+
+const NIL = '00000000-0000-0000-0000-000000000000';
+const guid = z.string().trim().pipe(z.guid()).transform((v) => v.toLowerCase()).refine((v) => v !== NIL, 'Non-nil UUID required.');
+const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/i).transform((v) => v.toLowerCase());
+const trimmed = (min: number, max: number) => z.string().trim().min(min).max(max).refine((v) => !/[\u0000-\u001f\u007f]/.test(v), 'Control characters are not allowed.');
+
+const clientSiteRequestSchema = z.strictObject({
+  reviewToken: sha256Hex,
+  reconcileOnly: z.boolean(),
+  reason: trimmed(1, 1000),
+  reviewed: z.literal(true),
+});
+
+const resumeOperationSchema = z.strictObject({
+  reviewed: z.literal(true),
+});
+
+const enrollMailEvidenceSchema = z.strictObject({
+  canonicalPayloadBase64: z.string().min(1).max(1_500_000),
+  detachedCmsBase64: z.string().min(1).max(100_000),
+  reviewed: z.literal(true),
+});
+
+const activateArchiveResourceSchema = z.strictObject({
+  draftId: guid,
+  expectedRevision: z.string().min(1).max(32),
+  connectionRevisionId: guid,
+  capabilityVerificationId: guid,
+  tenantId: guid,
+  siteId: trimmed(1, 500),
+  driveId: trimmed(1, 500),
+  rootFolderId: trimmed(1, 500),
+  displayUrl: trimmed(1, 2048),
+  accessProfile: trimmed(1, 32),
+  reviewed: z.literal(true),
+});
+
+async function requireAdmin(actor: TenantActor) {
+  if (!(await currentAdministrator(actor))) {
+    throw new UiError(403, 'scope.denied', 'Current firm-wide Administrator access is required.');
+  }
+}
+
+function sha256Bytes(bytes: Uint8Array): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+function decodeStrictBase64(value: string, label: string): Uint8Array {
+  const cleaned = value.trim();
+  if (!cleaned || cleaned.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleaned)) {
+    throw new UiError(400, 'request.invalid', `Invalid base64 encoding for ${label}.`);
+  }
+  const bytes = Uint8Array.from(Buffer.from(cleaned, 'base64'));
+  if (Buffer.from(bytes).toString('base64') !== cleaned) {
+    throw new UiError(400, 'request.invalid', `Non-canonical base64 encoding for ${label}.`);
+  }
+  return bytes;
+}
+
+/**
+ * Mirrors `MailAuthorizationRuntimeGate.ComputeAttestationDigest` and `apps/ui/src/app/features/admin/tenant.ts`:
+ * big-endian Int32 lengths frame each byte segment.
+ */
+export function computeMailAttestationDigest(payload: Uint8Array, cms: Uint8Array): string {
+  const envelope = Buffer.alloc(8 + payload.byteLength + cms.byteLength);
+  envelope.writeInt32BE(payload.byteLength, 0);
+  Buffer.from(payload).copy(envelope, 4);
+  const cmsOffset = 4 + payload.byteLength;
+  envelope.writeInt32BE(cms.byteLength, cmsOffset);
+  Buffer.from(cms).copy(envelope, cmsOffset + 4);
+  return sha256Bytes(envelope);
+}
+
+/**
+ * Operator review for dedicated client SharePoint site provisioning or staff-only reconciliation
+ * (`GET /api/ui/administration/microsoft365/client-sites/:id/review` and `.../staff-review`).
+ * Matches `clientSiteOperatorReview` in `apps/ui/src/app/features/admin/workspace-contracts.ts`.
+ */
+export async function reviewClientSiteIntent(actor: StaffSessionActor, clientIdRaw: string, reconcileOnly: boolean) {
+  await requireAdmin(actor);
+  const parsedId = guid.safeParse(clientIdRaw);
+  if (!parsedId.success) throw new UiError(400, 'request.invalid', 'Valid client ID is required.');
+  const clientId = parsedId.data;
+
+  const client = await db.client.findFirst({
+    where: { firmId: actor.firmId, id: clientId },
+    select: { id: true, name: true, createdAt: true },
+  });
+  if (!client) throw new UiError(404, 'client.not-found', 'The current client-site intent is unavailable in the authenticated firm scope.');
+
+  const [workspace, connection, memberships, latestOp] = await Promise.all([
+    db.clientWorkspace.findFirst({
+      where: { firmId: actor.firmId, clientId, purpose: 'PRIMARY' },
+      select: { id: true, state: true, siteId: true, driveId: true, remoteItemId: true, createdAt: true },
+    }),
+    db.m365ConnectionRevision.findFirst({
+      where: { firmId: actor.firmId },
+      orderBy: { revision: 'desc' },
+      select: { tenantId: true },
+    }),
+    db.membership.findMany({
+      where: { firmId: actor.firmId, clientId, role: { in: ['PREPARER', 'REVIEWER', 'APPROVER'] } },
+      select: { user: { select: { id: true, entraObjectId: true, active: true } } },
+    }),
+    db.m365ExternalOperation.findFirst({
+      where: {
+        firmId: actor.firmId,
+        clientId,
+        kind: { in: ['PROVISION_CLIENT_SITE', 'RECONCILE_CLIENT_SITE_STAFF'] },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    }),
+  ]);
+
+  const tenantId = tenantOptions().tenantId || connection?.tenantId?.toLowerCase() || 'UNCONFIGURED';
+  const staffObjectIds = Array.from(
+    new Set(
+      memberships
+        .filter((m) => m.user.active && m.user.entraObjectId)
+        .map((m) => m.user.entraObjectId!.toLowerCase()),
+    ),
+  ).sort().slice(0, 500);
+
+  const staffAuthorizationDigest = fingerprint('client-site-staff', actor.firmId, clientId, ...staffObjectIds);
+  const dedicatedEnabled = process.env.M365_CLIENT_SITES_ENABLED === 'true';
+  const state = workspace?.state ?? 'NOT_PROVISIONED';
+  const membershipState = staffObjectIds.length > 0 ? 'PENDING_RECONCILIATION' : 'NOT_APPLICABLE';
+  const eligible = dedicatedEnabled && (!reconcileOnly || state === 'READY');
+  const requiredAction = !dedicatedEnabled
+    ? 'Dedicated client SharePoint sites are disabled (D-P59); clients remain on the selected working site.'
+    : reconcileOnly && state !== 'READY'
+      ? 'Provision and verify the dedicated client site before reconciling staff membership.'
+      : reconcileOnly
+        ? 'Review staff membership digest and queue staff-only reconciliation for the isolated client-sites worker.'
+        : 'Review dedicated client site parameters and queue provisioning for the isolated client-sites worker.';
+
+  const reviewToken = fingerprint(
+    'client-site-review',
+    actor.firmId,
+    clientId,
+    tenantId,
+    reconcileOnly ? 'STAFF' : 'SITE',
+    state,
+    staffAuthorizationDigest,
+    latestOp?.id ?? '',
+    latestOp?.state ?? '',
+  );
+
+  return {
+    clientId,
+    tenantId,
+    createdAt: client.createdAt.toISOString(),
+    rolloutBoundary: null,
+    url: null,
+    ownershipMarker: workspace ? `auditsphere:${actor.firmId}:${clientId}` : null,
+    reviewToken,
+    staffAuthorizationDigest,
+    staffObjectIds,
+    eligible,
+    requiredAction,
+    state,
+    membershipState,
+    operationId: latestOp?.id ?? null,
+    operationState: latestOp?.state ?? null,
+    receiptState: latestOp ? 'RECORDED' : 'NONE',
+    publishedReceipt: null,
+  };
+}
+
+/**
+ * Queue a reviewed dedicated client-site or staff-reconciliation intent
+ * (`POST /api/ui/administration/microsoft365/client-sites/:id/request`).
+ * Matches `clientSiteIntentReceipt` in `apps/ui/src/app/features/admin/workspace-contracts.ts`.
+ */
+export async function requestClientSiteIntent(actor: StaffSessionActor, clientIdRaw: string, body: unknown) {
+  await requireAdmin(actor);
+  const parsedBody = clientSiteRequestSchema.safeParse(body);
+  if (!parsedBody.success) {
+    throw new UiError(400, 'request.invalid', 'Provide a valid reviewToken, reconcileOnly flag, reason, and review confirmation.');
+  }
+  const { reviewToken, reconcileOnly, reason } = parsedBody.data;
+  const current = await reviewClientSiteIntent(actor, clientIdRaw, reconcileOnly);
+
+  if (current.reviewToken !== reviewToken) {
+    throw new UiError(409, 'revision.stale', 'Client-site review state changed since preview. Refresh and review again.');
+  }
+  if (!current.eligible) {
+    throw new UiError(409, 'client-site.ineligible', current.requiredAction);
+  }
+  const tenantId = current.tenantId !== 'UNCONFIGURED' ? current.tenantId : NIL;
+  if (tenantId === NIL) {
+    throw new UiError(409, 'external.unconfigured', 'BLOCKED_EXTERNAL: Configure the Microsoft 365 tenant before requesting client-site operations.');
+  }
+
+  return db.$transaction(async (tx) => {
+    const now = new Date();
+    const operationId = randomUUID();
+    const correlationId = randomUUID();
+    const kind = reconcileOnly ? 'RECONCILE_CLIENT_SITE_STAFF' : 'PROVISION_CLIENT_SITE';
+    const state = 'BLOCKED_EXTERNAL';
+    const message = 'BLOCKED_EXTERNAL: Isolated client-sites worker certificate is not configured in this environment.';
+
+    await tx.m365ExternalOperation.create({
+      data: {
+        id: operationId,
+        firmId: actor.firmId,
+        kind,
+        state,
+        tenantId,
+        target: current.url ?? `client:${current.clientId}`,
+        objectId: null,
+        role: null,
+        scopeKind: 'CLIENT',
+        clientId: current.clientId,
+        engagementId: null,
+        managedGroupId: null,
+        reason,
+        requestedByUserId: actor.userId,
+        idempotencyKey: null,
+        correlationId,
+        reconciliation: message,
+        boundUserId: null,
+        roleGrantId: null,
+        createdAt: now,
+      },
+    });
+
+    await addEvent(tx, actor, kind, now, {
+      oldState: current.state,
+      newState: state,
+      reason,
+      result: state,
+      targetTenantId: tenantId,
+      providerCorrelationId: correlationId,
+    });
+
+    return {
+      clientId: current.clientId,
+      state,
+      operationId,
+    };
+  });
+}
+
+/**
+ * Inspect a persisted Microsoft external operation (`GET /api/ui/administration/microsoft365/operations/:id`).
+ * Matches `operationReview` in `apps/ui/src/app/features/admin/operations-contracts.ts`.
+ */
+export async function getExternalOperation(actor: StaffSessionActor, operationIdRaw: string) {
+  await requireAdmin(actor);
+  const parsedId = guid.safeParse(operationIdRaw);
+  if (!parsedId.success) throw new UiError(400, 'request.invalid', 'Valid operation ID is required.');
+
+  const op = await db.m365ExternalOperation.findFirst({
+    where: { firmId: actor.firmId, id: parsedId.data },
+  });
+  if (!op) throw new UiError(404, 'operation.not-found', 'Microsoft operation was not found in this firm.');
+
+  return {
+    operationId: op.id,
+    kind: op.kind,
+    state: op.state,
+    tenantId: op.tenantId.toLowerCase(),
+    target: op.target,
+    objectId: op.objectId?.toLowerCase() ?? null,
+    role: op.role,
+    scopeKind: op.scopeKind,
+    clientId: op.clientId,
+    engagementId: op.engagementId,
+    managedGroupId: op.managedGroupId,
+    reason: op.reason,
+    requestedByUserId: op.requestedByUserId,
+    correlationId: op.correlationId,
+    reconciliation: op.reconciliation,
+  };
+}
+
+/**
+ * Reconcile/resume a persisted Microsoft external operation (`POST /api/ui/administration/microsoft365/operations/:id/resume`).
+ * Never blindly repeats creation/invitation and never returns `temporaryPassword` (always `null`).
+ * Matches `externalOperationResult` in `apps/ui/src/app/features/admin/operations-contracts.ts`.
+ */
+export async function resumeExternalOperation(actor: StaffSessionActor, operationIdRaw: string, body: unknown) {
+  await requireAdmin(actor);
+  const parsedId = guid.safeParse(operationIdRaw);
+  const parsedBody = resumeOperationSchema.safeParse(body);
+  if (!parsedId.success || !parsedBody.success) {
+    throw new UiError(400, 'request.invalid', 'Review the persisted operation before reconciling.');
+  }
+
+  return db.$transaction(async (tx) => {
+    const op = await tx.m365ExternalOperation.findFirst({
+      where: { firmId: actor.firmId, id: parsedId.data },
+    });
+    if (!op) throw new UiError(404, 'operation.not-found', 'Microsoft operation was not found in this firm.');
+
+    const now = new Date();
+    const message = op.state === 'BLOCKED_EXTERNAL'
+      ? 'BLOCKED_EXTERNAL: Reconciliation cannot observe Microsoft state without configured Graph credentials. No repeat dispatch was sent.'
+      : `Observed persisted operation ${op.id} in state ${op.state}. No blind repeat dispatch was sent.`;
+
+    await addEvent(tx, actor, 'EXTERNAL_OPERATION_RECONCILE_REVIEWED', now, {
+      oldState: op.state,
+      newState: op.state,
+      reason: `Administrator reviewed reconciliation for ${op.kind} (${op.id}).`,
+      result: op.state,
+      targetTenantId: op.tenantId,
+      targetObjectId: op.objectId,
+      providerCorrelationId: op.correlationId,
+    });
+
+    return {
+      operationId: op.id,
+      state: op.state,
+      message,
+      boundUserId: op.boundUserId,
+      roleGrantId: op.roleGrantId,
+      temporaryPassword: null,
+      correlationId: op.correlationId,
+    };
+  });
+}
+
+/**
+ * Enroll signed mail authorization evidence (`POST /api/ui/administration/microsoft365/mail-authorization-evidence/enroll`).
+ * Returns a single UUID `receiptId` wrapped in `{ value }` (matching `decode(guid, result.value)` in `tenant.ts:225`).
+ */
+export async function enrollMailAuthorizationEvidence(actor: StaffSessionActor, body: unknown): Promise<string> {
+  await requireAdmin(actor);
+  const parsed = enrollMailEvidenceSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new UiError(400, 'request.invalid', 'Provide valid base64 canonical payload, detached CMS signature, and review confirmation.');
+  }
+
+  const payloadBytes = decodeStrictBase64(parsed.data.canonicalPayloadBase64, 'canonicalPayloadBase64');
+  const cmsBytes = decodeStrictBase64(parsed.data.detachedCmsBase64, 'detachedCmsBase64');
+  if (payloadBytes.byteLength < 1 || payloadBytes.byteLength > 1_048_576) {
+    throw new UiError(400, 'request.invalid', 'Canonical payload must be between 1 and 1,048,576 bytes.');
+  }
+  if (cmsBytes.byteLength < 1 || cmsBytes.byteLength > 65_536) {
+    throw new UiError(400, 'request.invalid', 'Detached CMS signature must be between 1 and 65,536 bytes.');
+  }
+
+  const payloadSha256 = sha256Bytes(payloadBytes);
+  const detachedCmsSha256 = sha256Bytes(cmsBytes);
+  const attestationSha256 = computeMailAttestationDigest(payloadBytes, cmsBytes);
+
+  return db.$transaction(async (tx) => {
+    const now = new Date();
+    const id = randomUUID();
+    await tx.m365MailAuthorizationEvidence.create({
+      data: {
+        id,
+        firmId: actor.firmId,
+        payloadSha256,
+        detachedCmsSha256,
+        attestationSha256,
+        payloadByteCount: payloadBytes.byteLength,
+        cmsByteCount: cmsBytes.byteLength,
+        status: 'ENROLLED_PENDING_EXTERNAL_VERIFICATION',
+        enrolledByUserId: actor.userId,
+        enrolledAt: now,
+      },
+    });
+
+    await addEvent(tx, actor, 'MAIL_AUTHORIZATION_EVIDENCE_ENROLLED', now, {
+      oldState: 'NOT_ENROLLED',
+      newState: 'ENROLLED_PENDING_EXTERNAL_VERIFICATION',
+      reason: `Enrolled signed mail authorization evidence (${payloadBytes.byteLength}B payload, ${cmsBytes.byteLength}B CMS, attestation ${attestationSha256.slice(0, 16)}).`,
+      result: 'ENROLLED',
+      targetTenantId: tenantOptions().tenantId || null,
+    });
+
+    return id;
+  });
+}
+
+/**
+ * Activate a verified secondary SharePoint archive resource
+ * (`POST /api/ui/administration/microsoft365/resources/activate-archive`).
+ */
+export async function activateSecondaryArchiveResource(actor: StaffSessionActor, body: unknown) {
+  await requireAdmin(actor);
+  const parsed = activateArchiveResourceSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new UiError(400, 'request.invalid', 'Provide all exact verified secondary archive resource fields and review confirmation.');
+  }
+  const input = parsed.data;
+  const expectedRevision = parseRevision(input.expectedRevision);
+  if (expectedRevision === null) {
+    throw new UiError(400, 'request.invalid', 'Provide a valid positive expectedRevision.');
+  }
+
+  return db.$transaction(async (tx) => {
+    const draft = await tx.m365SetupDraft.findFirst({
+      where: { firmId: actor.firmId, id: input.draftId },
+      select: {
+        id: true,
+        revision: true,
+        expectedTenantId: true,
+        connectionRevisionId: true,
+        siteId: true,
+        driveId: true,
+        rootFolderId: true,
+        siteUrl: true,
+        accessProfile: true,
+      },
+    });
+    if (!draft) throw new UiError(404, 'draft.not-found', 'The selected setup draft was not found in this firm.');
+    if (draft.revision !== expectedRevision) {
+      throw new UiError(409, 'revision.stale', 'The setup draft revision changed. Refresh and review again.');
+    }
+    if (
+      draft.connectionRevisionId !== input.connectionRevisionId ||
+      draft.expectedTenantId?.toLowerCase() !== input.tenantId ||
+      draft.siteId !== input.siteId ||
+      draft.driveId !== input.driveId ||
+      draft.rootFolderId !== input.rootFolderId ||
+      draft.siteUrl !== input.displayUrl ||
+      draft.accessProfile !== input.accessProfile
+    ) {
+      throw new UiError(409, 'revision.stale', 'Submitted archive resource parameters do not match the current verified draft.');
+    }
+
+    const verification = await tx.m365TenantCapabilityVerification.findFirst({
+      where: {
+        firmId: actor.firmId,
+        id: input.capabilityVerificationId,
+        connectionRevisionId: input.connectionRevisionId,
+        state: 'VERIFIED',
+      },
+      select: { id: true, diagnosticCode: true },
+    });
+    if (!verification) {
+      throw new UiError(409, 'verification.required', 'A current verified selected-resource capability check is required before activating the secondary archive resource.');
+    }
+
+    const now = new Date();
+    const id = randomUUID();
+    await tx.m365SecondaryArchiveResource.create({
+      data: {
+        id,
+        firmId: actor.firmId,
+        draftId: draft.id,
+        draftRevision: draft.revision,
+        connectionRevisionId: input.connectionRevisionId,
+        capabilityVerificationId: verification.id,
+        tenantId: input.tenantId,
+        siteId: input.siteId,
+        driveId: input.driveId,
+        rootFolderId: input.rootFolderId,
+        displayUrl: input.displayUrl,
+        accessProfile: input.accessProfile,
+        activatedByUserId: actor.userId,
+        activatedAt: now,
+      },
+    });
+
+    await addEvent(tx, actor, 'SECONDARY_ARCHIVE_RESOURCE_ACTIVATED', now, {
+      oldState: 'VERIFIED_DRAFT',
+      newState: 'ARCHIVE_RESOURCE_ACTIVE',
+      reason: `Activated secondary SharePoint archive resource ${input.displayUrl} (draft revision ${draft.revision.toString()}).`,
+      result: 'ACTIVATED',
+      targetTenantId: input.tenantId,
+    });
+
+    return {
+      id,
+      draftId: draft.id,
+      draftRevision: draft.revision.toString(),
+      connectionRevisionId: input.connectionRevisionId,
+      capabilityVerificationId: verification.id,
+      tenantId: input.tenantId,
+      siteId: input.siteId,
+      driveId: input.driveId,
+      rootFolderId: input.rootFolderId,
+      displayUrl: input.displayUrl,
+      accessProfile: input.accessProfile,
+      activatedAt: now.toISOString(),
+    };
+  });
+}

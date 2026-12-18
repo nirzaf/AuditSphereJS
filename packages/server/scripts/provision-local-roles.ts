@@ -441,6 +441,8 @@ try {
   await client.query('GRANT SELECT ON "AuditProcedureTailoring", "AuditProcedureEvidence", "AuditSelectionSubsequentMatch", "FieldworkScheduleSourceReceipt", "FieldworkScheduleIntake", "FieldworkScheduleIntakeRow", "FieldworkScheduleIntakeReview" TO auditsphere_report');
   await client.query('GRANT SELECT, INSERT ON "ClientOpeningBridgeReview", "ClientPeriodRestatement", "ClientPeriodRestatementApproval", "PeriodMaintenanceCommandReceipt", "OperationalOpeningSuccessor", "OperationalOpeningSuccessorApproval" TO auditsphere_api');
   await client.query('GRANT SELECT ON "ClientOpeningBridgeReview", "ClientPeriodRestatement", "ClientPeriodRestatementApproval", "PeriodMaintenanceCommandReceipt", "OperationalOpeningSuccessor", "OperationalOpeningSuccessorApproval" TO auditsphere_report');
+  await client.query('GRANT SELECT, INSERT ON "M365ManagedGroup", "M365ManagedGroupRetirement", "M365ExternalOperation", "M365MailAuthorizationEvidence", "M365SecondaryArchiveResource", "PbcStorageCommandReceipt", "RecordsArchiveCopyTarget", "RecordsArchiveCopyOperation" TO auditsphere_api');
+  await client.query('GRANT SELECT ON "M365ManagedGroup", "M365ManagedGroupRetirement", "M365ExternalOperation", "M365MailAuthorizationEvidence", "M365SecondaryArchiveResource", "PbcStorageCommandReceipt", "RecordsArchiveCopyTarget", "RecordsArchiveCopyOperation" TO auditsphere_report');
   let environment = readFileSync('.env', 'utf8');
   for (const [key, value] of Object.entries(settings)) {
     const pattern = new RegExp(`^${key}=.*$`, 'm');

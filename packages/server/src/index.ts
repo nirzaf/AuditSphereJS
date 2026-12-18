@@ -412,3 +412,40 @@ export {
   getOperationalOpeningSuccessorView,
   previewOperationalOpeningSuccessor,
 } from './modules/fieldwork/operational-opening-successors.js';
+export { AdminDirectoryGroupsM365UiController } from './modules/microsoft365/admin-directory-groups-m365-ui-controller.js';
+export {
+  approveManagedGroup,
+  bindDirectoryIdentity,
+  changeManagedGroupMembership,
+  createDirectoryUser,
+  getDirectoryBinding,
+  inviteDirectoryGuest,
+  listManagedGroupMembers,
+  previewManagedGroupChange,
+  retireManagedGroup,
+  searchDirectory,
+} from './modules/microsoft365/directory-groups-admin.js';
+export {
+  activateSecondaryArchiveResource,
+  computeMailAttestationDigest,
+  enrollMailAuthorizationEvidence,
+  getExternalOperation,
+  requestClientSiteIntent,
+  resumeExternalOperation,
+  reviewClientSiteIntent,
+} from './modules/microsoft365/m365-operations-admin.js';
+export {
+  executePbcStorageCommand,
+  getPbcStorageBackfillPlan,
+  getPbcStorageCleanupPlan,
+  getPbcStorageCommandReceipt,
+  getPbcStorageCommandState,
+  previewPbcStorageCommand,
+} from './modules/microsoft365/pbc-storage-admin.js';
+export { RecordsArchiveCopiesUiController } from './modules/reporting/records-archive-copies-ui-controller.js';
+export {
+  createArchiveCopyOperation,
+  createArchiveCopyTarget,
+  getArchiveCopyEvidence,
+  getArchiveCopyVerificationPlan,
+} from './modules/reporting/records-archive-copies.js';

@@ -36,6 +36,12 @@ model Firm {
   commercialApprovalRules CommercialApprovalRule[]
   signatureSpecimens            SignatureSpecimen[]
   firmSealSpecimens             FirmSealSpecimen[]
+  m365ManagedGroups             M365ManagedGroup[]
+  m365ExternalOperations        M365ExternalOperation[]
+  m365MailAuthEvidences         M365MailAuthorizationEvidence[]
+  m365SecondaryArchiveResources M365SecondaryArchiveResource[]
+  pbcStorageCommandReceipts     PbcStorageCommandReceipt[]
+  recordsArchiveCopyTargets     RecordsArchiveCopyTarget[]
 }
 
 /// Client belongs to exactly one firm. Ids are only unique inside their firm so child
@@ -10248,6 +10254,7 @@ model RecordsArchive {
   release         AuditDeliverableRelease @relation(fields: [firmId, clientId, engagementId, releaseId], references: [firmId, clientId, engagementId, id], onDelete: Restrict)
   manifests       RecordsArchiveManifest[]
   reviews         RecordsArchiveManifestReview[]
+  copyOperations  RecordsArchiveCopyOperation[]
 
   @@unique([firmId, engagementId, profileId, profileVersion])
   @@unique([firmId, clientId, engagementId, id])
@@ -11001,4 +11008,176 @@ model OperationalOpeningSuccessorApproval {
 
   @@unique([firmId, clientId, openingId], map: "op_open_succ_app_once_key")
   @@unique([firmId, clientId, approvedByUserId, requestId], map: "op_open_succ_app_req_key")
+}
+
+/// Allowlisted Microsoft 365 managed group for collaboration membership governance.
+model M365ManagedGroup {
+  id               String   @id @db.Uuid
+  firmId           String   @db.Uuid
+  tenantId         String   @db.Uuid
+  groupObjectId    String   @db.Uuid
+  displayName      String   @db.VarChar(200)
+  purpose          String   @db.VarChar(300)
+  reason           String   @db.VarChar(1000)
+  approvedByUserId String   @db.Uuid
+  approvedAt       DateTime @default(now()) @db.Timestamptz(6)
+  firm             Firm     @relation(fields: [firmId], references: [id], onDelete: Restrict, map: "m365_mg_firm_fk")
+  retirement       M365ManagedGroupRetirement?
+
+  @@unique([firmId, id], map: "m365_mg_scope_key")
+  @@unique([firmId, groupObjectId], map: "m365_mg_obj_key")
+}
+
+/// Append-only retirement of a managed group allowlist entry (preserves Microsoft memberships).
+model M365ManagedGroupRetirement {
+  id              String   @id @db.Uuid
+  firmId          String   @db.Uuid
+  managedGroupId  String   @db.Uuid
+  reason          String   @db.VarChar(1000)
+  retiredByUserId String   @db.Uuid
+  retiredAt       DateTime @default(now()) @db.Timestamptz(6)
+  group           M365ManagedGroup @relation(fields: [firmId, managedGroupId], references: [firmId, id], onDelete: Restrict, map: "m365_mgr_group_fk")
+
+  @@unique([firmId, managedGroupId], map: "m365_mgr_once_key")
+}
+
+/// Append-only tracked external Microsoft 365 operation (directory, managed group, client site).
+model M365ExternalOperation {
+  id                String   @id @db.Uuid
+  firmId            String   @db.Uuid
+  kind              String   @db.VarChar(64)
+  state             String   @db.VarChar(32)
+  tenantId          String   @db.Uuid
+  target            String   @db.VarChar(320)
+  objectId          String?  @db.Uuid
+  role              String?  @db.VarChar(64)
+  scopeKind         String?  @db.VarChar(32)
+  clientId          String?  @db.Uuid
+  engagementId      String?  @db.Uuid
+  managedGroupId    String?  @db.Uuid
+  reason            String   @db.VarChar(1000)
+  requestedByUserId String   @db.Uuid
+  idempotencyKey    String?  @db.VarChar(128)
+  correlationId     String?  @db.VarChar(128)
+  reconciliation    String?  @db.VarChar(1000)
+  boundUserId       String?  @db.Uuid
+  roleGrantId       String?  @db.Uuid
+  createdAt         DateTime @default(now()) @db.Timestamptz(6)
+  firm              Firm     @relation(fields: [firmId], references: [id], onDelete: Restrict, map: "m365_ext_op_firm_fk")
+
+  @@unique([firmId, idempotencyKey], map: "m365_ext_op_idem_key")
+  @@index([firmId, createdAt], map: "m365_ext_op_firm_idx")
+}
+
+/// Append-only enrolled mail authorization evidence hashes and bounds.
+model M365MailAuthorizationEvidence {
+  id                String   @id @db.Uuid
+  firmId            String   @db.Uuid
+  payloadSha256     String   @db.Char(64)
+  detachedCmsSha256 String   @db.Char(64)
+  attestationSha256 String   @db.Char(64)
+  payloadByteCount  Int
+  cmsByteCount      Int
+  status            String   @db.VarChar(40)
+  enrolledByUserId  String   @db.Uuid
+  enrolledAt        DateTime @default(now()) @db.Timestamptz(6)
+  firm              Firm     @relation(fields: [firmId], references: [id], onDelete: Restrict, map: "m365_mail_ev_firm_fk")
+}
+
+/// Append-only activated secondary SharePoint archive resource binding.
+model M365SecondaryArchiveResource {
+  id                       String   @id @db.Uuid
+  firmId                   String   @db.Uuid
+  draftId                  String   @db.Uuid
+  draftRevision            BigInt
+  connectionRevisionId     String   @db.Uuid
+  capabilityVerificationId String   @db.Uuid
+  tenantId                 String   @db.Uuid
+  siteId                   String   @db.VarChar(500)
+  driveId                  String   @db.VarChar(500)
+  rootFolderId             String   @db.VarChar(500)
+  displayUrl               String   @db.VarChar(2048)
+  accessProfile            String   @db.VarChar(32)
+  activatedByUserId        String   @db.Uuid
+  activatedAt              DateTime @default(now()) @db.Timestamptz(6)
+  firm                     Firm     @relation(fields: [firmId], references: [id], onDelete: Restrict, map: "m365_sec_arch_firm_fk")
+
+  @@index([firmId, activatedAt], map: "m365_sec_arch_firm_idx")
+}
+
+/// Append-only actor-owned PBC storage maintenance command receipt.
+model PbcStorageCommandReceipt {
+  id             String   @id @db.Uuid
+  firmId         String   @db.Uuid
+  actorId        String   @db.Uuid
+  actorSessionId String   @db.Uuid
+  actorEpoch     BigInt
+  requestId      String   @db.Uuid
+  action         String   @db.VarChar(24)
+  reason         String   @db.VarChar(1000)
+  reviewBasis    String   @db.Char(64)
+  requestHash    String   @db.Char(64)
+  candidateCount Int
+  status         String   @db.VarChar(32)
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+  firm           Firm     @relation(fields: [firmId], references: [id], onDelete: Restrict, map: "pbc_stor_cmd_firm_fk")
+
+  @@unique([firmId, actorId, requestId], map: "pbc_stor_cmd_req_key")
+}
+
+/// Append-only versioned secondary SharePoint archive copy destination configuration.
+model RecordsArchiveCopyTarget {
+  id                        String   @id @db.Uuid
+  firmId                    String   @db.Uuid
+  targetRevision            Int
+  tenantId                  String   @db.VarChar(128)
+  siteId                    String   @db.VarChar(500)
+  driveId                   String   @db.VarChar(500)
+  libraryRootItemId         String   @db.VarChar(500)
+  staffGroupId              String   @db.VarChar(200)
+  targetConfigurationSha256 String   @db.Char(64)
+  createdByUserId           String   @db.Uuid
+  createdAt                 DateTime @default(now()) @db.Timestamptz(6)
+  firm                      Firm     @relation(fields: [firmId], references: [id], onDelete: Restrict, map: "rec_arch_copy_tgt_firm_fk")
+  operations                RecordsArchiveCopyOperation[]
+
+  @@unique([firmId, id], map: "rec_arch_copy_tgt_scope_key")
+  @@unique([firmId, targetRevision], map: "rec_arch_copy_tgt_rev_key")
+}
+
+/// Append-only secondary archive copy operation and immutable verification plan.
+model RecordsArchiveCopyOperation {
+  id                           String   @id @db.Uuid
+  firmId                       String   @db.Uuid
+  clientId                     String   @db.Uuid
+  engagementId                 String   @db.Uuid
+  archiveId                    String   @db.Uuid
+  manifestId                   String   @db.Uuid
+  manifestVersion              Int
+  manifestSha256               String   @db.Char(64)
+  recordsProfileId             String   @db.Uuid
+  recordsProfileVersion        Int
+  releaseId                    String   @db.Uuid
+  releasedArtifactId           String   @db.Uuid
+  checkpointId                 String   @db.Uuid
+  clientSharePointSiteId       String?  @db.Uuid
+  targetRevisionId             String   @db.Uuid
+  targetRevision               Int
+  targetConfigurationSha256    String   @db.Char(64)
+  authorizedStaffSha256        String   @db.Char(64)
+  destinationTenantId          String   @db.VarChar(128)
+  destinationSiteId            String   @db.VarChar(500)
+  destinationDriveId           String   @db.VarChar(500)
+  destinationLibraryRootItemId String   @db.VarChar(500)
+  staffGroupId                 String   @db.VarChar(200)
+  expectedPermissionsSha256    String   @db.Char(64)
+  operationStatus              String   @db.VarChar(32)
+  operationResultDigest        String?  @db.Char(64)
+  filesJson                    Json
+  requestedByUserId            String   @db.Uuid
+  createdAt                    DateTime @default(now()) @db.Timestamptz(6)
+  archive                      RecordsArchive @relation(fields: [firmId, clientId, engagementId, archiveId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, map: "rec_arch_copy_op_arch_fk")
+  target                       RecordsArchiveCopyTarget @relation(fields: [firmId, targetRevisionId], references: [firmId, id], onDelete: Restrict, map: "rec_arch_copy_op_tgt_fk")
+
+  @@index([firmId, clientId, engagementId, createdAt], map: "rec_arch_copy_op_eng_idx")
 }
