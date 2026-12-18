@@ -106,6 +106,8 @@ model Client {
   feeAgreements           EngagementFeeAgreement[]
 
   correspondenceDispatches CorrespondenceDispatchRecord[]
+  openingBridgeReviews     ClientOpeningBridgeReview[]
+  periodMaintenanceReceipts PeriodMaintenanceCommandReceipt[]
   @@unique([firmId, id])
 }
 
@@ -395,6 +397,8 @@ model Engagement {
   fieldworkScheduleSourceReceipts FieldworkScheduleSourceReceipt[]
   fieldworkScheduleIntakes        FieldworkScheduleIntake[]
   fieldworkScheduleIntakeReviews  FieldworkScheduleIntakeReview[]
+  clientPeriodRestatements        ClientPeriodRestatement[]
+  operationalOpeningSuccessors    OperationalOpeningSuccessor[]
 
   @@unique([firmId, clientId, id])
 }
@@ -3819,6 +3823,9 @@ model ClientReportingPeriod {
   lifecycleEvents ClientReportingPeriodEvent[]
   rollforwardsAsPrior ClientPeriodRollforwardReceipt[] @relation("RollforwardPrior")
   rollforwardAsSuccessor ClientPeriodRollforwardReceipt? @relation("RollforwardSuccessor")
+  restatements ClientPeriodRestatement[]
+  openingSuccessorsAsTarget OperationalOpeningSuccessor[] @relation("OpeningSuccessorTarget")
+  openingSuccessorsAsPrior OperationalOpeningSuccessor[] @relation("OpeningSuccessorPrior")
   priorPeriod     ClientReportingPeriod?  @relation("ClientPeriodSequence", fields: [firmId, clientId, priorPeriodId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
   successors      ClientReportingPeriod[] @relation("ClientPeriodSequence")
   id              String   @id @default(uuid()) @db.Uuid
@@ -10346,6 +10353,7 @@ model ClientPeriodRollforwardReceipt {
   createdAt         DateTime @db.Timestamptz(6)
   priorPeriod       ClientReportingPeriod @relation("RollforwardPrior", fields: [firmId, clientId, priorPeriodId], references: [firmId, clientId, id], onDelete: Restrict)
   successorPeriod   ClientReportingPeriod @relation("RollforwardSuccessor", fields: [firmId, clientId, successorPeriodId], references: [firmId, clientId, id], onDelete: Restrict)
+  bridgeReviews     ClientOpeningBridgeReview[]
 
   @@unique([firmId, clientId, priorPeriodId, successorPeriodId])
   @@unique([firmId, clientId, successorPeriodId])
@@ -10855,4 +10863,142 @@ model FieldworkScheduleIntakeReview {
 
   @@unique([firmId, engagementId, scheduleId], map: "fw_sched_rev_once_key")
   @@unique([firmId, engagementId, actorUserId, requestId], map: "fw_sched_rev_req_key")
+}
+
+/// Append-only independent approval record for a period opening roll-forward bridge.
+model ClientOpeningBridgeReview {
+  id             String   @id @db.Uuid
+  firmId         String   @db.Uuid
+  clientId       String   @db.Uuid
+  bridgeId       String   @db.Uuid
+  periodId       String   @db.Uuid
+  priorPeriodId  String   @db.Uuid
+  priorRevision  BigInt
+  sourceHash     String   @db.Char(64)
+  reason         String?  @db.VarChar(2000)
+  reviewerUserId String   @db.Uuid
+  reviewedAt     DateTime @default(now()) @db.Timestamptz(6)
+  client         Client   @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict, map: "client_open_bridge_rev_client_fk")
+  bridge         ClientPeriodRollforwardReceipt @relation(fields: [bridgeId], references: [id], onDelete: Restrict, map: "client_open_bridge_rev_bridge_fk")
+
+  @@index([firmId, clientId, bridgeId, reviewedAt], map: "client_open_bridge_rev_bridge_idx")
+}
+
+/// Append-only post-close period restatement request referencing immutable original and revised packages.
+model ClientPeriodRestatement {
+  id                  String   @id @db.Uuid
+  firmId              String   @db.Uuid
+  clientId            String   @db.Uuid
+  engagementId        String   @db.Uuid
+  periodId            String   @db.Uuid
+  originalPackageId   String   @db.Uuid
+  originalPackageHash String   @db.Char(64)
+  revisedPackageId    String   @db.Uuid
+  revisedPackageHash  String   @db.Char(64)
+  revisedBasis        String   @db.VarChar(100)
+  changeType          String   @db.VarChar(40)
+  affectedPeriods     String   @db.VarChar(500)
+  reason              String   @db.VarChar(4000)
+  evidenceReference   String   @db.VarChar(2000)
+  createdByUserId     String   @db.Uuid
+  createdAt           DateTime @default(now()) @db.Timestamptz(6)
+  period              ClientReportingPeriod @relation(fields: [firmId, clientId, periodId], references: [firmId, clientId, id], onDelete: Restrict, map: "client_restatement_period_fk")
+  engagement          Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, map: "client_restatement_eng_fk")
+  approval            ClientPeriodRestatementApproval?
+
+  @@unique([firmId, clientId, id], map: "client_restatement_scope_key")
+  @@index([firmId, clientId, periodId, createdAt], map: "client_restatement_client_idx")
+}
+
+/// Append-only independent approval for a submitted ClientPeriodRestatement.
+model ClientPeriodRestatementApproval {
+  id               String   @id @db.Uuid
+  firmId           String   @db.Uuid
+  clientId         String   @db.Uuid
+  restatementId    String   @db.Uuid
+  approvedByUserId String   @db.Uuid
+  rationale        String?  @db.VarChar(2000)
+  approvedAt       DateTime @default(now()) @db.Timestamptz(6)
+  restatement      ClientPeriodRestatement @relation(fields: [firmId, clientId, restatementId], references: [firmId, clientId, id], onDelete: Restrict, map: "client_restatement_app_rest_fk")
+
+  @@unique([firmId, clientId, restatementId], map: "client_restatement_app_once_key")
+}
+
+/// Append-only actor-owned command receipt for reviewed period maintenance actions.
+model PeriodMaintenanceCommandReceipt {
+  id                 String   @id @db.Uuid
+  firmId             String   @db.Uuid
+  clientId           String   @db.Uuid
+  actorId            String   @db.Uuid
+  actorSessionId     String   @db.Uuid
+  actorEpoch         BigInt
+  requestId          String   @db.Uuid
+  requestHash        String   @db.Char(64)
+  action             String   @db.VarChar(32)
+  reviewBasis        String   @db.Char(64)
+  periodId           String   @db.Uuid
+  restatementId      String?  @db.Uuid
+  resultStatus       String   @db.VarChar(24)
+  canonicalInputJson Json
+  createdAt          DateTime @default(now()) @db.Timestamptz(6)
+  client             Client   @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict, map: "period_maint_cmd_client_fk")
+
+  @@unique([firmId, clientId, actorId, requestId], map: "period_maint_cmd_req_key")
+}
+
+/// Append-only retained operational opening successor derived from a closed predecessor period dataset.
+model OperationalOpeningSuccessor {
+  id                  String   @id @db.Uuid
+  firmId              String   @db.Uuid
+  clientId            String   @db.Uuid
+  engagementId        String   @db.Uuid
+  periodId            String   @db.Uuid
+  priorPeriodId       String   @db.Uuid
+  sourceDatasetId     String   @db.Uuid
+  chartVersionId      String   @db.Uuid
+  requestId           String   @db.Uuid
+  periodRevision      BigInt
+  priorPeriodRevision BigInt
+  asOfDate            DateTime @db.Date
+  currency            String   @db.Char(3)
+  basis               String   @db.VarChar(50)
+  sourceIdentityHash  String   @db.Char(64)
+  evidenceReference   String   @db.VarChar(1000)
+  evidenceSha256      String   @db.Char(64)
+  reviewBasis         String   @db.Char(64)
+  manifestSha256      String   @db.Char(64)
+  populationHash      String   @db.Char(64)
+  proofHash           String   @db.Char(64)
+  proofJson           String
+  linesJson           Json
+  controlsJson        Json
+  createdByUserId     String   @db.Uuid
+  createdAt           DateTime @default(now()) @db.Timestamptz(6)
+  period              ClientReportingPeriod @relation("OpeningSuccessorTarget", fields: [firmId, clientId, periodId], references: [firmId, clientId, id], onDelete: Restrict, map: "op_open_succ_period_fk")
+  priorPeriod         ClientReportingPeriod @relation("OpeningSuccessorPrior", fields: [firmId, clientId, priorPeriodId], references: [firmId, clientId, id], onDelete: Restrict, map: "op_open_succ_prior_fk")
+  engagement          Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, map: "op_open_succ_eng_fk")
+  approval            OperationalOpeningSuccessorApproval?
+
+  @@unique([firmId, clientId, id], map: "op_open_succ_scope_key")
+  @@unique([firmId, clientId, periodId], map: "op_open_succ_period_key")
+  @@unique([firmId, clientId, createdByUserId, requestId], map: "op_open_succ_req_key")
+}
+
+/// Append-only independent approval for a retained OperationalOpeningSuccessor.
+model OperationalOpeningSuccessorApproval {
+  id                  String   @id @db.Uuid
+  firmId              String   @db.Uuid
+  clientId            String   @db.Uuid
+  openingId           String   @db.Uuid
+  engagementId        String   @db.Uuid
+  requestId           String   @db.Uuid
+  periodRevision      BigInt
+  openingManifestHash String   @db.Char(64)
+  successorProofHash  String   @db.Char(64)
+  approvedByUserId    String   @db.Uuid
+  approvedAt          DateTime @default(now()) @db.Timestamptz(6)
+  opening             OperationalOpeningSuccessor @relation(fields: [firmId, clientId, openingId], references: [firmId, clientId, id], onDelete: Restrict, map: "op_open_succ_app_open_fk")
+
+  @@unique([firmId, clientId, openingId], map: "op_open_succ_app_once_key")
+  @@unique([firmId, clientId, approvedByUserId, requestId], map: "op_open_succ_app_req_key")
 }

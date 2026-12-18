@@ -1,0 +1,677 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
+
+const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
+const sha256 = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
+
+test('Slice 8 accounting period maintenance, opening bridges, restatements & operational opening successors', { timeout: 240_000 }, async () => {
+  const container = await new PostgreSqlContainer('postgres:18.6')
+    .withDatabase('auditsphere_accounting_slice8')
+    .withUsername('test_owner')
+    .withPassword(randomBytes(24).toString('hex'))
+    .start();
+  let app: NestFastifyApplication | undefined;
+  let disconnect: (() => Promise<void>) | undefined;
+
+  try {
+    const uri = container.getConnectionUri();
+    const env = {
+      ...process.env,
+      NODE_ENV: 'test',
+      SERVICE_NAME: 'integration',
+      DATABASE_URL: uri,
+      MIGRATION_DATABASE_URL: uri,
+      DEV_AUTH_ENABLED: 'true',
+      DEV_AUTH_TOKEN: 'accounting-slice8-token',
+      AUTH_PROVIDER: 'development',
+    };
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 60_000, stdio: 'pipe' });
+    Object.assign(process.env, env);
+
+    const {
+      db,
+      createStaffSession,
+      staffXsrfToken,
+      STAFF_SESSION_COOKIE,
+      STAFF_XSRF_COOKIE,
+      StaffSessionController,
+      StaffSignInController,
+      StaffSessionGuard,
+      AccountingMaintenanceAndSuccessorsUiController,
+    } = await import('@auditsphere/server');
+    disconnect = () => db.$disconnect();
+
+    @Module({
+      controllers: [
+        StaffSessionController,
+        StaffSignInController,
+        AccountingMaintenanceAndSuccessorsUiController,
+      ],
+      providers: [StaffSessionGuard],
+    })
+    class AccountingSlice8TestModule {}
+
+    app = await NestFactory.create<NestFastifyApplication>(AccountingSlice8TestModule, createFastifyAdapter(), { logger: false });
+    await configureHttpSecurity(app, { NODE_ENV: 'test', WEB_ORIGIN: 'http://127.0.0.1:4200' });
+    await app.listen(0, '127.0.0.1');
+    const address = app.getHttpServer().address();
+    assert.ok(address && typeof address === 'object');
+    const origin = `http://127.0.0.1:${address.port}`;
+    process.env.WEB_ORIGIN = origin;
+
+    const firmId = randomUUID();
+    const clientId = randomUUID();
+    const engagementId = randomUUID();
+    const preparerId = randomUUID();
+    const reviewerId = randomUUID();
+    const now = new Date();
+    const pastGrant = new Date(now.getTime() - 60_000);
+
+    await db.firm.create({ data: { id: firmId, name: 'Slice 8 Accounting Firm' } });
+    await db.user.createMany({
+      data: [
+        { id: preparerId, email: 'prep8@firm.test', displayName: 'Preparer Eight', role: 'PREPARER', active: true },
+        { id: reviewerId, email: 'rev8@firm.test', displayName: 'Reviewer Eight', role: 'REVIEWER', active: true },
+      ],
+    });
+    await db.client.create({
+      data: { id: clientId, firmId, name: 'Doha Marine Services W.L.L.', status: 'ACTIVE' },
+    });
+    await db.engagement.create({
+      data: {
+        id: engagementId,
+        firmId,
+        clientId,
+        name: 'FY2025/2026 Accounting & Audit',
+        serviceRoute: 'FinancialStatementAudit',
+        state: 'FIELDWORK_EXECUTION',
+        version: 1,
+      },
+    });
+    await db.membership.createMany({
+      data: [
+        { firmId, clientId, engagementId, userId: preparerId, role: 'PREPARER' },
+        { firmId, clientId, engagementId, userId: reviewerId, role: 'REVIEWER' },
+      ],
+    });
+    for (const userId of [preparerId, reviewerId]) {
+      await db.roleGrant.create({
+        data: { firmId, userId, capability: 'PRACTICE_READ', grantedBy: reviewerId, grantedAt: pastGrant, reason: 'session' },
+      });
+      await db.roleGrant.create({
+        data: { firmId, clientId, engagementId, userId, capability: 'ENGAGEMENT_READ', grantedBy: reviewerId, grantedAt: pastGrant, reason: 'read' },
+      });
+      await db.roleGrant.create({
+        data: { firmId, clientId, engagementId, userId, capability: 'ADJUSTMENT_MANAGE', grantedBy: reviewerId, grantedAt: pastGrant, reason: 'manage' },
+      });
+      if (userId === reviewerId) {
+        await db.roleGrant.create({
+          data: { firmId, clientId, engagementId, userId, capability: 'ADJUSTMENT_POST', grantedBy: reviewerId, grantedAt: pastGrant, reason: 'review' },
+        });
+      }
+    }
+
+    async function signIn(userId: string) {
+      const issued = await createStaffSession(userId, now);
+      const xsrf = staffXsrfToken(issued.sessionToken);
+      return {
+        headers: {
+          cookie: `${STAFF_SESSION_COOKIE}=${issued.sessionToken}; ${STAFF_XSRF_COOKIE}=${xsrf}`,
+          'x-xsrf-token': xsrf,
+          origin,
+        },
+      };
+    }
+
+    const prepAuth = await signIn(preparerId);
+    const revAuth = await signIn(reviewerId);
+
+    const api = async (method: 'GET' | 'POST', url: string, auth: { headers: Record<string, string> }, payload?: unknown) => {
+      const res = await fetch(`${origin}${url}`, {
+        method,
+        headers: { ...auth.headers, ...(payload !== undefined ? { 'content-type': 'application/json' } : {}) },
+        ...(payload !== undefined ? { body: JSON.stringify(payload) } : {}),
+      });
+      const text = await res.text();
+      return { status: res.status, body: text ? JSON.parse(text) : null };
+    };
+
+    // Seed CLOSED FY2025 period + balanced sealed PeriodDataset + PeriodSourceDecision + 2 immutable FinancialPackages
+    const priorPeriodId = randomUUID();
+    const datasetId = randomUUID();
+    const decisionId = randomUUID();
+    const bgOpTb = randomUUID();
+    const entityKey = 'DOHA-MARINE-HQ';
+    const tbCsvText = [
+      'AccountCode,AccountName,Amount,Currency',
+      '1200,Trade Receivables,250.000000,QAR',
+      '2100,Trade Payables,-250.000000,QAR',
+    ].join('\n');
+    const tbCsvHash = sha256(tbCsvText);
+    const tbNormDigest = sha256('slice8-tb-norm');
+
+    await db.clientReportingPeriod.create({
+      data: {
+        id: priorPeriodId,
+        firmId,
+        clientId,
+        periodCode: 'FY2025',
+        startDate: new Date('2025-01-01T00:00:00.000Z'),
+        endDate: new Date('2025-12-31T00:00:00.000Z'),
+        currency: 'QAR',
+        basis: 'IFRS',
+        status: 'ACTIVE',
+        revision: 1n,
+        createdByUserId: preparerId,
+        createdAt: now,
+      },
+    });
+    await db.$transaction(async (tx) => {
+      await tx.backgroundOperation.create({
+        data: { id: bgOpTb, firmId, clientId, engagementId, type: 'ValidateTrialBalance.v1', state: 'QUEUED' },
+      });
+      await tx.periodDataset.create({
+        data: {
+          id: datasetId,
+          firmId,
+          clientId,
+          engagementId,
+          periodId: priorPeriodId,
+          operationId: bgOpTb,
+          revision: 1n,
+          sourceFileSha256: tbCsvHash,
+          rawFileSha256Hex: tbCsvHash,
+          normalizedDatasetDigest: tbNormDigest,
+          digestVersion: 'tb-csv-normalized.v3',
+          sourceLayout: 'SIGNED_NET',
+          importProfileVersion: 'tb-signed-net.v1',
+          reviewRevision: sha256('s8-rev'),
+          periodRevision: sha256('s8-p-rev'),
+          importState: 'LOADING',
+          canonicalCsv: tbCsvText,
+          formulaEvidence: [],
+          currency: 'QAR',
+          rowCount: 2,
+          importedAt: now,
+          importedByUserId: preparerId,
+        },
+      });
+      await tx.periodDatasetRow.createMany({
+        data: [
+          { id: randomUUID(), datasetId, sourceLine: 2, entity: entityKey, accountCode: '1200', accountName: 'Trade Receivables', amount: '250.000000', currency: 'QAR' },
+          { id: randomUUID(), datasetId, sourceLine: 3, entity: entityKey, accountCode: '2100', accountName: 'Trade Payables', amount: '-250.000000', currency: 'QAR' },
+        ],
+      });
+      await tx.periodDataset.update({ where: { id: datasetId }, data: { importState: 'SEALED' } });
+      await tx.backgroundOperation.update({
+        where: { id: bgOpTb },
+        data: {
+          state: 'COMPLETED',
+          completedAt: now,
+          result: { datasetId, revision: '1', digest: tbNormDigest, validationStatus: 'Accepted', balanced: true },
+        },
+      });
+    });
+    await db.periodSourceDecision.create({
+      data: {
+        id: decisionId,
+        firmId,
+        clientId,
+        engagementId,
+        datasetId,
+        periodId: priorPeriodId,
+        currency: 'QAR',
+        entity: entityKey,
+        sourceIdentityHash: tbNormDigest,
+        reviewRevision: sha256('s8-rev'),
+        evidenceReference: 'WP-TB-2025',
+        acceptedByUserId: reviewerId,
+        generation: 1n,
+        createdAt: now,
+      },
+    });
+
+    // Seed Chart, Taxonomy, Mapping, Snapshot & 2 FinancialPackages for FY2025, then mark FY2025 CLOSED (rev 2)
+    const chartId = randomUUID();
+    const taxonomyId = randomUUID();
+    const mappingId = randomUUID();
+    const planId = randomUUID();
+    const pkgOp1 = randomUUID();
+    const pkgOp2 = randomUUID();
+    const pkgId1 = randomUUID();
+    const pkgId2 = randomUUID();
+    const pkgHash1 = sha256('fy2025-package-v1');
+    const pkgHash2 = sha256('fy2025-package-v2-restated');
+
+    await db.clientLedgerChart.create({
+      data: {
+        id: chartId,
+        firmId,
+        clientId,
+        version: 1,
+        sourceScope: 'EXTERNAL_SOURCE',
+        effectiveFrom: new Date('2025-01-01T00:00:00.000Z'),
+        status: 'DRAFT',
+        createdByUserId: preparerId,
+        createdAt: now,
+      },
+    });
+    await db.taxonomyVersion.create({
+      data: {
+        id: taxonomyId,
+        firmId,
+        name: 'IFRS Qatar 2025',
+        version: 1,
+        status: 'APPROVED',
+        createdBy: preparerId,
+        approvedBy: reviewerId,
+        approvedAt: now,
+      },
+    });
+    await db.$executeRawUnsafe('ALTER TABLE "PeriodMapping" DISABLE TRIGGER USER');
+    await db.$executeRawUnsafe('ALTER TABLE "AdjustmentPlan" DISABLE TRIGGER USER');
+    await db.$executeRawUnsafe('ALTER TABLE "AdjustedSnapshot" DISABLE TRIGGER USER');
+    await db.$executeRawUnsafe('ALTER TABLE "FinancialPackageBuild" DISABLE TRIGGER USER');
+    await db.$executeRawUnsafe('ALTER TABLE "FinancialPackage" DISABLE TRIGGER USER');
+    await db.periodMapping.create({
+      data: {
+        id: mappingId,
+        firmId,
+        clientId,
+        engagementId,
+        decisionId,
+        chartId,
+        taxonomyId,
+        version: 1,
+        generation: 1n,
+        requestId: randomUUID(),
+        requestHash: sha256('map-req'),
+        reviewRevision: sha256('map-rev'),
+        createdByUserId: preparerId,
+        createdAt: now,
+        allocationCount: 2,
+      },
+    });
+    await db.adjustmentPlan.create({
+      data: {
+        id: planId,
+        firmId,
+        clientId,
+        engagementId,
+        actorId: preparerId,
+        actorEpoch: '1',
+        requestId: randomUUID(),
+        requestHash: sha256('plan-req'),
+        reviewBasis: sha256('plan-rev'),
+        reason: 'Fixture adjustment plan',
+        evidenceReference: 'WP-PLAN-01',
+        createdAt: now,
+        decisionId,
+        members: [],
+      },
+    });
+    await db.adjustedSnapshot.create({
+      data: {
+        id: randomUUID(),
+        firmId,
+        clientId,
+        engagementId,
+        actorId: reviewerId,
+        actorEpoch: '1',
+        requestId: randomUUID(),
+        requestHash: sha256('snap-req'),
+        reviewBasis: sha256('snap-rev'),
+        reason: 'Fixture snapshot',
+        evidenceReference: 'WP-SNAP-01',
+        createdAt: now,
+        planId,
+        membershipDigest: sha256('snap-members'),
+        resultHash: sha256('adj-snap'),
+        debits: '250.000000',
+        credits: '250.000000',
+        appliedCount: 0,
+        balances: [{ accountCode: '1200', amount: '250.000000' }],
+      },
+    });
+    for (const [opId, pkgId, calcHash, gen] of [
+      [pkgOp1, pkgId1, pkgHash1, 1n],
+      [pkgOp2, pkgId2, pkgHash2, 2n],
+    ] as const) {
+      await db.backgroundOperation.create({
+        data: { id: opId, firmId, clientId, engagementId, type: 'BuildFinancialPackage.v1', state: 'COMPLETED', completedAt: now },
+      });
+      await db.financialPackageBuild.create({
+        data: {
+          operationId: opId,
+          firmId,
+          clientId,
+          engagementId,
+          actorId: preparerId,
+          mappingId,
+          planId,
+          generation: gen,
+          requestHash: sha256(`pkg-req-${pkgId}`),
+          request: { mappingVersionId: mappingId, adjustmentPlanId: planId },
+        },
+      });
+      await db.financialPackage.create({
+        data: {
+          id: pkgId,
+          operationId: opId,
+          calculationHash: calcHash,
+          currency: 'QAR',
+          lines: [{ code: '1200', amount: '250.000000' }],
+          statementTotals: [{ section: 'ASSETS', total: '250.000000' }],
+          validations: [{ rule: 'BALANCED', ok: true }],
+          cashFlow: [],
+        },
+      });
+    }
+    await db.$executeRawUnsafe('ALTER TABLE "FinancialPackage" ENABLE TRIGGER USER');
+    await db.$executeRawUnsafe('ALTER TABLE "FinancialPackageBuild" ENABLE TRIGGER USER');
+    await db.$executeRawUnsafe('ALTER TABLE "AdjustedSnapshot" ENABLE TRIGGER USER');
+    await db.$executeRawUnsafe('ALTER TABLE "AdjustmentPlan" ENABLE TRIGGER USER');
+    await db.$executeRawUnsafe('ALTER TABLE "PeriodMapping" ENABLE TRIGGER USER');
+
+    await db.clientReportingPeriod.update({
+      where: { id: priorPeriodId },
+      data: { status: 'CLOSED', revision: 2n },
+    });
+
+    // 1 & 2. GET period-maintenance/clients/:id and /context
+    const ctx1 = await api('GET', `/api/ui/accounting/period-maintenance/clients/${clientId}`, prepAuth);
+    assert.equal(ctx1.status, 200);
+    assert.equal(ctx1.body.periods.length, 1);
+    assert.equal(ctx1.body.periods[0].packages.length, 2);
+
+    const ctx2 = await api('GET', `/api/ui/accounting/period-maintenance/clients/${clientId}/context`, prepAuth);
+    assert.equal(ctx2.status, 200);
+    assert.equal(ctx2.body.periods[0].periodCode, 'FY2025');
+    assert.equal(ctx2.body.restatements.length, 0);
+
+    // 11. GET clients/:id/periods/:periodId/sources
+    const sourcesRes = await api('GET', `/api/ui/accounting/clients/${clientId}/periods/${priorPeriodId}/sources`, prepAuth);
+    assert.equal(sourcesRes.status, 200);
+    assert.equal(sourcesRes.body.periodId, priorPeriodId);
+    assert.equal(sourcesRes.body.revision, '2');
+    assert.equal(sourcesRes.body.items.length, 2);
+
+    // 3, 4, 5. Period maintenance ROLL_FORWARD preview -> actions -> idempotent replay -> receipt lookup
+    const rfReqId = randomUUID();
+    const rfReviewBasis = sha256('rf-review-basis');
+    const rfIntent = {
+      requestId: rfReqId,
+      reviewBasis: rfReviewBasis,
+      action: 'ROLL_FORWARD',
+      rollForward: {
+        clientId,
+        priorPeriodId,
+        periodCode: 'FY2026',
+        startDate: '2026-01-01',
+        endDate: '2026-12-31',
+        basis: 'IFRS',
+        currency: 'QAR',
+        sourceHash: pkgHash1,
+        priorClosingAmount: '250.00',
+        currentOpeningAmount: '250.000000',
+        evidenceReference: 'WP-RF-2026',
+        sourcePackageId: pkgId1,
+        expectedPriorRevision: 2,
+      },
+      restatement: null,
+      restatementId: null,
+      reviewed: false,
+      expectedRequestHash: null,
+    };
+    const rfPreview = await api('POST', `/api/ui/accounting/period-maintenance/clients/${clientId}/preview`, prepAuth, rfIntent);
+    assert.equal(rfPreview.status, 200);
+    assert.equal(rfPreview.body.value.state.canProceed, true);
+    assert.equal(rfPreview.body.value.approvalDetail, null);
+
+    const rfActionPayload = {
+      ...rfPreview.body.value.canonicalInput,
+      reviewed: true,
+      expectedRequestHash: rfPreview.body.value.requestHash,
+    };
+    const rfExec = await api('POST', `/api/ui/accounting/period-maintenance/clients/${clientId}/actions`, prepAuth, rfActionPayload);
+    assert.equal(rfExec.status, 200);
+    assert.equal(rfExec.body.value.result.status, 'DRAFT');
+    const successorPeriodId = rfExec.body.value.result.periodId as string;
+    assert.notEqual(successorPeriodId, priorPeriodId);
+
+    // Idempotent retry
+    const rfReplay = await api('POST', `/api/ui/accounting/period-maintenance/clients/${clientId}/actions`, prepAuth, rfActionPayload);
+    assert.equal(rfReplay.status, 200);
+    assert.equal(rfReplay.body.value.id, rfExec.body.value.id);
+
+    // Receipt lookup
+    const rfReceipt = await api(
+      'GET',
+      `/api/ui/accounting/period-maintenance/clients/${clientId}/receipts/${rfReqId}?requestHash=${rfPreview.body.value.requestHash}`,
+      prepAuth,
+    );
+    assert.equal(rfReceipt.status, 200);
+    assert.equal(rfReceipt.body.found, true);
+    assert.equal(rfReceipt.body.receipt.result.periodId, successorPeriodId);
+
+    // 12. POST clients/:id/opening-bridges/:bridgeId/approve (self-review 409, reviewer 200)
+    const bridge = await db.clientPeriodRollforwardReceipt.findUniqueOrThrow({ where: { successorPeriodId } });
+    const bridgeSelf = await api(
+      'POST',
+      `/api/ui/accounting/clients/${clientId}/opening-bridges/${bridge.id}/approve`,
+      prepAuth,
+      { sourceHash: bridge.sourceHash, reviewed: true, priorRevision: '2', reason: null },
+    );
+    assert.equal(bridgeSelf.status, 403); // preparer lacks review authority
+
+    const bridgeOk = await api(
+      'POST',
+      `/api/ui/accounting/clients/${clientId}/opening-bridges/${bridge.id}/approve`,
+      revAuth,
+      { sourceHash: bridge.sourceHash, reviewed: true, priorRevision: '2', reason: null },
+    );
+    assert.equal(bridgeOk.status, 200);
+    assert.equal(bridgeOk.body.value.status, 'APPROVED');
+
+    // 3, 4 (CREATE_RESTATEMENT & APPROVE_RESTATEMENT via period-maintenance)
+    const crReqId = randomUUID();
+    const crBasis = sha256('cr-basis');
+    const crIntent = {
+      requestId: crReqId,
+      reviewBasis: crBasis,
+      action: 'CREATE_RESTATEMENT',
+      rollForward: null,
+      restatement: {
+        clientId,
+        periodId: priorPeriodId,
+        originalPackageId: pkgId1,
+        revisedPackageId: pkgId2,
+        revisedBasis: 'IFRS-2025-RESTATED',
+        reason: 'IAS 8 prior-period classification adjustment.',
+        evidenceReference: 'WP-IAS8-01',
+        changeType: 'RESTATED_ERROR',
+        affectedPeriods: 'FY2025',
+      },
+      restatementId: null,
+      reviewed: false,
+      expectedRequestHash: null,
+    };
+    const crPrev = await api('POST', `/api/ui/accounting/period-maintenance/clients/${clientId}/preview`, prepAuth, crIntent);
+    assert.equal(crPrev.status, 200);
+    assert.equal(crPrev.body.value.state.canProceed, true);
+
+    const crExec = await api('POST', `/api/ui/accounting/period-maintenance/clients/${clientId}/actions`, prepAuth, {
+      ...crPrev.body.value.canonicalInput,
+      reviewed: true,
+      expectedRequestHash: crPrev.body.value.requestHash,
+    });
+    assert.equal(crExec.status, 200);
+    assert.equal(crExec.body.value.result.status, 'SUBMITTED');
+    const restatementId1 = crExec.body.value.result.restatementId as string;
+
+    const arReqId = randomUUID();
+    const arBasis = sha256('ar-basis');
+    const arIntent = {
+      requestId: arReqId,
+      reviewBasis: arBasis,
+      action: 'APPROVE_RESTATEMENT',
+      rollForward: null,
+      restatement: null,
+      restatementId: restatementId1,
+      reviewed: false,
+      expectedRequestHash: null,
+    };
+    const arPrev = await api('POST', `/api/ui/accounting/period-maintenance/clients/${clientId}/preview`, revAuth, arIntent);
+    assert.equal(arPrev.status, 200);
+    assert.equal(arPrev.body.value.state.canProceed, true);
+    assert.equal(arPrev.body.value.approvalDetail.restatementId, restatementId1);
+
+    const arExec = await api('POST', `/api/ui/accounting/period-maintenance/clients/${clientId}/actions`, revAuth, {
+      ...arPrev.body.value.canonicalInput,
+      reviewed: true,
+      expectedRequestHash: arPrev.body.value.requestHash,
+    });
+    assert.equal(arExec.status, 200);
+    assert.equal(arExec.body.value.result.status, 'APPROVED');
+
+    // 13 & 14. Direct POST clients/:id/restatements & POST restatements/:id/approve
+    const directRest = await api('POST', `/api/ui/accounting/clients/${clientId}/restatements`, prepAuth, {
+      periodId: priorPeriodId,
+      originalPackageId: pkgId1,
+      revisedPackageId: pkgId2,
+      revisedBasis: 'IFRS-2025-RECLASS',
+      reason: 'Reclassification disclosure alignment.',
+      evidenceReference: 'WP-IAS8-02',
+      changeType: 'RECLASSIFIED',
+      affectedPeriods: 'FY2025',
+    });
+    assert.equal(directRest.status, 200);
+    const restatementId2 = directRest.body.value.id as string;
+
+    const directAppSelf = await api('POST', `/api/ui/accounting/restatements/${restatementId2}/approve`, prepAuth, {
+      rationale: 'Self approval attempt',
+    });
+    assert.equal(directAppSelf.status, 403);
+
+    const directAppOk = await api('POST', `/api/ui/accounting/restatements/${restatementId2}/approve`, revAuth, {
+      rationale: 'Independently reviewed and approved.',
+      reviewed: true,
+    });
+    assert.equal(directAppOk.status, 200);
+    assert.equal(directAppOk.body.value.status, 'APPROVED');
+
+    // 6-10. Operational Opening Successors (catalog -> preview -> create -> view -> approve)
+    const catRes = await api(
+      'GET',
+      `/api/ui/accounting/clients/${clientId}/operational-opening-successors/catalog/${successorPeriodId}?page=0&pageSize=5`,
+      prepAuth,
+    );
+    assert.equal(catRes.status, 200);
+    assert.equal(catRes.body.origin, 'NONE');
+    assert.equal(catRes.body.canPrepare, true);
+    assert.equal(catRes.body.sources.length, 1);
+    assert.equal(catRes.body.sources[0].eligible, true);
+
+    const succReqId = randomUUID();
+    const succPreviewPayload = {
+      requestId: succReqId,
+      clientId,
+      engagementId,
+      periodId: successorPeriodId,
+      expectedPeriodRevision: catRes.body.periodRevision,
+      priorPeriodId,
+      expectedPriorPeriodRevision: catRes.body.priorPeriodRevision,
+      nativeTrialBalanceDatasetId: datasetId,
+      expectedSourceIdentityHash: tbNormDigest,
+      evidenceReference: 'WP-OPEN-2026',
+      reviewed: false,
+    };
+    const succPrevRes = await api(
+      'POST',
+      `/api/ui/accounting/clients/${clientId}/operational-opening-successors/preview`,
+      prepAuth,
+      succPreviewPayload,
+    );
+    assert.equal(succPrevRes.status, 200);
+    const succPrev = succPrevRes.body.value;
+    assert.equal(succPrev.ready, true);
+    assert.equal(succPrev.lines.length, 2);
+    assert.equal(succPrev.controls.length, 2);
+
+    const succCreatePayload = {
+      ...succPreviewPayload,
+      reviewBasis: succPrev.reviewBasis,
+      reviewed: true,
+    };
+    const succCreateRes = await api(
+      'POST',
+      `/api/ui/accounting/clients/${clientId}/operational-opening-successors/create`,
+      prepAuth,
+      succCreatePayload,
+    );
+    assert.equal(succCreateRes.status, 200);
+    const openingId = succCreateRes.body.value.openingId as string;
+
+    // Idempotent create retry
+    const succCreateReplay = await api(
+      'POST',
+      `/api/ui/accounting/clients/${clientId}/operational-opening-successors/create`,
+      prepAuth,
+      succCreatePayload,
+    );
+    assert.equal(succCreateReplay.status, 200);
+    assert.equal(succCreateReplay.body.value.openingId, openingId);
+
+    // GET view
+    const succViewRes = await api(
+      'GET',
+      `/api/ui/accounting/clients/${clientId}/operational-opening-successors/${openingId}`,
+      revAuth,
+    );
+    assert.equal(succViewRes.status, 200);
+    assert.equal(succViewRes.body.isCurrent, true);
+    assert.equal(succViewRes.body.opening.id, openingId);
+    assert.equal(succViewRes.body.opening.approvedByUserId, null);
+
+    // POST approve
+    const succAppReqId = randomUUID();
+    const succAppRes = await api(
+      'POST',
+      `/api/ui/accounting/clients/${clientId}/operational-opening-successors/${openingId}/approve`,
+      revAuth,
+      {
+        requestId: succAppReqId,
+        clientId,
+        engagementId,
+        openingId,
+        expectedPeriodRevision: succViewRes.body.opening.periodRevision,
+        expectedOpeningManifestHash: succViewRes.body.opening.manifestSha256,
+        expectedSuccessorProofHash: succViewRes.body.proofHash,
+        reviewed: true,
+      },
+    );
+    assert.equal(succAppRes.status, 200);
+    assert.equal(succAppRes.body.value.status, 'APPROVED');
+
+    const succViewAfter = await api(
+      'GET',
+      `/api/ui/accounting/clients/${clientId}/operational-opening-successors/${openingId}`,
+      revAuth,
+    );
+    assert.equal(succViewAfter.status, 200);
+    assert.equal(succViewAfter.body.opening.approvedByUserId, reviewerId);
+  } finally {
+    await app?.close();
+    await disconnect?.();
+    await container.stop();
+  }
+});

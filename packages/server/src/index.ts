@@ -394,3 +394,21 @@ export {
   previewScheduleIntakeCapture,
   previewScheduleIntakeReview,
 } from './modules/fieldwork/fieldwork-schedule-intake.js';
+export { AccountingMaintenanceAndSuccessorsUiController } from './modules/fieldwork/accounting-maintenance-successors-ui-controller.js';
+export {
+  approveClientRestatement,
+  approveOpeningBridge,
+  createClientRestatement,
+  executePeriodMaintenanceAction,
+  getPeriodMaintenanceClientContext,
+  listClientPeriodSources,
+  lookupPeriodMaintenanceReceipt,
+  previewPeriodMaintenanceAction,
+} from './modules/fieldwork/accounting-period-maintenance.js';
+export {
+  approveOperationalOpeningSuccessor,
+  createOperationalOpeningSuccessor,
+  getOperationalOpeningSuccessorCatalog,
+  getOperationalOpeningSuccessorView,
+  previewOperationalOpeningSuccessor,
+} from './modules/fieldwork/operational-opening-successors.js';

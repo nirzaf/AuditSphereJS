@@ -439,6 +439,8 @@ try {
   await client.query('GRANT UPDATE ("revision", "status", "preflightReady", "releaseId", "issuedAt") ON "AuditReleaseCandidate" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "AuditProcedureTailoring", "AuditProcedureEvidence", "AuditSelectionSubsequentMatch", "FieldworkScheduleSourceReceipt", "FieldworkScheduleIntake", "FieldworkScheduleIntakeRow", "FieldworkScheduleIntakeReview" TO auditsphere_api');
   await client.query('GRANT SELECT ON "AuditProcedureTailoring", "AuditProcedureEvidence", "AuditSelectionSubsequentMatch", "FieldworkScheduleSourceReceipt", "FieldworkScheduleIntake", "FieldworkScheduleIntakeRow", "FieldworkScheduleIntakeReview" TO auditsphere_report');
+  await client.query('GRANT SELECT, INSERT ON "ClientOpeningBridgeReview", "ClientPeriodRestatement", "ClientPeriodRestatementApproval", "PeriodMaintenanceCommandReceipt", "OperationalOpeningSuccessor", "OperationalOpeningSuccessorApproval" TO auditsphere_api');
+  await client.query('GRANT SELECT ON "ClientOpeningBridgeReview", "ClientPeriodRestatement", "ClientPeriodRestatementApproval", "PeriodMaintenanceCommandReceipt", "OperationalOpeningSuccessor", "OperationalOpeningSuccessorApproval" TO auditsphere_report');
   let environment = readFileSync('.env', 'utf8');
   for (const [key, value] of Object.entries(settings)) {
     const pattern = new RegExp(`^${key}=.*$`, 'm');
