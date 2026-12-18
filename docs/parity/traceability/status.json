@@ -278,12 +278,18 @@
       "note": "No committed test executes this scenario end to end. Related control evidence: M3-08, M4-01 in the requirements crosswalk."
     },
     "AC-39": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M5-01, M5-02 in the requirements crosswalk."
+      "status": "Partial",
+      "note": "apps/api/tests/acceptance-practice-economics-ui.integration.ts (practice analytics route on PostgreSQL): 80 billable hours against 100 available hours (13 Sunday-to-Thursday days less recorded leave) report 80% utilization and 80 period hours, and a department whose period is entirely leave reports no utilization figure. Not verified: time here has no no-charge or non-billable classification (docs/parity D-P23), so the 20 no-charge hours, their zero standard value and the 100-hour total cannot be recorded; and a charge-out rate is required on every entry, so the missing-rate case cannot arise.",
+      "evidence": [
+        "apps/api/tests/acceptance-practice-economics-ui.integration.ts"
+      ]
     },
     "AC-40": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M5-02 in the requirements crosswalk."
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/acceptance-practice-economics-ui.integration.ts (practice analytics route on PostgreSQL): a QAR 20,000 fee agreement on retained accepted proposal and approved quotation records, against 100 lifetime billable hours at QAR 250, reports lifetime standard value 25000.000000 and contracted fee less standard value -5000.000000; actual cost, profit and margin are null with costComplete false because no staff cost rate exists (D-P66); the published definition states the contribution is separate from firm ledger profit.",
+      "evidence": [
+        "apps/api/tests/acceptance-practice-economics-ui.integration.ts"
+      ]
     },
     "AC-41": {
       "status": "Unverified",

@@ -10,8 +10,8 @@ Each identifier is classified as Implemented and verified, Partial, Missing, Unv
 
 Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 165 procedures, 54 scenarios, 10 decisions). Modules, the 34 functional groups and the 7 phases are subsets of these and are not counted twice.
 
-- Implemented and verified: 3 of 314 applicable (1.0%)
-- Partial: 232 (73.9%)
+- Implemented and verified: 4 of 314 applicable (1.3%)
+- Partial: 233 (74.2%)
 
 | Family | Total | Implemented and verified | Partial | Missing | Unverified | Not applicable |
 |---|---:|---:|---:|---:|---:|---:|
@@ -19,7 +19,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 0 | 28 | 0 | 22 | 0 |
 | Canonical audit states | 11 | 0 | 11 | 0 | 0 | 0 |
 | Audit procedures (WF-01 to WF-20) | 165 | 0 | 165 | 0 | 0 | 0 |
-| Acceptance scenarios | 54 | 3 | 4 | 0 | 47 | 0 |
+| Acceptance scenarios | 54 | 4 | 5 | 0 | 45 | 0 |
 | Decision references | 10 | 0 | 0 | 0 | 10 | 0 |
 
 ## Coverage counts
@@ -95,8 +95,8 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | AC-36 | M3-08 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-08 in the requirements crosswalk. |
 | AC-37 | M3-08 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-08 in the requirements crosswalk. |
 | AC-38 | M3-08, M4-01 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-08, M4-01 in the requirements crosswalk. |
-| AC-39 | M5-01, M5-02 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M5-01, M5-02 in the requirements crosswalk. |
-| AC-40 | M5-02 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M5-02 in the requirements crosswalk. |
+| AC-39 | M5-01, M5-02 | Partial | `apps/api/tests/acceptance-practice-economics-ui.integration.ts` | apps/api/tests/acceptance-practice-economics-ui.integration.ts (practice analytics route on PostgreSQL): 80 billable hours against 100 available hours (13 Sunday-to-Thursday days less recorded leave) report 80% utilization and 80 period hours, and a department whose period is entirely leave reports no utilization figure. Not verified: time here has no no-charge or non-billable classification (docs/parity D-P23), so the 20 no-charge hours, their zero standard value and the 100-hour total cannot be recorded; and a charge-out rate is required on every entry, so the missing-rate case cannot arise. |
+| AC-40 | M5-02 | Implemented and verified | `apps/api/tests/acceptance-practice-economics-ui.integration.ts` | apps/api/tests/acceptance-practice-economics-ui.integration.ts (practice analytics route on PostgreSQL): a QAR 20,000 fee agreement on retained accepted proposal and approved quotation records, against 100 lifetime billable hours at QAR 250, reports lifetime standard value 25000.000000 and contracted fee less standard value -5000.000000; actual cost, profit and margin are null with costComplete false because no staff cost rate exists (D-P66); the published definition states the contribution is separate from firm ledger profit. |
 | AC-41 | M5-03, M5-05 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M5-03, M5-05 in the requirements crosswalk. |
 | AC-42 | M5-04, M5-05 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M5-04, M5-05 in the requirements crosswalk. |
 | AC-43 | SEC-01, ARCH-04 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: SEC-01, ARCH-04 in the requirements crosswalk. |
