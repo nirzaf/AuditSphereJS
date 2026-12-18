@@ -379,6 +379,7 @@ model Engagement {
   summaryReviewMemoranda      SummaryReviewMemorandum[]
   auditPartnerClearances      AuditPartnerClearance[]
   auditEqrDecisions           AuditEqrDecision[]
+  auditEqrApplicabilities     AuditEqrApplicability[]
   auditWorkprogramAdoptions   AuditWorkprogramAdoption[]
   auditWorkprogramProcedures  AuditWorkprogramProcedure[]
   auditWorkprogramProcedureEvents AuditWorkprogramProcedureEvent[]
@@ -10457,6 +10458,25 @@ model AuditEqrDecision {
 
   @@unique([engagementId, caseRevision])
   @@index([firmId, clientId, engagementId, caseRevision])
+}
+
+/// Append-only, versioned engagement-level decision on whether an engagement quality review is required (Revision 2.3 M2-03).
+model AuditEqrApplicability {
+  id               String   @id @db.Uuid
+  firmId           String   @db.Uuid
+  clientId         String   @db.Uuid
+  engagementId     String   @db.Uuid
+  version          Int
+  requestKey       String   @unique @db.Uuid
+  required         Boolean
+  rationale        String
+  reviewerUserId   String?  @db.Uuid
+  decidedByUserId  String   @db.Uuid
+  decidedAt        DateTime @default(now()) @db.Timestamptz(6)
+  engagement       Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict)
+
+  @@unique([engagementId, version])
+  @@index([firmId, clientId, engagementId, version])
 }
 
 /// Append-only adoption record pinning the Revision 2.3 20-area / 165-procedure workprogram catalog.

@@ -14,6 +14,7 @@ import {
 } from '../fieldwork/public.js';
 import { partnerAssignmentAt, planningBasis } from '../governance/public.js';
 import { buildAuditBundleZip } from './audit-bundle-archive.js';
+import { currentEqrApplicability, eqrIndependenceConflicts, recordEqrApplicability } from './eqr-applicability.js';
 
 type CompletionClient = typeof db | Prisma.TransactionClient;
 
@@ -527,6 +528,14 @@ export async function getEqrReviewBasis(actorId: string, engagementId: string) {
 }
 
 /**
+ * Records the Partner's Revision 2.3 M2-03 EQR applicability decision for the completion screen.
+ */
+export function recordEqrApplicabilityDecision(actorId: string, engagementId: string, input: unknown) {
+  return recordEqrApplicability(actorId, engagementId, input, lockAuditCompletionEngagement,
+    (tx, scope, actor) => requireScopedAuthorization(tx, scope, actor, ['APPROVER'], 'RECORD_EQR_APPLICABILITY'));
+}
+
+/**
  * Records an append-only, optimistic-concurrency-checked, idempotent EQR decision
  * by an independent reviewer, returning the recorded decision ID string.
  */
@@ -565,27 +574,21 @@ export async function recordEqrDecision(actorId: string, engagementId: string, i
       return existing.id;
     }
 
-    const now = new Date();
-    const [partner, submission, approval, srm, clearance, opinion] = await Promise.all([
-      partnerAssignmentAt(tx, scope, actorId, now),
-      tx.auditWorkprogramSubmission.findFirst({ where: scope, orderBy: { version: 'desc' }, select: { submittedByUserId: true } }),
-      tx.auditWorkprogramApproval.findFirst({ where: scope, orderBy: { version: 'desc' }, select: { approvedByUserId: true } }),
-      tx.summaryReviewMemorandum.findFirst({ where: scope, orderBy: { version: 'desc' }, select: { compiledByUserId: true } }),
-      tx.auditPartnerClearance.findFirst({ where: scope, orderBy: { version: 'desc' }, select: { partnerUserId: true } }),
-      tx.auditOpinionRecord.findFirst({ where: scope, orderBy: { version: 'desc' }, select: { recordedByUserId: true } }),
-    ]);
-
-    const conflictedActors = new Set(
-      [
-        submission?.submittedByUserId,
-        approval?.approvedByUserId,
-        srm?.compiledByUserId,
-        clearance?.partnerUserId,
-        opinion?.recordedByUserId,
-      ].filter((id): id is string => Boolean(id)),
-    );
-    if (partner || conflictedActors.has(actorId)) {
-      throw new UiError(409, 'EQR_INDEPENDENCE_REQUIRED', 'EQR review must be independent of engagement Partner, preparer, Manager reviewer, and opinion author');
+    const conflicts = await eqrIndependenceConflicts(tx, scope, actorId, new Date());
+    if (conflicts.length) {
+      throw new UiError(409, 'EQR_INDEPENDENCE_REQUIRED',
+        `EQR review must be independent of engagement Partner, preparer, Manager reviewer, and opinion author: the user ${conflicts.join('; ')}`);
+    }
+    // Revision 2.3 M2-03: decisions belong to a required review and only its assigned reviewer records them.
+    const applicability = await currentEqrApplicability(tx, scope);
+    if (!applicability) {
+      throw new UiError(409, 'EQR_APPLICABILITY_MISSING', 'The engagement Partner must record that an engagement quality review is required and assign its reviewer first');
+    }
+    if (!applicability.required) {
+      throw new UiError(409, 'EQR_NOT_REQUIRED', 'The current applicability decision records that no engagement quality review is required');
+    }
+    if (applicability.reviewerUserId !== actorId) {
+      throw new UiError(403, 'EQR_REVIEWER_NOT_ASSIGNED', 'Only the assigned engagement quality reviewer records EQR decisions');
     }
 
     const basis = await computeEqrReviewBasis(tx, engagement);

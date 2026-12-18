@@ -23,3 +23,4 @@ export { externalDraftPackagePins, visibleExternalPackageApprovalBlocker } from 
 export { auditFinalReleaseEvidence, auditReportAuthorizationEvidence } from './audit-release.js';
 export { auditManagerReviewEvidence, auditWorkprogramSubmissionEvidence } from './audit-completion.js';
 export { freezeReviewedArchivesForEngagement } from './records-archive.js';
+export { eqrSigningEvidence } from './eqr-applicability.js';

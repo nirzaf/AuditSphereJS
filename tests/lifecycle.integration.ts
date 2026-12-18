@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { driveWorkprogram } from './integration/workprogram.js';
+import { recordEqrApplicability } from './integration/eqr.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 const firmId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
@@ -458,6 +459,8 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       await db.engagementStaffAssignment.create({ data: { id: assignmentId, firmId, clientId, engagementId: reportId,
         userId: approverId, staffingLevel: 'ENGAGEMENT_PARTNER', membershipRole: 'APPROVER',
         assignedAt: new Date(), assignedByUserId: reviewerId } });
+      // The Partner's EQR applicability decision (no review required) isolates report evidence below.
+      await recordEqrApplicability(await import('@auditsphere/server'), { engagementId: reportId, partnerId: approverId });
       assert.deepEqual(await reportGate(approverId), ['APPROVED_MATERIALITY_MISSING', 'REPORT_OPINION_MISSING', 'PARTNER_IMAGE_APPROVAL_MISSING'],
         'the assigned Partner cannot use the other engagement’s materiality approval');
       await assert.rejects(applyLifecycleCommand(reportId, approverId, authorizeReport), /APPROVED_MATERIALITY_MISSING/);

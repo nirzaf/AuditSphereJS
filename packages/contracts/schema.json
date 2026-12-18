@@ -4727,7 +4727,7 @@
               "type": "boolean"
             },
             "unmet": {
-              "maxItems": 37,
+              "maxItems": 39,
               "type": "array",
               "items": {
                 "type": "object",
@@ -4771,7 +4771,9 @@
                       "AUDIT_SERVICE_ROUTE_REQUIRED",
                       "WORKPROGRAM_PRE_SIGNING_REVIEW_INCOMPLETE",
                       "WORKPROGRAM_NOT_ACCOUNTED",
-                      "WORKPROGRAM_PLANNING_INCOMPLETE"
+                      "WORKPROGRAM_PLANNING_INCOMPLETE",
+                      "EQR_APPLICABILITY_MISSING",
+                      "EQR_INCOMPLETE"
                     ]
                   },
                   "message": {

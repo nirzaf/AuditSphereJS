@@ -10,6 +10,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { driveWorkprogram } from '../../../tests/integration/workprogram.js';
+import { recordEqrApplicability } from '../../../tests/integration/eqr.js';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
@@ -306,6 +307,7 @@ test('deliverables sign/signature, bundle assembly, early compliance lock, linke
       basisOfOpinion: 'Financial statements present fairly under the approved materiality basis.',
     });
 
+    await recordEqrApplicability(await import('@auditsphere/server'), { engagementId, partnerId });
     const signRes = await req(`/api/ui/deliverables/${opinion.id}/sign`, partnerHeaders, {});
     assert.equal(signRes.status, 200, await signRes.clone().text());
     const sigCheckRes = await req(`/api/ui/deliverables/${opinion.id}/signature`, reviewerHeaders);

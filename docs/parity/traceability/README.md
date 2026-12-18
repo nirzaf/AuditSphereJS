@@ -11,7 +11,7 @@ Each identifier is classified as Implemented and verified, Partial, Missing, Unv
 Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 165 procedures, 54 scenarios, 10 decisions). Modules, the 34 functional groups and the 7 phases are subsets of these and are not counted twice.
 
 - Implemented and verified: 1 of 314 applicable (0.3%)
-- Partial: 232 (73.9%)
+- Partial: 233 (74.2%)
 
 | Family | Total | Implemented and verified | Partial | Missing | Unverified | Not applicable |
 |---|---:|---:|---:|---:|---:|---:|
@@ -19,7 +19,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 0 | 28 | 0 | 22 | 0 |
 | Canonical audit states | 11 | 0 | 11 | 0 | 0 | 0 |
 | Audit procedures (WF-01 to WF-20) | 165 | 0 | 165 | 0 | 0 | 0 |
-| Acceptance scenarios | 54 | 1 | 4 | 0 | 49 | 0 |
+| Acceptance scenarios | 54 | 1 | 5 | 0 | 48 | 0 |
 | Decision references | 10 | 0 | 0 | 0 | 10 | 0 |
 
 ## Coverage counts
@@ -66,7 +66,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | AC-07 | M2-01, M2-07 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M2-01, M2-07 in the requirements crosswalk. |
 | AC-08 | M2-06 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M2-06 in the requirements crosswalk. |
 | AC-09 | M2-02, M2-06 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M2-02, M2-06 in the requirements crosswalk. |
-| AC-10 | M2-03, SEC-01 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M2-03, SEC-01 in the requirements crosswalk. |
+| AC-10 | M2-03, SEC-01 | Partial | `apps/api/tests/audit-completion-gates-ui.integration.ts` | apps/api/tests/audit-completion-gates-ui.integration.ts: an EQR decision is refused until the Partner records applicability; a reviewer cannot set it; the Manager reviewer is rejected as ineligible; signing is blocked until the assigned independent reviewer concurs. Signing waits for the applicability decision in audit-release-archive-ui. Not yet shown end to end: changes requested, a concurrence on an earlier report version, and a reviewer who later loses independence. |
 | AC-11 | M2-04, M5-01, UX-01 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M2-04, M5-01, UX-01 in the requirements crosswalk. |
 | AC-12 | M2-05, M3-05, CTRL-02 | Partial | `tests/acceptance-workprogram.integration.ts` | tests/acceptance-workprogram.integration.ts adopts the catalogue on PostgreSQL and proves all 165 source workflow IDs and areas are retained in source order, an ad-hoc step keeps them, re-adoption leaves the adoption unchanged, and N/A decisions need a reviewer with a rationale and are versioned events. Not yet exercised: publishing an updated library version and showing the prior adoption unchanged, because only catalogue version 1 exists. |
 | AC-13 | M3-01, ARCH-03 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-01, ARCH-03 in the requirements crosswalk. |

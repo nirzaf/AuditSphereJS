@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { driveWorkprogram } from './integration/workprogram.js';
+import { recordEqrApplicability } from './integration/eqr.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 const sha256 = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
@@ -220,6 +221,7 @@ test('60-day compliance archive deadline schedules on RELEASE_FINAL_PACKAGE, def
       opinionType: 'UNMODIFIED',
       basisOfOpinion: 'Financial statements present fairly under the approved materiality basis.',
     });
+    await recordEqrApplicability(await import('@auditsphere/server'), { engagementId, partnerId });
     const signatureApproval = await approveReportSignature(partnerId, engagementId, {
       opinionRecordId: opinion.id,
       expectedReportSha256: opinion.reportDigest,

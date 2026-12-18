@@ -11,6 +11,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { driveWorkprogram } from '../../../tests/integration/workprogram.js';
+import { recordEqrApplicability } from '../../../tests/integration/eqr.js';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
@@ -310,7 +311,7 @@ test('audit opinion, D08 signature approval, release, records archive build/revi
 
     // Gate check before opinion
     const beforeOpinionGates = (await lifecycleGates(engagementId, partnerId)).commands.find((c) => c.command === 'AUTHORIZE_FINAL_REPORT');
-    assert.deepEqual(beforeOpinionGates?.unmet.map((u) => u.code), ['REPORT_OPINION_MISSING', 'PARTNER_IMAGE_APPROVAL_MISSING']);
+    assert.deepEqual(beforeOpinionGates?.unmet.map((u) => u.code), ['REPORT_OPINION_MISSING', 'PARTNER_IMAGE_APPROVAL_MISSING', 'EQR_APPLICABILITY_MISSING']);
     await assert.rejects(
       applyLifecycleCommand(engagementId, partnerId, { command: 'AUTHORIZE_FINAL_REPORT', expectedVersion: 1, idempotencyKey: randomUUID() }),
       /REPORT_OPINION_MISSING/,
@@ -323,7 +324,7 @@ test('audit opinion, D08 signature approval, release, records archive build/revi
     });
     assert.equal(opinion.materialityAssessmentId, materiality.id);
     const afterOpinionGates = (await lifecycleGates(engagementId, partnerId)).commands.find((c) => c.command === 'AUTHORIZE_FINAL_REPORT');
-    assert.deepEqual(afterOpinionGates?.unmet.map((u) => u.code), ['PARTNER_IMAGE_APPROVAL_MISSING']);
+    assert.deepEqual(afterOpinionGates?.unmet.map((u) => u.code), ['PARTNER_IMAGE_APPROVAL_MISSING', 'EQR_APPLICABILITY_MISSING']);
 
     // Register Partner PNG signature specimen & firm seal via UI endpoints
     const uploadPng = async (path: string, bytes: Buffer) => {
@@ -335,6 +336,13 @@ test('audit opinion, D08 signature approval, release, records archive build/revi
     };
     const sigRes = await uploadPng('/api/ui/signatures', png(220, 64));
     const sealRes = await uploadPng('/api/ui/firm-seal', png(120, 120));
+
+    // Revision 2.3 M2-03: signing waits for the Partner's EQR applicability decision.
+    await assert.rejects(
+      approveReportSignature(partnerId, engagementId, { opinionRecordId: opinion.id, expectedReportSha256: opinion.reportDigest, requestKey: randomUUID() }),
+      /EQR_APPLICABILITY_MISSING/,
+    );
+    await recordEqrApplicability(await import('@auditsphere/server'), { engagementId, partnerId });
 
     // D08 image-signature + seal approval bound to exact report bytes
     const sigRequestKey = randomUUID();

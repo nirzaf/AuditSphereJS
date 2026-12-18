@@ -322,10 +322,12 @@ export {
   approveAuditWorkprogram,
   compileSummaryReviewMemorandum,
   getEqrReviewBasis,
+  recordEqrApplicabilityDecision,
   recordEqrDecision,
   recordPartnerClearance,
   submitAuditWorkprogram,
 } from './modules/reporting/audit-completion.js';
+export { getEqrApplicability } from './modules/reporting/eqr-applicability.js';
 export { verifyAndRestoreArchiveExport } from './modules/reporting/records-archive.js';
 export { verifyAndRestoreGroupDeliverable } from './modules/fieldwork/group-deliverables.js';
 export { exportClientArchiveSnapshot, verifyAndRestoreClientArchiveSnapshot } from './modules/commercial/client-archive-ui.js';

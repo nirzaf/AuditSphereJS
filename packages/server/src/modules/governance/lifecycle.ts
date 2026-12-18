@@ -25,6 +25,7 @@ import {
   auditManagerReviewEvidence,
   auditReportAuthorizationEvidence,
   auditWorkprogramSubmissionEvidence,
+  eqrSigningEvidence,
   freezeReviewedArchivesForEngagement,
 } from '../reporting/public.js';
 import { scheduleDeadline, type ScheduledDeadlineContext } from '../../platform/scheduler.js';
@@ -445,6 +446,14 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
     const signing = evaluateWorkprogramGate(await loadWorkprogramReadiness(client, scope), 'REPORT_SIGNING');
     if (!signing.ready) fail('WORKPROGRAM_PRE_SIGNING_REVIEW_INCOMPLETE', describeGate('REPORT_SIGNING', signing));
     else values.preSigningProceduresReviewed = signing.satisfiedCount;
+    // Revision 2.3 M2-03 / AC-10: required quality review concurred with the report being authorized.
+    const eqr = await eqrSigningEvidence(client, scope, reportEvidence.opinion?.reportDigest ?? null);
+    if (eqr.unmet) fail(eqr.unmet.code, eqr.unmet.message);
+    else {
+      values.eqrApplicabilityId = eqr.applicabilityId;
+      values.eqrRequired = eqr.required;
+      if (eqr.decisionId) values.eqrDecisionId = eqr.decisionId;
+    }
   }
   if (command === 'RELEASE_FINAL_PACKAGE') {
     const scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };

@@ -8,11 +8,13 @@ import {
   compileSummaryReviewMemorandum,
   getAuditCompletionWorkspace,
   getEqrReviewBasis,
+  recordEqrApplicabilityDecision,
   recordEqrDecision,
   recordPartnerClearance,
   submitAuditWorkprogram,
 } from './audit-completion.js';
 import { recordAuditOpinion } from './audit-release.js';
+import { getEqrApplicability } from './eqr-applicability.js';
 
 type StaffRequest = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor };
 
@@ -86,6 +88,21 @@ export class AuditCompletionUiController {
   recordClearance(@Req() request: StaffRequest, @Param('id') engagementId: string, @Body() body: unknown) {
     const actor = actorOf(request);
     return runWithSessionCheck(request, actor, recordPartnerClearance(actor.userId, engagementId, body));
+  }
+
+  @Get('eqr-applicability')
+  @Header('Cache-Control', 'no-store')
+  eqrApplicability(@Req() request: StaffRequest, @Param('id') engagementId: string) {
+    const actor = actorOf(request);
+    return runWithSessionCheck(request, actor, getEqrApplicability(actor.userId, engagementId));
+  }
+
+  @Post('eqr-applicability')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  recordEqrApplicability(@Req() request: StaffRequest, @Param('id') engagementId: string, @Body() body: unknown) {
+    const actor = actorOf(request);
+    return runWithSessionCheck(request, actor, recordEqrApplicabilityDecision(actor.userId, engagementId, body));
   }
 
   @Get('eqr-review-basis')

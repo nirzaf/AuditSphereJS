@@ -10,6 +10,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { driveWorkprogram } from '../../../tests/integration/workprogram.js';
+import { recordEqrApplicability } from '../../../tests/integration/eqr.js';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
@@ -789,6 +790,7 @@ test('manager-review, completion workspace, holding letter, release candidate/ch
       opinionType: 'UNMODIFIED',
       basisOfOpinion: 'Financial statements present fairly under the approved materiality basis.',
     });
+    await recordEqrApplicability(await import('@auditsphere/server'), { engagementId, partnerId });
     assert.equal((await req(`/api/ui/deliverables/${opinion.id}/sign`, partnerHeaders, {})).status, 200);
     await applyLifecycleCommand(engagementId, partnerId, { command: 'AUTHORIZE_FINAL_REPORT', expectedVersion: 3, idempotencyKey: randomUUID() });
 

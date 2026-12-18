@@ -49,7 +49,7 @@ function png(width: number, height: number, shade = 0x4c): Buffer {
   ]);
 }
 
-test('[AC-24] audit workprogram completion, manager approval, SRM, critical confirmations, EQR concurrence, and full lifecycle completion', { timeout: 240_000 }, async () => {
+test('[AC-10] [AC-24] audit workprogram completion, manager approval, SRM, critical confirmations, EQR concurrence, and full lifecycle completion', { timeout: 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6')
     .withDatabase('auditsphere_completion_gates')
     .withUsername('test_owner')
@@ -482,6 +482,50 @@ test('[AC-24] audit workprogram completion, manager approval, SRM, critical conf
     });
     assert.equal(mgrEqr.status, 409);
     assert.equal((await mgrEqr.json()).code, 'EQR_INDEPENDENCE_REQUIRED');
+
+    // AC-10: an EQR decision needs the Partner's applicability decision naming an eligible reviewer.
+    const eqrBody = (status: string, findingsDiscussed: boolean) => ({
+      status,
+      notes: 'Independent EQR review in progress.',
+      findingsDiscussed,
+      requestKey: randomUUID(),
+      expectedCaseRevision: basis.caseRevision,
+      expectedFactsDigest: basis.factsDigest,
+      expectedReportDeliverableId: basis.reportDeliverableId,
+      expectedReportSha256: basis.reportSha256,
+    });
+    const noApplicability = await req(`${base}/eqr-decision`, eqrHeaders, eqrBody('IN_PROGRESS', false));
+    assert.equal(noApplicability.status, 409);
+    assert.equal((await noApplicability.json()).code, 'EQR_APPLICABILITY_MISSING');
+    const applicabilityBody = (reviewerUserId: string | null, expectedVersion = 0) => ({
+      required: reviewerUserId !== null,
+      rationale: 'Public-interest entity under firm EQR policy criteria.',
+      reviewerUserId,
+      requestKey: randomUUID(),
+      expectedVersion,
+    });
+    const reviewerSetsOwn = await req(`${base}/eqr-applicability`, eqrHeaders, applicabilityBody(eqrId));
+    assert.equal(reviewerSetsOwn.status, 403);
+    const ineligible = await req(`${base}/eqr-applicability`, partnerHeaders, applicabilityBody(managerId));
+    assert.equal(ineligible.status, 409);
+    const ineligibleBody = (await ineligible.json()) as { code: string; message: string };
+    assert.equal(ineligibleBody.code, 'EQR_REVIEWER_INELIGIBLE');
+    assert.match(ineligibleBody.message, /approved the workprogram as Manager reviewer/);
+    const required = await req(`${base}/eqr-applicability`, partnerHeaders, applicabilityBody(eqrId));
+    assert.equal(required.status, 200, await required.clone().text());
+    assert.equal(((await required.json()) as { version: number }).version, 1);
+    const staleApplicability = await req(`${base}/eqr-applicability`, partnerHeaders, applicabilityBody(null));
+    assert.equal(staleApplicability.status, 409);
+    assert.equal((await staleApplicability.json()).code, 'EQR_APPLICABILITY_STALE');
+    const applicabilityView = await req(`${base}/eqr-applicability`, eqrHeaders);
+    assert.equal(applicabilityView.status, 200);
+    const view = (await applicabilityView.json()) as { current: { reviewerUserId: string; required: boolean }; signingGate: { ready: boolean; code: string } };
+    assert.deepEqual([view.current.required, view.current.reviewerUserId], [true, eqrId]);
+    assert.deepEqual([view.signingGate.ready, view.signingGate.code], [false, 'EQR_INCOMPLETE']);
+    await assert.rejects(
+      approveReportSignature(partnerId, engagementId, { opinionRecordId: opinion.id, expectedReportSha256: opinion.reportDigest, requestKey: randomUUID() }),
+      /EQR_INCOMPLETE: The required engagement quality review has no decision from the assigned reviewer/,
+    );
 
     // Independent EQR reviewer cannot CONCUR without findingsDiscussed=true
     const unDiscussEqr = await req(`${base}/eqr-decision`, eqrHeaders, {

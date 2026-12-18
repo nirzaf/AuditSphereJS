@@ -7,6 +7,7 @@ import { hasCapability, requireCapability, requireStaffRole, type Scope } from '
 import { unresolvedReviewNotes } from '../fieldwork/public.js';
 import { partnerAssignmentAt, planningBasis } from '../governance/public.js';
 import { finalInvoiceEvidence } from '../practice/public.js';
+import { eqrSigningEvidence } from './eqr-applicability.js';
 
 type ReleaseClient = typeof db | Prisma.TransactionClient;
 
@@ -197,6 +198,9 @@ export async function approveReportSignature(actorId: string, engagementId: stri
     if (!latestOpinion || latestOpinion.id !== body.opinionRecordId || latestOpinion.reportDigest !== body.expectedReportSha256) {
       throw new ConflictException('REPORT_OPINION_MISSING: Current audit opinion matching the expected report digest is required');
     }
+    // Revision 2.3 M2-03 / AC-10: a required engagement quality review concurs with this exact report first.
+    const eqr = await eqrSigningEvidence(tx, { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id }, latestOpinion.reportDigest);
+    if (eqr.unmet) throw new ConflictException(`${eqr.unmet.code}: ${eqr.unmet.message}`);
 
     const [specimen, seal] = await Promise.all([
       tx.signatureSpecimen.findFirst({

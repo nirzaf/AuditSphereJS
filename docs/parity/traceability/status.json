@@ -150,8 +150,12 @@
       "note": "No committed test executes this scenario end to end. Related control evidence: M2-02, M2-06 in the requirements crosswalk."
     },
     "AC-10": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M2-03, SEC-01 in the requirements crosswalk."
+      "status": "Partial",
+      "note": "apps/api/tests/audit-completion-gates-ui.integration.ts: an EQR decision is refused until the Partner records applicability; a reviewer cannot set it; the Manager reviewer is rejected as ineligible; signing is blocked until the assigned independent reviewer concurs. Signing waits for the applicability decision in audit-release-archive-ui. Not yet shown end to end: changes requested, a concurrence on an earlier report version, and a reviewer who later loses independence.",
+      "evidence": [
+        "apps/api/tests/audit-completion-gates-ui.integration.ts",
+        "apps/api/tests/audit-release-archive-ui.integration.ts"
+      ]
     },
     "AC-11": {
       "status": "Unverified",
