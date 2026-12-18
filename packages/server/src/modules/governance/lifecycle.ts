@@ -164,6 +164,18 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
   const values: Record<string, unknown> = {};
   const unmet: LifecycleGateReason[] = [];
   const fail = (code: LifecycleGateCode, message: string) => unmet.push({ code, message });
+  const requireCurrentCompletionMateriality = async () => {
+    const plan = await planningBasis(client, engagement.id);
+    if (!plan.assessment || !plan.independent) {
+      fail('APPROVED_MATERIALITY_MISSING', 'Current independently approved materiality is required before completing the audit');
+    } else if (!plan.current) {
+      fail('MATERIALITY_STALE', 'The approved materiality basis is stale; recalculate and approve it against the current balance or accounting period');
+    } else {
+      values.approvedMaterialityAssessmentId = plan.assessment.id;
+      if (plan.publication) values.materialityPublicationId = plan.publication.id;
+      if (plan.periodSource) values.materialityPeriodMappingId = plan.assessment.periodMappingId;
+    }
+  };
 
   // These gates use financial-statement audit planning and reporting evidence.
   // Other services need their own approved completion criteria.
@@ -286,6 +298,7 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
       'Every Amber and Red risk needs a currently staffed owner at the required grade');
     if (!riskEvidence.blockedRiskIds.length && !riskEvidence.unownedRiskIds.length)
       values.riskClearanceIds = riskEvidence.clearanceIds;
+    await requireCurrentCompletionMateriality();
     // These source-required records are owned by the pending workprogram, SRM and confirmation tasks.
     fail('WORKPROGRAM_SUBMISSIONS_MISSING', 'Assigned workprogram completion evidence is not yet implemented');
     fail('SRM_NOT_COMPILED', 'A current Summary Review Memorandum must be compiled before Partner approval');
@@ -311,6 +324,7 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
       values.unclearedRedRisks = 0;
       values.riskClearanceIds = riskEvidence.clearanceIds;
     }
+    await requireCurrentCompletionMateriality();
     fail('REPORT_OPINION_MISSING', 'Select and approve the engagement-type-specific report opinion before authorization');
     fail('PARTNER_IMAGE_APPROVAL_MISSING', 'Record Partner approval bound to the report digest and approved signature-artwork version');
   }

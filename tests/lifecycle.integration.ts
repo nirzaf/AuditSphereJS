@@ -79,10 +79,10 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       // publication/approval path is exercised in tests/materiality-persistence.integration.ts.
       const taxonomy = await db.taxonomyVersion.create({ data: { firmId, name: 'STE', version: 1,
         status: 'APPROVED', createdBy: actorId, approvedBy: reviewerId, approvedAt: new Date() } });
-      const seedPublication = async (sequence: number, importRef: string, digestChar: string) => {
-        const approval = await db.mappingApproval.create({ data: { firmId, clientId, engagementId, importId: importRef,
+      const seedPublication = async (sequence: number, importRef: string, digestChar: string, targetId = engagementId) => {
+        const approval = await db.mappingApproval.create({ data: { firmId, clientId, engagementId: targetId, importId: importRef,
           taxonomyVersionId: taxonomy.id, digest: digestChar.repeat(64), rowCount: 2, approvedBy: reviewerId } });
-        return db.balancePublication.create({ data: { firmId, clientId, engagementId, importId: importRef, sequence,
+        return db.balancePublication.create({ data: { firmId, clientId, engagementId: targetId, importId: importRef, sequence,
           currency: 'QAR', rowCount: 2, digest: digestChar.repeat(64), publishedBy: actorId, mappingApprovalId: approval.id,
           rows: { create: [{ position: 0, code: '100', name: 'Cash', fsli: 'Cash', current: '2000000', prior: '0' },
             { position: 1, code: '400', name: 'Sales', fsli: 'Revenue', current: '-2000000', prior: '0' }] } } });
@@ -94,9 +94,9 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       const approvalTime = new Date(Date.now() - 1000);
       const grant = { userId: approverId, firmId, clientId, engagementId, capability: 'MATERIALITY_APPROVE', grantedBy: reviewerId };
       let calculatedAt = approvalTime.getTime() - 100;
-      const seedAssessment = async (publicationId: string, digestChar: string, approvedBy: string | null = approverId, currency = 'QAR') => {
+      const seedAssessment = async (publicationId: string, digestChar: string, approvedBy: string | null = approverId, currency = 'QAR', targetId = engagementId) => {
         return db.materialityAssessment.create({ data: {
-          firmId, clientId, engagementId, publicationId, taxonomyVersionId: taxonomy.id,
+          firmId, clientId, engagementId: targetId, publicationId, taxonomyVersionId: taxonomy.id,
           benchmarkKind: 'REVENUE', sourceLineCount: 1, currency,
           benchmarkAmount: '2000000.000000', planningMateriality: '20000.000000', tolerableError: '15000.000000', sadThreshold: '1000.000000',
           ratePercent: '1.000000', performancePercent: '75.000000', trivialPercent: '5.000000',
@@ -202,6 +202,33 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       // Seed the review state as a database fixture so the rework edge is tested while its
       // assigned-procedure submission workflow remains owned by T091.
       await db.engagement.update({ where: { id: engagementId }, data: { state: 'MANAGERIAL_REVIEW', version: 3 } });
+      const approveManager = { command: 'APPROVE_MANAGER_REVIEW', expectedVersion: 3, idempotencyKey: randomUUID() };
+      const managerReasons = async () => {
+        const gate = (await lifecycleGates(engagementId, reviewerId)).commands.find(x => x.command === approveManager.command);
+        assert.ok(gate);
+        assert.equal(gate.ready, false);
+        return gate.unmet.map(x => x.code);
+      };
+      assert.ok((await managerReasons()).includes('APPROVED_MATERIALITY_MISSING'), 'A newer draft cannot borrow the earlier approval at manager review');
+      await assert.rejects(applyLifecycleCommand(engagementId, reviewerId, approveManager), /APPROVED_MATERIALITY_MISSING/);
+      await seedAssessment(publication2.id, 'd');
+      assert.deepEqual(await managerReasons(), ['WORKPROGRAM_SUBMISSIONS_MISSING', 'SRM_NOT_COMPILED', 'CRITICAL_CONFIRMATIONS_PENDING']);
+      await assert.rejects(applyLifecycleCommand(engagementId, reviewerId, approveManager), /WORKPROGRAM_SUBMISSIONS_MISSING/);
+
+      // Replace the fixture's one finalized import atomically. Leave the historical
+      // approval in place so the gate must detect stale provenance, not only invalidation.
+      const replacementImport = await db.$transaction(async (tx) => {
+        await tx.tbImport.update({ where: { id: secondImportId }, data: { status: 'SUPERSEDED', version: { increment: 1 } } });
+        return tx.tbImport.create({ data: { firmId, clientId, engagementId, documentId,
+          sha256: 'e'.repeat(64), status: 'FINALIZED', rowCount: 2 } });
+      });
+      await seedPublication(3, replacementImport.id, 'e');
+      assert.ok((await managerReasons()).includes('MATERIALITY_STALE'), 'A subsequent accepted balance invalidates the manager review basis');
+      await assert.rejects(applyLifecycleCommand(engagementId, reviewerId, approveManager), /MATERIALITY_STALE/);
+      assert.equal(await db.commandReceipt.count({ where: { key: approveManager.idempotencyKey } }), 0);
+      assert.equal(await db.engagementTransition.count({ where: { engagementId, command: 'APPROVE_MANAGER_REVIEW' } }), 0);
+      assert.deepEqual(await db.engagement.findUniqueOrThrow({ where: { id: engagementId }, select: { state: true, version: true } }),
+        { state: 'MANAGERIAL_REVIEW', version: 3 });
 
       await assert.rejects(
         applyLifecycleCommand(engagementId, reviewerId, { command: 'RETURN_FOR_REWORK', expectedVersion: 3, idempotencyKey: key('04') }),
@@ -225,7 +252,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       const managerApprovalGate = gateResponse.commands.find((gate) => gate.command === 'APPROVE_MANAGER_REVIEW');
       assert.ok(managerApprovalGate);
       assert.equal(managerApprovalGate.ready, false);
-      assert.deepEqual(managerApprovalGate.unmet.map((gate) => gate.code), ['OPEN_REVIEW_NOTES', 'WORKPROGRAM_SUBMISSIONS_MISSING', 'SRM_NOT_COMPILED', 'CRITICAL_CONFIRMATIONS_PENDING']);
+      assert.deepEqual(managerApprovalGate.unmet.map((gate) => gate.code), ['OPEN_REVIEW_NOTES', 'APPROVED_MATERIALITY_MISSING', 'WORKPROGRAM_SUBMISSIONS_MISSING', 'SRM_NOT_COMPILED', 'CRITICAL_CONFIRMATIONS_PENDING']);
       await assert.rejects(
         applyLifecycleCommand(managerEngagementId, reviewerId, { command: 'APPROVE_MANAGER_REVIEW', expectedVersion: 1, idempotencyKey: key('10') }),
         /OPEN_REVIEW_NOTES/,
@@ -243,7 +270,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         ACTIVATE_PORTAL: 'ADVANCE_INVOICE_MISSING',
         START_FIELDWORK: 'FINALIZED_TRIAL_BALANCE_MISSING',
         SUBMIT_FOR_REVIEW: 'FINALIZED_TRIAL_BALANCE_MISSING',
-        APPROVE_MANAGER_REVIEW: 'WORKPROGRAM_SUBMISSIONS_MISSING',
+        APPROVE_MANAGER_REVIEW: 'APPROVED_MATERIALITY_MISSING',
         AUTHORIZE_FINAL_REPORT: 'REPORT_PARTNER_AUTHORITY_REQUIRED',
         RELEASE_FINAL_PACKAGE: 'SIGNED_LOR_MISSING',
         LOCK_ARCHIVE: 'ARCHIVE_DEADLINE_OR_PARTNER_LOCK_REQUIRED',
@@ -408,9 +435,23 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       await db.engagementStaffAssignment.create({ data: { id: assignmentId, firmId, clientId, engagementId: reportId,
         userId: approverId, staffingLevel: 'ENGAGEMENT_PARTNER', membershipRole: 'APPROVER',
         assignedAt: new Date(), assignedByUserId: reviewerId } });
+      assert.deepEqual(await reportGate(approverId), ['APPROVED_MATERIALITY_MISSING', 'REPORT_OPINION_MISSING', 'PARTNER_IMAGE_APPROVAL_MISSING'],
+        'the assigned Partner cannot use the other engagement’s materiality approval');
+      await assert.rejects(applyLifecycleCommand(reportId, approverId, authorizeReport), /APPROVED_MATERIALITY_MISSING/);
+
+      const reportDocument = await db.document.create({ data: { engagementId: reportId, key: 'lifecycle/report-balance.csv',
+        sha256: 'f'.repeat(64), filename: 'report-balance.csv' } });
+      const reportImport = await db.tbImport.create({ data: { firmId, clientId, engagementId: reportId,
+        documentId: reportDocument.id, sha256: 'f'.repeat(64), status: 'FINALIZED', rowCount: 2 } });
+      await db.roleGrant.create({ data: { ...grant, engagementId: reportId, grantedAt: before, reason: 'Scoped historical report materiality approval' } });
+      const reportPublication = await seedPublication(1, reportImport.id, 'f', reportId);
+      await seedAssessment(reportPublication.id, 'f', approverId, 'QAR', reportId);
       assert.deepEqual(await reportGate(approverId), ['REPORT_OPINION_MISSING', 'PARTNER_IMAGE_APPROVAL_MISSING'],
-        'the correctly staffed Partner reaches, but does not satisfy, the independent opinion and version-bound approval gates');
+        'current approved materiality satisfies only the materiality prerequisite');
       await assert.rejects(applyLifecycleCommand(reportId, approverId, authorizeReport), /REPORT_OPINION_MISSING/);
+      await seedAssessment(reportPublication.id, 'f', null, 'QAR', reportId);
+      assert.deepEqual(await reportGate(approverId), ['APPROVED_MATERIALITY_MISSING', 'REPORT_OPINION_MISSING', 'PARTNER_IMAGE_APPROVAL_MISSING']);
+      await assert.rejects(applyLifecycleCommand(reportId, approverId, authorizeReport), /APPROVED_MATERIALITY_MISSING/);
 
       await db.engagementStaffAssignment.update({ where: { id: assignmentId }, data: { revokedAt: new Date(), revokedByUserId: reviewerId } });
       assert.deepEqual(await reportGate(approverId), ['REPORT_PARTNER_AUTHORITY_REQUIRED']);
