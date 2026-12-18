@@ -120,7 +120,7 @@ After completing every minor task or logical unit of work, follow these steps in
 - Cross-module access is permitted only through `../<module>/public.js` (`scripts/check-boundaries.ts`). `commercial` and `practice` already have a `public.ts`; add exports there rather than importing implementation files. `fieldwork`, `governance` and `reporting` have none yet — create it in the same change that first needs it. Browser code may import nothing matching `@auditsphere/server`, `@prisma/` or `packages/server`.
 - Health routes are excluded from the `api/v1` global prefix: `/health`, `/health/live`, `/health/ready`. Everything else is `/api/v1/...`, `/api/docs` exists only outside production, and Angular emits to `dist/web/browser` (what CI packages). `dev:web` proxies `/api`, so browser code uses relative paths.
 - `docs/evidence/<T###>/` and `docs/benchmarks-local.json` are measured history. Append; never overwrite a prior result or reuse an older pass on a new build.
-- Bun 1.4.5 is pinned by `engines` and `packageManager`. Node 26.15.0 LTS is the narrow tooling fallback pinned in `.node-version`, used only for the Playwright CLI. No new package without `docs/guides/02-compatibility-matrix.md` and `docs/guides/03-library-register.md` review.
+- Bun 1.5.0 is pinned by `engines` and `packageManager`. Node 26.15.0 LTS is the narrow tooling fallback pinned in `.node-version`, used only for the Playwright CLI. No new package without `docs/guides/02-compatibility-matrix.md` and `docs/guides/03-library-register.md` review.
 - Docker socket and `host.docker.internal` failures on Windows: `docs/runbooks/docker-windows-sockets.md`.
 
 - The execution ledger can lag the code. Before trusting a status, check `git log -- docs/evidence/<T###>` and the task's remaining-work entry. T045, T049 and T079 were implemented on 2026-10-08 while still listed NOT_STARTED.
@@ -150,7 +150,7 @@ After completing every minor task or logical unit of work, follow these steps in
 - No merge, deploy, data reset or irreversible provider action without separate authorization. CI verifies and publishes a labelled non-production web asset and deploys nothing; release stays gated by `docs/guides/09-release-checklist.md`.
 
 
-Runtime policy: Bun 1.4.5 runs installation, builds, the API and worker, backend unit/integration tests, browser installation and the compatibility container. Angular 22.3.3 builds and runs its Vitest unit tests under Bun (`apps/web/vitest.config.mts` pins `zod` to the contracts package's copy, which fixed the export loss seen in T016). Only the Playwright CLI runs on pinned Node 26.15.0 LTS, because Playwright 1.58.2 always loads TypeScript config and specs through a Node module-loader hook (`*.esm.preflight`) that Bun does not provide. Only the browser CI job installs Node. No suites are removed.
+Runtime policy: Bun 1.5.0 runs installation, builds, the API and worker, backend unit/integration tests, browser installation and the compatibility container. Angular 22.3.3 builds and runs its Vitest unit tests under Bun (`apps/web/vitest.config.mts` pins `zod` to the contracts package's copy, which fixed the export loss seen in T016). Only the Playwright CLI runs on pinned Node 26.15.0 LTS, because Playwright 1.58.2 always loads TypeScript config and specs through a Node module-loader hook (`*.esm.preflight`) that Bun does not provide. Only the browser CI job installs Node. No suites are removed.
 
 ## Runtime and performance standards
 

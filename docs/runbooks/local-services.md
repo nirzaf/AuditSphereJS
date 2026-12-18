@@ -30,7 +30,7 @@ The task verifier starts disposable PostgreSQL, Redis and Mailpit containers wit
 
 ## Isolated schema upgrade rehearsal
 
-Run `bun --bun run migration:rehearse` from the workspace root with Bun 1.4.5, installed dependencies and a local Docker engine reachable on loopback. The script creates a disposable PostgreSQL 18.6 container. It does not accept a target URL. Its generated role credentials and Prisma configuration stay in a private scratch directory under ignored `dist` and are removed after the run.
+Run `bun --bun run migration:rehearse` from the workspace root with Bun 1.5.0, installed dependencies and a local Docker engine reachable on loopback. The script creates a disposable PostgreSQL 18.6 container. It does not accept a target URL. Its generated role credentials and Prisma configuration stay in a private scratch directory under ignored `dist` and are removed after the run.
 
 The script deploys reviewed migrations through `202612150017_fee_invoice_drafting`, seeds two synthetic tenants with the same client name, and uses `pg_dump` before applying the remaining migrations. It replays deployment, checks existing migration checksums, compares tenant identifiers, document references and decimal strings, and inspects role privileges. It then restores the backup to a separate database in the same disposable instance and compares the original history and data. The upgraded database is never overwritten.
 

@@ -72,8 +72,8 @@ describe('Acceptance Slice D — Operations, Recovery & Release Readiness', () =
       packageManager: string;
       engines: { bun: string };
     };
-    expect(pkg.packageManager).toBe('bun@1.4.5');
-    expect(pkg.engines.bun).toBe('1.4.5');
+    expect(pkg.packageManager).toBe('bun@1.5.0');
+    expect(pkg.engines.bun).toBe('1.5.0');
     expect(existsSync(join(ROOT, 'bun.lock'))).toBe(true);
     expect(readFileSync(join(ROOT, '.node-version'), 'utf8').trim()).toBe('26.15.0');
 

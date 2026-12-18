@@ -63,7 +63,7 @@ Every protected mutation requires engagement scope plus a workflow authorization
 
 ## Quickstart
 
-Bun 1.4.5 and Docker are required. For tooling that needs Node, use Node 26.15.0 LTS from `.node-version`. Bootstrap in order:
+Bun 1.5.0 and Docker are required. For tooling that needs Node, use Node 26.15.0 LTS from `.node-version`. Bootstrap in order:
 
 ```
 bun install --frozen-lockfile --ignore-scripts
@@ -141,4 +141,4 @@ Also: [docs/decisions/register.json](docs/decisions/register.json) for recorded 
 Read [docs/IMPLEMENTATION-STATUS.md](docs/IMPLEMENTATION-STATUS.md), then the target `docs/tasks/<phase>/T###-*.md`, then the owning module README, then [docs/guides/04-architecture-contract.md](docs/guides/04-architecture-contract.md). Keep business rules in domain services, never in controllers or Angular components, and never mutate another module's owned tables. Make the smallest sufficient change; add that task's `verify:task` recipe to `scripts/verify-task.ts` in the same change; run `bun --bun run verify:affected` and add meaningful invariant tests; append measured results to `docs/evidence/<T###>/handoff.md` without overwriting a prior run; update the ledger only after review. Do not merge, deploy, reset data or take an irreversible provider action without separate authorization, and add no package without the review in [docs/guides/02-compatibility-matrix.md](docs/guides/02-compatibility-matrix.md) and [docs/guides/03-library-register.md](docs/guides/03-library-register.md).
 
 
-Runtime policy: Bun 1.4.5 runs installation, builds, the API and worker, backend unit/integration tests, browser installation and the compatibility container. Angular 22.3.3 builds and runs its Vitest unit tests under Bun (`apps/web/vitest.config.mts` pins `zod` to the contracts package's copy, which fixed the export loss seen in T016). Only the Playwright CLI runs on pinned Node 26.15.0 LTS, because Playwright 1.58.2 always loads TypeScript config and specs through a Node module-loader hook (`*.esm.preflight`) that Bun does not provide. Only the browser CI job installs Node. No suites are removed.
+Runtime policy: Bun 1.5.0 runs installation, builds, the API and worker, backend unit/integration tests, browser installation and the compatibility container. Angular 22.3.3 builds and runs its Vitest unit tests under Bun (`apps/web/vitest.config.mts` pins `zod` to the contracts package's copy, which fixed the export loss seen in T016). Only the Playwright CLI runs on pinned Node 26.15.0 LTS, because Playwright 1.58.2 always loads TypeScript config and specs through a Node module-loader hook (`*.esm.preflight`) that Bun does not provide. Only the browser CI job installs Node. No suites are removed.
