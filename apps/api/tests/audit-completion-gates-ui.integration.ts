@@ -440,7 +440,7 @@ test('[AC-10] [AC-24] audit workprogram completion, manager approval, SRM, criti
       basis: null,
     });
     assert.equal(opinionRes.status, 200, await opinionRes.clone().text());
-    const opinion = (await opinionRes.json()) as { id: string; reportDigest: string };
+    let opinion = (await opinionRes.json()) as { id: string; reportDigest: string };
 
     // 8. EQR basis + independence + idempotency + concurrency checks
     const basisRes = await req(`${base}/eqr-review-basis`, eqrHeaders);
@@ -540,16 +540,26 @@ test('[AC-10] [AC-24] audit workprogram completion, manager approval, SRM, criti
     });
     assert.equal(unDiscussEqr.status, 409);
 
+    // AC-10: requested changes keep signing blocked.
+    const changes = await req(`${base}/eqr-decision`, eqrHeaders, { ...eqrBody('CHANGES_REQUESTED', true), notes: 'Expand the going concern disclosure.' });
+    assert.equal(changes.status, 200, await changes.clone().text());
+    await assert.rejects(
+      approveReportSignature(partnerId, engagementId, { opinionRecordId: opinion.id, expectedReportSha256: opinion.reportDigest, requestKey: randomUUID() }),
+      /EQR_INCOMPLETE: The required engagement quality review is CHANGES_REQUESTED/,
+    );
+    const reviewedBasis = (await (await req(`${base}/eqr-review-basis`, eqrHeaders)).json()) as typeof basis;
+    assert.equal(reviewedBasis.caseRevision, 1);
+
     const eqrKey = randomUUID();
     const eqrRes = await req(`${base}/eqr-decision`, eqrHeaders, {
       status: 'CONCURRED',
       notes: 'Independent EQR review completed and discussed with Engagement Partner.',
       findingsDiscussed: true,
       requestKey: eqrKey,
-      expectedCaseRevision: basis.caseRevision,
-      expectedFactsDigest: basis.factsDigest,
-      expectedReportDeliverableId: basis.reportDeliverableId,
-      expectedReportSha256: basis.reportSha256,
+      expectedCaseRevision: reviewedBasis.caseRevision,
+      expectedFactsDigest: reviewedBasis.factsDigest,
+      expectedReportDeliverableId: reviewedBasis.reportDeliverableId,
+      expectedReportSha256: reviewedBasis.reportSha256,
     });
     assert.equal(eqrRes.status, 200, await eqrRes.clone().text());
     const eqrDecisionId = ((await eqrRes.json()) as { value: string }).value;
@@ -561,10 +571,10 @@ test('[AC-10] [AC-24] audit workprogram completion, manager approval, SRM, criti
       notes: 'Independent EQR review completed and discussed with Engagement Partner.',
       findingsDiscussed: true,
       requestKey: eqrKey,
-      expectedCaseRevision: basis.caseRevision,
-      expectedFactsDigest: basis.factsDigest,
-      expectedReportDeliverableId: basis.reportDeliverableId,
-      expectedReportSha256: basis.reportSha256,
+      expectedCaseRevision: reviewedBasis.caseRevision,
+      expectedFactsDigest: reviewedBasis.factsDigest,
+      expectedReportDeliverableId: reviewedBasis.reportDeliverableId,
+      expectedReportSha256: reviewedBasis.reportSha256,
     });
     assert.equal(eqrReplay.status, 200);
     assert.equal(((await eqrReplay.json()) as { value: string }).value, eqrDecisionId);
@@ -593,6 +603,34 @@ test('[AC-10] [AC-24] audit workprogram completion, manager approval, SRM, criti
     };
     await uploadPng('/api/ui/signatures', png(220, 64));
     await uploadPng('/api/ui/firm-seal', png(120, 120));
+
+    // AC-10: the concurrence binds the exact report; a re-issued opinion needs a fresh concurrence.
+    const reissuedRes = await req(`${base}/opinion`, partnerHeaders, {
+      opinionType: 'UNMODIFIED',
+      focusArea: null,
+      basis: 'Unmodified opinion re-issued after the going concern disclosure was expanded.',
+    });
+    assert.equal(reissuedRes.status, 200, await reissuedRes.clone().text());
+    const reissued = (await reissuedRes.json()) as { id: string; reportDigest: string };
+    assert.notEqual(reissued.reportDigest, opinion.reportDigest);
+    opinion = reissued;
+    await assert.rejects(
+      approveReportSignature(partnerId, engagementId, { opinionRecordId: opinion.id, expectedReportSha256: opinion.reportDigest, requestKey: randomUUID() }),
+      /EQR_INCOMPLETE: The quality reviewer concurred with a different report version/,
+    );
+    const reissuedBasis = (await (await req(`${base}/eqr-review-basis`, eqrHeaders)).json()) as typeof basis;
+    assert.equal(reissuedBasis.reportSha256, opinion.reportDigest);
+    const reconcur = await req(`${base}/eqr-decision`, eqrHeaders, {
+      status: 'CONCURRED',
+      notes: 'Re-issued report reviewed; concurrence renewed.',
+      findingsDiscussed: true,
+      requestKey: randomUUID(),
+      expectedCaseRevision: reissuedBasis.caseRevision,
+      expectedFactsDigest: reissuedBasis.factsDigest,
+      expectedReportDeliverableId: reissuedBasis.reportDeliverableId,
+      expectedReportSha256: reissuedBasis.reportSha256,
+    });
+    assert.equal(reconcur.status, 200, await reconcur.clone().text());
 
     const signatureApproval = await approveReportSignature(partnerId, engagementId, {
       opinionRecordId: opinion.id,

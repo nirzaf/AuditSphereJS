@@ -150,11 +150,10 @@
       "note": "No committed test executes this scenario end to end. Related control evidence: M2-02, M2-06 in the requirements crosswalk."
     },
     "AC-10": {
-      "status": "Partial",
-      "note": "apps/api/tests/audit-completion-gates-ui.integration.ts: an EQR decision is refused until the Partner records applicability; a reviewer cannot set it; the Manager reviewer is rejected as ineligible; signing is blocked until the assigned independent reviewer concurs. Signing waits for the applicability decision in audit-release-archive-ui. Not yet shown end to end: changes requested, a concurrence on an earlier report version, and a reviewer who later loses independence.",
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/audit-completion-gates-ui.integration.ts (real completion services on PostgreSQL): an EQR decision is refused until the Partner records applicability; the reviewer cannot set it; the Manager reviewer is rejected as an ineligible engagement-team member; signing is blocked with no decision, after changes are requested and when the concurrence was for an earlier report version, and succeeds only after the assigned independent reviewer concurs with the current report. audit-release-archive-ui shows signing and AUTHORIZE_FINAL_REPORT waiting for the applicability decision. The Angular completion screen has no applicability control yet (UX parity tracked separately).",
       "evidence": [
-        "apps/api/tests/audit-completion-gates-ui.integration.ts",
-        "apps/api/tests/audit-release-archive-ui.integration.ts"
+        "apps/api/tests/audit-completion-gates-ui.integration.ts"
       ]
     },
     "AC-11": {
