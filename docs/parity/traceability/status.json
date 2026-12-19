@@ -227,7 +227,7 @@
     },
     "AC-17": {
       "status": "Partial",
-      "note": "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts (PostgreSQL + Fastify HTTP): a balanced adjustment posted by an independent reviewer changes the adjusted balance exactly once, an unposted draft is retained and left out of adjusted balances, and reversing the posted adjustment nets it back to zero with the original kept. Not verified: no trial balance that already contains the posted adjustment is imported, so the case where the same adjustment would count twice is not exercised; and the client's refusal is modelled as an unposted draft, with no recorded refusal or conclusion in the unadjusted differences schedule.",
+      "note": "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts (PostgreSQL + Fastify HTTP): a balanced adjustment posted by an independent reviewer changes the adjusted balance exactly once, an unposted draft is retained and left out of adjusted balances, and reversing the posted adjustment nets it back to zero with the original kept. Not verified: no trial balance that already contains the posted adjustment is imported, so the case where the same adjustment would count twice is not exercised; and the client's refusal is modelled as an unposted draft, with no recorded refusal or conclusion in the unadjusted differences schedule. Neither this codebase nor the .NET source at 1f452b1 detects a newly imported trial balance that already contains a posted adjustment, so this part needs a design decision rather than a port.",
       "evidence": [
         "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts"
       ]
