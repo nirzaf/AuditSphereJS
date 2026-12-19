@@ -210,9 +210,10 @@
     },
     "AC-15": {
       "status": "Implemented and verified",
-      "note": "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts (PostgreSQL + Fastify HTTP): versioned taxonomy & FSLI mapping approval, refusal of unmapped/invalid taxonomy codes, and controlled supersession of finalized Trial Balance imports.",
+      "note": "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts (PostgreSQL + Fastify HTTP): versioned taxonomy & FSLI mapping approval, refusal of unmapped/invalid taxonomy codes, and controlled supersession of finalized Trial Balance imports. apps/api/tests/period-intake-ui.integration.ts adds the chart cases: an account whose parent is missing, a parent that is a posting account, and two accounts that name each other as parent (a cycle) are each refused before anything is saved; a mapping that leaves an account out, maps an account twice or uses an unknown section is refused; and publication needs an independent reviewer and the reviewed digest.",
       "evidence": [
-        "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts"
+        "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts",
+        "apps/api/tests/period-intake-ui.integration.ts"
       ]
     },
     "AC-16": {
