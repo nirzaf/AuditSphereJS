@@ -29,9 +29,9 @@ import {
   freezeReviewedArchivesForEngagement,
 } from '../reporting/public.js';
 import { scheduleDeadline, type ScheduledDeadlineContext } from '../../platform/scheduler.js';
+import { COMPLIANCE_ARCHIVE_LOCK_DAYS, COMPLIANCE_ARCHIVE_LOCK_EVENT } from './compliance-archive-deadline.js';
 
-export const COMPLIANCE_ARCHIVE_LOCK_EVENT = 'compliance.archive_lock_60d';
-export const COMPLIANCE_ARCHIVE_LOCK_DAYS = 60;
+export { COMPLIANCE_ARCHIVE_LOCK_DAYS, COMPLIANCE_ARCHIVE_LOCK_EVENT } from './compliance-archive-deadline.js';
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 

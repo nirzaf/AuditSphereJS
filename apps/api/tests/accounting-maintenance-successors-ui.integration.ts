@@ -9,6 +9,8 @@ import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
+import { packageRequestHash } from '../../../packages/server/src/modules/reporting/package-request.js';
+import { requiredPackageChecks } from '../../../packages/server/src/modules/reporting/package-validation.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 const sha256 = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
@@ -48,6 +50,7 @@ test('[AC-16] Slice 8 accounting period maintenance, opening bridges, restatemen
       StaffSessionGuard,
       AccountingMaintenanceAndSuccessorsUiController,
       PeriodIntakeController,
+      FinancialPackageController,
     } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
@@ -57,6 +60,7 @@ test('[AC-16] Slice 8 accounting period maintenance, opening bridges, restatemen
         StaffSignInController,
         AccountingMaintenanceAndSuccessorsUiController,
         PeriodIntakeController,
+        FinancialPackageController,
       ],
       providers: [StaffSessionGuard],
     })
@@ -348,8 +352,11 @@ test('[AC-16] Slice 8 accounting period maintenance, opening bridges, restatemen
       [pkgOp1, pkgId1, pkgHash1, 1n],
       [pkgOp2, pkgId2, pkgHash2, 2n],
     ] as const) {
+      const request = { mappingVersionId: mappingId, adjustmentPlanId: planId, framework: 'IFRS',
+        periodStart: '2025-01-01', periodEnd: '2025-12-31', templateVersion: 'financial-statement-v1' };
       await db.backgroundOperation.create({
-        data: { id: opId, firmId, clientId, engagementId, type: 'BuildFinancialPackage.v1', state: 'COMPLETED', completedAt: now },
+        data: { id: opId, firmId, clientId, engagementId, type: 'BuildFinancialPackage.v1', state: 'COMPLETED', completedAt: now,
+          result: { id: pkgId, calculationHash: calcHash } },
       });
       await db.financialPackageBuild.create({
         data: {
@@ -361,8 +368,8 @@ test('[AC-16] Slice 8 accounting period maintenance, opening bridges, restatemen
           mappingId,
           planId,
           generation: gen,
-          requestHash: sha256(`pkg-req-${pkgId}`),
-          request: { mappingVersionId: mappingId, adjustmentPlanId: planId },
+          requestHash: packageRequestHash(request),
+          request,
         },
       });
       await db.financialPackage.create({
@@ -373,11 +380,20 @@ test('[AC-16] Slice 8 accounting period maintenance, opening bridges, restatemen
           currency: 'QAR',
           lines: [{ code: '1200', amount: '250.000000' }],
           statementTotals: [{ section: 'ASSETS', total: '250.000000' }],
-          validations: [{ rule: 'BALANCED', ok: true }],
+          validations: requiredPackageChecks.map(code => ({ code, passed: true })),
+          supplementaryHash: sha256('slice8-supplementary-' + pkgId),
           cashFlow: [],
         },
       });
     }
+    // The seeded mapping and chart are now genuine package/comparative inputs.
+    await db.clientLedgerAccount.create({ data: { id: randomUUID(), firmId, clientId, chartId,
+      stableIdentity: '1200', accountCode: '1200', accountName: 'Trade Receivables', accountType: 'ASSET',
+      normalBalance: 'DEBIT', isPosting: true, status: 'ACTIVE', createdByUserId: preparerId, createdAt: now } });
+    await db.clientLedgerChart.update({ where: { id: chartId }, data: { status: 'APPROVED', publishedAt: now,
+      publishedByUserId: reviewerId, publicationDigest: sha256('slice8-chart-publication') } });
+    await db.periodMappingReview.create({ data: { mappingId, reviewedByUserId: reviewerId, reviewedAt: now,
+      reviewRevision: sha256('map-rev') } });
     await db.$executeRawUnsafe('ALTER TABLE "FinancialPackage" ENABLE TRIGGER USER');
     await db.$executeRawUnsafe('ALTER TABLE "FinancialPackageBuild" ENABLE TRIGGER USER');
     await db.$executeRawUnsafe('ALTER TABLE "AdjustedSnapshot" ENABLE TRIGGER USER');
@@ -399,6 +415,12 @@ test('[AC-16] Slice 8 accounting period maintenance, opening bridges, restatemen
     assert.equal(ctx2.status, 200);
     assert.equal(ctx2.body.periods[0].periodCode, 'FY2025');
     assert.equal(ctx2.body.restatements.length, 0);
+    // AC-16 package inputs: before any restatement both validated FY2025 packages are candidate comparatives.
+    const packageInputs = () => api('GET', `/api/ui/engagements/${engagementId}/financial-package-inputs`, prepAuth);
+    const comparativesBefore = await packageInputs();
+    assert.equal(comparativesBefore.status, 200);
+    assert.deepEqual(comparativesBefore.body.comparatives.map((c: { id: string }) => c.id).sort(), [pkgId1, pkgId2].sort());
+    assert.equal(comparativesBefore.body.comparatives.every((c: { restated: boolean }) => c.restated === false), true);
 
     // 11. GET clients/:id/periods/:periodId/sources
     const sourcesRes = await api('GET', `/api/ui/accounting/clients/${clientId}/periods/${priorPeriodId}/sources`, prepAuth);
@@ -572,6 +594,29 @@ test('[AC-16] Slice 8 accounting period maintenance, opening bridges, restatemen
     });
     assert.equal(directAppOk.status, 200);
     assert.equal(directAppOk.body.value.status, 'APPROVED');
+    // AC-16 comparative evidence: the approved restatement supersedes pkgId1; only the restated pkgId2
+    // remains selectable and carries its restatement identity. A superseded selection is refused and
+    // the restated package validates with its restatement binding.
+    const comparativesAfter = await packageInputs();
+    assert.equal(comparativesAfter.status, 200);
+    assert.deepEqual(comparativesAfter.body.comparatives.map((c: { id: string }) => c.id), [pkgId2]);
+    assert.equal(comparativesAfter.body.comparatives[0].restated, true);
+    assert.ok([restatementId1, restatementId2].includes(comparativesAfter.body.comparatives[0].restatementId));
+    assert.ok(['IFRS-2025-RESTATED', 'IFRS-2025-RECLASS'].includes(comparativesAfter.body.comparatives[0].restatementBasis));
+    const { comparativeSource } = await import('../../../packages/server/src/modules/reporting/package-comparative.js');
+    const comparativeRequest = (packageId: string, periodStart: string, periodEnd: string) => ({
+      mappingVersionId: mappingId, adjustmentPlanId: planId, framework: 'IFRS', periodStart, periodEnd,
+      templateVersion: 'financial-statement-v1',
+      supplementaryInformation: { comparative: { packageId, basis: 'AS_REPORTED', evidenceReference: 'Restated prior close evidence' } },
+    }) as never;
+    const comparativeScope = { firmId, clientId, engagementId };
+    await assert.rejects(comparativeSource(db, comparativeScope, preparerId,
+      comparativeRequest(pkgId1, '2026-01-01', '2026-12-31'), 'QAR'), /superseded by an approved restatement/i);
+    const restatedSource = await comparativeSource(db, comparativeScope, preparerId,
+      comparativeRequest(pkgId2, '2026-01-01', '2026-12-31'), 'QAR');
+    assert.equal(restatedSource?.id, pkgId2);
+    assert.ok(restatedSource?.restatement?.id === restatementId1 || restatedSource?.restatement?.id === restatementId2);
+    assert.ok(restatedSource?.restatement?.evidenceReference);
 
     // 6-10. Operational Opening Successors (catalog -> preview -> create -> view -> approve)
     const catRes = await api(
@@ -787,6 +832,10 @@ test('[AC-16] Slice 8 accounting period maintenance, opening bridges, restatemen
     assert.equal(listedApproved.currentReviewId, null);
     assert.match(listedApproved.reviewBlocker, /restated/i);
     assert.equal(wsPrep.body.openingBridges.find((b: { id: string }) => b.id === bridge.id).canReview, false);
+    // AC-16: FY2028 has a 25.500000 UNEXPLAINED opening bridge; a comparative for that period is refused
+    // until the opening residual is reconciled, so bridged figures are never silently substituted.
+    await assert.rejects(comparativeSource(db, comparativeScope, preparerId,
+      comparativeRequest(pkgId2, '2028-01-01', '2028-12-31'), 'QAR'), /unexplained opening balance residual/i);
   } finally {
     await app?.close();
     await disconnect?.();

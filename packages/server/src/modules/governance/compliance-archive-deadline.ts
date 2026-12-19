@@ -1,0 +1,66 @@
+/**
+ * AC-34 / M4-08: the 60-day compliance archive deadline is a signature/release-based timer.
+ * Expiry only *requests* a freeze: COMPLIANCE_COUNTDOWN and ARCHIVED_READ_ONLY stay the canonical
+ * lifecycle states. Overdue is an explanatory read condition, never a new lifecycle state, and it
+ * persists until a committed local freeze exists. A terminal FAILED schedule stays visible as
+ * overdue and must be rearmed by an authorized Engagement Partner.
+ */
+export const COMPLIANCE_ARCHIVE_LOCK_EVENT = 'compliance.archive_lock_60d';
+export const COMPLIANCE_ARCHIVE_LOCK_DAYS = 60;
+
+export type ComplianceDeadlineRecord = {
+  id: string;
+  state: string;
+  dueAt: Date;
+  failedAt: Date | null;
+  completedAt: Date | null;
+};
+
+export type ComplianceArchiveDeadlineView = {
+  overdue: boolean;
+  daysOverdue: number;
+  deadlineId: string | null;
+  deadlineState: string | null;
+  deadlineFailedAt: string | null;
+  deadlineCompletedAt: string | null;
+  rearmable: boolean;
+  holdDeferred: boolean;
+  escalation: string | null;
+};
+
+const DAY_MS = 86_400_000;
+
+export function complianceArchiveDeadlineView(
+  deadline: ComplianceDeadlineRecord | null,
+  options: {
+    now: Date;
+    frozen: boolean;
+    engagementState: string;
+    openHolds: number;
+    fallbackDueAt?: Date | null;
+  },
+): ComplianceArchiveDeadlineView {
+  const dueAt = deadline?.dueAt ?? options.fallbackDueAt ?? null;
+  const overdue = !options.frozen && dueAt !== null && options.now.getTime() >= dueAt.getTime();
+  const daysOverdue = overdue && dueAt ? Math.max(0, Math.ceil((options.now.getTime() - dueAt.getTime()) / DAY_MS)) : 0;
+  const holdDeferred = overdue && options.openHolds > 0;
+  const rearmable = !options.frozen && options.engagementState === 'COMPLIANCE_COUNTDOWN' && deadline?.state === 'FAILED';
+  const escalation = !options.frozen && deadline?.state === 'FAILED'
+    ? 'The 60-day compliance archive deadline is overdue and its automatic freeze FAILED. An authorized Engagement Partner must rearm the deadline.'
+    : overdue
+      ? holdDeferred
+        ? 'The 60-day compliance archive deadline is overdue; the automatic freeze is deferred by an active engagement hold.'
+        : 'The 60-day compliance archive deadline is overdue and no committed local freeze exists yet.'
+      : null;
+  return {
+    overdue,
+    daysOverdue,
+    deadlineId: deadline?.id ?? null,
+    deadlineState: deadline?.state ?? null,
+    deadlineFailedAt: deadline?.failedAt?.toISOString() ?? null,
+    deadlineCompletedAt: deadline?.completedAt?.toISOString() ?? null,
+    rearmable,
+    holdDeferred,
+    escalation,
+  };
+}

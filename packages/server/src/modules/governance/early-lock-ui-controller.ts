@@ -3,7 +3,7 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-session-controller.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
-import { executeEarlyLock, getEarlyLockReadiness } from './early-lock.js';
+import { executeEarlyLock, getEarlyLockReadiness, rearmComplianceArchiveDeadline } from './early-lock.js';
 
 type StaffRequest = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor };
 
@@ -36,5 +36,13 @@ export class EarlyLockUiController {
   lock(@Req() request: StaffRequest, @Param('id') engagementId: string, @Body() body: unknown) {
     const actor = actorOf(request);
     return runWithSessionCheck(request, actor, executeEarlyLock(actor.userId, engagementId, body));
+  }
+
+  @Post('deadline/rearm')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  rearmDeadline(@Req() request: StaffRequest, @Param('id') engagementId: string, @Body() body: unknown) {
+    const actor = actorOf(request);
+    return runWithSessionCheck(request, actor, rearmComplianceArchiveDeadline(actor.userId, engagementId, body));
   }
 }

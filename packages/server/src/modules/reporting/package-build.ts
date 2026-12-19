@@ -91,7 +91,7 @@ export async function packageDetail(actor: Actor, id: string) {
   const history = await packageDecisions(actor, scope, id, calculationHash, status === 'VALIDATED');
   const prior = await comparativeSource(db, scope, actor.userId, request, currency);
   await readable(actor, engagementId);
-  return { id, engagementId, comparativePackageId: prior?.id ?? null, status, framework, periodStart, periodEnd, currency,
+  return { id, engagementId, comparativePackageId: prior?.id ?? null, comparativeRestatement: prior?.restatement ?? null, comparativeOpeningBridge: prior?.openingBridge ?? null, status, framework, periodStart, periodEnd, currency,
     templateVersion, calculationHash, supplementaryHash, revision: 1, cashBeginning: s?.cashBeginning ?? null,
     cashEnding: s?.cashEnding ?? null, cashAccountCodes: s?.cashAccountCodes ?? [], openingCashEvidenceReferences: s?.openingCashEvidenceReferences ?? [],
     closingCashEvidenceReferences: s?.closingCashEvidenceReferences ?? [], validations, statementTotals, cashFlow,

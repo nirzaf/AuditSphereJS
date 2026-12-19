@@ -11,6 +11,7 @@ import { eqrSigningEvidence } from './eqr-applicability.js';
 import { reportCertificateEvidence, reportSigningSourceFromEnv, resolveReportSigning, verifyReportSignature } from '../../platform/report-signing.js';
 import { signPdf } from '../../platform/pdf-signature-field.js';
 import { renderAuditReportPdf } from './audit-report-pdf.js';
+import { createRoutedNotification, type AuthorizedContact } from '../../platform/notifications.js';
 
 type ReleaseClient = typeof db | Prisma.TransactionClient;
 
@@ -41,6 +42,37 @@ async function currentVerifiedRepresentation(client: ReleaseClient, scope: Scope
     scan.scanSha256 === verification.scanSha256 && scan.letterSha256 === verification.letterSha256 &&
     scan.deliverableId === letter.id && scan.letterSha256 === letter.artifactSha256);
   return current && verification && scan ? { verificationId: verification.id, scanId: scan.id, scanSha256: scan.scanSha256 } : null;
+}
+
+/** The current MANAGING_DIRECTOR contacts on the client COMMERCIAL routing for DELIVERABLES. */
+async function currentReleaseDeliveryContacts(tx: Prisma.TransactionClient, scope: Scope, now: Date): Promise<AuthorizedContact[]> {
+  const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const routings = await tx.clientContactRouting.findMany({
+    where: {
+      firmId: scope.firmId, clientId: scope.clientId, purpose: 'COMMERCIAL', revokedAt: null,
+      contact: { firmId: scope.firmId, clientId: scope.clientId, role: 'MANAGING_DIRECTOR', isActive: true },
+      AND: [
+        { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: day } }] },
+        { OR: [{ effectiveTo: null }, { effectiveTo: { gte: day } }] },
+        { OR: [{ contact: { validFrom: null } }, { contact: { validFrom: { lte: now } } }] },
+        { OR: [{ contact: { validTo: null } }, { contact: { validTo: { gte: now } } }] },
+      ],
+    },
+    select: { contact: { select: { id: true, email: true } } },
+    orderBy: [{ isPrimaryForPurpose: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }],
+  });
+  const seen = new Set<string>();
+  const contacts: AuthorizedContact[] = [];
+  for (const routing of routings) {
+    const email = routing.contact.email.trim().toLowerCase();
+    if (seen.has(email)) continue;
+    seen.add(email);
+    // In this contact model an active, current COMMERCIAL routing for a MANAGING_DIRECTOR contact is the
+    // authority basis (there are no separate legacy verified/opted-in flags). Dispatch re-reads exactly these
+    // contact, validity and routing rows through recipientSnapshotsCurrent before any provider call.
+    contacts.push({ id: routing.contact.id, role: 'MD_GM', email, active: true, emailVerified: true, externalCommunicationAllowed: true });
+  }
+  return contacts;
 }
 
 const sha256Hex = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
@@ -447,6 +479,30 @@ export async function issueAuditRelease(actorId: string, engagementId: string, i
         },
       },
     });
+
+    // AC-32: the release is not complete as a delivery until a client-portal notice is queued. The notice
+    // carries a portal link and bundle identity only; the immutable ZIP stays behind the authorized download
+    // route (never a large attachment). A missing MD_GM contact is not invented: no outbound intent is queued.
+    const deliveryContacts = await currentReleaseDeliveryContacts(tx, scope, now);
+    if (deliveryContacts.length > 0) {
+      const portalLink = `${(process.env.WEB_ORIGIN ?? '').replace(/\/+$/, '')}/portal`;
+      await createRoutedNotification(tx, {
+        scope, actorId, eventKey: `release-bundle-delivery:${release.id}`, eventType: 'DELIVERABLES',
+        contacts: deliveryContacts, inAppUserIds: [],
+        title: 'Final audit bundle released',
+        body: `The final audit bundle ${release.id} is available in the client portal.`,
+        subject: 'Final audit bundle released — client portal',
+        textBody: [
+          `The final audit bundle for engagement ${engagement.id} is available in the client portal.`,
+          '',
+          `Portal: ${portalLink}`,
+          `Bundle: ${release.id}`,
+          `Manifest SHA-256: ${bundleManifestSha256}`,
+          '',
+          'Sign in to the client portal to download the five-part bundle and acknowledge receipt. The bundle is not attached to this email.',
+        ].join('\n'),
+      });
+    }
 
     return release;
   });

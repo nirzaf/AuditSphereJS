@@ -18,6 +18,7 @@ test('[AC-34] 60-day compliance archive deadline schedules on RELEASE_FINAL_PACK
     .withPassword(randomBytes(24).toString('hex'))
     .start();
   let disconnect: (() => Promise<void>) | undefined;
+  let httpApp: { close(): Promise<void> } | undefined;
 
   try {
     const uri = container.getConnectionUri();
@@ -44,11 +45,17 @@ test('[AC-34] 60-day compliance archive deadline schedules on RELEASE_FINAL_PACK
         db,
         Decimal6,
         enforceComplianceArchiveDeadline,
+        getAuditCompletionWorkspace,
+        getEarlyLockReadiness,
         issueAuditRelease,
         issueInvoice,
         materialityInputHash,
         materialityPolicyVersion,
         recordAuditOpinion,
+        createStaffSession,
+        staffXsrfToken,
+        STAFF_SESSION_COOKIE,
+        STAFF_XSRF_COOKIE,
       },
       { createScheduledDeadlineProcessor, enqueueDueDeadlines },
       { dispatchPendingOutbox },
@@ -441,13 +448,30 @@ test('[AC-34] 60-day compliance archive deadline schedules on RELEASE_FINAL_PACK
       COMPLIANCE_ARCHIVE_LOCK_DAYS * 24 * 60 * 60 * 1000,
     );
 
-    // 2. Day 59: not due yet -> zero scanned, state stays COMPLIANCE_COUNTDOWN
+    // AC-34: the completion and early-lock reads accept the same deadline instant so the overdue
+    // boundary can be observed without mutating the database clock.
+    const readCompletion = (at: Date) => getAuditCompletionWorkspace(partnerId, engagementId, at);
+    const readReadiness = (at: Date) => getEarlyLockReadiness(partnerId, engagementId, at);
+
+    // 2. Day 59: not due yet -> zero scanned, reads remain SCHEDULED, state stays COMPLIANCE_COUNTDOWN
     const day59 = new Date(scheduled.dueAt.getTime() - 24 * 60 * 60 * 1000);
     const beforeDueScan = await enqueueDueDeadlines({ now: day59, batchSize: 10 });
     assert.equal(beforeDueScan.scanned, 0);
     assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: engagementId } })).state, 'COMPLIANCE_COUNTDOWN');
+    const beforeDueView = await readCompletion(day59);
+    assert.equal(beforeDueView.freeze?.state, 'SCHEDULED');
+    assert.deepEqual(
+      [beforeDueView.freeze?.overdue, beforeDueView.freeze?.daysRemaining, beforeDueView.freeze?.deadlineState, beforeDueView.freeze?.deadlineId],
+      [false, 1, 'SCHEDULED', scheduled.id],
+    );
+    const beforeDueReadiness = await readReadiness(day59);
+    assert.equal(beforeDueReadiness.state, 'SCHEDULED');
+    assert.equal(beforeDueReadiness.overdue, false);
+    assert.equal(beforeDueReadiness.deadlineState, 'SCHEDULED');
+    assert.ok(beforeDueReadiness.archiveReadinessDigest);
 
-    // 3. Active legal hold defers automatic lock even past day 60
+    // 3. Active legal hold defers automatic lock even past day 60; overdue stays visible and the
+    // hold deferral is explicit, not a fabricated SCHEDULED state or a lifecycle state change.
     const day61 = new Date(scheduled.dueAt.getTime() + 24 * 60 * 60 * 1000);
     const holdId = randomUUID();
     await db.engagementHold.create({
@@ -459,12 +483,130 @@ test('[AC-34] 60-day compliance archive deadline schedules on RELEASE_FINAL_PACK
     assert.deepEqual(deferredOutcome, { outcome: 'DEFERRED_ENGAGEMENT_HOLD', state: 'COMPLIANCE_COUNTDOWN', version: 3 });
     assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: engagementId } })).state, 'COMPLIANCE_COUNTDOWN');
     assert.equal((await db.recordsArchive.findUniqueOrThrow({ where: { id: archiveId } })).status, 'REVIEWED');
+    const heldView = await readCompletion(day61);
+    assert.equal(heldView.freeze?.state, 'OVERDUE');
+    assert.equal(heldView.freeze?.overdue, true);
+    assert.ok((heldView.freeze?.daysOverdue ?? 0) >= 1);
+    assert.equal(heldView.freeze?.holdDeferred, true);
+    assert.equal(heldView.freeze?.deadlineState, 'SCHEDULED');
+    assert.equal(heldView.freeze?.deadlineId, scheduled.id);
+    assert.match(heldView.freeze?.escalation ?? '', /hold/i);
+    const heldReadiness = await readReadiness(day61);
+    assert.equal(heldReadiness.state, 'OVERDUE');
+    assert.equal(heldReadiness.overdue, true);
+    assert.equal(heldReadiness.holdDeferred, true);
+    assert.equal(heldReadiness.deadlineState, 'SCHEDULED');
+    assert.equal(heldReadiness.archiveReadinessDigest, null);
+    assert.ok(heldReadiness.blockers.some((blocker: string) => /holds/i.test(blocker)));
 
-    // 4. Release hold -> run real scheduler enqueue + outbox + deadline processor
+    // 4. Release the hold. The elapsed deadline remains OVERDUE (never SCHEDULED / merely daysRemaining 0)
+    // until a committed local freeze exists; the Partner's early lock remains available.
     await db.engagementHold.update({ where: { id: holdId }, data: { releasedAt: new Date() } });
+    const overdueView = await readCompletion(day61);
+    assert.equal(overdueView.freeze?.state, 'OVERDUE');
+    assert.equal(overdueView.freeze?.overdue, true);
+    assert.equal(overdueView.freeze?.holdDeferred, false);
+    assert.equal(overdueView.freeze?.deadlineState, 'SCHEDULED');
+    const overdueReadiness = await readReadiness(day61);
+    assert.equal(overdueReadiness.state, 'OVERDUE');
+    assert.equal(overdueReadiness.deadlineState, 'SCHEDULED');
+    assert.equal(overdueReadiness.holdDeferred, false);
+    assert.deepEqual(overdueReadiness.blockers, []);
+    assert.ok(overdueReadiness.archiveReadinessDigest);
+
+    // The first scheduled attempt fails terminally through the real queue + processor path.
     const dueScan = await enqueueDueDeadlines({ now: day61, batchSize: 10 });
     assert.equal(dueScan.scanned, 1);
+    const queuedView = await readCompletion(day61);
+    assert.equal(queuedView.freeze?.state, 'OVERDUE');
+    assert.equal(queuedView.freeze?.deadlineState, 'QUEUED');
+    const failingProcessor = createScheduledDeadlineProcessor(
+      { [COMPLIANCE_ARCHIVE_LOCK_EVENT]: async () => { throw new Error('Simulated archive freeze failure'); } },
+      () => day61,
+    );
+    const failedDispatch = await dispatchPendingOutbox(async (dispatch) => {
+      assert.equal(dispatch.queue, 'scheduled-deadlines');
+      await failingProcessor({ id: dispatch.jobId, data: dispatch.data, attemptsMade: 0, opts: { attempts: 1 } });
+    });
+    assert.deepEqual(failedDispatch, { claimed: 1, published: 0, failed: 1 });
+    assert.equal((await db.scheduledDeadline.findUniqueOrThrow({ where: { id: scheduled.id } })).state, 'FAILED');
+    assert.equal((await db.backgroundOperation.findUniqueOrThrow({ where: { id: scheduled.id } })).state, 'FAILED');
+    assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: engagementId } })).state, 'COMPLIANCE_COUNTDOWN');
 
+    // AC-34: the terminal FAILED deadline is still visible as overdue and explicitly rearmable; the
+    // canonical engagement state did not silently become ARCHIVED_READ_ONLY or a fabricated lock state.
+    const failedView = await readCompletion(day61);
+    assert.equal(failedView.freeze?.state, 'OVERDUE');
+    assert.equal(failedView.freeze?.overdue, true);
+    assert.equal(failedView.freeze?.deadlineState, 'FAILED');
+    assert.equal(failedView.freeze?.rearmable, true);
+    assert.ok(failedView.freeze?.deadlineFailedAt);
+    assert.match(failedView.freeze?.escalation ?? '', /FAILED/);
+    assert.equal(failedView.freeze?.externalReadOnly, 'SCHEDULED');
+    const failedReadiness = await readReadiness(day61);
+    assert.equal(failedReadiness.state, 'OVERDUE');
+    assert.equal(failedReadiness.overdue, true);
+    assert.equal(failedReadiness.deadlineState, 'FAILED');
+    assert.equal(failedReadiness.deadlineId, scheduled.id);
+    assert.equal(failedReadiness.rearmable, true);
+
+    // AC-34: only the assigned Engagement Partner may rearm the terminal FAILED deadline. The old
+    // FAILED row stays as append-only history; a new ENFORCEMENT deadline becomes immediately due.
+    const { createAc54HttpApp } = await import('../apps/api/tests/ac54-http-fixture.js');
+    const ac54app = await createAc54HttpApp();
+    httpApp = ac54app.app;
+    const sessionFor = async (userId: string) => {
+      const { sessionToken } = await createStaffSession(userId);
+      const xsrf = staffXsrfToken(sessionToken);
+      return { cookie: STAFF_SESSION_COOKIE + '=' + sessionToken + '; ' + STAFF_XSRF_COOKIE + '=' + xsrf, 'x-xsrf-token': xsrf };
+    };
+    const rearmUrl = ac54app.origin + '/api/ui/engagements/' + engagementId + '/early-lock/deadline/rearm';
+    const postRearm = (headers: Record<string, string>, body: unknown) => fetch(rearmUrl, {
+      method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const reviewerRearm = await postRearm(await sessionFor(reviewerId), {
+      expectedRevision: 3, rationale: 'Reviewer attempts to rearm a failed compliance archive deadline.', requestKey: randomUUID(),
+    });
+    assert.equal(reviewerRearm.status, 403, await reviewerRearm.clone().text());
+    assert.equal(((await reviewerRearm.json()) as { code: string }).code, 'access.denied');
+    assert.equal((await db.scheduledDeadline.count({ where: { ...scope, eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT } })), 1);
+    const rearmKey = randomUUID();
+    const rearmBody = {
+      expectedRevision: 3,
+      rationale: 'Partner authorizes a new archive freeze attempt after the failed deadline.',
+      requestKey: rearmKey,
+    };
+    const rearmRes = await postRearm(await sessionFor(partnerId), rearmBody);
+    assert.equal(rearmRes.status, 200, await rearmRes.clone().text());
+    const rearmed = await rearmRes.json() as {
+      deadlineId: string; state: string; dueAt: string; previousDeadlineId: string; previousState: string; replayed: boolean;
+    };
+    assert.equal(rearmed.state, 'SCHEDULED');
+    assert.equal(rearmed.previousDeadlineId, scheduled.id);
+    assert.equal(rearmed.previousState, 'FAILED');
+    assert.equal(rearmed.replayed, false);
+    assert.notEqual(rearmed.deadlineId, scheduled.id);
+    assert.ok(new Date(rearmed.dueAt).getTime() <= day61.getTime());
+    const replayRes = await postRearm(await sessionFor(partnerId), rearmBody);
+    assert.equal(replayRes.status, 200, await replayRes.clone().text());
+    assert.deepEqual(await replayRes.json(), { ...rearmed, replayed: true });
+    assert.equal(await db.scheduledDeadline.count({ where: { ...scope, eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT } }), 2);
+    assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'COMPLIANCE_ARCHIVE_DEADLINE_REARMED' } }), 1);
+    const duplicateRearm = await postRearm(await sessionFor(partnerId), { ...rearmBody, requestKey: randomUUID() });
+    assert.equal(duplicateRearm.status, 409, await duplicateRearm.clone().text());
+    assert.equal(((await duplicateRearm.json()) as { code: string }).code, 'COMPLIANCE_DEADLINE_NOT_FAILED');
+    const rearmedView = await readCompletion(day61);
+    assert.equal(rearmedView.freeze?.state, 'OVERDUE');
+    assert.equal(rearmedView.freeze?.deadlineId, rearmed.deadlineId);
+    assert.equal(rearmedView.freeze?.deadlineState, 'SCHEDULED');
+    assert.equal(rearmedView.freeze?.rearmable, false);
+    assert.equal(rearmedView.freeze?.overdue, true);
+
+    // 5. The next bounded scan picks up the rearmed deadline; its successful handler commits the
+    // local freeze (ARCHIVED_READ_ONLY + FROZEN archive) and only then clears OVERDUE.
+    const retryScan = await enqueueDueDeadlines({ now: day61, batchSize: 10 });
+    assert.equal(retryScan.scanned, 1);
+    assert.deepEqual(retryScan.operationIds, [rearmed.deadlineId]);
     const processor = createScheduledDeadlineProcessor(
       { [COMPLIANCE_ARCHIVE_LOCK_EVENT]: enforceComplianceArchiveDeadline },
       () => day61,
@@ -483,8 +625,21 @@ test('[AC-34] 60-day compliance archive deadline schedules on RELEASE_FINAL_PACK
     const finalEng = await db.engagement.findUniqueOrThrow({ where: { id: engagementId } });
     assert.equal(finalEng.state, 'ARCHIVED_READ_ONLY');
     assert.equal(finalEng.version, 4);
-    assert.equal((await db.scheduledDeadline.findUniqueOrThrow({ where: { id: scheduled.id } })).state, 'COMPLETED');
+    assert.equal((await db.scheduledDeadline.findUniqueOrThrow({ where: { id: scheduled.id } })).state, 'FAILED');
+    assert.equal((await db.scheduledDeadline.findUniqueOrThrow({ where: { id: rearmed.deadlineId } })).state, 'COMPLETED');
     assert.equal((await db.recordsArchive.findUniqueOrThrow({ where: { id: archiveId } })).status, 'FROZEN');
+    const frozenView = await readCompletion(day61);
+    assert.equal(frozenView.freeze?.state, 'FROZEN');
+    assert.equal(frozenView.freeze?.overdue, false);
+    assert.equal(frozenView.freeze?.deadlineState, 'COMPLETED');
+    assert.equal(frozenView.freeze?.rearmable, false);
+    assert.equal(frozenView.freeze?.holdDeferred, false);
+    assert.equal(frozenView.freeze?.externalReadOnly, 'BLOCKED_EXTERNAL');
+    assert.ok(frozenView.freeze?.frozenAt);
+    const frozenReadiness = await readReadiness(day61);
+    assert.equal(frozenReadiness.state, 'FROZEN');
+    assert.equal(frozenReadiness.overdue, false);
+    assert.equal(frozenReadiness.deadlineState, 'COMPLETED');
 
     const lockTransitions = await db.engagementTransition.findMany({
       where: { engagementId, command: 'LOCK_ARCHIVE' },
@@ -493,13 +648,14 @@ test('[AC-34] 60-day compliance archive deadline schedules on RELEASE_FINAL_PACK
     assert.equal(lockTransitions[0]?.fromState, 'COMPLIANCE_COUNTDOWN');
     assert.equal(lockTransitions[0]?.toState, 'ARCHIVED_READ_ONLY');
 
-    // 5. Replaying handler on already-archived engagement is a safe idempotent no-op
+    // 6. Replaying handler on already-archived engagement is a safe idempotent no-op
     const replayOutcome = await db.$transaction((tx) =>
       enforceComplianceArchiveDeadline({ client: tx, deadline: scheduled, now: day61 }),
     );
     assert.deepEqual(replayOutcome, { outcome: 'ALREADY_ARCHIVED', state: 'ARCHIVED_READ_ONLY', version: 4 });
     assert.equal(await db.engagementTransition.count({ where: { engagementId, command: 'LOCK_ARCHIVE' } }), 1);
   } finally {
+    await httpApp?.close();
     await disconnect?.();
     await container.stop();
   }

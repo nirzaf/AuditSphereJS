@@ -1,7 +1,8 @@
 import { Prisma } from '../../generated/prisma/client.js';
 
 type Header = { packageId: string; clientId: string; engagementId: string; clientLegalName: string;
-  periodBasis: string; taxonomyVersion: string; mappingVersion: string; currency: string; calculationHash: string };
+  periodBasis: string; taxonomyVersion: string; mappingVersion: string; currency: string; calculationHash: string;
+  periodId: string; periodStart: string; periodEnd: string; framework: string | null };
 
 export async function componentPackages(tx: Prisma.TransactionClient, scope: { firmId: string; groupId: string;
   period: { startDate: Date; endDate: Date } }, page: number, packageId?: string) {

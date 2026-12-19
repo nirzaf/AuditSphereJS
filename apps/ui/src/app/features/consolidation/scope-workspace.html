@@ -377,9 +377,15 @@
         <h2 id="runs-heading">Consolidation runs & reports</h2>
         <p><small>Consolidation executes over approved components and approved journals. Runs require maker/checker review before generating authoritative reports.</small></p>
 
+        @if (w.runBlocker) {
+          <p id="run-blocker" class="error-text" role="alert">Run unavailable: {{ w.runBlocker }}</p>
+        }
+
         @if (w.canPrepare && w.scope.status === 'APPROVED') {
           <div class="actions" style="margin-bottom: 1rem;">
-            <button matButton="filled" (click)="runConsolidation(w.scope.id)" [disabled]="cmd.busy() || cmd.uncertain()">
+            <button matButton="filled" (click)="runConsolidation(w.scope.id)"
+              [disabled]="cmd.busy() || cmd.uncertain() || !!w.runBlocker"
+              [attr.aria-describedby]="w.runBlocker ? 'run-blocker' : null">
               Calculate consolidation run
             </button>
           </div>

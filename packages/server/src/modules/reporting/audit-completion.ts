@@ -12,7 +12,7 @@ import {
   loadWorkprogramReadiness,
   unresolvedReviewNotes,
 } from '../fieldwork/public.js';
-import { partnerAssignmentAt, planningBasis } from '../governance/public.js';
+import { COMPLIANCE_ARCHIVE_LOCK_EVENT, complianceArchiveDeadlineView, partnerAssignmentAt, planningBasis } from '../governance/public.js';
 import { buildAuditBundleZip } from './audit-bundle-archive.js';
 import { currentEqrApplicability, eqrIndependenceConflicts, recordEqrApplicability } from './eqr-applicability.js';
 import { reportSigningSourceFromEnv, reportSigningStatus, verifyReportSignature } from '../../platform/report-signing.js';
@@ -987,7 +987,7 @@ export async function getManagerReviewSummary(actorId: string, engagementId: str
  * Returns the full Audit Completion Workspace projection matching `decodeCompletion` in
  * `apps/ui/src/app/features/audit/completion.ts`.
  */
-export async function getAuditCompletionWorkspace(actorId: string, engagementId: string) {
+export async function getAuditCompletionWorkspace(actorId: string, engagementId: string, at: Date = new Date()) {
   const idParsed = uuid.safeParse(engagementId);
   if (!idParsed.success) throw new UiError(400, 'request.invalid', 'Invalid engagement ID');
 
@@ -1028,6 +1028,8 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
       seal,
       auditEvents,
       srmHistory,
+      complianceDeadline,
+      openHolds,
       managerEvidence,
     ] = await Promise.all([
       fieldworkCompletionSnapshot(tx, scope),
@@ -1178,6 +1180,12 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
         take: 200,
         select: { id: true, version: true, contentSha256: true, compiledAt: true },
       }),
+      tx.scheduledDeadline.findFirst({
+        where: { ...scope, eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true, state: true, dueAt: true, failedAt: true, completedAt: true },
+      }),
+      tx.engagementHold.count({ where: { ...scope, releasedAt: null } }),
       auditManagerReviewEvidence(tx, scope, planning.assessment?.id),
     ]);
 
@@ -1414,18 +1422,26 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
     });
 
     const latestSignedAt = signatureApproval?.approvedAt ?? opinion?.recordedAt ?? null;
-    const freezeObj = latestSignedAt
+    const signatureDueAt = latestSignedAt ? new Date(latestSignedAt.getTime() + 60 * 86_400_000) : null;
+    const isFrozen = engagement.state === 'ARCHIVED_READ_ONLY' || archive?.status === 'FROZEN';
+    // AC-34: the scheduled compliance deadline is authoritative over the signature-only fallback.
+    const deadlineView = complianceArchiveDeadlineView(complianceDeadline, {
+      now: at, frozen: isFrozen, engagementState: engagement.state, openHolds, fallbackDueAt: signatureDueAt,
+    });
+    const freezeDueAt = complianceDeadline?.dueAt ?? signatureDueAt;
+    const freezeObj = latestSignedAt && freezeDueAt
       ? (() => {
-          const dueAt = new Date(latestSignedAt.getTime() + 60 * 86_400_000);
-          const isFrozen = engagement.state === 'ARCHIVED_READ_ONLY' || archive?.status === 'FROZEN';
-          const daysRemaining = Math.max(0, Math.ceil((dueAt.getTime() - Date.now()) / 86_400_000));
+          const daysRemaining = Math.max(0, Math.ceil((freezeDueAt.getTime() - at.getTime()) / 86_400_000));
           return {
-            state: isFrozen ? 'FROZEN' : 'SCHEDULED',
+            state: isFrozen ? 'FROZEN' : deadlineView.overdue ? 'OVERDUE' : 'SCHEDULED',
             reportSignedAt: latestSignedAt.toISOString(),
-            dueAt: dueAt.toISOString(),
-            frozenAt: isFrozen ? archive?.createdAt.toISOString() ?? dueAt.toISOString() : null,
+            dueAt: freezeDueAt.toISOString(),
+            frozenAt: isFrozen
+              ? complianceDeadline?.completedAt?.toISOString() ?? archive?.createdAt.toISOString() ?? freezeDueAt.toISOString()
+              : null,
             externalReadOnly: isFrozen ? 'BLOCKED_EXTERNAL' : 'SCHEDULED',
             daysRemaining,
+            ...deadlineView,
             amendments: amendments.map((a) => {
               const approvedEv = a.events.find((e) => e.kind === 'APPROVED') ?? null;
               const closedEv = a.events.find((e) => e.kind === 'CLOSED') ?? null;

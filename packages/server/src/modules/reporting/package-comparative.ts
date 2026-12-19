@@ -7,7 +7,7 @@ import { packageValidationStatus } from './package-validation.js';
 
 type Tx = Prisma.TransactionClient;
 type Option = { id: string; engagementId: string; framework: string; periodStart: string; periodEnd: string;
-  currency: string; basis: string; status: 'VALIDATED' };
+  currency: string; basis: string; status: 'VALIDATED'; restated: boolean; restatementId: string | null; restatementBasis: string | null };
 const denied = () => new UiError(403, 'scope.denied');
 const roles = ['ADJUSTMENT_MANAGE', 'ADJUSTMENT_POST'] as const;
 
@@ -26,7 +26,7 @@ export async function comparativeOptions(tx: Tx, userId: string, scope: Scope) {
     return allowed('ENGAGEMENT_READ') && roles.some(allowed);
   }).map(m => Prisma.sql`${m.engagementId}::uuid`);
   if (!ids.length) return [];
-  return tx.$queryRaw<Option[]>`
+  const rows = await tx.$queryRaw<Omit<Option, 'restated' | 'restatementId' | 'restatementBasis'>[]>`
     SELECT v."packageId" AS id, v."engagementId", b.request->>'framework' AS framework,
       b.request->>'periodStart' AS "periodStart", b.request->>'periodEnd' AS "periodEnd",
       v.currency, v."periodBasis" AS basis, 'VALIDATED' AS status
@@ -35,8 +35,21 @@ export async function comparativeOptions(tx: Tx, userId: string, scope: Scope) {
     WHERE v."firmId" = ${firmId}::uuid AND v."clientId" = ${clientId}::uuid
       AND v."engagementId" IN (${Prisma.join(ids)})
     ORDER BY "periodEnd" DESC, v."packageId" LIMIT 100`;
+  // An approved restatement supersedes its original comparative: it must not remain selectable,
+  // and the restated package carries the explicit restatement it is bound to.
+  const restatements = await tx.clientPeriodRestatement.findMany({
+    where: { firmId, clientId, approval: { isNot: null } },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: { id: true, originalPackageId: true, revisedPackageId: true, revisedBasis: true },
+  });
+  const superseded = new Set(restatements.map(r => r.originalPackageId));
+  const restatedBy = new Map<string, (typeof restatements)[number]>();
+  for (const restatement of restatements) if (!restatedBy.has(restatement.revisedPackageId)) restatedBy.set(restatement.revisedPackageId, restatement);
+  return rows.filter(o => !superseded.has(o.id)).map(o => {
+    const restatement = restatedBy.get(o.id);
+    return { ...o, restated: !!restatement, restatementId: restatement?.id ?? null, restatementBasis: restatement?.revisedBasis ?? null };
+  });
 }
-
 const mapping = { taxonomy: { select: { name: true } }, decision: { select: { dataset: { select: {
   period: { select: { id: true, priorPeriodId: true, basis: true, startDate: true, endDate: true, currency: true } },
   book: { select: { code: true, basis: true, currency: true, periodId: true } },
@@ -84,8 +97,35 @@ export async function comparativeSource(tx: Tx, scope: Scope, reader: string | r
     if (!current || !compatibleBooks(current, prior.build.mapping, input.periodStart, input.periodEnd, currency))
       throw invalidPackage('Cross-engagement comparisons require linked periods and compatible books, basis, currency and taxonomy.');
   }
+  // A restated prior period must be compared to its approved restated package. Selecting the
+  // superseded original (or another package of that restated period) is refused explicitly.
+  const restatements = await tx.clientPeriodRestatement.findMany({
+    where: { firmId, clientId, periodId: prior.build.mapping.decision.dataset.period.id, approval: { isNot: null } },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: { id: true, originalPackageId: true, revisedPackageId: true, revisedBasis: true, evidenceReference: true },
+  });
+  const superseded = restatements.some(r => r.originalPackageId === prior.id);
+  const restatement = restatements.find(r => r.revisedPackageId === prior.id);
+  if (superseded)
+    throw invalidPackage('The selected comparative package was superseded by an approved restatement of the prior period; select the restated package.');
+  if (restatements.length && !restatement)
+    throw invalidPackage('The prior period was restated; compare only to its approved restated package.');
+  // An unexplained opening bridge residual is an explicit difference: it must be reconciled before
+  // a comparative can be selected, so bridged figures are never silently treated as agreed.
+  const currentPeriod = await tx.clientReportingPeriod.findFirst({
+    where: { firmId, clientId, startDate: new Date(request.periodStart + 'T00:00:00.000Z'),
+      endDate: new Date(request.periodEnd + 'T00:00:00.000Z') }, select: { id: true } });
+  const openingBridge = currentPeriod ? await tx.clientPeriodRollforwardReceipt.findFirst({
+    where: { firmId, clientId, successorPeriodId: currentPeriod.id },
+    select: { id: true, residual: true, status: true, evidence: true } }) : null;
+  if (openingBridge && openingBridge.status !== 'RECONCILED')
+    throw invalidPackage('The current period has an unexplained opening balance residual; reconcile the opening bridge before selecting a comparative.');
   const [count] = await tx.$queryRaw<{ populated: boolean }[]>`SELECT jsonb_array_length(lines) > 0 AS populated
     FROM "FinancialPackage" WHERE id = ${prior.id}::uuid`;
   return { id: prior.id, scope: target, input, calculationHash: prior.calculationHash, populated: !!count?.populated,
-    binding: cross ? { revision: 1, calculationHash: prior.calculationHash } : undefined };
+    binding: cross ? { revision: 1, calculationHash: prior.calculationHash } : undefined,
+    restatement: restatement ? { id: restatement.id, revisedBasis: restatement.revisedBasis,
+      evidenceReference: restatement.evidenceReference } : undefined,
+    openingBridge: openingBridge ? { id: openingBridge.id, residual: openingBridge.residual.toFixed(6),
+      status: openingBridge.status, evidence: openingBridge.evidence } : undefined };
 }

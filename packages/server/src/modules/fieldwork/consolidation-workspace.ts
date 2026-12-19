@@ -1,6 +1,7 @@
 import { componentPackages } from '../reporting/public.js';
 import { advancedMethods } from './advanced-calculation.js';
-import { buildRun, latestReport, runPage, verifyRun } from './consolidation-runs.js';
+import { buildRun, latestReport, runInputBlocker, runPage, verifyRun } from './consolidation-runs.js';
+import { componentPeriodAlignmentReason, componentPeriodClaims } from './consolidation-period-alignment.js';
 import { perimeterReadiness } from './group-capability.js';
 import { z } from 'zod';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -11,6 +12,7 @@ import { groupAccess, guarded } from './consolidation-groups.js';
 type Tx = Prisma.TransactionClient;
 const denied = () => new UiError(403, 'scope.denied');
 const invalid = () => new UiError(400, 'mapping.invalid');
+const blocked = (message: string) => new UiError(400, 'gate.blocked', message);
 const day = (value: Date) => value.toISOString().slice(0, 10);
 const integer = z.string().regex(/^\d+$/).transform(Number).pipe(z.int().nonnegative().max(2147483647));
 const positive = integer.pipe(z.int().positive());
@@ -49,7 +51,7 @@ function offset(page: number, pageSize: number) {
 async function load(tx: Tx, a: Actor, role: string, scopeId: string) {
   const scope = await tx.consolidationScope.findFirst({ where: { id: scopeId, firmId: a.firmId },
     include: { approval: true, group: { select: { code: true, name: true, _count: { select: { members: true } } } },
-      period: { select: { startDate: true, endDate: true } }, _count: { select: { ownershipInterests: true } } } });
+      period: { select: { startDate: true, endDate: true, basis: true } }, _count: { select: { ownershipInterests: true } } } });
   if (!scope) throw denied();
   const access = await groupAccess(tx, a, role, scope.groupId);
   const window = { firmId: a.firmId, groupId: scope.groupId, effectiveFrom: { lte: scope.period.endDate },
@@ -114,6 +116,7 @@ export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a
   const selected = q.selectedComponentId && await tx.componentPin.findFirst({ where: { scopeId: id, id: q.selectedComponentId }, include });
   const required = await tx.componentPin.findMany({ where: { scopeId: id, clientId: { in: clients.map(c => c.id) } }, include });
   const byClient = new Map(required.map(pin => [pin.clientId, pin]));
+  const periodClaims = new Map((await componentPeriodClaims(tx, id)).map(claim => [claim.componentId, claim]));
   const stale = s.groupRevision !== basis.currentGroupRevision;
   const component = (pin: typeof pins[number]) => {
     const { approval, pack } = pin;
@@ -132,7 +135,8 @@ export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a
       currentnessBlockerCode: stale ? 'PERIMETER_STALE' : approval ? null : pack ? 'COMPONENT_APPROVAL_REQUIRED' : 'SOURCE_UNAVAILABLE' };
   };
   const { blocker: scopeApprovalBlocker } = await perimeterReadiness(tx, a, ctx);
-  return { accessMode: 'OPERATIONAL', accessReason: null, currentUserId: a.userId,
+  const runBlocker = await runInputBlocker(tx, s, s.period);
+  return { accessMode: 'OPERATIONAL', accessReason: null, currentUserId: a.userId, runBlocker,
     scope: { id, groupId: s.groupId, groupName: s.group.name, groupCode: s.group.code, version: s.version,
       groupRevision: s.groupRevision, periodId: s.periodId, reportingCurrency: s.reportingCurrency, method: s.method,
       status: s.approval ? 'APPROVED' : 'DRAFT', openingBasis: s.openingBasis, isAdvanced: advancedMethods.some(m => m === s.method), supersedesScopeVersionId: null, supersedesComponentId: null },
@@ -145,11 +149,13 @@ export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a
     readinessPaging: { page: q.readinessPage, pageSize: 100, totalCount },
     componentReadiness: available(clients.map(c => {
       const pin = byClient.get(c.id);
+      const claim = pin ? periodClaims.get(pin.id) : undefined;
+      const periodMismatch = pin && claim ? componentPeriodAlignmentReason(s.period, claim) : null;
       return { clientId: c.id, memberName: c.name, componentState: !pin ? 'NONE' : pin.approval ? 'APPROVED' : 'SUBMITTED',
         componentId: pin?.id ?? null, currency: pin?.pack?.reportingCurrency ?? pin?.currency ?? '', periodBasis: pin?.pack?.periodBasis ?? pin?.periodBasis ?? '',
         taxonomyVersion: pin?.pack?.taxonomyVersion ?? pin?.taxonomyVersion ?? '', mappingVersion: pin?.pack?.mappingVersion ?? pin?.mappingVersion ?? '',
-        currencyCompatible: !!pin?.approval, mismatchReason: !pin ? 'No component has been pinned for this required member.'
-          : pin.approval ? null : 'The pinned component is not independently approved.' };
+        currencyCompatible: !!pin?.approval && !periodMismatch, mismatchReason: !pin ? 'No component has been pinned for this required member.'
+          : periodMismatch ?? (pin.approval ? null : 'The pinned component is not independently approved.') };
     })),
     intercompanyExceptions: available(await exceptions(tx, ctx, 1, 100)) };
 });
@@ -324,6 +330,9 @@ export const pinInternal = (a: Actor, scopeId: string, body: unknown) => scoped(
   } else if (p.currency !== scope.reportingCurrency) throw invalid();
   if (p.periodBasis !== periodBasis || p.taxonomyVersion !== taxonomyVersion ||
     p.mappingVersion !== mappingVersion) throw invalid();
+  const periodMismatch = componentPeriodAlignmentReason(scope.period, { clientName: p.clientLegalName,
+    startDate: p.periodStart, endDate: p.periodEnd, basis: p.periodBasis });
+  if (periodMismatch) throw blocked(periodMismatch);
   if (await tx.componentPin.findFirst({ where: { scopeId, clientId } })) throw new UiError(409, 'idempotency.conflict');
   const pin = await tx.componentPin.create({ data: { scopeId, clientId, packageId, ownershipPercent, periodBasis,
     taxonomyVersion, mappingVersion, currency: p.currency, packageHash: p.calculationHash, submittedByUserId: a.userId } });

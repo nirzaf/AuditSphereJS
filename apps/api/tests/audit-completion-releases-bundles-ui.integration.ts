@@ -98,6 +98,10 @@ test('[AC-25] [AC-31] [AC-32] manager-review, completion workspace, holding lett
       ManualConfirmationsUiController,
       PortalPackageController,
       PORTAL_SESSION_COOKIE,
+      GraphMailProvider,
+      dispatchPendingNotifications,
+      retryFailedOutbound,
+      reconcileUnknownOutbound,
     } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
@@ -610,6 +614,17 @@ test('[AC-25] [AC-31] [AC-32] manager-review, completion workspace, holding lett
     await db.clientContact.create({
       data: { id: contactId, firmId, clientId, name: 'CFO Contact', email: 'cfo@comp.test', role: 'CFO_FD', isPrimary: true, clientPrimary: true, createdBy: partnerId },
     });
+    // AC-32: a current MANAGING_DIRECTOR on the COMMERCIAL route is the DELIVERABLES mail recipient.
+    const directorContactId = randomUUID();
+    await db.clientContact.create({ data: { id: directorContactId, firmId, clientId, name: 'Managing Director Contact', email: 'md@comp.test',
+      role: 'MANAGING_DIRECTOR', isPrimary: true, createdBy: partnerId } });
+    await db.clientContactRouting.create({ data: { id: randomUUID(), firmId, clientId, clientContactId: directorContactId,
+      purpose: 'COMMERCIAL', isPrimaryForPurpose: true, createdBy: partnerId } });
+    await db.roleGrant.createMany({ data: [
+      { userId: partnerId, capability: 'EXTERNAL_COMMUNICATION_SEND', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'release delivery' },
+      { userId: partnerId, capability: 'EXTERNAL_COMMUNICATION_RECONCILE', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'release delivery' },
+      { userId: partnerId, capability: 'EXTERNAL_COMMUNICATION_READ', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'release delivery' },
+    ] });
     await db.lead.create({
       data: { id: leadId, firmId, source: 'REFERRAL', legalName: 'Completion Client WLL', createdBy: partnerId },
     });
@@ -846,6 +861,74 @@ test('[AC-25] [AC-31] [AC-32] manager-review, completion workspace, holding lett
     });
     assert.equal(issueRes.status, 200, await issueRes.clone().text());
     const { value: bundleId } = await issueRes.json() as { value: string };
+
+    // AC-32: issuing the bundle queues a portal-link delivery notice; recipient authority is re-read at
+    // dispatch and an ambiguous send becomes UNKNOWN, is never resent blind and is reconciled with evidence.
+    const issuedRelease = await db.auditDeliverableRelease.findUniqueOrThrow({ where: { id: bundleId } });
+    const queuedDelivery = await db.outboundMessage.findMany({ where: { engagementId } });
+    assert.equal(queuedDelivery.length, 1);
+    const delivery = queuedDelivery[0]!;
+    assert.deepEqual([delivery.eventType, delivery.recipientRole, delivery.status, delivery.attemptCount, delivery.provider],
+      ['DELIVERABLES', 'MD_GM', 'QUEUED', 0, 'GRAPH']);
+    assert.equal(delivery.eventKey, `release-bundle-delivery:${bundleId}`);
+    const deliverySnapshot = delivery.recipientSnapshot as unknown as { contactId: string; role: string; email: string }[];
+    assert.deepEqual(deliverySnapshot.map((r) => [r.contactId, r.role, r.email]), [[directorContactId, 'MD_GM', 'md@comp.test']]);
+    assert.ok(delivery.textBody.includes(`${origin}/portal`));
+    assert.ok(delivery.textBody.includes(bundleId));
+    assert.ok(delivery.textBody.length < 2000, 'the release notice carries a portal link, not the ZIP');
+    assert.equal(await db.outboundMessageAction.count({ where: { outboundMessageId: delivery.id, action: 'CREATED' } }), 1);
+
+    const mailConfig = { tenantId: randomUUID(), clientId: randomUUID(), clientSecret: 'private-test-secret', sender: 'notifications@example.test' };
+    const mailToken = `e30.${Buffer.from(JSON.stringify({ tid: mailConfig.tenantId, appid: mailConfig.clientId, aud: 'https://graph.microsoft.com' })).toString('base64url')}.sig`;
+    let mailSends = 0; let mailAmbiguous = false;
+    const mailFetch = (async (input: unknown) => {
+      const url = String(input);
+      if (url.includes('/oauth2/v2.0/token')) return new Response(JSON.stringify({ access_token: mailToken, expires_in: 3600 }), { status: 200 });
+      if (url.includes('/sendMail')) {
+        mailSends++;
+        if (mailAmbiguous) throw new Error('connection reset after sendMail began');
+        return new Response(null, { status: 202, headers: { 'request-id': 'mail-accepted-fixture' } });
+      }
+      throw new Error(`unexpected mail request ${url}`);
+    }) as unknown as typeof fetch;
+    const mail = new GraphMailProvider(mailConfig, mailFetch);
+
+    await db.clientContact.update({ where: { id: directorContactId }, data: { isActive: false } });
+    const blockedDispatch = await dispatchPendingNotifications(mail);
+    assert.deepEqual([blockedDispatch.claimed, blockedDispatch.accepted, blockedDispatch.failed, blockedDispatch.unknown], [1, 0, 1, 0]);
+    assert.equal(mailSends, 0, 'a changed recipient blocks before any provider call');
+    let deliveryRow = await db.outboundMessage.findUniqueOrThrow({ where: { id: delivery.id } });
+    assert.deepEqual([deliveryRow.status, deliveryRow.failureCode], ['FAILED', 'MAIL_RECIPIENT_AUTHORITY_CHANGED']);
+
+    await db.clientContact.update({ where: { id: directorContactId }, data: { isActive: true } });
+    const retried = await retryFailedOutbound(partnerId, engagementId, delivery.id, deliveryRow.version, 'Recipient authority restored after fixture change');
+    assert.deepEqual([retried.status, retried.version], ['QUEUED', deliveryRow.version + 1]);
+    mailAmbiguous = true;
+    const ambiguousDispatch = await dispatchPendingNotifications(mail);
+    assert.deepEqual([ambiguousDispatch.claimed, ambiguousDispatch.accepted, ambiguousDispatch.failed, ambiguousDispatch.unknown], [1, 0, 0, 1]);
+    assert.equal(mailSends, 1);
+    deliveryRow = await db.outboundMessage.findUniqueOrThrow({ where: { id: delivery.id } });
+    assert.deepEqual([deliveryRow.status, deliveryRow.failureCode], ['UNKNOWN', 'GRAPH_NETWORK_UNKNOWN']);
+    assert.ok(deliveryRow.unknownAt);
+    assert.equal((await db.deliveryAttempt.findFirstOrThrow({ where: { outboundMessageId: delivery.id }, orderBy: { sequence: 'desc' } })).state, 'UNKNOWN');
+
+    const afterUnknown = await dispatchPendingNotifications(mail);
+    assert.equal(afterUnknown.claimed, 0, 'an ambiguous send is never resent automatically');
+    assert.equal(mailSends, 1);
+    await assert.rejects(retryFailedOutbound(partnerId, engagementId, delivery.id, deliveryRow.version, 'Blind retry after UNKNOWN'),
+      /Only a current, definitively failed message/);
+    const reconciled = await reconcileUnknownOutbound(partnerId, engagementId, delivery.id, deliveryRow.version, 'SENT',
+      'mail-trace:fixture-accepted-after-ambiguity', 'Provider trace confirms the exact released notice was accepted');
+    assert.deepEqual([reconciled.status, reconciled.version], ['RECONCILED_SENT', deliveryRow.version + 1]);
+    deliveryRow = await db.outboundMessage.findUniqueOrThrow({ where: { id: delivery.id } });
+    assert.equal(deliveryRow.status, 'RECONCILED_SENT');
+    assert.ok(deliveryRow.deliveredAt);
+    assert.equal(await db.outboundMessageAction.count({ where: { outboundMessageId: delivery.id, action: 'RECONCILE' } }), 1);
+    assert.equal((await db.deliveryAttempt.findFirstOrThrow({ where: { outboundMessageId: delivery.id }, orderBy: { sequence: 'desc' } })).state, 'RECONCILED_SENT');
+    assert.equal((await dispatchPendingNotifications(mail)).claimed, 0);
+    assert.equal(mailSends, 1);
+    const releasedAfterNotification = await db.auditDeliverableRelease.findUniqueOrThrow({ where: { id: bundleId } });
+    assert.deepEqual(releasedAfterNotification, issuedRelease, 'the released bundle record is unchanged by delivery outcomes');
 
     // 5. Inspect Full Completion Workspace (`GET /api/ui/engagements/:id/completion`)
     const completionRes = await req(`/api/ui/engagements/${engagementId}/completion`, reviewerHeaders);

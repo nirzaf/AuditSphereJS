@@ -550,7 +550,8 @@ export class ConsolidationScopeWorkspace {
   promptReturnJournal(journalId: string): void { if (this.hasCurrentJournal(journalId)) this.journal.promptReturn(journalId); }
   resubmitJournal(journalId: string): void { if (this.hasCurrentJournal(journalId)) this.journal.resubmit(journalId); }
   runConsolidation(scopeId: string): void {
-    if (scopeId.toLowerCase() !== this.id()?.toLowerCase()) return;
+    const workspace = this.currentWorkspace();
+    if (scopeId.toLowerCase() !== this.id()?.toLowerCase() || !workspace || workspace.runBlocker) return;
     void this.runScopedCommand(this.ownerKey(), `/api/ui/consolidation/scopes/${scopeId}/run`, {}, 'Consolidation run calculated.',
       () => this.runsPageNumber.set(1), () => this.ws.reload());
   }

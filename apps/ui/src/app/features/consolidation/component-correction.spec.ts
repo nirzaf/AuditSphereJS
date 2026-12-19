@@ -28,7 +28,7 @@ function workspace(overrides: Record<string, unknown> = {}) {
     },
     canPrepare: false, canReview: false, currentUserId: actorId,
     canApproveScope: false, canIssueDeliverable: false, canArchiveDeliverable: false,
-    scopeApprovalBlocker: null,
+    scopeApprovalBlocker: null, runBlocker: null,
     components: [{
       id: componentId, clientId, clientLegalName: 'Operating Company', sourceType: 'INTERNAL_PACKAGE',
       packageId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', externalComponentPackId: null, packageHash,

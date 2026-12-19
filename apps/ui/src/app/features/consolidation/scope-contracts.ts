@@ -300,6 +300,7 @@ const decodeScopeWorkspaceShape = obj({
   canIssueDeliverable: bool,
   canArchiveDeliverable: bool,
   scopeApprovalBlocker: nullable(text),
+  runBlocker: nullable(text),
   currentUserId: guid,
   components: arr(decodeConsolidationComponent, 100),
   componentPaging: decodePaging,
@@ -318,8 +319,12 @@ export const decodeScopeWorkspace = (value: unknown, path: string) => {
     const source = value as Record<string, unknown>;
     if (!Object.prototype.hasOwnProperty.call(source, 'scopeApprovalBlocker') || source['scopeApprovalBlocker'] === undefined)
       throw new Error(`${path || 'response'}: expected required scopeApprovalBlocker field`);
+    if (!Object.prototype.hasOwnProperty.call(source, 'runBlocker') || source['runBlocker'] === undefined)
+      throw new Error(`${path || 'response'}: expected required runBlocker field`);
   }
   const workspace = decodeScopeWorkspaceShape(value, path);
+  if (workspace.runBlocker !== null && !workspace.runBlocker.trim())
+    throw new Error(`${path || 'response'}: blocked consolidation run is missing its input reason`);
   const components = [...workspace.components, ...(workspace.resolvedComponent ? [workspace.resolvedComponent] : [])];
   if (workspace.accessMode === 'READ_ONLY' && !workspace.accessReason?.trim())
     throw new Error(`${path || 'response'}: oversight read-only mode is missing its reason`);

@@ -86,6 +86,7 @@ function workspacePayload(overrides: Record<string, unknown> = {}) {
     canIssueDeliverable: false,
     canArchiveDeliverable: false,
     scopeApprovalBlocker: null,
+    runBlocker: null,
     currentUserId: actor,
     components: [],
     eligiblePackages: [],
@@ -970,6 +971,7 @@ describe('Consolidation Scope Workspace Contracts', () => {
       canIssueDeliverable: false,
       canArchiveDeliverable: false,
       scopeApprovalBlocker: null,
+      runBlocker: null,
       currentUserId: id1,
       componentPaging: { totalCount: 1, page: 1, pageSize: 100 },
       readinessPaging: { totalCount: 1, page: 1, pageSize: 100 },
@@ -1104,6 +1106,7 @@ describe('Consolidation Scope Workspace Contracts', () => {
     expect(decoded.scope.supersedesComponentId).toBeNull();
     expect(decoded.canApproveScope).toBe(false);
     expect(decoded.scopeApprovalBlocker).toBeNull();
+    expect(decoded.runBlocker).toBeNull();
     expect(decoded.components.length).toBe(1);
     expect(() => decodeScopeWorkspace({ ...raw, componentPaging: { totalCount: 2, page: 1, pageSize: 100 } }, 'root')).toThrow();
     expect(() => decodeScopeWorkspace({ ...raw, componentPaging: { totalCount: 1, page: 1, pageSize: 101 } }, 'root')).toThrow();
@@ -1136,6 +1139,13 @@ describe('Consolidation Scope Workspace Contracts', () => {
     expect(() => decodeScopeWorkspace(workspaceWithoutApprovalBlocker, 'root')).toThrow();
     expect(() => decodeScopeWorkspace({ ...raw, scopeApprovalBlocker: undefined }, 'root')).toThrow();
     expect(() => decodeScopeWorkspace({ ...raw, scopeApprovalBlocker: 1 }, 'root')).toThrow();
+    const workspaceWithoutRunBlocker: Record<string, unknown> = { ...raw };
+    delete workspaceWithoutRunBlocker['runBlocker'];
+    expect(() => decodeScopeWorkspace(workspaceWithoutRunBlocker, 'root')).toThrow('runBlocker');
+    expect(() => decodeScopeWorkspace({ ...raw, runBlocker: undefined }, 'root')).toThrow();
+    expect(() => decodeScopeWorkspace({ ...raw, runBlocker: 1 }, 'root')).toThrow();
+    expect(() => decodeScopeWorkspace({ ...raw, runBlocker: '   ' }, 'root')).toThrow();
+    expect(decodeScopeWorkspace({ ...raw, runBlocker: 'The component period does not align.' }, 'root').runBlocker).toBe('The component period does not align.');
     expect(() => decodeScopeWorkspace({ ...raw, canApproveScope: true, scopeApprovalBlocker: 'blocked' }, 'root')).toThrow();
     expect(() => decodeScopeWorkspace({ ...raw, scope: { ...raw.scope, status: 'DRAFT' }, canReview: true,
       canApproveScope: false, scopeApprovalBlocker: null }, 'root')).toThrow();
@@ -1436,6 +1446,28 @@ describe('Consolidation Scope Workspace Contracts', () => {
     expect([...rows[1].querySelectorAll('button')].map(x => x.textContent?.trim())).not.toContain('Approve run');
     (rows[0].querySelector('button') as HTMLButtonElement).click();
     expect(api.command).toHaveBeenCalledWith(`/api/ui/consolidation/runs/${otherRunId}/approve`, {}, 'POST');
+  });
+
+  it('shows the precise server run blocker, disables the run button and dispatches no blocked run', () => {
+    const reason = 'Component \"Restricted client\" has an incompatible reporting period: it reports period 2026-07-01 to 2026-12-31 instead of 2026-01-01 to 2026-06-30.';
+    const { fixture, component } = open(workspacePayload({ runBlocker: reason }));
+    const root = fixture.nativeElement as HTMLElement;
+    const runButton = [...root.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Calculate consolidation run') as HTMLButtonElement;
+    expect(root.querySelector('#run-blocker')?.textContent).toContain(reason);
+    expect(runButton.disabled).toBe(true);
+    expect(runButton.getAttribute('aria-describedby')).toBe('run-blocker');
+    component.runConsolidation(id1);
+    expect(api.command).not.toHaveBeenCalled();
+  });
+
+  it('dispatches the run when the server preflight blocker is absent', () => {
+    const { fixture } = open(workspacePayload());
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('#run-blocker')).toBeNull();
+    const runButton = [...root.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Calculate consolidation run') as HTMLButtonElement;
+    expect(runButton.disabled).toBe(false);
+    runButton.click();
+    expect(api.command).toHaveBeenCalledWith(`/api/ui/consolidation/scopes/${id1}/run`, {}, 'POST');
   });
 
   it('explains stale report evidence and removes current-report values without changing retained run history', async () => {

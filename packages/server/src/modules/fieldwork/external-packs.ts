@@ -6,6 +6,7 @@ import type { StaffSessionActor as Actor } from '../../platform/staff-session.js
 import { uiDate, uiEngagementStatus, uiServiceRoute } from '../../platform/ui-scope.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { parse, scoped, type Context } from './consolidation-workspace.js';
+import { componentPeriodAlignmentReason } from './consolidation-period-alignment.js';
 import { amount, line, compare, total, normalized, digest, verify } from './pack-integrity.js';
 
 const denied = () => new UiError(403, 'scope.denied');
@@ -188,6 +189,10 @@ async function validatePin(tx: Tx, ctx: Context, p: ExternalPack & { decisions: 
   if (!p.decisions.some(d => d.action === 'APPROVE') || !p.decisions.some(d => d.action === 'RECONCILE'))
     throw blocked('Only an approved and reconciled external pack can enter consolidation.');
   if (!await eligible(tx, ctx, p.clientId)) throw blocked('Membership is unavailable.');
+  const client = await tx.client.findFirst({ where: { id: p.clientId }, select: { name: true } });
+  const periodMismatch = componentPeriodAlignmentReason(ctx.scope.period, { clientName: client?.name ?? 'Component',
+    startDate: p.periodStart, endDate: p.periodEnd, basis: p.framework });
+  if (periodMismatch) throw blocked(periodMismatch);
   if (ctx.scope.translationPolicyVersionId) {
     const policy = await tx.currencyConfiguration.findFirst({ where: { id: ctx.scope.translationPolicyVersionId,
       firmId: p.firmId, approval: { isNot: null } }, select: { functionalCurrency: true, presentationCurrency: true } });

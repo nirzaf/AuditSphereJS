@@ -6,11 +6,13 @@ import { UiError } from '../../platform/ui-errors.js';
 import { Decimal6 } from '../../platform/decimal6.js';
 import { verify } from './pack-integrity.js';
 import { calculateGroup, reportLines, type Balance, type Elimination } from './consolidation-calculation.js';
+import { readComponentPeriodBlocker } from './consolidation-period-alignment.js';
 
 type Tx = Prisma.TransactionClient;
 type Scope = ConsolidationScope & { approval: { scopeId: string } | null };
 const blocked = (message: string) => new UiError(400, 'gate.blocked', message);
 const stale = () => new UiError(409, 'generation.stale', 'The consolidation inputs changed. Rebuild the run.');
+export const GROUPED_MATCH_BLOCKER = 'Every row in a grouped intercompany match must be reviewed before the group run.';
 const value = z.string().regex(/^\d{1,13}\.\d{6}$/);
 const journalLines = z.array(z.object({ id: z.uuid(), taxonomyCode: z.string().min(1), debit: value, credit: value,
   intercompanyMatchId: z.uuid().nullable() })).min(2).max(500);
@@ -19,8 +21,12 @@ export async function buildRun(tx: Tx, scope: Scope) {
   if (!scope.approval) throw blocked('An approved perimeter is required before calculation.');
   const { id: scopeId, firmId, groupId } = scope;
   if (1 + await tx.consolidationMember.count({ where: { firmId, groupId } }) !== scope.groupRevision) throw stale();
+  const period = await tx.clientReportingPeriod.findUnique({ where: { id: scope.periodId },
+    select: { startDate: true, endDate: true, basis: true } });
+  const periodBlocker = period ? await readComponentPeriodBlocker(tx, scopeId, period) : 'The consolidation reporting period is unavailable.';
+  if (periodBlocker) throw blocked(periodBlocker);
   if (await tx.intercompanyMatch.findFirst({ where: { scopeId, matchMode: 'GROUPED', approval: null }, select: { id: true } }))
-    throw blocked('Every row in a grouped intercompany match must be reviewed before the group run.');
+    throw blocked(GROUPED_MATCH_BLOCKER);
   const pins = await tx.componentPin.findMany({ where: { scopeId }, orderBy: { id: 'asc' },
     include: { approval: true, pack: { include: { decisions: true, engagement: { select: { client: { select: { name: true } } } } } } } });
   const balances: Balance[] = [], eliminations: Elimination[] = [];
@@ -76,6 +82,18 @@ export async function buildRun(tx: Tx, scope: Scope) {
   if (owners.size !== consumed.size) throw stale();
   const calculation = calculateGroup(scope, balances, eliminations);
   return { calculation, report: reportLines(calculation.lines, names) };
+}
+
+// Read-only run-screen preflight: the same input reasons buildRun enforces, without building the run.
+export async function runInputBlocker(tx: Tx, scope: ConsolidationScope, period: { startDate: Date; endDate: Date; basis: string }): Promise<string | null> {
+  const currentGroupRevision = 1 + await tx.consolidationMember.count({ where: { firmId: scope.firmId, groupId: scope.groupId } });
+  if (scope.groupRevision !== currentGroupRevision)
+    return 'The group perimeter changed; create a new scope version before calculating a run.';
+  const periodBlocker = await readComponentPeriodBlocker(tx, scope.id, period);
+  if (periodBlocker) return periodBlocker;
+  if (await tx.intercompanyMatch.findFirst({ where: { scopeId: scope.id, matchMode: 'GROUPED', approval: null }, select: { id: true } }))
+    return GROUPED_MATCH_BLOCKER;
+  return null;
 }
 
 export async function verifyRun(tx: Tx, scope: Scope, run: ConsolidationRun) {
