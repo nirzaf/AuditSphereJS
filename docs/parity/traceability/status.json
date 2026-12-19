@@ -220,9 +220,10 @@
     },
     "AC-16": {
       "status": "Partial",
-      "note": "apps/api/tests/accounting-maintenance-successors-ui.integration.ts (PostgreSQL + Fastify HTTP): a roll-forward to FY2026 whose opening equals the approved prior closing (250.00) creates a draft successor period with a retained receipt and an opening bridge that its preparer cannot approve and a reviewer approves; a restatement of the prior period is submitted and then approved through period maintenance. Not verified: no opening balance that differs from the approved prior closing is tried, so the explicit, reviewed difference is not shown, and no package is built to show that restated or bridged figures are never substituted silently. Divergence from the source: this codebase refuses a roll-forward whose opening differs from the prior closing (\"Prior closing amount must equal successor opening amount.\"), while the source records the difference as an UNEXPLAINED opening bridge with its residual and refuses to approve it until reconciled (docs/parity/handoff/2026-12-19-opening-bridge-residual-gap.md).",
+      "note": "apps/api/tests/accounting-maintenance-successors-ui.integration.ts (PostgreSQL + Fastify HTTP): a roll-forward to FY2026 whose opening equals the approved prior closing (250.00) creates a draft successor period with a retained receipt and an opening bridge that its preparer cannot approve and a reviewer approves; a restatement of the prior period is submitted and then approved through period maintenance. The differing-opening path now preserves a 25.500000 residual with status UNEXPLAINED and refuses reviewer approval (409 gate.blocked) without creating a review row; apps/api/tests/client-period-lifecycle-ui.integration.ts also preserves a 0.000001 residual as UNEXPLAINED. Still open: no financial package/comparative is built to show that bridged or restated figures are never substituted silently.",
       "evidence": [
-        "apps/api/tests/accounting-maintenance-successors-ui.integration.ts"
+        "apps/api/tests/accounting-maintenance-successors-ui.integration.ts",
+        "apps/api/tests/client-period-lifecycle-ui.integration.ts"
       ]
     },
     "AC-17": {

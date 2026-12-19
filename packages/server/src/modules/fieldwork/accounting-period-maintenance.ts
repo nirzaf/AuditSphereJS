@@ -334,6 +334,9 @@ export async function approveOpeningBridge(
     if (bridge.actorUserId === actor.userId) {
       throw new UiError(409, 'SELF_REVIEW_FORBIDDEN', 'Opening bridge approval must be performed by an independent reviewer');
     }
+    if (!Decimal6.from(bridge.residual.toString()).isZero() || bridge.status !== 'RECONCILED') {
+      throw new UiError(409, 'gate.blocked', 'An unexplained opening balance residual must be reconciled before the bridge can be approved');
+    }
     if (bridge.sourceHash !== input.sourceHash) {
       throw new UiError(409, 'generation.stale', 'Opening bridge source hash mismatch');
     }
@@ -576,7 +579,6 @@ async function evaluateMaintenanceCommand(
     if (rf.startDate <= isoDateOnly(prior.endDate)) blockers.push('Successor start date must follow prior period end date.');
     const priorDec = Decimal6.from(rf.priorClosingAmount);
     const openDec = Decimal6.from(rf.currentOpeningAmount);
-    if (priorDec.compare(openDec) !== 0) blockers.push('Prior closing amount must equal successor opening amount.');
     const dup = await tx.clientReportingPeriod.findFirst({
       where: { firmId: actor.firmId, clientId, periodCode: rf.periodCode, basis: rf.basis },
       select: { id: true },
@@ -847,6 +849,8 @@ export async function executePeriodMaintenanceAction(actor: StaffSessionActor, c
 
     if (intent.action === 'ROLL_FORWARD') {
       const rf = evalRes.canonicalInput.rollForward!;
+      const residual = Decimal6.from(rf.currentOpeningAmount).subtract(Decimal6.from(rf.priorClosingAmount));
+      const status = residual.isZero() ? 'RECONCILED' : 'UNEXPLAINED';
       const successor = await tx.clientReportingPeriod.create({
         data: {
           firmId: actor.firmId,
@@ -872,6 +876,8 @@ export async function executePeriodMaintenanceAction(actor: StaffSessionActor, c
           sourceHash: rf.sourceHash,
           priorClosing: rf.priorClosingAmount,
           currentOpening: rf.currentOpeningAmount,
+          residual: residual.toFixed(),
+          status,
           evidence: rf.evidenceReference,
           sourcePackageId: rf.sourcePackageId,
           actorUserId: actor.userId,

@@ -10355,6 +10355,8 @@ model ClientPeriodRollforwardReceipt {
   sourceHash        String   @db.Char(64)
   priorClosing      Decimal  @db.Decimal(20, 6)
   currentOpening    Decimal  @db.Decimal(20, 6)
+  residual          Decimal  @db.Decimal(20, 6)
+  status            String   @db.VarChar(20)
   evidence          String   @db.VarChar(2000)
   sourcePackageId   String?  @db.Uuid
   actorUserId       String   @db.Uuid

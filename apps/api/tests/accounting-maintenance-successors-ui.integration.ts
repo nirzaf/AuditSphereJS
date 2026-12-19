@@ -465,6 +465,8 @@ test('[AC-16] Slice 8 accounting period maintenance, opening bridges, restatemen
 
     // 12. POST clients/:id/opening-bridges/:bridgeId/approve (self-review 409, reviewer 200)
     const bridge = await db.clientPeriodRollforwardReceipt.findUniqueOrThrow({ where: { successorPeriodId } });
+    assert.equal(bridge.residual.toFixed(6), '0.000000');
+    assert.equal(bridge.status, 'RECONCILED');
     const bridgeSelf = await api(
       'POST',
       `/api/ui/accounting/clients/${clientId}/opening-bridges/${bridge.id}/approve`,
@@ -669,6 +671,86 @@ test('[AC-16] Slice 8 accounting period maintenance, opening bridges, restatemen
     );
     assert.equal(succViewAfter.status, 200);
     assert.equal(succViewAfter.body.opening.approvedByUserId, reviewerId);
+
+    // AC-16: a differing opening is preserved as an UNEXPLAINED residual; approval is refused
+    // until it is reconciled, rather than silently substituting the prior closing balance.
+    const differencePriorId = randomUUID();
+    await db.clientReportingPeriod.create({
+      data: {
+        id: differencePriorId,
+        firmId,
+        clientId,
+        periodCode: 'FY2027',
+        startDate: new Date('2027-01-01T00:00:00.000Z'),
+        endDate: new Date('2027-12-31T00:00:00.000Z'),
+        currency: 'QAR',
+        basis: 'IFRS',
+        status: 'CLOSED',
+        revision: 1n,
+        createdByUserId: preparerId,
+        createdAt: now,
+      },
+    });
+    const differenceRequestId = randomUUID();
+    const differenceIntent = {
+      requestId: differenceRequestId,
+      reviewBasis: sha256('rf-difference-review-basis'),
+      action: 'ROLL_FORWARD',
+      rollForward: {
+        clientId,
+        priorPeriodId: differencePriorId,
+        periodCode: 'FY2028',
+        startDate: '2028-01-01',
+        endDate: '2028-12-31',
+        basis: 'IFRS',
+        currency: 'QAR',
+        sourceHash: sha256('ac16-opening-difference-source'),
+        priorClosingAmount: '100.00',
+        currentOpeningAmount: '125.50',
+        evidenceReference: 'WP-RF-2028-DIFF',
+        sourcePackageId: null,
+        expectedPriorRevision: 1,
+      },
+      restatement: null,
+      restatementId: null,
+      reviewed: false,
+      expectedRequestHash: null,
+    };
+    const differencePreview = await api(
+      'POST',
+      `/api/ui/accounting/period-maintenance/clients/${clientId}/preview`,
+      prepAuth,
+      differenceIntent,
+    );
+    assert.equal(differencePreview.status, 200);
+    assert.equal(differencePreview.body.value.state.canProceed, true);
+    const differenceExec = await api(
+      'POST',
+      `/api/ui/accounting/period-maintenance/clients/${clientId}/actions`,
+      prepAuth,
+      {
+        ...differencePreview.body.value.canonicalInput,
+        reviewed: true,
+        expectedRequestHash: differencePreview.body.value.requestHash,
+      },
+    );
+    assert.equal(differenceExec.status, 200);
+    const differencePeriodId = differenceExec.body.value.result.periodId as string;
+    const differenceBridge = await db.clientPeriodRollforwardReceipt.findUniqueOrThrow({
+      where: { successorPeriodId: differencePeriodId },
+    });
+    assert.equal(differenceBridge.residual.toFixed(6), '25.500000');
+    assert.equal(differenceBridge.status, 'UNEXPLAINED');
+    const differenceApproval = await api(
+      'POST',
+      `/api/ui/accounting/clients/${clientId}/opening-bridges/${differenceBridge.id}/approve`,
+      revAuth,
+      { sourceHash: differenceBridge.sourceHash, reviewed: true, priorRevision: '1', reason: null },
+    );
+    assert.equal(differenceApproval.status, 409);
+    assert.equal(differenceApproval.body.code, 'gate.blocked');
+    assert.match(differenceApproval.body.message, /unexplained opening balance residual/i);
+    assert.equal(await db.clientOpeningBridgeReview.count({ where: { bridgeId: differenceBridge.id } }), 0);
   } finally {
     await app?.close();
     await disconnect?.();

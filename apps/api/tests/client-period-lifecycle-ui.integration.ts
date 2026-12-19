@@ -338,14 +338,21 @@ test('client reporting period lifecycle: activate, close, reopen, rollforward an
     assert.equal(closeReplay.status, 200);
     assert.deepEqual(await closeReplay.json(), closeJson);
 
-    // Mismatched Decimal6 closing/opening or overlapping dates rejected on rollforward
-    const badBalanceRoll = await post(rollforwardPath, approverHeaders, {
+    // A differing opening keeps its exact residual and becomes an UNEXPLAINED bridge for review
+    // rather than being rejected or silently replaced with the prior closing amount.
+    const differenceRoll = await post(rollforwardPath, approverHeaders, {
       ...rollBody,
       revision: '3',
+      code: 'FY2026-DIFF',
       currentOpening: '1000.000001',
     });
-    assert.equal(badBalanceRoll.status, 400);
-    assert.equal((await badBalanceRoll.json()).code, 'mapping.invalid');
+    assert.equal(differenceRoll.status, 200, await differenceRoll.clone().text());
+    const differenceJson = await differenceRoll.json();
+    assert.equal(differenceJson.openingStatus, 'UNEXPLAINED');
+    assert.equal(differenceJson.residual, '0.000001');
+    const differenceReceipt = await db.clientPeriodRollforwardReceipt.findUniqueOrThrow({ where: { id: differenceJson.receiptId } });
+    assert.equal(differenceReceipt.residual.toFixed(6), '0.000001');
+    assert.equal(differenceReceipt.status, 'UNEXPLAINED');
 
     const overlapRoll = await post(rollforwardPath, approverHeaders, {
       ...rollBody,

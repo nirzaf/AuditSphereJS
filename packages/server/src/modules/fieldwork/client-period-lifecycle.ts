@@ -438,8 +438,8 @@ export async function reopenReportingPeriod(
 
 /**
  * Roll forward a CLOSED reporting period to a new DRAFT successor period
- * (`POST /api/ui/accounting/clients/:id/rollforward`), verifying closing-to-opening
- * exact Decimal6 equality and recording an immutable roll-forward receipt.
+ * (`POST /api/ui/accounting/clients/:id/rollforward`), preserving any closing-to-opening
+ * residual explicitly on an immutable roll-forward receipt for independent opening review.
  */
 export async function rollforwardReportingPeriod(
   actor: StaffSessionActor,
@@ -461,9 +461,8 @@ export async function rollforwardReportingPeriod(
   }
   const priorClosing = parseDecimal6(input.priorClosing);
   const currentOpening = parseDecimal6(input.currentOpening);
-  if (priorClosing.compare(currentOpening) !== 0) {
-    throw new UiError(400, 'mapping.invalid', 'Prior period closing balance must equal successor opening balance.');
-  }
+  const residual = currentOpening.subtract(priorClosing);
+  const openingStatus = residual.isZero() ? 'RECONCILED' : 'UNEXPLAINED';
 
   return db.$transaction(async (tx) => {
     await lockStaffSession(tx, actor);
@@ -531,6 +530,8 @@ export async function rollforwardReportingPeriod(
         sourceHash: input.sourceHash,
         priorClosing: priorClosing.toFixed(6),
         currentOpening: currentOpening.toFixed(6),
+        residual: residual.toFixed(6),
+        status: openingStatus,
         evidence: input.evidence,
         sourcePackageId: input.sourcePackageId ?? null,
         actorUserId: actor.userId,
@@ -561,6 +562,8 @@ export async function rollforwardReportingPeriod(
       periodCode: successor.periodCode,
       status: successor.status,
       revision: successor.revision.toString(),
+      residual: residual.toFixed(6),
+      openingStatus,
       createdAt: receipt.createdAt.toISOString(),
     };
   });
