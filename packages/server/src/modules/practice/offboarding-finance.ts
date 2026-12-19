@@ -1,6 +1,7 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { BillingRefusal, financeAuthority, INVOICE_APPROVED, INVOICE_DRAFT, INVOICE_REVIEW_REQUIRED } from './billing.js';
+import { offboardingTime } from './unbilled-time.js';
 import { agingForSnapshot } from './receivables-aging.js';
 
 type Tx = Prisma.TransactionClient;
@@ -99,5 +100,9 @@ export async function offboardingFinance(tx: Tx, actor: StaffSessionActor, clien
     if (error.code === 'scope.denied') return null;
     invoices = unknown(error.message);
   }
-  return { invoices, unposted, receipts };
+  const time = await offboardingTime(tx, actor, clientId).catch((error: unknown) => {
+    if (!(error instanceof BillingRefusal) || error.code === 'scope.denied') throw error;
+    return { ...unknown('Approved-time billing links could not be fully classified.'), facts: null };
+  });
+  return { invoices, unposted, receipts, time };
 }

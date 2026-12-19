@@ -80,12 +80,8 @@ function standardValue(entry: { minutes: number; currency: string; hourlyRateSna
   return normalizeMoney(new Prisma.Decimal(entry.minutes).mul(rate).div(60));
 }
 
-export async function unbilledTime(actor: StaffSessionActor, query: UnbilledTimeQuery = {}) {
-  const request = unbilledTimeRequest(query);
-  if (!await financeAuthority(actor, 'BILLING', null)) throw unavailable();
-  const firmId = actor.firmId;
-
-  const rows = await db.$transaction(async tx => {
+// Shared classification runs in the caller's transaction, including a locked closeout snapshot.
+async function classifiedRows(tx: Prisma.TransactionClient, firmId: string, request: ReturnType<typeof unbilledTimeRequest>) {
     if (request.clientId && !await tx.client.findFirst({ where: { firmId, id: request.clientId }, select: { id: true } })) throw unavailable();
     if (request.engagementId) {
       const engagement = await tx.engagement.findFirst({ where: { firmId, id: request.engagementId }, select: { clientId: true } });
@@ -193,7 +189,43 @@ export async function unbilledTime(actor: StaffSessionActor, query: UnbilledTime
         invoiceId: verifiedInvoice?.id ?? null, invoiceNumber: verifiedInvoice?.invoiceNumber ?? null, reason,
       };
     });
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+}
+
+export async function offboardingTime(tx: Prisma.TransactionClient, actor: StaffSessionActor, clientId: string) {
+  if (!await financeAuthority(actor, 'BILLING', null, tx)) throw unavailable();
+  const firmId = actor.firmId;
+  const scope = await tx.practiceTimeEntry.aggregate({
+    where: { firmId, clientId, correctionOriginal: { is: null } },
+    _count: true, _min: { workDate: true }, _max: { workDate: true },
+  });
+  if (!scope._count) return { count: 0, detail: null, facts: [] };
+  const first = scope._min.workDate, last = scope._max.workDate;
+  if (!first || !last || scope._count > MAX_ENTRIES || last.getTime() - first.getTime() >= 366 * MS_PER_DAY)
+    return { count: null, detail: 'Approved time exceeds the 366-day or 10,000-entry assessment limit.', facts: null };
+
+  const rows = await classifiedRows(tx, firmId, unbilledTimeRequest({ clientId, from: day(first), to: day(last) }));
+  if (rows.length !== scope._count || rows.some(row => row.clientId !== clientId || !row.engagementId)) throw integrity();
+  const counts = new Map<string, number>();
+  const facts = rows.map(({ timeEntryId, bucket, feeBasis, invoiceId }) => {
+    if (!Object.values<string>(UNBILLED_BUCKETS).includes(bucket)) throw integrity();
+    const key = bucket === UNBILLED_BUCKETS.invoiced ? bucket : `${bucket}/${feeBasis}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+    return { timeEntryId, bucket, feeBasis, invoiceId };
+  });
+  const invoiced = counts.get(UNBILLED_BUCKETS.invoiced) ?? 0;
+  counts.delete(UNBILLED_BUCKETS.invoiced);
+  const parts = [...counts.keys()].sort(ordinal).map(key => `${key} ${counts.get(key)}`);
+  if (invoiced) parts.push(`INVOICED ${invoiced} (excluded from unbilled handover count)`);
+  return { count: rows.length - invoiced, detail: parts.join('; '), facts };
+}
+
+export async function unbilledTime(actor: StaffSessionActor, query: UnbilledTimeQuery = {}) {
+  const request = unbilledTimeRequest(query);
+  if (!await financeAuthority(actor, 'BILLING', null)) throw unavailable();
+  const firmId = actor.firmId;
+
+  const rows = await db.$transaction(tx => classifiedRows(tx, firmId, request),
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 
   if (!await financeAuthority(actor, 'BILLING', null)) throw unavailable();
 

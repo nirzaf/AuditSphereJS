@@ -594,6 +594,8 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
       firmId, clientId, engagementId: engagement, staffUserId: fixtureUser, gradeAssignmentId: gradeAssignment, rateCardId: rateCard, workDate: new Date(`${workDate}T00:00:00Z`),
       minutes, grade: 'AUDIT_SENIOR', currency: 'QAR', hourlyRateSnapshot: '300', chargeOutValueSnapshot: String(minutes * 5),
     } })).id;
+    const offboardingTime = async () => (await ok(await get(`clients/${clientId}/offboarding-readiness`))).sections[1].items[3];
+    assert.equal((await offboardingTime()).count, 0);
     const reservedEntry = await timeEntry('2026-11-02', 90);
     const openEntry = await timeEntry('2026-11-03', 50);
     const replacedEntry = await timeEntry('2026-11-04', 60);
@@ -624,6 +626,13 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     ]);
     const subtotal = (bucket: string, minutes: string, value: string) => ({ currency: 'QAR', bucket, feeBasis: basis, entryCount: '1', minutes, standardValue: value, unavailableValueCount: '0' });
     assert.deepEqual(unbilled.subtotals, [subtotal('RESERVED', '90', '450.000000'), subtotal('REVIEW_REQUIRED', '45', '225.000000'), subtotal('UNALLOCATED', '50', '250.000000')]);
+    const handover = await ok(await get(`clients/${clientId}/offboarding-readiness`));
+    const timeFinding = handover.sections[1].items[3];
+    assert.equal(timeFinding.key, 'APPROVED_UNBILLED_TIME');
+    assert.equal(timeFinding.count, 3);
+    assert.equal(timeFinding.state, 'ACTION_REQUIRED');
+    assert.equal(timeFinding.detail, `RESERVED/${basis} 1; REVIEW_REQUIRED/${basis} 1; UNALLOCATED/${basis} 1`);
+    assert.ok(!JSON.stringify(handover).includes(reservedEntry));
     const unbilledPage = await server.unbilledTime(financeManager, { from: '2026-11-01', to: '2026-11-30', pageSize: '10', page: '1', clientId: clientId.toUpperCase(), engagementId: engagement });
     assert.deepEqual([unbilledPage.rows, unbilledPage.totalEntries, unbilledPage.hasMore, unbilledPage.subtotals.length], [[], '3', false, 3]);
     assert.equal((await server.unbilledTime(financeManager, { from: '2026-11-03', to: '2026-11-03' })).totalEntries, '1');
@@ -638,6 +647,13 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     await db.billingSourceAllocation.create({ data: { id: randomUUID(), firmId, invoiceLineId: timeLine, sourceKind: 'TIME', sourceId: openEntry, sourceRevision: 1n,
       quantity: '1', amount: '1', createdAt: new Date() } });
     await assert.rejects(server.unbilledTime(financeManager, { from: '2026-11-01', to: '2026-11-30' }), refused('wip.source-integrity'));
+
+    const inconsistent = await offboardingTime();
+    assert.deepEqual([inconsistent.count, inconsistent.state], [null, 'UNKNOWN']);
+    await timeEntry('2027-11-03', 60);
+    const longHistory = await offboardingTime();
+    assert.equal(longHistory.count, null);
+    assert.match(longHistory.detail, /366-day/);
 
     // The billing record is protected history.
     await assert.rejects(db.billingInvoice.update({ where: { id: invoiceId }, data: { status: 'DRAFT' } }));

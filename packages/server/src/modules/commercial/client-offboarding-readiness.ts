@@ -166,7 +166,7 @@ export async function assessOffboarding(tx: Tx, actor: StaffSessionActor, client
     item('UNPOSTED_INVOICES', 'Invoices not yet posted', balances ? counted(balances.unposted) : noFinance),
     item('UNAPPLIED_RECEIPTS', 'Recorded receipts with unapplied value', balances?.receipts ?? noFinance),
     item('APPROVED_UNBILLED_TIME', 'Approved billable time not yet invoiced',
-      balances ? unavailable('Time approval and billing evidence is unavailable.') : noFinance));
+      balances?.time ?? noFinance));
   const feeReadinessFacts: FeeFact[] = [];
   const milestones = await fees(tx, actor, clientId, feeReadinessFacts);
   const access = section('ACCESS', 'Access', null,
@@ -186,7 +186,7 @@ export async function assessOffboarding(tx: Tx, actor: StaffSessionActor, client
   const payload = { clientId, isArchived: client.status === 'ARCHIVED', archiveRevision: revision.toString(),
     overallState: aggregate(sections), sections, coverageNotes };
   // Source hashing excludes assessment time and binds the exact underlying milestones, even when display totals match.
-  const encoded = JSON.stringify({ ...payload, feeReadinessFacts, tasks, requests, legal, archives }).replace(/"(?:[^"\\]|\\.)*"/g, literal => jsonText(JSON.parse(literal) as string));
+  const encoded = JSON.stringify({ ...payload, feeReadinessFacts, tasks, requests, legal, archives, timeFacts: balances?.time.facts }).replace(/"(?:[^"\\]|\\.)*"/g, literal => jsonText(JSON.parse(literal) as string));
   const readinessDigest = createHash('sha256').update(encoded).digest('hex');
   return { ...payload, assessedAt: at.toISOString(), readinessDigest };
 }
