@@ -832,3 +832,7 @@ Microsoft directory search and binding, tenant user creation, guest invitation, 
 - AC-03: linked immutable engagement-letter amendment, renewed acceptance and START_FIELDWORK terms gate are implemented and tested; AC-03 is recorded Implemented and verified.
 - AC-30: report opinions are now PDF bytes; signing resolves configured certificate/video mode, fails closed for unusable required certificates, signs and verifies the PDF, and completion/verification reflect the certificate state; recorded Implemented and verified (D06/PAdES/LTV limits noted).
 - AC-45: authorized reconciliation of UNKNOWN command/background operations with evidence and audit is implemented and tested; recorded Implemented and verified. AC-44 recipient snapshot recheck is added; AC-44 stays Partial for stale publication leases/M365. AC-16 now exposes retained opening bridges in the workspace read but stays Partial for package/comparative proof and a UI revalidation mismatch.
+
+### 2026-12-19 · AC-03 index follow-up
+
+- Migration 202612190004 recreated the quotation-document unique index with a broader predicate than the old index, which made payment vouchers/receipts unique per quotation version and caused a second fee payment to fail as idempotency.conflict. Migration 202612190005 restores the original scope (QUOTATION, COMPREHENSIVE_PROPOSAL) while the letter-root index remains; the AC-04/05/21/32/50 fee-payment suite passes again (1/1).
