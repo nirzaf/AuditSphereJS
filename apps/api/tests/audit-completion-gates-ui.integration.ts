@@ -49,7 +49,7 @@ function png(width: number, height: number, shade = 0x4c): Buffer {
   ]);
 }
 
-test('[AC-10] [AC-24] audit workprogram completion, manager approval, SRM, critical confirmations, EQR concurrence, and full lifecycle completion', { timeout: 240_000 }, async () => {
+test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SRM, critical confirmations, EQR concurrence, and full lifecycle completion', { timeout: 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6')
     .withDatabase('auditsphere_completion_gates')
     .withUsername('test_owner')

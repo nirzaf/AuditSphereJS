@@ -270,10 +270,11 @@
       ]
     },
     "AC-23": {
-      "status": "Implemented and verified",
-      "note": "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts (PostgreSQL + Fastify HTTP): unresolved Critical confirmation blocks Partner clearance and report authorization until independently resolved, preserving the D05 safe interim boundary.",
+      "status": "Partial",
+      "note": "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts and apps/api/tests/audit-completion-gates-ui.integration.ts (PostgreSQL + Fastify HTTP): Partner clearance is refused with CRITICAL_CONFIRMATIONS_PENDING when the clearance request says critical confirmations are not cleared, and manager review lists CRITICAL_CONFIRMATIONS_PENDING among its unmet gates. Not verified: no confirmation case is created in these tests, so a critical confirmation with no response, a returned response judged unreliable, its reviewed differences, and alternative procedures for a non-critical case are not exercised, and clearance is not shown to depend on the stored confirmation cases rather than on the request's own flag.",
       "evidence": [
-        "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts"
+        "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts",
+        "apps/api/tests/audit-completion-gates-ui.integration.ts"
       ]
     },
     "AC-24": {
