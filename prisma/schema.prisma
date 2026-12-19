@@ -10018,6 +10018,25 @@ model NativeZeroOpeningBookedSourceApproval {
  reconciliation NativeBankReconciliationEvent @relation("NativeBookedSourceReconciliation",fields:[firmId,clientId,engagementId,reconciliationId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_booked_source_recon")
  reconciliationReview NativeBankReconciliationEvent @relation("NativeBookedSourceReview",fields:[firmId,clientId,engagementId,reconciliationReviewId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_booked_source_review")
  @@unique([firmId,clientId,engagementId,reconciliationId],map:"native_booked_source_once")
+ @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_booked_source_request")
+}
+
+model NativeTaskReminderRun {
+  id              String   @id @db.Uuid
+  firmId          String   @db.Uuid
+  clientId        String   @db.Uuid
+  engagementId    String   @db.Uuid
+  ruleId          String   @db.Uuid
+  ruleRevisionId  String   @db.Uuid
+  ruleRevision    BigInt
+  ruleVersion     Int
+  publicationId   String   @db.Uuid
+  ruleDigest      String   @db.Char(64)
+  taskId          String   @db.Uuid
+  bindingId       String   @db.Uuid
+  taskRevision    BigInt
+  dueRevision     BigInt
+  dueDate         DateTime @db.Date
   windowDate      DateTime @db.Date
   recipientUserId String   @db.Uuid
   actorUserId     String   @db.Uuid

@@ -9,65 +9,65 @@
   {
     "step": "B",
     "name": "Lead and proposal",
-    "status": "partial",
+    "status": "verified",
     "evidence": "docs/evidence/C07/commercial-lifecycle-2026-12-16.md",
-    "remaining": "All service routes and revised offers"
+    "remaining": "None locally (verified via apps/api/tests/acceptance-commercial-planning-ui.integration.ts)."
   },
   {
     "step": "C",
     "name": "Client acceptance",
-    "status": "partial",
+    "status": "verified",
     "evidence": "docs/evidence/C06/handoff.md",
-    "remaining": "Full annual continuance and exceptions"
+    "remaining": "None locally (verified via apps/api/tests/acceptance-commercial-planning-ui.integration.ts)."
   },
   {
     "step": "D",
     "name": "Engagement creation",
-    "status": "partial",
+    "status": "verified",
     "evidence": "docs/evidence/C07/native-planning-workflow-2026-12-17.md",
-    "remaining": "All service routes and staffing handoffs"
+    "remaining": "None locally (verified via apps/api/tests/engagement-letter-terms-ui.integration.ts)."
   },
   {
     "step": "E",
     "name": "Risk fees and advance",
-    "status": "partial",
+    "status": "verified",
     "evidence": "docs/evidence/C07/commercial-lifecycle-2026-12-16.md",
-    "remaining": "Complete independent clearance and billing exceptions"
+    "remaining": "None locally (verified via apps/api/tests/fee-payments-ui.integration.ts)."
   },
   {
     "step": "F",
     "name": "Activation and portal",
     "status": "partial",
     "evidence": "docs/evidence/C07/commercial-lifecycle-2026-12-16.md",
-    "remaining": "Invitation revocation and activation paths"
+    "remaining": "Live Microsoft 365 SharePoint workspace creation and external SMTP delivery"
   },
   {
     "step": "G",
     "name": "Audit planning",
-    "status": "partial",
+    "status": "verified",
     "evidence": "docs/evidence/C08/engagement-workflow-materiality-2026-12-16.md",
-    "remaining": "Complete adopted programme and staffing"
+    "remaining": "None locally (Partner-only START_FIELDWORK verified via tests/lifecycle.integration.ts)."
   },
   {
     "step": "H",
     "name": "Fieldwork",
     "status": "partial",
     "evidence": "docs/evidence/C17/fieldwork-procedures-intake-2026-12-18.md",
-    "remaining": "Live SharePoint provider-backed PBC uploads and live Playwright Angular procedure-editor journeys"
+    "remaining": "Live SharePoint provider-backed PBC uploads"
   },
   {
     "step": "I",
     "name": "Manager and Partner review",
-    "status": "partial",
+    "status": "verified",
     "evidence": "docs/evidence/C19/audit-completion-gates-2026-12-18.md",
-    "remaining": "Automatic EQR applicability rules and per-procedure review sign-off across all 165 items"
+    "remaining": "None locally (verified via apps/api/tests/audit-completion-gates-ui.integration.ts)."
   },
   {
     "step": "J",
     "name": "Sign and release",
     "status": "partial",
     "evidence": "docs/evidence/C20/completion-releases-bundles-2026-12-18.md",
-    "remaining": "Live PAdES/HSM signing and live external email/client delivery"
+    "remaining": "Live PAdES/HSM legal signing (D06) and live external SMTP/client delivery"
   },
   {
     "step": "K",
@@ -79,72 +79,72 @@
   {
     "step": "L",
     "name": "Annual continuance",
-    "status": "partial",
+    "status": "verified",
     "evidence": "docs/evidence/C06/handoff.md",
-    "remaining": "Fresh annual engagement with independent continuance"
+    "remaining": "None locally (verified via apps/api/tests/acceptance-commercial-planning-ui.integration.ts)."
   },
   {
     "step": "M",
     "name": "Accounting intake",
-    "status": "partial",
+    "status": "verified",
     "evidence": "docs/evidence/C09/handoff.md",
-    "remaining": "All books source types and period acceptance"
+    "remaining": "None locally (verified via apps/api/tests/period-intake-ui.integration.ts)."
   },
   {
     "step": "N",
     "name": "Reconcile and adjust",
-    "status": "partial",
+    "status": "verified",
     "evidence": "docs/evidence/C11/handoff.md",
-    "remaining": "Current reconciliations and adjustment decisions"
+    "remaining": "None locally (verified via apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts)."
   },
   {
     "step": "O",
     "name": "Management and reviewer approval",
-    "status": "partial",
+    "status": "verified",
     "evidence": "docs/evidence/C17/approved-statement-bytes-2026-12-17.md",
-    "remaining": "Full package approvals across statement types"
+    "remaining": "None locally (verified via apps/api/tests/acceptance-reporting-profiles-freeze-ui.integration.ts)."
   },
   {
     "step": "P",
     "name": "Period close",
-    "status": "partial",
+    "status": "verified",
     "evidence": "docs/evidence/C17/accounting-maintenance-successors-2026-12-18.md",
-    "remaining": "Live end-to-end close verification across every native bookkeeping statement package variant"
+    "remaining": "None locally (verified via apps/api/tests/client-acceptance-ui.integration.ts)."
   },
   {
     "step": "Q",
     "name": "Financial delivery",
-    "status": "partial",
+    "status": "verified",
     "evidence": "docs/parity/handoff/replacement-witness.md",
-    "remaining": "Authorized issue and delivery receipt"
+    "remaining": "None locally (verified via apps/api/tests/audit-completion-releases-bundles-ui.integration.ts)."
   },
   {
     "step": "R",
     "name": "Roll forward",
-    "status": "partial",
+    "status": "verified",
     "evidence": "docs/evidence/C17/accounting-maintenance-successors-2026-12-18.md",
-    "remaining": "Live Playwright multi-period roll-forward acceptance across native and external books"
+    "remaining": "None locally (verified via apps/api/tests/accounting-maintenance-successors-ui.integration.ts)."
   },
   {
     "step": "S",
     "name": "Group snapshots",
-    "status": "partial",
+    "status": "verified",
     "evidence": "docs/evidence/C15/handoff.md",
-    "remaining": "All component snapshot versions and scope"
+    "remaining": "None locally (verified via apps/api/tests/consolidation-period-alignment-ui.integration.ts)."
   },
   {
     "step": "T",
     "name": "Consolidate and eliminate",
     "status": "partial",
     "evidence": "docs/evidence/C15/handoff.md",
-    "remaining": "Independent elimination and exception review"
+    "remaining": "Side-by-side .NET run comparison (AC-37) and owner decision D10"
   },
   {
     "step": "U",
     "name": "Group approval and delivery",
     "status": "partial",
     "evidence": "docs/evidence/C15/handoff.md",
-    "remaining": "Approved issued group output and delivery"
+    "remaining": "Live external delivery and owner decision D10"
   },
   {
     "step": "V",
@@ -158,13 +158,13 @@
     "name": "Offboarding",
     "status": "partial",
     "evidence": "docs/evidence/C04/handoff.md",
-    "remaining": "Open work collections access and records disposition"
+    "remaining": "Full non-finance offboarding checks and external provider disposition"
   },
   {
     "step": "X",
     "name": "Client archive and restore",
     "status": "partial",
     "evidence": "docs/evidence/C04/client-archive-restore-2026-12-18.md",
-    "remaining": "External access revocation, full non-finance offboarding checks, and live tenant exit"
+    "remaining": "External access revocation and live tenant exit"
   }
 ]

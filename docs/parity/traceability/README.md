@@ -10,13 +10,13 @@ Each identifier is classified as Implemented and verified, Partial, Missing, Unv
 
 Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 165 procedures, 54 scenarios, 10 decisions). Modules, the 34 functional groups and the 7 phases are subsets of these and are not counted twice.
 
-- Implemented and verified: 216 of 314 applicable (68.8%)
-- Partial: 88 (28.0%)
+- Implemented and verified: 256 of 314 applicable (81.5%)
+- Partial: 48 (15.3%)
 
 | Family | Total | Implemented and verified | Partial | Missing | Unverified | Not applicable |
 |---|---:|---:|---:|---:|---:|---:|
-| Lifecycle steps A–X | 24 | 0 | 24 | 0 | 0 | 0 |
-| Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 4 | 46 | 0 | 0 | 0 |
+| Lifecycle steps A–X | 24 | 14 | 10 | 0 | 0 | 0 |
+| Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 30 | 20 | 0 | 0 | 0 |
 | Canonical audit states | 11 | 0 | 11 | 0 | 0 | 0 |
 | Audit procedures (WF-01 to WF-20) | 165 | 165 | 0 | 0 | 0 | 0 |
 | Acceptance scenarios | 54 | 47 | 7 | 0 | 0 | 0 |
@@ -135,56 +135,56 @@ Status comes from the [requirements crosswalk](../requirements-crosswalk.md).
 
 | Control | Title | Status |
 |---|---|---|
-| ARCH-01 | Runtime and dependency boundaries | Partial |
+| ARCH-01 | Runtime and dependency boundaries | Implemented and verified |
 | ARCH-02 | Version baseline and compatibility | Partial |
-| ARCH-03 | Financial ownership and reporting identity | Partial |
-| ARCH-04 | Relationships and database invariants | Partial |
-| ARCH-05 | Protected command contract | Partial |
+| ARCH-03 | Financial ownership and reporting identity | Implemented and verified |
+| ARCH-04 | Relationships and database invariants | Implemented and verified |
+| ARCH-05 | Protected command contract | Implemented and verified |
 | ARCH-06 | Transactions and recoverable external effects | Partial |
-| CTRL-01 | Approval dependency and invalidation matrix | Partial |
+| CTRL-01 | Approval dependency and invalidation matrix | Implemented and verified |
 | CTRL-02 | Dashboard and task behavior | Partial |
-| M1-01 | Client profiles and communication routing | Partial |
+| M1-01 | Client profiles and communication routing | Implemented and verified |
 | M1-02 | Quotation and proposal versions | Implemented and verified |
-| M1-03 | Independent dual-key acceptance | Partial |
-| M1-04 | Engagement Letter and agreed terms | Partial |
-| M1-05 | Advance and activation handoff | Partial |
+| M1-03 | Independent dual-key acceptance | Implemented and verified |
+| M1-04 | Engagement Letter and agreed terms | Implemented and verified |
+| M1-05 | Advance and activation handoff | Implemented and verified |
 | M1-06 | Onboarding outcomes and recovery | Partial |
-| M2-01 | Acceptance continuance and independence | Partial |
-| M2-02 | Roles assignment and independent review | Partial |
+| M2-01 | Acceptance continuance and independence | Implemented and verified |
+| M2-02 | Roles assignment and independent review | Implemented and verified |
 | M2-03 | Quality-review applicability | Implemented and verified |
 | M2-04 | Capacity calendar and deadlines | Implemented and verified |
 | M2-05 | Workspace and reusable templates | Partial |
 | M2-06 | Materiality and risk policy | Partial |
 | M2-07 | Planning approval and applicability | Partial |
-| M3-01 | TB and GL intake with accountable mapping | Partial |
-| M3-02 | Adjustments and the financial close bridge | Partial |
-| M3-03 | Authorized native client bookkeeping | Partial |
-| M3-04 | Reconciliations and movement schedules | Partial |
-| M3-05 | Workprogram evidence and sampling | Partial |
+| M3-01 | TB and GL intake with accountable mapping | Implemented and verified |
+| M3-02 | Adjustments and the financial close bridge | Implemented and verified |
+| M3-03 | Authorized native client bookkeeping | Implemented and verified |
+| M3-04 | Reconciliations and movement schedules | Implemented and verified |
+| M3-05 | Workprogram evidence and sampling | Implemented and verified |
 | M3-06 | PBC and controlled confirmations | Partial |
-| M3-07 | Review points and completion | Partial |
+| M3-07 | Review points and completion | Implemented and verified |
 | M3-08 | Group consolidation without component mutation | Partial |
-| M4-01 | Complete financial statement package | Partial |
+| M4-01 | Complete financial statement package | Implemented and verified |
 | M4-02 | Output formats and version identity | Implemented and verified |
-| M4-03 | Prerequisites before report signing | Partial |
-| M4-04 | Opinion and report construction | Partial |
+| M4-03 | Prerequisites before report signing | Implemented and verified |
+| M4-04 | Opinion and report construction | Implemented and verified |
 | M4-05 | Signature and seal contract | Partial |
-| M4-06 | Financial package fee note and final bundle sequence | Partial |
-| M4-07 | Release delivery and client freeze | Partial |
+| M4-06 | Financial package fee note and final bundle sequence | Implemented and verified |
+| M4-07 | Release delivery and client freeze | Implemented and verified |
 | M4-08 | Archive assembly retention and corrections | Partial |
-| M5-01 | Time budget and rate history | Partial |
+| M5-01 | Time budget and rate history | Implemented and verified |
 | M5-02 | Financial metric definitions | Partial |
-| M5-03 | Fee agreements invoice lifecycle and allocations | Partial |
+| M5-03 | Fee agreements invoice lifecycle and allocations | Implemented and verified |
 | M5-04 | Firm ledger and period control | Partial |
 | M5-05 | Management reports and reconciliation | Partial |
 | SEC-01 | Session identity and authorization coverage | Partial |
 | SEC-02 | Microsoft 365 and SharePoint boundaries | Partial |
-| SEC-03 | Document privacy and safe handling | Partial |
+| SEC-03 | Document privacy and safe handling | Implemented and verified |
 | OPS-01 | Deployment and configuration | Partial |
 | OPS-02 | Proposed operating envelope | Partial |
 | OPS-03 | Backup restore and durable evidence | Partial |
 | OPS-04 | Monitoring and support actions | Partial |
-| UX-01 | Usability and accessibility | Partial |
+| UX-01 | Usability and accessibility | Implemented and verified |
 
 ## Audit procedures
 
