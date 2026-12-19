@@ -4123,6 +4123,59 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
                         child.once('exit',code=>code===0?done():reject(new Error('Native trial-balance account sampling browser verification failed.')));
                       });
                     }
+                    // [AC-21] Changed trial-balance population: advancing the client accounting input
+                    // generation changes the signed account-balance population proof and sourceDigest.
+                    // The retained schedule and selection are no longer current, and a fresh sample
+                    // attempt against the old schedule is refused as a stale revision.
+                    const clientInputBeforePopulationChange=await db.client.findUniqueOrThrow({where:{id:clientId},
+                      select:{inputGeneration:true}});
+                    // The current risk evidence generation is bound to the client input generation;
+                    // advance both together so the changed input remains an otherwise cleared engagement.
+                    const populationRiskDecision=await db.clientAcceptanceDecision.findFirstOrThrow({
+                      where:{firmId,clientId,serviceRoute:'FinancialStatementAudit',decision:{not:'Pending'},
+                        OR:[{engagementId},{engagementId:null}]},
+                      orderBy:[{generation:'desc'},{decidedAt:'desc'},{id:'desc'}]});
+                    assert.equal(populationRiskDecision.generation,clientInputBeforePopulationChange.inputGeneration);
+                    const setPopulationRiskGeneration=async(generation:bigint)=>{
+                      await db.$executeRawUnsafe('ALTER TABLE "ClientAcceptanceDecision" DISABLE TRIGGER USER');
+                      try { await db.clientAcceptanceDecision.update({where:{id:populationRiskDecision.id},
+                        data:{generation}}); }
+                      finally { await db.$executeRawUnsafe('ALTER TABLE "ClientAcceptanceDecision" ENABLE TRIGGER USER'); }
+                    };
+                    await setPopulationRiskGeneration(clientInputBeforePopulationChange.inputGeneration+1n);
+                    await db.client.update({where:{id:clientId},data:{inputGeneration:{increment:1n}}});
+                    try {
+                      const movedState=await ok(await sampleHttp(nativeSchedules,planAuth));
+                      assert.deepEqual([movedState.schedules.length,movedState.canSample],[0,false]);
+                      await failure(await sampleHttp(sampleScope+'/preview',pbcAuth,
+                        {...sampleDraft,requestId:randomUUID()}),409,'revision.stale');
+                      const movedSample=await sampleHttp(sampleScope,pbcAuth,{...sampleDraft,
+                        requestId:randomUUID(),expectedPreviewDigest:rendered.previewDigest,reviewed:true});
+                      assert.equal(movedSample.status,409,await movedSample.clone().text());
+                      assert.equal((await movedSample.json()).code,'revision.stale');
+                      await failure(await sampleHttp('/selections/'+selected.selectionId+
+                        '/sample-set?page=1&pageSize=100',planAuth),409,'gate.blocked');
+                      assert.deepEqual(await db.nativeTbSampleItem.findMany({
+                        where:{selectionId:selected.selectionId},orderBy:{ordinal:'asc'}}),retainedItems);
+                      assert.deepEqual(await db.nativeTbScheduleEvent.findUniqueOrThrow({
+                        where:{id:selected.selectionId}}),retainedSample);
+                    } finally {
+                      await db.client.update({where:{id:clientId},
+                        data:{inputGeneration:clientInputBeforePopulationChange.inputGeneration}});
+                      await setPopulationRiskGeneration(populationRiskDecision.generation);
+                    }
+                    const restoredPopulationState=await ok(await sampleHttp(nativeSchedules,planAuth));
+                    assert.equal(restoredPopulationState.schedules.find(
+                      (row:{scheduleId:string})=>row.scheduleId===scheduleId)?.sourceDigest,rendered.sourceDigest);
+
+                    // [AC-21] A duplicate sampling unit cannot be retained through the API: the
+                    // persisted selection refuses a second item for the same selected source row.
+                    await assert.rejects(db.nativeTbSampleItem.create({data:{
+                      id:randomUUID(),firmId,clientId,engagementId,selectionId:selected.selectionId,
+                      sourceRowId:retainedItems[0]!.sourceRowId,ordinal:retainedItems[0]!.ordinal,
+                      stableRowId:retainedItems[0]!.stableRowId,signedAmount:retainedItems[0]!.signedAmount,
+                      cumulativeAbsoluteAmount:retainedItems[0]!.cumulativeAbsoluteAmount,currency:'QAR',
+                      inclusionReason:retainedItems[0]!.inclusionReason}}),/Unique constraint failed/i);
                   } finally {
                     for(const cap of scheduleCaps) await db.roleGrant.update({where:{id:cap.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
                   }

@@ -813,3 +813,7 @@ Microsoft directory search and binding, tenant user creation, guest invitation, 
 
 - Completion reads and Manager review now project explicit Summary Review Memorandum staleness (materiality/workprogram/source/mapping reasons) and mark affected gates STALE; the procedure-amendment and source/mapping-change paths, rework/recompile/approval recovery, retained SRM versions and stale release blockers are covered by the [AC-24] suite. AC-24 is recorded Implemented and verified.
 - Unsupported service routes now receive an explicit serviceRouteAvailability UNAVAILABLE response and a single UNAVAILABLE completion gate with no opinion types, signing readiness or deliverables. AC-52 remains Partial pending a dedicated Angular/browser assertion.
+
+## 2026-12-19 · AC-18, AC-20 and AC-21 evidence closed
+
+- AC-18 now has a real concurrent period-activation race: one ACTIVE winner, one 409 generation.stale loser, one event/receipt and a replay. AC-20 adds bank, payables, fixed-asset and inventory schedules and preserves a one-micro-unit unresolved payables difference through review while approval is refused. AC-21 adds changed-population TB sampling staleness/refusal and duplicate sampling-unit refusal through the API/database. All three are recorded Implemented and verified.

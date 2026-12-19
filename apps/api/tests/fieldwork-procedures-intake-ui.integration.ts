@@ -13,7 +13,7 @@ import { configureHttpSecurity, createFastifyAdapter } from '../src/http-securit
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 const sha256 = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
 
-test('[AC-20] Slice 7 fieldwork procedures (ad-hoc edit, tailor, evidence), subsequent-match & schedule-intake lifecycle', { timeout: 240_000 }, async () => {
+test('[AC-20] [AC-21] Slice 7 fieldwork procedures (ad-hoc edit, tailor, evidence), subsequent-match & schedule-intake lifecycle', { timeout: 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6')
     .withDatabase('auditsphere_fieldwork_proc_intake')
     .withUsername('test_owner')
@@ -829,6 +829,228 @@ test('[AC-20] Slice 7 fieldwork procedures (ad-hoc edit, tailor, evidence), subs
     );
     assert.equal(revCandidatesAfter.status, 200);
     assert.equal(revCandidatesAfter.body.items.length, 0);
+
+    // [AC-20] Other supported schedule kinds (bank, payables, fixed assets, inventory), an
+    // unresolved one-micro-unit difference preserved through independent review, and the exact
+    // reconciliation amount returned at every layer independent of any threshold or colour.
+    const operationalAccounts = [
+      { accountCode: '1010', accountName: 'Cash at bank', amount: '80.000000' },
+      { accountCode: '1300', accountName: 'Inventory', amount: '30.000000' },
+      { accountCode: '1500', accountName: 'Fixed assets', amount: '40.000000' },
+      { accountCode: '2100', accountName: 'Trade payables', amount: '-70.000000' },
+      { accountCode: '4000', accountName: 'Revenue', amount: '-80.000000' },
+    ];
+    const secondDatasetId = randomUUID();
+    const secondDecisionId = randomUUID();
+    const secondOperationId = randomUUID();
+    const secondDatasetCsv = ['AccountCode,AccountName,Amount,Currency',
+      ...operationalAccounts.map(account => [account.accountCode, account.accountName, account.amount, 'QAR'].join(','))
+    ].join('\n');
+    const secondDatasetFileSha = sha256(secondDatasetCsv);
+    const secondDatasetDigest = sha256('tb-norm-operational-accounts-v2');
+    const secondDatasetReview = sha256('tb-operational-review-v2');
+    await db.$transaction(async tx => {
+      await tx.backgroundOperation.create({ data: { id: secondOperationId, firmId, clientId, engagementId,
+        type: 'ValidateTrialBalance.v1', state: 'QUEUED' } });
+      await tx.periodDataset.create({ data: {
+        id: secondDatasetId, firmId, clientId, engagementId, periodId, operationId: secondOperationId, revision: 1n,
+        sourceFileSha256: secondDatasetFileSha, rawFileSha256Hex: secondDatasetFileSha,
+        normalizedDatasetDigest: secondDatasetDigest, digestVersion: 'tb-csv-normalized.v3', sourceLayout: 'SIGNED_NET',
+        importProfileVersion: 'tb-signed-net.v1', reviewRevision: secondDatasetReview, periodRevision: sha256('period-rev-2'),
+        importState: 'LOADING', canonicalCsv: secondDatasetCsv, formulaEvidence: [], currency: 'QAR',
+        rowCount: operationalAccounts.length, importedAt: now, importedByUserId: preparerId } });
+      await tx.periodDatasetRow.createMany({ data: operationalAccounts.map((account, index) => ({
+        id: randomUUID(), datasetId: secondDatasetId, sourceLine: index + 2, entity: entityKey,
+        accountCode: account.accountCode, accountName: account.accountName, amount: account.amount, currency: 'QAR' })) });
+      await tx.periodDataset.update({ where: { id: secondDatasetId }, data: { importState: 'SEALED' } });
+      await tx.backgroundOperation.update({ where: { id: secondOperationId }, data: { state: 'COMPLETED', completedAt: now,
+        result: { datasetId: secondDatasetId, revision: '1', digest: secondDatasetDigest,
+          validationStatus: 'Accepted', balanced: true } } });
+    });
+    await db.periodSourceDecision.create({ data: {
+      id: secondDecisionId, firmId, clientId, engagementId, datasetId: secondDatasetId, periodId, currency: 'QAR',
+      entity: entityKey, sourceIdentityHash: secondDatasetDigest, reviewRevision: secondDatasetReview,
+      evidenceReference: 'WP-TB-ACCEPT-02', acceptedByUserId: reviewerId, generation: 2n, createdAt: now } });
+
+    const listingColumns = { accountCode: 'AccountCode', description: 'Description', signedAmount: 'SignedAmount',
+      currency: 'Currency', stableRowId: 'StableRowId', transactionDate: 'TransactionDate', postingDate: null,
+      deliveryDate: null, serviceDate: null };
+    const seedListing = async (fileName: string, csv: string) => {
+      const bytes = Buffer.from(csv, 'utf8');
+      const id = randomUUID();
+      await db.fieldworkScheduleSourceReceipt.create({ data: { id, firmId, clientId, engagementId, fileName,
+        byteCount: bytes.byteLength, contentSha256: sha256(bytes), entityScope: entityKey,
+        periodStart: new Date('2026-01-01T00:00:00.000Z'), periodEnd: new Date('2026-12-31T00:00:00.000Z'),
+        contentBytes: bytes, acceptedByUserId: reviewerId, acceptedAt: now } });
+      return id;
+    };
+    const captureListing = async (fileName: string, csv: string, accountCodes: string[]) => {
+      const receiptId = await seedListing(fileName, csv);
+      const fields = { pbcAcceptanceReceiptId: receiptId, acceptedSourceDecisionId: secondDecisionId,
+        sourceDate: '2026-12-31', columns: listingColumns, selectedControlAccountCodes: accountCodes };
+      const requestId = randomUUID();
+      const previewResponse = await api('POST',
+        '/api/ui/engagements/' + engagementId + '/fieldwork/schedule-intake/capture/preview', prepAuth, { requestId, fields });
+      assert.equal(previewResponse.status, 200, JSON.stringify(previewResponse.body));
+      const preview = previewResponse.body.value;
+      const actionResponse = await api('POST',
+        '/api/ui/engagements/' + engagementId + '/fieldwork/schedule-intake/capture/actions', prepAuth,
+        { requestId, fields, expectedManifestHash: preview.manifestHash, expectedInputGeneration: preview.inputGeneration,
+          expectedPeriodRevision: preview.periodRevision, expectedRequestHash: preview.requestHash, reviewed: true });
+      assert.equal(actionResponse.status, 200, JSON.stringify(actionResponse.body));
+      return { receiptId, requestId, preview, receipt: actionResponse.body.value.receipt,
+        receiptHash: actionResponse.body.value.receiptHash as string };
+    };
+    const scheduleReview = async (scheduleId: string, action: 'APPROVE' | 'RETURN', reason: string) => {
+      const requestId = randomUUID();
+      const fields = { action, reason, evidenceReference: 'WP-SCHEDULE-REVIEW-02' };
+      const previewResponse = await api('POST',
+        '/api/ui/engagements/' + engagementId + '/fieldwork/schedule-intake/schedules/' + scheduleId + '/review/preview',
+        revAuth, { requestId, fields });
+      assert.equal(previewResponse.status, 200, JSON.stringify(previewResponse.body));
+      const preview = previewResponse.body.value;
+      const actionResponse = await api('POST',
+        '/api/ui/engagements/' + engagementId + '/fieldwork/schedule-intake/schedules/' + scheduleId + '/review/actions',
+        revAuth, { requestId, expectedCaptureHash: preview.captureHash, expectedInputGeneration: preview.inputGeneration,
+          expectedReviewBasis: preview.reviewBasis, fields, expectedRequestHash: preview.requestHash, reviewed: true });
+      assert.equal(actionResponse.status, 200, JSON.stringify(actionResponse.body));
+      return { requestId, preview, receipt: actionResponse.body.value.receipt };
+    };
+
+    const listingHeader = 'AccountCode,Description,SignedAmount,Currency,StableRowId,TransactionDate';
+    const bankListing = await captureListing('bank-schedules.csv', [listingHeader,
+      '1010,Confirmed bank statement closing balance,80.000000,QAR,bank-row-01,2026-12-31'].join('\n'), ['1010']);
+    assert.deepEqual([bankListing.preview.rowCount, bankListing.preview.signedTotal, bankListing.preview.closingControl,
+      bankListing.preview.residual, bankListing.preview.allAccountsReconciled, bankListing.preview.hasCompleteListingCoverage],
+      ['1', '80.000000', '80.000000', '0.000000', true, true]);
+    assert.deepEqual(bankListing.preview.accounts.map((account: { accountCode: string; listingAmount: string;
+      trialBalanceAmount: string; difference: string }) => [account.accountCode, account.listingAmount,
+      account.trialBalanceAmount, account.difference]), [['1010', '80.000000', '80.000000', '0.000000']]);
+    assert.deepEqual([bankListing.receipt.status, bankListing.receipt.residual], ['RECONCILED', '0.000000']);
+
+    const payablesListing = await captureListing('payables-schedules.csv', [listingHeader,
+      '2100,Supplier statement closing balance,-70.000001,QAR,payables-row-01,2026-12-31'].join('\n'), ['2100']);
+    assert.deepEqual([payablesListing.preview.rowCount, payablesListing.preview.signedTotal,
+      payablesListing.preview.closingControl, payablesListing.preview.residual,
+      payablesListing.preview.allAccountsReconciled, payablesListing.preview.hasCompleteListingCoverage],
+      ['1', '-70.000001', '-70.000000', '-0.000001', false, true]);
+    assert.deepEqual(payablesListing.preview.accounts.map((account: { accountCode: string; listingAmount: string;
+      trialBalanceAmount: string; difference: string }) => [account.accountCode, account.listingAmount,
+      account.trialBalanceAmount, account.difference]), [['2100', '-70.000001', '-70.000000', '-0.000001']]);
+    assert.deepEqual([payablesListing.receipt.status, payablesListing.receipt.residual], ['UNRECONCILED', '-0.000001']);
+
+    const assetsListing = await captureListing('fixed-assets-schedules.csv', [listingHeader,
+      '1500,Fixed asset register closing balance,40.000000,QAR,assets-row-01,2026-12-31'].join('\n'), ['1500']);
+    assert.deepEqual([assetsListing.preview.signedTotal, assetsListing.preview.closingControl,
+      assetsListing.preview.residual, assetsListing.preview.allAccountsReconciled], ['40.000000', '40.000000', '0.000000', true]);
+    assert.equal(assetsListing.receipt.status, 'RECONCILED');
+    const inventoryListing = await captureListing('inventory-schedules.csv', [listingHeader,
+      '1300,Inventory count valuation closing balance,30.000000,QAR,inventory-row-01,2026-12-31'].join('\n'), ['1300']);
+    assert.deepEqual([inventoryListing.preview.signedTotal, inventoryListing.preview.closingControl,
+      inventoryListing.preview.residual, inventoryListing.preview.allAccountsReconciled], ['30.000000', '30.000000', '0.000000', true]);
+    assert.equal(inventoryListing.receipt.status, 'RECONCILED');
+
+    const operationalScheduleIds = [bankListing.receipt.scheduleId, payablesListing.receipt.scheduleId,
+      assetsListing.receipt.scheduleId, inventoryListing.receipt.scheduleId];
+    const newCandidates = await api('GET',
+      '/api/ui/engagements/' + engagementId + '/fieldwork/schedule-intake/review-candidates?offset=0&limit=25', revAuth);
+    assert.equal(newCandidates.status, 200);
+    assert.equal(newCandidates.body.items.length, 4);
+    assert.deepEqual(new Set(newCandidates.body.items.map((item: { scheduleId: string }) => item.scheduleId)),
+      new Set(operationalScheduleIds));
+
+    const bankReview = await scheduleReview(bankListing.receipt.scheduleId, 'APPROVE',
+      'Independently agreed the bank listing to trial balance control account 1010.');
+    assert.deepEqual([bankReview.preview.canApprove, bankReview.preview.sourceCurrent, bankReview.preview.source.residual,
+      bankReview.preview.source.accounts[0].difference, bankReview.receipt.status], [true, true, '0.000000', '0.000000', 'APPROVED']);
+    const assetsReview = await scheduleReview(assetsListing.receipt.scheduleId, 'APPROVE',
+      'Independently agreed the fixed asset register to trial balance control account 1500.');
+    assert.equal(assetsReview.receipt.status, 'APPROVED');
+    const inventoryReview = await scheduleReview(inventoryListing.receipt.scheduleId, 'APPROVE',
+      'Independently agreed the inventory listing to trial balance control account 1300.');
+    assert.equal(inventoryReview.receipt.status, 'APPROVED');
+
+    // The one-micro-unit difference is far below any threshold, yet the exact amount is shown and
+    // the reviewer cannot approve it; the difference remains after an independent return.
+    const payablesReviewFields = { action: 'APPROVE' as const,
+      reason: 'Attempt to approve a payables listing with an unresolved difference.',
+      evidenceReference: 'WP-SCHEDULE-REVIEW-02' };
+    const payablesReviewRequestId = randomUUID();
+    const payablesReviewPreviewResponse = await api('POST',
+      '/api/ui/engagements/' + engagementId + '/fieldwork/schedule-intake/schedules/' +
+      payablesListing.receipt.scheduleId + '/review/preview', revAuth,
+      { requestId: payablesReviewRequestId, fields: payablesReviewFields });
+    assert.equal(payablesReviewPreviewResponse.status, 200, JSON.stringify(payablesReviewPreviewResponse.body));
+    const payablesReviewPreview = payablesReviewPreviewResponse.body.value;
+    assert.deepEqual([payablesReviewPreview.canApprove, payablesReviewPreview.sourceCurrent, payablesReviewPreview.status,
+      payablesReviewPreview.source.residual, payablesReviewPreview.source.allAccountsReconciled,
+      payablesReviewPreview.source.accounts[0].difference, payablesReviewPreview.source.accounts[0].listingAmount,
+      payablesReviewPreview.source.accounts[0].trialBalanceAmount],
+      [false, true, 'UNRECONCILED', '-0.000001', false, '-0.000001', '-70.000001', '-70.000000']);
+    assert.ok(JSON.stringify(payablesReviewPreview).includes('-0.000001'),
+      'the exact unresolved difference must remain in the display payload');
+    const payablesApproveRefusal = await api('POST',
+      '/api/ui/engagements/' + engagementId + '/fieldwork/schedule-intake/schedules/' +
+      payablesListing.receipt.scheduleId + '/review/actions', revAuth,
+      { requestId: payablesReviewRequestId, expectedCaptureHash: payablesReviewPreview.captureHash,
+        expectedInputGeneration: payablesReviewPreview.inputGeneration,
+        expectedReviewBasis: payablesReviewPreview.reviewBasis, fields: payablesReviewFields,
+        expectedRequestHash: payablesReviewPreview.requestHash, reviewed: true });
+    assert.equal(payablesApproveRefusal.status, 409);
+    assert.equal(payablesApproveRefusal.body.code, 'state.conflict');
+    const payablesReturnReason = 'Unresolved QAR 0.000001 trade payables difference remains; return for evidence.';
+    const payablesReturn = await scheduleReview(payablesListing.receipt.scheduleId, 'RETURN', payablesReturnReason);
+    assert.equal(payablesReturn.receipt.status, 'RETURNED');
+    assert.deepEqual([payablesReturn.receipt.residual, payablesReturn.receipt.signedTotal,
+      payablesReturn.receipt.closingControl], ['-0.000001', '-70.000001', '-70.000000']);
+    const retainedPayables = await db.fieldworkScheduleIntake.findUniqueOrThrow({
+      where: { id: payablesListing.receipt.scheduleId } });
+    assert.deepEqual([retainedPayables.status, retainedPayables.allAccountsReconciled,
+      retainedPayables.residual.toFixed(6), retainedPayables.signedTotal.toFixed(6),
+      retainedPayables.closingControl.toFixed(6)], ['UNRECONCILED', false, '-0.000001', '-70.000001', '-70.000000']);
+    assert.equal((retainedPayables.accountsJson as Array<{ difference: string }>)[0].difference, '-0.000001');
+    const payablesReviewRow = await db.fieldworkScheduleIntakeReview.findFirstOrThrow({
+      where: { scheduleId: payablesListing.receipt.scheduleId } });
+    assert.deepEqual([payablesReviewRow.action, payablesReviewRow.actorUserId, payablesReviewRow.reason,
+      payablesReviewRow.evidenceReference], ['RETURN', reviewerId, payablesReturnReason, 'WP-SCHEDULE-REVIEW-02']);
+    const postReturnPreviewResponse = await api('POST',
+      '/api/ui/engagements/' + engagementId + '/fieldwork/schedule-intake/schedules/' +
+      payablesListing.receipt.scheduleId + '/review/preview', revAuth,
+      { requestId: randomUUID(), fields: { action: 'APPROVE', reason: 'Read the difference after return.',
+        evidenceReference: 'WP-SCHEDULE-REVIEW-02' } });
+    assert.equal(postReturnPreviewResponse.status, 200);
+    const postReturnPreview = postReturnPreviewResponse.body.value;
+    assert.deepEqual([postReturnPreview.status, postReturnPreview.canApprove, postReturnPreview.source.residual,
+      postReturnPreview.source.accounts[0].difference, postReturnPreview.existingReviewId !== null],
+      ['RETURNED', false, '-0.000001', '-0.000001', true]);
+    assert.ok(JSON.stringify(postReturnPreview).includes('-0.000001'));
+
+    const operationalSchedules = await db.fieldworkScheduleIntake.findMany({
+      where: { engagementId, acceptedSourceDecisionId: secondDecisionId } });
+    assert.equal(operationalSchedules.length, 4);
+    assert.deepEqual(operationalSchedules.filter(schedule => schedule.status === 'UNRECONCILED')
+      .map(schedule => schedule.fileName), ['payables-schedules.csv']);
+    assert.equal(await db.fieldworkScheduleIntakeReview.count({ where: { engagementId,
+      scheduleId: { in: operationalScheduleIds } } }), 4);
+    const candidatesAfterNewReviews = await api('GET',
+      '/api/ui/engagements/' + engagementId + '/fieldwork/schedule-intake/review-candidates?offset=0&limit=25', revAuth);
+    assert.equal(candidatesAfterNewReviews.status, 200);
+    assert.equal(candidatesAfterNewReviews.body.items.length, 0);
+
+    // [AC-21] A listing that repeats a sampling-unit row identity is refused at the API, not only
+    // in the pure sampling engine; no schedule is retained from the refused capture.
+    const duplicateReceiptId = await seedListing('duplicate-row-identity.csv', [listingHeader,
+      '1010,First cash disclosure,40.000000,QAR,duplicate-unit-01,2026-12-31',
+      '1010,Second cash disclosure,40.000000,QAR,duplicate-unit-01,2026-12-31'].join('\n'));
+    const duplicateCapture = await api('POST',
+      '/api/ui/engagements/' + engagementId + '/fieldwork/schedule-intake/capture/preview', prepAuth,
+      { requestId: randomUUID(), fields: { pbcAcceptanceReceiptId: duplicateReceiptId,
+        acceptedSourceDecisionId: secondDecisionId, sourceDate: '2026-12-31', columns: listingColumns,
+        selectedControlAccountCodes: ['1010'] } });
+    assert.equal(duplicateCapture.status, 400);
+    assert.equal(duplicateCapture.body.code, 'request.invalid');
+    assert.match(duplicateCapture.body.message, /Duplicate row identity/);
+    assert.equal(await db.fieldworkScheduleIntake.count({ where: { pbcAcceptanceReceiptId: duplicateReceiptId } }), 0);
   } finally {
     await app?.close();
     await disconnect?.();

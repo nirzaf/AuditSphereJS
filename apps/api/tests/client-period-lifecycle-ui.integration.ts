@@ -13,7 +13,7 @@ import { configureHttpSecurity, createFastifyAdapter } from '../src/http-securit
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 const sha256 = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
 
-test('client reporting period lifecycle: activate, close, reopen, rollforward and DB guards', { timeout: 240_000 }, async () => {
+test('[AC-18] client reporting period lifecycle: activate, close, reopen, rollforward and DB guards', { timeout: 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6')
     .withDatabase('auditsphere_period_lifecycle')
     .withUsername('test_owner')
@@ -411,12 +411,43 @@ test('client reporting period lifecycle: activate, close, reopen, rollforward an
     assert.equal(recloseRes.status, 200);
     assert.equal((await recloseRes.json()).toRevision, '5');
 
-    const act26Res = await post(`/api/ui/accounting/clients/${clientId}/periods/${rolled.id}/activate`, reviewerHeaders, {
+    // [AC-18] Two concurrent external-source activations for the same client book/period.
+    // One transaction wins the DRAFT -> ACTIVE move; the other loses on the new revision and
+    // creates no second event/receipt, leaving one authoritative source mode for the period.
+    const activationBody = (requestKey: string) => ({
       expectedRevision: '1',
-      reason: 'Activate FY2026 successor period',
-      requestKey: randomUUID(),
+      reason: 'Activate FY2026 successor period after accepted trial balance source',
+      requestKey,
     });
-    assert.equal(act26Res.status, 200);
+    const activationKeys = [randomUUID(), randomUUID()];
+    const activationResponses = await Promise.all(activationKeys.map(requestKey =>
+      post(`/api/ui/accounting/clients/${clientId}/periods/${rolled.id}/activate`, reviewerHeaders, activationBody(requestKey))));
+    const activationResults = await Promise.all(activationResponses.map(async response =>
+      ({ status: response.status, body: await response.json() as Record<string, unknown> })));
+    const activationWinners = activationResults.filter(result => result.status === 200);
+    const activationLosers = activationResults.filter(result => result.status !== 200);
+    assert.equal(activationWinners.length, 1, JSON.stringify(activationResults));
+    assert.equal(activationLosers.length, 1);
+    assert.equal(activationLosers[0]!.status, 409);
+    assert.equal(activationLosers[0]!.body.code, 'generation.stale');
+    const activationWinner = activationWinners[0]!.body as { eventId: string; periodId: string; action: string;
+      fromStatus: string; toStatus: string; toRevision: string };
+    assert.deepEqual([activationWinner.periodId, activationWinner.action, activationWinner.fromStatus,
+      activationWinner.toStatus, activationWinner.toRevision], [rolled.id, 'ACTIVATE', 'DRAFT', 'ACTIVE', '2']);
+    const winnerKey = activationKeys[activationResults.findIndex(result => result.status === 200)]!;
+    const activationReplay = await post(`/api/ui/accounting/clients/${clientId}/periods/${rolled.id}/activate`,
+      reviewerHeaders, activationBody(winnerKey));
+    assert.equal(activationReplay.status, 200);
+    assert.deepEqual(await activationReplay.json(), activationWinner);
+    const activationEvents = await db.clientReportingPeriodEvent.findMany({
+      where: { periodId: rolled.id, action: 'ACTIVATE' }, select: { id: true } });
+    assert.deepEqual(activationEvents.map(event => event.id), [activationWinner.eventId]);
+    const activatedSecurityEvents = (await db.securityEvent.findMany({
+      where: { action: 'accounting.period.activated' }, select: { detail: true } }))
+      .filter(event => (event.detail as { periodId?: string }).periodId === rolled.id);
+    assert.equal(activatedSecurityEvents.length, 1);
+    const activatedPeriod = await db.clientReportingPeriod.findUniqueOrThrow({ where: { id: rolled.id } });
+    assert.deepEqual([activatedPeriod.status, activatedPeriod.revision], ['ACTIVE', 2n]);
 
     const blockedReopen = await post(reopenPath, approverHeaders, {
       expectedRevision: '5',

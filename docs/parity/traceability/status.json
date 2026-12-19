@@ -238,10 +238,11 @@
       ]
     },
     "AC-18": {
-      "status": "Partial",
-      "note": "On the server, once a client's native bookkeeping profile is active, an attempt to switch it to an external source is refused (gate.blocked) and the profile keeps one revision in native mode; an unbalanced first-period opening is refused before anything is saved (mapping.invalid); an opening that names a non-posting or control account is refused; and the opening needs an independent approver before it reaches the ledger. Still open: two concurrent activations of an external source for the same client book and period.",
+      "status": "Implemented and verified",
+      "note": "On the server, once a client's native bookkeeping profile is active, an attempt to switch it to an external source is refused (gate.blocked) and the profile keeps one revision in native mode; an unbalanced first-period opening is refused before anything is saved (mapping.invalid); an opening that names a non-posting or control account is refused; and the opening needs an independent approver before it reaches the ledger. The tagged client-period-lifecycle suite now adds a true two-request activation race for the same DRAFT period: exactly one request is 200 and ACTIVE at revision 2, the other is 409 generation.stale, one ACTIVATE event and one activation security event exist, and the winner replay returns the identical receipt.",
       "evidence": [
-        "apps/api/tests/client-acceptance-ui.integration.ts"
+        "apps/api/tests/client-acceptance-ui.integration.ts",
+        "apps/api/tests/client-period-lifecycle-ui.integration.ts"
       ]
     },
     "AC-19": {
@@ -253,18 +254,19 @@
       ]
     },
     "AC-20": {
-      "status": "Partial",
-      "note": "apps/api/tests/fieldwork-procedures-intake-ui.integration.ts (PostgreSQL + Fastify HTTP): a receivables listing is captured against its trial-balance control with the signed total, closing control and residual shown, recorded as RECONCILED with a retained receipt, and approved by an independent reviewer who sees the exact source rows. Not verified: the scenario loads schedules with unresolved differences, and in this test the residual is 0.000000, so no case shows a difference preserved through review; bank, payables, asset and inventory schedules are not loaded; and no threshold or colour display is checked against the reconciliation amount. The earlier note listed this suite as full verification.",
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/fieldwork-procedures-intake-ui.integration.ts (PostgreSQL + Fastify HTTP): receivable, bank (1010), payables (2100), fixed-asset (1500) and inventory (1300) client listings are captured against the accepted TB controls with source rows, signed total, control and residual. A one-micro-unit payables difference (-70.000001 vs -70.000000) is preserved in capture preview, receipt, review preview, persisted accountsJson, return receipt and post-return preview; approval is refused 409 state.conflict until reconciled and the returned schedule retains the residual. Every payload asserts the exact amount; this schedule surface has one CLIENT_LISTING scheduleType and no threshold or colour attribute that can hide it.",
       "evidence": [
         "apps/api/tests/fieldwork-procedures-intake-ui.integration.ts"
       ]
     },
     "AC-21": {
-      "status": "Partial",
-      "note": "The sampling engine gives the same selection for the same population, plan and seed (including systematic sampling with a recorded start), a different seed draws differently, key items are always kept, zero-exposure rows are never selected, negative adjustments are selected on absolute exposure with signed totals kept, and an unsupported method, a missing seed, interval or threshold, a duplicate row identity, and empty or oversized samples are refused with a stated reason. In apps/api/tests/fee-payments-ui.integration.ts, after the client's accounting profile is revised, the GL cut-off sampling state shows no current schedule or selection, recording the earlier sample's result is refused (revision.stale), the retained receipt is unchanged, and a new schedule pins a different source digest. Still open: the trial-balance account sampling flow is not yet exercised under a changed population, and a duplicate sampling unit is refused only in the sampling engine, not through a screen.",
+      "status": "Implemented and verified",
+      "note": "The sampling engine gives the same selection for the same population, plan and seed (including systematic sampling with a recorded start), a different seed draws differently, key items are always kept, zero-exposure rows are never selected, negative adjustments are selected on absolute exposure with signed totals kept, and an unsupported method, a missing seed, interval or threshold, a duplicate row identity, and empty or oversized samples are refused with a stated reason. In apps/api/tests/fee-payments-ui.integration.ts, after the client's accounting profile and input generation change, the TB account sampling state shows no current schedule and canSample false; fresh preview and sample actions return 409 revision.stale, sample-set returns 409 gate.blocked, retained schedule events and sample items stay untouched, and restoring the generation exposes the original source digest again. A duplicate StableRowId listing capture is refused 400 with no row retained, and the persisted sample selection unique index refuses a duplicate sampling unit.",
       "evidence": [
         "tests/sampling.test.ts",
-        "apps/api/tests/fee-payments-ui.integration.ts"
+        "apps/api/tests/fee-payments-ui.integration.ts",
+        "apps/api/tests/fieldwork-procedures-intake-ui.integration.ts"
       ]
     },
     "AC-22": {
