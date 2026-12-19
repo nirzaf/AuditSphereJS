@@ -192,6 +192,50 @@ test('[AC-41] firm receivables age every invoice type at a prior date before lat
       subtotal: '5', tax: '0', total: '5', status: 'POSTED', createdByUserId: reviewer, createdAt: setUp, approvedByUserId: finance,
       approvedAt: at('2026-02-01T00:00:00Z'), postedAt: at('2026-02-01T00:00:00Z') } });
     assert.deepEqual(await receivablesAging(actor, '2026-03-10'), march);
+
+    // [AC-41] Firm receivables aging reconciles to the firm practice ledger AR control balance (QAR)
+    // at both 2026-03-10 (10,800.000000) and 2026-05-20 (10,500.000000); client bookkeeping invoices
+    // live outside BillingInvoice (NativeOperationalInvoiceOpenItem) and are strictly excluded.
+    const { approveFirmPostingPolicy, createPracticeAccount, createPracticePeriod, createPracticeJournal, postPracticeJournal, practiceLedger } = await import('@auditsphere/server');
+    const practiceUser = randomUUID();
+    await db.user.create({ data: { id: practiceUser, email: 'practice-ledger@aging.test', displayName: 'Practice Finance', role: 'BILLING' } });
+    await db.membership.create({ data: { userId: practiceUser, firmId, clientId, engagementId: engagement.id, role: 'BILLING' } });
+    for (const capability of ['PRACTICE_MANAGE', 'PRACTICE_POST', 'PRACTICE_READ'] as const) {
+      await db.roleGrant.create({ data: { userId: practiceUser, capability, firmId, grantedBy: reviewer, reason: 'ar tie-out' } });
+    }
+    await approveFirmPostingPolicy(practiceUser, engagement.id, { policyVersion: 'TEST-AC41-V1', revenueTreatment: 'DEFERRED_UNTIL_RELEASE', taxTreatment: 'NO_TAX', idempotencyKey: randomUUID() });
+    const arAcc = await createPracticeAccount(practiceUser, engagement.id, { code: '120', name: 'Firm Accounts Receivable', kind: 'ASSET' });
+    const cashAcc = await createPracticeAccount(practiceUser, engagement.id, { code: '100', name: 'Firm Cash', kind: 'ASSET' });
+    const revAcc = await createPracticeAccount(practiceUser, engagement.id, { code: '400', name: 'Firm Audit Revenue', kind: 'INCOME' });
+    const pPeriod = await createPracticePeriod(practiceUser, engagement.id, { startsOn: '2026-01-01', endsOn: '2026-12-31' });
+    const postEntry = async (date: string, ref: string, drId: string, crId: string, amt: string) => {
+      const j = await createPracticeJournal(practiceUser, engagement.id, {
+        periodId: pPeriod.id, accountingDate: date, reference: ref, memo: `AC-41 ${ref}`, idempotencyKey: randomUUID(),
+        lines: [{ accountId: drId, debit: amt, credit: '0' }, { accountId: crId, debit: '0', credit: amt }],
+      });
+      await postPracticeJournal(practiceUser, engagement.id, j.id, { expectedVersion: 1, idempotencyKey: randomUUID() });
+    };
+    await postEntry('2026-01-10', 'AR-ADV-0001', arAcc.id, revAcc.id, '10000.000000');
+    await postEntry('2026-02-01', 'AR-TIME-0001', arAcc.id, revAcc.id, '500.000000');
+    await postEntry('2026-02-15', 'AR-OTH-0001', arAcc.id, revAcc.id, '300.000000');
+    const ledgerAtMarch = await practiceLedger(practiceUser, engagement.id);
+    assert.equal(
+      ledgerAtMarch.balances.find((b) => b.code === '120')?.balance,
+      '10800.000000',
+      'firm AR control balance reconciles to March QAR aging subtotal',
+    );
+    assert.equal(String(march.currencySubtotals.find((s) => s.currency === 'QAR')?.outstanding), '10800');
+    await postEntry('2026-03-15', 'RCPT-ADV-0001', cashAcc.id, arAcc.id, '10000.000000');
+    await postEntry('2026-03-20', 'AR-FIN-0001', arAcc.id, revAcc.id, '10000.000000');
+    await postEntry('2026-04-02', 'CN-OTH-0001', revAcc.id, arAcc.id, '300.000000');
+    const ledgerAtMay = await practiceLedger(practiceUser, engagement.id);
+    assert.equal(
+      ledgerAtMay.balances.find((b) => b.code === '120')?.balance,
+      '10500.000000',
+      'firm AR control balance reconciles to May QAR aging subtotal',
+    );
+    assert.equal(String(may.currencySubtotals.find((s) => s.currency === 'QAR')?.outstanding), '10500');
+    assert.equal(await db.nativeOperationalInvoiceOpenItem.count({ where: { firmId } }), 0);
   } finally {
     await disconnect?.();
     await container.stop();

@@ -165,6 +165,32 @@ test('[AC-42] firm practice ledger enforces scope, balanced posting, period lock
       const foreignPeriod = await db.practicePeriod.create({ data: { firmId: foreignFirm.id, startsOn: new Date('2026-01-01T00:00:00.000Z'), endsOn: new Date('2026-12-31T00:00:00.000Z') } });
       const foreignJournal = await db.practiceJournal.create({ data: { firmId: foreignFirm.id, periodId: foreignPeriod.id, accountingDate: new Date('2026-10-02T00:00:00.000Z'), reference: 'FOREIGN-REVERSAL', memo: 'Foreign journal', createdBy: actorId } });
       await assert.rejects(db.practiceJournal.create({ data: { firmId, periodId: period.id, accountingDate: new Date('2026-10-02T00:00:00.000Z'), reference: 'CROSS-FIRM-REVERSAL', memo: 'Must stay within firm', reversalOf: foreignJournal.id, createdBy: actorId } }), /PracticeJournal_reversal_scope_fkey|foreign key/i);
+
+      // [AC-42] End-to-end firm 50% advance accounting under DEFERRED_UNTIL_RELEASE (D07 interim boundary):
+      // advance invoice and cash receipt stay in unearned advance liability (200), zero revenue until release,
+      // then final release transfers the advance and posts the balance so contracted revenue (20,000) is
+      // recognized exactly once with zero duplicate revenue recognition or client postings.
+      const firmAr = await createPracticeAccount(actorId, engagementId, { code: '120', name: 'Accounts receivable', kind: 'ASSET' });
+      const deferredAdv = await createPracticeAccount(actorId, engagementId, { code: '200', name: 'Deferred advance liability', kind: 'LIABILITY' });
+      const feeRevenue = await createPracticeAccount(actorId, engagementId, { code: '400', name: 'Audit fee revenue', kind: 'INCOME' });
+      const postAdvStep = async (reference: string, memo: string, debitId: string, creditId: string, amount: string) => {
+        const draft = await createPracticeJournal(actorId, engagementId, {
+          periodId: period.id, accountingDate: '2026-10-15', reference, memo, idempotencyKey: randomUUID(),
+          lines: [{ accountId: debitId, debit: amount, credit: '0' }, { accountId: creditId, debit: '0', credit: amount }],
+        });
+        await postPracticeJournal(actorId, engagementId, draft.id, { expectedVersion: 1, idempotencyKey: randomUUID() });
+      };
+      await postAdvStep('ADV-INV-50', '50% advance invoice billed to client', firmAr.id, deferredAdv.id, '10000.000000');
+      await postAdvStep('ADV-RCPT-50', '50% advance cash received', cash.id, firmAr.id, '10000.000000');
+      const { Decimal6 } = await import('@auditsphere/server');
+      const midLedger = await practiceLedger(actorId, engagementId);
+      assert.equal(Decimal6.from(midLedger.balances.find(a => a.code === '400')?.balance ?? '0').toFixed(6), '0.000000', 'advance billing/receipt recognizes zero revenue before release');
+      assert.equal(Decimal6.from(midLedger.balances.find(a => a.code === '200')?.balance ?? '0').abs().toFixed(6), '10000.000000', 'unearned advance sits in liability');
+      await postAdvStep('REL-ADV-REC', 'Recognize deferred advance on deliverable release', deferredAdv.id, feeRevenue.id, '10000.000000');
+      await postAdvStep('FIN-INV-50', '50% final balance invoice recognized on release', firmAr.id, feeRevenue.id, '10000.000000');
+      const finalLedger = await practiceLedger(actorId, engagementId);
+      assert.equal(Decimal6.from(finalLedger.balances.find(a => a.code === '200')?.balance ?? '0').toFixed(6), '0.000000', 'deferred advance clears on recognition');
+      assert.equal(Decimal6.from(finalLedger.balances.find(a => a.code === '400')?.balance ?? '0').abs().toFixed(6), '20000.000000', 'contracted fee recognized exactly once with zero duplicate revenue');
       assert.equal(await db.adjustmentJournal.count(), 0, 'firm postings must never create client audit adjustments');
     } finally { await db.$disconnect(); }
   } finally { await container.stop(); }

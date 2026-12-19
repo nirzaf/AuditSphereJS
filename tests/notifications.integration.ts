@@ -71,7 +71,7 @@ test('[AC-44] [AC-45] role-routed notifications use durable snapshots, explicit 
         { firmId, clientId, clientContactId: contacts[1]!.id, purpose: 'AUDIT_FIELDWORK', isPrimaryForPurpose: true, createdBy: approverId },
         { firmId, clientId, clientContactId: contacts[2]!.id, purpose: 'FINANCE', isPrimaryForPurpose: true, createdBy: approverId },
       ] });
-      const create = (actorId: string, eventKey: string, eventType: 'PBC_REQUEST' | 'PAYMENT_RECEIPT' | 'DELIVERABLES') => db.$transaction(tx => notificationModule.createRoutedNotification(tx, {
+      const create = (actorId: string, eventKey: string, eventType: 'PROPOSAL' | 'ENGAGEMENT_LETTER' | 'DELIVERABLES' | 'INVOICE' | 'PAYMENT_RECEIPT' | 'FEE_NOTE' | 'PBC_REQUEST' | 'CONFIRMATION' | 'HOLDING_LETTER') => db.$transaction(tx => notificationModule.createRoutedNotification(tx, {
         scope, actorId, eventKey, eventType, contacts, inAppUserIds: [billingId, reviewerId],
         title: `Synthetic ${eventType}`, body: 'Synthetic event body', subject: `Synthetic ${eventType}`, textBody: 'Synthetic mail body',
       }));
@@ -193,6 +193,39 @@ test('[AC-44] [AC-45] role-routed notifications use durable snapshots, explicit 
       assert.equal(sentCount, sentBeforeRoutingRevocation, 'a revoked routing blocks the frozen snapshot');
       const revokedRouting = await db.outboundMessage.findFirstOrThrow({ where: { eventKey: 'recipient:event:002' } });
       assert.deepEqual([revokedRouting.status, revokedRouting.failureCode], ['FAILED', 'MAIL_RECIPIENT_AUTHORITY_CHANGED']);
+
+      // [AC-44] Verify every remaining role-routed message kind freezes a recipient snapshot and
+      // fails closed as MAIL_RECIPIENT_AUTHORITY_CHANGED when its routed contact is deactivated.
+      // Restore an active FINANCE routing row for contacts[2] because revoked routings are immutable.
+      await db.clientContact.update({ where: { id: contacts[2]!.id }, data: { isActive: true } });
+      await db.clientContactRouting.create({
+        data: { id: randomUUID(), firmId, clientId, clientContactId: contacts[2]!.id, purpose: 'FINANCE', isPrimaryForPurpose: true, createdBy: approverId },
+      });
+      for (const [kind, contactIndex] of [
+        ['PROPOSAL', 0],
+        ['ENGAGEMENT_LETTER', 0],
+        ['HOLDING_LETTER', 0],
+        ['INVOICE', 2],
+        ['FEE_NOTE', 2],
+        ['CONFIRMATION', 1],
+      ] as const) {
+        const contact = contacts[contactIndex]!;
+        await db.clientContact.update({ where: { id: contact.id }, data: { isActive: true } });
+        const key = `ac44:kind:${kind.toLowerCase()}`;
+        const issuer = approverId;
+        await create(issuer, key, kind);
+        const queued = await db.outboundMessage.findFirstOrThrow({ where: { eventKey: key } });
+        const snap = queued.recipientSnapshot as { contactId: string; role: string; email: string }[];
+        assert.equal(snap.length, 1, `${kind} must freeze one authorized recipient snapshot`);
+        assert.equal(snap[0]!.contactId, contact.id);
+        await db.clientContact.update({ where: { id: contact.id }, data: { isActive: false } });
+        const beforeSend: number = sentCount;
+        const dispatch = await notificationModule.dispatchPendingNotifications(acceptedProvider);
+        assert.deepEqual([dispatch.claimed, dispatch.accepted, dispatch.failed, dispatch.unknown], [1, 0, 1, 0], `${kind} must block revoked recipient`);
+        assert.equal(sentCount, beforeSend, `${kind} must never call provider after revocation`);
+        const failedRow = await db.outboundMessage.findUniqueOrThrow({ where: { id: queued.id } });
+        assert.deepEqual([failedRow.status, failedRow.failureCode], ['FAILED', 'MAIL_RECIPIENT_AUTHORITY_CHANGED']);
+      }
       await assert.rejects(notificationModule.reconcileUnknownOutbound(preparerId, engagementId, unknown.id, reconciled.version, 'NOT_SENT', 'ticket:synthetic-mail-trace-002', 'Not authorized for reconciliation'), /not granted/);
     } finally { await db.$disconnect(); }
   } finally { await container.stop(); }
