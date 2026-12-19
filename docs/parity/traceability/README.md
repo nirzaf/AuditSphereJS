@@ -10,8 +10,8 @@ Each identifier is classified as Implemented and verified, Partial, Missing, Unv
 
 Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 165 procedures, 54 scenarios, 10 decisions). Modules, the 34 functional groups and the 7 phases are subsets of these and are not counted twice.
 
-- Implemented and verified: 26 of 314 applicable (8.3%)
-- Partial: 278 (88.5%)
+- Implemented and verified: 25 of 314 applicable (8.0%)
+- Partial: 279 (88.9%)
 
 | Family | Total | Implemented and verified | Partial | Missing | Unverified | Not applicable |
 |---|---:|---:|---:|---:|---:|---:|
@@ -19,7 +19,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 4 | 46 | 0 | 0 | 0 |
 | Canonical audit states | 11 | 0 | 11 | 0 | 0 | 0 |
 | Audit procedures (WF-01 to WF-20) | 165 | 0 | 165 | 0 | 0 | 0 |
-| Acceptance scenarios | 54 | 22 | 32 | 0 | 0 | 0 |
+| Acceptance scenarios | 54 | 21 | 33 | 0 | 0 | 0 |
 | Decision references | 10 | 0 | 0 | 0 | 10 | 0 |
 
 ## Coverage counts
@@ -59,7 +59,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 |---|---|---|---|---|
 | AC-01 | M1-02, M1-03 | Implemented and verified | `apps/api/tests/acceptance-commercial-planning-ui.integration.ts` | apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): versioned quotation/proposal acceptance, refusal of in-place edits on already-accepted proposals, independent Partner risk clearance, and dual-key activation gate enforcement. |
 | AC-02 | M1-02, M1-03, CTRL-01 | Implemented and verified | `apps/api/tests/acceptance-commercial-planning-ui.integration.ts` | apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): material proposal revision/scope change after prior acceptance invalidates prior clearance and requires fresh client consent and fresh independent Partner clearance before activation. |
-| AC-03 | M1-04 | Implemented and verified | `apps/api/tests/acceptance-commercial-planning-ui.integration.ts` | apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): Engagement Letter generation, Partner authorization, client execution, and immutable historical version retention across amendments. |
+| AC-03 | M1-04 | Partial | `apps/api/tests/acceptance-commercial-planning-ui.integration.ts` | apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): an engagement letter is generated for an accepted proposal, an in-place change to the already-accepted proposal is refused (gate.blocked), and onboarding readiness does not report the letter as executed. Not verified: the letter's own terms are not changed after generation, and no attempt to start protected work (commencement) is made, so the block on commencement without renewed client agreement is not shown. |
 | AC-04 | M1-05, M5-03 | Implemented and verified | `apps/api/tests/fee-payments-ui.integration.ts` | apps/api/tests/fee-payments-ui.integration.ts (real finance, activation review and lifecycle routes on PostgreSQL): on a QAR 20,000 fee agreement with a QAR 10,000 advance, a posted invoice with QAR 9,999.99 allocated leaves the advance PARTIALLY_ALLOCATED with 0.01 outstanding, the activation preview and activate commands are refused with advance.unpaid and no activation row exists; after the remaining 0.01 settles the milestone and the other gates clear, two concurrent activation confirmations return one identical receipt and exactly one ACTIVATE_PORTAL transition is written. |
 | AC-05 | M1-05, M5-03, ARCH-04 | Implemented and verified | `apps/api/tests/billing-fee-invoices-ui.integration.ts`<br>`apps/api/tests/fee-payments-ui.integration.ts` | Two finance users race for the same five QAR on PostgreSQL: one wins, the other is refused as over-allocation, and one allocation and one command receipt exist. An approved reversal restores the invoice balance while the allocation row stays as history, and a new request for the same receipt and invoice is refused under either actor, matching the source unique index. The fee-payments test shows an approved recall withdrawing current portal clearance without changing the past activation. |
 | AC-06 | M1-06, SEC-01 | Partial | `apps/api/tests/acceptance-commercial-planning-ui.integration.ts` | apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): proves commercial onboarding clearance gating, portal credential issuance, first sign-in terms consent, and idempotent activation recovery. Still open: live Microsoft 365 SharePoint workspace creation and external SMTP delivery remain externally gated. |
