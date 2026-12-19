@@ -822,3 +822,7 @@ Microsoft directory search and binding, tenant user creation, guest invitation, 
 
 - Approved non-billable native time now counts in actual/total hours and budget variance but not utilization or standard value; priced-time snapshots can be null together so missing-rate entries yield null standard value, realization and contract contribution rather than zero; time-entry list days/weeks/totals propagate null and the contracts/OpenAPI are updated. Migration 202612190003 adds the nullable snapshot pair and guards.
 - AC-39 is recorded Implemented and verified via [acceptance-practice-economics-ui.integration.ts] and the [AC-39 handoff](handoff/2026-12-19-ac-39-no-charge-missing-rate.md). D07 revenue policy remains pending.
+
+## 2026-12-19 · AC-54 forged role/gate and worker approval proof
+
+- The existing [AC-54] commercial onboarding suite now drives one protected LOCK_ARCHIVE operation through the early-lock UI controller (real staff session + XSRF), the lifecycle API and the real scheduled-deadline worker chain. Forged role/capability/gate/actor keys, missing authority, wrong staff role, missing Partner assignment and stale digests are all refused; the worker uses the recorded release transition and actor and cannot invent approval. 71 assertions; 14 domain-boundary tests stay green. See [the claim](handoff/2026-12-19-ac54-forged-access-worker-proof.md). AC-54 is recorded Implemented and verified, with controller-level interface and seeded-release-transition limits noted.

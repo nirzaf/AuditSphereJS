@@ -19,7 +19,7 @@ test('[AC-54] the commercial onboarding spine enforces the dual-key and advance 
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    const { db, UnitOfWork, createProposal, presentProposal, acceptProposal, createAcceptanceCase, recordAcceptanceAnswer, completeAcceptanceReview, clearAcceptanceCase, recordRiskClearance, dualKeyStatus, approveFirmPostingPolicy, issueInvoice, voidInvoice, listInvoices, recordInvoicePayment, issueInvoiceReceipt, applyLifecycleCommand } = await import('@auditsphere/server');
+    const { db, UnitOfWork, createProposal, presentProposal, acceptProposal, createAcceptanceCase, recordAcceptanceAnswer, completeAcceptanceReview, clearAcceptanceCase, recordRiskClearance, dualKeyStatus, approveFirmPostingPolicy, issueInvoice, voidInvoice, listInvoices, recordInvoicePayment, issueInvoiceReceipt, applyLifecycleCommand, databasePool } = await import('@auditsphere/server');
     try {
       const firmId = randomUUID(), clientId = randomUUID(), engagementId = randomUUID(), userId = randomUUID(), partnerId = randomUUID(), billingId = randomUUID();
       await db.user.createMany({ data: [
@@ -238,6 +238,256 @@ test('[AC-54] the commercial onboarding spine enforces the dual-key and advance 
       const first = asRecord(await recordInvoicePayment(billingId, engagementId, second.id, { idempotencyKey: replayKey, amount: '1000.00', reference: 'TRF-004' }));
       const replay = asRecord(await recordInvoicePayment(billingId, engagementId, second.id, { idempotencyKey: replayKey, amount: '1000.00', reference: 'TRF-004' }));
       assert.deepEqual(replay, first);
-    } finally { await db.$disconnect(); }
+
+      // ── AC-54: forged role/gate claims, current authority and the worker path for one operation ──
+      // The same protected operation on all three paths is LOCK_ARCHIVE (COMPLIANCE_COUNTDOWN ->
+      // ARCHIVED_READ_ONLY). The Angular completion screen posts partnerConfirmed=true and its
+      // readiness digest to /api/ui/engagements/:id/early-lock (apps/ui/src/app/features/audit/
+      // completion.ts); the internal lifecycle API posts the command to
+      // /api/v1/engagements/:id/lifecycle (apps/web/src/module-workspace.ts); the scheduled 60-day
+      // compliance deadline worker runs enforceComplianceArchiveDeadline. Role, gate, actor and
+      // digest facts must all come from PostgreSQL on every path, never from the request body.
+      const {
+        createStaffSession, staffXsrfToken, EarlyLockUiController, GovernanceController, StaffSessionGuard,
+        InternalGuard, lifecycleGates, enforceComplianceArchiveDeadline, COMPLIANCE_ARCHIVE_LOCK_EVENT, fixtureUser,
+        enqueueDueDeadlines, createScheduledDeadlineProcessor,
+      } = await import('@auditsphere/server');
+      const { dispatchPendingOutbox } = await import('../packages/server/src/platform/outbox.js');
+      const sourceDbPool = (await import('../packages/server/src/platform/db.js')).databasePool;
+
+      const archiveEngagement = async (name: string) => {
+        const id = randomUUID();
+        await db.engagement.create({ data: { id, firmId, clientId, name, serviceRoute: 'FinancialStatementAudit', state: 'COMPLIANCE_COUNTDOWN', version: 5 } });
+        return id;
+      };
+      const assignEngagementPartner = async (scopeId: string, actorId: string, assignedBy = userId) => {
+        if (!await db.practiceStaffGradeAssignment.findFirst({ where: { firmId, userId: actorId } }))
+          await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: actorId, grade: 'ENGAGEMENT_PARTNER', effectiveFrom: new Date('2020-01-01'), assignedBy } });
+        await db.engagementStaffAssignment.create({ data: { id: randomUUID(), firmId, clientId, engagementId: scopeId, userId: actorId,
+          staffingLevel: 'ENGAGEMENT_PARTNER', membershipRole: 'APPROVER', assignedAt: new Date('2020-01-01'), assignedByUserId: assignedBy } });
+      };
+      const recordHumanRelease = (scopeId: string, actorId: string) => db.engagementTransition.create({ data: {
+        engagementId: scopeId, command: 'RELEASE_FINAL_PACKAGE', fromState: 'DELIVERABLE_RELEASE', toState: 'COMPLIANCE_COUNTDOWN',
+        actorId, evidence: { scenario: 'AC-54 recorded human release' }, version: 4,
+      } });
+      const seedArchiveDeadline = (scopeId: string, label: string, dueAt: Date, payload: Record<string, unknown> = {}) => db.scheduledDeadline.create({
+        data: { firmId, clientId, engagementId: scopeId, idempotencyKey: `ac54:${label}:${randomUUID()}`, eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT,
+          classification: 'ENFORCEMENT', dueAt, payload: payload as never },
+      });
+      const httpJson = async (url: string, method: 'GET' | 'POST', headers: Record<string, string>, body?: unknown) => {
+        const response = await fetch(url, { method, headers: body === undefined ? headers : { ...headers, 'content-type': 'application/json' },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+        const text = await response.text();
+        let value: unknown = text;
+        try { value = JSON.parse(text); } catch { /* non-JSON error text stays as text */ }
+        return { status: response.status, value, text };
+      };
+      const staffHeaders = async (staffUserId: string) => {
+        const session = await createStaffSession(staffUserId);
+        const xsrf = staffXsrfToken(session.sessionToken);
+        return { cookie: `auditsphere_session=${session.sessionToken}; XSRF-TOKEN=${xsrf}`, 'x-xsrf-token': xsrf };
+      };
+
+      let ac54App: { close(): Promise<void> } | undefined;
+      try {
+        const { createAc54HttpApp } = await import('../apps/api/tests/ac54-http-fixture.js');
+        const http = await createAc54HttpApp();
+        ac54App = http.app;
+        const origin = http.origin;
+        const uiBase = `${origin}/api/ui/engagements/`;
+        const apiPath = (id: string) => `${origin}/api/v1/engagements/${id}/lifecycle`;
+
+        // Interface path: the Angular early-lock screen. A REVIEWER with a valid staff session
+        // cannot use a forged partnerConfirmed gate, forged role/capability claims or the digest.
+        const interfaceEngagement = await archiveEngagement('AC-54 early-lock interface');
+        const ac54ReviewerId = randomUUID();
+        await db.user.create({ data: { id: ac54ReviewerId, email: 'ac54-reviewer@test.local', role: 'REVIEWER' } });
+        await db.membership.createMany({ data: [
+          { userId: partnerId, firmId, clientId, engagementId: interfaceEngagement, role: 'APPROVER' },
+          { userId: ac54ReviewerId, firmId, clientId, engagementId: interfaceEngagement, role: 'REVIEWER' },
+        ] });
+        await db.roleGrant.create({ data: { userId: ac54ReviewerId, capability: 'ENGAGEMENT_READ', firmId, clientId, engagementId: interfaceEngagement, grantedBy: partnerId } });
+        await assignEngagementPartner(interfaceEngagement, partnerId);
+        await recordHumanRelease(interfaceEngagement, partnerId);
+        await seedArchiveDeadline(interfaceEngagement, 'interface-readiness', new Date(Date.now() + 30 * 86_400_000));
+        const reviewerHeaders = await staffHeaders(ac54ReviewerId);
+        const partnerHeaders = await staffHeaders(partnerId);
+        const readinessUrl = `${uiBase}${interfaceEngagement}/early-lock/readiness`;
+        const lockUrl = `${uiBase}${interfaceEngagement}/early-lock`;
+
+        const reviewerReadiness = await httpJson(readinessUrl, 'GET', reviewerHeaders);
+        assert.equal(reviewerReadiness.status, 403, 'only an Engagement Partner may review archive readiness');
+        const reviewerForged = await httpJson(lockUrl, 'POST', reviewerHeaders, {
+          expectedRevision: 5, partnerConfirmed: true, rationale: 'Forged role and gate from the interface', archiveReadinessDigest: 'a'.repeat(64),
+          role: 'APPROVER', capabilities: ['LIFECYCLE_COMMAND'], gate: { ready: true, unmet: [] }, gates: [],
+        });
+        assert.equal(reviewerForged.status, 400, 'strict early-lock input rejects forged role and gate keys');
+        assert.equal((reviewerForged.value as { code?: string }).code, 'request.invalid');
+        assert.match(String((reviewerForged.value as { message?: string }).message), /Unrecognized key/);
+        const reviewerLock = await httpJson(lockUrl, 'POST', reviewerHeaders, {
+          expectedRevision: 5, partnerConfirmed: true, rationale: 'Reviewer claims the Partner gate', archiveReadinessDigest: 'b'.repeat(64),
+        });
+        assert.equal(reviewerLock.status, 403, 'partnerConfirmed=true from a non-Partner is refused');
+        assert.equal((reviewerLock.value as { code?: string }).code, 'access.denied');
+        assert.deepEqual(await db.engagement.findUniqueOrThrow({ where: { id: interfaceEngagement }, select: { state: true, version: true } }),
+          { state: 'COMPLIANCE_COUNTDOWN', version: 5 });
+        assert.equal(await db.engagementTransition.count({ where: { engagementId: interfaceEngagement, command: 'LOCK_ARCHIVE' } }), 0);
+        assert.equal(await db.auditEvent.count({ where: { engagementId: interfaceEngagement } }), 0);
+
+        const partnerReadiness = await httpJson(readinessUrl, 'GET', partnerHeaders);
+        assert.equal(partnerReadiness.status, 200, partnerReadiness.text);
+        const readiness = partnerReadiness.value as { archiveReadinessDigest?: string; blockers?: string[]; state?: string; revision?: number };
+        assert.equal(readiness.state, 'SCHEDULED');
+        assert.deepEqual(readiness.blockers, []);
+        assert.equal(readiness.revision, 5);
+        assert.match(readiness.archiveReadinessDigest ?? '', /^[a-f0-9]{64}$/);
+        const partnerForged = await httpJson(lockUrl, 'POST', partnerHeaders, {
+          expectedRevision: 5, partnerConfirmed: true, rationale: 'Partner smuggles role and gate fields', archiveReadinessDigest: readiness.archiveReadinessDigest,
+          role: 'APPROVER', gate: { ready: true, unmet: [] },
+        });
+        assert.equal(partnerForged.status, 400, 'even a real Partner cannot add forged role or gate keys to the strict early-lock body');
+        assert.match(String((partnerForged.value as { message?: string }).message), /Unrecognized key/);
+        const partnerForgedDigest = await httpJson(lockUrl, 'POST', partnerHeaders, {
+          expectedRevision: 5, partnerConfirmed: true, rationale: 'Partner forges the readiness digest gate', archiveReadinessDigest: 'c'.repeat(64),
+        });
+        assert.equal(partnerForgedDigest.status, 409, 'a forged readiness digest cannot pass the early-lock gate');
+        assert.equal((partnerForgedDigest.value as { code?: string }).code, 'generation.stale');
+        assert.deepEqual(await db.engagement.findUniqueOrThrow({ where: { id: interfaceEngagement }, select: { state: true, version: true } }),
+          { state: 'COMPLIANCE_COUNTDOWN', version: 5 });
+        const partnerLock = await httpJson(lockUrl, 'POST', partnerHeaders, {
+          expectedRevision: 5, partnerConfirmed: true, rationale: 'Partner reviewed the readiness digest and locks the archive.', archiveReadinessDigest: readiness.archiveReadinessDigest,
+        });
+        assert.equal(partnerLock.status, 200, partnerLock.text);
+        assert.deepEqual(partnerLock.value, { state: 'ARCHIVED_READ_ONLY', version: 6, frozenArchives: 0 });
+        const interfaceLock = await db.engagementTransition.findFirstOrThrow({ where: { engagementId: interfaceEngagement, command: 'LOCK_ARCHIVE' } });
+        assert.equal(interfaceLock.actorId, partnerId);
+        assert.equal(interfaceLock.reason, 'Partner reviewed the readiness digest and locks the archive.');
+        assert.equal(await db.auditEvent.count({ where: { engagementId: interfaceEngagement, action: 'LIFECYCLE_LOCK_ARCHIVE' } }), 1);
+
+        // API path: the same LOCK_ARCHIVE command through the internal lifecycle route. The
+        // dev-authenticated fixture actor sends the interface body plus forged role/gate/actor
+        // claims; the server re-reads membership, role, capability, partner assignment and gates.
+        process.env.DEV_AUTH_ENABLED = 'true';
+        process.env.DEV_AUTH_TOKEN = 'ac54-internal-token';
+        process.env.AUTH_PROVIDER = 'development';
+        const apiEngagement = await archiveEngagement('AC-54 lifecycle API');
+        await db.user.create({ data: { id: fixtureUser, email: 'ac54-fixture@test.local', role: 'REVIEWER' } });
+        await db.membership.create({ data: { userId: fixtureUser, firmId, clientId, engagementId: apiEngagement, role: 'REVIEWER' } });
+        await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'ENGAGEMENT_READ', firmId, clientId, engagementId: apiEngagement, grantedBy: partnerId } });
+        await recordHumanRelease(apiEngagement, partnerId);
+        await seedArchiveDeadline(apiEngagement, 'api-readiness', new Date(Date.now() + 30 * 86_400_000));
+        const apiHeaders = { authorization: 'Bearer ac54-internal-token' };
+        const apiBody = (idempotencyKey: string) => ({
+          command: 'LOCK_ARCHIVE', expectedVersion: 5, idempotencyKey, reason: 'AC-54 lifecycle API lock',
+          role: 'APPROVER', capabilities: ['LIFECYCLE_COMMAND'], actorId: partnerId, approvedBy: partnerId,
+          partnerConfirmed: true, gate: { ready: true, unmet: [] }, gates: [],
+        });
+        const apiNoCapability = await httpJson(apiPath(apiEngagement), 'POST', apiHeaders, apiBody(key()));
+        assert.equal(apiNoCapability.status, 403, 'an identity-only caller cannot lock the archive with forged role and gate claims');
+        assert.match(String((apiNoCapability.value as { message?: string }).message), /LIFECYCLE_COMMAND is not granted/);
+        assert.deepEqual(await db.engagement.findUniqueOrThrow({ where: { id: apiEngagement }, select: { state: true, version: true } }),
+          { state: 'COMPLIANCE_COUNTDOWN', version: 5 });
+        assert.equal(await db.engagementTransition.count({ where: { engagementId: apiEngagement, command: 'LOCK_ARCHIVE' } }), 0);
+        assert.equal(await db.auditEvent.count({ where: { engagementId: apiEngagement } }), 0);
+        assert.equal(await db.commandReceipt.count({ where: { engagementId: apiEngagement } }), 0);
+
+        await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'LIFECYCLE_COMMAND', firmId, clientId, engagementId: apiEngagement, grantedBy: partnerId } });
+        const apiWrongRole = await httpJson(apiPath(apiEngagement), 'POST', apiHeaders, apiBody(key()));
+        assert.equal(apiWrongRole.status, 403, 'a granted capability does not override the command staff role');
+        assert.match(String((apiWrongRole.value as { message?: string }).message), /LOCK_ARCHIVE requires an authorized staff role/);
+        assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: apiEngagement } })).state, 'COMPLIANCE_COUNTDOWN');
+
+        await db.membership.update({ where: { userId_engagementId: { userId: fixtureUser, engagementId: apiEngagement } }, data: { role: 'APPROVER' } });
+        await db.user.update({ where: { id: fixtureUser }, data: { role: 'APPROVER' } });
+        const apiNoPartner = await httpJson(apiPath(apiEngagement), 'POST', apiHeaders, apiBody(key()));
+        assert.equal(apiNoPartner.status, 409, apiNoPartner.text);
+        assert.match(String((apiNoPartner.value as { message?: string }).message), /ARCHIVE_DEADLINE_OR_PARTNER_LOCK_REQUIRED/);
+        const gateBeforePartner = await lifecycleGates(apiEngagement, fixtureUser);
+        assert.deepEqual(gateBeforePartner.commands.map(command => [command.command, command.ready]), [['LOCK_ARCHIVE', false]]);
+        assert.ok(gateBeforePartner.commands[0]!.unmet.some(issue => issue.code === 'ARCHIVE_DEADLINE_OR_PARTNER_LOCK_REQUIRED'));
+        assert.equal(await db.engagementTransition.count({ where: { engagementId: apiEngagement, command: 'LOCK_ARCHIVE' } }), 0);
+
+        await assignEngagementPartner(apiEngagement, fixtureUser, partnerId);
+        const apiLockKey = key();
+        const apiLockBody = apiBody(apiLockKey);
+        const apiLock = await httpJson(apiPath(apiEngagement), 'POST', apiHeaders, apiLockBody);
+        assert.equal(apiLock.status, 201, apiLock.text);
+        assert.deepEqual(apiLock.value, { state: 'ARCHIVED_READ_ONLY', version: 6 });
+        const apiLockTransition = await db.engagementTransition.findFirstOrThrow({ where: { engagementId: apiEngagement, command: 'LOCK_ARCHIVE' } });
+        assert.equal(apiLockTransition.actorId, fixtureUser);
+        assert.equal(apiLockTransition.reason, 'AC-54 lifecycle API lock');
+        const apiLockAudit = await db.auditEvent.findMany({ where: { engagementId: apiEngagement, action: 'LIFECYCLE_LOCK_ARCHIVE' } });
+        assert.equal(apiLockAudit.length, 1);
+        assert.equal(apiLockAudit[0]!.actorId, fixtureUser);
+        assert.equal((await db.commandReceipt.findUniqueOrThrow({ where: { key: apiLockKey } })).actorId, fixtureUser);
+        const apiReplay = await httpJson(apiPath(apiEngagement), 'POST', apiHeaders, apiLockBody);
+        assert.equal(apiReplay.status, 201);
+        assert.deepEqual(apiReplay.value, apiLock.value);
+        assert.equal(await db.engagementTransition.count({ where: { engagementId: apiEngagement, command: 'LOCK_ARCHIVE' } }), 1);
+
+        // Worker path: the scheduled 60-day archive deadline runs the same LOCK_ARCHIVE
+        // transition. It has no staff session; its only human evidence is the recorded
+        // RELEASE_FINAL_PACKAGE transition it looks up in PostgreSQL, never the deadline payload.
+        const workerEngagement = await archiveEngagement('AC-54 archive deadline worker');
+        const forgedWorkerPayload = { engagementId: workerEngagement, actorId: randomUUID(), role: 'APPROVER', partnerConfirmed: true,
+          gate: { ready: true, unmet: [] }, finalReleaseTransitionId: randomUUID(), approvedBy: partnerId };
+        const firstDeadline = await seedArchiveDeadline(workerEngagement, 'worker-no-release', new Date(Date.now() - 3_600_000), forgedWorkerPayload);
+        const workerNow = new Date(Date.now() - 1_800_000);
+        assert.equal((await enqueueDueDeadlines({ now: workerNow, batchSize: 5 })).scanned, 1);
+        const deadlineProcessor = createScheduledDeadlineProcessor({ [COMPLIANCE_ARCHIVE_LOCK_EVENT]: enforceComplianceArchiveDeadline }, () => workerNow);
+        const dispatchDeadline = async () => dispatchPendingOutbox(async dispatch => {
+          assert.equal(dispatch.queue, 'scheduled-deadlines');
+          await deadlineProcessor({ id: dispatch.jobId, data: dispatch.data, attemptsMade: 0, opts: { attempts: 1 } });
+        });
+        assert.deepEqual(await dispatchDeadline(), { claimed: 1, published: 1, failed: 0 });
+        assert.equal((await db.scheduledDeadline.findUniqueOrThrow({ where: { id: firstDeadline.id } })).state, 'COMPLETED');
+        const refusedOperation = await db.backgroundOperation.findUniqueOrThrow({ where: { id: firstDeadline.id } });
+        assert.equal(refusedOperation.state, 'COMPLETED');
+        assert.equal((refusedOperation.result as { outcome?: string }).outcome, 'RELEASE_TRANSITION_MISSING');
+        assert.deepEqual(await db.engagement.findUniqueOrThrow({ where: { id: workerEngagement }, select: { state: true, version: true } }),
+          { state: 'COMPLIANCE_COUNTDOWN', version: 5 });
+        assert.equal(await db.engagementTransition.count({ where: { engagementId: workerEngagement } }), 0, 'the worker cannot invent the human release approval it requires');
+        assert.equal(await db.auditEvent.count({ where: { engagementId: workerEngagement } }), 0);
+
+        const workerRelease = await recordHumanRelease(workerEngagement, partnerId);
+        const secondDeadline = await seedArchiveDeadline(workerEngagement, 'worker-with-release', new Date(Date.now() - 3_600_000));
+        assert.equal((await enqueueDueDeadlines({ now: workerNow, batchSize: 5 })).scanned, 1);
+        assert.deepEqual(await dispatchDeadline(), { claimed: 1, published: 1, failed: 0 });
+        assert.equal((await db.scheduledDeadline.findUniqueOrThrow({ where: { id: secondDeadline.id } })).state, 'COMPLETED');
+        assert.deepEqual(await db.engagement.findUniqueOrThrow({ where: { id: workerEngagement }, select: { state: true, version: true } }),
+          { state: 'ARCHIVED_READ_ONLY', version: 6 });
+        const workerTransitions = await db.engagementTransition.findMany({ where: { engagementId: workerEngagement }, orderBy: { createdAt: 'asc' } });
+        assert.deepEqual(workerTransitions.map(transition => transition.command).sort(), ['LOCK_ARCHIVE', 'RELEASE_FINAL_PACKAGE']);
+        const workerLock = workerTransitions.find(transition => transition.command === 'LOCK_ARCHIVE')!;
+        const workerEvidence = workerLock.evidence as Record<string, unknown>;
+        assert.equal(workerLock.actorId, partnerId, 'the automatic lock is attributed to the recorded human release actor, not to the forged payload');
+        assert.equal(workerEvidence['finalReleaseTransitionId'], workerRelease.id);
+        assert.notEqual(workerEvidence['finalReleaseTransitionId'], forgedWorkerPayload.finalReleaseTransitionId);
+        assert.equal(await db.engagementTransition.count({ where: { engagementId: workerEngagement, command: 'RELEASE_FINAL_PACKAGE' } }), 1,
+          'the worker recorded no human release: the only release is the one recorded by the fixture');
+        const workerAudit = await db.auditEvent.findMany({ where: { engagementId: workerEngagement, action: 'LIFECYCLE_LOCK_ARCHIVE_SCHEDULED' } });
+        assert.equal(workerAudit.length, 1);
+        assert.equal(workerAudit[0]!.actorId, partnerId);
+
+        // The same worker cannot leap a state gate: a deadline on an engagement that is not in
+        // COMPLIANCE_COUNTDOWN changes nothing, whatever its forged payload claims.
+        const wrongStateEngagement = await archiveEngagement('AC-54 worker state gate');
+        await db.engagement.update({ where: { id: wrongStateEngagement }, data: { state: 'DELIVERABLE_RELEASE' } });
+        const wrongStateDeadline = await seedArchiveDeadline(wrongStateEngagement, 'worker-wrong-state', new Date(Date.now() - 3_600_000),
+          { ...forgedWorkerPayload, engagementId: wrongStateEngagement });
+        const wrongStateOutcome = await db.$transaction(tx => enforceComplianceArchiveDeadline({ client: tx, deadline: wrongStateDeadline, now: workerNow }));
+        assert.deepEqual(wrongStateOutcome, { outcome: 'STATE_NOT_ELIGIBLE', state: 'DELIVERABLE_RELEASE', version: 5 });
+        assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: wrongStateEngagement } })).state, 'DELIVERABLE_RELEASE');
+        assert.equal(await db.engagementTransition.count({ where: { engagementId: wrongStateEngagement } }), 0);
+        console.log('AC-54 forged role/gate and worker approval proof exercised ' +
+          '71 assertions across the early-lock interface, lifecycle API and archive deadline worker.');
+      } finally {
+        await ac54App?.close();
+        await sourceDbPool.end().catch(() => undefined);
+      }
+    } finally {
+      await db.$disconnect();
+      await databasePool.end().catch(() => undefined);
+    }
   } finally { await container.stop(); }
 });

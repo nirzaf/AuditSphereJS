@@ -1,0 +1,7 @@
+# Claim: AC-54 forged role/gate and worker approval proof (2026-12-19)
+
+Base: c504957d. Writer: forgery-gap and lead. Files: `tests/commercial-onboarding.integration.ts` (existing `[AC-54]` suite, appended block, 71 assertions) and new test-only helper `apps/api/tests/ac54-http-fixture.ts`; no production/schema/contract change.
+
+The same protected operation — `LOCK_ARCHIVE` (`COMPLIANCE_COUNTDOWN → ARCHIVED_READ_ONLY`) — is exercised through the early-lock UI controller (real staff session + XSRF), the `/api/v1` lifecycle controller, and the real scheduled-deadline worker chain. Forged `role`/`capability`/`gate`/`actorId` keys are rejected (400), missing current authority is 403, an APPROVER without the Engagement Partner assignment is 409, a stale digest is 409, and only the authorized Partner or recorded actor can archive. The worker payload's forged actor/gate values are ignored: without a recorded `RELEASE_FINAL_PACKAGE` it returns `RELEASE_TRANSITION_MISSING`; with one it attributes `LOCK_ARCHIVE` to the recorded actor and emits once; a DELIVERABLE_RELEASE deadline is `STATE_NOT_ELIGIBLE` and changes nothing. No worker path records a human approval. The 13-module domain import-graph test remains green.
+
+Limits: HTTP/controller-level interface proof, not a Chromium Angular journey; `/api/v1` uses the development identity fixture; the release transition is seeded, not produced by the full opinion→signature→release chain; real Redis/BullMQ worker role not used. Candidate remains Partial if reviewers require a browser-level interface witness.
