@@ -25,6 +25,8 @@ const watchVarianceStateReload = (page: EngagementCompletion) => {
 
 const validPayload = {
       engagementId: id1,
+      serviceRouteAvailability: { serviceRoute: 'FinancialStatementAudit', requiredServiceRoute: 'FinancialStatementAudit', supported: true,
+        status: 'AVAILABLE', code: null, message: null },
       gates: [
         {
           name: 'Partner Review',
@@ -162,6 +164,15 @@ const validPayload = {
         dueAt: '2026-12-01T12:00:00Z',
         externalReadOnly: 'LOCKED',
         daysRemaining: 60,
+        overdue: false,
+        daysOverdue: 0,
+        deadlineId: id2,
+        deadlineState: 'COMPLETED',
+        deadlineFailedAt: null,
+        deadlineCompletedAt: '2026-10-08T10:00:00Z',
+        rearmable: false,
+        holdDeferred: false,
+        escalation: null,
         amendments: [],
       },
       freezeDays: 60,
@@ -224,7 +235,9 @@ describe('Audit Completion Contracts', () => {
 const scheduled = { ...validPayload, freeze: { ...validPayload.freeze, state: 'SCHEDULED', frozenAt: null, daysRemaining: 12 } };
 const readinessUrl = `/api/ui/engagements/${id1}/early-lock/readiness`;
 const lockUrl = `/api/ui/engagements/${id1}/early-lock`;
-const readyRecord = { freezeId: id2, revision: 3, state: 'SCHEDULED', dueAt: '2026-12-07T00:00:00Z', archiveReadinessDigest: hash64, blockers: [] };
+const readyRecord = { freezeId: id2, revision: 3, state: 'SCHEDULED', dueAt: '2026-12-07T00:00:00Z', archiveReadinessDigest: hash64, blockers: [],
+  overdue: false, daysOverdue: 0, deadlineId: id2, deadlineState: 'SCHEDULED', deadlineFailedAt: null, deadlineCompletedAt: null,
+  rearmable: false, holdDeferred: false, escalation: null };
 const programBasis = { engagementId: id1, program: { programCode: 'ISA', version: '2026.1', sourceHash: hash64 }, canManageFieldwork: true,
   procedures: [
     { sourceProcedureId: 'ISA-001', title: 'Obtain sufficient evidence', applicabilityStatus: 'APPLICABLE', status: 'REVIEWED' },
@@ -652,6 +665,71 @@ describe('Early compliance lock panel (STE 4.4.3)', () => {
     expect(frozenAt?.textContent).toBe('08 Oct 2026, 10:00 UTC');
     expect(host.textContent).not.toContain('Early compliance lock (STE 4.4.3)');
     expect(page.early.confirmed).toBe(false);
+  });
+
+  it('shows OVERDUE escalation and lets the Partner rearm a terminal FAILED deadline', async () => {
+    const http = setup();
+    const escalation = 'The 60-day compliance archive deadline is overdue and its automatic freeze FAILED. An authorized Engagement Partner must rearm the deadline.';
+    const overduePayload = { ...validPayload, freeze: { ...validPayload.freeze, state: 'OVERDUE', overdue: true, daysOverdue: 2,
+      deadlineState: 'FAILED', deadlineFailedAt: '2026-10-05T00:00:00Z', deadlineCompletedAt: null, rearmable: true, holdDeferred: false,
+      escalation, frozenAt: null, daysRemaining: 0 } };
+    const overdueReadiness = { ...readyRecord, state: 'OVERDUE', overdue: true, daysOverdue: 2, deadlineState: 'FAILED',
+      deadlineFailedAt: '2026-10-05T00:00:00Z', rearmable: true, escalation };
+    const f = load(http, overduePayload);
+    http.expectOne(readinessUrl).flush(overdueReadiness);
+    f.detectChanges();
+    const host = f.nativeElement as HTMLElement;
+    expect(host.querySelector('[data-freeze-overdue]')?.textContent).toContain('OVERDUE');
+    expect(host.querySelector('[data-freeze-overdue]')?.textContent).toContain('FAILED');
+    expect(host.textContent).toContain(escalation);
+    expect(host.querySelector('[data-deadline-rearm]')).not.toBeNull();
+    const textarea = host.querySelector<HTMLTextAreaElement>('textarea[name="rearmReason"]')!;
+    textarea.value = 'Partner reviewed the terminal failure and authorizes another freeze attempt.';
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    f.detectChanges();
+    const page = f.componentInstance;
+    const attempt = page.rearmDeadline();
+    const post = http.expectOne(`/api/ui/engagements/${id1}/early-lock/deadline/rearm`);
+    expect(post.request.method).toBe('POST');
+    expect(post.request.body).toEqual({ expectedRevision: '3',
+      rationale: 'Partner reviewed the terminal failure and authorizes another freeze attempt.',
+      requestKey: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/) });
+    post.flush({ deadlineId: id3, state: 'SCHEDULED', dueAt: '2026-10-07T00:00:00Z', previousDeadlineId: id2, previousState: 'FAILED', replayed: false });
+    await attempt;
+    f.detectChanges();
+    const completionRequests = http.match(`/api/ui/engagements/${id1}/completion`);
+    expect(completionRequests.length).toBe(1);
+    for (const request of completionRequests) request.flush({ ...overduePayload, freeze: { ...overduePayload.freeze,
+      deadlineId: id3, deadlineState: 'SCHEDULED', deadlineFailedAt: null, rearmable: false, escalation: null } });
+    f.detectChanges();
+    for (const request of http.match(readinessUrl)) request.flush({ ...overdueReadiness, rearmable: false, escalation: null,
+      deadlineState: 'SCHEDULED', deadlineFailedAt: null, deadlineId: id3 });
+    f.detectChanges();
+    expect(host.querySelector('[data-deadline-rearm]')).toBeNull();
+    expect(host.querySelector('[data-freeze-overdue]')?.textContent).toContain('OVERDUE');
+    expect(page.rearm.rationale).toBe('');
+    f.destroy();
+  });
+
+  it('reports an unsupported service route as unavailable without the financial-statement audit gates', () => {
+    const http = setup();
+    const message = 'Financial-statement audit completion gates are unavailable for service route AgreedUponProcedures: no approved completion profile exists for that route.';
+    const f = load(http, { ...validPayload,
+      serviceRouteAvailability: { serviceRoute: 'AgreedUponProcedures', requiredServiceRoute: 'FinancialStatementAudit', supported: false,
+        status: 'UNAVAILABLE', code: 'AUDIT_SERVICE_ROUTE_REQUIRED', message },
+      gates: [{ name: 'Financial-statement audit completion', status: 'UNAVAILABLE', tone: 'warning', authority: null, date: null }],
+      opinionTypes: [], partnerApproved: false, releaseCandidateId: null, release: null, canPrepareRelease: false,
+      clearance: null, opinion: null, deliverables: [], freeze: null,
+      reportSigning: { mode: 'VISUAL', required: false, ready: false, subject: null, notAfter: null, message: 'Report signing is unavailable: ' + message } });
+    const host = f.nativeElement as HTMLElement;
+    const unavailable = host.querySelector('[data-service-route-unavailable]');
+    expect(unavailable?.getAttribute('role')).toBe('alert');
+    expect(unavailable?.textContent).toContain('Completion is unavailable for this service route');
+    expect(unavailable?.textContent).toContain('AgreedUponProcedures');
+    expect(unavailable?.textContent).toContain(message);
+    expect(host.querySelector('#gates-heading')).toBeNull();
+    expect(host.querySelector('[aria-labelledby="gates-heading"]')).toBeNull();
+    f.destroy();
   });
 });
 

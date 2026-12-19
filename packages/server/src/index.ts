@@ -453,3 +453,4 @@ export {
   getArchiveCopyEvidence,
   getArchiveCopyVerificationPlan,
 } from './modules/reporting/records-archive-copies.js';
+export { closeNativePeriod } from './modules/fieldwork/native-operational-period-close.js';

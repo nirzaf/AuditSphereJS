@@ -650,7 +650,7 @@ export async function enforceComplianceArchiveDeadline(context: ScheduledDeadlin
     return { outcome: 'STATE_NOT_ELIGIBLE', state: engagement.state, version: engagement.version };
   }
   if (now.getTime() < deadline.dueAt.getTime()) {
-    return { outcome: 'NOT_YET_DUE', dueAt: deadline.dueAt.toISOString() };
+    return { outcome: 'NOT_YET_DUE', dueAt: deadline.dueAt.toISOString(), deferred: true };
   }
   const openHolds = await tx.engagementHold.count({
     where: {
@@ -661,7 +661,7 @@ export async function enforceComplianceArchiveDeadline(context: ScheduledDeadlin
     },
   });
   if (openHolds > 0) {
-    return { outcome: 'DEFERRED_ENGAGEMENT_HOLD', state: engagement.state, version: engagement.version };
+    return { outcome: 'DEFERRED_ENGAGEMENT_HOLD', state: engagement.state, version: engagement.version, deferred: true };
   }
   const release = await tx.engagementTransition.findFirst({
     where: {

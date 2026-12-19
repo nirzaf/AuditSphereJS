@@ -42,6 +42,18 @@ export type ScheduledDeadlineContext = {
 export type ScheduledDeadlineHandler = (context: ScheduledDeadlineContext) => Promise<Prisma.InputJsonValue | void>;
 export type ScheduledDeadlineHandlers = Readonly<Record<string, ScheduledDeadlineHandler>>;
 
+/**
+ * A handler may return `{ deferred: true }` to report a non-terminal deferral (for example an
+ * active legal hold). The claimed deadline is never marked COMPLETED: it becomes DEFERRED and a
+ * successor SCHEDULED deadline with the same event, payload and due width is queued for the next
+ * bounded scan. `retryAt` optionally moves the successor's due instant (the original dueAt is
+ * kept when omitted so an overdue deadline stays overdue).
+ */
+export type ScheduledDeadlineDeferral = { deferred: true; retryAt?: string };
+export function isScheduledDeadlineDeferral(value: unknown): value is ScheduledDeadlineDeferral {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) && (value as { deferred?: unknown }).deferred === true;
+}
+
 function jsonObject(value: Record<string, unknown>): Prisma.InputJsonValue {
   let encoded: string | undefined;
   try { encoded = JSON.stringify(value); } catch { throw new TypeError('Scheduled deadline payload must be JSON serializable'); }
@@ -238,9 +250,33 @@ export function createScheduledDeadlineProcessor(handlers: ScheduledDeadlineHand
         `;
         const current = await tx.scheduledDeadline.findUnique({ where: { id: job.deadlineId } });
         if (!current) throw new Error('Scheduled deadline disappeared before execution');
-        if (current.state === 'COMPLETED') return current;
+        if (current.state === 'COMPLETED' || current.state === 'CANCELLED') return current;
         if (current.state !== 'QUEUED') throw new Error('Scheduled deadline is not queued');
         const result = await handler({ client: tx, deadline: current, now: now() });
+        if (isScheduledDeadlineDeferral(result)) {
+          const deferredAt = now();
+          // Without a schema change the durable state vocabulary is SCHEDULED/QUEUED/COMPLETED/FAILED/CANCELLED.
+          // The deferred attempt is superseded (CANCELLED) so it is never mistaken for a committed freeze.
+          const deferred = await tx.scheduledDeadline.updateMany({
+            where: { id: job.deadlineId, state: 'QUEUED' },
+            data: { state: 'CANCELLED', queuedAt: null, cancelledAt: deferredAt, updatedAt: deferredAt },
+          });
+          if (deferred.count !== 1) throw new ConflictException('Scheduled deadline changed before deferral');
+          const retryAt = typeof result.retryAt === 'string' && Number.isFinite(Date.parse(result.retryAt))
+            ? new Date(result.retryAt) : current.dueAt;
+          const payload = current.payload && typeof current.payload === 'object' && !Array.isArray(current.payload)
+            ? current.payload as Record<string, unknown> : {};
+          await scheduleDeadline(tx, {
+            firmId: current.firmId, clientId: current.clientId, engagementId: current.engagementId,
+            idempotencyKey: `scheduled-deadline-defer:${current.id}`,
+            eventType: current.eventType,
+            classification: current.classification as DeadlineClassification,
+            dueAt: retryAt,
+            payload,
+          });
+          await completeBackgroundOperation(tx, job.operationId, result as unknown as Prisma.InputJsonValue);
+          return current;
+        }
         const completedAt = now();
         const changed = await tx.scheduledDeadline.updateMany({
           where: { id: job.deadlineId, state: 'QUEUED' },

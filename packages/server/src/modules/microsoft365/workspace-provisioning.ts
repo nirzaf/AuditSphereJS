@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
+import { hasCapability } from '../../platform/authorization.js';
 import { selectedSiteConfig, type SelectedSiteConfig } from '../../platform/selected-site-config.js';
 import { uuidv7 } from '../practice/firm-ledger.js';
 import { CLIENT_WORKSPACE, ENGAGEMENT_WORKSPACE } from './folder-templates.js';
@@ -275,6 +276,7 @@ export async function publishResult(tx: Prisma.TransactionClient, firmId: string
   let current = await plan(tx, firmId, engagementId);
   await lockPublication(tx, current.config.tenantId, current.config.driveId);
   current = await plan(tx, firmId, engagementId);
+  if (!await activationAuthorityCurrent(tx, firmId, engagementId, now)) throw new ProvisioningRefused('workspace-provisioning-authority-changed');
   if (remote.planDigest !== planDigest(current)) throw new ProvisioningRefused('workspace-provider-binding-changed');
   if (await folderOwnedByAnotherClient(tx, current, remote.clientFolderId)) throw new ProvisioningRefused('workspace-client-folder-already-owned');
   const actor: TenantActor = actorOverride ?? { userId: current.activation.actorId, firmId, generation: '0' };
@@ -409,6 +411,22 @@ async function ownClaim(tx: Prisma.TransactionClient, claimed: Claim): Promise<b
   return rows.length === 1;
 }
 
+/**
+ * The activation's authority must still be current when its queued provisioning operation publishes.
+ * Activation required both Partner capabilities on this exact engagement; after a role or identity
+ * revocation a resumed worker must not publish a new workspace or repository binding. Folders an
+ * earlier attempt already created in Microsoft stay for the administrator's reconciliation.
+ */
+async function activationAuthorityCurrent(client: Client, firmId: string, engagementId: string, at: Date): Promise<boolean> {
+  const activation = await client.engagementActivation.findFirst({
+    where: { firmId, engagementId }, select: { actorId: true, clientId: true },
+  });
+  if (!activation) return false;
+  const scope = { firmId, clientId: activation.clientId, engagementId };
+  return await hasCapability(client, activation.actorId, 'RISK_PARTNER_CLEAR', scope, at)
+    && await hasCapability(client, activation.actorId, 'LIFECYCLE_COMMAND', scope, at);
+}
+
 async function fail(claimed: Claim, code: string, now: Date) {
   await db.$transaction(async tx => {
     if (!await ownClaim(tx, claimed)) return;
@@ -431,6 +449,11 @@ export async function provisionPendingWorkspaces(env: NodeJS.ProcessEnv = proces
     const claimed = await claim(clock());
     if (!claimed) break;
     try {
+      if (!await activationAuthorityCurrent(db, claimed.firmId, claimed.engagementId, clock())) {
+        await fail(claimed, 'workspace-provisioning-authority-changed', clock());
+        pass.failed++;
+        continue;
+      }
       const remote = await provisionEngagementFolders(claimed.firmId, claimed.engagementId, siteConfig, dependencies);
       const published = await db.$transaction(async tx => {
         if (!await ownClaim(tx, claimed)) return false;

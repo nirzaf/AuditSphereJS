@@ -18,7 +18,7 @@ const sha = (value: string) => createHash('sha256').update(value, 'utf8').digest
 
 type Item = { id: string; name: string; parentId: string; folder: boolean; content?: Buffer };
 
-test('[AC-46] Microsoft 365 folders are provisioned once for each activated engagement and the PBC folder is tested', { timeout: 180_000 }, async () => {
+test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activated engagement and the PBC folder is tested', { timeout: 180_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_m365_provisioning').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let issuer: Server | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -28,6 +28,7 @@ test('[AC-46] Microsoft 365 folders are provisioned once for each activated enga
     // An in-memory SharePoint library behind the stand-in Microsoft Graph.
     const items = new Map<string, Item>([[rootFolderId, { id: rootFolderId, name: 'AuditSphere', parentId: '', folder: true }]]);
     const graph = { throttle: 0, failUploadUnder: null as string | null, requests: 0, wireRequests: 0, roles: ['Sites.Selected'], siteForbidden: false };
+    let leaseHold: { entered: () => void; release: Promise<void> } | null = null;
     const parentName = (id: string) => items.get(items.get(id)?.parentId ?? '')?.name;
     const childOf = (parentId: string, name: string) => [...items.values()].find(item => item.parentId === parentId && item.name === name);
     const view = (item: Item) => ({ id: item.id, name: item.name, size: item.content?.length ?? 0, parentReference: { driveId, id: item.parentId },
@@ -38,6 +39,11 @@ test('[AC-46] Microsoft 365 folders are provisioned once for each activated enga
       const json = (status: number, value: unknown) => response.writeHead(status, { 'content-type': 'application/json', 'request-id': randomUUID() }).end(JSON.stringify(value));
       let body = Buffer.alloc(0);
       for await (const chunk of request) body = Buffer.concat([body, chunk as Buffer]);
+      if (leaseHold && request.method === 'POST' && url.pathname === `/${tenantId}/oauth2/v2.0/token`) {
+        const hold = leaseHold; leaseHold = null;
+        hold.entered();
+        await hold.release;
+      }
       if (request.method === 'POST' && url.pathname === `/${tenantId}/oauth2/v2.0/token`) {
         const form = new URLSearchParams(body.toString('utf8'));
         if (form.get('client_id') !== runtimeClientId || form.get('client_secret') !== runtimeSecret || form.get('grant_type') !== 'client_credentials') return json(401, {});
@@ -100,7 +106,7 @@ test('[AC-46] Microsoft 365 folders are provisioned once for each activated enga
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
     const { db, provisionPendingWorkspaces, folderName, steClientName, steEngagementName, PROVISION_WORKSPACE, workspaceAdministration, reviewWorkspaceTarget,
-      provisionWorkspaceTarget, SelectedResourcesUiController, StaffSessionGuard, createStaffSession, staffXsrfToken } = await import('@auditsphere/server');
+      provisionWorkspaceTarget, SelectedResourcesUiController, StaffSessionGuard, createStaffSession, staffXsrfToken, operationStatus } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
     // Folder names follow the source rules exactly.
@@ -125,6 +131,9 @@ test('[AC-46] Microsoft 365 folders are provisioned once for each activated enga
       { id: partnerId, email: `partner-${partnerId}@example.test`, role: 'APPROVER' },
       { id: adminId, email: `admin-${adminId}@example.test`, role: 'ADMIN' },
     ] });
+    // Activation authority is rechecked by the automatic provisioning worker before it publishes.
+    await db.roleGrant.createMany({ data: ['RISK_PARTNER_CLEAR', 'LIFECYCLE_COMMAND'].map(capability => ({
+      userId: partnerId, capability, firmId, grantedBy: adminId, grantedAt: now, reason: 'Partner activation authority fixture' })) });
     const seedClient = async (name: string, decision = 'Accepted') => {
       const clientId = randomUUID(), decisionId = randomUUID();
       await db.client.create({ data: { id: clientId, firmId, name, legalName: name } });
@@ -134,14 +143,15 @@ test('[AC-46] Microsoft 365 folders are provisioned once for each activated enga
         logicalKey: `client-workspace/${firmId}/${clientId}`, createdAt: now } });
       return { clientId, decisionId };
     };
-    const seedEngagement = async (owner: { clientId: string; decisionId: string }, serviceRoute: string, createdAt: Date, activate = true) => {
+    const seedEngagement = async (owner: { clientId: string; decisionId: string }, serviceRoute: string, createdAt: Date, activate = true, actorId = partnerId) => {
       const engagementId = randomUUID();
       await db.engagement.create({ data: { id: engagementId, firmId, clientId: owner.clientId, name: `${serviceRoute} 2026`, serviceRoute,
         periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31'), createdAt, state: 'PORTAL_ACTIVE_PLANNING' } });
       if (!activate) return engagementId;
-      await db.engagementActivation.create({ data: { id: randomUUID(), firmId, clientId: owner.clientId, engagementId, actorId: partnerId, actorGeneration: '0',
+      await db.engagementActivation.create({ data: { id: randomUUID(), firmId, clientId: owner.clientId, engagementId, actorId, actorGeneration: '0',
         requestId: randomUUID(), requestHash: sha(engagementId), reviewBasis: sha(`basis-${engagementId}`), acceptanceDecisionId: owner.decisionId,
         acceptancePath: 'NEW_CLIENT', clientGeneration: 1n, engagementGeneration: 1, resultGeneration: 2, activatedAt: createdAt, evidence: {} } });
+      await db.membership.create({ data: { userId: actorId, firmId, clientId: owner.clientId, engagementId, role: 'APPROVER' } });
       return engagementId;
     };
     const acme = await seedClient('Acme Trading W.L.L.');
@@ -422,6 +432,102 @@ test('[AC-46] Microsoft 365 folders are provisioned once for each activated enga
     } finally {
       await api.close();
     }
+
+    // AC-44: revoking the activation actor's grants after queueing stops the real worker before any Microsoft call.
+    const { discoverPendingWorkspaces } = await import('../../../packages/server/src/modules/microsoft365/workspace-provisioning.js');
+    const revokedPartnerId = randomUUID();
+    await db.user.create({ data: { id: revokedPartnerId, email: `revoked-partner-${revokedPartnerId}@example.test`, role: 'APPROVER' } });
+    const revokedClient = await seedClient('Revoked Authority Client');
+    const revokedEngagement = await seedEngagement(revokedClient, 'Statutory audit', t1, true, revokedPartnerId);
+    const revokedGrants = await Promise.all(['RISK_PARTNER_CLEAR', 'LIFECYCLE_COMMAND'].map(capability =>
+      db.roleGrant.create({ data: { userId: revokedPartnerId, capability, firmId, clientId: revokedClient.clientId, engagementId: revokedEngagement,
+        grantedBy: adminId, grantedAt: now, reason: 'Revocation fixture' } })));
+    assert.equal(await discoverPendingWorkspaces(clock), 1);
+    await db.roleGrant.updateMany({ where: { id: { in: revokedGrants.map(grant => grant.id) } }, data: { revokedAt: clock, revokedBy: adminId } });
+    const revokedWire = graph.wireRequests;
+    assert.deepEqual(await provisionPendingWorkspaces(env, {}, () => clock), { queued: 0, completed: 0, failed: 1, retried: 0 });
+    assert.equal(graph.wireRequests, revokedWire, 'a revoked activation authority makes no Microsoft call');
+    const revokedOperation = await db.backgroundOperation.findFirstOrThrow({ where: { firmId, engagementId: revokedEngagement, type: PROVISION_WORKSPACE } });
+    assert.deepEqual([revokedOperation.state, revokedOperation.errorCode, revokedOperation.result], ['FAILED', 'workspace-provisioning-authority-changed', null]);
+    assert.equal(operationStatus(revokedOperation), 'AUTHORIZATION_BLOCKED', 'the operator view shows the revoked-authority failure as an authorization block');
+    assert.equal(childOf(rootFolderId, 'Revoked Authority Client'), undefined);
+    assert.equal(await db.m365RepositoryBinding.count({ where: { firmId, engagementId: revokedEngagement } }), 0);
+    const revokedWorkspace = await db.clientWorkspace.findFirstOrThrow({ where: { firmId, clientId: revokedClient.clientId } });
+    assert.deepEqual([revokedWorkspace.state, revokedWorkspace.lastErrorCode, revokedWorkspace.remoteItemId], ['WAITING_FOR_INTEGRATION', 'workspace-provisioning-authority-changed', null]);
+
+    // A disabled identity is refused by the same recheck after its operation was queued.
+    const disabledClient = await seedClient('Disabled Identity Client');
+    const disabledEngagement = await seedEngagement(disabledClient, 'Statutory audit', t1, true, revokedPartnerId);
+    await db.roleGrant.createMany({ data: ['RISK_PARTNER_CLEAR', 'LIFECYCLE_COMMAND'].map(capability => ({
+      userId: revokedPartnerId, capability, firmId, clientId: disabledClient.clientId, engagementId: disabledEngagement,
+      grantedBy: adminId, grantedAt: now, reason: 'Disabled identity fixture' })) });
+    assert.equal(await discoverPendingWorkspaces(clock), 1);
+    await db.user.update({ where: { id: revokedPartnerId }, data: { active: false } });
+    assert.deepEqual(await provisionPendingWorkspaces(env, {}, () => clock), { queued: 0, completed: 0, failed: 1, retried: 0 });
+    const disabledOperation = await db.backgroundOperation.findFirstOrThrow({ where: { firmId, engagementId: disabledEngagement, type: PROVISION_WORKSPACE } });
+    assert.deepEqual([disabledOperation.state, disabledOperation.errorCode], ['FAILED', 'workspace-provisioning-authority-changed']);
+    assert.equal(childOf(rootFolderId, 'Disabled Identity Client'), undefined);
+
+    // AC-44: authority revoked while the provider work is in flight blocks publication; the Microsoft
+    // folders already created stay for the administrator's reconciliation.
+    const midPartnerId = randomUUID();
+    await db.user.create({ data: { id: midPartnerId, email: `mid-partner-${midPartnerId}@example.test`, role: 'APPROVER' } });
+    const midClient = await seedClient('Mid-flight Revocation Client');
+    const midEngagement = await seedEngagement(midClient, 'Statutory audit', t1, true, midPartnerId);
+    const midGrants = await Promise.all(['RISK_PARTNER_CLEAR', 'LIFECYCLE_COMMAND'].map(capability =>
+      db.roleGrant.create({ data: { userId: midPartnerId, capability, firmId, clientId: midClient.clientId, engagementId: midEngagement,
+        grantedBy: adminId, grantedAt: now, reason: 'Revocation during work fixture' } })));
+    let midEnteredResolve!: () => void;
+    const midEntered = new Promise<void>(resolve => { midEnteredResolve = resolve; });
+    let midReleaseResolve!: () => void;
+    const midRelease = new Promise<void>(resolve => { midReleaseResolve = resolve; });
+    leaseHold = { entered: midEnteredResolve, release: midRelease };
+    const midWorker = provisionPendingWorkspaces(env, {}, () => clock);
+    await midEntered;
+    await db.roleGrant.updateMany({ where: { id: { in: midGrants.map(grant => grant.id) } }, data: { revokedAt: clock, revokedBy: adminId } });
+    midReleaseResolve();
+    assert.deepEqual(await midWorker, { queued: 1, completed: 0, failed: 1, retried: 0 });
+    const midOperation = await db.backgroundOperation.findFirstOrThrow({ where: { firmId, engagementId: midEngagement, type: PROVISION_WORKSPACE } });
+    assert.deepEqual([midOperation.state, midOperation.errorCode, midOperation.result], ['FAILED', 'workspace-provisioning-authority-changed', null]);
+    const midFolder = childOf(rootFolderId, 'Mid-flight Revocation Client');
+    assert.ok(midFolder?.folder, 'the remote folder created before revocation is retained for reconciliation');
+    assert.ok(childOf(midFolder!.id, '2026')?.folder, 'the engagement tree created before revocation is retained for reconciliation');
+    const midWorkspace = await db.clientWorkspace.findFirstOrThrow({ where: { firmId, clientId: midClient.clientId } });
+    assert.deepEqual([midWorkspace.state, midWorkspace.lastErrorCode, midWorkspace.remoteItemId], ['WAITING_FOR_INTEGRATION', 'workspace-provisioning-authority-changed', null]);
+    assert.equal(await db.m365RepositoryBinding.count({ where: { firmId, engagementId: midEngagement } }), 0, 'no repository binding is published after revocation');
+
+    // AC-44: an old worker whose lease expired resumes after a successor published; its late result cannot overwrite the successor.
+    const leaseClient = await seedClient('Lease Race Client');
+    const leaseEngagement = await seedEngagement(leaseClient, 'Statutory audit', t1);
+    let enteredResolve!: () => void;
+    const leaseEntered = new Promise<void>(resolve => { enteredResolve = resolve; });
+    let releaseResolve!: () => void;
+    const leaseRelease = new Promise<void>(resolve => { releaseResolve = resolve; });
+    leaseHold = { entered: enteredResolve, release: leaseRelease };
+    const oldWorker = provisionPendingWorkspaces(env, {}, () => clock);
+    await leaseEntered;
+    const claimedLease = await db.backgroundOperation.findFirstOrThrow({ where: { firmId, engagementId: leaseEngagement, type: PROVISION_WORKSPACE } });
+    assert.deepEqual([claimedLease.state, claimedLease.attemptCount], ['QUEUED', 1], 'the first worker holds the claim');
+    clock = new Date(clock.getTime() + 6 * 60 * 1000);
+    assert.deepEqual(await provisionPendingWorkspaces(env, {}, () => clock), { queued: 0, completed: 1, failed: 0, retried: 0 });
+    const afterSuccessor = await db.backgroundOperation.findUniqueOrThrow({ where: { id: claimedLease.id } });
+    assert.deepEqual([afterSuccessor.state, afterSuccessor.attemptCount], ['COMPLETED', 2]);
+    const leaseWorkspace = await db.clientWorkspace.findFirstOrThrow({ where: { firmId, clientId: leaseClient.clientId } });
+    assert.equal(leaseWorkspace.state, 'READY');
+    const leaseFolder = childOf(rootFolderId, 'Lease Race Client');
+    assert.equal(leaseWorkspace.remoteItemId, leaseFolder?.id);
+    const leaseBinding = await db.m365RepositoryBinding.findFirstOrThrow({ where: { firmId, engagementId: leaseEngagement } });
+    assert.equal(leaseBinding.healthStatus, 'VERIFIED');
+    assert.equal(await db.m365AdministrationEvent.count({ where: { firmId, operation: 'CLIENT_WORKSPACE_PROVISIONED', targetObjectId: leaseWorkspace.id } }), 1);
+    releaseResolve();
+    assert.deepEqual(await oldWorker, { queued: 1, completed: 0, failed: 0, retried: 0 }, 'the expired worker cannot publish or complete again');
+    const afterLease = await db.backgroundOperation.findUniqueOrThrow({ where: { id: claimedLease.id } });
+    assert.deepEqual([afterLease.state, afterLease.attemptCount], ['COMPLETED', 2]);
+    assert.equal(await db.m365AdministrationEvent.count({ where: { firmId, operation: 'CLIENT_WORKSPACE_PROVISIONED', targetObjectId: leaseWorkspace.id } }), 1);
+    assert.equal(await db.m365RepositoryBinding.count({ where: { firmId, engagementId: leaseEngagement } }), 1);
+    assert.equal(childOf(rootFolderId, 'Lease Race Client')?.id, leaseFolder?.id);
+    assert.equal([...items.values()].filter(item => !item.folder).length, 0, 'the resumed worker cleans its probe file and leaves no duplicate tree');
+    assert.equal((await db.m365RepositoryBinding.findUniqueOrThrow({ where: { id: leaseBinding.id } })).rootFolderId, leaseBinding.rootFolderId, 'the successor binding is unchanged by the resumed attempt');
   } finally {
     await disconnect?.();
     await new Promise<void>(done => issuer ? issuer.close(() => done()) : done());

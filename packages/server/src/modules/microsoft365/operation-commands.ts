@@ -69,7 +69,7 @@ const operationSelect = {
   errorCode: true, unknownCode: true, updatedAt: true, completedAt: true, failedAt: true, cancelledAt: true, operatorRevision: true,
   rearmedAt: true, cancellationDisposition: true,
 } as const;
-const authorization = ['AUTHORIZATION_DENIED', 'AUTHORIZATION_REVOKED', 'SCOPE_DENIED'];
+const authorization = ['AUTHORIZATION_DENIED', 'AUTHORIZATION_REVOKED', 'SCOPE_DENIED', 'workspace-provisioning-authority-changed'];
 const provider = ['PROVIDER_BLOCKED', 'PROVIDER_UNAVAILABLE'];
 
 /** The source's operator status vocabulary over the JS operation states. */

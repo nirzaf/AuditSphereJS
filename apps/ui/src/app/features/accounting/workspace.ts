@@ -442,12 +442,12 @@ function isProfileSaveAcknowledgement(value: unknown, profile: Profile | null): 
           </dl>
           @if (b.reviewBlocker) { <p>{{ b.reviewBlocker }}</p> }
           @if (b.canReview && w.canReviewOpening) {
-            @if (b.status === 'APPROVED') {
+            @if (b.approvedBy !== null) {
               <p>Review the retained amounts and source evidence against the corrected prior close. A new review preserves the original approval; it does not change opening amounts.</p>
               <label>Opening revalidation reason<textarea [(ngModel)]="openingReason" (ngModelChange)="openingReviewed = ''" maxlength="2000"></textarea></label>
             }
             <label><input type="checkbox" [checked]="openingReviewed === b.id" (change)="openingReviewed = $any($event.target).checked ? b.id : ''" /> I reviewed this opening bridge and exact source evidence.</label>
-            <button matButton [disabled]="openingReviewed !== b.id || (b.status === 'APPROVED' && !openingReason.trim()) || saving() || writeBlocked()" (click)="approveOpening(b)">{{ b.status === 'APPROVED' ? 'Revalidate opening bridge' : 'Approve opening bridge' }}</button>
+            <button matButton [disabled]="openingReviewed !== b.id || (b.approvedBy !== null && !openingReason.trim()) || saving() || writeBlocked()" (click)="approveOpening(b)">{{ b.approvedBy !== null ? 'Revalidate opening bridge' : 'Approve opening bridge' }}</button>
           }
         </section> }
         <h3>Period amendment history</h3>
@@ -798,10 +798,10 @@ export class AccountingWorkspace {
   approveOpening(bridge: Opening): void {
     const w = this.workspace();
     if (!w?.canReviewOpening || !bridge.canReview || !w.openingBridges.some(b => b === bridge) || this.openingReviewed !== bridge.id ||
-      bridge.status === 'APPROVED' && !this.openingReason.trim() || this.saving() || this.writeBlocked()) return;
+      bridge.approvedBy !== null && !this.openingReason.trim() || this.saving() || this.writeBlocked()) return;
     const generation = this.session.invalidation(); this.saving.set(true);
     this.write = this.http.post('/api/ui/accounting/clients/' + w.clientId + '/opening-bridges/' + bridge.id + '/approve',
-      { sourceHash: bridge.sourceHash, reviewed: true, priorRevision: bridge.priorRevision, reason: bridge.status === 'APPROVED' ? this.openingReason.trim() : null }).pipe(timeout(15000)).subscribe({
+      { sourceHash: bridge.sourceHash, reviewed: true, priorRevision: bridge.priorRevision, reason: bridge.approvedBy !== null ? this.openingReason.trim() : null }).pipe(timeout(15000)).subscribe({
       next: () => { if (generation !== this.session.invalidation()) return; this.saving.set(false); this.select(w.clientId); },
       error: () => { if (generation !== this.session.invalidation()) return; this.saving.set(false); this.openingReviewed = ''; this.openingReason = ''; this.uncertain.set(true); this.error.set('Opening approval not confirmed. Refresh persisted evidence before another decision.'); },
     });

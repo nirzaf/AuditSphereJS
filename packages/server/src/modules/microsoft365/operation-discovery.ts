@@ -32,7 +32,7 @@ const select = { id: true, type: true, state: true, startedAt: true, updatedAt: 
   rearmedAt: true, cancellationDisposition: true } as const;
 type Row = Prisma.BackgroundOperationGetPayload<{ select: typeof select }>;
 const orderBy = [{ startedAt: 'desc' }, { id: 'desc' }] satisfies Prisma.BackgroundOperationOrderByWithRelationInput[];
-const authorization = ['AUTHORIZATION_DENIED', 'AUTHORIZATION_REVOKED', 'SCOPE_DENIED'];
+const authorization = ['AUTHORIZATION_DENIED', 'AUTHORIZATION_REVOKED', 'SCOPE_DENIED', 'workspace-provisioning-authority-changed'];
 const provider = ['PROVIDER_BLOCKED', 'PROVIDER_UNAVAILABLE'];
 const errors = [...authorization, ...provider];
 function unresolved(state: typeof statuses[number] | null): Prisma.BackgroundOperationWhereInput {

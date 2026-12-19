@@ -476,4 +476,43 @@ describe('Accounting workspace mode and period navigation', () => {
     expect(workspace.bookReviewed).toBe(false);
     expect(workspace.uncertain()).toBe(false);
   });
+
+  it('requires and sends a revalidation reason for a stale RECONCILED bridge with prior approval', async () => {
+    const fixture = await open();
+    const nextId = guid(42);
+    const bridge = { id: guid(43), periodId: nextId, priorPeriodId: guid(41), sourcePackageId: null,
+      sourceHash: 'a'.repeat(64), priorClosing: '250.000000', currentOpening: '250.000000', residual: '0',
+      status: 'RECONCILED', evidence: 'Reconciled FY2026 opening', approvedBy: userId, approvedAt: '2026-10-01T00:00:00Z',
+      priorRevision: '2', current: false, canReview: true, reviewBlocker: 'The prior closing revision changed.',
+      currentReviewId: null, currentReviewerId: null, currentReviewedAt: null };
+    const response = { ...clientWorkspace(clientA, 'Client A', guid(40), [period(nextId, '2026')]),
+      openingBridges: [bridge], canReviewOpening: true };
+    await select(fixture, clientA, response);
+    const w = fixture.componentInstance;
+    const selected = w.workspace()!.openingBridges[0];
+    const button = [...fixture.nativeElement.querySelectorAll('button')].find((b: unknown) =>
+      (b as HTMLElement).textContent?.includes('Revalidate opening bridge')) as HTMLButtonElement;
+    expect(button).toBeDefined();
+    expect(button.disabled).toBe(true);
+    expect(fixture.nativeElement.textContent).toContain('Opening revalidation reason');
+    w.openingReviewed = bridge.id;
+    w.approveOpening(selected);
+    http.expectNone(request => request.method === 'POST');
+    w.openingReason = 'Confirmed opening matches restated prior close';
+    w.approveOpening(selected);
+    const write = http.expectOne('/api/ui/accounting/clients/' + clientA + '/opening-bridges/' + bridge.id + '/approve');
+    expect(write.request.body).toEqual({
+      sourceHash: bridge.sourceHash, reviewed: true, priorRevision: '2',
+      reason: 'Confirmed opening matches restated prior close',
+    });
+    write.flush(null, { status: 204, statusText: 'No Content' });
+    await settle(fixture);
+    http.expectOne('/api/ui/accounting/clients/' + clientA).flush({ ...response,
+      openingBridges: [{ ...bridge, current: true, canReview: false, reviewBlocker: null,
+        currentReviewId: guid(44), currentReviewerId: userId, currentReviewedAt: '2026-12-19T12:00:00Z' }] });
+    await settle(fixture);
+    http.expectOne('/api/ui/accounting/clients/' + clientA + '/dimensions').flush([]);
+    await settle(fixture);
+    expect(fixture.nativeElement.textContent).toContain('Retained current review');
+  });
 });

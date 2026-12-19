@@ -18,6 +18,8 @@ const deliverable = obj({ id: guid, kind: text, title: text, version: nat, signe
 export const decodeSignatureCheck = obj({ signatureKind: oneOf('VISUAL', 'CERTIFICATE'), state: oneOf('NOT_CERTIFICATE_SIGNED', 'VALID', 'ALTERED', 'UNREADABLE'),
   subject: nullable(text), thumbprintSha256: nullable(text), message: text });
 export const decodeCompletion = obj({ engagementId: guid,
+  serviceRouteAvailability: obj({ serviceRoute: nullable(text), requiredServiceRoute: text, supported: bool,
+    status: oneOf('AVAILABLE', 'UNAVAILABLE'), code: nullable(text), message: nullable(text) }),
   gates: arr(obj({ name: text, status: text, tone: text, authority: nullable(text), date: nullable(instant) }), 50),
   representations: arr(obj({ id: guid, code: text, title: text, narrative: text, obtained: bool, obtainedAt: nullable(instant), signatoryName: nullable(text) }), 500),
   packageId: nullable(guid), packageStatus: text, packageEvidence: nullable(obj({ current: bool, message: text })),
@@ -42,6 +44,8 @@ export const decodeCompletion = obj({ engagementId: guid,
   bundles: nullable(obj({ blockers: arr(text, 100), bundles: arr(obj({ id: guid, sha256: text, assembledAt: instant }), 100) })),
   opinionTypes: arr(text, 10),
   freeze: nullable(obj({ state: text, reportSignedAt: instant, dueAt: instant, frozenAt: nullable(instant), externalReadOnly: text, daysRemaining: int,
+    overdue: bool, daysOverdue: nat, deadlineId: nullable(guid), deadlineState: nullable(text), deadlineFailedAt: nullable(instant),
+    deadlineCompletedAt: nullable(instant), rearmable: bool, holdDeferred: bool, escalation: nullable(text),
     amendments: arr(obj({ id: guid, reason: text, openedAt: nullable(instant), closedAt: nullable(instant) }), 500) })),
   freezeDays: nat, trail: nullable(arr(obj({ at: instant, kind: text, actor: text, description: text, entityId: guid }), 20000)), trailCoverageNote: text,
   locks: arr(obj({ id: guid, documentKey: text, lockedBy: text, lockedAt: instant }), 500),
@@ -49,7 +53,9 @@ export const decodeCompletion = obj({ engagementId: guid,
   workprogramApproval: nullable(obj({ hasApproval: bool, isCurrent: bool, approvedAt: nullable(instant), canApprove: bool })),
   reportSigning: obj({ mode: oneOf('VISUAL', 'CERTIFICATE'), required: bool, ready: bool, subject: nullable(text), notAfter: nullable(instant), message: text }) });
 /** Archive readiness reviewed before an early compliance lock (STE 4.4.3). */
-const archiveReadiness = obj({ freezeId: guid, revision: nat, state: text, dueAt: instant, archiveReadinessDigest: nullable(text), blockers: arr(text, 50) });
+const archiveReadiness = obj({ freezeId: guid, revision: nat, state: text, dueAt: instant, archiveReadinessDigest: nullable(text), blockers: arr(text, 50),
+  overdue: bool, daysOverdue: nat, deadlineId: nullable(guid), deadlineState: nullable(text), deadlineFailedAt: nullable(instant), deadlineCompletedAt: nullable(instant),
+  rearmable: bool, holdDeferred: bool, escalation: nullable(text) });
 const fieldworkBasis = obj({ engagementId: guid, program: nullable(obj({ programCode: text, version: text, sourceHash: text })),
   procedures: arr(obj({ sourceProcedureId: text, title: text, applicabilityStatus: text, status: text }), 5000), canManageFieldwork: bool });
 const varianceRecord = obj({ id: guid, clientId: guid, engagementId: guid, procedureId: nullable(guid), accountArea: text, periodReference: text,
@@ -127,14 +133,22 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
     <audit-state [loading]="ws.loading()" [error]="ws.error()" label="completion state" />
     @if (ws.data(); as w) {
       <p role="status">{{ w.gates.length }} gate rows · {{ obtained(w) }} / {{ w.representations.length }} representations obtained · release candidate {{ w.releaseCandidateId ? 'recorded' : 'not recorded' }}</p>
-      <section class="panel" aria-labelledby="gates-heading">
-        <h2 id="gates-heading">Completion gates</h2>
-        <p>Gates reflect recorded evidence; applicability and issuance are determined by the authoritative commands. A paid invoice cannot clear any professional gate.</p>
-        <div class="table-scroll" role="region" tabindex="0" aria-label="Scrollable completion gates"><table>
-          <thead><tr><th scope="col">Gate</th><th scope="col">Status</th><th scope="col">Authority</th><th scope="col">Date</th></tr></thead>
-          <tbody>@for (g of w.gates; track g.name) { <tr><td>{{ g.name }}</td><td><audit-status [value]="g.status" /></td><td>{{ g.authority ?? '—' }}</td><td>@if (g.date) { <time [attr.datetime]="g.date" [attr.title]="g.date">{{ g.date | utcTime }}</time> } @else { — }</td></tr> }</tbody>
-        </table></div>
-      </section>
+      @if (!w.serviceRouteAvailability.supported) {
+        <section class="panel" role="alert" data-service-route-unavailable>
+          <h2>Completion is unavailable for this service route</h2>
+          <p>{{ w.serviceRouteAvailability.message }}</p>
+          <p>Financial-statement audit completion gates, audit opinions, report signatures and release are not available for {{ w.serviceRouteAvailability.serviceRoute ?? 'this service route' }}.</p>
+        </section>
+      } @else {
+        <section class="panel" aria-labelledby="gates-heading">
+          <h2 id="gates-heading">Completion gates</h2>
+          <p>Gates reflect recorded evidence; applicability and issuance are determined by the authoritative commands. A paid invoice cannot clear any professional gate.</p>
+          <div class="table-scroll" role="region" tabindex="0" aria-label="Scrollable completion gates"><table>
+            <thead><tr><th scope="col">Gate</th><th scope="col">Status</th><th scope="col">Authority</th><th scope="col">Date</th></tr></thead>
+            <tbody>@for (g of w.gates; track g.name) { <tr><td>{{ g.name }}</td><td><audit-status [value]="g.status" /></td><td>{{ g.authority ?? '—' }}</td><td>@if (g.date) { <time [attr.datetime]="g.date" [attr.title]="g.date">{{ g.date | utcTime }}</time> } @else { — }</td></tr> }</tbody>
+          </table></div>
+        </section>
+      }
     }
     @if (id(); as engagementId) { <audit-going-concern [engagementId]="engagementId" (refreshed)="ws.reload()" /><audit-subsequent-events [engagementId]="engagementId" (refreshed)="ws.reload()" /><audit-opening-balances [engagementId]="engagementId" (refreshed)="ws.reload()" /> }
     }
@@ -460,6 +474,28 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
             Scheduled freeze <time [attr.datetime]="fz.dueAt">{{ fz.dueAt | utcTime }}</time>{{ fz.state === 'SCHEDULED' ? ' (' + fz.daysRemaining + ' day(s) remaining)' : '' }}.
             @if (fz.frozenAt) { Local freeze recorded at <time [attr.datetime]="fz.frozenAt">{{ fz.frozenAt | utcTime }}</time>. }</p>
           <p><small>SharePoint read-only: <strong>{{ fz.externalReadOnly }}</strong>. {{ fz.externalReadOnly === 'BLOCKED_EXTERNAL' ? 'AuditSphere refuses changes to the frozen file; the SharePoint folder is not confirmed read-only until an authorized tenant change is observed.' : '' }}</small></p>
+          @if (fz.overdue) {
+            <div role="alert" data-freeze-overdue>
+              <p><strong>The 60-day compliance archive freeze is OVERDUE.</strong>
+                @if (fz.holdDeferred) { An active engagement hold defers the automatic freeze. }
+                @if (fz.deadlineState) { Deadline state: <strong>{{ fz.deadlineState }}</strong>. }
+                @if (fz.daysOverdue) { {{ fz.daysOverdue }} day(s) overdue. }</p>
+              @if (fz.escalation) { <p>{{ fz.escalation }}</p> }
+            </div>
+          } @else if (fz.escalation) {
+            <p role="status" data-freeze-escalation>{{ fz.escalation }}</p>
+          }
+          @if (fz.rearmable) {
+            <div data-deadline-rearm>
+              <p role="alert">The automatic freeze FAILED and the deadline remains overdue. An authorized Engagement Partner may rearm it for another attempt.</p>
+              @if (readiness.data(); as r) {
+                <label>Reason for rearming the compliance archive deadline <textarea name="rearmReason" [(ngModel)]="rearm.rationale" maxlength="2000" rows="2"></textarea></label>
+                <button matButton="filled" (click)="rearmDeadline()" [disabled]="cmd.busy() || !rearm.rationale.trim()">Rearm archive freeze deadline</button>
+              } @else if (readiness.error()) {
+                <p role="alert">{{ readiness.error() }}</p>
+              } @else { <p>Loading archive readiness…</p> }
+            </div>
+          }
           @if (fz.state === 'FROZEN') {
             <p><small>The original archive is terminal and remains read-only. Supplementary record requests and approvals are retained separately; they do not authorize edits to archived content.</small></p>
             <label>Reason for supplementary record <input name="amend" [(ngModel)]="f.amendment" maxlength="2000" /></label>
@@ -520,10 +556,10 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
         <audit-eqr-decision [engagementId]="w.engagementId" [caseStatus]="w.eqrStatus" (decisionRecorded)="refreshCompletion($event)" />
       }
       @if (w.freeze; as fz) {
-        @if (fz.state === 'SCHEDULED' && readiness.error() !== partnerOnlyMessage) {
+        @if ((fz.state === 'SCHEDULED' || fz.state === 'OVERDUE') && readiness.error() !== partnerOnlyMessage) {
           <section class="panel" aria-labelledby="early-lock-heading">
             <h2 id="early-lock-heading">Early compliance lock (STE 4.4.3)</h2>
-            <p>Scheduled freeze <time [attr.datetime]="fz.dueAt">{{ fz.dueAt | utcTime }}</time>, with {{ fz.daysRemaining }} day(s) remaining. A Partner may lock it earlier once the final release and archive readiness are reviewed.</p>
+            <p>@if (fz.state === 'OVERDUE') { <strong>Deadline overdue:</strong> <time [attr.datetime]="fz.dueAt">{{ fz.dueAt | utcTime }}</time> has elapsed without a committed local freeze. } @else { Scheduled freeze <time [attr.datetime]="fz.dueAt">{{ fz.dueAt | utcTime }}</time>, with {{ fz.daysRemaining }} day(s) remaining. } A Partner may lock it earlier once the final release and archive readiness are reviewed.</p>
             <p>Provider protection status: <strong>{{ fz.externalReadOnly }}</strong>. The AuditSphere lock does not by itself make the provider copy read-only.</p>
             @if (readiness.data(); as r) {
               <p>Archive readiness at countdown revision {{ r.revision }}: <audit-status [value]="r.state" /></p>
@@ -576,9 +612,13 @@ export class EngagementCompletion {
   readonly kinds = ['UPLOAD', 'EDIT', 'COMMENT', 'SIGN_OFF', 'FREEZE', 'DENIED'];
   /** Shown for a 403/404 readiness response: the early-lock control is then hidden for this user. */
   readonly partnerOnlyMessage = 'Only the Engagement Partner in scope can review archive readiness for an early lock.';
-  readonly readiness = this.api.resource(() => (this.id() && this.ws.data()?.freeze?.state === 'SCHEDULED'
-    ? `/api/ui/engagements/${this.id()}/early-lock/readiness` : null), archiveReadiness, this.partnerOnlyMessage);
+  readonly readiness = this.api.resource(() => {
+    const freezeState = this.ws.data()?.freeze?.state;
+    return this.id() && (freezeState === 'SCHEDULED' || freezeState === 'OVERDUE')
+      ? `/api/ui/engagements/${this.id()}/early-lock/readiness` : null;
+  }, archiveReadiness, this.partnerOnlyMessage);
   early = { confirmed: false, rationale: '' };
+  rearm = { rationale: '' };
   readonly reports = REPORTS;
   f = { recommendations: '', risks: '', notes: '', opinion: '', focus: '', basis: '', resolution: '', scanReason: '', scanReviewed: false,
     statementsReviewed: false, amendment: '', lockKey: '', workprogramRationale: '', workprogramReviewed: false };
@@ -1146,6 +1186,18 @@ export class EngagementCompletion {
     } else if (this.cmd.code() === 'generation.stale') {
       this.early = { confirmed: false, rationale: this.early.rationale };
       this.readiness.reload();
+    }
+  }
+  /** AC-34: rearm a terminal FAILED 60-day compliance archive deadline after Partner review. */
+  async rearmDeadline(): Promise<void> {
+    const w = this.ws.data(), r = this.readiness.data();
+    if (!w?.freeze?.rearmable || !r?.rearmable || !this.rearm.rationale.trim()) return;
+    const rearmed = await this.cmd.run(`/api/ui/engagements/${this.id()}/early-lock/deadline/rearm`, {
+      expectedRevision: String(r.revision), rationale: this.rearm.rationale.trim(), requestKey: crypto.randomUUID(),
+    }, 'The failed compliance archive deadline is rearmed and due for another freeze attempt.');
+    if (rearmed) {
+      this.rearm = { rationale: '' };
+      this.ws.reload();
     }
   }
   report(kind: string): void {

@@ -51,6 +51,7 @@ test('[AC-16] Slice 8 accounting period maintenance, opening bridges, restatemen
       AccountingMaintenanceAndSuccessorsUiController,
       PeriodIntakeController,
       FinancialPackageController,
+      calculatePendingPackages,
     } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
@@ -277,12 +278,15 @@ test('[AC-16] Slice 8 accounting period maintenance, opening bridges, restatemen
         firmId,
         name: 'IFRS Qatar 2025',
         version: 1,
-        status: 'APPROVED',
+        status: 'DRAFT',
         createdBy: preparerId,
-        approvedBy: reviewerId,
-        approvedAt: now,
       },
     });
+    await db.taxonomyLine.createMany({ data: [
+      { taxonomyVersionId: taxonomyId, code: 'ASSETS-AR', label: 'Trade receivables', statementSection: 'ASSETS', sortOrder: 1 },
+      { taxonomyVersionId: taxonomyId, code: 'LIAB-TP', label: 'Trade payables', statementSection: 'LIABILITIES', sortOrder: 2 },
+    ] });
+    await db.taxonomyVersion.update({ where: { id: taxonomyId }, data: { status: 'APPROVED', approvedBy: reviewerId, approvedAt: now } });
     await db.$executeRawUnsafe('ALTER TABLE "PeriodMapping" DISABLE TRIGGER USER');
     await db.$executeRawUnsafe('ALTER TABLE "AdjustmentPlan" DISABLE TRIGGER USER');
     await db.$executeRawUnsafe('ALTER TABLE "AdjustedSnapshot" DISABLE TRIGGER USER');
@@ -307,6 +311,12 @@ test('[AC-16] Slice 8 accounting period maintenance, opening bridges, restatemen
         allocationCount: 2,
       },
     });
+    await db.periodMappingAllocation.createMany({ data: [
+      { mappingId, sourceAccountCode: '1200', destinationCode: 'ASSETS-AR', statementSection: 'ASSETS',
+        fraction: '1.000000', rationale: 'Trade receivables', residualPolicy: 'LAST_DESTINATION' },
+      { mappingId, sourceAccountCode: '2100', destinationCode: 'LIAB-TP', statementSection: 'LIABILITIES',
+        fraction: '1.000000', rationale: 'Trade payables', residualPolicy: 'LAST_DESTINATION' },
+    ] });
     await db.adjustmentPlan.create({
       data: {
         id: planId,
@@ -341,11 +351,11 @@ test('[AC-16] Slice 8 accounting period maintenance, opening bridges, restatemen
         createdAt: now,
         planId,
         membershipDigest: sha256('snap-members'),
-        resultHash: sha256('adj-snap'),
+        resultHash: sha256('1200|250.000000\n2100|-250.000000'),
         debits: '250.000000',
         credits: '250.000000',
         appliedCount: 0,
-        balances: [{ accountCode: '1200', amount: '250.000000' }],
+        balances: [{ accountCode: '1200', amount: '250.000000' }, { accountCode: '2100', amount: '-250.000000' }],
       },
     });
     for (const [opId, pkgId, calcHash, gen] of [
@@ -617,6 +627,107 @@ test('[AC-16] Slice 8 accounting period maintenance, opening bridges, restatemen
     assert.equal(restatedSource?.id, pkgId2);
     assert.ok(restatedSource?.restatement?.id === restatementId1 || restatedSource?.restatement?.id === restatementId2);
     assert.ok(restatedSource?.restatement?.evidenceReference);
+    // AC-16: complete the FY2026 package/comparative chain so a real package can be built from the
+    // restated FY2025 comparative and the reconciled FY2026 opening bridge (prior closing 250, opening 250).
+    const fy26DatasetId = randomUUID();
+    const fy26DecisionId = randomUUID();
+    const fy26MappingId = randomUUID();
+    const fy26PlanId = randomUUID();
+    const fy26ValidationOp = randomUUID();
+    const fy26CsvText = tbCsvText.replace('Trade Receivables', 'Trade Receivables 2026');
+    const fy26Hash = sha256(fy26CsvText);
+    await db.$transaction(async (tx) => {
+      await tx.backgroundOperation.create({ data: { id: fy26ValidationOp, firmId, clientId, engagementId,
+        type: 'ValidateTrialBalance.v1', state: 'QUEUED' } });
+      await tx.periodDataset.create({ data: { id: fy26DatasetId, firmId, clientId, engagementId, periodId: successorPeriodId,
+        operationId: fy26ValidationOp, revision: 1n, sourceFileSha256: fy26Hash, rawFileSha256Hex: fy26Hash,
+        normalizedDatasetDigest: fy26Hash, digestVersion: 'tb-csv-normalized.v3', sourceLayout: 'SIGNED_NET',
+        importProfileVersion: 'tb-signed-net.v1', reviewRevision: sha256('s8-rev'), periodRevision: sha256('s8-p-rev'),
+        importState: 'LOADING', canonicalCsv: fy26CsvText, formulaEvidence: [], currency: 'QAR', rowCount: 2,
+        importedAt: now, importedByUserId: preparerId } });
+      await tx.periodDatasetRow.createMany({ data: [
+        { id: randomUUID(), datasetId: fy26DatasetId, sourceLine: 2, entity: entityKey, accountCode: '1200', accountName: 'Trade Receivables', amount: '250.000000', currency: 'QAR' },
+        { id: randomUUID(), datasetId: fy26DatasetId, sourceLine: 3, entity: entityKey, accountCode: '2100', accountName: 'Trade Payables', amount: '-250.000000', currency: 'QAR' },
+      ] });
+      await tx.periodDataset.update({ where: { id: fy26DatasetId }, data: { importState: 'SEALED' } });
+      await tx.backgroundOperation.update({ where: { id: fy26ValidationOp }, data: { state: 'COMPLETED', completedAt: now,
+        result: { datasetId: fy26DatasetId, revision: '1', digest: fy26Hash, validationStatus: 'Accepted', balanced: true } } });
+    });
+    await db.periodSourceDecision.create({ data: { id: fy26DecisionId, firmId, clientId, engagementId,
+      datasetId: fy26DatasetId, periodId: successorPeriodId, currency: 'QAR', entity: entityKey,
+      sourceIdentityHash: fy26Hash, reviewRevision: sha256('s8-rev'), evidenceReference: 'WP-TB-2026',
+      acceptedByUserId: reviewerId, generation: 2n, createdAt: now } });
+    await db.$executeRawUnsafe('ALTER TABLE "PeriodMapping" DISABLE TRIGGER USER');
+    await db.$executeRawUnsafe('ALTER TABLE "AdjustmentPlan" DISABLE TRIGGER USER');
+    await db.$executeRawUnsafe('ALTER TABLE "AdjustedSnapshot" DISABLE TRIGGER USER');
+    await db.periodMapping.create({ data: { id: fy26MappingId, firmId, clientId, engagementId, decisionId: fy26DecisionId,
+      chartId, taxonomyId, version: 2, generation: 2n, requestId: randomUUID(), requestHash: sha256('map2-req'),
+      reviewRevision: sha256('map2-rev'), createdByUserId: preparerId, createdAt: now, allocationCount: 2 } });
+    await db.periodMappingAllocation.createMany({ data: [
+      { mappingId: fy26MappingId, sourceAccountCode: '1200', destinationCode: 'ASSETS-AR', statementSection: 'ASSETS',
+        fraction: '1.000000', rationale: 'Trade receivables', residualPolicy: 'LAST_DESTINATION' },
+      { mappingId: fy26MappingId, sourceAccountCode: '2100', destinationCode: 'LIAB-TP', statementSection: 'LIABILITIES',
+        fraction: '1.000000', rationale: 'Trade payables', residualPolicy: 'LAST_DESTINATION' },
+    ] });
+    await db.adjustmentPlan.create({ data: { id: fy26PlanId, firmId, clientId, engagementId, actorId: preparerId,
+      actorEpoch: '1', requestId: randomUUID(), requestHash: sha256('plan2-req'), reviewBasis: sha256('plan2-rev'),
+      reason: 'FY2026 fixture adjustment plan', evidenceReference: 'WP-PLAN-2026', createdAt: now,
+      decisionId: fy26DecisionId, members: [] } });
+    await db.adjustedSnapshot.create({ data: { id: randomUUID(), firmId, clientId, engagementId, actorId: reviewerId,
+      actorEpoch: '1', requestId: randomUUID(), requestHash: sha256('snap2-req'), reviewBasis: sha256('snap2-rev'),
+      reason: 'FY2026 fixture snapshot', evidenceReference: 'WP-SNAP-2026', createdAt: now, planId: fy26PlanId,
+      membershipDigest: sha256('snap2-members'), resultHash: sha256('1200|250.000000\n2100|-250.000000'),
+      debits: '250.000000', credits: '250.000000', appliedCount: 0,
+      balances: [{ accountCode: '1200', amount: '250.000000' }, { accountCode: '2100', amount: '-250.000000' }] } });
+    await db.periodMappingReview.create({ data: { mappingId: fy26MappingId, reviewedByUserId: reviewerId,
+      reviewedAt: now, reviewRevision: sha256('map2-rev') } });
+    await db.$executeRawUnsafe('ALTER TABLE "PeriodMapping" ENABLE TRIGGER USER');
+    await db.$executeRawUnsafe('ALTER TABLE "AdjustmentPlan" ENABLE TRIGGER USER');
+    await db.$executeRawUnsafe('ALTER TABLE "AdjustedSnapshot" ENABLE TRIGGER USER');
+    // The FY2026 opening bridge (roll-forward to FY2026) reconciles prior closing 250.00 to opening 250.00.
+    assert.equal(restatedSource?.openingBridge?.status, 'RECONCILED');
+    const packageSchedules = (packageId: string) => ({
+      cashBeginning: '250.000000', cashEnding: '250.000000', cashAccountCodes: ['1200'],
+      openingCashEvidenceReferences: ['WP-CASH-OPEN'], closingCashEvidenceReferences: ['WP-CASH-CLOSE'],
+      cashFlowLines: [{ section: 'OPERATING', description: 'Opening cash in the fixture', amount: '0', isNonCash: false,
+        movementDate: '2026-06-30', activityCode: 'OPEN', sourceReferences: ['WP-CASH-1'],
+        classificationRationale: 'Opening cash only' }],
+      disclosures: [{ code: 'DISC-1', response: 'Fixture disclosure response', notApplicable: false }],
+      equityLines: [{ lineCode: 'EQ', description: 'Opening equity', openingAmount: '0', profitOrLossAmount: '0',
+        ociAmount: '0', capitalMovementAmount: '0', dividendsAmount: '0', closingAmount: '0', evidenceReference: 'WP-EQ-1' }],
+      comparative: { packageId, basis: 'AS_REPORTED', evidenceReference: 'Restated FY2025 comparative' },
+    });
+    const packageBuildBody = (packageId: string) => ({
+      mappingVersionId: fy26MappingId, adjustmentPlanId: fy26PlanId, framework: 'IFRS',
+      periodStart: '2026-01-01', periodEnd: '2026-12-31', templateVersion: 'financial-statement-v1',
+      supplementaryInformation: packageSchedules(packageId),
+    });
+    const supersededBuild = await api('POST', '/api/ui/accounting/packages/builds', prepAuth, packageBuildBody(pkgId1));
+    assert.equal(supersededBuild.status, 400, JSON.stringify(supersededBuild.body));
+    assert.match(JSON.stringify(supersededBuild.body), /superseded by an approved restatement/i);
+    const buildRes = await api('POST', '/api/ui/accounting/packages/builds', prepAuth, packageBuildBody(pkgId2));
+    assert.equal(buildRes.status, 200, JSON.stringify(buildRes.body));
+    const buildOperationId = buildRes.body.value as string;
+    assert.equal(await calculatePendingPackages(), 1);
+    const buildStatus = await api('GET', `/api/ui/engagements/${engagementId}/financial-package-builds/${buildOperationId}`, prepAuth);
+    assert.equal(buildStatus.status, 200);
+    assert.equal(buildStatus.body.status, 'COMPLETED');
+    const builtPackageId = buildStatus.body.packageId as string;
+    assert.ok(builtPackageId);
+    const builtDetail = await api('GET', `/api/ui/accounting/packages/${builtPackageId}`, prepAuth);
+    assert.equal(builtDetail.status, 200);
+    assert.equal(builtDetail.body.comparativePackageId, pkgId2);
+    assert.equal(builtDetail.body.comparativeRestatement.id, restatedSource?.restatement?.id);
+    assert.equal(builtDetail.body.comparativeRestatement.revisedBasis, restatedSource?.restatement?.revisedBasis);
+    assert.equal(builtDetail.body.comparativeRestatement.evidenceReference, restatedSource?.restatement?.evidenceReference);
+    assert.equal(builtDetail.body.comparativeOpeningBridge.id, restatedSource?.openingBridge?.id);
+    assert.equal(builtDetail.body.comparativeOpeningBridge.status, 'RECONCILED');
+    assert.match(String(builtDetail.body.calculationHash), /^[a-f0-9]{64}$/);
+    assert.match(String(builtDetail.body.supplementaryHash), /^[a-f0-9]{64}$/);
+    assert.ok(builtDetail.body.validations.some((v: { code: string; passed: boolean }) => v.code === 'COMPARATIVE_BOUND' && v.passed));
+    assert.equal(builtDetail.body.status, 'REVIEW_REQUIRED');
+    const lineageCheck = builtDetail.body.validations.find((v: { code: string }) => v.code === 'CASH_FLOW_SOURCE_LINEAGE');
+    assert.equal(lineageCheck?.passed, false);
 
     // 6-10. Operational Opening Successors (catalog -> preview -> create -> view -> approve)
     const catRes = await api(

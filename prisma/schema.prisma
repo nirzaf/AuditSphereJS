@@ -7277,6 +7277,25 @@ model NativeBookkeepingPeriod {
   @@unique([firmId,clientId], map: "native_bookkeeping_period_one_client_key")
 }
 
+/// AC-19 explicit closed-for-posting state of the single native bookkeeping period. Append-only.
+model NativeClientPeriodClose {
+  id                    String   @id @db.Uuid
+  firmId                String   @db.Uuid
+  clientId              String   @db.Uuid
+  periodId              String   @db.Uuid
+  periodRevision        BigInt   @default(1)
+  commandId             String   @db.Uuid
+  actorId               String   @db.Uuid
+  actorEpoch            BigInt
+  authorityEngagementId String   @db.Uuid
+  mandateId             String   @db.Uuid
+  reason                String   @db.VarChar(2000)
+  closedAt              DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([firmId, clientId, periodId], map: "native_client_period_close_scope_key")
+  @@unique([firmId, clientId, commandId], map: "native_client_period_close_command_key")
+}
+
 model NativeOperationalJournalDraft {
   transitions NativeOperationalJournalTransition[]
   id String @id @db.Uuid

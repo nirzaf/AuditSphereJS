@@ -25,7 +25,7 @@ test('[AC-18] [AC-19] client acceptance answers, specialist reviews and continua
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-client-acceptance-token', AUTH_PROVIDER: 'development' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    const { db, fixtureUser, acceptanceQuestionBanks, isCurrentUnconditionalAcceptance, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController, PeriodIntakeController, createStaffSession, staffXsrfToken } = await import('@auditsphere/server');
+    const { db, fixtureUser, acceptanceQuestionBanks, isCurrentUnconditionalAcceptance, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController, PeriodIntakeController, createStaffSession, staffXsrfToken, closeNativePeriod } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
     const firmId = randomUUID(), otherFirm = randomUUID();
@@ -2489,6 +2489,285 @@ test('[AC-18] [AC-19] client acceptance answers, specialist reviews and continua
             await db.roleGrant.update({where:{id:readinessPower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
           }
           await failure(await readiness(),403,'scope.denied');
+
+          // [AC-19] closed client period control and immutable full-credit reversal.
+          // A native bookkeeping profile cannot hold a ClientReportingPeriod (AccountingProfileModeClaim),
+          // so the closed state is the append-only NativeClientPeriodClose record written through the
+          // closeNativePeriod service; native invoice and credit posting then fail closed in SQL.
+          const ac19Env = {
+            invoice: process.env['AUDITSPHERE_NATIVE_INVOICE_POSTING_ENABLED'],
+            credit: process.env['AUDITSPHERE_NATIVE_CREDIT_POSTING_ENABLED'],
+          };
+          process.env['AUDITSPHERE_NATIVE_INVOICE_POSTING_ENABLED'] = 'true';
+          process.env['AUDITSPHERE_NATIVE_CREDIT_POSTING_ENABLED'] = 'true';
+          const ac19Grants: { id: string }[] = [];
+          const ac19Grant = async (userId: string, capability: string) => {
+            const created = await roleGrant(userId, capability);
+            ac19Grants.push(created);
+            return created;
+          };
+          try {
+            await ac19Grant(fixtureUser, 'NATIVE_CREDIT_SUBMIT');
+            await ac19Grant(roleReviewer, 'NATIVE_CREDIT_REVIEW');
+            await ac19Grant(roleReviewer, 'NATIVE_CREDIT_APPROVE');
+            await ac19Grant(fixtureUser, 'NATIVE_OPEN_ITEM_READ');
+            await ac19Grant(fixtureUser, 'NATIVE_OPEN_ITEM_ALLOCATE_PREPARE');
+            await ac19Grant(roleReviewer, 'NATIVE_OPEN_ITEM_ALLOCATE_REVIEW');
+
+            // Post one fresh client invoice, then reverse it with one independently approved full credit note
+            // and a full independent allocation. Original invoice approval, open item and ledger rows stay kept.
+            const ac19Sale = await nativeOkay(await invoiceCall(salePath, {
+              ...salesInput, commandId: randomUUID(), expectedRevision: '0',
+              draftReference: 'SYN-AC19-REVERSAL-SALE', sourceReference: 'AC-19 reversal invoice source',
+              lines: [{ ...invoiceLine, description: 'AC-19 reversal invoice line', unitPrice: '12.50' }],
+            }));
+            const ac19SaleWorkflow = '/sales-invoices/' + ac19Sale.invoiceId;
+            const ac19SaleSubmitBase = { commandId: randomUUID(), expectedDraftRevision: '1', previewDigest: '', reviewed: false,
+              receivableRoleId: arRoleId, noTaxReason: 'AC-19 reversal invoice has no tax',
+              sourceReceiptId: null, sourceBasis: 'AC-19 synthetic reviewed reversal invoice source' };
+            const ac19SalePreview = await nativeOkay(await invoiceCall(ac19SaleWorkflow + '/preview', ac19SaleSubmitBase));
+            const ac19SaleSubmit = await nativeOkay(await invoiceCall(ac19SaleWorkflow + '/submit',
+              { ...ac19SaleSubmitBase, reviewed: true, previewDigest: ac19SalePreview.digest }));
+            const ac19SaleReviewPath = '/sales-invoice-submissions/' + ac19SaleSubmit.submissionId + '/preview';
+            const ac19SaleReview = await nativeOkay(await invoiceApprovalCall(ac19SaleReviewPath, undefined, roleReader));
+            assert.equal(ac19SaleReview.canPost, true);
+            const ac19SaleApproval = await nativeOkay(await invoiceApprovalCall('/sales-invoice-reviews', {
+              commandId: randomUUID(), submissionId: ac19SaleSubmit.submissionId, decision: 'APPROVE',
+              reason: 'AC-19 independently approve the invoice later reversed by a full credit',
+              previewDigest: ac19SaleReview.digest, reviewed: true,
+            }, roleReader));
+            assert.equal(ac19SaleApproval.outcome, 'POSTED');
+            const ac19InvoiceApproval = await db.nativeOperationalInvoiceApproval.findUniqueOrThrow({ where: { id: ac19SaleApproval.decisionId } });
+            const ac19InvoiceOpen = await db.nativeOperationalInvoiceOpenItem.findUniqueOrThrow({ where: { submissionId: ac19SaleSubmit.submissionId } });
+            const ac19LedgerLines = (journalId: string) =>
+              db.$queryRaw<{ accountCode: string; signed: string; sourceType: string }[]>`SELECT "accountCode", "signedAmount"::text AS signed, "sourceType"
+                FROM "NativeOperationalPostedLedgerLine"
+                WHERE ("firmId","clientId","journalId")=(${firmId}::uuid,${nativeClient}::uuid,${journalId}::uuid)
+                ORDER BY "lineNumber"`;
+            const ac19InvoiceLines = await ac19LedgerLines(ac19InvoiceOpen.journalId);
+            assert.deepEqual(new Map(ac19InvoiceLines.map(x => [x.accountCode, x.signed])),
+              new Map([['111', '12.500000'], ['410', '-12.500000']]));
+            assert.ok(ac19InvoiceLines.every(x => x.sourceType === 'SALES_INVOICE'));
+
+            const ac19CreditNoteId = randomUUID();
+            const ac19CreditList = '/sales-invoices/' + ac19Sale.invoiceId + '/credit-notes';
+            const ac19CreditBase = {
+              creditNoteId: ac19CreditNoteId, creditNoteReference: 'SYN-AC19-FULL-REVERSAL-CREDIT',
+              periodId: nativePeriodId, postingDate: '2026-01-02',
+              reason: 'AC-19 full credit note reversing the posted client invoice',
+              sourceReceiptId: null, sourceBasis: 'AC-19 independently reviewed full reversal basis',
+              lines: [{ originalLineNumber: 1, amount: '12.500000' }], previewDigest: '', reviewed: false,
+            };
+            const ac19CreditPreview = await nativeOkay(await invoiceCall(ac19CreditList + '/preview', ac19CreditBase));
+            assert.deepEqual([ac19CreditPreview.totalCredit, ac19CreditPreview.originalAmount, ac19CreditPreview.remainingCreditLimit],
+              ['12.500000', '12.500000', '12.500000']);
+            const ac19CreditSubmit = await nativeOkay(await invoiceCall(ac19CreditList,
+              { ...ac19CreditBase, commandId: randomUUID(), previewDigest: ac19CreditPreview.digest, reviewed: true }));
+            const ac19CreditReviewPath = '/sales-credit-note-submissions/' + ac19CreditSubmit.submissionId + '/preview';
+            const ac19CreditReview = await nativeOkay(await invoiceCall(ac19CreditReviewPath, undefined, roleReader));
+            assert.equal(ac19CreditReview.canPost, true);
+            const ac19CreditApproval = await nativeOkay(await invoiceCall('/sales-credit-note-reviews', {
+              commandId: randomUUID(), submissionId: ac19CreditSubmit.submissionId, decision: 'APPROVE',
+              reason: 'AC-19 independently approve the full credit reversal',
+              previewDigest: ac19CreditReview.digest, reviewed: true,
+            }, roleReader));
+            assert.equal(ac19CreditApproval.outcome, 'POSTED');
+            const ac19CreditOpen = await db.nativeOperationalCreditOpenItem.findUniqueOrThrow({ where: { submissionId: ac19CreditSubmit.submissionId } });
+            assert.deepEqual([ac19CreditOpen.originalInvoiceId, ac19CreditOpen.direction, ac19CreditOpen.originalAmount.toFixed(6), ac19CreditOpen.originalOpenItemId],
+              [ac19Sale.invoiceId, 'CREDIT', '12.500000', ac19InvoiceOpen.id]);
+
+            const ac19AllocationBase = {
+              sourceKind: 'SALES_CREDIT', sourceItemId: ac19CreditOpen.id, disposition: 'ALLOCATE',
+              reference: 'SYN-AC19-FULL-REVERSAL-ALLOCATION', reason: 'AC-19 wholly apply the full credit to the invoice',
+              lines: [{ lineNumber: 1, targetKind: 'SALES_INVOICE', targetOpenItemId: ac19InvoiceOpen.id,
+                amount: '12.500000', reversesAllocationLineId: null }],
+              commandId: randomUUID(), previewDigest: '', reviewed: false,
+            };
+            const ac19AllocationPreview = await nativeOkay(await invoiceCall('/open-item-allocations/preview', ac19AllocationBase));
+            assert.equal(ac19AllocationPreview.sourceAvailableAmount, '12.500000');
+            const ac19AllocationSubmit = await nativeOkay(await invoiceCall('/open-item-allocations/submit',
+              { ...ac19AllocationBase, previewDigest: ac19AllocationPreview.digest, reviewed: true }));
+            assert.equal(ac19AllocationSubmit.outcome, 'SUBMITTED');
+            const ac19AllocationReviewPath = '/open-item-allocation-submissions/' + ac19AllocationSubmit.submissionId + '/preview';
+            const ac19AllocationReview = await nativeOkay(await invoiceCall(ac19AllocationReviewPath, undefined, roleReader));
+            assert.equal(ac19AllocationReview.canApprove, true);
+            const ac19AllocationApproval = await nativeOkay(await invoiceCall('/open-item-allocation-reviews', {
+              commandId: randomUUID(), submissionId: ac19AllocationSubmit.submissionId, decision: 'APPROVE',
+              reason: 'AC-19 independently approve the full-credit allocation reversal',
+              previewDigest: ac19AllocationReview.digest, reviewed: true,
+            }, roleReader));
+            assert.equal(ac19AllocationApproval.outcome, 'APPROVED');
+            const ac19ReversedBalances = await nativeOkay(await invoiceAssurance(balancesPath.replace('2026-01-01', '2026-01-02')));
+            const ac19ReversedInvoice = ac19ReversedBalances.find((row: { openItemId: string }) => row.openItemId === ac19InvoiceOpen.id);
+            const ac19ReversedCredit = ac19ReversedBalances.find((row: { openItemId: string }) => row.openItemId === ac19CreditOpen.id);
+            assert.ok(ac19ReversedInvoice && ac19ReversedCredit);
+            assert.deepEqual([ac19ReversedInvoice.openAmount, ac19ReversedInvoice.appliedAmount, ac19ReversedInvoice.status],
+              ['0.000000', '12.500000', 'CREDITED']);
+            assert.deepEqual([ac19ReversedCredit.openAmount, ac19ReversedCredit.appliedAmount], ['0.000000', '12.500000']);
+            assert.deepEqual(await db.nativeOperationalInvoiceApproval.findUniqueOrThrow({ where: { id: ac19SaleApproval.decisionId } }), ac19InvoiceApproval);
+            assert.deepEqual(await db.nativeOperationalInvoiceOpenItem.findUniqueOrThrow({ where: { id: ac19InvoiceOpen.id } }), ac19InvoiceOpen);
+            assert.deepEqual(await ac19LedgerLines(ac19InvoiceOpen.journalId), ac19InvoiceLines);
+            const ac19CreditLines = await ac19LedgerLines(ac19CreditOpen.journalId);
+            assert.deepEqual(new Map(ac19CreditLines.map(x => [x.accountCode, x.signed])),
+              new Map([['111', '-12.500000'], ['410', '12.500000']]));
+            assert.ok(ac19CreditLines.every(x => x.sourceType === 'SALES_CREDIT_NOTE'));
+            await assert.rejects(db.nativeOperationalInvoiceApproval.update({ where: { id: ac19SaleApproval.decisionId }, data: { reason: 'AC-19 forbidden rewrite' } }));
+            await assert.rejects(db.nativeOperationalCreditApproval.update({ where: { id: ac19CreditApproval.decisionId }, data: { reason: 'AC-19 forbidden rewrite' } }));
+            await assert.rejects(db.nativeOperationalCreditOpenItem.delete({ where: { id: ac19CreditOpen.id } }));
+
+            // Pending invoice and credit submissions were postable before close; after close both must fail.
+            const ac19PendingSale = await nativeOkay(await invoiceCall(salePath, {
+              ...salesInput, commandId: randomUUID(), expectedRevision: '0',
+              draftReference: 'SYN-AC19-PENDING-SALE', sourceReference: 'AC-19 pending sale before close',
+              lines: [{ ...invoiceLine, description: 'AC-19 pending sale line', unitPrice: '10.00' }],
+            }));
+            const ac19PendingSaleWorkflow = '/sales-invoices/' + ac19PendingSale.invoiceId;
+            const ac19PendingSaleSubmitBase = { commandId: randomUUID(), expectedDraftRevision: '1', previewDigest: '', reviewed: false,
+              receivableRoleId: arRoleId, noTaxReason: 'AC-19 pending sale has no tax',
+              sourceReceiptId: null, sourceBasis: 'AC-19 pending sale source basis' };
+            const ac19PendingSalePreview = await nativeOkay(await invoiceCall(ac19PendingSaleWorkflow + '/preview', ac19PendingSaleSubmitBase));
+            const ac19PendingSaleSubmit = await nativeOkay(await invoiceCall(ac19PendingSaleWorkflow + '/submit',
+              { ...ac19PendingSaleSubmitBase, reviewed: true, previewDigest: ac19PendingSalePreview.digest }));
+            const ac19PendingSaleReviewPath = '/sales-invoice-submissions/' + ac19PendingSaleSubmit.submissionId + '/preview';
+            const ac19PendingSaleReviewBefore = await nativeOkay(await invoiceApprovalCall(ac19PendingSaleReviewPath, undefined, roleReader));
+            assert.equal(ac19PendingSaleReviewBefore.canPost, true);
+            const ac19BlockedSale = await nativeOkay(await invoiceCall(salePath, {
+              ...salesInput, commandId: randomUUID(), expectedRevision: '0',
+              draftReference: 'SYN-AC19-CLOSED-SALE', sourceReference: 'AC-19 sale refused in closed period',
+              lines: [{ ...invoiceLine, description: 'AC-19 closed-period sale line', unitPrice: '7.00' }],
+            }));
+            const ac19BlockedSaleWorkflow = '/sales-invoices/' + ac19BlockedSale.invoiceId;
+            const ac19PendingCreditId = randomUUID();
+            const ac19PendingCreditList = '/sales-invoices/' + salePostingCandidate.invoiceId + '/credit-notes';
+            const ac19PendingCreditBase = {
+              creditNoteId: ac19PendingCreditId, creditNoteReference: 'SYN-AC19-PENDING-CREDIT',
+              periodId: nativePeriodId, postingDate: '2026-01-02',
+              reason: 'AC-19 credit note pending before the period closed',
+              sourceReceiptId: null, sourceBasis: 'AC-19 pending credit basis',
+              lines: [{ originalLineNumber: 1, amount: '1.000000' }], previewDigest: '', reviewed: false,
+            };
+            const ac19PendingCreditPreview = await nativeOkay(await invoiceCall(ac19PendingCreditList + '/preview', ac19PendingCreditBase));
+            const ac19PendingCreditSubmit = await nativeOkay(await invoiceCall(ac19PendingCreditList,
+              { ...ac19PendingCreditBase, commandId: randomUUID(), previewDigest: ac19PendingCreditPreview.digest, reviewed: true }));
+            const ac19PendingCreditReviewPath = '/sales-credit-note-submissions/' + ac19PendingCreditSubmit.submissionId + '/preview';
+            const ac19PendingCreditReviewBefore = await nativeOkay(await invoiceCall(ac19PendingCreditReviewPath, undefined, roleReader));
+            assert.equal(ac19PendingCreditReviewBefore.canPost, true);
+
+            // Close the client period for posting through the service (the HTTP parity matrix is unchanged).
+            const ac19Actor = async (userId: string) => {
+              const [user, session, revocation] = await Promise.all([
+                db.user.findUniqueOrThrow({ where: { id: userId }, select: { displayName: true, email: true } }),
+                db.staffSession.findFirst({ where: { userId, revokedAt: null, expiresAt: { gt: new Date() } },
+                  orderBy: { createdAt: 'desc' }, select: { id: true } }),
+                db.identitySessionRevocation.findFirst({ where: { userId }, orderBy: { revokedBefore: 'desc' },
+                  select: { revokedBefore: true } }),
+              ]);
+              assert.ok(session);
+              return { sessionId: session.id, userId, firmId, generation: String(revocation?.revokedBefore.getTime() ?? 0),
+                staff: true, displayName: user.displayName, email: user.email };
+            };
+            const ac19UiCode = (error: unknown) => {
+              const getResponse = (error as { getResponse?: () => unknown }).getResponse;
+              const response = typeof getResponse === 'function' ? getResponse.call(error) : undefined;
+              return response && typeof response === 'object' ? (response as { code?: string }).code : undefined;
+            };
+            const ac19Rejects = async (promise: Promise<unknown>, code: string) => {
+              await assert.rejects(promise, (error: unknown) => ac19UiCode(error) === code);
+            };
+            const ac19CloseActor = await ac19Actor(fixtureUser);
+            const ac19ReviewerActor = await ac19Actor(roleReviewer);
+            const ac19CloseCommandId = randomUUID();
+            const ac19CloseReason = 'AC-19 close the native client period for invoice and credit posting';
+            await ac19Rejects(closeNativePeriod(ac19ReviewerActor, nativeClient, nativePeriodId,
+              { commandId: randomUUID(), reason: ac19CloseReason, reviewed: true }), 'scope.denied');
+            await ac19Rejects(closeNativePeriod(ac19CloseActor, randomUUID(), nativePeriodId,
+              { commandId: randomUUID(), reason: ac19CloseReason, reviewed: true }), 'scope.denied');
+            const ac19CloseReceipt = await closeNativePeriod(ac19CloseActor, nativeClient, nativePeriodId,
+              { commandId: ac19CloseCommandId, reason: ac19CloseReason, reviewed: true });
+            assert.deepEqual([ac19CloseReceipt.clientId, ac19CloseReceipt.periodId, ac19CloseReceipt.status,
+              ac19CloseReceipt.actorUserId, ac19CloseReceipt.reason],
+              [nativeClient, nativePeriodId, 'CLOSED', fixtureUser, ac19CloseReason]);
+            assert.deepEqual(await closeNativePeriod(ac19CloseActor, nativeClient, nativePeriodId,
+              { commandId: ac19CloseCommandId, reason: ac19CloseReason, reviewed: true }), ac19CloseReceipt);
+            await ac19Rejects(closeNativePeriod(ac19CloseActor, nativeClient, nativePeriodId,
+              { commandId: ac19CloseCommandId, reason: ac19CloseReason + ' changed', reviewed: true }), 'idempotency.conflict');
+            await ac19Rejects(closeNativePeriod(ac19CloseActor, nativeClient, nativePeriodId,
+              { commandId: randomUUID(), reason: ac19CloseReason, reviewed: true }), 'gate.blocked');
+            const ac19Closure = await db.nativeClientPeriodClose.findFirstOrThrow({
+              where: { firmId, clientId: nativeClient, periodId: nativePeriodId } });
+            assert.deepEqual([ac19Closure.commandId, ac19Closure.actorId, ac19Closure.reason, ac19Closure.periodRevision],
+              [ac19CloseCommandId, fixtureUser, ac19CloseReason, 1n]);
+            await assert.rejects(db.nativeClientPeriodClose.update({ where: { id: ac19Closure.id }, data: { reason: 'AC-19 rewrite' } }));
+            await assert.rejects(db.nativeClientPeriodClose.delete({ where: { id: ac19Closure.id } }));
+
+            const ac19LedgerBeforeClose = await nativeOkay(await nativeLedger(signedLedgerPath));
+            const ac19BalancesBeforeClose = await nativeOkay(await invoiceAssurance(balancesPath));
+            const ac19InvoiceApprovalCount = await db.nativeOperationalInvoiceApproval.count({ where: { firmId, clientId: nativeClient } });
+            const ac19CreditApprovalCount = await db.nativeOperationalCreditApproval.count({ where: { firmId, clientId: nativeClient } });
+
+            // [AC-19] a new client invoice or credit note cannot be posted into the closed client period.
+            const ac19ClosedSaleSubmitBase = { commandId: randomUUID(), expectedDraftRevision: '1', previewDigest: '', reviewed: false,
+              receivableRoleId: arRoleId, noTaxReason: 'AC-19 closed period sale',
+              sourceReceiptId: null, sourceBasis: 'AC-19 closed period sale source' };
+            await failure(await invoiceCall(ac19BlockedSaleWorkflow + '/preview', ac19ClosedSaleSubmitBase), 400, 'gate.blocked');
+            await failure(await invoiceCall(ac19BlockedSaleWorkflow + '/submit',
+              { ...ac19ClosedSaleSubmitBase, commandId: randomUUID(), previewDigest: '0'.repeat(64), reviewed: true }), 400, 'gate.blocked');
+            assert.equal(await db.nativeOperationalInvoiceSubmission.count({ where: { invoiceId: ac19BlockedSale.invoiceId } }), 0);
+            const ac19PendingSaleReviewAfter = await nativeOkay(await invoiceApprovalCall(ac19PendingSaleReviewPath, undefined, roleReader));
+            assert.equal(ac19PendingSaleReviewAfter.canPost, false);
+            assert.equal(ac19PendingSaleReviewAfter.postingBlock, 'gate.blocked');
+            assert.notEqual(ac19PendingSaleReviewAfter.digest, ac19PendingSaleReviewBefore.digest);
+            await failure(await invoiceApprovalCall('/sales-invoice-reviews', {
+              commandId: randomUUID(), submissionId: ac19PendingSaleSubmit.submissionId, decision: 'APPROVE',
+              reason: 'AC-19 must not approve a client invoice after period close',
+              previewDigest: ac19PendingSaleReviewAfter.digest, reviewed: true,
+            }, roleReader), 400, 'gate.blocked');
+            assert.equal(await db.nativeOperationalInvoiceApproval.count({
+              where: { firmId, clientId: nativeClient, submissionId: ac19PendingSaleSubmit.submissionId } }), 0);
+            const ac19ClosedCreditBase = {
+              creditNoteId: randomUUID(), creditNoteReference: 'SYN-AC19-CLOSED-CREDIT',
+              periodId: nativePeriodId, postingDate: '2026-01-02', reason: 'AC-19 credit refused in closed period',
+              sourceReceiptId: null, sourceBasis: 'AC-19 closed period credit source',
+              lines: [{ originalLineNumber: 1, amount: '0.500000' }], previewDigest: '', reviewed: false,
+            };
+            await failure(await invoiceCall(ac19PendingCreditList + '/preview', ac19ClosedCreditBase), 400, 'gate.blocked');
+            const ac19PendingCreditReviewAfter = await nativeOkay(await invoiceCall(ac19PendingCreditReviewPath, undefined, roleReader));
+            assert.equal(ac19PendingCreditReviewAfter.canPost, false);
+            assert.ok(ac19PendingCreditReviewAfter.postingBlock && ac19PendingCreditReviewAfter.postingBlock !== '');
+            await failure(await invoiceCall('/sales-credit-note-reviews', {
+              commandId: randomUUID(), submissionId: ac19PendingCreditSubmit.submissionId, decision: 'APPROVE',
+              reason: 'AC-19 must not approve a credit note after period close',
+              previewDigest: ac19PendingCreditReviewAfter.digest, reviewed: true,
+            }, roleReader), 400, 'gate.blocked');
+            assert.equal(await db.nativeOperationalCreditApproval.count({
+              where: { firmId, clientId: nativeClient, submissionId: ac19PendingCreditSubmit.submissionId } }), 0);
+
+            // Reads and posted history remain; no refused attempt added a posting.
+            assert.deepEqual(await nativeOkay(await nativeLedger(signedLedgerPath)), ac19LedgerBeforeClose);
+            assert.deepEqual(await nativeOkay(await invoiceAssurance(balancesPath)), ac19BalancesBeforeClose);
+            assert.equal(await db.nativeOperationalInvoiceApproval.count({ where: { firmId, clientId: nativeClient } }), ac19InvoiceApprovalCount);
+            assert.equal(await db.nativeOperationalCreditApproval.count({ where: { firmId, clientId: nativeClient } }), ac19CreditApprovalCount);
+
+            // Defensive branch: a same-client CLOSED ClientReportingPeriod covering the posting date also closes.
+            // This cannot coexist with a native profile (AC-18 isolation); the native path above is the exercised one.
+            const ac19ExternalClient = (await db.client.create({ data: { firmId, name: 'AC-19 closed reporting period probe',
+              commercialStatus: 'PROSPECT' } })).id;
+            await db.clientReportingPeriod.create({ data: { id: randomUUID(), firmId, clientId: ac19ExternalClient,
+              periodCode: 'AC19-CLOSED-2026', startDate: new Date('2026-01-01'), endDate: new Date('2026-12-31'),
+              currency: 'QAR', basis: 'STATUTORY', status: 'CLOSED', revision: 1n, createdByUserId: fixtureUser,
+              createdAt: new Date() } });
+            const [ac19ProbeInside] = await db.$queryRaw<{ closed: boolean }[]>`SELECT public.native_client_period_closed(${firmId}::uuid, ${ac19ExternalClient}::uuid, ${randomUUID()}::uuid, '2026-06-30'::date) AS closed`;
+            const [ac19ProbeOutside] = await db.$queryRaw<{ closed: boolean }[]>`SELECT public.native_client_period_closed(${firmId}::uuid, ${ac19ExternalClient}::uuid, ${randomUUID()}::uuid, '2027-06-30'::date) AS closed`;
+            assert.deepEqual([ac19ProbeInside?.closed, ac19ProbeOutside?.closed], [true, false]);
+          } finally {
+            for (const grant of ac19Grants) {
+              await db.roleGrant.update({ where: { id: grant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+            }
+            if (ac19Env.invoice === undefined) delete process.env['AUDITSPHERE_NATIVE_INVOICE_POSTING_ENABLED'];
+            else process.env['AUDITSPHERE_NATIVE_INVOICE_POSTING_ENABLED'] = ac19Env.invoice;
+            if (ac19Env.credit === undefined) delete process.env['AUDITSPHERE_NATIVE_CREDIT_POSTING_ENABLED'];
+            else process.env['AUDITSPHERE_NATIVE_CREDIT_POSTING_ENABLED'] = ac19Env.credit;
+          }
 
           // Retain openItemReadPower through the 141 opt-in read-only reviewer browser, then revoke it.
           // Retain grants through the opt-in 135/136/138 browser invocation; revoke afterward.
