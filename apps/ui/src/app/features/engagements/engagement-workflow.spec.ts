@@ -197,6 +197,7 @@ describe('Engagement workflow saved milestone display', () => {
     const http = TestBed.inject(HttpTestingController);
     const path = `/api/ui/engagements/${engagementId}/workflow`;
     const native = {
+      evidenceGate: { command: 'START_FIELDWORK', unmet: [] },
       nativeActivePlanningOnly: true, engagementId, clientId: savedPlan.id, serviceRoute: 'FinancialStatementAudit',
       canonicalStage: 'PORTAL_ACTIVE_PLANNING', canonicalIndex: null, currentPhase: 'AUDIT_PLANNING',
       canonicalLabel: 'Active audit planning', phases: null, responsibleRole: null, responsibleUsers: null,
@@ -206,6 +207,7 @@ describe('Engagement workflow saved milestone display', () => {
     http.expectOne(path).flush(native);
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Review planning notes');
+    expect(fixture.nativeElement.textContent).toContain('No missing evidence is visible with your access');
     expect(fixture.nativeElement.textContent).toContain('0 of 1 complete');
     expect(fixture.nativeElement.querySelectorAll('.phase-step')).toHaveLength(7);
     expect(fixture.nativeElement.querySelector('[aria-current="step"]').textContent).toContain('Audit Planning');
@@ -214,15 +216,26 @@ describe('Engagement workflow saved milestone display', () => {
     http.expectNone(`/api/ui/engagements/${engagementId}/milestones`);
 
     fixture.componentInstance.load();
-    const fieldwork = { ...native, nativeActivePlanningOnly: false, canonicalStage: 'FIELDWORK_EXECUTION',
+    const fieldwork = { ...native, evidenceGate: { command: 'SUBMIT_FOR_REVIEW', unmet: ['Submit outstanding procedures'] },
+      nativeActivePlanningOnly: false, canonicalStage: 'FIELDWORK_EXECUTION',
       currentPhase: 'AUDIT_FIELDWORK', canonicalLabel: 'Audit fieldwork',
       tasks: [{ ...native.tasks[0], status: 'COMPLETED' }, { ...native.tasks[0], id: engagementId, status: 'CANCELLED' }] };
     http.expectOne(path).flush(fieldwork);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[aria-current="step"]').textContent).toContain('Audit Fieldwork');
     expect(fixture.nativeElement.textContent).toContain('1 of 1 complete');
-    expect(fixture.nativeElement.textContent).toContain('Gate readiness: unavailable');
+    expect(fixture.nativeElement.textContent).toContain('Submit outstanding procedures');
+    expect(fixture.nativeElement.textContent).not.toContain('No missing evidence is visible with your access');
     expect(fixture.nativeElement.querySelectorAll('.phase-step.completed')).toHaveLength(0);
+    fixture.componentInstance.load();
+    http.expectOne(path).flush({ ...fieldwork, evidenceGate: null });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Gate readiness unavailable');
+    expect(fixture.nativeElement.textContent).not.toContain('Submit outstanding procedures');
+    fixture.componentInstance.load();
+    http.expectOne(path).flush({ ...fieldwork, evidenceGate: native.evidenceGate });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Unsupported workflow response format');
     fixture.componentInstance.load();
     http.expectOne(path).flush({ ...fieldwork, currentPhase: 'PARTNER_SIGNOFF' });
     fixture.detectChanges();

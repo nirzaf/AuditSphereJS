@@ -11,6 +11,7 @@ test('Read actual scoped active planning tasks from the engagement workflow', as
   const build = resolve('dist/ui/browser');
   const unrelatedOrWrite: string[] = [];
   let observed = false;
+  let unmet: string[] = [];
   const context = await browser.newContext({ serviceWorkers: 'block' });
   try {
     await context.addCookies([{ name: 'auditsphere_session', value: cookie, url: origin, httpOnly: true, sameSite: 'Lax' }]);
@@ -28,6 +29,8 @@ test('Read actual scoped active planning tasks from the engagement workflow', as
         expect(result).toMatchObject({ engagementId, nativeActivePlanningOnly: true, canonicalIndex: null,
           canonicalStage: 'PORTAL_ACTIVE_PLANNING', currentPhase: 'AUDIT_PLANNING', phases: null,
           responsibleRole: null, responsibleUsers: null, blockers: null, nextActions: null, archive: null });
+        expect(result.evidenceGate.command).toBe('START_FIELDWORK');
+        unmet = result.evidenceGate.unmet;
         expect(result.tasks).toContainEqual(expect.objectContaining({ id: taskId, title }));
         observed = true;
         return route.fulfill({ response });
@@ -43,7 +46,12 @@ test('Read actual scoped active planning tasks from the engagement workflow', as
     await expect(panel.getByRole('list', { name: 'Engagement tasks' }).getByText(title, { exact: false })).toBeVisible();
     await expect(panel.getByRole('list', { name: 'Seven workflow phases' }).getByRole('listitem')).toHaveCount(7);
     await expect(panel.locator('[aria-current="step"]')).toContainText('Audit Planning');
-    await expect(panel.getByText(/Gate readiness: unavailable/)).toBeVisible();
+    await expect(panel.getByRole('heading', { name: 'Start fieldwork' })).toBeVisible();
+    if (unmet.length) {
+      await expect(panel.getByRole('list', { name: 'Outstanding evidence' }).getByRole('listitem')).toHaveText(unmet);
+    } else {
+      await expect(panel.getByText(/No missing evidence is visible with your access/)).toBeVisible();
+    }
     await expect(panel.getByRole('link')).toHaveCount(0);
     expect(observed).toBe(true);
     expect(unrelatedOrWrite).toEqual([]);

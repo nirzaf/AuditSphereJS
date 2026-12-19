@@ -5046,6 +5046,13 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
             activeEngagement.state,null,'AUDIT_PLANNING','Active audit planning']);
           for(const absent of ['phases','responsibleRole','responsibleUsers','nextActions','blockers','archive'])
             assert.equal(nativeWorkflow[absent],null,absent);
+          const checkGate = async (view: typeof nativeWorkflow, command: string) => {
+            const gates = await server.lifecycleGates(engagementId, planManagerId);
+            const expected = gates.commands.find(gate => gate.command === command);
+            assert.ok(expected);
+            assert.deepEqual(view.evidenceGate, { command, unmet: expected.unmet.map(item => item.message) });
+          };
+          await checkGate(nativeWorkflow, 'START_FIELDWORK');
           assert.match(nativeWorkflow.evaluatedAtUtc,/Z$/);
           const task=nativeWorkflow.tasks.find((row:{id:string})=>row.id===retainedTaskId);
           assert.deepEqual(task,{id:retainedTaskId,title:retainedWork.title,status:retainedWork.status,
@@ -5060,6 +5067,8 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
             ] as const) {
               await db.engagement.update({where:{id:engagementId},data:{state}});
               const view = await ok(await workflowGet());
+              await checkGate(view, { FIELDWORK_EXECUTION: 'SUBMIT_FOR_REVIEW', MANAGERIAL_REVIEW: 'APPROVE_MANAGER_REVIEW',
+                PARTNER_APPROVAL: 'AUTHORIZE_FINAL_REPORT' }[state]);
               assert.deepEqual([view.nativeActivePlanningOnly, view.canonicalStage, view.currentPhase,
                 view.blockers, view.nextActions, view.phases], [false, state, phase, null, null, null]);
               await failure(await workflowGet(pbcAuth),403,'scope.denied');

@@ -1,3 +1,4 @@
+import { workflowEvidenceGate } from './lifecycle.js';
 import { nativeEngagementWorkflow } from '../fieldwork/public.js';
 import { auditPlan } from './audit-plan.js';
 import { approvePeriodMateriality, calculateSourceMateriality, planningCommand, planningLookup, planningState, recordSourceProcedureRisk, roundSourceMateriality } from './planning-commands.js';
@@ -62,7 +63,7 @@ export class PlanningUiController {
   @Get('engagements/:id/workflow')
   workflow(@Req() request: Request, @Param('id') id: string, @Query() query: unknown,
     @Res({ passthrough: true }) reply: Reply) {
-    return this.respond(request, reply, () => nativeEngagementWorkflow(request.staffActor, id, query));
+    return this.respond(request, reply, () => nativeEngagementWorkflow(request.staffActor, id, query, workflowEvidenceGate));
   }
 
   @Get('engagements/:id/audit-plan')

@@ -31,7 +31,20 @@
         @if (native.taskCount) { {{ native.completedCount }} of {{ native.taskCount }} complete (excluding cancelled tasks). }
         @else { No applicable tasks. }
       </p>
-      <p>Gate readiness: unavailable. Completing tasks does not grant professional clearance or advance the engagement.</p>
+      @if (native.evidenceGate; as gate) {
+        <h5>{{ native.transitionLabel }}</h5>
+        @if (gate.unmet.length) {
+          <p>Required evidence is missing.</p>
+          <ul aria-label="Outstanding evidence">
+            @for (message of gate.unmet; track $index) { <li>{{ message }}</li> }
+          </ul>
+        } @else {
+          <p>No missing evidence is visible with your access. An authorized decision is still required.</p>
+        }
+      } @else {
+        <p>Gate readiness unavailable.</p>
+      }
+      <p>Completing tasks does not grant professional clearance or advance the engagement.</p>
       <h5>Engagement tasks</h5>
       <ul aria-label="Engagement tasks">
         @for (task of native.tasks; track task.id) {

@@ -8,7 +8,8 @@ After normalizing punctuation, spacing and case, the HTML contains all 50 contro
 
 - [x] Extend the native planning-only workflow to display the current phase for fieldwork, manager review and partner sign-off under the existing active-audit, dual-permission, scope and hold checks.
 - [x] Display all seven phase labels and highlight only the current phase. Show completed and applicable task counts separately from clearance. Exclude cancellations and reject inconsistent stage, phase or label combinations.
-- [ ] Complete CTRL-02. The separate commercial progress endpoint covers onboarding and early planning only. The native workbench does not establish gate readiness, staffing, handoff, deadlines or archive status. Never infer them from task totals. Test release, freeze and post-release amendments against authoritative evidence before expanding scope.
+- [x] Show the next forward transition and the current viewer’s unmet evidence checks in the active audit workflow. Evaluate the existing governance rules inside the authorized task snapshot. An empty list cannot establish approval or permission to advance.
+- [ ] Complete CTRL-02. The separate commercial progress endpoint covers onboarding and early planning only. The native workbench does not establish staffing, handoff, deadlines or archive status. Never infer them from task totals. Test release, freeze and post-release amendments against authoritative evidence before expanding scope.
 
 ## Client offboarding
 
@@ -104,3 +105,6 @@ The owner requested a separate restricted administrator review of active grants.
 ## Checks for the workflow change
 
 On the local Bun 1.5.0 workspace, lint, verify:affected (566 tests), both Angular production builds and 32 focused engagement-workflow Angular tests passed. The PostgreSQL 18.6 fee-payments integration fixture passed with role denial, hold enforcement, post-release denial and the four active stages. The same fixture with RUN_NATIVE_ENGAGEMENT_WORKFLOW_BROWSER=1 passed the Chromium planning journey against the real local API. Later stages used isolated database fixtures, not a complete production-like lifecycle traversal.
+
+
+The forward transition checks passed in the PostgreSQL fee-payments fixture with `RUN_NATIVE_ENGAGEMENT_WORKFLOW_BROWSER=1`. The test compared each of four active stages with `lifecycleGates` for the same actor. Chromium checked the planning transition and the displayed result against the local API. The 32 focused Angular tests cover refresh, unavailable evidence and mismatched commands. No command was executed by the dashboard.

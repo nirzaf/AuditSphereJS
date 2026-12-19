@@ -147,14 +147,15 @@ const absentWorkflowFact = (value: unknown, path: string) => {
   return null;
 };
 const activeStages = {
-  PORTAL_ACTIVE_PLANNING: ['AUDIT_PLANNING', 'Active audit planning'],
-  FIELDWORK_EXECUTION: ['AUDIT_FIELDWORK', 'Audit fieldwork'],
-  MANAGERIAL_REVIEW: ['MANAGER_REVIEW', 'Manager review'],
-  PARTNER_APPROVAL: ['PARTNER_SIGNOFF', 'Partner sign-off'],
+  PORTAL_ACTIVE_PLANNING: ['AUDIT_PLANNING', 'Active audit planning', 'START_FIELDWORK', 'Start fieldwork'],
+  FIELDWORK_EXECUTION: ['AUDIT_FIELDWORK', 'Audit fieldwork', 'SUBMIT_FOR_REVIEW', 'Submit for manager review'],
+  MANAGERIAL_REVIEW: ['MANAGER_REVIEW', 'Manager review', 'APPROVE_MANAGER_REVIEW', 'Approve manager review'],
+  PARTNER_APPROVAL: ['PARTNER_SIGNOFF', 'Partner sign-off', 'AUTHORIZE_FINAL_REPORT', 'Authorize the final report'],
 } as const;
 
 const nativeActiveWorkflowShape = obj({
   nativeActivePlanningOnly: bool,
+  evidenceGate: nullable(obj({ command: str(100), unmet: arr(str(2000), 100) })),
   engagementId: guid, clientId: guid, serviceRoute: str(200),
   canonicalStage: oneOf('PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW', 'PARTNER_APPROVAL'),
   canonicalIndex: absentWorkflowFact, currentPhase: str(100), canonicalLabel: str(200),
@@ -167,7 +168,9 @@ const nativeActiveWorkflowShape = obj({
 
 export function decodeNativeActiveWorkflow(value: unknown) {
   const report = decode(nativeActiveWorkflowShape, value);
-  const [phase, label] = activeStages[report.canonicalStage];
+  const [phase, label, command, transitionLabel] = activeStages[report.canonicalStage];
+  if (report.evidenceGate && (report.evidenceGate.command !== command ||
+      report.evidenceGate.unmet.some(message => !message.trim()))) throw new Error('Invalid workflow gate');
   if (report.nativeActivePlanningOnly !== (report.canonicalStage === 'PORTAL_ACTIVE_PLANNING') ||
       report.currentPhase !== phase || report.canonicalLabel !== label) {
     throw new Error('Inconsistent native workflow phase');
@@ -177,7 +180,7 @@ export function decodeNativeActiveWorkflow(value: unknown) {
     throw new Error('Invalid native workflow task scope');
   }
   const applicable = report.tasks.filter(task => task.status !== 'CANCELLED');
-  return { ...report, taskCount: applicable.length,
+  return { ...report, transitionLabel, taskCount: applicable.length,
     completedCount: applicable.filter(task => task.status === 'COMPLETED').length };
 }
 

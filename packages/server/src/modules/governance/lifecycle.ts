@@ -522,6 +522,22 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
   return { values, unmet };
 }
 
+// Evaluate only the forward transition in the caller's authorized workflow
+// snapshot. Evidence sufficiency never confers command authority.
+export async function workflowEvidenceGate(tx: Prisma.TransactionClient, scope: {
+  firmId: string; clientId: string; engagementId: string;
+}, actorId: string) {
+  const engagement = await tx.engagement.findFirstOrThrow({
+    where: { id: scope.engagementId, firmId: scope.firmId, clientId: scope.clientId },
+    select: { id: true, firmId: true, clientId: true, state: true, serviceRoute: true, periodStart: true, periodEnd: true },
+  });
+  const command = permittedCommands(engagement.state, await terminalOutcome(tx, engagement.id))
+    .find(candidate => ['START_FIELDWORK', 'SUBMIT_FOR_REVIEW', 'APPROVE_MANAGER_REVIEW', 'AUTHORIZE_FINAL_REPORT'].includes(candidate));
+  if (!command) return null;
+  const { unmet } = await evaluateEvidence(tx, engagement, command, actorId);
+  return { command, unmet: unmet.map(item => item.message) };
+}
+
 export async function lifecycleGates(engagementId: string, actorId?: string) {
   const engagement = await db.engagement.findUnique({ where: { id: engagementId }, select: { id: true, firmId: true, clientId: true, serviceRoute: true, state: true, version: true, periodStart: true, periodEnd: true } });
   if (!engagement) throw new NotFoundException('Engagement not found');
