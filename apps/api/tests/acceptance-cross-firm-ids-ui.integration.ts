@@ -25,12 +25,15 @@ test('[AC-43] swapped firm, client and engagement identifiers are refused withou
   try {
     const uri = container.getConnectionUri();
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri,
-      DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-ac43-token', AUTH_PROVIDER: 'development' };
+      DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-ac43-token', AUTH_PROVIDER: 'development', NATIVE_PBC_PDF_STAGING_ENABLED: 'true' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 60_000, stdio: 'pipe' });
     Object.assign(process.env, env);
     const server = await import('@auditsphere/server');
     const { db, fixtureUser, WorkspaceUiController, PortfolioUiController, ManualConfirmationsUiController, StaffSessionController, StaffSignInController, StaffSessionGuard,
-      applyLifecycleCommand, CommercialDocumentDownloadController, createStaffSession, staffXsrfToken, STAFF_SESSION_COOKIE, STAFF_XSRF_COOKIE, opportunityBasisSha256 } = server;
+      applyLifecycleCommand, CommercialDocumentDownloadController, DeliverableBundlesDownloadController, NativePbcPdfTransferController,
+      NativeManagementLetterArtifactController, NativeRepresentationStaffUiController, NativeRepresentationScanDownloadController,
+      NATIVE_REPRESENTATION_TEST_POLICY, NATIVE_REPRESENTATION_SCAN_TEST_POLICY,
+      createStaffSession, staffXsrfToken, STAFF_SESSION_COOKIE, STAFF_XSRF_COOKIE, opportunityBasisSha256 } = server;
     disconnect = () => db.$disconnect();
 
     // Firm Alpha is the caller's firm. Firm Bravo holds the same kinds of records under a marker that must never appear.
@@ -61,11 +64,18 @@ test('[AC-43] swapped firm, client and engagement identifiers are refused withou
     await db.roleGrant.create({ data: { userId: admin, capability: 'LIFECYCLE_COMMAND', firmId: alpha, clientId: a.client, engagementId: a.engagement,
       grantedBy: fixtureUser, reason: 'AC-43 attempted elevation' } as never });
 
+    const representationPolicyId = randomUUID(), representationScanPolicyId = randomUUID();
     class AcceptanceModule {}
-    Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, PortfolioUiController, ManualConfirmationsUiController, CommercialDocumentDownloadController], providers: [StaffSessionGuard] })(AcceptanceModule);
+    Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, PortfolioUiController, ManualConfirmationsUiController, CommercialDocumentDownloadController,
+      DeliverableBundlesDownloadController, NativePbcPdfTransferController, NativeManagementLetterArtifactController,
+      NativeRepresentationStaffUiController, NativeRepresentationScanDownloadController],
+    providers: [StaffSessionGuard,
+      { provide: NATIVE_REPRESENTATION_TEST_POLICY, useValue: { policyId: representationPolicyId } },
+      { provide: NATIVE_REPRESENTATION_SCAN_TEST_POLICY, useValue: { policyId: representationScanPolicyId } }] })(AcceptanceModule);
     app = await NestFactory.create<NestFastifyApplication>(AcceptanceModule, createFastifyAdapter(), { logger: false });
     await configureHttpSecurity(app, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
-    app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'api/commercial/{*splat}', 'auth/{*splat}'] });
+    app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'api/commercial/{*splat}',
+      'api/deliverable-bundles/{*splat}', 'api/pbc/uploads/{*splat}', 'api/deliverables/{*splat}', 'api/representation-scans/{*splat}', 'auth/{*splat}'] });
     await app.listen(0, '127.0.0.1');
     const address = app.getHttpServer().address();
     assert.ok(address && typeof address === 'object');
@@ -95,6 +105,18 @@ test('[AC-43] swapped firm, client and engagement identifiers are refused withou
       assert.equal(response.status, 200, `${path}: ${text}`);
       clean(text, path);
       return JSON.parse(text);
+    };
+    const refusedDownload = async (path: string, label: string, markers: readonly string[], status: number) => {
+      const response = await fetch(`${origin}${path}`, { headers: { cookie } });
+      const buffer = Buffer.from(await response.arrayBuffer());
+      const text = buffer.toString('utf8');
+      assert.equal(response.status, status, `${label} answered ${response.status}: ${text}`);
+      assert.equal(response.headers.get('content-disposition'), null, `${label} exposed a download disposition`);
+      assert.equal(response.headers.get('x-content-sha256'), null, `${label} exposed a content digest`);
+      assert.ok(!/^(?:application\/(?:zip|pdf|octet-stream)|application\/vnd\.)/i.test(response.headers.get('content-type') ?? ''),
+        `${label} answered with a downloadable content type`);
+      assert.ok(!text.includes(SECRET), `${label} leaked the other firm`);
+      for (const marker of markers) assert.ok(!buffer.includes(Buffer.from(marker)), `${label} leaked other-firm bytes`);
     };
 
     // The caller's own records are readable, so a refusal below is about the swapped identifier, not a broken session.
@@ -197,6 +219,16 @@ test('[AC-43] swapped firm, client and engagement identifiers are refused withou
     assert.ok([403, 404].includes(swapped.status), `cross-firm download answered ${swapped.status}`);
     assert.equal(swapped.headers.get('content-disposition'), null);
     assert.ok(!swappedBytes.includes(Buffer.from(bravoBytes).subarray(0, 64)) && !swappedBytes.toString('utf8').includes(SECRET), 'cross-firm download leaked the document');
+
+    // The five engagement-scoped download routes with another firm's identifiers in the artifact-id
+    // position: the caller's firm owns no such deliverable, upload, draft, representation or scan.
+    for (const download of [
+      { label: 'deliverable bundle', path: `/api/deliverable-bundles/${b.engagement}/download`, status: 404 },
+      { label: 'PBC PDF', path: `/api/pbc/uploads/${b.client}/download`, status: 403 },
+      { label: 'management letter', path: `/api/deliverables/${b.lead}/download`, status: 403 },
+      { label: 'representation letter', path: `/api/ui/deliverables/${b.engagement}/native-representation/download`, status: 403 },
+      { label: 'representation scan', path: `/api/representation-scans/${b.client}/download`, status: 403 },
+    ]) await refusedDownload(download.path, download.label, [SECRET], download.status);
 
     // The other firm's records are unchanged by any of this.
     assert.deepEqual(await db.engagement.findUniqueOrThrow({ where: { id: b.engagement }, select: { state: true, version: true } }),

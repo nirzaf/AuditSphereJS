@@ -363,6 +363,18 @@ test('[AC-46] Microsoft 365 administration prepares only the configured tenant a
     assert.equal((await db.m365TenantConsentAttempt.findUniqueOrThrow({ where: { id: declinedAttempt.id } })).state, 'DENIED');
     assert.equal((await callback(`state=${declined}&tenant=${tenantId}&admin_consent=True`)).headers.get('location'), `${page}?result=blocked`);
 
+    // A consent callback from another tenant is denied and consumes the state; the connection stays unconsented.
+    const foreignTenant = randomUUID();
+    const wrongTenantState = await connect();
+    const wrongTenantAttempt = await db.m365TenantConsentAttempt.findFirstOrThrow({ where: { stateHash: createHash('sha256').update(wrongTenantState).digest('hex') } });
+    const wrongTenantCallback = await callback(`state=${wrongTenantState}&tenant=${foreignTenant}&admin_consent=True`);
+    assert.equal(wrongTenantCallback.headers.get('location'), `${page}?result=blocked`);
+    assert.equal(wrongTenantCallback.headers.get('cache-control'), 'no-store');
+    const wrongTenantRow = await db.m365TenantConsentAttempt.findUniqueOrThrow({ where: { id: wrongTenantAttempt.id } });
+    assert.deepEqual([wrongTenantRow.state, wrongTenantRow.returnedTenantId, wrongTenantRow.consentingTenantId], ['DENIED', foreignTenant, null]);
+    assert.equal((await db.m365ConnectionRevision.findUniqueOrThrow({ where: { id: connectionId } })).consentState, 'REQUIRED');
+    assert.equal((await callback(`state=${wrongTenantState}&tenant=${tenantId}&admin_consent=True`)).headers.get('location'), `${page}?result=blocked`);
+
     // A granted consent continues to a nonce-bound sign-in at the same tenant.
     const granted = await connect();
     const challengeResponse = await callback(`state=${granted}&tenant=${tenantId.toUpperCase()}&admin_consent=True`);
@@ -389,9 +401,18 @@ test('[AC-46] Microsoft 365 administration prepares only the configured tenant a
     // The matching administrator sign-in verifies consent, records tenant evidence and a capability check.
     const second = await connect();
     const secondChallenge = new URL((await callback(`state=${second}&tenant=${tenantId}&admin_consent=True`)).headers.get('location')!);
+    // An identity token issued for another tenant fails the tid check, so that attempt is spent and cannot verify.
+    const wrongTenantCode = randomBytes(16).toString('hex');
+    codes.set(wrongTenantCode, { challenge: '', nonce: secondChallenge.searchParams.get('nonce')!, claims: { oid: adminOid, tid: foreignTenant } });
+    assert.equal((await identityCallback(`state=${secondChallenge.searchParams.get('state')}&code=${wrongTenantCode}`)).headers.get('location'), `${page}?result=identity-blocked`);
+    assert.equal((await db.m365TenantConsentAttempt.findFirstOrThrow({ where: { stateHash: createHash('sha256').update(second).digest('hex') } })).state, 'DENIED');
+    assert.equal((await db.m365ConnectionRevision.findUniqueOrThrow({ where: { id: connectionId } })).consentState, 'REQUIRED');
+    assert.equal(await db.m365IntegrationVerificationEvidence.count({ where: { firmId, resourceKind: 'TENANT', operation: 'CONSENT' } }), 0);
+    const third = await connect();
+    const thirdChallenge = new URL((await callback(`state=${third}&tenant=${tenantId}&admin_consent=True`)).headers.get('location')!);
     const goodCode = randomBytes(16).toString('hex');
-    codes.set(goodCode, { challenge: '', nonce: secondChallenge.searchParams.get('nonce')!, claims: { oid: adminOid } });
-    const verifiedResponse = await identityCallback(`state=${secondChallenge.searchParams.get('state')}&code=${goodCode}`);
+    codes.set(goodCode, { challenge: '', nonce: thirdChallenge.searchParams.get('nonce')!, claims: { oid: adminOid } });
+    const verifiedResponse = await identityCallback(`state=${thirdChallenge.searchParams.get('state')}&code=${goodCode}`);
     assert.equal(verifiedResponse.headers.get('location'), `${page}?result=verified`);
     assert.equal(verifiedResponse.headers.get('cache-control'), 'no-store');
     const verifiedAttempt = await db.m365TenantConsentAttempt.findFirstOrThrow({ where: { state: 'CONSENT_VERIFIED' } });
@@ -400,7 +421,7 @@ test('[AC-46] Microsoft 365 administration prepares only the configured tenant a
     const evidence = await db.m365IntegrationVerificationEvidence.findFirstOrThrow({ where: { firmId, resourceKind: 'TENANT', operation: 'CONSENT' } });
     assert.deepEqual([evidence.result, evidence.resourceId, evidence.identityReference], ['PASS', tenantId, adminOid]);
     assert.equal(await db.m365AdministrationEvent.count({ where: { firmId, operation: 'CAPABILITIES_VERIFIED' } }), 1);
-    assert.equal((await identityCallback(`state=${secondChallenge.searchParams.get('state')}&code=${goodCode}`)).headers.get('location'), `${page}?result=identity-blocked`);
+    assert.equal((await identityCallback(`state=${thirdChallenge.searchParams.get('state')}&code=${goodCode}`)).headers.get('location'), `${page}?result=identity-blocked`);
     view = await workspace();
     assert.deepEqual(view.workspace.consentingAdministrator.objectId, adminOid);
     assert.deepEqual([view.workspace.connection.consentState, view.workspace.connection.lastAttemptState], ['VERIFIED', 'CONSENT_VERIFIED']);

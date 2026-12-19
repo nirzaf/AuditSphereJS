@@ -802,3 +802,9 @@ Microsoft directory search and binding, tenant user creation, guest invitation, 
 - Client relationship create/revoke now advances both clients' input generation inside the locked command. AC-07 coverage uses the real ownership command, checks CURRENT→STALE onboarding risk, renewals content, fresh continuance/annual-preparation requirements and unchanged prior-year sign-offs.
 - AC-11 coverage now includes a recorded public holiday, two-engagement conflicting allocations and a changed statutory deadline with both revisions and earlier planning receipts retained.
 - Evidence: [handoff](handoff/2026-12-19-ac-07-ac-11-ownership-calendar-gap.md); tagged tests passed locally (acceptance-commercial, client-relationships, resource-planning, statutory-milestones).
+
+## 2026-12-19 · AC-14, AC-13, AC-43 and AC-46 evidence
+
+- AC-14 is now implemented and verified through the HTTP upload/queued-validation path (repeat raw and normalized duplicates, independent acceptance at the next generation, immutable accepted decision, pending validation count); the earlier DB-level evidence remains. AC-13 adds HTTP preview refusal messages and source lineage, but the older single-file upload remains a decision question.
+- AC-43 adds five cross-firm download-route swaps (deliverable bundle, PBC PDF, management letter, representation, representation scan) with no leaked headers or bytes. AC-46 adds wrong-tenant consent/token and unassigned-site provisioning refusals and documents the ADR-0006 staff Full-Control residual boundary. Both remain Partial pending live provider acceptance; the AC-43 swaps do not use seeded other-firm artifacts.
+- See the [AC-13/14 handoff](handoff/2026-12-19-ac13-ac14-http-evidence.md) and [AC-43/46 handoff](handoff/2026-12-19-ac-43-ac-46-download-tenant-boundary.md).

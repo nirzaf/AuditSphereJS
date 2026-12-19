@@ -18,7 +18,7 @@ const sha = (value: string) => createHash('sha256').update(value, 'utf8').digest
 
 type Item = { id: string; name: string; parentId: string; folder: boolean; content?: Buffer };
 
-test('Microsoft 365 folders are provisioned once for each activated engagement and the PBC folder is tested', { timeout: 180_000 }, async () => {
+test('[AC-46] Microsoft 365 folders are provisioned once for each activated engagement and the PBC folder is tested', { timeout: 180_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_m365_provisioning').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let issuer: Server | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -27,7 +27,7 @@ test('Microsoft 365 folders are provisioned once for each activated engagement a
     const siteId = `contoso.sharepoint.com,${randomUUID()},${randomUUID()}`, driveId = `b!${randomBytes(12).toString('base64url')}`, rootFolderId = 'ROOT';
     // An in-memory SharePoint library behind the stand-in Microsoft Graph.
     const items = new Map<string, Item>([[rootFolderId, { id: rootFolderId, name: 'AuditSphere', parentId: '', folder: true }]]);
-    const graph = { throttle: 0, failUploadUnder: null as string | null, requests: 0, wireRequests: 0, roles: ['Sites.Selected'] };
+    const graph = { throttle: 0, failUploadUnder: null as string | null, requests: 0, wireRequests: 0, roles: ['Sites.Selected'], siteForbidden: false };
     const parentName = (id: string) => items.get(items.get(id)?.parentId ?? '')?.name;
     const childOf = (parentId: string, name: string) => [...items.values()].find(item => item.parentId === parentId && item.name === name);
     const view = (item: Item) => ({ id: item.id, name: item.name, size: item.content?.length ?? 0, parentReference: { driveId, id: item.parentId },
@@ -45,6 +45,7 @@ test('Microsoft 365 folders are provisioned once for each activated engagement a
       }
       if (!url.pathname.startsWith(`/v1.0/drives/${encodeURIComponent(driveId)}/items/`)) return json(404, {});
       if (request.headers.authorization?.startsWith('Bearer ') !== true) return json(401, {});
+      if (graph.siteForbidden) return json(403, { error: { code: 'accessDenied' } });
       graph.requests++;
       if (graph.throttle > 0) { graph.throttle--; return json(429, {}); }
       const rest = url.pathname.slice(`/v1.0/drives/${encodeURIComponent(driveId)}/items/`.length);
@@ -330,6 +331,28 @@ test('Microsoft 365 folders are provisioned once for each activated engagement a
       ['CLIENT_WORKSPACE_PROVISION_FAILED', 'BLOCKED_CONFIGURATION', 'Set up'], ['CLIENT_WORKSPACE_PROVISIONED', 'READY', 'Set up'],
       ['PBC_REPOSITORY_VERIFIED', 'VERIFIED', 'PBC intake'],
     ]);
+
+    // A site that the selected-site grant does not cover is refused without creating a folder or binding.
+    const unassigned = await seedClient('Unassigned Site Client');
+    const unassignedAudit = await seedEngagement(unassigned, 'Statutory audit', t1);
+    graph.siteForbidden = true;
+    assert.deepEqual(await provisionPendingWorkspaces(env, {}, () => clock), { queued: 1, completed: 0, failed: 1, retried: 0 });
+    const unassignedOp = await db.backgroundOperation.findFirstOrThrow({ where: { firmId, engagementId: unassignedAudit, type: PROVISION_WORKSPACE } });
+    assert.deepEqual([unassignedOp.state, unassignedOp.errorCode], ['FAILED', 'selected-site-access-denied']);
+    assert.equal(await db.m365RepositoryBinding.count({ where: { firmId, engagementId: unassignedAudit } }), 0);
+    const unassignedWorkspace = await db.clientWorkspace.findFirstOrThrow({ where: { firmId, clientId: unassigned.clientId } });
+    assert.deepEqual([unassignedWorkspace.state, unassignedWorkspace.remoteItemId, unassignedWorkspace.lastErrorCode],
+      ['WAITING_FOR_INTEGRATION', null, 'selected-site-access-denied']);
+    assert.equal(childOf(rootFolderId, 'Unassigned Site Client'), undefined);
+    const unassignedReview = await reviewWorkspaceTarget(admin, unassigned.clientId, false);
+    assert.equal(unassignedReview.eligible, true);
+    await refusedWith(provisionWorkspaceTarget(admin, { targetId: unassigned.clientId, engagement: false, reviewToken: unassignedReview.reviewToken,
+      reason: 'Unassigned site refusal' }, env), 'gate.blocked', 'SharePoint did not accept the client workspace. Check the selected-site grant and try again.');
+    const unassignedBlocked = await db.clientWorkspace.findFirstOrThrow({ where: { firmId, clientId: unassigned.clientId } });
+    assert.deepEqual([unassignedBlocked.state, unassignedBlocked.remoteItemId, unassignedBlocked.lastErrorCode],
+      ['BLOCKED_CONFIGURATION', null, 'selected-site-access-denied']);
+    assert.equal(childOf(rootFolderId, 'Unassigned Site Client'), undefined);
+    graph.siteForbidden = false;
 
     // Exercise the four literal HTTP route identities through a real staff session and loopback Graph.
     const provisionHttpClient = await seedClient('Fictional HTTP Route Fixture');

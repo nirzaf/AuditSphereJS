@@ -14,7 +14,7 @@ import { configureHttpSecurity, createFastifyAdapter } from '../src/http-securit
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
-test('[AC-15] [AC-44] C09 accepts only reviewed current periods and reconciles durable exact sources', { timeout: process.platform === 'win32' ? 420_000 : 180_000 }, async () => {
+test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods and reconciles durable exact sources', { timeout: process.platform === 'win32' ? 420_000 : 180_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6')
     .withStartupTimeout(process.platform === 'win32' ? 240_000 : 120_000)
     .withDatabase('auditsphere').withUsername('test_owner')
@@ -22,6 +22,7 @@ test('[AC-15] [AC-44] C09 accepts only reviewed current periods and reconciles d
   let app: NestFastifyApplication | undefined;
   let accountingApp: NestFastifyApplication | undefined;
   let planningApp: NestFastifyApplication | undefined;
+  let ac13App: NestFastifyApplication | undefined;
   let disconnect: (() => Promise<void>) | undefined;
   try {
     const uri = container.getConnectionUri();
@@ -177,6 +178,53 @@ test('[AC-15] [AC-44] C09 accepts only reviewed current periods and reconciles d
     assert.equal((await upload('import', csv, missing)).status, 400);
     assert.equal(await db.periodDataset.count(), 0);
     await ok(await create('2026', { priorPeriodId: first.id }));
+    // [AC-13] HTTP preview refusals for wrong-client, closed, currency, multi-entity and unbalanced
+    // sources name the period (and the net difference) and never create accepted reporting data.
+    // These extra uploads use an isolated listener so they do not consume the main listener's upload budget.
+    const ac13Server = await listen();
+    ac13App = ac13Server.application;
+    const ac13 = (action: string, file: string, review?: { revision: string; fileSha256: string }) => {
+      const form = new FormData();
+      form.set('file', new Blob([file], { type: 'text/csv' }), 'AC13.csv');
+      if (review) {
+        form.set('reviewed', 'true');
+        form.set('revision', review.revision);
+        form.set('fileSha256', review.fileSha256);
+      }
+      return fetch(ac13Server.origin + '/api/ui/engagements/' + engagementId + '/tb-intake/' + action, { method: 'POST', headers: xsrf, body: form });
+    };
+    const foreignClient = randomUUID();
+    await db.client.create({ data: { id: foreignClient, firmId, name: 'Foreign intake client' } });
+    await db.clientReportingPeriod.create({ data: { firmId, clientId: foreignClient,
+      periodCode: 'WRONG-CLIENT', startDate: new Date('2023-01-01'), endDate: new Date('2023-12-31'), currency: 'QAR',
+      basis: 'Accrual', status: 'ACTIVE', createdByUserId: fixtureUser, createdAt: new Date() } });
+    await db.clientReportingPeriod.create({ data: { firmId, clientId,
+      periodCode: 'CLOSED-2023', startDate: new Date('2023-01-01'), endDate: new Date('2023-12-31'), currency: 'QAR',
+    basis: 'Accrual', status: 'CLOSED', createdByUserId: fixtureUser, createdAt: new Date() } });
+    // Reporting-period rows cannot be deleted (database invariant); these fixtures stay for this test's lifetime.
+    const operationsBeforeRefusals = await db.backgroundOperation.count();
+    const wrongClient = (await ok(await ac13('preview', [header, ...group('WRONG-CLIENT', '10.000000')].join('\n')))).value;
+    assert.equal(wrongClient.canImport, false);
+    assert.equal(wrongClient.periods[0].periodId, null);
+    assert.equal(wrongClient.periods[0].error, 'No reporting period WRONG-CLIENT exists for this client.');
+    const closed = (await ok(await ac13('preview', [header, ...group('CLOSED-2023', '10.000000')].join('\n')))).value;
+    assert.equal(closed.canImport, false);
+    assert.equal(closed.periods[0].error, 'Period CLOSED-2023 is closed.');
+    const currency = (await ok(await ac13('preview', [header,
+      '2026,HQ,001,Cash,1000.000000,USD,', '2026,HQ,002,Capital,-1000.000000,USD,'].join('\n')))).value;
+    assert.equal(currency.canImport, false);
+    assert.equal(currency.periods[0].error, 'Period 2026 currency does not match the source.');
+    const entities = (await ok(await ac13('preview', [header,
+      '2026,HQ,001,Cash,1000.000000,QAR,', '2026,BRANCH,002,Capital,-1000.000000,QAR,'].join('\n')))).value;
+    assert.equal(entities.canImport, false);
+    assert.equal(entities.periods[0].error, 'Period 2026 must contain exactly one legal entity.');
+    const unbalanced = (await ok(await ac13('preview', [header,
+      '2026,HQ,001,Cash,100.000000,QAR,', '2026,HQ,002,Capital,-99.990000,QAR,'].join('\n')))).value;
+    assert.equal(unbalanced.canImport, false);
+    assert.equal(unbalanced.periods[0].error, 'Period 2026 does not balance (net 0.01).');
+    assert.equal(await db.backgroundOperation.count(), operationsBeforeRefusals);
+    assert.equal(await db.periodDataset.count(), 0);
+    assert.equal(await db.periodSourceDecision.count(), 0);
     assert.equal((await upload('import', csv, missing)).status, 409);
     const review = (await ok(await upload('preview'))).value;
     assert.equal(review.canImport, true);
@@ -195,6 +243,40 @@ test('[AC-15] [AC-44] C09 accepts only reviewed current periods and reconciles d
     await assert.rejects(db.periodDatasetRow.create({ data: { ...row, id: randomUUID(), accountCode: '3', sourceLine: 4 } }));
     await assert.rejects(db.periodDataset.delete({ where: { id: sourceId } }));
     assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PERIOD_DATASET_SEALED' } }), 2);
+    // [AC-13] The accepted source keeps its original file hash and per-row source lines.
+    const acceptedFile = createHash('sha256').update(csv).digest('hex');
+    const storedSource = await db.periodDataset.findUniqueOrThrow({ where: { id: sourceId } });
+    assert.equal(a.value.fileSha256, acceptedFile);
+    assert.equal(storedSource.sourceFileSha256, acceptedFile);
+    assert.match(storedSource.rawFileSha256Hex, /^[0-9a-f]{64}$/);
+    assert.match(storedSource.normalizedDatasetDigest, /^[0-9a-f]{64}$/);
+    assert.deepEqual(await db.periodDatasetRow.findMany({ where: { datasetId: sourceId }, orderBy: { sourceLine: 'asc' },
+      select: { sourceLine: true, accountCode: true, entity: true, currency: true } }), [
+      { sourceLine: 2, accountCode: '001', entity: 'HQ', currency: 'QAR' },
+      { sourceLine: 3, accountCode: '002', entity: 'HQ', currency: 'QAR' },
+    ]);
+    // [AC-14] Repeating the same preview and import command adds no second population.
+    const repeat = (await ok(await ac13('preview', csv))).value;
+    assert.equal(repeat.canImport, true);
+    assert.deepEqual(repeat.periods.map((p: { datasetId: string | null }) => p.datasetId), [sourceId, a.value.periods[1].datasetId]);
+    assert.equal(repeat.periods.every((p: { importState: string | null }) => p.importState === 'SEALED'), true);
+    assert.deepEqual((await ok(await ac13('import', csv, repeat))).value, a.value);
+    assert.equal(await db.periodDataset.count(), 2);
+    assert.equal(await db.periodDatasetRow.count(), 4);
+    assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PERIOD_DATASET_SEALED' } }), 2);
+    // [AC-14] The same content re-exported with another column order has another raw hash but the same
+    // normalized digest; the upload interface refuses the duplicate without writing another source.
+    const reexport = ['PeriodCode,Entity,AccountCode,AccountName,Currency,NetClosingBalance,MappingCode',
+      '2025,HQ,001,Cash,QAR,9999999999999.999999,', '2025,HQ,002,Capital,QAR,-9999999999999.999999,',
+      '2026,HQ,001,Cash,QAR,0.000001,', '2026,HQ,002,Capital,QAR,-0.000001,'].join('\n');
+    const reexportPreview = (await ok(await ac13('preview', reexport))).value;
+    assert.equal(reexportPreview.canImport, true);
+    assert.deepEqual(reexportPreview.periods.map((p: { datasetId: string | null }) => p.datasetId), [null, null]);
+    const duplicate = await ac13('import', reexport, reexportPreview);
+    assert.equal(duplicate.status, 400, await duplicate.clone().text());
+    assert.equal((await duplicate.json()).code, 'import.duplicate');
+    assert.equal(await db.periodDataset.count(), 2);
+    assert.equal(await db.periodDatasetRow.count(), 4);
     assert.equal((await ok(await get())).datasets.length, 2);
     const source = (dataset = sourceId, query = '') =>
       fetch(origin + '/api/ui/datasets/' + dataset + '/source' + query, { headers: { cookie } });
@@ -208,6 +290,8 @@ test('[AC-15] [AC-44] C09 accepts only reviewed current periods and reconciles d
     assert.equal((await source(sourceId, '?filter=' + 'x'.repeat(101))).status, 400);
     assert.equal((await source(sourceId, '?filter=001&filter=002')).status, 400);
     const pending = await ok(await source());
+    assert.equal(pending.rawFileSha256, storedSource.rawFileSha256Hex);
+    assert.equal(pending.normalizedDigest, storedSource.normalizedDatasetDigest);
     assert.equal(pending.validationStatus, 'Pending');
     assert.equal(pending.rows.totalCount, 2);
     assert.equal(pending.rows.totalAmount, '0.000000');
@@ -734,6 +818,13 @@ test('[AC-15] [AC-44] C09 accepts only reviewed current periods and reconciles d
       assert.equal(period.operationState, 'COMPLETED');
     }
     assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PERIOD_DATASET_VALIDATED' } }), 2);
+    // [AC-13] Validation leaves the accepted lineage untouched: same hashes, rows and source lines.
+    const validatedSource = await db.periodDataset.findUniqueOrThrow({ where: { id: sourceId } });
+    assert.deepEqual([validatedSource.sourceFileSha256, validatedSource.rawFileSha256Hex, validatedSource.normalizedDatasetDigest],
+      [storedSource.sourceFileSha256, storedSource.rawFileSha256Hex, storedSource.normalizedDatasetDigest]);
+    assert.deepEqual(await db.periodDatasetRow.findMany({ where: { datasetId: sourceId }, orderBy: { sourceLine: 'asc' },
+      select: { sourceLine: true, accountCode: true, amount: true } }).then((rows) => rows.map((r) => [r.sourceLine, r.accountCode, r.amount.toFixed(6)])),
+      [[2, '001', '9999999999999.999999'], [3, '002', '-9999999999999.999999']]);
     assert.deepEqual((await ok(await upload('import', csv, review))).value, observed);
     const ledgerBatch = await db.clientLedgerBatch.findFirstOrThrow({ where: { engagementId, bookId: null } });
     const ledgerDecision = `${origin}/api/ui/gl-sources/${ledgerBatch.id}/acceptance`;
@@ -4386,6 +4477,79 @@ test('[AC-15] [AC-44] C09 accepts only reviewed current periods and reconciles d
       assert.equal(await calculatePendingProofs(), 0);
     };
     try { await exerciseLedgerProofs(); } finally { await proofServer.application.close(); }
+    // [AC-14] Through the upload interface and the validation worker: a sealed replacement stays
+    // outside reporting until an independent reviewer accepts it at the next accounting generation.
+    const ac14Server = await listen();
+    const ac14WriteGrant = await db.roleGrant.create({ data: { ...grant, capability: 'FIELDWORK_WRITE' } });
+    const ac14ReadGrant = await db.roleGrant.create({ data: { ...grant, engagementId, userId: reviewerId, capability: 'ENGAGEMENT_READ' } });
+    const ac14FinalizeGrant = await db.roleGrant.create({ data: { ...grant, engagementId, userId: reviewerId, capability: 'FIELDWORK_FINALIZE' } });
+    try {
+      const ac14Origin = ac14Server.origin;
+      const ac14Form = (action: string, file: string, review?: { revision: string; fileSha256: string }) => {
+        const form = new FormData();
+        form.set('file', new Blob([file], { type: 'text/csv' }), 'ac14.csv');
+        if (review) {
+          form.set('reviewed', 'true');
+          form.set('revision', review.revision);
+          form.set('fileSha256', review.fileSha256);
+        }
+        return fetch(ac14Origin + '/api/ui/engagements/' + engagementId + '/tb-intake/' + action, { method: 'POST', headers: xsrf, body: form });
+      };
+      const ac14Review = (id: string) => fetch(ac14Origin + '/api/ui/datasets/' + id + '/source/acceptance', { headers: reviewer });
+      const ac14Accept = (id: string, revision: string) => fetch(ac14Origin + '/api/ui/datasets/' + id + '/source/acceptance', {
+        method: 'POST', headers: { ...reviewer, 'content-type': 'application/json' },
+        body: JSON.stringify({ revision, evidenceReference: 'Reviewer AC-14 replacement workpaper', reviewed: true }),
+      });
+      assert.equal(await db.clientReportingPeriod.count({ where: { clientId, periodCode: 'AC14-2030' } }), 0);
+      await db.clientReportingPeriod.create({ data: { firmId, clientId, periodCode: 'AC14-2030',
+        startDate: new Date('2030-01-01'), endDate: new Date('2030-12-31'), currency: 'QAR', basis: 'Accrual',
+        status: 'DRAFT', createdByUserId: fixtureUser, createdAt: new Date() } });
+      await validatePendingPeriods();
+      const ac14File = (amount: string) => [header, ...group('AC14-2030', amount)].join('\n');
+      const firstFile = ac14File('40.000000');
+      const firstPreview = (await ok(await ac14Form('preview', firstFile))).value;
+      assert.equal(firstPreview.canImport, true);
+      const firstImport = (await ok(await ac14Form('import', firstFile, firstPreview))).value;
+      const firstDataset = firstImport.periods[0].datasetId as string;
+      assert.equal(firstImport.periods[0].importState, 'SEALED');
+      assert.equal(await validatePendingPeriods(), 1);
+      const firstReview = await ok(await ac14Review(firstDataset));
+      assert.equal(firstReview.canAccept, true);
+      assert.equal(firstReview.selected, null);
+      const firstAcceptance = await ac14Accept(firstDataset, firstReview.revision);
+      assert.equal(firstAcceptance.status, 200, await firstAcceptance.clone().text());
+      const firstDecision = (await firstAcceptance.json()).value as string;
+      const replacementFile = ac14File('50.000000');
+      const replacementPreview = (await ok(await ac14Form('preview', replacementFile))).value;
+      assert.equal(replacementPreview.canImport, true);
+      const replacementImport = (await ok(await ac14Form('import', replacementFile, replacementPreview))).value;
+      const replacementDataset = replacementImport.periods[0].datasetId as string;
+      assert.notEqual(replacementDataset, firstDataset);
+      assert.equal(await validatePendingPeriods(), 1);
+      const replacementReview = await ok(await ac14Review(replacementDataset));
+      assert.equal(replacementReview.canAccept, true);
+      assert.equal(replacementReview.receipt, null);
+      assert.equal(replacementReview.selected.trialBalanceDatasetId, firstDataset, 'the prior accepted source stays authoritative until acceptance');
+      assert.equal(replacementReview.selected.decisionId, firstDecision);
+      assert.equal(await db.periodSourceDecision.count({ where: { periodId: replacementReview.periodId } }), 1);
+      const secondAcceptance = await ac14Accept(replacementDataset, replacementReview.revision);
+      assert.equal(secondAcceptance.status, 200, await secondAcceptance.clone().text());
+      const secondDecision = (await secondAcceptance.json()).value as string;
+      const acceptedReplacement = await ok(await ac14Review(replacementDataset));
+      assert.equal(acceptedReplacement.selected.trialBalanceDatasetId, replacementDataset);
+      assert.equal(acceptedReplacement.selected.decisionId, secondDecision);
+      assert.equal(acceptedReplacement.canAccept, false);
+      const decisions = await db.periodSourceDecision.findMany({ where: { periodId: replacementReview.periodId }, orderBy: { generation: 'asc' } });
+      assert.deepEqual(decisions.map((d) => d.id), [firstDecision, secondDecision]);
+      assert.ok(decisions[1]!.generation > decisions[0]!.generation);
+      await assert.rejects(db.periodSourceDecision.update({ where: { id: firstDecision }, data: { evidenceReference: 'changed' } }));
+      await assert.rejects(db.periodSourceDecision.delete({ where: { id: firstDecision } }));
+      assert.equal(await validatePendingPeriods(), 0);
+    } finally {
+      await ac14Server.application.close();
+      await db.roleGrant.updateMany({ where: { id: { in: [ac14WriteGrant.id, ac14ReadGrant.id, ac14FinalizeGrant.id] } },
+        data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+    }
     assert.equal((await upload('import', csv, review)).status, 403);
     assert.equal((await create('2028')).status, 403);
     assert.equal((await write(books + '/statement-layouts/drafts', retainedLayout)).status, 403);
@@ -4410,7 +4574,7 @@ test('[AC-15] [AC-44] C09 accepts only reviewed current periods and reconciles d
     assert.equal((await source()).status, 401);
     assert.equal((await download()).status, 401);
   } finally {
-    await Promise.all([planningApp?.close(), accountingApp?.close(), app?.close()]);
+    await Promise.all([planningApp?.close(), accountingApp?.close(), ac13App?.close(), app?.close()]);
     await disconnect?.();
     await container.stop();
   }

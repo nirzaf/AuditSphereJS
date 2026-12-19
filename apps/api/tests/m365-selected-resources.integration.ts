@@ -39,7 +39,7 @@ test('[AC-46] Microsoft 365 selected site checks the exact resources and an unre
   let issuer: Server | undefined;
   let disconnect: (() => Promise<void>) | undefined;
   try {
-    const tenantId = randomUUID(), clientId = randomUUID(), clientSecret = randomBytes(24).toString('base64url');
+    const tenantId = randomUUID(), foreignTenant = randomUUID(), clientId = randomUUID(), clientSecret = randomBytes(24).toString('base64url');
     const runtimeClientId = randomUUID(), runtimeSecret = randomBytes(24).toString('base64url');
     const signing = generateKeyPairSync('rsa', { modulusLength: 2048 });
     const jwk = { ...signing.publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256', use: 'sig' };
@@ -48,7 +48,7 @@ test('[AC-46] Microsoft 365 selected site checks the exact resources and an unre
     const siteUrl = 'https://contoso.sharepoint.com/sites/Audit', controlUrl = 'https://contoso.sharepoint.com/sites/Unrelated';
     const siteId = `contoso.sharepoint.com,${randomUUID()},${randomUUID()}`, driveId = `b!${randomBytes(12).toString('base64url')}`, rootFolderId = `01${randomBytes(10).toString('hex').toUpperCase()}`;
     // How the stand-in Microsoft answers the selected-site check.
-    const graph = { roles: ['Sites.Selected'], control: 403, site: 200, requests: [] as string[] };
+    const graph = { roles: ['Sites.Selected'], control: 403, site: 200, requests: [] as string[], tokenTenant: tenantId };
     let origin = '';
     issuer = createServer(async (request, response) => {
       const url = new URL(request.url ?? '/', 'http://issuer');
@@ -63,7 +63,7 @@ test('[AC-46] Microsoft 365 selected site checks the exact resources and an unre
         if (form.get('grant_type') === 'client_credentials') {
           if (form.get('client_id') !== runtimeClientId || form.get('client_secret') !== runtimeSecret || form.get('scope') !== 'https://graph.microsoft.com/.default')
             return json(401, { error: 'invalid_client' });
-          return json(200, { access_token: accessToken({ tid: tenantId, aud: 'https://graph.microsoft.com', appid: runtimeClientId, roles: graph.roles, exp: now + 600 }), token_type: 'Bearer' });
+          return json(200, { access_token: accessToken({ tid: graph.tokenTenant, aud: 'https://graph.microsoft.com', appid: runtimeClientId, roles: graph.roles, exp: now + 600 }), token_type: 'Bearer' });
         }
         const pending = codes.get(form.get('code') ?? '');
         const identityLeg = form.get('client_id') === runtimeClientId;
@@ -300,6 +300,9 @@ test('[AC-46] Microsoft 365 selected site checks the exact resources and an unre
     graph.site = 429;
     await refusal(await post('/resources/verify', verify), 400, 'gate.blocked',
       'Microsoft temporarily limited the check. Refresh persisted verification status before requesting it again.');
+    graph.tokenTenant = foreignTenant;
+    await refusal(await post('/resources/verify', verify), 400, 'gate.blocked', blockedMessage);
+    graph.tokenTenant = tenantId;
     graph.site = 200;
     view = await resources();
     assert.deepEqual([view.workspace.verification.state, view.workspace.verification.diagnosticCode], ['BLOCKED_EXTERNAL', 'boundary-verification-in-progress']);
