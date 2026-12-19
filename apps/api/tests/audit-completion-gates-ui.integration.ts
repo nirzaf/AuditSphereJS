@@ -425,13 +425,158 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     const clearance = (await clearanceRes.json()) as { id: string; criticalConfirmationsCleared: boolean };
     assert.equal(clearance.criticalConfirmationsCleared, true);
 
+    // AC-24 baseline: the completion read view exposes the current SRM, its current flag and the
+    // deliverable row the Angular completion screen reads for the Memorandum.
+    const currentView = await (await req(base, managerHeaders)).json() as {
+      summaryReviewMemorandum: { state: string; current: boolean; id: string | null; version: number | null; contentSha256: string | null; reasons: { code: string; message: string }[] };
+      gates: { name: string; status: string; detail: string | null }[];
+      deliverables: { id: string; kind: string; version: number; current: boolean; contentSha256: string }[];
+      serviceRouteAvailability: { supported: boolean; status: string };
+      partnerApproved: boolean;
+    };
+    assert.deepEqual(currentView.serviceRouteAvailability, { serviceRoute: 'FinancialStatementAudit', requiredServiceRoute: 'FinancialStatementAudit', supported: true, status: 'AVAILABLE', code: null, message: null });
+    assert.deepEqual([currentView.summaryReviewMemorandum.state, currentView.summaryReviewMemorandum.current], ['CURRENT', true]);
+    assert.deepEqual([currentView.summaryReviewMemorandum.id, currentView.summaryReviewMemorandum.version,
+      currentView.summaryReviewMemorandum.contentSha256], [srm.id, 1, srm.contentSha256]);
+    assert.deepEqual(currentView.summaryReviewMemorandum.reasons, []);
+    const currentSrmDeliverable = currentView.deliverables.find((d) => d.kind === 'SUMMARY_REVIEW_MEMORANDUM');
+    assert.deepEqual(currentSrmDeliverable && [currentSrmDeliverable.id, currentSrmDeliverable.current, currentSrmDeliverable.version],
+      [srm.id, true, 1]);
+    assert.equal(currentView.gates.find((g) => g.name === 'Summary Review Memorandum')?.status, 'COMPLETED');
+    assert.equal(currentView.gates.find((g) => g.name === 'Partner Review')?.status, 'COMPLETED');
+    assert.equal(currentView.partnerApproved, true);
+
+    // AC-24: alter the accepted source dataset and mapping after SRM, Manager approval and Partner
+    // clearance. The append-only SRM record is not rewritten: the read view marks it STALE with the
+    // affected dependency, and the approval/signing basis no longer passes the Manager review gate.
+    const remapDocument = await db.document.create({
+      data: { engagementId, key: 'completion/tb-v2.csv', sha256: 'f'.repeat(64), filename: 'tb-v2.csv' },
+    });
+    // D18: one active finalized version per engagement; the accepted predecessor is superseded explicitly.
+    await db.tbImport.update({ where: { id: tbImport.id }, data: { status: 'SUPERSEDED', version: { increment: 1 } } });
+    const remapImport = await db.tbImport.create({
+      data: { firmId, clientId, engagementId, documentId: remapDocument.id, sha256: 'f'.repeat(64), status: 'FINALIZED', rowCount: 2, version: 2 },
+    });
+    const remapTaxonomy = await db.taxonomyVersion.create({
+      data: { firmId, name: 'STE-REMAPPED', version: 2, status: 'APPROVED', createdBy: managerId, approvedBy: partnerId, approvedAt: pastGrant },
+    });
+    const remapMapping = await db.mappingApproval.create({
+      data: { firmId, clientId, engagementId, importId: remapImport.id, taxonomyVersionId: remapTaxonomy.id, digest: 'c'.repeat(64), rowCount: 2, approvedBy: managerId },
+    });
+    const remapPublication = await db.balancePublication.create({
+      data: {
+        firmId, clientId, engagementId, importId: remapImport.id, sequence: 2, currency: 'QAR', rowCount: 2, digest: 'd'.repeat(64),
+        publishedBy: preparerId, mappingApprovalId: remapMapping.id,
+        rows: { create: [
+          { position: 0, code: '100', name: 'Cash', fsli: 'Cash', current: '3000000', prior: '0' },
+          { position: 1, code: '400', name: 'Revenue', fsli: 'Revenue', current: '-3000000', prior: '0' },
+        ] },
+      },
+    });
+    assert.equal(remapPublication.sequence, 2);
+    const sourceStaleView = await (await req(base, managerHeaders)).json() as typeof currentView;
+    assert.equal(sourceStaleView.summaryReviewMemorandum.state, 'STALE');
+    assert.equal(sourceStaleView.summaryReviewMemorandum.current, false);
+    assert.deepEqual([sourceStaleView.summaryReviewMemorandum.id, sourceStaleView.summaryReviewMemorandum.version,
+      sourceStaleView.summaryReviewMemorandum.contentSha256], [srm.id, 1, srm.contentSha256]);
+    const sourceStaleReasons = sourceStaleView.summaryReviewMemorandum.reasons;
+    assert.ok(sourceStaleReasons.some((r) => r.code === 'MATERIALITY_STALE' && /source dataset|mapping/i.test(r.message)));
+    const staleManagerSummary = await server.getManagerReviewSummary(managerId, engagementId);
+    assert.equal(staleManagerSummary.summaryReviewMemorandumState, 'STALE');
+    assert.ok(staleManagerSummary.blockers.some((b) => b.code === 'summary-review-memorandum-stale' && /source dataset|mapping/i.test(b.label)));
+    assert.equal(sourceStaleView.partnerApproved, false);
+    assert.equal(sourceStaleView.gates.find((g) => g.name === 'Summary Review Memorandum')?.status, 'STALE');
+    assert.match(sourceStaleView.gates.find((g) => g.name === 'Summary Review Memorandum')?.detail ?? '', /source dataset|mapping/i);
+    assert.equal(sourceStaleView.gates.find((g) => g.name === 'Workprogram Approval')?.status, 'STALE');
+    assert.equal(sourceStaleView.gates.find((g) => g.name === 'Partner Review')?.status, 'STALE');
+    assert.equal(sourceStaleView.deliverables.find((d) => d.kind === 'SUMMARY_REVIEW_MEMORANDUM' && d.id === srm.id)?.current, false);
+    const gateAfterSourceChange = (await lifecycleGates(engagementId, managerId)).commands
+      .find((c) => c.command === 'APPROVE_MANAGER_REVIEW');
+    assert.equal(gateAfterSourceChange?.ready, false);
+    assert.ok(gateAfterSourceChange?.unmet.some((u) => u.code === 'MATERIALITY_STALE'));
+
+    // A later approved materiality assessment supersedes the old basis: the SRM is explicitly stale
+    // rather than silently treated as current, and neither the old approval nor its SRM satisfies the gate.
+    const remapInputHash = materialityInputHash({
+      mappingVersionId: remapTaxonomy.id, datasetDigest: remapPublication.digest, kind: 'REVENUE',
+      benchmarkAmount: Decimal6.from('3000000'), normalization: [], rawPlanningMateriality: Decimal6.from('30000'),
+      planningMateriality: Decimal6.from('30000'), ratePercent: Decimal6.from('1'), performancePercent: Decimal6.from('75'),
+      trivialPercent: Decimal6.from('5'),
+    });
+    await db.materialityAssessment.create({
+      data: {
+        firmId, clientId, engagementId, publicationId: remapPublication.id, taxonomyVersionId: remapTaxonomy.id,
+        benchmarkKind: 'REVENUE', sourceLineCount: 1, currency: 'QAR', benchmarkAmount: '3000000.000000',
+        planningMateriality: '30000.000000', tolerableError: '22500.000000', sadThreshold: '1500.000000',
+        ratePercent: '1.000000', performancePercent: '75.000000', trivialPercent: '5.000000',
+        calculatedAt: new Date(), rawPlanningMateriality: '30000', policyVersion: materialityPolicyVersion,
+        inputHash: remapInputHash, status: 'APPROVED', calculatedBy: preparerId, approvedBy: partnerId, approvedAt: new Date(),
+      },
+    });
+    const supersededView = await (await req(base, managerHeaders)).json() as typeof currentView;
+    assert.equal(supersededView.summaryReviewMemorandum.state, 'STALE');
+    assert.ok(supersededView.summaryReviewMemorandum.reasons.some((r) => r.code === 'MATERIALITY_SUPERSEDED'));
+    assert.ok(supersededView.summaryReviewMemorandum.reasons.some((r) => r.code === 'WORKPROGRAM_APPROVAL_BASIS_STALE'));
+    const gateAfterSupersede = (await lifecycleGates(engagementId, managerId)).commands
+      .find((c) => c.command === 'APPROVE_MANAGER_REVIEW');
+    assert.equal(gateAfterSupersede?.ready, false);
+    assert.deepEqual(gateAfterSupersede?.unmet.map((u) => u.code),
+      ['WORKPROGRAM_SUBMISSIONS_MISSING', 'SRM_NOT_COMPILED', 'CRITICAL_CONFIRMATIONS_PENDING']);
+    // Prior records and reviewed procedure evidence remain intact as history.
+    assert.equal(await db.summaryReviewMemorandum.count({ where: { engagementId } }), 1);
+    assert.equal(await db.auditPartnerClearance.count({ where: { engagementId } }), 1);
+    assert.equal(await db.auditWorkprogramProcedureEvent.count({ where: { engagementId, procedure: { procedureCode: 'WF-01-01' } } }), 2);
+
+    // Rebuild the current basis from the new source: return for rework, resubmit and reapprove the
+    // workprogram, compile SRM v2 and record clearance v2. The earlier SRM/clearance stay in history.
+    assert.deepEqual(await applyLifecycleCommand(engagementId, managerId, {
+      command: 'RETURN_FOR_REWORK', expectedVersion: 2, idempotencyKey: randomUUID(),
+      reason: 'Accepted source dataset and mapping changed after Manager review; rebuild the completion basis',
+    }), { state: 'FIELDWORK_EXECUTION', version: 3 });
+    const resubmissionRes = await req(`${base}/workprogram-submission`, preparerHeaders, {
+      ...programme, totalApplicableCount: wp.applicableCount, submittedProcedureCount: wp.applicableCount,
+    });
+    assert.equal(resubmissionRes.status, 200, await resubmissionRes.clone().text());
+    assert.equal(((await resubmissionRes.json()) as { version: number }).version, 2);
+    assert.deepEqual(await applyLifecycleCommand(engagementId, preparerId, {
+      command: 'SUBMIT_FOR_REVIEW', expectedVersion: 3, idempotencyKey: randomUUID(),
+    }), { state: 'MANAGERIAL_REVIEW', version: 4 });
+    const rebuiltApprovalRes = await req(`${base}/workprogram-approval`, managerHeaders, {
+      rationale: 'Rebuilt against the approved materiality for the current accepted dataset and mapping.',
+    });
+    assert.equal(rebuiltApprovalRes.status, 200, await rebuiltApprovalRes.clone().text());
+    assert.equal(((await rebuiltApprovalRes.json()) as { version: number }).version, 2);
+    const rebuiltSrmRes = await req(`${base}/srm`, managerHeaders, {
+      recommendations: 'Rebuilt from the current approved materiality, workprogram and review evidence.',
+    });
+    assert.equal(rebuiltSrmRes.status, 200, await rebuiltSrmRes.clone().text());
+    const rebuiltSrm = (await rebuiltSrmRes.json()) as { id: string; version: number; contentSha256: string };
+    assert.equal(rebuiltSrm.version, 2);
+    assert.notEqual(rebuiltSrm.id, srm.id);
+    assert.equal((await req(`${base}/clearance`, partnerHeaders, {
+      srmId: rebuiltSrm.id,
+      keyRiskAreasComment: 'Revenue recognition re-reviewed against the remapped current dataset.',
+      notesComment: 'Disclosures re-checked against the current accepted mapping.',
+    })).status, 200);
+    const rebuiltView = await (await req(base, managerHeaders)).json() as typeof currentView;
+    assert.deepEqual([rebuiltView.summaryReviewMemorandum.state, rebuiltView.summaryReviewMemorandum.current], ['CURRENT', true]);
+    assert.deepEqual([rebuiltView.summaryReviewMemorandum.id, rebuiltView.summaryReviewMemorandum.version], [rebuiltSrm.id, 2]);
+    assert.deepEqual(rebuiltView.summaryReviewMemorandum.reasons, []);
+    assert.deepEqual(rebuiltView.deliverables.filter((d) => d.kind === 'SUMMARY_REVIEW_MEMORANDUM').map((d) => [d.version, d.current]),
+      [[1, false], [2, true]]);
+    assert.equal(rebuiltView.partnerApproved, true);
+    const rebuiltManagerSummary = await server.getManagerReviewSummary(managerId, engagementId);
+    assert.equal(rebuiltManagerSummary.summaryReviewMemorandumState, 'CLEARED');
+    assert.equal(await db.summaryReviewMemorandum.count({ where: { engagementId } }), 2);
+    assert.equal(await db.auditPartnerClearance.count({ where: { engagementId } }), 2);
+
     // 6. APPROVE_MANAGER_REVIEW now succeeds -> PARTNER_APPROVAL
     const afterMgr = await applyLifecycleCommand(engagementId, managerId, {
       command: 'APPROVE_MANAGER_REVIEW',
-      expectedVersion: 2,
+      expectedVersion: 4,
       idempotencyKey: randomUUID(),
     });
-    assert.deepEqual(afterMgr, { state: 'PARTNER_APPROVAL', version: 3 });
+    assert.deepEqual(afterMgr, { state: 'PARTNER_APPROVAL', version: 5 });
 
     // 7. Partner records audit opinion using exact UI payload from completion.ts
     const opinionRes = await req(`${base}/opinion`, partnerHeaders, {
@@ -644,9 +789,30 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
       evidenceReferences: ['WP-WF-02-03', 'BANK-REC-QNB-2026-R2'],
       conclusion: 'Reconciliation agreed after amendment',
     });
+    // AC-24: the completion read view names the amended procedure and marks the compiled SRM record
+    // STALE instead of merely absent, while both SRM versions and all approved history remain.
+    const amendedView = await (await req(base, managerHeaders)).json() as typeof currentView;
+    assert.deepEqual([amendedView.summaryReviewMemorandum.state, amendedView.summaryReviewMemorandum.current], ['STALE', false]);
+    assert.deepEqual([amendedView.summaryReviewMemorandum.id, amendedView.summaryReviewMemorandum.version,
+      amendedView.summaryReviewMemorandum.contentSha256], [rebuiltSrm.id, 2, rebuiltSrm.contentSha256]);
+    assert.ok(amendedView.summaryReviewMemorandum.reasons.some((r) =>
+      r.code === 'WORKPROGRAM_REVIEW_INCOMPLETE' && r.message.includes('WF-02-03')));
+    assert.equal(amendedView.partnerApproved, false);
+    assert.equal((await server.getManagerReviewSummary(managerId, engagementId)).summaryReviewMemorandumState, 'STALE');
+    assert.equal(amendedView.gates.find((g) => g.name === 'Summary Review Memorandum')?.status, 'STALE');
+    assert.match(amendedView.gates.find((g) => g.name === 'Summary Review Memorandum')?.detail ?? '', /WF-02-03/);
+    assert.equal(amendedView.gates.find((g) => g.name === 'Workprogram Approval')?.status, 'STALE');
+    assert.equal(amendedView.gates.find((g) => g.name === 'Partner Review')?.status, 'STALE');
+    assert.equal(amendedView.deliverables.find((d) => d.id === rebuiltSrm.id)?.current, false);
+    assert.deepEqual(amendedView.deliverables.filter((d) => d.kind === 'SUMMARY_REVIEW_MEMORANDUM').map((d) => [d.version, d.current]),
+      [[1, false], [2, false]]);
+    assert.equal(await db.summaryReviewMemorandum.count({ where: { engagementId } }), 2);
+    assert.equal(await db.auditPartnerClearance.count({ where: { engagementId } }), 2);
+    assert.equal(await db.auditWorkprogramProcedureEvent.count({ where: { engagementId, procedure: { procedureCode: 'WF-01-01' } } }), 2);
     const reopened = (await lifecycleGates(engagementId, partnerId)).commands
       .find((c) => c.command === 'AUTHORIZE_FINAL_REPORT')?.unmet.find((u) => u.code === 'WORKPROGRAM_PRE_SIGNING_REVIEW_INCOMPLETE');
     assert.match(reopened?.message ?? '', /^43 applicable procedures are not yet independently reviewed: WF-02-03, /);
+    assert.equal((await lifecycleGates(engagementId, partnerId)).commands.find((c) => c.command === 'AUTHORIZE_FINAL_REPORT')?.ready, false);
     await server.reviewProcedureWork(managerId, engagementId, 'WF-02-03', { decision: 'ACCEPT', rationale: 'Re-reviewed the amended reconciliation' });
     assert.deepEqual(
       (await db.auditWorkprogramProcedureEvent.findMany({
@@ -654,6 +820,11 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
       })).map((e) => e.eventKind),
       ['SUBMIT_WORK', 'REVIEW_ACCEPT', 'SUBMIT_WORK', 'REVIEW_ACCEPT'],
     );
+    // An independent re-review restores the SRM and Partner clearance to current without deleting history.
+    const restoredView = await (await req(base, managerHeaders)).json() as typeof currentView;
+    assert.deepEqual([restoredView.summaryReviewMemorandum.state, restoredView.summaryReviewMemorandum.current], ['CURRENT', true]);
+    assert.deepEqual(restoredView.summaryReviewMemorandum.reasons, []);
+    assert.equal(restoredView.partnerApproved, true);
 
     // Report signing waits for the 42 pre-signing review procedures.
     assert.ok(
@@ -663,9 +834,11 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     await driveWorkprogram(server, {
       engagementId, preparerId, reviewerId: managerId, from: 'PRE_SIGNING_REVIEW', through: 'PRE_SIGNING_REVIEW',
     });
+    // The last pre-signing procedure review restores the current SRM against the Manager handoff summary.
+    assert.equal((await server.getManagerReviewSummary(managerId, engagementId)).summaryReviewMemorandumState, 'CLEARED');
     assert.deepEqual(
-      await applyLifecycleCommand(engagementId, partnerId, { command: 'AUTHORIZE_FINAL_REPORT', expectedVersion: 3, idempotencyKey: randomUUID() }),
-      { state: 'DELIVERABLE_RELEASE', version: 4 },
+      await applyLifecycleCommand(engagementId, partnerId, { command: 'AUTHORIZE_FINAL_REPORT', expectedVersion: 5, idempotencyKey: randomUUID() }),
+      { state: 'DELIVERABLE_RELEASE', version: 6 },
     );
 
     // Seed verified LOR + FINAL_50 invoice
@@ -847,17 +1020,17 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
       engagementId, preparerId, reviewerId: managerId, from: 'POST_SIGNING_BEFORE_RELEASE', through: 'POST_SIGNING_BEFORE_RELEASE',
     });
     assert.deepEqual(
-      await applyLifecycleCommand(engagementId, partnerId, { command: 'RELEASE_FINAL_PACKAGE', expectedVersion: 4, idempotencyKey: randomUUID() }),
-      { state: 'COMPLIANCE_COUNTDOWN', version: 5 },
+      await applyLifecycleCommand(engagementId, partnerId, { command: 'RELEASE_FINAL_PACKAGE', expectedVersion: 6, idempotencyKey: randomUUID() }),
+      { state: 'COMPLIANCE_COUNTDOWN', version: 7 },
     );
     assert.deepEqual(
       await applyLifecycleCommand(engagementId, partnerId, {
         command: 'LOCK_ARCHIVE',
-        expectedVersion: 5,
+        expectedVersion: 7,
         idempotencyKey: randomUUID(),
         reason: 'Partner early compliance lock after complete file assembly',
       }),
-      { state: 'ARCHIVED_READ_ONLY', version: 6 },
+      { state: 'ARCHIVED_READ_ONLY', version: 8 },
     );
 
     // Procedure records are frozen after final release.

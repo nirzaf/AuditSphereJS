@@ -283,8 +283,8 @@
       ]
     },
     "AC-24": {
-      "status": "Partial",
-      "note": "apps/api/tests/audit-completion-gates-ui.integration.ts amends a reviewed procedure after manager approval and SRM: report signing is blocked naming that procedure, the other procedures stay reviewed, all revisions remain, and an independent re-review restores eligibility. Not yet shown: the SRM record itself marked stale, and the mapping or source-dataset change path.",
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/audit-completion-gates-ui.integration.ts (PostgreSQL + Fastify HTTP, real services): after Manager approval and an SRM, amending a reviewed procedure makes the completion read and Manager review mark the SRM STALE (WORKPROGRAM_REVIEW_INCOMPLETE naming WF-02-03) with gates STALE and eligibility not ready; the other procedures stay reviewed and all revisions remain; independent re-review restores CURRENT. A second path supersedes the TB source dataset and mapping: materiality is MATERIALITY_STALE, then after a new approved assessment it reports MATERIALITY_SUPERSEDED and the workprogram/SRM/clearance gates are stale; the Manager gate is unmet with reasons. The rework -> resubmit -> re-approve -> SRM v2 -> clearance v2 -> Manager review path records both SRM versions and marks only v2 current; release eligibility/bundle blockers show the stale SRM.",
       "evidence": [
         "apps/api/tests/audit-completion-gates-ui.integration.ts"
       ]
@@ -504,7 +504,7 @@
     },
     "AC-52": {
       "status": "Partial",
-      "note": "On PostgreSQL: bookkeeping is absent from the route list and discovery refuses it; an unlisted-service approval records a decision only. Agreed-upon procedures and internal audit engagements are refused by every audit lifecycle command, workprogram adoption, partner clearance and EQR applicability with AUDIT_SERVICE_ROUTE_REQUIRED, progress gives no percentage, and no opinion, clearance, signature, release or transition exists. Still open: the completion read view, as in the source, shows the audit gates as pending for these routes instead of saying the route is unavailable, and the Angular screens were not checked.",
+      "note": "On PostgreSQL: bookkeeping is absent from the route list and discovery refuses it; an unlisted-service approval records a decision only. Agreed-upon procedures and internal audit engagements are refused by every audit lifecycle command, workprogram adoption, partner clearance and EQR applicability with AUDIT_SERVICE_ROUTE_REQUIRED, progress gives no percentage, and no opinion, clearance, signature, release or transition exists. The completion read view now returns serviceRouteAvailability UNAVAILABLE with AUDIT_SERVICE_ROUTE_REQUIRED, a single UNAVAILABLE 'Financial-statement audit completion' gate with the precise reason, empty opinion types/areas, unavailable report signing and no deliverables. Still open: no dedicated Angular component/browser test of that unavailable screen; the existing decoder accepts the text status values and additive fields.",
       "evidence": [
         "apps/api/tests/acceptance-unsupported-route-ui.integration.ts"
       ]

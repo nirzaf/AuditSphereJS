@@ -134,11 +134,30 @@ test('[AC-52] unsupported service routes stay unavailable and never reach a stat
       const program = await ok(await get(`engagements/${id}/workprogram`));
       assert.deepEqual([program.adoption, program.procedures.length, program.phaseReadiness.releaseReady], [null, 0, false]);
       await refused(await post(`engagements/${id}/workprogram/adopt`, {}), 409, 'AUDIT_SERVICE_ROUTE_REQUIRED');
-      // The completion read view (as in the source) holds no opinion, clearance, release or signing readiness.
+      // AC-52: the completion read view reports the unsupported service route as unavailable, not
+      // as financial-statement audit gates that are merely pending. No signing or release is offered.
       const completion = await ok(await get(`engagements/${id}/completion`));
       assert.deepEqual([completion.opinion, completion.clearance, completion.release, completion.releaseCandidateId, completion.canPrepareRelease,
         completion.partnerApproved, completion.reportSigning.ready, completion.deliverables.length],
       [null, null, null, null, false, false, false, 0]);
+      assert.deepEqual(completion.serviceRouteAvailability, {
+        serviceRoute,
+        requiredServiceRoute: 'FinancialStatementAudit',
+        supported: false,
+        status: 'UNAVAILABLE',
+        code: 'AUDIT_SERVICE_ROUTE_REQUIRED',
+        message: completion.serviceRouteAvailability.message,
+      });
+      assert.match(completion.serviceRouteAvailability.message, new RegExp(serviceRoute));
+      assert.match(completion.serviceRouteAvailability.message, /unavailable/i);
+      assert.deepEqual(completion.gates.map((g: { name: string; status: string }) => [g.name, g.status]),
+        [['Financial-statement audit completion', 'UNAVAILABLE']]);
+      assert.ok(!completion.gates.some((g: { status: string }) => ['PENDING', 'COMPLETED', 'NOT_STARTED'].includes(g.status)));
+      assert.match(completion.gates[0].detail, /unavailable/i);
+      assert.deepEqual([completion.summaryReviewMemorandum.state, completion.summaryReviewMemorandum.current], ['NOT_COMPILED', false]);
+      assert.deepEqual([completion.workprogramApproval.isCurrent, completion.workprogramApproval.canApprove], [false, false]);
+      assert.deepEqual(completion.opinionTypes, []);
+      assert.match(completion.reportSigning.message, /unavailable/i);
       await refused(await post(`engagements/${id}/completion/clearance`, { srmId: randomUUID(), keyRiskAreasComment: 'Attempted clearance.', notesComment: 'Attempted clearance.' }),
         409, 'AUDIT_SERVICE_ROUTE_REQUIRED');
       await refused(await post(`engagements/${id}/completion/eqr-applicability`, { required: false, rationale: 'Not a public-interest entity.', reviewerUserId: null, requestKey: randomUUID(), expectedVersion: 0 }),

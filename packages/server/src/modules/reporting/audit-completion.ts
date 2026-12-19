@@ -757,6 +757,120 @@ export async function auditManagerReviewEvidence(
   };
 }
 
+type SummaryReviewMemorandumStaleReason = { code: string; message: string };
+
+export type SummaryReviewMemorandumStatus = {
+  state: 'CURRENT' | 'STALE' | 'NOT_COMPILED';
+  current: boolean;
+  id: string | null;
+  version: number | null;
+  compiledAt: string | null;
+  contentSha256: string | null;
+  reasons: SummaryReviewMemorandumStaleReason[];
+};
+
+type CompletionPlanningBasis = Awaited<ReturnType<typeof planningBasis>>;
+
+/**
+ * AC-24 / CTRL-01: a compiled Summary Review Memorandum is only current while the exact Manager
+ * approval, reviewed procedure evidence, independently approved materiality basis and accepted
+ * source dataset or mapping it relies on remain current. The memorandum row is append-only history,
+ * so staleness is projected here with explicit dependency reasons instead of rewriting the record.
+ */
+async function loadSummaryReviewMemorandumStatus(
+  client: Prisma.TransactionClient,
+  scope: Scope,
+  preloadedPlanning?: CompletionPlanningBasis,
+): Promise<SummaryReviewMemorandumStatus> {
+  const [srm, submission, approval, readiness, planning] = await Promise.all([
+    client.summaryReviewMemorandum.findFirst({
+      where: scope,
+      orderBy: [{ version: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true, version: true, workprogramApprovalId: true, materialityAssessmentId: true,
+        contentSha256: true, compiledAt: true,
+      },
+    }),
+    client.auditWorkprogramSubmission.findFirst({
+      where: scope,
+      orderBy: [{ version: 'desc' }, { id: 'desc' }],
+      select: { id: true, materialityAssessmentId: true, submittedByUserId: true, totalApplicableCount: true, submittedProcedureCount: true },
+    }),
+    client.auditWorkprogramApproval.findFirst({
+      where: scope,
+      orderBy: [{ version: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true, workprogramSubmissionId: true, approvedByUserId: true,
+        submission: { select: { id: true, materialityAssessmentId: true, submittedByUserId: true, totalApplicableCount: true, submittedProcedureCount: true } },
+      },
+    }),
+    loadWorkprogramReadiness(client, scope),
+    preloadedPlanning ?? planningBasis(client, scope.engagementId),
+  ]);
+
+  if (!srm) {
+    return {
+      state: 'NOT_COMPILED', current: false, id: null, version: null, compiledAt: null, contentSha256: null, reasons: [],
+    };
+  }
+
+  const reasons: SummaryReviewMemorandumStaleReason[] = [];
+  const add = (code: string, message: string) => {
+    if (!reasons.some((reason) => reason.code === code)) reasons.push({ code, message });
+  };
+
+  if (!planning.assessment) {
+    add('MATERIALITY_MISSING', 'The Summary Review Memorandum cannot be current without an independently approved materiality assessment.');
+  } else {
+    if (!planning.independent) {
+      add('MATERIALITY_NOT_INDEPENDENT', 'The materiality assessment no longer has a current independent approval behind the Summary Review Memorandum.');
+    }
+    if (!planning.current) {
+      add('MATERIALITY_STALE', 'The approved materiality basis is stale because the accepted source dataset or mapping changed; recalculate and approve materiality, then recompile the Summary Review Memorandum.');
+    }
+    if (planning.assessment.id !== srm.materialityAssessmentId) {
+      add('MATERIALITY_SUPERSEDED', 'A later materiality assessment superseded the basis this Summary Review Memorandum was compiled from.');
+    }
+  }
+
+  if (!approval) {
+    add('WORKPROGRAM_APPROVAL_MISSING', 'The Manager workprogram approval this Summary Review Memorandum relies on is no longer current.');
+  } else {
+    if (approval.id !== srm.workprogramApprovalId) {
+      add('WORKPROGRAM_APPROVAL_SUPERSEDED', 'A later Manager workprogram approval superseded the approval this Summary Review Memorandum was compiled from.');
+    }
+    if (planning.assessment && approval.submission.materialityAssessmentId !== planning.assessment.id) {
+      add('WORKPROGRAM_APPROVAL_BASIS_STALE', 'The Manager workprogram approval is bound to a different materiality assessment than the current basis.');
+    }
+    if (approval.approvedByUserId === approval.submission.submittedByUserId) {
+      add('WORKPROGRAM_APPROVAL_NOT_INDEPENDENT', 'The Manager workprogram approval is not independent of the submitter.');
+    }
+    if (approval.submission.totalApplicableCount <= 0 ||
+        approval.submission.submittedProcedureCount !== approval.submission.totalApplicableCount) {
+      add('WORKPROGRAM_SUBMISSION_INCOMPLETE', 'The approved workprogram submission does not cover the applicable procedure set.');
+    }
+  }
+  if (submission && approval && submission.id !== approval.workprogramSubmissionId) {
+    add('WORKPROGRAM_SUBMISSION_SUPERSEDED', 'A later workprogram submission superseded the submission the Summary Review Memorandum was compiled from.');
+  }
+  const managerGate = evaluateWorkprogramGate(readiness, 'MANAGER_REVIEW');
+  if (!managerGate.ready) {
+    add('WORKPROGRAM_REVIEW_INCOMPLETE',
+      `Procedure evidence changed after the Summary Review Memorandum was compiled: ${describeGate('MANAGER_REVIEW', managerGate)}.`);
+  }
+
+  const current = reasons.length === 0;
+  return {
+    state: current ? 'CURRENT' : 'STALE',
+    current,
+    id: srm.id,
+    version: srm.version,
+    compiledAt: srm.compiledAt.toISOString(),
+    contentSha256: srm.contentSha256,
+    reasons,
+  };
+}
+
 const OPINION_LABELS: Record<string, string> = {
   UNMODIFIED: 'Clean (unmodified)',
   QUALIFIED: 'Qualified',
@@ -803,6 +917,7 @@ export async function getManagerReviewSummary(actorId: string, engagementId: str
         select: { id: true, summaryReviewMemorandumId: true },
       }),
     ]);
+    const srmStatus = await loadSummaryReviewMemorandumStatus(tx, scope);
 
     const blockers: { code: string; label: string; count: number }[] = [];
     if (fw.proceduresNeedingReview > 0) {
@@ -826,16 +941,25 @@ export async function getManagerReviewSummary(actorId: string, engagementId: str
     if (fw.unevaluatedDifferences > 0) {
       blockers.push({ code: 'unevaluated-differences', label: 'Audit difference aggregate requires current review', count: fw.unevaluatedDifferences });
     }
+    if (srmStatus.state === 'STALE') {
+      blockers.push({
+        code: 'summary-review-memorandum-stale',
+        label: `Summary Review Memorandum is stale: ${srmStatus.reasons.map((reason) => reason.message).join(' ')}`,
+        count: 1,
+      });
+    }
 
     const summaryReviewMemorandumState =
-      clearance && srm && clearance.summaryReviewMemorandumId === srm.id
-        ? 'CLEARED'
-        : srm
-          ? 'COMPILED'
-          : 'NOT_GENERATED';
+      srmStatus.state === 'STALE'
+        ? 'STALE'
+        : clearance && srm && clearance.summaryReviewMemorandumId === srm.id && srmStatus.current
+          ? 'CLEARED'
+          : srm
+            ? 'COMPILED'
+            : 'NOT_GENERATED';
 
     const completionReady = blockers.length === 0;
-    const partnerHandoffReady = completionReady && srm !== null;
+    const partnerHandoffReady = completionReady && srmStatus.current;
 
     return {
       engagementId: engagement.id,
@@ -852,6 +976,7 @@ export async function getManagerReviewSummary(actorId: string, engagementId: str
       summaryReviewMemorandumState,
       summaryReviewMemorandumVersion: srm?.version ?? null,
       summaryReviewMemorandumGeneratedAt: srm?.compiledAt.toISOString() ?? null,
+      summaryReviewMemorandumStaleReasons: srmStatus.reasons,
       blockers,
     };
   });
@@ -880,6 +1005,8 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
     if (!member || !await hasCapability(tx, actorId, 'ENGAGEMENT_READ', scope)) {
       throw new UiError(403, 'access.denied', 'Engagement staff scope is required to view completion status.');
     }
+    // AC-24: current materiality is an input to the SRM and workprogram approval, never just an early-plan check.
+    const planning = await planningBasis(tx, engagement.id);
 
     const [
       fw,
@@ -899,6 +1026,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
       specimens,
       seal,
       auditEvents,
+      srmHistory,
       managerEvidence,
     ] = await Promise.all([
       fieldworkCompletionSnapshot(tx, scope),
@@ -1043,48 +1171,94 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
         take: 200,
         select: { id: true, actorId: true, action: true, createdAt: true, payload: true },
       }),
-      auditManagerReviewEvidence(tx, scope),
+      tx.summaryReviewMemorandum.findMany({
+        where: scope,
+        orderBy: [{ version: 'asc' }, { id: 'asc' }],
+        take: 200,
+        select: { id: true, version: true, contentSha256: true, compiledAt: true },
+      }),
+      auditManagerReviewEvidence(tx, scope, planning.assessment?.id),
     ]);
 
-    const workprogramCurrent = Boolean(managerEvidence.workprogramApproval && submission && approval && approval.workprogramSubmissionId === submission.id);
+    const routeSupported = engagement.serviceRoute === 'FinancialStatementAudit';
+    const serviceRouteAvailability = routeSupported
+      ? {
+          serviceRoute: engagement.serviceRoute,
+          requiredServiceRoute: 'FinancialStatementAudit',
+          supported: true,
+          status: 'AVAILABLE' as const,
+          code: null,
+          message: null,
+        }
+      : {
+          serviceRoute: engagement.serviceRoute,
+          requiredServiceRoute: 'FinancialStatementAudit',
+          supported: false,
+          status: 'UNAVAILABLE' as const,
+          code: 'AUDIT_SERVICE_ROUTE_REQUIRED',
+          message: `Financial-statement audit completion gates are unavailable for service route ${engagement.serviceRoute ?? 'unknown'}: no approved completion profile exists for that route.`,
+        };
+    const srmStatus = await loadSummaryReviewMemorandumStatus(tx, scope, planning);
+    const srmIsCurrent = srmStatus.state === 'CURRENT';
+    const planningCurrent = Boolean(planning.assessment && planning.independent && planning.current);
+    const partnerApproved = Boolean(managerEvidence.clearance) && srmIsCurrent && routeSupported;
+    const workprogramCurrent = Boolean(
+      routeSupported && planningCurrent && managerEvidence.workprogramApproval && submission && approval &&
+      approval.workprogramSubmissionId === submission.id,
+    );
     const hasApprovedWorkprogram = Boolean(approval);
     const canApproveWorkprogram = Boolean(
-      submission &&
+      routeSupported && planningCurrent && submission &&
       submission.submittedByUserId !== actorId &&
       ['REVIEWER', 'APPROVER'].includes(member.role) &&
       !workprogramCurrent,
     );
-
-    const gates = [
-      {
-        name: 'Workprogram Approval',
-        status: workprogramCurrent ? 'COMPLETED' : 'PENDING',
-        tone: workprogramCurrent ? 'positive' : 'neutral',
-        authority: approval?.approvedByUserId ?? null,
-        date: approval?.approvedAt.toISOString() ?? null,
-      },
-      {
-        name: 'Summary Review Memorandum',
-        status: managerEvidence.srm ? 'COMPLETED' : 'PENDING',
-        tone: managerEvidence.srm ? 'positive' : 'neutral',
-        authority: srm?.compiledByUserId ?? null,
-        date: srm?.compiledAt.toISOString() ?? null,
-      },
-      {
-        name: 'Partner Review',
-        status: managerEvidence.clearance ? 'COMPLETED' : 'PENDING',
-        tone: managerEvidence.clearance ? 'positive' : 'neutral',
-        authority: clearance?.partnerUserId ?? null,
-        date: clearance?.clearedAt.toISOString() ?? null,
-      },
-      {
-        name: 'Engagement Quality Review',
-        status: eqr?.status ?? 'NOT_STARTED',
-        tone: eqr?.status === 'CONCURRED' ? 'positive' : eqr?.status === 'CHANGES_REQUESTED' ? 'warning' : 'neutral',
-        authority: eqr?.reviewerUserId ?? null,
-        date: eqr?.decidedAt.toISOString() ?? null,
-      },
-    ];
+    const srmGateDetail = srmStatus.reasons.map((reason) => reason.message).join(' ');
+    const gates = routeSupported
+      ? [
+          {
+            name: 'Workprogram Approval',
+            status: workprogramCurrent ? 'COMPLETED' : approval ? 'STALE' : 'PENDING',
+            tone: workprogramCurrent ? 'positive' : approval ? 'warning' : 'neutral',
+            authority: approval?.approvedByUserId ?? null,
+            date: approval?.approvedAt.toISOString() ?? null,
+            detail: workprogramCurrent ? null : 'The Manager workprogram approval no longer covers the current review basis.',
+          },
+          {
+            name: 'Summary Review Memorandum',
+            status: srmIsCurrent ? 'COMPLETED' : srm ? 'STALE' : 'PENDING',
+            tone: srmIsCurrent ? 'positive' : srm ? 'warning' : 'neutral',
+            authority: srm?.compiledByUserId ?? null,
+            date: srm?.compiledAt.toISOString() ?? null,
+            detail: srmIsCurrent ? null : srm ? srmGateDetail : null,
+          },
+          {
+            name: 'Partner Review',
+            status: partnerApproved ? 'COMPLETED' : clearance ? 'STALE' : 'PENDING',
+            tone: partnerApproved ? 'positive' : clearance ? 'warning' : 'neutral',
+            authority: clearance?.partnerUserId ?? null,
+            date: clearance?.clearedAt.toISOString() ?? null,
+            detail: partnerApproved ? null : clearance ? (srmGateDetail || 'The recorded Partner clearance no longer matches the current Summary Review Memorandum.') : null,
+          },
+          {
+            name: 'Engagement Quality Review',
+            status: eqr?.status ?? 'NOT_STARTED',
+            tone: eqr?.status === 'CONCURRED' ? 'positive' : eqr?.status === 'CHANGES_REQUESTED' ? 'warning' : 'neutral',
+            authority: eqr?.reviewerUserId ?? null,
+            date: eqr?.decidedAt.toISOString() ?? null,
+            detail: null,
+          },
+        ]
+      : [
+          {
+            name: 'Financial-statement audit completion',
+            status: 'UNAVAILABLE',
+            tone: 'warning',
+            authority: null,
+            date: null,
+            detail: serviceRouteAvailability.message,
+          },
+        ];
 
     const pkg = pkgBuild?.package ?? null;
     const packageReviews = (pkg?.packageDecisions ?? []).map((d) => ({
@@ -1188,11 +1362,28 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
         certificateSubject: null,
       });
     }
+    // AC-24: the Angular completion screen reads the SRM deliverable's `current` flag. Every
+    // compiled memorandum stays in history; only the current one carries current=true.
+    for (const memo of srmHistory) {
+      deliverables.push({
+        id: memo.id,
+        kind: 'SUMMARY_REVIEW_MEMORANDUM',
+        title: 'Summary Review Memorandum',
+        version: memo.version,
+        signed: false,
+        current: srmIsCurrent && memo.id === srmStatus.id,
+        contentSha256: memo.contentSha256,
+        createdAt: memo.compiledAt.toISOString(),
+        signatureKind: 'NONE',
+        certificateSubject: null,
+      });
+    }
 
     const bundleBlockers: string[] = [];
     if (!opinion) bundleBlockers.push('Partner audit opinion has not been recorded.');
     if (!signatureApproval) bundleBlockers.push('D08 Partner signature image and firm seal approval are pending.');
     if (!fw.signedLetters.some((s) => s.verified)) bundleBlockers.push('Verified signed Letter of Representation is pending.');
+    if (srm && !srmIsCurrent) bundleBlockers.push('The Summary Review Memorandum is stale; recompile it before releasing the final bundle.');
 
     const bundleEntries = releases.map((rel) => {
       const built = buildAuditBundleZip({
@@ -1264,6 +1455,8 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
 
     return {
       engagementId: engagement.id,
+      serviceRouteAvailability,
+      summaryReviewMemorandum: srmStatus,
       gates,
       representations: fw.representations,
       packageId: pkg?.id ?? null,
@@ -1272,11 +1465,11 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
         ? { current: true, message: `Financial package ${pkg.calculationHash.slice(0, 12)} retained.` }
         : null,
       packageReviews,
-      partnerApproved: Boolean(managerEvidence.clearance),
+      partnerApproved,
       eqrStatus: eqr?.status ?? 'NOT_REQUIRED',
       releaseCandidateId: latestCandidate?.id ?? null,
       release: releaseObj,
-      canPrepareRelease: Boolean(pkg && opinion && signatureApproval && !latestCandidate),
+      canPrepareRelease: Boolean(routeSupported && pkg && opinion && signatureApproval && !latestCandidate && srmIsCurrent && workprogramCurrent && partnerApproved),
       confirmations: fw.confirmations,
       deliverables,
       clearance: clearance
@@ -1298,11 +1491,11 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
             focusArea: null,
           }
         : null,
-      opinionAreas: [{ id: engagement.id, code: 'GEN', name: 'General Audit' }],
+      opinionAreas: routeSupported ? [{ id: engagement.id, code: 'GEN', name: 'General Audit' }] : [],
       shared: fw.sharedLetters,
       signedLetters: fw.signedLetters,
       bundles: { blockers: bundleBlockers, bundles: bundleEntries },
-      opinionTypes: [...OPINION_TYPES],
+      opinionTypes: routeSupported ? [...OPINION_TYPES] : [],
       freeze: freezeObj,
       freezeDays: 60,
       trail,
@@ -1331,16 +1524,25 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
         approvedAt: approval?.approvedAt.toISOString() ?? null,
         canApprove: canApproveWorkprogram,
       },
-      reportSigning: {
-        mode: 'VISUAL' as const,
-        required: true,
-        ready: Boolean(specimens && seal),
-        subject: null,
-        notAfter: null,
-        message: specimens && seal
-          ? 'D08 Partner signature specimen and approved firm seal registered (visual signature mode; no external PAdES certificate configured).'
-          : 'Register both a Partner signature specimen PNG and an official firm seal PNG before signing.',
-      },
+      reportSigning: routeSupported
+        ? {
+            mode: 'VISUAL' as const,
+            required: true,
+            ready: Boolean(specimens && seal),
+            subject: null,
+            notAfter: null,
+            message: specimens && seal
+              ? 'D08 Partner signature specimen and approved firm seal registered (visual signature mode; no external PAdES certificate configured).'
+              : 'Register both a Partner signature specimen PNG and an official firm seal PNG before signing.',
+          }
+        : {
+            mode: 'VISUAL' as const,
+            required: false,
+            ready: false,
+            subject: null,
+            notAfter: null,
+            message: `Report signing is unavailable: ${serviceRouteAvailability.message}`,
+          },
     };
   });
 }
