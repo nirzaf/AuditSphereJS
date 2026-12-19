@@ -19,7 +19,7 @@ type Relationship = {
 type Page = { items: Relationship[]; total: number; page: number; pageSize: number };
 type Pages = { clientId: string; legalName: string; taxRegistrationNumber: string | null; entityType: string | null; parents: Page; subsidiaries: Page; affiliates: Page };
 
-test('client organization relationships page, create, revoke and hide unauthorized counterparts', { timeout: 120_000 }, async () => {
+test('[AC-07] client organization relationships page, create, revoke and hide unauthorized counterparts', { timeout: 120_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_relationships').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -128,7 +128,14 @@ test('client organization relationships page, create, revoke and hide unauthoriz
     await failure(await send('POST', ui(alpha, 'relationships'), { relatedClientId: hidden, relationshipKind: 'AFFILIATE' }), 403, 'scope.denied');
 
     // Alpha owns a quarter of Beta, from the start of 2026.
+    const generationOf = async (id: string) => (await db.client.findUniqueOrThrow({ where: { id }, select: { inputGeneration: true } })).inputGeneration;
+    const beforeOwnership = { alpha: await generationOf(alpha), beta: await generationOf(beta), gamma: await generationOf(gamma) };
     const alphaBeta = await create(alpha, { relatedClientId: beta, relationshipKind: 'parent', ownershipPercentage: 25.5, effectiveFrom: '2026-01-01', effectiveTo: null, notes: '  Group holding  ' });
+    assert.deepEqual(
+      [await generationOf(alpha), await generationOf(beta), await generationOf(gamma)],
+      [beforeOwnership.alpha + 1n, beforeOwnership.beta + 1n, beforeOwnership.gamma],
+      'recording an ownership relationship advances both clients\' input generation, so current risk evidence is stale',
+    );
     await failure(await send('POST', ui(alpha, 'relationships'), { relatedClientId: beta, relationshipKind: 'PARENT' }), 400, 'crm.duplicate');
     const fromAlpha = await pages(alpha);
     assert.equal(fromAlpha.subsidiaries.total, 1);
@@ -170,10 +177,16 @@ test('client organization relationships page, create, revoke and hide unauthoriz
     await failure(await send('DELETE', ui(beta, `relationships/${alphaBeta}`), { reason: 'r'.repeat(2001) }), 400, 'crm.invalid');
     await failure(await send('DELETE', ui(gamma, `relationships/${alphaBeta}`), { reason: 'Sold' }), 403, 'scope.denied');
     await failure(await send('DELETE', ui(alpha, `relationships/${randomUUID()}`), { reason: 'Sold' }), 403, 'scope.denied');
+    const beforeRevoke = { alpha: await generationOf(alpha), beta: await generationOf(beta) };
     const revoked = await send('DELETE', ui(beta, `relationships/${alphaBeta}`), { reason: ' Shares sold ' });
     assert.equal(revoked.status, 200, await revoked.clone().text());
     assert.deepEqual(await revoked.json(), { success: true });
+    assert.deepEqual([await generationOf(alpha), await generationOf(beta)], [beforeRevoke.alpha + 1n, beforeRevoke.beta + 1n],
+      'revoking an ownership relationship advances both clients\' input generation');
+    const afterRevoke = { alpha: await generationOf(alpha), beta: await generationOf(beta) };
     assert.deepEqual(await (await send('DELETE', ui(alpha, `relationships/${alphaBeta}`), { reason: 'Again' })).json(), { success: true });
+    assert.deepEqual([await generationOf(alpha), await generationOf(beta)], [afterRevoke.alpha, afterRevoke.beta],
+      'revoking an already revoked relationship changes no client fact');
     const row = await db.clientRelationship.findUniqueOrThrow({ where: { id: alphaBeta } });
     assert.equal(row.revocationReason, 'Shares sold');
     assert.equal(row.revokedBy, fixtureUser);

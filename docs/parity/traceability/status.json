@@ -151,10 +151,11 @@
       ]
     },
     "AC-07": {
-      "status": "Partial",
-      "note": "apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): with a prior-year engagement archived, advancing the client's input generation directly in the database (standing in for a changed ownership or independence fact) leaves the current engagement's Partner risk status no longer CURRENT, and the renewals page answers. Not verified: the change is not made through a client profile or ownership command; the renewals page content is not checked; and the need for new client consent, a new continuance decision and a current plan, and that prior-year sign-offs stay historical, are not asserted.",
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/acceptance-commercial-planning-ui.integration.ts and apps/api/tests/client-relationships-ui.integration.ts (PostgreSQL + Fastify HTTP): a real 60% PARENT relationship command advances both clients' input generation inside the locked command; onboarding readiness switches CURRENT to STALE with PARTNER_ACCEPTANCE_STALE and the opportunity acceptance is no longer current; the renewals page returns the 2026 source and 2027 next period; the acceptance workspace has no current decision and can start a continuance that opens a Pending CONTINUANCE decision at the next generation; annual preparation lists all ten fresh-work items including client consent, Partner continuance and current-period planning; prior-year, current-year and opportunity sign-offs remain unchanged historical rows. The test does not create the next-year engagement or finish a new acceptance decision.",
       "evidence": [
-        "apps/api/tests/acceptance-commercial-planning-ui.integration.ts"
+        "apps/api/tests/acceptance-commercial-planning-ui.integration.ts",
+        "apps/api/tests/client-relationships-ui.integration.ts"
       ]
     },
     "AC-08": {
@@ -180,11 +181,12 @@
       ]
     },
     "AC-11": {
-      "status": "Partial",
-      "note": "apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): the resource grid snaps to a Sunday-to-Thursday week, two recorded leave days reduce capacity from 2,400 to 1,440 minutes, a 1,500-minute allocation shows as over-allocated at 104.2%, and a reviewed planning command keeps a receipt that is still found afterwards (apps/api/tests/resource-planning-ui.integration.ts also refuses a command whose basis changed). Not verified: a recorded public holiday, a conflicting allocation between two engagements, and a changed deadline whose earlier planning decision is preserved are not exercised.",
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/acceptance-commercial-planning-ui.integration.ts, apps/api/tests/resource-planning-ui.integration.ts and apps/api/tests/statutory-milestones-ui.integration.ts (PostgreSQL + Fastify HTTP): the resource grid snaps to a Sunday-to-Thursday week; recorded leave reduces capacity; a recorded PUBLIC_HOLIDAY reduces one working day's capacity to 960 minutes; conflicting allocations on two engagements keep both engagement labels visible at 200% and over-allocated; a reviewed resource-planning receipt is recovered before and after a changed statutory deadline; cutoff 2027-04-30 has a revision-1 change note, saves revision 2 and retains both plan revisions plus the earlier receipt unchanged.",
       "evidence": [
         "apps/api/tests/acceptance-commercial-planning-ui.integration.ts",
-        "apps/api/tests/resource-planning-ui.integration.ts"
+        "apps/api/tests/resource-planning-ui.integration.ts",
+        "apps/api/tests/statutory-milestones-ui.integration.ts"
       ]
     },
     "AC-12": {

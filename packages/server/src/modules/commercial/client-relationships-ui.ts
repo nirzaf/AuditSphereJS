@@ -18,6 +18,10 @@ import { UiError } from '../../platform/ui-errors.js';
  * Authority is the client preparation scope, this application's form of the source's commercial
  * roles on a client. Creating a relationship needs that authority on both clients; revoking needs it
  * on the relationship's primary client, as in the source.
+ *
+ * A relationship change is an ownership/independence fact: creating or revoking one advances both
+ * clients' input generation in this same locked transaction, so prior acceptance and risk evidence
+ * is stale until the changed facts are assessed again.
  */
 export const relationshipKinds = ['PARENT', 'SUBSIDIARY', 'AFFILIATE'] as const;
 
@@ -249,6 +253,14 @@ async function createsCycle(tx: Prisma.TransactionClient, firmId: string, parent
 const relationshipLock = (tx: Prisma.TransactionClient, firmId: string) =>
   tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'client-relationships:' + firmId}, 0)) IS NULL AS locked`;
 
+/** Both clients' facts changed, so their current acceptance and risk evidence is stale. */
+async function advanceClientGeneration(tx: Prisma.TransactionClient, firmId: string, clientIds: readonly string[]) {
+  await tx.client.updateMany({
+    where: { firmId, id: { in: [...new Set(clientIds)] } },
+    data: { inputGeneration: { increment: 1 } },
+  });
+}
+
 /** POST /clients/{id}/relationships: links the client to another authorized client of the firm. */
 export async function createClientRelationship(actor: StaffSessionActor, clientId: string, body: unknown): Promise<{ id: string }> {
   const input = createInput(body);
@@ -296,6 +308,7 @@ export async function createClientRelationship(actor: StaffSessionActor, clientI
       },
       select: { id: true },
     });
+    await advanceClientGeneration(tx, actor.firmId, [clientId, input.relatedClientId]);
     if (!(await bothAuthorized())) throw denied();
     return { id: created.id };
   });
@@ -311,7 +324,7 @@ export async function revokeClientRelationship(actor: StaffSessionActor, clientI
   const notFound = () => new UiError(403, 'scope.denied', 'Relationship not found.');
   const find = (client: Prisma.TransactionClient | typeof db) => client.clientRelationship.findFirst({
     where: { id: relationshipId, firmId: actor.firmId, OR: [{ primaryClientId: clientId }, { relatedClientId: clientId }] },
-    select: { primaryClientId: true, revokedAt: true },
+    select: { primaryClientId: true, relatedClientId: true, revokedAt: true },
   });
   // As in the source, authority is checked on the relationship's primary client.
   const authorized = async (primaryClientId: string) => (await preparable(actor)).has(primaryClientId);
@@ -325,6 +338,7 @@ export async function revokeClientRelationship(actor: StaffSessionActor, clientI
     if (!(await authorized(relationship.primaryClientId))) throw new UiError(403, 'scope.denied', 'Client relationships require current commercial access to this client.');
     if (!relationship.revokedAt) {
       await tx.clientRelationship.update({ where: { id: relationshipId }, data: { revokedAt: new Date(), revokedBy: actor.userId, revocationReason: reason } });
+      await advanceClientGeneration(tx, actor.firmId, [relationship.primaryClientId, relationship.relatedClientId]);
     }
     return { success: true as const };
   });

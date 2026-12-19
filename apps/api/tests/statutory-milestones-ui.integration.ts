@@ -13,7 +13,7 @@ import { configureHttpSecurity, createFastifyAdapter } from '../src/http-securit
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 const DAY_MS = 86_400_000;
 
-test('statutory milestones are calculated, saved as retained revisions and listed in the deadline calendar and reminders', { timeout: process.platform === 'win32' ? 420_000 : 240_000 }, async () => {
+test('[AC-11] statutory milestones are calculated, saved as retained revisions and listed in the deadline calendar and reminders', { timeout: process.platform === 'win32' ? 420_000 : 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_milestones').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;

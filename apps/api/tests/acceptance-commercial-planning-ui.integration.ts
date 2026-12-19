@@ -84,6 +84,8 @@ test('[AC-01] [AC-02] [AC-03] [AC-06] [AC-07] [AC-11] [AC-50] commercial dual-ke
       StaffSessionGuard,
       WorkspaceUiController,
       ResourcePlanningUiController,
+      StatutoryMilestonesUiController,
+      isCurrentUnconditionalAcceptance,
       opportunityBasisSha256,
       createProposal,
       presentProposal,
@@ -104,6 +106,7 @@ test('[AC-01] [AC-02] [AC-03] [AC-06] [AC-07] [AC-11] [AC-50] commercial dual-ke
         StaffSignInController,
         WorkspaceUiController,
         ResourcePlanningUiController,
+        StatutoryMilestonesUiController,
       ],
       providers: [StaffSessionGuard],
     })
@@ -487,9 +490,10 @@ test('[AC-01] [AC-02] [AC-03] [AC-06] [AC-07] [AC-11] [AC-50] commercial dual-ke
       },
     });
     const ac2CurrentClient = await db.client.findUniqueOrThrow({ where: { id: ac2ClientId } });
+    const ac50DecisionId = randomUUID();
     await db.clientAcceptanceDecision.create({
       data: {
-        id: randomUUID(), firmId, clientId: ac2ClientId, opportunityId: ac50OppId, path: 'CONTINUANCE',
+        id: ac50DecisionId, firmId, clientId: ac2ClientId, opportunityId: ac50OppId, path: 'CONTINUANCE',
         generation: ac2CurrentClient.inputGeneration, serviceRoute: 'FinancialStatementAudit', decision: 'Accepted',
         decidedByUserId: partner2Id, decidedAt: past,
         opportunityBasisSha256: opportunityBasisSha256(await db.opportunity.findUniqueOrThrow({ where: { id: ac50OppId } }), ac2CurrentClient),
@@ -571,9 +575,11 @@ test('[AC-01] [AC-02] [AC-03] [AC-06] [AC-07] [AC-11] [AC-50] commercial dual-ke
     await assert.rejects(assertPortalUploadAllowed(portalUserId, ac6EngId), /not available/i);
 
     // =========================================================================
-    // [AC-07]: Prior-year client rollover with changed ownership/profile fact
-    // increments inputGeneration -> prior acceptance decision is stale; renewal
-    // requires fresh annual engagement & current acceptance/continuance.
+    // [AC-07]: Prior-year client rollover with a changed ownership/independence
+    // fact made through the real relationship command. The ownership change
+    // advances inputGeneration -> the current Partner risk is stale; a fresh
+    // consent/continuance and current-period plan are required, while prior-year
+    // sign-offs remain historical evidence.
     // =========================================================================
     const priorEng = await db.engagement.create({
       data: {
@@ -584,13 +590,106 @@ test('[AC-01] [AC-02] [AC-03] [AC-06] [AC-07] [AC-11] [AC-50] commercial dual-ke
       },
     });
     await db.membership.create({ data: { userId: partnerId, firmId, clientId: ac2ClientId, engagementId: priorEng.id, role: 'APPROVER' } });
-    // Simulate ownership/independence change advancing client inputGeneration
-    await db.client.update({ where: { id: ac2ClientId }, data: { inputGeneration: { increment: 1 } } });
+    const [ac2BeforeChange, ac1BeforeChange] = await Promise.all([
+      db.client.findUniqueOrThrow({ where: { id: ac2ClientId }, select: { inputGeneration: true } }),
+      db.client.findUniqueOrThrow({ where: { id: ac1ClientId }, select: { inputGeneration: true } }),
+    ]);
+    const generationBeforeChange = ac2BeforeChange.inputGeneration;
+    // A sign-off recorded for the prior-year engagement remains that engagement's evidence only.
+    const priorYearDecisionId = randomUUID();
+    await db.clientAcceptanceDecision.create({
+      data: {
+        id: priorYearDecisionId, firmId, clientId: ac2ClientId, engagementId: priorEng.id, path: 'CONTINUANCE',
+        generation: generationBeforeChange, serviceRoute: 'FinancialStatementAudit', decision: 'Accepted',
+        decidedByUserId: partner2Id, decidedAt: new Date('2025-12-15T00:00:00Z'),
+      } as never,
+    });
+    // The current-year accepted decision is what the ownership change must invalidate.
+    const currentYearDecisionId = randomUUID();
+    await db.clientAcceptanceDecision.create({
+      data: {
+        id: currentYearDecisionId, firmId, clientId: ac2ClientId, engagementId: ac2Eng.id, path: 'CONTINUANCE',
+        generation: generationBeforeChange, serviceRoute: 'FinancialStatementAudit', decision: 'Accepted',
+        decidedByUserId: partner2Id, decidedAt: new Date(now.getTime() - 1000),
+      } as never,
+    });
+    const readinessBeforeChange = await call(p1Session, 'GET', `/api/ui/engagements/${ac2Eng.id}/onboarding-readiness`);
+    assert.equal(readinessBeforeChange.status, 200, JSON.stringify(readinessBeforeChange.json));
+    assert.equal(readinessBeforeChange.json.partnerRisk.status, 'CURRENT');
+    assert.equal(await isCurrentUnconditionalAcceptance(db, firmId, ac50OppId), true);
+
+    // The ownership fact changes through the real locked commercial command, not a DB bump.
+    const ownership = await call(p1Session, 'POST', `/api/ui/clients/${ac2ClientId}/relationships`, {
+      relatedClientId: ac1ClientId, relationshipKind: 'PARENT', ownershipPercentage: 60,
+    });
+    assert.equal(ownership.status, 200, JSON.stringify(ownership.json));
+    assert.match(ownership.json.id, /^[0-9a-f-]{36}$/);
+    const [ac2AfterChange, ac1AfterChange] = await Promise.all([
+      db.client.findUniqueOrThrow({ where: { id: ac2ClientId }, select: { inputGeneration: true } }),
+      db.client.findUniqueOrThrow({ where: { id: ac1ClientId }, select: { inputGeneration: true } }),
+    ]);
+    assert.deepEqual([ac2AfterChange.inputGeneration, ac1AfterChange.inputGeneration],
+      [generationBeforeChange + 1n, ac1BeforeChange.inputGeneration + 1n],
+      'the ownership change advances both clients\' input generation in the same command');
+
     const readinessAfterChange = await call(p1Session, 'GET', `/api/ui/engagements/${ac2Eng.id}/onboarding-readiness`);
     assert.equal(readinessAfterChange.status, 200);
-    assert.notEqual(readinessAfterChange.json.partnerRisk.status, 'CURRENT');
+    assert.equal(readinessAfterChange.json.partnerRisk.status, 'STALE');
+    assert.ok(readinessAfterChange.json.blockers.some((b: { code: string }) => b.code === 'PARTNER_ACCEPTANCE_STALE'));
+    assert.equal(await isCurrentUnconditionalAcceptance(db, firmId, ac50OppId), false,
+      'the prior acceptance decision cannot count at the new generation');
+    // The retained sign-offs are unchanged history, and the prior year's never becomes current.
+    const priorYearDecision = await db.clientAcceptanceDecision.findUniqueOrThrow({ where: { id: priorYearDecisionId } });
+    assert.deepEqual([priorYearDecision.engagementId, priorYearDecision.decision, priorYearDecision.generation],
+      [priorEng.id, 'Accepted', generationBeforeChange]);
+    const currentYearDecision = await db.clientAcceptanceDecision.findUniqueOrThrow({ where: { id: currentYearDecisionId } });
+    assert.deepEqual([currentYearDecision.engagementId, currentYearDecision.decision, currentYearDecision.generation],
+      [ac2Eng.id, 'Accepted', generationBeforeChange]);
+    const ac50Decision = await db.clientAcceptanceDecision.findUniqueOrThrow({ where: { id: ac50DecisionId } });
+    assert.deepEqual([ac50Decision.decision, ac50Decision.generation, ac50Decision.opportunityId],
+      ['Accepted', generationBeforeChange, ac50OppId]);
+
+    // The renewals page proposes the next annual period from the latest recorded source.
     const renewals = await call(p1Session, 'GET', '/api/ui/portfolio/renewals');
     assert.equal(renewals.status, 200);
+    const renewal = renewals.json.items.find((item: { clientId: string }) => item.clientId === ac2ClientId);
+    assert.ok(renewal, 'the rolled-over client appears in the renewal portfolio');
+    assert.equal(renewal.clientName, 'Al Khor Logistics WLL');
+    assert.equal(renewal.serviceRoute, 'FinancialStatementAudit');
+    assert.deepEqual([renewal.sourceEngagementId, renewal.sourcePeriodStart, renewal.sourcePeriodEnd],
+      [ac2Eng.id, '2026-01-01', '2026-12-31']);
+    assert.deepEqual([renewal.nextPeriodStart, renewal.nextPeriodEnd, renewal.status], ['2027-01-01', '2027-12-31', 'UPCOMING']);
+    assert.equal(renewals.json.canReadPriorFees, true);
+
+    // A fresh continuance is needed: its pending decision opens the next generation.
+    await db.roleGrant.create({ data: { userId: partnerId, firmId, capability: 'RISK_MANAGE', grantedBy: partnerId, grantedAt: past, reason: 'AC-07 continuance review' } });
+    const acceptanceBefore = await call(p1Session, 'GET', `/api/ui/clients/${ac2ClientId}/acceptance`);
+    assert.equal(acceptanceBefore.status, 200);
+    assert.equal(acceptanceBefore.json.generation, String(ac2AfterChange.inputGeneration));
+    assert.equal(acceptanceBefore.json.currentDecision, null);
+    assert.equal(acceptanceBefore.json.canStartContinuance, true);
+    const continuance = await call(p1Session, 'POST', `/api/ui/clients/${ac2ClientId}/acceptance/continuance`, {
+      generation: String(ac2AfterChange.inputGeneration),
+    });
+    assert.equal(continuance.status, 204);
+    const afterContinuance = await db.client.findUniqueOrThrow({ where: { id: ac2ClientId }, select: { inputGeneration: true } });
+    assert.equal(afterContinuance.inputGeneration, ac2AfterChange.inputGeneration + 1n);
+    const pendingDecision = await db.clientAcceptanceDecision.findFirst({
+      where: { clientId: ac2ClientId, generation: afterContinuance.inputGeneration },
+    });
+    assert.ok(pendingDecision);
+    assert.deepEqual([pendingDecision.decision, pendingDecision.path, pendingDecision.serviceRoute, pendingDecision.opportunityId, pendingDecision.engagementId],
+      ['Pending', 'CONTINUANCE', 'FinancialStatementAudit', null, null]);
+
+    // Next-year preparation requires a current-period plan and fresh consent/continuance; it copies references only.
+    const annualPreparation = await call(p1Session, 'GET', `/api/ui/clients/${ac2ClientId}/annual-engagement/${ac2Eng.id}`);
+    assert.equal(annualPreparation.status, 200, JSON.stringify(annualPreparation.json));
+    assert.deepEqual(annualPreparation.json.requiresFreshWork, [
+      'Reviewed task template and current-period schedule', 'Current-period mapping review', 'Client commercial consent',
+      'Partner continuance', 'Materiality', 'Fieldwork', 'Independent review', 'Opinion', 'Signature', 'Fee agreement and advance',
+    ]);
+    assert.deepEqual([annualPreparation.json.fields.periodStart, annualPreparation.json.fields.periodEnd], ['2027-01-01', '2027-12-31']);
+    assert.equal(annualPreparation.json.fields.annualSourceEngagementId, ac2Eng.id);
 
     // =========================================================================
     // [AC-11]: Sunday–Thursday Qatar calendar, recorded leave/holiday,
@@ -656,6 +755,96 @@ test('[AC-01] [AC-02] [AC-03] [AC-06] [AC-07] [AC-11] [AC-50] commercial dual-ke
     );
     assert.equal(receiptCheck.status, 200);
     assert.equal(receiptCheck.json.found, true);
+
+    // [AC-11] A recorded public holiday reduces the capacity of the agreed working day (Wed 2026-12-16).
+    const holiday = await call(p1Session, 'POST', '/api/ui/practice/resources/availability', {
+      userId: preparerId, startDate: '2026-12-16', endDate: '2026-12-16', kind: 'public_holiday', minutesPerDay: 480,
+    });
+    assert.equal(holiday.status, 200, JSON.stringify(holiday.json));
+    const afterHoliday = await call(p1Session, 'GET', '/api/ui/practice/resources?start=2026-12-13&weeks=1');
+    assert.equal(afterHoliday.status, 200);
+    const holidayRow = afterHoliday.json.grid.rows.find((r: { userId: string }) => r.userId === preparerId);
+    assert.equal(holidayRow.weeks[0].capacityMinutes, 960);
+    assert.equal(holidayRow.weeks[0].unavailableMinutes, 1440);
+    assert.equal(holidayRow.weeks[0].plannedMinutes, 1800);
+    assert.equal(holidayRow.weeks[0].plannedUtilizationPercent, '187.5');
+    assert.equal(holidayRow.weeks[0].overAllocated, true);
+    assert.ok(holidayRow.availability.some((a: { kind: string; startDate: string; endDate: string; minutesPerDay: number }) =>
+      a.kind === 'PUBLIC_HOLIDAY' && a.startDate === '2026-12-16' && a.endDate === '2026-12-16' && a.minutesPerDay === 480));
+
+    // [AC-11] Conflicting allocations across two engagements are visible against the same weekly capacity.
+    const conflictEngId = randomUUID();
+    await db.engagement.create({
+      data: {
+        id: conflictEngId, firmId, clientId: ac1ClientId, name: 'FY2026 Inventory Audit',
+        serviceRoute: 'FinancialStatementAudit', serviceProfileId: 'standard',
+        periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31'),
+        state: 'FIELDWORK_EXECUTION',
+      },
+    });
+    await db.membership.create({ data: { userId: preparerId, firmId, clientId: ac1ClientId, engagementId: conflictEngId, role: 'PREPARER' } });
+    assert.equal(
+      (await call(p1Session, 'POST', '/api/ui/practice/resources/allocations', {
+        engagementId: conflictEngId, userId: preparerId, weekStart: '2026-12-16', plannedMinutes: 120, phase: 'fieldwork', riskArea: 'Inventory',
+      })).status,
+      200,
+    );
+    const conflictGrid = await call(p1Session, 'GET', '/api/ui/practice/resources?start=2026-12-13&weeks=1');
+    assert.equal(conflictGrid.status, 200);
+    const conflictRow = conflictGrid.json.grid.rows.find((r: { userId: string }) => r.userId === preparerId);
+    const conflicting = conflictRow.allocations.filter((a: { weekStart: string }) => a.weekStart === '2026-12-13');
+    assert.deepEqual(
+      [...new Set(conflicting.map((a: { engagementId: string }) => a.engagementId))].sort(),
+      [planEngId, conflictEngId].sort(),
+      'both engagements remain visible in the conflicting week',
+    );
+    assert.ok(conflicting.every((a: { engagementLabel: string }) => a.engagementLabel.includes('AC01 Trading WLL')));
+    assert.equal(conflictRow.weeks[0].plannedMinutes, 1920);
+    assert.equal(conflictRow.weeks[0].plannedUtilizationPercent, '200');
+    assert.equal(conflictRow.weeks[0].overAllocated, true);
+
+    // [AC-11] A changed statutory deadline recalculates proposed dates for review and keeps earlier revisions and receipts.
+    await db.roleGrant.create({ data: { userId: partnerId, firmId, capability: 'REVIEW_RESOLVE', grantedBy: partnerId, grantedAt: past, reason: 'AC-11 milestone planning' } });
+    const milestonesPath = `/api/ui/engagements/${planEngId}/milestones`;
+    const firstMilestonePreview = await call(p1Session, 'POST', `${milestonesPath}/calculate`, { statutoryFilingCutoff: '2027-03-31' });
+    assert.equal(firstMilestonePreview.status, 200, JSON.stringify(firstMilestonePreview.json));
+    assert.equal(firstMilestonePreview.json.value.hasAdjustments, false);
+    assert.deepEqual(firstMilestonePreview.json.value.warnings, []);
+    const firstMilestonePlan = await call(p1Session, 'POST', milestonesPath, { statutoryFilingCutoff: '2027-03-31' });
+    assert.equal(firstMilestonePlan.status, 200, JSON.stringify(firstMilestonePlan.json));
+    assert.equal(firstMilestonePlan.json.value.revision, 1);
+    assert.equal(firstMilestonePlan.json.value.statutoryFilingCutoff, '2027-03-31');
+    const firstPlanId = firstMilestonePlan.json.value.id as string;
+    assert.ok(firstPlanId);
+
+    const changedMilestonePreview = await call(p1Session, 'POST', `${milestonesPath}/calculate`, { statutoryFilingCutoff: '2027-04-30' });
+    assert.equal(changedMilestonePreview.status, 200, JSON.stringify(changedMilestonePreview.json));
+    assert.equal(changedMilestonePreview.json.value.statutoryFilingCutoff, '2027-04-30');
+    assert.ok(changedMilestonePreview.json.value.notes.some((note: string) =>
+      note.includes('statutory filing cutoff changes from 2027-03-31 to 2027-04-30 (plan revision 1)')));
+    const changedMilestonePlan = await call(p1Session, 'POST', milestonesPath, { statutoryFilingCutoff: '2027-04-30' });
+    assert.equal(changedMilestonePlan.status, 200, JSON.stringify(changedMilestonePlan.json));
+    assert.equal(changedMilestonePlan.json.value.revision, 2);
+    assert.notEqual(changedMilestonePlan.json.value.id, firstPlanId);
+    const milestoneHistory = await db.engagementMilestonePlan.findMany({ where: { engagementId: planEngId }, orderBy: { revision: 'asc' } });
+    assert.deepEqual(
+      milestoneHistory.map((plan) => [Number(plan.revision), plan.statutoryFilingCutoff.toISOString().slice(0, 10)]),
+      [[1, '2027-03-31'], [2, '2027-04-30']],
+      'the earlier plan revision is retained unchanged',
+    );
+    assert.equal(milestoneHistory[0]!.id, firstPlanId);
+    const currentMilestones = await call(p1Session, 'GET', milestonesPath);
+    assert.equal(currentMilestones.status, 200);
+    assert.equal(currentMilestones.json.revision, 2);
+    // The earlier reviewed planning decision is still recoverable after the deadline changed.
+    const receiptAfterDeadline = await call(
+      p1Session,
+      'GET',
+      `/api/ui/practice/resources/receipts/${planReqId}?requestHash=${planPreview.json.value.requestHash}`,
+    );
+    assert.equal(receiptAfterDeadline.status, 200);
+    assert.equal(receiptAfterDeadline.json.found, true);
+    assert.deepEqual(receiptAfterDeadline.json.receipt, receiptCheck.json.receipt);
   } finally {
     if (app) await app.close();
     if (disconnect) await disconnect();

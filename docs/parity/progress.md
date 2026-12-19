@@ -796,3 +796,9 @@ Microsoft directory search and binding, tenant user creation, guest invitation, 
 
 - The existing [AC-35] deliverable suite now corrupts the retained report bytes/digest (temporarily disabling the append-only trigger), verifies that the staff signature route reports ALTERED, restores the exact bytes and confirms the valid state again. See [the claim](handoff/2026-12-19-ac35-stored-tamper-claim.md).
 - Checks: AC-35 PostgreSQL/Fastify suite 1/1 pass. Still open: object-storage tamper visibility and linked reissue/supplementary history.
+
+## 2026-12-19 · AC-07 and AC-11 evidence closed
+
+- Client relationship create/revoke now advances both clients' input generation inside the locked command. AC-07 coverage uses the real ownership command, checks CURRENT→STALE onboarding risk, renewals content, fresh continuance/annual-preparation requirements and unchanged prior-year sign-offs.
+- AC-11 coverage now includes a recorded public holiday, two-engagement conflicting allocations and a changed statutory deadline with both revisions and earlier planning receipts retained.
+- Evidence: [handoff](handoff/2026-12-19-ac-07-ac-11-ownership-calendar-gap.md); tagged tests passed locally (acceptance-commercial, client-relationships, resource-planning, statutory-milestones).
