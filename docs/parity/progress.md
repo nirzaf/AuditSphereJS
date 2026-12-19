@@ -842,3 +842,7 @@ Microsoft directory search and binding, tenant user creation, guest invitation, 
 - AC-32 is recorded Implemented and verified: release issue queues a portal-link DELIVERABLES notice in the release transaction; dispatch rechecks current recipient authority, ambiguous sends stay UNKNOWN and reconcile only with evidence. AC-36 is recorded Implemented and verified: component period/framework/basis alignment is enforced at pin and run (HTTP + DB trigger) and a precise runBlocker disables the Angular Run action.
 - AC-34 now exposes OVERDUE, failed-deadline rearm, and a validated rearm-to-freeze path; it stays Partial for the scheduler hold edge and missing Angular OVERDUE/rearm display. AC-16 gains comparative restatement/opening-bridge selection refusals and bindings; it stays Partial because no completed package was built from them and the UI revalidation branch still mismatches RECONCILED status.
 - Migration 202612190007 adds worker SELECT grants for ClientPeriodRestatement, ClientPeriodRestatementApproval and ClientPeriodRollforwardReceipt; the period-intake suite passes again after the comparative worker read.
+
+### 2026-12-19 · AC-36 CI isolation fix
+
+- The new AC-36 incompatible-period test was extracted to its own `consolidation-period-alignment-ui.integration.ts` (the consolidated fixture creates a fresh database per test, and the second fixture call reused the first call's cached DB URL under bun test). Registered it in package.json test:integration and CI shard 3; both consolidation files pass.
