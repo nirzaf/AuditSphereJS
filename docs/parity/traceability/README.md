@@ -10,8 +10,8 @@ Each identifier is classified as Implemented and verified, Partial, Missing, Unv
 
 Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 165 procedures, 54 scenarios, 10 decisions). Modules, the 34 functional groups and the 7 phases are subsets of these and are not counted twice.
 
-- Implemented and verified: 22 of 314 applicable (7.0%)
-- Partial: 282 (89.8%)
+- Implemented and verified: 21 of 314 applicable (6.7%)
+- Partial: 283 (90.1%)
 
 | Family | Total | Implemented and verified | Partial | Missing | Unverified | Not applicable |
 |---|---:|---:|---:|---:|---:|---:|
@@ -19,7 +19,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 4 | 46 | 0 | 0 | 0 |
 | Canonical audit states | 11 | 0 | 11 | 0 | 0 | 0 |
 | Audit procedures (WF-01 to WF-20) | 165 | 0 | 165 | 0 | 0 | 0 |
-| Acceptance scenarios | 54 | 18 | 36 | 0 | 0 | 0 |
+| Acceptance scenarios | 54 | 17 | 37 | 0 | 0 | 0 |
 | Decision references | 10 | 0 | 0 | 0 | 10 | 0 |
 
 ## Coverage counts
@@ -81,7 +81,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | AC-22 | M3-07, M2-02 | Implemented and verified | `tests/acceptance-workprogram.integration.ts` | tests/acceptance-workprogram.integration.ts runs submit, return with a mandatory comment, versioned preparer rework, refusal of the same preparer, of a reviewer who prepared the work and of a reviewer from another engagement, then independent acceptance; all four revisions with actors and comments are preserved and append-only. Scope: workprogramme procedures; review notes are covered separately in tests/review-notes.integration.ts. |
 | AC-23 | M3-06, M4-03 | Partial | `apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts`<br>`apps/api/tests/audit-completion-gates-ui.integration.ts` | apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts and apps/api/tests/audit-completion-gates-ui.integration.ts (PostgreSQL + Fastify HTTP): Partner clearance is refused with CRITICAL_CONFIRMATIONS_PENDING when the clearance request says critical confirmations are not cleared, and manager review lists CRITICAL_CONFIRMATIONS_PENDING among its unmet gates. Not verified: no confirmation case is created in these tests, so a critical confirmation with no response, a returned response judged unreliable, its reviewed differences, and alternative procedures for a non-critical case are not exercised, and clearance is not shown to depend on the stored confirmation cases rather than on the request's own flag. |
 | AC-24 | M3-07, CTRL-01 | Partial | `apps/api/tests/audit-completion-gates-ui.integration.ts` | apps/api/tests/audit-completion-gates-ui.integration.ts amends a reviewed procedure after manager approval and SRM: report signing is blocked naming that procedure, the other procedures stay reviewed, all revisions remain, and an independent re-review restores eligibility. Not yet shown: the SRM record itself marked stale, and the mapping or source-dataset change path. |
-| AC-25 | M4-03 | Implemented and verified | `apps/api/tests/audit-release-archive-ui.integration.ts`<br>`apps/api/tests/audit-completion-releases-bundles-ui.integration.ts` | apps/api/tests/audit-release-archive-ui.integration.ts and apps/api/tests/audit-completion-releases-bundles-ui.integration.ts (PostgreSQL + Fastify HTTP): RELEASE_FINAL_PACKAGE is blocked with SIGNED_LOR_MISSING until the exact verified signed representation scan and management-approved financial package exist. |
+| AC-25 | M4-03 | Partial | `apps/api/tests/audit-release-archive-ui.integration.ts`<br>`apps/api/tests/audit-completion-releases-bundles-ui.integration.ts` | apps/api/tests/audit-release-archive-ui.integration.ts and apps/api/tests/audit-completion-releases-bundles-ui.integration.ts (PostgreSQL + Fastify HTTP): RELEASE_FINAL_PACKAGE is blocked with SIGNED_LOR_MISSING until the exact verified signed representation scan and management-approved financial package exist. Not verified: only the missing letter case is exercised; a late-dated letter, a letter for the wrong period, a replaced letter, and final statements that management has not approved are not tried, and report dating is not checked against the letter date. |
 | AC-26 | M4-01, M4-04 | Implemented and verified | `apps/api/tests/acceptance-reporting-profiles-freeze-ui.integration.ts` | apps/api/tests/acceptance-reporting-profiles-freeze-ui.integration.ts (PostgreSQL): primary financial statements cross-cast (ACCOUNTING_EQUATION, NOTE_CROSS_CAST, DISPLAY_FOOTING), unreviewed note content stays flagged (NOTE_CONTENT), non-Partner opinion recording is refused, and Partner-only QUALIFIED opinion records the non-numeric scope-limitation basis verbatim without fabricating fictitious FSLI/balance or adjustment rows. |
 | AC-27 | M4-01 | Implemented and verified | `packages/server/tests/supplementary-statements.test.ts` | packages/server/tests/supplementary-statements.test.ts: cash flow excludes non-cash disclosures, includes indirect profit adjustments, requires approved FX cash effects, and blocks unexplained cash-flow or equity plugs and deficit sign errors. |
 | AC-28 | M4-02 | Implemented and verified | `packages/server/tests/statement-xlsx.test.ts`<br>`packages/server/tests/pdf-renderer.integration.ts` | packages/server/tests/statement-xlsx.test.ts and packages/server/tests/pdf-renderer.integration.ts: genuine XLSX, DOCX, and Chromium PDF exports rendered from the same financial statement snapshot with matching rounded units, formula neutralization, comparative basis, visible unapproved status banner, and deterministic SHA-256 byte hashes. |

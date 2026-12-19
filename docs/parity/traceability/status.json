@@ -285,8 +285,8 @@
       ]
     },
     "AC-25": {
-      "status": "Implemented and verified",
-      "note": "apps/api/tests/audit-release-archive-ui.integration.ts and apps/api/tests/audit-completion-releases-bundles-ui.integration.ts (PostgreSQL + Fastify HTTP): RELEASE_FINAL_PACKAGE is blocked with SIGNED_LOR_MISSING until the exact verified signed representation scan and management-approved financial package exist.",
+      "status": "Partial",
+      "note": "apps/api/tests/audit-release-archive-ui.integration.ts and apps/api/tests/audit-completion-releases-bundles-ui.integration.ts (PostgreSQL + Fastify HTTP): RELEASE_FINAL_PACKAGE is blocked with SIGNED_LOR_MISSING until the exact verified signed representation scan and management-approved financial package exist. Not verified: only the missing letter case is exercised; a late-dated letter, a letter for the wrong period, a replaced letter, and final statements that management has not approved are not tried, and report dating is not checked against the letter date.",
       "evidence": [
         "apps/api/tests/audit-release-archive-ui.integration.ts",
         "apps/api/tests/audit-completion-releases-bundles-ui.integration.ts"
