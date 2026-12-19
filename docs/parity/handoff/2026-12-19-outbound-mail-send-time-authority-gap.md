@@ -32,3 +32,16 @@ Recorded 2026-12-19 by M.F.M Fazrin. Status: open, not claimed for a fix yet.
 4. Add a revoke-after-queue case to the notification test and tag it `[AC-32] [AC-50]`.
 
 Affects AC-32 (changed recipient authority revalidated before send) and AC-50.
+
+## Update 2026-12-19: commercial mail delivered with the recheck
+`packages/server/src/modules/commercial/commercial-mail-delivery.ts` now delivers queued
+`CommercialNotification` rows (proposal, settlement receipt, payment voucher) and rechecks the retained
+artifact and the recipient's current authority in the transaction that marks the mail DISPATCHED
+(`COMMERCIAL_MAIL_RECIPIENT_AUTHORITY_CHANGED`, `COMMERCIAL_MAIL_ARTIFACT_MISMATCH`). Proven in
+`apps/api/tests/commercial-mail-delivery.integration.ts` for proposals. Still open:
+- the receipt and voucher recheck runs through the fee agreement's recipient resolver but has no
+  integration test yet;
+- a BLOCKED, REJECTED or UNKNOWN commercial email has no operator re-arm or reconciliation screen
+  (the source re-arms through its operation commands);
+- the role-routed notification dispatcher in `platform/notifications.ts` still sends from its
+  queue-time snapshot (items 1 to 4 above).

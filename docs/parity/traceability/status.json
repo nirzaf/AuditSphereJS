@@ -334,9 +334,10 @@
     },
     "AC-32": {
       "status": "Partial",
-      "note": "apps/api/tests/audit-completion-releases-bundles-ui.integration.ts (PostgreSQL + Fastify HTTP): release candidate checkpoint refuses tampered manifest bytes (409), verifies exact SHA-256 digest, issues immutable ZIP bundle with matching x-content-sha256, denies unauthorized portal download (403), rejects tampered acknowledgement hashes (409), and replays portal receipt acknowledgement idempotently. Uncertain outbound email send reconciliation is proven separately in tests/notifications.integration.ts rather than live SMTP.",
+      "note": "apps/api/tests/audit-completion-releases-bundles-ui.integration.ts (PostgreSQL + Fastify HTTP): release candidate checkpoint refuses tampered manifest bytes (409), verifies exact SHA-256 digest, issues immutable ZIP bundle with matching x-content-sha256, denies unauthorized portal download (403), rejects tampered acknowledgement hashes (409), and replays portal receipt acknowledgement idempotently. Uncertain outbound email send reconciliation is proven separately in tests/notifications.integration.ts rather than live SMTP. apps/api/tests/commercial-mail-delivery.integration.ts adds the send side for commercial email: a queued proposal email is delivered once with its exact retained quotation attached; a recipient whose routing was revoked after queueing, or a retained artifact whose bytes no longer match the frozen offer, blocks delivery before any provider call with a stable code; a definite refusal is REJECTED, an ambiguous outcome or an expired attempt lease is UNKNOWN and is never resent. Still open: the release bundle email itself, which this codebase does not queue as mail.",
       "evidence": [
-        "apps/api/tests/audit-completion-releases-bundles-ui.integration.ts"
+        "apps/api/tests/audit-completion-releases-bundles-ui.integration.ts",
+        "apps/api/tests/commercial-mail-delivery.integration.ts"
       ]
     },
     "AC-33": {
@@ -431,11 +432,12 @@
     },
     "AC-45": {
       "status": "Partial",
-      "note": "On PostgreSQL, the same key with the same payload returns the stored outcome without repeating the provider call, even when the payload's keys arrive in another order; the same key with a different payload is refused with a conflict; identical retries racing each other make one call and store one outcome; a key is scoped to its engagement and action and current authority is rechecked before a replay. A crash before the provider call leaves nothing in progress, so the retry runs once. After a call whose result is unknown, the operation is held as unknown with a stable code, is never resent or completed as if confirmed, and its reason cannot be rewritten. For outbound mail, an ambiguous provider answer is held as unknown, never replayed, and reconciled only by a user with the reconcile capability, with evidence. Still open: a reconciliation path for unknown command operations and queued background operations, and the same behaviour through a real provider adapter.",
+      "note": "On PostgreSQL, the same key with the same payload returns the stored outcome without repeating the provider call, even when the payload's keys arrive in another order; the same key with a different payload is refused with a conflict; identical retries racing each other make one call and store one outcome; a key is scoped to its engagement and action and current authority is rechecked before a replay. A crash before the provider call leaves nothing in progress, so the retry runs once. After a call whose result is unknown, the operation is held as unknown with a stable code, is never resent or completed as if confirmed, and its reason cannot be rewritten. For outbound mail, an ambiguous provider answer is held as unknown, never replayed, and reconciled only by a user with the reconcile capability, with evidence. Still open: a reconciliation path for unknown command operations and queued background operations, and the same behaviour through a real provider adapter. Commercial email delivery (apps/api/tests/commercial-mail-delivery.integration.ts) records each attempt durably: a local token failure writes nothing, a send that outlives its lease becomes UNKNOWN and a late provider receipt does not overwrite it, and two workers racing the same email send it once.",
       "evidence": [
         "tests/idempotency-outcomes.integration.ts",
         "tests/idempotency.integration.ts",
-        "tests/notifications.integration.ts"
+        "tests/notifications.integration.ts",
+        "apps/api/tests/commercial-mail-delivery.integration.ts"
       ]
     },
     "AC-46": {
@@ -473,9 +475,10 @@
     },
     "AC-50": {
       "status": "Partial",
-      "note": "apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): after the commercial routing of a converted client is revoked, recording the proposal as sent is refused (gate.blocked), and it succeeds once a new active commercial recipient is designated. Not verified: neither this codebase nor the .NET source at 1f452b1 has a duplicate client or profile merge proposal, so an authorized merge that preserves history cannot be exercised; and the role-routed mail dispatcher (packages/server/src/platform/notifications.ts) sends from the recipient snapshot taken at queue time without rechecking authority at delivery, where the source's mail handlers recheck it. The earlier note on this entry described walkthrough improvements that belong to another scenario.",
+      "note": "apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): after the commercial routing of a converted client is revoked, recording the proposal as sent is refused (gate.blocked), and it succeeds once a new active commercial recipient is designated. Not verified: neither this codebase nor the .NET source at 1f452b1 has a duplicate client or profile merge proposal, so an authorized merge that preserves history cannot be exercised;. The queued proposal email is now rechecked at delivery (apps/api/tests/commercial-mail-delivery.integration.ts): a commercial routing revoked after queueing blocks the send with COMMERCIAL_MAIL_RECIPIENT_AUTHORITY_CHANGED and a newly designated recipient does not retarget it; the role-routed notification dispatcher in packages/server/src/platform/notifications.ts still sends from its queue-time snapshot. The earlier note on this entry described walkthrough improvements that belong to another scenario.",
       "evidence": [
-        "apps/api/tests/acceptance-commercial-planning-ui.integration.ts"
+        "apps/api/tests/acceptance-commercial-planning-ui.integration.ts",
+        "apps/api/tests/commercial-mail-delivery.integration.ts"
       ]
     },
     "AC-51": {

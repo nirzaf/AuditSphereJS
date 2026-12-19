@@ -3064,6 +3064,7 @@ model CommercialNotification {
   recipientContact        ClientContact?       @relation(fields: [firmId, practiceClientId, recipientContactId], references: [firmId, clientId, id], onDelete: Restrict, map: "CommercialNotification_recipientContact_fkey")
   recipientRouting        ClientContactRouting? @relation(fields: [recipientRoutingId], references: [id], onDelete: Restrict, map: "CommercialNotification_recipientRouting_fkey")
   responses               ProposalResponseRecord[]
+  deliveryAttempts        CommercialMailDeliveryAttempt[]
 
   @@unique([firmId, id], map: "CommercialNotification_firmId_id_key")
   @@index([firmId, deliveryState, createdAt], map: "CommercialNotification_delivery_idx")
@@ -11180,4 +11181,24 @@ model RecordsArchiveCopyOperation {
   target                       RecordsArchiveCopyTarget @relation(fields: [firmId, targetRevisionId], references: [firmId, id], onDelete: Restrict, map: "rec_arch_copy_op_tgt_fk")
 
   @@index([firmId, clientId, engagementId, createdAt], map: "rec_arch_copy_op_eng_idx")
+}
+
+/// One delivery attempt of a queued commercial email (source CommercialMailDeliveryHandler). A STARTED
+/// attempt is written with the authority recheck that marks the notification DISPATCHED and ends once as
+/// ACCEPTED, REJECTED or UNKNOWN; BLOCKED records a refusal before dispatch. Retained (migration 202612190001).
+model CommercialMailDeliveryAttempt {
+  id              String    @id @db.Uuid
+  firmId          String    @db.Uuid
+  notificationId  String    @db.Uuid
+  sequence        Int
+  state           String    @db.VarChar(16)
+  code            String?   @db.VarChar(120)
+  providerReceipt String?   @db.VarChar(500)
+  startedAt       DateTime  @db.Timestamptz(6)
+  leaseExpiresAt  DateTime  @db.Timestamptz(6)
+  completedAt     DateTime? @db.Timestamptz(6)
+  notification    CommercialNotification @relation(fields: [firmId, notificationId], references: [firmId, id], onDelete: Restrict, onUpdate: Restrict, map: "CommercialMailDeliveryAttempt_notification_fkey")
+
+  @@unique([firmId, notificationId, sequence], map: "CommercialMailDeliveryAttempt_sequence_key")
+  @@index([state, leaseExpiresAt], map: "CommercialMailDeliveryAttempt_lease_idx")
 }

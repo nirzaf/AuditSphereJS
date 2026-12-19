@@ -1,4 +1,6 @@
 export { db, databasePool } from './platform/db.js';
+export { deliverPendingCommercialMail, expireStaleCommercialMail, COMMERCIAL_MAIL_LEASE_MS } from './modules/commercial/commercial-mail-delivery.js';
+export type { CommercialMailProvider, CommercialMailPass } from './modules/commercial/commercial-mail-delivery.js';
 export { CommercialController } from './modules/commercial/commercial-controller.js';
 export { PortalProposalController } from './modules/commercial/portal-proposal-controller.js';
 export { issueProposalAcceptance, readPortalProposal, acceptPortalProposal } from './modules/commercial/proposal-acceptance.js';

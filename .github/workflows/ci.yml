@@ -226,6 +226,7 @@ jobs:
             tests/period-validation.integration.ts
             tests/period-source-acceptance.integration.ts
             tests/idempotency-outcomes.integration.ts
+            apps/api/tests/commercial-mail-delivery.integration.ts
           id: 6
         - files: |
             apps/api/tests/advanced-consolidation-ui.integration.ts

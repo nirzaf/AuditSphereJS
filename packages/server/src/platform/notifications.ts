@@ -84,6 +84,16 @@ export function mailTokenGate(token: string, config: { tenantId: string; clientI
 }
 
 export type GraphSendResult = { accepted: true; status: number; receipt: string | null };
+export type MailAttachment = { name: string; contentType: string; bytes: Uint8Array };
+/** Graph accepts at most a 4 MB sendMail request; keep inline attachments well inside it once base64-encoded. */
+export const MAX_INLINE_ATTACHMENT_BYTES = 2_900_000;
+function validAttachment(attachment: MailAttachment) {
+  const name = attachment.name.trim(); const contentType = attachment.contentType.trim();
+  if (!name || name.length > 255 || /[\\/\u0000-\u001f]/u.test(name) || !/^[\w.+-]+\/[\w.+-]+$/u.test(contentType) ||
+      attachment.bytes.length === 0 || attachment.bytes.length > MAX_INLINE_ATTACHMENT_BYTES)
+    throw Object.assign(new Error('Mail attachment is outside the supported bounds'), { code: 'GRAPH_ATTACHMENT_INVALID', definite: true });
+  return { '@odata.type': '#microsoft.graph.fileAttachment', name, contentType, contentBytes: Buffer.from(attachment.bytes).toString('base64') };
+}
 export class GraphMailProvider {
   private token?: { value: string; expires: number };
   constructor(private readonly config: { tenantId: string; clientId: string; clientSecret: string; sender: string }, private readonly request: typeof fetch = fetch) {
@@ -102,12 +112,16 @@ export class GraphMailProvider {
     this.token = { value: payload.access_token, expires: Date.now() + Number(payload.expires_in) * 1000 };
     return this.token.value;
   }
-  async send(message: { recipients: readonly RecipientSnapshot[]; subject: string; textBody: string }): Promise<GraphSendResult> {
+  /** Acquire and gate the mail token before a caller commits a dispatch, so a local authorization failure never reads as a send. */
+  async preflight(): Promise<void> { await this.accessToken(); }
+  async send(message: { recipients: readonly { email: string }[]; subject: string; textBody: string; attachments?: readonly MailAttachment[] }): Promise<GraphSendResult> {
+    const attachments = (message.attachments ?? []).map(validAttachment);
     const token = await this.accessToken();
     const correlationId = randomUUID();
     const response = await this.request(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(this.config.sender)}/sendMail`, {
       method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'client-request-id': correlationId, 'return-client-request-id': 'true' },
-      body: JSON.stringify({ message: { subject: message.subject, body: { contentType: 'Text', content: message.textBody }, toRecipients: message.recipients.map(({ email }) => ({ emailAddress: { address: email } })) }, saveToSentItems: true }),
+      body: JSON.stringify({ message: { subject: message.subject, body: { contentType: 'Text', content: message.textBody }, toRecipients: message.recipients.map(({ email }) => ({ emailAddress: { address: email } })),
+        ...(attachments.length ? { attachments } : {}) }, saveToSentItems: true }),
       redirect: 'error', signal: AbortSignal.timeout(30_000),
     });
     if (response.status === 202) return { accepted: true, status: 202, receipt: (response.headers.get('request-id') ?? correlationId).slice(0, 500) };
@@ -124,7 +138,7 @@ export function configuredGraphMailProvider(env = process.env): GraphMailProvide
   } catch { throw new ServiceUnavailableException('Graph notification provider is not configured'); }
 }
 
-function errorClassification(error: unknown): { code: string; definite: boolean } {
+export function errorClassification(error: unknown): { code: string; definite: boolean } {
   if (error && typeof error === 'object' && 'code' in error && typeof error.code === 'string') return { code: /^[A-Z0-9_.:-]{1,120}$/.test(error.code) ? error.code : 'GRAPH_PROVIDER_FAILURE', definite: 'definite' in error && error.definite === true };
   // Network failures and aborts after sendMail begins cannot prove that Graph did not accept mail.
   return { code: error instanceof DOMException && error.name === 'TimeoutError' ? 'GRAPH_TIMEOUT_UNKNOWN' : 'GRAPH_NETWORK_UNKNOWN', definite: false };

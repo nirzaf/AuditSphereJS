@@ -19,6 +19,7 @@ import { dispatchPendingOutbox } from './platform/outbox.js';
 import { createScheduledDeadlineProcessor, enqueueDueDeadlines } from './platform/scheduler.js';
 import { COMPLIANCE_ARCHIVE_LOCK_EVENT, enforceComplianceArchiveDeadline } from './modules/governance/lifecycle.js';
 import { configuredGraphMailProvider, dispatchPendingNotifications } from './platform/notifications.js';
+import { deliverPendingCommercialMail } from './modules/commercial/commercial-mail-delivery.js';
 import { feeInvoiceAutomationPolicy } from './platform/fee-invoice-automation-config.js';
 import { feeInvoiceDiscovery, runFeeInvoiceDrafts } from './modules/commercial/fee-invoice-drafting.js';
 import { provisionPendingWorkspaces } from './modules/microsoft365/workspace-provisioning.js';
@@ -221,6 +222,21 @@ export async function runWorker() {
   const notificationTimer = setInterval(() => { void dispatchNotificationsOnce(); }, 2_000);
   void dispatchNotificationsOnce();
 
+  // Queued proposal, receipt and voucher emails (source CommercialMailDeliveryHandler). One email per pass.
+  let commercialMailInFlight: Promise<void> | undefined;
+  const deliverCommercialMail = async () => {
+    try {
+      const result = await deliverPendingCommercialMail(notificationProvider);
+      if (result.claimed || result.unknown) console.log('Commercial mail delivery', JSON.stringify(result));
+    } catch {
+      // Never log a provider body, recipient, message body, token, or credential.
+      console.error('Commercial mail delivery pass failed; queued emails remain in PostgreSQL');
+    }
+  };
+  const deliverCommercialMailOnce = () => commercialMailInFlight ??= deliverCommercialMail().finally(() => { commercialMailInFlight = undefined; });
+  const commercialMailTimer = setInterval(() => { void deliverCommercialMailOnce(); }, 5_000);
+  void deliverCommercialMailOnce();
+
   // Discover the sealed period sources retained in PostgreSQL. Only one local scan at a time.
   let validationInFlight: Promise<void> | undefined;
   const validateOnce = () => validationInFlight ??= validatePendingPeriods().then(() => calculatePendingProofs()).then(() => calculatePendingPackages()).then(() => undefined)
@@ -295,9 +311,10 @@ export async function runWorker() {
     clearInterval(validationTimer);
     clearInterval(renderTimer);
     clearInterval(notificationTimer);
+    clearInterval(commercialMailTimer);
     if (feeDraftTimer) clearInterval(feeDraftTimer);
     if (workspaceTimer) clearInterval(workspaceTimer);
-    await Promise.allSettled([relayInFlight, renderInFlight, validationInFlight, sweepInFlight, notificationInFlight, deadlineScanInFlight, feeDraftInFlight, workspaceInFlight].filter((job): job is Promise<void> => !!job));
+    await Promise.allSettled([relayInFlight, renderInFlight, validationInFlight, sweepInFlight, notificationInFlight, commercialMailInFlight, deadlineScanInFlight, feeDraftInFlight, workspaceInFlight].filter((job): job is Promise<void> => !!job));
     // close() stops new claims and waits for the current import to reach its transaction boundary.
     await Promise.all([worker.close(), deadlineWorker.close()]);
     await Promise.all([queue.close(), deadlineQueue.close()]);

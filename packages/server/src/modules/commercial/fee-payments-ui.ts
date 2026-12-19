@@ -433,7 +433,7 @@ async function ensureSettlementReceipt(tx: Tx, actor: StaffSessionActor, agreeme
  * Source ResolveRecipientAsync: the client's current finance routing first, then its active primary contact, then the
  * originating lead's contact email. The recipient and the authority it was chosen under are frozen on the email.
  */
-async function resolveRecipient(tx: Tx, firmId: string, agreement: Agreement): Promise<Recipient | null> {
+export async function resolveRecipient(tx: Tx, firmId: string, agreement: Agreement): Promise<Recipient | null> {
   const now = new Date();
   const asOf = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const validContact = { firmId, clientId: agreement.practiceClientId, isActive: true,
