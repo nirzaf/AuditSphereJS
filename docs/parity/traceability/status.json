@@ -225,8 +225,8 @@
       ]
     },
     "AC-17": {
-      "status": "Implemented and verified",
-      "note": "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts (PostgreSQL + Fastify HTTP): balanced adjustment and reclassification journals, refusal of unbalanced entries, append-only reversal without mutating posted journals, and adjusted balance reconciliation.",
+      "status": "Partial",
+      "note": "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts (PostgreSQL + Fastify HTTP): a balanced adjustment posted by an independent reviewer changes the adjusted balance exactly once, an unposted draft is retained and left out of adjusted balances, and reversing the posted adjustment nets it back to zero with the original kept. Not verified: no trial balance that already contains the posted adjustment is imported, so the case where the same adjustment would count twice is not exercised; and the client's refusal is modelled as an unposted draft, with no recorded refusal or conclusion in the unadjusted differences schedule.",
       "evidence": [
         "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts"
       ]
@@ -239,8 +239,8 @@
       ]
     },
     "AC-19": {
-      "status": "Implemented and verified",
-      "note": "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts (PostgreSQL + Fastify HTTP): closed-period posting refusal, cross-client posting isolation, and balanced journal & append-only reversal invariants.",
+      "status": "Partial",
+      "note": "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts (PostgreSQL + Fastify HTTP): in the firm practice ledger a journal into a closed period is refused, a balanced journal posts, a posted journal cannot be edited, and a reversal creates a separate journal. Not verified: the scenario is about client bookkeeping invoices, and this test posts no client sales invoice, credit note or reversal of one, does not over-allocate a credit, and does not try a settlement across clients.",
       "evidence": [
         "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts"
       ]
