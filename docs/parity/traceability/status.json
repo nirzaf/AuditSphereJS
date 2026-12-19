@@ -179,10 +179,11 @@
       ]
     },
     "AC-11": {
-      "status": "Implemented and verified",
-      "note": "apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): Sunday-Thursday Qatar working calendar, holidays/leave capacity adjustments, and deadline/budget enforcement.",
+      "status": "Partial",
+      "note": "apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): the resource grid snaps to a Sunday-to-Thursday week, two recorded leave days reduce capacity from 2,400 to 1,440 minutes, a 1,500-minute allocation shows as over-allocated at 104.2%, and a reviewed planning command keeps a receipt that is still found afterwards (apps/api/tests/resource-planning-ui.integration.ts also refuses a command whose basis changed). Not verified: a recorded public holiday, a conflicting allocation between two engagements, and a changed deadline whose earlier planning decision is preserved are not exercised.",
       "evidence": [
-        "apps/api/tests/acceptance-commercial-planning-ui.integration.ts"
+        "apps/api/tests/acceptance-commercial-planning-ui.integration.ts",
+        "apps/api/tests/resource-planning-ui.integration.ts"
       ]
     },
     "AC-12": {
@@ -245,8 +246,8 @@
       ]
     },
     "AC-20": {
-      "status": "Implemented and verified",
-      "note": "apps/api/tests/fieldwork-procedures-intake-ui.integration.ts (PostgreSQL + Fastify HTTP): fieldwork procedure workpapers, evidence linking, reconciliation/schedule intake, and independent review workflow.",
+      "status": "Partial",
+      "note": "apps/api/tests/fieldwork-procedures-intake-ui.integration.ts (PostgreSQL + Fastify HTTP): a receivables listing is captured against its trial-balance control with the signed total, closing control and residual shown, recorded as RECONCILED with a retained receipt, and approved by an independent reviewer who sees the exact source rows. Not verified: the scenario loads schedules with unresolved differences, and in this test the residual is 0.000000, so no case shows a difference preserved through review; bank, payables, asset and inventory schedules are not loaded; and no threshold or colour display is checked against the reconciliation amount. The earlier note listed this suite as full verification.",
       "evidence": [
         "apps/api/tests/fieldwork-procedures-intake-ui.integration.ts"
       ]

@@ -12,7 +12,7 @@ import { configureHttpSecurity, createFastifyAdapter } from '../src/http-securit
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
-test('resource planning serves the capacity grid, reviewed planning commands and independent certification review', { timeout: process.platform === 'win32' ? 420_000 : 240_000 }, async () => {
+test('[AC-11] resource planning serves the capacity grid, reviewed planning commands and independent certification review', { timeout: process.platform === 'win32' ? 420_000 : 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_rp').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
