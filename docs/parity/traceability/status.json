@@ -219,8 +219,8 @@
       ]
     },
     "AC-16": {
-      "status": "Implemented and verified",
-      "note": "apps/api/tests/accounting-maintenance-successors-ui.integration.ts (PostgreSQL + Fastify HTTP): prior-period comparative alignment, opening-balance reconciliation, period close/reopen governance, and controlled roll-forward successor linkage.",
+      "status": "Partial",
+      "note": "apps/api/tests/accounting-maintenance-successors-ui.integration.ts (PostgreSQL + Fastify HTTP): a roll-forward to FY2026 whose opening equals the approved prior closing (250.00) creates a draft successor period with a retained receipt and an opening bridge that its preparer cannot approve and a reviewer approves; a restatement of the prior period is submitted and then approved through period maintenance. Not verified: no opening balance that differs from the approved prior closing is tried, so the explicit, reviewed difference is not shown, and no package is built to show that restated or bridged figures are never substituted silently.",
       "evidence": [
         "apps/api/tests/accounting-maintenance-successors-ui.integration.ts"
       ]
