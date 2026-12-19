@@ -8,7 +8,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { clientPreparationScope, readableUiScope, uiEngagementStatus } from '../../platform/ui-scope.js';
 import { unresolvedClientRequests } from '../fieldwork/public.js';
-import { financeAuthority, offboardingFinance, offboardingTasks } from '../practice/public.js';
+import { issuedNativeRequests, financeAuthority, offboardingFinance, offboardingTasks } from '../practice/public.js';
 import { canViewDetails } from './engagement-lifecycle-ui.js';
 import { clientArchiveHistory } from './client-archive-ui.js';
 import { feeSettlementSnapshot } from './fee-settlements-ui.js';
@@ -153,11 +153,14 @@ export async function assessOffboarding(tx: Tx, actor: StaffSessionActor, client
   const tasks = engagements && await clientTaskAccess(tx, actor, clientId)
     ? await offboardingTasks(tx, firmId, clientId, [...ids]) : null;
   const retained = engagements ? await unresolvedClientRequests(tx, firmId, clientId) : null;
-  const requests = retained?.every(row => ids.has(row.engagementId)) ? retained : null;
+  const native = retained ? await issuedNativeRequests(tx, actor, clientId) : null;
+  const combined = retained && native ? [...retained, ...native] : null;
+  const requests = combined && combined.length <= 10000 && combined.every(row => ids.has(row.engagementId)) &&
+    new Set(combined.map(row => row.id)).size === combined.length ? combined : null;
   const work = section('WORK', 'Open work', null,
     item('OPEN_ENGAGEMENTS', 'Engagements not closed', open ? counted(open.length, detail || null) : noWork),
     item('OPEN_TASKS', 'Open or in-progress tasks', tasks ? counted(tasks.length) : open ? unavailable('Complete task coverage is unavailable.') : noWork),
-    item('OPEN_PBC_REQUESTS', 'Unresolved client document requests', requests ? counted(requests.length) : open ? unavailable('Document request history is unavailable.') : noWork));
+    item('OPEN_PBC_REQUESTS', 'Unresolved client document requests', requests ? counted(requests.length, 'Issued requests only. Private drafts and unpublished proposals are excluded.') : open ? unavailable('Document request history is unavailable.') : noWork));
 
   const balances = await offboardingFinance(tx, actor, clientId, at.toISOString().slice(0, 10));
   const noFinance = unavailable('Your access does not include firm finance for this client.');
@@ -201,6 +204,8 @@ export async function requireCurrentScope(actor: StaffSessionActor, clientId: st
       !await canViewDetails(db, actor, new Date())) throw deny();
   if (view.sections.some(s => s.items.some(i => i.key === 'OPEN_TASKS' && i.count !== null)) &&
       !await clientTaskAccess(db, actor, clientId)) throw deny();
+  if (view.sections.some(s => s.items.some(i => i.key === 'OPEN_PBC_REQUESTS' && i.count !== null)) &&
+      !await issuedNativeRequests(db, actor, clientId)) throw deny();
   if (view.sections.some(s => s.items.some(i => i.key === 'OPEN_ENGAGEMENTS' && i.count !== null)) &&
       !await readableWork(db, actor, clientId)) throw deny();
 }

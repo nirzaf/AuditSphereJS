@@ -1283,9 +1283,18 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
         assert.deepEqual(publicationPreview182.fields,{...fields182,proposalId:proposed182});
         const exactPublication182={...publish182,reviewed:true,reviewBasis:publicationPreview182.reviewBasis,
           expectedRequestHash:publicationPreview182.requestHash};
+        const { issuedNativeRequests } = await import('../../../packages/server/dist/modules/practice/public.js');
+        const issued182 = (userId = pbcReviewerId) =>
+          db.$transaction(tx => issuedNativeRequests(tx, actor(userId), clientId));
+        const before182 = await issued182();
+        assert.ok(before182);
+        assert.deepEqual(before182.map(row => row.id), [...primaryRequests192].sort());
         const publishedId182=(await ok(await pbcWire182(queue182,pbcReviewerAuth,exactPublication182))).value as string;
         assert.match(publishedId182,/^[a-f0-9-]{36}$/);
         assert.deepEqual(await ok(await pbcWire182(queue182,pbcReviewerAuth,exactPublication182)),{value:publishedId182});
+        assert.deepEqual(await issued182(), [...before182,
+          { id: publishedId182, engagementId, state: 'PUBLISHED', revision: '0' }].sort((a,b) => a.id.localeCompare(b.id)));
+        assert.equal(await issued182(fixtureUser), null);
         const publishReceipt182=await ok(await pbcWire182(receipt182(publish182.requestId,publicationPreview182.requestHash),pbcReviewerAuth));
         assert.deepEqual([publishReceipt182.found,publishReceipt182.receipt.pbcRequestId,publishReceipt182.receipt.notificationState],
           [true,publishedId182,'QUEUED_DISPATCH_DISABLED']);
@@ -1315,6 +1324,8 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
         assert.deepEqual([response182.requestId,response182.pbcRequestId,response182.bodySha256],
           [reply182.requestId,publishedId182,createHash('sha256').update(reply182.body,'utf8').digest('hex')]);
         assert.deepEqual((await ok(await pbcWire182(clientPbc182+'/reply',parkedClient182,exactReply182))).value,response182);
+        assert.deepEqual(await issued182(pbcPreparerId), [...before182,
+          { id: publishedId182, engagementId, state: 'PUBLISHED', revision: '2' }].sort((a,b) => a.id.localeCompare(b.id)));
         const replyReceipt182=clientPbc182+'/reply-receipts/'+reply182.requestId;
         assert.deepEqual(await ok(await pbcWire182(replyReceipt182,parkedClient182)),response182);
         await failure(await pbcWire182(replyReceipt182,releasedActor182),403,'scope.denied');

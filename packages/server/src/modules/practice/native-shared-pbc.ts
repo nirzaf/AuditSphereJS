@@ -95,6 +95,32 @@ export async function nativeSharedPbcHint(tx:Tx,actor:StaffSessionActor,scope:Sc
   const flags=await staffFlags(tx,scope,actor.userId);
   return (flags.canPropose||flags.canPublish) && await commercialOnboardingCleared(tx,scope);
 }
+
+// Only publication issues a request. Replies and follow-ups advance its review
+// revision. Neither is an acceptance or closure event.
+export async function issuedNativeRequests(tx: Tx, actor: StaffSessionActor, clientId: string) {
+  const scope = { firmId: actor.firmId, clientId };
+  const rows = await tx.nativeSharedPbcEvent.findMany({
+    where: { ...scope, action: 'PUBLISH' }, select: { id: true, engagementId: true },
+    orderBy: { id: 'asc' }, take: 10001,
+  });
+  if (rows.length > 10000) return null;
+  for (const engagementId of new Set(rows.map(row => row.engagementId))) {
+    if (!await nativeSharedPbcHint(tx, actor, { ...scope, engagementId })) return null;
+  }
+  const revisions = await tx.nativeSharedPbcEvent.groupBy({
+    by: ['engagementId', 'pbcRequestId'], where: { ...scope, pbcRequestId: { not: null } },
+    _max: { conversationRevision: true }, orderBy: { pbcRequestId: 'asc' }, take: 10001,
+  });
+  const issued = new Map(rows.map(row => [row.id, { ...row, state: 'PUBLISHED', revision: '0' }]));
+  for (const event of revisions) {
+    const request = issued.get(event.pbcRequestId ?? '');
+    if (!request || request.engagementId !== event.engagementId || event._max.conversationRevision === null) return null;
+    request.revision = event._max.conversationRevision.toString();
+  }
+  return [...issued.values()];
+}
+
 async function terms(tx:Tx,grants:PortalFinanceGrant[],portalUserId:string){
   await requireNativePortalTerms(tx,grants,portalUserId);
   const g=grants.length===1?grants[0]:undefined;

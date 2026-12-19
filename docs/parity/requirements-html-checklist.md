@@ -13,14 +13,14 @@ After normalizing punctuation, spacing and case, the HTML contains all 50 contro
 ## Client offboarding
 
 - [x] Count open and in-progress tasks with complete engagement read and task coverage. Exclude cancelled and completed tasks.
-- [x] Count unresolved retained document requests, excluding accepted and closed requests. Withhold totals when native drafts need reconciliation.
+- [x] Combine unresolved retained requests (excluding accepted and closed) with native publications. Private drafts and proposals do not count. A follow-up or reply changes the review digest without clearing or duplicating the request. Withhold totals without complete engagement visibility and native staff access to published requests.
 - [x] Count unreleased legal holds only for authorized firm-wide management. Keep reasons, request contents and task titles out of the assessment.
 - [x] Bind the reviewed digest to the underlying findings. An open task changing to in-progress invalidates a prior review even when the count stays the same. Refresh any pre-change readiness report before recording a new decision.
 - [x] Include client-only work with client-wide read and work grants. Engagement-only scope cannot disclose the total.
 - [x] Count local archives lacking an independently reviewed, complete latest manifest with a matching digest. The release archive integration test checks the empty, built and reviewed stages. External custody remains separate.
 - [x] Use the existing unbilled-time classifier under the finance snapshot. Exclude superseded entries and invoiced time, count reserved, review-required and unallocated entries, and withhold unsupported or inconsistent totals. This uses the existing D-P23 approved-entry model and does not resolve D07.
 - [x] Give firm-wide administrators a separate client grant-holder count in Users & Access. The PostgreSQL fixture verifies disabled identities, duplicate holders, expired and revoked grants and denial for preparers and scoped administrators. Chromium verifies client selection and clearing at 390 pixels.
-- [ ] Reconcile native request events and external access disposition. Populations over 10,000 findings in a category remain unknown. A review cannot authorize automatic client archival.
+- [ ] Verify external access disposition. Populations over 10,000 findings in a category remain unknown. A review cannot authorize automatic client archival.
 
 The PostgreSQL 18.6 client archive integration suite covers cross-client exclusions, revoked grants, non-actionable and duplicate acknowledgments, stale digest rejection, restricted legal findings and append-only closeout recovery.
 
