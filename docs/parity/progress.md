@@ -791,3 +791,8 @@ Microsoft directory search and binding, tenant user creation, guest invitation, 
 - `ClientPeriodRollforwardReceipt` now stores `residual` and `status` (`RECONCILED`/`UNEXPLAINED`, with database checks) and no longer refuses a differing opening. Independent bridge approval refuses an unexplained residual with `409 gate.blocked`. Both the period-maintenance roll-forward and the external reporting-period roll-forward persist the residual; the receipt response exposes it.
 - Extended the [AC-16] maintenance integration test (residual 25.500000 → UNEXPLAINED, approval refused, no review row) and revised the external lifecycle test's expected 0.000001 difference to UNEXPLAINED instead of 400. See [the claim](handoff/2026-12-19-opening-bridge-residual-claim.md) and [evidence](../evidence/C17/opening-bridge-residual-2026-12-19.md).
 - Checks: build:server; both period integration suites 1/1; `verify:affected` 566/566; migration applied from 290 migrations on Testcontainers PostgreSQL 18.6. Still open for AC-16: package/comparative evidence and the accounting-workspace bridge read.
+
+## 2026-12-19 · AC-35 stored-byte tamper visibility
+
+- The existing [AC-35] deliverable suite now corrupts the retained report bytes/digest (temporarily disabling the append-only trigger), verifies that the staff signature route reports ALTERED, restores the exact bytes and confirms the valid state again. See [the claim](handoff/2026-12-19-ac35-stored-tamper-claim.md).
+- Checks: AC-35 PostgreSQL/Fastify suite 1/1 pass. Still open: object-storage tamper visibility and linked reissue/supplementary history.

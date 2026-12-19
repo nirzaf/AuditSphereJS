@@ -317,6 +317,43 @@ test('[AC-35] deliverables sign/signature, bundle assembly, early compliance loc
     assert.equal(sigCheck.state, 'NOT_CERTIFICATE_SIGNED');
     assert.match(sigCheck.thumbprintSha256, /^[a-f0-9]{64}$/);
 
+    // AC-35: corrupt the stored report bytes, then prove the verification route surfaces ALTERED
+    // to staff instead of reporting a valid signature. Restore the exact bytes for later steps.
+    const storedReport = await db.auditOpinionRecord.findUniqueOrThrow({
+      where: { id: opinion.id },
+      select: { reportBytes: true, reportDigest: true },
+    });
+    const originalReport = Buffer.from(storedReport.reportBytes);
+    const corruptedReport = Buffer.from(originalReport);
+    corruptedReport[0] = corruptedReport[0]! ^ 0xff;
+    const corruptedDigest = sha256(corruptedReport);
+    await db.$executeRawUnsafe('ALTER TABLE "AuditOpinionRecord" DISABLE TRIGGER USER');
+    try {
+      await db.auditOpinionRecord.update({
+        where: { id: opinion.id },
+        data: { reportBytes: corruptedReport, reportDigest: corruptedDigest },
+      });
+    } finally {
+      await db.$executeRawUnsafe('ALTER TABLE "AuditOpinionRecord" ENABLE TRIGGER USER');
+    }
+    const alteredCheckRes = await req(`/api/ui/deliverables/${opinion.id}/signature`, reviewerHeaders);
+    assert.equal(alteredCheckRes.status, 200, await alteredCheckRes.clone().text());
+    const alteredCheck = (await alteredCheckRes.json()) as { state: string; message: string };
+    assert.equal(alteredCheck.state, 'ALTERED');
+    assert.match(alteredCheck.message, /no longer match/i);
+    await db.$executeRawUnsafe('ALTER TABLE "AuditOpinionRecord" DISABLE TRIGGER USER');
+    try {
+      await db.auditOpinionRecord.update({
+        where: { id: opinion.id },
+        data: { reportBytes: originalReport, reportDigest: storedReport.reportDigest },
+      });
+    } finally {
+      await db.$executeRawUnsafe('ALTER TABLE "AuditOpinionRecord" ENABLE TRIGGER USER');
+    }
+    const restoredCheckRes = await req(`/api/ui/deliverables/${opinion.id}/signature`, reviewerHeaders);
+    assert.equal(restoredCheckRes.status, 200);
+    assert.equal(((await restoredCheckRes.json()) as { state: string }).state, 'NOT_CERTIFICATE_SIGNED');
+
     // Every adopted procedure is submitted by the reviewer and independently reviewed by the partner.
     await driveWorkprogram(await import('@auditsphere/server'), {
       engagementId, preparerId: reviewerId, reviewerId: partnerId, through: 'POST_SIGNING_BEFORE_RELEASE',
