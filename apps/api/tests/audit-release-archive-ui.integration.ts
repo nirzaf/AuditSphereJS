@@ -90,6 +90,7 @@ test('[AC-25] [AC-35] [AC-49] audit opinion, D08 signature approval, release, re
       recordAuditOpinion,
       approveReportSignature,
       issueAuditRelease,
+      auditFinalReleaseEvidence,
       verifyAndRestoreArchiveExport,
       createStaffSession,
       staffXsrfToken,
@@ -785,6 +786,22 @@ test('[AC-25] [AC-35] [AC-49] audit opinion, D08 signature approval, release, re
         receipt: { verificationId: scanVerificationId, scanSha256 },
       },
     });
+
+    // [AC-25] A newer representation letter replaces the verified one: its earlier signed scan no longer allows
+    // release (source AuditDeliverableService.Bundle). Probed in a transaction that is rolled back.
+    assert.equal((await auditFinalReleaseEvidence(db, scope)).hasVerifiedRepresentation, true);
+    const replacedLetter = new Error('rollback');
+    await db.$transaction(async tx => {
+      const first = await tx.nativeRepresentationDraft.findUniqueOrThrow({ where: { id: draftId } });
+      const replacementContent = Buffer.alloc(240, 0x42);
+      const replacementId = randomUUID();
+      await tx.nativeRepresentationDraft.create({ data: { ...first, id: replacementId, version: 2, requestId: replacementId,
+        artifactSha256: sha256(replacementContent), content: replacementContent, fileName: `representation-letter-${replacementId}-v2.docx`,
+        receipt: { draftId: replacementId }, sourceModel: first.sourceModel ?? {}, sourceDigest: '7'.repeat(64) } });
+      assert.equal((await auditFinalReleaseEvidence(tx, scope)).hasVerifiedRepresentation, false);
+      throw replacedLetter;
+    }).catch((error: unknown) => { if (error !== replacedLetter) throw error; });
+    assert.equal((await auditFinalReleaseEvidence(db, scope)).hasVerifiedRepresentation, true);
 
     // Issue deliverable release bundle + freeze portal uploads
     const releaseReqKey = randomUUID();

@@ -11,6 +11,35 @@ import { eqrSigningEvidence } from './eqr-applicability.js';
 
 type ReleaseClient = typeof db | Prisma.TransactionClient;
 
+/**
+ * The Partner-verified signed scan of the engagement's current representation letter (source
+ * AuditDeliverableService.Bundle: the scan must be of the latest representation letter deliverable and carry its
+ * exact content hash). A newer letter version replaces the old one, so an earlier verified scan no longer counts.
+ */
+async function currentVerifiedRepresentation(client: ReleaseClient, scope: Scope) {
+  const [verification, letter] = await Promise.all([
+    client.nativeRepresentationScanVerification.findFirst({
+      where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId, reviewed: true },
+      orderBy: [{ verifiedAt: 'desc' }, { id: 'desc' }],
+      select: { id: true, scanId: true, scanSha256: true, letterSha256: true },
+    }),
+    client.nativeRepresentationDraft.findFirst({
+      where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId },
+      orderBy: [{ version: 'desc' }, { id: 'desc' }],
+      select: { id: true, artifactSha256: true },
+    }),
+  ]);
+  const scan = verification ? await client.nativeRepresentationScan.findUnique({
+    where: { id: verification.scanId },
+    select: { id: true, firmId: true, clientId: true, engagementId: true, deliverableId: true, scanSha256: true, letterSha256: true },
+  }) : null;
+  const current = Boolean(verification && scan && letter &&
+    scan.firmId === scope.firmId && scan.clientId === scope.clientId && scan.engagementId === scope.engagementId &&
+    scan.scanSha256 === verification.scanSha256 && scan.letterSha256 === verification.letterSha256 &&
+    scan.deliverableId === letter.id && scan.letterSha256 === letter.artifactSha256);
+  return current && verification && scan ? { verificationId: verification.id, scanId: scan.id, scanSha256: scan.scanSha256 } : null;
+}
+
 const sha256Hex = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
 const uuid = z.uuid().toLowerCase().refine((v) => v !== '00000000-0000-0000-0000-000000000000');
 const sha = z.string().regex(/^[a-f0-9]{64}$/);
@@ -341,17 +370,8 @@ export async function issueAuditRelease(actorId: string, engagementId: string, i
       throw new ConflictException('FINAL_BUNDLE_MISSING: Current signed report approval is required before release');
     }
 
-    const verification = await tx.nativeRepresentationScanVerification.findFirst({
-      where: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id, reviewed: true },
-      orderBy: [{ verifiedAt: 'desc' }, { id: 'desc' }],
-      select: { id: true, scanId: true, scanSha256: true, letterSha256: true },
-    });
-    const scan = verification ? await tx.nativeRepresentationScan.findUnique({
-      where: { id: verification.scanId },
-      select: { id: true, firmId: true, clientId: true, engagementId: true, scanSha256: true, letterSha256: true },
-    }) : null;
-    if (!verification || !scan || scan.firmId !== engagement.firmId || scan.clientId !== engagement.clientId ||
-        scan.engagementId !== engagement.id || scan.scanSha256 !== verification.scanSha256 || scan.letterSha256 !== verification.letterSha256) {
+    const representation = await currentVerifiedRepresentation(tx, scope);
+    if (!representation) {
       throw new ConflictException('SIGNED_LOR_MISSING: A current engagement-matched verified signed representation is required');
     }
 
@@ -370,9 +390,9 @@ export async function issueAuditRelease(actorId: string, engagementId: string, i
       reportDigest: latestOpinion.reportDigest,
       signatureApprovalId: approval.id,
       signedReportSha256: approval.signedReportSha256,
-      representationScanVerificationId: verification.id,
-      representationScanId: scan.id,
-      representationScanSha256: scan.scanSha256,
+      representationScanVerificationId: representation.verificationId,
+      representationScanId: representation.scanId,
+      representationScanSha256: representation.scanSha256,
       finalInvoiceId: invoice.invoiceId,
       finalInvoiceNumber: invoice.number,
       portalUploadsFrozenAt: now.toISOString(),
@@ -386,7 +406,7 @@ export async function issueAuditRelease(actorId: string, engagementId: string, i
         clientId: engagement.clientId,
         engagementId: engagement.id,
         signatureApprovalId: approval.id,
-        representationScanVerificationId: verification.id,
+        representationScanVerificationId: representation.verificationId,
         finalInvoiceId: invoice.invoiceId,
         bundleManifestJson: bundleManifest,
         bundleManifestSha256,
@@ -495,32 +515,15 @@ export async function auditReportAuthorizationEvidence(
  * and a matching deliverable release bundle + portal upload freeze.
  */
 export async function auditFinalReleaseEvidence(client: ReleaseClient, scope: Scope) {
-  const [verification, latestOpinion] = await Promise.all([
-    client.nativeRepresentationScanVerification.findFirst({
-      where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId, reviewed: true },
-      orderBy: [{ verifiedAt: 'desc' }, { id: 'desc' }],
-      select: { id: true, scanId: true, scanSha256: true, letterSha256: true },
-    }),
+  const [representation, latestOpinion] = await Promise.all([
+    currentVerifiedRepresentation(client, scope),
     client.auditOpinionRecord.findFirst({
       where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId },
       orderBy: { version: 'desc' },
       select: { id: true, reportDigest: true },
     }),
   ]);
-
-  const scan = verification ? await client.nativeRepresentationScan.findUnique({
-    where: { id: verification.scanId },
-    select: { firmId: true, clientId: true, engagementId: true, scanSha256: true, letterSha256: true },
-  }) : null;
-
-  const hasVerifiedRepresentation = Boolean(
-    verification && scan &&
-    scan.firmId === scope.firmId &&
-    scan.clientId === scope.clientId &&
-    scan.engagementId === scope.engagementId &&
-    scan.scanSha256 === verification.scanSha256 &&
-    scan.letterSha256 === verification.letterSha256,
-  );
+  const hasVerifiedRepresentation = representation !== null;
 
   const release = latestOpinion ? await client.auditDeliverableRelease.findFirst({
     where: {
@@ -541,6 +544,6 @@ export async function auditFinalReleaseEvidence(client: ReleaseClient, scope: Sc
 
   return {
     hasVerifiedRepresentation,
-    release: release && (!verification || release.representationScanVerificationId === verification.id) ? release : null,
+    release: release && (!representation || release.representationScanVerificationId === representation.verificationId) ? release : null,
   };
 }
