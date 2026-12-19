@@ -472,8 +472,8 @@
       ]
     },
     "AC-50": {
-      "status": "Implemented and verified",
-      "note": "apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): walkthrough improvements covering optional registration numbers, editable Qatar jurisdiction defaults, unlisted service review requests, skippable questionnaire sections, and optional PDF/DOC/DOCX/JPG/PNG evidence attachments.",
+      "status": "Partial",
+      "note": "apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): after the commercial routing of a converted client is revoked, recording the proposal as sent is refused (gate.blocked), and it succeeds once a new active commercial recipient is designated. Not verified: neither this codebase nor the .NET source at 1f452b1 has a duplicate client or profile merge proposal, so an authorized merge that preserves history cannot be exercised; and the role-routed mail dispatcher (packages/server/src/platform/notifications.ts) sends from the recipient snapshot taken at queue time without rechecking authority at delivery, where the source's mail handlers recheck it. The earlier note on this entry described walkthrough improvements that belong to another scenario.",
       "evidence": [
         "apps/api/tests/acceptance-commercial-planning-ui.integration.ts"
       ]
