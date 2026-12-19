@@ -204,13 +204,34 @@ test('[AC-08] [AC-09] risk colours follow the published balance against approved
       const unrelatedBand = await assessRiskBand(managerId, engagementId, unrelatedRisk.riskId, { accountCode: '1000', significant: false, fraudRisk: false }) as { assessmentId: string };
       await assert.rejects(db.$executeRaw`INSERT INTO "RiskOwnerAssignment" (id,"riskId","assessmentId","ownerUserId","ownerStaffingLevel","assignedBy") VALUES (gen_random_uuid(), ${risk.riskId}::uuid, ${unrelatedBand.assessmentId}::uuid, ${partnerId}::uuid, 'StaffAssociate', ${managerId}::uuid)`, /RiskOwnerAssignment_assessmentId_riskId_fkey/);
 
+      // [AC-09] High inherent risk (fraudRisk: true) on a balance below TE (14,999.999999 < 15,000.000000)
+      // still forces RED, requires Partner clearance, and rejects owner assignment below AuditManager rank.
+      const highInherentRisk = await createRisk(managerId, engagementId, { title: 'High inherent risk cash override', description: 'Management override / fraud indicator below TE' }) as { riskId: string };
+      const highInherentBand = await assessRiskBand(managerId, engagementId, highInherentRisk.riskId, { accountCode: '1000', significant: false, fraudRisk: true }) as { assessmentId: string; band: string; absoluteBalance: string; requiresPartnerClearance: boolean };
+      assert.equal(highInherentBand.band, 'RED', 'high inherent risk forces RED regardless of balance below TE');
+      assert.equal(highInherentBand.absoluteBalance, '14999.999999');
+      assert.equal(highInherentBand.requiresPartnerClearance, true);
+      await assert.rejects(clearRiskBand(managerId, engagementId, highInherentBand.assessmentId, { note: 'Unauthorized' }), /not granted/i);
+      const highInherentClearance = await clearRiskBand(partnerId, engagementId, highInherentBand.assessmentId, { note: 'Partner reviewed high inherent risk below TE' }) as { clearanceId: string };
+      assert.ok(highInherentClearance.clearanceId);
+      await assert.rejects(
+        db.$executeRaw`INSERT INTO "RiskOwnerAssignment" (id,"riskId","assessmentId","ownerUserId","ownerStaffingLevel","assignedBy") VALUES (gen_random_uuid(), ${highInherentRisk.riskId}::uuid, ${highInherentBand.assessmentId}::uuid, ${partnerId}::uuid, 'SeniorAuditor', ${managerId}::uuid)`,
+        /needs an owner at rank/,
+      );
+      const highInherentStaffing = await db.engagementStaffAssignment.create({ data: { id: randomUUID(), firmId, clientId, engagementId,
+        userId: ownerId, staffingLevel: 'AUDIT_MANAGER', membershipRole: 'REVIEWER', assignedAt: new Date(), assignedByUserId: managerId } });
+      const highInherentAssigned = await assignRiskOwner(managerId, engagementId, highInherentRisk.riskId, { ownerUserId: ownerId, ownerStaffingLevel: 'AuditManager' }) as { band: string };
+      assert.equal(highInherentAssigned.band, 'RED');
+      await db.engagementStaffAssignment.update({ where: { id: highInherentStaffing.id }, data: { revokedAt: new Date(), revokedByUserId: managerId } });
+
       // A newer assessment supersedes the cleared one; the old clearance cannot clear the new band.
       const latest = await assessRiskBand(managerId, engagementId, risk.riskId, { accountCode: '1000', significant: false, fraudRisk: false }) as { assessmentId: string; band: string };
       assert.equal(latest.band, 'GREEN');
       risks = await currentRisks(engagementId);
-      assert.equal(risks[0].currentBand, 'GREEN');
-      assert.equal(risks[0].cleared, false, 'the superseded clearance does not clear the current band');
-      assert.equal(risks[0].owner, null, 'the assignment bound the superseded assessment, not the current one');
+      const currentMainRisk = risks.find((r) => r.riskId === risk.riskId)!;
+      assert.equal(currentMainRisk.currentBand, 'GREEN');
+      assert.equal(currentMainRisk.cleared, false, 'the superseded clearance does not clear the current band');
+      assert.equal(currentMainRisk.owner, null, 'the assignment bound the superseded assessment, not the current one');
       await assert.rejects(clearRiskBand(partnerId, engagementId, red.assessmentId, { note: 'Stale' }), /supersedes/);
 
       const critical = await assessRiskBand(managerId, engagementId, risk.riskId, {

@@ -164,6 +164,32 @@ test('[AC-12] [AC-22] workprogramme adoption keeps every source procedure and re
       db.$executeRaw`UPDATE "AuditWorkprogramProcedureEvent" SET rationale = 'rewritten' WHERE "engagementId" = ${engagementId}::uuid AND revision = 2`,
       /append-only/,
     );
+
+    // [AC-12] Publishing an updated library version (v2) leaves Engagement A's v1 adoption unchanged.
+    const { WORKPROGRAM_CATALOG_CODE, WORKPROGRAM_PROCEDURES, workprogramCatalogDigest } = await import(
+      '../packages/server/src/modules/fieldwork/workprogram-catalog.js'
+    );
+    await db.membership.create({ data: { userId: managerId, firmId, clientId, engagementId: otherEngagementId, role: 'REVIEWER' } });
+    await db.roleGrant.createMany({ data: ['ENGAGEMENT_READ', 'LIFECYCLE_COMMAND'].map((capability) => ({
+      userId: managerId, capability, firmId, clientId, engagementId: otherEngagementId, grantedBy: managerId, grantedAt: pastGrant, reason: 'v2 adoption fixture',
+    })) });
+    const v1ProcedureTitle = WORKPROGRAM_PROCEDURES.find((p) => p.code === 'WF-02-01')!.title;
+    const v2Procedures = WORKPROGRAM_PROCEDURES.map((p) =>
+      p.code === 'WF-02-01' ? { ...p, title: `${p.title} (Library v2 updated guidance)` } : p,
+    );
+    const v2Catalog = { code: WORKPROGRAM_CATALOG_CODE, version: 2, procedures: v2Procedures };
+    const v2Adoption = await adoptAuditWorkprogram(managerId, otherEngagementId, v2Catalog);
+    assert.equal(v2Adoption.catalogVersion, 2);
+    assert.equal(v2Adoption.catalogSha256, workprogramCatalogDigest(v2Catalog));
+    assert.notEqual(v2Adoption.catalogSha256, adoption.catalogSha256);
+
+    const engAAdoption = await db.auditWorkprogramAdoption.findUniqueOrThrow({ where: { id: adoption.adoptionId } });
+    assert.equal(engAAdoption.catalogVersion, 1);
+    assert.equal(engAAdoption.catalogSha256, workprogramCatalogDigest());
+    const engAProc = await db.auditWorkprogramProcedure.findFirstOrThrow({ where: { engagementId, procedureCode: 'WF-02-01' } });
+    assert.equal(engAProc.title, v1ProcedureTitle);
+    const engBProc = await db.auditWorkprogramProcedure.findFirstOrThrow({ where: { engagementId: otherEngagementId, procedureCode: 'WF-02-01' } });
+    assert.equal(engBProc.title, `${v1ProcedureTitle} (Library v2 updated guidance)`);
   } finally {
     await disconnect?.();
     await container.stop();

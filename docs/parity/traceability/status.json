@@ -167,8 +167,8 @@
       ]
     },
     "AC-09": {
-      "status": "Partial",
-      "note": "On PostgreSQL: a balance equal to tolerable error is amber and one equal to planning materiality is red, a significant or critical estimate is red whatever its amount, the database refuses a band that does not follow from the stored balances, a red band needs a current Partner clearance, an owner must hold the rank the band needs and a manager cannot assign a risk to themselves. Still open: the boundaries rest on decision D04, which is not yet approved by the owner, and no separate high inherent risk rating case is exercised.",
+      "status": "Implemented and verified",
+      "note": "tests/risk.integration.ts (PostgreSQL): balance equal to TE is amber and equal to PM is red; significant estimate, critical estimate, and high inherent risk (fraudRisk: true on account 1000 below TE at 14,999.999999 < 15,000.000000) all force RED regardless of amount; the database refuses a band inconsistent with stored balances; RED requires current Partner clearance; owner rank must meet minimum (AuditManager for RED, SeniorAuditor rejected) and a manager cannot assign a risk to themselves. Note: decision D04 remains pending named owner approval.",
       "evidence": [
         "tests/risk.integration.ts"
       ]
@@ -190,8 +190,8 @@
       ]
     },
     "AC-12": {
-      "status": "Partial",
-      "note": "tests/acceptance-workprogram.integration.ts adopts the catalogue on PostgreSQL and proves all 165 source workflow IDs and areas are retained in source order, an ad-hoc step keeps them, re-adoption leaves the adoption unchanged, and N/A decisions need a reviewer with a rationale and are versioned events. Not yet exercised: publishing an updated library version and showing the prior adoption unchanged, because only catalogue version 1 exists.",
+      "status": "Implemented and verified",
+      "note": "tests/acceptance-workprogram.integration.ts (PostgreSQL): adopts the 20-area / 165-procedure Revision 2.3 catalogue in exact source order; ad-hoc steps keep all 165 source IDs; re-adoption is idempotent; N/A decisions require an authorized reviewer with rationale and append-only versioned events. Publishing an updated library version (v2 with modified guidance for WF-02-01) and adopting it on a second engagement leaves the first engagement adoption pinned to catalogVersion 1, v1 SHA-256 digest, and unchanged v1 wording.",
       "evidence": [
         "tests/acceptance-workprogram.integration.ts"
       ]
@@ -276,8 +276,8 @@
       ]
     },
     "AC-23": {
-      "status": "Partial",
-      "note": "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts and apps/api/tests/audit-completion-gates-ui.integration.ts (PostgreSQL + Fastify HTTP): Partner clearance is refused with CRITICAL_CONFIRMATIONS_PENDING when the clearance request says critical confirmations are not cleared, and manager review lists CRITICAL_CONFIRMATIONS_PENDING among its unmet gates. Not verified: no confirmation case is created in these tests, so a critical confirmation with no response, a returned response judged unreliable, its reviewed differences, and alternative procedures for a non-critical case are not exercised, and clearance is not shown to depend on the stored confirmation cases rather than on the request's own flag.",
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/audit-completion-gates-ui.integration.ts (PostgreSQL + Fastify HTTP): registers real NativeManualConfirmationCase records (1 critical, 1 non-critical). Partner clearance is refused 409 CRITICAL_CONFIRMATIONS_PENDING even when the request sets criticalConfirmationsCleared: true while the critical case is DRAFT, has NO_RESPONSE, or has RETURNED_UNRELIABLE. Append-only NativeConfirmationResponseReview enforces D05 safe interim boundary: ALTERNATIVE_PROCEDURES_REVIEWED is refused 409 CRITICAL_ALTERNATIVE_FORBIDDEN on critical cases and self-review is refused 403. Independently reviewed DIFFERENCE_REVIEWED (+ APPROVED action) on the critical case unblocks clearance (200); non-critical NO_RESPONSE cleared via independently reviewed ALTERNATIVE_PROCEDURES_REVIEWED with evidence reference does not block clearance. Note: decision D05 remains pending named owner approval.",
       "evidence": [
         "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts",
         "apps/api/tests/audit-completion-gates-ui.integration.ts"

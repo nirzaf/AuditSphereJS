@@ -13,6 +13,7 @@ import {
   evaluatePhaseReadiness,
   workprogramCatalogDigest,
   type WorkprogramApplicability,
+  type WorkprogramCatalogSpec,
   type WorkprogramDuePhase,
   type WorkprogramProcedureStatus,
 } from './workprogram-catalog.js';
@@ -136,8 +137,17 @@ export async function listWorkprogramOptions(actorId: string, engagementId: stri
  * Adopts the complete Revision 2.3 20-area / 165-procedure audit programme onto an audit
  * engagement, pinning its SHA-256 catalog digest. Re-calling on the current version is idempotent.
  */
-export async function adoptAuditWorkprogram(actorId: string, engagementId: string) {
-  const catalogSha256 = workprogramCatalogDigest();
+export async function adoptAuditWorkprogram(
+  actorId: string,
+  engagementId: string,
+  catalog?: WorkprogramCatalogSpec,
+) {
+  const spec: WorkprogramCatalogSpec = catalog ?? {
+    code: WORKPROGRAM_CATALOG_CODE,
+    version: WORKPROGRAM_CATALOG_VERSION,
+    procedures: WORKPROGRAM_PROCEDURES,
+  };
+  const catalogSha256 = workprogramCatalogDigest(catalog);
 
   return db.$transaction(async (tx) => {
     const engagement = await lockAuditWorkprogramEngagement(tx, engagementId);
@@ -150,8 +160,8 @@ export async function adoptAuditWorkprogram(actorId: string, engagementId: strin
     });
     if (
       latest &&
-      latest.catalogCode === WORKPROGRAM_CATALOG_CODE &&
-      latest.catalogVersion === WORKPROGRAM_CATALOG_VERSION &&
+      latest.catalogCode === spec.code &&
+      latest.catalogVersion === spec.version &&
       latest.catalogSha256 === catalogSha256
     ) {
       return {
@@ -172,17 +182,17 @@ export async function adoptAuditWorkprogram(actorId: string, engagementId: strin
         firmId: engagement.firmId,
         clientId: engagement.clientId,
         engagementId: engagement.id,
-        catalogCode: WORKPROGRAM_CATALOG_CODE,
-        catalogVersion: WORKPROGRAM_CATALOG_VERSION,
+        catalogCode: spec.code,
+        catalogVersion: spec.version,
         catalogSha256,
-        procedureCount: WORKPROGRAM_PROCEDURES.length,
+        procedureCount: spec.procedures.length,
         adoptedByUserId: actorId,
         version,
       },
     });
 
     await tx.auditWorkprogramProcedure.createMany({
-      data: WORKPROGRAM_PROCEDURES.map((proc) => ({
+      data: spec.procedures.map((proc) => ({
         id: randomUUID(),
         firmId: engagement.firmId,
         clientId: engagement.clientId,
@@ -206,10 +216,10 @@ export async function adoptAuditWorkprogram(actorId: string, engagementId: strin
         payload: {
           adoptionId,
           version,
-          catalogCode: WORKPROGRAM_CATALOG_CODE,
-          catalogVersion: WORKPROGRAM_CATALOG_VERSION,
+          catalogCode: spec.code,
+          catalogVersion: spec.version,
           catalogSha256,
-          procedureCount: WORKPROGRAM_PROCEDURES.length,
+          procedureCount: spec.procedures.length,
         },
       },
     });

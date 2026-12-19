@@ -298,13 +298,22 @@ export const WORKPROGRAM_PROCEDURES: readonly WorkprogramProcedureDefinition[] =
   return Object.freeze(list);
 })();
 
-export function workprogramCatalogDigest(): string {
+export interface WorkprogramCatalogSpec {
+  readonly code: string;
+  readonly version: number;
+  readonly procedures: readonly WorkprogramProcedureDefinition[];
+}
+
+export function workprogramCatalogDigest(catalog?: WorkprogramCatalogSpec): string {
+  const code = catalog?.code ?? WORKPROGRAM_CATALOG_CODE;
+  const version = catalog?.version ?? WORKPROGRAM_CATALOG_VERSION;
+  const procedures = catalog?.procedures ?? WORKPROGRAM_PROCEDURES;
   return createHash('sha256')
     .update(JSON.stringify({
-      catalogCode: WORKPROGRAM_CATALOG_CODE,
-      catalogVersion: WORKPROGRAM_CATALOG_VERSION,
+      catalogCode: code,
+      catalogVersion: version,
       areas: WORKPROGRAM_AREAS,
-      procedures: WORKPROGRAM_PROCEDURES,
+      procedures,
     }))
     .digest('hex');
 }

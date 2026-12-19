@@ -416,6 +416,205 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     // Non-partner (manager) cannot record Partner clearance
     assert.equal((await req(`${base}/clearance`, managerHeaders, { srmId: srm.id })).status, 403);
 
+    // [AC-23] Real stored confirmation cases drive Partner clearance regardless of the request flag.
+    const { recordConfirmationResponseReview } = server;
+    const confirmationScope = { firmId, clientId, engagementId };
+    await db.engagement.update({
+      where: { id: engagementId },
+      data: { periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31'), currency: 'QAR' },
+    });
+    const confAcceptanceId = randomUUID();
+    const confActivationId = randomUUID();
+    await db.clientAcceptanceDecision.create({
+      data: {
+        id: confAcceptanceId, ...confirmationScope, decision: 'Accepted', serviceRoute: 'FinancialStatementAudit',
+        generation: BigInt(1), path: 'NEW_CLIENT', rationale: 'AC-23 confirmation fixture acceptance',
+        evaluationTemplateVersion: 'CE-1.1', evaluationSnapshotDigest: 'c'.repeat(64),
+        decidedByUserId: partnerId, decidedAt: pastGrant,
+      },
+    });
+    await db.engagementActivation.create({
+      data: {
+        id: confActivationId, ...confirmationScope, actorId: partnerId, actorGeneration: '1',
+        requestId: randomUUID(), requestHash: 'd'.repeat(64), reviewBasis: 'e'.repeat(64),
+        acceptanceDecisionId: confAcceptanceId, acceptancePath: 'NEW_CLIENT',
+        clientGeneration: BigInt(1), engagementGeneration: 1, resultGeneration: 2,
+        activatedAt: pastGrant, evidence: {},
+      },
+    });
+    const confContactId = randomUUID();
+    const confLeadId = randomUUID();
+    const confOppId = randomUUID();
+    const confPropId = randomUUID();
+    await db.clientContact.create({
+      data: { id: confContactId, firmId, clientId, name: 'CFO Contact', email: 'cfo@completion.test', role: 'CFO_FD', isPrimary: true, clientPrimary: true, createdBy: partnerId },
+    });
+    await db.lead.create({
+      data: { id: confLeadId, firmId, source: 'REFERRAL', legalName: 'Completion Client WLL', createdBy: partnerId },
+    });
+    await db.opportunity.create({
+      data: {
+        id: confOppId, firmId, leadId: confLeadId, acceptanceClientId: clientId, practiceClientId: clientId,
+        serviceRoute: 'FinancialStatementAudit', entityScope: 'Completion Client WLL',
+        periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31'),
+      },
+    });
+    await db.opportunityProposal.create({
+      data: {
+        id: confPropId, firmId, opportunityId: confOppId, practiceClientId: clientId,
+        revision: 1n, status: 'ACCEPTED', serviceProfileId: 'FinancialStatementAudit',
+        scope: 'Statutory Audit', exclusions: 'None', deliverables: 'Audit Report',
+        dependencies: 'Trial Balance', fee: '50000.000000', currency: 'QAR',
+        periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31'), createdAt: pastGrant,
+        preparedByUserId: managerId, approvedByUserId: partnerId, approvedAt: pastGrant,
+        sentAt: pastGrant, sentOfferSha256: 'a'.repeat(64),
+        responseAt: pastGrant, responseOfferSha256: 'a'.repeat(64),
+        respondentName: 'CFO Contact', respondentEmail: 'cfo@completion.test', responseChannel: 'EMAIL',
+      },
+    });
+    await db.clientPortalIntent.create({
+      data: {
+        id: randomUUID(), firmId, clientId, clientContactId: confContactId, recipientEmail: 'cfo@completion.test',
+        sourceProposalId: confPropId, state: 'READY_TO_INVITE', activatedEngagementId: engagementId,
+        createdAt: pastGrant, updatedAt: pastGrant,
+      },
+    });
+    await db.roleGrant.createMany({
+      data: [
+        { userId: preparerId, capability: 'FIELDWORK_WRITE', ...confirmationScope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'ac23' },
+        { userId: preparerId, capability: 'NATIVE_CONFIRMATION_PREPARE', ...confirmationScope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'ac23' },
+        { userId: partnerId, capability: 'FIELDWORK_WRITE', ...confirmationScope, grantedBy: managerId, grantedAt: pastGrant, reason: 'ac23' },
+        { userId: partnerId, capability: 'NATIVE_CONFIRMATION_APPROVE', ...confirmationScope, grantedBy: managerId, grantedAt: pastGrant, reason: 'ac23' },
+        { userId: partnerId, capability: 'NATIVE_CONFIRMATION_CRITICALITY', ...confirmationScope, grantedBy: managerId, grantedAt: pastGrant, reason: 'ac23' },
+      ],
+      skipDuplicates: true,
+    });
+    const [{ ctx: regCtx }] = await db.$queryRaw<{
+      ctx: { createReviewToken: string; activationId: string; engagementVersion: number; inputGeneration: string };
+    }[]>`SELECT public.native_confirmation_register_context(${firmId}::uuid, ${clientId}::uuid, ${engagementId}::uuid, ${preparerId}::uuid, 0::bigint) AS ctx`;
+    await db.nativeManualConfirmationRegistration.create({
+      data: {
+        id: randomUUID(),
+        ...confirmationScope,
+        activationId: regCtx.activationId,
+        engagementVersion: Number(regCtx.engagementVersion),
+        inputGeneration: BigInt(regCtx.inputGeneration),
+        actorId: preparerId,
+        actorEpoch: 0n,
+        areaCode: 'RECEIVABLES',
+        currency: 'QAR',
+        confirmationDate: new Date('2026-12-31'),
+        reviewToken: regCtx.createReviewToken,
+        reviewed: true,
+        items: [
+          {
+            sourceRecordId: 'AR-CRIT-01',
+            bookedAmount: '125000.000000',
+            respondent: 'Major Customer WLL',
+            contactValidationSource: 'Commercial Registry',
+          },
+          {
+            sourceRecordId: 'AR-NONCRIT-02',
+            bookedAmount: '3500.000000',
+            respondent: 'Minor Customer LLC',
+            contactValidationSource: 'Verified Invoice Header',
+          },
+        ],
+      },
+    });
+    const criticalCase = await db.nativeManualConfirmationCase.findFirstOrThrow({
+      where: { ...confirmationScope, sourceRecordId: 'AR-CRIT-01' },
+    });
+    const nonCriticalCase = await db.nativeManualConfirmationCase.findFirstOrThrow({
+      where: { ...confirmationScope, sourceRecordId: 'AR-NONCRIT-02' },
+    });
+    const caseActionCtx = async (caseId: string, actorId: string) => {
+      const [{ ctx }] = await db.$queryRaw<{
+        ctx: { reviewToken: string; activationId: string; engagementVersion: number; inputGeneration: string };
+      }[]>`SELECT public.native_confirmation_case_context(${firmId}::uuid, ${clientId}::uuid, ${engagementId}::uuid, ${caseId}::uuid, ${actorId}::uuid, 0::bigint) AS ctx`;
+      return ctx;
+    };
+    // Mark AR-CRIT-01 as critical.
+    const critCtx1 = await caseActionCtx(criticalCase.id, partnerId);
+    await db.nativeManualConfirmationAction.create({
+      data: {
+        id: randomUUID(), ...confirmationScope, caseId: criticalCase.id,
+        activationId: critCtx1.activationId, engagementVersion: Number(critCtx1.engagementVersion),
+        inputGeneration: BigInt(critCtx1.inputGeneration), actorId: partnerId, actorEpoch: 0n,
+        reviewToken: critCtx1.reviewToken, reviewed: true, action: 'CRITICALITY',
+        critical: true, rationale: 'Material year-end receivable balance requiring direct confirmation',
+      },
+    });
+
+    // Even when request claims criticalConfirmationsCleared: true, stored DRAFT critical case blocks clearance.
+    const blockedByDraft = await req(`${base}/clearance`, partnerHeaders, {
+      srmId: srm.id, keyRiskAreasComment: 'Revenue cutoff tested', notesComment: 'Disclosures checked',
+      criticalConfirmationsCleared: true,
+    });
+    assert.equal(blockedByDraft.status, 409);
+    assert.equal((await blockedByDraft.json()).code, 'CRITICAL_CONFIRMATIONS_PENDING');
+
+    // Approve the critical case action, then record NO_RESPONSE -> still blocked.
+    const critCtx2 = await caseActionCtx(criticalCase.id, partnerId);
+    await db.nativeManualConfirmationAction.create({
+      data: {
+        id: randomUUID(), ...confirmationScope, caseId: criticalCase.id,
+        activationId: critCtx2.activationId, engagementVersion: Number(critCtx2.engagementVersion),
+        inputGeneration: BigInt(critCtx2.inputGeneration), actorId: partnerId, actorEpoch: 0n,
+        reviewToken: critCtx2.reviewToken, reviewed: true, action: 'APPROVE',
+        critical: null, rationale: null,
+      },
+    });
+    await recordConfirmationResponseReview(preparerId, null, engagementId, criticalCase.id, {
+      outcome: 'NO_RESPONSE', reliable: false, rationale: 'No reply received from Major Customer WLL by cutoff',
+    });
+    assert.equal((await req(`${base}/clearance`, partnerHeaders, {
+      srmId: srm.id, keyRiskAreasComment: 'Attempt past nonresponse', notesComment: 'Blocked',
+      criticalConfirmationsCleared: true,
+    })).status, 409);
+
+    // Critical confirmation returned unreliable -> still blocked; alternative procedures forbidden under D05.
+    await recordConfirmationResponseReview(preparerId, null, engagementId, criticalCase.id, {
+      outcome: 'RETURNED_UNRELIABLE', reliable: false, confirmedAmount: '110000.000000', differenceAmount: '15000.000000',
+      rationale: 'Reply arrived from unverified personal email address with 15,000 difference',
+    });
+    assert.equal((await req(`${base}/clearance`, partnerHeaders, {
+      srmId: srm.id, keyRiskAreasComment: 'Attempt past unreliable', notesComment: 'Blocked',
+      criticalConfirmationsCleared: true,
+    })).status, 409);
+    await assert.rejects(
+      recordConfirmationResponseReview(preparerId, managerId, engagementId, criticalCase.id, {
+        outcome: 'ALTERNATIVE_PROCEDURES_REVIEWED', reliable: true, alternativeEvidenceRef: 'CASH-POST-2027-01',
+        rationale: 'Attempt to substitute alternative procedures on a critical confirmation',
+      }),
+      (err: unknown) => {
+        const res = (err as { getResponse?: () => unknown }).getResponse?.();
+        return typeof res === 'object' && res !== null && (res as { code?: string }).code === 'CRITICAL_ALTERNATIVE_FORBIDDEN';
+      },
+    );
+    // Self-review refused.
+    await assert.rejects(
+      recordConfirmationResponseReview(managerId, managerId, engagementId, criticalCase.id, {
+        outcome: 'DIFFERENCE_REVIEWED', reliable: true, confirmedAmount: '125000.000000', differenceAmount: '0.000000',
+        rationale: 'Self-review attempt must fail',
+      }),
+      /independent|own/i,
+    );
+
+    // Independently reviewed resolution of critical difference unblocks Partner clearance.
+    await recordConfirmationResponseReview(preparerId, managerId, engagementId, criticalCase.id, {
+      outcome: 'DIFFERENCE_REVIEWED', reliable: true, confirmedAmount: '125000.000000', differenceAmount: '0.000000',
+      rationale: 'Re-sent via verified registry contact; confirmed balance agreed 125,000.000000 with zero difference',
+    });
+    // Non-critical nonresponse resolved via independently reviewed alternative procedures does not block clearance.
+    await recordConfirmationResponseReview(preparerId, null, engagementId, nonCriticalCase.id, {
+      outcome: 'NO_RESPONSE', reliable: false, rationale: 'No reply received from minor customer',
+    });
+    await recordConfirmationResponseReview(preparerId, managerId, engagementId, nonCriticalCase.id, {
+      outcome: 'ALTERNATIVE_PROCEDURES_REVIEWED', reliable: true, alternativeEvidenceRef: 'SUBS-RECEIPT-AR-NONCRIT-02',
+      rationale: 'Agreed full balance to January bank receipt and signed delivery note',
+    });
+
     const clearanceRes = await req(`${base}/clearance`, partnerHeaders, {
       srmId: srm.id,
       keyRiskAreasComment: 'Revenue recognition and cash cut-off reviewed and cleared.',
@@ -847,8 +1046,8 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     const firstSignInId = randomUUID();
     const portalSessionId = randomUUID();
     const oldPortalSessionId = randomUUID();
-    const acceptanceDecisionId = randomUUID();
-    const activationId = randomUUID();
+    const acceptanceDecisionId = confAcceptanceId;
+    const activationId = confActivationId;
     const repPolicyId = randomUUID();
     const mandateId = randomUUID();
     const draftId = randomUUID();
@@ -912,20 +1111,7 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     await issueInvoice(billingId, engagementId, { idempotencyKey: randomUUID(), kind: 'ADVANCE_50', dueOn: '2026-12-31' });
     await issueInvoice(billingId, engagementId, { idempotencyKey: randomUUID(), kind: 'FINAL_50', dueOn: '2027-01-15' });
 
-    await db.clientAcceptanceDecision.create({
-      data: {
-        id: acceptanceDecisionId, firmId, clientId, engagementId, decision: 'Accepted', serviceRoute: 'FinancialStatementAudit',
-        generation: BigInt(1), path: 'NEW_CLIENT', rationale: 'Accepted', evaluationTemplateVersion: 'CE-1.1', evaluationSnapshotDigest: 'c'.repeat(64),
-        decidedByUserId: partnerId, decidedAt: pastGrant,
-      },
-    });
-    await db.engagementActivation.create({
-      data: {
-        id: activationId, firmId, clientId, engagementId, actorId: partnerId, actorGeneration: '1', requestId: randomUUID(),
-        requestHash: 'd'.repeat(64), reviewBasis: 'e'.repeat(64), acceptanceDecisionId, acceptancePath: 'NEW_CLIENT',
-        clientGeneration: BigInt(1), engagementGeneration: 1, resultGeneration: 2, activatedAt: pastGrant, evidence: {},
-      },
-    });
+    // ClientAcceptanceDecision and EngagementActivation were already created in the [AC-23] block above.
     const templateText = 'Management representation letter template for synthetic audit engagement completion gate verification test.';
     const templateSha256 = sha256(templateText);
     const draftContent = Buffer.alloc(240, 0x42);

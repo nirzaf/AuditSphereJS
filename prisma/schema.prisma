@@ -7797,6 +7797,7 @@ model NativeManualConfirmationCase {
  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
  registration NativeManualConfirmationRegistration @relation(fields:[firmId,clientId,engagementId,registrationId,areaCode,currency,confirmationDate],references:[firmId,clientId,engagementId,id,areaCode,currency,confirmationDate],onDelete:Restrict,onUpdate:NoAction,map:"native_confirmation_case_registration_fk")
  actions NativeManualConfirmationAction[]
+ responseReviews NativeConfirmationResponseReview[]
  @@unique([firmId,clientId,engagementId,id],map:"native_confirmation_case_exact_key")
  @@unique([registrationId,ordinal],map:"native_confirmation_case_registration_ordinal")
  @@unique([firmId,clientId,engagementId,areaCode,sourceRecordId,confirmationDate],map:"native_confirmation_case_source_date_key")
@@ -7825,6 +7826,29 @@ model NativeManualConfirmationAction {
  activation EngagementActivation @relation(fields:[firmId,clientId,engagementId,activationId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_confirmation_action_activation_fk")
  actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction)
  @@unique([firmId,clientId,engagementId,caseId,revision],map:"native_confirmation_action_revision_key")
+}
+
+/// AC-23 append-only confirmation response reliability, difference review, and non-critical
+/// alternative-procedure resolution history.
+model NativeConfirmationResponseReview {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ engagementId String @db.Uuid
+ caseId String @db.Uuid
+ revision Int
+ outcome String @db.VarChar(40)
+ reliable Boolean
+ confirmedAmount Decimal? @db.Decimal(19,6)
+ differenceAmount Decimal? @db.Decimal(19,6)
+ alternativeEvidenceRef String? @db.VarChar(500)
+ rationale String @db.VarChar(2000)
+ preparerId String @db.Uuid
+ reviewerId String? @db.Uuid
+ recordedAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+ case NativeManualConfirmationCase @relation(fields:[firmId,clientId,engagementId,caseId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_confirmation_response_review_case_fk")
+ @@unique([firmId,clientId,engagementId,caseId,revision],map:"native_confirmation_response_review_revision_key")
+ @@index([firmId,clientId,engagementId,caseId,revision],map:"native_confirmation_response_review_lookup_idx")
 }
 
 model NativePhysicalItem {
