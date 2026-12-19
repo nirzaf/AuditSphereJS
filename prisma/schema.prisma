@@ -1934,6 +1934,8 @@ model PracticeStaffGradeAssignment {
 
 /// Minimal immutable practice time-value record. T140 adds the time-entry workflow fields;
 /// this row already freezes the staff grade, selected rate, currency and computed QAR value.
+/// An approved billable entry may have no captured charge-out rate: rateCardId, hourlyRateSnapshot
+/// and chargeOutValueSnapshot are then all null and standard value must read as unavailable.
 model PracticeTimeEntry {
   id                     String                       @id @default(uuid()) @db.Uuid
   firmId                 String                       @db.Uuid
@@ -1941,19 +1943,19 @@ model PracticeTimeEntry {
   engagementId           String                       @db.Uuid
   staffUserId            String                       @db.Uuid
   gradeAssignmentId      String                       @db.Uuid
-  rateCardId             String                       @db.Uuid
+  rateCardId             String?                      @db.Uuid
   workDate               DateTime                     @db.Date
   minutes                Int
   grade                  String                       @db.VarChar(48)
   currency               String                       @default("QAR") @db.VarChar(3)
-  hourlyRateSnapshot     Decimal                      @db.Decimal(28, 6)
-  chargeOutValueSnapshot Decimal                      @db.Decimal(28, 6)
+  hourlyRateSnapshot     Decimal?                     @db.Decimal(28, 6)
+  chargeOutValueSnapshot Decimal?                     @db.Decimal(28, 6)
   createdAt              DateTime                     @default(now()) @db.Timestamptz(6)
   firm                   Firm                         @relation(fields: [firmId], references: [id], onDelete: Restrict)
   engagement             Engagement                   @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict)
   staff                  User                         @relation(fields: [staffUserId], references: [id], onDelete: Restrict)
   gradeAssignment        PracticeStaffGradeAssignment @relation(fields: [firmId, gradeAssignmentId], references: [firmId, id], onDelete: Restrict)
-  rateCard               PracticeRateCard             @relation(fields: [firmId, rateCardId], references: [firmId, id], onDelete: Restrict)
+  rateCard               PracticeRateCard?            @relation(fields: [firmId, rateCardId], references: [firmId, id], onDelete: Restrict)
 
   @@unique([firmId, id])
   @@index([firmId, staffUserId, workDate])

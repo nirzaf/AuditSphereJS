@@ -74,9 +74,9 @@ type Row = {
 };
 
 /** Source StandardValue: minutes at the captured hourly rate, or null when the rate or currency cannot be trusted. */
-function standardValue(entry: { minutes: number; currency: string; hourlyRateSnapshot: Prisma.Decimal }): Prisma.Decimal | null {
+function standardValue(entry: { minutes: number; currency: string; hourlyRateSnapshot: Prisma.Decimal | null }): Prisma.Decimal | null {
   const rate = entry.hourlyRateSnapshot;
-  if (!/^[A-Z]{3}$/.test(entry.currency) || rate.isNegative() || !normalizeMoney(rate).equals(rate)) return null;
+  if (rate === null || !/^[A-Z]{3}$/.test(entry.currency) || rate.isNegative() || !normalizeMoney(rate).equals(rate)) return null;
   return normalizeMoney(new Prisma.Decimal(entry.minutes).mul(rate).div(60));
 }
 

@@ -55,8 +55,8 @@ test('practice rates seed exact tiers, reject overlapping history and preserve s
       }));
       assert.equal(historical.gradeAssignmentId, initialAssignment.id);
       assert.equal(historical.rateCardId, defaultPartner.id);
-      assert.equal(historical.hourlyRateSnapshot.toFixed(6), '1000.000000');
-      assert.equal(historical.chargeOutValueSnapshot.toFixed(6), '2000.000000');
+      assert.equal(historical.hourlyRateSnapshot!.toFixed(6), '1000.000000');
+      assert.equal(historical.chargeOutValueSnapshot!.toFixed(6), '2000.000000');
 
       const futureRate = {
         idempotencyKey: randomUUID(), grade: 'ENGAGEMENT_PARTNER' as const, hourlyRate: '1200.000000',
@@ -76,13 +76,13 @@ test('practice rates seed exact tiers, reject overlapping history and preserve s
       }), (error: any) => error.getStatus?.() === 409 && /overlap/.test(error.message));
 
       const persistedHistory = await db.practiceTimeEntry.findUniqueOrThrow({ where: { id: historical.id } });
-      assert.equal(persistedHistory.hourlyRateSnapshot.toFixed(6), '1000.000000', 'future rate changes do not rewrite the prior hourly snapshot');
-      assert.equal(persistedHistory.chargeOutValueSnapshot.toFixed(6), '2000.000000', 'future rate changes do not rewrite the prior value snapshot');
+      assert.equal(persistedHistory.hourlyRateSnapshot!.toFixed(6), '1000.000000', 'future rate changes do not rewrite the prior hourly snapshot');
+      assert.equal(persistedHistory.chargeOutValueSnapshot!.toFixed(6), '2000.000000', 'future rate changes do not rewrite the prior value snapshot');
       const futureEntry = await db.$transaction(tx => recordAuthorizedPracticeTimeEntrySnapshot(tx, {
         firmId, clientId, engagementId, staffUserId: staffId, workDate: '2027-04-01', minutes: 120,
       }));
-      assert.equal(futureEntry.hourlyRateSnapshot.toFixed(6), '1300.000000');
-      assert.equal(futureEntry.chargeOutValueSnapshot.toFixed(6), '2600.000000');
+      assert.equal(futureEntry.hourlyRateSnapshot!.toFixed(6), '1300.000000');
+      assert.equal(futureEntry.chargeOutValueSnapshot!.toFixed(6), '2600.000000');
 
       await assert.rejects(db.practiceRateCard.create({ data: {
         firmId, grade: 'ENGAGEMENT_PARTNER', currency: 'QAR', hourlyRate: '1400', effectiveFrom: new Date('2027-06-01T00:00:00Z'), effectiveTo: new Date('2027-10-01T00:00:00Z'),

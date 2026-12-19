@@ -1116,17 +1116,20 @@ export const correctPracticeTimeEntrySchema = z.object({
   workDate: z.iso.date().optional(), minutes: z.number().int().min(1).max(1440).optional(), hours: timeHoursSchema.optional(),
   phase: z.enum(timePhases).optional(), fsli: z.string().trim().min(1).max(120).optional(), description: z.string().trim().min(3).max(500).optional(),
 }).refine(value => !(value.minutes !== undefined && value.hours !== undefined), { message: 'Provide minutes or hours, not both' });
+// An approved billable entry may have no captured charge-out rate (historical or imported time).
+// Its hourlyRate and chargeOutValue are then null, and a day, week or total that includes such a
+// contributing entry has a null chargeOutValue instead of a partial or zero money total.
 export const practiceTimeEntryViewSchema = z.object({
   id: z.uuid(), workDate: z.iso.date(), minutes: z.number().int(), phase: z.enum(timePhases).nullable(),
   fsli: z.string().nullable(), description: z.string().nullable(), currency: z.string().regex(/^[A-Z]{3}$/),
-  hourlyRate: moneySchema, chargeOutValue: moneySchema, createdAt: z.iso.datetime(),
+  hourlyRate: moneySchema.nullable(), chargeOutValue: moneySchema.nullable(), createdAt: z.iso.datetime(),
   correctsEntryId: z.uuid().nullable(), supersededByEntryId: z.uuid().nullable(),
 });
 export const practiceTimeEntriesQuerySchema = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional() });
 export const practiceTimeEntriesSchema = z.object({
   entries: z.array(practiceTimeEntryViewSchema).max(500),
-  days: z.array(z.object({ workDate: z.iso.date(), minutes: z.number().int(), chargeOutValue: moneySchema })).max(400),
-  weeks: z.array(z.object({ weekStart: z.iso.date(), minutes: z.number().int(), chargeOutValue: moneySchema })).max(120),
-  totals: z.object({ minutes: z.number().int(), chargeOutValue: moneySchema }),
+  days: z.array(z.object({ workDate: z.iso.date(), minutes: z.number().int(), chargeOutValue: moneySchema.nullable() })).max(400),
+  weeks: z.array(z.object({ weekStart: z.iso.date(), minutes: z.number().int(), chargeOutValue: moneySchema.nullable() })).max(120),
+  totals: z.object({ minutes: z.number().int(), chargeOutValue: moneySchema.nullable() }),
 });
 export const practiceTimeCorrectionResultSchema = z.object({ original: practiceTimeEntryViewSchema, replacement: practiceTimeEntryViewSchema });

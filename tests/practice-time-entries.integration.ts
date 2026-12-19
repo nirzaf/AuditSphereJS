@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { practiceTimeEntriesSchema } from '@auditsphere/contracts';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
@@ -97,8 +98,8 @@ test('T140 daily hours: assignment, exact conversion, rate snapshots, idempotent
         idempotencyKey: randomUUID(), grade: 'ENGAGEMENT_PARTNER', hourlyRate: '1200.000000', effectiveFrom: '2027-01-01', expectedPreviousVersion: defaultPartner.version,
       });
       const afterChange = await db.practiceTimeEntry.findUniqueOrThrow({ where: { id: ninety.id } });
-      assert.equal(afterChange.hourlyRateSnapshot.toFixed(6), beforeChange.hourlyRateSnapshot.toFixed(6));
-      assert.equal(afterChange.chargeOutValueSnapshot.toFixed(6), '1250.000000');
+      assert.equal(afterChange.hourlyRateSnapshot!.toFixed(6), beforeChange.hourlyRateSnapshot!.toFixed(6));
+      assert.equal(afterChange.chargeOutValueSnapshot!.toFixed(6), '1250.000000');
       const future = await recordPracticeTimeEntry(staffId, engagementId, entry({ workDate: '2027-02-01', minutes: 60, description: 'Time after the change' }));
       assert.equal(future.hourlyRate, '1200.000000');
       assert.equal(future.chargeOutValue, '1200.000000');
@@ -130,6 +131,26 @@ test('T140 daily hours: assignment, exact conversion, rate snapshots, idempotent
       assert.equal(listing.days.reduce((sum, day) => sum + day.minutes, 0), expectedMinutes);
       assert.equal(listing.weeks.reduce((sum, week) => sum + week.minutes, 0), expectedMinutes);
       assert.ok(listing.weeks.some(week => week.weekStart === '2026-09-28'), 'work on 2026-10-01 falls in the week that starts on Monday 2026-09-28');
+      // AC-39 follow-up: an approved entry without a captured charge-out rate lists with unavailable money fields,
+      // and any day, week or total containing it is unavailable (null) instead of a fabricated zero.
+      const unpriced = await db.practiceTimeEntry.create({ data: {
+        firmId, clientId, engagementId, staffUserId: staffId, gradeAssignmentId: beforeChange.gradeAssignmentId,
+        rateCardId: null, workDate: new Date('2026-10-06T00:00:00Z'), minutes: 60, grade: 'ENGAGEMENT_PARTNER', currency: 'QAR',
+        hourlyRateSnapshot: null, chargeOutValueSnapshot: null, phase: 'FIELDWORK', fsli: 'Revenue', description: 'Imported unpriced time',
+      } });
+      const unpricedListing = await listPracticeTimeEntries(staffId, engagementId, {});
+      const unpricedView = unpricedListing.entries.find(item => item.id === unpriced.id);
+      assert.ok(unpricedView, 'the unpriced entry is listed');
+      assert.deepEqual([unpricedView.hourlyRate, unpricedView.chargeOutValue], [null, null]);
+      assert.deepEqual(unpricedListing.days.find(day => day.workDate === '2026-10-06'),
+        { workDate: '2026-10-06', minutes: 60, chargeOutValue: null });
+      assert.deepEqual(unpricedListing.weeks.find(week => week.weekStart === '2026-10-05'),
+        { weekStart: '2026-10-05', minutes: 60, chargeOutValue: null });
+      assert.equal(unpricedListing.totals.minutes, expectedMinutes + 60);
+      assert.equal(unpricedListing.totals.chargeOutValue, null, 'a total containing an unpriced row is unavailable, not zero');
+      assert.notEqual(unpricedListing.days.find(day => day.workDate === '2026-10-01')?.chargeOutValue, null, 'a priced day keeps its captured value');
+      assert.notEqual(unpricedListing.weeks.find(week => week.weekStart === '2026-09-28')?.chargeOutValue, null, 'a priced week keeps its captured value');
+      assert.equal(practiceTimeEntriesSchema.safeParse(unpricedListing).success, true, 'the transport schema accepts null money for an unpriced response');
       assert.ok(first && future, 'every saved entry exists');
       console.log('T140 practice time: assignment, exact conversion, rate snapshots, idempotent saves, closed periods and append-only corrections verified on PostgreSQL 18.6');
     } finally { await db.$disconnect(); }

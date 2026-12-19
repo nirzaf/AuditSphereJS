@@ -81,14 +81,15 @@ async function candidates(client: Client, actor: Actor, take: number) {
 type ActualRow = { minutes: number; costMinor: bigint; complete: boolean };
 
 /** Source CalculateBudgetActuals over retained, uncorrected time: a row's cost is complete only in the budget currency. */
-export function budgetActuals(currency: string, entries: { phase: string | null; minutes: number; currency: string; hourlyRateSnapshot: Prisma.Decimal }[]) {
+export function budgetActuals(currency: string, entries: { phase: string | null; minutes: number; currency: string; hourlyRateSnapshot: Prisma.Decimal | null }[]) {
   const rows = new Map<string, ActualRow & { phase: string; riskArea: string }>();
   for (const entry of entries) {
     const phase = entry.phase ?? BUDGET_UNASSIGNED;
     const key = `${phase}\n${NO_RISK_AREA}`;
     const row = rows.get(key) ?? { phase, riskArea: NO_RISK_AREA, minutes: 0, costMinor: 0n, complete: true };
     row.minutes += entry.minutes;
-    if (entry.currency.trim().toUpperCase() === currency.trim().toUpperCase()) row.costMinor += BigInt(entry.minutes) * minorOf(entry.hourlyRateSnapshot);
+    if (entry.hourlyRateSnapshot === null) row.complete = false;
+    else if (entry.currency.trim().toUpperCase() === currency.trim().toUpperCase()) row.costMinor += BigInt(entry.minutes) * minorOf(entry.hourlyRateSnapshot);
     else row.complete = false;
     rows.set(key, row);
   }

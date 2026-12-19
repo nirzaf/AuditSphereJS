@@ -817,3 +817,8 @@ Microsoft directory search and binding, tenant user creation, guest invitation, 
 ## 2026-12-19 · AC-18, AC-20 and AC-21 evidence closed
 
 - AC-18 now has a real concurrent period-activation race: one ACTIVE winner, one 409 generation.stale loser, one event/receipt and a replay. AC-20 adds bank, payables, fixed-asset and inventory schedules and preserves a one-micro-unit unresolved payables difference through review while approval is refused. AC-21 adds changed-population TB sampling staleness/refusal and duplicate sampling-unit refusal through the API/database. All three are recorded Implemented and verified.
+
+## 2026-12-19 · AC-39 no-charge time and unavailable metrics
+
+- Approved non-billable native time now counts in actual/total hours and budget variance but not utilization or standard value; priced-time snapshots can be null together so missing-rate entries yield null standard value, realization and contract contribution rather than zero; time-entry list days/weeks/totals propagate null and the contracts/OpenAPI are updated. Migration 202612190003 adds the nullable snapshot pair and guards.
+- AC-39 is recorded Implemented and verified via [acceptance-practice-economics-ui.integration.ts] and the [AC-39 handoff](handoff/2026-12-19-ac-39-no-charge-missing-rate.md). D07 revenue policy remains pending.

@@ -399,8 +399,8 @@
       ]
     },
     "AC-39": {
-      "status": "Partial",
-      "note": "apps/api/tests/acceptance-practice-economics-ui.integration.ts (practice analytics route on PostgreSQL): 80 billable hours against 100 available hours (13 Sunday-to-Thursday days less recorded leave) report 80% utilization and 80 period hours, and a department whose period is entirely leave reports no utilization figure. Not verified: time here has no no-charge or non-billable classification (docs/parity D-P23), so the 20 no-charge hours, their zero standard value and the 100-hour total cannot be recorded; and a charge-out rate is required on every entry, so the missing-rate case cannot arise.",
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/acceptance-practice-economics-ui.integration.ts (PostgreSQL + Fastify HTTP practice analytics) plus tests/practice-time-entries.integration.ts and tests/practice-analytics.test.ts: 80 billable hours (4,800 min) plus 20 independently approved no-charge native hours (1,200 min) report 100 actual hours and 80% utilization (4,800 / 6,000 available); no-charge minutes have no standard value; a draft native entry is excluded; a 60-minute unpriced time entry still counts in actual hours while standardValue, realization and contract contribution are null, and the time-entry list/totals serialize null instead of zero. A department whose period is entirely leave reports null utilization. D07 remains pending; no revenue or accounting-policy claim.",
       "evidence": [
         "apps/api/tests/acceptance-practice-economics-ui.integration.ts"
       ]

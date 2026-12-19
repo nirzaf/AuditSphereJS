@@ -9,7 +9,7 @@ import { recordAuthorizedPracticeTimeEntrySnapshot } from './rates.js';
 /** The shape of a stored time entry that the views read. Money is a Prisma Decimal, which formats itself with toFixed. */
 type EntryRow = {
   id: string; workDate: Date; minutes: number; phase: string | null; fsli: string | null; description: string | null; currency: string;
-  hourlyRateSnapshot: { toFixed(digits: number): string }; chargeOutValueSnapshot: { toFixed(digits: number): string }; createdAt: Date;
+  hourlyRateSnapshot: { toFixed(digits: number): string } | null; chargeOutValueSnapshot: { toFixed(digits: number): string } | null; createdAt: Date;
 };
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -44,7 +44,8 @@ function entryView(entry: EntryRow, correctsEntryId: string | null, supersededBy
   return {
     id: entry.id, workDate: dateOnly(entry.workDate), minutes: entry.minutes, phase: entry.phase as 'PLANNING' | 'FIELDWORK' | 'REVIEW' | 'REPORTING' | null,
     fsli: entry.fsli, description: entry.description, currency: entry.currency,
-    hourlyRate: entry.hourlyRateSnapshot.toFixed(6), chargeOutValue: entry.chargeOutValueSnapshot.toFixed(6),
+    hourlyRate: entry.hourlyRateSnapshot === null ? null : entry.hourlyRateSnapshot.toFixed(6),
+    chargeOutValue: entry.chargeOutValueSnapshot === null ? null : entry.chargeOutValueSnapshot.toFixed(6),
     createdAt: entry.createdAt.toISOString(), correctsEntryId, supersededByEntryId,
   };
 }
@@ -168,28 +169,33 @@ export async function listPracticeTimeEntries(actorId: string, engagementId: str
     });
     const entries = rows.map(row => entryView(row, row.correctionReplacement?.originalEntryId ?? null, row.correctionOriginal?.replacementEntryId ?? null));
     const counted = rows.filter(row => !row.correctionOriginal);
-    const days = new Map<string, { minutes: number; value: Decimal6 }>();
-    const weeks = new Map<string, { minutes: number; value: Decimal6 }>();
+    // An approved entry without a captured rate has no standard value. A day, week or total that includes one
+    // is unavailable (null), never a zero or a partial money value that would read as a complete total.
+    const addValue = (left: Decimal6 | null, right: Decimal6 | null): Decimal6 | null =>
+      left === null || right === null ? null : left.add(right);
+    const days = new Map<string, { minutes: number; value: Decimal6 | null }>();
+    const weeks = new Map<string, { minutes: number; value: Decimal6 | null }>();
     let totalMinutes = 0;
-    let totalValue = Decimal6.zero();
+    let totalValue: Decimal6 | null = Decimal6.zero();
     for (const row of counted) {
       const day = dateOnly(row.workDate);
-      const value = Decimal6.from(row.chargeOutValueSnapshot.toFixed(6));
-      const accumulate = (map: Map<string, { minutes: number; value: Decimal6 }>, key: string) => {
+      const value = row.chargeOutValueSnapshot === null ? null : Decimal6.from(row.chargeOutValueSnapshot.toFixed(6));
+      const accumulate = (map: Map<string, { minutes: number; value: Decimal6 | null }>, key: string) => {
         const current = map.get(key) ?? { minutes: 0, value: Decimal6.zero() };
-        map.set(key, { minutes: current.minutes + row.minutes, value: current.value.add(value) });
+        map.set(key, { minutes: current.minutes + row.minutes, value: addValue(current.value, value) });
       };
       accumulate(days, day);
       accumulate(weeks, weekStartOf(day));
       totalMinutes += row.minutes;
-      totalValue = totalValue.add(value);
+      totalValue = addValue(totalValue, value);
     }
     const sorted = <T>(map: Map<string, T>) => [...map.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    const moneyText = (value: Decimal6 | null) => value === null ? null : value.toFixed(6);
     return {
       entries,
-      days: sorted(days).map(([workDate, total]) => ({ workDate, minutes: total.minutes, chargeOutValue: total.value.toFixed(6) })),
-      weeks: sorted(weeks).map(([weekStart, total]) => ({ weekStart, minutes: total.minutes, chargeOutValue: total.value.toFixed(6) })),
-      totals: { minutes: totalMinutes, chargeOutValue: totalValue.toFixed(6) },
+      days: sorted(days).map(([workDate, total]) => ({ workDate, minutes: total.minutes, chargeOutValue: moneyText(total.value) })),
+      weeks: sorted(weeks).map(([weekStart, total]) => ({ weekStart, minutes: total.minutes, chargeOutValue: moneyText(total.value) })),
+      totals: { minutes: totalMinutes, chargeOutValue: moneyText(totalValue) },
     };
   });
 }

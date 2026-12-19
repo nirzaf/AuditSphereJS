@@ -25040,10 +25040,12 @@
                             "pattern": "^[A-Z]{3}$"
                           },
                           "hourlyRate": {
+                            "nullable": true,
                             "type": "string",
                             "pattern": "^-?\\d{1,22}(\\.\\d{1,6})?$"
                           },
                           "chargeOutValue": {
+                            "nullable": true,
                             "type": "string",
                             "pattern": "^-?\\d{1,22}(\\.\\d{1,6})?$"
                           },
@@ -25099,6 +25101,7 @@
                             "maximum": 9007199254740991
                           },
                           "chargeOutValue": {
+                            "nullable": true,
                             "type": "string",
                             "pattern": "^-?\\d{1,22}(\\.\\d{1,6})?$"
                           }
@@ -25128,6 +25131,7 @@
                             "maximum": 9007199254740991
                           },
                           "chargeOutValue": {
+                            "nullable": true,
                             "type": "string",
                             "pattern": "^-?\\d{1,22}(\\.\\d{1,6})?$"
                           }
@@ -25149,6 +25153,7 @@
                           "maximum": 9007199254740991
                         },
                         "chargeOutValue": {
+                          "nullable": true,
                           "type": "string",
                           "pattern": "^-?\\d{1,22}(\\.\\d{1,6})?$"
                         }
@@ -25371,10 +25376,12 @@
                       "pattern": "^[A-Z]{3}$"
                     },
                     "hourlyRate": {
+                      "nullable": true,
                       "type": "string",
                       "pattern": "^-?\\d{1,22}(\\.\\d{1,6})?$"
                     },
                     "chargeOutValue": {
+                      "nullable": true,
                       "type": "string",
                       "pattern": "^-?\\d{1,22}(\\.\\d{1,6})?$"
                     },
@@ -25630,10 +25637,12 @@
                           "pattern": "^[A-Z]{3}$"
                         },
                         "hourlyRate": {
+                          "nullable": true,
                           "type": "string",
                           "pattern": "^-?\\d{1,22}(\\.\\d{1,6})?$"
                         },
                         "chargeOutValue": {
+                          "nullable": true,
                           "type": "string",
                           "pattern": "^-?\\d{1,22}(\\.\\d{1,6})?$"
                         },
@@ -25712,10 +25721,12 @@
                           "pattern": "^[A-Z]{3}$"
                         },
                         "hourlyRate": {
+                          "nullable": true,
                           "type": "string",
                           "pattern": "^-?\\d{1,22}(\\.\\d{1,6})?$"
                         },
                         "chargeOutValue": {
+                          "nullable": true,
                           "type": "string",
                           "pattern": "^-?\\d{1,22}(\\.\\d{1,6})?$"
                         },

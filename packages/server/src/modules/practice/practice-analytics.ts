@@ -17,8 +17,9 @@ import { WORKFLOW_TASK_PHASES } from './workflow-tasks.js';
  * D-P66 mappings:
  * - Authority is the source Partner/Administrator/FinanceManager with RequireFirmWide: a firm-wide Partner (D-P30), the
  *   firm-wide Administrator, or a firm-wide finance manager (D-P17).
- * - Time has no approval step or billable classification (D-P23): every retained entry is approved billable time and an
- *   entry replaced by a correction drops out, so non-chargeable minutes are always zero.
+ * - Priced time (PracticeTimeEntry) has no approval step (D-P23): every retained entry is approved billable time and an
+ *   entry replaced by a correction drops out. Independently approved non-billable time is held in
+ *   NativePracticeTimeEntry (billable = false) and counts in approved actual hours without a standard value.
  * - No staff cost rate is recorded here, so the source's empty rate table applies: any period time leaves recorded staff
  *   cost, billed less staff cost and its margin unavailable.
  * - Review turnaround reads the immutable native procedure review, whose result is submitted once and reviewed once: the
@@ -44,7 +45,7 @@ export const PRACTICE_ANALYTICS_DEFINITIONS: readonly string[] = [
   'Budget hours remaining / overrun = current approved budget minutes − approved actual minutes in the selected work dates; a negative value is an overrun, and an engagement without an approved budget has no budget minutes.',
   'Engagement financial figures are available only when approved time, the current approved budget and posted invoices use one known currency; no foreign-exchange conversion is implied.',
   'Recorded staff cost and billed less recorded staff cost are unavailable when an effective staff cost rate is missing or uses a different currency from the approved time entry.',
-  'Utilization = approved billable minutes ÷ (weekly capacity × weeks − recorded unavailability); the weekly resource grid uses the same basis. Task completion = due-date tasks completed ÷ non-cancelled tasks due in the selected period; tasks without a due date are not applicable. On-time = tasks completed by their due date ÷ tasks due in the period.',
+  'Utilization = approved billable minutes ÷ (weekly capacity × weeks − recorded unavailability); approved non-billable and no-charge time is in approved actual hours but not in this numerator; the weekly resource grid uses the same basis. Task completion = due-date tasks completed ÷ non-cancelled tasks due in the selected period; tasks without a due date are not applicable. On-time = tasks completed by their due date ÷ tasks due in the period.',
   'Workload = non-cancelled tasks due in the selected period, grouped by assigned staff member. Open includes overdue tasks; overdue is also shown separately. Unassigned and unavailable staff assignments have separate buckets. This is a task count, not a capacity or effort measure.',
   'Phase task performance = non-cancelled tasks due in the selected period grouped by their current workflow phase binding. Tasks without a workflow binding appear separately as unassigned phase. Completion is task status plus persisted completion timestamp; these operational counts do not establish phase or audit-gate readiness.',
   'Review turnaround = average elapsed hours from submission of the exact procedure-result revision to each append-only review decision created in the selected period. Both REVIEWED and CHANGES_REQUIRED decisions are included; result-revision mismatches and decisions before submission are excluded and counted. This is an operational duration, not a review-quality or audit-clearance measure.',
@@ -120,6 +121,13 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
     where: { firmId, workDate: { gte: fromDate, lte: toDate }, ...retained },
     select: { engagementId: true, staffUserId: true, minutes: true, currency: true, hourlyRateSnapshot: true },
   });
+  // Migration 108 keeps independently approved non-billable time in the native time ledger. Its
+  // CHECK (NOT "billable") makes every row non-billable; only the current APPROVED status counts,
+  // so superseded originals and drafts are excluded. It has no captured rate and no standard value.
+  const nativeTime = await db.nativePracticeTimeCurrent.findMany({
+    where: { firmId, status: 'APPROVED', workDate: { gte: fromDate, lte: toDate } },
+    select: { engagementId: true, durationMinutes: true },
+  });
   const allAgreements = await db.engagementFeeAgreement.findMany({ where: { firmId, engagementId: { not: null } }, select: { engagementId: true } });
   const postedInvoiceIds = (await db.billingInvoice.findMany({ where: postedInvoice, select: { id: true } })).map(invoice => invoice.id);
   const sourceLines = postedInvoiceIds.length === 0 ? [] : await db.billingInvoiceLine.findMany({
@@ -137,7 +145,8 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
       if (milestone.agreement.firmId === firmId && milestone.agreement.engagementId) milestoneEngagement.set(milestone.id, milestone.agreement.engagementId);
   const lineEngagement = (line: { sourceKind: string; sourceId: string | null }) => line.sourceId === null ? undefined
     : line.sourceKind === 'TIME' ? timeEngagement.get(line.sourceId) : line.sourceKind === FEE_MILESTONE_SOURCE ? milestoneEngagement.get(line.sourceId) : undefined;
-  const candidates = new Set<string>([...time.map(entry => entry.engagementId), ...allAgreements.map(agreement => agreement.engagementId!)]);
+  const candidates = new Set<string>([...time.map(entry => entry.engagementId), ...nativeTime.map(entry => entry.engagementId),
+    ...allAgreements.map(agreement => agreement.engagementId!)]);
   for (const line of sourceLines) { const engagement = lineEngagement(line); if (engagement) candidates.add(engagement); }
   const page = candidates.size === 0 ? [] : await db.engagement.findMany({
     where: { firmId, id: { in: [...candidates], ...(request.afterEngagementId ? { gt: request.afterEngagementId } : {}) } },
@@ -199,11 +208,13 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
   const zero = new Prisma.Decimal(0);
   const rows = engagementIds.map(id => {
     const mine = time.filter(entry => entry.engagementId === id);
+    const nativeMinutes = nativeTime.filter(entry => entry.engagementId === id).reduce((total, entry) => total + entry.durationMinutes, 0);
     const budget = budgets.filter(candidate => candidate.engagementId === id).sort((a, b) => a.version > b.version ? -1 : a.version < b.version ? 1 : 0)[0];
     const bl = budget ? budgetLines.filter(line => line.budgetId === budget.id) : [];
     const currencyInputs: (string | null)[] = [];
     if (budget) currencyInputs.push(normalizeCurrency(budget.currency));
-    // D-P23: every retained entry is approved billable time with its captured rate.
+    // D-P23: every retained PracticeTimeEntry is approved billable time; a missing captured rate below
+    // makes the standard value unavailable instead of zero.
     const valued = mine;
     currencyInputs.push(...valued.map(entry => normalizeCurrency(entry.currency)));
     const engagementInvoices = new Map(billedLines.filter(row => row.engagement === id).map(row => [row.invoice.id, row.invoice]));
@@ -212,7 +223,7 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
     const currency = known.length > 1 ? 'MIXED' : currencyInputs.length === 0 || currencyInputs.some(currency => currency === null) ? 'UNAVAILABLE' : known[0];
     const currencyIsSafe = currency !== 'MIXED' && currency !== 'UNAVAILABLE';
     // No staff cost rate is recorded (D-P66): every approved entry's cost is unavailable, as with the source's empty table.
-    const costs: (Prisma.Decimal | null)[] = mine.map(() => null);
+    const costs: (Prisma.Decimal | null)[] = [...mine, ...nativeTime.filter(entry => entry.engagementId === id)].map(() => null);
     let billed = zero, collected = zero;
     for (const [invoiceId, invoice] of engagementInvoices) {
       const share = sum(billedLines.filter(row => row.engagement === id && row.invoice.id === invoiceId).map(row => row.line.lineTotal));
@@ -220,7 +231,9 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
       billed = billed.plus(share.minus((credited.get(invoiceId) ?? zero).mul(ratio)));
       collected = collected.plus(Prisma.Decimal.max(zero, (allocated.get(invoiceId) ?? zero).minus(reversed.get(invoiceId) ?? zero)).mul(ratio));
     }
-    const standard = currencyIsSafe ? normalizeMoney(sum(valued.map(entry => new Prisma.Decimal(entry.minutes).mul(entry.hourlyRateSnapshot).div(60)))) : null;
+    // A billable entry without a captured charge-out rate makes the standard value unavailable rather than zero.
+    const standard = currencyIsSafe && valued.every(entry => entry.hourlyRateSnapshot !== null)
+      ? normalizeMoney(sum(valued.map(entry => new Prisma.Decimal(entry.minutes).mul(entry.hourlyRateSnapshot!).div(60)))) : null;
     const costComplete = currencyIsSafe && costs.every(cost => cost !== null);
     const cost = costComplete ? normalizeMoney(sum(costs as Prisma.Decimal[])) : null;
     billed = normalizeMoney(billed); collected = normalizeMoney(collected);
@@ -233,9 +246,11 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
     const contract = contracts.length === 1 ? contracts[0] : null;
     const contribution = contract === null ? null : calculateContractContribution(Decimal6.from(contract.agreedFee.toFixed(6)), contract.currency,
       lifetimeTime.filter(entry => entry.engagementId === id).map(entry => ({
-        minutes: entry.minutes, capturedRate: Decimal6.from(entry.hourlyRateSnapshot.toFixed(6)), currency: entry.currency,
+        minutes: entry.minutes,
+        capturedRate: entry.hourlyRateSnapshot === null ? null : Decimal6.from(entry.hourlyRateSnapshot.toFixed(6)),
+        currency: entry.currency,
       })));
-    const actualMinutes = mine.reduce((total, entry) => total + entry.minutes, 0);
+    const actualMinutes = mine.reduce((total, entry) => total + entry.minutes, 0) + nativeMinutes;
     return {
       engagementId: id, label: labels.get(id) ?? 'Engagement', currency, budgetMinutes,
       budgetValue: budgetValue === null ? null : money(budgetValue), actualMinutes,
@@ -249,7 +264,7 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
       contractedFee: contract ? money(contract.agreedFee) : null, contractCurrency: contract?.currency ?? null,
       lifetimeStandardValue: contribution ? contribution.lifetimeStandardValue.toFixed(6) : null,
       contractedFeeLessStandardValue: contribution ? contribution.feeLessStandardValue.toFixed(6) : null,
-      nonChargeableMinutes: actualMinutes - valued.reduce((total, entry) => total + entry.minutes, 0),
+      nonChargeableMinutes: nativeMinutes,
     };
   });
 

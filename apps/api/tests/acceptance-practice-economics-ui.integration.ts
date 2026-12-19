@@ -16,8 +16,10 @@ const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules
  * Revision 2.3 AC-40 (M5-02) and the measurable part of AC-39 (M5-01, M5-02), read through the real practice analytics
  * route on PostgreSQL. AC-40: a QAR 20,000 contracted fee against QAR 25,000 of billable standard value gives a standard-fee
  * contribution of -QAR 5,000 that is never presented as accounting profit, and actual cost stays unavailable because no
- * internal cost rate exists. AC-39: 80 billable hours against 100 available hours is 80% utilization, and a zero capacity
- * denominator gives no figure rather than a fabricated one. No-charge time is not representable here (docs/parity D-P23).
+ * internal cost rate exists. AC-39: 80 billable hours against 100 available hours is 80% utilization, 20 independently
+ * approved no-charge hours take approved actual hours to 100 without a standard value, and a zero capacity denominator
+ * gives no figure rather than a fabricated one. An approved billable entry without a captured charge-out rate leaves
+ * the standard value unavailable.
  */
 test('[AC-39] [AC-40] practice economics show utilization and fee contribution from their stated bases without inventing figures', { timeout: 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_acceptance_economics')
@@ -30,8 +32,8 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
       DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-economics-token', AUTH_PROVIDER: 'development', WEB_ORIGIN: 'http://localhost:4200' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 60_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    const { db, fixtureUser, PracticeAnalyticsUiController, StaffSessionController, StaffSignInController, StaffSessionGuard,
-      PRACTICE_ANALYTICS_DEFINITIONS } = await import('@auditsphere/server');
+    const { db, fixtureUser, PracticeAnalyticsUiController, PracticeTimeEntryController, StaffSessionController, StaffSignInController,
+      StaffSessionGuard, InternalGuard, PRACTICE_ANALYTICS_DEFINITIONS } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
     // Pat is a firm-wide Partner who reads practice analytics. Sam records the audit time; Ava sits in a department whose
@@ -91,6 +93,42 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
       ...periodDays.map(day => time(day, 480)),
       time('2026-10-20', 600), time('2026-10-21', 600),
     ] });
+    // AC-39: independently approved non-billable (no-charge) time lives in the native time ledger. It counts in
+    // approved actual/total hours but has no captured charge-out rate and no standard value. The append-only event
+    // stream moves a draft through submission to an approval by someone other than its owner.
+    const nativeTaskId = randomUUID();
+    const nativeCreatedAt = new Date('2026-11-01T07:00:00Z');
+    await db.workTask.create({ data: {
+      id: nativeTaskId, firmId, clientId, engagementId, title: 'Non-chargeable practice time', status: 'IN_PROGRESS',
+      assigneeUserId: sam, phase: 'UNASSIGNED', createdAt: nativeCreatedAt,
+    } });
+    await db.nativePracticeTimeTask.create({ data: {
+      workTaskId: nativeTaskId, firmId, clientId, engagementId, createdByUserId: sam, createdAt: nativeCreatedAt,
+    } });
+    const nativeEntry = async (workDate: string, startMinute: number, durationMinutes: number, approve: boolean) => {
+      const entryId = randomUUID();
+      await db.$transaction(async tx => {
+        await tx.nativePracticeTimeEntry.create({ data: {
+          id: entryId, firmId, clientId, engagementId, workflowTaskBindingId: null, nativeTimeTaskId: nativeTaskId, workTaskId: nativeTaskId,
+          ownerUserId: sam, assigneeUserIdSnapshot: sam, workDate: new Date(`${workDate}T00:00:00Z`), startMinute, durationMinutes,
+          role: 'Audit Senior', activity: 'Non-chargeable training', phase: 'UNASSIGNED',
+          narrative: 'Approved non-chargeable training time', narrativeVisibility: 'INTERNAL', billable: false,
+        } });
+        await tx.nativePracticeTimeEvent.create({ data: { id: randomUUID(), firmId, entryId, sequence: 1, submissionRound: 0,
+          action: 'DRAFT_CREATED', actorUserId: sam } });
+        if (approve) {
+          await tx.nativePracticeTimeEvent.create({ data: { id: randomUUID(), firmId, entryId, sequence: 2, submissionRound: 1,
+            action: 'SUBMITTED', actorUserId: sam } });
+          await tx.nativePracticeTimeEvent.create({ data: { id: randomUUID(), firmId, entryId, sequence: 3, submissionRound: 1,
+            action: 'APPROVED', actorUserId: fixtureUser } });
+        }
+      });
+      return entryId;
+    };
+    // 20 no-charge hours (1,200 minutes) are approved; a 300-minute draft stays out of approved actual hours.
+    await nativeEntry('2026-11-16', 540, 600, true);
+    await nativeEntry('2026-11-17', 540, 600, true);
+    await nativeEntry('2026-11-15', 0, 300, false);
 
     // Capacity: 13 Sunday-to-Thursday days of 480 minutes from 1 to 17 November 2026, less 240 minutes of recorded leave,
     // is exactly 6,000 minutes (100 hours) for Sam. Ava's leave covers every working day, so Advisory has zero capacity.
@@ -108,7 +146,8 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
     ] });
 
     class EconomicsModule {}
-    Module({ controllers: [StaffSessionController, StaffSignInController, PracticeAnalyticsUiController], providers: [StaffSessionGuard] })(EconomicsModule);
+    Module({ controllers: [StaffSessionController, StaffSignInController, PracticeAnalyticsUiController, PracticeTimeEntryController],
+      providers: [StaffSessionGuard, InternalGuard] })(EconomicsModule);
     app = await NestFactory.create<NestFastifyApplication>(EconomicsModule, createFastifyAdapter(), { logger: false });
     await configureHttpSecurity(app, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
     app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'auth/{*splat}'] });
@@ -123,8 +162,8 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
     assert.equal(response.status, 200, await response.clone().text());
     const view = await response.json();
 
-    // AC-39: utilization is billable hours over available hours, 4,800 / 6,000 = 80%, and the period's total hours are
-    // the 80 recorded in it. Zero available hours give no utilization figure at all.
+    // AC-39: utilization is billable hours over available hours, 4,800 / 6,000 = 80%: the 20 no-charge hours do not
+    // enter the numerator. The period's approved actual hours are 80 billable + 20 no-charge = 100 hours.
     assert.deepEqual(view.departments, [
       { department: 'Advisory', capacityMinutes: 0, chargeableMinutes: 0, utilizationPercent: null, targetPercent: '60' },
       { department: 'Audit', capacityMinutes: 6000, chargeableMinutes: 4800, utilizationPercent: '80', targetPercent: '75' },
@@ -136,7 +175,7 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
     const row = view.engagements[0];
     assert.equal(row.engagementId, engagementId);
     assert.deepEqual([row.currency, row.actualMinutes, row.standardValue, row.nonChargeableMinutes],
-      ['QAR', 4800, '20000.000000', 0], 'the period shows only its own 80 hours');
+      ['QAR', 6000, '20000.000000', 1200], '100 actual hours: 80 billable, 20 no-charge with no standard value');
     assert.deepEqual([row.contractedFee, row.contractCurrency, row.lifetimeStandardValue, row.contractedFeeLessStandardValue],
       ['20000.000000', 'QAR', '25000.000000', '-5000.000000']);
     assert.deepEqual([row.actualCost, row.costComplete, row.profit, row.marginPercent], [null, false, null, null]);
@@ -146,6 +185,55 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
     const contribution = PRACTICE_ANALYTICS_DEFINITIONS.find((text: string) => text.startsWith('Contract contribution'));
     assert.ok(contribution && /separate from .*firm ledger profit/.test(contribution));
     assert.ok(PRACTICE_ANALYTICS_DEFINITIONS.some((text: string) => /no charge-out value/.test(text)));
+
+    // AC-39: an approved billable entry with no captured charge-out rate leaves the standard value unavailable rather
+    // than zero. Its approved minutes still count; only the money metric is unavailable.
+    const unpricedEngagement = await db.engagement.create({ data: {
+      firmId, clientId, name: 'FY2026 missing-rate engagement', serviceRoute: 'FinancialStatementAudit', serviceProfileId: 'standard',
+      periodStart: new Date('2026-12-01T00:00:00Z'), periodEnd: new Date('2026-12-31T00:00:00Z'),
+    } });
+    await db.membership.create({ data: { userId: sam, firmId, clientId, engagementId: unpricedEngagement.id, role: 'PREPARER' } });
+    await db.practiceTimeEntry.create({ data: {
+      firmId, clientId, engagementId: unpricedEngagement.id, staffUserId: sam, gradeAssignmentId: gradeAssignment,
+      rateCardId: null, workDate: new Date('2026-12-01T00:00:00Z'), minutes: 60, grade: 'AUDIT_SENIOR', currency: 'QAR',
+      hourlyRateSnapshot: null, chargeOutValueSnapshot: null,
+    } });
+    const unpricedResponse = await fetch(`${origin}/api/ui/practice/analytics?from=2026-12-01&to=2026-12-01`, { headers: { cookie } });
+    assert.equal(unpricedResponse.status, 200, await unpricedResponse.clone().text());
+    const unpriced = await unpricedResponse.json();
+    const missingRate = unpriced.engagements.find((item: { engagementId: string }) => item.engagementId === unpricedEngagement.id);
+    assert.ok(missingRate, 'the engagement with the missing-rate time is on the page');
+    assert.deepEqual([missingRate.actualMinutes, missingRate.standardValue, missingRate.realizationPercent, missingRate.nonChargeableMinutes],
+      [60, null, null, 0], 'missing captured rate: approved billable minutes stay, standard value is unavailable');
+    assert.deepEqual([missingRate.actualCost, missingRate.costComplete], [null, false]);
+    assert.equal(unpriced.departments.find((department: { department: string }) => department.department === 'Audit').chargeableMinutes, 60);
+    // The database admits only the coherent unpriced state: an unpriced snapshot carries no rate card, and a
+    // captured snapshot still requires its effective rate card.
+    const unpricedRow = { firmId, clientId, engagementId: unpricedEngagement.id, staffUserId: sam, gradeAssignmentId: gradeAssignment,
+      workDate: new Date('2026-12-02T00:00:00Z'), minutes: 60, grade: 'AUDIT_SENIOR', currency: 'QAR' };
+    await assert.rejects(db.practiceTimeEntry.create({ data: { ...unpricedRow, rateCardId: rateCard,
+      hourlyRateSnapshot: null, chargeOutValueSnapshot: null } }), /An unpriced time entry cannot carry a rate card/);
+    await assert.rejects(db.practiceTimeEntry.create({ data: { ...unpricedRow, rateCardId: null,
+      hourlyRateSnapshot: '250', chargeOutValueSnapshot: '250' } }), /No matching effective charge-out rate|rate_snapshot_pair_check/);
+    // AC-39 follow-up: the transport contract and serializer accept the missing-money values over HTTP. The
+    // development internal principal (fixtureUser) owns its own unpriced entry and requires a current read grant.
+    const patGrade = await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: fixtureUser, grade: 'AUDIT_SENIOR',
+      effectiveFrom: new Date('2026-01-01T00:00:00Z'), assignedBy: fixtureUser } });
+    await db.membership.create({ data: { userId: fixtureUser, firmId, clientId, engagementId: unpricedEngagement.id, role: 'PREPARER' } });
+    await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'ENGAGEMENT_READ', firmId, clientId, engagementId: unpricedEngagement.id,
+      grantedBy: fixtureUser, reason: 'AC-39 unpriced list read' } });
+    await db.practiceTimeEntry.create({ data: { firmId, clientId, engagementId: unpricedEngagement.id, staffUserId: fixtureUser,
+      gradeAssignmentId: patGrade.id, rateCardId: null, workDate: new Date('2026-12-03T00:00:00Z'), minutes: 60, grade: 'AUDIT_SENIOR',
+      currency: 'QAR', hourlyRateSnapshot: null, chargeOutValueSnapshot: null } });
+    const listResponse = await fetch(`${origin}/api/v1/engagements/${unpricedEngagement.id}/practice/time-entries`, {
+      headers: { authorization: 'Bearer ui-economics-token' } });
+    assert.equal(listResponse.status, 200, await listResponse.clone().text());
+    const unpricedList = await listResponse.json();
+    assert.equal(unpricedList.entries.length, 1);
+    assert.deepEqual([unpricedList.entries[0].hourlyRate, unpricedList.entries[0].chargeOutValue], [null, null]);
+    assert.deepEqual(unpricedList.days, [{ workDate: '2026-12-03', minutes: 60, chargeOutValue: null }]);
+    assert.deepEqual(unpricedList.weeks, [{ weekStart: '2026-11-30', minutes: 60, chargeOutValue: null }]);
+    assert.deepEqual(unpricedList.totals, { minutes: 60, chargeOutValue: null });
   } finally {
     await app?.close();
     await disconnect?.();
