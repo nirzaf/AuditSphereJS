@@ -1,4 +1,4 @@
-# Claim: commercial mail delivery (M.F.M Fazrin, 2026-12-19)
+# Claim: commercial mail delivery (M.F.M Fazrin, 2026-12-19): done in a53de08 and a15fca7
 
 Writer for these files until this note is removed or marked done:
 - prisma/migrations/202612190001_commercial_mail_delivery (new, one writer)
