@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
+import { activeGrants } from '../../platform/authorization.js';
+import { offboardingArchives } from '../reporting/public.js';
 import { db } from '../../platform/db.js';
 import { jsonText } from '../../platform/dotnet-json.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -125,6 +127,17 @@ async function readableWork(tx: Tx, actor: StaffSessionActor, clientId: string,
   return count === scope.engagements.length ? scope.engagements : null;
 }
 
+// A complete set of engagement assignments still cannot authorize client-only tasks.
+async function clientTaskAccess(tx: Tx, actor: StaffSessionActor, clientId: string) {
+  const at = new Date();
+  for (const capability of ['ENGAGEMENT_READ', 'FIELDWORK_WRITE'] as const) {
+    const grants = await activeGrants(tx, actor.userId, capability, at);
+    if (!grants.some(g => g.firmId === actor.firmId && g.engagementId === null &&
+        (g.clientId === null || g.clientId === clientId))) return false;
+  }
+  return !!await readableWork(tx, actor, clientId, 'FIELDWORK_WRITE');
+}
+
 export async function assessOffboarding(tx: Tx, actor: StaffSessionActor, clientId: string) {
   await requirePreparation(tx, actor, clientId);
   const { firmId } = actor;
@@ -137,7 +150,7 @@ export async function assessOffboarding(tx: Tx, actor: StaffSessionActor, client
   const detail = [...new Set(open)].sort().map(status => `${status} ${open!.filter(s => s === status).length}`).join(' · ');
   const noWork = unavailable('Your access does not include engagement work for this client.');
   const ids = new Set(engagements?.map(e => e.id));
-  const tasks = engagements && await readableWork(tx, actor, clientId, 'FIELDWORK_WRITE')
+  const tasks = engagements && await clientTaskAccess(tx, actor, clientId)
     ? await offboardingTasks(tx, firmId, clientId, [...ids]) : null;
   const retained = engagements ? await unresolvedClientRequests(tx, firmId, clientId) : null;
   const requests = retained?.every(row => ids.has(row.engagementId)) ? retained : null;
@@ -163,14 +176,17 @@ export async function assessOffboarding(tx: Tx, actor: StaffSessionActor, client
     ? await tx.engagementHold.findMany({ where: { firmId, clientId, kind: 'LEGAL', releasedAt: null },
       select: { id: true, engagementId: true }, orderBy: { id: 'asc' }, take: 10001 }) : null;
   const legal = holds && holds.length <= 10000 && holds.every(row => ids.has(row.engagementId)) ? holds : null;
+  const archives = holds ? await offboardingArchives(tx, firmId, clientId, ids) : null;
   const retention = section('RETENTION', 'Retention', null,
-    item('UNVERIFIED_ARCHIVES', 'Engagement archives not yet verified', unavailable('Archive verification evidence is unavailable.')),
+    item('UNVERIFIED_ARCHIVES', 'Engagement archives not yet verified',
+      archives ? counted(archives.filter(row => !row.verified).length,
+        'Local independent manifest review only. External storage and retention require separate verification.') : unavailable('Archive verification evidence is unavailable.')),
     item('UNRELEASED_LEGAL_HOLDS', 'Legal holds not released', legal ? counted(legal.length) : unavailable('Legal hold history is unavailable.')));
   const sections = [work, finance, milestones, access, retention];
   const payload = { clientId, isArchived: client.status === 'ARCHIVED', archiveRevision: revision.toString(),
     overallState: aggregate(sections), sections, coverageNotes };
   // Source hashing excludes assessment time and binds the exact underlying milestones, even when display totals match.
-  const encoded = JSON.stringify({ ...payload, feeReadinessFacts, tasks, requests, legal }).replace(/"(?:[^"\\]|\\.)*"/g, literal => jsonText(JSON.parse(literal) as string));
+  const encoded = JSON.stringify({ ...payload, feeReadinessFacts, tasks, requests, legal, archives }).replace(/"(?:[^"\\]|\\.)*"/g, literal => jsonText(JSON.parse(literal) as string));
   const readinessDigest = createHash('sha256').update(encoded).digest('hex');
   return { ...payload, assessedAt: at.toISOString(), readinessDigest };
 }
@@ -181,10 +197,10 @@ export async function requireCurrentScope(actor: StaffSessionActor, clientId: st
   const hasRoute = (key: string) => view.sections.some(s => s.key === key && s.ownerRoute !== null);
   if (hasRoute('FINANCE') && !await financeAuthority(actor, 'BILLING', null)) throw deny();
   if (hasRoute('FEE_MILESTONES') && !await financeAuthority(actor, 'BILLING', clientId)) throw deny();
-  if (view.sections.some(s => s.items.some(i => i.key === 'UNRELEASED_LEGAL_HOLDS' && i.count !== null)) &&
+  if (view.sections.some(s => s.items.some(i => ['UNRELEASED_LEGAL_HOLDS', 'UNVERIFIED_ARCHIVES'].includes(i.key) && i.count !== null)) &&
       !await canViewDetails(db, actor, new Date())) throw deny();
   if (view.sections.some(s => s.items.some(i => i.key === 'OPEN_TASKS' && i.count !== null)) &&
-      !await readableWork(db, actor, clientId, 'FIELDWORK_WRITE')) throw deny();
+      !await clientTaskAccess(db, actor, clientId)) throw deny();
   if (view.sections.some(s => s.items.some(i => i.key === 'OPEN_ENGAGEMENTS' && i.count !== null)) &&
       !await readableWork(db, actor, clientId)) throw deny();
 }

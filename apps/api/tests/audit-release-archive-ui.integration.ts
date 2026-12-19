@@ -897,6 +897,19 @@ test('[AC-25] [AC-35] [AC-49] audit opinion, D08 signature approval, release, re
     assert.deepEqual(await createReplay.json(), { archiveId: createdArchive.archiveId, created: false });
 
     const archiveId = createdArchive.archiveId;
+    await db.roleGrant.createMany({ data: [
+      { userId: partnerId, capability: 'COMMERCIAL_MANAGE', firmId, clientId, grantedBy: partnerId, reason: 'assess exit' },
+      { userId: partnerId, capability: 'ENGAGEMENT_READ', firmId, grantedBy: partnerId, reason: 'management' },
+    ] });
+    const archiveFinding = async () => {
+      const result = await req(`/api/ui/clients/${clientId}/offboarding-readiness`, partnerHeaders);
+      assert.equal(result.status, 200);
+      const finding = (await result.json()).sections[4].items[0];
+      assert.equal(finding.key, 'UNVERIFIED_ARCHIVES');
+      assert.doesNotMatch(JSON.stringify(finding), new RegExp(archiveId));
+      return finding.count;
+    };
+    assert.equal(await archiveFinding(), 1, 'an empty archive is not verified');
     const bundleList = await req(`/api/ui/records/archives/${archiveId}/commercial-bundles?page=0`, partnerHeaders);
     assert.equal(bundleList.status, 200);
     assert.deepEqual(await bundleList.json(), { archiveId, engagementId, page: 0, hasMore: false, bundles: [] });
@@ -948,6 +961,7 @@ test('[AC-25] [AC-35] [AC-49] audit opinion, D08 signature approval, release, re
     assert.equal(selfReview.status, 409);
 
     // Independent reviewer sees canReview: true and completes review
+    assert.equal(await archiveFinding(), 1, 'a build alone does not prove independent review');
     const reviewerDetail = await (await req(`/api/ui/records/archives/${archiveId}`, reviewerHeaders)).json();
     assert.equal(reviewerDetail.status, 'MANIFEST_BUILT');
     assert.equal(reviewerDetail.canReview, true);
@@ -974,6 +988,7 @@ test('[AC-25] [AC-35] [AC-49] audit opinion, D08 signature approval, release, re
     assert.deepEqual((await reviewReplay.json()).value, reviewed);
 
     // Export and isolated restore verification
+    assert.equal(await archiveFinding(), 0, 'the independent review matches the latest complete manifest');
     const exportRes = await req(`/api/ui/records/archives/${archiveId}/export`, partnerHeaders);
     assert.equal(exportRes.status, 200);
     const exportBytes = new Uint8Array(await exportRes.arrayBuffer());

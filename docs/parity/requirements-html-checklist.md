@@ -16,7 +16,9 @@ After normalizing punctuation, spacing and case, the HTML contains all 50 contro
 - [x] Count unresolved retained document requests, excluding accepted and closed requests. Withhold totals when native drafts need reconciliation.
 - [x] Count unreleased legal holds only for authorized firm-wide management. Keep reasons, request contents and task titles out of the assessment.
 - [x] Bind the reviewed digest to the underlying findings. An open task changing to in-progress invalidates a prior review even when the count stays the same. Refresh any pre-change readiness report before recording a new decision.
-- [ ] Reconcile native request events, client-only tasks, approved time, active grants, verified archives and external access disposition. Populations over 10,000 findings in a category remain unknown. A review cannot authorize automatic client archival.
+- [x] Include client-only work with client-wide read and work grants. Engagement-only scope cannot disclose the total.
+- [x] Count local archives lacking an independently reviewed, complete latest manifest with a matching digest. The release archive integration test checks the empty, built and reviewed stages. External custody remains separate.
+- [ ] Reconcile native request events, approved time, active grants and external access disposition. Populations over 10,000 findings in a category remain unknown. A review cannot authorize automatic client archival.
 
 The PostgreSQL 18.6 client archive integration suite covers cross-client exclusions, revoked grants, non-actionable and duplicate acknowledgments, stale digest rejection, restricted legal findings and append-only closeout recovery.
 
@@ -84,7 +86,7 @@ All eleven states still need full evidence-derived verification. Stored stage an
 
 ## Decisions requiring owner approval
 
-Do not replace the interim controls with an assumed policy. See [decision boundaries](traceability/rev23.json).
+The owner requested a separate restricted administrator review of active grants. Commercial users must not gain user administration access. Keep D01–D10 pending. Do not replace the interim controls with an assumed policy. See [decision boundaries](traceability/rev23.json).
 
 - [ ] **D01** Package and balance-invoice sequence (Engagement Partner + finance owner + technical owner)
 - [ ] **D02** Assembly clock retention and amendments (Qualified audit/records owner)

@@ -83,6 +83,12 @@ test('client archive state is fenced by revision, reversible and recorded as app
     assert.equal((await readiness(foreign)).status, 403);
     const workItems = async () => (await (await readiness(alpha)).json()).sections[0].items;
     assert.equal((await workItems())[1].state, 'UNKNOWN');
+    const narrow = await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'FIELDWORK_WRITE',
+      firmId, clientId: alpha, engagementId: alpha2025, grantedBy: fixtureUser, reason: 'one engagement only' } });
+    await db.workTask.create({ data: { id: randomUUID(), firmId, clientId: alpha, engagementId: null,
+      title: 'Client-only internal item', status: 'IN_PROGRESS', createdAt: new Date() } });
+    assert.equal((await workItems())[1].state, 'UNKNOWN');
+    await db.roleGrant.update({ where: { id: narrow.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     const taskGrant = await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'FIELDWORK_WRITE',
       firmId, clientId: alpha, grantedBy: fixtureUser, reason: 'offboarding task coverage' } });
     const task = { firmId, clientId: alpha, engagementId: alpha2025, title: 'Internal task', createdAt: new Date() };
@@ -100,8 +106,8 @@ test('client archive state is fenced by revision, reversible and recorded as app
       { ...pbc, id: randomUUID(), clientId: beta, engagementId: betaAudit, state: 'SENT' },
     ] });
     const initial = await (await readiness(alpha)).json();
-    assert.deepEqual(initial.sections[0].items.slice(1).map((i: { count: number }) => i.count), [1, 1]);
-    assert.doesNotMatch(JSON.stringify(initial), /Internal request|Internal task/);
+    assert.deepEqual(initial.sections[0].items.slice(1).map((i: { count: number }) => i.count), [2, 1]);
+    assert.doesNotMatch(JSON.stringify(initial), /Internal request|Internal task|Client-only internal item/);
     await db.workTask.update({ where: { id: openTask }, data: { status: 'IN_PROGRESS' } });
     const response = await readiness(alpha);
     assert.equal(response.status, 200);

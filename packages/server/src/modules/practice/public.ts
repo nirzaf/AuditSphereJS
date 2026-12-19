@@ -97,7 +97,7 @@ export { nativePbcDelegatedSummaries } from './native-pbc-text-delegation.js';
 /** Published, audience-qualified technical-library entries for staff search. */
 export { searchLibrary } from './technical-library.js';
 
-/** Only for a caller with complete client engagement read and work scope.
+/** Only for a caller with client-wide read and work grants and complete engagement coverage.
  * Never treat a client-only task as covered by an engagement grant. */
 export async function offboardingTasks(tx: Prisma.TransactionClient, firmId: string, clientId: string, engagementIds: string[]) {
   const tasks = await tx.workTask.findMany({
@@ -105,5 +105,5 @@ export async function offboardingTasks(tx: Prisma.TransactionClient, firmId: str
     select: { id: true, engagementId: true, status: true }, orderBy: { id: 'asc' }, take: 10001,
   });
   const covered = new Set(engagementIds);
-  return tasks.length > 10000 || tasks.some(task => !task.engagementId || !covered.has(task.engagementId)) ? null : tasks;
+  return tasks.length > 10000 || tasks.some(task => task.engagementId !== null && !covered.has(task.engagementId)) ? null : tasks;
 }
