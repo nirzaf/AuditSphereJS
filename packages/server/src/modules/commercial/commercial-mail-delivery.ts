@@ -121,6 +121,14 @@ async function authorize(tx: Tx, mail: Notification, now: Date): Promise<Authori
   return current ? retained : { refused: 'COMMERCIAL_MAIL_RECIPIENT_AUTHORITY_CHANGED' };
 }
 
+/** The dispatch-time decision for one notification, for diagnostics and tests; it writes nothing. */
+export async function commercialMailAuthority(tx: Tx, firmId: string, notificationId: string, now: Date): Promise<{ attachmentSha256: string | null } | { refused: string }> {
+  const mail = await tx.commercialNotification.findFirst({ where: { firmId, id: notificationId } });
+  if (!mail) return { refused: 'COMMERCIAL_MAIL_SCOPE_OR_STATE_CONFLICT' };
+  const decision = await authorize(tx, mail, now);
+  return 'refused' in decision ? decision : { attachmentSha256: decision.attachment ? sha256(decision.attachment.bytes) : null };
+}
+
 /** An attempt whose lease ran out may or may not have reached the provider: it becomes UNKNOWN, never a resend. */
 export async function expireStaleCommercialMail(now: Date, batchSize = 20): Promise<number> {
   const stale = await db.commercialMailDeliveryAttempt.findMany({ where: { state: 'STARTED', leaseExpiresAt: { lte: now } },

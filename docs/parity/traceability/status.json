@@ -253,9 +253,10 @@
     },
     "AC-21": {
       "status": "Partial",
-      "note": "The sampling engine gives the same selection for the same population, plan and seed (including systematic sampling with a recorded start), a different seed draws differently, key items are always kept, zero-exposure rows are never selected, negative adjustments are selected on absolute exposure with signed totals kept, and an unsupported method, a missing seed, interval or threshold, a duplicate row identity, and empty or oversized samples are refused with a stated reason. Still open: no test shows a recorded sampling conclusion refused after the trial balance population changes; the native trial-balance sampling flow pins selections to the population's source digest in code, but that path is not yet exercised under this scenario.",
+      "note": "The sampling engine gives the same selection for the same population, plan and seed (including systematic sampling with a recorded start), a different seed draws differently, key items are always kept, zero-exposure rows are never selected, negative adjustments are selected on absolute exposure with signed totals kept, and an unsupported method, a missing seed, interval or threshold, a duplicate row identity, and empty or oversized samples are refused with a stated reason. In apps/api/tests/fee-payments-ui.integration.ts, after the client's accounting profile is revised, the GL cut-off sampling state shows no current schedule or selection, recording the earlier sample's result is refused (revision.stale), the retained receipt is unchanged, and a new schedule pins a different source digest. Still open: the trial-balance account sampling flow is not yet exercised under a changed population, and a duplicate sampling unit is refused only in the sampling engine, not through a screen.",
       "evidence": [
-        "tests/sampling.test.ts"
+        "tests/sampling.test.ts",
+        "apps/api/tests/fee-payments-ui.integration.ts"
       ]
     },
     "AC-22": {
@@ -334,10 +335,11 @@
     },
     "AC-32": {
       "status": "Partial",
-      "note": "apps/api/tests/audit-completion-releases-bundles-ui.integration.ts (PostgreSQL + Fastify HTTP): release candidate checkpoint refuses tampered manifest bytes (409), verifies exact SHA-256 digest, issues immutable ZIP bundle with matching x-content-sha256, denies unauthorized portal download (403), rejects tampered acknowledgement hashes (409), and replays portal receipt acknowledgement idempotently. Uncertain outbound email send reconciliation is proven separately in tests/notifications.integration.ts rather than live SMTP. apps/api/tests/commercial-mail-delivery.integration.ts adds the send side for commercial email: a queued proposal email is delivered once with its exact retained quotation attached; a recipient whose routing was revoked after queueing, or a retained artifact whose bytes no longer match the frozen offer, blocks delivery before any provider call with a stable code; a definite refusal is REJECTED, an ambiguous outcome or an expired attempt lease is UNKNOWN and is never resent. Still open: the release bundle email itself, which this codebase does not queue as mail.",
+      "note": "apps/api/tests/audit-completion-releases-bundles-ui.integration.ts (PostgreSQL + Fastify HTTP): release candidate checkpoint refuses tampered manifest bytes (409), verifies exact SHA-256 digest, issues immutable ZIP bundle with matching x-content-sha256, denies unauthorized portal download (403), rejects tampered acknowledgement hashes (409), and replays portal receipt acknowledgement idempotently. Uncertain outbound email send reconciliation is proven separately in tests/notifications.integration.ts rather than live SMTP. apps/api/tests/commercial-mail-delivery.integration.ts adds the send side for commercial email: a queued proposal email is delivered once with its exact retained quotation attached; a recipient whose routing was revoked after queueing, or a retained artifact whose bytes no longer match the frozen offer, blocks delivery before any provider call with a stable code; a definite refusal is REJECTED, an ambiguous outcome or an expired attempt lease is UNKNOWN and is never resent. Still open: the release bundle email itself, which this codebase does not queue as mail. The receipt and voucher emails are rechecked the same way (apps/api/tests/fee-payments-ui.integration.ts): a voucher queued to the primary contact before a finance route existed, a revoked finance route and a deactivated finance contact each refuse delivery. The role-routed notification dispatcher now fails a message with MAIL_REQUESTER_AUTHORITY_CHANGED when its requester has lost the send capability (tests/notifications.integration.ts).",
       "evidence": [
         "apps/api/tests/audit-completion-releases-bundles-ui.integration.ts",
-        "apps/api/tests/commercial-mail-delivery.integration.ts"
+        "apps/api/tests/commercial-mail-delivery.integration.ts",
+        "apps/api/tests/fee-payments-ui.integration.ts"
       ]
     },
     "AC-33": {
@@ -478,7 +480,8 @@
       "note": "apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): after the commercial routing of a converted client is revoked, recording the proposal as sent is refused (gate.blocked), and it succeeds once a new active commercial recipient is designated. Not verified: neither this codebase nor the .NET source at 1f452b1 has a duplicate client or profile merge proposal, so an authorized merge that preserves history cannot be exercised;. The queued proposal email is now rechecked at delivery (apps/api/tests/commercial-mail-delivery.integration.ts): a commercial routing revoked after queueing blocks the send with COMMERCIAL_MAIL_RECIPIENT_AUTHORITY_CHANGED and a newly designated recipient does not retarget it; the role-routed notification dispatcher in packages/server/src/platform/notifications.ts still sends from its queue-time snapshot. The earlier note on this entry described walkthrough improvements that belong to another scenario.",
       "evidence": [
         "apps/api/tests/acceptance-commercial-planning-ui.integration.ts",
-        "apps/api/tests/commercial-mail-delivery.integration.ts"
+        "apps/api/tests/commercial-mail-delivery.integration.ts",
+        "apps/api/tests/fee-payments-ui.integration.ts"
       ]
     },
     "AC-51": {

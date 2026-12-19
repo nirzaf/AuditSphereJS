@@ -45,3 +45,10 @@ artifact and the recipient's current authority in the transaction that marks the
   (the source re-arms through its operation commands);
 - the role-routed notification dispatcher in `platform/notifications.ts` still sends from its
   queue-time snapshot (items 1 to 4 above).
+
+## Update 2026-12-19 (later)
+- Receipt and voucher rechecks are now exercised in `apps/api/tests/fee-payments-ui.integration.ts`.
+- The role-routed dispatcher now rechecks the requester's `EXTERNAL_COMMUNICATION_SEND` before each
+  send and fails the message with `MAIL_REQUESTER_AUTHORITY_CHANGED` (`tests/notifications.integration.ts`).
+- Still open: its recipient snapshot is not rechecked against contact and routing rows, because its
+  callers pass contact records directly and no business module queues through it yet.

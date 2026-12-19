@@ -90,7 +90,7 @@ const withFeeBrowser = [
   'RUN_NATIVE_GL_CUTOFF_BROWSER',
 ].some(flag => process.env[flag] === '1');
 
-test('[AC-04] [AC-05] finance records partial and full fee milestone payments with a voucher for each payment and one settlement receipt', hostedJobWatchdog && !withFeeBrowser ? {} : { timeout: withFeeBrowser ? 540_000 : process.platform === 'win32' ? 360_000 : 240_000 }, async () => {
+test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full fee milestone payments with a voucher for each payment and one settlement receipt', hostedJobWatchdog && !withFeeBrowser ? {} : { timeout: withFeeBrowser ? 540_000 : process.platform === 'win32' ? 360_000 : 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_fee_payments').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -462,6 +462,26 @@ test('[AC-04] [AC-05] finance records partial and full fee milestone payments wi
     await failure(await pay('advance', payment({ reference: 'TT-1003', amount: '0.01' })), 400, 'fee.over-payment');
     assert.deepEqual([await db.billingReceipt.count(), await db.commercialDocument.count({ where: { kind: { in: ['PAYMENT_VOUCHER', 'PAYMENT_RECEIPT'] } } }),
       await db.commercialNotification.count({ where: { kind: { in: ['PAYMENT_VOUCHER', 'RECEIPT'] } } })], [2, 3, 3]);
+
+    // [AC-32] [AC-50] At delivery the payment emails are rechecked against the fee agreement's current finance recipient
+    // (source PaymentRecipientAuthorityIsCurrentAsync). Each probe runs in a transaction that is rolled back.
+    const rollback = new Error('rollback');
+    const mailProbe = async (notificationId: string, change?: (tx: Parameters<Parameters<typeof db.$transaction>[0]>[0]) => Promise<unknown>) => {
+      let decision: unknown;
+      await db.$transaction(async tx => { await change?.(tx); decision = await server.commercialMailAuthority(tx, firmId, notificationId, new Date()); throw rollback; })
+        .catch((error: unknown) => { if (error !== rollback) throw error; });
+      return decision;
+    };
+    assert.deepEqual(await mailProbe(receiptEmail.id), { attachmentSha256: settlement.sha256Hex });
+    assert.deepEqual(await mailProbe(secondVoucherEmail.id), { attachmentSha256: secondVoucherEmail.offerSha256 });
+    // The first voucher was queued to the client's primary contact before the finance route existed: it is never retargeted.
+    assert.deepEqual(await mailProbe(voucherEmail.id), { refused: 'COMMERCIAL_MAIL_RECIPIENT_AUTHORITY_CHANGED' });
+    const revokeFinance = (tx: Parameters<Parameters<typeof db.$transaction>[0]>[0]) =>
+      tx.clientContactRouting.update({ where: { id: routing }, data: { revokedAt: new Date(), revokedBy: fixtureUser, revocationReason: 'Mona left' } });
+    assert.deepEqual(await mailProbe(receiptEmail.id, revokeFinance), { refused: 'COMMERCIAL_MAIL_RECIPIENT_AUTHORITY_CHANGED' });
+    const deactivateMona = (tx: Parameters<Parameters<typeof db.$transaction>[0]>[0]) => tx.clientContact.update({ where: { id: mona }, data: { isActive: false } });
+    assert.deepEqual(await mailProbe(secondVoucherEmail.id, deactivateMona), { refused: 'COMMERCIAL_MAIL_RECIPIENT_AUTHORITY_CHANGED' });
+    assert.equal((await db.clientContactRouting.findUniqueOrThrow({ where: { id: routing } })).revokedAt, null);
     const advanceItem = (await workspace()).milestones.find((m: { kind: string }) => m.kind === 'ADVANCE')!;
     assert.equal(advanceItem.state, 'PAID');
 

@@ -137,6 +137,15 @@ test('[AC-44] [AC-45] role-routed notifications use durable snapshots, explicit 
       assert.equal(await db.outboundMessageAction.count({ where: { outboundMessageId: failedMessage.id, action: 'MANUAL_RETRY', actorId: billingId, reason: 'Confirmed provider rejection' } }), 1, 'manual retry decision and reason are retained append-only');
       assert.equal(await db.outboundMessageAction.count({ where: { outboundMessageId: unknown.id, action: 'RECONCILE', actorId: approverId, evidenceReference: 'ticket:synthetic-mail-trace-001' } }), 1, 'reconciliation actor and evidence are retained append-only');
 
+      // A requester who loses the send capability after queueing fails the message definitively, before any provider call.
+      await create(billingId, 'receipt:event:002', 'PAYMENT_RECEIPT');
+      await db.roleGrant.updateMany({ where: { userId: billingId, capability: 'EXTERNAL_COMMUNICATION_SEND' }, data: { revokedAt: new Date(), revokedBy: adminId } });
+      const sentBeforeRevocation = sentCount;
+      assert.deepEqual(await notificationModule.dispatchPendingNotifications(acceptedProvider), { claimed: 1, accepted: 0, failed: 1, unknown: 0, disabled: false });
+      assert.equal(sentCount, sentBeforeRevocation);
+      const revokedRequester = await db.outboundMessage.findFirstOrThrow({ where: { eventKey: 'receipt:event:002' } });
+      assert.deepEqual([revokedRequester.status, revokedRequester.failureCode], ['FAILED', 'MAIL_REQUESTER_AUTHORITY_CHANGED']);
+
       await create(approverId, 'stale:event:001', 'PBC_REQUEST');
       let releaseSend!: (response: Response) => void;
       let notifyStarted!: () => void;
@@ -152,7 +161,7 @@ test('[AC-44] [AC-45] role-routed notifications use durable snapshots, explicit 
       releaseSend(new Response(null, { status: 202 }));
       assert.equal((await lateDispatch).accepted, 0, 'late provider response cannot overwrite a reconciled/expired claim');
       assert.equal((await db.outboundMessage.findFirstOrThrow({ where: { eventKey: 'stale:event:001' } })).status, 'UNKNOWN');
-      assert.equal((await notificationModule.listOutboundMessages(reviewerId, engagementId)).length, 4);
+      assert.equal((await notificationModule.listOutboundMessages(reviewerId, engagementId)).length, 5);
       await assert.rejects(notificationModule.reconcileUnknownOutbound(preparerId, engagementId, unknown.id, reconciled.version, 'NOT_SENT', 'ticket:synthetic-mail-trace-002', 'Not authorized for reconciliation'), /not granted/);
     } finally { await db.$disconnect(); }
   } finally { await container.stop(); }

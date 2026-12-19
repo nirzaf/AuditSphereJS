@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ConflictException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client.js';
 import { db } from './db.js';
-import { requireCapability, type Scope } from './authorization.js';
+import { hasCapability, requireCapability, type Scope } from './authorization.js';
 
 export type ContactRole = 'MD_GM' | 'CFO_FD' | 'AUDIT_LIAISON';
 export type NotificationEvent = 'PROPOSAL' | 'ENGAGEMENT_LETTER' | 'DELIVERABLES' | 'INVOICE' | 'PAYMENT_RECEIPT' | 'FEE_NOTE' | 'PBC_REQUEST' | 'CONFIRMATION' | 'HOLDING_LETTER';
@@ -144,7 +144,7 @@ export function errorClassification(error: unknown): { code: string; definite: b
   return { code: error instanceof DOMException && error.name === 'TimeoutError' ? 'GRAPH_TIMEOUT_UNKNOWN' : 'GRAPH_NETWORK_UNKNOWN', definite: false };
 }
 
-type ClaimedMessage = { id: string; engagementId: string; eventKey: string; recipientSnapshot: Prisma.JsonValue; subject: string; textBody: string; version: number; attemptCount: number; claimToken: string };
+type ClaimedMessage = { id: string; engagementId: string; createdBy: string; eventKey: string; recipientSnapshot: Prisma.JsonValue; subject: string; textBody: string; version: number; attemptCount: number; claimToken: string };
 
 async function expireStaleNotifications(now: Date, batchSize: number) {
   return db.$transaction(async tx => {
@@ -172,7 +172,7 @@ async function claimMessages(now: Date): Promise<ClaimedMessage[]> {
       if (!result.count) continue;
       const attemptCount = message.attemptCount + 1;
       await tx.deliveryAttempt.create({ data: { outboundMessageId: message.id, sequence: attemptCount, state: 'STARTED', startedAt: now } });
-      claimed.push({ id: message.id, engagementId: message.engagementId, eventKey: message.eventKey, recipientSnapshot: message.recipientSnapshot, subject: message.subject, textBody: message.textBody, version: message.version + 1, attemptCount, claimToken });
+      claimed.push({ id: message.id, engagementId: message.engagementId, createdBy: message.createdBy, eventKey: message.eventKey, recipientSnapshot: message.recipientSnapshot, subject: message.subject, textBody: message.textBody, version: message.version + 1, attemptCount, claimToken });
     }
     return claimed;
   });
@@ -187,6 +187,11 @@ export async function dispatchPendingNotifications(provider: GraphMailProvider |
   for (const message of messages) {
     let outcome: 'SENT' | 'FAILED' | 'UNKNOWN'; let status: number | null = null; let receipt: string | null = null; let failureCode: string | null = null;
     try {
+      // Source mail handlers recheck authority immediately before delivery: a requester who has since lost the
+      // send capability for this engagement fails the message definitively, before any provider call.
+      const engagement = await db.engagement.findUnique({ where: { id: message.engagementId }, select: { firmId: true, clientId: true } });
+      if (!engagement || !(await hasCapability(db, message.createdBy, 'EXTERNAL_COMMUNICATION_SEND', { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: message.engagementId })))
+        throw Object.assign(new Error('The requester no longer holds external communication authority'), { code: 'MAIL_REQUESTER_AUTHORITY_CHANGED', definite: true });
       const recipients = message.recipientSnapshot as unknown as RecipientSnapshot[];
       const result = await provider.send({ recipients, subject: message.subject, textBody: message.textBody });
       outcome = 'SENT'; status = result.status; receipt = result.receipt;
