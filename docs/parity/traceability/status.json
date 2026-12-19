@@ -122,9 +122,10 @@
     },
     "AC-03": {
       "status": "Partial",
-      "note": "apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): an engagement letter is generated for an accepted proposal, an in-place change to the already-accepted proposal is refused (gate.blocked), and onboarding readiness does not report the letter as executed. Not verified: the letter's own terms are not changed after generation, and no attempt to start protected work (commencement) is made, so the block on commencement without renewed client agreement is not shown.",
+      "note": "apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): an engagement letter is generated for an accepted proposal, an in-place change to the already-accepted proposal is refused (gate.blocked), and onboarding readiness does not report the letter as executed. apps/api/tests/engagement-letter-terms-ui.integration.ts adds that a letter authorized and dispatched, with a signed acceptance recorded but its signed PDF not yet verified by a Partner, reads as TERMS_UNACCEPTED and holds the advance at AWAITING_ENGAGEMENT_TERMS_ACCEPTANCE; once verified it reads ISSUED while activation stays BLOCKED. Not verified: the letter's own terms are not changed after generation, and no attempt to start protected work (commencement) is made, so the block on commencement without renewed client agreement is not shown.",
       "evidence": [
-        "apps/api/tests/acceptance-commercial-planning-ui.integration.ts"
+        "apps/api/tests/acceptance-commercial-planning-ui.integration.ts",
+        "apps/api/tests/engagement-letter-terms-ui.integration.ts"
       ]
     },
     "AC-04": {

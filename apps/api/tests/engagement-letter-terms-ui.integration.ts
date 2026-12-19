@@ -50,7 +50,7 @@ function syntheticPdf(label: string) {
   return Buffer.from(parts.join(''), 'ascii');
 }
 
-test('a Partner authorizes, dispatches and records the client\'s signed acceptance of one exact engagement letter', { timeout: process.platform === 'win32' ? 360_000 : 180_000 }, async () => {
+test('[AC-03] a Partner authorizes, dispatches and records the client\'s signed acceptance of one exact engagement letter', { timeout: process.platform === 'win32' ? 360_000 : 180_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_engagement_terms').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
