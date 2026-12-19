@@ -158,10 +158,19 @@ test('[AC-46] Microsoft 365 selected site checks the exact resources and an unre
     const admin = await staff(adminOid);
 
     type Json = Record<string, any>;
-    const get = async (path: string, who = admin) => fetch(`${api}/api/ui/administration/microsoft365${path}`, { headers: { cookie: who.cookie } });
-    const post = (path: string, body: unknown, who = admin) => fetch(`${api}/api/ui/administration/microsoft365${path}`, {
+    // [AC-46] No administration response carries a provisioning credential: the app secrets or a Graph token.
+    let screenedResponses = 0;
+    const screened = async (response: Response) => {
+      const text = await response.clone().text();
+      for (const secret of [runtimeSecret, clientSecret]) assert.ok(!text.includes(secret), 'a Microsoft 365 administration response disclosed an app secret');
+      assert.ok(!/access_token|eyJ[\w-]{10,}\.[\w-]+\./.test(text), 'a Microsoft 365 administration response disclosed a token');
+      screenedResponses++;
+      return response;
+    };
+    const get = async (path: string, who = admin) => screened(await fetch(`${api}/api/ui/administration/microsoft365${path}`, { headers: { cookie: who.cookie } }));
+    const post = async (path: string, body: unknown, who = admin) => screened(await fetch(`${api}/api/ui/administration/microsoft365${path}`, {
       method: 'POST', headers: { cookie: who.cookie, 'content-type': 'application/json', 'x-xsrf-token': who.xsrf }, body: JSON.stringify(body),
-    });
+    }));
     const refusal = async (response: Response, status: number, code: string, message?: string) => {
       assert.equal(response.status, status);
       assert.equal(response.headers.get('cache-control'), 'no-store');
@@ -341,6 +350,7 @@ test('[AC-46] Microsoft 365 selected site checks the exact resources and an unre
     await assert.rejects(db.m365FirmWorkspaceConfiguration.delete({ where: { id: workspaceId } }), /configurations are retained/);
     await db.m365FirmWorkspaceConfiguration.update({ where: { id: workspaceId }, data: { defaultForFutureClients: false } });
     await assert.rejects(db.m365FirmWorkspaceConfiguration.update({ where: { id: workspaceId }, data: { defaultForFutureClients: true } }), /only stop being the default/);
+    assert.ok(screenedResponses > 10, 'the credential screen saw the administration responses');
   } finally {
     await app?.close();
     await disconnect?.();
