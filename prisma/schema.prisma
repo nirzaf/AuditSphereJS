@@ -3011,6 +3011,10 @@ model CommercialDocument {
   commercialAcceptedAt DateTime?         @db.Timestamptz(6)
   signatureSpecimenId  String?           @db.Uuid
   firmSealSpecimenId   String?           @db.Uuid
+  /// Engagement letter amendments (migration 202612190004): a materially amended letter links to the
+  /// version it supersedes; the earlier version and its evidence stay immutable history.
+  supersedesDocumentId String?           @db.Uuid
+  amendmentReason      String?           @db.VarChar(2000)
   /// Payment receipts and vouchers only (migration 202612150015): the milestone, and the one payment a voucher acknowledges.
   feeMilestoneId       String?           @db.Uuid
   receiptId            String?           @db.Uuid
@@ -3027,7 +3031,10 @@ model CommercialDocument {
 
   letterAuthorizations EngagementLetterAuthorization[] @relation("EngagementLetterAuthorizations")
   letterAcceptances EngagementLetterAcceptance[] @relation("EngagementLetterAcceptances")
+  supersedesDocument CommercialDocument? @relation("CommercialDocumentSupersedes", fields: [firmId, supersedesDocumentId], references: [firmId, id], onDelete: Restrict, map: "CommercialDocument_supersedes_fkey")
+  supersededBy       CommercialDocument[] @relation("CommercialDocumentSupersedes")
   @@unique([firmId, id], map: "CommercialDocument_firmId_id_key")
+  @@unique([supersedesDocumentId], map: "CommercialDocument_supersedes_key")
   @@index([firmId, proposalId, kind, createdAt], map: "CommercialDocument_proposal_idx")
   @@index([firmId, acceptanceDecisionId], map: "CommercialDocument_acceptanceDecision_idx")
   @@index([firmId, signatureSpecimenId], map: "CommercialDocument_signatureSpecimen_idx")

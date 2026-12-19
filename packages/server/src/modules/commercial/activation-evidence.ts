@@ -100,6 +100,7 @@ async function onboardingCleared(tx: Tx, firmId: string, clientId: string, engag
       !await hasAcceptedTermsForFeeAgreement(tx, agreement)) return false;
   const letter = await tx.commercialDocument.findFirst({
     where: { firmId, proposalId, quotationVersionId: agreement.quotationVersionId, kind: 'ENGAGEMENT_LETTER' },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     select: { signatureSpecimen: { select: { userId: true } }, firmSealSpecimenId: true, createdByUserId: true,
       commercialAcceptedAt: true, acceptanceDecisionId: true, createdAt: true },
   });

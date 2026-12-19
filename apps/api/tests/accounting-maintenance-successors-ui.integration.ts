@@ -47,6 +47,7 @@ test('[AC-16] Slice 8 accounting period maintenance, opening bridges, restatemen
       StaffSignInController,
       StaffSessionGuard,
       AccountingMaintenanceAndSuccessorsUiController,
+      PeriodIntakeController,
     } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
@@ -55,6 +56,7 @@ test('[AC-16] Slice 8 accounting period maintenance, opening bridges, restatemen
         StaffSessionController,
         StaffSignInController,
         AccountingMaintenanceAndSuccessorsUiController,
+        PeriodIntakeController,
       ],
       providers: [StaffSessionGuard],
     })
@@ -751,6 +753,40 @@ test('[AC-16] Slice 8 accounting period maintenance, opening bridges, restatemen
     assert.equal(differenceApproval.body.code, 'gate.blocked');
     assert.match(differenceApproval.body.message, /unexplained opening balance residual/i);
     assert.equal(await db.clientOpeningBridgeReview.count({ where: { bridgeId: differenceBridge.id } }), 0);
+    // AC-16: the accounting workspace read exposes retained opening bridges with residual/status and
+    // a review state derived from the retained review chain and the current prior-period basis.
+    for (const userId of [preparerId, reviewerId]) {
+      await db.roleGrant.create({ data: { firmId, clientId, userId, capability: 'FIELDWORK_WRITE',
+        grantedBy: reviewerId, grantedAt: pastGrant, reason: 'opening bridge workspace read' } });
+    }
+    const wsPrep = await api('GET', `/api/ui/accounting/clients/${clientId}`, prepAuth);
+    assert.equal(wsPrep.status, 200);
+    const wsRev = await api('GET', `/api/ui/accounting/clients/${clientId}`, revAuth);
+    assert.equal(wsRev.status, 200);
+    assert.equal(wsRev.body.canReviewOpening, true);
+    assert.equal(wsPrep.body.canReviewOpening, false);
+    assert.equal(wsRev.body.openingBridges.length, 2);
+    const listedDifference = wsRev.body.openingBridges.find((b: { id: string }) => b.id === differenceBridge.id);
+    assert.ok(listedDifference);
+    assert.deepEqual([listedDifference.periodId, listedDifference.priorPeriodId, listedDifference.status,
+      listedDifference.priorClosing, listedDifference.currentOpening, listedDifference.residual,
+      listedDifference.current, listedDifference.canReview, listedDifference.approvedBy, listedDifference.currentReviewId],
+      [differencePeriodId, differencePriorId, 'UNEXPLAINED', '100.000000', '125.500000', '25.500000', false, false, null, null]);
+    assert.match(listedDifference.reviewBlocker, /unexplained opening balance residual/i);
+    const listedApproved = wsRev.body.openingBridges.find((b: { id: string }) => b.id === bridge.id);
+    assert.ok(listedApproved);
+    assert.equal(listedApproved.status, 'RECONCILED');
+    assert.equal(listedApproved.residual, '0.000000');
+    assert.equal(listedApproved.priorRevision, '2');
+    assert.equal(listedApproved.approvedBy, reviewerId);
+    assert.ok(listedApproved.approvedAt);
+    // The approved FY2025 restatement supersedes the source package the FY2026 opening was tied to:
+    // the retained review is no longer current and the reviewer can revalidate against the restated close.
+    assert.equal(listedApproved.current, false);
+    assert.equal(listedApproved.canReview, true);
+    assert.equal(listedApproved.currentReviewId, null);
+    assert.match(listedApproved.reviewBlocker, /restated/i);
+    assert.equal(wsPrep.body.openingBridges.find((b: { id: string }) => b.id === bridge.id).canReview, false);
   } finally {
     await app?.close();
     await disconnect?.();

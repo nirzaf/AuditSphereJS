@@ -7,6 +7,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
 import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
 import { readableUiScope } from '../../platform/ui-scope.js';
+import { hasCapability } from '../../platform/authorization.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { denied } from './period-journal.js';
 
@@ -69,6 +70,53 @@ export async function accountingClient(actor: Actor, clientId: string) {
     const periods = await tx.clientReportingPeriod.findMany({ where, orderBy: [{ endDate: 'desc' }, { id: 'asc' }], take: 101 });
     const books = await tx.clientReportingBook.findMany({ where: { ...where, periodId: { in: periods.slice(0, 100).map(r => r.id) } },
       orderBy: [{ periodId: 'asc' }, { code: 'asc' }, { id: 'asc' }], take: 501 });
+    // Opening bridges for the displayed periods: residual/status and the retained review chain.
+    const displayed = periods.slice(0, 100).map(r => r.id);
+    const bridges = await tx.clientPeriodRollforwardReceipt.findMany({
+      where: { ...where, successorPeriodId: { in: displayed } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: 101,
+      include: { bridgeReviews: { orderBy: [{ reviewedAt: 'asc' }, { id: 'asc' }] } } });
+    const priorIds = [...new Set(bridges.map(b => b.priorPeriodId))];
+    const priorRows = await tx.clientReportingPeriod.findMany({ where: { ...where, id: { in: priorIds } },
+      select: { id: true, revision: true } });
+    const priorRevision = new Map(priorRows.map(row => [row.id, row.revision]));
+    const restatements = await tx.clientPeriodRestatement.findMany({ where: { ...where, periodId: { in: priorIds }, approval: { isNot: null } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], select: { periodId: true, originalPackageId: true } });
+    const restated = new Map(restatements.map(row => [row.periodId, row.originalPackageId]));
+    const at = new Date();
+    const readable = await readableUiScope(actor, 'ENGAGEMENT_READ', at, clientId, tx);
+    let canReviewOpening = false;
+    for (const engagement of readable?.engagements ?? []) {
+      const engScope = { firmId: actor.firmId, clientId, engagementId: engagement.id };
+      if (await hasCapability(tx, actor.userId, 'ADJUSTMENT_POST', engScope, at) ||
+          await hasCapability(tx, actor.userId, 'REVIEW_RESOLVE', engScope, at) ||
+          await hasCapability(tx, actor.userId, 'FIELDWORK_FINALIZE', engScope, at)) { canReviewOpening = true; break; }
+    }
+    const openingBridges = bridges.slice(0, 100).map(b => {
+      const reviews = b.bridgeReviews;
+      const first = reviews[0], latest = reviews[reviews.length - 1];
+      const revision = priorRevision.get(b.priorPeriodId);
+      const restatedSource = restated.get(b.priorPeriodId) === b.sourcePackageId;
+      const current = !!latest && revision !== undefined && latest.priorRevision === revision &&
+        latest.sourceHash === b.sourceHash && !restatedSource;
+      const independent = b.actorUserId !== actor.userId;
+      const reconciled = b.status === 'RECONCILED';
+      const canReview = canReviewOpening && independent && reconciled && !current;
+      const reviewBlocker = current ? null
+        : !reconciled ? 'An unexplained opening balance residual must be reconciled before the bridge can be approved.'
+        : restatedSource ? 'The prior closing was restated; review the bridge against the restated closing basis.'
+        : revision !== undefined && revision !== b.priorRevision ? 'The prior closing revision changed.'
+        : !independent ? 'Opening bridge approval must be performed by an independent reviewer.'
+        : !canReviewOpening ? 'Independent accounting review authority is required.' : null;
+      return { id: b.id, periodId: b.successorPeriodId, priorPeriodId: b.priorPeriodId,
+        sourcePackageId: b.sourcePackageId, sourceHash: b.sourceHash,
+        priorClosing: b.priorClosing.toFixed(6), currentOpening: b.currentOpening.toFixed(6), residual: b.residual.toFixed(6),
+        status: b.status, evidence: b.evidence, approvedBy: first?.reviewerUserId ?? null,
+        approvedAt: first?.reviewedAt.toISOString() ?? null, priorRevision: b.priorRevision.toString(),
+        current, canReview, reviewBlocker,
+        currentReviewId: current ? latest!.id : null, currentReviewerId: current ? latest!.reviewerUserId : null,
+        currentReviewedAt: current ? latest!.reviewedAt.toISOString() : null };
+    });
     return { clientId, name: client.legalName ?? client.name, nativeBookkeepingSetup: await profileSetup(tx, actor, clientId),
       profile: p && { id: p.profileId, revision: String(p.revision), jurisdiction: p.jurisdiction, currency: p.currency,
         fiscalMonth: p.fiscalMonth, fiscalDay: p.fiscalDay, sourceMode: p.sourceMode, sourceSystem: p.sourceSystem,
@@ -78,8 +126,8 @@ export async function accountingClient(actor: Actor, clientId: string) {
         currency: r.currency, basis: r.basis, status: r.status })), hasMorePeriods: periods.length > 100,
       books: books.slice(0, 500).map(b => ({ id: b.id, periodId: b.periodId, revision: String(b.revision), code: b.code,
         basis: b.basis, inclusionRule: b.inclusionRule, currency: b.currency, status: b.status })), hasMoreBooks: books.length > 500,
-      // No opening bridge or amendment records are supported in the target yet.
-      amendments: [], hasMoreAmendments: false, openingBridges: [], canReviewOpening: false };
+      // Amendments are still not supported in the target; opening bridges now come from the retained receipts.
+      amendments: [], hasMoreAmendments: false, openingBridges, canReviewOpening };
   }, { isolationLevel: 'RepeatableRead' });
   await scope(db, actor, clientId);
   if (!isDeepStrictEqual(result.nativeBookkeepingSetup, await profileSetup(db, actor, clientId)))

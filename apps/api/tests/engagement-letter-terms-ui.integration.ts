@@ -331,6 +331,68 @@ test('[AC-03] a Partner authorizes, dispatches and records the client\'s signed 
     await assert.rejects(db.engagementLetterSignedPdfVerification.deleteMany({ where: { id: verificationId } }));
     await assert.rejects(db.correspondenceDispatchRecord.update({ where: { id: dispatchId }, data: { recipientEmail: 'other@gulf.example' } }));
 
+    // [AC-03] A materially amended letter is a new linked immutable version: accepted v1 remains historical
+    // evidence for v1 only, while current terms need their own authorization, dispatch and client agreement.
+    const amendmentReason = 'Client agreed an expanded inventory scope after the original letter was signed.';
+    const amendment = await post(`${base}/amendment`, {
+      letterSha256, reason: amendmentReason,
+      changes: { scope: 'Statutory audit of Gulf Trading WLL with agreed-upon inventory procedures.', deliverables: 'Audit report and inventory procedures report' },
+    });
+    assert.equal(amendment.status, 200, await amendment.clone().text());
+    const { id: amendedId } = await amendment.json();
+    assert.notEqual(amendedId, letterId);
+    const amendedDocument = await db.commercialDocument.findUniqueOrThrow({ where: { id: amendedId } });
+    const originalDocument = await db.commercialDocument.findUniqueOrThrow({ where: { id: letterId } });
+    assert.deepEqual(
+      [amendedDocument.kind, amendedDocument.proposalId, amendedDocument.quotationVersionId, amendedDocument.supersedesDocumentId, amendedDocument.amendmentReason],
+      ['ENGAGEMENT_LETTER', gulf.proposalId, gulf.quotationId, letterId, amendmentReason],
+    );
+    assert.notEqual(amendedDocument.sha256Hex, letterSha256);
+    assert.equal(originalDocument.sha256Hex, letterSha256, 'the superseded letter bytes are unchanged');
+    assert.equal(originalDocument.supersedesDocumentId, null);
+    // v1 evidence stays exactly as recorded: one acceptance, one authorization, one dispatch for that exact letter only.
+    assert.equal(await db.engagementLetterAcceptance.count({ where: { commercialDocumentId: letterId } }), 1);
+    assert.equal(await db.engagementLetterAuthorization.count({ where: { commercialDocumentId: letterId } }), 1);
+    assert.equal(await db.correspondenceDispatchRecord.count({ where: { documentReference: letterId } }), 1);
+    assert.equal(await db.engagementLetterAcceptance.count({ where: { commercialDocumentId: amendedId } }), 0);
+
+    // Readiness and the fee agreement must not present v1's acceptance as the current amended terms.
+    view = await terms();
+    assert.deepEqual([view.status, view.documentId, view.documentSha256], ['GENERATED', amendedId, amendedDocument.sha256Hex]);
+    assert.equal((await readiness()).engagementLetter.status, 'TERMS_UNACCEPTED');
+    assert.equal(await server.hasAcceptedTermsForFeeAgreement(db, agreement), false);
+    assert.equal(await advance(), 'AWAITING_ENGAGEMENT_TERMS_ACCEPTANCE');
+
+    // Protected commencement (START_FIELDWORK) is blocked while the amended terms are unaccepted.
+    await db.engagement.update({ where: { id: current.id }, data: { state: 'PORTAL_ACTIVE_PLANNING' } });
+    const startFieldworkGate = async () => (await server.lifecycleGates(current.id)).commands.find((c: { command: string }) => c.command === 'START_FIELDWORK');
+    const blockedGate = await startFieldworkGate();
+    assert.ok(blockedGate?.unmet.some((u: { code: string }) => u.code === 'CLIENT_ACCEPTANCE_STALE'), 'unaccepted amended terms block protected commencement');
+
+    // Renewed agreement for the amended letter: fresh authorization, dispatch and client acceptance under the new digest.
+    const amendedBase = `proposals/${gulf.proposalId}/documents/${amendedId}`;
+    const amendedSha = amendedDocument.sha256Hex;
+    assert.equal((await post(`${amendedBase}/authorization`, { letterSha256: amendedSha, reviewed: true })).status, 200);
+    const amendedDispatch = await post(`${amendedBase}/dispatch`, {
+      letterSha256: amendedSha, channel: 'EMAIL', evidenceReference: 'Amended letter sent by the Engagement Partner', reviewed: true,
+    });
+    assert.equal(amendedDispatch.status, 200, await amendedDispatch.clone().text());
+    const { id: amendedDispatchId } = await amendedDispatch.json();
+    const amendedDispatchRow = await db.correspondenceDispatchRecord.findUniqueOrThrow({ where: { id: amendedDispatchId } });
+    const amendedAcceptedAt = new Date(Math.max(Date.now(), amendedDispatchRow.dispatchedAt.getTime()) + 5).toISOString();
+    await new Promise(done => setTimeout(done, 20));
+    const amendedAcceptance = await post(`${amendedBase}/acceptance`, {
+      dispatchRecordId: amendedDispatchId, letterSha256: amendedSha, channel: 'EMAIL',
+      evidenceReference: 'Client email agreeing to the amended terms', acceptedAt: amendedAcceptedAt, reviewed: true,
+    });
+    assert.equal(amendedAcceptance.status, 200, await amendedAcceptance.clone().text());
+    assert.equal((await terms()).status, 'ACCEPTED');
+    assert.equal((await readiness()).engagementLetter.status, 'ISSUED');
+    assert.equal(await server.hasAcceptedTermsForFeeAgreement(db, agreement), true);
+    assert.equal((await startFieldworkGate())?.unmet.some((u: { code: string }) => u.code === 'CLIENT_ACCEPTANCE_STALE'), false,
+      'the amended terms gate clears once the amended letter is accepted');
+    assert.equal(await db.engagementLetterAcceptance.count({ where: { commercialDocumentId: letterId } }), 1, 'v1 acceptance history remains');
+
     // Only a current firm-wide Partner records terms evidence.
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: 'COMMERCIAL_MANAGE' }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     await failure(await post(`${base}/authorization`, { letterSha256, reviewed: true }), 403, 'scope.denied');

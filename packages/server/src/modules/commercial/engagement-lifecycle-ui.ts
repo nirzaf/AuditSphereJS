@@ -134,6 +134,7 @@ async function snapshot(tx: Tx, actor: Actor, engagementId: string, requireWork 
     const letter = quote && await tx.commercialDocument.findFirst({
       where: { firmId, proposalId: proposal.id, acceptanceDecisionId: risk.id,
         quotationVersionId: quote.id, kind: 'ENGAGEMENT_LETTER' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: { id: true },
     });
     if (!letter) blockers.push('Issue the Engagement Letter for the current accepted offer');

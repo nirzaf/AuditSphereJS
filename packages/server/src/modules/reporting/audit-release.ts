@@ -8,6 +8,9 @@ import { unresolvedReviewNotes } from '../fieldwork/public.js';
 import { partnerAssignmentAt, planningBasis } from '../governance/public.js';
 import { finalInvoiceEvidence } from '../practice/public.js';
 import { eqrSigningEvidence } from './eqr-applicability.js';
+import { reportCertificateEvidence, reportSigningSourceFromEnv, resolveReportSigning, verifyReportSignature } from '../../platform/report-signing.js';
+import { signPdf } from '../../platform/pdf-signature-field.js';
+import { renderAuditReportPdf } from './audit-report-pdf.js';
 
 type ReleaseClient = typeof db | Prisma.TransactionClient;
 
@@ -130,8 +133,7 @@ export async function recordAuditOpinion(actorId: string, engagementId: string, 
       select: { version: true },
     });
     const version = (latest?.version ?? 0) + 1;
-    const reportPayload = JSON.stringify({
-      schemaVersion: 'audit-report.v1',
+    const reportBytes = new Uint8Array(renderAuditReportPdf({
       firmId: engagement.firmId,
       clientId: engagement.clientId,
       engagementId: engagement.id,
@@ -140,8 +142,7 @@ export async function recordAuditOpinion(actorId: string, engagementId: string, 
       opinionType: body.opinionType,
       basisOfOpinion: body.basisOfOpinion,
       materialityAssessmentId: plan.assessment.id,
-    });
-    const reportBytes = Buffer.from(reportPayload, 'utf8');
+    }));
     const reportDigest = sha256Hex(reportBytes);
 
     const record = await tx.auditOpinionRecord.create({
@@ -231,6 +232,12 @@ export async function approveReportSignature(actorId: string, engagementId: stri
     const eqr = await eqrSigningEvidence(tx, { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id }, latestOpinion.reportDigest);
     if (eqr.unmet) throw new ConflictException(`${eqr.unmet.code}: ${eqr.unmet.message}`);
 
+    // M4-05 / AC-30: no certificate configured and signing optional keeps the visual approval; any
+    // required missing or configured-unusable certificate fails closed rather than falling back to an image.
+    const signingSource = reportSigningSourceFromEnv();
+    const signing = resolveReportSigning(signingSource, now);
+    if (!signing.ok) throw new ConflictException(`REPORT_SIGNING_CERTIFICATE_INVALID: ${signing.message}`);
+
     const [specimen, seal] = await Promise.all([
       tx.signatureSpecimen.findFirst({
         where: { firmId: engagement.firmId, userId: actorId, revokedAt: null },
@@ -247,26 +254,20 @@ export async function approveReportSignature(actorId: string, engagementId: stri
       throw new ConflictException('PARTNER_IMAGE_APPROVAL_MISSING: Active Partner signature specimen and firm seal specimen are required');
     }
 
-    const signedPayload = JSON.stringify({
-      schemaVersion: 'audit-signed-report.d08.v1',
-      assuranceMode: 'IMAGE_SIGNATURE_AND_FIRM_SEAL',
-      cryptographicPdfSignature: false,
-      firmId: engagement.firmId,
-      clientId: engagement.clientId,
-      engagementId: engagement.id,
-      opinionRecordId: latestOpinion.id,
-      opinionVersion: latestOpinion.version,
-      reportSha256: latestOpinion.reportDigest,
-      partnerUserId: actorId,
-      partnerStaffAssignmentId: partner.id,
-      signatureSpecimenId: specimen.id,
-      signatureSpecimenSha256: specimen.sha256,
-      firmSealSpecimenId: seal.id,
-      firmSealSha256: seal.sha256,
-      firmSealVersion: seal.version.toString(),
-    });
-    const signedReportBytes = Buffer.from(signedPayload, 'utf8');
+    const certificate = signing.credential ? reportCertificateEvidence(signing.credential.certificate) : null;
+    const signedReportBytes = new Uint8Array(signing.credential
+      ? signPdf(latestOpinion.reportBytes, signing.credential, {
+          signingTime: now,
+          signerName: certificate!.subject,
+          reason: "Independent auditor's report",
+          location: '',
+        })
+      : latestOpinion.reportBytes);
     const signedReportSha256 = sha256Hex(signedReportBytes);
+    const signatureVerification = signing.credential ? verifyReportSignature(signedReportBytes) : null;
+    if (signing.credential && (signatureVerification?.state !== 'VALID' || signatureVerification.thumbprintSha256 !== certificate!.thumbprintSha256)) {
+      throw new ConflictException('REPORT_SIGNING_VALIDATION_FAILED: The certificate-signed report could not be verified after signing');
+    }
 
     const approval = await tx.auditReportSignatureApproval.create({
       data: {
@@ -307,6 +308,16 @@ export async function approveReportSignature(actorId: string, engagementId: stri
           signatureSpecimenId: approval.signatureSpecimenId,
           firmSealSpecimenId: approval.firmSealSpecimenId,
           signedReportSha256: approval.signedReportSha256,
+          signatureKind: signing.credential ? 'CERTIFICATE' : 'VISUAL',
+          reportSigningRequired: signingSource.required,
+          certificateSubject: certificate?.subject ?? null,
+          certificateIssuer: certificate?.issuer ?? null,
+          certificateSerialNumber: certificate?.serialNumber ?? null,
+          certificateThumbprintSha256: certificate?.thumbprintSha256 ?? null,
+          certificateNotAfter: certificate?.notAfter ?? null,
+          signatureValidation: signatureVerification
+            ? { state: signatureVerification.state, subject: signatureVerification.subject, thumbprintSha256: signatureVerification.thumbprintSha256 }
+            : { state: 'NOT_CERTIFICATE_SIGNED' },
         },
       },
     });

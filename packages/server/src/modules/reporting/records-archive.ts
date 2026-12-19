@@ -478,13 +478,13 @@ export async function buildArchiveManifest(actor: StaffSessionActor, archiveId: 
       {
         ordinal: 1,
         entryKind: 'AUDIT_OPINION',
-        relativeName: 'opinion/audit-opinion-report.json',
+        relativeName: 'opinion/audit-opinion-report.pdf',
         payloadBytes: Buffer.from(release.signatureApproval.opinionRecord.reportBytes),
       },
       {
         ordinal: 2,
         entryKind: 'SIGNED_REPORT',
-        relativeName: 'report/d08-signed-audit-report.json',
+        relativeName: 'report/d08-signed-audit-report.pdf',
         payloadBytes: Buffer.from(release.signatureApproval.signedReportBytes),
       },
       {

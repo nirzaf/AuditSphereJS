@@ -16,7 +16,7 @@ import { field, lockFirm, netTrim, proposalWorkspace, record } from './proposals
 import { currentSignatureSpecimen, latestFirmSeal } from './signature-specimens-ui.js';
 import { latestQuotation, QUOTATION_APPROVED } from './quotation-evidence.js';
 import { readLines } from './quotations-ui.js';
-import { letterTermsWorkspace } from './engagement-letter-terms-ui.js';
+import { hasCurrentLetterAcceptance, letterTermsWorkspace } from './engagement-letter-terms-ui.js';
 import { resolveEngagementLetterTemplate } from './service-routes.js';
 
 /**
@@ -255,7 +255,8 @@ export async function generateEngagementLetter(actor: StaffSessionActor, proposa
       if (!matchesAcceptedResponse(proposal, dispatch, response, quotation, offer)) throw refuse('generation.stale');
 
       const existing = await tx.commercialDocument.findFirst({
-        where: { firmId: actor.firmId, quotationVersionId: quotation.id, kind: DOCUMENT_ENGAGEMENT_LETTER }, select: { id: true, acceptanceDecisionId: true },
+        where: { firmId: actor.firmId, quotationVersionId: quotation.id, kind: DOCUMENT_ENGAGEMENT_LETTER },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { id: true, acceptanceDecisionId: true },
       });
       if (existing) {
         // A letter issued under an earlier risk clearance is history; reissue needs a newly approved commercial revision.
@@ -332,6 +333,141 @@ export async function generateEngagementLetter(actor: StaffSessionActor, proposa
     throw error;
   }
 }
+
+
+const AMENDMENT_FIELDS = ['scope', 'deliverables', 'timeline', 'exclusions', 'dependencies'] as const;
+type AmendmentField = (typeof AMENDMENT_FIELDS)[number];
+type AmendmentInput = { letterSha256: string; reason: string; changes: Partial<Record<AmendmentField, string | null>> };
+
+/** The reviewed amendment request: the exact current letter digest, a reason and at least one changed term. */
+function amendmentInput(payload: unknown): AmendmentInput {
+  const body = record(payload);
+  const changes = body ? record(field(body, 'changes')) : null;
+  const letterSha256 = body ? field(body, 'letterSha256') : undefined;
+  const reasonRaw = body ? field(body, 'reason') : undefined;
+  const invalid = () => new UiError(400, 'request.invalid');
+  if (!body || !changes || typeof letterSha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(letterSha256) || typeof reasonRaw !== 'string') throw invalid();
+  const reason = netTrim(reasonRaw);
+  if (reason.length < 10 || reason.length > 2000 || reason.includes('\u0000')) throw invalid();
+  const entries = Object.entries(changes);
+  if (!entries.length || entries.some(([key]) => !(AMENDMENT_FIELDS as readonly string[]).includes(key))) throw invalid();
+  const parsed: Partial<Record<AmendmentField, string | null>> = {};
+  for (const [key, raw] of entries) {
+    if (typeof raw !== 'string' || raw.length > 4000 || raw.includes('\u0000')) throw invalid();
+    const value = netTrim(raw);
+    if ((key === 'scope' || key === 'deliverables') && value.length === 0) throw invalid();
+    parsed[key as AmendmentField] = value.length === 0 ? null : value;
+  }
+  return { letterSha256: letterSha256.toLowerCase(), reason, changes: parsed };
+}
+
+/**
+ * POST /proposals/{id}/documents/{documentId}/amendment (AC-03, M1-04): a materially amended
+ * Engagement Letter is a new linked immutable version. The current accepted letter is not
+ * overwritten: the new document supersedes it, needs its own Partner authorization, dispatch and
+ * client acceptance, and the superseded letter's evidence remains retained. Only a firm-wide
+ * Partner may amend, and only a current accepted letter can be amended.
+ */
+export async function amendEngagementLetter(actor: StaffSessionActor, proposalId: string, documentId: string, payload: unknown): Promise<{ id: string }> {
+  const input = amendmentInput(payload);
+  if (!(await authorized(actor))) throw refuse('scope.denied');
+  try {
+    return await db.$transaction(async tx => {
+      if (!(await lockFirm(tx, actor.firmId))) throw refuse('gate.blocked');
+      if (!(await authorized(actor, tx))) throw refuse('scope.denied');
+      const proposal = await tx.opportunityProposal.findFirst({ where: { firmId: actor.firmId, id: proposalId } });
+      if (!proposal) throw refuse('scope.denied');
+      if (proposal.status !== PROPOSAL_ACCEPTED || proposal.sentAt === null || proposal.responseAt === null || proposal.practiceClientId === null)
+        throw refuse('gate.blocked');
+      const quotation = await tx.quotationVersion.findFirst({ where: { firmId: actor.firmId, proposalId }, orderBy: [{ revision: 'desc' }, { id: 'desc' }] });
+      if (!quotation || quotation.status !== QUOTATION_APPROVED || !sameAmount(quotation.fee, proposal.fee)) throw refuse('gate.blocked');
+      const opportunity = await tx.opportunity.findFirst({ where: { firmId: actor.firmId, id: proposal.opportunityId } });
+      if (!opportunity) throw refuse('scope.denied');
+      const template = resolveEngagementLetterTemplate(opportunity.serviceRoute);
+      if (!template) throw refuse('gate.blocked');
+      const profile = await latestProfile(tx, actor.firmId);
+      if (!profile) throw refuse('gate.blocked');
+      const latest = await tx.commercialDocument.findFirst({
+        where: { firmId: actor.firmId, proposalId, kind: DOCUMENT_ENGAGEMENT_LETTER },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      });
+      if (!latest || latest.id !== documentId || latest.sha256Hex.toLowerCase() !== input.letterSha256) throw refuse('generation.stale');
+      if (latest.quotationVersionId !== quotation.id || latest.acceptanceDecisionId === null) throw refuse('gate.blocked');
+      // Only an executed (accepted) letter can be materially amended; an unaccepted draft is simply regenerated.
+      if (!(await hasCurrentLetterAcceptance(tx, actor.firmId, proposalId, latest.id, latest.acceptanceDecisionId))) throw refuse('gate.blocked');
+      const current: Record<AmendmentField, string | null> = {
+        scope: proposal.scope, deliverables: proposal.deliverables, timeline: proposal.timeline,
+        exclusions: proposal.exclusions, dependencies: proposal.dependencies,
+      };
+      const amended: Record<AmendmentField, string | null> = { ...current };
+      for (const key of AMENDMENT_FIELDS) if (key in input.changes) amended[key] = input.changes[key] ?? null;
+      if (AMENDMENT_FIELDS.every(key => (amended[key] ?? '') === (current[key] ?? ''))) throw refuse('request.invalid');
+      const clientId = proposal.practiceClientId;
+      const client = await tx.client.findFirst({ where: { firmId: actor.firmId, id: clientId }, select: { name: true, legalName: true } });
+      const lead = await tx.lead.findFirst({ where: { firmId: actor.firmId, id: opportunity.leadId } });
+      if (!client || !lead) throw refuse('scope.denied');
+      const signature = await currentSignatureSpecimen(actor.firmId, actor.userId, tx);
+      const seal = await latestFirmSeal(actor.firmId, tx);
+      const signatory = await tx.user.findFirst({ where: { id: actor.userId }, select: { displayName: true, email: true } });
+      if (!signature || !seal || !signatory) throw refuse('gate.blocked');
+      const clientName = client.legalName ?? client.name;
+      const addressee = blank(lead.contactName) ? clientName : `${clientName} (attention ${lead.contactName})`;
+      const version = await tx.commercialDocument.count({
+        where: { firmId: actor.firmId, proposalId, quotationVersionId: quotation.id, kind: DOCUMENT_ENGAGEMENT_LETTER },
+      }) + 1;
+      const now = new Date(Math.max(Date.now(), latest.createdAt.getTime() + 1));
+      const reference = `${proposal.id.replaceAll('-', '').slice(0, 8).toUpperCase()}-R${quotation.revision}-A${version}`;
+      const fee = quotation.fee;
+      const advance = fee.mul(50).div(100).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_EVEN);
+      const balance = fee.minus(advance);
+      const text = (value: Prisma.Decimal) => value.toFixed(6);
+      const sections: (DeliverableSection | null)[] = [
+        { heading: template.heading, paragraphs: [`We are pleased to confirm the terms on which ${profile.legalName} will act for ${clientName}.`] },
+        { heading: 'Amendment to agreed terms', paragraphs: [
+          `This version supersedes the engagement letter \"${latest.fileName}\" (SHA-256 ${latest.sha256Hex}) and records the amended terms below.`,
+          `Reason for the amendment: ${input.reason}`] },
+        { heading: 'Engagement', paragraphs: [
+          `Service: ${opportunity.serviceRoute}`, `Entity scope: ${opportunity.entityScope}`,
+          `Period: ${isoDay(proposal.periodStart)} to ${isoDay(proposal.periodEnd)}`, `Service profile: ${proposal.serviceProfileId}`] },
+        { heading: 'Scope of work', paragraphs: [amended.scope ?? ''] },
+        { heading: 'Deliverables', paragraphs: [amended.deliverables ?? ''] },
+        blank(amended.timeline) ? null : { heading: 'Timeline', paragraphs: [amended.timeline!] },
+        blank(amended.exclusions) ? null : { heading: 'Exclusions', paragraphs: [amended.exclusions!] },
+        blank(amended.dependencies) ? null : { heading: 'Client responsibilities and dependencies', paragraphs: [amended.dependencies!] },
+        { heading: 'Firm contact', paragraphs: [profile.address, profile.contactEmail, profile.contactPhone] },
+        { heading: 'Reviewed engagement terms', paragraphs: [profile.closingText] },
+        { heading: 'Fee', paragraphs: [`Total agreed fee: ${money(text(fee), quotation.currency)}.`] },
+        quotation.nonStandardTerms ? { heading: 'Non-standard terms', paragraphs: [quotation.nonStandardTermsNote ?? ''] } : null,
+        { heading: 'Payment terms', paragraphs: [
+          `The agreed fee is ${money(text(fee), quotation.currency)}.`,
+          `50% (${money(text(advance), quotation.currency)}) is payable in advance to activate the engagement and is recorded manually on receipt.`,
+          `The remaining 50% (${money(text(balance), quotation.currency)}) is invoiced on delivery and sign-off of the final report.`] },
+        { heading: 'Acceptance', paragraphs: ['For the client: ________________________   Date: __________'] },
+      ];
+      const bytes = renderDeliverableDocx({
+        firmName: profile.legalName, title: 'Engagement letter — amended terms', reference, date: now, addressedTo: addressee,
+        sections: sections.filter((x): x is DeliverableSection => x !== null), signatureLabel: 'Engagement Partner',
+        signature: { png: signature.pngContent, widthPixels: signature.widthPixels, heightPixels: signature.heightPixels,
+          signatoryName: signatory.displayName ?? signatory.email, signatoryRole: 'Engagement Partner', date: now },
+        firmSeal: seal.pngContent,
+      });
+      const id = randomUUID();
+      await tx.commercialDocument.create({ data: {
+        id, firmId: actor.firmId, proposalId: proposal.id, quotationVersionId: quotation.id, kind: DOCUMENT_ENGAGEMENT_LETTER,
+        templateVersion: template.id, profileVersion: profile.version, fileName: `EngagementLetter-${reference}.docx`,
+        contentType: DOCX_CONTENT_TYPE, bytes: Buffer.from(bytes), sha256Hex: sha256(bytes), createdByUserId: actor.userId, createdAt: now,
+        acceptanceDecisionId: latest.acceptanceDecisionId, commercialAcceptedAt: latest.commercialAcceptedAt ?? proposal.responseAt,
+        signatureSpecimenId: signature.id, firmSealSpecimenId: seal.id, supersedesDocumentId: latest.id, amendmentReason: input.reason,
+      } });
+      return { id };
+    });
+  } catch (error) {
+    if (error instanceof UiError) throw error;
+    if (error instanceof Prisma.PrismaClientKnownRequestError) throw refuse('commercial.conflict');
+    throw error;
+  }
+}
+
 
 export const TENDER_TEMPLATE = 'COMMERCIAL-TENDER-v1';
 const TENDER_INPUT_PROPERTY = 'AuditSphereTenderInputSha256';

@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign as cryptoSign, X509Certificate } from 'node:crypto';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { deflateSync } from 'node:zlib';
 import { Module } from '@nestjs/common';
@@ -50,7 +51,7 @@ function png(width: number, height: number, shade = 0x5c): Buffer {
   ]);
 }
 
-test('[AC-35] deliverables sign/signature, bundle assembly, early compliance lock, linked post-archive amendments, and fieldwork program routes', { timeout: 240_000 }, async () => {
+test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compliance lock, linked post-archive amendments, and fieldwork program routes', { timeout: 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6')
     .withDatabase('auditsphere_deliverables_early_lock')
     .withUsername('test_owner')
@@ -83,6 +84,8 @@ test('[AC-35] deliverables sign/signature, bundle assembly, early compliance loc
       materialityInputHash,
       materialityPolicyVersion,
       recordAuditOpinion,
+      getAuditCompletionWorkspace,
+      reportSigningDer: der,
       createStaffSession,
       staffXsrfToken,
       STAFF_SESSION_COOKIE,
@@ -353,6 +356,106 @@ test('[AC-35] deliverables sign/signature, bundle assembly, early compliance loc
     const restoredCheckRes = await req(`/api/ui/deliverables/${opinion.id}/signature`, reviewerHeaders);
     assert.equal(restoredCheckRes.status, 200);
     assert.equal(((await restoredCheckRes.json()) as { state: string }).state, 'NOT_CERTIFICATE_SIGNED');
+
+    // AC-30: the recorded report is a rendered PDF, and optional-unconfigured signing stays visual.
+    assert.equal(originalReport.subarray(0, 5).toString('ascii'), '%PDF-');
+    let completion = await getAuditCompletionWorkspace(reviewerId, engagementId);
+    assert.deepEqual([completion.reportSigning.mode, completion.reportSigning.required, completion.reportSigning.ready], ['VISUAL', false, true]);
+    assert.equal(completion.deliverables.find((d) => d.id === opinion.id)?.signatureKind, 'VISUAL');
+
+    // AC-30: required-missing and configured-unusable certificates fail closed; a usable certificate signs
+    // the report PDF, completion reports the certificate identity, and altered signed bytes fail validation.
+    const signingDir = mkdtempSync(join(tmpdir(), 'audit-report-signing-'));
+    const signingKeys = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const otherKeys = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const dn = (common: string) => der.seq(
+      der.set(der.seq(der.oid('2.5.4.6'), der.tlv(0x13, Buffer.from('QA')))),
+      der.set(der.seq(der.oid('2.5.4.10'), der.tlv(0x0c, Buffer.from('QA Audit Firm')))),
+      der.set(der.seq(der.oid('2.5.4.3'), der.tlv(0x0c, Buffer.from(common)))),
+    );
+    const algorithm = der.seq(der.oid('1.2.840.113549.1.1.11'), der.null());
+    const tbs = der.seq(der.tlv(0xa0, der.int(2)), der.tlv(0x02, Buffer.from([0x00, 0x9a, 0x17])), algorithm,
+      dn('Report Signing Partner'), der.seq(der.time(new Date('2026-01-01T00:00:00Z')), der.time(new Date('2027-12-31T23:59:59Z'))),
+      dn('Report Signing Partner'), signingKeys.publicKey.export({ type: 'spki', format: 'der' }));
+    const certificate = new X509Certificate(der.seq(tbs, algorithm, der.tlv(0x03, Buffer.concat([Buffer.from([0]), cryptoSign('sha256', tbs, signingKeys.privateKey)]))));
+    const certificatePath = join(signingDir, 'report-signing.crt'), privateKeyPath = join(signingDir, 'report-signing.key'), otherKeyPath = join(signingDir, 'other.key');
+    writeFileSync(certificatePath, certificate.toString());
+    writeFileSync(privateKeyPath, signingKeys.privateKey.export({ type: 'pkcs8', format: 'pem' }));
+    writeFileSync(otherKeyPath, otherKeys.privateKey.export({ type: 'pkcs8', format: 'pem' }));
+
+    process.env.REPORT_SIGNING_REQUIRED = 'true';
+    delete process.env.REPORT_SIGNING_CERTIFICATE_PATH;
+    delete process.env.REPORT_SIGNING_PRIVATE_KEY_PATH;
+    const certifiedOpinion = await recordAuditOpinion(partnerId, engagementId, {
+      opinionType: 'UNMODIFIED', basisOfOpinion: 'Certificate-signing acceptance report for the recorded audit opinion.',
+    });
+    const missingCertificate = await req(`/api/ui/deliverables/${certifiedOpinion.id}/sign`, partnerHeaders, {});
+    assert.equal(missingCertificate.status, 409, await missingCertificate.clone().text());
+    assert.match(await missingCertificate.text(), /REPORT_SIGNING_CERTIFICATE_INVALID: Certificate signing is required/);
+    assert.equal(await db.auditReportSignatureApproval.count({ where: { opinionRecordId: certifiedOpinion.id } }), 0);
+
+    process.env.REPORT_SIGNING_REQUIRED = 'false';
+    process.env.REPORT_SIGNING_CERTIFICATE_PATH = certificatePath;
+    process.env.REPORT_SIGNING_PRIVATE_KEY_PATH = otherKeyPath;
+    const unusableCertificate = await req(`/api/ui/deliverables/${certifiedOpinion.id}/sign`, partnerHeaders, {});
+    assert.equal(unusableCertificate.status, 409, await unusableCertificate.clone().text());
+    assert.match(await unusableCertificate.text(), /REPORT_SIGNING_CERTIFICATE_INVALID: The configured report-signing certificate could not be loaded/);
+    assert.equal(await db.auditReportSignatureApproval.count({ where: { opinionRecordId: certifiedOpinion.id } }), 0);
+
+    process.env.REPORT_SIGNING_PRIVATE_KEY_PATH = privateKeyPath;
+    const certifiedSign = await req(`/api/ui/deliverables/${certifiedOpinion.id}/sign`, partnerHeaders, {});
+    assert.equal(certifiedSign.status, 200, await certifiedSign.clone().text());
+    const certifiedCheck = await (await req(`/api/ui/deliverables/${certifiedOpinion.id}/signature`, reviewerHeaders)).json() as {
+      signatureKind: string; state: string; subject: string | null; thumbprintSha256: string | null; message: string;
+    };
+    assert.equal(certifiedCheck.signatureKind, 'CERTIFICATE');
+    assert.equal(certifiedCheck.state, 'VALID');
+    assert.match(certifiedCheck.subject ?? '', /CN=Report Signing Partner/);
+    assert.match(certifiedCheck.thumbprintSha256 ?? '', /^[a-f0-9]{64}$/);
+
+    const certifiedReport = await db.auditOpinionRecord.findUniqueOrThrow({ where: { id: certifiedOpinion.id }, select: { reportBytes: true, reportDigest: true } });
+    const certifiedApproval = await db.auditReportSignatureApproval.findFirstOrThrow({ where: { opinionRecordId: certifiedOpinion.id },
+      select: { id: true, signedReportBytes: true, signedReportSha256: true } });
+    assert.equal(Buffer.from(certifiedReport.reportBytes).subarray(0, 5).toString('ascii'), '%PDF-');
+    assert.equal(Buffer.from(certifiedApproval.signedReportBytes).subarray(0, 5).toString('ascii'), '%PDF-');
+    assert.notEqual(certifiedApproval.signedReportSha256, certifiedReport.reportDigest);
+    assert.equal(sha256(Buffer.from(certifiedApproval.signedReportBytes)), certifiedApproval.signedReportSha256);
+
+    completion = await getAuditCompletionWorkspace(reviewerId, engagementId);
+    assert.deepEqual([completion.reportSigning.mode, completion.reportSigning.required, completion.reportSigning.ready], ['CERTIFICATE', false, true]);
+    assert.match(completion.reportSigning.subject ?? '', /CN=Report Signing Partner/);
+    assert.ok(completion.reportSigning.notAfter);
+    const certifiedDeliverable = completion.deliverables.find((d) => d.id === certifiedOpinion.id);
+    assert.equal(certifiedDeliverable?.signatureKind, 'CERTIFICATE');
+    assert.match(certifiedDeliverable?.certificateSubject ?? '', /CN=Report Signing Partner/);
+
+    await db.$executeRawUnsafe('ALTER TABLE "AuditReportSignatureApproval" DISABLE TRIGGER USER');
+    try {
+      const tampered = Buffer.from(certifiedApproval.signedReportBytes);
+      const at = tampered.indexOf(Buffer.from('Certificate-signing acceptance report', 'latin1'));
+      assert.ok(at > 0, 'the report basis text must be inside the signed PDF');
+      tampered[at] = tampered[at]! ^ 0x01;
+      await db.auditReportSignatureApproval.update({ where: { id: certifiedApproval.id },
+        data: { signedReportBytes: tampered, signedReportSha256: sha256(tampered) } });
+    } finally {
+      await db.$executeRawUnsafe('ALTER TABLE "AuditReportSignatureApproval" ENABLE TRIGGER USER');
+    }
+    const alteredSigned = await (await req(`/api/ui/deliverables/${certifiedOpinion.id}/signature`, reviewerHeaders)).json() as { signatureKind: string; state: string; message: string };
+    assert.equal(alteredSigned.signatureKind, 'CERTIFICATE');
+    assert.equal(alteredSigned.state, 'ALTERED');
+    assert.match(alteredSigned.message, /failed validation/i);
+    await db.$executeRawUnsafe('ALTER TABLE "AuditReportSignatureApproval" DISABLE TRIGGER USER');
+    try {
+      await db.auditReportSignatureApproval.update({ where: { id: certifiedApproval.id },
+        data: { signedReportBytes: certifiedApproval.signedReportBytes, signedReportSha256: certifiedApproval.signedReportSha256 } });
+    } finally {
+      await db.$executeRawUnsafe('ALTER TABLE "AuditReportSignatureApproval" ENABLE TRIGGER USER');
+    }
+    const restoredCertified = await (await req(`/api/ui/deliverables/${certifiedOpinion.id}/signature`, reviewerHeaders)).json() as { state: string };
+    assert.equal(restoredCertified.state, 'VALID');
+    delete process.env.REPORT_SIGNING_CERTIFICATE_PATH;
+    delete process.env.REPORT_SIGNING_PRIVATE_KEY_PATH;
+    delete process.env.REPORT_SIGNING_REQUIRED;
 
     // Every adopted procedure is submitted by the reviewer and independently reviewed by the partner.
     await driveWorkprogram(await import('@auditsphere/server'), {

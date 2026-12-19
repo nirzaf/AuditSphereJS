@@ -71,6 +71,8 @@ export { UnitOfWork, runUnitOfWork, withUnitOfWork, lockForUpdate, isRetryableCo
 export type { TransactionClient, DatabaseClient, UnitOfWorkOptions, LockableTable } from './platform/unit-of-work.js';
 export { normalizedRequestHash, startOperation, completeOperation, recordUnknownOperation } from './platform/idempotency.js';
 export type { OperationScope, OperationKey, OperationStart } from './platform/idempotency.js';
+export { reconcileUnknownCommandOperation, reconcileUnknownBackgroundOperation } from './platform/operation-reconciliation.js';
+export type { ReconciledOperationOutcome, OperationReconciliationReceipt, ReconcileCommandOperationInput, ReconcileBackgroundOperationInput } from './platform/operation-reconciliation.js';
 export { calculateQuotation, validateQuotation, quotationInputHash, requiredApprovals, commercialRuleKinds, defaultDiscountThresholdPercent, defaultApprovalRole, quotationCurrencyScale, minimumComplexity, maximumComplexity, maximumPercent, maximumQuotationLines, maximumHoursPerLine } from './modules/commercial/quotation.js';
 export type { QuotationInexactInput, QuotationPricingInput, QuotationPricingResult, QuotationLineInput, QuotationLineResult, CommercialApprovalRule, RequiredApproval } from './modules/commercial/quotation.js';
 export type { MappedBenchmarkLine, MaterialityFigures, NormalizationAdjustment, RiskBand, MaterialityBenchmark } from './modules/governance/materiality.js';
@@ -102,7 +104,7 @@ export type { QueueName, ProviderName, DependencyState, QueueSnapshot, PoolSnaps
 export { metricsAuthorized, createMetricsServer, listenMetricsServer } from './platform/observability/metrics-http.js';
 export { safeLogFields, safeOperationalCode } from './platform/observability/logging.js';
 export { NotificationController } from './platform/notifications-controller.js';
-export { createRoutedNotification, snapshotAuthorizedRecipients, GraphMailProvider, configuredGraphMailProvider, dispatchPendingNotifications, listNotificationInbox, listOutboundMessages, markNotificationRead, retryFailedOutbound, reconcileUnknownOutbound } from './platform/notifications.js';
+export { createRoutedNotification, snapshotAuthorizedRecipients, snapshotRecipients, recipientSnapshotsCurrent, GraphMailProvider, configuredGraphMailProvider, dispatchPendingNotifications, listNotificationInbox, listOutboundMessages, markNotificationRead, retryFailedOutbound, reconcileUnknownOutbound } from './platform/notifications.js';
 export type { AuthorizedContact, ContactRole, NotificationEvent, RecipientSnapshot } from './platform/notifications.js';
 export { readConfiguration } from './platform/config.js';
 export { RealtimeModule } from './platform/realtime/module.js';

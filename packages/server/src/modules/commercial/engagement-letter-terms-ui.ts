@@ -143,12 +143,36 @@ async function currentAcceptance(client: Client, firmId: string, letter: Current
 }
 
 /** Verify the exact current terms without loading dispatch routing or other UI details outside the snapshot. */
-export async function hasCurrentLetterAcceptance(tx: Prisma.TransactionClient, firmId: string, proposalId: string,
+export async function hasCurrentLetterAcceptance(tx: Client, firmId: string, proposalId: string,
   documentId: string, decisionId: string) {
   const letter = await resolveCurrentLetter(tx, firmId, proposalId, documentId, null);
   if (typeof letter === 'string' || letter.riskDecisionId !== decisionId) return false;
   const dispatches = await dispatchesFor(tx, firmId, letter);
   return dispatches.length === 1 && !!await currentAcceptance(tx, firmId, letter, dispatches[0]);
+}
+
+/**
+ * Whether the engagement's newest letter for its exact commercial scope has current accepted terms.
+ * `absent` means no engagement letter exists for this scope (a legacy/synthetic engagement with no
+ * commercial basis); the lifecycle gate decides whether that can start fieldwork.
+ */
+export async function engagementLetterTermsState(client: Client, engagement: {
+  firmId: string; clientId: string; serviceRoute: string | null; periodStart: Date | null; periodEnd: Date | null;
+}): Promise<'accepted' | 'not-accepted' | 'absent'> {
+  if (!engagement.serviceRoute || !engagement.periodStart || !engagement.periodEnd) return 'absent';
+  const letter = await client.commercialDocument.findFirst({
+    where: {
+      firmId: engagement.firmId, kind: DOCUMENT_TYPE,
+      proposal: { practiceClientId: engagement.clientId, periodStart: engagement.periodStart, periodEnd: engagement.periodEnd,
+        opportunity: { serviceRoute: engagement.serviceRoute } },
+    },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: { id: true, proposalId: true, acceptanceDecisionId: true },
+  });
+  if (!letter) return 'absent';
+  if (!letter.proposalId || !letter.acceptanceDecisionId) return 'not-accepted';
+  return await hasCurrentLetterAcceptance(client, engagement.firmId, letter.proposalId, letter.id, letter.acceptanceDecisionId)
+    ? 'accepted' : 'not-accepted';
 }
 
 /** Runs a Partner command: authority, then the firm lock and the current letter, with authority rechecked inside. */
@@ -503,11 +527,13 @@ export async function letterTermsWorkspace(actor: StaffSessionActor, proposal: P
 export async function hasAcceptedTermsForFeeAgreement(client: Client, agreement: {
   firmId: string; proposalId: string; quotationVersionId: string; practiceClientId: string; engagementId: string | null; agreedFee: Prisma.Decimal; currency: string;
 }): Promise<boolean> {
+  // An amendment adds a new linked version; only the newest letter in the chain can record the current terms.
   const documents = await client.commercialDocument.findMany({
-    where: { firmId: agreement.firmId, proposalId: agreement.proposalId, quotationVersionId: agreement.quotationVersionId, kind: DOCUMENT_TYPE }, take: 2,
+    where: { firmId: agreement.firmId, proposalId: agreement.proposalId, quotationVersionId: agreement.quotationVersionId, kind: DOCUMENT_TYPE },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1,
   });
-  if (documents.length !== 1 || documents[0].acceptanceDecisionId === null) return false;
   const document = documents[0];
+  if (!document || document.acceptanceDecisionId === null) return false;
   if (document.bytes.length === 0 || document.sha256Hex !== sha256(document.bytes)) return false;
   const proposal = await client.opportunityProposal.findFirst({ where: { firmId: agreement.firmId, id: agreement.proposalId, practiceClientId: agreement.practiceClientId } });
   if (!proposal) return false;

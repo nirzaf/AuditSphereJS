@@ -826,3 +826,9 @@ Microsoft directory search and binding, tenant user creation, guest invitation, 
 ## 2026-12-19 · AC-54 forged role/gate and worker approval proof
 
 - The existing [AC-54] commercial onboarding suite now drives one protected LOCK_ARCHIVE operation through the early-lock UI controller (real staff session + XSRF), the lifecycle API and the real scheduled-deadline worker chain. Forged role/capability/gate/actor keys, missing authority, wrong staff role, missing Partner assignment and stale digests are all refused; the worker uses the recorded release transition and actor and cannot invent approval. 71 assertions; 14 domain-boundary tests stay green. See [the claim](handoff/2026-12-19-ac54-forged-access-worker-proof.md). AC-54 is recorded Implemented and verified, with controller-level interface and seeded-release-transition limits noted.
+
+## 2026-12-19 · AC-03, AC-30, AC-45 evidence; AC-16 read and AC-44 recipient recheck
+
+- AC-03: linked immutable engagement-letter amendment, renewed acceptance and START_FIELDWORK terms gate are implemented and tested; AC-03 is recorded Implemented and verified.
+- AC-30: report opinions are now PDF bytes; signing resolves configured certificate/video mode, fails closed for unusable required certificates, signs and verifies the PDF, and completion/verification reflect the certificate state; recorded Implemented and verified (D06/PAdES/LTV limits noted).
+- AC-45: authorized reconciliation of UNKNOWN command/background operations with evidence and audit is implemented and tested; recorded Implemented and verified. AC-44 recipient snapshot recheck is added; AC-44 stays Partial for stale publication leases/M365. AC-16 now exposes retained opening bridges in the workspace read but stays Partial for package/comparative proof and a UI revalidation mismatch.

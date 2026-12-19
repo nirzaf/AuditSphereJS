@@ -19,7 +19,7 @@ import { lifecycleCommandSchema, lifecycleCommands, lifecycleTerminalOutcomes } 
 import { hasCapability, requireCapability, requireStaffRole, type StaffRole } from '../../platform/authorization.js';
 import { withUnitOfWork, type UnitOfWork } from '../../platform/unit-of-work.js';
 import { advanceInvoiceEvidence, finalInvoiceEvidence } from '../practice/public.js';
-import { acceptedInvoiceContract, hasClientAcceptanceEvidence } from '../commercial/public.js';
+import { acceptedInvoiceContract, engagementLetterTermsState, hasClientAcceptanceEvidence } from '../commercial/public.js';
 import {
   auditFinalReleaseEvidence,
   auditManagerReviewEvidence,
@@ -180,7 +180,7 @@ async function terminalOutcome(client: LifecycleClient, engagementId: string) {
 }
 
 /** All transition predicates run against the locked transaction for commands and the same data for gate previews. */
-async function evaluateEvidence(client: LifecycleClient, engagement: { id: string; firmId: string; clientId: string; serviceRoute: string | null }, command: LifecycleCommand, actorId?: string, locked = false): Promise<LifecycleEvidence> {
+async function evaluateEvidence(client: LifecycleClient, engagement: { id: string; firmId: string; clientId: string; serviceRoute: string | null; periodStart?: Date | null; periodEnd?: Date | null }, command: LifecycleCommand, actorId?: string, locked = false): Promise<LifecycleEvidence> {
   const values: Record<string, unknown> = {};
   const unmet: LifecycleGateReason[] = [];
   const fail = (code: LifecycleGateCode, message: string) => unmet.push({ code, message });
@@ -330,6 +330,20 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
       const planning = evaluateWorkprogramGate(readiness, 'PLANNING_APPROVAL');
       if (!planning.ready) fail('WORKPROGRAM_PLANNING_INCOMPLETE', describeGate('PLANNING_APPROVAL', planning));
       else values.planningProceduresReviewed = planning.satisfiedCount;
+      // AC-03: protected commencement needs the engagement's current engagement letter terms accepted.
+      // A legacy engagement with no commercial basis at all is left to its legacy planning preconditions.
+      const terms = await engagementLetterTermsState(client, {
+        firmId: engagement.firmId, clientId: engagement.clientId, serviceRoute: engagement.serviceRoute,
+        periodStart: engagement.periodStart ?? null, periodEnd: engagement.periodEnd ?? null,
+      });
+      if (terms === 'not-accepted') fail('CLIENT_ACCEPTANCE_STALE',
+        'The current engagement letter terms are not accepted; record the client\'s agreement to the exact current Partner-authorized letter before fieldwork can start');
+      else if (terms === 'absent') {
+        const commercial = await client.engagementActivation.count({ where: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id } }) > 0
+          || await client.engagementFeeAgreement.count({ where: { firmId: engagement.firmId, engagementId: engagement.id } }) > 0;
+        if (commercial) fail('CLIENT_ACCEPTANCE_STALE',
+          'The engagement has a commercial basis but no current accepted engagement letter terms; record the current terms before fieldwork can start');
+      }
     } else {
       if (finalized) {
         const plan = await planningBasis(client, engagement.id);
@@ -509,7 +523,7 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
 }
 
 export async function lifecycleGates(engagementId: string, actorId?: string) {
-  const engagement = await db.engagement.findUnique({ where: { id: engagementId }, select: { id: true, firmId: true, clientId: true, serviceRoute: true, state: true, version: true } });
+  const engagement = await db.engagement.findUnique({ where: { id: engagementId }, select: { id: true, firmId: true, clientId: true, serviceRoute: true, state: true, version: true, periodStart: true, periodEnd: true } });
   if (!engagement) throw new NotFoundException('Engagement not found');
   const outcome = await terminalOutcome(db, engagementId);
   const commands = await Promise.all(permittedCommands(engagement.state, outcome).map(async (command) => {

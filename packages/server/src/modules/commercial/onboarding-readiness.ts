@@ -126,7 +126,7 @@ async function letterCard(tx: Tx, e: Engagement, proposal: OpportunityProposal |
   currentDecision: Decision, blockers: Blocker[]) {
   const { firmId } = e;
   const letter = proposal && await tx.commercialDocument.findFirst({
-    where: { firmId, proposalId: proposal.id, kind: 'ENGAGEMENT_LETTER' }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+    where: { firmId, proposalId: proposal.id, kind: 'ENGAGEMENT_LETTER' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     select: { id: true, acceptanceDecisionId: true, quotationVersionId: true },
   });
   const card = (status: 'ISSUED' | 'TERMS_UNACCEPTED' | 'STALE' | 'NOT_ELIGIBLE' | 'ELIGIBLE', label: string) =>

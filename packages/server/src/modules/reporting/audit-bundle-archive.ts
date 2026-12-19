@@ -24,7 +24,7 @@ const jsonBytes = (value: unknown): Buffer => Buffer.from(JSON.stringify(value, 
 
 /**
  * Deterministically assembles the canonical five-part final audit deliverable bundle ZIP:
- *  1. Signed Auditor's Report & financial statement reference (`01-auditors-report-and-statements.bin`)
+ *  1. Signed Auditor's Report PDF (`01-auditors-report-and-statements.pdf`)
  *  2. Management Letter & correspondence disclosure summary (`02-management-letter.json`)
  *  3. Verified Letter of Representation summary (`03-representation-letter.json`)
  *  4. Management correspondence audit trail (`04-correspondence-audit-trail.json`)
@@ -42,7 +42,7 @@ export function buildAuditBundleZip(source: AuditBundleSource): {
 
   const bytes = buildDeterministicZip([
     {
-      name: '01-auditors-report-and-statements.bin',
+      name: '01-auditors-report-and-statements.pdf',
       bytes: source.signedReportBytes,
     },
     {

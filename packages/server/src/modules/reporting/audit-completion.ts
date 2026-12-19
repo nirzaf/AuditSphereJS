@@ -15,6 +15,7 @@ import {
 import { partnerAssignmentAt, planningBasis } from '../governance/public.js';
 import { buildAuditBundleZip } from './audit-bundle-archive.js';
 import { currentEqrApplicability, eqrIndependenceConflicts, recordEqrApplicability } from './eqr-applicability.js';
+import { reportSigningSourceFromEnv, reportSigningStatus, verifyReportSignature } from '../../platform/report-signing.js';
 
 type CompletionClient = typeof db | Prisma.TransactionClient;
 
@@ -1335,6 +1336,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
     }[] = [];
     if (opinion) {
       const signedThisOpinion = Boolean(signatureApproval && signatureApproval.opinionRecordId === opinion.id);
+      const signatureCheck = signedThisOpinion && signatureApproval ? verifyReportSignature(signatureApproval.signedReportBytes) : null;
       deliverables.push({
         id: opinion.id,
         kind: 'AUDIT_REPORT',
@@ -1344,8 +1346,8 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
         current: true,
         contentSha256: signedThisOpinion && signatureApproval ? signatureApproval.signedReportSha256 : opinion.reportDigest,
         createdAt: opinion.recordedAt.toISOString(),
-        signatureKind: signedThisOpinion ? 'VISUAL' : 'NONE',
-        certificateSubject: null,
+        signatureKind: signedThisOpinion ? (signatureCheck && signatureCheck.state !== 'NOT_CERTIFICATE_SIGNED' ? 'CERTIFICATE' : 'VISUAL') : 'NONE',
+        certificateSubject: signatureCheck?.state === 'VALID' ? signatureCheck.subject : null,
       });
     }
     for (const [index, ml] of fw.managementLetterDeliverables.entries()) {
@@ -1525,16 +1527,17 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
         canApprove: canApproveWorkprogram,
       },
       reportSigning: routeSupported
-        ? {
-            mode: 'VISUAL' as const,
-            required: true,
-            ready: Boolean(specimens && seal),
-            subject: null,
-            notAfter: null,
-            message: specimens && seal
-              ? 'D08 Partner signature specimen and approved firm seal registered (visual signature mode; no external PAdES certificate configured).'
-              : 'Register both a Partner signature specimen PNG and an official firm seal PNG before signing.',
-          }
+        ? (() => {
+            const status = reportSigningStatus(reportSigningSourceFromEnv(), new Date());
+            const specimensReady = Boolean(specimens && seal);
+            return {
+              ...status,
+              ready: status.ready && specimensReady,
+              message: status.ready && !specimensReady
+                ? 'Register both a Partner signature specimen PNG and an official firm seal PNG before signing.'
+                : status.message,
+            };
+          })()
         : {
             mode: 'VISUAL' as const,
             required: false,

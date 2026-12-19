@@ -19,6 +19,10 @@ const inboxKind: Record<NotificationEvent, string> = {
   INVOICE: 'INVOICE', PAYMENT_RECEIPT: 'PAYMENT_RECEIPT', FEE_NOTE: 'FEE_NOTE', PBC_REQUEST: 'PBC_REQUEST', CONFIRMATION: 'CONFIRMATION',
 };
 
+/** The correspondence-routing purpose and stored contact role that authorize each dispatch role. */
+const routedPurpose: Record<ContactRole, string> = { MD_GM: 'COMMERCIAL', CFO_FD: 'FINANCE', AUDIT_LIAISON: 'AUDIT_FIELDWORK' };
+const routedContactRole: Record<ContactRole, string> = { MD_GM: 'MANAGING_DIRECTOR', CFO_FD: 'CFO_FD', AUDIT_LIAISON: 'AUDIT_LIAISON' };
+
 /** Select recipients only from server-resolved, active, verified contact-role records. */
 export function snapshotAuthorizedRecipients(eventType: NotificationEvent, contacts: readonly AuthorizedContact[]): RecipientSnapshot[] {
   const role = routedRole[eventType];
@@ -31,6 +35,60 @@ export function snapshotAuthorizedRecipients(eventType: NotificationEvent, conta
   }
   if (!unique.size) throw new ConflictException(`No verified, authorized ${role} contact is configured for this event`);
   return [...unique.values()].sort((a, b) => a.email.localeCompare(b.email));
+}
+
+/** Read and validate the frozen recipient snapshot before it is used for a provider call. */
+export function snapshotRecipients(value: Prisma.JsonValue): RecipientSnapshot[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 100) return null;
+  const recipients: RecipientSnapshot[] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
+    const row = entry as Record<string, unknown>;
+    const { contactId, role, email } = row;
+    if (typeof contactId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(contactId)) return null;
+    if (role !== 'MD_GM' && role !== 'CFO_FD' && role !== 'AUDIT_LIAISON') return null;
+    if (typeof email !== 'string' || email.length === 0 || email.length > 320 || email !== email.trim().toLowerCase()) return null;
+    recipients.push({ contactId: contactId.toLowerCase(), role, email });
+  }
+  return recipients;
+}
+
+/**
+ * Source mail handlers recheck the recipient immediately before delivery. The frozen snapshot is only a
+ * prior choice: every snapshotted contact must still be an active contact in the same firm and client,
+ * still carry the mapped dispatch role, still match the frozen email and still hold an active routing
+ * for the mapped purpose on the day of the attempt. Contact and routing rows are locked FOR SHARE so a
+ * revocation racing this check either commits first (and is seen) or waits for the dispatch decision.
+ */
+export async function recipientSnapshotsCurrent(engagementId: string, recipients: readonly RecipientSnapshot[], now: Date): Promise<boolean> {
+  if (!recipients.length) return false;
+  const engagement = await db.engagement.findUnique({ where: { id: engagementId }, select: { firmId: true, clientId: true } });
+  if (!engagement) return false;
+  const { firmId, clientId } = engagement;
+  const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const ordered = [...recipients].sort((a, b) => a.contactId.localeCompare(b.contactId));
+  return db.$transaction(async tx => {
+    for (const recipient of ordered) {
+      await tx.$queryRaw`SELECT c.id FROM "ClientContact" c WHERE c.id = ${recipient.contactId}::uuid AND c."firmId" = ${firmId}::uuid AND c."clientId" = ${clientId}::uuid FOR SHARE`;
+      await tx.$queryRaw`SELECT r.id FROM "ClientContactRouting" r WHERE r."firmId" = ${firmId}::uuid AND r."clientId" = ${clientId}::uuid AND r."clientContactId" = ${recipient.contactId}::uuid AND r.purpose = ${routedPurpose[recipient.role]} FOR SHARE`;
+    }
+    const contacts = await tx.clientContact.findMany({
+      where: { firmId, clientId, id: { in: ordered.map(recipient => recipient.contactId) } },
+      select: { id: true, email: true, role: true, isActive: true, validFrom: true, validTo: true },
+    });
+    const routes = await tx.clientContactRouting.findMany({
+      where: { firmId, clientId, clientContactId: { in: ordered.map(recipient => recipient.contactId) }, revokedAt: null,
+        AND: [{ OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: day } }] }, { OR: [{ effectiveTo: null }, { effectiveTo: { gte: day } }] }] },
+      select: { clientContactId: true, purpose: true },
+    });
+    return ordered.every(recipient => {
+      const contact = contacts.find(candidate => candidate.id === recipient.contactId);
+      return !!contact && contact.isActive && contact.role === routedContactRole[recipient.role] &&
+        contact.email.trim().toLowerCase() === recipient.email &&
+        (!contact.validFrom || contact.validFrom <= now) && (!contact.validTo || contact.validTo >= now) &&
+        routes.some(route => route.clientContactId === recipient.contactId && route.purpose === routedPurpose[recipient.role]);
+    });
+  });
 }
 
 export type CreateRoutedNotification = {
@@ -192,7 +250,9 @@ export async function dispatchPendingNotifications(provider: GraphMailProvider |
       const engagement = await db.engagement.findUnique({ where: { id: message.engagementId }, select: { firmId: true, clientId: true } });
       if (!engagement || !(await hasCapability(db, message.createdBy, 'EXTERNAL_COMMUNICATION_SEND', { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: message.engagementId })))
         throw Object.assign(new Error('The requester no longer holds external communication authority'), { code: 'MAIL_REQUESTER_AUTHORITY_CHANGED', definite: true });
-      const recipients = message.recipientSnapshot as unknown as RecipientSnapshot[];
+      const recipients = snapshotRecipients(message.recipientSnapshot);
+      if (!recipients || !(await recipientSnapshotsCurrent(message.engagementId, recipients, new Date())))
+        throw Object.assign(new Error('A snapshot recipient no longer holds the routed contact authority'), { code: 'MAIL_RECIPIENT_AUTHORITY_CHANGED', definite: true });
       const result = await provider.send({ recipients, subject: message.subject, textBody: message.textBody });
       outcome = 'SENT'; status = result.status; receipt = result.receipt;
     } catch (error) {

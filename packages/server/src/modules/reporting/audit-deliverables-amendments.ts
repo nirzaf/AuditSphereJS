@@ -9,6 +9,7 @@ import { fieldworkCompletionSnapshot } from '../fieldwork/public.js';
 import { partnerAssignmentAt } from '../governance/public.js';
 import { buildAuditBundleZip } from './audit-bundle-archive.js';
 import { approveReportSignature, issueAuditRelease } from './audit-release.js';
+import { verifyReportSignature } from '../../platform/report-signing.js';
 
 const sha256Hex = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
 const uuid = z.uuid().toLowerCase().refine((v) => v !== '00000000-0000-0000-0000-000000000000');
@@ -105,14 +106,28 @@ export async function verifyAuditDeliverableSignature(actorId: string, deliverab
     const specimenValid =
       approval.signatureSpecimen.sha256 === approval.signatureSpecimenSha256 &&
       approval.firmSealSpecimen.sha256 === approval.firmSealSha256;
+    const verification = verifyReportSignature(approval.signedReportBytes);
+    const signatureKind = verification.state === 'NOT_CERTIFICATE_SIGNED' ? 'VISUAL' as const : 'CERTIFICATE' as const;
 
-    if (!reportValid || !signedValid || !specimenValid) {
+    if (!reportValid || !signedValid || !specimenValid || verification.state === 'ALTERED' || verification.state === 'UNREADABLE') {
       return {
-        signatureKind: 'VISUAL' as const,
+        signatureKind,
         state: 'ALTERED' as const,
-        subject: null,
+        subject: verification.state === 'VALID' ? verification.subject : null,
         thumbprintSha256: approval.signedReportSha256,
-        message: 'Stored deliverable bytes or specimen hashes no longer match the recorded signature approval.',
+        message: reportValid && signedValid && specimenValid
+          ? 'The signed report signature failed validation: the document is not unchanged since it was certificate-signed.'
+          : 'Stored deliverable bytes or specimen hashes no longer match the recorded signature approval.',
+      };
+    }
+
+    if (verification.state === 'VALID') {
+      return {
+        signatureKind: 'CERTIFICATE' as const,
+        state: 'VALID' as const,
+        subject: verification.subject,
+        thumbprintSha256: verification.thumbprintSha256,
+        message: verification.message,
       };
     }
 

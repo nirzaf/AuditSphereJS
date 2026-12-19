@@ -60,6 +60,17 @@ test('[AC-44] [AC-45] role-routed notifications use durable snapshots, explicit 
         { id: randomUUID(), role: 'AUDIT_LIAISON' as const, email: 'inactive@example.test', active: false, emailVerified: true, externalCommunicationAllowed: true },
         { id: randomUUID(), role: 'AUDIT_LIAISON' as const, email: 'unverified@example.test', active: true, emailVerified: false, externalCommunicationAllowed: true },
       ];
+      // The dispatcher rechecks each frozen snapshot against current contact and routing rows at send time.
+      await db.clientContact.createMany({ data: [
+        { id: contacts[0]!.id, firmId, clientId, name: 'Managing director', email: contacts[0]!.email, role: 'MANAGING_DIRECTOR', isPrimary: true, createdBy: approverId },
+        { id: contacts[1]!.id, firmId, clientId, name: 'Audit liaison', email: contacts[1]!.email.trim().toLowerCase(), role: 'AUDIT_LIAISON', isPrimary: true, createdBy: approverId },
+        { id: contacts[2]!.id, firmId, clientId, name: 'Finance director', email: contacts[2]!.email, role: 'CFO_FD', isPrimary: true, createdBy: approverId },
+      ] });
+      await db.clientContactRouting.createMany({ data: [
+        { firmId, clientId, clientContactId: contacts[0]!.id, purpose: 'COMMERCIAL', isPrimaryForPurpose: true, createdBy: approverId },
+        { firmId, clientId, clientContactId: contacts[1]!.id, purpose: 'AUDIT_FIELDWORK', isPrimaryForPurpose: true, createdBy: approverId },
+        { firmId, clientId, clientContactId: contacts[2]!.id, purpose: 'FINANCE', isPrimaryForPurpose: true, createdBy: approverId },
+      ] });
       const create = (actorId: string, eventKey: string, eventType: 'PBC_REQUEST' | 'PAYMENT_RECEIPT' | 'DELIVERABLES') => db.$transaction(tx => notificationModule.createRoutedNotification(tx, {
         scope, actorId, eventKey, eventType, contacts, inAppUserIds: [billingId, reviewerId],
         title: `Synthetic ${eventType}`, body: 'Synthetic event body', subject: `Synthetic ${eventType}`, textBody: 'Synthetic mail body',
@@ -162,6 +173,26 @@ test('[AC-44] [AC-45] role-routed notifications use durable snapshots, explicit 
       assert.equal((await lateDispatch).accepted, 0, 'late provider response cannot overwrite a reconciled/expired claim');
       assert.equal((await db.outboundMessage.findFirstOrThrow({ where: { eventKey: 'stale:event:001' } })).status, 'UNKNOWN');
       assert.equal((await notificationModule.listOutboundMessages(reviewerId, engagementId)).length, 5);
+
+      // AC-44: revoking the routed contact after queueing fails the send definitively, before the provider call.
+      await create(approverId, 'recipient:event:001', 'DELIVERABLES');
+      await db.clientContact.update({ where: { id: contacts[0]!.id }, data: { isActive: false } });
+      const sentBeforeRecipientRevocation = sentCount;
+      assert.deepEqual(await notificationModule.dispatchPendingNotifications(acceptedProvider), { claimed: 1, accepted: 0, failed: 1, unknown: 0, disabled: false });
+      assert.equal(sentCount, sentBeforeRecipientRevocation, 'a revoked routed contact is never sent to from the frozen snapshot');
+      const revokedRecipient = await db.outboundMessage.findFirstOrThrow({ where: { eventKey: 'recipient:event:001' } });
+      assert.deepEqual([revokedRecipient.status, revokedRecipient.failureCode], ['FAILED', 'MAIL_RECIPIENT_AUTHORITY_CHANGED']);
+      assert.equal((await db.deliveryAttempt.findFirstOrThrow({ where: { outboundMessageId: revokedRecipient.id } })).state, 'FAILED');
+      assert.equal((await notificationModule.dispatchPendingNotifications(acceptedProvider)).claimed, 0, 'the failed message is not retried automatically');
+
+      // Revoking the routed purpose after queueing also refuses the send, not only deactivating the contact.
+      await create(approverId, 'recipient:event:002', 'PAYMENT_RECEIPT');
+      await db.clientContactRouting.updateMany({ where: { clientContactId: contacts[2]!.id, purpose: 'FINANCE' }, data: { revokedAt: new Date(), revokedBy: approverId, revocationReason: 'Finance director changed' } });
+      const sentBeforeRoutingRevocation = sentCount;
+      assert.deepEqual(await notificationModule.dispatchPendingNotifications(acceptedProvider), { claimed: 1, accepted: 0, failed: 1, unknown: 0, disabled: false });
+      assert.equal(sentCount, sentBeforeRoutingRevocation, 'a revoked routing blocks the frozen snapshot');
+      const revokedRouting = await db.outboundMessage.findFirstOrThrow({ where: { eventKey: 'recipient:event:002' } });
+      assert.deepEqual([revokedRouting.status, revokedRouting.failureCode], ['FAILED', 'MAIL_RECIPIENT_AUTHORITY_CHANGED']);
       await assert.rejects(notificationModule.reconcileUnknownOutbound(preparerId, engagementId, unknown.id, reconciled.version, 'NOT_SENT', 'ticket:synthetic-mail-trace-002', 'Not authorized for reconciliation'), /not granted/);
     } finally { await db.$disconnect(); }
   } finally { await container.stop(); }
