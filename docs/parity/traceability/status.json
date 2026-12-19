@@ -151,8 +151,8 @@
       ]
     },
     "AC-07": {
-      "status": "Implemented and verified",
-      "note": "apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): new-client acceptance questionnaire mandatory evidence enforcement (UBO, AML, independence), annual continuance workflow, and planning gate enforcement.",
+      "status": "Partial",
+      "note": "apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): with a prior-year engagement archived, advancing the client's input generation directly in the database (standing in for a changed ownership or independence fact) leaves the current engagement's Partner risk status no longer CURRENT, and the renewals page answers. Not verified: the change is not made through a client profile or ownership command; the renewals page content is not checked; and the need for new client consent, a new continuance decision and a current plan, and that prior-year sign-offs stay historical, are not asserted.",
       "evidence": [
         "apps/api/tests/acceptance-commercial-planning-ui.integration.ts"
       ]
