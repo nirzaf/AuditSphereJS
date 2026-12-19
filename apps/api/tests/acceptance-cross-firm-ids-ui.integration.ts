@@ -30,7 +30,7 @@ test('[AC-43] swapped firm, client and engagement identifiers are refused withou
     Object.assign(process.env, env);
     const server = await import('@auditsphere/server');
     const { db, fixtureUser, WorkspaceUiController, PortfolioUiController, ManualConfirmationsUiController, StaffSessionController, StaffSignInController, StaffSessionGuard,
-      applyLifecycleCommand } = server;
+      applyLifecycleCommand, CommercialDocumentDownloadController, createStaffSession, staffXsrfToken, STAFF_SESSION_COOKIE, STAFF_XSRF_COOKIE, opportunityBasisSha256 } = server;
     disconnect = () => db.$disconnect();
 
     // Firm Alpha is the caller's firm. Firm Bravo holds the same kinds of records under a marker that must never appear.
@@ -62,10 +62,10 @@ test('[AC-43] swapped firm, client and engagement identifiers are refused withou
       grantedBy: fixtureUser, reason: 'AC-43 attempted elevation' } as never });
 
     class AcceptanceModule {}
-    Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, PortfolioUiController, ManualConfirmationsUiController], providers: [StaffSessionGuard] })(AcceptanceModule);
+    Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, PortfolioUiController, ManualConfirmationsUiController, CommercialDocumentDownloadController], providers: [StaffSessionGuard] })(AcceptanceModule);
     app = await NestFactory.create<NestFastifyApplication>(AcceptanceModule, createFastifyAdapter(), { logger: false });
     await configureHttpSecurity(app, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
-    app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'auth/{*splat}'] });
+    app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'api/commercial/{*splat}', 'auth/{*splat}'] });
     await app.listen(0, '127.0.0.1');
     const address = app.getHttpServer().address();
     assert.ok(address && typeof address === 'object');
@@ -149,6 +149,54 @@ test('[AC-43] swapped firm, client and engagement identifiers are refused withou
     await refusedQuietly('confirmations/batch', await post(`engagements/${b.engagement}/confirmations/batch`, batch));
     await refusedQuietly('confirmations', await get(`engagements/${b.engagement}/confirmations`));
     assert.equal(await db.nativeManualConfirmationCase.count(), 0);
+
+    // Download paths: Bravo renders a real quotation through its own session; Alpha asking for that document's
+    // download by identifier is refused and receives none of its bytes, while Bravo downloads it.
+    const bravoReviewer = randomUUID();
+    await db.user.create({ data: { id: bravoReviewer, email: 'ben@bravo.test', displayName: `${SECRET} Reviewer`, role: 'APPROVER' } });
+    await db.roleGrant.create({ data: { userId: bravoReviewer, capability: 'COMMERCIAL_MANAGE', firmId: bravo, grantedBy: bravoPartner, reason: 'AC-43 firm-wide' } as never });
+    const bravoSession = await createStaffSession(bravoPartner);
+    const bravoCall = async (method: 'GET' | 'POST', path: string, body?: unknown) => {
+      const token = staffXsrfToken(bravoSession.sessionToken);
+      return fetch(`${origin}${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: {
+        cookie: `${STAFF_SESSION_COOKIE}=${bravoSession.sessionToken}; ${STAFF_XSRF_COOKIE}=${token}`, origin, 'x-xsrf-token': token,
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }) } });
+    };
+    const bravoOk = async (response: Response) => { const text = await response.text(); assert.ok(response.status < 300, text); return text ? JSON.parse(text) : null; };
+    const rateCard = randomUUID();
+    await db.rateCardVersion.create({ data: { id: rateCard, firmId: bravo, version: 1n, role: 'Audit Manager', activity: 'General', currency: 'QAR', ratePerHour: '700',
+      status: 'APPROVED', createdByUserId: bravoReviewer, createdAt: new Date(), approvedByUserId: bravoPartner, approvedAt: new Date() } as never });
+    await db.firmCommercialProfile.create({ data: { id: randomUUID(), firmId: bravo, version: 1n, legalName: `${SECRET} & Partners`, address: 'Lusail', contactEmail: 'office@bravo.test',
+      contactPhone: '+974 4000 1111', accentColorHex: '#0F4C81', closingText: 'Regards.', firmHistoryAndRegistrations: 'Founded 2010.', industryCredentials: 'Audit',
+      auditMethodology: 'ISA', createdByUserId: bravoPartner, createdAt: new Date() } });
+    const offerLead = randomUUID(), offerClient = randomUUID(), offerOpportunity = randomUUID();
+    await db.lead.create({ data: { id: offerLead, firmId: bravo, source: 'EMAIL', legalName: `${SECRET} Offer WLL`, contactName: 'Offer Contact', contactEmail: 'offer@bravo.test', status: 'QUALIFIED', createdBy: bravoPartner } });
+    await db.client.create({ data: { id: offerClient, firmId: bravo, name: `${SECRET} Offer WLL`, legalName: `${SECRET} Offer WLL`, commercialStatus: 'PROSPECT' } as never });
+    await db.opportunity.create({ data: { id: offerOpportunity, firmId: bravo, leadId: offerLead, acceptanceClientId: offerClient, discoveryIdentitySha256: 'a'.repeat(64),
+      serviceRoute: 'FinancialStatementAudit', entityScope: 'Audit of the offer client.', periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31'),
+      entityScopeConfirmedByUserId: bravoPartner, entityScopeConfirmedAt: new Date(), ownerUserId: bravoPartner, stage: 'DISCOVERY' } as never });
+    const offerClientRow = await db.client.findUniqueOrThrow({ where: { id: offerClient } });
+    await db.clientAcceptanceDecision.create({ data: { id: randomUUID(), firmId: bravo, clientId: offerClient, opportunityId: offerOpportunity, path: 'NEW_CLIENT',
+      generation: offerClientRow.inputGeneration, serviceRoute: 'FinancialStatementAudit', decision: 'Accepted', decidedByUserId: bravoReviewer, decidedAt: new Date(),
+      opportunityBasisSha256: opportunityBasisSha256(await db.opportunity.findUniqueOrThrow({ where: { id: offerOpportunity } }), offerClientRow) } as never });
+    const { id: offerProposal } = await bravoOk(await bravoCall('POST', `/api/ui/opportunities/${offerOpportunity}/proposals`, {
+      expectedRevision: '0', serviceProfile: 'IFRS audit', scope: 'Audit of the offer client.', exclusions: 'Tax filings', deliverables: 'Audit report', dependencies: '',
+      fee: '15000', currency: 'QAR', periodStart: '2026-01-01', periodEnd: '2026-12-31', timeline: 'February' }));
+    const { id: offerQuotation } = await bravoOk(await bravoCall('POST', `/api/ui/proposals/${offerProposal}/quotation`, {
+      proposalRevision: '1', revision: '0', complexity: '1.0', risk: '0', discount: '0', nonStandardTerms: false, note: null,
+      lines: [{ role: 'Audit Manager', activity: 'General', hours: '10', rateCardId: rateCard }] }));
+    await bravoOk(await bravoCall('POST', `/api/ui/quotations/${offerQuotation}/submit`));
+    const { id: bravoDocument } = await bravoOk(await bravoCall('POST', `/api/ui/proposals/${offerProposal}/documents/quotation`, {
+      quotationId: offerQuotation, profileVersion: '1', reviewed: true, teamCvs: null, timeline: null }));
+    const bravoBytes = (await db.commercialDocument.findUniqueOrThrow({ where: { id: bravoDocument } })).bytes;
+    const ownDownload = await bravoCall('GET', `/api/commercial/documents/${bravoDocument}/download`);
+    assert.equal(ownDownload.status, 200);
+    assert.ok(Buffer.from(await ownDownload.arrayBuffer()).equals(Buffer.from(bravoBytes)));
+    const swapped = await fetch(`${origin}/api/commercial/documents/${bravoDocument}/download`, { headers: { cookie } });
+    const swappedBytes = Buffer.from(await swapped.arrayBuffer());
+    assert.ok([403, 404].includes(swapped.status), `cross-firm download answered ${swapped.status}`);
+    assert.equal(swapped.headers.get('content-disposition'), null);
+    assert.ok(!swappedBytes.includes(Buffer.from(bravoBytes).subarray(0, 64)) && !swappedBytes.toString('utf8').includes(SECRET), 'cross-firm download leaked the document');
 
     // The other firm's records are unchanged by any of this.
     assert.deepEqual(await db.engagement.findUniqueOrThrow({ where: { id: b.engagement }, select: { state: true, version: true } }),
