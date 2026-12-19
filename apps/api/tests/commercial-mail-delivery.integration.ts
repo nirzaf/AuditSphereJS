@@ -12,7 +12,7 @@ import { PostgreSqlContainer } from '@testcontainers/postgresql';
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
 
-test('[AC-32] [AC-45] [AC-50] queued commercial emails are sent once, only to a recipient whose authority still holds, with the exact retained artifact', { timeout: process.platform === 'win32' ? 360_000 : 180_000 }, async () => {
+test('[AC-32] [AC-44] [AC-45] [AC-50] queued commercial emails are sent once, only to a recipient whose authority still holds, with the exact retained artifact', { timeout: process.platform === 'win32' ? 360_000 : 180_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_commercial_mail').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
