@@ -197,8 +197,8 @@
       ]
     },
     "AC-13": {
-      "status": "Partial",
-      "note": "On PostgreSQL the database refuses to create or seal a period source in another currency than its reporting period, in a closed period, with a row in another currency, unbalanced, spanning two legal entities, with a missing or extra row, empty, with a duplicate entity and account, or left unsealed, and leaves no partial rows or queued validation behind; accepted sources keep every row's original file line and the file hash. The tagged HTTP suite now previews wrong-client, closed-period, wrong-currency, multi-entity and unbalanced uploads over an isolated listener: each returns canImport:false with the actionable message and leaves no dataset, decision or operation; accepted sources expose the exact file hash and original source lines. Still open: the older single-file trial balance upload (FieldworkController /api/engagements/:id/imports) is not exercised for a wrong currency and remains a design decision.",
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/period-intake-ui.integration.ts, tests/period-validation.integration.ts, and packages/server/tests/period-intake.test.ts (PostgreSQL + Fastify HTTP): refuses wrong-client, closed-period, wrong-currency, multi-entity, unbalanced, duplicate-account, incomplete, and unsealed period sources with actionable errors and zero persisted datasets/decisions/operations; direct POST /tb-intake/import attempts with wrong-currency and unbalanced payloads are also refused (400/409). Accepted sources keep exact sourceFileSha256 and per-row sourceLine lineage. Note: the legacy 4-column single-file CSV endpoint (FieldworkController /api/engagements/:id/imports) carries no currency column and is separate (as noted in AC-14).",
       "evidence": [
         "apps/api/tests/period-intake-ui.integration.ts",
         "tests/period-validation.integration.ts",
@@ -230,8 +230,8 @@
       ]
     },
     "AC-17": {
-      "status": "Partial",
-      "note": "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts (PostgreSQL + Fastify HTTP): a balanced adjustment posted by an independent reviewer changes the adjusted balance exactly once, an unposted draft is retained and left out of adjusted balances, and reversing the posted adjustment nets it back to zero with the original kept. Not verified: no trial balance that already contains the posted adjustment is imported, so the case where the same adjustment would count twice is not exercised; and the client's refusal is modelled as an unposted draft, with no recorded refusal or conclusion in the unadjusted differences schedule. Neither this codebase nor the .NET source at 1f452b1 detects a newly imported trial balance that already contains a posted adjustment, so this part needs a design decision rather than a port.",
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts (PostgreSQL + Fastify HTTP): a balanced adjustment posted independently changes adjusted balances once and reversal nets cleanly to zero. Append-only AdjustmentJournalDisposition (migration 202612190010) adds markAdjustmentIncorporated, recordManagementRefusal, unadjustedDifferencesSchedule, and adjustedBalances suspectedDuplicateJournalReferences/incorporatedJournalReferences: publishing a revised TB (sequence 2) that already contains AJE-002 flags it as suspected duplicate, self-marking is refused, independent incorporation excludes AJE-002 from adjustmentNet so it affects reports exactly once (103000.000000, zero double-counting), recording management refusal on UJE-001 blocks posting and tracks its exact 1200.000000 amount, management reason and audit conclusion in the unadjusted differences schedule, and SQL UPDATE/DELETE on AdjustmentJournalDisposition is refused by the append-only trigger.",
       "evidence": [
         "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts"
       ]
@@ -492,8 +492,8 @@
       ]
     },
     "AC-50": {
-      "status": "Partial",
-      "note": "apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): after the commercial routing of a converted client is revoked, recording the proposal as sent is refused (gate.blocked), and it succeeds once a new active commercial recipient is designated. Not verified: neither this codebase nor the .NET source at 1f452b1 has a duplicate client or profile merge proposal, so an authorized merge that preserves history cannot be exercised. Both commercial mail delivery (apps/api/tests/commercial-mail-delivery.integration.ts) and role-routed notifications (tests/notifications.integration.ts) recheck recipient authority before provider dispatch: a revoked routing or deactivated contact after queueing blocks the send without retargeting.",
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/acceptance-commercial-planning-ui.integration.ts, apps/api/tests/commercial-mail-delivery.integration.ts, and apps/api/tests/fee-payments-ui.integration.ts (PostgreSQL + Fastify HTTP): revoking commercial contact routing blocks proposal dispatch (gate.blocked) until a fresh active recipient is designated, and both commercial mail delivery and role-routed notifications recheck recipient authority before provider dispatch. Append-only ClientDuplicateMerge (migration 202612190011) and commercial/client-merge.ts add detectDuplicateClients, proposeClientMerge, decideClientMerge, and getClientMergeLineage: detects duplicate TAX_ID/NAME clients, enforces explicit scope on BOTH clients with zero ClientRelationship group-membership shortcut (target-only Partner refused 403), refuses self-approval and non-APPROVER decisions, marks the merged source client ARCHIVED while incrementing both inputGenerations and preserving source Client/Engagement/ClientContact history intact, blocks duplicate merges, and enforces SQL append-only triggers.",
       "evidence": [
         "apps/api/tests/acceptance-commercial-planning-ui.integration.ts",
         "apps/api/tests/commercial-mail-delivery.integration.ts",

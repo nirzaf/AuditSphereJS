@@ -42,6 +42,7 @@ model Firm {
   m365SecondaryArchiveResources M365SecondaryArchiveResource[]
   pbcStorageCommandReceipts     PbcStorageCommandReceipt[]
   recordsArchiveCopyTargets     RecordsArchiveCopyTarget[]
+  clientDuplicateMerges         ClientDuplicateMerge[]
 }
 
 /// Client belongs to exactly one firm. Ids are only unique inside their firm so child
@@ -114,6 +115,8 @@ model Client {
   correspondenceDispatches CorrespondenceDispatchRecord[]
   openingBridgeReviews     ClientOpeningBridgeReview[]
   periodMaintenanceReceipts PeriodMaintenanceCommandReceipt[]
+  mergesAsSource           ClientDuplicateMerge[] @relation("ClientMergeSource")
+  mergesAsTarget           ClientDuplicateMerge[] @relation("ClientMergeTarget")
   @@unique([firmId, id])
 }
 
@@ -453,6 +456,9 @@ model User {
   workpaperReservationReleases WorkpaperReservationRelease[] @relation("WorkpaperReservationReleaseActor")
  nativeSettlementActor NativeManualSettlementDraft[] @relation("SettlementActor")
   nativeOpenItemAllocationSubmissions NativeOpenItemAllocationSubmission[]
+  adjustmentJournalDispositions       AdjustmentJournalDisposition[] @relation("AdjustmentJournalDispositionActor")
+  clientMergesProposed                ClientDuplicateMerge[] @relation("ClientMergeProposer")
+  clientMergesDecided                 ClientDuplicateMerge[] @relation("ClientMergeDecider")
   nativeOpenItemAllocationDecisions NativeOpenItemAllocationDecision[]
   nativeOperationalCreditApprovals NativeOperationalCreditApproval[]
   nativeOperationalCreditSubmissions NativeOperationalCreditSubmission[]
@@ -1291,6 +1297,7 @@ model BalancePublication {
   publishedAt            DateTime                @default(now())
   rows                   PublishedBalanceRow[]
   materialityAssessments MaterialityAssessment[]
+  adjustmentDispositions AdjustmentJournalDisposition[]
 
   @@unique([engagementId, sequence])
   @@unique([firmId, clientId, engagementId, importId])
@@ -1647,6 +1654,7 @@ model AdjustmentJournal {
   reverses          AdjustmentJournal?      @relation("AdjustmentReversal", fields: [reversesJournalId], references: [id])
   reversedBy        AdjustmentJournal?      @relation("AdjustmentReversal")
   lines             AdjustmentJournalLine[]
+  dispositions      AdjustmentJournalDisposition[]
 
   @@unique([engagementId, reference])
   @@index([engagementId, createdAt])
@@ -10010,25 +10018,6 @@ model NativeZeroOpeningBookedSourceApproval {
  reconciliation NativeBankReconciliationEvent @relation("NativeBookedSourceReconciliation",fields:[firmId,clientId,engagementId,reconciliationId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_booked_source_recon")
  reconciliationReview NativeBankReconciliationEvent @relation("NativeBookedSourceReview",fields:[firmId,clientId,engagementId,reconciliationReviewId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_booked_source_review")
  @@unique([firmId,clientId,engagementId,reconciliationId],map:"native_booked_source_once")
- @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_booked_source_request")
-}
-
-model NativeTaskReminderRun {
-  id              String   @id @db.Uuid
-  firmId          String   @db.Uuid
-  clientId        String   @db.Uuid
-  engagementId    String   @db.Uuid
-  ruleId          String   @db.Uuid
-  ruleRevisionId  String   @db.Uuid
-  ruleRevision    BigInt
-  ruleVersion     Int
-  publicationId   String   @db.Uuid
-  ruleDigest      String   @db.Char(64)
-  taskId          String   @db.Uuid
-  bindingId       String   @db.Uuid
-  taskRevision    BigInt
-  dueRevision     BigInt
-  dueDate         DateTime @db.Date
   windowDate      DateTime @db.Date
   recipientUserId String   @db.Uuid
   actorUserId     String   @db.Uuid
@@ -11255,4 +11244,52 @@ model CommercialMailDeliveryAttempt {
 
   @@unique([firmId, notificationId, sequence], map: "CommercialMailDeliveryAttempt_sequence_key")
   @@index([state, leaseExpiresAt], map: "CommercialMailDeliveryAttempt_lease_idx")
+}
+
+/// Append-only disposition record for a client audit adjustment journal (AC-17):
+/// either incorporated into a revised BalancePublication or refused by management
+/// and tracked in the unadjusted differences schedule.
+model AdjustmentJournalDisposition {
+  id               String             @id @default(uuid()) @db.Uuid
+  firmId           String             @db.Uuid
+  clientId         String             @db.Uuid
+  engagementId     String             @db.Uuid
+  journalId        String             @db.Uuid
+  kind             String             @db.VarChar(40)
+  publicationId    String?            @db.Uuid
+  managementReason String?            @db.VarChar(2000)
+  auditConclusion  String             @db.VarChar(2000)
+  recordedBy       String             @db.Uuid
+  recordedAt       DateTime           @default(now()) @db.Timestamptz(6)
+  journal          AdjustmentJournal  @relation(fields: [firmId, clientId, engagementId, journalId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, onUpdate: NoAction, map: "adj_journal_disposition_journal_fk")
+  publication      BalancePublication? @relation(fields: [firmId, clientId, engagementId, publicationId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, onUpdate: NoAction, map: "adj_journal_disposition_pub_fk")
+  recorder         User               @relation("AdjustmentJournalDispositionActor", fields: [recordedBy], references: [id], onDelete: Restrict)
+
+  @@unique([firmId, clientId, engagementId, journalId, kind], map: "adj_journal_disposition_kind_key")
+  @@index([firmId, clientId, engagementId, kind, recordedAt], map: "adj_journal_disposition_lookup_idx")
+}
+
+/// Append-only duplicate client/profile merge proposal and independent approval log (AC-50).
+model ClientDuplicateMerge {
+  id                 String   @id @default(uuid()) @db.Uuid
+  firmId             String   @db.Uuid
+  mergeGroupId       String   @db.Uuid
+  revision           Int
+  sourceClientId     String   @db.Uuid
+  targetClientId     String   @db.Uuid
+  status             String   @db.VarChar(24)
+  proposedBy         String   @db.Uuid
+  decidedBy          String?  @db.Uuid
+  reason             String   @db.VarChar(2000)
+  rationale          String?  @db.VarChar(2000)
+  sourceSnapshotJson Json     @db.JsonB
+  createdAt          DateTime @default(now()) @db.Timestamptz(6)
+  firm               Firm     @relation(fields: [firmId], references: [id], onDelete: Restrict)
+  sourceClient       Client   @relation("ClientMergeSource", fields: [firmId, sourceClientId], references: [firmId, id], onDelete: Restrict, onUpdate: NoAction, map: "client_dup_merge_source_fk")
+  targetClient       Client   @relation("ClientMergeTarget", fields: [firmId, targetClientId], references: [firmId, id], onDelete: Restrict, onUpdate: NoAction, map: "client_dup_merge_target_fk")
+  proposer           User     @relation("ClientMergeProposer", fields: [proposedBy], references: [id], onDelete: Restrict)
+  decider            User?    @relation("ClientMergeDecider", fields: [decidedBy], references: [id], onDelete: Restrict)
+
+  @@unique([firmId, mergeGroupId, revision], map: "client_dup_merge_group_revision_key")
+  @@index([firmId, targetClientId, status, createdAt], map: "client_duplicate_merge_target_idx")
 }

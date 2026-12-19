@@ -97,6 +97,10 @@ test('[AC-01] [AC-02] [AC-03] [AC-06] [AC-07] [AC-11] [AC-50] commercial dual-ke
       applyLifecycleCommand,
       issuePortalInvitation,
       assertPortalUploadAllowed,
+      detectDuplicateClients,
+      proposeClientMerge,
+      decideClientMerge,
+      getClientMergeLineage,
     } = server;
     disconnect = () => db.$disconnect();
 
@@ -845,6 +849,142 @@ test('[AC-01] [AC-02] [AC-03] [AC-06] [AC-07] [AC-11] [AC-50] commercial dual-ke
     assert.equal(receiptAfterDeadline.status, 200);
     assert.equal(receiptAfterDeadline.json.found, true);
     assert.deepEqual(receiptAfterDeadline.json.receipt, receiptCheck.json.receipt);
+
+    // [AC-50] Duplicate client detection + authorized history-preserving merge with NO group-membership access shortcut.
+    // Run last so incrementing inputGeneration on ac2ClientId does not invalidate the [AC-07] fixture assertions above.
+    const dupSourceClientId = randomUUID();
+    const dupSourceEngId = randomUUID();
+    const dupSourceContactId = randomUUID();
+    const groupLinkedClientId = randomUUID();
+    const targetOnlyUserId = randomUUID();
+    const limitedReviewerId = randomUUID();
+    await db.user.createMany({
+      data: [
+        { id: targetOnlyUserId, email: 'target.only@doha.test', displayName: 'Target Only Partner', role: 'APPROVER', active: true },
+        { id: limitedReviewerId, email: 'rev.merge@doha.test', displayName: 'Merge Reviewer', role: 'REVIEWER', active: true },
+      ],
+    });
+    await db.client.createMany({
+      data: [
+        {
+          id: dupSourceClientId, firmId, name: 'Al Khor Logistics WLL (Dup)',
+          legalName: ac2CurrentClient.legalName ?? ac2CurrentClient.name,
+          taxId: 'CR-AC50-9911', status: 'ACTIVE',
+        },
+        { id: groupLinkedClientId, firmId, name: 'Al Khor Holding Group WLL', status: 'ACTIVE' },
+      ],
+    });
+    await db.client.update({ where: { id: ac2ClientId }, data: { taxId: 'CR-AC50-9911' } });
+    await db.engagement.create({
+      data: { id: dupSourceEngId, firmId, clientId: dupSourceClientId, name: 'FY2024 Prior Audit (Dup Source)', serviceRoute: 'FinancialStatementAudit' },
+    });
+    await db.clientContact.create({
+      data: { id: dupSourceContactId, firmId, clientId: dupSourceClientId, name: 'Dup Source Contact', email: 'dup@alkhor.test', contactRole: 'CFO', createdBy: partnerId },
+    });
+    // Group relationship link between target and dupSource must NOT grant targetOnlyUser access to dupSource.
+    await db.clientRelationship.create({
+      data: {
+        firmId, primaryClientId: ac2ClientId, relatedClientId: dupSourceClientId,
+        relationshipKind: 'SUBSIDIARY', ownershipPercentage: '100', createdBy: partnerId,
+      },
+    });
+    await db.membership.createMany({
+      data: [
+        { userId: partnerId, firmId, clientId: dupSourceClientId, engagementId: dupSourceEngId, role: 'APPROVER' },
+        { userId: partner2Id, firmId, clientId: dupSourceClientId, engagementId: dupSourceEngId, role: 'APPROVER' },
+        { userId: partner2Id, firmId, clientId: ac2ClientId, engagementId: ac2Eng.id, role: 'APPROVER' },
+        { userId: limitedReviewerId, firmId, clientId: ac2ClientId, engagementId: ac2Eng.id, role: 'REVIEWER' },
+        { userId: limitedReviewerId, firmId, clientId: dupSourceClientId, engagementId: dupSourceEngId, role: 'REVIEWER' },
+        { userId: targetOnlyUserId, firmId, clientId: ac2ClientId, engagementId: ac2Eng.id, role: 'APPROVER' },
+      ],
+      skipDuplicates: true,
+    });
+    await db.roleGrant.createMany({
+      data: [
+        { userId: partnerId, firmId, clientId: dupSourceClientId, capability: 'COMMERCIAL_MANAGE', grantedBy: partner2Id, grantedAt: past, reason: 'ac50 dup merge' },
+        { userId: partner2Id, firmId, clientId: dupSourceClientId, capability: 'COMMERCIAL_MANAGE', grantedBy: partnerId, grantedAt: past, reason: 'ac50 dup merge' },
+        { userId: partnerId, firmId, clientId: ac2ClientId, capability: 'COMMERCIAL_MANAGE', grantedBy: partner2Id, grantedAt: past, reason: 'ac50 dup merge' },
+        { userId: partner2Id, firmId, clientId: ac2ClientId, capability: 'COMMERCIAL_MANAGE', grantedBy: partnerId, grantedAt: past, reason: 'ac50 dup merge' },
+        { userId: limitedReviewerId, firmId, clientId: ac2ClientId, capability: 'COMMERCIAL_MANAGE', grantedBy: partnerId, grantedAt: past, reason: 'ac50 rev' },
+        { userId: limitedReviewerId, firmId, clientId: dupSourceClientId, capability: 'COMMERCIAL_MANAGE', grantedBy: partnerId, grantedAt: past, reason: 'ac50 rev' },
+        { userId: targetOnlyUserId, firmId, clientId: ac2ClientId, capability: 'COMMERCIAL_MANAGE', grantedBy: partnerId, grantedAt: past, reason: 'ac50 target only' },
+      ],
+    });
+
+    const p1Actor = { userId: partnerId, firmId, sessionId: randomUUID(), generation: 1, staff: true, role: 'APPROVER' } as never;
+    const p2Actor = { userId: partner2Id, firmId, sessionId: randomUUID(), generation: 1, staff: true, role: 'APPROVER' } as never;
+    const targetOnlyActor = { userId: targetOnlyUserId, firmId, sessionId: randomUUID(), generation: 1, staff: true, role: 'APPROVER' } as never;
+    const reviewerActor = { userId: limitedReviewerId, firmId, sessionId: randomUUID(), generation: 1, staff: true, role: 'REVIEWER' } as never;
+
+    const detected = await detectDuplicateClients(p1Actor, ac2ClientId);
+    assert.ok(detected.duplicates.some((d) => d.id === dupSourceClientId && d.matchReasons.includes('TAX_ID')));
+
+    // Target-only Partner with a ClientRelationship link to source MUST be denied (no group-membership shortcut).
+    await assert.rejects(
+      proposeClientMerge(targetOnlyActor, { sourceClientId: dupSourceClientId, targetClientId: ac2ClientId, reason: 'Attempt via group link' }),
+      /Explicit scoped authority/i,
+    );
+
+    // Authorized Partner 1 proposes merge; self-approval and non-APPROVER approval are refused.
+    const targetBeforeMerge = await db.client.findUniqueOrThrow({ where: { id: ac2ClientId } });
+    const sourceBeforeMerge = await db.client.findUniqueOrThrow({ where: { id: dupSourceClientId } });
+    const proposal = await proposeClientMerge(p1Actor, {
+      sourceClientId: dupSourceClientId,
+      targetClientId: ac2ClientId,
+      reason: 'Duplicate registration CR-AC50-9911 confirmed against commercial registry',
+    });
+    assert.equal(proposal.revision, 1);
+    assert.equal(proposal.status, 'PROPOSED');
+
+    await assert.rejects(
+      decideClientMerge(p1Actor, proposal.mergeGroupId, { decision: 'APPROVE', rationale: 'Self-approval attempt' }),
+      /proposer cannot approve/i,
+    );
+    await assert.rejects(
+      decideClientMerge(reviewerActor, proposal.mergeGroupId, { decision: 'APPROVE', rationale: 'Non-partner reviewer attempt' }),
+      /Partner \(APPROVER\)/i,
+    );
+    await assert.rejects(
+      decideClientMerge(targetOnlyActor, proposal.mergeGroupId, { decision: 'APPROVE', rationale: 'Target-only Partner attempt' }),
+      /Explicit scoped authority/i,
+    );
+
+    // Independent Partner 2 approves -> source marked ARCHIVED, both inputGenerations incremented, full history preserved.
+    const approved = await decideClientMerge(p2Actor, proposal.mergeGroupId, {
+      decision: 'APPROVE',
+      rationale: 'Verified duplicate entity; retaining full historical source record and engagements.',
+    });
+    assert.equal(approved.revision, 2);
+    assert.equal(approved.status, 'APPROVED_MERGED');
+
+    const sourceAfterMerge = await db.client.findUniqueOrThrow({ where: { id: dupSourceClientId } });
+    const targetAfterMerge = await db.client.findUniqueOrThrow({ where: { id: ac2ClientId } });
+    assert.equal(sourceAfterMerge.status, 'ARCHIVED');
+    assert.equal(sourceAfterMerge.inputGeneration, sourceBeforeMerge.inputGeneration + 1n);
+    assert.equal(targetAfterMerge.inputGeneration, targetBeforeMerge.inputGeneration + 1n);
+    assert.ok(await db.engagement.findUnique({ where: { id: dupSourceEngId } }), 'source engagement history preserved');
+    assert.ok(await db.clientContact.findUnique({ where: { id: dupSourceContactId } }), 'source contact history preserved');
+
+    const lineage = await getClientMergeLineage(p1Actor, ac2ClientId);
+    assert.equal(lineage.mergedSources.length, 1);
+    assert.equal(lineage.mergedSources[0]?.sourceClientId, dupSourceClientId);
+    assert.deepEqual((lineage.mergedSources[0]?.sourceSnapshotJson as { engagementIds: string[] }).engagementIds, [dupSourceEngId]);
+
+    // Second merge proposal for the same already-merged source is refused.
+    await assert.rejects(
+      proposeClientMerge(p1Actor, { sourceClientId: dupSourceClientId, targetClientId: ac2ClientId, reason: 'Duplicate merge attempt' }),
+      /ACTIVE|already been merged/i,
+    );
+
+    // SQL append-only trigger protects ClientDuplicateMerge.
+    await assert.rejects(
+      db.$executeRaw`UPDATE "ClientDuplicateMerge" SET reason = 'tampered' WHERE "mergeGroupId" = ${proposal.mergeGroupId}::uuid`,
+      /append-only/,
+    );
+    await assert.rejects(
+      db.$executeRaw`DELETE FROM "ClientDuplicateMerge" WHERE "mergeGroupId" = ${proposal.mergeGroupId}::uuid`,
+      /append-only/,
+    );
   } finally {
     if (app) await app.close();
     if (disconnect) await disconnect();

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { db } from '../../platform/db.js';
 import { Decimal6 } from '../../platform/decimal6.js';
@@ -81,10 +82,11 @@ export async function postAdjustmentJournal(actorId: string, engagementId: strin
     const engagement = await loadEngagement(tx, engagementId);
     await requireCapability(tx, actorId, 'ADJUSTMENT_POST', scopeOf(engagement));
     assertAdjustmentEditable(engagement.state);
-    const journal = await tx.adjustmentJournal.findFirst({ where: { id: journalId, engagementId, firmId: engagement.firmId, clientId: engagement.clientId }, include: { lines: true, periodSource: { select: { id: true } } } });
+    const journal = await tx.adjustmentJournal.findFirst({ where: { id: journalId, engagementId, firmId: engagement.firmId, clientId: engagement.clientId }, include: { lines: true, periodSource: { select: { id: true } }, dispositions: { where: { kind: 'MANAGEMENT_REFUSED' }, select: { id: true } } } });
     if (!journal) throw new NotFoundException('Adjustment journal not found');
     if (journal.periodSource) throw new ConflictException('Use the source-bound journal review workflow');
     if (journal.status !== 'DRAFT') throw new ConflictException('Only a draft adjustment can be posted');
+    if (journal.dispositions.length > 0) throw new ConflictException('A management-refused adjustment remains in unadjusted differences and cannot be posted');
     if (journal.createdBy === actorId) throw new ForbiddenException('The preparer cannot post their own adjustment');
     const totals = lineTotals(journal.lines);
     if (!totals.debit.equals(totals.credit) || !totals.debit.isPositive()) throw new BadRequestException('The adjustment must balance and be non-zero');
@@ -124,23 +126,178 @@ export async function reverseAdjustmentJournal(actorId: string, engagementId: st
 }
 
 /**
+ * Marks a posted adjustment journal as already incorporated into a revised published trial balance
+ * (AC-17), preventing double-counting when computing adjusted balances against that publication.
+ */
+export async function markAdjustmentIncorporated(
+  actorId: string,
+  engagementId: string,
+  journalId: string,
+  input: { publicationId: string; auditConclusion: string },
+  unitOfWork?: UnitOfWork,
+) {
+  const auditConclusion = input.auditConclusion?.trim();
+  if (!auditConclusion) throw new BadRequestException('An audit conclusion is required');
+  return withUnitOfWork(unitOfWork, async ({ client: tx }) => {
+    await lockForUpdate(tx, 'Engagement', engagementId);
+    const engagement = await loadEngagement(tx, engagementId);
+    await requireCapability(tx, actorId, 'ADJUSTMENT_POST', scopeOf(engagement));
+    assertAdjustmentEditable(engagement.state);
+    const journal = await tx.adjustmentJournal.findFirst({
+      where: { id: journalId, engagementId, firmId: engagement.firmId, clientId: engagement.clientId },
+      include: { periodSource: { select: { id: true } } },
+    });
+    if (!journal) throw new NotFoundException('Adjustment journal not found');
+    if (journal.periodSource) throw new ConflictException('Use the source-bound journal review workflow');
+    if (journal.status !== 'POSTED') throw new ConflictException('Only a posted adjustment can be marked incorporated');
+    if (journal.createdBy === actorId) throw new ForbiddenException('The preparer cannot mark their own adjustment incorporated');
+    const publication = await tx.balancePublication.findFirst({
+      where: { id: input.publicationId, engagementId, firmId: engagement.firmId, clientId: engagement.clientId },
+      select: { id: true, sequence: true },
+    });
+    if (!publication) throw new NotFoundException('Publication not found');
+    if (publication.sequence < 2) throw new ConflictException('Incorporation requires a revised published trial balance');
+    const existing = await tx.adjustmentJournalDisposition.findFirst({
+      where: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId, journalId, kind: 'INCORPORATED_IN_PUBLICATION' },
+      select: { id: true },
+    });
+    if (existing) throw new ConflictException('This adjustment is already marked incorporated');
+    const disposition = await tx.adjustmentJournalDisposition.create({
+      data: {
+        id: randomUUID(),
+        firmId: engagement.firmId,
+        clientId: engagement.clientId,
+        engagementId,
+        journalId,
+        kind: 'INCORPORATED_IN_PUBLICATION',
+        publicationId: publication.id,
+        auditConclusion,
+        recordedBy: actorId,
+      },
+    });
+    await tx.auditEvent.create({
+      data: { engagementId, actorId, action: 'ADJUSTMENT_INCORPORATED_IN_TB', payload: { journalId, reference: journal.reference, publicationId: publication.id, publicationSequence: publication.sequence } },
+    });
+    return { dispositionId: disposition.id, journalId, publicationId: publication.id, kind: disposition.kind };
+  });
+}
+
+/**
+ * Records management's refusal of a draft proposed adjustment alongside the auditor's conclusion
+ * (AC-17). The draft remains immutable in the unadjusted differences schedule and cannot be posted.
+ */
+export async function recordManagementRefusal(
+  actorId: string,
+  engagementId: string,
+  journalId: string,
+  input: { managementReason: string; auditConclusion: string },
+  unitOfWork?: UnitOfWork,
+) {
+  const managementReason = input.managementReason?.trim();
+  const auditConclusion = input.auditConclusion?.trim();
+  if (!managementReason) throw new BadRequestException('A management refusal reason is required');
+  if (!auditConclusion) throw new BadRequestException('An audit conclusion is required');
+  return withUnitOfWork(unitOfWork, async ({ client: tx }) => {
+    await lockForUpdate(tx, 'Engagement', engagementId);
+    const engagement = await loadEngagement(tx, engagementId);
+    await requireCapability(tx, actorId, 'ADJUSTMENT_POST', scopeOf(engagement));
+    assertAdjustmentEditable(engagement.state);
+    const journal = await tx.adjustmentJournal.findFirst({
+      where: { id: journalId, engagementId, firmId: engagement.firmId, clientId: engagement.clientId },
+      include: { periodSource: { select: { id: true } } },
+    });
+    if (!journal) throw new NotFoundException('Adjustment journal not found');
+    if (journal.periodSource) throw new ConflictException('Use the source-bound journal review workflow');
+    if (journal.status !== 'DRAFT') throw new ConflictException('Only a draft adjustment can be marked refused by management');
+    if (journal.createdBy === actorId) throw new ForbiddenException('The preparer cannot record management refusal for their own adjustment');
+    const existing = await tx.adjustmentJournalDisposition.findFirst({
+      where: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId, journalId, kind: 'MANAGEMENT_REFUSED' },
+      select: { id: true },
+    });
+    if (existing) throw new ConflictException('Management refusal is already recorded for this adjustment');
+    const disposition = await tx.adjustmentJournalDisposition.create({
+      data: {
+        id: randomUUID(),
+        firmId: engagement.firmId,
+        clientId: engagement.clientId,
+        engagementId,
+        journalId,
+        kind: 'MANAGEMENT_REFUSED',
+        managementReason,
+        auditConclusion,
+        recordedBy: actorId,
+      },
+    });
+    await tx.auditEvent.create({
+      data: { engagementId, actorId, action: 'ADJUSTMENT_MANAGEMENT_REFUSED', payload: { journalId, reference: journal.reference } },
+    });
+    return { dispositionId: disposition.id, journalId, kind: disposition.kind };
+  });
+}
+
+/**
  * Derived adjusted balances: the latest published version plus the net effect of every posted
- * adjustment, grouped by FSLI. A reversed original was posted and must contribute its signed
- * lines alongside the opposite entries in its reversal. Drafts have no financial effect.
+ * adjustment not already incorporated into that publication (or an earlier one), grouped by FSLI.
+ * Also flags suspected duplicate posted journals whose lines match the exact account delta between
+ * the latest publication and its immediate predecessor.
  */
 export async function adjustedBalances(actorId: string, engagementId: string) {
   const engagement = await loadEngagement(db, engagementId);
   await requireCapability(db, actorId, 'ENGAGEMENT_READ', scopeOf(engagement));
   const publication = await db.balancePublication.findFirst({ where: { engagementId }, orderBy: { sequence: 'desc' } });
   if (!publication) throw new ConflictException('Publish an accepted balance version before reviewing adjusted balances');
-  const [rows, journals] = await Promise.all([
+  const priorPublication = publication.sequence > 1
+    ? await db.balancePublication.findFirst({ where: { engagementId, sequence: publication.sequence - 1 } })
+    : null;
+  const [rows, priorRows, journals, incorporated] = await Promise.all([
     db.publishedBalanceRow.findMany({ where: { publicationId: publication.id }, orderBy: { position: 'asc' } }),
+    priorPublication ? db.publishedBalanceRow.findMany({ where: { publicationId: priorPublication.id } }) : Promise.resolve([]),
     db.adjustmentJournal.findMany({
       where: { engagementId, periodSource: null, status: { in: ['POSTED', 'REVERSED'] } },
       orderBy: [{ createdAt: 'asc' }, { reference: 'asc' }],
-      select: { reference: true, lines: { select: { fsli: true, debit: true, credit: true } } },
+      select: { id: true, reference: true, status: true, lines: { select: { accountCode: true, fsli: true, debit: true, credit: true } } },
+    }),
+    db.adjustmentJournalDisposition.findMany({
+      where: {
+        firmId: engagement.firmId,
+        clientId: engagement.clientId,
+        engagementId,
+        kind: 'INCORPORATED_IN_PUBLICATION',
+        publication: { sequence: { lte: publication.sequence } },
+      },
+      select: { journalId: true },
     }),
   ]);
+  const incorporatedIds = new Set(incorporated.map((d) => d.journalId));
+  const includedJournals = journals.filter((journal) => !incorporatedIds.has(journal.id));
+  const incorporatedJournals = journals.filter((journal) => incorporatedIds.has(journal.id));
+
+  // Detect any non-incorporated POSTED journal whose net per-account lines already match the delta
+  // between the previous and current published trial balances.
+  const suspectedDuplicateJournalReferences: string[] = [];
+  if (priorPublication) {
+    const accountDelta = new Map<string, Decimal6>();
+    for (const row of rows) {
+      accountDelta.set(row.code, (accountDelta.get(row.code) ?? Decimal6.zero()).add(Decimal6.from(row.current.toFixed(6))));
+    }
+    for (const row of priorRows) {
+      accountDelta.set(row.code, (accountDelta.get(row.code) ?? Decimal6.zero()).subtract(Decimal6.from(row.current.toFixed(6))));
+    }
+    for (const journal of includedJournals) {
+      if (journal.status !== 'POSTED' || journal.lines.length === 0) continue;
+      const journalNet = new Map<string, Decimal6>();
+      for (const line of journal.lines) {
+        const net = Decimal6.from(line.debit.toFixed(6)).subtract(Decimal6.from(line.credit.toFixed(6)));
+        journalNet.set(line.accountCode, (journalNet.get(line.accountCode) ?? Decimal6.zero()).add(net));
+      }
+      const matchesDelta = [...journalNet.entries()].every(([code, net]) => {
+        const delta = accountDelta.get(code) ?? Decimal6.zero();
+        return !net.isZero() && delta.equals(net);
+      });
+      if (matchesDelta) suspectedDuplicateJournalReferences.push(journal.reference);
+    }
+  }
+
   const amounts = new Map<string, { published: Decimal6; adjustment: Decimal6 }>();
   const entryFor = (fsli: string) => {
     let entry = amounts.get(fsli);
@@ -148,7 +305,7 @@ export async function adjustedBalances(actorId: string, engagementId: string) {
     return entry;
   };
   for (const row of rows) entryFor(row.fsli).published = entryFor(row.fsli).published.add(Decimal6.from(row.current.toFixed(6)));
-  for (const journal of journals) {
+  for (const journal of includedJournals) {
     for (const line of journal.lines) {
       const entry = entryFor(line.fsli ?? 'Unmapped');
       entry.adjustment = entry.adjustment.add(Decimal6.from(line.debit.toFixed(6))).subtract(Decimal6.from(line.credit.toFixed(6)));
@@ -163,14 +320,56 @@ export async function adjustedBalances(actorId: string, engagementId: string) {
     publicationId: publication.id,
     publicationSequence: publication.sequence,
     currency: publication.currency,
-    journalCount: journals.length,
-    includedJournalReferences: journals.map((journal) => journal.reference),
+    journalCount: includedJournals.length,
+    includedJournalReferences: includedJournals.map((journal) => journal.reference),
+    incorporatedJournalReferences: incorporatedJournals.map((journal) => journal.reference),
+    suspectedDuplicateJournalReferences,
     items,
     totals: {
       publishedCurrent: total((entry) => entry.published),
       adjustmentNet: total((entry) => entry.adjustment),
       adjustedCurrent: total((entry) => entry.published.add(entry.adjustment)),
     },
+  };
+}
+
+/**
+ * Unadjusted differences schedule containing every draft adjustment with a recorded management
+ * refusal, its reason, and the auditor's conclusion (AC-17).
+ */
+export async function unadjustedDifferencesSchedule(actorId: string, engagementId: string) {
+  const engagement = await loadEngagement(db, engagementId);
+  await requireCapability(db, actorId, 'ENGAGEMENT_READ', scopeOf(engagement));
+  const dispositions = await db.adjustmentJournalDisposition.findMany({
+    where: {
+      firmId: engagement.firmId,
+      clientId: engagement.clientId,
+      engagementId,
+      kind: 'MANAGEMENT_REFUSED',
+      journal: { status: 'DRAFT' },
+    },
+    orderBy: [{ recordedAt: 'asc' }, { id: 'asc' }],
+    include: { journal: { include: { lines: { orderBy: { position: 'asc' } } } } },
+  });
+  const items = dispositions.map((d) => {
+    const totals = lineTotals(d.journal.lines);
+    return {
+      journalId: d.journalId,
+      reference: d.journal.reference,
+      memo: d.journal.memo,
+      debitTotal: totals.debit.toFixed(6),
+      creditTotal: totals.credit.toFixed(6),
+      managementReason: d.managementReason,
+      auditConclusion: d.auditConclusion,
+      recordedBy: d.recordedBy,
+      recordedAt: d.recordedAt.toISOString(),
+    };
+  });
+  return {
+    engagementId,
+    items,
+    totalUnadjustedDebit: Decimal6.sum(items.map((i) => Decimal6.from(i.debitTotal))).toFixed(6),
+    totalUnadjustedCredit: Decimal6.sum(items.map((i) => Decimal6.from(i.creditTotal))).toFixed(6),
   };
 }
 

@@ -80,7 +80,7 @@ export type { Capability, Scope } from './platform/authorization.js';
 export { parseTrialBalance, parseTrialBalanceStream, TrialBalanceValidationError, writeTrialBalanceChunks } from './modules/fieldwork/parser.js';
 export { upload, importFromDocument, mapBatch, finalize, supersede, statementSummary } from './modules/fieldwork/service.js';
 export { AdjustmentController } from './modules/fieldwork/adjustments-controller.js';
-export { createAdjustmentJournal, postAdjustmentJournal, reverseAdjustmentJournal, listAdjustmentJournals, adjustmentJournalDetail, adjustedBalances } from './modules/fieldwork/adjustments.js';
+export { createAdjustmentJournal, postAdjustmentJournal, reverseAdjustmentJournal, listAdjustmentJournals, adjustmentJournalDetail, adjustedBalances, markAdjustmentIncorporated, recordManagementRefusal, unadjustedDifferencesSchedule } from './modules/fieldwork/adjustments.js';
 export { sweepUnreferencedUploads } from './modules/fieldwork/uploads.js';
 export { PublicationController } from './modules/fieldwork/publication-controller.js';
 export { DocumentLinksController } from './modules/fieldwork/document-links-controller.js';
@@ -220,6 +220,7 @@ export {
   profileMaintenanceState, previewProfileMaintenance, executeProfileMaintenance, lookupProfileMaintenance, profileMaintenanceFields,
   contactMaintenanceState, previewContactMaintenance, executeContactMaintenance, lookupContactMaintenance, contactMaintenanceFields,
 } from './modules/commercial/client-maintenance-ui.js';
+export { detectDuplicateClients, proposeClientMerge, decideClientMerge, getClientMergeLineage } from './modules/commercial/client-merge.js';
 export { clientRoutings, assignClientRouting, revokeClientRouting, resolveClientRouting, correspondencePurposes } from './modules/commercial/client-routing-ui.js';
 export { clientHierarchy, clientHierarchyPages, relationshipCandidates, createClientRelationship, revokeClientRelationship, relationshipKinds } from './modules/commercial/client-relationships-ui.js';
 export { practiceLeads, createPracticeLead, qualifyPracticeLead, leadStatuses, leadChannels } from './modules/commercial/leads-ui.js';

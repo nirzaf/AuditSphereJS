@@ -59,6 +59,9 @@ test('[AC-15] [AC-17] [AC-19] [AC-23] mapping completeness, adjustments/unadjust
       postAdjustmentJournal,
       reverseAdjustmentJournal,
       adjustedBalances,
+      markAdjustmentIncorporated,
+      recordManagementRefusal,
+      unadjustedDifferencesSchedule,
       approveFirmPostingPolicy,
       createPracticeJournal,
       postPracticeJournal,
@@ -274,6 +277,101 @@ test('[AC-15] [AC-17] [AC-19] [AC-23] mapping completeness, adjustments/unadjust
     const opexAfter = afterReversal.items.find((r) => r.fsli === 'Operating expenses');
     assert.equal(opexAfter?.adjustmentNet, '0.000000', 'reversed adjustment nets cleanly to zero without double-counting');
 
+    // [AC-17] Post AJE-002 against publication #1, then publish revised TB #3 (sequence 2) that ALREADY contains AJE-002.
+    // Confirm duplicate detection flags AJE-002, incorporation excludes it from adjustmentNet so it affects reports once,
+    // management refusal records the reason + conclusion in the unadjusted differences schedule and blocks posting, and
+    // AdjustmentJournalDisposition is append-only in SQL.
+    const adj2 = (await createAdjustmentJournal(preparerId, engagementId, {
+      reference: 'AJE-002',
+      memo: 'Accrue consulting retainer later booked in revised TB',
+      lines: [
+        { accountCode: '1000', fsli: 'Cash and bank', debit: '3000.000000' },
+        { accountCode: '4000', fsli: 'Revenue', credit: '3000.000000' },
+      ],
+    })) as { journalId: string };
+    await postAdjustmentJournal(reviewerId, engagementId, adj2.journalId, { expectedVersion: 1 });
+
+    const tbImport3 = await db.tbImport.create({
+      data: { ...scope, documentId: tbDoc.id, sha256: sha256('ac17-tb-3'), status: 'MAPPING_REQUIRED', rowCount: 2, version: 1 },
+    });
+    await db.tbRow.createMany({
+      data: [
+        { importId: tbImport3.id, position: 0, code: '1000', name: 'Bank Current Account', fsli: 'Cash and bank', current: '103000.000000', prior: '80000.000000' },
+        { importId: tbImport3.id, position: 1, code: '4000', name: 'Sales Revenue', fsli: 'Revenue', current: '-103000.000000', prior: '-80000.000000' },
+      ],
+    });
+    await approveImportMapping(reviewerId, engagementId, tbImport3.id, { taxonomyVersionId: tax.id, expectedVersion: 1, idempotencyKey: randomUUID() });
+    await db.tbImport.update({ where: { id: tbImport2.id }, data: { status: 'SUPERSEDED' } });
+    await db.tbImport.update({ where: { id: tbImport3.id }, data: { status: 'FINALIZED' } });
+    const pub3 = (await publishBalances(engagementId, reviewerId, { importId: tbImport3.id, expectedVersion: 1, idempotencyKey: randomUUID() })) as { publicationId: string; sequence: number };
+    assert.equal(pub3.sequence, 2);
+
+    const beforeIncorp = (await adjustedBalances(reviewerId, engagementId)) as {
+      suspectedDuplicateJournalReferences: string[];
+      incorporatedJournalReferences: string[];
+      items: { fsli: string; publishedCurrent: string; adjustmentNet: string; adjustedCurrent: string }[];
+    };
+    assert.ok(beforeIncorp.suspectedDuplicateJournalReferences.includes('AJE-002'), 'revised TB delta flags AJE-002 as suspected duplicate');
+
+    // Preparer cannot mark their own adjustment incorporated.
+    await assert.rejects(
+      markAdjustmentIncorporated(preparerId, engagementId, adj2.journalId, { publicationId: pub3.publicationId, auditConclusion: 'Self check blocked' }),
+      /not granted|preparer|forbidden/i,
+    );
+    await markAdjustmentIncorporated(reviewerId, engagementId, adj2.journalId, {
+      publicationId: pub3.publicationId,
+      auditConclusion: 'Confirmed Dr 1000 / Cr 4000 of 3000.000000 is already included in published TB sequence 2.',
+    });
+    const afterIncorp = (await adjustedBalances(reviewerId, engagementId)) as {
+      includedJournalReferences: string[];
+      incorporatedJournalReferences: string[];
+      suspectedDuplicateJournalReferences: string[];
+      items: { fsli: string; publishedCurrent: string; adjustmentNet: string; adjustedCurrent: string }[];
+    };
+    assert.ok(afterIncorp.incorporatedJournalReferences.includes('AJE-002'));
+    assert.ok(!afterIncorp.includedJournalReferences.includes('AJE-002'));
+    assert.ok(!afterIncorp.suspectedDuplicateJournalReferences.includes('AJE-002'));
+    const cashAfterIncorp = afterIncorp.items.find((r) => r.fsli === 'Cash and bank');
+    assert.equal(cashAfterIncorp?.publishedCurrent, '103000.000000');
+    assert.equal(cashAfterIncorp?.adjustmentNet, '0.000000');
+    assert.equal(cashAfterIncorp?.adjustedCurrent, '103000.000000', 'AJE-002 applied exactly once, never double-counted');
+
+    // Record management refusal on UJE-001; blocks subsequent posting and feeds unadjusted differences schedule.
+    await assert.rejects(
+      recordManagementRefusal(preparerId, engagementId, refusedDraft.journalId, {
+        managementReason: 'Below client threshold',
+        auditConclusion: 'Self-recording refused',
+      }),
+      /not granted|preparer|forbidden/i,
+    );
+    await recordManagementRefusal(reviewerId, engagementId, refusedDraft.journalId, {
+      managementReason: 'Management considers the inventory provision immaterial and declined to book it.',
+      auditConclusion: 'Immaterial individually and in aggregate; carried forward on unadjusted differences schedule.',
+    });
+    await assert.rejects(
+      postAdjustmentJournal(reviewerId, engagementId, refusedDraft.journalId, { expectedVersion: 1 }),
+      /management-refused/i,
+    );
+    const unadjusted = await unadjustedDifferencesSchedule(reviewerId, engagementId);
+    assert.equal(unadjusted.items.length, 1);
+    assert.equal(unadjusted.items[0]?.reference, 'UJE-001');
+    assert.equal(unadjusted.items[0]?.debitTotal, '1200.000000');
+    assert.equal(unadjusted.items[0]?.creditTotal, '1200.000000');
+    assert.equal(unadjusted.totalUnadjustedDebit, '1200.000000');
+    assert.equal(unadjusted.totalUnadjustedCredit, '1200.000000');
+    assert.match(unadjusted.items[0]?.managementReason ?? '', /immaterial/i);
+    assert.match(unadjusted.items[0]?.auditConclusion ?? '', /unadjusted differences/i);
+
+    // SQL append-only trigger protects AdjustmentJournalDisposition.
+    await assert.rejects(
+      db.$executeRaw`UPDATE "AdjustmentJournalDisposition" SET "auditConclusion" = 'tampered' WHERE "journalId" = ${adj2.journalId}::uuid`,
+      /append-only/,
+    );
+    await assert.rejects(
+      db.$executeRaw`DELETE FROM "AdjustmentJournalDisposition" WHERE "journalId" = ${adj2.journalId}::uuid`,
+      /append-only/,
+    );
+
     // =========================================================================
     // [AC-19]: Atomic balanced ledger posting, closed-period posting refusal,
     // and immutable exact reversal history.
@@ -350,7 +448,7 @@ test('[AC-15] [AC-17] [AC-19] [AC-23] mapping completeness, adjustments/unadjust
     const mat = await db.materialityAssessment.create({
       data: {
         ...scope,
-        publicationId: pub.publicationId,
+        publicationId: pub3.publicationId,
         taxonomyVersionId: tax.id,
         benchmarkKind: 'REVENUE',
         sourceLineCount: 1,
@@ -367,7 +465,7 @@ test('[AC-15] [AC-17] [AC-19] [AC-23] mapping completeness, adjustments/unadjust
         policyVersion: materialityPolicyVersion,
         inputHash: materialityInputHash({
           mappingVersionId: tax.id,
-          datasetDigest: (await db.balancePublication.findUniqueOrThrow({ where: { id: pub.publicationId }, select: { digest: true } })).digest,
+          datasetDigest: (await db.balancePublication.findUniqueOrThrow({ where: { id: pub3.publicationId }, select: { digest: true } })).digest,
           kind: 'REVENUE',
           benchmarkAmount: Decimal6.from('100000'),
           normalization: [],

@@ -222,6 +222,17 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
       '2026,HQ,001,Cash,100.000000,QAR,', '2026,HQ,002,Capital,-99.990000,QAR,'].join('\n')))).value;
     assert.equal(unbalanced.canImport, false);
     assert.equal(unbalanced.periods[0].error, 'Period 2026 does not balance (net 0.01).');
+    // Direct POST /tb-intake/import attempts with wrong-currency and unbalanced payloads are also refused.
+    const wrongCurrencyImport = await ac13('import', [header,
+      '2026,HQ,001,Cash,1000.000000,USD,', '2026,HQ,002,Capital,-1000.000000,USD,'].join('\n'),
+      { revision: currency.revision, fileSha256: currency.fileSha256 });
+    assert.ok(wrongCurrencyImport.status === 400 || wrongCurrencyImport.status === 409,
+      `expected wrong-currency import refusal (400/409), got ${wrongCurrencyImport.status}`);
+    const unbalancedImport = await ac13('import', [header,
+      '2026,HQ,001,Cash,100.000000,QAR,', '2026,HQ,002,Capital,-99.990000,QAR,'].join('\n'),
+      { revision: unbalanced.revision, fileSha256: unbalanced.fileSha256 });
+    assert.ok(unbalancedImport.status === 400 || unbalancedImport.status === 409,
+      `expected unbalanced import refusal (400/409), got ${unbalancedImport.status}`);
     assert.equal(await db.backgroundOperation.count(), operationsBeforeRefusals);
     assert.equal(await db.periodDataset.count(), 0);
     assert.equal(await db.periodSourceDecision.count(), 0);
