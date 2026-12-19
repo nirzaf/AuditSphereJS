@@ -5040,6 +5040,24 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
           assert.deepEqual(task,{id:retainedTaskId,title:retainedWork.title,status:retainedWork.status,
             dueDate:retainedWork.dueDate?.toISOString().slice(0,10)??null});
           assert.equal(nativeWorkflow.tasks.some((row:object)=>Object.hasOwn(row,'href')||Object.hasOwn(row,'assigneeUserId')),false);
+          // Only the stored stage selects the current phase. A task never grants clearance.
+          try {
+            for (const [state, phase] of [
+              ['FIELDWORK_EXECUTION', 'AUDIT_FIELDWORK'],
+              ['MANAGERIAL_REVIEW', 'MANAGER_REVIEW'],
+              ['PARTNER_APPROVAL', 'PARTNER_SIGNOFF'],
+            ] as const) {
+              await db.engagement.update({where:{id:engagementId},data:{state}});
+              const view = await ok(await workflowGet());
+              assert.deepEqual([view.nativeActivePlanningOnly, view.canonicalStage, view.currentPhase,
+                view.blockers, view.nextActions, view.phases], [false, state, phase, null, null, null]);
+              await failure(await workflowGet(pbcAuth),403,'scope.denied');
+            }
+            await db.engagement.update({where:{id:engagementId},data:{state:'DELIVERABLE_RELEASE'}});
+            await failure(await workflowGet(),400,'gate.blocked');
+          } finally {
+            await db.engagement.update({where:{id:engagementId},data:{state:activeEngagement.state}});
+          }
           const workflowHold=await db.engagementHold.create({data:{id:randomUUID(),...pbcScope,kind:'PROFESSIONAL',
             reason:'Synthetic native workflow hold',createdAt:new Date()}});
           try { await failure(await workflowGet(),400,'gate.blocked'); }

@@ -146,14 +146,18 @@ const absentWorkflowFact = (value: unknown, path: string) => {
   if (value !== null) throw new Error(`${path}: expected unavailable workflow fact`);
   return null;
 };
-const nativeActivePlanningShape = obj({
-  nativeActivePlanningOnly: (value, path) => {
-    if (value !== true) throw new Error(`${path}: native planning marker required`);
-    return true as const;
-  },
+const activeStages = {
+  PORTAL_ACTIVE_PLANNING: ['AUDIT_PLANNING', 'Active audit planning'],
+  FIELDWORK_EXECUTION: ['AUDIT_FIELDWORK', 'Audit fieldwork'],
+  MANAGERIAL_REVIEW: ['MANAGER_REVIEW', 'Manager review'],
+  PARTNER_APPROVAL: ['PARTNER_SIGNOFF', 'Partner sign-off'],
+} as const;
+
+const nativeActiveWorkflowShape = obj({
+  nativeActivePlanningOnly: bool,
   engagementId: guid, clientId: guid, serviceRoute: str(200),
-  canonicalStage: oneOf('PORTAL_ACTIVE_PLANNING'), canonicalIndex: absentWorkflowFact,
-  currentPhase: oneOf('AUDIT_PLANNING'), canonicalLabel: oneOf('Active audit planning'),
+  canonicalStage: oneOf('PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW', 'PARTNER_APPROVAL'),
+  canonicalIndex: absentWorkflowFact, currentPhase: str(100), canonicalLabel: str(200),
   phases: absentWorkflowFact, responsibleRole: absentWorkflowFact, responsibleUsers: absentWorkflowFact,
   nextActions: absentWorkflowFact, blockers: absentWorkflowFact, archive: absentWorkflowFact,
   evaluatedAtUtc: instant,
@@ -161,16 +165,23 @@ const nativeActivePlanningShape = obj({
     dueDate: nullable(date) }), 500),
 });
 
-export function decodeNativeActivePlanningWorkflow(value: unknown) {
-  const report = decode(nativeActivePlanningShape, value);
+export function decodeNativeActiveWorkflow(value: unknown) {
+  const report = decode(nativeActiveWorkflowShape, value);
+  const [phase, label] = activeStages[report.canonicalStage];
+  if (report.nativeActivePlanningOnly !== (report.canonicalStage === 'PORTAL_ACTIVE_PLANNING') ||
+      report.currentPhase !== phase || report.canonicalLabel !== label) {
+    throw new Error('Inconsistent native workflow phase');
+  }
   if (!report.serviceRoute.trim() || report.tasks.some(task => !task.title.trim()) ||
       new Set(report.tasks.map(task => task.id.toLowerCase())).size !== report.tasks.length) {
     throw new Error('Invalid native workflow task scope');
   }
-  return report;
+  const applicable = report.tasks.filter(task => task.status !== 'CANCELLED');
+  return { ...report, taskCount: applicable.length,
+    completedCount: applicable.filter(task => task.status === 'COMPLETED').length };
 }
 
-export type NativeActivePlanningWorkflow = ReturnType<typeof decodeNativeActivePlanningWorkflow>;
+export type NativeActiveWorkflow = ReturnType<typeof decodeNativeActiveWorkflow>;
 
 export type EngagementWorkflowReport = ReturnType<typeof decodeEngagementWorkflowReport>;
 

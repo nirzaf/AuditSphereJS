@@ -41,7 +41,9 @@ test('Read actual scoped active planning tasks from the engagement workflow', as
     const panel = page.getByRole('region', { name: 'Engagement workflow', exact: true });
     await expect(panel.getByRole('heading', { name: 'Active audit planning' })).toBeVisible();
     await expect(panel.getByRole('list', { name: 'Engagement tasks' }).getByText(title, { exact: false })).toBeVisible();
-    await expect(panel.getByText('Other phases, professional clearance and handoff readiness are unavailable in this view.')).toBeVisible();
+    await expect(panel.getByRole('list', { name: 'Seven workflow phases' }).getByRole('listitem')).toHaveCount(7);
+    await expect(panel.locator('[aria-current="step"]')).toContainText('Audit Planning');
+    await expect(panel.getByText(/Gate readiness: unavailable/)).toBeVisible();
     await expect(panel.getByRole('link')).toHaveCount(0);
     expect(observed).toBe(true);
     expect(unrelatedOrWrite).toEqual([]);

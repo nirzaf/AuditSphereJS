@@ -206,11 +206,27 @@ describe('Engagement workflow saved milestone display', () => {
     http.expectOne(path).flush(native);
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Review planning notes');
-    expect(fixture.nativeElement.textContent).toContain('Other phases, professional clearance and handoff readiness are unavailable');
-    expect(fixture.nativeElement.querySelectorAll('a, ol, audit-workflow-task-create')).toHaveLength(0);
+    expect(fixture.nativeElement.textContent).toContain('0 of 1 complete');
+    expect(fixture.nativeElement.querySelectorAll('.phase-step')).toHaveLength(7);
+    expect(fixture.nativeElement.querySelector('[aria-current="step"]').textContent).toContain('Audit Planning');
+    expect(fixture.nativeElement.querySelectorAll('a, audit-workflow-task-create')).toHaveLength(0);
     http.expectNone(path + '/tasks');
     http.expectNone(`/api/ui/engagements/${engagementId}/milestones`);
 
+    fixture.componentInstance.load();
+    const fieldwork = { ...native, nativeActivePlanningOnly: false, canonicalStage: 'FIELDWORK_EXECUTION',
+      currentPhase: 'AUDIT_FIELDWORK', canonicalLabel: 'Audit fieldwork',
+      tasks: [{ ...native.tasks[0], status: 'COMPLETED' }, { ...native.tasks[0], id: engagementId, status: 'CANCELLED' }] };
+    http.expectOne(path).flush(fieldwork);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[aria-current="step"]').textContent).toContain('Audit Fieldwork');
+    expect(fixture.nativeElement.textContent).toContain('1 of 1 complete');
+    expect(fixture.nativeElement.textContent).toContain('Gate readiness: unavailable');
+    expect(fixture.nativeElement.querySelectorAll('.phase-step.completed')).toHaveLength(0);
+    fixture.componentInstance.load();
+    http.expectOne(path).flush({ ...fieldwork, currentPhase: 'PARTNER_SIGNOFF' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Unsupported workflow response format');
     fixture.componentInstance.load();
     http.expectOne(path).flush({ ...native, phases: [] });
     fixture.detectChanges();

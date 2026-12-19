@@ -7,9 +7,9 @@ import { SessionService } from '../../core/session';
 import { guidPattern } from '../../core/contracts';
 import { arr, decode, guid, obj, str } from '../../core/decode';
 import {
-  EngagementMilestonePlan, EngagementWorkflowReport, PhaseChecklist, WorkbenchLink, WorkflowMilestoneRow,
+  WORKFLOW_PHASES, EngagementMilestonePlan, EngagementWorkflowReport, PhaseChecklist, WorkbenchLink, WorkflowMilestoneRow,
   decodeEngagementMilestonePlan, decodeEngagementWorkflowReport, decodeEngagementWorkflowTasks, EngagementWorkflowTask,
-  decodeNativeActivePlanningWorkflow, NativeActivePlanningWorkflow, phaseChecklists, projectWorkflowMilestones, workbenchLinksFor,
+  decodeNativeActiveWorkflow, NativeActiveWorkflow, phaseChecklists, projectWorkflowMilestones, workbenchLinksFor,
 } from './engagement-workflow-contracts';
 import { EngagementReminders } from './engagement-reminders';
 import { WorkflowTaskCreate } from './workflow-task-create';
@@ -36,7 +36,8 @@ const assigneeOptionsDecoder = arr(obj({ userId: guid, displayName: str(200) }),
 })
 export class EngagementWorkflow {
   readonly engagementId = input.required<string>();
-  readonly nativePlanning = signal<NativeActivePlanningWorkflow | null>(null);
+  readonly workflowPhases = WORKFLOW_PHASES;
+  readonly nativeWorkflow = signal<NativeActiveWorkflow | null>(null);
   readonly data = signal<EngagementWorkflowReport | null>(null);
   readonly milestonePlan = signal<EngagementMilestonePlan | null>(null);
   readonly milestonePlanLoaded = signal(false);
@@ -85,7 +86,7 @@ export class EngagementWorkflow {
         this.assignmentReviewed.set(false);
         this.assignmentRequest?.unsubscribe();
         this.checklistError.set('');
-        this.nativePlanning.set(null);
+        this.nativeWorkflow.set(null);
         this.data.set(null);
         this.milestonePlan.set(null);
         this.milestonePlanLoaded.set(false);
@@ -242,7 +243,7 @@ export class EngagementWorkflow {
   load(): void {
     const id = this.engagementId()?.toLowerCase();
     if (!id || !guidPattern.test(id)) {
-      this.nativePlanning.set(null);
+      this.nativeWorkflow.set(null);
       this.error.set('Invalid engagement identifier.');
       return;
     }
@@ -251,7 +252,7 @@ export class EngagementWorkflow {
     this.taskRequest?.unsubscribe();
     this.milestoneRequest?.unsubscribe();
     this.assignmentRequest?.unsubscribe();
-    this.nativePlanning.set(null);
+    this.nativeWorkflow.set(null);
     this.data.set(null);
     this.loading.set(true);
     this.error.set('');
@@ -266,9 +267,9 @@ export class EngagementWorkflow {
               this.engagementId().toLowerCase() !== id) return;
           try {
             if (value && typeof value === 'object' && 'nativeActivePlanningOnly' in value) {
-              const native = decodeNativeActivePlanningWorkflow(value);
+              const native = decodeNativeActiveWorkflow(value);
               if (native.engagementId.toLowerCase() !== id) throw new Error('Engagement context mismatch');
-              this.nativePlanning.set(native);
+              this.nativeWorkflow.set(native);
               this.loading.set(false);
               return;
             }

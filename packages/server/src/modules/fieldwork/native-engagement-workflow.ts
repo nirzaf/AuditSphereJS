@@ -3,8 +3,15 @@ import { UiError } from '../../platform/ui-errors.js';
 import { completionRead, denied, type CompletionActor } from './completion-authority.js';
 
 const engagement = z.guid().refine(value => value !== '00000000-0000-0000-0000-000000000000');
-const blocked = () => new UiError(400, 'gate.blocked', 'Active audit planning is unavailable for this engagement.');
+const blocked = () => new UiError(400, 'gate.blocked', 'The active audit workflow is unavailable for this engagement.');
 const states = new Set(['OPEN','IN_PROGRESS','COMPLETED','CANCELLED']);
+
+const activePhases = new Map([
+  ['PORTAL_ACTIVE_PLANNING', { currentPhase: 'AUDIT_PLANNING', canonicalLabel: 'Active audit planning' }],
+  ['FIELDWORK_EXECUTION', { currentPhase: 'AUDIT_FIELDWORK', canonicalLabel: 'Audit fieldwork' }],
+  ['MANAGERIAL_REVIEW', { currentPhase: 'MANAGER_REVIEW', canonicalLabel: 'Manager review' }],
+  ['PARTNER_APPROVAL', { currentPhase: 'PARTNER_SIGNOFF', canonicalLabel: 'Partner sign-off' }],
+]);
 
 /**
  * Operational task dates are not phase deadlines. No synthetic phase, staffing,
@@ -15,7 +22,8 @@ export function nativeEngagementWorkflow(actor:CompletionActor,id:string,query:u
   if (!z.object({}).strict().safeParse(query).success) throw new UiError(400,'request.invalid');
   return completionRead(actor,id.toLowerCase(),async(tx,context)=>{
     if (!context.prepare || !context.review) throw denied();
-    if (context.obstacle || context.stage !== 'PORTAL_ACTIVE_PLANNING') throw blocked();
+    const phase = activePhases.get(context.stage);
+    if (context.obstacle || !phase) throw blocked();
     const { scope } = context;
     const bindings = await tx.workflowTaskBinding.findMany({
       where:scope, select:{workTaskId:true},orderBy:[{phase:'asc'},{ordinal:'asc'},{id:'asc'}],take:501,
@@ -33,9 +41,9 @@ export function nativeEngagementWorkflow(actor:CompletionActor,id:string,query:u
       return {id:row.id,title:row.title,status:row.status,dueDate:row.dueDate?.toISOString().slice(0,10)??null};
     });
     return {
-      nativeActivePlanningOnly:true, engagementId:scope.engagementId, clientId:scope.clientId,
+      nativeActivePlanningOnly:context.stage === 'PORTAL_ACTIVE_PLANNING', engagementId:scope.engagementId, clientId:scope.clientId,
       serviceRoute:context.serviceRoute, canonicalStage:context.stage, canonicalIndex:null,
-      canonicalLabel:'Active audit planning', currentPhase:'AUDIT_PLANNING', phases:null,
+      ...phase, phases:null,
       responsibleRole:null, responsibleUsers:null, blockers:null, nextActions:null, archive:null,
       tasks, evaluatedAtUtc:new Date().toISOString(),
     };

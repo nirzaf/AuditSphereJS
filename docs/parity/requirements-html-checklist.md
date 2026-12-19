@@ -1,0 +1,92 @@
+# Practice management requirements gap checklist
+
+Compared [requirements.html](../../requirements.html) (SHA-256 `7f0491b4a6f429d9880333dca3ada5ec84d9c6d438c0a0f2b33ab0c89c8700e0`) with main at `caa5ca43` and the [traceability register](traceability/README.md).
+
+After normalizing punctuation, spacing and case, the HTML contains all 50 control titles, 11 exit criteria, 165 procedure texts, 54 scenario descriptions and expected outcomes, and ten decision titles in the Revision 2.3 catalogue. This establishes the inventory only. The checklist combines the register’s prior evidence with a focused review of the workflow. It is not a fresh execution of all 314 checks. Categories overlap.
+
+## Workflow changes in this revision
+
+- [x] Extend the native planning-only workflow to display the current phase for fieldwork, manager review and partner sign-off under the existing active-audit, dual-permission, scope and hold checks.
+- [x] Display all seven phase labels and highlight only the current phase. Show completed and applicable task counts separately from clearance. Exclude cancellations and reject inconsistent stage, phase or label combinations.
+- [ ] Complete CTRL-02. The separate commercial progress endpoint covers onboarding and early planning only. The native workbench does not establish gate readiness, staffing, handoff, deadlines or archive status. Never infer them from task totals. Test release, freeze and post-release amendments against authoritative evidence before expanding scope.
+
+## Partial controls
+
+- [ ] **ARCH-02** Confirm deployed runtime compatibility with external providers.
+- [ ] **ARCH-06** Exercise retry and idempotency against live Graph and SMTP.
+- [ ] **CTRL-02** See the remaining dashboard work above.
+- [ ] **M1-06** Verify live workspace provisioning, retry recovery and mail delivery.
+- [ ] **M2-05** Verify tenant-backed workspace and template reuse.
+- [ ] **M2-06** Obtain D04 approval for materiality and risk boundaries.
+- [ ] **M2-07** Confirm supported routes and planning applicability under D03.
+- [ ] **M3-06** Confirm D05 and external confirmation delivery.
+- [ ] **M3-08** Compare intercompany reconciliation on identical source data and resolve D10.
+- [ ] **M4-05** Verify provider signing and seal policy under D06.
+- [ ] **M4-08** Verify secondary archive read-back and retention separately from local freeze.
+- [ ] **M5-02** Confirm actual costs and financial definitions under D07.
+- [ ] **M5-04** Confirm advance, period and ledger policy under D07.
+- [ ] **M5-05** Reconcile management reports against owner-approved D07 definitions.
+- [ ] **SEC-01** Verify external onboarding and identity boundaries.
+- [ ] **SEC-02** Verify tenant consent, selected sites, denied control sites and D08.
+- [ ] **OPS-01** Rehearse staged release and recovery.
+- [ ] **OPS-02** Measure 25 staff and 20 portal sessions against the operating envelope.
+- [ ] **OPS-03** Measure recovery objectives and point-in-time restore in staging.
+- [ ] **OPS-04** Verify delivery of production backup and failure alerts.
+
+## Acceptance scenarios still open
+
+- [ ] **AC-06** live Microsoft 365 SharePoint workspace creation and external SMTP delivery remain externally gated.
+- [ ] **AC-34** live SharePoint secondary archive copy verification remains externally gated.
+- [ ] **AC-37** the screen against the source and a side-by-side comparison with the .NET run on the same data.
+- [ ] **AC-46** live Microsoft 365 tenant acceptance and the D08 scope decision.
+- [ ] **AC-48** Production-scale 25/20 concurrent load testing and live backup alerting require staging infrastructure.
+- [ ] **AC-49** Full staging RPO/RTO backup and PITR rehearsal requires staging infrastructure.
+- [ ] **AC-53** Live external provider and professional owner sign-off remain outside local CI.
+
+## Lifecycle checks
+
+- [ ] **A · Firm and access** Live Microsoft Entra ID / Graph directory & managed-group provider acceptance
+- [ ] **F · Activation and portal** Live Microsoft 365 SharePoint workspace creation and external SMTP delivery
+- [ ] **H · Fieldwork** Live SharePoint provider-backed PBC uploads
+- [ ] **J · Sign and release** Live PAdES/HSM legal signing (D06) and live external SMTP/client delivery
+- [ ] **K · Freeze and archive** Live Purview retention labels and live SharePoint secondary archive upload/read-back
+- [ ] **T · Consolidate and eliminate** Side-by-side .NET run comparison (AC-37) and owner decision D10
+- [ ] **U · Group approval and delivery** Live external delivery and owner decision D10
+- [ ] **V · Group retention** Live external custody, Purview retention, and multi-period group archive policy
+- [ ] **W · Offboarding** Full non-finance offboarding checks and external provider disposition
+- [ ] **X · Client archive and restore** External access revocation and live tenant exit
+
+## State derivation and exit evidence
+
+All eleven states still need full evidence-derived verification. Stored stage and guarded transitions alone cannot prove each exit condition.
+
+- [ ] **LEAD_INGESTION** Validated minimum entity/contact details and scoped proposed service.
+- [ ] **PROPOSAL_GENERATION** Approved exact proposal revision and evidenced email dispatch.
+- [ ] **DUAL_KEY_PENDING** Current commercial acceptance and current unconditional assigned-Partner risk clearance; no blocking hold.
+- [ ] **ADVANCE_BILLING** Authorized Engagement Letter/terms evidence, linked fee agreement, full 50% advance paid and allocated, activation command and required onboarding controls.
+- [ ] **PORTAL_ACTIVE_PLANNING** Required provisioning evidenced; staffing, accepted TB/mapping, materiality and risk routing current; assigned Partner planning approval.
+- [ ] **FIELDWORK_EXECUTION** All applicable procedures assigned to fieldwork are submitted against current versions; exclusions/tailoring authorized. Later review/signing/release procedures are due at their own phase gates.
+- [ ] **MANAGERIAL_REVIEW** Independent review complete; all blocking notes resolved with reviewer acceptance; current SRM; required confirmations cleared under current policy.
+- [ ] **PARTNER_APPROVAL** Partner review/clearance and opinion; required quality review; management-approved statements and verified signed representations; final report signed against the approved snapshot.
+- [ ] **DELIVERABLE_RELEASE** Five required items pinned, final fee note valid under the agreed sequence, authorized immutable bundle release and evidenced delivery disposition; portal upload fence committed.
+- [ ] **COMPLIANCE_COUNTDOWN** Authorized early freeze or due freeze completes successfully. Secondary SharePoint observation is a separate condition, not inferred from the timer.
+- [ ] **ARCHIVED_READ_ONLY** Terminal for the frozen engagement version; authorized read/export remains. Corrections use explicit linked amendments/reissues, never overwrite the original.
+
+## Decisions requiring owner approval
+
+Do not replace the interim controls with an assumed policy. See [decision boundaries](traceability/rev23.json).
+
+- [ ] **D01** Package and balance-invoice sequence (Engagement Partner + finance owner + technical owner)
+- [ ] **D02** Assembly clock retention and amendments (Qualified audit/records owner)
+- [ ] **D03** Service and reporting profiles (Qualified audit/accounting owner)
+- [ ] **D04** Materiality vocabulary and equality (Engagement methodology owner)
+- [ ] **D05** Critical confirmation policy (Qualified audit owner)
+- [ ] **D06** Production signing assurance (Firm signing authority + qualified legal/professional owner + security owner)
+- [ ] **D07** Firm finance and metric policy (Finance owner)
+- [ ] **D08** External access and operating targets (Firm owner + tenant administrator + operations/security owner)
+- [ ] **D09** Quality-review applicability (Firm quality-management owner)
+- [ ] **D10** Supported consolidation cases (Qualified group-reporting owner)
+
+## Checks for the workflow change
+
+On the local Bun 1.5.0 workspace, lint, verify:affected (566 tests), both Angular production builds and 32 focused engagement-workflow Angular tests passed. The PostgreSQL 18.6 fee-payments integration fixture passed with role denial, hold enforcement, post-release denial and the four active stages. The same fixture with RUN_NATIVE_ENGAGEMENT_WORKFLOW_BROWSER=1 passed the Chromium planning journey against the real local API. Later stages used isolated database fixtures, not a complete production-like lifecycle traversal.
