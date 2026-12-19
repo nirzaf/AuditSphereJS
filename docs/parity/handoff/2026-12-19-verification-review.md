@@ -11,7 +11,7 @@ tagged test covers only part of the scenario; each status note now says what is 
 | AC-11 | A recorded public holiday, conflicting allocations, a changed deadline that keeps earlier decisions |
 | AC-17 | Importing a trial balance that already contains the posted adjustment; a recorded client refusal with a conclusion |
 | AC-03 | Changing the generated letter's terms, and an attempt to start protected work without renewed agreement |
-| AC-19 | Client sales invoices, credit notes and their reversal, credit over-allocation, cross-client settlement (the test uses the firm practice ledger) |
+| AC-19 | A client invoice or credit note posted into a closed client period, and reversing a posted client invoice (invoices, credits, over-allocation and cross-client refusal are now shown in the client acceptance suite) |
 
 Checked and left verified: AC-01, AC-02, AC-15 (with the period intake chart and mapping cases added), AC-38.
 Not yet reviewed: AC-07, AC-16, AC-23, AC-25 to AC-29, AC-31, AC-33.

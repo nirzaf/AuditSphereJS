@@ -16,7 +16,7 @@ import { assertQuestionnaireHttpContract } from '../../../packages/server/tests/
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
-test('[AC-18] client acceptance answers, specialist reviews and continuance follow the source rules', { timeout: process.platform === 'win32' ? 480_000 : 180_000 }, async () => {
+test('[AC-18] [AC-19] client acceptance answers, specialist reviews and continuance follow the source rules', { timeout: process.platform === 'win32' ? 480_000 : 180_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withStartupTimeout(process.platform === 'win32' ? 240_000 : 120_000).withDatabase('auditsphere_ui_client_acceptance').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -2060,6 +2060,8 @@ test('[AC-18] client acceptance answers, specialist reviews and continuance foll
               await failure(await previewAllocation(fixtureAction,randomUUID(),roleReader),403,'scope.denied');
               await failure(await previewAllocation({...fixtureAction,lines:[{...fixtureAction.lines[0]!,
                 targetKind:'PURCHASE_INVOICE',targetOpenItemId:purchaseInvoiceOpen.id}]}),400,'mapping.invalid');
+              // AC-19: a credit cannot settle more than it, or the invoice, still has open.
+              await failure(await previewAllocation({...fixtureAction,lines:[{...fixtureAction.lines[0]!,amount:'9999.000000'}]}),400,'gate.blocked');
               const assertDateScope=async(expectedSaleApplied:string,creditOpen:string,invoiceOpen:string,hasAllocation:boolean)=>{
                 assert.deepEqual(await nativeOkay(await invoiceAssurance(balancesPath)),earlyCreditBalances);
                 assert.deepEqual(await nativeOkay(await invoiceAssurance(reconcilePath)),earlyCreditControl);

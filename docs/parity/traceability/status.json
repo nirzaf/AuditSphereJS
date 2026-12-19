@@ -241,9 +241,10 @@
     },
     "AC-19": {
       "status": "Partial",
-      "note": "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts (PostgreSQL + Fastify HTTP): in the firm practice ledger a journal into a closed period is refused, a balanced journal posts, a posted journal cannot be edited, and a reversal creates a separate journal. Not verified: the scenario is about client bookkeeping invoices, and this test posts no client sales invoice, credit note or reversal of one, does not over-allocate a credit, and does not try a settlement across clients.",
+      "note": "apps/api/tests/client-acceptance-ui.integration.ts (PostgreSQL + HTTP, native client bookkeeping): sales invoices post to the client ledger only after an independent review, with each posting balanced; sales credit notes are submitted and reviewed independently; a credit is allocated to an invoice by an independent reviewer, an allocation request for another client is refused (scope.denied), an allocation of more than the open amount is refused (gate.blocked), an allocation against the wrong kind of item is refused, and a partial unallocation keeps the original line and records a separate negative effect. apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts shows a closed period refusing a journal in the firm practice ledger. Not verified: a client invoice or credit note posted into a closed client period, and reversing a posted client invoice.",
       "evidence": [
-        "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts"
+        "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts",
+        "apps/api/tests/client-acceptance-ui.integration.ts"
       ]
     },
     "AC-20": {
