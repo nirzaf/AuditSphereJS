@@ -515,4 +515,35 @@ describe('Accounting workspace mode and period navigation', () => {
     await settle(fixture);
     expect(fixture.nativeElement.textContent).toContain('Retained current review');
   });
+
+  it('[AC-47] renders accessible role="alert" on stale 404 client load and preserves period draft on network failure', async () => {
+    const fixture = await open();
+    const root = fixture.nativeElement as HTMLElement;
+    const workspace = fixture.componentInstance;
+
+    // Stale client link (404 after listing) renders role="alert" without crashing and keeps controls keyboard-focusable.
+    workspace.select(clientA);
+    await settle(fixture);
+    http.expectOne('/api/ui/accounting/clients/' + clientA).flush({ code: 'not.found' }, { status: 404, statusText: 'Not Found' });
+    await settle(fixture);
+    expect(workspace.workspace()).toBeNull();
+    expect(root.querySelector('[role="alert"]')).not.toBeNull();
+    const retryButton = [...root.querySelectorAll('button')].find(b => b.textContent?.includes('Retry client list'));
+    expect(retryButton).toBeDefined();
+    expect(retryButton?.getAttribute('tabindex')).not.toBe('-1');
+
+    // Load a valid client, enter a period draft, and simulate a network error on save.
+    const periodId = guid(51);
+    await select(fixture, clientA, clientWorkspace(clientA, 'Client A', guid(50), [period(periodId, '2026')]));
+    workspace.period = { code: '2027-DRAFT', start: '2027-01-01', end: '2027-12-31', basis: 'IFRS', currency: 'QAR', prior: '' };
+    workspace.periodReviewed = true;
+    workspace.createPeriod();
+    http.expectOne(`/api/ui/accounting/clients/${clientA}/periods`).error(new ProgressEvent('error'));
+    await settle(fixture);
+    expect(workspace.period.code).toBe('2027-DRAFT');
+    expect(workspace.period.basis).toBe('IFRS');
+    expect(workspace.period.start).toBe('2027-01-01');
+    expect(workspace.uncertain()).toBe(true);
+    expect(root.querySelectorAll('[role="alert"]').length).toBeGreaterThan(0);
+  });
 });

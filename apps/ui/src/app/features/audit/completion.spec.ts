@@ -1362,5 +1362,62 @@ describe('Completion variance investigation panel (R03)', () => {
     expect(sessionStorage.length).toBe(0);
     fixture.destroy();
   });
+
+  it('[AC-47] renders accessible role="alert" on stale 404 link and preserves variance draft across 409/network errors', async () => {
+    const params = new BehaviorSubject(convertToParamMap({ id: id1 }));
+    TestBed.configureTestingModule({ imports: [EngagementCompletion], providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
+      { provide: ActivatedRoute, useValue: { paramMap: params } }] });
+    TestBed.inject(SessionService).current.set({ userId: id3, firmId: id2, generation: '1', staff: true });
+    const http = TestBed.inject(HttpTestingController), fixture = TestBed.createComponent(EngagementCompletion);
+    fixture.detectChanges();
+    http.expectOne(`/api/ui/engagements/${id1}/completion`).flush({ code: 'not.found', message: 'Engagement not found.' }, { status: 404, statusText: 'Not Found' });
+    http.expectOne(`/api/ui/engagements/${id1}/fieldwork`).flush({ code: 'not.found' }, { status: 404, statusText: 'Not Found' });
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const staleAlert = root.querySelector('audit-state [role="alert"]');
+    expect(staleAlert).not.toBeNull();
+    expect(root.querySelector('#gates-heading')).toBeNull();
+
+    const page = fixture.componentInstance;
+    Object.assign(page.varianceForm, { accountArea: 'REVENUE', periodReference: '2026-Q1', expectedAmount: '100.000001', actualAmount: '112.000009',
+      investigationThreshold: '10.000000', currency: 'QAR', explanation: 'Draft explanation preserved on error.', evidenceReferences: 'procedure-result:exact' });
+    const state = page.loadVarianceState();
+    http.expectOne(req => req.url.includes('/variance-investigations/state')).flush({ engagementId: id1, clientId: id2, accountArea: 'REVENUE',
+      periodReference: '2026-Q1', expectedRevision: '0', reviewBasis: hash64, record: null, canPrepare: true, canReview: false, blockers: [] });
+    await state;
+    const previewing = page.previewVariancePreparation(), previewRequest = http.expectOne(req => req.url.endsWith('/prepare/preview'));
+    const requestId = previewRequest.request.body.requestId as string;
+    previewRequest.flush({ value: { requestId, action: 'PREPARE', requestHash: hash64, reviewBasis: hash64, expectedRevision: '0', canProceed: true,
+      blockers: [], currentRecord: null, summary: 'Prepare.' } });
+    await previewing; page.varianceAssent = true;
+    const submitting = page.submitVarianceCommand(), command = http.expectOne(req => req.url.endsWith('/variance-investigations/prepare'));
+    const refreshedRequest = watchVarianceStateReload(page);
+    command.flush({ code: 'revision.stale', message: 'The exact source revision changed.' }, { status: 409, statusText: 'Conflict' });
+    await refreshedRequest.requested;
+    http.expectOne(req => req.url.includes('/variance-investigations/state')).flush({ engagementId: id1, clientId: id2, accountArea: 'REVENUE',
+      periodReference: '2026-Q1', expectedRevision: '0', reviewBasis: 'e'.repeat(64), record: null, canPrepare: true, canReview: false, blockers: [] });
+    await submitting;
+    refreshedRequest.restore();
+    fixture.detectChanges();
+
+    expect(page.varianceForm.explanation).toBe('Draft explanation preserved on error.');
+    expect(page.varianceForm.evidenceReferences).toBe('procedure-result:exact');
+    expect(page.varianceForm.expectedAmount).toBe('100.000001');
+    expect(page.varianceForm.actualAmount).toBe('112.000009');
+    const varianceAlerts = [...root.querySelectorAll('[data-variance-investigation] [role="alert"]')];
+    expect(varianceAlerts.length).toBeGreaterThan(0);
+    const controls = [...root.querySelectorAll<HTMLElement>('[data-variance-investigation] input, [data-variance-investigation] button')];
+    expect(controls.length).toBeGreaterThan(0);
+    for (const control of controls) expect(control.getAttribute('tabindex')).not.toBe('-1');
+
+    // Network failure on reload also preserves unsaved draft and surfaces role="alert".
+    const netReload = page.loadVarianceState();
+    http.expectOne(req => req.url.includes('/variance-investigations/state')).error(new ProgressEvent('error'));
+    await netReload;
+    fixture.detectChanges();
+    expect(page.varianceForm.explanation).toBe('Draft explanation preserved on error.');
+    expect(root.querySelectorAll('[data-variance-investigation] [role="alert"]').length).toBeGreaterThan(0);
+    fixture.destroy();
+  });
 });
 

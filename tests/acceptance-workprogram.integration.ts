@@ -190,6 +190,158 @@ test('[AC-12] [AC-22] workprogramme adoption keeps every source procedure and re
     assert.equal(engAProc.title, v1ProcedureTitle);
     const engBProc = await db.auditWorkprogramProcedure.findFirstOrThrow({ where: { engagementId: otherEngagementId, procedureCode: 'WF-02-01' } });
     assert.equal(engBProc.title, `${v1ProcedureTitle} (Library v2 updated guidance)`);
+
+    // [AC-12] Full 20-area / 165-procedure 4-phase lifecycle gate proof (9 + 113 + 42 + 1).
+    const { loadWorkprogramReadiness, evaluateWorkprogramGate } = await import(
+      '../packages/server/src/modules/fieldwork/workprogram-readiness.js'
+    );
+    const gateEngagementId = randomUUID();
+    await db.engagement.create({
+      data: { id: gateEngagementId, firmId, clientId, name: 'FY2026 gate proof audit', serviceRoute: 'FinancialStatementAudit', state: 'FIELDWORK_EXECUTION', version: 1 },
+    });
+    await db.membership.createMany({ data: [
+      { userId: preparerId, firmId, clientId, engagementId: gateEngagementId, role: 'PREPARER' },
+      { userId: seniorId, firmId, clientId, engagementId: gateEngagementId, role: 'REVIEWER' },
+      { userId: managerId, firmId, clientId, engagementId: gateEngagementId, role: 'REVIEWER' },
+    ] });
+    await db.roleGrant.createMany({ data: [preparerId, seniorId, managerId].flatMap((userId) =>
+      ['ENGAGEMENT_READ', 'LIFECYCLE_COMMAND'].map((capability) => ({
+        userId, capability, firmId, clientId, engagementId: gateEngagementId, grantedBy: managerId, grantedAt: pastGrant, reason: 'gate proof fixture',
+      })),
+    ) });
+    const gateScope = { firmId, clientId, engagementId: gateEngagementId };
+    const gateAdoption = await adoptAuditWorkprogram(managerId, gateEngagementId);
+    assert.equal(gateAdoption.procedureCount, 165);
+
+    const allGateProcs = await db.auditWorkprogramProcedure.findMany({
+      where: { engagementId: gateEngagementId, adoptionId: gateAdoption.adoptionId },
+      orderBy: { ordinal: 'asc' },
+      select: { id: true, procedureCode: true, areaCode: true, duePhase: true },
+    });
+    // Verify all 20 areas WF-01..WF-20 and exact duePhase totals (9 + 113 + 42 + 1 = 165).
+    const areaCounts = new Map<string, number>();
+    const phaseProcs = new Map<string, typeof allGateProcs>();
+    for (const proc of allGateProcs) {
+      areaCounts.set(proc.areaCode, (areaCounts.get(proc.areaCode) ?? 0) + 1);
+      const list = phaseProcs.get(proc.duePhase) ?? [];
+      list.push(proc);
+      phaseProcs.set(proc.duePhase, list);
+    }
+    assert.equal(areaCounts.size, 20);
+    for (let i = 1; i <= 20; i++) {
+      assert.ok((areaCounts.get(`WF-${String(i).padStart(2, '0')}`) ?? 0) > 0, `area WF-${String(i).padStart(2, '0')} present`);
+    }
+    assert.equal(phaseProcs.get('PLANNING_APPROVAL')?.length, 9);
+    assert.equal(phaseProcs.get('FIELDWORK_SUBMISSION')?.length, 113);
+    assert.equal(phaseProcs.get('PRE_SIGNING_REVIEW')?.length, 42);
+    assert.equal(phaseProcs.get('POST_SIGNING_BEFORE_RELEASE')?.length, 1);
+    assert.equal(phaseProcs.get('POST_SIGNING_BEFORE_RELEASE')?.[0]?.procedureCode, 'WF-20-10');
+
+    const bulkEvent = (procedureId: string, revision: number, eventKind: string, status: string, actorUserId: string) => ({
+      id: randomUUID(), firmId, clientId, engagementId: gateEngagementId, procedureId, revision,
+      eventKind, applicability: 'APPLICABLE', status,
+      workPerformed: eventKind === 'SUBMIT_WORK' ? 'Performed procedure and reconciled supporting schedules' : '',
+      evidenceReferences: eventKind === 'SUBMIT_WORK' ? ['WP-REF-GATE'] : [],
+      conclusion: eventKind === 'SUBMIT_WORK' ? 'Satisfactory' : '',
+      rationale: eventKind === 'REVIEW_ACCEPT' ? 'Independently reviewed and accepted' : '',
+      actorUserId,
+    });
+
+    // Gate 0: Before any work, PLANNING_APPROVAL blocks with all 9 procedures.
+    let readiness = await loadWorkprogramReadiness(db, gateScope);
+    let gate = evaluateWorkprogramGate(readiness, 'PLANNING_APPROVAL');
+    assert.equal(gate.ready, false);
+    assert.equal(gate.outstanding.length, 9);
+
+    // Gate 1: PLANNING_APPROVAL (9): review first 8, leave 9th unreviewed -> blocked (1); review 9th -> ready.
+    const planningProcs = phaseProcs.get('PLANNING_APPROVAL')!;
+    await db.auditWorkprogramProcedureEvent.createMany({ data: planningProcs.slice(1, 8).flatMap((p) => [
+      bulkEvent(p.id, 1, 'SUBMIT_WORK', 'SUBMITTED', preparerId),
+      bulkEvent(p.id, 2, 'REVIEW_ACCEPT', 'REVIEWED', managerId),
+    ]) });
+    await submitProcedureWork(preparerId, gateEngagementId, planningProcs[0]!.procedureCode, {
+      workPerformed: 'Obtained registration documents and verified legal entity profile', evidenceReferences: ['CR-2026'], conclusion: 'Verified',
+    });
+    await reviewProcedureWork(seniorId, gateEngagementId, planningProcs[0]!.procedureCode, {
+      decision: 'ACCEPT', rationale: 'Independently verified registration documents',
+    });
+    await submitProcedureWork(preparerId, gateEngagementId, planningProcs[8]!.procedureCode, {
+      workPerformed: 'Prepared audit strategy and linked risks to procedures', evidenceReferences: ['STRAT-2026'], conclusion: 'Ready for review',
+    });
+    readiness = await loadWorkprogramReadiness(db, gateScope);
+    gate = evaluateWorkprogramGate(readiness, 'PLANNING_APPROVAL');
+    assert.equal(gate.ready, false);
+    assert.deepEqual(gate.outstanding, [planningProcs[8]!.procedureCode]);
+    await reviewProcedureWork(managerId, gateEngagementId, planningProcs[8]!.procedureCode, {
+      decision: 'ACCEPT', rationale: 'Strategy and program cover all significant risks',
+    });
+    readiness = await loadWorkprogramReadiness(db, gateScope);
+    assert.equal(evaluateWorkprogramGate(readiness, 'PLANNING_APPROVAL').ready, true);
+
+    // Gate 2: FIELDWORK_SUBMISSION (113): submit 112 -> blocked (1); submit 113th -> FIELDWORK_SUBMISSION ready, MANAGER_REVIEW blocked.
+    const fieldworkProcs = phaseProcs.get('FIELDWORK_SUBMISSION')!;
+    await db.auditWorkprogramProcedureEvent.createMany({ data: fieldworkProcs.slice(1, 111).map((p) =>
+      bulkEvent(p.id, 1, 'SUBMIT_WORK', 'SUBMITTED', preparerId),
+    ) });
+    await submitProcedureWork(preparerId, gateEngagementId, fieldworkProcs[0]!.procedureCode, {
+      workPerformed: 'Completed fieldwork boundary procedure with full reconciliation', evidenceReferences: ['FW-FIRST'], conclusion: 'Agreed',
+    });
+    await submitProcedureWork(preparerId, gateEngagementId, fieldworkProcs[111]!.procedureCode, {
+      workPerformed: 'Completed second-to-last fieldwork procedure', evidenceReferences: ['FW-112'], conclusion: 'Agreed',
+    });
+    readiness = await loadWorkprogramReadiness(db, gateScope);
+    gate = evaluateWorkprogramGate(readiness, 'FIELDWORK_SUBMISSION');
+    assert.equal(gate.ready, false);
+    assert.deepEqual(gate.outstanding, [fieldworkProcs[112]!.procedureCode]);
+    await submitProcedureWork(preparerId, gateEngagementId, fieldworkProcs[112]!.procedureCode, {
+      workPerformed: 'Completed final fieldwork procedure', evidenceReferences: ['FW-113'], conclusion: 'Agreed',
+    });
+    readiness = await loadWorkprogramReadiness(db, gateScope);
+    assert.equal(evaluateWorkprogramGate(readiness, 'FIELDWORK_SUBMISSION').ready, true);
+    assert.equal(evaluateWorkprogramGate(readiness, 'MANAGER_REVIEW').ready, false);
+
+    // Gate 3: MANAGER_REVIEW: review 112 and authorize 1 NOT_APPLICABLE exclusion -> MANAGER_REVIEW ready, REPORT_SIGNING blocked (42).
+    await db.auditWorkprogramProcedureEvent.createMany({ data: fieldworkProcs.slice(0, 112).map((p) =>
+      bulkEvent(p.id, 2, 'REVIEW_ACCEPT', 'REVIEWED', managerId),
+    ) });
+    await setProcedureApplicability(managerId, gateEngagementId, fieldworkProcs[112]!.procedureCode, {
+      applicability: 'NOT_APPLICABLE', rationale: 'No applicable balance or event in the reporting period per reviewed evidence',
+    });
+    readiness = await loadWorkprogramReadiness(db, gateScope);
+    assert.equal(evaluateWorkprogramGate(readiness, 'MANAGER_REVIEW').ready, true);
+    gate = evaluateWorkprogramGate(readiness, 'REPORT_SIGNING');
+    assert.equal(gate.ready, false);
+    assert.equal(gate.outstanding.length, 42);
+
+    // Gate 4: REPORT_SIGNING (42): review all 42 pre-signing procedures -> REPORT_SIGNING ready, FINAL_RELEASE blocked (WF-20-10).
+    const preSigningProcs = phaseProcs.get('PRE_SIGNING_REVIEW')!;
+    await db.auditWorkprogramProcedureEvent.createMany({ data: preSigningProcs.slice(0, 41).flatMap((p) => [
+      bulkEvent(p.id, 1, 'SUBMIT_WORK', 'SUBMITTED', preparerId),
+      bulkEvent(p.id, 2, 'REVIEW_ACCEPT', 'REVIEWED', managerId),
+    ]) });
+    await submitProcedureWork(preparerId, gateEngagementId, preSigningProcs[41]!.procedureCode, {
+      workPerformed: 'Completed final pre-signing review summary', evidenceReferences: ['SRM-FINAL'], conclusion: 'Ready to sign',
+    });
+    await reviewProcedureWork(managerId, gateEngagementId, preSigningProcs[41]!.procedureCode, {
+      decision: 'ACCEPT', rationale: 'Pre-signing completion procedures satisfied',
+    });
+    readiness = await loadWorkprogramReadiness(db, gateScope);
+    assert.equal(evaluateWorkprogramGate(readiness, 'REPORT_SIGNING').ready, true);
+    gate = evaluateWorkprogramGate(readiness, 'FINAL_RELEASE');
+    assert.equal(gate.ready, false);
+    assert.deepEqual(gate.outstanding, ['WF-20-10']);
+
+    // Gate 5: FINAL_RELEASE (1 post-signing procedure WF-20-10): review -> FINAL_RELEASE ready (0 outstanding).
+    await submitProcedureWork(preparerId, gateEngagementId, 'WF-20-10', {
+      workPerformed: 'Finalized signed auditor report and bound financial statements', evidenceReferences: ['SIGNED-FS-2026'], conclusion: 'Finalized',
+    });
+    await reviewProcedureWork(managerId, gateEngagementId, 'WF-20-10', {
+      decision: 'ACCEPT', rationale: 'Signed report and final statements verified for release',
+    });
+    readiness = await loadWorkprogramReadiness(db, gateScope);
+    gate = evaluateWorkprogramGate(readiness, 'FINAL_RELEASE');
+    assert.equal(gate.ready, true);
+    assert.equal(gate.outstanding.length, 0);
   } finally {
     await disconnect?.();
     await container.stop();

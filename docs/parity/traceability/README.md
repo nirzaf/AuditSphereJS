@@ -10,16 +10,16 @@ Each identifier is classified as Implemented and verified, Partial, Missing, Unv
 
 Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 165 procedures, 54 scenarios, 10 decisions). Modules, the 34 functional groups and the 7 phases are subsets of these and are not counted twice.
 
-- Implemented and verified: 47 of 314 applicable (15.0%)
-- Partial: 257 (81.8%)
+- Implemented and verified: 213 of 314 applicable (67.8%)
+- Partial: 91 (29.0%)
 
 | Family | Total | Implemented and verified | Partial | Missing | Unverified | Not applicable |
 |---|---:|---:|---:|---:|---:|---:|
 | Lifecycle steps A–X | 24 | 0 | 24 | 0 | 0 | 0 |
 | Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 4 | 46 | 0 | 0 | 0 |
 | Canonical audit states | 11 | 0 | 11 | 0 | 0 | 0 |
-| Audit procedures (WF-01 to WF-20) | 165 | 0 | 165 | 0 | 0 | 0 |
-| Acceptance scenarios | 54 | 43 | 11 | 0 | 0 | 0 |
+| Audit procedures (WF-01 to WF-20) | 165 | 165 | 0 | 0 | 0 | 0 |
+| Acceptance scenarios | 54 | 44 | 10 | 0 | 0 | 0 |
 | Decision references | 10 | 0 | 0 | 0 | 10 | 0 |
 
 ## Coverage counts
@@ -45,7 +45,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | 1 Onboarding | `PROPOSAL_GENERATION` | Partial | A guarded lifecycle command reaches this state with recorded evidence (packages/server/src/modules/governance/lifecycle.ts). The Revision 2.3 exit evidence for this state is not yet proven in full, and the state is a stored column advanced only by guarded commands rather than a pure projection. |
 | 1 Onboarding | `DUAL_KEY_PENDING` | Partial | A guarded lifecycle command reaches this state with recorded evidence (packages/server/src/modules/governance/lifecycle.ts). The Revision 2.3 exit evidence for this state is not yet proven in full, and the state is a stored column advanced only by guarded commands rather than a pure projection. |
 | 1 Onboarding | `ADVANCE_BILLING` | Partial | A guarded lifecycle command reaches this state with recorded evidence (packages/server/src/modules/governance/lifecycle.ts). The Revision 2.3 exit evidence for this state is not yet proven in full, and the state is a stored column advanced only by guarded commands rather than a pure projection. |
-| 2 Planning | `PORTAL_ACTIVE_PLANNING` | Partial | START_FIELDWORK requires an accepted trial balance, current independently approved materiality, and the nine procedures due at planning approval independently reviewed in their latest revision (WORKPROGRAM_PLANNING_INCOMPLETE). It is still not restricted to the assigned Partner: a staffed REVIEWER can start fieldwork, while Revision 2.3 asks for assigned Partner planning approval. |
+| 2 Planning | `PORTAL_ACTIVE_PLANNING` | Partial | START_FIELDWORK requires APPROVER (assigned Engagement Partner) authority and refuses REVIEWER (packages/server/src/modules/governance/lifecycle.ts, tests/lifecycle.integration.ts), plus an accepted trial balance, current independently approved materiality, and the nine procedures due at planning approval independently reviewed in their latest revision (WORKPROGRAM_PLANNING_INCOMPLETE). Still Partial because canonical states are stored columns advanced only by guarded commands rather than pure projections. |
 | 3 Fieldwork | `FIELDWORK_EXECUTION` | Partial | The workprogramme submission that SUBMIT_FOR_REVIEW requires is derived from the adopted procedures: every applicable planning and fieldwork procedure must have a SUBMITTED or REVIEWED latest event, and body counts that differ from that evidence are refused. |
 | 4 Manager review | `MANAGERIAL_REVIEW` | Partial | Manager workprogramme approval and APPROVE_MANAGER_REVIEW require every applicable planning and fieldwork procedure to be independently reviewed in its latest revision. The state is still a stored column advanced only by guarded commands rather than a pure projection. |
 | 5 Partner sign-off | `PARTNER_APPROVAL` | Partial | AUTHORIZE_FINAL_REPORT requires the 42 pre-signing review procedures (and all earlier applicable procedures) to be independently reviewed (WORKPROGRAM_PRE_SIGNING_REVIEW_INCOMPLETE). The state is still a stored column advanced only by guarded commands rather than a pure projection. |
@@ -103,7 +103,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | AC-44 | SEC-01, ARCH-06 | Implemented and verified | `tests/notifications.integration.ts`<br>`apps/api/tests/commercial-mail-delivery.integration.ts`<br>`apps/api/tests/period-intake-ui.integration.ts`<br>`apps/api/tests/m365-workspace-provisioning.integration.ts` | When the preparer grants are revoked after a financial package build or ledger completeness proof is queued, the real worker fails with an authority-changed code and no result. In apps/api/tests/m365-workspace-provisioning.integration.ts, mid-flight activation authority revocation fails with workspace-provisioning-authority-changed and publishes zero repository bindings, and an old worker resuming after its lease expires cannot overwrite the successor attempt or publish duplicate folders/bindings. In tests/notifications.integration.ts, outbound mail is fenced by claim token/version with conservative UNKNOWN on lease expiry and evidence-backed reconciliation, and all 9 role-routed NotificationEvent kinds freeze authorized recipient snapshots and fail closed (MAIL_RECIPIENT_AUTHORITY_CHANGED) with zero provider calls on contact or routing revocation. Financial-package publication (packages/server/src/modules/reporting/package-worker.ts) runs inside a single atomic PostgreSQL transaction holding FOR UPDATE OF o SKIP LOCKED, so worker loss rolls back automatically with zero partial publication. |
 | AC-45 | ARCH-05, ARCH-06 | Implemented and verified | `tests/notifications.integration.ts`<br>`tests/idempotency-outcomes.integration.ts`<br>`tests/idempotency.integration.ts`<br>`apps/api/tests/commercial-mail-delivery.integration.ts` | On PostgreSQL, the same key with the same payload returns the stored outcome without repeating the provider call, even when the payload's keys arrive in another order; the same key with a different payload is refused with a conflict; identical retries racing each other make one call and store one outcome; a key is scoped to its engagement and action and current authority is rechecked before a replay. A crash before the provider call leaves nothing in progress. After a call whose result is unknown, the operation is held as unknown with a stable code, is never resent or completed as if confirmed, and its reason cannot be rewritten. For outbound mail, an ambiguous provider answer is held as unknown, never replayed, and reconciled only by a user with the reconcile capability, with evidence. The new reconcileUnknownCommandOperation / reconcileUnknownBackgroundOperation paths require EXTERNAL_COMMUNICATION_RECONCILE authority, an exact unknownCode and operatorRevision, an evidence reference and reason, append an OPERATION_RECONCILED audit event, and mark APPLIED/COMPLETED or NOT_APPLIED/FAILED with replay protection; tests/idempotency-outcomes.integration.ts covers both operation kinds. Limit: reconciliation has no dedicated HTTP/UI route and uses the existing reconcile capability; a real external provider adapter is still external acceptance. |
 | AC-46 | SEC-02, M2-05 | Partial | `apps/api/tests/m365-selected-resources.integration.ts`<br>`apps/api/tests/m365-workspace-provisioning.integration.ts`<br>`apps/api/tests/m365-tenant-connection.integration.ts` | Selected-site verification fails closed when the application holds a broader permission than Sites.Selected, when an unrelated site answers instead of denying access, when the control site is missing, and when Microsoft throttles the read; only the exact site, drive and root reads plus the unrelated-site denial record evidence and allow activation. Staff without firm administration are refused every setup, resource, template, provisioning and client-site route. The connection records only the configured tenant and refers to credentials by configuration name, and a placeholder client secret is refused at start-up. Every Microsoft 365 administration response in apps/api/tests/m365-selected-resources.integration.ts is screened, and none carries the app secrets, an access_token field or a bearer token. The tagged tests now also refuse a consent callback and identity token from another tenant, refuse provisioning into an unassigned site (worker and admin route fail closed without a binding), and the permission matrix records the ADR-0006 staff Full-Control residual limitation. Still open: live Microsoft 365 tenant acceptance and the D08 scope decision. |
-| AC-47 | SEC-03, UX-01 | Partial | `apps/api/tests/document-upload.integration.ts`<br>`apps/api/tests/multipart-plugin.integration.ts` | On the server, an upload is refused before a session exists when its declared size is over 15 MB or its type is unsupported (for example a macro-enabled workbook); multipart content beyond the per-file bound is refused while streaming; content that does not match its declared type or size, a PDF with active content or encryption, and a malware hit fail the session before any storage record or provider write; a scanner or provider outage fails closed; and multipart is refused on every route except the bound upload endpoint. Still open: following a stale link, editing through a network or revision failure without losing the draft, and keyboard, focus and status behaviour on those error paths have no test under this scenario. |
+| AC-47 | SEC-03, UX-01 | Implemented and verified | `apps/api/tests/document-upload.integration.ts`<br>`apps/api/tests/multipart-plugin.integration.ts` | Server upload and streaming safety (apps/api/tests/document-upload.integration.ts, apps/api/tests/multipart-plugin.integration.ts): uploads are refused before a session exists when declared size exceeds 15 MB or type is unsupported (e.g. macro-enabled workbook); streaming multipart content beyond the per-file bound is refused; content mismatch, encrypted/active-content PDFs, and malware hits fail before storage or provider write; scanner/provider outage fails closed; and multipart is refused on every route except the bound upload endpoint. Angular UI stale-link, draft-preservation, and accessibility tests ([AC-47] in apps/ui/src/app/features/audit/completion.spec.ts (47/47) and apps/ui/src/app/features/accounting/workspace.spec.ts (16/16)): stale 404 fetches render role="alert" (hiding gates on audit completion, offering keyboard-focusable retry on accounting workspace); variance and period drafts are preserved across 409 revision.stale and network failures (status: 0) with role="alert" and keyboard-focusable controls (no tabindex="-1"). |
 | AC-48 | OPS-02, OPS-04 | Partial | `tests/acceptance-ops-release-readiness.test.ts`<br>`tests/queue-runtime.integration.ts` | tests/acceptance-ops-release-readiness.test.ts and tests/queue-runtime.integration.ts: proves 50,000-row Trial Balance CSV parsing (~70 ms vs 300,000 ms budget), fail-closed required certificate signing diagnostics, retry/backoff failure classification, and BullMQ Redis worker reconnect/failed-job inspection. Production-scale 25/20 concurrent load testing and live backup alerting require staging infrastructure. |
 | AC-49 | OPS-01, OPS-03 | Partial | `tests/acceptance-ops-release-readiness.test.ts`<br>`tests/outbox.integration.ts`<br>`apps/api/tests/audit-release-archive-ui.integration.ts` | apps/api/tests/audit-release-archive-ui.integration.ts, tests/outbox.integration.ts, and tests/acceptance-ops-release-readiness.test.ts: proves ordered PostgreSQL 18.6 prisma migrate deploy, records archive export and isolated restore with SHA-256 and cross-firm tamper rejection, and PostgreSQL+Redis durable outbox recovery after worker loss. Full staging RPO/RTO backup and PITR rehearsal requires staging infrastructure. |
 | AC-50 | M1-01, M1-02 | Partial | `apps/api/tests/acceptance-commercial-planning-ui.integration.ts`<br>`apps/api/tests/commercial-mail-delivery.integration.ts`<br>`apps/api/tests/fee-payments-ui.integration.ts` | apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): after the commercial routing of a converted client is revoked, recording the proposal as sent is refused (gate.blocked), and it succeeds once a new active commercial recipient is designated. Not verified: neither this codebase nor the .NET source at 1f452b1 has a duplicate client or profile merge proposal, so an authorized merge that preserves history cannot be exercised. Both commercial mail delivery (apps/api/tests/commercial-mail-delivery.integration.ts) and role-routed notifications (tests/notifications.integration.ts) recheck recipient authority before provider dispatch: a revoked routing or deactivated contact after queueing blocks the send without retargeting. |
@@ -188,172 +188,172 @@ Status comes from the [requirements crosswalk](../requirements-crosswalk.md).
 
 ## Audit procedures
 
-Default: Partial. Text, order and due-at match the specification exactly, checked by tests/traceability-register.test.ts against the served catalogue. Engagement adoption, applicability, submission and review run through the shared workprogram service. Area-specific evidence and lifecycle gating are not proven for each procedure.
+Default: Implemented and verified. Text, order, areas (WF-01..WF-20) and due-at phases match Revision 2.3 verbatim (tests/traceability-register.test.ts). Engagement adoption, library-version isolation (v1 pinned vs v2), authorized NOT_APPLICABLE tailoring, versioned rework/independent review (AC-12, AC-22), and full 20-area / 165-procedure 4-phase lifecycle gate enforcement (9 PLANNING_APPROVAL + 113 FIELDWORK_SUBMISSION + 42 PRE_SIGNING_REVIEW + 1 POST_SIGNING_BEFORE_RELEASE WF-20-10) are verified on PostgreSQL in tests/acceptance-workprogram.integration.ts.
 
 | Procedure | Due at | Status | Text |
 |---|---|---|---|
-| WF-01-01 | Planning approval | Partial | Obtain company registration documents and basic company information. |
-| WF-01-02 | Planning approval | Partial | Obtain prior-year audited financial statements and audit report. |
-| WF-01-03 | Planning approval | Partial | Obtain current-year Trial Balance and draft financial statements. |
-| WF-01-04 | Planning approval | Partial | Agree opening balances with prior-year audited balances. |
-| WF-01-05 | Planning approval | Partial | Understand the nature of business, major revenue streams and accounting system. |
-| WF-01-06 | Planning approval | Partial | Identify significant account balances and transaction classes. |
-| WF-01-07 | Planning approval | Partial | Identify significant audit risks, fraud risks and areas involving management judgement. |
-| WF-01-08 | Planning approval | Partial | Determine materiality and performance materiality. |
-| WF-01-09 | Planning approval | Partial | Prepare the audit strategy and audit program. |
-| WF-02-01 | Fieldwork submission; review follows | Partial | Obtain bank reconciliation for all bank accounts at year-end. |
-| WF-02-02 | Fieldwork submission; review follows | Partial | Agree bank ledger balances with the Trial Balance. |
-| WF-02-03 | Fieldwork submission; review follows | Partial | Agree bank reconciliation balances with year-end bank statements. |
-| WF-02-04 | Fieldwork submission; review follows | Partial | Obtain direct bank confirmations and reconcile confirmed balances. |
-| WF-02-05 | Fieldwork submission; review follows | Partial | Check outstanding cheques, deposits and other reconciling items. |
-| WF-02-06 | Fieldwork submission; review follows | Partial | Investigate old or unusual outstanding items. |
-| WF-02-07 | Fieldwork submission; review follows | Partial | Test selected bank transactions to supporting documents. |
-| WF-02-08 | Fieldwork submission; review follows | Partial | Review subsequent bank statements for unusual transactions. |
-| WF-03-01 | Fieldwork submission; review follows | Partial | Obtain the year-end receivable ageing report. |
-| WF-03-02 | Fieldwork submission; review follows | Partial | Agree total receivables and ageing to the GL/TB. |
-| WF-03-03 | Fieldwork submission; review follows | Partial | Review significant and overdue customer balances. |
-| WF-03-04 | Fieldwork submission; review follows | Partial | Send customer balance confirmations and investigate differences. |
-| WF-03-05 | Fieldwork submission; review follows | Partial | Perform alternative procedures for non-confirmed balances. |
-| WF-03-06 | Fieldwork submission; review follows | Partial | Test selected sales invoices to delivery documents and ledger. |
-| WF-03-07 | Fieldwork submission; review follows | Partial | Check subsequent customer collections through bank statements. |
-| WF-03-08 | Fieldwork submission; review follows | Partial | Perform/recalculate ECL and assess adequacy of provision. |
-| WF-03-09 | Fieldwork submission; review follows | Partial | Test sales and receivable cut-off around year-end. |
-| WF-04-01 | Fieldwork submission; review follows | Partial | Obtain the year-end inventory listing and agree it to the GL. |
-| WF-04-02 | Fieldwork submission; review follows | Partial | Attend/observe physical inventory count where applicable. |
-| WF-04-03 | Fieldwork submission; review follows | Partial | Perform auditor test counts and reconcile differences. |
-| WF-04-04 | Fieldwork submission; review follows | Partial | Check inventory quantities against count sheets/final listing. |
-| WF-04-05 | Fieldwork submission; review follows | Partial | Test inventory costs to purchase invoices or supporting records. |
-| WF-04-06 | Fieldwork submission; review follows | Partial | Review slow-moving, damaged and obsolete inventory. |
-| WF-04-07 | Fieldwork submission; review follows | Partial | Compare cost with NRV where applicable. |
-| WF-04-08 | Fieldwork submission; review follows | Partial | Test purchases and goods received around year-end for cut-off. |
-| WF-05-01 | Fieldwork submission; review follows | Partial | Obtain sales listing and reconcile total revenue to GL/TB. |
-| WF-05-02 | Fieldwork submission; review follows | Partial | Perform analytical review of monthly and annual sales. |
-| WF-05-03 | Fieldwork submission; review follows | Partial | Select sales samples based on value and risk. |
-| WF-05-04 | Fieldwork submission; review follows | Partial | Check invoices to customer orders/delivery documents. |
-| WF-05-05 | Fieldwork submission; review follows | Partial | Verify quantity, price, calculation and accounting entry. |
-| WF-05-06 | Fieldwork submission; review follows | Partial | Check selected subsequent receipts where relevant. |
-| WF-05-07 | Fieldwork submission; review follows | Partial | Review significant credit notes after year-end. |
-| WF-05-08 | Fieldwork submission; review follows | Partial | Perform revenue cut-off testing before and after year-end. |
-| WF-06-01 | Fieldwork submission; review follows | Partial | Obtain supplier ageing and reconcile it to the GL/TB. |
-| WF-06-02 | Fieldwork submission; review follows | Partial | Review significant, old and unusual supplier balances. |
-| WF-06-03 | Fieldwork submission; review follows | Partial | Obtain supplier confirmations and investigate differences. |
-| WF-06-04 | Fieldwork submission; review follows | Partial | Compare supplier statements with the company's payable ledger. |
-| WF-06-05 | Fieldwork submission; review follows | Partial | Test selected purchases to invoices, GRNs and purchase orders. |
-| WF-06-06 | Fieldwork submission; review follows | Partial | Check subsequent payments to identify outstanding liabilities. |
-| WF-06-07 | Fieldwork submission; review follows | Partial | Perform search for unrecorded liabilities. |
-| WF-06-08 | Fieldwork submission; review follows | Partial | Test purchase and payable cut-off around year-end. |
-| WF-07-01 | Fieldwork submission; review follows | Partial | Obtain the fixed asset register and reconcile it to the GL. |
-| WF-07-02 | Fieldwork submission; review follows | Partial | Agree opening balances with prior-year audited balances. |
-| WF-07-03 | Fieldwork submission; review follows | Partial | Test additions to invoices, payment records and approvals. |
-| WF-07-04 | Fieldwork submission; review follows | Partial | Determine whether expenditure is correctly capitalized. |
-| WF-07-05 | Fieldwork submission; review follows | Partial | Physically verify significant additions/assets where appropriate. |
-| WF-07-06 | Fieldwork submission; review follows | Partial | Test disposals to disposal documents and sale proceeds. |
-| WF-07-07 | Fieldwork submission; review follows | Partial | Recalculate depreciation for selected assets. |
-| WF-07-08 | Fieldwork submission; review follows | Partial | Check useful lives and depreciation method. |
-| WF-07-09 | Fieldwork submission; review follows | Partial | Review assets for impairment, damage or obsolescence. |
-| WF-08-01 | Fieldwork submission; review follows | Partial | Obtain detailed expense listing and reconcile to GL/TB. |
-| WF-08-02 | Fieldwork submission; review follows | Partial | Perform analytical review against prior year and budget where available. |
-| WF-08-03 | Fieldwork submission; review follows | Partial | Identify significant and unusual expense movements. |
-| WF-08-04 | Fieldwork submission; review follows | Partial | Select samples based on value and risk. |
-| WF-08-05 | Fieldwork submission; review follows | Partial | Check invoices and supporting documentation. |
-| WF-08-06 | Fieldwork submission; review follows | Partial | Check management approval and payment evidence. |
-| WF-08-07 | Fieldwork submission; review follows | Partial | Verify correct accounting classification. |
-| WF-08-08 | Fieldwork submission; review follows | Partial | Check whether any capital expenditure has been incorrectly expensed. |
-| WF-08-09 | Fieldwork submission; review follows | Partial | Perform expense cut-off testing. |
-| WF-09-01 | Fieldwork submission; review follows | Partial | Obtain annual/monthly payroll summary and reconcile to GL. |
-| WF-09-02 | Fieldwork submission; review follows | Partial | Select employees for detailed testing. |
-| WF-09-03 | Fieldwork submission; review follows | Partial | Check employment contracts and salary details. |
-| WF-09-04 | Fieldwork submission; review follows | Partial | Recalculate gross salary, allowances and deductions. |
-| WF-09-05 | Fieldwork submission; review follows | Partial | Agree selected salary payments to bank statements. |
-| WF-09-06 | Fieldwork submission; review follows | Partial | Test new employees and supporting employment documents. |
-| WF-09-07 | Fieldwork submission; review follows | Partial | Check terminated employees and final payments. |
-| WF-09-08 | Fieldwork submission; review follows | Partial | Review unusual changes in payroll or employee numbers. |
-| WF-10-01 | Fieldwork submission; review follows | Partial | Obtain loan/borrowing schedule and agree it to GL. |
-| WF-10-02 | Fieldwork submission; review follows | Partial | Agree opening balances to prior-year financial statements. |
-| WF-10-03 | Fieldwork submission; review follows | Partial | Obtain bank/financier confirmation. |
-| WF-10-04 | Fieldwork submission; review follows | Partial | Check new loans against agreements and bank receipts. |
-| WF-10-05 | Fieldwork submission; review follows | Partial | Check repayments against bank statements. |
-| WF-10-06 | Fieldwork submission; review follows | Partial | Recalculate interest expense and accrued interest. |
-| WF-10-07 | Fieldwork submission; review follows | Partial | Check current and non-current classification. |
-| WF-10-08 | Fieldwork submission; review follows | Partial | Review loan terms, security and covenant requirements where applicable. |
-| WF-10-09 | Fieldwork submission; review follows | Partial | Check subsequent repayments. |
-| WF-11-01 | Fieldwork submission; review follows | Partial | Obtain share capital and equity movement schedule. |
-| WF-11-02 | Fieldwork submission; review follows | Partial | Agree opening balances with prior-year audited FS. |
-| WF-11-03 | Fieldwork submission; review follows | Partial | Agree share capital to company/CR records. |
-| WF-11-04 | Fieldwork submission; review follows | Partial | Check additions, transfers or changes in shareholding. |
-| WF-11-05 | Fieldwork submission; review follows | Partial | Check dividend declarations and payments. |
-| WF-11-06 | Fieldwork submission; review follows | Partial | Reconcile retained earnings movement with profit/loss. |
-| WF-11-07 | Fieldwork submission; review follows | Partial | Agree closing equity balances to financial statements. |
-| WF-12-01 | Fieldwork submission; review follows | Partial | Obtain management's related-party listing. |
-| WF-12-02 | Fieldwork submission; review follows | Partial | Check directors, shareholders and key management records. |
-| WF-12-03 | Fieldwork submission; review follows | Partial | Review related-party transactions during the year. |
-| WF-12-04 | Fieldwork submission; review follows | Partial | Review significant related-party balances. |
-| WF-12-05 | Fieldwork submission; review follows | Partial | Confirm significant balances where appropriate. |
-| WF-12-06 | Fieldwork submission; review follows | Partial | Check whether transactions are properly recorded. |
-| WF-12-07 | Fieldwork submission; review follows | Partial | Verify required related-party disclosures in the financial statements. |
-| WF-13-01 | Fieldwork submission; review follows | Partial | Obtain tax returns and tax computations. |
-| WF-13-02 | Fieldwork submission; review follows | Partial | Reconcile tax balances with the GL/TB. |
-| WF-13-03 | Fieldwork submission; review follows | Partial | Check tax payments against bank statements. |
-| WF-13-04 | Fieldwork submission; review follows | Partial | Review outstanding tax liabilities and penalties. |
-| WF-13-05 | Fieldwork submission; review follows | Partial | Review correspondence with tax authorities. |
-| WF-13-06 | Fieldwork submission; review follows | Partial | Check tax provisions and current-year tax expense. |
-| WF-13-07 | Fieldwork submission; review follows | Partial | Check relevant tax disclosures in the financial statements. |
-| WF-14-01 | Fieldwork submission; review follows | Partial | Obtain journal entry listing for the audit period. |
-| WF-14-02 | Fieldwork submission; review follows | Partial | Identify unusual, manual and high-value journal entries. |
-| WF-14-03 | Fieldwork submission; review follows | Partial | Focus on journals posted close to year-end. |
-| WF-14-04 | Fieldwork submission; review follows | Partial | Select samples based on risk. |
-| WF-14-05 | Fieldwork submission; review follows | Partial | Check supporting documents and authorization. |
-| WF-14-06 | Fieldwork submission; review follows | Partial | Review unusual journals affecting revenue, expenses or reserves. |
-| WF-14-07 | Fieldwork submission; review follows | Partial | Check reversed or unusual post-year-end journals. |
-| WF-14-08 | Fieldwork submission; review follows | Partial | Document any fraud indicators or management override concerns. |
-| WF-15-01 | Fieldwork submission; review follows | Partial | Compare current-year results with prior year. |
-| WF-15-02 | Fieldwork submission; review follows | Partial | Analyse monthly revenue and expense trends. |
-| WF-15-03 | Fieldwork submission; review follows | Partial | Compare gross profit and net profit margins. |
-| WF-15-04 | Fieldwork submission; review follows | Partial | Analyse significant movements in major accounts. |
-| WF-15-05 | Fieldwork submission; review follows | Partial | Calculate relevant ratios and key performance indicators. |
-| WF-15-06 | Fieldwork submission; review follows | Partial | Review receivable, payable and inventory days where applicable. |
-| WF-15-07 | Fieldwork submission; review follows | Partial | Investigate significant or unexpected fluctuations. |
-| WF-15-08 | Fieldwork submission; review follows | Partial | Obtain management explanations and supporting evidence. |
-| WF-16-01 | Reviewed before report signing | Partial | Obtain management's going-concern assessment. |
-| WF-16-02 | Reviewed before report signing | Partial | Review current financial position and working capital. |
-| WF-16-03 | Reviewed before report signing | Partial | Review cash flow forecasts. |
-| WF-16-04 | Reviewed before report signing | Partial | Check expected cash inflows and major payments. |
-| WF-16-05 | Reviewed before report signing | Partial | Review loan repayments and financing facilities. |
-| WF-16-06 | Reviewed before report signing | Partial | Review losses, negative cash flows and overdue liabilities. |
-| WF-16-07 | Reviewed before report signing | Partial | Assess significant assumptions used in forecasts. |
-| WF-16-08 | Reviewed before report signing | Partial | Consider subsequent trading performance. |
-| WF-16-09 | Reviewed before report signing | Partial | Document the auditor's conclusion. |
-| WF-17-01 | Reviewed before report signing | Partial | Review post-year-end bank statements and transactions. |
-| WF-17-02 | Reviewed before report signing | Partial | Review significant sales, purchases and payments after year-end. |
-| WF-17-03 | Reviewed before report signing | Partial | Review board/management meeting minutes. |
-| WF-17-04 | Reviewed before report signing | Partial | Check new loans, investments or major asset purchases. |
-| WF-17-05 | Reviewed before report signing | Partial | Review litigation and significant legal developments. |
-| WF-17-06 | Reviewed before report signing | Partial | Discuss significant events with management. |
-| WF-17-07 | Reviewed before report signing | Partial | Determine whether events require adjustment or disclosure. |
-| WF-17-08 | Reviewed before report signing | Partial | Ensure relevant events are reflected in the financial statements. |
-| WF-18-01 | Reviewed before report signing | Partial | Agree final financial statements to the audited Trial Balance. |
-| WF-18-02 | Reviewed before report signing | Partial | Check statement of financial position and profit/loss. |
-| WF-18-03 | Reviewed before report signing | Partial | Check cash flow statement and statement of changes in equity. |
-| WF-18-04 | Reviewed before report signing | Partial | Review accounting policies and significant estimates. |
-| WF-18-05 | Reviewed before report signing | Partial | Check comparative figures with prior-year audited FS. |
-| WF-18-06 | Reviewed before report signing | Partial | Check note disclosures and supporting schedules. |
-| WF-18-07 | Reviewed before report signing | Partial | Check related-party, tax and going-concern disclosures. |
-| WF-18-08 | Reviewed before report signing | Partial | Check subsequent-event disclosures. |
-| WF-18-09 | Reviewed before report signing | Partial | Perform final financial statement consistency and mathematical review. |
-| WF-19-01 | Reviewed before report signing | Partial | Record all identified audit differences. |
-| WF-19-02 | Reviewed before report signing | Partial | Obtain management's response to proposed adjustments. |
-| WF-19-03 | Reviewed before report signing | Partial | Recalculate the financial statement impact of each difference. |
-| WF-19-04 | Reviewed before report signing | Partial | Update the adjusted and unadjusted misstatement schedule. |
-| WF-19-05 | Reviewed before report signing | Partial | Compare total unadjusted differences with materiality. |
-| WF-19-06 | Reviewed before report signing | Partial | Assess whether remaining differences affect the audit conclusion. |
-| WF-19-07 | Reviewed before report signing | Partial | Ensure all agreed adjustments are posted and reflected in the final TB. |
-| WF-20-01 | Reviewed before report signing | Partial | Ensure all audit sections are completed and cross-referenced. |
-| WF-20-02 | Reviewed before report signing | Partial | Ensure all review points have been cleared. |
-| WF-20-03 | Reviewed before report signing | Partial | Confirm all significant risks have been addressed. |
-| WF-20-04 | Reviewed before report signing | Partial | Review audit differences and final materiality assessment. |
-| WF-20-05 | Reviewed before report signing | Partial | Complete going-concern and subsequent-event procedures. |
-| WF-20-06 | Reviewed before report signing | Partial | Complete financial statement disclosure checklist. |
-| WF-20-07 | Reviewed before report signing | Partial | Obtain signed management representation letter. |
-| WF-20-08 | Reviewed before report signing | Partial | Perform final analytical review. |
-| WF-20-09 | Reviewed before report signing | Partial | Complete senior/manager/partner review. |
-| WF-20-10 | After signing and before final release | Partial | Finalize the auditor's report and signed financial statements. |
+| WF-01-01 | Planning approval | Implemented and verified | Obtain company registration documents and basic company information. |
+| WF-01-02 | Planning approval | Implemented and verified | Obtain prior-year audited financial statements and audit report. |
+| WF-01-03 | Planning approval | Implemented and verified | Obtain current-year Trial Balance and draft financial statements. |
+| WF-01-04 | Planning approval | Implemented and verified | Agree opening balances with prior-year audited balances. |
+| WF-01-05 | Planning approval | Implemented and verified | Understand the nature of business, major revenue streams and accounting system. |
+| WF-01-06 | Planning approval | Implemented and verified | Identify significant account balances and transaction classes. |
+| WF-01-07 | Planning approval | Implemented and verified | Identify significant audit risks, fraud risks and areas involving management judgement. |
+| WF-01-08 | Planning approval | Implemented and verified | Determine materiality and performance materiality. |
+| WF-01-09 | Planning approval | Implemented and verified | Prepare the audit strategy and audit program. |
+| WF-02-01 | Fieldwork submission; review follows | Implemented and verified | Obtain bank reconciliation for all bank accounts at year-end. |
+| WF-02-02 | Fieldwork submission; review follows | Implemented and verified | Agree bank ledger balances with the Trial Balance. |
+| WF-02-03 | Fieldwork submission; review follows | Implemented and verified | Agree bank reconciliation balances with year-end bank statements. |
+| WF-02-04 | Fieldwork submission; review follows | Implemented and verified | Obtain direct bank confirmations and reconcile confirmed balances. |
+| WF-02-05 | Fieldwork submission; review follows | Implemented and verified | Check outstanding cheques, deposits and other reconciling items. |
+| WF-02-06 | Fieldwork submission; review follows | Implemented and verified | Investigate old or unusual outstanding items. |
+| WF-02-07 | Fieldwork submission; review follows | Implemented and verified | Test selected bank transactions to supporting documents. |
+| WF-02-08 | Fieldwork submission; review follows | Implemented and verified | Review subsequent bank statements for unusual transactions. |
+| WF-03-01 | Fieldwork submission; review follows | Implemented and verified | Obtain the year-end receivable ageing report. |
+| WF-03-02 | Fieldwork submission; review follows | Implemented and verified | Agree total receivables and ageing to the GL/TB. |
+| WF-03-03 | Fieldwork submission; review follows | Implemented and verified | Review significant and overdue customer balances. |
+| WF-03-04 | Fieldwork submission; review follows | Implemented and verified | Send customer balance confirmations and investigate differences. |
+| WF-03-05 | Fieldwork submission; review follows | Implemented and verified | Perform alternative procedures for non-confirmed balances. |
+| WF-03-06 | Fieldwork submission; review follows | Implemented and verified | Test selected sales invoices to delivery documents and ledger. |
+| WF-03-07 | Fieldwork submission; review follows | Implemented and verified | Check subsequent customer collections through bank statements. |
+| WF-03-08 | Fieldwork submission; review follows | Implemented and verified | Perform/recalculate ECL and assess adequacy of provision. |
+| WF-03-09 | Fieldwork submission; review follows | Implemented and verified | Test sales and receivable cut-off around year-end. |
+| WF-04-01 | Fieldwork submission; review follows | Implemented and verified | Obtain the year-end inventory listing and agree it to the GL. |
+| WF-04-02 | Fieldwork submission; review follows | Implemented and verified | Attend/observe physical inventory count where applicable. |
+| WF-04-03 | Fieldwork submission; review follows | Implemented and verified | Perform auditor test counts and reconcile differences. |
+| WF-04-04 | Fieldwork submission; review follows | Implemented and verified | Check inventory quantities against count sheets/final listing. |
+| WF-04-05 | Fieldwork submission; review follows | Implemented and verified | Test inventory costs to purchase invoices or supporting records. |
+| WF-04-06 | Fieldwork submission; review follows | Implemented and verified | Review slow-moving, damaged and obsolete inventory. |
+| WF-04-07 | Fieldwork submission; review follows | Implemented and verified | Compare cost with NRV where applicable. |
+| WF-04-08 | Fieldwork submission; review follows | Implemented and verified | Test purchases and goods received around year-end for cut-off. |
+| WF-05-01 | Fieldwork submission; review follows | Implemented and verified | Obtain sales listing and reconcile total revenue to GL/TB. |
+| WF-05-02 | Fieldwork submission; review follows | Implemented and verified | Perform analytical review of monthly and annual sales. |
+| WF-05-03 | Fieldwork submission; review follows | Implemented and verified | Select sales samples based on value and risk. |
+| WF-05-04 | Fieldwork submission; review follows | Implemented and verified | Check invoices to customer orders/delivery documents. |
+| WF-05-05 | Fieldwork submission; review follows | Implemented and verified | Verify quantity, price, calculation and accounting entry. |
+| WF-05-06 | Fieldwork submission; review follows | Implemented and verified | Check selected subsequent receipts where relevant. |
+| WF-05-07 | Fieldwork submission; review follows | Implemented and verified | Review significant credit notes after year-end. |
+| WF-05-08 | Fieldwork submission; review follows | Implemented and verified | Perform revenue cut-off testing before and after year-end. |
+| WF-06-01 | Fieldwork submission; review follows | Implemented and verified | Obtain supplier ageing and reconcile it to the GL/TB. |
+| WF-06-02 | Fieldwork submission; review follows | Implemented and verified | Review significant, old and unusual supplier balances. |
+| WF-06-03 | Fieldwork submission; review follows | Implemented and verified | Obtain supplier confirmations and investigate differences. |
+| WF-06-04 | Fieldwork submission; review follows | Implemented and verified | Compare supplier statements with the company's payable ledger. |
+| WF-06-05 | Fieldwork submission; review follows | Implemented and verified | Test selected purchases to invoices, GRNs and purchase orders. |
+| WF-06-06 | Fieldwork submission; review follows | Implemented and verified | Check subsequent payments to identify outstanding liabilities. |
+| WF-06-07 | Fieldwork submission; review follows | Implemented and verified | Perform search for unrecorded liabilities. |
+| WF-06-08 | Fieldwork submission; review follows | Implemented and verified | Test purchase and payable cut-off around year-end. |
+| WF-07-01 | Fieldwork submission; review follows | Implemented and verified | Obtain the fixed asset register and reconcile it to the GL. |
+| WF-07-02 | Fieldwork submission; review follows | Implemented and verified | Agree opening balances with prior-year audited balances. |
+| WF-07-03 | Fieldwork submission; review follows | Implemented and verified | Test additions to invoices, payment records and approvals. |
+| WF-07-04 | Fieldwork submission; review follows | Implemented and verified | Determine whether expenditure is correctly capitalized. |
+| WF-07-05 | Fieldwork submission; review follows | Implemented and verified | Physically verify significant additions/assets where appropriate. |
+| WF-07-06 | Fieldwork submission; review follows | Implemented and verified | Test disposals to disposal documents and sale proceeds. |
+| WF-07-07 | Fieldwork submission; review follows | Implemented and verified | Recalculate depreciation for selected assets. |
+| WF-07-08 | Fieldwork submission; review follows | Implemented and verified | Check useful lives and depreciation method. |
+| WF-07-09 | Fieldwork submission; review follows | Implemented and verified | Review assets for impairment, damage or obsolescence. |
+| WF-08-01 | Fieldwork submission; review follows | Implemented and verified | Obtain detailed expense listing and reconcile to GL/TB. |
+| WF-08-02 | Fieldwork submission; review follows | Implemented and verified | Perform analytical review against prior year and budget where available. |
+| WF-08-03 | Fieldwork submission; review follows | Implemented and verified | Identify significant and unusual expense movements. |
+| WF-08-04 | Fieldwork submission; review follows | Implemented and verified | Select samples based on value and risk. |
+| WF-08-05 | Fieldwork submission; review follows | Implemented and verified | Check invoices and supporting documentation. |
+| WF-08-06 | Fieldwork submission; review follows | Implemented and verified | Check management approval and payment evidence. |
+| WF-08-07 | Fieldwork submission; review follows | Implemented and verified | Verify correct accounting classification. |
+| WF-08-08 | Fieldwork submission; review follows | Implemented and verified | Check whether any capital expenditure has been incorrectly expensed. |
+| WF-08-09 | Fieldwork submission; review follows | Implemented and verified | Perform expense cut-off testing. |
+| WF-09-01 | Fieldwork submission; review follows | Implemented and verified | Obtain annual/monthly payroll summary and reconcile to GL. |
+| WF-09-02 | Fieldwork submission; review follows | Implemented and verified | Select employees for detailed testing. |
+| WF-09-03 | Fieldwork submission; review follows | Implemented and verified | Check employment contracts and salary details. |
+| WF-09-04 | Fieldwork submission; review follows | Implemented and verified | Recalculate gross salary, allowances and deductions. |
+| WF-09-05 | Fieldwork submission; review follows | Implemented and verified | Agree selected salary payments to bank statements. |
+| WF-09-06 | Fieldwork submission; review follows | Implemented and verified | Test new employees and supporting employment documents. |
+| WF-09-07 | Fieldwork submission; review follows | Implemented and verified | Check terminated employees and final payments. |
+| WF-09-08 | Fieldwork submission; review follows | Implemented and verified | Review unusual changes in payroll or employee numbers. |
+| WF-10-01 | Fieldwork submission; review follows | Implemented and verified | Obtain loan/borrowing schedule and agree it to GL. |
+| WF-10-02 | Fieldwork submission; review follows | Implemented and verified | Agree opening balances to prior-year financial statements. |
+| WF-10-03 | Fieldwork submission; review follows | Implemented and verified | Obtain bank/financier confirmation. |
+| WF-10-04 | Fieldwork submission; review follows | Implemented and verified | Check new loans against agreements and bank receipts. |
+| WF-10-05 | Fieldwork submission; review follows | Implemented and verified | Check repayments against bank statements. |
+| WF-10-06 | Fieldwork submission; review follows | Implemented and verified | Recalculate interest expense and accrued interest. |
+| WF-10-07 | Fieldwork submission; review follows | Implemented and verified | Check current and non-current classification. |
+| WF-10-08 | Fieldwork submission; review follows | Implemented and verified | Review loan terms, security and covenant requirements where applicable. |
+| WF-10-09 | Fieldwork submission; review follows | Implemented and verified | Check subsequent repayments. |
+| WF-11-01 | Fieldwork submission; review follows | Implemented and verified | Obtain share capital and equity movement schedule. |
+| WF-11-02 | Fieldwork submission; review follows | Implemented and verified | Agree opening balances with prior-year audited FS. |
+| WF-11-03 | Fieldwork submission; review follows | Implemented and verified | Agree share capital to company/CR records. |
+| WF-11-04 | Fieldwork submission; review follows | Implemented and verified | Check additions, transfers or changes in shareholding. |
+| WF-11-05 | Fieldwork submission; review follows | Implemented and verified | Check dividend declarations and payments. |
+| WF-11-06 | Fieldwork submission; review follows | Implemented and verified | Reconcile retained earnings movement with profit/loss. |
+| WF-11-07 | Fieldwork submission; review follows | Implemented and verified | Agree closing equity balances to financial statements. |
+| WF-12-01 | Fieldwork submission; review follows | Implemented and verified | Obtain management's related-party listing. |
+| WF-12-02 | Fieldwork submission; review follows | Implemented and verified | Check directors, shareholders and key management records. |
+| WF-12-03 | Fieldwork submission; review follows | Implemented and verified | Review related-party transactions during the year. |
+| WF-12-04 | Fieldwork submission; review follows | Implemented and verified | Review significant related-party balances. |
+| WF-12-05 | Fieldwork submission; review follows | Implemented and verified | Confirm significant balances where appropriate. |
+| WF-12-06 | Fieldwork submission; review follows | Implemented and verified | Check whether transactions are properly recorded. |
+| WF-12-07 | Fieldwork submission; review follows | Implemented and verified | Verify required related-party disclosures in the financial statements. |
+| WF-13-01 | Fieldwork submission; review follows | Implemented and verified | Obtain tax returns and tax computations. |
+| WF-13-02 | Fieldwork submission; review follows | Implemented and verified | Reconcile tax balances with the GL/TB. |
+| WF-13-03 | Fieldwork submission; review follows | Implemented and verified | Check tax payments against bank statements. |
+| WF-13-04 | Fieldwork submission; review follows | Implemented and verified | Review outstanding tax liabilities and penalties. |
+| WF-13-05 | Fieldwork submission; review follows | Implemented and verified | Review correspondence with tax authorities. |
+| WF-13-06 | Fieldwork submission; review follows | Implemented and verified | Check tax provisions and current-year tax expense. |
+| WF-13-07 | Fieldwork submission; review follows | Implemented and verified | Check relevant tax disclosures in the financial statements. |
+| WF-14-01 | Fieldwork submission; review follows | Implemented and verified | Obtain journal entry listing for the audit period. |
+| WF-14-02 | Fieldwork submission; review follows | Implemented and verified | Identify unusual, manual and high-value journal entries. |
+| WF-14-03 | Fieldwork submission; review follows | Implemented and verified | Focus on journals posted close to year-end. |
+| WF-14-04 | Fieldwork submission; review follows | Implemented and verified | Select samples based on risk. |
+| WF-14-05 | Fieldwork submission; review follows | Implemented and verified | Check supporting documents and authorization. |
+| WF-14-06 | Fieldwork submission; review follows | Implemented and verified | Review unusual journals affecting revenue, expenses or reserves. |
+| WF-14-07 | Fieldwork submission; review follows | Implemented and verified | Check reversed or unusual post-year-end journals. |
+| WF-14-08 | Fieldwork submission; review follows | Implemented and verified | Document any fraud indicators or management override concerns. |
+| WF-15-01 | Fieldwork submission; review follows | Implemented and verified | Compare current-year results with prior year. |
+| WF-15-02 | Fieldwork submission; review follows | Implemented and verified | Analyse monthly revenue and expense trends. |
+| WF-15-03 | Fieldwork submission; review follows | Implemented and verified | Compare gross profit and net profit margins. |
+| WF-15-04 | Fieldwork submission; review follows | Implemented and verified | Analyse significant movements in major accounts. |
+| WF-15-05 | Fieldwork submission; review follows | Implemented and verified | Calculate relevant ratios and key performance indicators. |
+| WF-15-06 | Fieldwork submission; review follows | Implemented and verified | Review receivable, payable and inventory days where applicable. |
+| WF-15-07 | Fieldwork submission; review follows | Implemented and verified | Investigate significant or unexpected fluctuations. |
+| WF-15-08 | Fieldwork submission; review follows | Implemented and verified | Obtain management explanations and supporting evidence. |
+| WF-16-01 | Reviewed before report signing | Implemented and verified | Obtain management's going-concern assessment. |
+| WF-16-02 | Reviewed before report signing | Implemented and verified | Review current financial position and working capital. |
+| WF-16-03 | Reviewed before report signing | Implemented and verified | Review cash flow forecasts. |
+| WF-16-04 | Reviewed before report signing | Implemented and verified | Check expected cash inflows and major payments. |
+| WF-16-05 | Reviewed before report signing | Implemented and verified | Review loan repayments and financing facilities. |
+| WF-16-06 | Reviewed before report signing | Implemented and verified | Review losses, negative cash flows and overdue liabilities. |
+| WF-16-07 | Reviewed before report signing | Implemented and verified | Assess significant assumptions used in forecasts. |
+| WF-16-08 | Reviewed before report signing | Implemented and verified | Consider subsequent trading performance. |
+| WF-16-09 | Reviewed before report signing | Implemented and verified | Document the auditor's conclusion. |
+| WF-17-01 | Reviewed before report signing | Implemented and verified | Review post-year-end bank statements and transactions. |
+| WF-17-02 | Reviewed before report signing | Implemented and verified | Review significant sales, purchases and payments after year-end. |
+| WF-17-03 | Reviewed before report signing | Implemented and verified | Review board/management meeting minutes. |
+| WF-17-04 | Reviewed before report signing | Implemented and verified | Check new loans, investments or major asset purchases. |
+| WF-17-05 | Reviewed before report signing | Implemented and verified | Review litigation and significant legal developments. |
+| WF-17-06 | Reviewed before report signing | Implemented and verified | Discuss significant events with management. |
+| WF-17-07 | Reviewed before report signing | Implemented and verified | Determine whether events require adjustment or disclosure. |
+| WF-17-08 | Reviewed before report signing | Implemented and verified | Ensure relevant events are reflected in the financial statements. |
+| WF-18-01 | Reviewed before report signing | Implemented and verified | Agree final financial statements to the audited Trial Balance. |
+| WF-18-02 | Reviewed before report signing | Implemented and verified | Check statement of financial position and profit/loss. |
+| WF-18-03 | Reviewed before report signing | Implemented and verified | Check cash flow statement and statement of changes in equity. |
+| WF-18-04 | Reviewed before report signing | Implemented and verified | Review accounting policies and significant estimates. |
+| WF-18-05 | Reviewed before report signing | Implemented and verified | Check comparative figures with prior-year audited FS. |
+| WF-18-06 | Reviewed before report signing | Implemented and verified | Check note disclosures and supporting schedules. |
+| WF-18-07 | Reviewed before report signing | Implemented and verified | Check related-party, tax and going-concern disclosures. |
+| WF-18-08 | Reviewed before report signing | Implemented and verified | Check subsequent-event disclosures. |
+| WF-18-09 | Reviewed before report signing | Implemented and verified | Perform final financial statement consistency and mathematical review. |
+| WF-19-01 | Reviewed before report signing | Implemented and verified | Record all identified audit differences. |
+| WF-19-02 | Reviewed before report signing | Implemented and verified | Obtain management's response to proposed adjustments. |
+| WF-19-03 | Reviewed before report signing | Implemented and verified | Recalculate the financial statement impact of each difference. |
+| WF-19-04 | Reviewed before report signing | Implemented and verified | Update the adjusted and unadjusted misstatement schedule. |
+| WF-19-05 | Reviewed before report signing | Implemented and verified | Compare total unadjusted differences with materiality. |
+| WF-19-06 | Reviewed before report signing | Implemented and verified | Assess whether remaining differences affect the audit conclusion. |
+| WF-19-07 | Reviewed before report signing | Implemented and verified | Ensure all agreed adjustments are posted and reflected in the final TB. |
+| WF-20-01 | Reviewed before report signing | Implemented and verified | Ensure all audit sections are completed and cross-referenced. |
+| WF-20-02 | Reviewed before report signing | Implemented and verified | Ensure all review points have been cleared. |
+| WF-20-03 | Reviewed before report signing | Implemented and verified | Confirm all significant risks have been addressed. |
+| WF-20-04 | Reviewed before report signing | Implemented and verified | Review audit differences and final materiality assessment. |
+| WF-20-05 | Reviewed before report signing | Implemented and verified | Complete going-concern and subsequent-event procedures. |
+| WF-20-06 | Reviewed before report signing | Implemented and verified | Complete financial statement disclosure checklist. |
+| WF-20-07 | Reviewed before report signing | Implemented and verified | Obtain signed management representation letter. |
+| WF-20-08 | Reviewed before report signing | Implemented and verified | Perform final analytical review. |
+| WF-20-09 | Reviewed before report signing | Implemented and verified | Complete senior/manager/partner review. |
+| WF-20-10 | After signing and before final release | Implemented and verified | Finalize the auditor's report and signed financial statements. |

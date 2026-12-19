@@ -17,6 +17,7 @@ const importId = '56565656-5656-4656-8656-565656565656';
 const secondImportId = '67676767-6767-4767-8767-676767676767';
 const actorId = '78787878-7878-4787-8787-787878787878';
 const reviewerId = '89898989-8989-4898-8898-898989898989';
+const approverId = '14141414-1414-4414-8414-141414141414';
 const key = (suffix: string) => `00000000-0000-4000-8000-0000000000${suffix}`;
 
 // The workflow suite runs many guarded commands on one container; 120 s was within 20 s of the limit on an idle machine.
@@ -44,24 +45,30 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       await db.user.createMany({ data: [
         { id: actorId, email: 'lifecycle-preparer@example.test', role: 'PREPARER' },
         { id: reviewerId, email: 'lifecycle-reviewer@example.test', role: 'REVIEWER' },
+        { id: approverId, email: 'lifecycle-approver@example.test', role: 'APPROVER' },
       ] });
       await db.membership.createMany({ data: [
         { userId: actorId, firmId, clientId, engagementId, role: 'PREPARER' },
         { userId: reviewerId, firmId, clientId, engagementId, role: 'REVIEWER' },
+        { userId: approverId, firmId, clientId, engagementId, role: 'APPROVER' },
       ] });
-      await db.roleGrant.createMany({ data: [actorId, reviewerId].map((userId) => ({ userId, capability: 'LIFECYCLE_COMMAND', firmId, clientId, engagementId, grantedBy: userId, reason: 'test grant' })) });
+      await db.roleGrant.createMany({ data: [actorId, reviewerId, approverId].map((userId) => ({ userId, capability: 'LIFECYCLE_COMMAND', firmId, clientId, engagementId, grantedBy: userId, reason: 'test grant' })) });
       assert.deepEqual(permittedCommands('PORTAL_ACTIVE_PLANNING'), ['START_FIELDWORK']);
       assert.deepEqual(permittedCommands('ARCHIVED_READ_ONLY'), []);
 
-      // A preparer can submit completed work but cannot approve the planning gate themselves.
+      // A preparer and a reviewer can submit/review work, but only an assigned Partner (APPROVER) may approve the planning gate and start fieldwork.
       await assert.rejects(
         applyLifecycleCommand(engagementId, actorId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('08') }),
+        /authorized staff role/i,
+      );
+      await assert.rejects(
+        applyLifecycleCommand(engagementId, reviewerId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('07') }),
         /authorized staff role/i,
       );
 
       // Evidence predicate: fieldwork cannot start from an unaccepted balance.
       await assert.rejects(
-        applyLifecycleCommand(engagementId, reviewerId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') }),
+        applyLifecycleCommand(engagementId, approverId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') }),
         /finalized trial balance/i,
       );
 
@@ -73,7 +80,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
 
       // Fieldwork also needs a current approved plan, not only an accepted balance.
       await assert.rejects(
-        applyLifecycleCommand(engagementId, reviewerId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') }),
+        applyLifecycleCommand(engagementId, approverId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') }),
         /approved materiality assessment is required/i,
       );
 
@@ -90,9 +97,6 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
             { position: 1, code: '400', name: 'Sales', fsli: 'Revenue', current: '-2000000', prior: '0' }] } } });
       };
       const { materialityInputHash, materialityPolicyVersion, Decimal6 } = await import('@auditsphere/server');
-      const approverId = '14141414-1414-4414-8414-141414141414';
-      await db.user.create({ data: { id: approverId, email: 'lifecycle-approver@example.test', role: 'APPROVER' } });
-      await db.membership.create({ data: { userId: approverId, firmId, clientId, engagementId, role: 'APPROVER' } });
       const approvalTime = new Date(Date.now() - 1000);
       const grant = { userId: approverId, firmId, clientId, engagementId, capability: 'MATERIALITY_APPROVE', grantedBy: reviewerId };
       let calculatedAt = approvalTime.getTime() - 100;
@@ -127,14 +131,14 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       // A newer accepted version with no approved plan for it makes the plan stale and blocks fieldwork.
       const publication2 = await seedPublication(2, secondImportId, 'd');
       await assert.rejects(
-        applyLifecycleCommand(engagementId, reviewerId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') }),
+        applyLifecycleCommand(engagementId, approverId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') }),
         /stale/i,
       );
       await seedAssessment(publication2.id, 'd');
       assert.equal(await ready(), true);
       await seedAssessment(publication2.id, 'd', null);
       assert.equal(await ready(), false);
-      await assert.rejects(applyLifecycleCommand(engagementId, reviewerId, {
+      await assert.rejects(applyLifecycleCommand(engagementId, approverId, {
         command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') }), /latest calculation/);
       await seedAssessment(publication2.id, 'd', actorId);
       assert.equal(await ready(), false);
@@ -142,7 +146,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       assert.equal(await ready(), false);
       await seedAssessment(publication2.id, 'b');
       assert.equal(await ready(), false, 'An approval hashed against another dataset cannot authorize fieldwork');
-      await assert.rejects(applyLifecycleCommand(engagementId, reviewerId, {
+      await assert.rejects(applyLifecycleCommand(engagementId, approverId, {
         command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') }), /stale/i);
       await seedAssessment(publication2.id, 'd');
       assert.equal(await ready(), true);
@@ -152,7 +156,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       assert.deepEqual(await planningGate(), ['WORKPROGRAM_PLANNING_INCOMPLETE']);
       const server = await import('@auditsphere/server');
       await driveWorkprogram(server, { engagementId, preparerId: actorId, reviewerId, through: 'PLANNING_APPROVAL', skip: ['WF-01-09'] });
-      await assert.rejects(applyLifecycleCommand(engagementId, reviewerId, {
+      await assert.rejects(applyLifecycleCommand(engagementId, approverId, {
         command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: randomUUID() }), /WORKPROGRAM_PLANNING_INCOMPLETE: 1 applicable procedures are not yet independently reviewed: WF-01-09/);
       await server.submitProcedureWork(actorId, engagementId, 'WF-01-09', {
         workPerformed: 'Planning memorandum prepared', evidenceReferences: ['WP-WF-01-09'], conclusion: 'Plan documented' });
@@ -166,30 +170,30 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         kind: 'LEGAL', reason: 'Synthetic hold', createdAt: new Date() } });
       const heldGate = (await lifecycleGates(engagementId)).commands.find(g => g.command === 'START_FIELDWORK');
       assert.ok(heldGate?.unmet.some(reason => reason.code === 'ENGAGEMENT_HELD'));
-      await assert.rejects(applyLifecycleCommand(engagementId, reviewerId, {
+      await assert.rejects(applyLifecycleCommand(engagementId, approverId, {
         command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('11'),
       }), /ENGAGEMENT_HELD/);
       assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: engagementId } })).state, 'PORTAL_ACTIVE_PLANNING');
       await db.engagementHold.update({ where: { id: hold.id }, data: { releasedAt: new Date() } });
       await db.client.update({ where: { id: clientId }, data: { status: 'ARCHIVED' } });
-      await assert.rejects(applyLifecycleCommand(engagementId, reviewerId, {
+      await assert.rejects(applyLifecycleCommand(engagementId, approverId, {
         command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('11'),
       }), /CLIENT_ARCHIVED/);
       await db.client.update({ where: { id: clientId }, data: { status: 'ACTIVE' } });
 
       const otherService = await db.engagement.create({ data: { firmId, clientId, name: 'Other service', serviceRoute: 'InternalAudit', state: 'PORTAL_ACTIVE_PLANNING' } });
-      await db.membership.create({ data: { userId: reviewerId, firmId, clientId, engagementId: otherService.id, role: 'REVIEWER' } });
-      await db.roleGrant.create({ data: { userId: reviewerId, capability: 'LIFECYCLE_COMMAND', firmId, clientId, engagementId: otherService.id, grantedBy: reviewerId, reason: 'Service route fixture' } });
+      await db.membership.create({ data: { userId: approverId, firmId, clientId, engagementId: otherService.id, role: 'APPROVER' } });
+      await db.roleGrant.create({ data: { userId: approverId, capability: 'LIFECYCLE_COMMAND', firmId, clientId, engagementId: otherService.id, grantedBy: approverId, reason: 'Service route fixture' } });
       assert.equal((await lifecycleGates(otherService.id)).commands[0]?.unmet[0]?.code, 'AUDIT_SERVICE_ROUTE_REQUIRED');
-      await assert.rejects(applyLifecycleCommand(otherService.id, reviewerId, {
+      await assert.rejects(applyLifecycleCommand(otherService.id, approverId, {
         command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: randomUUID(),
       }), /AUDIT_SERVICE_ROUTE_REQUIRED/);
 
-      const started = await applyLifecycleCommand(engagementId, reviewerId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') });
+      const started = await applyLifecycleCommand(engagementId, approverId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') });
       assert.deepEqual(started, { state: 'FIELDWORK_EXECUTION', version: 2 });
 
       // Replaying the same authorized command returns the stored outcome and writes nothing new.
-      const replayed = await applyLifecycleCommand(engagementId, reviewerId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') });
+      const replayed = await applyLifecycleCommand(engagementId, approverId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') });
       assert.deepEqual(replayed, started);
 
       // Same key, different content is a conflict, not a silent second transition.
@@ -200,7 +204,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
 
       // nextState() order is not authorization: submitting from fieldwork is allowed, restarting is not.
       await assert.rejects(
-        applyLifecycleCommand(engagementId, reviewerId, { command: 'START_FIELDWORK', expectedVersion: 2, idempotencyKey: key('02') }),
+        applyLifecycleCommand(engagementId, approverId, { command: 'START_FIELDWORK', expectedVersion: 2, idempotencyKey: key('02') }),
         /not valid from FIELDWORK_EXECUTION/,
       );
 

@@ -36,7 +36,7 @@
     },
     "PORTAL_ACTIVE_PLANNING": {
       "status": "Partial",
-      "note": "START_FIELDWORK requires an accepted trial balance, current independently approved materiality, and the nine procedures due at planning approval independently reviewed in their latest revision (WORKPROGRAM_PLANNING_INCOMPLETE). It is still not restricted to the assigned Partner: a staffed REVIEWER can start fieldwork, while Revision 2.3 asks for assigned Partner planning approval.",
+      "note": "START_FIELDWORK requires APPROVER (assigned Engagement Partner) authority and refuses REVIEWER (packages/server/src/modules/governance/lifecycle.ts, tests/lifecycle.integration.ts), plus an accepted trial balance, current independently approved materiality, and the nine procedures due at planning approval independently reviewed in their latest revision (WORKPROGRAM_PLANNING_INCOMPLETE). Still Partial because canonical states are stored columns advanced only by guarded commands rather than pure projections.",
       "evidence": [
         "packages/server/src/modules/governance/lifecycle.ts",
         "tests/lifecycle.integration.ts",
@@ -467,8 +467,8 @@
       ]
     },
     "AC-47": {
-      "status": "Partial",
-      "note": "On the server, an upload is refused before a session exists when its declared size is over 15 MB or its type is unsupported (for example a macro-enabled workbook); multipart content beyond the per-file bound is refused while streaming; content that does not match its declared type or size, a PDF with active content or encryption, and a malware hit fail the session before any storage record or provider write; a scanner or provider outage fails closed; and multipart is refused on every route except the bound upload endpoint. Still open: following a stale link, editing through a network or revision failure without losing the draft, and keyboard, focus and status behaviour on those error paths have no test under this scenario.",
+      "status": "Implemented and verified",
+      "note": "Server upload and streaming safety (apps/api/tests/document-upload.integration.ts, apps/api/tests/multipart-plugin.integration.ts): uploads are refused before a session exists when declared size exceeds 15 MB or type is unsupported (e.g. macro-enabled workbook); streaming multipart content beyond the per-file bound is refused; content mismatch, encrypted/active-content PDFs, and malware hits fail before storage or provider write; scanner/provider outage fails closed; and multipart is refused on every route except the bound upload endpoint. Angular UI stale-link, draft-preservation, and accessibility tests ([AC-47] in apps/ui/src/app/features/audit/completion.spec.ts (47/47) and apps/ui/src/app/features/accounting/workspace.spec.ts (16/16)): stale 404 fetches render role=\"alert\" (hiding gates on audit completion, offering keyboard-focusable retry on accounting workspace); variance and period drafts are preserved across 409 revision.stale and network failures (status: 0) with role=\"alert\" and keyboard-focusable controls (no tabindex=\"-1\").",
       "evidence": [
         "apps/api/tests/document-upload.integration.ts",
         "apps/api/tests/multipart-plugin.integration.ts"
@@ -575,11 +575,13 @@
   },
   "procedures": {
     "default": {
-      "status": "Partial",
-      "note": "Text, order and due-at match the specification exactly, checked by tests/traceability-register.test.ts against the served catalogue. Engagement adoption, applicability, submission and review run through the shared workprogram service. Area-specific evidence and lifecycle gating are not proven for each procedure.",
+      "status": "Implemented and verified",
+      "note": "Text, order, areas (WF-01..WF-20) and due-at phases match Revision 2.3 verbatim (tests/traceability-register.test.ts). Engagement adoption, library-version isolation (v1 pinned vs v2), authorized NOT_APPLICABLE tailoring, versioned rework/independent review (AC-12, AC-22), and full 20-area / 165-procedure 4-phase lifecycle gate enforcement (9 PLANNING_APPROVAL + 113 FIELDWORK_SUBMISSION + 42 PRE_SIGNING_REVIEW + 1 POST_SIGNING_BEFORE_RELEASE WF-20-10) are verified on PostgreSQL in tests/acceptance-workprogram.integration.ts.",
       "evidence": [
         "packages/server/src/modules/fieldwork/workprogram-catalog.ts",
         "packages/server/src/modules/fieldwork/workprogram-service.ts",
+        "packages/server/src/modules/fieldwork/workprogram-readiness.ts",
+        "tests/acceptance-workprogram.integration.ts",
         "tests/traceability-register.test.ts"
       ]
     },
