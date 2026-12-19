@@ -218,6 +218,11 @@ test('[AC-36] consolidation grants isolate effective membership history and seri
       normalizedSourceDigest: sha(lines.map(l => 'CASH|0.000001|QAR|' + l.sourceLineReference).join('\n')) };
     for (const actor of [peer, foreign]) assert.equal((await actor.request(packs)).status, 403);
     await db.consolidationGrant.create({ data: { firmId, groupId, userId: peer.id, role: 'MANAGE', grantedByUserId: maker.id } });
+    // [AC-36] A perimeter with recorded ownership hierarchy is an unsupported case for this profile: the reviewer sees the
+    // precise reason and cannot approve it, rather than consolidating on an ownership-only assumption.
+    const ownershipView = await peer.ok(base);
+    assert.match(ownershipView.scopeApprovalBlocker, /Ownership hierarchy data is recorded but intermediate and nested consolidation is not enabled/);
+    assert.equal(ownershipView.canApproveScope, false);
     assert.equal((await maker.request(packs, pack, false)).status, 403);
     assert.equal((await maker.request(packs, { ...pack, engagementId: randomUUID() })).status, 403);
     assert.equal((await maker.request(packs, { ...pack, expectedGroupRevision: 4 })).status, 409);

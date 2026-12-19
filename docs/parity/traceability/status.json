@@ -372,7 +372,7 @@
     },
     "AC-36": {
       "status": "Partial",
-      "note": "On the server, a consolidation scope that asks for translation is refused until an approved rate set holds a closing rate for the translation date and an approved policy is named; a mismatched reporting currency, rate type or rate set is refused, and the database refuses an invalid currency basis; a stale group generation gives generation.stale; and an earlier scope whose perimeter changed shows a blocker and cannot be approved. Still open: an unsupported ownership case, an incompatible component period, and the precise input reason shown on the run screen.",
+      "note": "On the server, a consolidation scope that asks for translation is refused until an approved rate set holds a closing rate for the translation date and an approved policy is named; a mismatched reporting currency, rate type or rate set is refused, and the database refuses an invalid currency basis; a stale group generation gives generation.stale; and an earlier scope whose perimeter changed shows a blocker and cannot be approved. Once ownership hierarchy is recorded on a draft perimeter, the reviewer sees the precise reason (\"Ownership hierarchy data is recorded but intermediate and nested consolidation is not enabled for this calculation profile.\") and cannot approve it, so no ownership-only consolidation runs. Still open: an incompatible component period, and the precise input reason shown on the run screen.",
       "evidence": [
         "apps/api/tests/consolidation-ui.integration.ts"
       ]
