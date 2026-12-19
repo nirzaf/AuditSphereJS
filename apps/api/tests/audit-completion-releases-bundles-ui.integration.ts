@@ -50,7 +50,7 @@ function png(width: number, height: number, shade = 0x5c): Buffer {
   ]);
 }
 
-test('[AC-25] [AC-31] [AC-32] manager-review, completion workspace, holding letter, release candidate/checkpoint/issue, bundle download & portal ack', { timeout: 240_000 }, async () => {
+test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, holding letter, release candidate/checkpoint/issue, bundle download & portal ack', { timeout: 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6')
     .withDatabase('auditsphere_completion_releases_bundles')
     .withUsername('test_owner')
@@ -854,6 +854,53 @@ test('[AC-25] [AC-31] [AC-32] manager-review, completion workspace, holding lett
     assert.equal(rcVerified.checkpoint.state, 'VERIFIED');
     assert.equal(rcVerified.revision, 2);
 
+    // [AC-25] Final release is blocked while the engagement's FinancialPackage lacks management approval.
+    const unapprovedIssueRes = await req(`/api/ui/releases/${candidateId}/issue`, partnerHeaders, {
+      expectedRevision: rcVerified.revision,
+      manifestDigest: rcDetail.manifestDigest,
+      releaseKey: 'REL-2026',
+    });
+    assert.equal(unapprovedIssueRes.status, 409, await unapprovedIssueRes.clone().text());
+    assert.match(await unapprovedIssueRes.text(), /STATEMENTS_NOT_MANAGEMENT_APPROVED/);
+
+    const textRenderId = randomUUID();
+    const textBytes = Buffer.from('FY2026 Final Financial Statements', 'utf8');
+    await db.packageTextRender.create({
+      data: {
+        id: textRenderId,
+        packageId,
+        actorId: partnerId,
+        version: 'financial-package-text.v1',
+        state: 'QUEUED',
+      },
+    });
+    await db.packageTextRender.update({
+      where: { id: textRenderId },
+      data: {
+        state: 'COMPLETED',
+        bytes: textBytes,
+        digest: sha256(textBytes),
+        finishedAt: new Date(),
+      },
+    });
+    await db.packageDecision.create({
+      data: {
+        id: randomUUID(),
+        packageId,
+        textRenderId,
+        portalUserId,
+        portalMembershipId,
+        requestId: randomUUID(),
+        requestHash: sha256('mgmt-approve-2026'),
+        sequence: 1,
+        stage: 'MANAGEMENT_APPROVAL',
+        decision: 'APPROVED',
+        evidenceMode: 'SIGNED_IN',
+        evidenceReference: 'BOARD-APPROVAL-2026',
+        comment: 'Management approved final financial statements',
+      },
+    });
+
     const issueRes = await req(`/api/ui/releases/${candidateId}/issue`, partnerHeaders, {
       expectedRevision: rcVerified.revision,
       manifestDigest: rcDetail.manifestDigest,
@@ -959,6 +1006,24 @@ test('[AC-25] [AC-31] [AC-32] manager-review, completion workspace, holding lett
     assert.equal(dlBytes[0], 0x50); // 'P'
     assert.equal(dlBytes[1], 0x4b); // 'K'
     assert.equal(sha256(dlBytes), bundleSha256);
+
+    // [AC-43] Cross-firm Partner with ENGAGEMENT_READ in another firm is refused on this real bundle, completion, and manager-review.
+    const otherFirmId = randomUUID();
+    const otherFirmPartnerId = randomUUID();
+    await db.firm.create({ data: { id: otherFirmId, name: 'AC-43 Outsider Firm' } });
+    await db.user.create({ data: { id: otherFirmPartnerId, email: `ac43-${otherFirmPartnerId}@outsider.test`, displayName: 'Outsider Partner', role: 'APPROVER' } });
+    await db.roleGrant.create({
+      data: { userId: otherFirmPartnerId, capability: 'ENGAGEMENT_READ', firmId: otherFirmId, grantedBy: otherFirmPartnerId, grantedAt: pastGrant, reason: 'ac43-other-firm' },
+    });
+    const otherFirmHeaders = await sessionHeadersFor(otherFirmPartnerId);
+    const crossFirmDl = await req(`/api/deliverable-bundles/${bundleId}/download`, otherFirmHeaders);
+    const crossFirmDlBytes = Buffer.from(await crossFirmDl.arrayBuffer());
+    assert.equal(crossFirmDl.status, 403);
+    assert.equal(crossFirmDl.headers.get('content-disposition'), null);
+    assert.equal(crossFirmDl.headers.get('x-content-sha256'), null);
+    assert.ok(!crossFirmDlBytes.includes(Buffer.from(dlBytes).subarray(0, 64)));
+    assert.equal((await req(`/api/ui/engagements/${engagementId}/completion`, otherFirmHeaders)).status, 403);
+    assert.equal((await req(`/api/ui/engagements/${engagementId}/manager-review`, otherFirmHeaders)).status, 403);
 
     const portalHeaders = {
       origin,

@@ -455,3 +455,6 @@ export {
 } from './modules/reporting/records-archive-copies.js';
 export { closeNativePeriod } from './modules/fieldwork/native-operational-period-close.js';
 export { recordConfirmationResponseReview } from './modules/fieldwork/confirmation-response-review.js';
+export { validateRepresentationAlignment } from './modules/reporting/audit-release.js';
+export { recordSupplementaryArchiveDocument } from './modules/reporting/audit-deliverables-amendments.js';
+export { retrieveVerifiedBytes } from './platform/storage.js';

@@ -336,6 +336,74 @@ export async function closeArchiveAmendment(actorId: string, amendmentId: string
   });
 }
 
+const supplementaryDocumentSchema = z.strictObject({
+  kind: z.enum(['SUPPLEMENTARY', 'REISSUED']),
+  title: z.string().trim().min(3).max(200),
+  originalArtifactId: uuid,
+  originalArtifactSha256: z.string().regex(/^[a-f0-9]{64}$/),
+  documentSha256: z.string().regex(/^[a-f0-9]{64}$/),
+  byteSize: z.number().int().positive(),
+  note: z.string().trim().min(5).max(2000),
+});
+
+/**
+ * Records a linked supplementary or reissued document reference against an independently
+ * approved post-archive amendment while preserving the original frozen archive untouched (`AC-35`).
+ */
+export async function recordSupplementaryArchiveDocument(
+  actorId: string,
+  amendmentId: string,
+  input: unknown,
+) {
+  const body = parseOrThrow(supplementaryDocumentSchema, input);
+  return db.$transaction(async (tx) => {
+    const amendment = await requireAmendmentPartner(tx, amendmentId, actorId, 'ISSUE_SUPPLEMENTARY_DOCUMENT');
+    const existingEvents = await tx.auditArchiveAmendmentEvent.findMany({
+      where: { amendmentId: amendment.id },
+      select: { kind: true },
+    });
+    if (!existingEvents.some((e) => e.kind === 'APPROVED')) {
+      throw new UiError(409, 'state.conflict', 'Approve the archive amendment before issuing a supplementary or reissued document.');
+    }
+    if (existingEvents.some((e) => e.kind === 'CLOSED')) {
+      throw new UiError(409, 'state.conflict', 'Cannot attach documents to a closed archive amendment.');
+    }
+    const documentId = randomUUID();
+    const auditEvent = await tx.auditEvent.create({
+      data: {
+        engagementId: amendment.engagementId,
+        actorId,
+        action: 'AUDIT_ARCHIVE_SUPPLEMENTARY_ISSUED',
+        payload: {
+          amendmentId: amendment.id,
+          documentId,
+          kind: body.kind,
+          title: body.title,
+          originalArtifactId: body.originalArtifactId,
+          originalArtifactSha256: body.originalArtifactSha256,
+          documentSha256: body.documentSha256,
+          byteSize: body.byteSize,
+          note: body.note,
+        },
+      },
+      select: { id: true, createdAt: true },
+    });
+    return {
+      documentId,
+      auditEventId: auditEvent.id,
+      amendmentId: amendment.id,
+      engagementId: amendment.engagementId,
+      kind: body.kind,
+      title: body.title,
+      originalArtifactId: body.originalArtifactId,
+      originalArtifactSha256: body.originalArtifactSha256,
+      documentSha256: body.documentSha256,
+      byteSize: body.byteSize,
+      issuedAt: auditEvent.createdAt.toISOString(),
+    };
+  });
+}
+
 /**
  * Records an append-only Audit Holding Letter notice summarizing unresolved external
  * confirmation cases for an engagement (`POST /api/ui/engagements/:id/holding-letter/dispatch`).

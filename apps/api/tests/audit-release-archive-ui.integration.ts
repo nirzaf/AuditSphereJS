@@ -789,9 +789,16 @@ test('[AC-25] [AC-35] [AC-49] audit opinion, D08 signature approval, release, re
 
     // [AC-25] A newer representation letter replaces the verified one: its earlier signed scan no longer allows
     // release (source AuditDeliverableService.Bundle). Probed in a transaction that is rolled back.
+    const { validateRepresentationAlignment, requestArchiveAmendment, approveArchiveAmendment, recordSupplementaryArchiveDocument, retrieveVerifiedBytes } = await import('@auditsphere/server');
     assert.equal((await auditFinalReleaseEvidence(db, scope)).hasVerifiedRepresentation, true);
-    const replacedLetter = new Error('rollback');
-    await db.$transaction(async tx => {
+    const rollbackProbe = new Error('rollback');
+    const inRollback = async (fn: (tx: Parameters<Parameters<typeof db.$transaction>[0]>[0]) => Promise<void>) => {
+      await db.$transaction(async (tx) => {
+        await fn(tx);
+        throw rollbackProbe;
+      }).catch((error: unknown) => { if (error !== rollbackProbe) throw error; });
+    };
+    await inRollback(async (tx) => {
       const first = await tx.nativeRepresentationDraft.findUniqueOrThrow({ where: { id: draftId } });
       const replacementContent = Buffer.alloc(240, 0x42);
       const replacementId = randomUUID();
@@ -799,8 +806,39 @@ test('[AC-25] [AC-35] [AC-49] audit opinion, D08 signature approval, release, re
         artifactSha256: sha256(replacementContent), content: replacementContent, fileName: `representation-letter-${replacementId}-v2.docx`,
         receipt: { draftId: replacementId }, sourceModel: first.sourceModel ?? {}, sourceDigest: '7'.repeat(64) } });
       assert.equal((await auditFinalReleaseEvidence(tx, scope)).hasVerifiedRepresentation, false);
-      throw replacedLetter;
-    }).catch((error: unknown) => { if (error !== replacedLetter) throw error; });
+    });
+    // [AC-25] Late-dated letter (artifactDate > reportDate) is blocked.
+    await inRollback(async (tx) => {
+      const futureReportCheck = await validateRepresentationAlignment(tx, scope, { reportDate: new Date('2026-12-10T00:00:00Z') });
+      assert.equal(futureReportCheck.ok, false);
+      if (!futureReportCheck.ok) assert.equal(futureReportCheck.code, 'REPRESENTATION_DATE_INVALID');
+    });
+    // [AC-25] Wrong-period letter (sourceModel periodStart/periodEnd mismatch) is blocked.
+    await inRollback(async (tx) => {
+      await tx.engagement.update({ where: { id: engagementId }, data: { periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31') } });
+      const first = await tx.nativeRepresentationDraft.findUniqueOrThrow({ where: { id: draftId } });
+      const wrongPeriodId = randomUUID();
+      const wrongContent = Buffer.alloc(240, 0x43);
+      const wrongDiscId = randomUUID();
+      const wrongScanId = randomUUID();
+      const wrongAckId = randomUUID();
+      const wrongVerifId = randomUUID();
+      const wrongSha = sha256(wrongContent);
+      await tx.nativeRepresentationDraft.create({ data: { ...first, id: wrongPeriodId, version: 2, requestId: wrongPeriodId,
+        artifactSha256: wrongSha, content: wrongContent, fileName: `representation-letter-${wrongPeriodId}-v2.docx`,
+        receipt: { draftId: wrongPeriodId }, sourceModel: { periodStart: '2025-01-01', periodEnd: '2025-12-31' }, sourceDigest: '8'.repeat(64) } });
+      const origDisc = await tx.nativeRepresentationDisclosure.findUniqueOrThrow({ where: { id: disclosureId } });
+      await tx.nativeRepresentationDisclosure.create({ data: { ...origDisc, id: wrongDiscId, draftId: wrongPeriodId, artifactSha256: wrongSha, requestId: wrongDiscId, receipt: { id: wrongDiscId } } });
+      const origAck = await tx.nativeRepresentationAcknowledgement.findUniqueOrThrow({ where: { id: ackId } });
+      await tx.nativeRepresentationAcknowledgement.create({ data: { ...origAck, id: wrongAckId, reviewId: wrongDiscId, artifactSha256: wrongSha } });
+      const origScan = await tx.nativeRepresentationScan.findUniqueOrThrow({ where: { id: scanId } });
+      await tx.nativeRepresentationScan.create({ data: { ...origScan, id: wrongScanId, deliverableId: wrongPeriodId, reviewId: wrongDiscId, acknowledgementId: wrongAckId, letterSha256: wrongSha, sourceDigest: '8'.repeat(64) } });
+      const origVer = await tx.nativeRepresentationScanVerification.findUniqueOrThrow({ where: { id: scanVerificationId } });
+      await tx.nativeRepresentationScanVerification.create({ data: { ...origVer, id: wrongVerifId, scanId: wrongScanId, letterSha256: wrongSha, verifiedAt: new Date(Date.now() + 5000), receipt: { verificationId: wrongVerifId } } });
+      const periodCheck = await validateRepresentationAlignment(tx, scope, { reportDate: new Date('2026-12-20T00:00:00Z') });
+      assert.equal(periodCheck.ok, false);
+      if (!periodCheck.ok) assert.equal(periodCheck.code, 'REPRESENTATION_PERIOD_MISMATCH');
+    });
     assert.equal((await auditFinalReleaseEvidence(db, scope)).hasVerifiedRepresentation, true);
 
     // Issue deliverable release bundle + freeze portal uploads
@@ -997,6 +1035,65 @@ test('[AC-25] [AC-35] [AC-49] audit opinion, D08 signature approval, release, re
       db.$executeRaw`DELETE FROM "RecordsArchiveManifestEntry" WHERE "manifestId" = ${built.manifestId}::uuid`,
       /append-only/,
     );
+
+    // [AC-35] Tampering bytes held in the local S3 object-storage provider fails immutable SHA-256
+    // verification closed; restoring the exact provider bytes passes again.
+    const { createServer } = await import('node:http');
+    const originalBytes = Buffer.from('AC-35 provider stored immutable audit evidence bytes', 'utf8');
+    let storedBytes = Buffer.from(originalBytes);
+    const s3Server = createServer((req, res) => {
+      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': String(storedBytes.byteLength) });
+      res.end(storedBytes);
+    });
+    await new Promise<void>((resolve) => s3Server.listen(0, '127.0.0.1', () => resolve()));
+    const s3Port = (s3Server.address() as { port: number }).port;
+    const prevS3 = { endpoint: process.env['S3_ENDPOINT'], key: process.env['S3_ACCESS_KEY'], secret: process.env['S3_SECRET_KEY'], bucket: process.env['S3_BUCKET'], provider: process.env['STORAGE_PROVIDER'] };
+    process.env['STORAGE_PROVIDER'] = 'local-s3';
+    process.env['S3_ENDPOINT'] = `http://127.0.0.1:${s3Port}`;
+    process.env['S3_ACCESS_KEY'] = 'ac35-key';
+    process.env['S3_SECRET_KEY'] = 'ac35-secret';
+    process.env['S3_BUCKET'] = 'evidence';
+    try {
+      const expectedMeta = { sha256: sha256(originalBytes), sizeBytes: originalBytes.byteLength };
+      const goodRead = await retrieveVerifiedBytes('ac35/report.bin', expectedMeta);
+      assert.ok(goodRead.equals(originalBytes));
+      storedBytes = Buffer.from('AC-35 provider stored TAMPERED! audit evidence bytes', 'utf8');
+      await assert.rejects(retrieveVerifiedBytes('ac35/report.bin', expectedMeta), /failed immutable version verification/);
+      storedBytes = Buffer.from(originalBytes);
+      assert.ok((await retrieveVerifiedBytes('ac35/report.bin', expectedMeta)).equals(originalBytes));
+    } finally {
+      s3Server.close();
+      if (prevS3.endpoint === undefined) delete process.env['S3_ENDPOINT']; else process.env['S3_ENDPOINT'] = prevS3.endpoint;
+      if (prevS3.key === undefined) delete process.env['S3_ACCESS_KEY']; else process.env['S3_ACCESS_KEY'] = prevS3.key;
+      if (prevS3.secret === undefined) delete process.env['S3_SECRET_KEY']; else process.env['S3_SECRET_KEY'] = prevS3.secret;
+      if (prevS3.bucket === undefined) delete process.env['S3_BUCKET']; else process.env['S3_BUCKET'] = prevS3.bucket;
+      if (prevS3.provider === undefined) delete process.env['STORAGE_PROVIDER']; else process.env['STORAGE_PROVIDER'] = prevS3.provider;
+    }
+
+    // [AC-35] Issue a linked supplementary/reissued document against an independently approved
+    // post-archive amendment while preserving the original frozen archive and release untouched.
+    const amendmentReq = await requestArchiveAmendment(reviewerId, engagementId, {
+      reason: 'Supplementary regulatory disclosure schedule issued after archival freeze',
+    });
+    await assert.rejects(
+      recordSupplementaryArchiveDocument(partnerId, amendmentReq.id, {
+        kind: 'SUPPLEMENTARY', title: 'Premature supplement', originalArtifactId: release.id,
+        originalArtifactSha256: release.bundleManifestSha256, documentSha256: sha256(originalBytes),
+        byteSize: originalBytes.byteLength, note: 'Must wait for independent approval',
+      }),
+      /Approve the archive amendment/,
+    );
+    await approveArchiveAmendment(partnerId, amendmentReq.id);
+    const supplement = await recordSupplementaryArchiveDocument(partnerId, amendmentReq.id, {
+      kind: 'REISSUED', title: 'Reissued Note 14 Disclosure Supplement',
+      originalArtifactId: release.id, originalArtifactSha256: release.bundleManifestSha256,
+      documentSha256: sha256(originalBytes), byteSize: originalBytes.byteLength,
+      note: 'Linked correction referencing frozen original release manifest without altering archived bytes',
+    });
+    assert.equal(supplement.originalArtifactId, release.id);
+    assert.equal(supplement.originalArtifactSha256, release.bundleManifestSha256);
+    assert.equal((await db.recordsArchive.findUniqueOrThrow({ where: { id: archiveId } })).status, 'REVIEWED');
+    assert.equal((await db.auditDeliverableRelease.findUniqueOrThrow({ where: { id: release.id } })).bundleManifestSha256, release.bundleManifestSha256);
   } finally {
     for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
     await app?.close();

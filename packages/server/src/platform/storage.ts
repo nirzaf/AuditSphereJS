@@ -154,3 +154,23 @@ export async function retrieveToFile(key: string, destination: string, expected:
   await pipeline(source, verify, createWriteStream(destination, { flags: 'wx', mode: 0o600 }));
   if (size !== expected.sizeBytes || digest.digest('hex') !== expected.sha256) throw new Error('Stored document failed immutable version verification');
 }
+
+/**
+ * Reads bytes from the configured storage provider and verifies exact byte length and SHA-256
+ * against the persisted immutable metadata. Fails closed if provider bytes were altered.
+ */
+export async function retrieveVerifiedBytes(
+  key: string,
+  expected: { sha256: string; sizeBytes: number },
+  repository?: GraphRepository,
+): Promise<Buffer> {
+  if (!/^[a-f0-9]{64}$/.test(expected.sha256) || !Number.isSafeInteger(expected.sizeBytes) || expected.sizeBytes < 0) {
+    throw new Error('Invalid immutable document metadata');
+  }
+  const bytes = await retrieveBytes(key, repository);
+  const actualSha = createHash('sha256').update(bytes).digest('hex');
+  if (bytes.byteLength !== expected.sizeBytes || actualSha !== expected.sha256) {
+    throw new Error(`Stored document failed immutable version verification (expected ${expected.sha256}, got ${actualSha})`);
+  }
+  return bytes;
+}

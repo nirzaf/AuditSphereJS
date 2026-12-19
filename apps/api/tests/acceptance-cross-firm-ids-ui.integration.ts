@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -220,8 +220,66 @@ test('[AC-43] swapped firm, client and engagement identifiers are refused withou
     assert.equal(swapped.headers.get('content-disposition'), null);
     assert.ok(!swappedBytes.includes(Buffer.from(bravoBytes).subarray(0, 64)) && !swappedBytes.toString('utf8').includes(SECRET), 'cross-firm download leaked the document');
 
-    // The five engagement-scoped download routes with another firm's identifiers in the artifact-id
-    // position: the caller's firm owns no such deliverable, upload, draft, representation or scan.
+    // Seed a real Firm B AuditDeliverableRelease bundle carrying SECRET bytes in its signed report:
+    // Bravo downloads 200 with exact bytes/SHA-256 while Alpha receives 403 with zero leaked headers/bytes.
+    const sha256 = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
+    const bravoReportBytes = Buffer.from(`%PDF-1.4\n% ${SECRET} confidential signed audit report\n%%EOF\n`, 'utf8');
+    const bravoSigId = randomUUID();
+    const bravoSealId = randomUUID();
+    const bravoOpinionId = randomUUID();
+    const bravoApprovalId = randomUUID();
+    const bravoBundleId = randomUUID();
+    await db.signatureSpecimen.create({
+      data: {
+        id: bravoSigId, firmId: bravo, userId: bravoPartner, pngContent: Buffer.from('sig-png'),
+        sha256: sha256('sig-png'), widthPixels: 100, heightPixels: 40, registeredAt: new Date(),
+      },
+    });
+    await db.firmSealSpecimen.create({
+      data: {
+        id: bravoSealId, firmId: bravo, version: 1n, pngContent: Buffer.from('seal-png'),
+        sha256: sha256('seal-png'), registeredByUserId: bravoPartner, registeredAt: new Date(),
+      },
+    });
+    await db.auditOpinionRecord.create({
+      data: {
+        id: bravoOpinionId, firmId: bravo, clientId: b.client, engagementId: b.engagement,
+        serviceRoute: 'FinancialStatementAudit', opinionType: 'UNMODIFIED',
+        basisOfOpinion: `${SECRET} clean opinion`, materialityAssessmentId: randomUUID(),
+        reportDigest: sha256(bravoReportBytes), reportBytes: bravoReportBytes,
+        recordedByUserId: bravoPartner, recordedAt: new Date(), version: 1,
+      },
+    });
+    await db.auditReportSignatureApproval.create({
+      data: {
+        id: bravoApprovalId, firmId: bravo, clientId: b.client, engagementId: b.engagement,
+        opinionRecordId: bravoOpinionId, reportSha256: sha256(bravoReportBytes),
+        partnerUserId: bravoPartner, partnerStaffAssignmentId: randomUUID(),
+        signatureSpecimenId: bravoSigId, signatureSpecimenSha256: sha256('sig-png'),
+        firmSealSpecimenId: bravoSealId, firmSealSha256: sha256('seal-png'),
+        signedReportBytes: bravoReportBytes, signedReportSha256: sha256(bravoReportBytes),
+        approvedAt: new Date(), requestKey: randomUUID(),
+      },
+    });
+    await db.auditDeliverableRelease.create({
+      data: {
+        id: bravoBundleId, firmId: bravo, clientId: b.client, engagementId: b.engagement,
+        signatureApprovalId: bravoApprovalId, representationScanVerificationId: randomUUID(),
+        finalInvoiceId: randomUUID(), bundleManifestJson: { secret: SECRET },
+        bundleManifestSha256: sha256(SECRET), portalUploadsFrozenAt: new Date(),
+        issuedByUserId: bravoPartner, issuedAt: new Date(), requestKey: randomUUID(),
+      },
+    });
+    const bravoBundleOwn = await bravoCall('GET', `/api/deliverable-bundles/${bravoBundleId}/download`);
+    assert.equal(bravoBundleOwn.status, 200, `bravo own bundle download answered ${bravoBundleOwn.status}`);
+    assert.ok(bravoBundleOwn.headers.get('x-content-sha256'));
+    const bravoBundleBytes = Buffer.from(await bravoBundleOwn.arrayBuffer());
+    assert.equal(sha256(bravoBundleBytes), bravoBundleOwn.headers.get('x-content-sha256'));
+    assert.ok(bravoBundleBytes.byteLength > 0);
+    await refusedDownload(`/api/deliverable-bundles/${bravoBundleId}/download`, 'real Firm B deliverable bundle', [SECRET, bravoReportBytes.toString('utf8')], 403);
+
+    // The remaining engagement-scoped download routes with another firm's identifiers in the artifact-id
+    // position: the caller's firm owns no such upload, draft, representation or scan.
     for (const download of [
       { label: 'deliverable bundle', path: `/api/deliverable-bundles/${b.engagement}/download`, status: 404 },
       { label: 'PBC PDF', path: `/api/pbc/uploads/${b.client}/download`, status: 403 },
