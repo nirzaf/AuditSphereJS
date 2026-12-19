@@ -81,10 +81,33 @@ test('client archive state is fenced by revision, reversible and recorded as app
     const endpoint = (id: string) => `${origin}/api/ui/clients/${id}/offboarding-closeout`;
     assert.equal((await readiness(beta)).status, 403);
     assert.equal((await readiness(foreign)).status, 403);
+    const workItems = async () => (await (await readiness(alpha)).json()).sections[0].items;
+    assert.equal((await workItems())[1].state, 'UNKNOWN');
+    const taskGrant = await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'FIELDWORK_WRITE',
+      firmId, clientId: alpha, grantedBy: fixtureUser, reason: 'offboarding task coverage' } });
+    const task = { firmId, clientId: alpha, engagementId: alpha2025, title: 'Internal task', createdAt: new Date() };
+    const openTask = randomUUID();
+    await db.workTask.createMany({ data: [
+      { ...task, id: openTask, status: 'OPEN' }, { ...task, id: randomUUID(), status: 'CANCELLED' },
+      { ...task, id: randomUUID(), status: 'COMPLETED', completedAt: new Date() },
+      { ...task, id: randomUUID(), clientId: beta, engagementId: betaAudit, status: 'OPEN' },
+    ] });
+    const pbc = { firmId, clientId: alpha, engagementId: alpha2025, objective: 'Internal request', area: 'BANK',
+      periodStart: new Date('2025-01-01'), periodEnd: new Date('2025-12-31'), clientOwnerUserId: randomUUID(),
+      firmOwnerUserId: fixtureUser, reviewerUserId: fixtureUser, dueDate: '2026-01-10', revision: 1n, updatedAt: new Date() };
+    await db.retainedPbcRequest.createMany({ data: [
+      { ...pbc, id: randomUUID(), state: 'SENT' }, { ...pbc, id: randomUUID(), state: 'CLOSED' },
+      { ...pbc, id: randomUUID(), clientId: beta, engagementId: betaAudit, state: 'SENT' },
+    ] });
+    const initial = await (await readiness(alpha)).json();
+    assert.deepEqual(initial.sections[0].items.slice(1).map((i: { count: number }) => i.count), [1, 1]);
+    assert.doesNotMatch(JSON.stringify(initial), /Internal request|Internal task/);
+    await db.workTask.update({ where: { id: openTask }, data: { status: 'IN_PROGRESS' } });
     const response = await readiness(alpha);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('cache-control'), 'no-store');
     const view = await response.json();
+    assert.notEqual(view.readinessDigest, initial.readinessDigest);
     assert.equal(view.archiveRevision, '0');
     assert.equal(view.overallState, 'ACTION_REQUIRED');
     assert.match(view.readinessDigest, /^[a-f0-9]{64}$/);
@@ -97,7 +120,7 @@ test('client archive state is fenced by revision, reversible and recorded as app
       for (const item of section.items) assert.deepEqual([item.state, item.count], ['UNKNOWN', null]);
     }
     const request = { requestKey: randomUUID(), dispositionNotes: '  Needs finance review.  ', expectedRevision: '0',
-      expectedReadinessDigest: view.readinessDigest, acknowledgedActionItems: ['OPEN_ENGAGEMENTS'], archiveClientOnCloseout: false };
+      expectedReadinessDigest: view.readinessDigest, acknowledgedActionItems: ['OPEN_ENGAGEMENTS', 'OPEN_TASKS', 'OPEN_PBC_REQUESTS'], archiveClientOnCloseout: false };
     const review = (body: unknown) => post(endpoint(alpha), body);
     const recover = (body: unknown) => post(endpoint(alpha) + '/recovery', body);
     assert.equal((await post(endpoint(alpha), request, false)).status, 403);
@@ -106,7 +129,7 @@ test('client archive state is fenced by revision, reversible and recorded as app
     assert.equal((await recover(request)).status, 409, 'absence alone is not proof');
     assert.equal((await review({ ...request, archiveClientOnCloseout: true })).status, 409);
     assert.equal((await review({ ...request, expectedReadinessDigest: '0'.repeat(64) })).status, 409);
-    for (const patch of [{ dispositionNotes: '  ' }, { requestKey: 'no' }, { acknowledgedActionItems: ['OPEN_TASKS'] },
+    for (const patch of [{ dispositionNotes: '  ' }, { requestKey: 'no' }, { acknowledgedActionItems: ['UNRELEASED_LEGAL_HOLDS'] },
       { acknowledgedActionItems: ['OPEN_ENGAGEMENTS', 'OPEN_ENGAGEMENTS'] }])
       assert.equal((await review({ ...request, ...patch })).status, 400);
     assert.equal(await db.clientOffboardingRecord.count(), 0);
@@ -126,6 +149,21 @@ test('client archive state is fenced by revision, reversible and recorded as app
     assert.equal((await recover({ ...request, acknowledgedActionItems: [] })).status, 409);
     await assert.rejects(db.clientOffboardingRecord.update({ where: { id: receipt.recordId }, data: { dispositionNotes: 'Edited' } }));
     await assert.rejects(db.clientOffboardingRecord.delete({ where: { id: receipt.recordId } }));
+    await db.roleGrant.update({ where: { id: taskGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+    assert.equal((await workItems())[1].count, null);
+    const fullRead = await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'ENGAGEMENT_READ',
+      firmId, grantedBy: fixtureUser, reason: 'firm-wide management visibility' } });
+    const hold = { firmId, clientId: alpha, engagementId: alpha2025, reason: 'Confidential legal reason', createdAt: new Date() };
+    await db.engagementHold.createMany({ data: [
+      { ...hold, id: randomUUID(), kind: 'LEGAL' },
+      { ...hold, id: randomUUID(), kind: 'LEGAL', releasedAt: new Date() },
+      { ...hold, id: randomUUID(), kind: 'PROFESSIONAL' },
+    ] });
+    const legalView = await (await readiness(alpha)).json();
+    assert.equal(legalView.sections[4].items[1].count, 1);
+    assert.doesNotMatch(JSON.stringify(legalView), /Confidential legal reason/);
+    await db.roleGrant.update({ where: { id: fullRead.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+    assert.equal((await (await readiness(alpha)).json()).sections[4].items[1].count, null);
     const obsolete = { ...request, requestKey: randomUUID() };
 
     assert.equal((await put(alpha, { isArchived: true, expectedRevision: '0' }, false)).status, 403, 'archiving needs the XSRF token');

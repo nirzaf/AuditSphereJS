@@ -5,7 +5,9 @@ import { jsonText } from '../../platform/dotnet-json.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { clientPreparationScope, readableUiScope, uiEngagementStatus } from '../../platform/ui-scope.js';
-import { financeAuthority, offboardingFinance } from '../practice/public.js';
+import { unresolvedClientRequests } from '../fieldwork/public.js';
+import { financeAuthority, offboardingFinance, offboardingTasks } from '../practice/public.js';
+import { canViewDetails } from './engagement-lifecycle-ui.js';
 import { clientArchiveHistory } from './client-archive-ui.js';
 import { feeSettlementSnapshot } from './fee-settlements-ui.js';
 
@@ -114,8 +116,9 @@ export async function requirePreparation(client: Tx, actor: StaffSessionActor, c
   if (!(await clientPreparationScope(actor, new Date(), client))?.clientIds.has(clientId)) throw deny();
 }
 
-async function readableWork(tx: Tx, actor: StaffSessionActor, clientId: string) {
-  const scope = await readableUiScope(actor, 'ENGAGEMENT_READ', new Date(), clientId, tx);
+async function readableWork(tx: Tx, actor: StaffSessionActor, clientId: string,
+  capability: 'ENGAGEMENT_READ' | 'FIELDWORK_WRITE' = 'ENGAGEMENT_READ') {
+  const scope = await readableUiScope(actor, capability, new Date(), clientId, tx);
   if (!scope) return null;
   const count = await tx.engagement.count({ where: { firmId: actor.firmId, clientId } });
   // A partial assignment cannot establish the total and must not disclose the other engagements.
@@ -133,10 +136,15 @@ export async function assessOffboarding(tx: Tx, actor: StaffSessionActor, client
   const open = engagements?.map(e => uiEngagementStatus(e.state)).filter(status => status !== 'Closed');
   const detail = [...new Set(open)].sort().map(status => `${status} ${open!.filter(s => s === status).length}`).join(' · ');
   const noWork = unavailable('Your access does not include engagement work for this client.');
+  const ids = new Set(engagements?.map(e => e.id));
+  const tasks = engagements && await readableWork(tx, actor, clientId, 'FIELDWORK_WRITE')
+    ? await offboardingTasks(tx, firmId, clientId, [...ids]) : null;
+  const retained = engagements ? await unresolvedClientRequests(tx, firmId, clientId) : null;
+  const requests = retained?.every(row => ids.has(row.engagementId)) ? retained : null;
   const work = section('WORK', 'Open work', null,
     item('OPEN_ENGAGEMENTS', 'Engagements not closed', open ? counted(open.length, detail || null) : noWork),
-    item('OPEN_TASKS', 'Open or in-progress tasks', open ? unavailable('Work task history is unavailable.') : noWork),
-    item('OPEN_PBC_REQUESTS', 'Unresolved client document requests', open ? unavailable('Document request history is unavailable.') : noWork));
+    item('OPEN_TASKS', 'Open or in-progress tasks', tasks ? counted(tasks.length) : open ? unavailable('Complete task coverage is unavailable.') : noWork),
+    item('OPEN_PBC_REQUESTS', 'Unresolved client document requests', requests ? counted(requests.length) : open ? unavailable('Document request history is unavailable.') : noWork));
 
   const balances = await offboardingFinance(tx, actor, clientId, at.toISOString().slice(0, 10));
   const noFinance = unavailable('Your access does not include firm finance for this client.');
@@ -151,14 +159,18 @@ export async function assessOffboarding(tx: Tx, actor: StaffSessionActor, client
   const access = section('ACCESS', 'Access', null,
     item('ACTIVE_GRANTS', 'Active grants scoped to this client', unavailable('Your access does not include user administration.')),
     item('EXTERNAL_ACCESS', 'External (Microsoft 365) access', unavailable('Microsoft 365, SharePoint and Entra access is not verified by this assessment.')));
+  const holds = engagements && await canViewDetails(tx, actor, at)
+    ? await tx.engagementHold.findMany({ where: { firmId, clientId, kind: 'LEGAL', releasedAt: null },
+      select: { id: true, engagementId: true }, orderBy: { id: 'asc' }, take: 10001 }) : null;
+  const legal = holds && holds.length <= 10000 && holds.every(row => ids.has(row.engagementId)) ? holds : null;
   const retention = section('RETENTION', 'Retention', null,
     item('UNVERIFIED_ARCHIVES', 'Engagement archives not yet verified', unavailable('Archive verification evidence is unavailable.')),
-    item('UNRELEASED_LEGAL_HOLDS', 'Legal holds not released', unavailable('Legal hold history is unavailable.')));
+    item('UNRELEASED_LEGAL_HOLDS', 'Legal holds not released', legal ? counted(legal.length) : unavailable('Legal hold history is unavailable.')));
   const sections = [work, finance, milestones, access, retention];
   const payload = { clientId, isArchived: client.status === 'ARCHIVED', archiveRevision: revision.toString(),
     overallState: aggregate(sections), sections, coverageNotes };
   // Source hashing excludes assessment time and binds the exact underlying milestones, even when display totals match.
-  const encoded = JSON.stringify({ ...payload, feeReadinessFacts }).replace(/"(?:[^"\\]|\\.)*"/g, literal => jsonText(JSON.parse(literal) as string));
+  const encoded = JSON.stringify({ ...payload, feeReadinessFacts, tasks, requests, legal }).replace(/"(?:[^"\\]|\\.)*"/g, literal => jsonText(JSON.parse(literal) as string));
   const readinessDigest = createHash('sha256').update(encoded).digest('hex');
   return { ...payload, assessedAt: at.toISOString(), readinessDigest };
 }
@@ -169,6 +181,10 @@ export async function requireCurrentScope(actor: StaffSessionActor, clientId: st
   const hasRoute = (key: string) => view.sections.some(s => s.key === key && s.ownerRoute !== null);
   if (hasRoute('FINANCE') && !await financeAuthority(actor, 'BILLING', null)) throw deny();
   if (hasRoute('FEE_MILESTONES') && !await financeAuthority(actor, 'BILLING', clientId)) throw deny();
+  if (view.sections.some(s => s.items.some(i => i.key === 'UNRELEASED_LEGAL_HOLDS' && i.count !== null)) &&
+      !await canViewDetails(db, actor, new Date())) throw deny();
+  if (view.sections.some(s => s.items.some(i => i.key === 'OPEN_TASKS' && i.count !== null)) &&
+      !await readableWork(db, actor, clientId, 'FIELDWORK_WRITE')) throw deny();
   if (view.sections.some(s => s.items.some(i => i.key === 'OPEN_ENGAGEMENTS' && i.count !== null)) &&
       !await readableWork(db, actor, clientId)) throw deny();
 }

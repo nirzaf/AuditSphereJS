@@ -62,3 +62,15 @@ export async function retainedWorkflowRequests(tx: Prisma.TransactionClient, sco
   }) : [];
   return new Map(rows.map(row => [row.id, row]));
 }
+
+/** Full engagement read coverage is required before calling. Native drafts
+ * need event reconciliation and must never be counted as resolved by absence. */
+export async function unresolvedClientRequests(tx: Prisma.TransactionClient, firmId: string, clientId: string) {
+  const scope = { firmId, clientId };
+  if (await tx.nativePbcDraft.findFirst({ where: scope, select: { id: true } })) return null;
+  const rows = await tx.retainedPbcRequest.findMany({
+    where: { ...scope, state: { notIn: ['ACCEPTED', 'CLOSED'] } },
+    select: { id: true, engagementId: true, state: true, revision: true }, orderBy: { id: 'asc' }, take: 10001,
+  });
+  return rows.length > 10000 ? null : rows.map(row => ({ ...row, revision: row.revision.toString() }));
+}

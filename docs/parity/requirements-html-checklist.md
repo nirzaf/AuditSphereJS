@@ -2,13 +2,23 @@
 
 Compared [requirements.html](../../requirements.html) (SHA-256 `7f0491b4a6f429d9880333dca3ada5ec84d9c6d438c0a0f2b33ab0c89c8700e0`) with main at `caa5ca43` and the [traceability register](traceability/README.md).
 
-After normalizing punctuation, spacing and case, the HTML contains all 50 control titles, 11 exit criteria, 165 procedure texts, 54 scenario descriptions and expected outcomes, and ten decision titles in the Revision 2.3 catalogue. This establishes the inventory only. The checklist combines the register’s prior evidence with a focused review of the workflow. It is not a fresh execution of all 314 checks. Categories overlap.
+After normalizing punctuation, spacing and case, the HTML contains all 50 control titles, 11 exit criteria, 165 procedure texts, 54 scenario descriptions and expected outcomes, and ten decision titles in the Revision 2.3 catalogue. This establishes the inventory only. The checklist combines the register’s prior evidence with a focused review of the workflow and client offboarding. It is not a fresh execution of all 314 checks. Categories overlap.
 
 ## Workflow changes in this revision
 
 - [x] Extend the native planning-only workflow to display the current phase for fieldwork, manager review and partner sign-off under the existing active-audit, dual-permission, scope and hold checks.
 - [x] Display all seven phase labels and highlight only the current phase. Show completed and applicable task counts separately from clearance. Exclude cancellations and reject inconsistent stage, phase or label combinations.
 - [ ] Complete CTRL-02. The separate commercial progress endpoint covers onboarding and early planning only. The native workbench does not establish gate readiness, staffing, handoff, deadlines or archive status. Never infer them from task totals. Test release, freeze and post-release amendments against authoritative evidence before expanding scope.
+
+## Client offboarding
+
+- [x] Count open and in-progress tasks with complete engagement read and task coverage. Exclude cancelled and completed tasks.
+- [x] Count unresolved retained document requests, excluding accepted and closed requests. Withhold totals when native drafts need reconciliation.
+- [x] Count unreleased legal holds only for authorized firm-wide management. Keep reasons, request contents and task titles out of the assessment.
+- [x] Bind the reviewed digest to the underlying findings. An open task changing to in-progress invalidates a prior review even when the count stays the same. Refresh any pre-change readiness report before recording a new decision.
+- [ ] Reconcile native request events, client-only tasks, approved time, active grants, verified archives and external access disposition. Populations over 10,000 findings in a category remain unknown. A review cannot authorize automatic client archival.
+
+The PostgreSQL 18.6 client archive integration suite covers cross-client exclusions, revoked grants, non-actionable and duplicate acknowledgments, stale digest rejection, restricted legal findings and append-only closeout recovery.
 
 ## Partial controls
 
@@ -35,10 +45,10 @@ After normalizing punctuation, spacing and case, the HTML contains all 50 contro
 
 ## Acceptance scenarios still open
 
-- [ ] **AC-06** live Microsoft 365 SharePoint workspace creation and external SMTP delivery remain externally gated.
-- [ ] **AC-34** live SharePoint secondary archive copy verification remains externally gated.
-- [ ] **AC-37** the screen against the source and a side-by-side comparison with the .NET run on the same data.
-- [ ] **AC-46** live Microsoft 365 tenant acceptance and the D08 scope decision.
+- [ ] **AC-06** Live Microsoft 365 SharePoint workspace creation and external SMTP delivery remain externally gated.
+- [ ] **AC-34** Live SharePoint secondary archive copy verification remains externally gated.
+- [ ] **AC-37** Compare the screen and the .NET implementation on identical intercompany data.
+- [ ] **AC-46** Verify live Microsoft 365 tenant acceptance and the D08 scope decision.
 - [ ] **AC-48** Production-scale 25/20 concurrent load testing and live backup alerting require staging infrastructure.
 - [ ] **AC-49** Full staging RPO/RTO backup and PITR rehearsal requires staging infrastructure.
 - [ ] **AC-53** Live external provider and professional owner sign-off remain outside local CI.
@@ -53,7 +63,7 @@ After normalizing punctuation, spacing and case, the HTML contains all 50 contro
 - [ ] **T · Consolidate and eliminate** Side-by-side .NET run comparison (AC-37) and owner decision D10
 - [ ] **U · Group approval and delivery** Live external delivery and owner decision D10
 - [ ] **V · Group retention** Live external custody, Purview retention, and multi-period group archive policy
-- [ ] **W · Offboarding** Full non-finance offboarding checks and external provider disposition
+- [ ] **W · Offboarding** Complete the outstanding checks in the client offboarding section.
 - [ ] **X · Client archive and restore** External access revocation and live tenant exit
 
 ## State derivation and exit evidence
