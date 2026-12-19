@@ -69,3 +69,18 @@ test('installed administrator sees exact published task-card totals; signed-in p
     await Promise.all([admin.close(), staff.close()]);
   }
 });
+
+test('administrator reviews client-scoped grant holders without changing access', async ({ browser }) => {
+  const admin = await actor(browser, 'ADMIN', 390);
+  try {
+    const page = await admin.newPage();
+    await page.goto(origin + '/ui/app/administration/users');
+    const panel = page.getByRole('region', { name: 'Client offboarding access review' });
+    const client = panel.getByRole('combobox', { name: 'Client to review' });
+    await expect(client.getByRole('option')).toHaveCount(2);
+    await client.selectOption({ index: 1 });
+    await expect(panel.getByRole('status')).toContainText('1 user holds current client or engagement grants.');
+    await client.selectOption('');
+    await expect(panel.getByRole('status')).toBeEmpty();
+  } finally { await admin.close(); }
+});

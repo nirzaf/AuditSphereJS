@@ -23,3 +23,9 @@ Acceptance account/app IDs, folder bindings, credential location, verification d
 ADR-0006 records that assigned staff can hold Full Control on a client SharePoint site. That separately granted external right can allow direct access to sibling engagement folders in SharePoint, outside AuditSphere's engagement scope. Application engagement permissions and the app's selected-site grant cannot reduce those separately granted staff rights and do not make the site boundary an AuditSphere authorization boundary.
 
 Preserve ADR-0006 and record this residual boundary rather than claiming that application permissions cover it. Requested grant state and observed provider grant state remain separate facts; changed assignments and drift need their own verification. If narrower external access is desired, D08 requires an explicit revised owner decision and provider verification. D08 remains pending in the source register: no narrower staff site-right model has been approved and no provider grant has been changed or re-verified by this note. No tenant permission, site grant or group membership was changed.
+
+### Offboarding grant review
+
+In Users & Access, a firm-wide administrator can select a client and review the number of distinct users holding current local client or engagement grants. The server excludes revoked, expired, future and firm-wide grants. A disabled identity may still have assignments requiring disposition. Refresh the snapshot before acting. This read-only review grants no commercial permissions and makes no Graph calls. It cannot establish SharePoint, Entra or guest-access removal.
+
+The local PostgreSQL administration fixture and Chromium mobile selection test verified this separation on 2026-12-19. Live tenant disposition remains pending.

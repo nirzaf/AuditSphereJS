@@ -72,8 +72,21 @@ export async function access(firmId: string, now = new Date()) {
       reason: revocationReasons.get(g.id) ?? null, actor: name(g.revokedBy), source: 'RoleGrant' }] : [])];
   })).sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, 4000);
   // Source UserAccessWorkspaceQuery: every enabled identity is listed; the second view adds disabled, unassigned and revoked.
+  // Count grant holders, not sessions or grants. Disabled users can still have
+  // unrevoked assignments that need explicit disposition during offboarding.
+  const holders = new Map(clients.map(client => [client.id, new Set<string>()]));
+  const parents = new Map(engagements.map(e => [e.id, e.clientId]));
+  for (const user of users) {
+    for (const grant of user.grants) {
+      if (grant.revokedAt || grant.grantedAt > now || (grant.expiresAt && grant.expiresAt <= now)) continue;
+      const clientId = grant.engagementId ? parents.get(grant.engagementId) : grant.clientId;
+      if (clientId) holders.get(clientId)?.add(user.id);
+    }
+  }
   const shown = rows.map(({ revoked: _revoked, ...row }) => row);
-  return { users: shown.filter(u => u.auditSphereStatus !== 'DISABLED'),
+  return { offboarding: { assessedAt: now.toISOString(),
+    clients: clients.map(c => ({ clientId: c.id, holders: holders.get(c.id)!.size })) },
+    users: shown.filter(u => u.auditSphereStatus !== 'DISABLED'),
     disabledOrRevoked: shown.filter((u, i) => u.auditSphereStatus !== 'ACTIVE' || rows[i]!.revoked), grantHistory,
     clients: clients.map(c => ({ ...c, parentId: null })), clientGroups: clientGroups.map(c => ({ ...c, parentId: null })),
     engagements: engagements.map(e => ({ id: e.id, name: e.name, parentId: e.clientId })),

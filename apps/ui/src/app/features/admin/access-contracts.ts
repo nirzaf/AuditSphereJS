@@ -1,4 +1,4 @@
-import { arr, bool, guid, instant, nullable, obj, oneOf, sha256, text } from '../../core/decode';
+import { arr, bool, guid, instant, nat, nullable, obj, oneOf, sha256, text } from '../../core/decode';
 export const accessLine = obj({ grantId: guid, role: text, scopeKind: oneOf('FIRM_WIDE', 'CLIENT', 'ENGAGEMENT', 'GROUP'), clientId: nullable(guid), engagementId: nullable(guid),
   groupId: nullable(guid), grantedAt: instant, expiresAt: nullable(instant), groupGrant: bool });
 export const accessUser = obj({ userId: guid, displayName: text, microsoftIdentity: text, tenantId: text, objectId: text, accountType: text,
@@ -6,7 +6,10 @@ export const accessUser = obj({ userId: guid, displayName: text, microsoftIdenti
   lastAuditSphereAccess: nullable(instant), createdBy: text, createdDate: instant });
 const scope = obj({ id: guid, name: text, parentId: nullable(guid) });
 export const accessGrantEvidence = obj({ grantId: guid, at: instant, action: text, priorRole: text, newRole: text, reason: nullable(text), actor: text, source: text });
-export const accessWorkspace = obj({ users: arr(accessUser, 2000), disabledOrRevoked: arr(accessUser, 2000),
+export const grantReview = obj({ assessedAt: instant, clients: arr(obj({ clientId: guid, holders: nat }), 2000) });
+export const accessWorkspace = obj({
+  offboarding: (value, path) => value === undefined ? null : grantReview(value, path),
+  users: arr(accessUser, 2000), disabledOrRevoked: arr(accessUser, 2000),
   operations: arr(obj({ id: guid, kind: text, state: text, target: text, reason: text, resultObjectId: nullable(text), correlationId: nullable(text), resultCode: nullable(text),
     reconciliation: nullable(text), requestedBy: text, createdAt: instant, updatedAt: instant }), 200),
   groups: arr(obj({ id: guid, displayName: text, groupObjectId: text, purpose: text, approvedAt: instant, approvedBy: text }), 2000),

@@ -25,6 +25,7 @@ import { capabilityAvailable, recoverableOperation } from './operations-contract
   .user-name p { margin: .125rem 0 0; color: var(--as-text-muted, #52667a); overflow-wrap: anywhere; }
   .user-facts dd { min-width: 0; overflow-wrap: anywhere; }
   .user-card h3 { margin: .25rem 0 0; }
+  #grant-client { display: block; width: 100%; max-width: 42rem; min-width: 0; }
   .grant-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--as-line, #dfe6ee); }
   .grant { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .25rem 1rem; padding: .5rem 0;
     border-bottom: 1px solid var(--as-line, #dfe6ee); }
@@ -40,6 +41,25 @@ import { capabilityAvailable, recoverableOperation } from './operations-contract
   <button matButton (click)="ws.reload()">Refresh access</button>
   <audit-state [loading]="ws.loading()" [error]="ws.error()" label="firm user access" />
   @if (ws.data(); as w) {
+    @if (w.offboarding; as review) {
+      <section class="panel" aria-labelledby="offboarding-grants">
+        <h2 id="offboarding-grants">Client offboarding access review</h2>
+        <label for="grant-client">Client to review</label>
+        <select id="grant-client" #client [value]="reviewClient()" (change)="reviewClient.set(client.value)">
+          <option value="">Choose a client</option>
+          @for (c of w.clients; track c.id) {
+            <option [value]="c.id">{{ c.name }} · {{ c.id }}</option>
+          }
+        </select>
+        <p role="status">
+          @if (grantFinding(); as finding) {
+            {{ finding.holders }} {{ finding.holders === 1 ? 'user holds' : 'users hold' }} current client or engagement grants.
+            Reviewed as of {{ review.assessedAt | utcTime }}.
+          } @else if (reviewClient()) { Grant count unavailable. Refresh access. }
+        </p>
+        <p>Each user counts once, including disabled accounts with current grants. Firm-wide grants and external Microsoft access are excluded. This review changes no permissions.</p>
+      </section>
+    }
     <form [formGroup]="filter" (ngSubmit)="search()"><label for="access-search">Search local users</label><input id="access-search" formControlName="query" maxlength="100" />
       <label><input type="checkbox" formControlName="disabled" /> Disabled or revoked users</label><button matButton="filled" type="submit">Search local access</button></form>
     <div class="actions"><button matButton (click)="page.set(page() - 1)" [disabled]="page() === 0">Previous users</button><span>Page {{ page() + 1 }}</span>
@@ -123,6 +143,14 @@ import { capabilityAvailable, recoverableOperation } from './operations-contract
 export class UserAccess {
   private readonly api = inject(Api); private readonly dialog = inject(MatDialog);
   readonly ws = this.api.resource(() => '/api/ui/administration/access', accessWorkspace, 'Current firm-wide Administrator access is required.');
+  readonly reviewClient = signal('');
+  readonly grantFinding = computed(() => {
+    const selected = this.reviewClient();
+    const w = this.ws.data();
+    if (!selected || !w?.clients.some(c => c.id === selected)) return null;
+    const matches = w.offboarding?.clients.filter(c => c.clientId === selected);
+    return matches?.length === 1 ? matches[0] : null;
+  });
   readonly settings = this.api.resource(() => '/api/ui/administration/microsoft365', tenantWorkspace);
   readonly recoverable = recoverableOperation;
   readonly filter = inject(FormBuilder).nonNullable.group({ query: '', disabled: false });
@@ -130,7 +158,7 @@ export class UserAccess {
   readonly filtered = computed(() => { const w = this.ws.data(); const f = this.applied(); return (f.disabled ? w?.disabledOrRevoked : w?.users)?.filter(u =>
     (u.displayName + ' ' + u.microsoftIdentity + ' ' + u.objectId).toLowerCase().includes(f.query.toLowerCase())) ?? []; });
   readonly visible = computed(() => this.filtered().slice(this.page() * 25, this.page() * 25 + 25));
-  constructor() { effect(() => { if (!this.ws.data()) { this.filter.reset(); this.applied.set({ query: '', disabled: false }); this.page.set(0); } }); }
+  constructor() { effect(() => { if (!this.ws.data()) { this.reviewClient.set(''); this.filter.reset(); this.applied.set({ query: '', disabled: false }); this.page.set(0); } }); }
   search(): void { this.applied.set(this.filter.getRawValue()); this.page.set(0); }
   assign(user: ReturnType<typeof accessUser>): void { const workspace = this.ws.data(); if (!workspace) return;
     this.dialog.open(RoleAssignmentDialog, { data: { user, workspace }, width: '48rem', maxWidth: '96vw', autoFocus: 'first-heading' }).afterClosed().subscribe(changed => { if(changed) this.ws.reload(); }); }

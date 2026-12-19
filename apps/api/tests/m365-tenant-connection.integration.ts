@@ -196,6 +196,24 @@ test('[AC-46] Microsoft 365 administration prepares only the configured tenant a
       [completedCards,activeCards,progressCards.length-completedCards-activeCards-blockedCards,
         blockedCards,Math.floor(completedCards*100/progressCards.length)]);
     await refusal(await administration('administration/project-progress',other),403,'scope.denied');
+    const reviewClient = await db.client.create({ data: { firmId, name: 'Offboarding grant fixture' } });
+    const reviewEngagement = await db.engagement.create({ data: { firmId, clientId: reviewClient.id, name: 'Grant review' } });
+    const disabled = await db.user.create({ data: { email: 'disabled-review@example.test', active: false, role: 'PREPARER' } });
+    const grant = { firmId, clientId: reviewClient.id, capability: 'ENGAGEMENT_READ', grantedBy: preparer.id };
+    const previous = new Date(Date.now() - 120000);
+    await db.roleGrant.createMany({ data: [
+      { ...grant, userId: disabled.id },
+      { ...grant, userId: disabled.id, engagementId: reviewEngagement.id },
+      { ...grant, userId: preparer.id, grantedAt: previous, expiresAt: new Date(Date.now() - 60000) },
+      { ...grant, userId: preparer.id, engagementId: reviewEngagement.id, revokedAt: new Date(), revokedBy: preparer.id, grantedAt: previous },
+    ] });
+    const reviewResponse = await administration('administration/access');
+    assert.equal(reviewResponse.status, 200);
+    assert.equal(reviewResponse.headers.get('cache-control'), 'no-store');
+    const review = (await reviewResponse.json()).offboarding;
+    assert.deepEqual(review.clients, [{ clientId: reviewClient.id, holders: 1 }]);
+    assert.ok(Number.isFinite(Date.parse(review.assessedAt)));
+    await refusal(await administration('administration/access', other), 403, 'scope.denied');
     if (process.env['RUN_ADMIN_PROJECT_PROGRESS_BROWSER'] === '1') {
       await new Promise<void>((done,reject)=>{
         const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/admin-project-progress.config.ts'],{
@@ -231,6 +249,7 @@ test('[AC-46] Microsoft 365 administration prepares only the configured tenant a
       clientId: uncertain.clientId, grantedBy: preparer.id, reason: 'Scoped tracker fixture' } });
     const limited = await staff(scopedOid);
     await refusal(await administration('administration/project-progress', limited), 403, 'scope.denied');
+    await refusal(await administration('administration/access', limited), 403, 'scope.denied');
     const promotion = await db.roleGrant.create({ data: { userId: scopedAdmin.id, capability: 'ENGAGEMENT_READ', firmId,
       grantedBy: preparer.id, reason: 'Temporary broad tracker fixture' } });
     assert.equal((await administration('administration/project-progress', limited)).status, 200);

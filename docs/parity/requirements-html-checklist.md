@@ -19,7 +19,8 @@ After normalizing punctuation, spacing and case, the HTML contains all 50 contro
 - [x] Include client-only work with client-wide read and work grants. Engagement-only scope cannot disclose the total.
 - [x] Count local archives lacking an independently reviewed, complete latest manifest with a matching digest. The release archive integration test checks the empty, built and reviewed stages. External custody remains separate.
 - [x] Use the existing unbilled-time classifier under the finance snapshot. Exclude superseded entries and invoiced time, count reserved, review-required and unallocated entries, and withhold unsupported or inconsistent totals. This uses the existing D-P23 approved-entry model and does not resolve D07.
-- [ ] Reconcile native request events, active grants and external access disposition. Populations over 10,000 findings in a category remain unknown. A review cannot authorize automatic client archival.
+- [x] Give firm-wide administrators a separate client grant-holder count in Users & Access. The PostgreSQL fixture verifies disabled identities, duplicate holders, expired and revoked grants and denial for preparers and scoped administrators. Chromium verifies client selection and clearing at 390 pixels.
+- [ ] Reconcile native request events and external access disposition. Populations over 10,000 findings in a category remain unknown. A review cannot authorize automatic client archival.
 
 The PostgreSQL 18.6 client archive integration suite covers cross-client exclusions, revoked grants, non-actionable and duplicate acknowledgments, stale digest rejection, restricted legal findings and append-only closeout recovery.
 
