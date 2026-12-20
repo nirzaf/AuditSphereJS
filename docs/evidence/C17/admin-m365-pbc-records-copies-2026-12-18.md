@@ -57,3 +57,20 @@ Baseline SHA: `046b396b` (`main`)
 ## Honest Boundaries & External Limitations
 
 - Live Microsoft Entra ID / Microsoft Graph (`User.Read.All`, `User.Create`, `User.Invite.All`, `GroupMember.ReadWrite.All`, `Sites.Selected`, `Mail.Send`, dedicated client-site worker certificate, and live SharePoint secondary archive read-back) remain externally gated (`BLOCKED_EXTERNAL`) until real tenant credentials and admin consent are provisioned outside this local environment.
+
+## 2026-12-20 — AC-34 secondary copy plan integrity
+
+Baseline on main at c92389f6 passed the existing copy suite under Bun 1.5.0.
+The reporting service now shares the offboarding review check and reads ordered
+entry metadata without loading archive payloads. The verification endpoint checks
+the original reviewed manifest and every stored file even after a later rebuild.
+No migration, provider call, permission change or browser change was required.
+
+Local checks on disposable PostgreSQL 18.6 and Fastify passed.
+
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/admin-m365-pbc-records-copies-ui.integration.ts apps/api/tests/audit-release-archive-ui.integration.ts tests/compliance-archive-deadline.integration.ts` passed all three suites.
+- Repeated the first suite with the exact limit case. All 1,000 files round-tripped. A 1,001-file request, an unreviewed archive, self-review, wrong review digest, invalid manifest digest and count mismatch returned 409 without creating operations. A truncated historical plan returned 409.
+- `bun --bun run verify:affected` passed boundaries, compilation, both Angular builds and 571 unit tests. `bun --bun run lint`, `bun --bun tsc -p tsconfig.tests.json --noEmit`, `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
+
+AC-34 remains partial. Local metadata verification cannot establish SharePoint
+delivery, independent byte read-back, permissions or provider retention.

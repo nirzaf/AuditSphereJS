@@ -892,6 +892,32 @@ export async function freezeReviewedArchivesForEngagement(
   return result.count;
 }
 
+/** Local review metadata only. Export independently verifies the payload bytes. */
+export const archiveReviewSelect = {
+  id: true, firmId: true, clientId: true, engagementId: true, manifestVersion: true, digest: true,
+  commercialBundleId: true, completenessStatus: true, entryCount: true, builtByUserId: true,
+  entries: { orderBy: { ordinal: 'asc' }, select: {
+    id: true, ordinal: true, entryKind: true, relativeName: true, contentHash: true, byteCount: true,
+  } },
+  reviews: { take: 1, select: { id: true, firmId: true, clientId: true, engagementId: true,
+    archiveId: true, manifestVersion: true, manifestDigest: true, reviewedByUserId: true } },
+} as const satisfies Prisma.RecordsArchiveManifestSelect;
+
+export function hasVerifiedArchiveReview(
+  { id, firmId, clientId, engagementId, releaseId, status }: Scope & { id: string; releaseId: string; status: string },
+  latest: Prisma.RecordsArchiveManifestGetPayload<{ select: typeof archiveReviewSelect }> | null | undefined,
+) {
+  const review = latest?.reviews[0];
+  return (status === 'REVIEWED' || status === 'FROZEN') && !!latest && !!review &&
+    latest.firmId === firmId && latest.clientId === clientId && latest.engagementId === engagementId &&
+    review.firmId === firmId && review.clientId === clientId && review.engagementId === engagementId &&
+    review.archiveId === id && review.manifestVersion === latest.manifestVersion &&
+    review.reviewedByUserId !== latest.builtByUserId && review.manifestDigest === latest.digest &&
+    latest.completenessStatus === 'COMPLETE' && latest.entryCount > 0 && latest.entries.length === latest.entryCount &&
+    latest.digest === manifestDigestFor({ archiveId: id, firmId, clientId, engagementId, releaseId,
+      manifestVersion: latest.manifestVersion, commercialBundleId: latest.commercialBundleId, entries: latest.entries });
+}
+
 /** Evaluate local review receipts for an already authorized full-client assessment.
  * This is not provider attestation or export-time payload verification. */
 export async function offboardingArchives(tx: Prisma.TransactionClient, firmId: string, clientId: string,
@@ -899,29 +925,14 @@ export async function offboardingArchives(tx: Prisma.TransactionClient, firmId: 
   const rows = await tx.recordsArchive.findMany({
     where: { firmId, clientId }, orderBy: { id: 'asc' }, take: 10001,
     select: { id: true, engagementId: true, releaseId: true, status: true,
-      manifests: { orderBy: { manifestVersion: 'desc' }, take: 1, select: {
-        id: true, firmId: true, clientId: true, engagementId: true, manifestVersion: true, digest: true,
-        commercialBundleId: true, completenessStatus: true, entryCount: true, builtByUserId: true,
-        entries: { orderBy: { ordinal: 'asc' }, select: {
-          ordinal: true, entryKind: true, relativeName: true, contentHash: true, byteCount: true,
-        } },
-        reviews: { take: 1, select: { id: true, firmId: true, clientId: true, engagementId: true,
-          archiveId: true, manifestVersion: true, manifestDigest: true, reviewedByUserId: true } },
-      } },
+      manifests: { orderBy: { manifestVersion: 'desc' }, take: 1, select: archiveReviewSelect },
     },
   });
   if (rows.length > 10000 || rows.some(row => !engagements.has(row.engagementId))) return null;
   return rows.map(({ id, engagementId, releaseId, status, manifests }) => {
     const latest = manifests[0];
     const review = latest?.reviews[0];
-    const verified = (status === 'REVIEWED' || status === 'FROZEN') && !!latest && !!review &&
-      latest.firmId === firmId && latest.clientId === clientId && latest.engagementId === engagementId &&
-      review.firmId === firmId && review.clientId === clientId && review.engagementId === engagementId &&
-      review.archiveId === id && review.manifestVersion === latest.manifestVersion &&
-      review.reviewedByUserId !== latest.builtByUserId && review.manifestDigest === latest.digest &&
-      latest.completenessStatus === 'COMPLETE' && latest.entryCount > 0 && latest.entries.length === latest.entryCount &&
-      latest.digest === manifestDigestFor({ archiveId: id, firmId, clientId, engagementId, releaseId,
-        manifestVersion: latest.manifestVersion, commercialBundleId: latest.commercialBundleId, entries: latest.entries });
+    const verified = hasVerifiedArchiveReview({ id, firmId, clientId, engagementId, releaseId, status }, latest);
     return { id, engagementId, status, verified, manifestId: latest?.id ?? null, reviewId: review?.id ?? null };
   });
 }

@@ -1,11 +1,13 @@
+import { isDeepStrictEqual } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { Prisma } from '../../generated/prisma/client.js';
+import { Prisma, type RecordsArchive } from '../../generated/prisma/client.js';
 import { hasCapability, type Scope } from '../../platform/authorization.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
+import { archiveReviewSelect, hasVerifiedArchiveReview } from './records-archive.js';
 
 const NIL = '00000000-0000-0000-0000-000000000000';
 const uuid = z.string().trim().pipe(z.guid()).transform((v) => v.toLowerCase()).refine((v) => v !== NIL, 'Non-nil UUID required.');
@@ -162,6 +164,39 @@ export async function createArchiveCopyTarget(actor: StaffSessionActor, body: un
   });
 }
 
+// The UI contract accepts at most 1,000 files. Read one extra to detect overflow.
+const maxPlanFiles = 1000;
+
+async function reviewedCopyPlan(tx: Prisma.TransactionClient, archive: RecordsArchive, manifestId?: string) {
+  const latestManifest = await tx.recordsArchiveManifest.findFirst({
+    where: { archiveId: archive.id, ...(manifestId ? { id: manifestId } : {}) },
+    orderBy: { manifestVersion: 'desc' },
+    select: {
+      ...archiveReviewSelect,
+      entries: { ...archiveReviewSelect.entries, take: maxPlanFiles + 1 },
+    },
+  });
+  if (latestManifest && latestManifest.entries.length > maxPlanFiles) {
+    throw new UiError(409, 'archive.copy-plan-too-large', 'A secondary copy plan supports at most 1,000 files.');
+  }
+  if (!latestManifest || !hasVerifiedArchiveReview(archive, latestManifest)) {
+    throw new UiError(409, 'archive.manifest-not-reviewed', 'Build and independently review a COMPLETE archive manifest before requesting a secondary copy.');
+  }
+
+  const files: CopyPlanFile[] = latestManifest.entries.map((entry) => ({
+    sourceKind: entry.entryKind,
+    sourceKeySha256: sha256Hex(`${archive.id}:${latestManifest.id}:${entry.ordinal}:${entry.relativeName}`),
+    sourceId: archive.id,
+    manifestEntryId: entry.id,
+    sourceVersion: `v${latestManifest.manifestVersion}`,
+    sourceSha256: entry.contentHash,
+    sourceByteCount: entry.byteCount,
+    relativePath: entry.relativeName,
+  }));
+
+  return { manifest: latestManifest, files };
+}
+
 /**
  * Request an immutable secondary SharePoint archive copy operation and build its deterministic
  * verification plan (`POST /api/ui/records/archive-copies`).
@@ -181,17 +216,7 @@ export async function createArchiveCopyOperation(actor: StaffSessionActor, body:
       throw new UiError(403, 'scope.denied', 'Reviewer, Approver, or Administrator authority is required to request archive copies.');
     }
 
-    const latestManifest = await tx.recordsArchiveManifest.findFirst({
-      where: { archiveId: archive.id },
-      orderBy: { manifestVersion: 'desc' },
-      include: {
-        reviews: { take: 1 },
-        entries: { orderBy: { ordinal: 'asc' }, take: 1000 },
-      },
-    });
-    if (!latestManifest || latestManifest.reviews.length === 0 || latestManifest.completenessStatus !== 'COMPLETE') {
-      throw new UiError(409, 'archive.manifest-not-reviewed', 'Build and independently review a COMPLETE archive manifest before requesting a secondary copy.');
-    }
+    const { manifest: latestManifest, files } = await reviewedCopyPlan(tx, archive);
 
     const target = input.targetRevisionId
       ? await tx.recordsArchiveCopyTarget.findFirst({
@@ -236,17 +261,6 @@ export async function createArchiveCopyOperation(actor: StaffSessionActor, body:
         uniquePermissionScope: true,
       }),
     );
-
-    const files: CopyPlanFile[] = latestManifest.entries.map((entry) => ({
-      sourceKind: entry.entryKind,
-      sourceKeySha256: sha256Hex(`${archive.id}:${latestManifest.id}:${entry.ordinal}:${entry.relativeName}`),
-      sourceId: archive.id,
-      manifestEntryId: entry.id,
-      sourceVersion: `v${latestManifest.manifestVersion}`,
-      sourceSha256: entry.contentHash,
-      sourceByteCount: entry.byteCount,
-      relativePath: entry.relativeName,
-    }));
 
     const operationId = randomUUID();
     const recordsProfileId = deterministicUuid(archive.profileId);
@@ -368,9 +382,13 @@ export async function getArchiveCopyVerificationPlan(actor: StaffSessionActor, o
     if (!op || op.firmId !== actor.firmId) {
       throw new UiError(404, 'archive-copy.not-found', 'Archive copy operation not found in your current scope.');
     }
-    await authorizeArchiveRead(tx, actor, op.archiveId);
-
-    const files = Array.isArray(op.filesJson) ? (op.filesJson as CopyPlanFile[]) : [];
+    const { archive } = await authorizeArchiveRead(tx, actor, op.archiveId);
+    const { manifest, files } = await reviewedCopyPlan(tx, archive, op.manifestId);
+    if (op.clientId !== archive.clientId || op.engagementId !== archive.engagementId || op.releaseId !== archive.releaseId ||
+        op.manifestVersion !== manifest.manifestVersion || op.manifestSha256 !== manifest.digest ||
+        !isDeepStrictEqual(op.filesJson, files)) {
+      throw new UiError(409, 'archive.copy-plan-invalid', 'The stored copy plan does not match the reviewed archive.');
+    }
 
     return {
       schemaVersion: 1,

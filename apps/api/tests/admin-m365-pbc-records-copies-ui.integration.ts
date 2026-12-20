@@ -547,62 +547,38 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
         createdAt: past,
       },
     });
-    const manifestId = randomUUID();
-    const entry1Bytes = Buffer.from('%PDF-1.4 signed report');
-    const entry2Bytes = Buffer.from('{"manifest":"audit-trail"}');
-    const manifestDigest = sha256('manifest-v1-digest');
-    await db.recordsArchiveManifest.create({
-      data: {
-        id: manifestId,
-        ...scope,
-        archiveId,
-        manifestVersion: 1,
-        status: 'BUILT',
-        completenessStatus: 'COMPLETE',
-        digest: manifestDigest,
-        entryCount: 2,
-        builtByUserId: adminId,
-        builtAt: past,
-        requestKey: randomUUID(),
-      },
-    });
-    await db.recordsArchiveManifestEntry.createMany({
-      data: [
-        {
-          id: randomUUID(),
-          manifestId,
-          ordinal: 1,
-          entryKind: 'DELIVERABLE_REPORT',
-          relativeName: '05_Final_Archive/signed-report.pdf',
-          contentHash: sha256(entry1Bytes),
-          byteCount: entry1Bytes.byteLength,
-          payloadBytes: entry1Bytes,
-        },
-        {
-          id: randomUUID(),
-          manifestId,
-          ordinal: 2,
-          entryKind: 'CORRESPONDENCE_LOG',
-          relativeName: '05_Final_Archive/correspondence.json',
-          contentHash: sha256(entry2Bytes),
-          byteCount: entry2Bytes.byteLength,
-          payloadBytes: entry2Bytes,
-        },
-      ],
-    });
-    await db.recordsArchiveManifestReview.create({
-      data: {
-        id: randomUUID(),
-        ...scope,
-        archiveId,
-        manifestId,
-        manifestVersion: 1,
-        manifestDigest,
-        reviewedByUserId: reviewerId,
-        reviewedAt: past,
-        requestKey: randomUUID(),
-      },
-    });
+    async function seedManifest(manifestVersion: number, fault?: 'digest' | 'review' | 'self' | 'count', entryCount = 2) {
+      const manifestId = randomUUID();
+      const entries = Array.from({ length: entryCount }, (_, index) => {
+        const payloadBytes = Buffer.from(index === 0 ? '%PDF-1.4 signed report' : '{"manifest":"audit-trail"}');
+        return {
+          ordinal: index + 1,
+          entryKind: index === 0 ? 'DELIVERABLE_REPORT' : 'CORRESPONDENCE_LOG',
+          relativeName: '05_Final_Archive/' + (index === 0 ? 'signed-report.pdf' : `correspondence-${index}.json`),
+          contentHash: sha256(payloadBytes),
+          byteCount: payloadBytes.byteLength,
+          payloadBytes,
+        };
+      });
+      const digest = fault === 'digest' ? sha256('incorrect') : sha256(JSON.stringify({
+        schemaVersion: 'records-manifest.v1', archiveId, ...scope, manifestVersion, releaseId, commercialBundleId: null,
+        entries: entries.map(({ ordinal, entryKind, relativeName, contentHash, byteCount }) =>
+          ({ ordinal, entryKind, relativeName, contentHash, byteCount })),
+      }));
+      await db.recordsArchiveManifest.create({ data: {
+        id: manifestId, ...scope, archiveId, manifestVersion, status: 'BUILT', completenessStatus: 'COMPLETE',
+        digest, entryCount: fault === 'count' ? 3 : entries.length, builtByUserId: adminId, builtAt: past, requestKey: randomUUID(),
+      } });
+      await db.recordsArchiveManifestEntry.createMany({
+        data: entries.map(entry => ({ id: randomUUID(), manifestId, ...entry })),
+      });
+      await db.recordsArchiveManifestReview.create({ data: {
+        id: randomUUID(), ...scope, archiveId, manifestId, manifestVersion,
+        manifestDigest: fault === 'review' ? sha256('wrong review') : digest,
+        reviewedByUserId: fault === 'self' ? adminId : reviewerId, reviewedAt: past, requestKey: randomUUID(),
+      } });
+      return digest;
+    }
 
     const adminSession = await createStaffSession(adminId, now);
     const revSession = await createStaffSession(reviewerId, now);
@@ -945,11 +921,24 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     assert.equal(targetRes.status, 200);
     assert.equal(targetRes.json.value.targetRevision, 1);
 
-    const copyRes = await req(revSession, 'POST', '/api/ui/records/archive-copies', {
+    const requestCopy = () => req(revSession, 'POST', '/api/ui/records/archive-copies', {
       archiveId,
       targetRevisionId: targetRes.json.value.targetRevisionId,
       reviewed: true,
     });
+    await seedManifest(1);
+    assert.equal((await requestCopy()).status, 409, 'archive still BUILT');
+    await db.recordsArchive.update({ where: { id: archiveId }, data: { status: 'REVIEWED' } });
+    let version = 1;
+    for (const fault of ['digest', 'review', 'self', 'count'] as const) {
+      await seedManifest(++version, fault);
+      assert.equal((await requestCopy()).status, 409, fault);
+    }
+    await seedManifest(++version, undefined, 1001);
+    assert.equal((await requestCopy()).status, 409, 'never truncate an oversized plan');
+    assert.equal(await db.recordsArchiveCopyOperation.count({ where: { archiveId } }), 0);
+    const manifestDigest = await seedManifest(++version);
+    const copyRes = await requestCopy();
     assert.equal(copyRes.status, 200);
     assert.equal(copyRes.json.value.operationStatus, 'BLOCKED_EXTERNAL');
     assert.equal(copyRes.json.value.fileCount, 2);
@@ -962,6 +951,8 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     assert.deepEqual(evidenceRes.json.fileReceipts, []);
     assert.deepEqual(evidenceRes.json.permissionObservations, []);
 
+    // The historical plan stays bound to its original manifest after a rebuild.
+    await seedManifest(++version);
     const planRes = await req(revSession, 'GET', `/api/ui/records/archive-copies/${copyOpId}/verification-plan`);
     assert.equal(planRes.status, 200);
     assert.equal(planRes.json.schemaVersion, 1);
@@ -975,6 +966,20 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     assert.equal(archiveDetail.status, 200);
     assert.equal(archiveDetail.json.secondarySharePointCopy?.operationId, copyOpId);
     assert.equal(archiveDetail.json.secondarySharePointCopy?.state, 'BLOCKED_EXTERNAL');
+
+    const original = await db.recordsArchiveCopyOperation.findUniqueOrThrow({ where: { id: copyOpId } });
+    const truncated = await db.recordsArchiveCopyOperation.create({
+      data: { ...original, id: randomUUID(), filesJson: [] },
+    });
+    assert.equal((await req(revSession, 'GET', `/api/ui/records/archive-copies/${truncated.id}/verification-plan`)).status, 409);
+
+    await seedManifest(++version, undefined, 1000);
+    const full = await requestCopy();
+    assert.equal(full.status, 200);
+    assert.equal(full.json.value.fileCount, 1000);
+    const fullPlan = await req(revSession, 'GET', `/api/ui/records/archive-copies/${full.json.value.operationId}/verification-plan`);
+    assert.equal(fullPlan.status, 200);
+    assert.equal(fullPlan.json.files.length, 1000);
   } finally {
     if (app) await app.close();
     if (disconnect) await disconnect();
