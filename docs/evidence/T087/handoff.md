@@ -167,3 +167,7 @@ On `863f8022`, PostgreSQL accepted a start even though the assigned and independ
 `bun --bun run verify:affected` passed builds, type checking and 587 tests. Lint and CI inventory passed. `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed in 20.64s including both Chromium approval journeys. These browser checks cover unaffected approvals. The negative coverage scenarios were database tests. Bun 1.5.0, PostgreSQL 18.6 and pinned Node 26.15.0 for Playwright.
 
 No migration or new contract code. The current link source is the retained procedure register. A significant risk without such a link remains blocked, including engagements that only have native procedures. Native catalogue linking, named reviewer assignment and professional profile acceptance are open.
+
+### 2026-12-20 · M2-07 full Angular test resolution
+
+The focused plan tests passed but the combined UI build generated a shared chunk importing `@angular/cdk/bidi` from the workspace root. Vitest could not resolve this UI dependency, leaving 2,556 passes and one suite that failed to load. The UI Vitest aliases now include that subpath of the existing pinned CDK. `bun --bun run test:ui` passed all 2,599 tests in 259 files (68.25s), with DOM emulator scrollTo warnings. Lint and `bun --bun run verify:affected` passed including 587 Bun tests. No runtime or lockfile change.

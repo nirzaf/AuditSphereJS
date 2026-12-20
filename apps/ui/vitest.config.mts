@@ -4,7 +4,7 @@ const requireUi = createRequire(new URL('./package.json', import.meta.url));
 // Shared test chunks are emitted at the workspace root. Resolve UI-owned packages
 // against this package rather than relying on accidentally hoisted dependencies.
 const owned = [
-  '@angular/cdk/layout', '@angular/forms/signals', '@angular/forms',
+  '@angular/cdk/bidi', '@angular/cdk/layout', '@angular/forms/signals', '@angular/forms',
   '@angular/material/autocomplete', '@angular/material/button', '@angular/material/dialog',
   '@angular/material/form-field', '@angular/material/input', '@angular/material/paginator',
   '@angular/material/progress-bar', '@angular/material/tabs',
