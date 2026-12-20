@@ -48,3 +48,27 @@ Verification passed with Bun 1.5.0 and Playwright on Node 26.15.0:
 `packages/server/tests/pdf-renderer.integration.ts` suite (5 tests),
 traceability and CI workflow checks. Revert this milestone to restore the
 previous staff decoder and fixtures. No migration or API contract change.
+
+## Editor preflight follow-up
+
+The Angular editor now measures the reviewed command before sending it,
+including the request ID, version fence, JSON escaping and empty-list
+normalization. The 120,000-character receipt ceiling and the separate 500-line
+schema limit remain enforced by the server. Local tab draft recovery remains
+separate from submitting a reviewed command.
+
+The Angular layout suite exercises the boundary and one character over, and
+checks that an oversized command creates no pending intent or HTTP request.
+With the UI built and pinned Playwright Node available, reproduce the browser
+exercise against the disposable integration fixture with:
+
+```sh
+bun --bun run test:ui --include='**/accounting/statement-layouts.spec.ts'
+RUN_LAYOUT_SIZE_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts
+```
+
+Playwright opened a validated successor, added ten reference-heavy groups,
+observed the warning and disabled save, then removed one group. The remaining
+edits survived, the alert cleared and review was required again. This exercise
+checks size handling only. It does not publish the synthetic references or
+prove a 500-line draft can be saved.

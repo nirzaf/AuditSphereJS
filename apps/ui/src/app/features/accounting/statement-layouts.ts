@@ -25,9 +25,10 @@ export const decodeStatementLayoutDetail = obj({ layoutVersionId: guid, clientId
   publisherId: nullable(guid), supersedesLayoutId: nullable(guid), publishReason: nullable(str(2000)),
   createdAt: str(80), publishedAt: nullable(str(80)), canEdit: bool, canPublish: bool, lines: arr(line, 500),
   errors: arr(errorShape, 1000) });
+const layoutInputLimit = 120_000;
 const receipt = obj({ id: guid, firmId: guid, clientId: guid, actorId: guid, actorEpoch: str(19), requestId: guid,
   action: str(10), requestHash: sha256, layoutVersionId: guid, expectedLayoutHash: nullable(sha256),
-  resultLayoutHash: sha256, resultStatus: str(30), resultVersionNumber: nat, inputJson: str(120000),
+  resultLayoutHash: sha256, resultStatus: str(30), resultVersionNumber: nat, inputJson: str(layoutInputLimit),
   resultJson: str(1000000), createdAt: str(80) });
 export const decodeStatementLayoutLookup = obj({ found: bool, receipt: nullable(receipt) });
 
@@ -185,6 +186,10 @@ function statementLayoutEditableDraft(raw: unknown): EditableLayoutDraft | null 
               <button matButton type="button" (click)="addLine()" [disabled]="model().lines.length >= 500">Add typed line</button>
             </div>
             <label><input type="checkbox" [checked]="reviewed()" (change)="reviewed.set($any($event.target).checked)" /> I reviewed these exact client, framework, name, predecessor and typed line values for saving.</label>
+            @if (excessCharacters() > 0) {
+              <p role="alert">This draft exceeds the 120,000-character save limit by {{ excessCharacters() }}.
+                Shorten labels or remove unnecessary lines or references. Your edits are still here.</p>
+            }
             <button matButton (click)="save()" [disabled]="busy() || !reviewed() || !canSave()">Save reviewed draft</button>
           </fieldset>
         </section>
@@ -223,8 +228,24 @@ export class StatementLayoutSetup implements NavigationProtected {
   readonly editing = computed(() => this.catalogue.data()?.canCreate === true && (this.layoutVersionId() === null || this.selected()?.canEdit === true));
   readonly matchingPredecessors = computed(() => (this.catalogue.data()?.items ?? []).filter(x => x.status === 'PUBLISHED' &&
     x.frameworkPolicy === this.model().frameworkPolicy.trim() && x.name === this.model().name.trim()));
+  private readonly commandDraft = computed(() => {
+    const d = this.model(), clientId = this.clientId();
+    return clientId ? { clientId, frameworkPolicy: d.frameworkPolicy.trim(), name: d.name.trim(),
+      lines: this.toLines(d), supersedesLayoutId: d.supersedesLayoutId } : null;
+  });
+  readonly excessCharacters = computed(() => {
+    const draft = this.commandDraft();
+    if (!draft) return 0;
+    // layout-workspace measures the reviewed receipt after Zod converts empty lists to null.
+    const layoutVersionId = this.layoutVersionId();
+    const input = { requestId: '0'.repeat(36), layoutVersionId,
+      expectedLayoutHash: layoutVersionId ? this.selected()?.layoutHash ?? null : null, draft, reviewed: true };
+    const normalized = JSON.stringify({ action: 'SAVE', input }, (_, value: unknown) =>
+      Array.isArray(value) && !value.length ? null : value);
+    return Math.max(0, normalized.length - layoutInputLimit);
+  });
   readonly canSave = computed(() => {
-    const m = this.model(); return !!this.clientId() && m.frameworkPolicy.trim().length > 0 && m.frameworkPolicy.trim().length <= 100 &&
+    const m = this.model(); return !!this.clientId() && !this.excessCharacters() && m.frameworkPolicy.trim().length > 0 && m.frameworkPolicy.trim().length <= 100 &&
       m.name.trim().length > 0 && m.name.trim().length <= 200 && m.lines.length > 0 && m.lines.length <= 500 &&
       m.lines.every((x, i) => x.lineCode.trim().length > 0 && x.lineCode.trim().length <= 60 && x.label.trim().length > 0 &&
         x.label.trim().length <= 300 && lineKinds.includes(x.kind) && sections.includes(x.section) && signs.includes(x.displaySign) &&
@@ -293,9 +314,9 @@ export class StatementLayoutSetup implements NavigationProtected {
     operations: referenceList(x.operations), zeroDenominatorYieldsZero: x.zeroDenominatorYieldsZero,
     denominatorLineCode: x.denominatorLineCode.trim().toUpperCase() || null, isSubtotal: x.isSubtotal })); }
   async save() {
-    const d = this.model(), client = this.clientId(); if (!client || !this.canSave() || this.busy() || this.uncertain() || !this.reviewed()) return;
-    const detail = this.selected(), draft = { clientId: client, frameworkPolicy: d.frameworkPolicy.trim(), name: d.name.trim(),
-      lines: this.toLines(d), supersedesLayoutId: d.supersedesLayoutId };
+    const draft = this.commandDraft();
+    if (!draft || !this.canSave() || this.busy() || this.uncertain() || !this.reviewed()) return;
+    const detail = this.selected();
     const intent: LayoutIntent = { requestId: crypto.randomUUID(), action: 'SAVE', layoutVersionId: this.layoutVersionId(),
       expectedLayoutHash: this.layoutVersionId() ? detail?.layoutHash ?? null : null, draft, reason: null, reviewed: false };
     await this.send(intent);

@@ -2168,3 +2168,43 @@ if (process.env['STATEMENT_PREPARE_STAGE']) test('Cancel a prepared statement be
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });
+
+if (process.env['LAYOUT_CLIENT']) test('Oversized statement layout stays editable before submission', async ({ browser }) => {
+  const origin = process.env['INTAKE_FIXTURE_ORIGIN']!;
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error('Local layout fixture required');
+  const context = await browser.newContext({ reducedMotion: 'reduce' });
+  try {
+    expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.name));
+    page.on('response', response => { if (response.status() >= 400) errors.push(String(response.status())); });
+    await serveBuild(page, resolve('dist/ui/browser'), origin);
+    await page.goto(origin + '/ui/app/accounting/clients/' + process.env['LAYOUT_CLIENT'] + '/statement-layouts');
+    await page.getByRole('button', { name: /Annual accounts · v2 · VALIDATED/ }).click();
+    const form = page.getByRole('region', { name: 'Typed statement layout editor' });
+    await expect(page.getByRole('region', { name: 'Selected statement layout' })).toContainText('VALIDATED · 2 lines');
+    await expect(form.getByRole('textbox', { name: 'Code', exact: true }).last()).toHaveValue('TOTAL');
+    const references = Array.from({ length: 500 }, (_, i) => String(i).padStart(22, 'A')).join(',');
+    for (let i = 0; i < 10; i++) {
+      await form.getByRole('button', { name: 'Add typed line' }).click();
+      const row = form.getByRole('group', { name: 'Line ' + (i + 3), exact: true });
+      await row.getByRole('textbox', { name: 'Code', exact: true }).fill('GROUP' + i);
+      await row.getByRole('textbox', { name: 'Label', exact: true }).fill('Group ' + i);
+      await row.getByRole('combobox', { name: 'Kind' }).selectOption('SUM_CHILD_LINES');
+      await row.getByRole('textbox', { name: /Child line codes/ }).fill(references);
+    }
+    const review = form.getByRole('checkbox', { name: /I reviewed these exact/ });
+    const save = form.getByRole('button', { name: 'Save reviewed draft' });
+    await review.check();
+    await expect(form.getByRole('alert')).toContainText('120,000-character save limit');
+    await expect(save).toBeDisabled();
+    await form.getByRole('button', { name: 'Remove line' }).last().click();
+    await expect(form.getByRole('alert')).toHaveCount(0);
+    await expect(form.getByLabel('Label', { exact: true }).last()).toHaveValue('Group 8');
+    await expect(review).not.toBeChecked();
+    await review.check();
+    await expect(save).toBeEnabled();
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});

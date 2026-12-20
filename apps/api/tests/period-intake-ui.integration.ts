@@ -485,6 +485,13 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
         draft: { ...definition, frameworkPolicy: 'IFRS', lines: [asset, total, capital] } }))).value;
       await ok(await write(layouts + '/' + financial.layoutVersionId + '/publish', { ...sign,
         requestId: randomUUID(), expectedLayoutHash: financial.resultLayoutHash }, reviewer));
+      if (process.env['RUN_LAYOUT_SIZE_BROWSER'] === '1') await new Promise<void>((done, reject) => {
+        const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
+          'scripts/parity/visual.config.ts', '--grep', 'Oversized statement layout', '--output', 'dist/layout-size'],
+        { env: { ...process.env, INTAKE_FIXTURE_ORIGIN: layoutServer.origin, INTAKE_FIXTURE_ID: engagementId, LAYOUT_CLIENT: clientId }, stdio: 'inherit' });
+        child.once('error', reject);
+        child.once('exit', code => code === 0 ? done() : reject(new Error('Layout size browser failed')));
+      });
       return { saveInput, financial, otherLayout: layoutId, unpublished: successor.layoutVersionId };
     };
     const { saveInput: retainedLayout, financial, otherLayout, unpublished } = await layoutCases().finally(() => layoutServer.application.close());

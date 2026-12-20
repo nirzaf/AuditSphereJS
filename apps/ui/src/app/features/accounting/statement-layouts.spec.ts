@@ -68,6 +68,33 @@ describe('Client statement layout producer', () => {
       draft: { clientId, frameworkPolicy: 'IFRS', name: 'Primary', supersedesLayoutId: null, lines: [validLine] }, reason: null, reviewed: true })).toBeNull();
   });
 
+  it('keeps oversized edits local and accepts the exact normalized receipt limit', async () => {
+    const { c, http } = open([], true, true, true); c.newDraft(); fillNew(c);
+    const lines = Array.from({ length: 300 }, (_, i) => ({ ...c.model().lines[0],
+      lineCode: 'A' + i, order: i + 1, label: 'x'.repeat(150) }));
+    c.setModel({ lines }); c.reviewed.set(true);
+    const excess = c.excessCharacters();
+    expect(excess).toBeGreaterThan(0);
+    await c.save();
+    http.expectNone(root + '/drafts');
+    expect(c.pending()).toBeNull();
+    expect(c.model().lines).toEqual(lines);
+    let remaining = excess;
+    for (const line of lines) {
+      const remove = Math.min(remaining, 149);
+      line.label = line.label.slice(remove);
+      remaining -= remove;
+    }
+    c.setModel({ lines: [...lines] });
+    expect(c.canSave()).toBe(true);
+    c.setLine(0, { label: lines[0].label + 'x' });
+    expect(c.excessCharacters()).toBe(1);
+    expect(c.canSave()).toBe(false);
+    c.setLine(0, { label: lines[0].label });
+    expect(c.canSave()).toBe(true);
+    expect(c.reviewed()).toBe(false);
+  });
+
   it('creates from an empty catalogue through the reviewed draft route and requires receipt acknowledgement', async () => {
     const { c, http } = open([], true, true, true); c.newDraft(); fillNew(c); c.reviewed.set(true);
     const task = c.save(), request = http.expectOne(root + '/drafts');
