@@ -1,12 +1,18 @@
 # Verify and maintain Microsoft 365 configuration
 
-Last reviewed: 2026-10-04. Run from the repository root with the project's Node 24 and pinned pnpm. Use only designated nonproduction folders.
+Run from the repository root with the project's pinned Bun runtime. Use only designated nonproduction folders.
+
+## Control site reuse on setup reruns
+
+On 2026-12-20, `bun test tests/m365-setup.test.ts` passed eight tests with a simulated tenant. The new regression reproduced the omitted saved control on base `b7f51851`. Reruns now validate that control, allow an explicit replacement and reject a pre-existing control grant before modifying the working-site grant. A local CLI check with a synthetic environment file rejected identical site addresses before sign-in and left the file unchanged.
+
+The selected-resource and workspace-provisioning integration suites also passed with simulated Microsoft services. These checks do not prove live consent or runtime denial. AC-46 still needs an authorized nonproduction tenant run and D08 approval.
 
 ## Live storage acceptance
 
 ```powershell
 $env:M365_ACCEPTANCE_ENV_FILE = '.env.m365.acceptance'
-pnpm verify:task -- T156
+bun --bun run verify:task -- T156
 Remove-Item Env:M365_ACCEPTANCE_ENV_FILE
 ```
 

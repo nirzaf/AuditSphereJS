@@ -2,6 +2,10 @@
 
 Last reviewed: 2026-10-02. Use a nonproduction tenant or isolated test repositories for acceptance. Reuse the [existing registrations](current-tenant.md) when working in easyguide; do not recreate them blindly.
 
+## Control site on reruns
+
+A saved `M365_SELECTED_SITE_NEGATIVE_CONTROL_URL` must identify a different site on the same SharePoint host as the working site. Supply `--control-site` to replace a stale address. Setup validates the address before administrator sign-in and checks existing grants before creating or raising the working-site grant. If the application already has access to the control, stop and have the tenant administrator review the assignment. Setup does not revoke it.
+
 ## Quickest setup: one command
 
 For a new tenant, one script does the registration, consent and site grant. It needs a tenant administrator who can also manage the chosen SharePoint site, and an existing `.env` (`bun run setup:local` makes one).
@@ -19,7 +23,7 @@ bun run setup:m365 --tenant <tenant UUID> --web-origin https://audit.example.com
    - **AuditSphereJS Sign-in**: web sign-in at `/auth/signin-oidc`, the browser app at the web origin and the `access_as_user` API scope (token version 2), with tenant-wide consent to `openid`, `profile`, `email` and that scope only.
    - **AuditSphereJS SharePoint**: asks only for Graph `Sites.Selected`, gets `write` on the one `--site`, and has the consent pages at `/auth/m365-consent/*`. The `--control-site` is checked to hold no grant for it.
    - **AuditSphereJS Mail** (only with `--sender`): no Entra permission at all.
-4. It writes the settings and new client secrets (valid 180 days) to `.env` only, kept private to its owner, and never prints a secret. Leaving out `--control-site` leaves the selected-site check off; leaving out `--sender` leaves mail as it is.
+4. It writes the settings and new client secrets (valid 180 days) to `.env` only, kept private to its owner, and never prints a secret. If you omit `--control-site`, setup reuses the control in the selected environment file. With neither value supplied, the selected-site check stays off. Omitting `--sender` leaves mail as it is.
 5. It prints the Exchange Online commands that let the mail app send as the one sender only (`New-ManagementScope`, `New-ManagementRoleAssignment -Role 'Application Mail.Send'`, `Test-ServicePrincipalAuthorization`). Run them, and set `NOTIFICATION_PROVIDER=graph` only once the test shows `InScope True`.
 6. Restart the API and worker, sign in as the installation administrator and open **Administration > Microsoft 365 > Connect**, so Microsoft records the consent to `Sites.Selected`.
 

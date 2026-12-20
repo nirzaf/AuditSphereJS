@@ -201,6 +201,33 @@ describe('Microsoft 365 setup script', () => {
     expect(result.notes.join('\n')).toContain('mail was left as it is');
   });
 
+  test('reruns validate the control retained in the selected environment before changing the target grant', async () => {
+    const tenant = new FakeTenant();
+    const graph = new Graph('https://graph.test', 'token', tenant.fetch, noSleep);
+    const setup = await reconcileTenant(graph, options({ apply: true }), {});
+    const current = { ...setup.env, ...setup.secrets };
+    const rerun = options({ controlSiteUrl: '' });
+    const plan = await reconcileTenant(graph, rerun, current);
+    expect(plan.env.M365_SELECTED_SITE_NEGATIVE_CONTROL_URL).toBe(CONTROL);
+    expect(plan.notes.join(' ')).not.toContain('check stays off');
+
+    const stale = { ...current, M365_SELECTED_SITE_NEGATIVE_CONTROL_URL: SITE };
+    await expect(reconcileTenant(graph, rerun, stale)).rejects.toThrow('different site');
+    expect((await reconcileTenant(graph, options(), stale)).env.M365_SELECTED_SITE_NEGATIVE_CONTROL_URL).toBe(CONTROL);
+    await expect(reconcileTenant(graph, rerun, { ...current,
+      M365_SELECTED_SITE_NEGATIVE_CONTROL_URL: 'https://fabrikam.sharepoint.com/sites/other' })).rejects.toThrow('same SharePoint host');
+
+    const target = tenant.sites[0]!.permissions[0]!;
+    target.roles = ['read'];
+    tenant.sites[1]!.permissions.push({ ...target, id: id() });
+    const before = tenant.writes.length;
+    for (const apply of [false, true]) {
+      await expect(reconcileTenant(graph, { ...rerun, apply }, current)).rejects.toThrow('control site');
+      expect(tenant.writes).toHaveLength(before);
+      expect(target.roles).toEqual(['read']);
+    }
+  });
+
   test('refuses a different tenant and a site address that is not the exact site', async () => {
     const tenant = new FakeTenant();
     const graph = new Graph('https://graph.test', 'token', tenant.fetch, noSleep);

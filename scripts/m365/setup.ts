@@ -10,7 +10,7 @@ import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline/promises';
-import { Graph, SetupError, parseEnvText, parseSetupArgs, reconcileTenant, signInAdministrator, updateEnvText } from './setup-lib.ts';
+import { Graph, SetupError, effectiveControlSite, parseEnvText, parseSetupArgs, reconcileTenant, signInAdministrator, updateEnvText } from './setup-lib.ts';
 
 async function confirm(count: number): Promise<boolean> {
   if (!process.stdin.isTTY) return false;
@@ -30,6 +30,7 @@ async function main(): Promise<void> {
   const options = parseSetupArgs(process.argv.slice(2));
   if (!existsSync(options.envFile)) throw new SetupError(`${options.envFile} does not exist; run bun run setup:local first, or name the file with --env-file`);
   const current = parseEnvText(readFileSync(options.envFile, 'utf8'));
+  options.controlSiteUrl = effectiveControlSite(options, current);
   const token = await signInAdministrator(options, fetch, line => console.log(line));
   const graph = new Graph(options.graphRoot, token, fetch);
   const plan = await reconcileTenant(graph, { ...options, apply: false }, current);

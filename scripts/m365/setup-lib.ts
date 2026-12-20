@@ -65,6 +65,23 @@ function testRoot(env: NodeJS.ProcessEnv, value: string | undefined, name: strin
   return value;
 }
 
+function checkedControlSite(siteUrl: string, controlSiteUrl: string): string {
+  const site = sharePointSite(siteUrl);
+  if (!site) throw new SetupError('Give the exact HTTPS address of the SharePoint site with --site');
+  if (controlSiteUrl !== '') {
+    const control = sharePointSite(controlSiteUrl);
+    if (!control) throw new SetupError('--control-site must be the exact HTTPS address of a SharePoint site');
+    if (control.hostname.toLowerCase() !== site.hostname.toLowerCase()) throw new SetupError('--control-site must be on the same SharePoint host as --site');
+    if (control.pathname.replace(/\/$/, '').toLowerCase() === site.pathname.replace(/\/$/, '').toLowerCase()) throw new SetupError('--control-site must be a different site from --site');
+  }
+  return controlSiteUrl.replace(/\/$/, '');
+}
+
+// An omitted flag does not erase a control already used by the runtime.
+export function effectiveControlSite(options: SetupOptions, current: NodeJS.ProcessEnv): string {
+  return checkedControlSite(options.siteUrl, options.controlSiteUrl || current.M365_SELECTED_SITE_NEGATIVE_CONTROL_URL || '');
+}
+
 /** Reads the command line. Every value the tenant change depends on is checked here, before anyone signs in. */
 export function parseSetupArgs(argv: string[], env: NodeJS.ProcessEnv = process.env): SetupOptions {
   const values = new Map<string, string>();
@@ -87,21 +104,13 @@ export function parseSetupArgs(argv: string[], env: NodeJS.ProcessEnv = process.
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname);
   if (origin.protocol !== 'https:' && !(origin.protocol === 'http:' && loopback)) throw new SetupError('--web-origin must use HTTPS, or http://localhost for a local copy');
   const siteUrl = values.get('--site') ?? '';
-  const site = sharePointSite(siteUrl);
-  if (!site) throw new SetupError('Give the exact HTTPS address of the SharePoint site with --site');
-  const controlSiteUrl = values.get('--control-site') ?? '';
-  if (controlSiteUrl !== '') {
-    const control = sharePointSite(controlSiteUrl);
-    if (!control) throw new SetupError('--control-site must be the exact HTTPS address of a SharePoint site');
-    if (control.hostname.toLowerCase() !== site.hostname.toLowerCase()) throw new SetupError('--control-site must be on the same SharePoint host as --site');
-    if (control.pathname.replace(/\/$/, '').toLowerCase() === site.pathname.replace(/\/$/, '').toLowerCase()) throw new SetupError('--control-site must be a different site from --site');
-  }
+  const controlSiteUrl = checkedControlSite(siteUrl, values.get('--control-site') ?? '');
   const sender = values.get('--sender') ?? '';
   if (sender !== '' && !EMAIL.test(sender)) throw new SetupError('--sender must be the mailbox address that sends AuditSphereJS mail');
   const setupClientId = values.get('--setup-client-id') ?? DEFAULT_SETUP_CLIENT_ID;
   if (!UUID.test(setupClientId)) throw new SetupError('--setup-client-id must be an application (client) ID');
   return {
-    tenantId: tenantId.toLowerCase(), webOrigin: origin.origin, siteUrl: siteUrl.replace(/\/$/, ''), controlSiteUrl: controlSiteUrl.replace(/\/$/, ''),
+    tenantId: tenantId.toLowerCase(), webOrigin: origin.origin, siteUrl: siteUrl.replace(/\/$/, ''), controlSiteUrl,
     sender: sender.toLowerCase(), envFile: values.get('--env-file') ?? '.env', apply: flags.has('--apply'), rotateSecrets: flags.has('--rotate-secrets'),
     authorityRoot: testRoot(env, values.get('--authority-root'), '--authority-root', DEFAULT_AUTHORITY_ROOT),
     graphRoot: testRoot(env, values.get('--graph-root'), '--graph-root', DEFAULT_GRAPH_ROOT), setupClientId,
@@ -358,6 +367,7 @@ class Run {
  * the plan would create is listed as part of that creation and checked again when the change is made.
  */
 export async function reconcileTenant(graph: Graph, options: SetupOptions, current: NodeJS.ProcessEnv, now = new Date()): Promise<SetupResult> {
+  const controlSiteUrl = effectiveControlSite(options, current);
   const run = new Run(graph, options, current, now);
   const organization = await graph.list('/organization?$select=id');
   if (organization.length !== 1 || String(organization[0]!.id).toLowerCase() !== options.tenantId) throw new SetupError('The signed-in administrator is not in the named tenant');
@@ -365,7 +375,7 @@ export async function reconcileTenant(graph: Graph, options: SetupOptions, curre
   const signInScopeIds = SIGN_IN_SCOPES.map(scope => lookup(resource.oauth2PermissionScopes, scope, 'delegated permission'));
   const sitesSelected = lookup(resource.appRoles, 'Sites.Selected', 'application permission');
   const site = await run.site(options.siteUrl, 'SharePoint site');
-  const control = options.controlSiteUrl === '' ? null : await run.site(options.controlSiteUrl, 'control site');
+  const control = controlSiteUrl === '' ? null : await run.site(controlSiteUrl, 'control site');
   if (control && control.id === site!.id) throw new SetupError('The control site must be a different site from the SharePoint site');
 
   // Sign-in: web sign-in, the browser app and the API it calls share one registration.
@@ -415,6 +425,7 @@ export async function reconcileTenant(graph: Graph, options: SetupOptions, curre
     await run.declare('SHAREPOINT', sharePoint, [`${GRAPH_APP_ID}|Role|${sitesSelected}`], patch, `Set ${DISPLAY_NAMES.SHAREPOINT} to ask only for Sites.Selected, with the consent pages at ${consentBase}`);
     const principal = await run.principal('SHAREPOINT', sharePoint);
     if (principal) await run.refuseExtraRoles('SHAREPOINT', String(principal.id), [`${resource.id.toLowerCase()}|${sitesSelected}`]);
+    if (control && (await run.sitePermissions(control.id, sharePoint.appId)).length) throw new SetupError(`${DISPLAY_NAMES.SHAREPOINT} already has access to the control site, so the control proves nothing; remove that grant or choose another control site`);
     const grants = await run.sitePermissions(site!.id, sharePoint.appId);
     if (grants.some(grant => strings(grant.roles).some(role => role !== 'write' && role !== 'read'))) throw new SetupError(`${DISPLAY_NAMES.SHAREPOINT} holds more than write on the SharePoint site; remove that grant before running setup`);
     if (grants.length > 1) throw new SetupError(`${DISPLAY_NAMES.SHAREPOINT} holds more than one grant on the SharePoint site; remove the extra one before running setup`);
@@ -425,9 +436,8 @@ export async function reconcileTenant(graph: Graph, options: SetupOptions, curre
     } else if (!strings(grants[0]!.roles).includes('write')) {
       await run.write(`Raise ${DISPLAY_NAMES.SHAREPOINT} from read to write on ${options.siteUrl}`, () => run.graph.call('PATCH', `/sites/${site!.id}/permissions/${String(grants[0]!.id)}`, { roles: ['write'] }, 'updating the site grant'));
     }
-    if (control && (await run.sitePermissions(control.id, sharePoint.appId)).length) throw new SetupError(`${DISPLAY_NAMES.SHAREPOINT} already has access to the control site, so the control proves nothing; remove that grant or choose another control site`);
     Object.assign(run.env, { M365_TENANT_ID: options.tenantId, M365_CLIENT_ID: sharePoint.appId, M365_TENANT_CONSENT_ENABLED: 'true' });
-    if (options.controlSiteUrl) run.env.M365_SELECTED_SITE_NEGATIVE_CONTROL_URL = options.controlSiteUrl;
+    if (controlSiteUrl) run.env.M365_SELECTED_SITE_NEGATIVE_CONTROL_URL = controlSiteUrl;
     else run.notes.push('No --control-site was given, so the selected-site check stays off. Give an unrelated site on the same host to switch it on.');
     if (!current.SHAREPOINT_DRIVE_ID && !current.SHAREPOINT_FOLDER_ID) Object.assign(run.env, { SHAREPOINT_DRIVE_ID: site!.drive, SHAREPOINT_FOLDER_ID: site!.root });
     await run.secret('SHAREPOINT', sharePoint, 'M365_CLIENT_ID', 'M365_CLIENT_SECRET');
