@@ -18,7 +18,8 @@ import { Decimal6 } from '../../platform/decimal6.js';
 import { lifecycleCommandSchema, lifecycleCommands, lifecycleTerminalOutcomes } from '@auditsphere/contracts';
 import { hasCapability, requireCapability, requireStaffRole, type StaffRole } from '../../platform/authorization.js';
 import { withUnitOfWork, type UnitOfWork } from '../../platform/unit-of-work.js';
-import { advanceInvoiceEvidence, finalInvoiceEvidence } from '../practice/public.js';
+import { planningTeam } from './planning-team.js';
+import { advanceInvoiceEvidence, finalInvoiceEvidence, milestoneRevision } from '../practice/public.js';
 import { acceptedInvoiceContract, engagementLetterTermsState, hasClientAcceptanceEvidence } from '../commercial/public.js';
 import {
   auditFinalReleaseEvidence,
@@ -313,10 +314,10 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
       }
     }
   }
-  const requireRiskRouting = async (stage: string, basis?: Awaited<ReturnType<typeof planningBasis>>) => {
-    const riskEvidence = await lifecycleRiskEvidence(client, {
-      firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id,
-    }, basis);
+  const planScope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
+  const requireRiskRouting = async (stage: string, basis?: Awaited<ReturnType<typeof planningBasis>>,
+    roster?: Awaited<ReturnType<typeof planningTeam>>) => {
+    const riskEvidence = await lifecycleRiskEvidence(client, planScope, basis, roster);
     if (riskEvidence.blockedRiskIds.length) fail('RED_RISK_CLEARANCE_MISSING',
       'Current risk assessments and independently authorized Red risk clearances are required before ' + stage);
     if (riskEvidence.unownedRiskIds.length) fail('RISK_OWNERS_MISSING',
@@ -325,6 +326,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
       values.riskClearanceIds = riskEvidence.clearanceIds;
       if (riskEvidence.routing.length) values.riskRouting = riskEvidence.routing;
     }
+    return riskEvidence.routing;
   };
   if (command === 'START_FIELDWORK' || command === 'SUBMIT_FOR_REVIEW') {
     const finalized = await client.tbImport.count({ where: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id, status: 'FINALIZED' } });
@@ -358,6 +360,23 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
         if (commercial) fail('CLIENT_ACCEPTANCE_STALE',
           'The engagement has a commercial basis but no current accepted engagement letter terms; record the current terms before fieldwork can start');
       }
+      if (plan.ready) {
+        const roster = locked && !unmet.length ? await planningTeam(client, planScope) : undefined;
+        const routing = await requireRiskRouting('starting fieldwork', plan, roster);
+        // Only the successful locked transition owns this snapshot. A preview is never an approval.
+        if (roster && !unmet.length && latestPublication && approved && readiness.adoption) {
+          values.planningApproval = {
+            schemaVersion: 1, ...planScope, serviceRoute: engagement.serviceRoute,
+            periodStart: engagement.periodStart?.toISOString().slice(0, 10) ?? null,
+            periodEnd: engagement.periodEnd?.toISOString().slice(0, 10) ?? null,
+            source: { publicationId: latestPublication.id, sequence: latestPublication.sequence, importId: latestPublication.importId,
+              mappingApprovalId: latestPublication.mappingApprovalId, taxonomyVersionId: approved.taxonomyVersionId, digest: latestPublication.digest },
+            materiality: { assessmentId: approved.id, inputHash: approved.inputHash, policyVersion: approved.policyVersion },
+            workprogram: { ...readiness.adoption, stateDigest: readiness.stateDigest, reviewed: planning.satisfiedCount },
+            staffing: roster.staffing, milestones: await milestoneRevision(client, planScope), riskRouting: routing,
+          };
+        }
+      }
     } else {
       if (finalized) {
         if (!plan.independent) fail('APPROVED_MATERIALITY_MISSING', 'Current independently approved materiality is required before submitting fieldwork');
@@ -375,7 +394,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
         values.workprogramSubmissionId = wpEv.submission.id;
       }
     }
-    if (plan.ready) await requireRiskRouting(command === 'START_FIELDWORK' ? 'starting fieldwork' : 'submitting fieldwork', plan);
+    if (command === 'SUBMIT_FOR_REVIEW' && plan.ready) await requireRiskRouting('submitting fieldwork', plan);
   }
   if (command === 'APPROVE_MANAGER_REVIEW') {
     const outstandingNotes = await unresolvedReviewNotes(client, {

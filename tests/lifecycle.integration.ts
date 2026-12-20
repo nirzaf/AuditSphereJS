@@ -152,7 +152,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       assert.equal(await ready(), false, 'An approval hashed against another dataset cannot authorize fieldwork');
       await assert.rejects(applyLifecycleCommand(engagementId, approverId, {
         command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') }), /stale/i);
-      await seedAssessment(publication2.id, 'd');
+      const approvedBasis = await seedAssessment(publication2.id, 'd');
       assert.equal(await ready(), true);
 
       // Revision 2.3: the nine procedures due at planning approval are independently reviewed first.
@@ -211,6 +211,12 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         assert.equal(await tx.commandReceipt.count({ where: { key: idempotencyKey } }), 0);
         assert.equal(await tx.engagementTransition.count({ where: { engagementId } }), 0);
         assert.equal((await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } })).state, 'PORTAL_ACTIVE_PLANNING');
+        const schedule = { ...scope, periodEnd: new Date('2025-12-31'), statutoryFilingCutoff: new Date('2026-04-30'),
+          fieldworkStartDate: new Date('2026-01-12'), draftReportDate: new Date('2026-02-10'), finalReportDate: new Date('2026-03-01'),
+          archiveDeadlineDate: new Date('2026-04-30'), warnings: [], scheduledByUserId: approverId, scheduledAt: new Date() };
+        const milestoneId = randomUUID();
+        await tx.engagementMilestonePlan.create({ data: { ...schedule, id: randomUUID(), revision: 1n } });
+        await tx.engagementMilestonePlan.create({ data: { ...schedule, id: milestoneId, revision: 2n } });
         const ownerId = randomUUID();
         await tx.user.create({ data: { id: ownerId, email: 'planning-owner@example.test', role: 'REVIEWER' } });
         await tx.membership.create({ data: { ...scope, userId: ownerId, role: 'REVIEWER' } });
@@ -236,11 +242,36 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         assert.deepEqual((transition.evidence as { riskRouting: unknown }).riskRouting, [
           { riskId: risk.id, assessmentId: assessment.assessmentId, ownerAssignmentId: owner.assignmentId, clearanceId: clearance.clearanceId },
         ]);
+        const snapshot = (transition.evidence as { planningApproval: Record<string, unknown> }).planningApproval;
+        assert.deepEqual(snapshot.milestones, { id: milestoneId, revision: '2' });
+        assert.deepEqual(snapshot.riskRouting, (transition.evidence as { riskRouting: unknown }).riskRouting);
+        const assignments = await tx.engagementStaffAssignment.findMany({ where: scope, orderBy: { userId: 'asc' } });
+        const grades = await tx.practiceStaffGradeAssignment.findMany({ where: { firmId } });
+        assert.deepEqual(snapshot.staffing, assignments.map(a => ({ engagementAssignmentId: a.id,
+          gradeAssignmentId: grades.find(g => g.userId === a.userId)!.id })));
         throw rollback;
       }), error => error === rollback);
 
       const started = await applyLifecycleCommand(engagementId, approverId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') });
       assert.deepEqual(started, { state: 'FIELDWORK_EXECUTION', version: 2 });
+
+      const approval = await db.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'START_FIELDWORK' } });
+      const manifest = (approval.evidence as { planningApproval: Record<string, unknown> }).planningApproval;
+      assert.equal(approval.actorId, approverId);
+      assert.equal(approval.version, 1);
+      assert.equal(manifest.schemaVersion, 1);
+      assert.equal(manifest.engagementId, engagementId);
+      assert.equal(manifest.milestones, null);
+      assert.deepEqual(manifest.staffing, []);
+      assert.deepEqual(manifest.riskRouting, []);
+      assert.deepEqual(manifest.source, { publicationId: publication2.id, importId: secondImportId, sequence: 2,
+        taxonomyVersionId: taxonomy.id, mappingApprovalId: publication2.mappingApprovalId, digest: 'd'.repeat(64) });
+      assert.deepEqual(manifest.materiality, { assessmentId: approvedBasis.id, inputHash: approvedBasis.inputHash, policyVersion: materialityPolicyVersion });
+      const { loadWorkprogramReadiness } = await import('../packages/server/src/modules/fieldwork/public.js');
+      const program = await loadWorkprogramReadiness(db, { firmId, clientId, engagementId });
+      assert.deepEqual(manifest.workprogram, { ...program.adoption, stateDigest: program.stateDigest, reviewed: 9 });
+      const audit = await db.auditEvent.findFirstOrThrow({ where: { engagementId, action: 'LIFECYCLE_START_FIELDWORK' } });
+      assert.deepEqual((audit.payload as { planningApproval: unknown }).planningApproval, manifest);
 
       // Read the real committed start through the signed-in staff progress entry
       // point. The reader does not receive command authority or change any rows.

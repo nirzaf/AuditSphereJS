@@ -177,6 +177,12 @@ const currentPlan = (client: Tx | typeof db, firmId: string, scope: EngagementSc
     where: { firmId, clientId: scope.clientId, engagementId: scope.engagementId }, orderBy: { revision: 'desc' },
   });
 
+/** Pin the latest persisted schedule without disclosing adjustment notes or projecting defaults. */
+export async function milestoneRevision(tx: Tx, scope: EngagementScope & { firmId: string }) {
+  const plan = await currentPlan(tx, scope.firmId, scope);
+  return plan ? { id: plan.id, revision: plan.revision.toString() } : null;
+}
+
 async function engagementIn(client: Tx | typeof db, actor: EngagementActor, engagementId: string) {
   const engagement = await client.engagement.findFirst({
     where: { id: engagementId, firmId: actor.firmId }, select: { id: true, clientId: true, periodEnd: true },

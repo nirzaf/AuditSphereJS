@@ -20,7 +20,7 @@ export async function planningTeam(tx: Tx, scope: Scope) {
   const [grades, assignments, grants] = await Promise.all([
     planningStaff(tx, scope.firmId, users),
     tx.engagementStaffAssignment.findMany({ where: { ...scope, userId: { in: users }, assignedAt: { lte: at },
-      OR: [{ revokedAt: null }, { revokedAt: { gt: at } }] }, select: { userId: true, staffingLevel: true, membershipRole: true } }),
+      OR: [{ revokedAt: null }, { revokedAt: { gt: at } }] }, select: { id: true, userId: true, staffingLevel: true, membershipRole: true } }),
     tx.roleGrant.findMany({ where: { firmId: scope.firmId, userId: { in: users }, capability: 'ENGAGEMENT_READ',
       grantedAt: { lte: at }, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: at } }],
       AND: [{ OR: [{ clientId: null, engagementId: null }, { clientId: scope.clientId, engagementId: null },
@@ -36,5 +36,7 @@ export async function planningTeam(tx: Tx, scope: Scope) {
       ? [] : [{ assignmentId: g.id, userId: m.userId, name: names.get(m.userId)!, level: g.grade,
       levelLabel: g.grade.replaceAll('_', ' '), authorizationRole: m.role, certified: g.certified }];
   });
-  return { team, names };
+  const byMember = new Map(assignments.map(a => [a.userId, a.id]));
+  const staffing = team.map(member => ({ engagementAssignmentId: byMember.get(member.userId)!, gradeAssignmentId: member.assignmentId }));
+  return { team, names, staffing };
 }

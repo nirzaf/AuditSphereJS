@@ -681,3 +681,7 @@ Passed `bun --bun run verify:affected` (586 Bun tests and both production builds
 On 9528031f plus the [T088 change](../T088/handoff.md), the task recipes T055, T087 and T088 passed, along with the browser-enabled fee and engagement workflow integration. The server checks current risk assessments, owners and Partner clearances and retains their identifiers. The engagement read uses the same routing rules. No schema or API shape changes.
 
 Passed `bun --bun run verify:affected` (586 tests, both builds), `bun --bun run lint`, `bun --bun run contracts:check`, `bun scripts/verify-ci-workflow.ts`, `bun scripts/parity/matrix.ts --check` and `bun scripts/parity/traceability.ts --check`. Complete planning approval and impact review, significant risk procedure and reviewer coverage, and non-audit professional scope remain open.
+
+### 2026-12-20 · M2-07 recorded planning evidence
+
+[Fieldwork start snapshot and PostgreSQL checks](../T088/handoff.md#2026-12-20--m2-07-fieldwork-start-snapshot). The approved publication, assessment, adoption, risk routing, staffing and saved milestone versions can be traced from the same transition. No classification change. Full plan coverage, impact review, professional decisions D01–D10 and live acceptance remain open.

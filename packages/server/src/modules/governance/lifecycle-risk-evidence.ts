@@ -8,14 +8,15 @@ import { validRiskClearance } from './risk-clearance-evidence.js';
 type Tx = Prisma.TransactionClient;
 
 /** Recheck the latest band and its exact independent clearance, never an older decision. */
-export async function lifecycleRiskEvidence(tx: Tx, scope: Scope, basis?: Awaited<ReturnType<typeof planningBasis>>) {
+export async function lifecycleRiskEvidence(tx: Tx, scope: Scope, basis?: Awaited<ReturnType<typeof planningBasis>>,
+  roster?: Awaited<ReturnType<typeof planningTeam>>) {
   const routing: { riskId: string; assessmentId: string; ownerAssignmentId: string | null; clearanceId: string | null }[] = [];
   const risks = await tx.riskItem.findMany({ where: scope, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     include: { assessments: { orderBy: [{ assessedAt: 'desc' }, { id: 'desc' }], take: 1,
       include: { clearances: true, assignments: { orderBy: [{ assignedAt: 'desc' }, { id: 'desc' }], take: 1 } } } } });
   if (!risks.length) return { blockedRiskIds: [], clearanceIds: [], unownedRiskIds: [], routing };
   const plan = basis ?? await planningBasis(tx, scope.engagementId);
-  const { team } = await planningTeam(tx, scope);
+  const { team } = roster ?? await planningTeam(tx, scope);
   const blockedRiskIds: string[] = [];
   const unownedRiskIds: string[] = [];
   const clearanceIds: string[] = [];
