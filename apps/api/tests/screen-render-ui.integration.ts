@@ -50,7 +50,7 @@ const recordPending: Record<string, string> = {
   statements: 'shows the source gate: no approved mapping in a reporting context',
   accounting: 'shows the source gate: the client has no accounting profile',
 };
-type RecordIds = { clientId: string; engagementId: string; proposalId: string; prospectId: string; decisionId: string; libraryEntryId: string; agreementId: string; invoiceId: string; findingId: string; populationId: string; reconciliationId: string; activatedEngagementId: string; nativeClientId: string; nativeDatasetId: string; periodId: string; datasetId: string };
+type RecordIds = { clientId: string; engagementId: string; proposalId: string; prospectId: string; decisionId: string; libraryEntryId: string; agreementId: string; invoiceId: string; findingId: string; populationId: string; reconciliationId: string; activatedEngagementId: string; nativeClientId: string; nativeDatasetId: string; nativeImportBatchId: string; periodId: string; datasetId: string };
 const recordRoutes = (ids: RecordIds): ScreenRoute[] => [
   // The source resolves an assessment link to its client's acceptance workspace (AssessmentRoute).
   { path: 'app/assessments/:id', url: `app/assessments/${ids.prospectId}`, redirect: `app/clients/${ids.prospectId}/assessment`, as: 'partner' },
@@ -63,6 +63,8 @@ const recordRoutes = (ids: RecordIds): ScreenRoute[] => [
   { path: 'app/accounting/reconciliations/:id', url: `app/accounting/reconciliations/${ids.reconciliationId}`, as: 'partner' },
   { path: 'app/accounting/periods/:id', url: `app/accounting/periods/${ids.periodId}`, as: 'partner' },
   { path: 'app/accounting/clients/:clientId/native-sources/:datasetId', url: `app/accounting/clients/${ids.nativeClientId}/native-sources/${ids.nativeDatasetId}`, as: 'partner' },
+  { path: 'app/accounting/clients/:clientId/native-sources/:datasetId/general-ledger', url: `app/accounting/clients/${ids.nativeClientId}/native-sources/${ids.nativeDatasetId}/general-ledger`, as: 'partner' },
+  { path: 'app/accounting/clients/:clientId/native-gl-sources/:importBatchId', url: `app/accounting/clients/${ids.nativeClientId}/native-gl-sources/${ids.nativeImportBatchId}`, as: 'partner' },
   ...['archive', 'pbc', 'completion', 'confirmations', 'audit-fieldwork', 'audit-plan', 'statements', 'reconciliation/new', 'specialists/new']
     // The confirmation register and PBC requests open on the activated native audit; the other tails on the planning engagement.
     .map(tail => ({ path: `app/engagements/:id/${tail}`, url: `app/engagements/${['pbc', 'confirmations'].includes(tail) ? ids.activatedEngagementId : ids.engagementId}/${tail}`, as: 'partner' as const,
@@ -199,7 +201,7 @@ test('ported Angular screens render against a seeded fixture for the role that m
   try {
     const uri = container.getConnectionUri();
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'screen-render-token', AUTH_PROVIDER: 'development', WORKFLOW_EXPERIENCE_ENABLED: 'true',
-      AUDITSPHERE_NATIVE_BOOKKEEPING_ENABLED: 'true' };
+      AUDITSPHERE_NATIVE_BOOKKEEPING_ENABLED: 'true', AUDITSPHERE_NATIVE_MANUAL_POSTING_ENABLED: 'true' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 120_000, stdio: 'pipe' });
     Object.assign(process.env, env);
     const server = await import('@auditsphere/server') as Record<string, unknown> & typeof import('@auditsphere/server');
@@ -409,7 +411,7 @@ test('ported Angular screens render against a seeded fixture for the role that m
     await db.membership.create({ data: { firmId, clientId: nativeClient, engagementId: nativeSeat, userId: bookReviewer, role: 'REVIEWER' } });
     await db.roleGrant.createMany({ data: [
       { firmId, userId: bookReviewer, capability: 'PRACTICE_READ', grantedBy: fixtureUser },
-      ...['ENGAGEMENT_READ', 'FIELDWORK_WRITE', 'FIELDWORK_FINALIZE', 'NATIVE_OPERATIONAL_OPENING_APPROVE']
+      ...['ENGAGEMENT_READ', 'FIELDWORK_WRITE', 'FIELDWORK_FINALIZE', 'NATIVE_OPERATIONAL_OPENING_APPROVE', 'NATIVE_OPERATIONAL_JOURNAL_REVIEW', 'NATIVE_OPERATIONAL_JOURNAL_POST']
         .map(capability => ({ firmId, clientId: nativeClient, userId: bookReviewer, capability, grantedBy: fixtureUser, reason: 'Native books reviewer' })),
     ] });
     const reviewerToken = (await createStaffSession(bookReviewer)).sessionToken;
@@ -438,12 +440,30 @@ test('ported Angular screens render against a seeded fixture for the role that m
     assert.equal(openingView.status, 200, await openingView.clone().text());
     const { manifestSha256 } = await openingView.json() as { manifestSha256: string };
     await asReviewer(`${books}/operational-opening-balances/${openingId}/approve`, { periodRevision: '1', manifestSha256, reviewed: true });
+    // One sales journal drafted by the Partner and posted by the independent reviewer, so the ledger has posted lines.
+    const { id: journalId } = await post(`${books}/operational-journals`, { periodId: nativePeriodId, acceptanceDecisionId: mandate.id, journalNumber: 'CR-0001',
+      description: 'June retail takings', postingDate: '2026-06-30', reviewed: true, lines: [
+        { accountCode: '101', description: 'Takings banked', debit: '1250.000000', credit: '0.000000' },
+        { accountCode: '410', description: 'Retail sales', debit: '0.000000', credit: '1250.000000' },
+      ] }) as { id: string };
+    const journal = `${books}/operational-journals/${journalId}`;
+    const draftPreview = await fetch(`${origin}/api/ui/${journal}/preview`, { headers: { cookie: partnerCookie } });
+    assert.equal(draftPreview.status, 200, await draftPreview.clone().text());
+    await post(`${journal}/submit`, { revision: '1', previewDigest: (await draftPreview.json() as { digest: string }).digest, reviewed: true });
+    const { digest: reviewDigest } = await asReviewer(`${journal}/preview`) as { digest: string };
+    await asReviewer(`${journal}/post`, { commandId: randomUUID(), revision: '2', previewDigest: reviewDigest, reviewed: true,
+      reason: 'Agreed to the June bank deposit slips.' });
     const capture = { clientId: nativeClient, engagementId: nativeSeat, periodLedgerReviewed: true, requestId: randomUUID(), periodId: nativePeriodId,
       expectedPeriodRevision: '1', asOfDate: '2026-12-31', legalEntityKey: 'CORNICHE-RETAIL', evidenceReference: 'Native ledger at year end',
       reviewed: false, allowActivityOnly: false };
     const { value: tbPreview } = await post(`${books}/native-tb-sources/preview`, capture) as { value: { reviewBasis: string } };
-    const { value: { datasetId: nativeDatasetId } } = await post(`${books}/native-tb-sources/seal`, { ...capture, reviewBasis: tbPreview.reviewBasis, reviewed: true }) as {
-      value: { datasetId: string } };
+    const { value: { datasetId: nativeDatasetId, sourceIdentityHash } } = await post(`${books}/native-tb-sources/seal`, { ...capture, reviewBasis: tbPreview.reviewBasis, reviewed: true }) as {
+      value: { datasetId: string; sourceIdentityHash: string } };
+    const ledgerCapture = { clientId: nativeClient, engagementId: nativeSeat, periodLedgerReviewed: true, requestId: randomUUID(), trialBalanceDatasetId: nativeDatasetId,
+      expectedTrialBalanceSourceHash: sourceIdentityHash, evidenceReference: 'Native general ledger at year end', reviewed: false };
+    const { value: glPreview } = await post(`${books}/native-gl-sources/preview`, ledgerCapture) as { value: { reviewBasis: string } };
+    const { value: { importBatchId: nativeImportBatchId } } = await post(`${books}/native-gl-sources/seal`, { ...ledgerCapture, reviewBasis: glPreview.reviewBasis, reviewed: true }) as {
+      value: { importBatchId: string } };
     const nativeSource = await fetch(`${origin}/api/ui/${books}/native-tb-sources/${nativeDatasetId}`, { headers: { cookie: partnerCookie } });
     assert.equal(nativeSource.status, 200, await nativeSource.clone().text());
     const libraryEntryId = await server.createLibraryEntry({ userId: fixtureUser, firmId },
@@ -495,7 +515,7 @@ test('ported Angular screens render against a seeded fixture for the role that m
     }
     if (!existsSync('dist/ui/browser/index.html'))
       execFileSync(process.execPath, ['--bun', 'node_modules/@angular/cli/bin/ng.js', 'build', 'ui'], { stdio: 'inherit', timeout: 600_000 });
-    const failures = await renderScreens(origin, resolve('dist/ui/browser'), sessions, [...routes, ...recordRoutes({ clientId, engagementId, proposalId, prospectId, decisionId, libraryEntryId: String(libraryEntryId), agreementId, invoiceId, findingId, populationId, reconciliationId, activatedEngagementId: prospectEngagement, nativeClientId: nativeClient, nativeDatasetId, periodId: String(basis.period), datasetId: String(basis.dataset) })]);
+    const failures = await renderScreens(origin, resolve('dist/ui/browser'), sessions, [...routes, ...recordRoutes({ clientId, engagementId, proposalId, prospectId, decisionId, libraryEntryId: String(libraryEntryId), agreementId, invoiceId, findingId, populationId, reconciliationId, activatedEngagementId: prospectEngagement, nativeClientId: nativeClient, nativeDatasetId, nativeImportBatchId, periodId: String(basis.period), datasetId: String(basis.dataset) })]);
     assert.deepEqual(failures, [], 'Screens that did not render cleanly');
   } finally {
     await app?.close();
