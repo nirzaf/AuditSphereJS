@@ -4674,6 +4674,9 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
           const first=request('CREATE','0',createFields);
           await failure(await call172(root+'/preview',pbcReviewerAuth,first),403,'scope.denied');
           const initial=await db.nativeQualitativeRiskEvent.count({where:pbcScope});
+          const { qualitativeRiskPlanDigest } = await import('../../../packages/server/src/modules/fieldwork/public.js');
+          const planningDigest = () => qualitativeRiskPlanDigest(db, pbcScope);
+          const beforeRisk = await planningDigest();
           const grantSpecs=[
             ...[pbcReviewerId,planManagerId].flatMap(userId=>['RISK_MANAGE','NATIVE_QUALITATIVE_RISK_PREPARE'].map(capability=>({userId,capability}))),
             ...['ENGAGEMENT_READ','FIELDWORK_WRITE','REVIEW_RESOLVE','RISK_PARTNER_CLEAR','NATIVE_QUALITATIVE_RISK_APPROVE']
@@ -4706,7 +4709,11 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
               [createFields.area,createFields.assertion,'SIGNIFICANT','Significant','IDENTIFIED']);
             const riskId=String(accepted.riskId);
             assert.match(riskId,/^[a-f0-9-]{36}$/);
+            const identified = await planningDigest();
+            assert.match(identified ?? '', /^[a-f0-9]{64}$/);
+            assert.notEqual(identified, beforeRisk);
             assert.deepEqual((await ok(await call172(original,pbcReviewerAuth,command(first,firstProof)))).value,accepted);
+            assert.equal(await planningDigest(), identified);
             const recovered=await receipt(first,firstProof);
             assert.equal(recovered.found,true);
             assert.deepEqual([recovered.receipt.action,recovered.receipt.riskId,recovered.receipt.actorUserId,recovered.receipt.revision],
@@ -4718,6 +4725,8 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
             await failure(await call172(root+'/preview',pbcReviewerAuth,{...band,fields:{...bandFields,likelihood:4}}),400,'request.invalid');
             const bandProof=await preview(band);
             const bandId=(await ok(await call172(direct(riskId,'band'),pbcReviewerAuth,command(band,bandProof)))).value;
+            const assessed = await planningDigest();
+            assert.notEqual(assessed, identified);
             const ownerFields={ownerUserId:partner172};
             const beforeClear=request('OWNER','2',ownerFields,riskId);
             await failure(await call172(root+'/preview',planAuth,beforeClear),409,'gate.blocked');
@@ -4725,6 +4734,8 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
             await failure(await call172(root+'/preview',planAuth,clearance),403,'scope.denied');
             const clearanceProof=await preview(clearance,partnerAuth172);
             const clearanceId=(await ok(await call172(direct(riskId,'partner-review'),partnerAuth172,command(clearance,clearanceProof)))).value;
+            const cleared = await planningDigest();
+            assert.notEqual(cleared, assessed);
             const owner=request('OWNER','3',ownerFields,riskId);
             await failure(await call172(root+'/preview',pbcAuth,owner),403,'scope.denied');
             await failure(await call172(root+'/preview',planAuth,{...owner,fields:{ownerUserId:pbcPreparerId}}),409,'gate.blocked');
@@ -4733,8 +4744,11 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
               reason:'Synthetic qualitative risk hold',createdAt:new Date()}});
             try { await failure(await call172(direct(riskId,'owner'),planAuth,command(owner,ownerProof)),409,'gate.blocked'); }
             finally { await db.engagementHold.update({where:{id:holder.id},data:{releasedAt:new Date()}}); }
+            assert.equal(await planningDigest(), cleared);
             const currentOwnerProof=await preview(owner,planAuth);
             const ownerId=(await ok(await call172(direct(riskId,'owner'),planAuth,command(owner,currentOwnerProof)))).value;
+            assert.notEqual(await planningDigest(), cleared);
+            assert.equal(await qualitativeRiskPlanDigest(db, { ...pbcScope, engagementId: randomUUID() }), null);
             const final=await ok(await call172(root,planAuth));
             const row=final.items.find((item:{riskId:string})=>item.riskId===riskId);
             assert.ok(row);

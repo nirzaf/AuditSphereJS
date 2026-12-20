@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { planningCapability, type Scope } from '../../platform/authorization.js';
+import { normalizedRequestHash } from '../../platform/idempotency.js';
 import { db } from '../../platform/db.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { blocked, completionAuthority, completionWrite, conflict, denied, type CompletionActor as Actor,
@@ -101,6 +102,16 @@ function scopeArgs(ctx:Context,actor:Actor) {
   return {f,c,g,u:actor.userId,s:actor.sessionId,e:BigInt(actor.generation)};
 }
 const currentPins=(ctx:Context)=>({activationId:ctx.activationId,engagementVersion:ctx.engagementVersion,inputGeneration:ctx.inputGeneration});
+
+// Risk events are immutable and unique by scope, risk and revision. Preserve
+// their history across lifecycle version changes without exposing narratives.
+export async function qualitativeRiskPlanDigest(tx: Tx, scope: Scope) {
+  const risks = await tx.nativeQualitativeRiskEvent.groupBy({
+    by: ['riskId'], where: scope, orderBy: { riskId: 'asc' }, _max: { revision: true },
+  });
+  if (!risks.length) return null;
+  return normalizedRequestHash(['qualitative-risk.v1', risks.map(row => [row.riskId, String(row._max.revision)])]);
+}
 
 export function qualitativeRiskList(actor:Actor,key:string,query:unknown) {
   const engagementId=parse(identifier,key);

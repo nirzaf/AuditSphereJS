@@ -18,7 +18,7 @@ export { planningManualResults } from './native-manual-result.js';
 export { planningGoingConcern } from './native-going-concern.js';
 export { planningVariance } from './native-variance.js';
 export { planningInvestigations } from './native-investigation-read.js';
-export { qualitativeRiskAvailable } from './native-qualitative-risk.js';
+export { qualitativeRiskAvailable, qualitativeRiskPlanDigest } from './native-qualitative-risk.js';
 export { nativePortalJournalWorkspaceHint } from './native-portal-journal.js';
 export { unresolvedReviewNotes } from './review-note-evidence.js';
 export { nativeDifferenceCompletionEvidence } from './completion-difference-evidence.js';

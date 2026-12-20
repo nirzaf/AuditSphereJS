@@ -5,7 +5,7 @@ import { partnerAssignmentAt } from './partner-authority.js';
 import {
   describeGate,
   evaluateWorkprogramGate,
-  loadWorkprogramReadiness, procedurePlanDigest,
+  loadWorkprogramReadiness, procedurePlanDigest, qualitativeRiskPlanDigest,
   nativeBankCompletionEvidence,
   nativeDifferenceCompletionEvidence,
   nativeGoingConcernCompletionEvidence,
@@ -189,7 +189,7 @@ function planningSections(snapshot: Record<string, unknown>) {
     scope: ['firmId', 'clientId', 'engagementId', 'serviceRoute', 'serviceProfileId', 'periodStart', 'periodEnd'].map(key => snapshot[key] ?? null),
     terms: [snapshot['acceptedLetter'] ?? null, snapshot['activation'] ?? null],
     source: snapshot['source'], materiality: snapshot['materiality'], staffing: snapshot['staffing'],
-    milestones: snapshot['milestones'], risks: snapshot['riskRouting'],
+    milestones: snapshot['milestones'], risks: [snapshot['riskRouting'], snapshot['qualitativeRiskDigest'] ?? null],
     // Ordinary submissions and reviews change the execution digest only.
     procedures: [program?.['id'] ?? null, snapshot['procedurePlanDigest'] ?? null],
   };
@@ -443,6 +443,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
             materiality: { assessmentId: approved.id, inputHash: approved.inputHash, policyVersion: approved.policyVersion },
             workprogram: { ...readiness.adoption, stateDigest: readiness.stateDigest, reviewed: planning.satisfiedCount },
             procedurePlanDigest: await procedurePlanDigest(client, planScope),
+            qualitativeRiskDigest: await qualitativeRiskPlanDigest(client, planScope),
             staffing: roster.staffing, milestones: await milestoneRevision(client, planScope), riskRouting: routing,
           };
         }

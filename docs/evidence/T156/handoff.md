@@ -713,3 +713,7 @@ Passed `bun --bun run verify:affected` (586 tests, both builds), `bun --bun run 
 ### 2026-12-20 · M2-07 commercial links
 
 [Commercial links at approval](../T088/handoff.md#2026-12-20--m2-07-commercial-links-at-approval) covers the original engagement activation and the current letter's fee agreement and quotation. Full mandate, framework, staffing and significant-risk coverage remain open.
+
+### 2026-12-20 · M2-07 qualitative risk changes
+
+[Qualitative risk revisions](../T088/handoff.md#2026-12-20--m2-07-qualitative-risk-changes) join the planning comparison separately from materiality-based risk routing. Significant-risk procedure coverage and named reviewers remain open.

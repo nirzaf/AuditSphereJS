@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import type { Prisma } from '../packages/server/src/generated/prisma/client.js';
 import { driveWorkprogram } from './integration/workprogram.js';
 import { recordEqrApplicability } from './integration/eqr.js';
 
@@ -288,6 +289,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       assert.equal(manifest.milestones, null);
       assert.deepEqual(manifest.staffing, []);
       assert.deepEqual(manifest.riskRouting, []);
+      assert.equal(manifest.qualitativeRiskDigest, null);
       assert.deepEqual(manifest.source, { publicationId: publication2.id, importId: secondImportId, sequence: 2,
         taxonomyVersionId: taxonomy.id, mappingApprovalId: publication2.mappingApprovalId, digest: 'd'.repeat(64) });
       assert.deepEqual(manifest.materiality, { assessmentId: approvedBasis.id, inputHash: approvedBasis.inputHash, policyVersion: materialityPolicyVersion });
@@ -296,6 +298,23 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       assert.deepEqual(manifest.workprogram, { ...program.adoption, stateDigest: program.stateDigest, reviewed: 9 });
       const audit = await db.auditEvent.findFirstOrThrow({ where: { engagementId, action: 'LIFECYCLE_START_FIELDWORK' } });
       assert.deepEqual((audit.payload as { planningApproval: unknown }).planningApproval, manifest);
+
+      // Simulate an earlier approval with a different qualitative register.
+      // Compare only that digest and keep the actual committed start unchanged.
+      const discardRisk = new Error('discard qualitative risk snapshot');
+      await assert.rejects(db.$transaction(async tx => {
+        const { evaluateEvidence } = await import('../packages/server/src/modules/governance/lifecycle.js');
+        const current = await tx.engagement.update({ where: { id: engagementId }, data: { version: 3 } });
+        await tx.engagementTransition.create({ data: { engagementId, actorId: approverId, version: 2,
+          command: 'REAPPROVE_PLAN', fromState: current.state, toState: current.state,
+          evidence: { planningApproval: { ...manifest, qualitativeRiskDigest: 'a'.repeat(64) } as Prisma.InputJsonObject },
+        } });
+        const review = await evaluateEvidence(tx, current, 'REAPPROVE_PLAN', approverId);
+        assert.deepEqual(review.changedPlanSections, ['risks']);
+        const submission = await evaluateEvidence(tx, current, 'SUBMIT_FOR_REVIEW', actorId);
+        assert.equal(submission.unmet[0]?.code, 'PLANNING_IMPACT_REVIEW_REQUIRED');
+        throw discardRisk;
+      }, { timeout: 20000 }), error => error === discardRisk);
 
       // Read the real committed start through the signed-in staff progress entry
       // point. The reader does not receive command authority or change any rows.
