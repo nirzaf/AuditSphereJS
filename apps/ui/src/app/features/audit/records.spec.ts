@@ -303,15 +303,39 @@ describe('Archive intent recovery', () => {
     expect(h.api.get).toHaveBeenLastCalledWith(`/api/ui/records/archive-copies/${id4}/evidence`, decodeArchiveCopyEvidence);
     expect(h.component.copyEvidence()?.operationId).toBe(id4);
 
-    h.setCopyReadPayload({ schemaVersion: 1, operationId: id4, firmId: id3, tenantId: id3, clientId: id4, engagementId: id2,
+    const plan = { schemaVersion: 1, operationId: id4, firmId: id3, tenantId: id3, clientId: id4, engagementId: id2,
       archiveId: id1, manifestId: id2, manifestVersion: 1, manifestSha256: hash64, recordsProfileId: id3,
       recordsProfileVersion: 1, releaseId: id4, releasedArtifactId: id1, checkpointId: id2, clientSharePointSiteId: null,
       targetRevisionId: id3, targetRevision: 2, targetConfigurationSha256: hash64, authorizedStaffSha256: hash64,
       destinationTenantId: id3, destinationSiteId: 'site-id', destinationDriveId: 'drive-id',
-      destinationLibraryRootItemId: 'root-id', staffGroupId: 'group-id', expectedPermissionsSha256: hash64, files: [] });
+      destinationLibraryRootItemId: 'root-id', staffGroupId: 'group-id', expectedPermissionsSha256: hash64, files: [] };
+    h.setCopyReadPayload(plan);
     await h.component.readCopyVerificationPlan(h.component.archive()!);
     expect(h.api.get).toHaveBeenLastCalledWith(`/api/ui/records/archive-copies/${id4}/verification-plan`, decodeArchiveCopyVerificationPlan);
     expect(h.component.copyPlan()?.archiveId).toBe(id1);
+    for (const change of [{ firmId: id1 }, { manifestVersion: 2 }, { manifestSha256: 'f'.repeat(64) }, { targetRevision: 3 }]) {
+      h.setCopyReadPayload({ ...plan, ...change });
+      await h.component.readCopyVerificationPlan(h.component.archive()!);
+      expect(h.component.copyPlan()).toBeNull();
+      expect(h.component.copyReadError()).toContain('does not match');
+    }
+    const result = { ...plan, attemptToken: 1, protocolOutcome: 'BLOCKED_EXTERNAL', permissions: {
+      expectedPermissionsJson: '{}', expectedPermissionsSha256: hash64, observedPermissionsJson: '{}',
+      observedPermissionsSha256: hash64, hasUniquePermissionScope: false, hasExactTargetBinding: false,
+      observedStaffSha256: hash64, observedTenantId: id3, observedSiteId: 'site-id', observedDriveId: 'drive-id',
+      observedLibraryRootItemId: 'root-id', comparisonOutcome: 'BLOCKED_EXTERNAL', observedAt: '2026-12-20T10:00:00Z',
+    } };
+    const evidence = { operationId: id4, firmId: id3, clientId: id4, engagementId: id2, operationStatus: 'BLOCKED_EXTERNAL',
+      operationResultDigest: hash64, result, fileReceipts: [], permissionObservations: [] };
+    h.setCopyReadPayload(evidence);
+    await h.component.readCopyEvidence(h.component.archive()!);
+    expect(h.component.copyEvidence()?.result?.manifestSha256).toBe(hash64);
+    for (const change of [{ clientId: id1 }, { manifestVersion: 2 }, { manifestSha256: 'f'.repeat(64) }, { targetRevision: 3 }]) {
+      h.setCopyReadPayload({ ...evidence, result: { ...result, ...change } });
+      await h.component.readCopyEvidence(h.component.archive()!);
+      expect(h.component.copyEvidence()).toBeNull();
+      expect(h.component.copyReadError()).toContain('does not match');
+    }
     h.http.verify();
   });
 

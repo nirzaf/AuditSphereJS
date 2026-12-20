@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { resolve, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -49,6 +49,8 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
       STAFF_SESSION_COOKIE,
       STAFF_XSRF_COOKIE,
       StaffSessionController,
+      PortfolioUiController,
+      WorkspaceUiController,
       StaffSignInController,
       StaffSessionGuard,
       AdminDirectoryGroupsM365UiController,
@@ -61,6 +63,8 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     @Module({
       controllers: [
         StaffSessionController,
+        PortfolioUiController,
+        WorkspaceUiController,
         StaffSignInController,
         AdminDirectoryGroupsM365UiController,
         RecordsArchiveUiController,
@@ -952,7 +956,7 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     assert.deepEqual(evidenceRes.json.permissionObservations, []);
 
     // The historical plan stays bound to its original manifest after a rebuild.
-    await seedManifest(++version);
+    const latestDigest = await seedManifest(++version);
     const planRes = await req(revSession, 'GET', `/api/ui/records/archive-copies/${copyOpId}/verification-plan`);
     assert.equal(planRes.status, 200);
     assert.equal(planRes.json.schemaVersion, 1);
@@ -966,6 +970,61 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     assert.equal(archiveDetail.status, 200);
     assert.equal(archiveDetail.json.secondarySharePointCopy?.operationId, copyOpId);
     assert.equal(archiveDetail.json.secondarySharePointCopy?.state, 'BLOCKED_EXTERNAL');
+
+    if (process.env.RUN_ARCHIVE_COPY_BROWSER === '1') {
+      const { chromium, expect } = await import('@playwright/test');
+      const browser = await chromium.launch({ headless: true });
+      try {
+        const root = resolve('dist/ui/browser');
+        const context = await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block' });
+        await context.addCookies([
+          { name: STAFF_SESSION_COOKIE, value: revSession.sessionToken, url: origin, httpOnly: true },
+          { name: STAFF_XSRF_COOKIE, value: staffXsrfToken(revSession.sessionToken), url: origin },
+        ]);
+        const page = await context.newPage();
+        const failures: string[] = [];
+        page.on('pageerror', () => failures.push('page error'));
+        page.on('response', response => {
+          const path = new URL(response.url()).pathname;
+          if (path.startsWith('/api/') && !response.ok()) failures.push(path + ' ' + response.status());
+        });
+        await context.route('**/*', route => {
+          const request = route.request(), url = new URL(request.url());
+          if (url.origin !== origin || request.method() !== 'GET') {
+            failures.push('unexpected external or non-read request');
+            return route.abort();
+          }
+          if (!url.pathname.startsWith('/ui/')) return route.continue();
+          const file = resolve(root, request.isNavigationRequest() ? 'index.html' : url.pathname.slice(4));
+          return file.startsWith(root + sep) ? route.fulfill({ path: file }) : route.abort();
+        });
+        await page.goto(origin + '/ui/app/records/archives/' + archiveId);
+        const region = (name: string) => page.getByRole('region', { name, exact: true });
+        await expect(region('Archive manifest')).toContainText(latestDigest);
+        const copy = region('SharePoint secondary access copy');
+        await expect(copy).toContainText('BLOCKED_EXTERNAL');
+        await expect(copy).toContainText(manifestDigest);
+        await copy.getByRole('button', { name: 'Read exact operation evidence' }).click();
+        const evidence = region('Secondary-copy operation evidence');
+        await expect(evidence).toContainText(copyOpId);
+        await expect(evidence).toContainText('No provider success is inferred.');
+        await page.setViewportSize({ width: 390, height: 844 });
+        await copy.getByRole('button', { name: 'Read verification plan for this copy' }).click();
+        const plan = region('Secondary-copy verification plan');
+        await expect(plan).toContainText(copyOpId);
+        await expect(plan).toContainText(manifestDigest);
+        await expect(plan).not.toContainText(latestDigest);
+        await expect(plan).toContainText('2 exact source files');
+        await expect(plan.getByRole('note')).toContainText('different manifest');
+        await expect(plan.getByText(planRes.json.expectedPermissionsSha256, { exact: true })).toBeVisible();
+        await expect(evidence).toHaveCount(0);
+        const overflow = await page.evaluate(() => [...document.querySelectorAll('audit-archive *')]
+          .filter(el => (el.getBoundingClientRect().right > innerWidth + 1 || el.scrollWidth > el.clientWidth + 1) && !el.closest('.table-scroll'))
+          .map(el => [el.tagName, el.className, el.parentElement?.getAttribute('aria-label'), el.clientWidth, el.scrollWidth].join(' ')));
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true, overflow.join(', '));
+        assert.deepEqual(failures, []);
+      } finally { await browser.close(); }
+    }
 
     const original = await db.recordsArchiveCopyOperation.findUniqueOrThrow({ where: { id: copyOpId } });
     const truncated = await db.recordsArchiveCopyOperation.create({

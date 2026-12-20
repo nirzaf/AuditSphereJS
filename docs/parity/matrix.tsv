@@ -456,7 +456,7 @@ HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/analytical-preparation	mod
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/analytical-preparation/preview	modules/fieldwork/analytical-preparation-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual draft and retained receipts - docs/evidence/C14/analytical-preparation-2026-12-16.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/analytical-preparation/receipts/{requestId}	modules/fieldwork/analytical-preparation-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual draft and retained receipts - docs/evidence/C14/analytical-preparation-2026-12-16.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/analytical-preparation/state	modules/fieldwork/analytical-preparation-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual draft and retained receipts - docs/evidence/C14/analytical-preparation-2026-12-16.md
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/archive	modules/reporting/records-archive-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/archive	modules/reporting/records-archive-ui-controller.ts	Review apps/api/tests/audit-release-archive-ui.integration.ts	Partial: local review and export - docs/evidence/UI/archive-copy-2026-12-20.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/audit-plan	modules/governance/planning-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/findings	modules/fieldwork/findings-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual activated FSA findings, reviewed response and letter designation metadata only - docs/evidence/C17/native-manual-findings-2026-12-17.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/materiality/calculate	modules/governance/planning-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial: Reviewed period calculation and exact current rounding only - docs/evidence/C17/materiality-direct-2026-12-17.md
@@ -817,16 +817,16 @@ HTTP	api/ui/proposals	POST	/api/ui/proposals/{id}/sent	modules/commercial/worksp
 HTTP	api/ui/quotations	POST	/api/ui/quotations/{id}/approve	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/quotations	POST	/api/ui/quotations/{id}/submit	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/quotations	POST	/api/ui/quotations/approvals/{id}/revoke	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/records	POST	/api/ui/records/archive-copies	modules/reporting/records-archive-copies-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/records	GET	/api/ui/records/archive-copies/{operationId}/evidence	modules/reporting/records-archive-copies-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/records	GET	/api/ui/records/archive-copies/{operationId}/verification-plan	modules/reporting/records-archive-copies-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/records	POST	/api/ui/records/archive-copy-targets	modules/reporting/records-archive-copies-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/records	POST	/api/ui/records/archives	modules/reporting/records-archive-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/records	GET	/api/ui/records/archives/{id}	modules/reporting/records-archive-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/records	POST	/api/ui/records/archives/{id}/build	modules/reporting/records-archive-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/records	GET	/api/ui/records/archives/{id}/commercial-bundles	modules/reporting/records-archive-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/records	GET	/api/ui/records/archives/{id}/export	modules/reporting/records-archive-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/records	POST	/api/ui/records/archives/{id}/review	modules/reporting/records-archive-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/records	POST	/api/ui/records/archive-copies	modules/reporting/records-archive-copies-ui-controller.ts	Review apps/api/tests/admin-m365-pbc-records-copies-ui.integration.ts	Partial: local copy controls, live provider pending - docs/evidence/UI/archive-copy-2026-12-20.md
+HTTP	api/ui/records	GET	/api/ui/records/archive-copies/{operationId}/evidence	modules/reporting/records-archive-copies-ui-controller.ts	Review apps/api/tests/admin-m365-pbc-records-copies-ui.integration.ts	Partial: local copy controls, live provider pending - docs/evidence/UI/archive-copy-2026-12-20.md
+HTTP	api/ui/records	GET	/api/ui/records/archive-copies/{operationId}/verification-plan	modules/reporting/records-archive-copies-ui-controller.ts	Review apps/api/tests/admin-m365-pbc-records-copies-ui.integration.ts	Partial: local copy controls, live provider pending - docs/evidence/UI/archive-copy-2026-12-20.md
+HTTP	api/ui/records	POST	/api/ui/records/archive-copy-targets	modules/reporting/records-archive-copies-ui-controller.ts	Review apps/api/tests/admin-m365-pbc-records-copies-ui.integration.ts	Partial: local copy controls, live provider pending - docs/evidence/UI/archive-copy-2026-12-20.md
+HTTP	api/ui/records	POST	/api/ui/records/archives	modules/reporting/records-archive-ui-controller.ts	Review apps/api/tests/audit-release-archive-ui.integration.ts	Partial: local review and export - docs/evidence/UI/archive-copy-2026-12-20.md
+HTTP	api/ui/records	GET	/api/ui/records/archives/{id}	modules/reporting/records-archive-ui-controller.ts	Review apps/api/tests/audit-release-archive-ui.integration.ts	Partial: local review and export - docs/evidence/UI/archive-copy-2026-12-20.md
+HTTP	api/ui/records	POST	/api/ui/records/archives/{id}/build	modules/reporting/records-archive-ui-controller.ts	Review apps/api/tests/audit-release-archive-ui.integration.ts	Partial: local review and export - docs/evidence/UI/archive-copy-2026-12-20.md
+HTTP	api/ui/records	GET	/api/ui/records/archives/{id}/commercial-bundles	modules/reporting/records-archive-ui-controller.ts	Review apps/api/tests/audit-release-archive-ui.integration.ts	Partial: local review and export - docs/evidence/UI/archive-copy-2026-12-20.md
+HTTP	api/ui/records	GET	/api/ui/records/archives/{id}/export	modules/reporting/records-archive-ui-controller.ts	Review apps/api/tests/audit-release-archive-ui.integration.ts	Partial: local review and export - docs/evidence/UI/archive-copy-2026-12-20.md
+HTTP	api/ui/records	POST	/api/ui/records/archives/{id}/review	modules/reporting/records-archive-ui-controller.ts	Review apps/api/tests/audit-release-archive-ui.integration.ts	Partial: local review and export - docs/evidence/UI/archive-copy-2026-12-20.md
 HTTP	api/ui/releases	GET	/api/ui/releases/{id}	modules/reporting/audit-deliverables-amendments-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/releases	POST	/api/ui/releases/{id}/checkpoint	modules/reporting/audit-deliverables-amendments-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/releases	POST	/api/ui/releases/{id}/issue	modules/reporting/audit-deliverables-amendments-ui-controller.ts	Review behavior	Unverified
@@ -886,7 +886,7 @@ Angular	Finding	GET	app/findings/:id	apps/ui/src/app/app.routes.ts	Review apps/a
 Angular	Review point	GET	app/reviews/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Release candidate	GET	app/releases/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Engagement archive	GET	app/engagements/:id/archive	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
-Angular	Records archive	GET	app/records/archives/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Records archive	GET	app/records/archives/:id	apps/ui/src/app/app.routes.ts	Review apps/api/tests/admin-m365-pbc-records-copies-ui.integration.ts	Partial: historical copy plan and blocked provider state - docs/evidence/UI/archive-copy-2026-12-20.md
 Angular	Firm ledger	GET	app/finance	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as finance only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
 Angular	Fee settlements	GET	app/finance/fee-agreements	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as finance only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
 Angular	Fee settlement	GET	app/finance/fee-agreements/:id	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as finance only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)

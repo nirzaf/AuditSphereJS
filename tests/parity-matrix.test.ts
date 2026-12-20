@@ -75,3 +75,17 @@ test('only exact passing screen routes receive render evidence', () => {
     expect(() => renderedScreens(invalid, paths, 3)).toThrow(/Invalid screen evidence/);
   expect(() => renderedScreens(rows.replace('app/overview', 'app'), paths, 3)).toThrow(/Duplicate/);
 });
+
+test('archive review and secondary copy evidence stay separate and partial', async () => {
+  const matrix = await readFile(new URL('../docs/parity/matrix.tsv', import.meta.url), 'utf8');
+  const rows = matrix.split(/\r?\n/).map(line => line.split('\t'));
+  for (const [method, path, suite] of [
+    ['POST', '/api/ui/records/archives/{id}/review', 'audit-release-archive'],
+    ['GET', '/api/ui/records/archive-copies/{operationId}/verification-plan', 'admin-m365-pbc-records-copies'],
+    ['GET', 'app/records/archives/:id', 'admin-m365-pbc-records-copies'],
+  ]) {
+    expect(rows.find(row => row[2] === method && row[3] === path)?.slice(5)).toEqual([
+      `Review apps/api/tests/${suite}-ui.integration.ts`, expect.stringMatching(/^Partial: .*archive-copy-/),
+    ]);
+  }
+});

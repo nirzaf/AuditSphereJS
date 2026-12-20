@@ -130,3 +130,7 @@ Allow the original sending lease to expire and reconcile the resulting
 cannot justify a resend. On 2026-12-20 the [T037 recovery test](../evidence/T037/handoff.md)
 confirmed a single simulated submission across a forced receipt write failure,
 lease expiry and reconciliation. This did not exercise a live mailbox.
+
+### 2026-12-20 · Historical archive copies
+
+A copy can reference an earlier reviewed manifest. Compare its verification plan with the operation's manifest and target revision. A mismatch prevents display. The [local reviewer test](../evidence/UI/archive-copy-2026-12-20.md) exercised the blocked state and historical plan. Live permission readback and retention verification remain outstanding.

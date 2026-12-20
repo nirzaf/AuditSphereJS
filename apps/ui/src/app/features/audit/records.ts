@@ -461,6 +461,7 @@ export class ReleaseCandidate {
 
 @Component({
   selector: 'audit-archive',
+  styles: ['.secondary-copy { overflow-wrap: anywhere; }'],
   imports: [FormsModule, RouterLink, MatButtonModule, ...SHARED],
   template: `
     <nav aria-label="Breadcrumb"><a routerLink="/app">Portfolio</a> / <span>Archive</span></nav>
@@ -521,7 +522,7 @@ export class ReleaseCandidate {
         @if (recoveryUnavailable()) { <p role="alert">The original archive request could not be checked safely. No replacement request will be sent.</p> }
         @if (actionError()) { <p role="alert">{{ actionError() }}</p> }
         @if (a.actionState === 'REQUESTED') { <p>Records action requested; this is not evidence of Purview protection.</p> }</section>
-      <section class="panel" aria-labelledby="secondary-copy"><h2 id="secondary-copy">SharePoint secondary access copy</h2>
+      <section class="panel secondary-copy" aria-labelledby="secondary-copy"><h2 id="secondary-copy">SharePoint secondary access copy</h2>
         @if (a.secondarySharePointCopy; as copy) {
           <dl class="facts"><dt>Recorded state</dt><dd>{{ copy.state }}</dd><dt>Operation</dt><dd>{{ copy.operationId ?? '—' }}</dd>
             <dt>Target revision</dt><dd>{{ copy.targetRevision ?? '—' }}</dd><dt>Manifest</dt><dd>{{ copy.manifestVersion ?? '—' }} · <code>{{ copy.manifestSha256 ?? '—' }}</code></dd>
@@ -530,7 +531,7 @@ export class ReleaseCandidate {
           @if (copy.operationId; as operationId) {
             <div class="actions">
               <button matButton="outlined" type="button" (click)="readCopyEvidence(a)" [disabled]="copyReadBusy()">Read exact operation evidence</button>
-              <button matButton="outlined" type="button" (click)="readCopyVerificationPlan(a)" [disabled]="copyReadBusy()">Read current verification plan</button>
+              <button matButton="outlined" type="button" (click)="readCopyVerificationPlan(a)" [disabled]="copyReadBusy()">Read verification plan for this copy</button>
             </div>
             @if (copyReadBusy()) { <p role="status">Loading exact secondary-copy evidence…</p> }
             @if (copyReadError()) { <p role="alert">{{ copyReadError() }}</p> }
@@ -549,11 +550,14 @@ export class ReleaseCandidate {
               </section>
             }
             @if (copyPlan(); as plan) {
-              <section class="panel" aria-label="Current secondary-copy verification plan">
-                <h3>Current verification plan</h3>
+              <section class="panel" aria-label="Secondary-copy verification plan">
+                <h3>Verification plan for this copy</h3>
+                @if (plan.manifestVersion !== a.manifestVersion || plan.manifestSha256 !== a.manifestDigest) {
+                  <p role="note">This copy refers to a different manifest from the one currently shown in the archive.</p>
+                }
                 <p>Operation {{ plan.operationId }} · archive {{ plan.archiveId }} · manifest {{ plan.manifestVersion }} · <code>{{ plan.manifestSha256 }}</code></p>
                 <p>Separate destination: {{ plan.destinationTenantId }} / {{ plan.destinationSiteId }} / {{ plan.destinationDriveId }} / {{ plan.destinationLibraryRootItemId }}</p>
-                <p>{{ plan.files.length }} exact source files · target revision {{ plan.targetRevision }} · permissions {{ plan.expectedPermissionsSha256 }}</p>
+                <p>{{ plan.files.length }} exact source files · target revision {{ plan.targetRevision }} · permissions <code>{{ plan.expectedPermissionsSha256 }}</code></p>
               </section>
             }
           }
@@ -681,6 +685,13 @@ export class ArchiveRecord {
       this.session.current() === actor && this.session.invalidation() === epoch &&
       archive.secondarySharePointCopy?.operationId === operationId;
   }
+  private matchesCopy(archive: ReturnType<typeof decodeArchive>,
+    record: { operationId: string; archiveId: string; manifestVersion: number; manifestSha256: string; targetRevision: number }) {
+    const copy = archive.secondarySharePointCopy;
+    return copy?.operationId === record.operationId && archive.id === record.archiveId &&
+      copy.manifestVersion === record.manifestVersion && copy.manifestSha256 === record.manifestSha256 &&
+      copy.targetRevision === record.targetRevision;
+  }
   async readCopyEvidence(archive: ReturnType<typeof decodeArchive>): Promise<void> {
     const operationId = archive.secondarySharePointCopy?.operationId, actor = this.session.current(), epoch = this.session.invalidation();
     if (!operationId || !actor?.staff || this.archive() !== archive || this.copyReadBusy()) return;
@@ -688,8 +699,8 @@ export class ArchiveRecord {
     try {
       const evidence = await this.api.get(`/api/ui/records/archive-copies/${operationId}/evidence`, decodeArchiveCopyEvidence);
       if (!this.copyReadIsCurrent(archive, operationId, actor, epoch, sequence)) return;
-      if (evidence.operationId !== operationId || evidence.engagementId !== archive.engagementId ||
-          evidence.result && (evidence.result.operationId !== operationId || evidence.result.archiveId !== archive.id))
+      if (evidence.firmId !== actor.firmId || evidence.operationId !== operationId || evidence.engagementId !== archive.engagementId ||
+          evidence.result && (evidence.result.clientId !== evidence.clientId || !this.matchesCopy(archive, evidence.result)))
         throw new Error('The returned evidence does not match this archive operation.');
       this.copyEvidence.set(evidence);
     } catch (error) {
@@ -706,7 +717,7 @@ export class ArchiveRecord {
     try {
       const plan = await this.api.get(`/api/ui/records/archive-copies/${operationId}/verification-plan`, decodeArchiveCopyVerificationPlan);
       if (!this.copyReadIsCurrent(archive, operationId, actor, epoch, sequence)) return;
-      if (plan.operationId !== operationId || plan.archiveId !== archive.id || plan.engagementId !== archive.engagementId)
+      if (plan.firmId !== actor.firmId || !this.matchesCopy(archive, plan) || plan.engagementId !== archive.engagementId)
         throw new Error('The returned verification plan does not match this archive operation.');
       this.copyPlan.set(plan);
     } catch (error) {

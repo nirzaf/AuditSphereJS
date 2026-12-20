@@ -57,7 +57,7 @@ The PostgreSQL 18.6 client archive integration suite covers cross-client exclusi
 ## Acceptance scenarios still open
 
 - [ ] **AC-06** Live Microsoft 365 SharePoint workspace creation and external SMTP delivery remain externally gated.
-- [ ] **AC-34** Local copy plans require a complete, independently reviewed manifest and reject truncation at the 1,000-file boundary. Live SharePoint secondary archive copy verification remains externally gated.
+- [ ] **AC-34** Local copy plans require a complete, independently reviewed manifest and reject truncation at the 1,000-file boundary. The [reviewer screen](../evidence/UI/archive-copy-2026-12-20.md) distinguishes a historical copy from the current archive and rejects mismatched readbacks. Live SharePoint secondary archive copy verification remains externally gated.
 - [ ] **AC-46** Verify live Microsoft 365 tenant acceptance and the D08 scope decision.
 - [ ] **AC-48** [Large PDF, DOCX and XLSX read-back](../evidence/C26/ac48-statement-size.md) passed locally. [Statement exports, candidate promotion and composition sealing](../evidence/C26/ac48-statement-preparation.md) support progress checks and cancellation before confirmation. [Queued publication and downloads](../evidence/C26/ac48-queued-statement.md) passed locally with 305 mapped lines. A 500-line draft exceeded the command size limit. Verify the agreed workload in staging. Production-scale 25/20 concurrent load testing and live backup alerting require staging infrastructure.
 - [ ] **AC-49** [Local physical backup and WAL replay](../evidence/C26/ac49-physical-recovery.md) recovered the frozen release, invoices and journal lines. Full staging RPO/RTO backup and PITR rehearsal requires staging infrastructure.

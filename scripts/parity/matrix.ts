@@ -76,7 +76,25 @@ const maintenanceReads = new Set([maintenance, maintenance + '/clients/{id}', ma
 const maintenanceWrites = new Set([maintenance + '/clients/{clientId}/preview', maintenance + '/clients/{clientId}/actions']);
 const maintenanceState = maintenance + '/clients/{clientId}/state';
 
+const archiveRelease = new Set([
+  'GET /api/ui/engagements/{id}/archive',
+  'POST /api/ui/records/archives',
+  'GET /api/ui/records/archives/{id}',
+  'POST /api/ui/records/archives/{id}/build',
+  'GET /api/ui/records/archives/{id}/commercial-bundles',
+  'GET /api/ui/records/archives/{id}/export',
+  'POST /api/ui/records/archives/{id}/review',
+]);
+const archiveCopy = new Set([
+  'POST /api/ui/records/archive-copies',
+  'GET /api/ui/records/archive-copies/{operationId}/evidence',
+  'GET /api/ui/records/archive-copies/{operationId}/verification-plan',
+  'POST /api/ui/records/archive-copy-targets',
+]);
+
 function suite(path: string, method?: string) {
+  if (archiveRelease.has(method + ' ' + path)) return 'audit-release-archive';
+  if (archiveCopy.has(method + ' ' + path)) return 'admin-m365-pbc-records-copies';
   if (path.startsWith('/api/ui/administration/microsoft365/workspaces/')) return 'm365-workspace-provisioning';
   if (path.startsWith('/api/ui/engagements/{id}/analytical-preparation')) return 'fee-payments';
   if (path === '/api/ui/engagements/{id}/audit-plan/findings' || path === '/api/ui/findings/{id}' ||
@@ -211,6 +229,8 @@ function suite(path: string, method?: string) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
+  if (archiveRelease.has(method + ' ' + path)) return 'Partial: local review and export - docs/evidence/UI/archive-copy-2026-12-20.md';
+  if (archiveCopy.has(method + ' ' + path)) return 'Partial: local copy controls, live provider pending - docs/evidence/UI/archive-copy-2026-12-20.md';
   if (path === '/api/ui/administration/project-progress' && method === 'GET')
     return 'Partial: protected JS ledger cards, not accounting-module or audit-phase parity - docs/evidence/C02/project-progress-publication.md';
   if (['/', '/auth/landing', '/auth/sign-out'].includes(path))
@@ -426,6 +446,7 @@ for (const [path, title] of sourceRoutes) {
       : path === 'portal' ? 'Review scripts/parity/native-portal-text-pbc.live.ts and scripts/parity/native-portal-journal.live.ts'
       : path === 'portal/requests/:id' ? 'Review scripts/parity/native-portal-text-pbc.live.ts'
       : path === 'portal/accounting/journals/:id' ? 'Review scripts/parity/native-portal-journal.live.ts'
+      : path === 'app/records/archives/:id' ? 'Review apps/api/tests/admin-m365-pbc-records-copies-ui.integration.ts'
       : path === 'app/overview' ? 'Review scripts/parity/progress.live.ts'
       : renderedAs ? 'Review apps/api/tests/screen-render-ui.integration.ts'
       : routes.has(path) ? 'Review rendered workflow' : 'No literal path found',
@@ -463,6 +484,7 @@ for (const [path, title] of sourceRoutes) {
       : path === 'portal' ? 'Partial: signed-in request and journal navigation - docs/evidence/UI/portal-links-2026-12-20.md'
       : path === 'portal/requests/:id' ? 'Partial: saved request link and reviewed text reply - docs/evidence/UI/portal-links-2026-12-20.md'
       : path === 'portal/accounting/journals/:id' ? 'Partial: signed-in journal read and retained decision - docs/evidence/UI/portal-links-2026-12-20.md'
+      : path === 'app/records/archives/:id' ? 'Partial: historical copy plan and blocked provider state - docs/evidence/UI/archive-copy-2026-12-20.md'
       : path === 'app/overview' ? 'Partial: redirect, supported progress and withheld figures - docs/evidence/UI/screen-render-2026-12-20.md'
       : renderedAs ? `Partial: rendered as ${renderedAs} only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)`
       : 'Unverified'].join('\t'));
