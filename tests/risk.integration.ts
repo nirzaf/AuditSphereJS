@@ -128,6 +128,11 @@ test('[AC-08] [AC-09] risk colours follow the published balance against approved
       assert.deepEqual(await routingBlocks(), ['RISK_OWNERS_MISSING']);
       assert.equal(amber.absoluteBalance, '15000.000000', 'the sign is ignored');
       const significant = await assessRiskBand(managerId, engagementId, risk.riskId, { accountCode: '1000', significant: true, fraudRisk: false }) as { band: string };
+      const { lifecycleRiskEvidence } = await import('../packages/server/src/modules/governance/lifecycle-risk-evidence.js');
+      const scope = { firmId, clientId, engagementId };
+      const evidence = () => db.$transaction(tx => lifecycleRiskEvidence(tx, scope));
+      assert.deepEqual((await evidence()).incompleteResponseIds, [risk.riskId]);
+      assert.equal((await engagementIdentity(engagementId)).readiness.planning.ready, false);
       assert.equal(significant.band, 'RED', 'a significant estimate is red regardless of amount');
       const red = await assessRiskBand(managerId, engagementId, risk.riskId, { accountCode: '5100', significant: false, fraudRisk: false }) as { assessmentId: string; band: string; requiresPartnerClearance: boolean };
       assert.equal(red.band, 'RED', 'a balance equal to PM is red');
@@ -151,10 +156,6 @@ test('[AC-08] [AC-09] risk colours follow the published balance against approved
       assert.ok(clearance.clearanceId);
       assert.deepEqual(await routingBlocks(), ['RISK_OWNERS_MISSING']);
       await assert.rejects(clearRiskBand(partnerId, engagementId, red.assessmentId, { note: 'Again' }), /already cleared/);
-
-      const { lifecycleRiskEvidence } = await import('../packages/server/src/modules/governance/lifecycle-risk-evidence.js');
-      const scope = { firmId, clientId, engagementId };
-      const evidence = () => db.$transaction(tx => lifecycleRiskEvidence(tx, scope));
 
       // Owner assignment is constrained by the band's minimum rank and by segregation of duties.
       await assert.rejects(assignRiskOwner(managerId, engagementId, risk.riskId, { ownerUserId: preparerId, ownerStaffingLevel: 'AuditManager' }), /staffing level changed/);
@@ -201,7 +202,7 @@ test('[AC-08] [AC-09] risk colours follow the published balance against approved
       assert.equal(risks[0].cleared, true);
       assert.equal(risks[0].assessmentCount, 4);
       assert.deepEqual(await routingBlocks(), []);
-      assert.deepEqual(await evidence(), { blockedRiskIds: [], clearanceIds: [clearance.clearanceId], unownedRiskIds: [],
+      assert.deepEqual(await evidence(), { incompleteResponseIds: [], blockedRiskIds: [], clearanceIds: [clearance.clearanceId], unownedRiskIds: [],
         routing: [{ riskId: risk.riskId, assessmentId: red.assessmentId, ownerAssignmentId: assignment.assignmentId, clearanceId: clearance.clearanceId }] });
       await db.engagementStaffAssignment.update({ where: { id: ownerStaffing.id }, data: { revokedAt: new Date(), revokedByUserId: managerId } });
       assert.deepEqual((await evidence()).unownedRiskIds, [risk.riskId], 'revoked staffing cannot satisfy handover');

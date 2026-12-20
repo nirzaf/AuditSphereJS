@@ -388,6 +388,10 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
     }
   }
   const planScope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
+  const requireResponses = (evidence: Awaited<ReturnType<typeof lifecycleRiskEvidence>>) => {
+    if (evidence.incompleteResponseIds.length) fail('WORKPROGRAM_PLANNING_INCOMPLETE',
+      'Each significant risk needs an assertion, a planned response and a link to an applicable procedure.');
+  };
   const requireRiskRouting = async (stage: string, basis?: Awaited<ReturnType<typeof planningBasis>>,
     roster?: Awaited<ReturnType<typeof planningTeam>>) => {
     const riskEvidence = await lifecycleRiskEvidence(client, planScope, basis, roster);
@@ -395,7 +399,8 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
       'Current risk assessments and independently authorized Red risk clearances are required before ' + stage);
     if (riskEvidence.unownedRiskIds.length) fail('RISK_OWNERS_MISSING',
       'Every Amber and Red risk needs a currently staffed owner at the required grade');
-    if (!riskEvidence.blockedRiskIds.length && !riskEvidence.unownedRiskIds.length) {
+    requireResponses(riskEvidence);
+    if (!riskEvidence.blockedRiskIds.length && !riskEvidence.unownedRiskIds.length && !riskEvidence.incompleteResponseIds.length) {
       values.riskClearanceIds = riskEvidence.clearanceIds;
       if (riskEvidence.routing.length) values.riskRouting = riskEvidence.routing;
     }
@@ -577,6 +582,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
     }
     values.partnerStaffAssignmentId = partner.id;
     const riskEvidence = await lifecycleRiskEvidence(client, scope);
+    requireResponses(riskEvidence);
     if (riskEvidence.blockedRiskIds.length) fail('RED_RISK_CLEARANCE_MISSING',
       'Current risk assessments and independently authorized Red risk clearances are required before report authorization');
     else {

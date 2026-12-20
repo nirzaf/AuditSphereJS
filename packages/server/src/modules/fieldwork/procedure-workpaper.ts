@@ -89,6 +89,23 @@ export async function planningProcedures(actor: StaffSessionActor, engagementId:
   });
 }
 
+/** Select the latest decision before checking its risk. Detaching or moving a
+ * procedure must not revive an older link to a significant risk. */
+export async function applicableProcedureRiskIds(tx: Prisma.TransactionClient, scope: Scope) {
+  const links = await tx.$queryRaw<{ riskId: string }[]>`
+    SELECT DISTINCT link."riskId"
+    FROM "RetainedAuditProcedure" p
+    JOIN "RetainedProcedureDefinition" d ON d."procedureId" = p.id
+    JOIN "CurrentAuditProcedure" s ON s.id = p.id
+    JOIN LATERAL (
+      SELECT l."riskId" FROM "ProcedureRiskLink" l WHERE l."procedureId" = p.id ORDER BY l.revision DESC LIMIT 1
+    ) link ON true
+    WHERE p."firmId" = ${scope.firmId}::uuid AND p."clientId" = ${scope.clientId}::uuid
+      AND p."engagementId" = ${scope.engagementId}::uuid AND d."applicabilityStatus" = 'APPLICABLE'
+      AND link."riskId" IS NOT NULL`;
+  return new Set(links.map(row => row.riskId));
+}
+
 // Called under the planning engagement lock. Include link history in the review basis
 // even when a subsequent unlink has restored the previous risk value.
 export async function procedureRiskState(tx: Prisma.TransactionClient, scope: Scope, procedureId: string) {

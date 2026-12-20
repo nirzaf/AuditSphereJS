@@ -125,3 +125,5 @@ Component translation reads a current, approved external pin on an initial contr
 `qualitativeRiskPlanDigest` summarizes the latest immutable revision of each native qualitative risk in an engagement, ordered by risk ID. It returns null for an empty register. Lifecycle version changes alone leave this history intact. Current risk visibility and professional clearance still require their own checks.
 
 `acceptedPeriodBalance` checks the sealed worker result, balanced total, independent acceptance and current dataset under the exact firm, client and engagement. A date-only lookup still rejects duplicate periods. A reviewed mapping can pin its explicit period and dataset. The lifecycle service also requires the replayed accounting and materiality checks from `supplementalPlanning`. No legacy publication is created.
+
+`applicableProcedureRiskIds` uses the same scoped retained procedures and current definitions as the fieldwork review. It reads the latest link on each applicable procedure before testing the risk ID. An unlink, a reassignment or a non-applicable definition cannot supply historical coverage.

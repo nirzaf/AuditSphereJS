@@ -1,5 +1,6 @@
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { Scope } from '../../platform/authorization.js';
+import { applicableProcedureRiskIds } from '../fieldwork/public.js';
 import { planningBasis } from './planning-basis.js';
 import { planningTeam } from './planning-team.js';
 import { currentRiskOwner } from './risk-owner-level.js';
@@ -14,7 +15,10 @@ export async function lifecycleRiskEvidence(tx: Tx, scope: Scope, basis?: Awaite
   const risks = await tx.riskItem.findMany({ where: scope, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     include: { assessments: { orderBy: [{ assessedAt: 'desc' }, { id: 'desc' }], take: 1,
       include: { clearances: true, assignments: { orderBy: [{ assignedAt: 'desc' }, { id: 'desc' }], take: 1 } } } } });
-  if (!risks.length) return { blockedRiskIds: [], clearanceIds: [], unownedRiskIds: [], routing };
+  const significant = risks.filter(r => r.significanceDecision === 'SIGNIFICANT' || r.assessments[0]?.significant);
+  const linked = significant.length ? await applicableProcedureRiskIds(tx, scope) : new Set<string>();
+  const incompleteResponseIds = significant.filter(r => !r.assertion?.trim() || !r.response?.trim() || !linked.has(r.id)).map(r => r.id);
+  if (!risks.length) return { blockedRiskIds: [], clearanceIds: [], unownedRiskIds: [], incompleteResponseIds, routing };
   const plan = basis ?? await planningBasis(tx, scope.engagementId);
   const { team } = roster ?? await planningTeam(tx, scope);
   const blockedRiskIds: string[] = [];
@@ -34,7 +38,7 @@ export async function lifecycleRiskEvidence(tx: Tx, scope: Scope, basis?: Awaite
     routing.push({ riskId: risk.id, assessmentId: assessment.id,
       ownerAssignmentId: owner?.assignment.id ?? null, clearanceId: clearance?.id ?? null });
   }
-  return { blockedRiskIds, clearanceIds, unownedRiskIds, routing };
+  return { blockedRiskIds, clearanceIds, unownedRiskIds, incompleteResponseIds, routing };
 }
 
 /** Keep materiality approval distinct from planning readiness in the engagement overview. */
@@ -42,5 +46,5 @@ export async function planningReadiness(tx: Tx, scope: Scope) {
   const plan = await planningBasis(tx, scope.engagementId);
   if (!plan.ready) return { plan, routingReady: false };
   const evidence = await lifecycleRiskEvidence(tx, scope, plan);
-  return { plan, routingReady: !evidence.blockedRiskIds.length && !evidence.unownedRiskIds.length };
+  return { plan, routingReady: !evidence.blockedRiskIds.length && !evidence.unownedRiskIds.length && !evidence.incompleteResponseIds.length };
 }

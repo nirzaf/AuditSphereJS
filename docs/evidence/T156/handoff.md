@@ -737,3 +737,7 @@ Passed `bun --bun run verify:affected` (586 tests, both builds), `bun --bun run 
 ### 2026-12-20 · M2-07 planned responses
 
 [Response read-back and risk linking](../T087/handoff.md#2026-12-20--m2-07-planned-responses) passed against the disposable period fixture in Chromium. A recorded response alone establishes neither reviewer assignment nor completeness of procedures.
+
+### 2026-12-20 · M2-07 significant risk coverage
+
+[Significant risk coverage](../T087/handoff.md#2026-12-20--m2-07-significant-risk-coverage) now rejects missing applicable retained links, including after unlinking. The database checks cover approval, renewal and submission. The Chromium journeys cover unchanged eligible plans.

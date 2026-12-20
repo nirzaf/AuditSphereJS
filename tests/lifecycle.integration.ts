@@ -203,7 +203,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         const scope = { firmId, clientId, engagementId };
         const work = new UnitOfWork(tx);
         const risk = await tx.riskItem.create({ data: { ...scope, title: 'New risk before sign-off', createdBy: reviewerId,
-          assertion: 'Existence', significanceDecision: 'NORMAL', drivers: 'New deposits', description: 'Unconfirmed cash', response: 'Confirm deposits' } });
+          assertion: 'Existence', significanceDecision: 'SIGNIFICANT', drivers: 'New deposits', description: 'Unconfirmed cash', response: 'Confirm deposits' } });
         const preview = await workflowEvidenceGate(tx, scope, approverId);
         assert.equal(preview?.command, 'START_FIELDWORK');
         assert.ok(preview?.unmet.some(message => message.includes('risk assessments')));
@@ -235,7 +235,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         ] as const) {
           await tx.roleGrant.create({ data: { ...scope, userId, capability, grantedBy: reviewerId } });
         }
-        const assessment = await assessRiskBand(reviewerId, engagementId, risk.id, { accountCode: '100', significant: false, fraudRisk: false }, work);
+        const assessment = await assessRiskBand(reviewerId, engagementId, risk.id, { accountCode: '100', significant: true, fraudRisk: false }, work);
         const clearance = await clearRiskBand(approverId, engagementId, assessment.assessmentId, { note: 'Reviewed cash exposure' }, work);
         const start = { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey };
         await assert.rejects(applyLifecycleCommand(engagementId, approverId, start, work), /RISK_OWNERS_MISSING/);
@@ -244,8 +244,17 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
           status: 'PLANNED', currentResultRevision: 0 } });
         await tx.retainedProcedureDefinition.create({ data: { procedureId, title: 'Bank deposits', effectiveTitle: 'Confirm deposits',
           effectiveWording: 'Trace bank confirmation', definitionRevision: 1, policyGeneration: 1n, applicabilityStatus: 'APPLICABLE' } });
-        await tx.procedureRiskLink.create({ data: { procedureId, riskId: risk.id, actorId: reviewerId, revision: 1n } });
         const owner = await assignRiskOwner(reviewerId, engagementId, risk.id, { ownerUserId: ownerId, ownerStaffingLevel: 'AuditManager' }, work);
+        const excluded = randomUUID();
+        await tx.retainedAuditProcedure.create({ data: { ...scope, id: excluded, procedureCode: 'BANK-72',
+          status: 'PLANNED', currentResultRevision: 0 } });
+        await tx.retainedProcedureDefinition.create({ data: { procedureId: excluded, title: 'Excluded test', effectiveTitle: 'Excluded test',
+          effectiveWording: 'Excluded test', definitionRevision: 1, policyGeneration: 1n, applicabilityStatus: 'NA_APPROVED' } });
+        await tx.procedureRiskLink.create({ data: { procedureId: excluded, riskId: risk.id, actorId: reviewerId, revision: 1n } });
+        await assert.rejects(applyLifecycleCommand(engagementId, approverId, start, work), /WORKPROGRAM_PLANNING_INCOMPLETE/);
+        assert.equal(await tx.commandReceipt.count({ where: { key: idempotencyKey } }), 0);
+        assert.equal(await tx.engagementTransition.count({ where: { engagementId } }), 0);
+        await tx.procedureRiskLink.create({ data: { procedureId, riskId: risk.id, actorId: reviewerId, revision: 1n } });
         await applyLifecycleCommand(engagementId, approverId, start, work);
         const transition = await tx.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'START_FIELDWORK' } });
         assert.deepEqual((transition.evidence as { riskRouting: unknown }).riskRouting, [
@@ -260,9 +269,19 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
           gradeAssignmentId: grades.find(g => g.userId === a.userId)!.id })));
         assert.equal(snapshot.procedurePlanDigest, await procedurePlanDigest(tx, scope));
         await tx.procedureRiskLink.create({ data: { procedureId, riskId: null, actorId: reviewerId, revision: 2n } });
+        const { lifecycleRiskEvidence } = await import('../packages/server/src/modules/governance/lifecycle-risk-evidence.js');
+        assert.deepEqual((await lifecycleRiskEvidence(tx, scope)).incompleteResponseIds, [risk.id]);
+        const { evaluateEvidence } = await import('../packages/server/src/modules/governance/lifecycle.js');
+        const current = await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } });
+        for (const command of ['REAPPROVE_PLAN', 'SUBMIT_FOR_REVIEW'] as const) {
+          const gate = await evaluateEvidence(tx, current, command, approverId);
+          assert.ok(gate.unmet.some(item => item.code === 'WORKPROGRAM_PLANNING_INCOMPLETE' && item.message.includes('significant risk')));
+          assert.equal(gate.planDigest, undefined);
+        }
         assert.notEqual(snapshot.procedurePlanDigest, await procedurePlanDigest(tx, scope));
         await tx.procedureRiskLink.create({ data: { procedureId, riskId: risk.id, actorId: reviewerId, revision: 3n } });
         const relinked = await procedurePlanDigest(tx, scope);
+        assert.deepEqual((await lifecycleRiskEvidence(tx, scope)).incompleteResponseIds, []);
         assert.notEqual(snapshot.procedurePlanDigest, relinked, 'relinking the same risk is a new decision');
         await tx.auditProcedureTailoring.create({ data: { ...scope, id: randomUUID(), procedureId, sourceType: 'RETAINED',
           commandId: randomUUID(), definitionRevision: 2, title: 'Confirm deposits', previousWording: 'Trace bank confirmation',
