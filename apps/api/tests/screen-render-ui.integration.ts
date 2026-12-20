@@ -17,7 +17,7 @@ const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules
  * is the source's own redirect (AuditSphereOps.Ui app.routes.ts). `pending` names what the fixture does not seed
  * yet: those routes are opened and reported but do not fail the test, and they stay unverified in the register.
  */
-type ScreenRoute = { path: string; as: Role; redirect?: string; pending?: string };
+type ScreenRoute = { path: string; as: Role; redirect?: string; pending?: string; url?: string };
 const routes: readonly ScreenRoute[] = [
   { path: 'app/administration', as: 'admin' },
   { path: 'app/administration/users', as: 'admin', pending: 'wider than 390 px; the component is byte-identical to the source, so this is checked as a possible source defect' },
@@ -41,6 +41,18 @@ const routes: readonly ScreenRoute[] = [
   { path: 'app/practice/leads', as: 'partner' },
 ];
 
+/** Matrix routes that open a record, filled with the fixture's own ids. */
+const recordRoutes = (ids: { clientId: string; engagementId: string }): ScreenRoute[] => [
+  ...['archive', 'pbc', 'completion', 'confirmations', 'audit-fieldwork', 'audit-plan', 'statements', 'reconciliation/new', 'specialists/new']
+    .map(tail => ({ path: `app/engagements/:id/${tail}`, url: `app/engagements/${ids.engagementId}/${tail}`, as: 'partner' as const })),
+  { path: 'app/completion/:id', url: `app/completion/${ids.engagementId}`, as: 'partner' },
+  { path: 'app/audit/plans/:id', url: `app/audit/plans/${ids.engagementId}`, as: 'partner' },
+  { path: 'app/clients/:id/engagements/new', url: `app/clients/${ids.clientId}/engagements/new`, as: 'partner' },
+  { path: 'app/clients/:id/contacts/new', url: `app/clients/${ids.clientId}/contacts/new`, as: 'partner' },
+  { path: 'app/accounting/clients/:clientId/operational-opening-balances', url: `app/accounting/clients/${ids.clientId}/operational-opening-balances`, as: 'partner' },
+  { path: 'app/accounting/clients/:clientId/native-sources/new', url: `app/accounting/clients/${ids.clientId}/native-sources/new`, as: 'partner' },
+];
+
 type Role = 'admin' | 'partner' | 'finance';
 type Sessions = Record<Role, { session: string; xsrf: string }>;
 
@@ -49,14 +61,14 @@ type Sessions = Record<Role, { session: string; xsrf: string }>;
  * page heading shows, no error state or page error appears, no UI read answers 5xx or 403, it stays on its route and
  * it fits a 390 px viewport. Screenshots at 1440 and 390 px go to dist/parity-screens.
  */
-async function renderScreens(origin: string, root: string, sessions: Sessions) {
+async function renderScreens(origin: string, root: string, sessions: Sessions, screens: readonly ScreenRoute[]) {
   const { chromium } = await import('@playwright/test');
   const out = resolve('dist/parity-screens');
   mkdirSync(out, { recursive: true });
   const browser = await chromium.launch({ headless: true, args: ['--disable-dev-shm-usage'] });
   const results: { path: string; as: Role; heading: string | null; problems: string[]; pending: string | null }[] = [];
   try {
-    for (const route of routes) {
+    for (const route of screens) {
       const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US', viewport: { width: 1440, height: 900 } });
       const { session, xsrf } = sessions[route.as];
       await context.addCookies([
@@ -81,7 +93,7 @@ async function renderScreens(origin: string, root: string, sessions: Sessions) {
       });
       let heading: string | null = null;
       try {
-        await page.goto(origin + '/ui/' + route.path, { timeout: 30_000 });
+        await page.goto(origin + '/ui/' + (route.url ?? route.path), { timeout: 30_000 });
         const h1 = page.locator('h1').first();
         await h1.waitFor({ state: 'visible', timeout: 25_000 });
         heading = (await h1.innerText()).trim();
@@ -90,7 +102,7 @@ async function renderScreens(origin: string, root: string, sessions: Sessions) {
       catch { problems.push('still loading after 15 s'); }
       for (const message of await page.locator('.state-error').allInnerTexts()) problems.push('error state: ' + message.trim().slice(0, 160));
       const at = new URL(page.url()).pathname;
-      if (at !== '/ui/' + (route.redirect ?? route.path)) problems.push('ended at ' + at);
+      if (at !== '/ui/' + (route.redirect ?? route.url ?? route.path)) problems.push('ended at ' + at);
       const name = route.path.replace(/[^a-z0-9]+/gi, '-');
       await page.screenshot({ path: resolve(out, `${name}-1440.png`), fullPage: true }).catch(() => undefined);
       await page.setViewportSize({ width: 390, height: 844 });
@@ -176,7 +188,7 @@ test('ported Angular screens render against a seeded fixture for the role that m
     }
     if (!existsSync('dist/ui/browser/index.html'))
       execFileSync(process.execPath, ['--bun', 'node_modules/@angular/cli/bin/ng.js', 'build', 'ui'], { stdio: 'inherit', timeout: 600_000 });
-    const failures = await renderScreens(origin, resolve('dist/ui/browser'), sessions);
+    const failures = await renderScreens(origin, resolve('dist/ui/browser'), sessions, [...routes, ...recordRoutes({ clientId, engagementId })]);
     assert.deepEqual(failures, [], 'Screens that did not render cleanly');
   } finally {
     await app?.close();
