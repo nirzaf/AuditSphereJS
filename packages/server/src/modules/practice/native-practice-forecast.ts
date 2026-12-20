@@ -1,10 +1,11 @@
 import { z } from 'zod';
-import type { Prisma } from '../../generated/prisma/client.js';
+import { Prisma } from '../../generated/prisma/client.js';
 import { activeGrants } from '../../platform/authorization.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
+import { ENGAGEMENT_WORK_OPEN_STATES } from '../../platform/ui-scope.js';
 import { projectPracticeEffort, type EffortRow } from './native-practice-effort.js';
 
 const query = z.strictObject({ afterEngagementId: z.string()
@@ -43,7 +44,7 @@ export async function readPracticeForecast(actor: StaffSessionActor, input: unkn
         JOIN "EngagementActivation" a ON (a."firmId",a."clientId",a."engagementId")=(e."firmId",e."clientId",e.id)
         WHERE e."firmId"=${actor.firmId}::uuid AND c.status='ACTIVE' AND e."periodEnd" IS NOT NULL
           AND e."serviceRoute"='FinancialStatementAudit'
-          AND e.state IN ('PORTAL_ACTIVE_PLANNING','FIELDWORK_EXECUTION','MANAGERIAL_REVIEW','PARTNER_APPROVAL')
+          AND e.state IN (${Prisma.join(ENGAGEMENT_WORK_OPEN_STATES)})
           AND (${after}::uuid IS NULL OR e.id>${after}::uuid)
         ORDER BY e.id LIMIT 26
       )

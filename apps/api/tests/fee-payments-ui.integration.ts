@@ -5290,6 +5290,17 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
           assert.ok(!end.limitations.includes('NO_UNAMBIGUOUS_FEE'));
           const afterPage=await ok(await fc(planAuth,'?afterEngagementId='+engagementId));
           assert.equal(afterPage.items.some((row:{engagementId:string})=>row.engagementId===engagementId),false);
+          // Use the same genuinely activated audit and current approved time to
+          // check the forecast's status boundary, without issuing or signing anything.
+          const originalStage=await db.engagement.findUniqueOrThrow({where:{id:engagementId},select:{state:true}});
+          try {
+            await db.engagement.update({where:{id:engagementId},data:{state:'DELIVERABLE_RELEASE'}});
+            assert.deepEqual(rowOf(await page()),end,'pre-issue report delivery remains in the active effort forecast');
+            await db.engagement.update({where:{id:engagementId},data:{state:'COMPLIANCE_COUNTDOWN'}});
+            assert.equal(rowOf(await page()),undefined,'completed engagements leave the active effort forecast');
+          } finally {
+            await db.engagement.update({where:{id:engagementId},data:originalStage});
+          }
           if(process.env['RUN_NATIVE_PRACTICE_FORECAST_BROWSER']==='1'){
             await new Promise<void>((done,reject)=>{
               const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{

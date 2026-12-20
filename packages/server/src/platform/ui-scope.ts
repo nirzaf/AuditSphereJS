@@ -68,7 +68,10 @@ export async function readableUiScope(actor: StaffSessionActor, capability: Capa
 }
 
 /** Lifecycle states in which professional work may proceed: after activation, before the file is closed. */
-const WORK_OPEN_STATES = new Set(['PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW', 'PARTNER_APPROVAL', 'DELIVERABLE_RELEASE']);
+export const ENGAGEMENT_WORK_OPEN_STATES = [
+  'PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW', 'PARTNER_APPROVAL', 'DELIVERABLE_RELEASE',
+] as const;
+const WORK_OPEN_STATES: ReadonlySet<string> = new Set(ENGAGEMENT_WORK_OPEN_STATES);
 
 /**
  * The source engagement status vocabulary (Draft, Active, Completed, Closed) derived from this
