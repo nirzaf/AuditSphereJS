@@ -47,11 +47,10 @@ const routes: readonly ScreenRoute[] = [
 /** Matrix routes that open a record, filled with the fixture's own ids. */
 const recordPending: Record<string, string> = {
   pbc: 'shows the source gate for a text-only request; the fixture seeds no PBC request',
-  confirmations: 'shows the source gate: the register needs a native activated financial statement audit',
   statements: 'shows the source gate: no approved mapping in a reporting context',
   accounting: 'shows the source gate: the client has no accounting profile',
 };
-type RecordIds = { clientId: string; engagementId: string; proposalId: string; prospectId: string; decisionId: string; libraryEntryId: string; agreementId: string; invoiceId: string; findingId: string; populationId: string; reconciliationId: string; periodId: string; datasetId: string };
+type RecordIds = { clientId: string; engagementId: string; proposalId: string; prospectId: string; decisionId: string; libraryEntryId: string; agreementId: string; invoiceId: string; findingId: string; populationId: string; reconciliationId: string; activatedEngagementId: string; periodId: string; datasetId: string };
 const recordRoutes = (ids: RecordIds): ScreenRoute[] => [
   // The source resolves an assessment link to its client's acceptance workspace (AssessmentRoute).
   { path: 'app/assessments/:id', url: `app/assessments/${ids.prospectId}`, redirect: `app/clients/${ids.prospectId}/assessment`, as: 'partner' },
@@ -66,7 +65,8 @@ const recordRoutes = (ids: RecordIds): ScreenRoute[] => [
   { path: 'app/accounting/clients/:clientId/native-sources/:datasetId', url: `app/accounting/clients/${ids.clientId}/native-sources/${ids.datasetId}`, as: 'partner',
     pending: 'the fixture dataset is an external trial balance, not a native source' },
   ...['archive', 'pbc', 'completion', 'confirmations', 'audit-fieldwork', 'audit-plan', 'statements', 'reconciliation/new', 'specialists/new']
-    .map(tail => ({ path: `app/engagements/:id/${tail}`, url: `app/engagements/${ids.engagementId}/${tail}`, as: 'partner' as const,
+    // The confirmation register and PBC requests open on the activated native audit; the other tails on the planning engagement.
+    .map(tail => ({ path: `app/engagements/:id/${tail}`, url: `app/engagements/${['pbc', 'confirmations'].includes(tail) ? ids.activatedEngagementId : ids.engagementId}/${tail}`, as: 'partner' as const,
       ...(recordPending[tail] ? { pending: recordPending[tail] } : {}) })),
   { path: 'app/practice/proposals/:id', url: `app/practice/proposals/${ids.proposalId}`, as: 'partner' },
   { path: 'app/practice/proposals/:id/client-conversion', url: `app/practice/proposals/${ids.proposalId}/client-conversion`, as: 'partner' },
@@ -420,7 +420,7 @@ test('ported Angular screens render against a seeded fixture for the role that m
     }
     if (!existsSync('dist/ui/browser/index.html'))
       execFileSync(process.execPath, ['--bun', 'node_modules/@angular/cli/bin/ng.js', 'build', 'ui'], { stdio: 'inherit', timeout: 600_000 });
-    const failures = await renderScreens(origin, resolve('dist/ui/browser'), sessions, [...routes, ...recordRoutes({ clientId, engagementId, proposalId, prospectId, decisionId, libraryEntryId: String(libraryEntryId), agreementId, invoiceId, findingId, populationId, reconciliationId, periodId: String(basis.period), datasetId: String(basis.dataset) })]);
+    const failures = await renderScreens(origin, resolve('dist/ui/browser'), sessions, [...routes, ...recordRoutes({ clientId, engagementId, proposalId, prospectId, decisionId, libraryEntryId: String(libraryEntryId), agreementId, invoiceId, findingId, populationId, reconciliationId, activatedEngagementId: prospectEngagement, periodId: String(basis.period), datasetId: String(basis.dataset) })]);
     assert.deepEqual(failures, [], 'Screens that did not render cleanly');
   } finally {
     await app?.close();
