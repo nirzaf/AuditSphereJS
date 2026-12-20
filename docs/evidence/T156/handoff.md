@@ -651,3 +651,9 @@ With the patch on `5c661dd0`, the ordinary signed-in Fastify suites against fres
 [Reviewer evidence and reproduction commands](../UI/archive-copy-2026-12-20.md) cover manifest and target matching, the historical plan, phone-width rendering and two local PostgreSQL integrations on 93d3c8af plus this change. The generated matrix now identifies the tested archive screen and 11 HTTP operations. No migration or contract change.
 
 Passed `bun --bun run verify:affected` (both Angular builds, 586 Bun tests), `bun --bun run test:ui` (2,584 tests in 259 files, two scrollTo environment warnings), `bun --bun run lint`, `bun --bun run contracts:check`, `bun scripts/verify-ci-workflow.ts`, `bun test tests/parity-matrix.test.ts` (8) and `bun scripts/parity/traceability.ts --check`. Live SharePoint and Purview acceptance remain open.
+
+### 2026-12-20 · J / AC-31 release candidate review
+
+[Release checkpoint verification](../UI/release-checkpoint-2026-12-20.md) documents the four reproduced failures, UI changes and both browser-enabled PostgreSQL runs on a4856d53 plus this patch. The generated matrix links five HTTP operations and the release route. No migration, contract, authorization or audit changes.
+
+Passed `bun --bun run verify:affected` (both Angular builds and 586 tests), `bun --bun run test:ui` (2,586 tests across 259 files with two scrollTo environment warnings), `bun --bun run lint`, `bun --bun run contracts:check`, `bun scripts/verify-ci-workflow.ts` and `bun scripts/parity/traceability.ts --check`. Live D06 signing and external delivery remain open.

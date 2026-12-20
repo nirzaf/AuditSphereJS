@@ -521,8 +521,44 @@ describe('Release checkpoint UI handoff', () => {
     }, 'POST');
     expect(component.checkpointKey).toBe('');
     expect(component.checkpointBytes()).toBeNull();
-    expect(component.cmd.message()).toContain('queued');
+    expect(component.cmd.message()).toContain('Checkpoint ' + id2 + ' recorded');
     expect(component.cmd.message()).not.toContain('verified checkpoint');
+    fixture.destroy();
+  });
+
+  it('discards a slow valid file after a newer selection fails validation', async () => {
+    const { fixture, component, data } = openRelease();
+    const { file, digest } = await manifestFile();
+    data.set({ ...data()!, manifestDigest: digest });
+    const bytes = await file.arrayBuffer();
+    let finish!: (bytes: ArrayBuffer) => void;
+    const delayed = new Promise<ArrayBuffer>(resolve => { finish = resolve; });
+    vi.spyOn(file, 'arrayBuffer').mockReturnValue(delayed);
+    const select = (input: File) => component.selectCheckpointManifest({ target: { files: { item: () => input } } } as unknown as Event);
+    const first = select(file);
+    await select(new File(['wrong'], 'second.json'));
+    finish(bytes);
+    await first;
+    expect(component.checkpointManifestMessage()).toContain('does not match');
+    expect(component.checkpointBytes()).toBeNull();
+    expect(component.checkpointManifestReady()).toBe(false);
+    fixture.destroy();
+  });
+
+  it('requires a verified checkpoint and a known command outcome before issuing', () => {
+    const { component, fixture, data } = openRelease();
+    const button = () => Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'))
+      .find(b => b.textContent.trim() === 'Issue release')!;
+    component.key = 'synthetic';
+    data.set({ ...data()!, preflightReady: true });
+    fixture.detectChanges();
+    expect(button().disabled).toBe(true);
+    data.set({ ...data()!, checkpoint: { state: 'VERIFIED', detail: 'Stored' } });
+    fixture.detectChanges();
+    expect(button().disabled).toBe(false);
+    component.cmd.uncertain.set(true);
+    fixture.detectChanges();
+    expect(button().disabled).toBe(true);
     fixture.destroy();
   });
 
@@ -533,12 +569,14 @@ describe('Release checkpoint UI handoff', () => {
     await component.selectCheckpointManifest({ target: { files: { item: () => file } } } as unknown as Event);
     component.checkpointKey = 'synthetic-authorized-key';
     component.checkpointReviewed.set(true);
+    component.key = 'synthetic';
     expect(component.checkpointBytes()).not.toBeNull();
 
     params.next(convertToParamMap({ id: id2 }));
     TestBed.tick(); fixture.detectChanges();
     expect(component.checkpointBytes()).toBeNull();
     expect(component.checkpointKey).toBe('');
+    expect(component.key).toBe('');
     expect(component.checkpointReviewed()).toBe(false);
 
     const { file: nextFile } = await manifestFile();
@@ -548,9 +586,11 @@ describe('Release checkpoint UI handoff', () => {
     await component.selectCheckpointManifest({ target: { files: { item: () => nextFile } } } as unknown as Event);
     component.checkpointKey = 'second-synthetic-key';
     component.checkpointReviewed.set(true);
+    component.key = 'synthetic';
     session.invalidation.set(1); fixture.detectChanges();
     expect(component.checkpointBytes()).toBeNull();
     expect(component.checkpointKey).toBe('');
+    expect(component.key).toBe('');
     expect(component.checkpointReviewed()).toBe(false);
     fixture.destroy();
   });

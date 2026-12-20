@@ -1,3 +1,4 @@
+import { withReadOnlyUi } from './read-only-ui.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -90,6 +91,7 @@ test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, hold
       StaffSessionController,
       StaffSignInController,
       StaffSessionGuard,
+      PortfolioUiController,
       WorkspaceUiController,
       FieldworkProgramUiController,
       AuditCompletionUiController,
@@ -662,6 +664,7 @@ test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, hold
         controllers: [
           StaffSessionController,
           StaffSignInController,
+          PortfolioUiController,
           WorkspaceUiController,
           FieldworkProgramUiController,
           AuditCompletionUiController,
@@ -842,13 +845,53 @@ test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, hold
     }), 'utf8');
     assert.equal(sha256(manifestBytes), rcDetail.manifestDigest);
 
-    const goodCkpt = await req(`/api/ui/releases/${candidateId}/checkpoint`, partnerHeaders, {
-      expectedCandidateRevision: rcDetail.revision,
-      authorizedReleaseKey: 'REL-2026',
-      manifestDigest: rcDetail.manifestDigest,
-      manifestBytesBase64: manifestBytes.toString('base64'),
-    });
-    assert.equal(goodCkpt.status, 200, await goodCkpt.clone().text());
+    const recordCheckpoint = async () => {
+      const goodCkpt = await req(`/api/ui/releases/${candidateId}/checkpoint`, partnerHeaders, {
+        expectedCandidateRevision: rcDetail.revision,
+        authorizedReleaseKey: 'REL-2026',
+        manifestDigest: rcDetail.manifestDigest,
+        manifestBytesBase64: manifestBytes.toString('base64'),
+      });
+      assert.equal(goodCkpt.status, 200, await goodCkpt.clone().text());
+    };
+    if (process.env.RUN_RELEASE_BROWSER === '1') {
+      const { sessionToken } = await createStaffSession(partnerId);
+      await withReadOnlyUi(origin, [
+        { name: STAFF_SESSION_COOKIE, value: sessionToken, url: origin, httpOnly: true },
+        { name: STAFF_XSRF_COOKIE, value: staffXsrfToken(sessionToken), url: origin },
+      ], async (page, expect) => {
+        await page.goto(origin + '/ui/app/releases/' + candidateId);
+        const checkpoint = page.getByRole('region', { name: 'Record manifest checkpoint' });
+        const issue = page.getByRole('region', { name: 'Issue exact package' });
+        const issueButton = issue.getByRole('button', { name: 'Issue release' });
+        const file = checkpoint.getByLabel('Exact candidate manifest file');
+        const select = (buffer: Buffer) => file.setInputFiles({ name: 'manifest.json', mimeType: 'application/json', buffer });
+        await issue.getByLabel('Authorized release key').fill('synthetic-reference');
+        await expect(issueButton).toBeDisabled();
+        await select(Buffer.from('different'));
+        await expect(checkpoint.getByRole('alert')).toContainText('does not match');
+        await select(manifestBytes);
+        await expect(checkpoint.getByRole('status')).toContainText('verified locally');
+        await expect(checkpoint).toContainText(rcDetail.manifestDigest);
+        await checkpoint.getByLabel('Authorized release key').fill('synthetic-reference');
+        const record = checkpoint.getByRole('button', { name: 'Record checkpoint' });
+        await expect(record).toBeDisabled();
+        await checkpoint.getByRole('checkbox').check();
+        await expect(record).toBeEnabled();
+        await page.setViewportSize({ width: 390, height: 844 });
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'release page overflows');
+        await recordCheckpoint();
+        await page.getByRole('button', { name: 'Refresh candidate' }).click();
+        await expect(page.getByText(/verified — Checkpoint verified/)).toBeVisible();
+        await expect(record).toBeDisabled();
+        await expect(checkpoint.getByRole('checkbox')).not.toBeChecked();
+        await expect(checkpoint.getByLabel('Authorized release key')).toHaveValue('');
+        await expect(issue.getByLabel('Authorized release key')).toHaveValue('');
+        await expect(issueButton).toBeDisabled();
+        await issue.getByLabel('Authorized release key').fill('synthetic-reference');
+        await expect(issueButton).toBeEnabled();
+      });
+    } else await recordCheckpoint();
 
     const rcVerified = await (await req(`/api/ui/releases/${candidateId}`, reviewerHeaders)).json() as { revision: number; checkpoint: { state: string } };
     assert.equal(rcVerified.checkpoint.state, 'VERIFIED');

@@ -68,7 +68,7 @@ The PostgreSQL 18.6 client archive integration suite covers cross-client exclusi
 - [ ] **A · Firm and access** Live Microsoft Entra ID / Graph directory & managed-group provider acceptance
 - [ ] **F · Activation and portal** Live Microsoft 365 SharePoint workspace creation and external SMTP delivery
 - [ ] **H · Fieldwork** Live SharePoint provider-backed PBC uploads
-- [ ] **J · Sign and release** Live PAdES/HSM legal signing (D06) and live external SMTP/client delivery
+- [ ] **J · Sign and release** [Local manifest review and checkpoint readback](../evidence/UI/release-checkpoint-2026-12-20.md). Live PAdES/HSM legal signing (D06) and live external SMTP/client delivery
 - [ ] **K · Freeze and archive** Live Purview retention labels and live SharePoint secondary archive upload/read-back
 - [x] **T · Consolidate and eliminate** [Translated execution and independent review](../evidence/C15/handoff.md) reconcile the approved snapshots, exceptions and group-only adjustments under D10. M3-08 tracks additional methods.
 - [ ] **U · Group approval and delivery** Verify live external delivery under the adopted D10 boundary.

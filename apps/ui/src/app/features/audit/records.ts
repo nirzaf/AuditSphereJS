@@ -314,7 +314,7 @@ export class ReviewPointRecord {
   template: `
     <nav aria-label="Breadcrumb"><a routerLink="/app">Portfolio</a> / <span>Release candidate</span></nav>
     <audit-page-header title="Release candidate" eyebrow="Release control" description="Exact package release gates and the guarded issue command." />
-    <button matButton="outlined" type="button" (click)="rec.reload()" [disabled]="cmd.busy()">Refresh candidate</button>
+    <button matButton="outlined" type="button" (click)="refreshCandidate()" [disabled]="cmd.busy()">Refresh candidate</button>
     <audit-state [loading]="rec.loading()" [error]="rec.error()" label="release candidate" />
     @if (rec.data(); as c) {
       <p class="actions" aria-label="Release candidate status"><audit-status [value]="c.status" /></p>
@@ -327,24 +327,24 @@ export class ReviewPointRecord {
         @if (!c.preflightReady) { <p role="status">Required preflight evidence is incomplete. The issue action stays unavailable until the configured checks pass; the server rechecks every gate at issuance.</p> }
         <section class="panel" aria-labelledby="gates-heading"><h2 id="gates-heading">Release evidence gates (§24.4, §25.7)</h2>
           <p>Every gate requires stored, read-back evidence. Caller assertions are not accepted.</p>
-          <dl class="facts"><dt>External checkpoint</dt><dd [class.error-text]="c.checkpoint.state !== 'VERIFIED'">{{ c.checkpoint.state.toLowerCase() }} — {{ c.checkpoint.detail }}</dd>
+          <dl class="facts"><dt>Manifest checkpoint</dt><dd [class.error-text]="c.checkpoint.state !== 'VERIFIED'">{{ c.checkpoint.state.toLowerCase() }} — {{ c.checkpoint.detail }}</dd>
             <dt>Protection attestation</dt><dd [class.error-text]="c.attestation.state !== 'VERIFIED' && c.attestation.state !== 'ABSENT'">{{ c.attestation.state.toLowerCase() }} — {{ c.attestation.detail }}</dd>
             <dt>Signature lineage</dt><dd [class.error-text]="c.lineage.state !== 'VERIFIED' && c.lineage.state !== 'ABSENT'">{{ c.lineage.state.toLowerCase() }} — {{ c.lineage.detail }}</dd></dl>
           <p><small>No external records-provider acceptance is claimed by this workbench.</small></p></section>
-        <section class="panel" aria-labelledby="checkpoint-heading"><h2 id="checkpoint-heading">Request exact external checkpoint</h2>
-          <p>This queues the existing durable checkpoint operation. The worker performs the provider action and records readback; queuing does not mean the checkpoint succeeded.</p>
+        <section class="panel" aria-labelledby="checkpoint-heading"><h2 id="checkpoint-heading">Record manifest checkpoint</h2>
+          <p>The server checks the manifest bytes and records your authorization. This step does not contact an external provider.</p>
           <label>Exact candidate manifest file<input type="file" accept="application/json,.json" (change)="selectCheckpointManifest($event)" [disabled]="cmd.busy() || cmd.uncertain()" /></label>
           @if (checkpointManifestMessage()) { <p [attr.role]="checkpointManifestReady() ? 'status' : 'alert'">{{ checkpointManifestMessage() }}</p> }
           @if (checkpointManifestDigest()) { <p>Selected file SHA-256 <code>{{ checkpointManifestDigest() }}</code> · candidate <code>{{ c.manifestDigest }}</code></p> }
           <label>Authorized release key <input type="password" name="checkpointKey" [(ngModel)]="checkpointKey" maxlength="200" autocomplete="off" required (ngModelChange)="checkpointReviewed.set(false)" /></label>
           <label><input type="checkbox" [ngModel]="checkpointReviewed()" (ngModelChange)="checkpointReviewed.set($event)" name="checkpointReviewed" /> I reviewed this exact candidate digest and authorize the checkpoint request.</label>
-          <button matButton="outlined" type="button" (click)="requestCheckpoint(c)" [disabled]="!canRequestCheckpoint(c) || cmd.busy() || cmd.uncertain()">{{ cmd.busy() ? 'Queueing checkpoint…' : 'Queue checkpoint request' }}</button>
-          <p><small>The key is held only in this page's memory and sent to the existing authenticated endpoint. An unknown outcome locks another request; refresh the candidate and reconcile the persisted gate.</small></p>
+          <button matButton="outlined" type="button" (click)="requestCheckpoint(c)" [disabled]="!canRequestCheckpoint(c) || cmd.busy() || cmd.uncertain()">{{ cmd.busy() ? 'Recording checkpoint…' : 'Record checkpoint' }}</button>
+          <p><small>The audit event records the authorized release key. Use the approved release reference. Never enter a password or private signing key.</small></p>
         </section>
         <section class="panel" aria-labelledby="issue-heading"><h2 id="issue-heading">Issue exact package</h2>
-          <p>This command rechecks current scope, approval applicability, revisions, generations, holds, manifest and recovery mode. It does not sign files or call a provider.</p>
+          <p>The server rechecks authorization, approvals and the manifest before issuing. The audit event records the release key. Use the approved reference and never enter a password or private signing key.</p>
           <label>Authorized release key <input type="password" name="releaseKey" [(ngModel)]="key" maxlength="200" autocomplete="off" required /></label>
-          <button matButton="filled" (click)="issue(c.id, c.revision, c.manifestDigest)" [disabled]="cmd.busy() || !c.preflightReady || !key.trim()">{{ cmd.busy() ? 'Issuing…' : 'Issue release' }}</button>
+          <button matButton="filled" (click)="issue(c)" [disabled]="!canIssue(c)">{{ cmd.busy() ? 'Issuing…' : 'Issue release' }}</button>
         </section>
       }
     }
@@ -382,8 +382,15 @@ export class ReleaseCandidate {
     const scope = `${this.id() ?? ''}:${this.session.invalidation()}`;
     if (scope === this.checkpointScope) return;
     this.checkpointScope = scope;
+    this.key = '';
     this.clearCheckpointInput();
   });
+
+  refreshCandidate(): void {
+    this.key = '';
+    this.clearCheckpointInput();
+    this.rec.reload();
+  }
 
   private clearCheckpointInput(): void {
     this.checkpointOwner = null;
@@ -396,7 +403,7 @@ export class ReleaseCandidate {
   }
 
   private checkpointOwnerIsCurrent(owner: { id: string; epoch: number } | null): owner is { id: string; epoch: number } {
-    return !!owner && owner.id === this.id() && owner.epoch === this.session.invalidation();
+    return !!owner && owner === this.checkpointOwner && owner.id === this.id() && owner.epoch === this.session.invalidation();
   }
 
   async selectCheckpointManifest(event: Event): Promise<void> {
@@ -408,6 +415,7 @@ export class ReleaseCandidate {
       this.checkpointManifestMessage.set('The manifest file is empty or exceeds the supported 7 MB bound.'); return;
     }
     if (!owner) { this.checkpointManifestMessage.set('Load the exact release candidate before selecting its manifest.'); return; }
+    this.checkpointOwner = owner;
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const digest = hexDigest(await crypto.subtle.digest('SHA-256', bytes));
@@ -416,7 +424,6 @@ export class ReleaseCandidate {
       if (bytes.length !== file.size || !candidate || candidate.id !== owner.id || digest !== candidate.manifestDigest.toLowerCase()) {
         this.checkpointManifestMessage.set('The selected file does not match the currently displayed candidate digest. No request was sent.'); return;
       }
-      this.checkpointOwner = owner;
       this.checkpointBytes.set(bytes); this.checkpointManifestDigest.set(digest); this.checkpointManifestReady.set(true);
       this.checkpointManifestMessage.set(`Exact manifest verified locally (${bytes.length} bytes). Review the key and request explicitly.`);
     } catch {
@@ -436,10 +443,10 @@ export class ReleaseCandidate {
     this.checkpointKey = '';
     await this.cmd.run<unknown>(`/api/ui/releases/${id}/checkpoint`, {
       expectedCandidateRevision: revision, authorizedReleaseKey: key, manifestDigest: digest, manifestBytesBase64: base64Bytes(bytes),
-    }, 'Checkpoint operation queued. Refresh to review worker readback; this is not a verified checkpoint.', value => {
+    }, 'Refreshing checkpoint status.', value => {
       if (!this.checkpointOwnerIsCurrent(owner)) return;
-      try { this.cmd.message.set(`Checkpoint operation ${decode(guid, value)} queued. Refresh to review worker readback.`); }
-      catch { this.cmd.uncertain.set(true); this.cmd.failed.set(true); this.cmd.message.set('The queue response could not be verified. Refresh persisted candidate state before reconciliation.'); }
+      try { this.cmd.message.set(`Checkpoint ${decode(guid, value)} recorded. Review the refreshed manifest checkpoint before issuing.`); }
+      catch { this.cmd.uncertain.set(true); this.cmd.failed.set(true); this.cmd.message.set('The checkpoint response could not be verified. Refresh persisted candidate state before reconciliation.'); }
     });
     if (!this.checkpointOwnerIsCurrent(owner)) {
       this.cmd.message.set('');
@@ -448,14 +455,20 @@ export class ReleaseCandidate {
     }
     this.checkpointReviewed.set(false);
     if (!this.cmd.uncertain() && !this.cmd.failed()) {
-      this.checkpointBytes.set(null); this.checkpointManifestDigest.set(''); this.checkpointManifestReady.set(false);
-      this.checkpointManifestMessage.set(''); this.rec.reload();
+      this.refreshCandidate();
     }
   }
-  issue(id: string, revision: number, digest: string): void {
+  canIssue(candidate: ReturnType<typeof decodeRelease>): boolean {
+    return candidate === this.rec.data() && candidate.id === this.id() && candidate.status === 'READY' &&
+      candidate.preflightReady && candidate.checkpoint.state === 'VERIFIED' && !!this.key.trim() &&
+      !this.cmd.busy() && !this.cmd.uncertain();
+  }
+  issue(candidate: ReturnType<typeof decodeRelease>): void {
+    if (!this.canIssue(candidate)) return;
+    const { id, revision, manifestDigest: digest } = candidate;
     const key = this.key; this.key = '';
     void this.cmd.run<string>(`/api/ui/releases/${id}/issue`, { expectedRevision: revision, manifestDigest: digest, releaseKey: key }, '',
-      (eventId) => this.cmd.message.set(`Release event: ${eventId}`)).finally(() => this.rec.reload());
+      (eventId) => this.cmd.message.set(`Release event: ${eventId}`)).finally(() => this.refreshCandidate());
   }
 }
 

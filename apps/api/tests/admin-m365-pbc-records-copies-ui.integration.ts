@@ -1,8 +1,9 @@
+import { withReadOnlyUi } from './read-only-ui.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { resolve, sep } from 'node:path';
+import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -972,32 +973,10 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     assert.equal(archiveDetail.json.secondarySharePointCopy?.state, 'BLOCKED_EXTERNAL');
 
     if (process.env.RUN_ARCHIVE_COPY_BROWSER === '1') {
-      const { chromium, expect } = await import('@playwright/test');
-      const browser = await chromium.launch({ headless: true });
-      try {
-        const root = resolve('dist/ui/browser');
-        const context = await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block' });
-        await context.addCookies([
-          { name: STAFF_SESSION_COOKIE, value: revSession.sessionToken, url: origin, httpOnly: true },
-          { name: STAFF_XSRF_COOKIE, value: staffXsrfToken(revSession.sessionToken), url: origin },
-        ]);
-        const page = await context.newPage();
-        const failures: string[] = [];
-        page.on('pageerror', () => failures.push('page error'));
-        page.on('response', response => {
-          const path = new URL(response.url()).pathname;
-          if (path.startsWith('/api/') && !response.ok()) failures.push(path + ' ' + response.status());
-        });
-        await context.route('**/*', route => {
-          const request = route.request(), url = new URL(request.url());
-          if (url.origin !== origin || request.method() !== 'GET') {
-            failures.push('unexpected external or non-read request');
-            return route.abort();
-          }
-          if (!url.pathname.startsWith('/ui/')) return route.continue();
-          const file = resolve(root, request.isNavigationRequest() ? 'index.html' : url.pathname.slice(4));
-          return file.startsWith(root + sep) ? route.fulfill({ path: file }) : route.abort();
-        });
+      await withReadOnlyUi(origin, [
+        { name: STAFF_SESSION_COOKIE, value: revSession.sessionToken, url: origin, httpOnly: true },
+        { name: STAFF_XSRF_COOKIE, value: staffXsrfToken(revSession.sessionToken), url: origin },
+      ], async (page, expect) => {
         await page.goto(origin + '/ui/app/records/archives/' + archiveId);
         const region = (name: string) => page.getByRole('region', { name, exact: true });
         await expect(region('Archive manifest')).toContainText(latestDigest);
@@ -1022,8 +1001,7 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
           .filter(el => (el.getBoundingClientRect().right > innerWidth + 1 || el.scrollWidth > el.clientWidth + 1) && !el.closest('.table-scroll'))
           .map(el => [el.tagName, el.className, el.parentElement?.getAttribute('aria-label'), el.clientWidth, el.scrollWidth].join(' ')));
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true, overflow.join(', '));
-        assert.deepEqual(failures, []);
-      } finally { await browser.close(); }
+      });
     }
 
     const original = await db.recordsArchiveCopyOperation.findUniqueOrThrow({ where: { id: copyOpId } });
