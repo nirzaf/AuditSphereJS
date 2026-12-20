@@ -2367,15 +2367,24 @@ test('Review a selected internal package and enforce independent component appro
       const report = process.env['INTERNAL_REPORT'];
       if (report) {
         const table = page.getByRole('table', { name: 'Authoritative consolidated report' });
+        const archived = page.getByRole('row').filter({ hasText: 'ARCHIVED' });
+        await expect(archived).toHaveCount(1);
+        const link = archived.getByRole('link', { name: 'Download exact artifact' });
         if (report === 'current') {
+          await expect(link).toBeVisible();
+          const response = await context.request.get(new URL((await link.getAttribute('href'))!, origin).href);
+          expect(response.status()).toBe(200);
+          expect((await response.json()).components[0].sourceType).toBe('INTERNAL_PACKAGE');
           await expect(table.getByRole('row').filter({ hasText: 'CASH' })).toContainText('140.00');
           await expect(table.getByRole('row').filter({ hasText: 'SALES' })).toContainText('-40.00');
-          await expect(page.getByText('Internal package delivery requires retained group archive evidence.')).toBeVisible();
+          await expect(page.getByRole('button', { name: 'Build group deliverable' })).toBeEnabled();
         } else {
+          await expect(archived).toContainText('Current access to every internal package');
+          await expect(link).toHaveCount(0);
           await expect(page.getByText(/Report evidence is stale/)).toBeVisible();
           await expect(table).toHaveCount(0);
+          await expect(page.getByRole('button', { name: 'Build group deliverable' })).toHaveCount(0);
         }
-        await expect(page.getByRole('button', { name: 'Build group deliverable' })).toHaveCount(0);
         continue;
       }
       const row = page.locator('#components tbody tr');

@@ -290,7 +290,7 @@ describe('Consolidation Scope Workspace Contracts', () => {
   });
 
   it('keeps a reviewed internal report visible while retained delivery is unavailable', () => {
-    const deliverableBlocker = 'Internal package delivery requires retained group archive evidence.';
+    const deliverableBlocker = 'Current access to every internal package is required for group delivery.';
     const { fixture, component } = open(workspacePayload({ deliverableBlocker, latestReport: { scopeVersionId: id1, runId: id3,
       runHash: hash64, state: 'CURRENT_APPROVED', approvedAt: '2026-10-01T12:00:00Z', lines: [] } }));
     expect(fixture.nativeElement.textContent).toContain(deliverableBlocker);
@@ -913,6 +913,11 @@ describe('Consolidation Scope Workspace Contracts', () => {
     fixture.detectChanges();
     expect(page.querySelector(`a[href="${scopeUrl}/deliverables/${id3}/download"]`)).not.toBeNull();
     expect(page.querySelector(`a[href="${scopeUrl}/deliverables/${id2}/download"]`)).toBeNull();
+    const deliverableBlocker = 'Current access to every internal package is required for group delivery.';
+    workspaceData.set({ ...workspaceData()!, deliverableBlocker });
+    fixture.detectChanges();
+    expect(page.textContent).toContain(deliverableBlocker);
+    expect(page.querySelector(`a[href="${scopeUrl}/deliverables/${id3}/download"]`)).toBeNull();
   });
 
   it('opens external pack history only for the active scope and clears it on a route change', () => {

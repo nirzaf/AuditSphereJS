@@ -525,3 +525,37 @@ Default PostgreSQL integration passed again in 84.73 seconds with the
 final SQL and isolated group listener. Synced to `c45c431d` before
 publication. The combined build, 584 unit tests, lint, contracts, CI
 workflow and traceability checks passed.
+
+### 2026-12-20 · M3-08 domestic internal delivery
+
+Synced through `df45878a`. The existing retained group artifact now includes
+the exact internal calculation hash, approved partner decision, sealed
+composition id and manifest digest. Amounts use the existing six-place
+decimal encoding. Build and issue replay the current approved report.
+Historical payload access rechecks the actor's group authority, engagement
+read and adjustment management grants on every pinned internal source.
+The history list contains metadata only. No migration or route change.
+
+The synthetic 2029 period fixture built and replayed a retained artifact,
+denied a manager without source permission, rejected a stale digest,
+issued independently, archived and downloaded the exact bytes. Revocation
+denied archive replay and direct and issued downloads. An authorized
+reader retained access. Isolated restore rejected changed partner evidence,
+source relabelling and a duplicate component even with a recomputed outer
+hash, leaving the target empty. The original package was unchanged.
+
+- `bun --bun run verify:affected` passed boundaries, production builds,
+  type checks and 584 tests. `bun --bun run lint`, `bun --bun run contracts:check`,
+  `bun scripts/verify-ci-workflow.ts` and `bun scripts/parity/traceability.ts --check` passed.
+- `bun --bun run ng test ui --watch=false --include='**/consolidation/*.spec.ts'`
+  passed 95 tests including historical link visibility.
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/{intercompany,consolidation,consolidation-period-alignment,advanced-consolidation}-ui.integration.ts`
+  passed all four suites including external retention restore.
+- `RUN_INTERNAL_REVIEW_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts`
+  passed in 98.62 seconds with pinned Node for Playwright. All five automated
+  Chromium journeys passed at 1440 and 390 px, including retrieval through
+  the archived link before revocation and withheld download after revocation.
+
+Local synthetic evidence only. No live release, backup or custody operation.
+M3-08 remains partial for mixed sources, internal matching, foreign openings
+and combined foreign partial ownership.

@@ -1,3 +1,6 @@
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { spawn } from 'node:child_process';
 import { exerciseSyntheticRecovery } from './synthetic-statement-recovery.js';
@@ -8,7 +11,7 @@ import type { db as database } from '@auditsphere/server';
 
 type Headers = { cookie: string; 'x-xsrf-token': string };
 type Fixture = {
-  db: typeof database; firmId: string; clientId: string; engagementId: string; fixtureUser: string; reviewerId: string; secondReviewer: string;
+  db: typeof database; firmId: string; clientId: string; engagementId: string; fixtureUser: string; reviewerId: string; secondReviewer: string; partnerId: string;
   preparationOrigin: string; base: string; maintenanceBase: string; exportBase: string; comparisonBase: string; siblingBase: string; groupReviewBase: string; xsrf: Headers; reviewer: Headers; partner: Headers; validatePendingPeriods: () => Promise<number>;
   processPackages: (count: number) => void; render: () => void;
 };
@@ -516,6 +519,8 @@ export async function exerciseStatementCandidate(f: Fixture) {
   const selection = workspace + '?selectedComponentId=' + componentId;
   assert.equal((await get(selection)).resolvedComponent.currentnessState, 'UNAVAILABLE');
   assert.equal((await get(selection, reviewer)).resolvedComponent.currentnessState, 'UNAVAILABLE');
+  const deliveries = workspace + '/deliverables';
+  let artifactPath = '';
   const sourceAccess = await db.roleGrant.create({ data: { firmId, clientId, engagementId, userId: reviewerId,
     capability: 'ADJUSTMENT_MANAGE', grantedBy: fixtureUser, reason: 'Review the current source package' } });
   const assertReviewedExport = async (eligible: boolean) => {
@@ -709,10 +714,62 @@ export async function exerciseStatementCandidate(f: Fixture) {
     const currentReport = (await get(workspace)).latestReport.value;
     assert.equal(currentReport.state, 'CURRENT_APPROVED');
     assert.equal(currentReport.runHash, run.runHash);
-    await componentBrowser(false, false, 'current');
     assert.deepEqual(Object.fromEntries(currentReport.lines.map((line: { taxonomyCode: string; consolidatedAmount: string }) =>
       [line.taxonomyCode, line.consolidatedAmount])), { CASH: '140.000000', CAP: '-100.000000', SALES: '-40.000000',
       RESERVE: '-10.000000', INVESTMENT: '10.000000', ...Object.fromEntries(positions.map(([, code,, amount]) => [code, amount + '.000000'])) });
+    const build = { runId, expectedRunHash: run.runHash, expectedGroupRevision: 2, requestKey: randomUUID() };
+    const built = (await post(deliveries + '/build', build).then(ok)).value;
+    assert.deepEqual((await post(deliveries + '/build', build).then(ok)).value, built);
+    artifactPath = deliveries + '/' + built.deliverableId;
+    const payload = JSON.parse(built.deliverableJson);
+    assert.equal(payload.components.length, 1);
+    const [source] = payload.components;
+    assert.deepEqual([source.sourceType, source.componentId, source.packageId, source.partnerDecisionId,
+      source.compositionId, source.compositionManifestDigest], ['INTERNAL_PACKAGE', componentId, result.packageId,
+      last.value, sealed.value.id, expected]);
+    assert.ok(built.deliverableJson.includes('"consolidatedAmount":-40.000000,'));
+    const issue = { expectedDeliverableRevision: 1, expectedGroupRevision: 2, expectedDeliverableSha256: built.deliverableSha256,
+      authorizedReleaseKey: 'Fixture review', requestKey: randomUUID() };
+    const archive = { expectedDeliverableRevision: 2, expectedDeliverableSha256: built.deliverableSha256,
+      reason: 'Synthetic close', requestKey: randomUUID() };
+    await db.consolidationGrant.create({ data: { groupId: group.id, firmId, userId: f.partnerId, role: 'MANAGE', grantedByUserId: reviewerId } });
+    assert.equal((await fetch(artifactPath, { headers: f.partner })).status, 403);
+    assert.equal((await post(artifactPath + '/issue', issue, f.partner)).status, 403);
+    const releaseAccess = await db.roleGrant.create({ data: { firmId, clientId, engagementId, userId: f.partnerId,
+      capability: 'ADJUSTMENT_MANAGE', grantedBy: fixtureUser, reason: 'Synthetic internal delivery review' } });
+    try {
+      assert.equal((await post(artifactPath + '/issue', { ...issue, expectedDeliverableSha256: '0'.repeat(64) }, f.partner)).status, 409);
+      const issued = await post(artifactPath + '/issue', issue, f.partner).then(ok);
+      assert.equal(issued.value.status, 'ISSUED');
+      assert.deepEqual(await post(artifactPath + '/issue', issue, f.partner).then(ok), issued);
+      assert.equal((await post(artifactPath + '/archive', archive, f.partner).then(ok)).value.status, 'ARCHIVED');
+    } finally {
+      await db.roleGrant.update({ where: { id: releaseAccess.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+    }
+    assert.equal((await post(artifactPath + '/archive', archive, f.partner)).status, 403);
+    await componentBrowser(false, false, 'current');
+    const download = await fetch(deliveries + '/issued/download', { headers: reviewer });
+    assert.equal(download.status, 200);
+    assert.equal(download.headers.get('etag'), '"' + built.deliverableSha256 + '"');
+    const bytes = Buffer.from(await download.arrayBuffer());
+    assert.equal(bytes.toString(), built.deliverableJson);
+    const { verifyAndRestoreGroupDeliverable } = await import('@auditsphere/server');
+    const dir = mkdtempSync(join(tmpdir(), 'internal-group-'));
+    try {
+      const identity = { firmId, groupId: group.id, scopeVersionId: scopeId, expectedSha256: built.deliverableSha256 };
+      for (const components of [[{ ...source, partnerDecisionId: randomUUID() }], [{ ...source, sourceType: 'EXTERNAL_PACK' }], [source, source]]) {
+        const altered = Buffer.from(JSON.stringify({ ...payload, components }));
+        assert.throws(() => verifyAndRestoreGroupDeliverable(altered, { ...identity,
+          expectedSha256: createHash('sha256').update(altered).digest('hex') }, dir), /evidence/);
+      }
+      assert.deepEqual(readdirSync(dir), []);
+      const restored = verifyAndRestoreGroupDeliverable(bytes, identity, dir);
+      assert.equal(restored.componentCount, 1);
+      assert.equal(restored.lineCount, currentReport.lines.length);
+      assert.equal(restored.deliverableSha256, built.deliverableSha256);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
     assert.deepEqual(await db.financialPackage.findUniqueOrThrow({ where: { id: result.packageId } }), retained);
   } finally {
     await db.roleGrant.update({ where: { id: sourceAccess.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
@@ -720,6 +777,9 @@ export async function exerciseStatementCandidate(f: Fixture) {
   }
   assert.equal(await item(), undefined);
   assert.equal((await get(selection, reviewer)).resolvedComponent.currentnessState, 'UNAVAILABLE');
+  for (const path of [artifactPath, artifactPath + '/download', deliveries + '/issued/download'])
+    assert.equal((await fetch(path, { headers: reviewer })).status, 403);
+  assert.equal((await get(artifactPath)).status, 'ARCHIVED');
   const hidden = (await get(workspace, reviewer)).latestReport.value;
   assert.equal(hidden.state, 'STALE');
   assert.deepEqual(hidden.lines, []);

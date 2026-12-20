@@ -1,3 +1,4 @@
+import { canReadGroupDelivery } from './group-delivery-access.js';
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -42,7 +43,7 @@ function decimal(value: string) {
 }
 
 export const buildDeliverable = (a: Actor, scopeId: string, body: unknown) => scoped(a, scopeId, true, async (tx, ctx) => {
-  if (!ctx.access.prepare) throw denied();
+  if (!ctx.access.prepare || !await canReadGroupDelivery(tx, a, scopeId)) throw denied();
   const { runId, expectedRunHash: runHash, expectedGroupRevision, requestKey } = parse(build, body);
   const { groupId, groupRevision, firmId, reportingCurrency, method, openingBasis } = ctx.scope;
   if (expectedGroupRevision !== groupRevision) throw stale();
@@ -55,14 +56,25 @@ export const buildDeliverable = (a: Actor, scopeId: string, body: unknown) => sc
   if (report.state !== 'CURRENT_APPROVED' || report.runId !== runId || report.runHash !== runHash) throw stale();
   const run = await tx.consolidationRun.findUniqueOrThrow({ where: { id: runId }, select: { inputManifest: true } });
   const pins = await tx.componentPin.findMany({ where: { scopeId }, orderBy: { id: 'asc' },
-    select: { id: true, clientId: true, packageHash: true, pack: { select: { reportingCurrency: true, periodBasis: true, taxonomyVersion: true,
+    select: { id: true, clientId: true, packageHash: true, packageId: true, client: { select: { name: true, firmId: true } },
+      currency: true, periodBasis: true, taxonomyVersion: true, mappingVersion: true,
+      approval: { select: { partnerDecision: { select: { id: true, packageId: true,
+        composition: { select: { id: true, manifestDigest: true } } } } } }, pack: { select: { reportingCurrency: true, periodBasis: true, taxonomyVersion: true,
       mappingVersion: true, engagement: { select: { client: { select: { name: true, firmId: true } } } } } } } });
-  if (pins.some(pin => !pin.pack)) throw new UiError(400, 'gate.blocked', 'Internal package delivery requires retained group archive evidence.');
   const createdAt = new Date();
   const deliverableJson = JSON.stringify({ formatVersion, firmId, groupId, groupRevision, scopeVersionId: scopeId,
     runId, runHash, inputManifest: run.inputManifest, reportingCurrency, method, openingBasis,
     runApprovedAt: report.approvedAt, builtAt: createdAt, builtByUserId: a.userId,
-    components: pins.map(({ id, clientId, packageHash, pack }) => {
+    components: pins.map(({ id, clientId, packageHash, pack, packageId, client, approval, currency, periodBasis, taxonomyVersion, mappingVersion }) => {
+      if (packageId) {
+        const decision = approval?.partnerDecision;
+        if (pack || !decision?.composition || decision.packageId !== packageId || client.firmId !== firmId ||
+            currency !== reportingCurrency || !periodBasis || !taxonomyVersion || !mappingVersion) throw stale();
+        return { componentId: id, clientId, clientName: client.name, sourceType: 'INTERNAL_PACKAGE',
+          packageId, packageHash, partnerDecisionId: decision.id, compositionId: decision.composition.id,
+          compositionManifestDigest: decision.composition.manifestDigest, currency, ownershipPercent: decimal('100.000000'),
+          controlMethod: 'CONTROLLED', periodBasis, taxonomyVersion, mappingVersion };
+      }
       if (!pack || pack.engagement.client.firmId !== firmId) throw denied();
       return { componentId: id, clientId, clientName: pack.engagement.client.name, sourceType: 'EXTERNAL_PACK',
         packageHash, currency: pack.reportingCurrency, ownershipPercent: decimal('100.000000'), controlMethod: 'CONTROLLED',
@@ -81,7 +93,7 @@ export const buildDeliverable = (a: Actor, scopeId: string, body: unknown) => sc
 
 export const decideDelivery = (a: Actor, scopeId: string, deliverableId: string, kind: 'ISSUE' | 'ARCHIVE', body: unknown) =>
   scoped(a, scopeId, true, async (tx, ctx) => {
-    if (!ctx.canRelease) throw denied();
+    if (!ctx.canRelease || !await canReadGroupDelivery(tx, a, scopeId)) throw denied();
     const v = kind === 'ISSUE' ? parse(issue, body) : parse(archive, body);
     const detail = 'reason' in v ? v.reason : v.authorizedReleaseKey;
     if ('expectedGroupRevision' in v && v.expectedGroupRevision !== ctx.scope.groupRevision) throw stale();
@@ -113,6 +125,7 @@ export const decideDelivery = (a: Actor, scopeId: string, deliverableId: string,
   });
 
 export const readDelivery = (a: Actor, scopeId: string, id: string | null) => scoped(a, scopeId, false, async (tx, ctx) => {
+  if (!await canReadGroupDelivery(tx, a, scopeId)) throw denied();
   const deliverableId = id ?? (await tx.groupDeliveryAction.findFirst({ where: { scopeId, action: 'ISSUE' },
     orderBy: [{ decidedAt: 'desc' }, { deliverableId: 'desc' }], select: { deliverableId: true } }))?.deliverableId;
   if (!deliverableId) throw denied();
@@ -128,7 +141,12 @@ const groupDeliverablePayloadSchema = z.object({
   scopeVersionId: uuid,
   runId: uuid,
   runHash: digest,
-  components: z.array(z.unknown()),
+  inputManifest: z.string(),
+  components: z.array(z.discriminatedUnion('sourceType', [
+    z.object({ sourceType: z.literal('EXTERNAL_PACK'), componentId: uuid }),
+    z.object({ sourceType: z.literal('INTERNAL_PACKAGE'), componentId: uuid, packageId: uuid, packageHash: digest,
+      partnerDecisionId: uuid, compositionId: uuid, compositionManifestDigest: digest }),
+  ])).min(1),
   lines: z.array(z.unknown()),
 });
 
@@ -161,6 +179,27 @@ export function verifyAndRestoreGroupDeliverable(
     throw new Error('Group deliverable firm, group, or scope identity mismatch');
   }
 
+  if (sha(doc.inputManifest) !== doc.runHash) throw new Error('Group run manifest mismatch');
+  const internal = new Map(doc.components.flatMap(c => c.sourceType === 'INTERNAL_PACKAGE' ? [[c.componentId, c] as const] : []));
+  if (new Set(doc.components.map(c => c.componentId)).size !== doc.components.length ||
+      new Set([...internal.values()].map(c => c.packageId)).size !== internal.size)
+    throw new Error('Duplicate group component evidence');
+  const matched = new Map<string, Set<string>>();
+  for (const row of doc.inputManifest.split('\n').slice(5)) {
+    const fields = row.split('|');
+    const component = internal.get(fields[0]);
+    if (!component && !fields[3]?.startsWith('PACKAGE:')) continue;
+    const ordinal = fields[3]?.split(':')[3];
+    if (!component || fields.length !== 22 || !ordinal || !/^[1-9]\d*$/.test(ordinal) ||
+        fields[3] !== `PACKAGE:${component.packageId}:${component.partnerDecisionId}:${ordinal}` ||
+        fields[10] !== component.packageHash) throw new Error('Group internal package evidence mismatch');
+    const seen = matched.get(component.componentId) ?? new Set<string>();
+    if (seen.has(ordinal)) throw new Error('Duplicate group internal allocation');
+    seen.add(ordinal);
+    matched.set(component.componentId, seen);
+  }
+  if (matched.size !== internal.size || [...matched.values()].some(set => [...set].some(n => Number(n) > set.size)))
+    throw new Error('Group internal package allocation missing');
   const root = resolve(targetDir);
   mkdirSync(root, { recursive: true });
   writeFileSync(join(root, 'group-deliverable.json'), deliverableBytes);

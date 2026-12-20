@@ -535,7 +535,11 @@
                         <td><code>{{ d.runHash }}</code></td><td><code>{{ d.deliverableSha256 }}</code></td>
                         <td>{{ d.createdAt | date:'medium' }}{{ d.issuedAt ? ' · issued ' + (d.issuedAt | date:'medium') : '' }}{{ d.archivedAt ? ' · archived ' + (d.archivedAt | date:'medium') : '' }}</td>
                         <td>
-                          <a matButton [href]="deliverableDownload(w.scope.id, d.deliverableId)" target="_blank">Download exact artifact</a>
+                          @if (w.deliverableBlocker) {
+                            <span>{{ w.deliverableBlocker }}</span>
+                          } @else {
+                            <a matButton [href]="deliverableDownload(w.scope.id, d.deliverableId)" target="_blank">Download exact artifact</a>
+                          }
                           @if (w.canIssueDeliverable && d.status === 'BUILT') {
                             <label [attr.for]="'deliverable-release-' + d.deliverableId">Authorized release key</label>
                             <input [id]="'deliverable-release-' + d.deliverableId" [ngModel]="deliverableReleaseKey" (ngModelChange)="updateDeliverableInput('release', $event)" maxlength="100" autocomplete="off" />

@@ -4510,7 +4510,7 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
         db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_POST', userId: reviewerId } }),
       ]);
       try {
-        await exerciseStatementCandidate({ preparationOrigin: preparationServer.origin, db, firmId, clientId, engagementId, fixtureUser, reviewerId, secondReviewer, xsrf, reviewer, partner,
+        await exerciseStatementCandidate({ partnerId, preparationOrigin: preparationServer.origin, db, firmId, clientId, engagementId, fixtureUser, reviewerId, secondReviewer, xsrf, reviewer, partner,
           maintenanceBase: maintenanceServer.origin + '/api/ui', exportBase: presentationExportServer.origin + '/api/ui', groupReviewBase: groupReviewServer.origin + '/api/ui', siblingBase: siblingServer.origin + '/api/ui', comparisonBase: comparisonServer.origin + '/api/ui', base: candidateServer.origin + '/api/ui', validatePendingPeriods, processPackages, render });
       } finally {
         await Promise.all([preparationServer.application.close(), maintenanceServer.application.close(), candidateServer.application.close(), presentationExportServer.application.close(), comparisonServer.application.close(), siblingServer.application.close(), groupReviewServer.application.close()]);

@@ -1,3 +1,4 @@
+import { canReadGroupDelivery } from './group-delivery-access.js';
 import { componentReviewDecision, componentPackages } from '../reporting/public.js';
 import { advancedMethods } from './advanced-calculation.js';
 import { buildRun, latestReport, runInputBlocker, runPage, verifyRun } from './consolidation-runs.js';
@@ -158,7 +159,7 @@ export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a
       currentnessBlockerCode: stale ? 'PERIMETER_STALE' : (approval && pack) || pin.id === reviewedId ? null : pack ? 'COMPONENT_APPROVAL_REQUIRED' : 'SOURCE_UNAVAILABLE' };
   };
   const { blocker: scopeApprovalBlocker } = await perimeterReadiness(tx, a, ctx);
-  const hasInternal = !!await tx.componentPin.findFirst({ where: { scopeId: id, packageId: { not: null } }, select: { id: true } });
+  const deliveryAccess = await canReadGroupDelivery(tx, a, id);
   const runBlocker = await runInputBlocker(tx, s, s.period);
   return { accessMode: 'OPERATIONAL', accessReason: null, currentUserId: a.userId, runBlocker,
     scope: { id, groupId: s.groupId, groupName: s.group.name, groupCode: s.group.code, version: s.version,
@@ -166,8 +167,8 @@ export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a
       priorScopeVersionId: s.priorScopeVersionId, openingRunHash: s.openingRunHash,
       status: s.approval ? 'APPROVED' : 'DRAFT', openingBasis: s.openingBasis, isAdvanced: advancedMethods.some(m => m === s.method), supersedesScopeVersionId: null, supersedesComponentId: null },
     canPrepare: access.prepare, canReview: access.manage, canApproveScope: !scopeApprovalBlocker, scopeApprovalBlocker,
-    deliverableBlocker: hasInternal ? 'Internal package delivery requires retained group archive evidence.' : null,
-    canIssueDeliverable: ctx.canRelease && !hasInternal, canArchiveDeliverable: ctx.canRelease && !hasInternal, components: pins.map(component), resolvedComponent: selected ? component(selected) : null,
+    deliverableBlocker: deliveryAccess ? null : 'Current access to every internal package is required for group delivery.',
+    canIssueDeliverable: ctx.canRelease && deliveryAccess, canArchiveDeliverable: ctx.canRelease && deliveryAccess, components: pins.map(component), resolvedComponent: selected ? component(selected) : null,
     componentPaging: { page: q.componentsPage, pageSize: 100, totalCount: await tx.componentPin.count({ where: { scopeId: id } }) }, eligiblePackages: access.prepare && !s.approval
       ? await componentPackages(tx, s, q.eligiblePackagesPage) : empty(q.eligiblePackagesPage),
     journals: await journalPage(tx, id, q.journalsPage), runs: await runPage(tx, id, q.runsPage),
