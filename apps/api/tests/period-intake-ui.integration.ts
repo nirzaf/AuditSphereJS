@@ -1231,6 +1231,7 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
       assert.deepEqual(decodePlanningLookup(await ok(await read(recoveryUrl)), 'risk').receipt, riskReceipt);
       const riskPlan = decodePlan(await ok(await read(auditPlanUrl)), 'risk');
       assert.equal(riskPlan.canCreateRisk, true);
+      assert.equal(riskPlan.routing.find(r => r.riskId === identifiedId)?.response, identified.response);
       assert.deepEqual(riskPlan.risks.filter(r => r.id === identifiedId), [{ id: identifiedId, accountArea: identified.area,
         description: identified.description, assertion: identified.assertion, severity: 'Significant', status: 'IDENTIFIED' }]);
       assert.equal(riskPlan.routing.find(r => r.riskId === identifiedId)?.significanceDecision, 'SIGNIFICANT');

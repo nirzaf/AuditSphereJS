@@ -1182,6 +1182,13 @@ if (process.env['PLANNING_FIXTURE']) test('Review procedure risk links', async (
       await page.goto(origin + '/ui/app/engagements/' + id + '/audit-plan');
       const significant = page.locator('article[data-risk="النقد"]');
       const cash = page.locator('article[data-risk="Cash deposits"]');
+      await significant.getByText('Planned response for النقد', { exact: true }).click();
+      const response = significant.locator('.risk-response');
+      await expect(response).toBeVisible();
+      expect(await response.textContent()).toBe('مراجعة\r\n\t' + 'ع'.repeat(3991));
+      await cash.getByText('Planned response for Cash deposits', { exact: true }).click();
+      await expect(cash.locator('.risk-response')).toHaveText('Trace bank deposits');
+      expect(await response.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       await expect(significant).toContainText(area === 'النقد' ? 'BANK-71' : 'No applicable procedure is linked');
       if (area === 'Cash deposits') await expect(cash).toContainText('BANK-71');
       else await expect(cash).not.toContainText('BANK-71');
@@ -1190,6 +1197,7 @@ if (process.env['PLANNING_FIXTURE']) test('Review procedure risk links', async (
         await expect(page.getByText('BANK-71 — Confirm deposits · PLANNED', { exact: true })).toHaveCount(1);
         if (area === 'Cash deposits') {
           await page.setViewportSize({ width: 390, height: 1000 });
+          expect(await response.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
           const links = significant.getByRole('link', { name: 'Review procedure risk links' });
           await expect(links).toBeVisible();
           expect(await links.evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(390);

@@ -149,3 +149,11 @@ On macOS arm64, Bun 1.4.5, synthetic PostgreSQL fixtures and the pinned Playwrig
 ### 2026-12-20 · Current risk routing on entry and submission
 
 On 9528031f plus the [T088 changes](../T088/handoff.md), `bun --bun run verify:task -- T087` passed the build, contracts and PostgreSQL 18.6 risk integration (16.21 seconds). The gate and engagement read agreed on unassessed, Green, Amber, Red, assigned and revoked-owner cases. The approved materiality flag remained true throughout the routing changes.
+
+### 2026-12-20 · M2-07 planned responses
+
+Baseline `85ba6b47`. The regression failed because the plan dropped the response saved at identification. The scoped staff plan now returns the response on its risk routing row and Angular displays it as plain text under a disclosure for that risk. An absent response on a significant risk has its own warning. No migration, capability, risk band, clearance rule or provider change. Reviewer responsibility, mandatory response coverage at approval and framework selection remain separate open work.
+
+- `bun --bun run test:ui --include=apps/ui/src/app/features/audit/plan.spec.ts` went from one failure and 42 passes to 43 passes. This includes HTML-like text, legacy missing values and separation across risk rows.
+- `bun --bun run verify:task -- T087` passed the server build, contracts, OpenAPI and risk integration (10.86s). `bun --bun run verify:affected` passed boundaries, type checks, production builds and 587 Bun tests. Lint and CI inventory passed.
+- `RUN_NATIVE_PROCEDURE_RISK_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts` passed in 85.60s with Bun 1.5.0, PostgreSQL 18.6 and Playwright via pinned Node 26.15.0. Chromium opened both responses after each procedure move and unlink. The 4,000-character Arabic text with CRLF and tab matched exactly over HTTP and in the DOM and wrapped at 390 pixels. The English response stayed separate and the link returned to the selected procedure.

@@ -733,3 +733,7 @@ Passed `bun --bun run verify:affected` (586 tests, both builds), `bun --bun run 
 ### 2026-12-20 · M2-07 activated approval in Chromium
 
 [Activated approval in Chromium](../T088/handoff.md#2026-12-20--m2-07-activated-approval-in-chromium) passed in an isolated copy of the finance fixture with PostgreSQL read-back. Both publication journeys also passed. These local checks leave the professional scope and external acceptance gates open.
+
+### 2026-12-20 · M2-07 planned responses
+
+[Response read-back and risk linking](../T087/handoff.md#2026-12-20--m2-07-planned-responses) passed against the disposable period fixture in Chromium. A recorded response alone establishes neither reviewer assignment nor completeness of procedures.

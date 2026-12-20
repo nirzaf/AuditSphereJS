@@ -30,6 +30,7 @@ function benchmarkRateUnits(value: string): bigint | null {
 
 @Component({
   selector: 'audit-plan',
+  styles: ['.risk-response { white-space: pre-wrap; overflow-wrap: anywhere; }'],
   imports: [FormsModule, RouterLink, MatButtonModule, PlanningCommandReview, NativeSupplementalProcedures, NativeManualResults, ...SHARED],
   template: `
     <nav aria-label="Breadcrumb"><a routerLink="/app">Portfolio</a> / <a [routerLink]="['/app/engagements', id()]">Engagement</a> / <span>Audit plan</span></nav>
@@ -332,6 +333,14 @@ function benchmarkRateUnits(value: string): bigint | null {
             <p><strong>{{ row.area }}</strong> — {{ row.assertion }} <span class="status-chip" [attr.aria-label]="'Band ' + (row.band ?? 'not assessed')">{{ row.band ?? 'NOT ASSESSED' }}</span>
               @if (row.partnerReviewRequired) { <span [class.error-text]="!row.partnerCleared">{{ row.partnerCleared ? 'Partner reviewed (' + (row.partnerName || 'name unavailable') + ')' : 'Partner review required' }}</span> }</p>
             <p><small>{{ row.route }} {{ row.ownerName ? 'Owner: ' + row.ownerName + ' (' + row.ownerLevel + ').' : '' }}</small></p>
+            @if (row.response?.trim()) {
+              <details>
+                <summary>Planned response for {{ row.area }}</summary>
+                <p class="risk-response" dir="auto">{{ row.response }}</p>
+              </details>
+            } @else if (row.significanceDecision === 'SIGNIFICANT') {
+              <p class="error-text">No planned response is recorded for this significant risk.</p>
+            }
             @if (proceduresByRisk(); as links) {
               @if (links.get(row.riskId); as procedures) {
                 <p>Linked applicable procedures</p>

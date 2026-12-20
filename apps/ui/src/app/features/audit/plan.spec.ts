@@ -462,6 +462,21 @@ describe('Practical rounding form (STE 3.2)', () => {
     expect(risk('Cash')).toContain('No applicable procedure is linked to this significant risk');
   });
 
+  it('keeps the response on its own risk and flags a missing significant response independently of links', () => {
+    const row = planPayload.routing[0]!;
+    const f = render({ ...planPayload, routing: [
+      { ...row, response: 'Trace receipts <b>before close</b>' },
+      { ...row, area: 'Cash', riskId: id2, response: null },
+      { ...row, area: 'Other', riskId: id1, significanceDecision: 'NORMAL' },
+    ] });
+    const risk = (area: string) => (f.nativeElement as HTMLElement).querySelector('[data-risk="' + area + '"]')!;
+    expect(risk('Revenue').textContent).toContain('Trace receipts <b>before close</b>');
+    expect(risk('Revenue').querySelector('b')).toBeNull();
+    expect(risk('Cash').textContent).not.toContain('Trace receipts');
+    expect(risk('Cash').textContent).toContain('No planned response is recorded');
+    expect(risk('Other').textContent).not.toContain('No planned response is recorded');
+  });
+
   it.each([{ engagementId: id2 }, { canManageFieldwork: false }])('does not infer risk coverage from unavailable fieldwork %o', change => {
     const f = render(planPayload, { ...fieldworkPayload, ...change, procedures: [{ ...fieldworkPayload.procedures[0], riskId: id3 }] });
     const page = (f.nativeElement as HTMLElement).textContent;

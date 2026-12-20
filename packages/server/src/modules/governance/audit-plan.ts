@@ -31,7 +31,7 @@ async function peopleAndRisks(tx: Tx, scope: Scope, approvedId?: string) {
     const current = approvedId && latest?.materialityAssessmentId === approvedId ? latest : null;
     const owner = current ? currentRiskOwner(current.assignments[0], current, team) : null;
     const clearance = current ? await validRiskClearance(tx, scope, current) : null;
-    return { riskId: item.id, area: item.title, assertion: item.assertion ?? '', significanceDecision: item.significanceDecision ?? (current?.significant ? 'SIGNIFICANT' : 'NORMAL'),
+    return { riskId: item.id, area: item.title, response: item.response, assertion: item.assertion ?? '', significanceDecision: item.significanceDecision ?? (current?.significant ? 'SIGNIFICANT' : 'NORMAL'),
       assessmentId: current?.id ?? null, assessedByUserId: current?.assessedBy ?? null, band: current?.band ?? null,
       likelihood: current?.likelihood ?? null, magnitude: current?.magnitude ?? null, fraudRisk: current?.fraudRisk ?? false,
       route: current ? riskRoute(current.band) : 'Assessment required.', partnerReviewRequired: current?.band === 'RED',

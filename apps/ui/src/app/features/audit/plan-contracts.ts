@@ -15,7 +15,7 @@ const calculation = obj({ assessmentId: guid, state: text, route: text, benchmar
   rounding: nullable(obj({ decidedAt: instant, decidedByUserId: guid, rationale: text, adjustedPlanningMateriality: dec, adjustedTolerableError: dec,
     adjustedSadThreshold: dec, planningDeltaPercent: dec, tolerableDeltaPercent: dec, sadDeltaPercent: dec })) });
 const routing = obj({ identified: (v: unknown, path: string) => v === undefined ? false : bool(v, path),
-  accountCode: nullable(text), assessmentRationale: nullable(text), riskId: guid, area: text, assertion: text, significanceDecision: text, assessmentId: nullable(guid), assessedByUserId: nullable(guid), band: nullable(text), likelihood: nullable(int),
+  accountCode: nullable(text), assessmentRationale: nullable(text), riskId: guid, area: text, response: nullable(text), assertion: text, significanceDecision: text, assessmentId: nullable(guid), assessedByUserId: nullable(guid), band: nullable(text), likelihood: nullable(int),
   magnitude: nullable(int), fraudRisk: bool, route: text, partnerReviewRequired: bool, partnerCleared: bool, partnerName: nullable(text), ownerName: nullable(text), ownerLevel: nullable(text),
   criticalEstimate: bool });
 const fsliRow = obj({
