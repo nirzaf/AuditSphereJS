@@ -1,3 +1,4 @@
+import { normalizedRequestHash } from '../../platform/idempotency.js';
 import { planningBasis } from './planning-basis.js';
 import { lifecycleRiskEvidence } from './lifecycle-risk-evidence.js';
 import { partnerAssignmentAt } from './partner-authority.js';
@@ -106,6 +107,13 @@ export const transitions: Readonly<Record<LifecycleCommand, TransitionDefinition
     evidence: 'FINALIZED_TRIAL_BALANCE',
     description: 'Submit the engagement for managerial review.',
   },
+  REAPPROVE_PLAN: {
+    from: ['FIELDWORK_EXECUTION'],
+    to: 'FIELDWORK_EXECUTION',
+    requiresReason: true,
+    evidence: 'FINALIZED_TRIAL_BALANCE_AND_APPROVED_MATERIALITY',
+    description: 'Approve reviewed changes to the plan without advancing fieldwork.',
+  },
   RETURN_FOR_REWORK: {
     from: ['MANAGERIAL_REVIEW'],
     to: 'FIELDWORK_EXECUTION',
@@ -151,6 +159,7 @@ const commandRoles: Readonly<Record<LifecycleCommand, readonly StaffRole[]>> = O
   ISSUE_ENGAGEMENT_LETTER: ['APPROVER'],
   ACTIVATE_PORTAL: ['BILLING', 'APPROVER'],
   START_FIELDWORK: ['APPROVER'],
+  REAPPROVE_PLAN: ['APPROVER'],
   SUBMIT_FOR_REVIEW: ['PREPARER', 'REVIEWER', 'APPROVER'],
   RETURN_FOR_REWORK: ['REVIEWER', 'APPROVER'],
   APPROVE_MANAGER_REVIEW: ['REVIEWER', 'APPROVER'],
@@ -172,7 +181,19 @@ export function canApply(command: string, currentState: string, terminalOutcome:
 
 type LifecycleGateCode = typeof import('@auditsphere/contracts').lifecycleGateCodes[number];
 type LifecycleGateReason = { code: LifecycleGateCode; message: string };
-type LifecycleEvidence = { values: Record<string, unknown>; unmet: LifecycleGateReason[] };
+type LifecycleEvidence = { values: Record<string, unknown>; unmet: LifecycleGateReason[]; planDigest?: string; changedPlanSections?: string[] };
+
+function planningSections(snapshot: Record<string, unknown>) {
+  const program = snapshot['workprogram'] as Record<string, unknown> | undefined;
+  return {
+    scope: ['firmId', 'clientId', 'engagementId', 'serviceRoute', 'serviceProfileId', 'periodStart', 'periodEnd'].map(key => snapshot[key] ?? null),
+    terms: snapshot['acceptedLetter'] ?? null,
+    source: snapshot['source'], materiality: snapshot['materiality'], staffing: snapshot['staffing'],
+    milestones: snapshot['milestones'], risks: snapshot['riskRouting'],
+    // Ordinary submissions and reviews change the execution digest only.
+    procedures: [program?.['id'] ?? null, snapshot['procedurePlanDigest'] ?? null],
+  };
+}
 type LifecycleClient = typeof db | Prisma.TransactionClient;
 
 export async function terminalOutcome(client: LifecycleClient, engagementId: string) {
@@ -233,7 +254,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
 
   // These gates use financial-statement audit planning and reporting evidence.
   // Other services need their own approved completion criteria.
-  if (['START_FIELDWORK', 'SUBMIT_FOR_REVIEW', 'APPROVE_MANAGER_REVIEW', 'AUTHORIZE_FINAL_REPORT', 'RELEASE_FINAL_PACKAGE'].includes(command) &&
+  if (['START_FIELDWORK', 'REAPPROVE_PLAN', 'SUBMIT_FOR_REVIEW', 'APPROVE_MANAGER_REVIEW', 'AUTHORIZE_FINAL_REPORT', 'RELEASE_FINAL_PACKAGE'].includes(command) &&
       engagement.serviceRoute !== 'FinancialStatementAudit') {
     fail('AUDIT_SERVICE_ROUTE_REQUIRED', 'This command requires the financial-statement audit route; use the approved service-specific workflow');
     return { values, unmet };
@@ -314,6 +335,51 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
       }
     }
   }
+  const requireSubmission = async () => {
+    const wpEv = await auditWorkprogramSubmissionEvidence(
+      client,
+      { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id },
+      typeof values.approvedMaterialityAssessmentId === 'string' ? values.approvedMaterialityAssessmentId : undefined,
+    );
+    if (!wpEv.submission) {
+      fail('WORKPROGRAM_SUBMISSIONS_MISSING', 'Every assigned workprogram procedure must be submitted before manager review can begin');
+    } else {
+      values.workprogramSubmissionId = wpEv.submission.id;
+    }
+  };
+  if (command === 'REAPPROVE_PLAN' || command === 'SUBMIT_FOR_REVIEW') {
+    const previous = await client.engagementTransition.findFirst({
+      where: { engagementId: engagement.id, command: { in: ['START_FIELDWORK', 'REAPPROVE_PLAN'] }, toState: 'FIELDWORK_EXECUTION' },
+      orderBy: { version: 'desc' }, select: { id: true, evidence: true },
+    });
+    const evidence = previous?.evidence;
+    const prior = evidence && typeof evidence === 'object' && !Array.isArray(evidence) ? evidence['planningApproval'] : null;
+    if (previous && prior && typeof prior === 'object' && !Array.isArray(prior)) {
+      const candidate = await evaluateEvidence(client, engagement, 'START_FIELDWORK', actorId, locked);
+      if (candidate.unmet.length) return candidate;
+      const current = planningSections(candidate.values['planningApproval'] as Record<string, unknown>);
+      const original = planningSections(prior);
+      const changedPlanSections = (Object.keys(current) as (keyof typeof current)[]).filter(key =>
+        normalizedRequestHash(current[key]) !== normalizedRequestHash(original[key] ?? null));
+      if (command === 'REAPPROVE_PLAN') {
+        if (!changedPlanSections.length) fail('PLANNING_UNCHANGED', 'The plan is already approved for these inputs');
+        return { values: { ...candidate.values, previousApprovalId: previous.id, changedPlanSections }, unmet,
+          planDigest: normalizedRequestHash([previous.id, current]), changedPlanSections };
+      }
+      if (changedPlanSections.length) fail('PLANNING_IMPACT_REVIEW_REQUIRED',
+        'Partner impact review is required for changes to ' + changedPlanSections.join(', '));
+      else values.planningApprovalId = previous.id;
+      // Reuse the exact basis just compared, including the staffing and risk checks.
+      for (const key of ['finalizedImports', 'approvedMaterialityAssessmentId', 'riskRouting', 'riskClearanceIds']) {
+        if (candidate.values[key] !== undefined) values[key] = candidate.values[key];
+      }
+      await requireSubmission();
+      return { values, unmet };
+    } else if (command === 'REAPPROVE_PLAN') {
+      fail('PLANNING_APPROVAL_MISSING', 'A recorded versioned fieldwork start is required before approving changes');
+      return { values, unmet };
+    }
+  }
   const planScope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
   const requireRiskRouting = async (stage: string, basis?: Awaited<ReturnType<typeof planningBasis>>,
     roster?: Awaited<ReturnType<typeof planningTeam>>) => {
@@ -361,9 +427,9 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
           'The engagement has a commercial basis but no current accepted engagement letter terms; record the current terms before fieldwork can start');
       }
       if (plan.ready) {
-        const roster = locked && !unmet.length ? await planningTeam(client, planScope) : undefined;
+        const roster = !unmet.length ? await planningTeam(client, planScope) : undefined;
         const routing = await requireRiskRouting('starting fieldwork', plan, roster);
-        // Only the successful locked transition owns this snapshot. A preview is never an approval.
+        // Previews expose only the digest. Only a locked transition persists the approval.
         if (roster && !unmet.length && latestPublication && approved && readiness.adoption) {
           values.planningApproval = {
             schemaVersion: 1, ...planScope, serviceRoute: engagement.serviceRoute, serviceProfileId: engagement.serviceProfileId ?? null,
@@ -385,16 +451,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
         else if (!plan.current) fail('MATERIALITY_STALE', 'The approved planning basis is stale; refresh it before submitting fieldwork');
         else values.approvedMaterialityAssessmentId = plan.assessment?.id;
       }
-      const wpEv = await auditWorkprogramSubmissionEvidence(
-        client,
-        { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id },
-        typeof values.approvedMaterialityAssessmentId === 'string' ? values.approvedMaterialityAssessmentId : undefined,
-      );
-      if (!wpEv.submission) {
-        fail('WORKPROGRAM_SUBMISSIONS_MISSING', 'Every assigned workprogram procedure must be submitted before manager review can begin');
-      } else {
-        values.workprogramSubmissionId = wpEv.submission.id;
-      }
+      await requireSubmission();
     }
     if (command === 'SUBMIT_FOR_REVIEW' && plan.ready) await requireRiskRouting('submitting fieldwork', plan);
   }
@@ -546,6 +603,9 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
     values.lockReasonRequired = true;
   }
 
+  if (command === 'START_FIELDWORK' && !unmet.length && values.planningApproval) {
+    return { values, unmet, planDigest: normalizedRequestHash(planningSections(values.planningApproval as Record<string, unknown>)) };
+  }
   return { values, unmet };
 }
 
@@ -556,7 +616,7 @@ export async function workflowEvidenceGate(tx: Prisma.TransactionClient, scope: 
 }, actorId: string) {
   const engagement = await tx.engagement.findFirstOrThrow({
     where: { id: scope.engagementId, firmId: scope.firmId, clientId: scope.clientId },
-    select: { id: true, firmId: true, clientId: true, state: true, serviceRoute: true, periodStart: true, periodEnd: true },
+    select: { id: true, firmId: true, clientId: true, state: true, serviceRoute: true, serviceProfileId: true, periodStart: true, periodEnd: true },
   });
   const command = permittedCommands(engagement.state, await terminalOutcome(tx, engagement.id))
     .find(candidate => [
@@ -573,12 +633,13 @@ export async function workflowEvidenceGate(tx: Prisma.TransactionClient, scope: 
 }
 
 export async function lifecycleGates(engagementId: string, actorId?: string) {
-  const engagement = await db.engagement.findUnique({ where: { id: engagementId }, select: { id: true, firmId: true, clientId: true, serviceRoute: true, state: true, version: true, periodStart: true, periodEnd: true } });
+  const engagement = await db.engagement.findUnique({ where: { id: engagementId }, select: { id: true, firmId: true, clientId: true, serviceRoute: true, serviceProfileId: true, state: true, version: true, periodStart: true, periodEnd: true } });
   if (!engagement) throw new NotFoundException('Engagement not found');
   const outcome = await terminalOutcome(db, engagementId);
   const commands = await Promise.all(permittedCommands(engagement.state, outcome).map(async (command) => {
     const result = await evaluateEvidence(db, engagement, command, actorId);
-    return { command, ready: result.unmet.length === 0, requiresReason: transitions[command].requiresReason, unmet: result.unmet };
+    return { command, ...(result.planDigest ? { planDigest: result.planDigest } : {}),
+      ...(result.changedPlanSections ? { changedPlanSections: result.changedPlanSections } : {}), ready: result.unmet.length === 0, requiresReason: transitions[command].requiresReason, unmet: result.unmet };
   }));
   return { state: engagement.state, version: engagement.version, terminalOutcome: outcome, commands };
 }
@@ -612,7 +673,11 @@ export async function applyLifecycleCommand(engagementId: string, actorId: strin
     if (definition.requiresReason && !body.reason) throw new BadRequestException('A reason is required for this command');
     const checked = await evaluateEvidence(tx, engagement, body.command, actorId, true);
     if (checked.unmet.length) throw new ConflictException(`${checked.unmet[0].code}: ${checked.unmet[0].message}`);
+    if ((body.command === 'REAPPROVE_PLAN' || body.expectedPlanDigest !== undefined) &&
+        (!checked.planDigest || checked.planDigest !== body.expectedPlanDigest))
+      throw new ConflictException('Planning inputs changed or were not reviewed. Reload the current plan before approving.');
     const evidence = checked.values;
+    if (checked.planDigest) evidence.planDigest = checked.planDigest;
     const changed = await tx.engagement.updateMany({
       where: { id: engagementId, state: engagement.state, version: body.expectedVersion },
       data: { state: definition.to, version: { increment: 1 } },

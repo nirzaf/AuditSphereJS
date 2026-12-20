@@ -270,7 +270,12 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         throw rollback;
       }), error => error === rollback);
 
-      const started = await applyLifecycleCommand(engagementId, approverId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') });
+      const startGate = (await lifecycleGates(engagementId, approverId)).commands.find(g => g.command === 'START_FIELDWORK');
+      assert.ok(startGate?.planDigest);
+      const reviewedStart = { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01'), expectedPlanDigest: startGate.planDigest };
+      await assert.rejects(applyLifecycleCommand(engagementId, approverId, { ...reviewedStart, expectedPlanDigest: '0'.repeat(64) }),
+        /Planning inputs changed/);
+      const started = await applyLifecycleCommand(engagementId, approverId, reviewedStart);
       assert.deepEqual(started, { state: 'FIELDWORK_EXECUTION', version: 2 });
 
       const approval = await db.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'START_FIELDWORK' } });
@@ -324,6 +329,9 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       const approvedScope = { periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31'), serviceProfileId: null };
       for (const change of [{ periodStart: new Date('2026-02-01') }, { periodEnd: new Date('2026-11-30') }, { serviceProfileId: 'alternative' }]) {
         await db.engagement.update({ where: { id: engagementId }, data: { ...approvedScope, ...change } });
+        const gate = (await lifecycleGates(engagementId, approverId)).commands.find(g => g.command === 'REAPPROVE_PLAN');
+        assert.deepEqual(gate?.changedPlanSections, ['scope']);
+        assert.match(gate?.planDigest ?? '', /^[a-f0-9]{64}$/);
         const changed = await progress();
         assert.equal(changed.status, 409, 'changed ' + Object.keys(change)[0] + ' must suspend fieldwork progress');
         assert.equal((await changed.json()).code, 'progress.evidence-unsupported');
@@ -346,11 +354,40 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
           previousWording: procedure.title, customWording: 'Obtain confirmations for every account',
           rationale: 'Changed account population', actorUserId: reviewerId } });
         assert.equal((await progressSnapshot(tx, viewer, engagementId)).result, null, 'a wording change suspends reliance on the plan');
+        const { evaluateEvidence } = await import('../packages/server/src/modules/governance/lifecycle.js');
+        const review = async () => evaluateEvidence(tx, await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } }), 'REAPPROVE_PLAN', approverId);
+        const changed = await review();
+        assert.deepEqual(changed.changedPlanSections, ['procedures']);
+        assert.ok(changed.planDigest);
+        const work = new UnitOfWork(tx);
+        const renew = { command: 'REAPPROVE_PLAN', expectedVersion: 2, idempotencyKey: randomUUID(),
+          reason: 'Reviewed revised confirmations and scope', expectedPlanDigest: changed.planDigest };
+        await assert.rejects(applyLifecycleCommand(engagementId, reviewerId, renew, work), /authorized staff role/);
+        await assert.rejects(applyLifecycleCommand(engagementId, approverId, { ...renew, reason: undefined }, work), /reason is required/);
+        await assert.rejects(applyLifecycleCommand(engagementId, approverId, { ...renew, expectedPlanDigest: undefined }, work), /Planning inputs changed/);
+        await assert.rejects(applyLifecycleCommand(engagementId, actorId, {
+          command: 'SUBMIT_FOR_REVIEW', expectedVersion: 2, idempotencyKey: randomUUID(),
+        }, work), /PLANNING_IMPACT_REVIEW_REQUIRED/);
+        await tx.engagement.update({ where: { id: engagementId }, data: { periodStart: new Date('2026-01-02') } });
+        await assert.rejects(applyLifecycleCommand(engagementId, approverId, renew, work), /Planning inputs changed/);
+        assert.equal(await tx.commandReceipt.count({ where: { key: renew.idempotencyKey } }), 0);
+        const updated = await review();
+        assert.deepEqual(updated.changedPlanSections, ['scope', 'procedures']);
+        const approvedChange = { ...renew, expectedPlanDigest: updated.planDigest };
+        const result = await applyLifecycleCommand(engagementId, approverId, approvedChange, work);
+        assert.deepEqual(result, { state: 'FIELDWORK_EXECUTION', version: 3 });
+        assert.deepEqual(await applyLifecycleCommand(engagementId, approverId, approvedChange, work), result);
+        assert.equal((await review()).unmet[0]?.code, 'PLANNING_UNCHANGED');
+        const history = await tx.engagementTransition.findMany({ where: { engagementId }, orderBy: { version: 'asc' } });
+        assert.equal(history.length, 2);
+        assert.deepEqual(history[0]!.evidence, approval.evidence);
+        assert.equal((history[1]!.evidence as { previousApprovalId: string }).previousApprovalId, approval.id);
+        assert.ok((await progressSnapshot(tx, viewer, engagementId)).result, 'new Partner decision restores progress');
         throw discardTailoring;
-      }), error => error === discardTailoring);
+      }, { timeout: 20000 }), error => error === discardTailoring);
 
       // Replaying the same authorized command returns the stored outcome and writes nothing new.
-      const replayed = await applyLifecycleCommand(engagementId, approverId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') });
+      const replayed = await applyLifecycleCommand(engagementId, approverId, reviewedStart);
       assert.deepEqual(replayed, started);
 
       // Same key, different content is a conflict, not a silent second transition.
@@ -450,6 +487,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         ISSUE_ENGAGEMENT_LETTER: 'CLIENT_ACCEPTANCE_MISSING',
         ACTIVATE_PORTAL: 'ADVANCE_INVOICE_MISSING',
         START_FIELDWORK: 'FINALIZED_TRIAL_BALANCE_MISSING',
+        REAPPROVE_PLAN: 'PLANNING_APPROVAL_MISSING',
         SUBMIT_FOR_REVIEW: 'FINALIZED_TRIAL_BALANCE_MISSING',
         APPROVE_MANAGER_REVIEW: 'APPROVED_MATERIALITY_MISSING',
         AUTHORIZE_FINAL_REPORT: 'REPORT_PARTNER_AUTHORITY_REQUIRED',

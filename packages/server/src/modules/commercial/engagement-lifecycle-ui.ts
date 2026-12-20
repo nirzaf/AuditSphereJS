@@ -85,7 +85,9 @@ async function snapshot(tx: Tx, actor: Actor, engagementId: string, requireWork 
       where: { engagementId, version: engagement.version - 1 },
       select: { command: true, fromState: true, toState: true, evidence: true }, take: 2,
     });
-    if (!start || duplicate || start.command !== 'START_FIELDWORK' || start.fromState !== 'PORTAL_ACTIVE_PLANNING' ||
+    if (!start || duplicate ||
+        !((start.command === 'START_FIELDWORK' && start.fromState === 'PORTAL_ACTIVE_PLANNING') ||
+          (start.command === 'REAPPROVE_PLAN' && start.fromState === 'FIELDWORK_EXECUTION')) ||
         start.toState !== 'FIELDWORK_EXECUTION' || !start.evidence || typeof start.evidence !== 'object' ||
         Array.isArray(start.evidence)) return unsupportedReport;
     // Legacy starts only pinned the publication and assessment. Never relabel a

@@ -697,3 +697,7 @@ Passed `bun --bun run verify:affected` (586 tests, both builds), `bun --bun run 
 ### 2026-12-20 · M2-07 procedure amendments
 
 [Procedure amendment evidence](../T088/handoff.md#2026-12-20--m2-07-procedure-amendments-after-approval) separates planning changes from ordinary fieldwork. The progress check applies to new snapshots. Impact decisions, approval renewal and wider acceptance remain partial.
+
+### 2026-12-20 · M2-07 Partner impact review
+
+[Partner impact review](../T088/handoff.md#2026-12-20--m2-07-partner-impact-review) covers changed plan inputs, stale decisions, blocked submission and approval renewal through the internal lifecycle API. A synthetic accepted commercial letter was pinned at renewal in the eleven-state integration. No external delivery or owner approval was inferred.

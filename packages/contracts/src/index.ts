@@ -552,9 +552,10 @@ export const practicePostingPolicyViewSchema = z.object({
 export const practicePeriodTransitionResultSchema = z.object({
   id: z.uuid(), closed: z.boolean(), version: z.number().int().positive(), reason: z.string().min(10).max(1_000),
 });
-export const lifecycleCommands = ['OPEN_PROPOSAL','DISPATCH_PROPOSAL','REJECT_PROSPECT','ISSUE_ENGAGEMENT_LETTER','ACTIVATE_PORTAL','START_FIELDWORK','SUBMIT_FOR_REVIEW','RETURN_FOR_REWORK','APPROVE_MANAGER_REVIEW','AUTHORIZE_FINAL_REPORT','RELEASE_FINAL_PACKAGE','LOCK_ARCHIVE'] as const;
+export const lifecycleCommands = ['OPEN_PROPOSAL','DISPATCH_PROPOSAL','REJECT_PROSPECT','ISSUE_ENGAGEMENT_LETTER','ACTIVATE_PORTAL','START_FIELDWORK','SUBMIT_FOR_REVIEW','REAPPROVE_PLAN','RETURN_FOR_REWORK','APPROVE_MANAGER_REVIEW','AUTHORIZE_FINAL_REPORT','RELEASE_FINAL_PACKAGE','LOCK_ARCHIVE'] as const;
 export const lifecycleTerminalOutcomes = ['PROSPECT_REJECTED'] as const;
 export const lifecycleGateCodes = [
+  'PLANNING_APPROVAL_MISSING','PLANNING_IMPACT_REVIEW_REQUIRED','PLANNING_UNCHANGED',
   'ENGAGEMENT_HELD','CLIENT_ARCHIVED','PROPOSAL_NOT_DRAFTED','PROPOSAL_NOT_PRESENTED','CLIENT_ACCEPTANCE_MISSING','CLIENT_ACCEPTANCE_STALE','PARTNER_RISK_CLEARANCE_MISSING','PARTNER_RISK_CLEARANCE_STALE',
   'ADVANCE_INVOICE_MISSING','ADVANCE_PAYMENT_MISSING','ADVANCE_RECEIPT_MISSING','FINALIZED_TRIAL_BALANCE_MISSING',
   'APPROVED_MATERIALITY_MISSING','MATERIALITY_STALE','WORKPROGRAM_SUBMISSIONS_MISSING','OPEN_REVIEW_NOTES',
@@ -564,7 +565,9 @@ export const lifecycleGateCodes = [
   'CLIENT_UPLOAD_FREEZE_MISSING','ARCHIVE_DEADLINE_OR_PARTNER_LOCK_REQUIRED','AUDIT_SERVICE_ROUTE_REQUIRED',
   'WORKPROGRAM_PRE_SIGNING_REVIEW_INCOMPLETE','WORKPROGRAM_NOT_ACCOUNTED','WORKPROGRAM_PLANNING_INCOMPLETE','EQR_APPLICABILITY_MISSING','EQR_INCOMPLETE',
 ] as const;
+const planningDigestSchema = z.string().regex(/^[a-f0-9]{64}$/);
 export const lifecycleCommandSchema = z.object({
+  expectedPlanDigest: planningDigestSchema.optional(),
   command: z.enum(lifecycleCommands),
   expectedVersion: z.number().int().positive(),
   idempotencyKey: z.uuid(),
@@ -582,6 +585,8 @@ export const lifecycleHistorySchema = z.object({
 });
 export const lifecycleGateReasonSchema = z.object({ code: z.enum(lifecycleGateCodes), message: z.string().min(1).max(500) });
 export const lifecycleCommandGateSchema = z.object({
+  planDigest: planningDigestSchema.optional(),
+  changedPlanSections: z.array(z.string().min(1).max(80)).max(16).optional(),
   command: z.enum(lifecycleCommands), ready: z.boolean(), requiresReason: z.boolean(),
   unmet: z.array(lifecycleGateReasonSchema).max(lifecycleGateCodes.length),
 });

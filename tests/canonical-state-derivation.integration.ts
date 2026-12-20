@@ -382,68 +382,14 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     assert.equal(restoredAfterReapproval.derivedState, 'FIELDWORK_EXECUTION');
     assert.equal(restoredAfterReapproval.driftDetected, false);
 
-    // 6. FIELDWORK_EXECUTION -> MANAGERIAL_REVIEW (SUBMIT_FOR_REVIEW)
-    await assertBlockedAndDrift('FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW', 'SUBMIT_FOR_REVIEW', preparerId);
-    const fieldworkWp = await driveWorkprogram(server, { engagementId, preparerId: reviewerId, reviewerId: partnerId, through: 'FIELDWORK_SUBMISSION' });
-    await submitAuditWorkprogram(preparerId, engagementId, {
-      programCode: fieldworkWp.catalogCode,
-      programVersion: fieldworkWp.catalogVersion,
-      totalApplicableCount: fieldworkWp.applicableCount,
-      submittedProcedureCount: fieldworkWp.drivenCount,
-    });
-    await advanceAndVerify('MANAGERIAL_REVIEW', 'SUBMIT_FOR_REVIEW', reviewerId);
-
-    // 7. MANAGERIAL_REVIEW -> PARTNER_APPROVAL (APPROVE_MANAGER_REVIEW)
-    await assertBlockedAndDrift('MANAGERIAL_REVIEW', 'PARTNER_APPROVAL', 'APPROVE_MANAGER_REVIEW', reviewerId);
-    await driveWorkprogram(server, { engagementId, preparerId: reviewerId, reviewerId: partnerId, through: 'PRE_SIGNING_REVIEW' });
-    await approveAuditWorkprogram(reviewerId, engagementId, {
-      rationale: 'Independent Manager approval of fieldwork workprogram.',
-    });
-    const srm = await compileSummaryReviewMemorandum(reviewerId, engagementId, {
-      recommendations: 'No unresolved material misstatements noted.',
-    });
-    await recordPartnerClearance(partnerId, engagementId, {
-      srmId: srm.id,
-      keyRiskAreasComment: 'Key risks addressed.',
-      notesComment: 'Ready for Partner sign-off.',
-      criticalConfirmationsCleared: true,
-    });
-    await advanceAndVerify('PARTNER_APPROVAL', 'APPROVE_MANAGER_REVIEW', reviewerId);
-
-    // 8. PARTNER_APPROVAL -> DELIVERABLE_RELEASE (AUTHORIZE_FINAL_REPORT)
-    await assertBlockedAndDrift('PARTNER_APPROVAL', 'DELIVERABLE_RELEASE', 'AUTHORIZE_FINAL_REPORT', partnerId);
-    const specimenPng = new Uint8Array(png(220, 64));
-    const signatureSpecimenId = randomUUID();
-    await db.signatureSpecimen.create({
-      data: {
-        id: signatureSpecimenId, firmId, userId: partnerId, pngContent: specimenPng, sha256: sha256(specimenPng),
-        widthPixels: 220, heightPixels: 64, registeredAt: past,
-      },
-    });
-    const sealPng = new Uint8Array(png(120, 120));
-    const firmSealSpecimenId = randomUUID();
-    await db.firmSealSpecimen.create({
-      data: {
-        id: firmSealSpecimenId, firmId, version: BigInt(1), pngContent: sealPng, sha256: sha256(sealPng),
-        registeredByUserId: partnerId, registeredAt: past,
-      },
-    });
-    const opinion = await recordAuditOpinion(partnerId, engagementId, {
-      opinionType: 'UNMODIFIED',
-      basisOfOpinion: 'Financial statements present fairly under the approved materiality basis.',
-    });
-    await recordEqrApplicability(server, { engagementId, partnerId });
-    const signatureApproval = await approveReportSignature(partnerId, engagementId, {
-      opinionRecordId: opinion.id,
-      expectedReportSha256: opinion.reportDigest,
-      requestKey: randomUUID(),
-    });
-    await advanceAndVerify('DELIVERABLE_RELEASE', 'AUTHORIZE_FINAL_REPORT', partnerId);
-
-    // 9. DELIVERABLE_RELEASE -> COMPLIANCE_COUNTDOWN (RELEASE_FINAL_PACKAGE)
-    await assertBlockedAndDrift('DELIVERABLE_RELEASE', 'COMPLIANCE_COUNTDOWN', 'RELEASE_FINAL_PACKAGE', partnerId);
-    await driveWorkprogram(server, { engagementId, preparerId: reviewerId, reviewerId: partnerId, through: 'POST_SIGNING_BEFORE_RELEASE' });
-    await issueInvoice(billingId, engagementId, { idempotencyKey: randomUUID(), kind: 'FINAL_50', dueOn: '2027-01-15' });
+    // Recalculating the same amount still creates a distinct decision. It must
+    // not silently replace the Partner's versioned approval at submission.
+    const reviewGate = async () => (await server.lifecycleGates(engagementId, partnerId)).commands.find(g => g.command === 'REAPPROVE_PLAN');
+    const materialityChange = await reviewGate();
+    assert.deepEqual(materialityChange?.changedPlanSections, ['materiality']);
+    assert.ok(materialityChange?.planDigest);
+    const renewal = { command: 'REAPPROVE_PLAN', expectedVersion: version, idempotencyKey: randomUUID(),
+      reason: 'Reviewed replacement thresholds and accepted letter for this audit period' };
     const acceptanceDecisionId = randomUUID();
     const activationId = randomUUID();
     await db.clientAcceptanceDecision.create({
@@ -462,12 +408,28 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     });
     // Missing accepted commercial engagement letter terms MUST pull derivedState back to PORTAL_ACTIVE_PLANNING.
     const missingTerms = await canonicalStateDerivation(engagementId, partnerId);
-    assert.equal(missingTerms.storedState, 'DELIVERABLE_RELEASE');
+    assert.equal(missingTerms.storedState, 'FIELDWORK_EXECUTION');
     assert.equal(missingTerms.derivedState, 'PORTAL_ACTIVE_PLANNING');
     assert.equal(missingTerms.driftDetected, true);
     assert.ok(missingTerms.states.find((s) => s.state === 'PORTAL_ACTIVE_PLANNING')?.unmet.some((u) => u.code === 'CLIENT_ACCEPTANCE_STALE'));
 
     // Seed the genuine commercial Engagement Letter acceptance chain so all 11 states satisfy exit predicates simultaneously.
+    const specimenPng = new Uint8Array(png(220, 64));
+    const signatureSpecimenId = randomUUID();
+    await db.signatureSpecimen.create({
+      data: {
+        id: signatureSpecimenId, firmId, userId: partnerId, pngContent: specimenPng, sha256: sha256(specimenPng),
+        widthPixels: 220, heightPixels: 64, registeredAt: past,
+      },
+    });
+    const sealPng = new Uint8Array(png(120, 120));
+    const firmSealSpecimenId = randomUUID();
+    await db.firmSealSpecimen.create({
+      data: {
+        id: firmSealSpecimenId, firmId, version: BigInt(1), pngContent: sealPng, sha256: sha256(sealPng),
+        registeredByUserId: partnerId, registeredAt: past,
+      },
+    });
     const roundTrip = (at: Date) => `${at.toISOString().slice(0, 23)}0000+00:00`;
     const mdContactId = randomUUID();
     const mdRoutingId = randomUUID();
@@ -598,6 +560,75 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
         })),
       },
     });
+    const termsChange = await reviewGate();
+    assert.deepEqual(termsChange?.changedPlanSections, ['terms', 'materiality']);
+    await assert.rejects(applyLifecycleCommand(engagementId, partnerId,
+      { ...renewal, expectedPlanDigest: materialityChange.planDigest }), /Planning inputs changed/);
+    const renewed = await applyLifecycleCommand(engagementId, partnerId,
+      { ...renewal, expectedPlanDigest: termsChange?.planDigest }) as { version: number };
+    version = renewed.version;
+    const decision = await db.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'REAPPROVE_PLAN' } });
+    const approvedTerms = (decision.evidence as { planningApproval: { acceptedLetter: { documentId: string; letterSha256: string } } }).planningApproval.acceptedLetter;
+    assert.deepEqual([approvedTerms.documentId, approvedTerms.letterSha256], [letterDocId, letterSha]);
+    assert.equal((await reviewGate())?.unmet[0]?.code, 'PLANNING_UNCHANGED');
+
+    // 6. FIELDWORK_EXECUTION -> MANAGERIAL_REVIEW (SUBMIT_FOR_REVIEW)
+    await assertBlockedAndDrift('FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW', 'SUBMIT_FOR_REVIEW', preparerId);
+    const fieldworkWp = await driveWorkprogram(server, { engagementId, preparerId: reviewerId, reviewerId: partnerId, through: 'FIELDWORK_SUBMISSION' });
+    await submitAuditWorkprogram(preparerId, engagementId, {
+      programCode: fieldworkWp.catalogCode,
+      programVersion: fieldworkWp.catalogVersion,
+      totalApplicableCount: fieldworkWp.applicableCount,
+      submittedProcedureCount: fieldworkWp.drivenCount,
+    });
+    await advanceAndVerify('MANAGERIAL_REVIEW', 'SUBMIT_FOR_REVIEW', reviewerId);
+
+    // 7. MANAGERIAL_REVIEW -> PARTNER_APPROVAL (APPROVE_MANAGER_REVIEW)
+    await assertBlockedAndDrift('MANAGERIAL_REVIEW', 'PARTNER_APPROVAL', 'APPROVE_MANAGER_REVIEW', reviewerId);
+    await driveWorkprogram(server, { engagementId, preparerId: reviewerId, reviewerId: partnerId, through: 'PRE_SIGNING_REVIEW' });
+    await approveAuditWorkprogram(reviewerId, engagementId, {
+      rationale: 'Independent Manager approval of fieldwork workprogram.',
+    });
+    const srm = await compileSummaryReviewMemorandum(reviewerId, engagementId, {
+      recommendations: 'No unresolved material misstatements noted.',
+    });
+    await recordPartnerClearance(partnerId, engagementId, {
+      srmId: srm.id,
+      keyRiskAreasComment: 'Key risks addressed.',
+      notesComment: 'Ready for Partner sign-off.',
+      criticalConfirmationsCleared: true,
+    });
+    await advanceAndVerify('PARTNER_APPROVAL', 'APPROVE_MANAGER_REVIEW', reviewerId);
+
+    // 8. PARTNER_APPROVAL -> DELIVERABLE_RELEASE (AUTHORIZE_FINAL_REPORT)
+    await assertBlockedAndDrift('PARTNER_APPROVAL', 'DELIVERABLE_RELEASE', 'AUTHORIZE_FINAL_REPORT', partnerId);
+    const opinion = await recordAuditOpinion(partnerId, engagementId, {
+      opinionType: 'UNMODIFIED',
+      basisOfOpinion: 'Financial statements present fairly under the approved materiality basis.',
+    });
+    await recordEqrApplicability(server, { engagementId, partnerId });
+    const signatureApproval = await approveReportSignature(partnerId, engagementId, {
+      opinionRecordId: opinion.id,
+      expectedReportSha256: opinion.reportDigest,
+      requestKey: randomUUID(),
+    });
+    await advanceAndVerify('DELIVERABLE_RELEASE', 'AUTHORIZE_FINAL_REPORT', partnerId);
+
+    // 9. DELIVERABLE_RELEASE -> COMPLIANCE_COUNTDOWN (RELEASE_FINAL_PACKAGE)
+    await assertBlockedAndDrift('DELIVERABLE_RELEASE', 'COMPLIANCE_COUNTDOWN', 'RELEASE_FINAL_PACKAGE', partnerId);
+    await driveWorkprogram(server, { engagementId, preparerId: reviewerId, reviewerId: partnerId, through: 'POST_SIGNING_BEFORE_RELEASE' });
+    await issueInvoice(billingId, engagementId, { idempotencyKey: randomUUID(), kind: 'FINAL_50', dueOn: '2027-01-15' });
+    // Even at delivery, a different period cannot rely on earlier client terms.
+    await db.engagement.update({ where: { id: engagementId }, data: { periodStart: new Date('2026-01-02') } });
+    try {
+      const staleTerms = await canonicalStateDerivation(engagementId, partnerId);
+      assert.equal(staleTerms.storedState, 'DELIVERABLE_RELEASE');
+      assert.equal(staleTerms.derivedState, 'PORTAL_ACTIVE_PLANNING');
+      assert.equal(staleTerms.driftDetected, true);
+      assert.ok(staleTerms.states.find(s => s.state === 'PORTAL_ACTIVE_PLANNING')?.unmet.some(u => u.code === 'CLIENT_ACCEPTANCE_STALE'));
+    } finally {
+      await db.engagement.update({ where: { id: engagementId }, data: { periodStart: new Date('2026-01-01') } });
+    }
     const repPolicyId = randomUUID();
     const mandateId = randomUUID();
     const draftId = randomUUID();

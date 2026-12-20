@@ -85,6 +85,7 @@ export async function evaluateCanonicalStateDerivation(
       clientId: true,
       state: true,
       serviceRoute: true,
+      serviceProfileId: true,
       periodStart: true,
       periodEnd: true,
     },

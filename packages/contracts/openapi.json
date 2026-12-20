@@ -16045,7 +16045,7 @@
                       "maximum": 9007199254740991
                     },
                     "permittedCommands": {
-                      "maxItems": 12,
+                      "maxItems": 13,
                       "type": "array",
                       "items": {
                         "type": "string",
@@ -16057,6 +16057,7 @@
                           "ACTIVATE_PORTAL",
                           "START_FIELDWORK",
                           "SUBMIT_FOR_REVIEW",
+                          "REAPPROVE_PLAN",
                           "RETURN_FOR_REWORK",
                           "APPROVE_MANAGER_REVIEW",
                           "AUTHORIZE_FINAL_REPORT",
@@ -16086,6 +16087,7 @@
                               "ACTIVATE_PORTAL",
                               "START_FIELDWORK",
                               "SUBMIT_FOR_REVIEW",
+                              "REAPPROVE_PLAN",
                               "RETURN_FOR_REWORK",
                               "APPROVE_MANAGER_REVIEW",
                               "AUTHORIZE_FINAL_REPORT",
@@ -16271,6 +16273,10 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "expectedPlanDigest": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
                   "command": {
                     "type": "string",
                     "enum": [
@@ -16281,6 +16287,7 @@
                       "ACTIVATE_PORTAL",
                       "START_FIELDWORK",
                       "SUBMIT_FOR_REVIEW",
+                      "REAPPROVE_PLAN",
                       "RETURN_FOR_REWORK",
                       "APPROVE_MANAGER_REVIEW",
                       "AUTHORIZE_FINAL_REPORT",
@@ -16497,11 +16504,24 @@
                       ]
                     },
                     "commands": {
-                      "maxItems": 12,
+                      "maxItems": 13,
                       "type": "array",
                       "items": {
                         "type": "object",
                         "properties": {
+                          "planDigest": {
+                            "type": "string",
+                            "pattern": "^[a-f0-9]{64}$"
+                          },
+                          "changedPlanSections": {
+                            "maxItems": 16,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 80
+                            }
+                          },
                           "command": {
                             "type": "string",
                             "enum": [
@@ -16512,6 +16532,7 @@
                               "ACTIVATE_PORTAL",
                               "START_FIELDWORK",
                               "SUBMIT_FOR_REVIEW",
+                              "REAPPROVE_PLAN",
                               "RETURN_FOR_REWORK",
                               "APPROVE_MANAGER_REVIEW",
                               "AUTHORIZE_FINAL_REPORT",
@@ -16526,7 +16547,7 @@
                             "type": "boolean"
                           },
                           "unmet": {
-                            "maxItems": 39,
+                            "maxItems": 42,
                             "type": "array",
                             "items": {
                               "type": "object",
@@ -16534,6 +16555,9 @@
                                 "code": {
                                   "type": "string",
                                   "enum": [
+                                    "PLANNING_APPROVAL_MISSING",
+                                    "PLANNING_IMPACT_REVIEW_REQUIRED",
+                                    "PLANNING_UNCHANGED",
                                     "ENGAGEMENT_HELD",
                                     "CLIENT_ARCHIVED",
                                     "PROPOSAL_NOT_DRAFTED",
