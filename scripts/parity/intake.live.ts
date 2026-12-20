@@ -1672,7 +1672,7 @@ if (process.env['PRESENTATION_PACKAGE_ID']) test('Compare draft presentation and
       const errors: string[] = [];
       page.on('pageerror', e => errors.push(e.name));
       page.on('response', r => {
-        if (r.url() === endpoint + '/pins/' + revision + '/candidate' && r.status() === 400) return;
+        if (r.url() === endpoint + '/pins/' + revision + '/candidate/prepare' && r.status() === 400) return;
         if (r.url().startsWith(origin + '/api/ui/') && r.status() >= 400) errors.push(String(r.status()));
       });
       await serveBuild(page, resolve('dist/ui/browser'), origin);
@@ -1733,7 +1733,7 @@ if (process.env['PRESENTATION_PACKAGE_ID']) test('Compare draft presentation and
         expect((await readFile(await office.path())).readUInt32BE()).toBe(0x504b0304);
       }
       await expect(saved).toContainText('10,000,000,000,000');
-      const denied = page.waitForResponse(r => r.url() === endpoint + '/pins/' + revision + '/candidate');
+      const denied = page.waitForResponse(r => r.url() === endpoint + '/pins/' + revision + '/candidate/prepare');
       await page.getByRole('button', { name: 'Promote exact draft to signing candidate' }).click();
       expect((await denied).status()).toBe(400);
       await expect(page.getByText(/Unresolved checks:.*CASH_FLOW_REQUIRED_SECTIONS/)).toBeVisible();
@@ -1801,6 +1801,21 @@ if (process.env['CANDIDATE_PACKAGE']) test('Promote a complete statement and reo
     const promotion = page.waitForResponse(r => r.url() === origin + '/api/ui/accounting/packages/' + id +
       '/presentation/pins/' + draftId + '/candidate' && r.request().method() === 'POST');
     await articles.getByRole('button', { name: 'Promote exact draft to signing candidate' }).click();
+    const controls = page.getByRole('group', { name: 'Statement export' });
+    const waitReady = async (name: string) => {
+      await expect.poll(async () => {
+        const progress = controls.getByRole('button', { name: 'Check progress' });
+        if (await progress.isVisible() && await progress.isEnabled()) await progress.click();
+        return controls.getByRole('button', { name }).isVisible();
+      }, { timeout: 15000 }).toBe(true);
+    };
+    await waitReady('Confirm promotion');
+    await controls.getByRole('button', { name: 'Cancel export' }).click();
+    await page.reload();
+    await expect(articles).toHaveCount(1);
+    await articles.getByRole('button', { name: 'Promote exact draft to signing candidate' }).click();
+    await waitReady('Confirm promotion');
+    await controls.getByRole('button', { name: 'Confirm promotion' }).click();
     const response = await promotion;
     expect(response.status()).toBe(200);
     const candidate = await response.json();
@@ -1821,6 +1836,13 @@ if (process.env['CANDIDATE_PACKAGE']) test('Promote a complete statement and reo
     expect(file.suggestedFilename()).toBe('auditsphere-statement-presentation-' + id + '-' + candidate.revisionId.replaceAll('-', '') + '.pdf');
     expect((await readFile(await file.path())).subarray(0, 5).toString()).toBe('%PDF-');
     await published.getByRole('button', { name: 'Seal candidate PDF, Word and Excel' }).click();
+    await waitReady('Confirm seal');
+    await controls.getByRole('button', { name: 'Cancel export' }).click();
+    await page.reload();
+    await expect(published).not.toContainText('Three-format composition');
+    await published.getByRole('button', { name: 'Seal candidate PDF, Word and Excel' }).click();
+    await waitReady('Confirm seal');
+    await controls.getByRole('button', { name: 'Confirm seal' }).click();
     await expect(published).toContainText('Three-format composition', { timeout: 20000 });
     await page.reload();
     await expect(published).toContainText(/manifest [a-f0-9]{64}/);
@@ -1833,9 +1855,12 @@ if (process.env['CANDIDATE_PACKAGE']) test('Promote a complete statement and reo
     await expect(review.getByRole('combobox', { name: 'Evidence mode' })).toHaveValue('OFFLINE');
     await review.getByLabel('Evidence reference').fill('Signed management acknowledgement 2029');
     await review.getByRole('button', { name: 'Record decision' }).click();
-    await expect(review.getByRole('row').filter({ hasText: 'MANAGEMENT_APPROVAL' })).toContainText('Signed management acknowledgement 2029');
+    const approvals = review.getByRole('row').filter({ hasText: 'MANAGEMENT_APPROVAL' });
+    const compositionApproval = approvals.filter({ hasText: 'OFFLINE: Signed management acknowledgement 2029' });
+    await expect(compositionApproval).toHaveCount(1);
     await page.reload();
-    await expect(review.getByRole('row').filter({ hasText: 'MANAGEMENT_APPROVAL' }).getByRole('cell').nth(1)).toHaveText('approved');
+    await expect(approvals.filter({ hasText: 'SIGNED_IN: Figures only' })).toHaveCount(1);
+    await expect(compositionApproval.getByRole('cell').nth(1)).toHaveText('approved');
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });
@@ -2117,7 +2142,7 @@ if (process.env['STATEMENT_PREPARE_STAGE']) test('Cancel a prepared statement be
     const controls = page.getByRole('group', { name: 'Statement export' });
     await expect(controls).toContainText(revision!);
     if (!ready) {
-      await expect(page.getByText(/File queued or rendering/)).toBeVisible();
+      await expect(page.getByText(/XLSX queued or rendering/)).toBeVisible();
       const poll = page.waitForResponse(r => r.url() === endpoint + '/prepare');
       await controls.getByRole('button', { name: 'Check progress' }).click();
       expect((await poll).status()).toBe(200);

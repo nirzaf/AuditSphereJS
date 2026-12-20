@@ -4489,6 +4489,7 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
       const partnerToken = staffXsrfToken(partnerSession);
       const partner = { cookie: 'auditsphere_session=' + partnerSession + '; XSRF-TOKEN=' + partnerToken, 'x-xsrf-token': partnerToken };
       const candidateServer = await listen();
+      const preparationServer = await listen();
       // Keep these read and browser assertions on their own listener under the production rate limits.
       const maintenanceServer = await listen();
       const presentationExportServer = await listen();
@@ -4501,10 +4502,10 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
         db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_POST', userId: reviewerId } }),
       ]);
       try {
-        await exerciseStatementCandidate({ db, firmId, clientId, engagementId, fixtureUser, reviewerId, secondReviewer, xsrf, reviewer, partner,
+        await exerciseStatementCandidate({ preparationOrigin: preparationServer.origin, db, firmId, clientId, engagementId, fixtureUser, reviewerId, secondReviewer, xsrf, reviewer, partner,
           maintenanceBase: maintenanceServer.origin + '/api/ui', exportBase: presentationExportServer.origin + '/api/ui', siblingBase: siblingServer.origin + '/api/ui', comparisonBase: comparisonServer.origin + '/api/ui', base: candidateServer.origin + '/api/ui', validatePendingPeriods, processPackages, render });
       } finally {
-        await Promise.all([maintenanceServer.application.close(), candidateServer.application.close(), presentationExportServer.application.close(), comparisonServer.application.close(), siblingServer.application.close()]);
+        await Promise.all([preparationServer.application.close(), maintenanceServer.application.close(), candidateServer.application.close(), presentationExportServer.application.close(), comparisonServer.application.close(), siblingServer.application.close()]);
         await db.roleGrant.updateMany({ where: { id: { in: candidateGrants.map(g => g.id) } }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
       }
       const booked = await db.clientLedgerBatch.findFirstOrThrow({ where: { engagementId, bookId: localBook } });

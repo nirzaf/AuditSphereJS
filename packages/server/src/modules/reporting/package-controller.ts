@@ -1,6 +1,6 @@
 import { reviewPage, reviewQueue } from './package-review-queue.js';
 import { recordPackageDecision } from './package-decisions.js';
-import { composeStatement, prepareStatementArtifact, promoteStatement, statementArtifact } from './statement-artifacts.js';
+import { composeStatement, prepareStatementArtifact, prepareStatementCandidate, promoteStatement, statementArtifact } from './statement-artifacts.js';
 import { contentReview, decideContentReview } from './statement-content-review.js';
 import { saveStatementPin, statementPins } from './statement-pins.js';
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
@@ -141,6 +141,13 @@ export class FinancialPackageController {
   @Header('cache-control', 'no-store')
   saved(@Req() req: Request, @Param('packageId') id: string, @Param('revisionId') revision: string) {
     return this.respond(req, statementPins(req.staffActor, guid(id), guid(revision)));
+  }
+
+  @Post('accounting/packages/:packageId/presentation/pins/:revisionId/candidate/prepare')
+  @HttpCode(200)
+  @Header('cache-control', 'no-store')
+  prepareCandidate(@Req() req: Request, @Param('packageId') id: string, @Param('revisionId') revision: string, @Body() body: unknown) {
+    return this.respond(req, prepareStatementCandidate(req.staffActor, guid(id), guid(revision), body));
   }
 
   @Post('accounting/packages/:packageId/presentation/pins/:revisionId/candidate')

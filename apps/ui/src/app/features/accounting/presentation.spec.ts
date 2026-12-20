@@ -245,6 +245,50 @@ describe('Statement presentation screen', () => {
     fixture.destroy();
   });
 
+  it('confirms only the exact candidate render and rejects a replacement during progress checks', async () => {
+    const { fixture, http } = await presentationScreen([]);
+    const url = `/api/ui/accounting/packages/${id}/presentation/pins/${id}/candidate`;
+    const component = fixture.componentInstance;
+    const first = component.prepareDecision(id, 'candidate');
+    http.expectOne(url + '/prepare').flush({ renderId: id, state: 'QUEUED' });
+    await first;
+    const changed = component.continueExport();
+    http.expectOne(url + '/prepare').flush({ renderId: '22222222-2222-4222-8222-222222222222', state: 'READY' });
+    await changed;
+    expect(component.status()).toContain('render changed');
+    http.expectNone(url);
+    const retry = component.prepareDecision(id, 'candidate');
+    http.expectOne(url + '/prepare').flush({ renderId: id, state: 'READY' });
+    await retry;
+    http.expectNone(url);
+    const promote = component.continueExport();
+    const confirm = http.expectOne(url);
+    expect(confirm.request.body).toEqual({ renderId: id });
+    confirm.flush(null, { status: 409, statusText: 'Conflict' });
+    await promote;
+    expect(component.busy()).toBe(false);
+    fixture.destroy();
+  });
+
+  it('leaves the composition unsealed when canceled after preparing all formats', async () => {
+    const { fixture, http } = await presentationScreen([]);
+    const url = `/api/ui/accounting/packages/${id}/presentation/pins/${id}`;
+    const component = fixture.componentInstance;
+    const preparation = component.prepareDecision(id, 'composition');
+    for (const format of ['pdf', 'docx', 'xlsx']) {
+      const request = await vi.waitFor(() => http.expectOne(url + '/artifacts/prepare'));
+      expect(request.request.body).toEqual({ format });
+      request.flush({ renderId: id, state: format === 'pdf' ? 'SAVED' : 'READY' });
+    }
+    await preparation;
+    expect(component.preparation()?.ready).toBe(true);
+    component.cancelExport();
+    await component.continueExport();
+    http.expectNone(url + '/composition');
+    http.expectNone(url + '/artifacts');
+    fixture.destroy();
+  });
+
   it('renders the exact body for either of two selected saved revisions', async () => {
     const revA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     const revB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';

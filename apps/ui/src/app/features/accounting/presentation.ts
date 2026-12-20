@@ -78,7 +78,7 @@ type StatementPresentationView = ReturnType<typeof decodePresentation>;
 type PinnedSelection = { packageId: string; revisionId: string; actorKey: string };
 type PresentationFormat = 'pdf' | 'docx' | 'xlsx';
 const renderStatus = obj({ renderId: guid, state: oneOf('QUEUED', 'READY', 'SAVED', 'FAILED') });
-type ExportSelection = PinnedSelection & { format: PresentationFormat; renderId?: string; ready: boolean };
+type ExportSelection = PinnedSelection & { action?: 'candidate' | 'composition'; format: PresentationFormat; renderId?: string; ready: boolean };
 
 /** Long calendar date in UTC, matching the server's presentation text (for example "31 December 2025"). */
 export function longDate(isoDate: string): string {
@@ -133,7 +133,8 @@ export function presentationAmount(value: string | null | undefined, decimals = 
         <div class="actions" role="group" aria-label="Statement export">
           <span>{{ pending.format }} · {{ pending.revisionId }}</span>
           <button matButton="filled" type="button" [disabled]="working()" (click)="continueExport()">
-            {{ pending.ready ? 'Save and download' : 'Check progress' }}
+            {{ !pending.ready ? 'Check progress' : pending.action === 'candidate' ? 'Confirm promotion'
+                : pending.action === 'composition' ? 'Confirm seal' : 'Save and download' }}
           </button>
           <button matButton="outlined" type="button" (click)="cancelExport()">Cancel export</button>
         </div>
@@ -245,11 +246,11 @@ export function presentationAmount(value: string | null | undefined, decimals = 
             <audit-statement-content-review [packageId]="packageId()" [revisionId]="pin.revisionId" />
           }
           @if (pin.status === 'UNAPPROVED_DRAFT' && pin.sourceIsCurrent && pin.artifactFormats.includes('pdf')) {
-            <button matButton="outlined" (click)="promoteToCandidate(pin.revisionId)" [disabled]="busy()">Promote exact draft to signing candidate</button>
+            <button matButton="outlined" (click)="prepareDecision(pin.revisionId, 'candidate')" [disabled]="busy()">Promote exact draft to signing candidate</button>
             <p><small>A signing candidate is created only when every presentation check passes, including an approved independent content review of this draft.</small></p>
           }
           @if (pin.status === 'CANDIDATE' && !pin.compositionId && pin.sourceIsCurrent) {
-            <button matButton="filled" (click)="composeCandidate(pin.revisionId)" [disabled]="busy()">Seal candidate PDF, Word and Excel</button>
+            <button matButton="filled" (click)="prepareDecision(pin.revisionId, 'composition')" [disabled]="busy()">Seal candidate PDF, Word and Excel</button>
           }
           @if (pin.compositionId && pin.compositionManifestDigest) {
             <p role="status">Three-format composition <code>{{ pin.compositionId }}</code> · manifest <code>{{ pin.compositionManifestDigest }}</code></p>
@@ -557,7 +558,19 @@ export class StatementPresentation {
     try {
       if (!pending.ready) return await this.prepareExport(pending);
       this.preparation.set(null);
-      await this.downloadPinnedBytes(pending.format, pending.revisionId);
+      if (pending.action) {
+        const result = await this.api.command<unknown>(
+          `/api/ui/accounting/packages/${pending.packageId}/presentation/pins/${pending.revisionId}/${pending.action}`,
+          pending.action === 'candidate' ? { renderId: pending.renderId } : {});
+        if (pending.packageId !== this.packageId() || pending.actorKey !== this.actorKey(this.session.current())) return;
+        if (!result.ok) { this.status.set(result.message); return; }
+        this.pins.reload();
+        this.status.set(pending.action === 'candidate'
+          ? 'A signing-candidate revision was created. The pinned draft remains unchanged.'
+          : 'The exact PDF, Word and Excel bytes were sealed together. Select that composition for formal review.');
+      } else {
+        await this.downloadPinnedBytes(pending.format, pending.revisionId);
+      }
     } finally { this.working.set(false); }
   }
 
@@ -570,10 +583,11 @@ export class StatementPresentation {
     if (!selection.actorKey) return;
     this.preparation.set(selection);
     this.status.set('Checking statement export…');
-    const { packageId, revisionId, format, renderId } = selection;
+    const { packageId, revisionId, format, renderId, action } = selection;
+    const route = action === 'candidate' ? 'candidate' : 'artifacts';
     const result = await this.api.command<unknown>(
-      `/api/ui/accounting/packages/${packageId}/presentation/pins/${revisionId}/artifacts/prepare`,
-      renderId ? { format, renderId } : { format });
+      `/api/ui/accounting/packages/${packageId}/presentation/pins/${revisionId}/${route}/prepare`,
+      { ...(action === 'candidate' ? {} : { format }), ...(renderId ? { renderId } : {}) });
     if (!this.currentExport(selection)) return;
     this.preparation.set(null);
     if (!result.ok) { this.status.set(result.message); return; }
@@ -588,33 +602,29 @@ export class StatementPresentation {
       this.status.set('Rendering failed. Retry the export from the saved revision.');
       return;
     }
-    if (job.state === 'SAVED') return this.downloadPinnedBytes(format, revisionId);
-    this.preparation.set({ ...selection, renderId: job.renderId, ready: job.state === 'READY' });
-    this.status.set(job.state === 'READY' ? 'File ready. Save and download it or cancel this export.'
-      : 'File queued or rendering. Check progress before saving.');
+    if (job.state === 'SAVED' && !action) return this.downloadPinnedBytes(format, revisionId);
+    if (action === 'candidate' && job.state === 'SAVED') {
+      this.pins.reload();
+      this.status.set('This draft already has a signing candidate.');
+      return;
+    }
+    const ready = job.state === 'READY' || job.state === 'SAVED';
+    if (ready && action === 'composition' && format !== 'xlsx') {
+      return this.prepareExport({ ...selection, format: format === 'pdf' ? 'docx' : 'xlsx', renderId: undefined });
+    }
+    this.preparation.set({ ...selection, renderId: job.renderId, ready });
+    this.status.set(!ready ? `${format.toUpperCase()} queued or rendering. Check progress before saving.`
+      : action === 'candidate' ? 'Candidate PDF ready. Confirm promotion or cancel.'
+      : action === 'composition' ? 'PDF, Word and Excel ready. Confirm sealing these files together or cancel.'
+      : 'File ready. Save and download it or cancel this export.');
   }
 
-  async promoteToCandidate(revisionId: string): Promise<void> {
+  async prepareDecision(revisionId: string, action: 'candidate' | 'composition'): Promise<void> {
     if (this.busy()) return;
     this.working.set(true);
     try {
-      const result = await this.api.command<unknown>(
-        `/api/ui/accounting/packages/${this.packageId()}/presentation/pins/${revisionId}/candidate`, {});
-      if (!result.ok) { this.status.set(result.message); return; }
-      this.pins.reload();
-      this.status.set('A new signing-candidate revision was created. The pinned draft remains unchanged.');
-    } finally { this.working.set(false); }
-  }
-
-  async composeCandidate(revisionId: string): Promise<void> {
-    if (this.busy()) return;
-    this.working.set(true);
-    try {
-      const result = await this.api.command<unknown>(
-        `/api/ui/accounting/packages/${this.packageId()}/presentation/pins/${revisionId}/composition`, {});
-      if (!result.ok) { this.status.set(result.message); return; }
-      this.pins.reload();
-      this.status.set('The exact PDF, Word and Excel bytes were sealed together. Select that composition for formal review.');
+      await this.prepareExport({ packageId: this.packageId(), actorKey: this.actorKey(this.session.current()),
+        revisionId, action, format: 'pdf', ready: false });
     } finally { this.working.set(false); }
   }
 

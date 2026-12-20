@@ -8,7 +8,7 @@ import type { db as database } from '@auditsphere/server';
 type Headers = { cookie: string; 'x-xsrf-token': string };
 type Fixture = {
   db: typeof database; firmId: string; clientId: string; engagementId: string; fixtureUser: string; reviewerId: string; secondReviewer: string;
-  base: string; maintenanceBase: string; exportBase: string; comparisonBase: string; siblingBase: string; xsrf: Headers; reviewer: Headers; partner: Headers; validatePendingPeriods: () => Promise<number>;
+  preparationOrigin: string; base: string; maintenanceBase: string; exportBase: string; comparisonBase: string; siblingBase: string; xsrf: Headers; reviewer: Headers; partner: Headers; validatePendingPeriods: () => Promise<number>;
   processPackages: (count: number) => void; render: () => void;
 };
 
@@ -282,7 +282,14 @@ export async function exerciseStatementCandidate(f: Fixture) {
   const draftPdf = Buffer.from(await retained.arrayBuffer());
   const promote = () => post(saved + '/candidate', {});
   assert.equal((await promote()).status, 400);
+  const preparation = f.preparationOrigin + new URL(saved).pathname + '/candidate';
+  const prepareCandidate = (body: object = {}) => post(preparation + '/prepare', body);
+  assert.equal((await prepareCandidate()).status, 400);
   const first = await decide('APPROVED', null);
+  const staged = await prepareCandidate().then(ok);
+  assert.equal(staged.state, 'QUEUED');
+  assert.deepEqual(await prepareCandidate({ renderId: staged.renderId }).then(ok), staged);
+  assert.equal((await post(preparation, { renderId: staged.renderId })).status, 409);
   const interrupted = promote();
   const abandoned = await queued();
   assert.notEqual(abandoned.pinId, draft.revisionId);
@@ -295,10 +302,12 @@ export async function exerciseStatementCandidate(f: Fixture) {
   assert.equal(await db.statementArtifact.count({ where: { pinId: abandoned.pinId } }), 0);
   assert.equal((await get(pins)).length, 1);
   const approved = await decide('APPROVED', returned.value);
-  const browser = process.env['RUN_PRESENTATION_BROWSER'] === '1' ? new Promise<void>((resolve, reject) => {
+  assert.equal((await prepareCandidate({ renderId: staged.renderId })).status, 409);
+  assert.equal((await post(preparation, { renderId: staged.renderId })).status, 409);
+  const browser = process.env['RUN_PRESENTATION_BROWSER'] === '1' || process.env['RUN_CANDIDATE_BROWSER'] === '1' ? new Promise<void>((resolve, reject) => {
     const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
       'scripts/parity/visual.config.ts', '--grep', 'Promote a complete statement', '--output', 'dist/parity-candidate'],
-    { env: { ...process.env, INTAKE_FIXTURE_ID: engagementId, INTAKE_FIXTURE_ORIGIN: new URL(base).origin, CANDIDATE_PACKAGE: result.packageId,
+    { env: { ...process.env, INTAKE_FIXTURE_ID: engagementId, INTAKE_FIXTURE_ORIGIN: f.preparationOrigin, CANDIDATE_PACKAGE: result.packageId,
       CANDIDATE_DRAFT: draft.revisionId }, stdio: 'inherit' });
     child.once('error', reject);
     child.once('exit', code => code === 0 ? resolve() : reject(new Error('Candidate browser failed')));
@@ -306,9 +315,13 @@ export async function exerciseStatementCandidate(f: Fixture) {
   const concurrent = browser ? null : Promise.all([promote(), promote()]);
   const active = browser ? await Promise.race([queued(), browser.then(() => { throw new Error('Browser ended before dispatch'); })]) : await queued();
   assert.notEqual(active.pinId, abandoned.pinId);
-  const requests = concurrent ?? Promise.all([promote(), promote()]);
   f.render();
-  const [one, two] = await requests;
+  if (browser) {
+    for (let attempt = 0; attempt < 300 && !await db.statementArtifact.count({ where: { promotedFrom: draft.revisionId } }); attempt++)
+      await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(await db.statementArtifact.count({ where: { promotedFrom: draft.revisionId } }), 1);
+  }
+  const [one, two] = await (concurrent ?? Promise.all([promote(), promote()]));
   const candidate = await ok(one);
   assert.deepEqual(await ok(two), candidate);
   assert.deepEqual(await promote().then(ok), candidate);
@@ -343,7 +356,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
   const compose = () => post(published + '/composition', {}).then(ok);
   const seals = browser ? null : Promise.all([compose(), compose()]);
   assert.equal((await queued()).format, 'docx');
-  const concurrentSeals = seals ?? Promise.all([compose(), compose()]);
+  if (browser) assert.equal(await db.statementArtifact.count({ where: { pinId: candidate.revisionId } }), 1);
   f.render();
   assert.equal((await queued()).format, 'xlsx');
   assert.equal((await get(pins))[0].compositionId, null);
@@ -351,8 +364,8 @@ export async function exerciseStatementCandidate(f: Fixture) {
   await assert.rejects(db.statementComposition.create({ data: { id: randomUUID(), pinId,
     actorId: fixtureUser, manifestDigest: '0'.repeat(64) } }));
   f.render();
-  const [sealed, repeat] = await concurrentSeals;
   await browser;
+  const [sealed, repeat] = await (seals ?? Promise.all([compose(), compose()]));
   assert.deepEqual(repeat, sealed);
   assert.deepEqual(await compose(), sealed);
   const formats = [];

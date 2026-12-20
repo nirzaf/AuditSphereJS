@@ -25,6 +25,10 @@ export async function prepareStatementArtifact(actor: StaffSessionActor, package
   if (!parsed.success) throw invalidPackage('Choose a valid statement format and render.');
   const { format, renderId } = parsed.data;
   const result = await resolveArtifact(actor, packageId, pinId, format, true, renderId);
+  return renderStatus(result, renderId);
+}
+
+async function renderStatus(result: RenderState, renderId?: string) {
   const id = result.saved ?? result.pending;
   if (renderId && renderId !== id) throw stale();
   if (result.saved) return { renderId: id, state: 'SAVED' };
@@ -126,10 +130,18 @@ async function waitForRender(resolve: (completedId?: string) => Promise<RenderSt
 
 const blocked = (message: string) => new UiError(400, 'gate.blocked', message);
 
-export async function promoteStatement(actor: StaffSessionActor, packageId: string, draftId: string, body: unknown) {
-  if (!z.strictObject({}).safeParse(body).success) throw invalidPackage('Select the exact saved draft.');
+const candidateRequest = z.strictObject({ renderId: z.uuid().optional() });
+
+export async function prepareStatementCandidate(actor: StaffSessionActor, packageId: string, draftId: string, body: unknown) {
+  const parsed = candidateRequest.safeParse(body);
+  if (!parsed.success) throw invalidPackage('Select the exact saved draft.');
+  const { renderId } = parsed.data;
+  return renderStatus(await resolveCandidate(actor, packageId, draftId, true, renderId), renderId);
+}
+
+function resolveCandidate(actor: StaffSessionActor, packageId: string, draftId: string, prepare: boolean, completedId?: string) {
   // Re-evaluate under the period lock both before dispatch and before making the successor visible.
-  const resolve = (completedId?: string): Promise<RenderState> => db.$transaction(async tx => {
+  return db.$transaction<RenderState>(async tx => {
     const { scope } = await packageReviewContext(actor, packageId, tx);
     await lockPeriodWork(tx, actor, scope);
     const draft = await tx.statementPin.findFirst({ where: { id: draftId, packageId, predecessorId: null, package: { build: scope } },
@@ -141,7 +153,10 @@ export async function promoteStatement(actor: StaffSessionActor, packageId: stri
     if (!currentStatementPin(c, draft)) throw stale();
     if (!draft.artifacts.length) throw blocked('Render the draft statement presentation PDF before promoting to a candidate.');
     const saved = await tx.statementArtifact.findUnique({ where: { promotedFrom: draftId } });
-    if (saved) return { saved: saved.renderId };
+    if (saved) {
+      if (completedId && completedId !== saved.renderId) throw stale();
+      return { saved: saved.renderId };
+    }
     const latest = draft.contentReviews[0] ?? null;
     const original = JSON.parse(Buffer.from(draft.snapshot).toString('utf8'));
     const { checks, warnings, unresolved } = candidateContent(draft, original, latest);
@@ -159,11 +174,23 @@ export async function promoteStatement(actor: StaffSessionActor, packageId: stri
     const pin = staged ?? await tx.statementPin.create({ data: { ...data, id: randomUUID(), actorId: actor.userId,
       predecessorId: draftId, approvalId: latest.id, revisionHash: hash, snapshot } });
     if (pin.predecessorId !== draftId || pin.approvalId !== latest.id || !snapshot.equals(pin.snapshot)) throw stale();
-    const result = await queueRender(tx, actor, c, pin, 'pdf', draftId, completedId);
+    if (prepare && completedId) {
+      const job = await tx.statementRender.findFirst({ where: { id: completedId, pinId: pin.id, format: 'pdf' }, select: { id: true } });
+      if (!job) throw stale();
+      return { pending: job.id };
+    }
+    const result = await queueRender(tx, actor, c, pin, 'pdf', draftId, completedId, prepare);
     await requireStaffSession(tx, actor);
     return result;
   }, { timeout: 20000 });
-  const result = await waitForRender(resolve);
+}
+
+export async function promoteStatement(actor: StaffSessionActor, packageId: string, draftId: string, body: unknown) {
+  const parsed = candidateRequest.safeParse(body);
+  if (!parsed.success) throw invalidPackage('Select the exact saved draft.');
+  const resolve = (completedId?: string) => resolveCandidate(actor, packageId, draftId, false, completedId);
+  const result = parsed.data.renderId ? await resolve(parsed.data.renderId) : await waitForRender(resolve);
+  if (!result.saved) throw new UiError(409, 'revision.stale', 'The candidate is still rendering. Check progress before confirming.');
   const { scope } = await packageReviewContext(actor, packageId);
   const pin = await db.statementPin.findFirst({ where: { packageId, predecessorId: draftId, package: { build: scope },
     artifacts: { some: { renderId: result.saved, promotedFrom: draftId } } },
