@@ -1,3 +1,4 @@
+import { layoutInputLimit, layoutSaveJson } from '@auditsphere/contracts/layout-receipt';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Prisma, StatementLayout, StatementLayoutReceipt } from '../../generated/prisma/client.js';
@@ -129,8 +130,8 @@ export async function layoutCommand(actor: Actor, clientId: string, body: unknow
   const { firmId, userId: actorId, generation: actorEpoch } = actor;
   const scope = { firmId, clientId };
   const identity = { ...scope, actorId, requestId: input.requestId };
-  const inputJson = JSON.stringify(layoutVersionId ? { action, clientId, layoutVersionId, input } : { action, input });
-  if (inputJson.length > 120000) throw invalid();
+  const inputJson = 'draft' in input ? layoutSaveJson(input) : JSON.stringify({ action, clientId, layoutVersionId, input });
+  if (inputJson.length > layoutInputLimit) throw invalid();
   const requestHash = createHash('sha256').update(JSON.stringify({ ...identity, actorEpoch, inputJson })).digest('hex');
   async function authorize(tx: Tx) {
     const access = await permissions(tx, actor, clientId);

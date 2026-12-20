@@ -1,3 +1,4 @@
+import { layoutInputLimit, layoutSaveJson } from '@auditsphere/contracts/layout-receipt';
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { Decimal6 } from '../src/platform/decimal6.js';
@@ -51,4 +52,27 @@ test('repeated subtotal paths remain bounded for the full 500-line draft', () =>
     rows.push({ ...total, lineCode: String(i), order: i + 1, childLineCodes: [child, child] });
   }
   assert.equal(codes(rows).length, 499);
+});
+
+test('receipt replay preserves legacy bytes and restores all optional layout semantics at 500 lines', () => {
+  const input = { layoutVersionId: null, expectedLayoutHash: null, reviewed: true,
+    draft: { supersedesLayoutId: null, lines: layoutLines.parse([cash, liabilities, total, {
+      ...ratio, operations: ['ADD'], zeroDenominatorYieldsZero: true, isSubtotal: true,
+    }]) } };
+  const full = () => JSON.stringify({ action: 'SAVE', input });
+  assert.equal(layoutSaveJson(input), full());
+  const padding = Array.from({ length: 496 }, (_, i) => ({ ...cash, lineCode: 'X' + i, order: i + 5,
+    label: 'رصيد ' + i, taxonomyNodeCode: 'T' + i }));
+  input.draft.lines = layoutLines.parse([...input.draft.lines, ...padding]);
+  assert.ok(full().length > layoutInputLimit);
+  const saved = layoutSaveJson(input);
+  assert.ok(saved.length <= layoutInputLimit);
+  const restored = JSON.parse(saved).input;
+  restored.draft.lines = layoutLines.parse(restored.draft.lines);
+  assert.deepEqual(restored, input);
+  assert.equal(layoutHash(restored.draft.lines), layoutHash(input.draft.lines));
+  assert.equal(layoutSaveJson(restored), saved);
+  assert.throws(() => layoutLines.parse([...input.draft.lines, cash]));
+  const large = input.draft.lines.map(line => ({ ...line, label: 'x'.repeat(300) }));
+  assert.ok(layoutSaveJson({ draft: { lines: large } }).length > layoutInputLimit);
 });

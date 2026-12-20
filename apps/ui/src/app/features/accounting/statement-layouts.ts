@@ -1,3 +1,4 @@
+import { layoutInputLimit, layoutSaveJson } from '@auditsphere/contracts/layout-receipt';
 import { Component, HostListener, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -25,7 +26,6 @@ export const decodeStatementLayoutDetail = obj({ layoutVersionId: guid, clientId
   publisherId: nullable(guid), supersedesLayoutId: nullable(guid), publishReason: nullable(str(2000)),
   createdAt: str(80), publishedAt: nullable(str(80)), canEdit: bool, canPublish: bool, lines: arr(line, 500),
   errors: arr(errorShape, 1000) });
-const layoutInputLimit = 120_000;
 const receipt = obj({ id: guid, firmId: guid, clientId: guid, actorId: guid, actorEpoch: str(19), requestId: guid,
   action: str(10), requestHash: sha256, layoutVersionId: guid, expectedLayoutHash: nullable(sha256),
   resultLayoutHash: sha256, resultStatus: str(30), resultVersionNumber: nat, inputJson: str(layoutInputLimit),
@@ -240,9 +240,7 @@ export class StatementLayoutSetup implements NavigationProtected {
     const layoutVersionId = this.layoutVersionId();
     const input = { requestId: '0'.repeat(36), layoutVersionId,
       expectedLayoutHash: layoutVersionId ? this.selected()?.layoutHash ?? null : null, draft, reviewed: true };
-    const normalized = JSON.stringify({ action: 'SAVE', input }, (_, value: unknown) =>
-      Array.isArray(value) && !value.length ? null : value);
-    return Math.max(0, normalized.length - layoutInputLimit);
+    return Math.max(0, layoutSaveJson(input).length - layoutInputLimit);
   });
   readonly canSave = computed(() => {
     const m = this.model(); return !!this.clientId() && !this.excessCharacters() && m.frameworkPolicy.trim().length > 0 && m.frameworkPolicy.trim().length <= 100 &&

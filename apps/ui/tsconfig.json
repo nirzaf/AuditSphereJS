@@ -3,6 +3,10 @@
 {
   "compileOnSave": false,
   "compilerOptions": {
+    // UI test shards run before server compilation in a clean workspace.
+    "paths": {
+      "@auditsphere/contracts/layout-receipt": ["../../packages/contracts/src/layout-receipt.ts"]
+    },
     "strict": true,
     "noImplicitOverride": true,
     "noPropertyAccessFromIndexSignature": true,

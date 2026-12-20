@@ -753,3 +753,7 @@ Passed `bun --bun run verify:affected` (586 tests, both builds), `bun --bun run 
 ### 2026-12-20 · M2-07 service profile comparison
 
 [Partner review of the prior and current scope](../T088/handoff.md#2026-12-20--m2-07-service-profile-comparison) covers profile changes and changed reporting dates. The engagement profile alone does not establish an approved accounting framework or edition under the HTML checklist's D03.
+
+### 2026-12-20 · AC-48 bounded statement layouts
+
+[500-line statement read-back](../C26/ac48-queued-statement.md#2026-12-20--500-mapped-lines) covers local persistence, replay, browser editing and queued downloads. The original size ceiling remains enforced. Staging load, live alerts and owner workload acceptance are outstanding.

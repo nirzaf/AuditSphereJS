@@ -4,6 +4,10 @@
   "version": "0.1.0",
   "type": "module",
   "exports": {
+    "./layout-receipt": {
+      "types": "./dist/layout-receipt.d.ts",
+      "import": "./dist/layout-receipt.js"
+    },
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"

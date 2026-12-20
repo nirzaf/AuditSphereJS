@@ -72,3 +72,27 @@ observed the warning and disabled save, then removed one group. The remaining
 edits survived, the alert cleared and review was required again. This exercise
 checks size handling only. It does not publish the synthetic references or
 prove a 500-line draft can be saved.
+
+## 2026-12-20 · 500 mapped lines
+
+Started at `6d54544d` and verified after syncing through `6b11d939`. The earlier HTTP 400 at 500 lines was reproducible from the normalized request size. For the new 500-position HTTP draft, serializing the full normalized SAVE command takes 164,183 characters. Omitting absent optional line references reduces it to 117,183. The API and Angular editor share this calculation. Existing commands within 120,000 characters keep their original serialization. The full layout hash still includes every normalized line property. No migration or increase to either limit.
+
+The standard period-intake fixture submits an oversized request, verifies no receipt exists, then saves 500 balances. It checks exact receipt recovery, replay, reviewer read-back and conflict after changing just the final label. Server tests compare the parsed receipt with the complete original and check the same layout hash, including Arabic labels, signs, subtotal flags and ratio handling. Angular tests cover the exact size boundary and one character over.
+
+```sh
+RUN_LAYOUT_SIZE_BROWSER=1 RUN_CANDIDATE_BROWSER=1 RUN_LARGE_STATEMENT=500 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts
+```
+
+With Bun 1.5.0 and the pinned Playwright Node, the isolated PostgreSQL run passed in 111.00s including three Chromium journeys. A staff user changed the last of 500 lines, saved, acknowledged the receipt and reopened the change after reload. The reference-heavy draft still blocked oversized submissions and retained edits. The other journeys promoted a statement candidate, reopened its retained PDF and checked review queue access. The separate five-account base plus 495 added positions produced a 500-account statement. The fixture checked sealed download hashes, all added labels in order and each added signed spreadsheet value.
+
+| Format | Downloaded bytes | Added positions |
+| --- | ---: | ---: |
+| PDF | 754,314 | 495 |
+| DOCX | 8,204 | 495 |
+| XLSX | 14,575 | 495 |
+
+The initial scale run exposed an incorrect fixture assumption. With 502 approved internal and external codes, SALES falls outside the 500 suggestions. The test now checks the exact sorted window, truncation flag and matching by exact code. HTTP 429 during a subsequent portal conflict assertion required moving the existing request-window wait earlier. A worker subprocess and a separate API test hook timed out during a concurrent cold install. Both passed sequentially with unchanged timeouts. The first UI test imported the entire contracts entry point and failed to load Zod. The dependency-free subpath and UI source mapping passed a clean frozen install, six focused Angular tests and an Angular production build without generated contracts.
+
+This verifies a specific mapped layout. Long labels and dense references can still exceed the limit. The agreed workload, sustained staging performance and live alert delivery remain open. Reverting the serializer alone would prevent replay of new compact requests. Preserve compact receipt handling during rollback.
+
+The default period-intake suite passed in 59.48s and the original `RUN_LARGE_STATEMENT=1` 305-account fixture passed in 110.94s. `bun --bun run verify:affected` passed both builds, type checks, boundaries and 589 tests. `bun --bun run test:ui` passed 2,603 tests across 259 files. Lint, contracts, OpenAPI, CI workflow inventory and traceability passed.

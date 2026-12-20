@@ -30,7 +30,8 @@ export async function exerciseStatementCandidate(f: Fixture) {
     headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(data) });
   const write = (url: string, data: object, headers = xsrf) => post(url, { reviewed: true, ...data }, headers).then(ok);
   // Balanced non-cash triples exercise a large layout without changing statement totals.
-  const positions = Array.from({ length: process.env['RUN_LARGE_STATEMENT'] === '1' ? 300 : 0 }, (_, i) => {
+  const scale = process.env['RUN_LARGE_STATEMENT'];
+  const positions = Array.from({ length: scale === '500' ? 495 : scale === '1' ? 300 : 0 }, (_, i) => {
     const code = String(100 + i);
     return [code, 'POSITION' + code, 'ASSETS', i % 3 === 2 ? '-3' : i % 3 === 1 ? '2' : '1'] as const;
   });
@@ -833,7 +834,11 @@ export async function exerciseStatementCandidate(f: Fixture) {
     await post(path + '/approve', {}, reviewer).then(ok);
     const matches = path + '/intercompany-matches';
     const options = await get(path + '/intercompany-match-options');
-    assert.ok(options.taxonomyCodes.includes('SALES') && options.taxonomyCodes.includes('EXPENSE'));
+    // At 500 internal balances the two external codes push SALES beyond the suggestion window.
+    // The match below must still accept the exact approved code and reject unknown codes.
+    const approvedCodes = [...accounts.map(([, code]) => code), 'EXPENSE', 'PAYABLE'].sort();
+    assert.deepEqual(options.taxonomyCodes, approvedCodes.slice(0, 500));
+    assert.equal(options.taxonomyCodesTruncated, approvedCodes.length > 500);
     const exposure = { ...review, sellerClientId: clientId, buyerClientId: other.id, accountNature: 'REVENUE_EXPENSE',
       sellerTaxonomyCode: 'SALES', buyerTaxonomyCode: 'EXPENSE', sellerAmount: '-40', buyerAmount: '40', matchedAmount: '40',
       periodCode: '2029', currency: 'QAR', transactionReference: 'IC-2029', evidenceReference: 'Signed balances', matchMode: 'ONE_TO_ONE' };
@@ -1107,6 +1112,9 @@ export async function exerciseStatementCandidate(f: Fixture) {
     assert.deepEqual(downloaded,Buffer.from(retained));
     witnessFiles.push({format,renderId:artifact.render.id,sha256:hash,bytes:downloaded});
   }
+  // Pace the scale fixture before portal decisions and comparative publication.
+  // Extra account and ledger pages consume the first request window.
+  if (positions.length) await delay(Math.max(0, 61_000 - (performance.now() - intakeStarted)));
   await exerciseSyntheticRecovery({firmId,clientId,engagementId,packageId:result.packageId,decisionId:last.value,
     pinId,compositionId:sealed.value.id,compositionDigest:expected},witnessFiles);
   assert.equal((await post(exactExport190,{format:'zip',layoutVersionId:currentPin190.layoutId},xsrf)).status,400);
@@ -1294,8 +1302,6 @@ export async function exerciseStatementCandidate(f: Fixture) {
   await post(compared + '/render', {}).then(ok);
   await f.processPackages(1);
   assert.ok(JSON.stringify((await get(compared)).artifact).includes('Comparative Package: ' + prior.id));
-  // Start comparative publication in a fresh request window after the extra chart and ledger pages.
-  if (positions.length) await delay(Math.max(0, 61_000 - (performance.now() - intakeStarted)));
   const combined = await publishLayout('IFRS');
   const draftComparison = await get(compared + '/presentation?layoutVersionId=' + combined.layoutVersionId);
   assert.equal(draftComparison.header.priorPeriodEnd, prior.periodEnd);

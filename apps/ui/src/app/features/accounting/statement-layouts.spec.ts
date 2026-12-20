@@ -68,10 +68,22 @@ describe('Client statement layout producer', () => {
       draft: { clientId, frameworkPolicy: 'IFRS', name: 'Primary', supersedesLayoutId: null, lines: [validLine] }, reason: null, reviewed: true })).toBeNull();
   });
 
+  it('allows review of 500 mapped balances when optional references are empty', () => {
+    const { c } = open([], true, true, true); c.newDraft(); fillNew(c);
+    const lines = Array.from({ length: 500 }, (_, i) => {
+      const code = 'POSITION' + (100 + i);
+      return { ...c.model().lines[0], kind: 'MAPPED_TAXONOMY_BALANCE', lineCode: code, order: i + 1, label: code, taxonomyNodeCode: code };
+    });
+    c.setModel({ lines });
+    expect(c.excessCharacters()).toBe(0);
+    expect(c.canSave()).toBe(true);
+    expect(c.reviewed()).toBe(false);
+  });
+
   it('keeps oversized edits local and accepts the exact normalized receipt limit', async () => {
     const { c, http } = open([], true, true, true); c.newDraft(); fillNew(c);
-    const lines = Array.from({ length: 300 }, (_, i) => ({ ...c.model().lines[0],
-      lineCode: 'A' + i, order: i + 1, label: 'x'.repeat(150) }));
+    const lines = Array.from({ length: 400 }, (_, i) => ({ ...c.model().lines[0],
+      lineCode: 'A' + i, order: i + 1, label: 'x'.repeat(220) }));
     c.setModel({ lines }); c.reviewed.set(true);
     const excess = c.excessCharacters();
     expect(excess).toBeGreaterThan(0);

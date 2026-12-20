@@ -497,6 +497,26 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
         draft: { ...definition, frameworkPolicy: 'IFRS', lines: [asset, total, capital] } }))).value;
       await ok(await write(layouts + '/' + financial.layoutVersionId + '/publish', { ...sign,
         requestId: randomUUID(), expectedLayoutHash: financial.resultLayoutHash }, reviewer));
+      const balances = Array.from({ length: 500 }, (_, i) => {
+        const code = 'POSITION' + (i + 100);
+        return { ...asset, order: i + 1, lineCode: code, label: code, taxonomyNodeCode: code };
+      });
+      const large = { ...saveInput, requestId: randomUUID(), draft: { ...definition, name: 'Large layout', lines: balances } };
+      const oversize = { ...large, draft: { ...large.draft, lines: balances.map(row => ({ ...row, label: 'x'.repeat(300) })) } };
+      assert.equal((await write(saveLayout, oversize)).status, 400);
+      const largeReceipt = layouts + '/receipts/' + large.requestId;
+      assert.equal((await ok(await read(largeReceipt))).found, false);
+      const accepted = (await ok(await write(saveLayout, large))).value;
+      assert.equal(accepted.resultStatus, 'VALIDATED');
+      assert.ok(accepted.inputJson.length <= 120_000);
+      assert.deepEqual((await ok(await read(largeReceipt))).receipt, accepted);
+      assert.deepEqual((await ok(await write(saveLayout, large))).value, accepted);
+      const stored = await ok(await read(layouts + '/' + accepted.layoutVersionId, reviewer));
+      assert.equal(stored.lines.length, 500);
+      assert.equal(stored.layoutHash, accepted.resultLayoutHash);
+      assert.equal(stored.lines[499].label, 'POSITION599');
+      balances[499]!.label = 'Revised last balance';
+      assert.equal((await write(saveLayout, large)).status, 409);
       if (process.env['RUN_LAYOUT_SIZE_BROWSER'] === '1') await new Promise<void>((done, reject) => {
         const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
           'scripts/parity/visual.config.ts', '--grep', 'Oversized statement layout', '--output', 'dist/layout-size'],
