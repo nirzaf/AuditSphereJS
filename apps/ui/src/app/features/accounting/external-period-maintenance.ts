@@ -119,7 +119,7 @@ export class ExternalPeriodMaintenance {
    const a=this.session.current();
    return a?.staff?JSON.stringify([a.firmId,a.userId,a.generation,this.session.invalidation()]):null;
  });
- readonly overview=this.api.resource(()=>this.scope()?'/api/ui/accounting/period-maintenance':null,decodeExternalPeriods);
+ readonly overview=this.api.resource(()=>this.scope()?'/api/ui/accounting/external-period-maintenance':null,decodeExternalPeriods);
  private readonly chosen=linkedSignal({source:this.scope,computation:():string|null=>null});
  readonly selected=computed(()=>{
    const id=this.chosen();

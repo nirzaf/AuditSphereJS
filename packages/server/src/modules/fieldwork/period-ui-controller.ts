@@ -759,7 +759,8 @@ export class PeriodIntakeController {
     return this.respond(request, reply, () => externalDraftRollForwardState(request.staffActor, guid(client), query));
   }
 
-  @Get('accounting/period-maintenance')
+  // Destination-only read for the no-book external draft periods screen.
+  @Get('accounting/external-period-maintenance')
   externalPeriodMaintenance(@Req() request: Request, @Query() query: unknown,
     @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => externalPeriodMaintenance(request.staffActor, query));

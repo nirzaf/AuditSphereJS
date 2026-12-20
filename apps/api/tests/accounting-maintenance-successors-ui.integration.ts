@@ -425,6 +425,27 @@ test('[AC-16] Slice 8 accounting period maintenance, opening bridges, restatemen
     assert.equal(ctx2.status, 200);
     assert.equal(ctx2.body.periods[0].periodCode, 'FY2025');
     assert.equal(ctx2.body.restatements.length, 0);
+    // Source PeriodMaintenanceQuery.OverviewAsync: every scoped period and restatement, "—" without a predecessor.
+    const overview = (auth: { headers: Record<string, string> }) => api('GET', '/api/ui/accounting/period-maintenance', auth);
+    const ov0 = await overview(prepAuth);
+    assert.equal(ov0.status, 200, JSON.stringify(ov0.body));
+    assert.deepEqual(ov0.body.clients, [{ id: clientId, name: 'Doha Marine Services W.L.L.' }]);
+    assert.deepEqual(ov0.body.periods.map((p: { periodCode: string; status: string; revision: number; priorPeriodCode: string }) =>
+      [p.periodCode, p.status, p.revision, p.priorPeriodCode]), [['FY2025', 'CLOSED', 2, '\u2014']]);
+    assert.deepEqual(ov0.body.restatements, []);
+    assert.equal((await api('GET', '/api/ui/accounting/period-maintenance?clientId=' + clientId, prepAuth)).status, 400);
+    assert.equal((await api('GET', '/api/ui/accounting/period-maintenance', { headers: { origin } })).status, 401);
+    // Read-only engagement access without preparation or review authority does not reach period maintenance.
+    const readerId = randomUUID();
+    await db.user.create({ data: { id: readerId, email: 'read8@firm.test', displayName: 'Reader Eight', role: 'PREPARER', active: true } });
+    await db.membership.create({ data: { firmId, clientId, engagementId, userId: readerId, role: 'PREPARER' } });
+    await db.roleGrant.createMany({ data: [
+      { firmId, userId: readerId, capability: 'PRACTICE_READ', grantedBy: reviewerId, grantedAt: pastGrant, reason: 'session' },
+      { firmId, clientId, engagementId, userId: readerId, capability: 'ENGAGEMENT_READ', grantedBy: reviewerId, grantedAt: pastGrant, reason: 'read' },
+    ] });
+    const readerDenied = await overview(await signIn(readerId));
+    assert.equal(readerDenied.status, 403);
+    assert.equal(readerDenied.body.code, 'scope.denied');
     // AC-16 package inputs: before any restatement both validated FY2025 packages are candidate comparatives.
     const packageInputs = () => api('GET', `/api/ui/engagements/${engagementId}/financial-package-inputs`, prepAuth);
     const comparativesBefore = await packageInputs();
@@ -553,6 +574,15 @@ test('[AC-16] Slice 8 accounting period maintenance, opening bridges, restatemen
     assert.equal(crExec.status, 200);
     assert.equal(crExec.body.value.result.status, 'SUBMITTED');
     const restatementId1 = crExec.body.value.result.restatementId as string;
+    type OverviewRestatement = { id: string; periodCode: string; status: string; canReview: boolean };
+    const restatementRow = async (auth: { headers: Record<string, string> }) => {
+      const view = await overview(auth);
+      assert.equal(view.status, 200, JSON.stringify(view.body));
+      return (view.body.restatements as OverviewRestatement[]).find((r) => r.id === restatementId1);
+    };
+    // Only an independent reviewer may review a submitted restatement; its preparer may not.
+    assert.deepEqual(await restatementRow(revAuth), { ...(await restatementRow(revAuth))!, periodCode: 'FY2025', status: 'SUBMITTED', canReview: true });
+    assert.equal((await restatementRow(prepAuth))?.canReview, false);
 
     const arReqId = randomUUID();
     const arBasis = sha256('ar-basis');
@@ -578,6 +608,10 @@ test('[AC-16] Slice 8 accounting period maintenance, opening bridges, restatemen
     });
     assert.equal(arExec.status, 200);
     assert.equal(arExec.body.value.result.status, 'APPROVED');
+    const approvedRow = await restatementRow(revAuth);
+    assert.deepEqual([approvedRow?.status, approvedRow?.canReview], ['APPROVED', false]);
+    const rolled = (await overview(prepAuth)).body.periods as { periodCode: string; priorPeriodCode: string }[];
+    assert.deepEqual(rolled.find((p) => p.periodCode === 'FY2026')?.priorPeriodCode, 'FY2025');
 
     // 13 & 14. Direct POST clients/:id/restatements & POST restatements/:id/approve
     const directRest = await api('POST', `/api/ui/accounting/clients/${clientId}/restatements`, prepAuth, {

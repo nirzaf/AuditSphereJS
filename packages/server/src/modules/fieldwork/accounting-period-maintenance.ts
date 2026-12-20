@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
@@ -266,6 +267,82 @@ export async function getPeriodMaintenanceClientContext(actor: StaffSessionActor
       })),
     };
   });
+}
+
+const overviewClientLimit = 5000;
+const overviewRowLimit = 20000;
+
+async function readPeriodMaintenanceOverview(tx: Prisma.TransactionClient, actor: StaffSessionActor) {
+  if (!actor.staff) throw new UiError(403, 'scope.denied', 'Sign in with an authorized accounting identity.');
+  await requireStaffSession(tx, actor);
+  const readable = await readableUiScope(actor, 'ENGAGEMENT_READ', new Date(), undefined, tx);
+  const candidates = [...new Set((readable?.engagements ?? []).map((e) => e.clientId))].sort();
+  if (candidates.length > overviewClientLimit) {
+    throw new UiError(409, 'gate.blocked', 'The accounting scope exceeds the supported maintenance overview limit.');
+  }
+  // A client is in scope only where the client context read would also grant preparation or review authority.
+  const scoped: { id: string; name: string; canReview: boolean }[] = [];
+  for (const clientId of candidates) {
+    const auth = await authorizeClientAccounting(tx, actor, clientId, 'READ', false);
+    if (auth.canManage || auth.canReview) scoped.push({ id: clientId, name: auth.clientName, canReview: auth.canReview });
+  }
+  if (!scoped.length) {
+    throw new UiError(403, 'scope.denied', 'Period maintenance requires a firm-wide or client accounting assignment.');
+  }
+  scoped.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  const ids = scoped.map((c) => c.id);
+  const names = new Map(scoped.map((c) => [c.id, c.name]));
+  const reviewers = new Set(scoped.filter((c) => c.canReview).map((c) => c.id));
+  const [periods, restatements] = await Promise.all([
+    tx.clientReportingPeriod.findMany({
+      where: { firmId: actor.firmId, clientId: { in: ids } },
+      orderBy: [{ endDate: 'desc' }, { id: 'asc' }],
+      take: overviewRowLimit + 1,
+      select: { id: true, clientId: true, periodCode: true, startDate: true, endDate: true, status: true, revision: true,
+        priorPeriod: { select: { periodCode: true } } },
+    }),
+    tx.clientPeriodRestatement.findMany({
+      where: { firmId: actor.firmId, clientId: { in: ids } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      take: overviewRowLimit + 1,
+      select: { id: true, clientId: true, revisedBasis: true, evidenceReference: true, createdByUserId: true,
+        period: { select: { periodCode: true } }, approval: { select: { id: true } } },
+    }),
+  ]);
+  if (periods.length > overviewRowLimit || restatements.length > overviewRowLimit) {
+    throw new UiError(409, 'gate.blocked', 'The accounting scope exceeds the supported maintenance overview limit.');
+  }
+  return {
+    clients: scoped.map((c) => ({ id: c.id, name: c.name })),
+    periods: periods.map((p) => {
+      if (p.revision > BigInt(Number.MAX_SAFE_INTEGER)) throw new UiError(409, 'gate.blocked', 'A period revision exceeds the supported range.');
+      return {
+        id: p.id, clientId: p.clientId, clientName: names.get(p.clientId) ?? 'Scoped client', periodCode: p.periodCode,
+        startDate: isoDateOnly(p.startDate), endDate: isoDateOnly(p.endDate), status: p.status,
+        revision: Number(p.revision), priorPeriodCode: p.priorPeriod?.periodCode ?? '\u2014',
+      };
+    }),
+    restatements: restatements.map((r) => ({
+      id: r.id, clientId: r.clientId, clientName: names.get(r.clientId) ?? 'Scoped client', periodCode: r.period.periodCode,
+      revisedBasis: r.revisedBasis, status: r.approval ? 'APPROVED' : 'SUBMITTED', evidenceReference: r.evidenceReference,
+      canReview: !r.approval && r.createdByUserId !== actor.userId && reviewers.has(r.clientId),
+    })),
+  };
+}
+
+/**
+ * Source `PeriodMaintenanceQuery.OverviewAsync`: every period and restatement in the actor's accounting scope.
+ * The scope is read twice; a change between the reads is refused so the screen never mixes two authorities.
+ */
+export async function getPeriodMaintenanceOverview(actor: StaffSessionActor, query: unknown) {
+  if (!z.strictObject({}).safeParse(query ?? {}).success) throw new UiError(400, 'request.invalid');
+  const read = (tx: Prisma.TransactionClient) => readPeriodMaintenanceOverview(tx, actor);
+  const first = await db.$transaction(read, { isolationLevel: 'RepeatableRead' });
+  const confirmed = await db.$transaction(read, { isolationLevel: 'RepeatableRead' });
+  if (!isDeepStrictEqual(first, confirmed)) {
+    throw new UiError(409, 'revision.stale', 'Accounting scope changed; refresh the maintenance workspace.');
+  }
+  return confirmed;
 }
 
 /**

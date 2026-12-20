@@ -617,9 +617,9 @@ export async function exerciseStatementCandidate(f: Fixture) {
   assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PACKAGE_DECISION_RECORDED' } }), sequence.length + 1);
   await assert.rejects(db.packageDecision.delete({ where: { id: last.value } }));
   // C09 true external-source DRAFT readiness; not an authorization to close or reopen.
-  const overview195=f.maintenanceBase+'/accounting/period-maintenance';
+  const overview195=f.maintenanceBase+'/accounting/external-period-maintenance';
   const readiness195=f.maintenanceBase+'/accounting/clients/'+clientId+'/periods/'+periodId+'/readiness';
-  const rollState269=(target:string=periodId, clientTarget:string=clientId)=>overview195+'/clients/'+clientTarget+
+  const rollState269=(target:string=periodId, clientTarget:string=clientId)=>f.maintenanceBase+'/accounting/period-maintenance/clients/'+clientTarget+
     '/state?action=ROLL_FORWARD&periodId='+target;
   const denied195=async(url:string,headers:Record<string,string>,status:number,code:string)=>{
     const response=await fetch(url,{headers});

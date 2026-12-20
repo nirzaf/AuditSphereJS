@@ -9,6 +9,7 @@ import {
   createClientRestatement,
   executePeriodMaintenanceAction,
   getPeriodMaintenanceClientContext,
+  getPeriodMaintenanceOverview,
   listClientPeriodSources,
   lookupPeriodMaintenanceReceipt,
   previewPeriodMaintenanceAction,
@@ -39,6 +40,13 @@ async function runWithSessionCheck<T>(request: StaffRequest, actor: StaffSession
 @UseGuards(StaffSessionGuard)
 @Controller('api/ui/accounting')
 export class AccountingMaintenanceAndSuccessorsUiController {
+  @Get('period-maintenance')
+  @Header('Cache-Control', 'no-store')
+  overview(@Req() request: StaffRequest, @Query() query: unknown) {
+    const actor = actorOf(request);
+    return runWithSessionCheck(request, actor, getPeriodMaintenanceOverview(actor, query));
+  }
+
   @Get('period-maintenance/clients/:id')
   @Header('Cache-Control', 'no-store')
   clientOverview(@Req() request: StaffRequest, @Param('id') clientId: string) {

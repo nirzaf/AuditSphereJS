@@ -409,6 +409,7 @@ export {
   createClientRestatement,
   executePeriodMaintenanceAction,
   getPeriodMaintenanceClientContext,
+  getPeriodMaintenanceOverview,
   listClientPeriodSources,
   lookupPeriodMaintenanceReceipt,
   previewPeriodMaintenanceAction,

@@ -10,7 +10,7 @@ test('scoped external reporting period overview with explicitly selected partial
  if(!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(origin)||![clientId,periodId].every(x=>/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x))||
     !periodCode||!cookie||!Number.isSafeInteger(packageCount)||packageCount<1)throw new Error('Exact loopback approved external period fixture required.');
  const ctx=await browser.newContext({serviceWorkers:'block'}),build=resolve('dist/ui/browser');
- const overview='/api/ui/accounting/period-maintenance',readiness='/api/ui/accounting/clients/'+clientId+'/periods/'+periodId+'/readiness';
+ const overview='/api/ui/accounting/external-period-maintenance',readiness='/api/ui/accounting/clients/'+clientId+'/periods/'+periodId+'/readiness';
  const state=overview+'/clients/'+clientId+'/state';
  const requests:string[]=[];
  let packageId='',packageHash='';
