@@ -93,6 +93,16 @@ Run 50617613731 (commit aa11794, integration (browser) job): 44 routes pass, 10 
 
 The roll-forward and restatement screens are a destination gap, not a seed gap: the source screens decode the source period maintenance overview, and the JavaScript endpoint at that route answers the external-period projection instead. See `docs/parity/handoff/2026-12-20-period-maintenance-overview-gap.md`.
 
+## Period maintenance and invoice
+
+Run 50621094503 (commit 06e712e, integration (browser) job): 55 routes, 47 pass, 8 pending, none fail. The server now serves the source period maintenance overview (commit 26b9436), and the fixture authorizes, dispatches, accepts and verifies the engagement letter, then raises the agreed advance invoice as the finance user.
+
+| Route | Role | Result | Heading | Problems |
+|---|---|---|---|---|
+| `/app/accounting/rollforward` | partner | Pass | Period roll-forward | was pending on the overview gap |
+| `/app/accounting/restatements` | partner | Pass | Period restatements | was pending on the overview gap |
+| `/app/practice/invoices/:id` | finance | Pass | Practice invoice | new |
+
 ## Not yet covered
 
-Record routes still to seed: populations, findings, review points, releases, records archives, firm invoices, native GL sources and imports, reconciliations, accounting evidence records, and the portal's journals and requests.
+Record routes still to seed: populations, findings, review points, releases, records archives, native GL sources and imports, reconciliations, accounting evidence records, and the portal's journals and requests. Populations, findings, releases and archives read through the native activated audit authority, and the database refuses their rows unless professional work is open, which needs the full cleared commercial chain (risk decision, paid advance, accepted terms, sealed letter, activation). Their reads are covered at the API level by `apps/api/tests/fee-payments-ui.integration.ts`.

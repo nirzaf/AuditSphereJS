@@ -1,4 +1,4 @@
-# Gap: period maintenance overview shape (fixed, pending CI)
+# Gap: period maintenance overview shape (fixed)
 
 Recorded 2026-12-20 by Claude Duet from the browser render check.
 
@@ -36,3 +36,5 @@ passed in 14.96 seconds. The period intake integration including the moved
 external projection passed in 81.55 seconds. These checks cover local
 HTTP behavior. The difference in authorization scope described above
 remains explicit. No period-maintenance browser acceptance is inferred.
+
+CI: run 50621094503 renders both screens with no error state.
