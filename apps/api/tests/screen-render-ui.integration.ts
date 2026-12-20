@@ -51,7 +51,7 @@ const recordPending: Record<string, string> = {
   statements: 'shows the source gate: no approved mapping in a reporting context',
   accounting: 'shows the source gate: the client has no accounting profile',
 };
-type RecordIds = { clientId: string; engagementId: string; proposalId: string; prospectId: string; decisionId: string; libraryEntryId: string; agreementId: string; invoiceId: string; findingId: string; populationId: string; periodId: string; datasetId: string };
+type RecordIds = { clientId: string; engagementId: string; proposalId: string; prospectId: string; decisionId: string; libraryEntryId: string; agreementId: string; invoiceId: string; findingId: string; populationId: string; reconciliationId: string; periodId: string; datasetId: string };
 const recordRoutes = (ids: RecordIds): ScreenRoute[] => [
   // The source resolves an assessment link to its client's acceptance workspace (AssessmentRoute).
   { path: 'app/assessments/:id', url: `app/assessments/${ids.prospectId}`, redirect: `app/clients/${ids.prospectId}/assessment`, as: 'partner' },
@@ -61,6 +61,7 @@ const recordRoutes = (ids: RecordIds): ScreenRoute[] => [
   { path: 'app/practice/invoices/:id', url: `app/practice/invoices/${ids.invoiceId}`, as: 'finance' },
   { path: 'app/findings/:id', url: `app/findings/${ids.findingId}`, as: 'partner' },
   { path: 'app/audit/populations/:id', url: `app/audit/populations/${ids.populationId}`, as: 'partner' },
+  { path: 'app/accounting/reconciliations/:id', url: `app/accounting/reconciliations/${ids.reconciliationId}`, as: 'partner' },
   { path: 'app/accounting/periods/:id', url: `app/accounting/periods/${ids.periodId}`, as: 'partner' },
   { path: 'app/accounting/clients/:clientId/native-sources/:datasetId', url: `app/accounting/clients/${ids.clientId}/native-sources/${ids.datasetId}`, as: 'partner',
     pending: 'the fixture dataset is an external trial balance, not a native source' },
@@ -395,6 +396,19 @@ test('ported Angular screens render against a seeded fixture for the role that m
     };
     const basis = await approveNativePlanningBasisFixture({ origin, clientId, engagementId, approverId: fixtureUser, reviewerId: reviewer,
       preparer: await credentials(preparer), reviewer: await credentials(reviewer), approver: { cookie: partnerCookie, 'x-xsrf-token': sessions.partner.xsrf } });
+    // A retained bank reconciliation on the approved trial balance, stored as the period intake suite stores one
+    // (its preparation command needs a separate general ledger source), so the reconciliation evidence screen opens.
+    const reportingPeriod = await db.clientReportingPeriod.findUniqueOrThrow({ where: { id: String(basis.period) } });
+    const bankRow = await db.periodDatasetRow.findFirstOrThrow({ where: { datasetId: String(basis.dataset) }, orderBy: { accountCode: 'asc' } });
+    const reconciliationId = randomUUID();
+    await db.retainedReconciliation.create({ data: {
+      id: reconciliationId, firmId, clientId, engagementId, periodId: reportingPeriod.id, area: 'BANK', trialBalanceDatasetId: String(basis.dataset),
+      accountSelection: bankRow.accountCode, asOfDate: reportingPeriod.endDate, agingBasis: 'POSTING', agingBucketRuleVersion: '1',
+      sourceTotal: '100.000000', glTotal: '100.000000', residual: '0.000000', sourceHash: 'd'.repeat(64), status: 'UNRECONCILED', revision: 1n,
+      inputGeneration: (await db.client.findUniqueOrThrow({ where: { id: clientId } })).inputGeneration, createdByUserId: preparer, createdAt: new Date(),
+    } });
+    const reconciliationRead = await fetch(`${origin}/api/ui/accounting/reconciliations/${reconciliationId}`, { headers: { cookie: partnerCookie } });
+    assert.equal(reconciliationRead.status, 200, await reconciliationRead.clone().text());
 
     // The CI installer fetches Playwright's headless shell; any installed Chromium build will do.
     const cache = process.env['PLAYWRIGHT_BROWSERS_PATH'] || join(homedir(), '.cache', 'ms-playwright');
@@ -406,7 +420,7 @@ test('ported Angular screens render against a seeded fixture for the role that m
     }
     if (!existsSync('dist/ui/browser/index.html'))
       execFileSync(process.execPath, ['--bun', 'node_modules/@angular/cli/bin/ng.js', 'build', 'ui'], { stdio: 'inherit', timeout: 600_000 });
-    const failures = await renderScreens(origin, resolve('dist/ui/browser'), sessions, [...routes, ...recordRoutes({ clientId, engagementId, proposalId, prospectId, decisionId, libraryEntryId: String(libraryEntryId), agreementId, invoiceId, findingId, populationId, periodId: String(basis.period), datasetId: String(basis.dataset) })]);
+    const failures = await renderScreens(origin, resolve('dist/ui/browser'), sessions, [...routes, ...recordRoutes({ clientId, engagementId, proposalId, prospectId, decisionId, libraryEntryId: String(libraryEntryId), agreementId, invoiceId, findingId, populationId, reconciliationId, periodId: String(basis.period), datasetId: String(basis.dataset) })]);
     assert.deepEqual(failures, [], 'Screens that did not render cleanly');
   } finally {
     await app?.close();
