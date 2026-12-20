@@ -187,7 +187,8 @@ type InitialPlanReview = {
   team: { name: string; role: string }[]; fieldworkStart: string; draftReport: string; finalReport: string; filingCutoff: string;
   mandate: 'ACCEPTED_LETTER' | 'RECEIPTED_PROPOSAL';
 };
-type LifecycleEvidence = { initialReview?: InitialPlanReview; values: Record<string, unknown>; unmet: LifecycleGateReason[]; planDigest?: string; changedPlanSections?: string[] };
+type ApprovedScope = { serviceProfileId: string | null; periodStart: string | null; periodEnd: string | null };
+type LifecycleEvidence = { previousScope?: ApprovedScope; initialReview?: InitialPlanReview; values: Record<string, unknown>; unmet: LifecycleGateReason[]; planDigest?: string; changedPlanSections?: string[] };
 
 function planningSections(snapshot: Record<string, unknown>) {
   const program = snapshot['workprogram'] as Record<string, unknown> | undefined;
@@ -371,6 +372,11 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
       if (command === 'REAPPROVE_PLAN') {
         if (!changedPlanSections.length) fail('PLANNING_UNCHANGED', 'The plan is already approved for these inputs');
         return { values: { ...candidate.values, previousApprovalId: previous.id, changedPlanSections }, unmet,
+          previousScope: {
+            serviceProfileId: typeof prior['serviceProfileId'] === 'string' ? prior['serviceProfileId'] : null,
+            periodStart: typeof prior['periodStart'] === 'string' ? prior['periodStart'] : null,
+            periodEnd: typeof prior['periodEnd'] === 'string' ? prior['periodEnd'] : null,
+          },
           planDigest: normalizedRequestHash([previous.id, current]), changedPlanSections };
       }
       if (changedPlanSections.length) fail('PLANNING_IMPACT_REVIEW_REQUIRED',

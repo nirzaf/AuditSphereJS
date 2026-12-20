@@ -26,12 +26,13 @@ export async function planApproval(tx: TransactionClient, actor: StaffSessionAct
   if (engagement.state === 'PORTAL_ACTIVE_PLANNING') {
     const review = await evaluateEvidence(tx, engagement, 'START_FIELDWORK', actor.userId);
     if (review.unmet.length || !review.planDigest || !review.initialReview) return null;
-    return { initialApproval: { ...review.initialReview, expectedVersion: engagement.version, expectedPlanDigest: review.planDigest } };
+    return { initialApproval: { ...review.initialReview, serviceProfileId: engagement.serviceProfileId, expectedVersion: engagement.version, expectedPlanDigest: review.planDigest } };
   }
   if (engagement.state !== 'FIELDWORK_EXECUTION') return null;
   const review = await evaluateEvidence(tx, engagement, 'REAPPROVE_PLAN', actor.userId);
   if (review.unmet.length || !review.planDigest || !review.changedPlanSections?.length) return null;
   return { renewal: { expectedVersion: engagement.version, expectedPlanDigest: review.planDigest, sections: review.changedPlanSections,
+    serviceProfileId: engagement.serviceProfileId, previousScope: review.previousScope,
     periodStart: engagement.periodStart?.toISOString().slice(0, 10) ?? null,
     periodEnd: engagement.periodEnd?.toISOString().slice(0, 10) ?? null } };
 }

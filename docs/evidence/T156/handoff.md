@@ -749,3 +749,7 @@ Passed `bun --bun run verify:affected` (586 tests, both builds), `bun --bun run 
 ### 2026-12-20 · M2-07 named reviewers
 
 [Significant risk reviewer checks and isolated upgrade evidence](../T087/handoff.md#2026-12-20--m2-07-named-reviewers) cover independent Partner assignment, signed plan read-back and loss of current review authority. Full service mandates, reporting framework and edition, and D03 remain open.
+
+### 2026-12-20 · M2-07 service profile comparison
+
+[Partner review of the prior and current scope](../T088/handoff.md#2026-12-20--m2-07-service-profile-comparison) covers profile changes and changed reporting dates. The engagement profile alone does not establish an approved accounting framework or edition under the HTML checklist's D03.

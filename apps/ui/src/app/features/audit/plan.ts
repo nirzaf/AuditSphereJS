@@ -72,6 +72,13 @@ function benchmarkRateUnits(value: string): bigint | null {
             [attr.data-plan-renewal]="review.kind === 'renewal' ? '' : null"
             [attr.data-plan-approval]="review.kind === 'approval' ? '' : null">
           <h2 id="impact-heading">{{ review.kind === 'approval' ? 'Review the plan before starting fieldwork' : 'Review changes to the approved plan' }}</h2>
+          <p>Engagement service profile · <bdi>{{ review.serviceProfileId || 'Not recorded' }}</bdi></p>
+          @if (review.kind === 'renewal' && review.sections.includes('scope')) {
+            <p>Previously approved service profile · <bdi>{{ review.previousScope.serviceProfileId || 'Not recorded' }}</bdi></p>
+            @if (review.previousScope.periodStart !== review.periodStart || review.previousScope.periodEnd !== review.periodEnd) {
+              <p>Previously approved period · {{ review.previousScope.periodStart ?? 'Not recorded' }} to {{ review.previousScope.periodEnd ?? 'Not recorded' }}</p>
+            }
+          }
           @if (review.periodStart && review.periodEnd) { <p>Reporting period {{ review.periodStart }} to {{ review.periodEnd }}</p> }
           @if (review.kind === 'approval') {
             <p>Financial statement audit · {{ review.mandate === 'ACCEPTED_LETTER' ? 'Accepted engagement letter' : 'Issued letter and receipted advance' }}</p>

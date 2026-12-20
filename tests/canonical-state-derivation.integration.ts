@@ -416,7 +416,9 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
           assert.equal(preview.team.length, 3);
           assert.equal(preview.filingCutoff, '2027-04-30');
         } else {
-          assert.deepEqual(preview.sections, ['terms', 'materiality']);
+          assert.deepEqual(preview.sections, ['scope', 'terms', 'materiality']);
+          assert.equal(preview.serviceProfileId, 'Revised annual audit');
+          assert.deepEqual(preview.previousScope, { serviceProfileId: null, periodStart: '2026-01-01', periodEnd: '2026-12-31' });
           assert.equal(preview.expectedPlanDigest, currentDigest);
         }
         const body = { expectedVersion: preview.expectedVersion, expectedPlanDigest: preview.expectedPlanDigest,
@@ -692,7 +694,12 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     assert.deepEqual(termsChange?.changedPlanSections, ['terms', 'materiality']);
     await assert.rejects(applyLifecycleCommand(engagementId, partnerId,
       { ...renewal, expectedPlanDigest: materialityChange.planDigest }), /Planning inputs changed/);
-    await approveThroughWorkspace(false, materialityChange.planDigest, termsChange?.planDigest);
+    await db.engagement.update({ where: { id: engagementId }, data: { serviceProfileId: 'Revised annual audit' } });
+    const scopeChange = await reviewGate();
+    assert.deepEqual(scopeChange?.changedPlanSections, ['scope', 'terms', 'materiality']);
+    assert.ok(termsChange?.planDigest);
+    assert.notEqual(scopeChange?.planDigest, termsChange.planDigest);
+    await approveThroughWorkspace(false, termsChange.planDigest, scopeChange?.planDigest);
     const decision = await db.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'REAPPROVE_PLAN' } });
     assert.deepEqual((decision.evidence as { planningApproval: { activation: unknown } }).planningApproval.activation,
       { id: activationId, acceptanceDecisionId, acceptancePath: 'NEW_CLIENT', reviewBasis: 'e'.repeat(64) });

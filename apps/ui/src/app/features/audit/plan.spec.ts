@@ -275,7 +275,8 @@ describe('Practical rounding form (STE 3.2)', () => {
     return f;
   }
 
-  const renewal = { expectedVersion: 4, expectedPlanDigest: hash64, sections: ['terms', 'materiality'],
+  const renewal = { serviceProfileId: 'Current audit', previousScope: { serviceProfileId: null, periodStart: '2025-01-01', periodEnd: '2025-12-31' },
+    expectedVersion: 4, expectedPlanDigest: hash64, sections: ['terms', 'materiality'],
     periodStart: '2026-01-01', periodEnd: '2026-12-31' };
 
   const initialApproval = { expectedVersion: 3, expectedPlanDigest: hash64, periodStart: '2026-01-01', periodEnd: '2026-12-31',
@@ -332,6 +333,16 @@ describe('Practical rounding form (STE 3.2)', () => {
     }
     const f = render({ ...planPayload, professionalWorkBlocked: true, renewal });
     expect(f.nativeElement.querySelector('[data-plan-renewal]')).toBeNull();
+  });
+
+  it('compares the recorded scope with the current engagement before renewal', () => {
+    const payload = { ...renewal, sections: ['scope'] };
+    const f = render({ ...planPayload, renewal: payload });
+    const panel = f.nativeElement.querySelector('[data-plan-renewal]');
+    expect(panel.textContent).toContain('Engagement service profile · Current audit');
+    expect(panel.textContent).toContain('Previously approved service profile · Not recorded');
+    expect(panel.textContent).toContain('Previously approved period · 2025-01-01 to 2025-12-31');
+    expect(() => decodePlan({ ...planPayload, renewal: { ...payload, previousScope: null } }, 'plan')).toThrow();
   });
 
   for (const status of [409, 503]) it('requires a new read before repeating a renewal after HTTP ' + status, async () => {

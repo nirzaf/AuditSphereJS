@@ -237,3 +237,14 @@ The production Angular build and Nest staff controllers used development sign-in
 ### 2026-12-20 · M2-07 named reviewers
 
 [Significant risk reviewer checks and isolated upgrade evidence](../T087/handoff.md#2026-12-20--m2-07-named-reviewers) cover independent Partner assignment, signed plan read-back and loss of current review authority. Full service mandates, reporting framework and edition, and D03 remain open.
+
+### 2026-12-20 · M2-07 service profile comparison
+
+Baseline `ebc216ba`. The approving Engagement Partner can see the current engagement service profile at initial approval and renewal. For a scope change, the review also shows the profile in the preceding approved snapshot and any changed reporting dates. Historical gaps are labelled “Not recorded”. The comparison uses the same snapshot and current engagement as the approval digest. No migration, write payload, grant or professional policy changed.
+
+- `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed in 20.84s with pinned Node for Playwright. PostgreSQL and HTTP checks covered separate changes to materiality, commercial terms and scope, rejection of the stale digest, reviewer refusal and all 11 canonical states. Chromium at 390 and 1280 pixels verified initial approval, the missing prior profile and the new profile before renewal. Unchanged dates were not repeated.
+- `bun --bun run test:ui --include=apps/ui/src/app/features/audit/plan.spec.ts` passed 46 tests including changed dates and malformed previous scope. `bun --bun run verify:affected` passed boundaries, type checks, both builds and 588 Bun tests. Test type checking, lint and CI inventory passed after extending the stale digest assertion.
+- `RUN_PERIOD_PLAN_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/fee-payments-ui.integration.ts` passed in 191.30s. Chromium verified the engagement profile with accepted terms, assigned reviewers, approval and reload.
+- `bun --bun run verify:task -- T088` passed contracts, OpenAPI, materiality and lifecycle. `bun --bun run test:ui` passed 2,602 tests across 259 files with two scrollTo emulator warnings. Traceability passed.
+
+The engagement service profile and proposal label can differ in the current fixture. Neither supplies an approved reporting edition. Full mandate and reporting policy acceptance remain open.

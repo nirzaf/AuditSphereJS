@@ -25,6 +25,7 @@ test(initial ? 'Partner approves the initial plan and starts fieldwork' : 'Partn
   await page.goto(origin + '/ui/app/engagements/' + id + '/audit-plan');
   const panel = page.locator(initial ? '[data-plan-approval]' : '[data-plan-renewal]');
   if (initial) {
+    await expect(panel).toContainText('Engagement service profile · ' + (period ? 'standard' : 'Not recorded'));
     if (period) {
       await expect(panel).toContainText('Accepted engagement letter');
       await expect(panel).toContainText('Accepted reporting-period trial balance');
@@ -38,6 +39,9 @@ test(initial ? 'Partner approves the initial plan and starts fieldwork' : 'Partn
     await expect(panel).toContainText(period ? 'Workflow Associate' : 'Preparer User');
     await expect(panel).toContainText(period ? 'Filing cutoff ' + process.env['PLAN_CUTOFF'] : 'Filing cutoff 2027-04-30');
   } else {
+    await expect(panel).toContainText('Engagement service profile · Revised annual audit');
+    await expect(panel).toContainText('Previously approved service profile · Not recorded');
+    await expect(panel).not.toContainText('Previously approved period');
     await expect(panel).toContainText('Accepted engagement terms');
     await expect(panel).toContainText('Materiality assessment');
   }

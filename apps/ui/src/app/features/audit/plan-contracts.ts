@@ -47,12 +47,13 @@ function paperRevision(value: unknown, path: string) {
 export const decodeNativeFindingCreation = obj({ findingId: guid, findingType: text,
   corrected: (v: unknown, path: string) => { if (v !== false) throw new Error(path); return false; },
   status: (v: unknown, path: string) => { if (v !== 'OPEN') throw new Error(path); return 'OPEN'; } });
+const approvalScope = { serviceProfileId: nullable(text), periodStart: nullable(date), periodEnd: nullable(date) };
 const renewal = obj({
-  expectedVersion: nat, expectedPlanDigest: sha256, periodStart: nullable(date), periodEnd: nullable(date),
+  expectedVersion: nat, expectedPlanDigest: sha256, ...approvalScope, previousScope: obj(approvalScope),
   sections: arr(oneOf('scope', 'terms', 'source', 'materiality', 'staffing', 'milestones', 'risks', 'procedures'), 8),
 });
 const initialApproval = obj({
-  expectedVersion: nat, expectedPlanDigest: sha256, periodStart: date, periodEnd: date, publication: nullable(nat),
+  expectedVersion: nat, expectedPlanDigest: sha256, serviceProfileId: nullable(text), periodStart: date, periodEnd: date, publication: nullable(nat),
   periodMappingVersion: (v: unknown, path: string) => v === undefined ? null : nullable(nat)(v, path),
   reviewedProcedures: nat, team: arr(obj({ name: text, role: text }), 500),
   fieldworkStart: date, draftReport: date, finalReport: date, filingCutoff: date,
