@@ -2,12 +2,24 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseTrialBalance } from '@auditsphere/server';
+import { queueDeliveryFailure } from '../packages/server/src/platform/queue-runtime.js';
 import { backoffDelay, isRetryableConflict } from '../packages/server/src/platform/unit-of-work.js';
 import { pemReportSigningSource, reportSigningStatus, resolveReportSigning } from '../packages/server/src/platform/report-signing.js';
 
 const ROOT = resolve('.');
 
 describe('Acceptance Slice D — Operations, Recovery & Release Readiness', () => {
+  test('[AC-48] deadline failure telemetry omits untrusted payloads and unavailable attempt counts', () => {
+    const error = Object.assign(new Error('private source content'), { code: 'private document name' });
+    const expected = { event: 'queue.delivery_failed', owner: 'application-operations',
+      queue: 'scheduled-deadlines', errorCode: 'QUEUE_JOB_FAILED' };
+    const malformed = { id: 'private job name', attemptsMade: 3,
+      data: { operationId: 'private operation', correlationId: 'private correlation' } };
+    expect(JSON.parse(JSON.stringify(queueDeliveryFailure('scheduled-deadlines', malformed, error))))
+      .toEqual({ ...expected, attempt: 3 });
+    expect(JSON.parse(JSON.stringify(queueDeliveryFailure('scheduled-deadlines', undefined, error)))).toEqual(expected);
+  });
+
   test('[AC-48] local 50,000-row TB workload meets parse budget, signing failure fails closed, and retry telemetry classifies failures', () => {
     // 1. Measure genuine 50,000-row Trial Balance CSV parse latency against the 5-minute (300,000 ms) budget
     const csvPath = join(ROOT, 'fixtures', 'trial-balance', 'generated', 'balance-50000.csv');

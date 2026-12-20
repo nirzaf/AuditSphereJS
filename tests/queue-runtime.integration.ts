@@ -9,6 +9,7 @@ import { GenericContainer, Wait } from 'testcontainers';
 import {
   durableQueueJobOptions,
   publishWithTimeout,
+  queueDeliveryFailure,
   redisConnectionOptions,
   trialBalanceWorkerOptions,
 } from '../packages/server/src/platform/queue-runtime.js';
@@ -67,18 +68,25 @@ test('[AC-48] BullMQ producers fail fast, workers reconnect, failed jobs stay in
       ...trialBalanceWorkerOptions,
     });
     worker.on('error', () => undefined);
+    const events: ReturnType<typeof queueDeliveryFailure>[] = [];
+    worker.on('failed', (job, error) => { events.push(queueDeliveryFailure('tb-import', job, error)); });
     await worker.waitUntilReady();
 
     const failedId = randomUUID();
-    const failed = await queue.add('fail', { operationId: failedId }, {
+    const correlationId = randomUUID();
+    const failed = await queue.add('fail', { operationId: failedId, correlationId }, {
       jobId: failedId,
       attempts: 2,
       backoff: { type: 'fixed', delay: 20 },
       removeOnFail: durableQueueJobOptions.removeOnFail,
     });
     const failureDeadline = Date.now() + 10_000;
-    while (Date.now() < failureDeadline && (failures.length < 2 || await failed.getState() !== 'failed')) await sleep(25);
+    while (Date.now() < failureDeadline && (events.length < 2 || await failed.getState() !== 'failed')) await sleep(25);
     assert.equal(failures.length, 2, 'job retry count is separate from Redis reconnection behavior');
+    assert.deepEqual(events, [1, 2].map(attempt => ({
+      event: 'queue.delivery_failed', owner: 'application-operations', queue: 'tb-import',
+      jobId: failedId, operationId: failedId, correlationId, attempt, errorCode: 'SYNTHETIC_FAILURE',
+    })));
     const retained = await queue.getJob(failedId);
     assert.ok(retained, 'failed jobs remain available for bounded operations review');
     assert.equal(retained.id, failedId, 'the durable operation ID is the correlation and deduplication key');

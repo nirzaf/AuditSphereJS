@@ -35,6 +35,8 @@ import {
   durableQueueJobOptions,
   onceAsync,
   publishWithTimeout,
+  queueDeliveryFailure,
+  queueOwner,
   redisConnectionOptions,
   registerWorkerShutdown,
   safeQueueErrorCode,
@@ -84,20 +86,14 @@ export async function runWorker() {
     metrics.setDependency('redis', up ? 'up' : 'down');
     const state = up ? 'up' : 'down';
     if (previous === state) return;
-    const event = { event: 'dependency.health_transition', dependency: 'redis', state, code, action: up ? undefined : 'Restore Redis; durable PostgreSQL outbox jobs remain available for automatic retry.' };
+    const event = { event: 'dependency.health_transition', owner: queueOwner, dependency: 'redis', state, code, action: up ? undefined : 'Restore Redis; durable PostgreSQL outbox jobs remain available for automatic retry.' };
     if (up && previous === 'down') console.info(JSON.stringify(event));
     else if (!up) console.error(JSON.stringify(event));
   };
   worker.on('error', error => { metrics.recordQueueOutcome('tb-import', 'error'); reportRedisState(false, safeQueueErrorCode(error)); });
   worker.on('failed', (job, error) => {
     metrics.recordQueueOutcome('tb-import', 'failed');
-    console.error('Trial-balance worker delivery failed', JSON.stringify({
-    jobId: job?.id,
-    operationId: job?.data.operationId,
-    correlationId: job?.data.correlationId,
-    attempt: job ? job.attemptsMade + 1 : undefined,
-    errorCode: safeQueueErrorCode(error),
-    }));
+    console.error('Trial-balance worker delivery failed', JSON.stringify(queueDeliveryFailure('tb-import', job, error)));
   });
   worker.on('completed', () => metrics.recordQueueOutcome('tb-import', 'completed'));
   worker.on('stalled', () => metrics.recordQueueOutcome('tb-import', 'stalled'));
@@ -115,13 +111,7 @@ export async function runWorker() {
   deadlineWorker.on('error', error => { metrics.recordQueueOutcome('scheduled-deadlines', 'error'); reportRedisState(false, safeQueueErrorCode(error)); });
   deadlineWorker.on('failed', (job, error) => {
     metrics.recordQueueOutcome('scheduled-deadlines', 'failed');
-    console.error('Deadline worker delivery failed', JSON.stringify({
-    jobId: job?.id,
-    operationId: job?.data.operationId,
-    correlationId: job?.data.correlationId,
-    attempt: job ? job.attemptsMade + 1 : undefined,
-    errorCode: safeQueueErrorCode(error),
-    }));
+    console.error('Deadline worker delivery failed', JSON.stringify(queueDeliveryFailure('scheduled-deadlines', job, error)));
   });
   deadlineWorker.on('completed', () => metrics.recordQueueOutcome('scheduled-deadlines', 'completed'));
   deadlineWorker.on('stalled', () => metrics.recordQueueOutcome('scheduled-deadlines', 'stalled'));
@@ -174,7 +164,7 @@ export async function runWorker() {
           } catch (error) {
             reportRedisState(false, safeQueueErrorCode(error));
             metrics.recordQueueOutcome(dispatch.queue, 'error');
-            console.error(JSON.stringify({ event: 'queue.publish_failed', queue: dispatch.queue, correlationId: dispatch.data.correlationId, errorCode: safeQueueErrorCode(error), action: 'PostgreSQL outbox intent will be retried by the next relay pass.' }));
+            console.error(JSON.stringify({ event: 'queue.publish_failed', owner: queueOwner, queue: dispatch.queue, correlationId: dispatch.data.correlationId, errorCode: safeQueueErrorCode(error), action: 'PostgreSQL outbox intent will be retried by the next relay pass.' }));
             throw error;
           }
         });

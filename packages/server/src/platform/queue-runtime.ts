@@ -1,4 +1,8 @@
+import type { Job } from 'bullmq';
 import type { RedisOptions } from 'ioredis';
+import { z } from 'zod';
+import type { QueueName } from './observability/metrics.js';
+import { validCorrelationId } from './observability/correlation.js';
 
 export type QueueConnectionRole = 'producer' | 'worker';
 
@@ -51,6 +55,21 @@ export function safeQueueErrorCode(error: unknown): string {
   return typeof code === 'string' && /^[A-Z0-9_.:-]{1,120}$/.test(code)
     ? code
     : 'QUEUE_JOB_FAILED';
+}
+
+export const queueOwner = 'application-operations';
+
+const deliveryId = z.uuid();
+type Delivery = Pick<Job<{ operationId: string; correlationId?: string }>, 'id' | 'data' | 'attemptsMade'>;
+
+export function queueDeliveryFailure(queue: QueueName, job: Delivery | undefined, error: unknown) {
+  // BullMQ emits failed after incrementing attemptsMade. Inside a processor the count is still the prior value.
+  return {
+    event: 'queue.delivery_failed', owner: queueOwner, queue,
+    jobId: deliveryId.safeParse(job?.id).data, operationId: deliveryId.safeParse(job?.data?.operationId).data,
+    correlationId: validCorrelationId(job?.data?.correlationId) ? job.data.correlationId : undefined,
+    attempt: job?.attemptsMade, errorCode: safeQueueErrorCode(error),
+  };
 }
 
 /**
