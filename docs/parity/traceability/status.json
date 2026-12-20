@@ -555,44 +555,93 @@
   },
   "decisions": {
     "D01": {
-      "status": "Unverified",
-      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Define financial-package publication separately from final client-bundle release; balance draft after published package and paid advance, finance approval/posting before bundle assembly. Preserve ADR-0007 and existing executed contracts; block ambiguous final bundles."
+      "status": "Implemented and verified",
+      "note": "Owner-adopted 2026-12-20: the project owner (Fazrin) approved all ten interim boundaries as the firm's adopted rules (\"Approve all ten\", task thread, 2026-12-20 08:06Z). This records an owner policy choice, not a qualified audit, legal or finance sign-off, and the source register still lists the decision as PENDING. Adopted boundary: Define financial-package publication separately from final client-bundle release; balance draft after published package and paid advance, finance approval/posting before bundle assembly. Preserve ADR-0007 and existing executed contracts; block ambiguous final bundles. Enforced by AC-04, AC-31.",
+      "evidence": [
+        "apps/api/tests/fee-payments-ui.integration.ts",
+        "apps/api/tests/acceptance-reporting-profiles-freeze-ui.integration.ts",
+        "apps/api/tests/audit-completion-releases-bundles-ui.integration.ts"
+      ]
     },
     "D02": {
-      "status": "Unverified",
-      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Align report/signature dates and assembly deadline under applicable rules; approve retention/holds and supplementary correction/reissue procedure. Keep the approved signature-based timer; flag earlier report-date deadline risk; no deletion or hidden reset."
+      "status": "Implemented and verified",
+      "note": "Owner-adopted 2026-12-20: the project owner (Fazrin) approved all ten interim boundaries as the firm's adopted rules (\"Approve all ten\", task thread, 2026-12-20 08:06Z). This records an owner policy choice, not a qualified audit, legal or finance sign-off, and the source register still lists the decision as PENDING. Adopted boundary: Align report/signature dates and assembly deadline under applicable rules; approve retention/holds and supplementary correction/reissue procedure. Keep the approved signature-based timer; flag earlier report-date deadline risk; no deletion or hidden reset. Enforced by AC-34, AC-35. The signature-based timer, overdue escalation, committed local freeze and no-deletion rule are verified locally; the secondary SharePoint copy (AC-34) remains externally gated and is reported BLOCKED_EXTERNAL rather than observed.",
+      "evidence": [
+        "tests/compliance-archive-deadline.integration.ts",
+        "apps/api/tests/admin-m365-pbc-records-copies-ui.integration.ts",
+        "tests/audit-chain.integration.ts",
+        "apps/api/tests/audit-release-archive-ui.integration.ts",
+        "apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts"
+      ]
     },
     "D03": {
-      "status": "Unverified",
-      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Approve supported service routes, framework/edition/adoption, templates, disclosures and non-audit completion semantics; separate AUP from internal audit. Unsupported combinations remain unavailable; never fake an audit approval or opinion."
+      "status": "Implemented and verified",
+      "note": "Owner-adopted 2026-12-20: the project owner (Fazrin) approved all ten interim boundaries as the firm's adopted rules (\"Approve all ten\", task thread, 2026-12-20 08:06Z). This records an owner policy choice, not a qualified audit, legal or finance sign-off, and the source register still lists the decision as PENDING. Adopted boundary: Approve supported service routes, framework/edition/adoption, templates, disclosures and non-audit completion semantics; separate AUP from internal audit. Unsupported combinations remain unavailable; never fake an audit approval or opinion. Enforced by AC-29, AC-52.",
+      "evidence": [
+        "apps/api/tests/acceptance-reporting-profiles-freeze-ui.integration.ts",
+        "apps/api/tests/acceptance-unsupported-route-ui.integration.ts"
+      ]
     },
     "D04": {
-      "status": "Unverified",
-      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Distinguish overall/performance/sample/trivial concepts and approve the exact existing-compatible rule. Preserve current approved percentages, ±5% rounding, unnormalized PBT and risk overrides; equality must not fall through an unclassified branch."
+      "status": "Implemented and verified",
+      "note": "Owner-adopted 2026-12-20: the project owner (Fazrin) approved all ten interim boundaries as the firm's adopted rules (\"Approve all ten\", task thread, 2026-12-20 08:06Z). This records an owner policy choice, not a qualified audit, legal or finance sign-off, and the source register still lists the decision as PENDING. Adopted boundary: Distinguish overall/performance/sample/trivial concepts and approve the exact existing-compatible rule. Preserve current approved percentages, ±5% rounding, unnormalized PBT and risk overrides; equality must not fall through an unclassified branch. Enforced by AC-08, AC-09.",
+      "evidence": [
+        "tests/materiality-persistence.integration.ts",
+        "tests/risk.integration.ts"
+      ]
     },
     "D05": {
-      "status": "Unverified",
-      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Keep the present stricter release gate. Any alternative/opinion consequence requires precise reviewed policy. Critical nonresponse remains blocked; no generic override or silent downgrade."
+      "status": "Implemented and verified",
+      "note": "Owner-adopted 2026-12-20: the project owner (Fazrin) approved all ten interim boundaries as the firm's adopted rules (\"Approve all ten\", task thread, 2026-12-20 08:06Z). This records an owner policy choice, not a qualified audit, legal or finance sign-off, and the source register still lists the decision as PENDING. Adopted boundary: Keep the present stricter release gate. Any alternative/opinion consequence requires precise reviewed policy. Critical nonresponse remains blocked; no generic override or silent downgrade. Enforced by AC-23.",
+      "evidence": [
+        "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts",
+        "apps/api/tests/audit-completion-gates-ui.integration.ts"
+      ]
     },
     "D06": {
-      "status": "Unverified",
-      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Decide when certificate signing is mandatory and specify format, chain, expiry/revocation, validation, custody and legal acceptance. Required missing or any configured unusable certificate blocks; optional unconfigured alone permits visual-only. Make no implied PAdES/LTV claim."
+      "status": "Implemented and verified",
+      "note": "Owner-adopted 2026-12-20: the project owner (Fazrin) approved all ten interim boundaries as the firm's adopted rules (\"Approve all ten\", task thread, 2026-12-20 08:06Z). This records an owner policy choice, not a qualified audit, legal or finance sign-off, and the source register still lists the decision as PENDING. Adopted boundary: Decide when certificate signing is mandatory and specify format, chain, expiry/revocation, validation, custody and legal acceptance. Required missing or any configured unusable certificate blocks; optional unconfigured alone permits visual-only. Make no implied PAdES/LTV claim. Enforced by AC-30.",
+      "evidence": [
+        "packages/server/tests/report-signing.test.ts",
+        "packages/server/tests/pdf-signature-field.test.ts",
+        "apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts"
+      ]
     },
     "D07": {
-      "status": "Unverified",
-      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Confirm advance recognition, credits/refunds/write-offs, revenue basis, actual-cost visibility and exact realization numerators without changing accepted contracts. Preserve ADR-0018; missing rates/cost figures stay unavailable; no charge-out-as-profit display."
+      "status": "Implemented and verified",
+      "note": "Owner-adopted 2026-12-20: the project owner (Fazrin) approved all ten interim boundaries as the firm's adopted rules (\"Approve all ten\", task thread, 2026-12-20 08:06Z). This records an owner policy choice, not a qualified audit, legal or finance sign-off, and the source register still lists the decision as PENDING. Adopted boundary: Confirm advance recognition, credits/refunds/write-offs, revenue basis, actual-cost visibility and exact realization numerators without changing accepted contracts. Preserve ADR-0018; missing rates/cost figures stay unavailable; no charge-out-as-profit display. Enforced by AC-39, AC-40, AC-42.",
+      "evidence": [
+        "apps/api/tests/acceptance-practice-economics-ui.integration.ts",
+        "tests/practice-ledger.integration.ts",
+        "apps/api/tests/firm-end-of-service-ui.integration.ts",
+        "apps/api/tests/firm-trial-balance-ui.integration.ts"
+      ]
     },
     "D08": {
-      "status": "Unverified",
-      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Accept or explicitly narrow site-wide staff Full Control; agree production hosting/custody, provider permissions, load, RPO/RTO and acceptance owners. Preserve ADR-0006; claim no unverified external immutability or capacity."
+      "status": "Partial",
+      "note": "Owner-adopted 2026-12-20: the project owner (Fazrin) approved all ten interim boundaries as the firm's adopted rules (\"Approve all ten\", task thread, 2026-12-20 08:06Z). This records an owner policy choice, not a qualified audit, legal or finance sign-off, and the source register still lists the decision as PENDING. Adopted boundary: Accept or explicitly narrow site-wide staff Full Control; agree production hosting/custody, provider permissions, load, RPO/RTO and acceptance owners. Preserve ADR-0006; claim no unverified external immutability or capacity. Staff site-wide Full Control is accepted as the documented ADR-0006 limitation (AC-46 permission matrix). Still open: production hosting and custody, provider permissions, load and RPO/RTO targets need a staging environment and live tenant acceptance.",
+      "evidence": [
+        "tests/m365-setup.test.ts",
+        "apps/api/tests/m365-selected-resources.integration.ts",
+        "apps/api/tests/m365-tenant-connection.integration.ts",
+        "apps/api/tests/m365-workspace-provisioning.integration.ts"
+      ]
     },
     "D09": {
-      "status": "Unverified",
-      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Approve required-engagement criteria, independent reviewer eligibility, evidence and sign-date gate within existing governance/review. A required review without an eligible independent reviewer blocks signing."
+      "status": "Implemented and verified",
+      "note": "Owner-adopted 2026-12-20: the project owner (Fazrin) approved all ten interim boundaries as the firm's adopted rules (\"Approve all ten\", task thread, 2026-12-20 08:06Z). This records an owner policy choice, not a qualified audit, legal or finance sign-off, and the source register still lists the decision as PENDING. Adopted boundary: Approve required-engagement criteria, independent reviewer eligibility, evidence and sign-date gate within existing governance/review. A required review without an eligible independent reviewer blocks signing. Enforced by AC-10.",
+      "evidence": [
+        "apps/api/tests/audit-completion-gates-ui.integration.ts"
+      ]
     },
     "D10": {
-      "status": "Unverified",
-      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Approve control/method, dates/policy alignment, acquisition/NCI/CTA treatment, FX rate bases and complex ownership handling. Unsupported cases stay explicit; no ownership-only or default-rate approximation."
+      "status": "Implemented and verified",
+      "note": "Owner-adopted 2026-12-20: the project owner (Fazrin) approved all ten interim boundaries as the firm's adopted rules (\"Approve all ten\", task thread, 2026-12-20 08:06Z). This records an owner policy choice, not a qualified audit, legal or finance sign-off, and the source register still lists the decision as PENDING. Adopted boundary: Approve control/method, dates/policy alignment, acquisition/NCI/CTA treatment, FX rate bases and complex ownership handling. Unsupported cases stay explicit; no ownership-only or default-rate approximation. Enforced by AC-36, AC-38.",
+      "evidence": [
+        "apps/api/tests/consolidation-ui.integration.ts",
+        "apps/api/tests/consolidation-period-alignment-ui.integration.ts",
+        "apps/api/tests/advanced-consolidation-ui.integration.ts"
+      ]
     }
   },
   "procedures": {

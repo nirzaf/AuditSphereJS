@@ -104,15 +104,23 @@ describe('Acceptance Slice D — Operations, Recovery & Release Readiness', () =
     expect(ci).toContain('--frozen-lockfile');
     expect(ci).toContain('--ignore-scripts');
 
-    // Traceability register honestly keeps pending owner decisions D01-D10 distinct from verified software checks
+    // Traceability register keeps owner decisions D01-D10 distinct from verified software checks: a decision counts
+    // only as an owner-adopted boundary, never as a professional sign-off, and only with scenario evidence behind it.
     const status = JSON.parse(readFileSync(join(ROOT, 'docs', 'parity', 'traceability', 'status.json'), 'utf8')) as {
-      decisions: Record<string, { status: string; note: string }>;
+      decisions: Record<string, { status: string; note: string; evidence?: string[] }>;
     };
     for (let i = 1; i <= 10; i++) {
       const id = `D${String(i).padStart(2, '0')}`;
-      expect(status.decisions[id]).toBeDefined();
-      expect(status.decisions[id]!.status).toBe('Unverified');
-      expect(status.decisions[id]!.note).toContain('Pending owner decision');
+      const decision = status.decisions[id];
+      expect(decision).toBeDefined();
+      if (decision!.status === 'Unverified') {
+        expect(decision!.note).toContain('Pending owner decision');
+        continue;
+      }
+      expect(decision!.note).toContain('Owner-adopted');
+      expect(decision!.note).toContain('not a qualified audit, legal or finance sign-off');
+      expect(decision!.evidence?.length ?? 0).toBeGreaterThan(0);
+      for (const file of decision!.evidence!) expect(existsSync(join(ROOT, file))).toBe(true);
     }
   });
 });
