@@ -51,7 +51,7 @@ const recordPending: Record<string, string> = {
   statements: 'shows the source gate: no approved mapping in a reporting context',
   accounting: 'shows the source gate: the client has no accounting profile',
 };
-type RecordIds = { clientId: string; engagementId: string; proposalId: string; prospectId: string; decisionId: string; libraryEntryId: string; agreementId: string; invoiceId: string; periodId: string; datasetId: string };
+type RecordIds = { clientId: string; engagementId: string; proposalId: string; prospectId: string; decisionId: string; libraryEntryId: string; agreementId: string; invoiceId: string; findingId: string; populationId: string; periodId: string; datasetId: string };
 const recordRoutes = (ids: RecordIds): ScreenRoute[] => [
   // The source resolves an assessment link to its client's acceptance workspace (AssessmentRoute).
   { path: 'app/assessments/:id', url: `app/assessments/${ids.prospectId}`, redirect: `app/clients/${ids.prospectId}/assessment`, as: 'partner' },
@@ -59,6 +59,8 @@ const recordRoutes = (ids: RecordIds): ScreenRoute[] => [
   { path: 'app/library/:id', url: `app/library/${ids.libraryEntryId}`, as: 'partner' },
   { path: 'app/finance/fee-agreements/:id', url: `app/finance/fee-agreements/${ids.agreementId}`, as: 'finance' },
   { path: 'app/practice/invoices/:id', url: `app/practice/invoices/${ids.invoiceId}`, as: 'finance' },
+  { path: 'app/findings/:id', url: `app/findings/${ids.findingId}`, as: 'partner' },
+  { path: 'app/audit/populations/:id', url: `app/audit/populations/${ids.populationId}`, as: 'partner' },
   { path: 'app/accounting/periods/:id', url: `app/accounting/periods/${ids.periodId}`, as: 'partner' },
   { path: 'app/accounting/clients/:clientId/native-sources/:datasetId', url: `app/accounting/clients/${ids.clientId}/native-sources/${ids.datasetId}`, as: 'partner',
     pending: 'the fixture dataset is an external trial balance, not a native source' },
@@ -326,6 +328,39 @@ test('ported Angular screens render against a seeded fixture for the role that m
       headers: { cookie: financeCookie, 'x-xsrf-token': sessions.finance.xsrf, 'content-type': 'application/json' } });
     assert.ok(advance.ok, `advance invoice: ${advance.status} ${await advance.clone().text()}`);
     const { id: invoiceId } = await advance.json() as { id: string };
+    // Finance posts the advance invoice under an approved profile and records the full advance; the Partner links the
+    // agreement to the engagement and activates it, as the fee payment suite does. The activated audit opens the native
+    // findings, populations and other record screens.
+    const financeCall = async (path: string, body?: unknown) => {
+      const response = await fetch(`${origin}/api/ui/${path}`, { method: 'POST', ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        headers: { cookie: financeCookie, 'x-xsrf-token': sessions.finance.xsrf, ...(body === undefined ? {} : { 'content-type': 'application/json' }) } });
+      assert.ok(response.ok, `${path}: ${response.status} ${await response.clone().text()}`);
+      return response.status === 204 ? null : response.json();
+    };
+    const checker = randomUUID();
+    await db.user.create({ data: { id: checker, email: 'rana@screens.example', displayName: 'Rana Reviewer', role: 'BILLING' } });
+    await db.roleGrant.create({ data: { userId: checker, capability: 'PRACTICE_POST', firmId, grantedBy: fixtureUser, reason: 'finance reviewer' } });
+    const checkerActor = { sessionId: randomUUID(), userId: checker, firmId, generation: '1', staff: true, displayName: null, email: 'rana@screens.example' };
+    const financeProfile = (await financeCall('finance/profile', { functionalCurrency: 'QAR', profileKind: 'TEST' }) as {
+      value: { id: string; draftBasisSha256: string } }).value;
+    await server.approveFinanceProfile(checkerActor, financeProfile.id, { expectedRevision: 1, expectedDraftBasisSha256: financeProfile.draftBasisSha256 });
+    await financeCall(`finance/invoices/${invoiceId}/submit`);
+    await server.approveInvoice(checkerActor, invoiceId);
+    await financeCall(`finance/invoices/${invoiceId}/post`);
+    const advanceMilestone = await db.feeMilestone.findFirstOrThrow({ where: { agreementId, kind: 'ADVANCE' } });
+    await financeCall(`fee-agreements/${agreementId}/advance-payment`, { amount: advanceMilestone.amount.toFixed(2), reference: 'TT-1001',
+      reviewed: true, receivedAt: new Date(Date.now() - 60_000).toISOString() });
+    await post(`fee-agreements/${agreementId}/engagement`, { engagementId: prospectEngagement, reviewed: true });
+    const activationReview = `engagements/${prospectEngagement}/activation-review`;
+    const eligible = await (await fetch(`${origin}/api/ui/${activationReview}`, { headers: { cookie: partnerCookie } })).json() as { reviewBasis: string };
+    const activationIntent = { requestId: randomUUID(), reviewBasis: eligible.reviewBasis };
+    const activationPreview = (await post(`${activationReview}/preview`, activationIntent) as { value: { requestHash: string } }).value;
+    await post(activationReview, { ...activationIntent, reviewed: true, expectedRequestHash: activationPreview.requestHash });
+    const { value: { findingId } } = await post(`engagements/${prospectEngagement}/audit-plan/findings`, { findingType: 'Control deficiency',
+      impactDescription: 'Bank reconciliations were not reviewed monthly.', monetaryAmount: null }) as { value: { findingId: string } };
+    const { value: { populationId } } = await post(`engagements/${prospectEngagement}/audit-plan/populations`, { purpose: 'Revenue cut-off testing',
+      assertion: 'Cut-off', sourceReceiptReference: 'Sales ledger export December 2026', extractionParameters: 'Invoices dated 15 to 31 December 2026',
+      rowCount: 120, monetaryControlTotal: '480000.000000', currency: 'QAR' }) as { value: { populationId: string } };
     const libraryEntryId = await server.createLibraryEntry({ userId: fixtureUser, firmId },
       { code: 'ISA-315', title: 'Identifying risks', category: 'ISA', audience: 'ALL_STAFF', body: 'Understand the entity and its environment.', sourceReference: 'ISA 315 (Revised 2019)' });
 
@@ -362,7 +397,7 @@ test('ported Angular screens render against a seeded fixture for the role that m
     }
     if (!existsSync('dist/ui/browser/index.html'))
       execFileSync(process.execPath, ['--bun', 'node_modules/@angular/cli/bin/ng.js', 'build', 'ui'], { stdio: 'inherit', timeout: 600_000 });
-    const failures = await renderScreens(origin, resolve('dist/ui/browser'), sessions, [...routes, ...recordRoutes({ clientId, engagementId, proposalId, prospectId, decisionId, libraryEntryId: String(libraryEntryId), agreementId, invoiceId, periodId: String(basis.period), datasetId: String(basis.dataset) })]);
+    const failures = await renderScreens(origin, resolve('dist/ui/browser'), sessions, [...routes, ...recordRoutes({ clientId, engagementId, proposalId, prospectId, decisionId, libraryEntryId: String(libraryEntryId), agreementId, invoiceId, findingId, populationId, periodId: String(basis.period), datasetId: String(basis.dataset) })]);
     assert.deepEqual(failures, [], 'Screens that did not render cleanly');
   } finally {
     await app?.close();
