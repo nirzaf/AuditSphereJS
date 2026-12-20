@@ -1488,12 +1488,12 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
       assert.equal((await read(linkQuery + '&riskId=' + randomUUID())).status, 403);
       await assert.rejects(db.procedureRiskLink.create({ data: { procedureId: foreignProcedure, actorId: fixtureUser,
         riskId: identifiedId, revision: 1n } }), /identified risk in its engagement/);
-      const prepareLink = async (riskId: string | null, expectedRiskId: string | null) => {
-        const state = decodePlanningState(await ok(await read(linkQuery + (riskId ? '&riskId=' + riskId : ''))), 'procedure');
+      const prepareLink = async (riskId: string | null, expectedRiskId: string | null, targetId: string = procedureId) => {
+        const state = decodePlanningState(await ok(await read(linkQuery.replace(procedureId, targetId) + (riskId ? '&riskId=' + riskId : ''))), 'procedure');
         assert.equal(state.procedure?.riskId, expectedRiskId);
         assert.equal(state.procedure?.resultRevision, '0');
         const fields = decodePlanningFields({ action: 'LINK_PROCEDURE_RISK', linkProcedureRisk: {
-          procedureId, riskId, expectedRiskId } }, 'link');
+          procedureId: targetId, riskId, expectedRiskId } }, 'link');
         const draft = { requestId: randomUUID(), fields, reviewed: false, expectedRequestHash: null, reviewBasis: state.reviewBasis };
         const preview = decodePlanningPreview((await ok(await write(planningUrl + 'preview', draft))).value, 'link');
         assert.equal(preview.materialityOutcome, null);
@@ -1527,7 +1527,38 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
       assert.deepEqual(decodePlanningLookup(await ok(await read(lookupLink)), 'link recovery').receipt, linked);
       assert.equal(await db.procedureRiskLink.count({ where: { procedureId } }), 2);
       assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PROCEDURE_RISK_LINK_CHANGED' } }), 2);
-      if (process.env['RUN_PLANNING_BROWSER'] === '1' || process.env['RUN_NATIVE_PROCEDURE_RISK_BROWSER'] === '1') await planningBrowser('link');
+      // Only this adoption scenario has a financial-statement audit mandate.
+      await db.engagement.update({ where: { id: engagementId }, data: { serviceRoute: 'FinancialStatementAudit' } });
+      try {
+        const { adoptAuditWorkprogram } = await import('@auditsphere/server');
+        const { applicableProcedureRiskIds, procedurePlanDigest } = await import('../../../packages/server/src/modules/fieldwork/public.js');
+        const scope = { firmId, clientId, engagementId };
+        const adopter = await db.roleGrant.create({ data: { ...grant, userId: reviewerId, engagementId, capability: 'LIFECYCLE_COMMAND' } });
+        const adoption = await adoptAuditWorkprogram(reviewerId, engagementId);
+        await db.roleGrant.update({ where: { id: adopter.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+        const native = await db.auditWorkprogramProcedure.findFirstOrThrow({ where: { ...scope, adoptionId: adoption.adoptionId, procedureCode: 'WF-02-01' } });
+        const nativeQuery = linkQuery.replace(procedureId, native.id);
+        assert.equal((await read(nativeQuery, partner)).status, 403);
+        const nativeAttach = await prepareLink(identifiedId, null, native.id);
+        const nativeStale = await prepareLink(identifiedId, null, native.id);
+        const digest = await procedurePlanDigest(db, scope);
+        const savedLink = await ok(await write(actions, nativeAttach));
+        assert.deepEqual(await ok(await write(actions, nativeAttach)), savedLink);
+        assert.equal((await write(actions, nativeStale)).status, 409);
+        assert.equal(await db.workprogramRiskLink.count({ where: { procedureId: native.id } }), 1);
+        assert.ok((await applicableProcedureRiskIds(db, scope)).has(identifiedId));
+        assert.notEqual(await procedurePlanDigest(db, scope), digest);
+        await assert.rejects(db.workprogramRiskLink.updateMany({ where: { procedureId: native.id }, data: { riskId: null } }), /append-only/);
+        const nativeDetach = await prepareLink(null, identifiedId, native.id);
+        await ok(await write(planningServer.origin + '/api/ui/procedures/' + native.id + '/risk', directLinkBody(nativeDetach)));
+        assert.ok(!(await applicableProcedureRiskIds(db, scope)).has(identifiedId));
+        assert.notEqual(await procedurePlanDigest(db, scope), digest, 'unlink is a new decision');
+        assert.equal((await write(actions, nativeStale)).status, 409);
+        assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PROCEDURE_RISK_LINK_CHANGED' } }), 4);
+        if (process.env['RUN_PLANNING_BROWSER'] === '1' || process.env['RUN_NATIVE_PROCEDURE_RISK_BROWSER'] === '1') await planningBrowser('link');
+      } finally {
+        await db.engagement.update({ where: { id: engagementId }, data: { serviceRoute: null } });
+      }
       const legacyView = (await currentRisks(engagementId)).find(row => row.riskId === identifiedId);
       assert.equal(legacyView?.description, 'See the audit plan for the full risk description.');
       await assert.rejects(assessRiskBand(reviewerId, engagementId, identifiedId,

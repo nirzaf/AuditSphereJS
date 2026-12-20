@@ -90,10 +90,12 @@ export async function procedurePlanDigest(client: Client, scope: WorkprogramScop
     client.auditWorkprogramAdoption.findFirst({
       where: scope, orderBy: { version: 'desc' },
       select: { id: true, catalogSha256: true, procedures: {
-        orderBy: { id: 'asc' }, select: { id: true, procedureCode: true, duePhase: true, events: {
-          where: { eventKind: 'SET_APPLICABILITY' }, orderBy: { revision: 'desc' }, take: 1,
-          select: { revision: true, applicability: true },
-        } },
+        orderBy: { id: 'asc' }, select: { id: true, procedureCode: true, duePhase: true,
+          riskLinks: { orderBy: { revision: 'desc' }, take: 1, select: { revision: true, riskId: true } },
+          events: {
+            where: { eventKind: 'SET_APPLICABILITY' }, orderBy: { revision: 'desc' }, take: 1,
+            select: { revision: true, applicability: true },
+          } },
       } },
     }),
     client.retainedAuditProcedure.findMany({
@@ -106,7 +108,8 @@ export async function procedurePlanDigest(client: Client, scope: WorkprogramScop
   ]);
   // Explicit tuples avoid depending on ORM object-key order. No paper content or staff details.
   const inputs = ['procedure-plan.v1', adoption?.id, adoption?.catalogSha256,
-    adoption?.procedures.map(p => [p.id, p.procedureCode, p.duePhase, p.events[0]?.revision, p.events[0]?.applicability]),
+    adoption?.procedures.map(p => [p.id, p.procedureCode, p.duePhase, p.events[0]?.revision, p.events[0]?.applicability,
+      ...(p.riskLinks[0] ? [p.riskLinks[0].revision.toString(), p.riskLinks[0].riskId] : [])]),
     retained.map(p => [p.id, p.definition?.definitionRevision, p.definition?.applicabilityStatus,
       p.definition?.policyGeneration.toString(), p.procedureRiskLinks[0]?.revision.toString(), p.procedureRiskLinks[0]?.riskId]),
     tailoring.map(t => [t.procedureId, t._max.definitionRevision])];

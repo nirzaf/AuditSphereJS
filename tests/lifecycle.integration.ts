@@ -279,6 +279,15 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
           assert.equal(gate.planDigest, undefined);
         }
         assert.notEqual(snapshot.procedurePlanDigest, await procedurePlanDigest(tx, scope));
+        const native = await tx.auditWorkprogramProcedure.findFirstOrThrow({ where: { ...scope, procedureCode: 'WF-02-01' } });
+        await tx.workprogramRiskLink.create({ data: { procedureId: native.id, riskId: risk.id, actorId: reviewerId, revision: 1n } });
+        const nativeReview = await evaluateEvidence(tx, current, 'REAPPROVE_PLAN', approverId);
+        assert.deepEqual(nativeReview.unmet, []);
+        assert.ok(nativeReview.planDigest);
+        const submission = await evaluateEvidence(tx, current, 'SUBMIT_FOR_REVIEW', approverId);
+        assert.ok(submission.unmet.some(item => item.code === 'PLANNING_IMPACT_REVIEW_REQUIRED'));
+        await tx.workprogramRiskLink.create({ data: { procedureId: native.id, riskId: null, actorId: reviewerId, revision: 2n } });
+        assert.deepEqual((await lifecycleRiskEvidence(tx, scope)).incompleteResponseIds, [risk.id]);
         await tx.procedureRiskLink.create({ data: { procedureId, riskId: risk.id, actorId: reviewerId, revision: 3n } });
         const relinked = await procedurePlanDigest(tx, scope);
         assert.deepEqual((await lifecycleRiskEvidence(tx, scope)).incompleteResponseIds, []);

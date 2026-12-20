@@ -160,6 +160,8 @@ async function state(tx: Tx, actor: Actor, { scope, engagement }: Context, inten
         blockers.push('An uncleared red assessment and an independent Partner are required.');
     } else if (risk.band === 'RED' && !risk.clearanceId) blockers.push('Partner clearance is required before assigning a red risk.');
   } else if (intent !== 'LINK_PROCEDURE_RISK' && materiality?.state !== 'DRAFT') blockers.push('The current source-bound draft is required.');
+  if (linkState?.adoptionId && riskId && linkState.applicability !== 'APPLICABLE')
+    blockers.push('Select an applicable workprogram procedure.');
   if (intent === 'APPROVE_MATERIALITY' && (materiality?.preparedByUserId === actor.userId || materiality?.roundedByUserId === actor.userId))
     blockers.push('Independent Partner approval is required.');
   const reviewBasis = dotnetJsonHash({ scope, engagement, actor: actor.userId, epoch: actor.generation, intent, materiality, blockers, inputGeneration, owners, risk, ...(linkState && { linkState }), riskRule: reviewedRiskRuleVersion, ...(source && { source, explicit: !!expected?.mappingId }) });
@@ -460,8 +462,11 @@ export async function recordSourceProcedureRisk(actor: Actor, rawId: string, raw
   if (!actor.staff) throw denied();
   const procedure=await runUnitOfWork(async ({client:tx})=>{
     await requireStaffSession(tx,actor);
-    const row=await tx.retainedAuditProcedure.findFirst({where:{id:id.data,firmId:actor.firmId},
-      select:{firmId:true,clientId:true,engagementId:true}});
+    const query = { where: { id: id.data, firmId: actor.firmId }, select: { firmId: true, clientId: true, engagementId: true } } as const;
+    const retained = await tx.retainedAuditProcedure.findFirst(query);
+    const native = await tx.auditWorkprogramProcedure.findFirst(query);
+    if (native && retained) throw denied();
+    const row = native ?? retained;
     if (!row || !await planningCapability(tx,actor.userId,'ENGAGEMENT_READ',row)) throw denied();
     return row;
   });

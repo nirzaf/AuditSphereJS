@@ -116,7 +116,9 @@ export class AuditFieldwork {
   private readonly workspace = this.api.resource(() => (this.id() ? `/api/ui/engagements/${this.id()}/fieldwork` : null),
     (raw, path) => {
       const limited = raw && typeof raw === 'object' && 'limitedFieldwork' in raw && raw.limitedFieldwork === true;
-      const result = limited ? { ...workpaperFieldwork(raw, path), limitedFieldwork: true as const }
+      const register = limited ? workpaperFieldwork(raw, path) : null;
+      const result = register ? { ...register, limitedFieldwork: true as const,
+        procedures: [...register.procedures, ...(register.workprogramProcedures ?? [])] }
         : decodeFieldwork(raw, path);
       if (result.engagementId !== this.id()) throw new Error('Wrong fieldwork scope');
       return result;

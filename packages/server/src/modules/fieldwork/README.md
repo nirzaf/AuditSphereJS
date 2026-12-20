@@ -61,7 +61,7 @@ planningSources resolves reviewed mappings by reporting period, book, basis, cur
 
 The planningSources facade exposes validated allocations for governance. An active finalized import blocks competing period calculations. Explicit stale selections conflict, while replay returns no eligible source so historical assessments remain visible as stale.
 
-Fieldwork owns ProcedureRiskLink. The reviewed planning transaction holds the engagement lock and appends the next link revision through the fieldwork facade. A null risk explicitly removes a link. Never mutate the retained procedure to change a link. The latest revision supplies the current risk and binds the review even when a previous value recurs. The limitedFieldwork response describes retained procedures only.
+Fieldwork owns ProcedureRiskLink for retained procedures and WorkprogramRiskLink for the current native catalogue. The reviewed planning transaction holds the engagement lock and appends the next link revision through the fieldwork facade. A null risk explicitly removes a link. Never mutate the retained procedure to change a link. The latest revision supplies the current risk and binds the review even when a previous value recurs. The limitedFieldwork response describes retained procedures only.
 
 ## Currency configuration
 
@@ -126,4 +126,4 @@ Component translation reads a current, approved external pin on an initial contr
 
 `acceptedPeriodBalance` checks the sealed worker result, balanced total, independent acceptance and current dataset under the exact firm, client and engagement. A date-only lookup still rejects duplicate periods. A reviewed mapping can pin its explicit period and dataset. The lifecycle service also requires the replayed accounting and materiality checks from `supplementalPlanning`. No legacy publication is created.
 
-`applicableProcedureRiskIds` uses the same scoped retained procedures and current definitions as the fieldwork review. It reads the latest link on each applicable procedure before testing the risk ID. An unlink, a reassignment or a non-applicable definition cannot supply historical coverage.
+`applicableProcedureRiskIds` uses the same scoped retained procedures and current definitions as the fieldwork review. It reads the latest link on each applicable procedure before testing the risk ID. It also checks the current native adoption and each procedure’s latest event and link. An unlink, reassignment, superseded adoption or non-applicable definition cannot supply coverage. Native links are versioned independently of work submissions. A link or unlink changes the plan digest while procedures with no link history retain the original digest input. The staff fieldwork register exposes native procedures for risk linking only. Retained working paper creation remains separate.

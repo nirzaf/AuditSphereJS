@@ -7,7 +7,7 @@
     @if (retained(); as register) {
       <section class="panel" aria-labelledby="retained-heading">
         <h2 id="retained-heading">Procedure risk links</h2>
-        <p>Only retained procedures and their risk links are available here. Evidence and review coverage are unavailable.</p>
+        <p>Link financial-statement risks to retained procedures or the current workprogram. Only applicable procedures count toward risk coverage.</p>
         <audit-state [loading]="riskPlan.loading()" [error]="riskPlan.error()" label="identified risks" />
         @if (linkWorkspace(); as w) {
           <div class="table-scroll"><table class="procedure-links" aria-label="Procedure risk links">

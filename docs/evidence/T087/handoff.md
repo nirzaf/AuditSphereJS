@@ -171,3 +171,16 @@ No migration or new contract code. The current link source is the retained proce
 ### 2026-12-20 · M2-07 full Angular test resolution
 
 The focused plan tests passed but the combined UI build generated a shared chunk importing `@angular/cdk/bidi` from the workspace root. Vitest could not resolve this UI dependency, leaving 2,556 passes and one suite that failed to load. The UI Vitest aliases now include that subpath of the existing pinned CDK. `bun --bun run test:ui` passed all 2,599 tests in 259 files (68.25s), with DOM emulator scrollTo warnings. Lint and `bun --bun run verify:affected` passed including 587 Bun tests. No runtime or lockfile change.
+
+### 2026-12-20 · M2-07 native workprogram links
+
+Baseline `31aaed59`. The existing risk editor and reviewed command now support the current financial-statement audit workprogram. Migration `202612200013_workprogram_risk_links` adds append-only WorkprogramRiskLink revisions with actor, procedure and risk references, a same-engagement and current-adoption check, and consecutive revisions. Provision SELECT and INSERT for the API after migration. No existing data is rewritten. The staff fieldwork read adds a separate workprogramProcedures array. The plan groups those links by risk without offering retained workpaper commands. The digest retains the earlier representation until a native link decision exists. An unlink advances the digest. Rollback after new links have been recorded requires keeping those decisions readable and reconciling approvals before reverting application code.
+
+Verification used Bun 1.5.0, disposable PostgreSQL 18.6, compiled Nest controllers and Chromium via Node 26.15.0. No provider action or deployment.
+
+- `bun scripts/run-bun-tests.ts --integration tests/acceptance-workprogram.integration.ts` passed in 22.49s. Tested exclusion and reinstatement, revision gaps, cross-engagement refusal, a replacement adoption and no automatic carry-forward.
+- `bun --bun run verify:task -- T087` and `bun --bun run verify:task -- T088` passed contracts, OpenAPI, risk, materiality and lifecycle. A native cash procedure restored coverage after a retained unlink. Submission waited for impact review and a subsequent native unlink removed coverage.
+- `RUN_NATIVE_PROCEDURE_RISK_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts` passed in 94.01s. The HTTP fixture covered authority, stale requests, duplicate submission, immutable history, audit events, link and unlink. Chromium verified retained link changes, reviewed and saved WF-02-01, reloaded the selection, and confirmed the link on the plan without a retained paper action. An initial run used a stale Angular bundle. The next caught an unrelated service label change from fixture setup. The final run used the completed build and scoped the temporary audit service to adoption and linking.
+- Lint, CI inventory, traceability, `bun --bun run verify:affected` (both builds, type checks and 587 tests), and `bun --bun run test:ui` (2,600 tests across 259 files) passed. The DOM emulator logged scrollTo warnings. The fixture uses the disposable migration owner. Production role rollout and an upgrade rehearsal on retained data remain unverified.
+
+Named review responsibility, mandate and framework/edition acceptance remain separate.

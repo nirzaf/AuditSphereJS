@@ -1208,6 +1208,24 @@ if (process.env['PLANNING_FIXTURE']) test('Review procedure risk links', async (
         await expect(select).toHaveValue(option);
       }
     }
+    await page.getByRole('link', { name: 'Fieldwork control center', exact: true }).click();
+    const nativeRow = page.getByRole('row').filter({ hasText: 'WF-02-01' });
+    const nativeSelect = nativeRow.getByLabel('Financial-statement risk');
+    const nativeRisk = await nativeSelect.locator('option').filter({ hasText: 'النقد' }).getAttribute('value');
+    if (!nativeRisk) throw new Error('Missing native procedure risk');
+    await nativeSelect.selectOption(nativeRisk);
+    await nativeRow.getByRole('button', { name: 'Preview risk link' }).click();
+    const nativeReview = page.getByRole('region', { name: 'Exact planning preview' });
+    await expect(nativeReview).toContainText('النقد');
+    await nativeReview.getByRole('checkbox').check();
+    await nativeReview.getByRole('button', { name: 'Confirm reviewed planning action' }).click();
+    await expect(page.getByRole('region', { name: 'Verified planning receipt' })).toContainText('LINK_PROCEDURE_RISK');
+    await page.reload();
+    await expect(nativeSelect).toHaveValue(nativeRisk);
+    await expect(select).toHaveValue('');
+    await page.goto(origin + '/ui/app/engagements/' + id + '/audit-plan');
+    await expect(page.locator('article[data-risk="النقد"]')).toContainText('WF-02-01');
+    await expect(page.getByRole('list', { name: 'Authorized procedures and working papers' })).not.toContainText('WF-02-01');
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });

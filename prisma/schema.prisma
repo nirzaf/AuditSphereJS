@@ -525,6 +525,7 @@ model User {
   currencyConfigurations CurrencyConfiguration[]
   currencyObservations CurrencyObservation[]
   currencyApprovals CurrencyApproval[]
+  workprogramRiskLinks WorkprogramRiskLink[]
   procedureRiskLinks ProcedureRiskLink[]
   roundingDecisions MaterialityAssessment[]
   specialistSchedules SpecialistSchedule[]
@@ -1499,6 +1500,7 @@ model PracticeTimeEntryCorrection {
 
 /// One engagement risk. Its band is an append-only assessment series; the newest is current.
 model RiskItem {
+  workprogramRiskLinks WorkprogramRiskLink[]
   procedureRiskLinks ProcedureRiskLink[]
   id           String                @id @default(uuid()) @db.Uuid
   firmId       String                @db.Uuid
@@ -10615,8 +10617,22 @@ model AuditWorkprogramAdoption {
   @@unique([firmId, clientId, engagementId, id])
 }
 
+/// Reviewed native risk assignments. A null risk records an explicit unlink.
+model WorkprogramRiskLink {
+  procedureId String @db.Uuid
+  revision BigInt
+  riskId String? @db.Uuid
+  actorId String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  procedure AuditWorkprogramProcedure @relation(fields: [procedureId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  risk RiskItem? @relation(fields: [riskId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  @@id([procedureId, revision])
+}
+
 /// Append-only engagement procedure entry (canonical WF-01-01..WF-20-10 or ad-hoc ADHOC-*).
 model AuditWorkprogramProcedure {
+  riskLinks WorkprogramRiskLink[]
   id              String   @id @db.Uuid
   firmId          String   @db.Uuid
   clientId        String   @db.Uuid

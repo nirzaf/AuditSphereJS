@@ -462,6 +462,14 @@ describe('Practical rounding form (STE 3.2)', () => {
     expect(risk('Cash')).toContain('No applicable procedure is linked to this significant risk');
   });
 
+  it('shows linked workprogram coverage without offering a retained working paper for it', () => {
+    const native = { ...fieldworkPayload.procedures[0]!, sourceProcedureId: 'WF-03-01', riskId: id3 };
+    const f = render(planPayload, { ...fieldworkPayload, procedures: [], workprogramProcedures: [native] });
+    const element = f.nativeElement as HTMLElement;
+    expect(element.querySelector('[data-risk="Revenue"]')?.textContent).toContain('WF-03-01');
+    expect(element.querySelector('[aria-label="Authorized procedures and working papers"]')?.textContent).not.toContain('WF-03-01');
+  });
+
   it('keeps the response on its own risk and flags a missing significant response independently of links', () => {
     const row = planPayload.routing[0]!;
     const f = render({ ...planPayload, routing: [

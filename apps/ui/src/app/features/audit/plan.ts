@@ -590,7 +590,7 @@ export class AuditPlan {
     const fieldwork = this.fieldwork.data();
     if (!fieldwork?.canManageFieldwork || fieldwork.engagementId !== this.plan.data()?.engagementId) return null;
     const links = new Map<string, typeof fieldwork.procedures>();
-    for (const procedure of fieldwork.procedures) {
+    for (const procedure of [...fieldwork.procedures, ...(fieldwork.workprogramProcedures ?? [])]) {
       if (!procedure.riskId || procedure.applicabilityStatus !== 'APPLICABLE') continue;
       const group = links.get(procedure.riskId);
       if (group) group.push(procedure);

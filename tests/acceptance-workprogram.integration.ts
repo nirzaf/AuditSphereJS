@@ -75,7 +75,7 @@ test('[AC-12] [AC-22] workprogramme adoption keeps every source procedure and re
     assert.deepEqual(view.procedures.map((p) => p.procedureCode), rev23.procedures.map((p) => p.id));
     assert.deepEqual(view.procedures.map((p) => p.areaCode), rev23.procedures.map((p) => p.area));
 
-    const { procedurePlanDigest } = await import('../packages/server/src/modules/fieldwork/public.js');
+    const { procedurePlanDigest, applicableProcedureRiskIds } = await import('../packages/server/src/modules/fieldwork/public.js');
     const planDigest = () => procedurePlanDigest(db, { firmId, clientId, engagementId });
     const originalPlan = await planDigest();
 
@@ -91,6 +91,16 @@ test('[AC-12] [AC-22] workprogramme adoption keeps every source procedure and re
     assert.deepEqual(afterAdHoc.procedures.map((p) => p.procedureCode).filter((c) => c.startsWith('WF-')), rev23.procedures.map((p) => p.id));
     assert.equal(await db.auditWorkprogramAdoption.count({ where: { engagementId } }), 1);
 
+    const scope = { firmId, clientId, engagementId };
+    const risk = await db.riskItem.create({ data: { ...scope, createdBy: managerId, title: 'Debt completeness',
+      description: 'Unrecorded borrowing', drivers: 'New lender', assertion: 'Completeness', significanceDecision: 'SIGNIFICANT',
+      response: 'Inspect external bank letters' } });
+    const debt = await db.auditWorkprogramProcedure.findFirstOrThrow({ where: { ...scope, procedureCode: 'WF-08-04' } });
+    const link = { procedureId: debt.id, revision: 1n, riskId: risk.id, actorId: managerId };
+    await assert.rejects(db.workprogramRiskLink.create({ data: { ...link, revision: 2n } }), /Unexpected workprogram risk revision/);
+    await db.workprogramRiskLink.create({ data: link });
+    const covered = async () => (await applicableProcedureRiskIds(db, scope)).has(risk.id);
+    assert.equal(await covered(), true);
     const expandedPlan = await planDigest();
     assert.notEqual(expandedPlan, originalPlan);
 
@@ -106,9 +116,11 @@ test('[AC-12] [AC-22] workprogramme adoption keeps every source procedure and re
     await setProcedureApplicability(managerId, engagementId, 'WF-08-04', {
       applicability: 'NOT_APPLICABLE', rationale: 'No borrowings exist at the reporting date per confirmed bank letters',
     });
+    assert.equal(await covered(), false, 'excluded procedures cannot cover a risk');
     await setProcedureApplicability(managerId, engagementId, 'WF-08-04', {
       applicability: 'APPLICABLE', rationale: 'A late overdraft facility was identified, so the step applies again',
     });
+    assert.equal(await covered(), true);
     const reinstatedPlan = await planDigest();
     assert.notEqual(reinstatedPlan, expandedPlan, 'reinstating applicability must not revive earlier approval');
     const tailored = await db.auditWorkprogramProcedureEvent.findMany({
@@ -200,6 +212,11 @@ test('[AC-12] [AC-22] workprogramme adoption keeps every source procedure and re
     assert.equal(engAProc.title, v1ProcedureTitle);
     const engBProc = await db.auditWorkprogramProcedure.findFirstOrThrow({ where: { engagementId: otherEngagementId, procedureCode: 'WF-02-01' } });
     assert.equal(engBProc.title, `${v1ProcedureTitle} (Library v2 updated guidance)`);
+
+    await assert.rejects(db.workprogramRiskLink.create({ data: { ...link, procedureId: engBProc.id } }), /identified risk in its engagement/);
+    await adoptAuditWorkprogram(managerId, engagementId, v2Catalog);
+    assert.equal(await covered(), false, 'links do not carry over to a new adoption');
+    await assert.rejects(db.workprogramRiskLink.create({ data: { ...link, revision: 2n } }), /current workprogram/);
 
     // [AC-12] Full 20-area / 165-procedure 4-phase lifecycle gate proof (9 + 113 + 42 + 1).
     const { loadWorkprogramReadiness, evaluateWorkprogramGate } = await import(
