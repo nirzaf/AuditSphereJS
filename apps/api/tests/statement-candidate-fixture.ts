@@ -12,7 +12,7 @@ import type { db as database } from '@auditsphere/server';
 type Headers = { cookie: string; 'x-xsrf-token': string };
 type Fixture = {
   db: typeof database; firmId: string; clientId: string; engagementId: string; fixtureUser: string; reviewerId: string; secondReviewer: string; partnerId: string;
-  preparationOrigin: string; base: string; maintenanceBase: string; exportBase: string; comparisonBase: string; siblingBase: string; groupReviewBase: string; xsrf: Headers; reviewer: Headers; partner: Headers; validatePendingPeriods: () => Promise<number>;
+  preparationOrigin: string; base: string; maintenanceBase: string; exportBase: string; comparisonBase: string; siblingBase: string; groupReviewBase: string; mixedBase: string; xsrf: Headers; reviewer: Headers; partner: Headers; validatePendingPeriods: () => Promise<number>;
   processPackages: (count: number) => void; render: () => void;
 };
 
@@ -65,6 +65,8 @@ export async function exerciseStatementCandidate(f: Fixture) {
   }
   const layouts = client + '/statement-layouts';
   const framework = 'IFRS-2029';
+  // External packs use the group period's basis as their framework. Keep both sources aligned.
+  const periodBasis = framework;
   const publishLayout = async (frameworkPolicy: string) => {
     const layout = (await write(layouts + '/drafts', { requestId: randomUUID(), layoutVersionId: null, expectedLayoutHash: null,
       draft: { clientId, frameworkPolicy, name: 'Complete statements', supersedesLayoutId: null,
@@ -88,10 +90,10 @@ export async function exerciseStatementCandidate(f: Fixture) {
       '2031': ['280', '420', '300', '450', '-400', '30'],
     } as const)[year];
     const closing = new Map([['001', cashEnding], ['002', capital], ['005', investment]]);
-    const period = await write(periodClient + '/periods', { code: year, start, end, priorPeriodId, basis: 'Accrual', currency: 'QAR' });
+    const period = await write(periodClient + '/periods', { code: year, start, end, priorPeriodId, basis: periodBasis, currency: 'QAR' });
     const bookCode = year === '2031' ? 'STATUTORY' : 'Statutory';
     const book = priorPeriodId ? await write(periodClient + '/books', { periodId: period.id, code: bookCode,
-      basis: 'Accrual', inclusionRule: 'Statutory', currency: 'QAR' }) : null;
+      basis: periodBasis, inclusionRule: 'Statutory', currency: 'QAR' }) : null;
     const ingest = async (path: string, lines: string[]) => {
       const form = new FormData();
       if (book && path === 'tb-intake') form.set('bookId', book.id);
@@ -770,6 +772,70 @@ export async function exerciseStatementCandidate(f: Fixture) {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+    // A separate group tests mixed sources without revising the retained single-member perimeter.
+    const mixed = f.mixedBase + '/consolidation';
+    const groupId = (await post(mixed + '/groups', { name: 'Mixed sources', code: 'MIX' }, reviewer).then(ok)).value;
+    const other = await db.client.create({ data: { firmId, name: 'External subsidiary' } });
+    const subsidiary = await db.engagement.create({ data: { firmId, clientId: other.id, name: 'External year', serviceRoute: 'AUDIT',
+      periodStart: new Date('2029-01-01'), periodEnd: new Date('2029-12-31') } });
+    for (const member of [clientId, other.id]) await post(mixed + '/groups/' + groupId + '/members', { clientId: member,
+      effectiveFrom: '2029-01-01', controlMethod: 'CONTROLLED', ownershipPercent: '100', economicInterestPercent: '100',
+      evidenceReference: 'Full year control' }, reviewer).then(ok);
+    for (const [userId, role] of [[fixtureUser, 'PREPARE'], [f.secondReviewer, 'MANAGE']] as const)
+      await db.consolidationGrant.create({ data: { groupId, firmId, userId, role, grantedByUserId: reviewerId } });
+    const method = 'FULLY_OWNED_SAME_CURRENCY';
+    const mixedProfile = await createGroupProfile(profileOwner, { groupId, method, currency: 'QAR', framework, edition: '2029',
+      periodRule: 'YEAR', accountingMethod: 'STATUTORY', reviewHierarchy: 'PARTNER', templateFamily: 'GROUP' });
+    await acceptGroupProfile(profileOwner, { profileId: mixedProfile, stage: 'LOCAL_CONSTRUCTION', evidence: 'Synthetic mixed group' });
+    await acceptGroupProfile(groupReviewer, { profileId: mixedProfile, stage: 'METHOD_OWNER_APPROVAL', evidence: 'Independent acceptance' });
+    const review = { reviewed: true, expectedGroupRevision: 3 };
+    const mixedId = (await post(mixed + '/scopes', { groupId, periodId, method, reportingCurrency: 'QAR',
+      openingBasis: 'INITIAL_CONSOLIDATION', expectedGroupRevision: 3 }).then(ok)).value;
+    const path = mixed + '/scopes/' + mixedId;
+    const internalId = (await post(path + '/components', { packageId: result.packageId, clientId, engagementId,
+      ownershipPercent: '100', controlMethod: 'CONTROLLED', periodBasis: header.periodBasis,
+      taxonomyVersion: header.taxonomyVersion, mappingVersion: header.mappingVersion }).then(ok)).value;
+    await post(mixed + '/components/' + internalId + '/approve', { expectedPartnerDecisionId: last.value }, reviewer).then(ok);
+    const lines = [{ taxonomyCode: 'EXPENSE', amount: '40.000000', currency: 'QAR', sourceLineReference: 'A' },
+      { taxonomyCode: 'PAYABLE', amount: '-40.000000', currency: 'QAR', sourceLineReference: 'B' }];
+    const sha = (value: string) => createHash('sha256').update(value).digest('hex');
+    const packs = path + '/external-packs';
+    const packId = (await post(packs, { ...review, clientId: other.id, engagementId: subsidiary.id, lines,
+      periodStart: '2029-01-01', periodEnd: '2029-12-31', framework, reportingCurrency: 'QAR', periodBasis: '2029',
+      taxonomyVersion: 'T1', mappingVersion: 'M1', sourceReference: 'Fixture', rawSourceHash: sha(JSON.stringify({ lines })),
+      declaredSignedTotal: '0.000000', normalizedSourceDigest: sha('EXPENSE|40.000000|QAR|A\nPAYABLE|-40.000000|QAR|B') }).then(ok)).value;
+    await post(packs + '/' + packId + '/reconcile', { ...review, evidenceReference: 'Tie out' }, reviewer).then(ok);
+    await post(packs + '/' + packId + '/approve', review, reviewer).then(ok);
+    const externalId = (await post(path + '/external-components', { ...review, externalComponentPackId: packId,
+      ownershipPercent: '100', controlMethod: 'CONTROLLED' }).then(ok)).value;
+    await post(mixed + '/components/' + externalId + '/approve', {}, reviewer).then(ok);
+    const inventory = async () => {
+      const where = { firmId, clientId: { in: [clientId, other.id] } };
+      const orderBy = { id: 'asc' } as const;
+      const imports = await db.tbImport.findMany({ where, orderBy, include: { rows: { orderBy } } });
+      const adjustments = await db.adjustmentJournal.findMany({ where, orderBy, include: { lines: { orderBy } } });
+      const batches = await db.clientLedgerBatch.findMany({ where, orderBy,
+        include: { journals: { orderBy, include: { lines: { orderBy } } } } });
+      const pack = await db.externalPack.findUniqueOrThrow({ where: { id: packId } });
+      return { digest: sha(JSON.stringify({ imports, adjustments, batches, pack })), packDigest: pack.packDigest,
+        versions: imports.map(i => [i.version, ...i.rows.map(r => r.version)]),
+        adjustments: adjustments.map(j => j.version), batches: batches.length };
+    };
+    const beforeMixed = await inventory();
+    await post(path + '/approve', {}, reviewer).then(ok);
+    const mixedRun = (await post(path + '/run', {}).then(ok)).value;
+    await post(mixed + '/runs/' + mixedRun + '/approve', {}, reviewer).then(ok);
+    const report = (await get(path)).latestReport.value;
+    assert.equal(report.state, 'CURRENT_APPROVED');
+    assert.equal(report.lines.length, currentReport.lines.length + 2);
+    const artifact = (await post(path + '/deliverables/build', { runId: mixedRun, expectedRunHash: report.runHash,
+      expectedGroupRevision: 3, requestKey: randomUUID() }).then(ok)).value;
+    const sources = JSON.parse(artifact.deliverableJson).components;
+    assert.deepEqual(sources.map((c: { sourceType: string }) => c.sourceType).sort(), ['EXTERNAL_PACK', 'INTERNAL_PACKAGE']);
+    assert.equal(sources.find((c: { componentId: string }) => c.componentId === internalId).partnerDecisionId, last.value);
+    assert.equal(sources.find((c: { componentId: string }) => c.componentId === externalId).packageHash,
+      beforeMixed.packDigest);
+    assert.deepEqual(await inventory(), beforeMixed);
     assert.deepEqual(await db.financialPackage.findUniqueOrThrow({ where: { id: result.packageId } }), retained);
   } finally {
     await db.roleGrant.update({ where: { id: sourceAccess.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });

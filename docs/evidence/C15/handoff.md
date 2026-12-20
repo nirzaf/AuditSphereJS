@@ -559,3 +559,29 @@ hash, leaving the target empty. The original package was unchanged.
 Local synthetic evidence only. No live release, backup or custody operation.
 M3-08 remains partial for mixed sources, internal matching, foreign openings
 and combined foreign partial ownership.
+
+### 2026-12-20 · M3-08 aligned mixed sources
+
+Based on `8408b966`. A separate synthetic 2029 group now exercises the
+existing domestic execution path with both an independently approved
+internal package and an independently reconciled and approved external
+pack. Both members have full-year control. The fixture uses IFRS-2029
+as the common period basis and framework, preserving all production
+alignment checks. A separate local API listener isolates the request
+budget for this group and closes with the other fixture listeners.
+
+The first PostgreSQL run passed in 90.85 seconds. The approved report
+contained the internal rows plus both external rows. The retained JSON
+bound the internal partner decision and the external pack digest.
+
+With the final before/after inventory assertion,
+`RUN_INTERNAL_REVIEW_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts`
+passed in 112.95 seconds. Ordered imports, adjustment journals, ledger
+batches, underlying lines, versions and the external pack retained the same
+digest and counts. The internal financial package remained identical.
+Five automated Chromium journeys exercised the original single-member
+workspace. The mixed group was exercised through HTTP and PostgreSQL.
+`bun --bun run verify:affected` passed both builds and 584 tests.
+`bun --bun run lint` and `bun scripts/parity/traceability.ts --check`
+passed. No production or schema change. Internal matching, foreign
+openings and combined foreign partial ownership remain open.
