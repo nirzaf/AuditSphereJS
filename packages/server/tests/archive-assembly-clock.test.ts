@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'bun:test';
+import { archiveAssemblyClock } from '../src/modules/reporting/archive-assembly-clock.js';
+
+const opinion = { id: 'current-opinion', reportDigest: 'current-retained-report' };
+const approval = { opinionRecordId: opinion.id, reportSha256: opinion.reportDigest, approvedAt: new Date('2026-12-31T21:59:00-03:00') };
+const deadline = { id: 'existing-schedule', state: 'SCHEDULED', dueAt: new Date('2027-03-04T08:00:00Z'), failedAt: null, completedAt: null };
+const scope = { opinion, approval: null, deadline: null, now: new Date('2027-01-05T00:00:00Z'),
+  frozen: false, engagementState: 'PARTNER_REVIEW', openHolds: 0 };
+
+describe('D02 truthful archive assembly clock readback', () => {
+  it('does not turn an unsigned opinion, an earlier approval, or a different version into a current clock', () => {
+    expect(archiveAssemblyClock(scope)).toBeNull();
+    expect(archiveAssemblyClock({ ...scope, approval: { ...approval, opinionRecordId: 'historical-opinion' } })).toBeNull();
+    expect(archiveAssemblyClock({ ...scope, approval: { ...approval, reportSha256: 'superseded-report' } })).toBeNull();
+  });
+
+  it('projects the approved UTC calendar target, not a timer, across the end of the year', () => {
+    const view = archiveAssemblyClock({ ...scope, approval, now: new Date('2027-03-19T01:02:03Z') });
+    expect(view).toMatchObject({ state: 'NOT_SCHEDULED', reportSignedAt: '2027-01-01T00:59:00.000Z',
+      signaturePolicyDueAt: '2027-03-02T00:00:00.000Z', dueAt: null, policyDueBeforeScheduled: false,
+      overdue: false, holdDeferred: false, rearmable: false, deadlineId: null });
+  });
+
+  it('keeps the recorded enforcement instant distinct and flags an earlier signature-policy target', () => {
+    const view = archiveAssemblyClock({ ...scope, approval, deadline, engagementState: 'COMPLIANCE_COUNTDOWN' });
+    expect(view).toMatchObject({ state: 'SCHEDULED', dueAt: '2027-03-04T08:00:00.000Z',
+      signaturePolicyDueAt: '2027-03-02T00:00:00.000Z', policyDueBeforeScheduled: true,
+      deadlineId: 'existing-schedule', deadlineState: 'SCHEDULED', overdue: false });
+    expect(archiveAssemblyClock({ ...scope, approval, deadline: { ...deadline, dueAt: new Date('2027-03-02T00:00:00Z') } })?.policyDueBeforeScheduled).toBe(false);
+  });
+
+  it('retains the overdue scheduled evidence during a hold even if current signature metadata is unavailable', () => {
+    const view = archiveAssemblyClock({ ...scope, approval: null, deadline, openHolds: 1,
+      engagementState: 'COMPLIANCE_COUNTDOWN', now: new Date('2027-03-05T08:00:00Z') });
+    expect(view).toMatchObject({ state: 'OVERDUE', reportSignedAt: null, signaturePolicyDueAt: null,
+      dueAt: '2027-03-04T08:00:00.000Z', deadlineId: 'existing-schedule', overdue: true, holdDeferred: true, daysOverdue: 1 });
+  });
+
+  it('preserves the frozen record without inferring a freeze timestamp from an opinion or scheduled due date', () => {
+    const historic = archiveAssemblyClock({ ...scope, frozen: true, engagementState: 'ARCHIVED_READ_ONLY' });
+    expect(historic).toMatchObject({ state: 'FROZEN', reportSignedAt: null, dueAt: null, frozenAt: null, overdue: false });
+    const completedAt = new Date('2027-03-04T07:12:00Z');
+    const confirmed = archiveAssemblyClock({ ...scope, frozen: true, engagementState: 'ARCHIVED_READ_ONLY',
+      deadline: { ...deadline, state: 'COMPLETED', completedAt } });
+    expect(confirmed).toMatchObject({ state: 'FROZEN', dueAt: deadline.dueAt.toISOString(), frozenAt: completedAt.toISOString(), overdue: false });
+  });
+});

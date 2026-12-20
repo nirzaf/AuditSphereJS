@@ -510,3 +510,25 @@ against a loopback synthetic API verified keyboard submission, bounds and
 readback at 320, 390 and 1440 CSS pixels; the separate reviewer saw no
 applicability editor. No migration, existing approval bypass, firm-wide
 criteria decision, signing/release change, provider operation or rollout.
+
+### 2026-12-20 — D02 truthful assembly deadline readback
+
+The completion workspace no longer calls the timestamp of an unsigned
+or superseded opinion a report signature. It keeps an observed archive
+or scheduled freeze visible even when a current signature is unavailable.
+The approved UTC-calendar target from the actual current signature is
+identified separately from the recorded enforcement deadline. If the
+policy target is earlier, the screen asks for review without rescheduling
+anything or making a jurisdiction-specific compliance conclusion. The
+existing committed release-triggered schedule, hold behavior, retention,
+readiness and archive controls are unchanged. The exact source distinction
+remains open for the qualified Records owner: T004 calls for UTC midnight
+60 calendar days after signature approval, while the current job is
+committed 60 × 24 hours after the final-release transition.
+
+Evidence: five pure UTC/scope/retained-state tests; 51 Angular completion
+suite tests; on loopback Chromium at 320 and 1440 CSS pixels the four
+unsigned, advisory, scheduled-warning and historical states do not write;
+AC-10 on disposable PostgreSQL observes an actual recorded but unsigned
+opinion without a signature clock. No legal report date is inferred from
+an opinion creation timestamp. No activation or deployment.

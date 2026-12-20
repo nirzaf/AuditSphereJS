@@ -12,7 +12,8 @@ import {
   loadWorkprogramReadiness,
   unresolvedReviewNotes,
 } from '../fieldwork/public.js';
-import { COMPLIANCE_ARCHIVE_LOCK_EVENT, complianceArchiveDeadlineView, partnerAssignmentAt, planningBasis } from '../governance/public.js';
+import { COMPLIANCE_ARCHIVE_LOCK_EVENT, partnerAssignmentAt, planningBasis } from '../governance/public.js';
+import { archiveAssemblyClock } from './archive-assembly-clock.js';
 import { buildAuditBundleZip } from './audit-bundle-archive.js';
 import { canEditEqrApplicability, currentEqrApplicability, eqrIndependenceConflicts, eqrSigningEvidence, recordEqrApplicability } from './eqr-applicability.js';
 import { reportSigningSourceFromEnv, reportSigningStatus, verifyReportSignature } from '../../platform/report-signing.js';
@@ -1436,40 +1437,17 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
       };
     });
 
-    const latestSignedAt = signatureApproval?.approvedAt ?? opinion?.recordedAt ?? null;
-    const signatureDueAt = latestSignedAt ? new Date(latestSignedAt.getTime() + 60 * 86_400_000) : null;
-    const isFrozen = engagement.state === 'ARCHIVED_READ_ONLY' || archive?.status === 'FROZEN';
-    // AC-34: the scheduled compliance deadline is authoritative over the signature-only fallback.
-    const deadlineView = complianceArchiveDeadlineView(complianceDeadline, {
-      now: at, frozen: isFrozen, engagementState: engagement.state, openHolds, fallbackDueAt: signatureDueAt,
-    });
-    const freezeDueAt = complianceDeadline?.dueAt ?? signatureDueAt;
-    const freezeObj = latestSignedAt && freezeDueAt
-      ? (() => {
-          const daysRemaining = Math.max(0, Math.ceil((freezeDueAt.getTime() - at.getTime()) / 86_400_000));
-          return {
-            state: isFrozen ? 'FROZEN' : deadlineView.overdue ? 'OVERDUE' : 'SCHEDULED',
-            reportSignedAt: latestSignedAt.toISOString(),
-            dueAt: freezeDueAt.toISOString(),
-            frozenAt: isFrozen
-              ? complianceDeadline?.completedAt?.toISOString() ?? archive?.createdAt.toISOString() ?? freezeDueAt.toISOString()
-              : null,
-            externalReadOnly: isFrozen ? 'BLOCKED_EXTERNAL' : 'SCHEDULED',
-            daysRemaining,
-            ...deadlineView,
-            amendments: amendments.map((a) => {
-              const approvedEv = a.events.find((e) => e.kind === 'APPROVED') ?? null;
-              const closedEv = a.events.find((e) => e.kind === 'CLOSED') ?? null;
-              return {
-                id: a.id,
-                reason: a.reason,
-                openedAt: approvedEv?.occurredAt.toISOString() ?? null,
-                closedAt: closedEv?.occurredAt.toISOString() ?? null,
-              };
-            }),
-          };
-        })()
-      : null;
+    const archiveClock = archiveAssemblyClock({ opinion, approval: signatureApproval, deadline: complianceDeadline, now: at,
+      frozen: engagement.state === 'ARCHIVED_READ_ONLY' || archive?.status === 'FROZEN', engagementState: engagement.state, openHolds });
+    const freezeObj = archiveClock ? {
+      ...archiveClock,
+      amendments: amendments.map((a) => {
+        const approvedEv = a.events.find((e) => e.kind === 'APPROVED') ?? null;
+        const closedEv = a.events.find((e) => e.kind === 'CLOSED') ?? null;
+        return { id: a.id, reason: a.reason, openedAt: approvedEv?.occurredAt.toISOString() ?? null,
+          closedAt: closedEv?.occurredAt.toISOString() ?? null };
+      }),
+    } : null;
 
     const locks = releases.map((rel) => ({
       id: rel.id,

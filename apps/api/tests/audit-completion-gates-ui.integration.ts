@@ -785,6 +785,12 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     });
     assert.equal(opinionRes.status, 200, await opinionRes.clone().text());
     let opinion = (await opinionRes.json()) as { id: string; reportDigest: string };
+    // An opinion can be recorded before a report is approved and before a freeze is ever scheduled.
+    const unsignedWorkspace = await req(base, partnerHeaders);
+    assert.equal(unsignedWorkspace.status, 200, await unsignedWorkspace.clone().text());
+    const unsignedRead = await unsignedWorkspace.json() as { opinion: { id: string }; freeze: unknown };
+    assert.equal(unsignedRead.opinion.id, opinion.id);
+    assert.equal(unsignedRead.freeze, null);
 
     // 8. EQR basis + independence + idempotency + concurrency checks
     const basisRes = await req(`${base}/eqr-review-basis`, eqrHeaders);

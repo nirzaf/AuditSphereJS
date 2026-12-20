@@ -402,6 +402,44 @@ describe('Early compliance lock panel (STE 4.4.3)', () => {
     expect(earlyLock?.querySelector(`time[datetime="${dueAt}"]`)?.textContent).toBe('30 Nov 2026, 21:20 UTC');
   });
 
+  it('shows the recorded freeze deadline separately from the earlier signature-date policy target', () => {
+    const http = setup();
+    const f = load(http, { ...scheduled, freeze: { ...scheduled.freeze,
+      reportSignedAt: '2027-01-01T00:59:00Z', dueAt: '2027-03-04T08:00:00Z',
+      signaturePolicyDueAt: '2027-03-02T00:00:00Z', policyDueBeforeScheduled: true,
+    } });
+    http.expectOne(readinessUrl).flush(readyRecord);
+    f.detectChanges();
+    const host = f.nativeElement as HTMLElement;
+    const records = host.querySelector('[aria-labelledby="records-heading"]');
+    expect(records?.querySelector('time[datetime="2027-03-04T08:00:00Z"]')?.textContent).toBe('04 Mar 2027, 08:00 UTC');
+    expect(records?.querySelector('[data-assembly-policy-date] time')?.textContent).toBe('02 Mar 2027, 00:00 UTC');
+    expect(records?.querySelector('[data-assembly-date-review]')?.getAttribute('role')).toBe('alert');
+    expect(host.querySelector('input[name="lockConfirm"]')).not.toBeNull();
+  });
+
+  it('keeps an unsigned opinion distinct from a signed current report and an actual scheduled deadline', () => {
+    const http = setup();
+    const f = load(http, { ...validPayload, freeze: null });
+    const host = f.nativeElement as HTMLElement;
+    const records = host.querySelector('[aria-labelledby="records-heading"]');
+    expect(records?.textContent).toContain('An unsigned opinion does not start the assembly clock');
+    expect(records?.textContent).not.toContain('Current report signature approved');
+    expect(host.querySelector('input[name="lockConfirm"]')).toBeNull();
+    http.expectNone(readinessUrl);
+  });
+
+  it('keeps the historical archive read-only without inventing a current signature or freeze instant', () => {
+    const http = setup();
+    const f = load(http, { ...validPayload, freeze: { ...validPayload.freeze, reportSignedAt: null, dueAt: null, frozenAt: null } });
+    const records = (f.nativeElement as HTMLElement).querySelector('[aria-labelledby="records-heading"]');
+    expect(records?.textContent).toContain('A current report signature is not confirmed');
+    expect(records?.textContent).toContain('No automatic freeze deadline is recorded here');
+    expect(records?.textContent).toContain('The original archive is terminal and remains read-only');
+    expect(records?.textContent).not.toContain('Local freeze recorded at');
+    http.expectNone(readinessUrl);
+  });
+
   it('lists readiness blockers and withholds the confirmation until they are cleared', () => {
     const http = setup();
     const f = load(http, scheduled);

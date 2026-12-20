@@ -44,7 +44,8 @@ export const decodeCompletion = obj({ engagementId: guid,
   signedLetters: arr(obj({ id: guid, deliverableId: guid, version: nat, managementSignatory: text, contentSha256: text, uploadedAt: instant, verified: bool, current: bool }), 100),
   bundles: nullable(obj({ blockers: arr(text, 100), bundles: arr(obj({ id: guid, sha256: text, assembledAt: instant }), 100) })),
   opinionTypes: arr(text, 10),
-  freeze: nullable(obj({ state: text, reportSignedAt: instant, dueAt: instant, frozenAt: nullable(instant), externalReadOnly: text, daysRemaining: int,
+  freeze: nullable(obj({ state: text, reportSignedAt: nullable(instant), dueAt: nullable(instant), signaturePolicyDueAt: nullable(instant),
+    policyDueBeforeScheduled: nullable(bool), frozenAt: nullable(instant), externalReadOnly: text, daysRemaining: int,
     overdue: bool, daysOverdue: nat, deadlineId: nullable(guid), deadlineState: nullable(text), deadlineFailedAt: nullable(instant),
     deadlineCompletedAt: nullable(instant), rearmable: bool, holdDeferred: bool, escalation: nullable(text),
     amendments: arr(obj({ id: guid, reason: text, openedAt: nullable(instant), closedAt: nullable(instant) }), 500) })),
@@ -471,9 +472,19 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
       <section class="panel" aria-labelledby="records-heading">
         <h2 id="records-heading">File freeze and activity trail</h2>
         @if (w.freeze; as fz) {
-          <p><audit-status [value]="fz.state" /> Report signed <time [attr.datetime]="fz.reportSignedAt">{{ fz.reportSignedAt | utcTime }}</time>.
-            Scheduled freeze <time [attr.datetime]="fz.dueAt">{{ fz.dueAt | utcTime }}</time>{{ fz.state === 'SCHEDULED' ? ' (' + fz.daysRemaining + ' day(s) remaining)' : '' }}.
+          <p><audit-status [value]="fz.state" />
+            @if (fz.reportSignedAt; as signedAt) { Current report signature approved <time [attr.datetime]="signedAt">{{ signedAt | utcTime }}</time>. }
+            @else { A current report signature is not confirmed. }
+            @if (fz.dueAt; as dueAt) {
+              Recorded freeze deadline <time [attr.datetime]="dueAt">{{ dueAt | utcTime }}</time>{{ fz.state === 'SCHEDULED' ? ' (' + fz.daysRemaining + ' day(s) remaining)' : '' }}.
+            } @else { No automatic freeze deadline is recorded here. }
             @if (fz.frozenAt) { Local freeze recorded at <time [attr.datetime]="fz.frozenAt">{{ fz.frozenAt | utcTime }}</time>. }</p>
+          @if (fz.signaturePolicyDueAt; as policyDueAt) {
+            <p data-assembly-policy-date>Signature-date policy target <time [attr.datetime]="policyDueAt">{{ policyDueAt | utcTime }}</time>. It does not reschedule the automatic freeze.</p>
+            @if (fz.policyDueBeforeScheduled && fz.state !== 'FROZEN') {
+              <p role="alert" data-assembly-date-review>The signature-date policy target is earlier than the recorded freeze deadline. Ask the Engagement Partner or Records owner to review both dates; do not use the later date as clearance.</p>
+            }
+          }
           <p><small>SharePoint read-only: <strong>{{ fz.externalReadOnly }}</strong>. {{ fz.externalReadOnly === 'BLOCKED_EXTERNAL' ? 'AuditSphere refuses changes to the frozen file; the SharePoint folder is not confirmed read-only until an authorized tenant change is observed.' : '' }}</small></p>
           @if (fz.overdue) {
             <div role="alert" data-freeze-overdue>
@@ -507,7 +518,7 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
               @if (!a.openedAt) { <button matButton (click)="send('/api/ui/amendments/' + a.id + '/approve', {}, 'Supplementary record request approved; the original archive remains read-only.')" [disabled]="cmd.busy()">Approve supplement request</button> }
               @else if (!a.closedAt) { <button matButton (click)="send('/api/ui/amendments/' + a.id + '/close', {}, 'Supplementary record request closed; the original archive remains read-only.')" [disabled]="cmd.busy()">Close supplement request</button> }</div>
           }
-        } @else { <p>The freeze is scheduled when the Engagement Partner signs the Independent Auditor's Report; the file then freezes {{ w.freezeDays }} days later.</p> }
+        } @else { <p>No current report signature or scheduled freeze is recorded here. An unsigned opinion does not start the assembly clock.</p> }
         <h3>Document locks</h3>
         <div class="inline-form">
           <label>Document <input name="lock" [(ngModel)]="f.lockKey" maxlength="200" placeholder="e.g. WP-A1" /></label>
@@ -565,7 +576,7 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
         <audit-eqr-decision [engagementId]="w.engagementId" [caseStatus]="w.eqrStatus" (decisionRecorded)="refreshCompletion($event)" />
       }
       @if (w.freeze; as fz) {
-        @if ((fz.state === 'SCHEDULED' || fz.state === 'OVERDUE') && readiness.error() !== partnerOnlyMessage) {
+        @if (fz.dueAt && (fz.state === 'SCHEDULED' || fz.state === 'OVERDUE') && readiness.error() !== partnerOnlyMessage) {
           <section class="panel" aria-labelledby="early-lock-heading">
             <h2 id="early-lock-heading">Early compliance lock (STE 4.4.3)</h2>
             <p>@if (fz.state === 'OVERDUE') { <strong>Deadline overdue:</strong> <time [attr.datetime]="fz.dueAt">{{ fz.dueAt | utcTime }}</time> has elapsed without a committed local freeze. } @else { Scheduled freeze <time [attr.datetime]="fz.dueAt">{{ fz.dueAt | utcTime }}</time>, with {{ fz.daysRemaining }} day(s) remaining. } A Partner may lock it earlier once the final release and archive readiness are reviewed.</p>
@@ -622,8 +633,8 @@ export class EngagementCompletion {
   /** Shown for a 403/404 readiness response: the early-lock control is then hidden for this user. */
   readonly partnerOnlyMessage = 'Only the Engagement Partner in scope can review archive readiness for an early lock.';
   readonly readiness = this.api.resource(() => {
-    const freezeState = this.ws.data()?.freeze?.state;
-    return this.id() && (freezeState === 'SCHEDULED' || freezeState === 'OVERDUE')
+    const freeze = this.ws.data()?.freeze;
+    return this.id() && freeze?.dueAt && (freeze.state === 'SCHEDULED' || freeze.state === 'OVERDUE')
       ? `/api/ui/engagements/${this.id()}/early-lock/readiness` : null;
   }, archiveReadiness, this.partnerOnlyMessage);
   early = { confirmed: false, rationale: '' };
