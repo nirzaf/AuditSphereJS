@@ -1,3 +1,4 @@
+import { previewComponentTranslation } from './component-translation.js';
 import { saveDimensionDraft, reviewDimensionDraft, publishDimensionDraft, resolveDimensionRevision } from './client-dimension-schema.js';
 import { advancedWorkspace, submitSchedule, reviewSchedule, runAdvanced, reviewExecution } from './advanced-consolidation.js';
 import { buildDeliverable, decideDelivery, readDelivery } from './group-deliverables.js';
@@ -243,6 +244,13 @@ export class PeriodIntakeController {
   pinPack(@Req() request: Request, @Param('scopeId') id: string,
     @Body() input: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => pinPack(request.staffActor, guid(id), input));
+  }
+
+  @Post('consolidation/scopes/:scopeId/components/:id/translation/preview')
+  @HttpCode(200)
+  previewComponentTranslation(@Req() request: Request, @Param('scopeId') scope: string, @Param('id') id: string,
+    @Body() input: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => previewComponentTranslation(request.staffActor, guid(scope), guid(id), input));
   }
 
   @Post('consolidation/components/:id/approve')

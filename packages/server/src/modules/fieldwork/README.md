@@ -113,3 +113,5 @@ author or an editor. The legacy flat dimension list is not a revision fallback.
 See [the C09/C12 evidence](../../../../../docs/evidence/C09/handoff.md).
 
 Lifecycle handover uses the scoped review-note evidence reader. Every thread, including historical revisions, must have an independent recorded resolution with a grant effective at resolution time. Future grants cannot authorize earlier resolutions.
+
+The component translation preview reads a current, approved external pin on an initial controlled foreign scope. The pack must name the firm's approved taxonomy version by UUID. Assets and liabilities use the direct closing observation at period end. Equity and OCI require historical dates, and income and expense require in-period average dates. Each non-closing line needs a documented basis. The preview identifies every observation and reconciles the signed reserve movement from differences at closing. It cannot authorize a run. Transaction-rate translation, carried reserves, internal packages and independent translation approval remain open.

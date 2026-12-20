@@ -192,3 +192,42 @@ NCI and equity amounts. No application, migration or contract changes.
 - `bun scripts/run-bun-tests.ts --integration apps/api/tests/advanced-consolidation-ui.integration.ts apps/api/tests/intercompany-ui.integration.ts` with RUN_ADVANCED_BROWSER=1 and RUN_MATCH_BROWSER=1 passed both suites and three automated Chromium comparisons on pinned Node 26.15.0 against the local reference build. No manual browser check.
 - `bun --bun run verify:affected` passed server and both Angular builds and 572 unit tests. After adding retained statement assertions, `bun --bun tsc -p tsconfig.tests.json --noEmit` and the browser-backed integration run passed.
 - `bun --bun run lint`, `bun --bun run contracts:check`, `bun scripts/verify-ci-workflow.ts`, `bun scripts/parity/traceability.ts --check` and `git diff --check` passed.
+
+## 2026-12-20 · M3-08 / AC-38 · Initial component translation preview
+
+Baseline 5f5819cd passed the original period alignment test. Synced d440de7f
+before final verification. Compared with LineTranslationCalculator in
+Accounting/CurrencyOperationCalculators.cs at the AC-37 reference revision.
+The new staff POST at
+`/api/ui/consolidation/scopes/:scopeId/components/:id/translation/preview`
+requires current group prepare access, matching revision and pack digest,
+an approved external pin, and an approved firm taxonomy identified by UUID.
+The caller supplies dated evidence for non-closing lines. The server derives
+the purposes, reads exact direct observations from the pinned set and returns
+a digest over the source identities, rates, line results and reserve bridge.
+The response is read-only. There is no migration or public v1 contract change.
+
+The QAR fixture uses 10 cash at 0.274725, -6 capital at 0.250000 and -4 sales
+at 0.260000. Differences against closing are USD -0.148350 on capital and
+-0.058900 on income. The signed movement of -0.207250 reconciles to a zero
+total. The first fixture omitted effective dates and PostgreSQL rejected
+the earlier observation. Giving the draft set the actual historical-to-close
+window fixed the fixture without changing the database rules.
+
+The API test rejects cross-firm, unassigned, wrong-scope, missing CSRF,
+unapproved, stale, duplicate, missing and user-priced inputs. A reordered
+request by another authorized actor reproduced the digest. No perimeter
+approval or consolidation run resulted. Three unit cases exercise per-line
+half-even arithmetic, OCI, invalid dates, missing sections, duplicate IDs,
+nonpositive rates, unbalanced sources and closing rounding residuals.
+
+Remaining work includes transaction observations, retained review of policy
+justification, carry-forward, internal packages, a staff UI and approved run
+integration. No translated execution or professional acceptance is claimed.
+
+Local checks on Bun 1.5.0, PostgreSQL 18.6 and pinned Playwright Node 26.15.0:
+
+- `bun --bun run verify:affected` passed boundaries, type checks, builds and 580 unit tests. `bun --bun tsc -p tsconfig.tests.json --noEmit` passed after the final permission assertions.
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/consolidation-period-alignment-ui.integration.ts` passed against disposable PostgreSQL.
+- `RUN_GROUP_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/consolidation-ui.integration.ts` passed with the pinned reference build. Automated Chromium verified the existing group workflow. The new preview was exercised by HTTP only.
+- `bun --bun run contracts:check`, `bun --bun run lint`, `bun scripts/verify-ci-workflow.ts`, `bun scripts/parity/traceability.ts --check` and `git diff --check` passed.
