@@ -12,6 +12,7 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
   const { origin, db, firmId, clientId, maker, peer, foreign, member, close } = await consolidationFixture(browser);
   try {
     const groupId = (await maker.ok('/groups', { code: 'AC36P', name: 'Period alignment group' })).value;
+    const nextWindow = performance.now() + RATE_LIMIT_WINDOW_MS;
     const memberInput = { clientId, effectiveFrom: '2026-01-01', controlMethod: 'CONTROLLED', ownershipPercent: '100',
       economicInterestPercent: '100', evidenceReference: 'Control agreement' };
     await maker.ok('/groups/' + groupId + '/members', memberInput);
@@ -304,6 +305,8 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
     if (browser === 'peer') await runBrowser();
     const approvals = await Promise.all([peer.request(approve, decision), peer.request(approve, decision)]);
     assert.deepEqual(approvals.map(r => r.status).sort(), browser === 'peer' ? [400, 400] : [200, 400]);
+    const correction = { ...fx, supersedesScopeVersionId: translated, supersedesComponentId: component };
+    assert.equal((await maker.request('/scopes', correction)).status, 400, 'original translated perimeter still awaits approval');
     const reviewedTranslation = await maker.ok(translation);
     assert.deepEqual(await maker.ok(translationWorkspace), reviewedTranslation);
     assert.equal(reviewedTranslation.status, 'APPROVED');
@@ -404,8 +407,9 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
     const after = await books();
     assert.deepEqual(after, baseline);
     console.info('AC-38 translated packs', JSON.stringify({ baseline, after }));
-    // Browser navigation shares the fixture's rate window. Keep both period journeys inside the normal limits.
-    if (browser) await delay(RATE_LIMIT_WINDOW_MS);
+    // Both period journeys and the replacement now exceed one local request window.
+    // Count the first period's work toward the wait and retain normal server limits.
+    await delay(Math.max(0, nextWindow - performance.now()));
     const next = await db.clientReportingPeriod.create({ data: { firmId, clientId, periodCode: 'H2-PERIOD', basis: 'IFRS', currency: 'QAR',
       startDate: new Date('2026-07-01'), endDate: new Date('2026-12-31'), createdAt: new Date(), createdByUserId: maker.id } });
     const successor = { ...fx, exchangeRateSetVersionId: nextSet.id, openingBasis: 'APPROVED_PRIOR_SCOPE', periodId: next.id, translationRateDate: '2026-12-31',
@@ -415,16 +419,21 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
     assert.match((await refused.json()).message, /zero closing reserve/);
     const options = '/groups/' + groupId + '/scope-options';
     assert.ok(!(await maker.ok(options)).approvedPriorScopes.some((x: { id: string }) => x.id === translated));
+    const initialCorrection = (await maker.ok('/scopes', correction)).value;
+    assert.equal((await maker.ok('/scopes/' + initialCorrection)).components.length, 0);
     const zeroId = (await maker.ok('/scopes', fx)).value;
-    const complete = async (id: string, second: boolean, priorHash?: string) => {
+    const complete = async (id: string, second: boolean, priorHash?: string, replacement = false) => {
       const base = '/scopes/' + id, packs = base + '/external-packs';
       const periodStart = second ? '2026-07-01' : '2026-01-01', periodEnd = second ? '2026-12-31' : '2026-06-30';
+      let foreignPin: string | undefined;
       for (const parent of [true, false]) {
         const reportingCurrency = parent ? 'USD' : 'QAR';
         const entity = parent ? domestic.id : clientId;
         const source = await db.engagement.create({ data: { firmId, clientId: entity, serviceRoute: 'AUDIT',
           name: 'Translation ' + id, periodStart: new Date(periodStart), periodEnd: new Date(periodEnd) } });
-        const rows = parent ? parentLines : [lines[0]!, { ...lines[0]!, taxonomyCode: 'AP', amount: '-10.000000', sourceLineReference: 'ROW-2' }];
+        const amount = replacement ? '12.000000' : '10.000000';
+        const rows = parent ? parentLines : [{ ...lines[0]!, amount },
+          { ...lines[0]!, taxonomyCode: 'AP', amount: '-' + amount, sourceLineReference: 'ROW-2' }];
         const externalComponentPackId = (await maker.ok(packs, { ...pack, ...fxReview, clientId: entity,
           engagementId: source.id, periodStart, periodEnd, periodBasis: second ? 'H2' : 'H1', taxonomyVersion: taxonomy.id,
           reportingCurrency, lines: rows, declaredSignedTotal: '0.000000', rawSourceHash: sha(JSON.stringify(rows)),
@@ -436,6 +445,7 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
           ownershipPercent: '100', controlMethod: 'CONTROLLED' })).value;
         await peer.ok('/components/' + pin + '/approve', {});
         if (parent) continue;
+        foreignPin = pin;
         const route = base + '/components/' + pin + '/translation';
         const body = { expectedGroupRevision: 3, expectedPackDigest: (await maker.ok(item)).pack.packDigest, selections: [] };
         const previewed = await maker.ok(route + '/preview', body);
@@ -444,6 +454,10 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
         assert.equal(previewed.result.closingRate, second ? '0.275000' : '0.274725');
         const consent = { expectedDigest: previewed.digest, reviewed: true };
         await maker.ok(route, { ...body, ...consent });
+        if (replacement) {
+          assert.equal((await peer.request(base + '/approve', {})).status, 400, 'fresh translation review required');
+          assert.equal((await maker.request(route + '/approve', consent)).status, 400, 'translator cannot self-approve');
+        }
         await peer.ok(route + '/approve', consent);
       }
       await peer.ok(base + '/approve', {});
@@ -452,6 +466,11 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
       const output = (await maker.ok(base)).latestReport.value;
       assert.equal(output.state, 'CURRENT_APPROVED');
       assert.equal(output.lines.length, 4);
+      assert.ok(foreignPin);
+      const cash = replacement ? '3.300000' : second ? '2.750000' : '2.747250';
+      assert.deepEqual(output.lines.filter((line: Line) => line.component === componentLabel(foreignPin))
+        .map((line: Line) => [line.taxonomyCode, line.consolidatedAmount, line.currency]),
+        [['AP', '-' + cash, 'USD'], ['CASH', cash, 'USD']]);
       return db.consolidationRun.findUniqueOrThrow({ where: { id: calculatedId } });
     };
     const zeroRun = await complete(zeroId, false);
@@ -468,6 +487,27 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
     assert.equal(nextRun.engineVersion, 'auditsphere.consolidation-engine.fx.opening.v1');
     assert.equal(nextRun.inputManifest.split('\n')[5], 'PRIOR|' + zeroId + '|' + zeroRun.runHash);
     assert.deepEqual(await db.consolidationRun.findUniqueOrThrow({ where: { id: zeroRun.id } }), zeroRun);
+    const priorPin = await db.componentPin.findFirstOrThrow({ where: { scopeId: nextId, clientId } });
+    const amend = { ...roll, expectedOpeningRunHash: zeroRun.runHash, supersedesScopeVersionId: nextId,
+      supersedesComponentId: priorPin.id };
+    for (const patch of [{ translationPolicyVersionId: randomUUID() }, { exchangeRateSetVersionId: set.id },
+      { translationRateDate: '2026-12-30' }, { translationRateType: 'AVERAGE' }, { supersedesComponentId: component },
+      { openingBasis: 'INITIAL_CONSOLIDATION', priorScopeVersionId: null, expectedOpeningRunHash: null }])
+      assert.equal((await maker.request('/scopes', { ...amend, ...patch })).status, 400);
+    assert.equal((await foreign.request('/scopes', amend)).status, 403);
+    await assert.rejects(db.consolidationScope.create({ data: { ...pinned, id: randomUUID(), version: pinned.version + 1,
+      supersedesScopeVersionId: nextId, supersedesComponentId: priorPin.id, exchangeRateSetVersionId: set.id } }),
+      /Invalid consolidation correction source/);
+    if (browser !== 'maker') await maker.ok('/scopes', amend);
+    const correctedScope = await db.consolidationScope.findFirstOrThrow({ where: { supersedesScopeVersionId: nextId },
+      include: { componentPins: true, approval: true, journals: true } });
+    assert.deepEqual([correctedScope.supersedesComponentId, correctedScope.translationPolicyVersionId, correctedScope.exchangeRateSetVersionId,
+      correctedScope.openingRunHash, correctedScope.componentPins, correctedScope.approval, correctedScope.journals],
+      [priorPin.id, policy.id, nextSet.id, zeroRun.runHash, [], null, []]);
+    const revisedFx = await complete(correctedScope.id, true, zeroRun.runHash, true);
+    assert.notEqual(revisedFx.runHash, nextRun.runHash);
+    assert.equal(revisedFx.inputManifest.split('\n')[5], 'PRIOR|' + zeroId + '|' + zeroRun.runHash);
+    assert.deepEqual(await db.consolidationRun.findUniqueOrThrow({ where: { id: nextRun.id } }), nextRun);
     const later = await db.client.create({ data: { firmId, name: 'Later member' } });
     await maker.ok('/groups/' + groupId + '/members', { ...memberInput, clientId: later.id, economicInterestPercent: '99.999999' });
     assert.equal((await maker.request(translation, submission)).status, 409);

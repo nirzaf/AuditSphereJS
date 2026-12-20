@@ -2348,6 +2348,24 @@ if (process.env['RUN_TRANSLATION_BROWSER']) test('Translate an approved componen
         await expect(panel.getByRole('checkbox')).toHaveCount(0);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
       }
+      if (process.env['RUN_TRANSLATION_BROWSER'] === 'maker') {
+        const row = page.getByRole('row').filter({ has: page.getByRole('button', { name: 'Close translation' }) });
+        await row.getByRole('button', { name: 'Correct source' }).click();
+        await page.getByRole('link', { name: 'Open the authorized new-scope correction handoff' }).click();
+        await page.getByRole('button', { name: 'Load original translation settings' }).click();
+        await expect(page.locator('[name=scopeCurrency]')).toHaveValue('USD');
+        await expect(page.locator('[name=scopeRateDate]')).toHaveValue('2026-12-31');
+        await expect(page.locator('[name=scopeRateType]')).toHaveValue('CLOSING');
+        await expect(page.getByText(opening, { exact: true })).toBeVisible();
+        await page.getByRole('button', { name: 'Create scope version' }).click();
+        await expect(page).toHaveURL(/\/consolidation\/scopes\/[0-9a-f-]{36}$/i);
+        await expect(page.getByRole('link', { name: 'Prior scope', exact: true })).toBeVisible();
+        await expect(page.locator('dt', { hasText: 'Correction source scope' })).toBeVisible();
+        await page.reload();
+        await expect(page.getByText(process.env['INTAKE_FIXTURE_ID']!, { exact: true })).toBeVisible();
+        await expect(page.getByText(opening, { exact: true })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Calculate consolidation run' })).toHaveCount(0);
+      }
       expect(errors).toEqual([]);
       return;
     }

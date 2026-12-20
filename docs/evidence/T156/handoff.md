@@ -786,3 +786,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ### 2026-12-20 · M3-08 domestic opening corrections
 
 [Consolidation correction and restore](../C15/handoff.md#2026-12-20--m3-08-domestic-opening-corrections) verified a second-period replacement with the exact approved opening through the API, Chromium and an isolated PostgreSQL restore. Migration 202612200015 is required. No production change was made. D10 treatment of nonzero reserves and combined foreign partial ownership remains pending.
+
+### 2026-12-20 · M3-08 translated component corrections
+
+[Foreign component corrections](../C15/handoff.md#2026-12-20--m3-08-translated-scope-corrections) retain approved translation settings and require new independent reviews. Migration 202612200016 is required. Scope remains limited to supported fully controlled external packs. Nonzero reserve carry-forward and combined foreign partial ownership still require qualified D10 treatment.

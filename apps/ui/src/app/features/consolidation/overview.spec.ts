@@ -340,6 +340,27 @@ describe('consolidation correction handoff context', () => {
     expect(navigate).toHaveBeenCalledWith(['/app/consolidation/scopes', '12121212-1212-4212-8212-121212121212']);
   });
 
+  it('loads approved translation settings without submitting and rejects a changed rate date', async () => {
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl(
+      `/app/consolidation?correctionScopeId=${scopeId}&correctionGroupId=${groupId}&correctionComponentId=${componentId}`, ConsolidationOverview);
+    const method = 'CONTROLLED_FOREIGN_OPERATION_TRANSLATION_V1';
+    http.expectOne(groupsUrl).flush(overview([{ ...createdGroup, scopes: [{ ...correctionScope, method, currency: 'USD' }] }]));
+    harness.fixture.detectChanges();
+    http.expectOne(optionsUrl).flush({ ...scopeOptions, existingScopes: [{ ...correctionSourceOption, method,
+      reportingCurrency: 'USD', translationPolicyVersionId: actorId, exchangeRateSetVersionId: otherGroupId,
+      translationRateDate: '2026-12-31', translationRateType: 'CLOSING' }] });
+    harness.fixture.detectChanges();
+    component.loadTranslationSettings(component.scopeOptions.data()!);
+    expect([component.scopeMethod, component.scopeCurrency, component.scopePeriodId, component.scopePolicyId,
+      component.scopeRateSetId, component.scopeRateDate, component.scopeRateType]).toEqual(
+      [method, 'USD', scopeOptions.periods[0].id, actorId, otherGroupId, '2026-12-31', 'CLOSING']);
+    component.scopeRateDate = '2026-12-30';
+    await component.createScope();
+    expect(component.scopeValidation()).toContain('original approved translation policy');
+    http.expectNone(request => request.method === 'POST');
+  });
+
   it('offers only the exact approved opening for a correction and refuses a reset to initial', async () => {
     const harness = await RouterTestingHarness.create();
     const component = await harness.navigateByUrl(

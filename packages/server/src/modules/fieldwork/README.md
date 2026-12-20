@@ -131,3 +131,7 @@ Component translation reads a current, approved external pin on an initial contr
 ### Domestic roll-forward corrections
 
 A fully owned same-currency component correction preserves both the component's source scope in the current period and the approved opening scope and run hash from the preceding period. An initial scope remains initial. Even a different approved opening for the same dates is ineligible. Migration 202612200015 checks this alongside the existing approval, access, adjacency and current-run checks. The replacement starts empty and needs fresh component, perimeter and calculation reviews. No prior approval or elimination is copied.
+
+### Corrections to approved translated scopes
+
+For a fully controlled foreign-operation scope, a correction can reference an independently approved external component on an approved perimeter. It retains the group revision, reporting period, currency, opening, approved translation policy, rate set, observation date and rate type. The Angular handoff loads these settings only from the authorized scope options. The API and migration 202612200016 check them independently. The new scope starts empty. Its component packages, translations, perimeter and run need their own reviews. The existing zero-reserve rule still applies when rolling forward, and combined foreign partial ownership stays unavailable.

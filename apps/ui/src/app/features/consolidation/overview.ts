@@ -155,6 +155,17 @@ export function displayUtcInstant(value: string | null): string {
               @if (correctionSource(options)?.openingBasis === 'APPROVED_PRIOR_SCOPE') {
                 <p>Keep the original opening run. Select the same reporting period and roll forward from the matching approved scope.</p>
               }
+              @if (correctionSource(options); as source) {
+                @if (source.method === foreignMethod) {
+                  @if (source.status === 'APPROVED') {
+                    <p>Keep the approved translation settings. The new component and its translation need independent review.</p>
+                    <button type="button" matButton="outlined" [disabled]="scopeCommand.busy() || scopeCommand.uncertain()"
+                      (click)="loadTranslationSettings(options)">Load original translation settings</button>
+                  } @else {
+                    <p role="alert">The original translated scope needs approval before you can correct a component.</p>
+                  }
+                }
+              }
               <form (ngSubmit)="createScope()">
                 <label>Reporting period * <select name="scopePeriod" [(ngModel)]="scopePeriodId" required>
                   <option value="">Choose an authorized member reporting period</option>
@@ -359,6 +370,21 @@ export class ConsolidationOverview {
       : undefined;
   }
 
+  loadTranslationSettings(options: ScopeOptions): void {
+    const source = this.correctionSource(options);
+    if (!source || source.method !== this.foreignMethod || source.status !== 'APPROVED') return;
+    this.scopePeriodId = source.periodId;
+    this.scopeMethod = source.method;
+    this.scopeCurrency = source.reportingCurrency;
+    this.scopeBasis = source.openingBasis === 'APPROVED_PRIOR_SCOPE' ? 'PRIOR' : 'INITIAL';
+    this.scopePriorId = source.priorScopeVersionId ?? '';
+    this.scopePolicyId = source.translationPolicyVersionId ?? '';
+    this.scopeRateSetId = source.exchangeRateSetVersionId ?? '';
+    this.scopeRateDate = source.translationRateDate ?? '';
+    this.scopeRateType = source.translationRateType;
+    this.scopeValidation.set('');
+  }
+
   priorOptions(options: ScopeOptions) {
     const source = this.correctionSource(options);
     return options.approvedPriorScopes.filter(p => p.nextPeriodId === this.scopePeriodId &&
@@ -404,6 +430,12 @@ export class ConsolidationOverview {
       if (source.openingBasis !== (this.scopeBasis === 'PRIOR' ? 'APPROVED_PRIOR_SCOPE' : 'INITIAL_CONSOLIDATION') ||
           source.method !== this.scopeMethod || source.reportingCurrency !== this.scopeCurrency) {
         this.scopeValidation.set('Keep the original method, currency and opening basis for this correction.');
+        return;
+      }
+      if (source.method === this.foreignMethod && (source.status !== 'APPROVED' ||
+          source.translationPolicyVersionId !== this.scopePolicyId || source.exchangeRateSetVersionId !== this.scopeRateSetId ||
+          source.translationRateDate !== this.scopeRateDate || source.translationRateType !== this.scopeRateType)) {
+        this.scopeValidation.set('Use the original approved translation policy, rate set, date and rate type for this correction.');
         return;
       }
       if (this.scopeBasis === 'PRIOR' && !this.selectedPrior(options)) {

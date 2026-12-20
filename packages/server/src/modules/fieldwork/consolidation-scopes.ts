@@ -111,17 +111,22 @@ export const createScope = (a: Actor, body: unknown) => guarded(a, true, async (
   const [period] = await eligible(tx, firmId, groupId, periodId);
   if (!period) throw blocked('The selected reporting period is not eligible for the current group perimeter.');
   const { priorScopeVersionId, expectedOpeningRunHash: openingRunHash } = input.data;
+  const translation = {
+    exchangeRateSetVersionId: exchangeRateSetVersionId ?? null, translationPolicyVersionId: translationPolicyVersionId ?? null,
+    translationRateDate: translationRateDate ? new Date(translationRateDate) : null, translationRateType: translationRateType ?? '',
+  };
   const supersedesScopeVersionId = input.data.supersedesScopeVersionId?.toLowerCase() ?? null;
   const supersedesComponentId = input.data.supersedesComponentId?.toLowerCase() ?? null;
   if ((supersedesScopeVersionId === null) !== (supersedesComponentId === null))
     throw blocked('A correction requires both its source scope and source component.');
   if (supersedesScopeVersionId && supersedesComponentId) {
-    if (method !== domestic || !['INITIAL_CONSOLIDATION', 'APPROVED_PRIOR_SCOPE'].includes(openingBasis))
-      throw blocked('Component correction drafts currently support only fully owned domestic scopes.');
+    if ((method !== domestic && method !== translated) || !['INITIAL_CONSOLIDATION', 'APPROVED_PRIOR_SCOPE'].includes(openingBasis))
+      throw blocked('Component correction drafts require a supported fully owned consolidation.');
     const source = await tx.consolidationScope.findFirst({
       where: { id: supersedesScopeVersionId, firmId, groupId, groupRevision, periodId, clientId: period.clientId,
         method, reportingCurrency, openingBasis, priorScopeVersionId: priorScopeVersionId ?? null,
-        openingRunHash: openingRunHash ?? null },
+        openingRunHash: openingRunHash ?? null,
+        ...(method === translated && { ...translation, approval: { isNot: null } }) },
       select: { id: true, firmId: true, groupId: true, approval: { select: { acceptanceId: true } },
         period: { select: { startDate: true, endDate: true, basis: true } },
         componentPins: { where: { id: supersedesComponentId, ownershipPercent: 100 },
@@ -129,7 +134,9 @@ export const createScope = (a: Actor, body: unknown) => guarded(a, true, async (
     });
     const component = source?.componentPins[0];
     if (!source || !component?.approval || component.approval.actorId === component.submittedByUserId)
-      throw blocked('Choose an independently approved domestic component from the same group, period, currency and current perimeter.');
+      throw blocked('Choose an independently approved component with the same group, period, currency, opening and translation settings.');
+    if (method === translated && (!component.packId || component.packageId || !source.approval?.acceptanceId))
+      throw blocked('A translated correction requires an approved perimeter and an external component.');
     if (!(component.packId && !component.packageId)) {
       const unavailable = () => blocked('A currently readable, independently reviewed internal component on an approved perimeter is required.');
       if (!source.approval || !component.packageId || component.packId || !component.approval.partnerDecisionId) throw unavailable();
@@ -159,10 +166,6 @@ export const createScope = (a: Actor, body: unknown) => guarded(a, true, async (
     }
   } else if (openingBasis !== 'INITIAL_CONSOLIDATION' || priorScopeVersionId || openingRunHash)
     throw blocked('A group roll-forward requires an approved prior consolidation scope and run.');
-  const translation = {
-    exchangeRateSetVersionId: exchangeRateSetVersionId ?? null, translationPolicyVersionId: translationPolicyVersionId ?? null,
-    translationRateDate: translationRateDate ? new Date(translationRateDate) : null, translationRateType: translationRateType ?? '',
-  };
   let observationId: string | undefined;
   if (method === translated || method === 'FOREIGN_CURRENCY_RESERVE_V1') {
     const result = await translationObservation(tx, { firmId, reportingCurrency, ...translation });
