@@ -406,6 +406,7 @@ test('ported Angular screens render against a seeded fixture for the role that m
       sourceTotal: '100.000000', glTotal: '100.000000', residual: '0.000000', sourceHash: 'd'.repeat(64), status: 'UNRECONCILED', revision: 1n,
       inputGeneration: (await db.client.findUniqueOrThrow({ where: { id: clientId } })).inputGeneration, createdByUserId: preparer, createdAt: new Date(),
     } });
+    { const probe = await fetch(`${origin}/api/ui/audit/library`, { headers: { cookie: partnerCookie } }); console.log('LIBRARY PROBE', probe.status, (await probe.text()).slice(0, 1500)); }
     const reconciliationRead = await fetch(`${origin}/api/ui/accounting/reconciliations/${reconciliationId}`, { headers: { cookie: partnerCookie } });
     assert.equal(reconciliationRead.status, 200, await reconciliationRead.clone().text());
 
