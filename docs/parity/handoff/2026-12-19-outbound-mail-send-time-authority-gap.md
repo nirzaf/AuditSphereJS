@@ -1,6 +1,6 @@
-# Gap: outbound mail does not recheck authority at delivery (open)
+# Gap: outbound mail does not recheck authority at delivery (closed)
 
-Recorded 2026-12-19 by M.F.M Fazrin. Status: open, not claimed for a fix yet.
+Recorded 2026-12-19 by M.F.M Fazrin. Status: closed 2026-12-20; see the last update.
 
 ## What the source does (AuditSphere 1f452b1)
 - `CommercialMailDeliveryHandler` rechecks, just before delivery, that the proposal or payment
@@ -52,3 +52,7 @@ artifact and the recipient's current authority in the transaction that marks the
   send and fails the message with `MAIL_REQUESTER_AUTHORITY_CHANGED` (`tests/notifications.integration.ts`).
 - Still open: its recipient snapshot is not rechecked against contact and routing rows, because its
   callers pass contact records directly and no business module queues through it yet.
+
+## Update 2026-12-20: closed
+- `recipientSnapshotsCurrent` in `platform/notifications.ts` (fbca87a, 4a7f85e) rechecks every snapshot contact, its dispatch role, frozen email, validity and active routing for the mapped purpose, with contact and routing rows locked FOR SHARE, and the dispatcher fails the message with `MAIL_RECIPIENT_AUTHORITY_CHANGED` before any provider call.
+- Refused commercial mail can now be re-armed through reviewed operator commands (`2026-12-20-commercial-mail-rearm-claim.md`); an uncertain outcome is never resent.
