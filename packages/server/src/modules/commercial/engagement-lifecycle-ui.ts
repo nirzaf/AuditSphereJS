@@ -88,6 +88,15 @@ async function snapshot(tx: Tx, actor: Actor, engagementId: string, requireWork 
     if (!start || duplicate || start.command !== 'START_FIELDWORK' || start.fromState !== 'PORTAL_ACTIVE_PLANNING' ||
         start.toState !== 'FIELDWORK_EXECUTION' || !start.evidence || typeof start.evidence !== 'object' ||
         Array.isArray(start.evidence)) return unsupportedReport;
+    // Legacy starts only pinned the publication and assessment. Never relabel a
+    // versioned approval with the engagement's subsequently edited scope.
+    const approved = start.evidence['planningApproval'];
+    if (approved !== undefined && (!approved || typeof approved !== 'object' || Array.isArray(approved) ||
+        approved['schemaVersion'] !== 1 || approved['firmId'] !== firmId || approved['clientId'] !== clientId ||
+        approved['engagementId'] !== engagementId || approved['serviceRoute'] !== serviceRoute ||
+        (approved['serviceProfileId'] ?? null) !== engagement.serviceProfileId ||
+        approved['periodStart'] !== periodStart.toISOString().slice(0, 10) ||
+        approved['periodEnd'] !== periodEnd.toISOString().slice(0, 10))) return unsupportedReport;
     const { assessment, publication, ready } = await planningBasis(tx, engagementId);
     if (!ready || !assessment || !publication || assessment.firmId !== firmId || assessment.clientId !== clientId ||
         publication.firmId !== firmId || publication.clientId !== clientId ||

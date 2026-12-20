@@ -689,3 +689,7 @@ Passed `bun --bun run verify:affected` (586 tests, both builds), `bun --bun run 
 ### 2026-12-20 · M2-07 current engagement terms
 
 [Accepted terms at planning approval](../T088/handoff.md#2026-12-20--m2-07-accepted-terms-at-planning-approval) covers original and amended letter references. No provider or live mail was used. Full planning applicability, impact review and qualified decisions remain open.
+
+### 2026-12-20 · M2-07 fieldwork scope drift
+
+[Progress check and regression evidence](../T088/handoff.md#2026-12-20--m2-07-fieldwork-progress-and-scope-changes) covers period and service profile changes after fieldwork starts. This is a partial impact check. No decision or acceptance status changed.

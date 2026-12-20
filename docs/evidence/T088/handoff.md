@@ -125,3 +125,13 @@ Baseline `314eec05`. Governance records the engagement service profile and the c
 The commercial test verified the reference and lifecycle gate. The full committed start used the legacy fixture. A commercial start with every planning prerequisite together, impact review and independent legal or provider acceptance remain open. No new dependency, migration or HTTP schema. Reversion stops recording the additional fields without rewriting historical evidence.
 
 `RUN_NATIVE_ENGAGEMENT_WORKFLOW_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/fee-payments-ui.integration.ts` passed (131.05s). The pinned Node 26.15.0 runner exercised the scoped planning read in Chromium. The amended letter assertions ran in the API integration. Loader and terminal color warnings were present.
+
+### 2026-12-20 · M2-07 fieldwork progress and scope changes
+
+Baseline `6dd66db3`. The authenticated PostgreSQL lifecycle fixture reproduced HTTP 200 on a fieldwork progress read after changing the engagement period start alone. The direct financial statement audit projection now checks the recorded approval version, firm, client, engagement, service route, service profile and both period boundaries before reporting the current stage. Older transitions without a snapshot retain the existing publication and materiality checks. A snapshot that predates the profile field only matches an unset profile.
+
+After the change the real progress endpoint returned HTTP 409 with `progress.evidence-unsupported` for each independent edit to period start, period end and service profile. Restoring the approved values restored HTTP 200 without rewriting the transition. This is a read-side safeguard. Approval renewal, command-time impact review and the separate activated commercial workflow remain open.
+
+Bun 1.5.0 with disposable PostgreSQL 18.6. `bun --bun run verify:task -- T088` passed materiality (23.12s), lifecycle (12.89s), build, contracts and OpenAPI. `bun --bun run verify:affected` passed boundaries, type checks, both Angular builds and 586 unit tests. Lint and workflow checks passed. `RUN_PROGRESS_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/engagement-creation-ui.integration.ts` passed (15.59s) with three Chromium runs under pinned Node 26.15.0. These checked the progress tracker and release blockers. The scope edits ran through authenticated HTTP. No migration or schema change. Reverting the projection removes this comparison.
+
+`bun --bun run verify:task -- T028` also passed the lifecycle journey (12.21s) and Nest API contracts (280ms).

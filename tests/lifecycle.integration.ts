@@ -302,6 +302,18 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         submission.unmet.map(item => item.message), `/app/engagements/${engagementId}/audit-fieldwork`]);
       assert.equal(await db.engagementTransition.count({ where: { engagementId } }), 1, 'reading progress never writes a transition');
 
+      // Changing just one scope field must not relabel an earlier start as approved for that scope.
+      const approvedScope = { periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31'), serviceProfileId: null };
+      for (const change of [{ periodStart: new Date('2026-02-01') }, { periodEnd: new Date('2026-11-30') }, { serviceProfileId: 'alternative' }]) {
+        await db.engagement.update({ where: { id: engagementId }, data: { ...approvedScope, ...change } });
+        const changed = await progress();
+        assert.equal(changed.status, 409, 'changed ' + Object.keys(change)[0] + ' must suspend fieldwork progress');
+        assert.equal((await changed.json()).code, 'progress.evidence-unsupported');
+      }
+      await db.engagement.update({ where: { id: engagementId }, data: approvedScope });
+      assert.equal((await progress()).status, 200, 'the original approved scope remains readable');
+      assert.deepEqual((await db.engagementTransition.findUniqueOrThrow({ where: { id: approval.id } })).evidence, approval.evidence);
+
       // Replaying the same authorized command returns the stored outcome and writes nothing new.
       const replayed = await applyLifecycleCommand(engagementId, approverId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') });
       assert.deepEqual(replayed, started);
