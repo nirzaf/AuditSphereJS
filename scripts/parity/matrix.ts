@@ -70,6 +70,12 @@ const nativeTaskTime = (path: string) => [
   '/api/ui/practice/time/entries/{id}/changes', '/api/ui/practice/time/entries/{id}/changes/requests/{requestId}',
 ].includes(path);
 
+const maintenance = '/api/ui/accounting/period-maintenance';
+const maintenanceReads = new Set([maintenance, maintenance + '/clients/{id}', maintenance + '/clients/{clientId}/context',
+  maintenance + '/clients/{clientId}/receipts/{requestId}']);
+const maintenanceWrites = new Set([maintenance + '/clients/{clientId}/preview', maintenance + '/clients/{clientId}/actions']);
+const maintenanceState = maintenance + '/clients/{clientId}/state';
+
 function suite(path: string, method?: string) {
   if (path.startsWith('/api/ui/administration/microsoft365/workspaces/')) return 'm365-workspace-provisioning';
   if (path.startsWith('/api/ui/engagements/{id}/analytical-preparation')) return 'fee-payments';
@@ -103,7 +109,9 @@ function suite(path: string, method?: string) {
   if (['/api/ui/portal/requests/{id}/delegations','/api/ui/portal/requests/{id}/delegations/{delegationId}/revoke'].includes(path)) return 'fee-payments';
   if (path === '/api/ui/pbc-requests/{id}/state') return 'fee-payments';
   if (path.startsWith('/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/applicability')) return 'fee-payments';
-  if (['/api/ui/accounting/period-maintenance','/api/ui/accounting/period-maintenance/clients/{clientId}/state'].includes(path)) return 'period-intake';
+  if ((method === 'GET' && maintenanceReads.has(path)) || (method === 'POST' && maintenanceWrites.has(path)))
+    return 'accounting-maintenance-successors';
+  if (method === 'GET' && path === maintenanceState) return 'period-intake';
   if (path === '/api/ui/accounting/journals/{id}/post') return 'period-intake';
   if (['/api/ui/accounting/differences','/api/ui/engagements/{id}/fieldwork/aggregate','/api/ui/area-assessments/{id}/review'].includes(path)) return 'fee-payments';
   if (path === '/api/ui/engagements/{id}/fieldwork/areas/{areaCode}/summary') return 'fee-payments';
@@ -255,7 +263,10 @@ function evidence(path: string, method: string) {
   if (['/api/ui/portal/requests/{id}/delegations','/api/ui/portal/requests/{id}/delegations/{delegationId}/revoke'].includes(path)) return 'Partial: approved summary only for existing members, no thread or documents - docs/evidence/C17/primary-reviewed-pbc-delegation-2026-12-17.md';
   if (path === '/api/ui/pbc-requests/{id}/state') return 'Partial: scoped, separately verified simulated PDF only; no live provider or external evidence - docs/evidence/C17/simulated-pbc-source-admission-2026-12-17.md';
   if (path.startsWith('/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/applicability')) return 'Partial: conditional task decisions for a verified local simulation only; no task progress or external evidence - docs/evidence/C17/simulated-conditional-task-applicability-2026-12-17.md';
-  if (['/api/ui/accounting/period-maintenance','/api/ui/accounting/period-maintenance/clients/{clientId}/state'].includes(path)) return 'Partial: visible no-book external drafts and roll-forward blocker for DRAFT only - docs/evidence/C17/external-period-maintenance-2026-12-17.md';
+  if (suite(path, method) === 'accounting-maintenance-successors')
+    return 'Partial: ' + (path === maintenance ? 'scoped periods, predecessor and independent restatement review' :
+      'AC-16 roll-forward and restatement workflow') + ' - docs/parity/handoff/2026-12-20-period-maintenance-overview-gap.md';
+  if (method === 'GET' && path === maintenanceState) return 'Partial: external DRAFT roll-forward blocker only - docs/evidence/C17/external-period-maintenance-2026-12-17.md';
   if (path === '/api/ui/accounting/journals/{id}/post') return 'Partial: explicit reviewed exact current operational adjustment only - docs/evidence/C17/reviewed-adjustment-post-2026-12-17.md';
   if (['/api/ui/accounting/differences','/api/ui/engagements/{id}/fieldwork/aggregate','/api/ui/area-assessments/{id}/review'].includes(path)) return 'Partial: native uncorrected differences over explicit independent materiality ratification - docs/evidence/C17/uncorrected-difference-assessment-2026-12-17.md';
   if (path === '/api/ui/engagements/{id}/fieldwork/areas/{areaCode}/summary') return 'Partial: exact reviewed section 19 differences without procedural coverage - docs/evidence/C17/audit-differences-area-2026-12-17.md';

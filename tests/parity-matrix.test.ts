@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test } from 'bun:test';
 import { checkMatrix, inventoryRows, literalControllerRoutes, validateAreas } from '../scripts/parity/matrix-validation.ts';
 
@@ -51,4 +52,17 @@ test('a literal root controller maps only its declared methods without a doubled
   expect(literalControllerRoutes("@Controller('/') class Entry { @Get() root() {} @Post('save') save() {} }"))
     .toEqual(['GET /', 'POST /save']);
   expect(literalControllerRoutes("@Controller(dynamicPath) class Other { @Get() root() {} }")).toEqual([]);
+});
+
+test('period maintenance links the scoped overview and external draft state to their own suites', async () => {
+  const matrix = await readFile(new URL('../docs/parity/matrix.tsv', import.meta.url), 'utf8');
+  const rows = matrix.split(/\r?\n/).map(line => line.split('\t'));
+  const root = '/api/ui/accounting/period-maintenance';
+  const evidence = (path: string) => rows.find(row => row[2] === 'GET' && row[3] === path)?.slice(5);
+  expect(evidence(root)).toEqual([
+    'Review apps/api/tests/accounting-maintenance-successors-ui.integration.ts', expect.stringContaining('predecessor'),
+  ]);
+  expect(evidence(root + '/clients/{clientId}/state')).toEqual([
+    'Review apps/api/tests/period-intake-ui.integration.ts', expect.stringContaining('DRAFT'),
+  ]);
 });

@@ -21,3 +21,18 @@ Claude Duet is making the change above in one commit: `packages/server/src/modul
 - The external projection moved to `GET /api/ui/accounting/external-period-maintenance`; its screen, fixture and live script use the new path.
 - Test: `apps/api/tests/accounting-maintenance-successors-ui.integration.ts` (shape, read-only denial, 400, 401, reviewer and preparer `canReview`, approval, predecessor code).
 - For Codex: `scripts/parity/matrix.ts` lines that label `/api/ui/accounting/period-maintenance` with the C17 external-drafts evidence now describe the moved route, not the source overview. The regenerated `matrix.tsv` only changes its controller column.
+
+## Matrix follow-up on 2026-12-20
+
+The source overview and both client reads now point to the AC-16 suite.
+That suite also exercises the preview, execution and receipt routes,
+including roll-forward replay and independent restatement review. Only
+the draft roll-forward state retains the external projection evidence.
+The destination-only external overview has no source operation row.
+
+On the combined tree at `26b94363` with the pending internal review
+change, `bun scripts/run-bun-tests.ts --integration apps/api/tests/accounting-maintenance-successors-ui.integration.ts`
+passed in 14.96 seconds. The period intake integration including the moved
+external projection passed in 81.55 seconds. These checks cover local
+HTTP behavior. The difference in authorization scope described above
+remains explicit. No period-maintenance browser acceptance is inferred.
