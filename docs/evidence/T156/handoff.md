@@ -721,3 +721,7 @@ Passed `bun --bun run verify:affected` (586 tests, both builds), `bun --bun run 
 ### 2026-12-20 · M2-07 initial staff sign-off
 
 [Initial staff sign-off](../T088/handoff.md#2026-12-20--m2-07-initial-staff-sign-off) covers the assigned Partner's initial fieldwork decision and recorded commercial evidence. Full M2-07 acceptance remains open.
+
+### 2026-12-20 · M2-07 shared team and schedule checks
+
+[Team and schedule checks](../T088/handoff.md#2026-12-20--m2-07-shared-team-and-schedule-checks) apply to staff and internal starts with an issued letter or activation. This evidence does not cover framework selection, all service mandates or independent significant-risk reviewer assignment.

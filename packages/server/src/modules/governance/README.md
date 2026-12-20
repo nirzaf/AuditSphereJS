@@ -81,7 +81,7 @@ The terms section includes the activation receipt, acceptance path, original dec
 
 ### Reviewing an amended audit plan
 
-Read the engagement's lifecycle gates and compare the current audit plan to the previously approved evidence. `START_FIELDWORK` accepts the returned `planDigest` as `expectedPlanDigest`. Older callers may omit it for initial commencement. New callers should always send it.
+Read the engagement's lifecycle gates and compare the current audit plan to the previously approved evidence. `START_FIELDWORK` accepts the returned `planDigest` as `expectedPlanDigest`. The digest is required for engagements with a recorded activation or issued letter. Older direct callers without either record may omit it. New callers should always send it.
 
 During fieldwork, `REAPPROVE_PLAN` lists changed sections and supplies a digest bound to the previous transition and the current planning inputs. To renew approval the assigned Partner needs `LIFECYCLE_COMMAND`, a reason, the expected engagement version, an idempotency key and that exact digest. Changes after the read require a fresh review. Success appends a new transition linked to the previous approval, increments the engagement version and stays in fieldwork. The existing decision is never edited. Unchanged plans cannot be renewed.
 
@@ -92,3 +92,5 @@ The staff audit plan offers renewal during financial statement audit fieldwork w
 The risks section compares both materiality-based routing and the native qualitative register digest. A new identification, band, Partner review or owner decision requires impact review. The digest establishes change only. It does not establish a procedure link or designate an independent reviewer.
 
 Initial staff approval uses the same session and scoped authority checks as renewal. The staff approval endpoint requires a current digest, confirmation, reason, assigned Partner, manager and preparer, commercial mandate and saved schedule matching the period end. The earlier issued-letter workflow pins and rechecks the accepted proposal, independent clearance and receipted advance. The newer workflow uses activation and accepted letter evidence. A preview never starts fieldwork.
+
+For a recorded activation or issued letter, the lifecycle service checks staffing and period-matched milestones even for internal callers. Incomplete staffing or scheduling suppresses the approval digest and blocks renewal or submission. The initial approval records the Partner assignment and rechecks authority before receipt replay. Readiness depends on the assigned team even when the reader is a preparer.

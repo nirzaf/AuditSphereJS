@@ -457,11 +457,16 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
           const schedule = await milestoneRevision(client, planScope);
           const periodStart = engagement.periodStart?.toISOString().slice(0, 10);
           const periodEnd = engagement.periodEnd?.toISOString().slice(0, 10);
-          if (schedule && periodStart && periodEnd && periodStart <= periodEnd && schedule.periodEnd === periodEnd &&
-              (receiptedProposal || (activation && typeof terms === 'object')) &&
-              roster.team.some(m => m.userId === actorId && m.level === 'ENGAGEMENT_PARTNER' && m.authorizationRole === 'APPROVER') &&
-              roster.team.some(m => m.level === 'AUDIT_MANAGER' && m.authorizationRole === 'REVIEWER') &&
-              roster.team.some(m => m.authorizationRole === 'PREPARER')) {
+          const partners = roster.team.filter(m => m.level === 'ENGAGEMENT_PARTNER' && m.authorizationRole === 'APPROVER');
+          const staffed = partners.length > 0 && roster.team.some(m => m.level === 'AUDIT_MANAGER' && m.authorizationRole === 'REVIEWER') &&
+            roster.team.some(m => m.authorizationRole === 'PREPARER');
+          const scheduled = schedule && periodStart && periodEnd && periodStart <= periodEnd && schedule.periodEnd === periodEnd;
+          if ((issued || activation) && (!staffed || !scheduled)) {
+            fail('PLANNING_APPROVAL_MISSING', 'Assign the Partner, audit manager and preparer and save milestones for the current period.');
+            return { values, unmet };
+          }
+          if (scheduled && staffed && (receiptedProposal || (activation && typeof terms === 'object')) &&
+              partners.some(m => m.userId === actorId)) {
             initialReview = { periodStart, periodEnd, publication: latestPublication.sequence, reviewedProcedures: planning.satisfiedCount,
               team: roster.team.map(m => ({ name: m.name, role: m.levelLabel })),
               fieldworkStart: schedule.fieldworkStart, draftReport: schedule.draftReport, finalReport: schedule.finalReport,
@@ -696,9 +701,16 @@ export async function applyLifecycleCommand(engagementId: string, actorId: strin
     const scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId };
     await requireCapability(tx, actorId, 'LIFECYCLE_COMMAND', scope);
     await requireStaffRole(tx, actorId, commandRoles[body.command], body.command, scope);
-    const renewalAssignment = body.command === 'REAPPROVE_PLAN' ? await partnerAssignmentAt(tx, scope, actorId, new Date()) : null;
-    if (body.command === 'REAPPROVE_PLAN' && !renewalAssignment)
-      throw new ForbiddenException('Renewing a plan requires an effective engagement Partner assignment');
+    // Check current authority before returning a receipt. Historical starts without
+    // an activation or issued mandate retain their existing command contract.
+    const commercialStart = body.command === 'START_FIELDWORK' && !!await tx.engagement.findFirst({
+      where: { id: engagementId, firmId: scope.firmId, clientId: scope.clientId,
+        OR: [{ letterRecord: { isNot: null } }, { activations: { some: {} } }] }, select: { id: true },
+    });
+    const requiresPartner = commercialStart || body.command === 'REAPPROVE_PLAN';
+    const assignment = requiresPartner ? await partnerAssignmentAt(tx, scope, actorId, new Date()) : null;
+    if (requiresPartner && !assignment)
+      throw new ForbiddenException('Plan approval requires an effective engagement Partner assignment');
     const receipt = await tx.commandReceipt.findUnique({ where: { key: body.idempotencyKey } });
     if (receipt) {
       if (receipt.hash !== hash || receipt.actorId !== actorId || receipt.engagementId !== engagementId) throw new ConflictException('Idempotency key reused');
@@ -714,13 +726,13 @@ export async function applyLifecycleCommand(engagementId: string, actorId: strin
     if (definition.requiresReason && !body.reason) throw new BadRequestException('A reason is required for this command');
     const checked = await evaluateEvidence(tx, engagement, body.command, actorId, true);
     if (checked.unmet.length) throw new ConflictException(`${checked.unmet[0].code}: ${checked.unmet[0].message}`);
-    if (options?.staffPlanApproval && body.command === 'START_FIELDWORK' && (!checked.initialReview || !body.expectedPlanDigest))
+    if ((commercialStart || options?.staffPlanApproval) && body.command === 'START_FIELDWORK' && !checked.initialReview)
       throw new ConflictException('Current terms, an assigned audit team and a matching schedule are required to start fieldwork.');
-    if ((body.command === 'REAPPROVE_PLAN' || body.expectedPlanDigest !== undefined) &&
+    if ((requiresPartner || body.expectedPlanDigest !== undefined) &&
         (!checked.planDigest || checked.planDigest !== body.expectedPlanDigest))
       throw new ConflictException('Planning inputs changed or were not reviewed. Reload the current plan before approving.');
     const evidence = checked.values;
-    if (renewalAssignment) evidence.renewalAssignmentId = renewalAssignment.id;
+    if (assignment) evidence[commercialStart ? 'partnerStaffAssignmentId' : 'renewalAssignmentId'] = assignment.id;
     if (checked.planDigest) evidence.planDigest = checked.planDigest;
     const changed = await tx.engagement.updateMany({
       where: { id: engagementId, state: engagement.state, version: body.expectedVersion },

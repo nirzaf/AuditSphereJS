@@ -384,9 +384,13 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
         if (initial) {
           assert.equal(await readPlan(partner), undefined, 'missing team and milestones');
           const gate = (await server.lifecycleGates(engagementId, partnerId)).commands.find(g => g.command === 'START_FIELDWORK');
-          assert.ok(gate?.planDigest);
+          await assert.rejects(applyLifecycleCommand(engagementId, partnerId, {
+            command: 'START_FIELDWORK', expectedVersion: version, expectedPlanDigest: gate?.planDigest, idempotencyKey: randomUUID(),
+          }), /PLANNING_APPROVAL_MISSING/);
+          assert.equal(gate?.ready, false);
+          assert.equal(gate?.planDigest, undefined);
           const incomplete = await fetch(planUrl + '/approval', { headers: partner, method: 'POST', body: JSON.stringify({
-            expectedVersion: version, expectedPlanDigest: gate.planDigest, reviewed: true, reason: 'Missing team', idempotencyKey: randomUUID(),
+            expectedVersion: version, expectedPlanDigest: staleDigest, reviewed: true, reason: 'Missing team', idempotencyKey: randomUUID(),
           }) });
           assert.equal(incomplete.status, 409);
           for (const [userId, grade, staffingLevel, membershipRole] of [
@@ -404,6 +408,9 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
         }
         const preview = await readPlan(partner);
         if (initial) {
+          await assert.rejects(applyLifecycleCommand(engagementId, partnerId, {
+            command: 'START_FIELDWORK', expectedVersion: version, idempotencyKey: randomUUID(),
+          }), /Planning inputs changed/);
           assert.equal(preview.mandate, 'RECEIPTED_PROPOSAL');
           assert.equal(preview.reviewedProcedures, 9);
           assert.equal(preview.team.length, 3);
@@ -435,6 +442,18 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
           const renewed = await response.json();
           assert.deepEqual(renewed, { state: 'FIELDWORK_EXECUTION', version: version + 1 });
           assert.deepEqual(await (await post(partner)).json(), renewed);
+          if (initial) {
+            const discardRevocation = new Error('discard revoked Partner assignment');
+            await assert.rejects(db.$transaction(async tx => {
+              await tx.engagementStaffAssignment.update({ where: { id: partnerAssignmentId },
+                data: { revokedAt: new Date(), revokedByUserId: reviewerId } });
+              await assert.rejects(applyLifecycleCommand(engagementId, partnerId, {
+                command: 'START_FIELDWORK', expectedVersion: body.expectedVersion, expectedPlanDigest: body.expectedPlanDigest,
+                reason: body.reason, idempotencyKey: body.idempotencyKey,
+              }, new server.UnitOfWork(tx)), /effective engagement Partner/);
+              throw discardRevocation;
+            }), error => error === discardRevocation);
+          }
         }
         assert.equal(await readPlan(partner), undefined);
         version += 1;
@@ -449,9 +468,24 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     assert.equal(started.driftDetected, false);
     const starts = await db.engagementTransition.findMany({ where: { engagementId, command: 'START_FIELDWORK' } });
     assert.equal(starts.length, 1);
+    assert.equal((starts[0]!.evidence as { partnerStaffAssignmentId: string }).partnerStaffAssignmentId, partnerAssignmentId);
     const mandate = (starts[0]!.evidence as { planningApproval: { receiptedProposal: { proposalId: string; invoiceId: string } } }).planningApproval.receiptedProposal;
     assert.equal(mandate.proposalId, proposalId);
     assert.equal(mandate.invoiceId, advInvoice.id);
+
+    const discardManagerChange = new Error('discard manager departure');
+    await assert.rejects(db.$transaction(async tx => {
+      const { evaluateEvidence } = await import('../packages/server/src/modules/governance/lifecycle.js');
+      await tx.engagementStaffAssignment.updateMany({ where: { ...scope, userId: reviewerId },
+        data: { revokedAt: new Date(), revokedByUserId: partnerId } });
+      const current = await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } });
+      for (const command of ['REAPPROVE_PLAN', 'SUBMIT_FOR_REVIEW'] as const) {
+        const check = await evaluateEvidence(tx, current, command, command === 'REAPPROVE_PLAN' ? partnerId : preparerId);
+        assert.equal(check.unmet[0]?.code, 'PLANNING_APPROVAL_MISSING');
+        assert.equal(check.planDigest, undefined);
+      }
+      throw discardManagerChange;
+    }, { timeout: 20000 }), error => error === discardManagerChange);
 
     // Post-approval invalidation check: an unapproved newer materiality assessment pulls derivedState back!
     const draftMat = await db.materialityAssessment.create({
