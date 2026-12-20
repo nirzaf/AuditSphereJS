@@ -669,3 +669,9 @@ On `93d3c8af` with the patch, both signed-in Fastify integration suites (renewal
 On bfc7ce20 plus this change the shell stopped making staff session requests during initial setup. The form now refuses contradictory eligibility, clears proof and review together and locks pending or uncertain input. [Local reproduction and results](../UI/initial-setup-2026-12-20.md) cover 31 focused Angular tests and Chromium before and after a simulated administrator binding. No migration, API, policy or tenant changes.
 
 Passed `bun --bun run verify:affected` (both Angular builds and 586 tests), `bun --bun run test:ui` (2,589 tests in 259 files, two scrollTo environment warnings), `bun --bun run lint`, `bun --bun run contracts:check`, `bun scripts/verify-ci-workflow.ts`, `bun test tests/parity-matrix.test.ts` (8) and `bun scripts/parity/traceability.ts --check`. Live tenant consent, selected resource access and D08 operating evidence remain open.
+
+### 2026-12-20 · M2-07 risk links in the audit plan
+
+[Reproduction and limits](../UI/plan-risk-links-2026-12-20.md) cover risk-specific retained procedures, engagement mismatch rejection, unavailable access, review navigation, attach, transfer and removal. On b5988948 plus this change, the browser-enabled PostgreSQL intake integration and T087 recipe passed. No migration or contract change.
+
+Passed `bun --bun run verify:affected` (586 Bun tests and both production builds), `bun --bun run test:ui` (2,592 tests, 259 files, two scrollTo environment warnings), `bun --bun run lint`, `bun --bun run contracts:check`, `bun scripts/verify-ci-workflow.ts`, `bun test tests/parity-matrix.test.ts` (8) and `bun scripts/parity/traceability.ts --check`. Full versioned planning approval, named reviewer coverage, impact review and D03 professional scope remain open.

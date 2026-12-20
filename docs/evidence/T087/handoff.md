@@ -141,3 +141,7 @@ On macOS arm64, Bun 1.4.5, synthetic PostgreSQL fixtures and the pinned Playwrig
 ## 2026-12-16 · Procedure links
 
 [Verification and rollback](../C17/handoff.md#2026-12-16--reviewed-procedure-risk-links) cover the eighth planning command on retained procedures. T087, API, database, Angular and Chromium checks passed. Full fieldwork parity and release qualification remain open.
+
+### 2026-12-20 · Retained procedure risk routing
+
+[Plan readback evidence](../UI/plan-risk-links-2026-12-20.md) covers the review path and the limits of the retained register. On b5988948 plus the UI change, `bun --bun run verify:task -- T087` passed the server build, contracts and AC-08/09 risk integration (24.95 seconds). No server policy, schema or contract change. M2-07 remains partial.

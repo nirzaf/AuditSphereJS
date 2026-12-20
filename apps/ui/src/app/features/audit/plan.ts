@@ -287,11 +287,29 @@ function benchmarkRateUnits(value: string): bigint | null {
         } @else {
         <p><small>Green: a Staff Associate may perform. Amber: Senior Auditor or above performs, Manager reviews. Red (any significant or fraud risk, a recorded critical accounting estimate, or likelihood × magnitude ≥ 6): Audit Manager or above performs and the Engagement Partner must review before completion. ({{ p.riskRuleVersion }})</small></p>
         }
+        @if (p.routing.length && !fieldwork.loading() && !proceduresByRisk()) {
+          <p role="status">Procedure links are unavailable for this engagement. Check fieldwork access before reviewing risk coverage.</p>
+        }
         @for (row of p.routing; track row.riskId) {
           <article class="panel" [attr.data-risk]="row.area">
             <p><strong>{{ row.area }}</strong> — {{ row.assertion }} <span class="status-chip" [attr.aria-label]="'Band ' + (row.band ?? 'not assessed')">{{ row.band ?? 'NOT ASSESSED' }}</span>
-              @if (row.partnerReviewRequired) { <span [class.error-text]="!row.partnerCleared">{{ row.partnerCleared ? 'Partner reviewed (' + row.partnerName + ')' : 'Partner review required' }}</span> }</p>
+              @if (row.partnerReviewRequired) { <span [class.error-text]="!row.partnerCleared">{{ row.partnerCleared ? 'Partner reviewed (' + (row.partnerName || 'name unavailable') + ')' : 'Partner review required' }}</span> }</p>
             <p><small>{{ row.route }} {{ row.ownerName ? 'Owner: ' + row.ownerName + ' (' + row.ownerLevel + ').' : '' }}</small></p>
+            @if (proceduresByRisk(); as links) {
+              @if (links.get(row.riskId); as procedures) {
+                <p>Linked applicable procedures</p>
+                <ul>
+                  @for (procedure of procedures; track procedure.id) {
+                    <li>{{ procedure.sourceProcedureId }} — {{ procedure.title }} · {{ procedure.status }}</li>
+                  }
+                </ul>
+              } @else if (row.significanceDecision === 'SIGNIFICANT') {
+                <p class="error-text">No applicable procedure is linked to this significant risk.</p>
+                @if (!p.professionalWorkBlocked && row.identified) {
+                  <a [routerLink]="['/app/engagements', p.engagementId, 'audit-fieldwork']">Review procedure risk links</a>
+                }
+              }
+            }
             @if (row.accountCode && row.assessmentId) {
               <p>Account {{ row.accountCode }} @if (row.criticalEstimate) { · Critical accounting estimate }</p>
               @if (row.assessmentRationale) { <p>{{ row.assessmentRationale }}</p> }
@@ -474,7 +492,23 @@ export class AuditPlan {
   readonly fieldwork = this.api.resource(() => {
     const id = this.fieldworkEngagement();
     return id ? `/api/ui/engagements/${id}/fieldwork` : null;
-  }, workpaperFieldwork, 'No authorized procedure context is available for this engagement.');
+  }, (value, path) => {
+    const result = workpaperFieldwork(value, path);
+    if (result.engagementId !== this.id()) throw new Error('Procedure engagement mismatch');
+    return result;
+  }, 'No authorized procedure context is available for this engagement.');
+  protected readonly proceduresByRisk = computed(() => {
+    const fieldwork = this.fieldwork.data();
+    if (!fieldwork?.canManageFieldwork || fieldwork.engagementId !== this.plan.data()?.engagementId) return null;
+    const links = new Map<string, typeof fieldwork.procedures>();
+    for (const procedure of fieldwork.procedures) {
+      if (!procedure.riskId || procedure.applicabilityStatus !== 'APPLICABLE') continue;
+      const group = links.get(procedure.riskId);
+      if (group) group.push(procedure);
+      else links.set(procedure.riskId, [procedure]);
+    }
+    return links;
+  });
   readonly workpaperBusy = signal(false);
   readonly workpaperUncertainProcedureId = signal<string | null>(null);
   readonly workpaperMessage = signal('');

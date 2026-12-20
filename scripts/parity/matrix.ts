@@ -460,6 +460,7 @@ for (const [path, title] of sourceRoutes) {
       : path === 'portal' ? 'Review scripts/parity/native-portal-text-pbc.live.ts and scripts/parity/native-portal-journal.live.ts'
       : path === 'portal/requests/:id' ? 'Review scripts/parity/native-portal-text-pbc.live.ts'
       : path === 'portal/accounting/journals/:id' ? 'Review scripts/parity/native-portal-journal.live.ts'
+      : ['app/engagements/:id/audit-plan', 'app/engagements/:id/audit-fieldwork'].includes(path) ? 'Review scripts/parity/intake.live.ts and apps/api/tests/period-intake-ui.integration.ts'
       : path === 'setup/microsoft365' ? installationTest
       : path === 'app/releases/:id' ? 'Review apps/api/tests/audit-completion-releases-bundles-ui.integration.ts'
       : path === 'app/records/archives/:id' ? 'Review apps/api/tests/admin-m365-pbc-records-copies-ui.integration.ts'
@@ -500,6 +501,7 @@ for (const [path, title] of sourceRoutes) {
       : path === 'portal' ? 'Partial: signed-in request and journal navigation - docs/evidence/UI/portal-links-2026-12-20.md'
       : path === 'portal/requests/:id' ? 'Partial: saved request link and reviewed text reply - docs/evidence/UI/portal-links-2026-12-20.md'
       : path === 'portal/accounting/journals/:id' ? 'Partial: signed-in journal read and retained decision - docs/evidence/UI/portal-links-2026-12-20.md'
+      : ['app/engagements/:id/audit-plan', 'app/engagements/:id/audit-fieldwork'].includes(path) ? 'Partial: retained procedure risk links and plan readback - docs/evidence/UI/plan-risk-links-2026-12-20.md'
       : path === 'setup/microsoft365' ? installationEvidence
       : path === 'app/releases/:id' ? 'Partial: exact manifest and issue controls - docs/evidence/UI/release-checkpoint-2026-12-20.md'
       : path === 'app/records/archives/:id' ? 'Partial: historical copy plan and blocked provider state - docs/evidence/UI/archive-copy-2026-12-20.md'

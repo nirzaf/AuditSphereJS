@@ -357,6 +357,33 @@ describe('Practical rounding form (STE 3.2)', () => {
     ] });
   });
 
+  it('shows only applicable procedures linked to the exact risk and distinguishes missing links', () => {
+    const procedure = fieldworkPayload.procedures[0]!;
+    const f = render({ ...planPayload, routing: [...planPayload.routing, { ...planPayload.routing[0], riskId: id2, area: 'Cash', partnerCleared: true, identified: true }] },
+      { ...fieldworkPayload, procedures: [
+        { ...procedure, riskId: id3 },
+        { ...procedure, id: id1, sourceProcedureId: 'EXCLUDED', applicabilityStatus: 'NOT_APPLICABLE', riskId: id2 },
+        { ...procedure, id: id2, sourceProcedureId: 'UNLINKED' },
+      ] });
+    const risk = (area: string) => (f.nativeElement as HTMLElement).querySelector('[data-risk="' + area + '"]')!.textContent;
+    expect(risk('Revenue')).toContain('AWP-01-01');
+    expect(risk('Revenue')).toContain('Inspect revenue evidence');
+    expect(risk('Revenue')).not.toContain('UNLINKED');
+    expect(risk('Cash')).not.toContain('AWP-01-01');
+    expect(risk('Cash')).not.toContain('EXCLUDED');
+    expect(risk('Cash')).toContain('Partner reviewed (name unavailable)');
+    expect(risk('Cash')).toContain('Review procedure risk links');
+    expect(risk('Cash')).toContain('No applicable procedure is linked to this significant risk');
+  });
+
+  it.each([{ engagementId: id2 }, { canManageFieldwork: false }])('does not infer risk coverage from unavailable fieldwork %o', change => {
+    const f = render(planPayload, { ...fieldworkPayload, ...change, procedures: [{ ...fieldworkPayload.procedures[0], riskId: id3 }] });
+    const page = (f.nativeElement as HTMLElement).textContent;
+    expect(page).not.toContain('AWP-01-01');
+    expect(page).not.toContain('No applicable procedure is linked');
+    expect(page).toContain('Procedure links are unavailable');
+  });
+
   it('does not offer workpaper creation when the procedure read lacks management authority', () => {
     const denied = render(planPayload, { ...fieldworkPayload, canManageFieldwork: false });
     expect((denied.nativeElement as HTMLElement).textContent).not.toContain('Create WORKING workpaper');

@@ -1179,6 +1179,26 @@ if (process.env['PLANNING_FIXTURE']) test('Review procedure risk links', async (
           await page.getByRole('region', { name: 'Procedure risk links' }).screenshot({ path: info.outputPath('link-' + width + '.png') });
         }
       }
+      await page.goto(origin + '/ui/app/engagements/' + id + '/audit-plan');
+      const significant = page.locator('article[data-risk="النقد"]');
+      const cash = page.locator('article[data-risk="Cash deposits"]');
+      await expect(significant).toContainText(area === 'النقد' ? 'BANK-71' : 'No applicable procedure is linked');
+      if (area === 'Cash deposits') await expect(cash).toContainText('BANK-71');
+      else await expect(cash).not.toContainText('BANK-71');
+      if (area !== 'النقد') await expect(significant).not.toContainText('BANK-71');
+      if (area) {
+        await expect(page.getByText('BANK-71 — Confirm deposits · PLANNED', { exact: true })).toHaveCount(1);
+        if (area === 'Cash deposits') {
+          await page.setViewportSize({ width: 390, height: 1000 });
+          const links = significant.getByRole('link', { name: 'Review procedure risk links' });
+          await expect(links).toBeVisible();
+          expect(await links.evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(390);
+          await links.click();
+        } else {
+          await page.getByRole('link', { name: 'Fieldwork control center', exact: true }).click();
+        }
+        await expect(select).toHaveValue(option);
+      }
     }
     expect(errors).toEqual([]);
   } finally { await context.close(); }
