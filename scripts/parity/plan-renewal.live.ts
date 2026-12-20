@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { resolve, sep } from 'node:path';
 
+const amendment = process.env['PLAN_ACTION'] === 'amendment';
 const period = process.env['PLAN_ACTION'] === 'period';
 const initial = period || process.env['PLAN_ACTION'] === 'approval';
 test(initial ? 'Partner approves the initial plan and starts fieldwork' : 'Partner reviews changed planning inputs before fieldwork submission', async ({ page }) => {
@@ -26,9 +27,16 @@ test(initial ? 'Partner approves the initial plan and starts fieldwork' : 'Partn
   expect((await page.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
   await page.goto(origin + '/ui/app/engagements/' + id + '/audit-plan');
   const panel = page.locator(initial ? '[data-plan-approval]' : '[data-plan-renewal]');
-  if (period) await expect(panel).toContainText('Accounting basis · Accrual');
+  if (period || amendment) await expect(panel).toContainText('Accounting basis · Accrual');
   else await expect(panel).not.toContainText('Accounting basis ·');
-  if (initial) {
+  if (amendment) {
+    await expect(panel).toContainText('Accepted engagement terms');
+    await expect(panel).toContainText('Original proposal for comparison');
+    await expect(panel).toContainText('Client accepted · Email');
+    await expect(panel.locator('[data-amended-terms] dd')).toHaveText(['Audit with inventory observation', 'Revised audit report',
+      'Fieldwork in February', 'None recorded', 'None recorded']);
+    await expect(panel).not.toContainText('Signed PDF reviewed by a Partner');
+  } else if (initial) {
     await expect(panel).toContainText('Engagement service profile · ' + (period ? 'standard' : 'Not recorded'));
     if (period) {
       await expect(panel).toContainText('Accepted engagement letter');
@@ -37,12 +45,6 @@ test(initial ? 'Partner approves the initial plan and starts fieldwork' : 'Partn
       await expect(panel).toContainText('Partner authorized');
       await expect(panel).toContainText('Dispatched · Email');
       await expect(panel).toContainText('Client accepted · Signed letter');
-      const pending = page.waitForEvent('download');
-      await panel.getByRole('link', { name: 'Download accepted engagement letter' }).click();
-      const file = await pending;
-      const bytes = await readFile(await file.path());
-      expect(bytes.length).toBeGreaterThan(0);
-      await expect(panel.locator('.letter-history code')).toHaveText(createHash('sha256').update(bytes).digest('hex'));
       await expect(panel.locator('.proposal-terms dd')).toHaveText(['IFRS audit', 'Audit of Gulf Trading WLL.', 'Audit report', 'Fieldwork in February', 'Tax filings']);
       await expect(panel).toContainText('different service profiles');
       await expect(panel).toContainText('Accepted reporting-period trial balance');
@@ -70,7 +72,14 @@ test(initial ? 'Partner approves the initial plan and starts fieldwork' : 'Partn
     await expect(panel).not.toContainText('Signed PDF reviewed by a Partner');
     await expect(panel).toContainText('Materiality assessment');
   }
-  if (!period) {
+  if (period || amendment) {
+    const pending = page.waitForEvent('download');
+    await panel.getByRole('link', { name: 'Download accepted engagement letter' }).click();
+    const file = await pending;
+    const bytes = await readFile(await file.path());
+    expect(bytes.length).toBeGreaterThan(0);
+    await expect(panel.locator('.letter-history code')).toHaveText(createHash('sha256').update(bytes).digest('hex'));
+  } else {
     await expect(panel.locator('.letter-history')).toHaveCount(0);
     await expect(panel.getByRole('link', { name: 'Download accepted engagement letter' })).toHaveCount(0);
   }

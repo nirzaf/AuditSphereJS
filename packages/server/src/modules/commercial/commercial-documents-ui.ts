@@ -17,6 +17,7 @@ import { currentSignatureSpecimen, latestFirmSeal } from './signature-specimens-
 import { latestQuotation, QUOTATION_APPROVED } from './quotation-evidence.js';
 import { readLines } from './quotations-ui.js';
 import { hasCurrentLetterAcceptance, letterTermsWorkspace } from './engagement-letter-terms-ui.js';
+import { AMENDMENT_FIELDS, type AmendmentField, readAmendedTerms } from './letter-amendment-terms.js';
 import { resolveEngagementLetterTemplate } from './service-routes.js';
 
 /**
@@ -335,8 +336,6 @@ export async function generateEngagementLetter(actor: StaffSessionActor, proposa
 }
 
 
-const AMENDMENT_FIELDS = ['scope', 'deliverables', 'timeline', 'exclusions', 'dependencies'] as const;
-type AmendmentField = (typeof AMENDMENT_FIELDS)[number];
 type AmendmentInput = { letterSha256: string; reason: string; changes: Partial<Record<AmendmentField, string | null>> };
 
 /** The reviewed amendment request: the exact current letter digest, a reason and at least one changed term. */
@@ -395,10 +394,11 @@ export async function amendEngagementLetter(actor: StaffSessionActor, proposalId
       if (latest.quotationVersionId !== quotation.id || latest.acceptanceDecisionId === null) throw refuse('gate.blocked');
       // Only an executed (accepted) letter can be materially amended; an unaccepted draft is simply regenerated.
       if (!(await hasCurrentLetterAcceptance(tx, actor.firmId, proposalId, latest.id, latest.acceptanceDecisionId))) throw refuse('gate.blocked');
-      const current: Record<AmendmentField, string | null> = {
+      const current = latest.supersedesDocumentId ? readAmendedTerms(latest.bytes) : {
         scope: proposal.scope, deliverables: proposal.deliverables, timeline: proposal.timeline,
         exclusions: proposal.exclusions, dependencies: proposal.dependencies,
       };
+      if (!current) throw refuse('gate.blocked');
       const amended: Record<AmendmentField, string | null> = { ...current };
       for (const key of AMENDMENT_FIELDS) if (key in input.changes) amended[key] = input.changes[key] ?? null;
       if (AMENDMENT_FIELDS.every(key => (amended[key] ?? '') === (current[key] ?? ''))) throw refuse('request.invalid');

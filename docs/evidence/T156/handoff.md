@@ -798,3 +798,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ### 2026-12-20 · M2-07 accepted letter history
 
 [Plan mandate evidence](../T088/handoff.md#2026-12-20--m2-07-accepted-letter-history) covers exact letter download, amended proposal comparison, dispatch chronology and revoked access. Local T088 checks, three integrations, Chromium, lint, builds, 596 backend and 2,611 Angular tests passed. D03 reporting policy remains open.
+
+### 2026-12-20 · M2-07 successive letter amendments
+
+[Approval and renewal](../T088/handoff.md#2026-12-20--m2-07-successive-letter-amendments) now reflect the latest accepted amendment. Local T065, T088, integration, browser, build and lint checks passed with 598 backend and 2,611 Angular tests. Prior issued versions remain unchanged. D03 remains open.

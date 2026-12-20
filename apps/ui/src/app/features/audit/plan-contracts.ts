@@ -51,7 +51,8 @@ const approvalScope = { serviceProfileId: nullable(text), periodStart: nullable(
 const mandate = oneOf('ACCEPTED_LETTER', 'RECEIPTED_PROPOSAL');
 const letterChannel = oneOf('EMAIL', 'SIGNED_LETTER', 'IN_PERSON', 'PHONE');
 const acceptedProposal = obj({
-  letter: obj({ documentId: guid, letterSha256: sha256, amended: bool, authorizedAt: instant,
+  letter: obj({ amendedTerms: nullable(obj({ scope: str(10000), deliverables: str(10000), timeline: nullable(str(4000)),
+    exclusions: nullable(str(10000)), dependencies: nullable(str(10000)) })), documentId: guid, letterSha256: sha256, amended: bool, authorizedAt: instant,
     dispatchedAt: instant, dispatchChannel: letterChannel, acceptedAt: instant, acceptanceChannel: letterChannel }),
   revision: str(19), serviceProfileId: str(100), scope: str(10000), deliverables: str(10000), exclusions: str(10000),
   timeline: str(4000), dependencies: str(10000),
@@ -64,6 +65,8 @@ function checkMandate(review: { acceptedProposal: ReturnType<typeof acceptedProp
     throw new Error('Invalid accepted proposal');
   if (proposal) {
     const letter = proposal.letter;
+    if (letter.amendedTerms && (!letter.amended || !letter.amendedTerms.scope.trim() || !letter.amendedTerms.deliverables.trim()))
+      throw new Error('Invalid amended engagement terms');
     const [authorized, dispatched, accepted] = [letter.authorizedAt, letter.dispatchedAt, letter.acceptedAt].map(Date.parse);
     if (!(authorized <= dispatched && dispatched <= accepted) ||
         (letter.acceptanceChannel === 'SIGNED_LETTER') !== !!review.signedPdfVerifiedAt ||

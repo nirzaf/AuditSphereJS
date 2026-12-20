@@ -299,3 +299,13 @@ Base `4230ceea`. The baseline canonical state integration passed in 29.18s. Mate
 - `bun --bun run verify:affected` passed both Angular builds, server build, type checks, boundaries and 596 Bun tests. `bun --bun run lint`, `bun --bun run tsc -p tsconfig.tests.json --noEmit` and `bun --bun run verify:task -- T088` passed including contracts, OpenAPI, materiality and lifecycle. `bun --bun run test:ui` passed 2,611 tests in 259 files with two scrollTo emulator warnings. Amended letter display was verified by the Angular component test and API integration. Only the original letter was downloaded through Chromium.
 
 D03 still needs professional confirmation. A group reporting profile cannot supply the individual engagement's reporting framework, edition or adoption rules. Existing correspondence predating authorization requires reconciliation before use.
+
+### 2026-12-20 · M2-07 successive letter amendments
+
+Base `3b7565ce`. [T065](../T065/handoff.md#2026-12-20--ac-03-successive-amendments) documents the failing regression and corrected generation. Planning now shows the current amended terms separately from the original proposal for Partners with commercial authority. If read-back is unavailable, the UI directs the Partner to the accepted document. The plan continues to bind the letter digest without copying the scope narrative.
+
+- `RUN_PERIOD_PLAN_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/fee-payments-ui.integration.ts` passed in 174.07s with pinned Node for Playwright. Chromium approved the initial signed-letter plan. The disposable PostgreSQL fixture recorded two separately authorized, dispatched and accepted amendments through Fastify. The first changed scope and cleared exclusions. The second changed deliverables. At renewal Chromium checked all five resulting fields, the original proposal comparison, current email acceptance, absence of the old PDF verification, and 390 and 1280 px layout. Each downloaded letter matched its displayed SHA-256. The renewed transition referenced the final document and digest.
+- `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed in 15.93s, including approval and renewal without commercial access.
+- `bun --bun run verify:affected`, `bun --bun run lint`, `bun --bun run verify:task -- T088` and `bun --bun run test:ui` passed with both Angular builds, 598 backend tests, 2,611 Angular tests in 259 files, contracts, OpenAPI, materiality and lifecycle. Angular reported two scrollTo emulator warnings.
+
+D03 professional review, framework, edition and adoption remain outstanding. No live correspondence was sent.

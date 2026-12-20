@@ -356,7 +356,8 @@ test('[AC-03] a Partner authorizes, dispatches and records the client\'s signed 
     const amendmentReason = 'Client agreed an expanded inventory scope after the original letter was signed.';
     const amendment = await post(`${base}/amendment`, {
       letterSha256, reason: amendmentReason,
-      changes: { scope: 'Statutory audit of Gulf Trading WLL with agreed-upon inventory procedures.', deliverables: 'Audit report and inventory procedures report' },
+      changes: { scope: 'Statutory audit of Gulf Trading WLL with agreed-upon inventory procedures.', deliverables: 'Audit report and inventory procedures report',
+        exclusions: '', dependencies: 'Inventory <ledger> & "count"\nDeliverables' },
     });
     assert.equal(amendment.status, 200, await amendment.clone().text());
     const { id: amendedId } = await amendment.json();
@@ -420,6 +421,13 @@ test('[AC-03] a Partner authorizes, dispatches and records the client\'s signed 
     assert.ok(typeof amendedTerms === 'object');
     const amendmentPreview = await planningProposal(db, actor(fixtureUser), gulf.clientId, amendedTerms);
     assert.equal(amendmentPreview?.letter.amended, true);
+    assert.deepEqual(amendmentPreview?.letter.amendedTerms, {
+      scope: 'Statutory audit of Gulf Trading WLL with agreed-upon inventory procedures.',
+      deliverables: 'Audit report and inventory procedures report', exclusions: null, timeline: 'Fieldwork in February',
+      dependencies: 'Inventory <ledger> & "count"\nDeliverables',
+    });
+    await failure(await post(`${amendedBase}/amendment`, { letterSha256: amendedSha, reason: amendmentReason,
+      changes: { exclusions: '', deliverables: 'Audit report and inventory procedures report' } }), 400, 'request.invalid');
     assert.equal(amendmentPreview?.letter.documentId, amendedId);
     assert.equal(amendmentPreview?.letter.letterSha256, amendedSha);
     assert.equal(await planningProposal(db, actor(fixtureUser), gulf.clientId, { ...amendedTerms, dispatchId }), null);
@@ -430,6 +438,15 @@ test('[AC-03] a Partner authorizes, dispatches and records the client\'s signed 
       letterSha256: amendedSha, reason: 'Revised inventory deliverables for the client.', changes: { deliverables: 'Updated inventory report' },
     }));
     const newer = await db.commercialDocument.findUniqueOrThrow({ where: { id: next.id } });
+    const xml = server.unzip(newer.bytes)?.get('word/document.xml')?.toString('utf8');
+    assert.ok(xml);
+    assert.ok(xml.includes('Statutory audit of Gulf Trading WLL with agreed-upon inventory procedures.'), 'retain the accepted amended scope');
+    assert.ok(xml.includes('Updated inventory report'));
+    assert.ok(xml.includes('Inventory &lt;ledger&gt; &amp; &quot;count&quot;\nDeliverables'));
+    assert.ok(!xml.includes('Tax filings'), 'a removed exclusion must stay removed');
+    assert.ok(!xml.includes('Audit report and inventory procedures report'));
+    assert.equal(newer.supersedesDocumentId, amendedDocument.id);
+    assert.equal((await db.commercialDocument.findUniqueOrThrow({ where: { id: amendedId } })).sha256Hex, amendedSha);
     const nextBase = `proposals/${gulf.proposalId}/documents/${newer.id}`;
     await ok(await post(`${nextBase}/authorization`, { letterSha256: newer.sha256Hex, reviewed: true }));
     const earlyDispatch = await db.correspondenceDispatchRecord.create({ data: { ...amendedDispatchRow, id: randomUUID(),

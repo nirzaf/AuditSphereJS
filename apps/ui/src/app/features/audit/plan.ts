@@ -100,6 +100,18 @@ function benchmarkRateUnits(value: string): bigint | null {
               <a [href]="'/api/commercial/documents/' + proposal.letter.documentId + '/download'" download>Download accepted engagement letter</a>
               @if (proposal.letter.amended) {
                 <p>The client accepted an amended letter. Review it for the current scope and deliverables.</p>
+                @if (proposal.letter.amendedTerms; as terms) {
+                  <h3>Current accepted terms</h3>
+                  <dl class="proposal-terms" data-amended-terms>
+                    <dt>Scope of work</dt><dd>{{ terms.scope }}</dd>
+                    <dt>Deliverables</dt><dd>{{ terms.deliverables }}</dd>
+                    <dt>Timeline</dt><dd>{{ terms.timeline || 'None recorded' }}</dd>
+                    <dt>Client responsibilities and dependencies</dt><dd>{{ terms.dependencies || 'None recorded' }}</dd>
+                    <dt>Exclusions</dt><dd>{{ terms.exclusions || 'None recorded' }}</dd>
+                  </dl>
+                } @else {
+                  <p>Current terms could not be displayed. Download the accepted letter to review them.</p>
+                }
                 <h3>Original proposal for comparison · Revision {{ proposal.revision }}</h3>
               } @else {
                 <h3>Accepted proposal · Revision {{ proposal.revision }}</h3>

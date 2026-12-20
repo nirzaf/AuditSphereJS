@@ -337,7 +337,8 @@ describe('Practical rounding form (STE 3.2)', () => {
   });
 
   it('directs reviewers to the amended letter and labels the original proposal as a comparison', () => {
-    const letter = { documentId: id2, letterSha256: 'b'.repeat(64), amended: true, authorizedAt: '2026-10-26T18:08:00Z',
+    const amendedTerms = { scope: 'New <scope>', deliverables: 'New report', timeline: null, exclusions: null, dependencies: 'Ledger' };
+    const letter = { amendedTerms, documentId: id2, letterSha256: 'b'.repeat(64), amended: true, authorizedAt: '2026-10-26T18:08:00Z',
       dispatchedAt: '2026-10-26T18:08:00Z', dispatchChannel: 'EMAIL', acceptedAt: '2026-10-26T19:00:00Z', acceptanceChannel: 'EMAIL' };
     const acceptedProposal = { letter, revision: '1', serviceProfileId: 'Audit', scope: 'Original scope',
       deliverables: 'Report', exclusions: '', timeline: '', dependencies: '' };
@@ -345,6 +346,13 @@ describe('Practical rounding form (STE 3.2)', () => {
     const panel = render({ ...planPayload, renewal: details }).nativeElement.querySelector('[data-plan-renewal]');
     expect(panel.textContent).toContain('The client accepted an amended letter');
     expect(panel.textContent).toContain('Original proposal for comparison · Revision 1');
+    const current = panel.querySelector('[data-amended-terms]');
+    expect(current.textContent).toContain('New <scope>');
+    expect(current.textContent).not.toContain('Original scope');
+    expect(current.textContent).toContain('None recorded');
+    for (const patch of [{ amended: false }, { amendedTerms: { ...amendedTerms, scope: ' ' } }])
+      expect(() => decodePlan({ ...planPayload, renewal: { ...details, acceptedProposal: { ...acceptedProposal,
+        letter: { ...letter, ...patch } } } }, 'plan')).toThrow();
     expect(panel.querySelector('a[download]').getAttribute('href')).toBe('/api/commercial/documents/' + id2 + '/download');
   });
 

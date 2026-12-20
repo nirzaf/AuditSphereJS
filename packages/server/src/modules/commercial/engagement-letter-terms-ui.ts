@@ -7,6 +7,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
+import { readAmendedTerms } from './letter-amendment-terms.js';
 import { db } from '../../platform/db.js';
 import { isReadablePdf } from '../../platform/pdf-readability.js';
 import { firmCommercialAuthority } from '../../platform/ui-scope.js';
@@ -187,7 +188,14 @@ export async function planningProposal(client: Client, actor: StaffSessionActor,
   });
   const authorization = response?.document.letterAuthorizations[0];
   if (!response?.document.proposal || !authorization || !response.dispatch.dispatchChannel) return null;
+  let amendedTerms = null;
+  if (response.document.supersedesDocumentId) {
+    const letter = await client.commercialDocument.findFirst({ where: { firmId: actor.firmId, id: documentId,
+      proposalId, sha256Hex: letterSha256 }, select: { bytes: true } });
+    if (letter && sha256(letter.bytes) === letterSha256) amendedTerms = readAmendedTerms(letter.bytes);
+  }
   return { ...response.document.proposal, revision: offer.revision, letter: { documentId, letterSha256,
+    ...(amendedTerms && { amendedTerms }),
     amended: response.document.supersedesDocumentId !== null, authorizedAt: authorization.authorizedAt.toISOString(),
     dispatchedAt: response.dispatch.dispatchedAt.toISOString(), dispatchChannel: response.dispatch.dispatchChannel,
     acceptedAt: response.acceptedAt.toISOString(), acceptanceChannel: response.channel } };
