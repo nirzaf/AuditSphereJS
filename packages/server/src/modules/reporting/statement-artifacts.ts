@@ -19,11 +19,22 @@ import { currentStatementPin, pinSummary, revisionHash, rendererVersion } from '
 const request = z.strictObject({ format: z.string().trim().toLowerCase().pipe(z.enum(['pdf', 'xlsx', 'docx'])) });
 const stale = () => new UiError(409, 'revision.stale', 'This statement draft cannot be rendered from the current sources.');
 
-export async function statementArtifact(actor: StaffSessionActor, packageId: string, pinId: string, body: unknown) {
-  const parsed = request.safeParse(body);
-  if (!parsed.success) throw invalidPackage('Choose PDF, Word or Excel for this draft.');
-  const { format } = parsed.data;
-  const resolve = (completedId?: string) => db.$transaction(async tx => {
+// Preparation never creates a StatementArtifact. Only the explicit download command can publish it.
+export async function prepareStatementArtifact(actor: StaffSessionActor, packageId: string, pinId: string, body: unknown) {
+  const parsed = request.extend({ renderId: z.uuid().optional() }).safeParse(body);
+  if (!parsed.success) throw invalidPackage('Choose a valid statement format and render.');
+  const { format, renderId } = parsed.data;
+  const result = await resolveArtifact(actor, packageId, pinId, format, true, renderId);
+  const id = result.saved ?? result.pending;
+  if (renderId && renderId !== id) throw stale();
+  if (result.saved) return { renderId: id, state: 'SAVED' };
+  const job = await db.statementRender.findUniqueOrThrow({ where: { id }, select: { state: true } });
+  return { renderId: id, state: job.state === 'COMPLETED' ? 'READY' : job.state };
+}
+
+function resolveArtifact(actor: StaffSessionActor, packageId: string, pinId: string, format: string,
+  prepare: boolean, completedId?: string): Promise<RenderState> {
+  return db.$transaction(async tx => {
     const { scope } = await packageReviewContext(actor, packageId, tx);
     await lockPeriodWork(tx, actor, scope);
     const pin = await tx.statementPin.findFirst({ where: { id: pinId, packageId, package: { build: scope },
@@ -31,15 +42,34 @@ export async function statementArtifact(actor: StaffSessionActor, packageId: str
     if (!pin) throw new UiError(403, 'scope.denied');
     const saved = await tx.statementArtifact.findUnique({ where: { pinId_format: { pinId, format } } });
     // A previously saved file remains historical evidence. Never regenerate it on a stale source.
-    if (saved) return { saved: saved.renderId };
+    if (saved) {
+      if (prepare) {
+        const pkg = await tx.financialPackage.findFirstOrThrow({ where: { id: packageId, build: scope },
+          select: { currency: true, build: { select: { request: true } } } });
+        await comparativeSource(tx, scope, actor.userId, readPackageRequest(pkg.build.request), pkg.currency);
+      }
+      return { saved: saved.renderId };
+    }
     const c = await presentationContext(tx, actor, packageId, { layoutVersionId: pin.layoutId });
     const compatible = pin.rendererVersion === rendererVersion ||
       (format !== 'docx' && pin.rendererVersion === 'auditspherejs.statement-pdf-xlsx.v1') ||
       (format === 'pdf' && pin.rendererVersion === 'auditspherejs.statement-pdf.v1');
     if (!compatible || !currentStatementPin(c, pin)) throw stale();
-    return queueRender(tx, actor, c, pin, format, null, completedId);
+    await requireStaffSession(tx, actor);
+    if (prepare && completedId) {
+      const job = await tx.statementRender.findFirst({ where: { id: completedId, pinId, format }, select: { id: true } });
+      if (!job) throw stale();
+      return { pending: job.id };
+    }
+    return queueRender(tx, actor, c, pin, format, null, completedId, prepare);
   }, { timeout: 15000 });
+}
 
+export async function statementArtifact(actor: StaffSessionActor, packageId: string, pinId: string, body: unknown) {
+  const parsed = request.safeParse(body);
+  if (!parsed.success) throw invalidPackage('Choose PDF, Word or Excel for this draft.');
+  const { format } = parsed.data;
+  const resolve = (completedId?: string) => resolveArtifact(actor, packageId, pinId, format, false, completedId);
   const result = await waitForRender(resolve);
   const file = await db.statementRender.findFirstOrThrow({ where: { id: result.saved, state: 'COMPLETED', pinId, format },
     select: { bytes: true, digest: true } });
@@ -58,13 +88,13 @@ type Context = Awaited<ReturnType<typeof presentationContext>>;
 type RenderState = { saved: string; pending?: never } | { pending: string; saved?: never };
 
 async function queueRender(tx: Prisma.TransactionClient, actor: StaffSessionActor, c: Context, pin: StatementPin,
-  format: string, promotedFrom: string | null, completedId?: string): Promise<RenderState> {
+  format: string, promotedFrom: string | null, completedId?: string, prepareOnly = false): Promise<RenderState> {
   const { id: pinId, packageId } = pin;
   const { scope } = c;
   const existing = await tx.statementRender.findFirst({ where: { pinId, format, state: { not: 'FAILED' } },
     select: { id: true, state: true, digest: true } });
   if (completedId && existing?.id !== completedId) throw stale();
-  if (existing?.state === 'COMPLETED') {
+  if (!prepareOnly && existing?.state === 'COMPLETED') {
     await tx.statementArtifact.create({ data: { renderId: existing.id, pinId, format, promotedFrom } });
     await tx.auditEvent.create({ data: { engagementId: scope.engagementId, actorId: actor.userId,
       action: promotedFrom ? 'STATEMENT_CANDIDATE_CREATED' : 'STATEMENT_ARTIFACT_SAVED',
@@ -76,6 +106,8 @@ async function queueRender(tx: Prisma.TransactionClient, actor: StaffSessionActo
   await tx.statementRender.create({ data: { id, actorId: actor.userId, pinId, format, identity: {
     ...c.metadata, rendererVersion: pin.rendererVersion, snapshotHash: pin.snapshotHash, layoutId: pin.layoutId,
     layoutHash: pin.layoutHash, sourceHash: pin.sourceHash } }, select: { id: true } });
+  await tx.auditEvent.create({ data: { engagementId: scope.engagementId, actorId: actor.userId,
+    action: 'STATEMENT_RENDER_QUEUED', payload: { packageId, pinId, format, renderId: id } } });
   return { pending: id };
 }
 

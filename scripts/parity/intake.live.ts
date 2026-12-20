@@ -2092,3 +2092,54 @@ if (process.env['PLANNING_FIXTURE']) test('Native reviewed period materiality re
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });
+
+if (process.env['STATEMENT_PREPARE_STAGE']) test('Cancel a prepared statement before publication', async ({ browser }) => {
+  const origin = process.env['INTAKE_FIXTURE_ORIGIN']!;
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error('Local statement fixture required');
+  const id = process.env['INTAKE_FIXTURE_ID'];
+  const revision = process.env['PRESENTATION_PIN'];
+  const save = process.env['STATEMENT_PREPARE_STAGE'] === 'save';
+  const ready = save || process.env['STATEMENT_PREPARE_STAGE'] === 'ready';
+  const context = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: ready ? 390 : 1440, height: 900 } });
+  try {
+    expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    const endpoint = origin + '/api/ui/accounting/packages/' + id + '/presentation/pins/' + revision + '/artifacts';
+    page.on('pageerror', e => errors.push(e.name));
+    let publications = 0;
+    page.on('request', req => { if (req.url() === endpoint) publications++; });
+    page.on('response', r => { if (r.url().startsWith(origin + '/api/ui/') && r.status() >= 400) errors.push(String(r.status())); });
+    await serveBuild(page, resolve('dist/ui/browser'), origin);
+    await page.goto(origin + '/ui/app/accounting/packages/' + id);
+    const pin = page.getByRole('article', { name: 'Saved statement presentation draft' }).filter({ hasText: revision });
+    await pin.getByRole('button', { name: 'Render and save xlsx', exact: true }).click();
+    const controls = page.getByRole('group', { name: 'Statement export' });
+    await expect(controls).toContainText(revision!);
+    if (!ready) {
+      await expect(page.getByText(/File queued or rendering/)).toBeVisible();
+      const poll = page.waitForResponse(r => r.url() === endpoint + '/prepare');
+      await controls.getByRole('button', { name: 'Check progress' }).click();
+      expect((await poll).status()).toBe(200);
+    } else {
+      await expect(controls.getByRole('button', { name: 'Save and download' })).toBeVisible();
+    }
+    expect(publications).toBe(0);
+    if (save) {
+      const pending = page.waitForEvent('download');
+      await controls.getByRole('button', { name: 'Save and download' }).click();
+      const file = await pending;
+      expect((await readFile(await file.path())).readUInt32BE()).toBe(0x504b0304);
+      await expect(pin.getByRole('button', { name: 'Download saved xlsx' })).toBeEnabled();
+      expect(publications).toBe(1);
+      expect(errors).toEqual([]);
+      return;
+    }
+    await controls.getByRole('button', { name: 'Cancel export' }).click();
+    await expect(controls).toHaveCount(0);
+    await expect(page.getByText(/Export canceled/)).toBeVisible();
+    await expect(pin.getByRole('button', { name: 'Render and save xlsx' })).toBeEnabled();
+    expect(publications).toBe(0);
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});

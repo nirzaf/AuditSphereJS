@@ -188,6 +188,20 @@ describe('Statement presentation screen', () => {
     refreshedPins.flush([pin]);
     fixture.detectChanges();
     http.expectOne(`${pinsUrl}/${revisionId}/content-review`).flush(null, { status: 403, statusText: 'Forbidden' });
+    const prepareUrl = pinsUrl + '/' + revisionId + '/artifacts/prepare';
+    http.expectOne(prepareUrl).flush({ renderId: id, state: 'QUEUED' });
+    await download;
+    fixture.detectChanges();
+    expect(host.textContent).toContain('Check progress');
+    const progress = fixture.componentInstance.continueExport();
+    const poll = http.expectOne(prepareUrl);
+    expect(poll.request.body).toEqual({ format: 'xlsx', renderId: id });
+    poll.flush({ renderId: id, state: 'READY' });
+    await progress;
+    fixture.detectChanges();
+    expect(host.textContent).toContain('Save and download');
+    http.expectNone(pinsUrl + '/' + revisionId + '/artifacts');
+    const save = fixture.componentInstance.continueExport();
     const exported = await vi.waitFor(() => http.expectOne(`/api/ui/accounting/packages/${id}/presentation/pins/${revisionId}/artifacts`));
     expect(exported.request.body).toEqual({ format: 'xlsx' });
     exported.flush(new Blob(['x']), { headers: {
@@ -195,11 +209,39 @@ describe('Statement presentation screen', () => {
       'X-Statement-Presentation-Revision': revisionId,
       'X-Statement-Presentation-SHA256': hash64,
     } });
-    await download;
+    await save;
     expect(create).toHaveBeenCalledWith(expect.any(Blob));
     expect(clicked).toHaveBeenCalledOnce();
     (await vi.waitFor(() => http.expectOne(pinsUrl))).flush([{ ...pin, artifactFormats: ['xlsx'] }]);
     await vi.waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:statement'), { timeout: 3000 });
+    fixture.destroy();
+  });
+
+  it('cancels a pending save even if the worker response arrives later', async () => {
+    const { fixture, http } = await presentationScreen([]);
+    const url = `/api/ui/accounting/packages/${id}/presentation/pins/${id}/artifacts`;
+    const download = fixture.componentInstance.downloadPinned('pdf', id);
+    const request = http.expectOne(url + '/prepare');
+    fixture.detectChanges();
+    const group = fixture.nativeElement.querySelector('[aria-label="Statement export"]') as HTMLElement;
+    group.querySelectorAll('button')[1].click();
+    request.flush({ renderId: id, state: 'READY' });
+    await download;
+    expect(fixture.componentInstance.status()).toContain('Export canceled');
+    expect(fixture.componentInstance.busy()).toBe(false);
+    http.expectNone(url);
+    fixture.destroy();
+  });
+
+  it('refuses to save a render after a session change', async () => {
+    const { fixture, http } = await presentationScreen([]);
+    const url = `/api/ui/accounting/packages/${id}/presentation/pins/${id}/artifacts`;
+    const download = fixture.componentInstance.downloadPinned('docx', id);
+    http.expectOne(url + '/prepare').flush({ renderId: id, state: 'READY' });
+    await download;
+    TestBed.inject(SessionService).current.set(null);
+    await fixture.componentInstance.continueExport();
+    http.expectNone(url);
     fixture.destroy();
   });
 

@@ -3522,6 +3522,17 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
           assert.equal((await read(presentation + '?layoutVersionId=bad')).status, 400);
           assert.equal((await read(presentation.replace(pkg.packageId, randomUUID()))).status, 403);
           assert.equal((await read(presentation, otherReviewer)).status, 403);
+          const exerciseExport = async (revision: string, stage: 'queued' | 'ready' | 'save') => {
+            if (process.env['RUN_STATEMENT_PREPARE_BROWSER'] !== '1') return;
+            await new Promise<void>((resolve, reject) => {
+              const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
+                'scripts/parity/visual.config.ts', '--grep', 'Cancel a prepared statement', '--output', 'dist/parity-prepare'],
+              { env: { ...process.env, INTAKE_FIXTURE_ORIGIN: componentServer.origin, INTAKE_FIXTURE_ID: pkg.packageId,
+                STATEMENT_PREPARE_STAGE: stage, PRESENTATION_PIN: revision }, stdio: 'inherit' });
+              child.once('error', reject);
+              child.once('exit', code => code === 0 ? resolve() : reject(new Error('Statement preparation browser check failed')));
+            });
+          };
           const exercisePresentation = async (savedId = '', reviewOrigin = '') => {
             if (process.env['RUN_PRESENTATION_BROWSER'] !== '1') return;
             await new Promise<void>((resolve, reject) => {
@@ -3638,6 +3649,19 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
             assert.equal((await download(xsrf, 'html')).status, 400);
             assert.equal((await download(xsrf, 'pdf', filePath.replace(pkg.packageId, reviewedPackageId))).status, 403);
             assert.equal(await db.statementRender.count(), 0);
+            const prepare = (body: object, headers = xsrf) => fetch(filePath + '/prepare', {
+              method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body),
+            });
+            assert.equal((await prepare({ format: 'pdf' }, otherReviewer)).status, 403);
+            assert.equal((await prepare({ format: 'pdf', publish: true })).status, 400);
+            assert.equal((await prepare({ format: 'pdf', renderId: randomUUID() })).status, 409);
+            assert.equal(await db.statementRender.count(), 0);
+            const queuedPdf = await ok(await prepare({ format: 'pdf' }));
+            assert.equal(queuedPdf.state, 'QUEUED');
+            assert.deepEqual(await ok(await prepare({ format: 'pdf' }, reviewer)), queuedPdf);
+            assert.equal((await prepare({ format: 'xlsx', renderId: queuedPdf.renderId })).status, 409);
+            assert.equal(await db.statementArtifact.count(), 0);
+            assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'STATEMENT_RENDER_QUEUED' } }), 1);
             const downloads = Promise.all([download(), download(reviewer, ' PDF ')]);
             for (let count = 0; count < 100 && !await db.statementRender.count(); count++)
               await new Promise(resolve => setTimeout(resolve, 50));
@@ -3663,11 +3687,20 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
             await assert.rejects(db.statementRender.updateMany({ where: { pinId: pin.revisionId }, data: { state: 'FAILED' } }));
             assert.deepEqual(await ok(await read(pins)), [{ ...pin, artifactFormats: ['pdf'] }]);
             const office = async (format: 'xlsx' | 'docx', type: string) => {
-              const pending = download(xsrf, ' ' + format.toUpperCase() + ' ');
+              const queuedOffice = await ok(await prepare({ format }));
+              assert.equal(queuedOffice.state, 'QUEUED');
+              if (format === 'xlsx') await exerciseExport(pin.revisionId, 'queued');
               for (let count = 0; count < 100 && !await db.statementRender.count({ where: { format } }); count++)
                 await new Promise(resolve => setTimeout(resolve, 50));
               render();
-              const file = await pending;
+              if (format === 'xlsx') await exerciseExport(pin.revisionId, 'ready');
+              const check = { format, renderId: queuedOffice.renderId };
+              assert.deepEqual(await ok(await prepare(check)), { ...queuedOffice, state: 'READY' });
+              assert.deepEqual(await ok(await prepare({ format })), { ...queuedOffice, state: 'READY' });
+              assert.equal(await db.statementArtifact.count({ where: { format } }), 0);
+              if (format === 'xlsx') await exerciseExport(pin.revisionId, 'save');
+              const file = await download(xsrf, ' ' + format.toUpperCase() + ' ');
+              assert.deepEqual(await ok(await prepare(check)), { ...queuedOffice, state: 'SAVED' });
               assert.equal(file.status, 200);
               assert.equal(file.headers.get('content-type'), 'application/vnd.openxmlformats-officedocument.' + type);
               const bytes = Buffer.from(await file.arrayBuffer());
