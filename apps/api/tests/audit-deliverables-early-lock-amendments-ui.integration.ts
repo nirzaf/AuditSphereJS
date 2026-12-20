@@ -72,6 +72,7 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
       DEV_AUTH_ENABLED: 'true',
       DEV_AUTH_TOKEN: 'deliverables-lock-token',
       AUTH_PROVIDER: 'development',
+      WORKFLOW_EXPERIENCE_ENABLED: 'true',
     };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 60_000, stdio: 'pipe' });
     Object.assign(process.env, env);
@@ -88,6 +89,7 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
       getAuditCompletionWorkspace,
       reportSigningDer: der,
       createStaffSession,
+      createWorkflowTask,
       staffXsrfToken,
       STAFF_SESSION_COOKIE,
       STAFF_XSRF_COOKIE,
@@ -99,6 +101,7 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
       FieldworkProgramUiController,
       EarlyLockUiController,
       PlanningUiController,
+      StatutoryMilestonesUiController,
       AuditDeliverablesAndAmendmentsUiController,
     } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
@@ -262,6 +265,7 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
           FieldworkProgramUiController,
           EarlyLockUiController,
           PlanningUiController,
+          StatutoryMilestonesUiController,
           AuditDeliverablesAndAmendmentsUiController,
         ],
         providers: [StaffSessionGuard],
@@ -738,6 +742,11 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
     assert.equal(releaseWorkflow.postRelease?.readOnly, false);
     assert.ok(releaseWorkflow.auditContext.staffing.some((m) => m.name === 'Partner User'));
 
+    const dueTaskId = await createWorkflowTask({ firmId, userId: partnerId }, engagementId, {
+      title: 'Review the operational archive index', phase: 'ARCHIVE_CLOSE', ordinal: 1,
+      dueDate: Math.floor(Date.now() / 86_400_000) - 1, plannedEffortMinutes: null, assigneeUserId: null,
+      mappingVersionId: null, fsliCode: null, assignedRole: null, idempotencyKey: randomUUID(),
+    });
     await applyLifecycleCommand(engagementId, partnerId, {
       command: 'RELEASE_FINAL_PACKAGE',
       expectedVersion: 2,
@@ -758,6 +767,11 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
     assert.equal(countdownWorkflow.postRelease?.archiveDeadline?.deadlineState, 'SCHEDULED');
     assert.equal(countdownWorkflow.postRelease?.secondarySharePointStatus, 'NOT_CONFIGURED');
     assert.equal(countdownWorkflow.postRelease?.readOnly, false);
+    const deadlineReminders = `/api/ui/engagements/${engagementId}/deadline-reminders`;
+    const beforeFreeze = await req(deadlineReminders, reviewerHeaders);
+    assert.equal(beforeFreeze.status, 200, await beforeFreeze.clone().text());
+    const activeReminders = await beforeFreeze.json() as { items: Array<{ sourceId: string; tone: string }> };
+    assert.ok(activeReminders.items.some(item => item.sourceId === dueTaskId && item.tone === 'OVERDUE'));
 
     // 4. Early lock readiness & execution
     assert.equal((await req(`/api/ui/engagements/${engagementId}/early-lock/readiness`, reviewerHeaders)).status, 403);
@@ -804,6 +818,12 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
       assert.equal(record['frozenArchives'], lockBody.frozenArchives);
     }
     assert.equal((await db.recordsArchive.findUniqueOrThrow({ where: { id: archiveId } })).status, 'FROZEN');
+    const afterFreeze = await req(deadlineReminders, reviewerHeaders);
+    assert.equal(afterFreeze.status, 200, await afterFreeze.clone().text());
+    const { asOfDateUtc, ...frozenReminders } = await afterFreeze.json() as { asOfDateUtc: string; engagementId: string; items: unknown[]; truncated: boolean };
+    assert.match(asOfDateUtc, /^\d{4}-\d{2}-\d{2}$/);
+    assert.deepEqual(frozenReminders, { engagementId, items: [], truncated: false });
+    assert.equal((await db.workTask.findUniqueOrThrow({ where: { id: dueTaskId } })).status, 'OPEN');
 
     // 5. Post-archive linked amendments (request -> independent approve -> close)
     const reqAmendRes = await req(`/api/ui/engagements/${engagementId}/amendments`, reviewerHeaders, {

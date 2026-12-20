@@ -938,6 +938,52 @@ export async function offboardingArchives(tx: Prisma.TransactionClient, firmId: 
   });
 }
 
+const latestRecordsOrder = [{ createdAt: 'desc' }, { id: 'desc' }] as const;
+
+async function committedWorkflowRelease(tx: Prisma.TransactionClient, scope: Scope, archived: boolean) {
+  const [releaseTransition, archiveLockTransition] = await Promise.all([
+    tx.engagementTransition.findFirst({
+      where: { engagementId: scope.engagementId, command: 'RELEASE_FINAL_PACKAGE', fromState: 'DELIVERABLE_RELEASE', toState: 'COMPLIANCE_COUNTDOWN' },
+      orderBy: [...latestRecordsOrder],
+      select: { id: true, evidence: true },
+    }),
+    archived ? tx.engagementTransition.findFirst({
+      where: { engagementId: scope.engagementId, command: 'LOCK_ARCHIVE', fromState: 'COMPLIANCE_COUNTDOWN', toState: 'ARCHIVED_READ_ONLY' },
+      orderBy: [...latestRecordsOrder],
+      select: { evidence: true },
+    }) : null,
+  ]);
+  const releasePin = releaseEvidence.safeParse(releaseTransition?.evidence);
+  if (!releaseTransition || !releasePin.success) return null;
+  if (archived) {
+    const lockPin = lockEvidence.safeParse(archiveLockTransition?.evidence);
+    if (!lockPin.success || lockPin.data.finalReleaseTransitionId !== releaseTransition.id) return null;
+  }
+  return { transitionId: releaseTransition.id, ...releasePin.data };
+}
+
+function matchesWorkflowRelease(release: { bundleManifestSha256: string; portalUploadsFrozenAt: Date } | null,
+  pin: z.infer<typeof releaseEvidence>): boolean {
+  return release !== null && release.bundleManifestSha256 === pin.bundleManifestSha256 &&
+    release.portalUploadsFrozenAt.toISOString() === pin.portalUploadsFrozenAt;
+}
+
+/** Read-only file-freeze evidence for an already authorized caller. Never consult dates or a provider. */
+export async function hasCommittedAuditFreeze(tx: Prisma.TransactionClient, scope: Scope): Promise<boolean> {
+  const archived = await tx.engagement.findFirst({
+    where: { id: scope.engagementId, firmId: scope.firmId, clientId: scope.clientId, state: 'ARCHIVED_READ_ONLY' },
+    select: { id: true },
+  });
+  if (!archived) return false;
+  const pin = await committedWorkflowRelease(tx, scope, true);
+  if (!pin) return false;
+  const release = await tx.auditDeliverableRelease.findFirst({
+    where: { ...scope, id: pin.releaseId },
+    select: { bundleManifestSha256: true, portalUploadsFrozenAt: true },
+  });
+  return matchesWorkflowRelease(release, pin);
+}
+
 /**
  * Authoritative read-only post-signoff workflow summary for DELIVERABLE_RELEASE,
  * COMPLIANCE_COUNTDOWN and ARCHIVED_READ_ONLY. Returns null if the required
@@ -947,30 +993,13 @@ export async function offboardingArchives(tx: Prisma.TransactionClient, firmId: 
  */
 export async function nativeWorkflowPostReleaseSummary(
   tx: Prisma.TransactionClient,
-  scope: { firmId: string; clientId: string; engagementId: string },
+  scope: Scope,
   stage: string,
   now = new Date(),
 ) {
   const delivering = stage === 'DELIVERABLE_RELEASE';
-  const transitionOrder = [{ createdAt: 'desc' }, { id: 'desc' }] as const;
-  const [releaseTransition, archiveLockTransition] = await Promise.all([
-    delivering ? null : tx.engagementTransition.findFirst({
-      where: { engagementId: scope.engagementId, command: 'RELEASE_FINAL_PACKAGE', fromState: 'DELIVERABLE_RELEASE', toState: 'COMPLIANCE_COUNTDOWN' },
-      orderBy: [...transitionOrder],
-      select: { id: true, evidence: true },
-    }),
-    stage === 'ARCHIVED_READ_ONLY' ? tx.engagementTransition.findFirst({
-      where: { engagementId: scope.engagementId, command: 'LOCK_ARCHIVE', fromState: 'COMPLIANCE_COUNTDOWN', toState: 'ARCHIVED_READ_ONLY' },
-      orderBy: [...transitionOrder],
-      select: { evidence: true },
-    }) : null,
-  ]);
-  const releasePin = releaseEvidence.safeParse(releaseTransition?.evidence);
-  if (!delivering && (!releaseTransition || !releasePin.success)) return null;
-  if (stage === 'ARCHIVED_READ_ONLY') {
-    const lockPin = lockEvidence.safeParse(archiveLockTransition?.evidence);
-    if (!lockPin.success || lockPin.data.finalReleaseTransitionId !== releaseTransition?.id) return null;
-  }
+  const pin = delivering ? null : await committedWorkflowRelease(tx, scope, stage === 'ARCHIVED_READ_ONLY');
+  if (!delivering && !pin) return null;
 
   const [latestSignature, release, deadline, openHolds, amendments] =
     await Promise.all([
@@ -980,17 +1009,17 @@ export async function nativeWorkflowPostReleaseSummary(
         select: { signedReportSha256: true },
       }) : null,
       tx.auditDeliverableRelease.findFirst({
-        where: { ...scope, ...(releasePin.success ? { id: releasePin.data.releaseId } : {}) },
+        where: { ...scope, ...(pin ? { id: pin.releaseId } : {}) },
         orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }],
         select: {
           id: true, bundleManifestSha256: true, portalUploadsFrozenAt: true,
           signatureApproval: { select: { signedReportSha256: true } },
         },
       }),
-      releaseTransition ? tx.scheduledDeadline.findFirst({
+      pin ? tx.scheduledDeadline.findFirst({
         where: { ...scope, eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT, classification: 'ENFORCEMENT',
-          payload: { path: ['finalReleaseTransitionId'], equals: releaseTransition.id } },
-        orderBy: [...transitionOrder],
+          payload: { path: ['finalReleaseTransitionId'], equals: pin.transitionId } },
+        orderBy: [...latestRecordsOrder],
         select: { id: true, state: true, dueAt: true, failedAt: true, completedAt: true },
       }) : null,
       tx.engagementHold.count({ where: { ...scope, releasedAt: null } }),
@@ -1005,12 +1034,11 @@ export async function nativeWorkflowPostReleaseSummary(
     ]);
 
   if (delivering && !latestSignature) return null;
-  if (releasePin.success && (!release || release.bundleManifestSha256 !== releasePin.data.bundleManifestSha256 ||
-      release.portalUploadsFrozenAt.toISOString() !== releasePin.data.portalUploadsFrozenAt)) return null;
+  if (pin && !matchesWorkflowRelease(release, pin)) return null;
 
   const archive = release ? await tx.recordsArchive.findFirst({
     where: { ...scope, releaseId: release.id },
-    orderBy: [...transitionOrder],
+    orderBy: [...latestRecordsOrder],
     select: { id: true, status: true, manifests: {
       orderBy: { manifestVersion: 'desc' }, take: 1,
       select: { id: true, manifestVersion: true, digest: true },
@@ -1020,7 +1048,7 @@ export async function nativeWorkflowPostReleaseSummary(
   const secondaryCopy = release && archive && manifest ? await tx.recordsArchiveCopyOperation.findFirst({
     where: { ...scope, releaseId: release.id, archiveId: archive.id, manifestId: manifest.id,
       manifestVersion: manifest.manifestVersion, manifestSha256: manifest.digest },
-    orderBy: [...transitionOrder],
+    orderBy: [...latestRecordsOrder],
     select: { operationStatus: true },
   }) : null;
 

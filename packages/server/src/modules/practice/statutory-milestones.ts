@@ -3,6 +3,7 @@ import { db } from '../../platform/db.js';
 import { practiceDeadlineCalendar } from '../../typed-sql/generated/sql.js';
 import { uiServiceRoute } from '../../platform/ui-scope.js';
 import { activeGrants, isActive, roleCapabilityAllowed } from '../../platform/authorization.js';
+import { hasCommittedAuditFreeze } from '../reporting/public.js';
 import { denied, lockClient, lockFirm, refusal } from './billing.js';
 import {
   type EngagementActor, type EngagementScope, WORK_ROLES, canManageEngagement, canReadEngagement, canWorkOnEngagement,
@@ -19,8 +20,8 @@ import { MAX_DAY, dateOfDay, dayOf, dayOfWeek, isoDay, todayDay, trimText } from
  * Authority (D-P47): reading follows the source internal read roles, Administrator included, as active internal staff
  * with a current ENGAGEMENT_READ grant covering the engagement. Configuring follows the source configure roles as the
  * D-P46 management authority (REVIEWER or APPROVER with REVIEW_RESOLVE); the operational ADMIN configures nothing
- * (D-P10). The calendar and reminders use the D-P46 work authority. No file freeze or PBC request is ported yet, so no
- * engagement is excluded as frozen and no client-wait reminder is listed.
+ * (D-P10). The calendar and reminders use the D-P46 work authority. The engagement reminder read excludes a
+ * committed audit-file freeze; the portfolio calendar and PBC client-wait reminders are separate.
  */
 type Tx = Prisma.TransactionClient;
 
@@ -362,6 +363,12 @@ export async function engagementDeadlineReminders(actor: EngagementActor, engage
   const scope = scopeOf(engagement);
   if (!await canWorkOnEngagement(db, actor, scope)) throw denied();
   const today = todayDay();
+  const archiveScope = { ...scope, firmId: actor.firmId };
+  const noReminders = { engagementId, asOfDateUtc: isoDay(today), items: [], truncated: false };
+  if (await hasCommittedAuditFreeze(db, archiveScope)) {
+    if (!await canWorkOnEngagement(db, actor, scope)) throw denied();
+    return noReminders;
+  }
   const window = Math.min(today + REMINDER_WINDOW_DAYS, MAX_DAY);
   const bindings = await db.workflowTaskBinding.findMany({
     where: { firmId: actor.firmId, clientId: engagement.clientId, engagementId, heldAt: null }, select: { workTaskId: true },
@@ -404,6 +411,7 @@ export async function engagementDeadlineReminders(actor: EngagementActor, engage
   const truncated = ordered.length > REMINDER_LIMIT;
   if (truncated) ordered.pop();
   if (!await canWorkOnEngagement(db, actor, scope)) throw denied();
+  if (await hasCommittedAuditFreeze(db, archiveScope)) return noReminders;
   return { engagementId, asOfDateUtc: isoDay(today), items: ordered, truncated };
 }
 
