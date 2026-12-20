@@ -522,6 +522,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
   assert.equal((await get(selection)).resolvedComponent.currentnessState, 'UNAVAILABLE');
   assert.equal((await get(selection, reviewer)).resolvedComponent.currentnessState, 'UNAVAILABLE');
   const deliveries = workspace + '/deliverables';
+  let mixedPath = '';
   let artifactPath = '';
   const sourceAccess = await db.roleGrant.create({ data: { firmId, clientId, engagementId, userId: reviewerId,
     capability: 'ADJUSTMENT_MANAGE', grantedBy: fixtureUser, reason: 'Review the current source package' } });
@@ -584,7 +585,8 @@ export async function exerciseStatementCandidate(f: Fixture) {
     await new Promise<void>((resolve, reject) => {
       const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
         '--grep', 'Review a selected internal package'], { stdio: 'inherit', env: { ...process.env,
-          INTAKE_FIXTURE_ORIGIN: new URL(f.groupReviewBase).origin, INTAKE_FIXTURE_ID: scopeId,
+          INTAKE_FIXTURE_ORIGIN: new URL(report.startsWith('mixed') ? f.mixedBase : f.groupReviewBase).origin,
+          INTAKE_FIXTURE_ID: report.startsWith('mixed') ? mixedPath.split('/').at(-1) : scopeId,
           INTERNAL_REPORT: report, INTERNAL_APPROVE: approveNow ? '1' : '0', INTERNAL_REVIEW_FIXTURE: reviewer.cookie, INTERNAL_RETURNED: returned ? '1' : '0' } });
       child.once('error', reject);
       child.once('exit', code => code === 0 ? resolve() : reject(new Error('Internal package review browser failed')));
@@ -792,6 +794,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
     const mixedId = (await post(mixed + '/scopes', { groupId, periodId, method, reportingCurrency: 'QAR',
       openingBasis: 'INITIAL_CONSOLIDATION', expectedGroupRevision: 3 }).then(ok)).value;
     const path = mixed + '/scopes/' + mixedId;
+    mixedPath = path;
     const internalId = (await post(path + '/components', { packageId: result.packageId, clientId, engagementId,
       ownershipPercent: '100', controlMethod: 'CONTROLLED', periodBasis: header.periodBasis,
       taxonomyVersion: header.taxonomyVersion, mappingVersion: header.mappingVersion }).then(ok)).value;
@@ -823,11 +826,38 @@ export async function exerciseStatementCandidate(f: Fixture) {
     };
     const beforeMixed = await inventory();
     await post(path + '/approve', {}, reviewer).then(ok);
+    const matches = path + '/intercompany-matches';
+    const options = await get(path + '/intercompany-match-options');
+    assert.ok(options.taxonomyCodes.includes('SALES') && options.taxonomyCodes.includes('EXPENSE'));
+    const exposure = { ...review, sellerClientId: clientId, buyerClientId: other.id, accountNature: 'REVENUE_EXPENSE',
+      sellerTaxonomyCode: 'SALES', buyerTaxonomyCode: 'EXPENSE', sellerAmount: '-40', buyerAmount: '40', matchedAmount: '40',
+      periodCode: '2029', currency: 'QAR', transactionReference: 'IC-2029', evidenceReference: 'Signed balances', matchMode: 'ONE_TO_ONE' };
+    for (const patch of [{ sellerTaxonomyCode: 'UNKNOWN' }, { buyerTaxonomyCode: 'PAYABLE' }, { periodCode: '2028' },
+      { sellerAmount: '40', buyerAmount: '-40' }, { sellerAmount: '-40.000001', buyerAmount: '40.000001', matchedAmount: '40.000001' }])
+      assert.equal((await post(matches, { ...exposure, ...patch })).status, 400);
+    await db.consolidationGrant.create({ data: { groupId, firmId, userId: f.partnerId, role: 'MANAGE', grantedByUserId: reviewerId } });
+    assert.equal((await post(matches, exposure, f.partner)).status, 403);
+    const partial = { ...exposure, matchedAmount: '35.123456', differenceReason: 'Retained unmatched balance' };
+    const matchId = (await post(matches, partial).then(ok)).value;
+    assert.equal((await post(matches, exposure)).status, 409);
+    assert.equal((await post(matches, { ...exposure, transactionReference: 'IC-ALIAS' })).status, 400);
+    const claim = await db.intercompanyMatch.findUniqueOrThrow({ where: { id: matchId } });
+    await assert.rejects(db.intercompanyMatch.create({ data: { ...claim, id: randomUUID(), transactionReference: 'IC-ALIAS' } }),
+      /reviewed component exposure/);
+    const approveMatch = mixed + '/intercompany-matches/' + matchId + '/approve';
+    assert.equal((await post(approveMatch, review)).status, 403);
+    assert.equal((await post(approveMatch, review, f.partner)).status, 403);
+    await post(approveMatch, review, reviewer).then(ok);
+    assert.equal((await get(matches)).items[0].unmatchedResidual, '9.753088');
+    assert.equal((await get(matches)).items[0].status, 'APPROVED');
     const mixedRun = (await post(path + '/run', {}).then(ok)).value;
     await post(mixed + '/runs/' + mixedRun + '/approve', {}, reviewer).then(ok);
     const report = (await get(path)).latestReport.value;
     assert.equal(report.state, 'CURRENT_APPROVED');
-    assert.equal(report.lines.length, currentReport.lines.length + 2);
+    assert.equal(report.lines.length, currentReport.lines.length + 4);
+    const adjustments = report.lines.filter((line: { component: string }) => line.component === 'Group-only adjustment');
+    assert.deepEqual(adjustments.map((line: { taxonomyCode: string; eliminationAmount: string }) =>
+      [line.taxonomyCode, line.eliminationAmount]), [['EXPENSE', '-35.123456'], ['SALES', '35.123456']]);
     const artifact = (await post(path + '/deliverables/build', { runId: mixedRun, expectedRunHash: report.runHash,
       expectedGroupRevision: 3, requestKey: randomUUID() }).then(ok)).value;
     const sources = JSON.parse(artifact.deliverableJson).components;
@@ -835,6 +865,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
     assert.equal(sources.find((c: { componentId: string }) => c.componentId === internalId).partnerDecisionId, last.value);
     assert.equal(sources.find((c: { componentId: string }) => c.componentId === externalId).packageHash,
       beforeMixed.packDigest);
+    await componentBrowser(false, false, 'mixed');
     assert.deepEqual(await inventory(), beforeMixed);
     assert.deepEqual(await db.financialPackage.findUniqueOrThrow({ where: { id: result.packageId } }), retained);
   } finally {
@@ -846,10 +877,17 @@ export async function exerciseStatementCandidate(f: Fixture) {
   for (const path of [artifactPath, artifactPath + '/download', deliveries + '/issued/download'])
     assert.equal((await fetch(path, { headers: reviewer })).status, 403);
   assert.equal((await get(artifactPath)).status, 'ARCHIVED');
+  for (const endpoint of ['/intercompany-matches', '/intercompany-match-options'])
+    assert.equal((await fetch(mixedPath + endpoint, { headers: reviewer })).status, 403);
+  const restricted = await get(mixedPath, reviewer);
+  assert.equal(restricted.intercompanyExceptions.available, false);
+  assert.equal(restricted.intercompanyExceptions.value, null);
+  assert.ok(!JSON.stringify(restricted).includes('IC-2029'));
   const hidden = (await get(workspace, reviewer)).latestReport.value;
   assert.equal(hidden.state, 'STALE');
   assert.deepEqual(hidden.lines, []);
   assert.equal(hidden.runHash, null);
+  await componentBrowser(false, false, 'mixed-revoked');
   await componentBrowser(false, false, 'revoked');
   const entries = (await get(root, f.partner)).reviews;
   const sequence = [history[0].id, earlyReturn.value, corrected.value, approvedAccounting.value, approvedPartner.value,

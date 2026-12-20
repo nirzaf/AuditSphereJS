@@ -70,7 +70,7 @@ export class ScopeIntercompanyState {
       () => {
         const scopeId = this.scopeId();
         this.owner();
-        if (!scopeId || !this.workspace()?.canPrepare) return null;
+        if (!scopeId || !this.workspace()?.canPrepare || this.workspace()?.intercompanyExceptions.errorCode === 'scope.denied') return null;
         const selected = this.selectedIntercompanyMembers();
         const selection = selected?.scopeId === scopeId.toLowerCase() ? selected : null;
         return `/api/ui/consolidation/scopes/${scopeId}/intercompany-match-options?membersPage=${this.intercompanyMembersPageNumber()}&membersPageSize=25&memberSearch=${encodeURIComponent(this.intercompanyMemberSearch())}` +
@@ -94,7 +94,7 @@ export class ScopeIntercompanyState {
       'Intercompany match options are unavailable in this group scope.',
     );
     this.intercompanyMatches = api.resource(
-      () => this.scopeId()
+      () => this.scopeId() && this.workspace() && this.workspace()?.intercompanyExceptions.errorCode !== 'scope.denied'
         ? `/api/ui/consolidation/scopes/${this.scopeId()}/intercompany-matches?page=${this.intercompanyPageNumber()}&pageSize=${INTERCOMPANY_PAGE_SIZE}&unresolvedOnly=${this.intercompanyUnresolvedOnly()}`
         : null,
       (value, path) => {
@@ -213,7 +213,7 @@ export class ScopeIntercompanyState {
   }
 
   canReviewAssent(workspace: ScopeWorkspace, options: IntercompanyMatchOptions): boolean {
-    return workspace.canPrepare && this.isCurrentOptions(options) && this.isCurrentRevision(workspace, options);
+    return workspace.intercompanyExceptions.errorCode !== 'scope.denied' && workspace.canPrepare && this.isCurrentOptions(options) && this.isCurrentRevision(workspace, options);
   }
 
   isCurrentPageRevision(workspace: ScopeWorkspace, page: IntercompanyExceptionsPage): boolean {
@@ -305,7 +305,7 @@ export class ScopeIntercompanyState {
     this.intercompanyApprovalChecks = { ...this.intercompanyApprovalChecks, [matchId]: reviewed };
   }
   canApprove(workspace: ScopeWorkspace, item: IntercompanyException, page: IntercompanyExceptionsPage): boolean {
-    return workspace.scope.id.toLowerCase() === this.scopeId()?.toLowerCase() && workspace.canReview &&
+    return workspace.scope.id.toLowerCase() === this.scopeId()?.toLowerCase() && workspace.canReview && workspace.intercompanyExceptions.errorCode !== 'scope.denied' &&
       item.status === 'SUBMITTED' && item.createdByUserId !== workspace.currentUserId &&
       page.items.some(match => match.matchId.toLowerCase() === item.matchId.toLowerCase()) &&
       this.isCurrentPageRevision(workspace, page);

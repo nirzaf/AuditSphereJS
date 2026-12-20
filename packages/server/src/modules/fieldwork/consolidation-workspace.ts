@@ -1,3 +1,4 @@
+import { internalMatchCodes } from './internal-matches.js';
 import { canReadGroupDelivery } from './group-delivery-access.js';
 import { componentReviewDecision, componentPackages } from '../reporting/public.js';
 import { advancedMethods } from './advanced-calculation.js';
@@ -187,13 +188,15 @@ export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a
             : !pin.pack && reviewedId !== pin.id ? 'Check the current package reviews.'
             : missingTranslation ? 'The foreign component requires an independently reviewed translation.' : null) };
     })),
-    intercompanyExceptions: available(await exceptions(tx, ctx, 1, 100)) };
+    intercompanyExceptions: !s.approval || deliveryAccess ? available(await exceptions(tx, ctx, 1, 100))
+      : { available: false, value: null, errorCode: 'scope.denied', message: 'Current access to every internal package is required for matching.' } };
 });
 
 export const scopeHistory = (a: Actor, id: string, query: unknown, kind: 'matches' | 'deliverables') =>
   scoped(a, id, false, async (tx, ctx) => {
     const q = kind === 'matches' ? parse(matches, query) : parse(history, query);
     offset(q.page, q.pageSize);
+    if (kind === 'matches' && ctx.scope.approval && !await canReadGroupDelivery(tx, a, id)) throw denied();
     if (kind === 'matches') return exceptions(tx, ctx, q.page, q.pageSize, 'unresolvedOnly' in q && q.unresolvedOnly === 'true');
     const where = { scopeId: id };
     const totalCount = await tx.groupDeliverable.count({ where });
@@ -223,6 +226,9 @@ export const matchOptions = (a: Actor, id: string, query: unknown) => scoped(a, 
     CROSS JOIN LATERAL jsonb_array_elements(p.lines) line
     WHERE p."firmId" = ${a.firmId}::uuid AND p."scopeId" = ${id}::uuid
     ORDER BY code LIMIT 501`;
+  if (ctx.scope.approval && !await canReadGroupDelivery(tx, a, id)) throw denied();
+  const internal = ctx.scope.approval ? await internalMatchCodes(tx, a, id) : null;
+  const taxonomyCodes = [...new Set([...codes.map(c => c.code), ...(internal ?? [])])].sort();
   const option = (c: { id: string; name: string }) => ({ clientId: c.id, legalName: c.name, hasApprovedComponent: approved.has(c.id) });
   const totalCount = await tx.client.count({ where });
   const rows = await tx.client.findMany({ where, select, orderBy: { id: 'asc' }, skip, take: q.membersPageSize });
@@ -232,7 +238,7 @@ export const matchOptions = (a: Actor, id: string, query: unknown) => scoped(a, 
   };
   return { ...ctx.basis, reportingCurrency: ctx.scope.reportingCurrency, periodStartDate: day(ctx.scope.period.startDate),
     periodEndDate: day(ctx.scope.period.endDate), membershipBlocker: null, members: rows.map(option), membersTruncated: false,
-    taxonomyCodes: codes.map(c => c.code).sort().slice(0, 500), taxonomyCodesTruncated: approved.size > 500 || codes.length > 500, memberSearch: q.memberSearch,
+    taxonomyCodes: taxonomyCodes.slice(0, 500), taxonomyCodesTruncated: approved.size > 500 || taxonomyCodes.length > 500, memberSearch: q.memberSearch,
     memberPaging: { page: q.membersPage, pageSize: q.membersPageSize, totalCount },
     resolvedSeller: await resolve(q.selectedSellerClientId), resolvedBuyer: await resolve(q.selectedBuyerClientId) };
 });

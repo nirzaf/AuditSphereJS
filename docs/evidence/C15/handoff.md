@@ -585,3 +585,44 @@ workspace. The mixed group was exercised through HTTP and PostgreSQL.
 `bun --bun run lint` and `bun scripts/parity/traceability.ts --check`
 passed. No production or schema change. Internal matching, foreign
 openings and combined foreign partial ownership remain open.
+
+### 2026-12-20 · M3-08 domestic intercompany exposure
+
+Based on `200e1778`. Migration `202612200010_internal_matches` replaces
+the blanket refusal for a match involving an internal pin. Submission
+and approval require a current approved domestic perimeter, the group's
+period code and signed capacity for each identified account. The database
+checks both seller and buyer roles under the existing firm lock. It
+counts the full claim, including explained residuals. The application
+also replays reviewed package lines under the current actor. The existing
+external-only and outside-perimeter calculation rules remain in place.
+
+The initial full match passed in the PostgreSQL period-intake fixture
+in 96.30 seconds. It rejected incorrect sides, period and taxonomy,
+an additional 0.000001 and a second reference against the same fully
+claimed accounts. A direct insert of the duplicate claim was rejected.
+The group-only amounts balanced without a component change.
+
+The final partial match used balances −40 and +40 QAR, matched 35.123456
+and retained gross exposure 9.753088. A manager without source access
+could neither submit nor approve. After revocation the reviewer could
+not load history or taxonomy options. Component hashes and versions
+remained unchanged.
+
+- `RUN_INTERNAL_REVIEW_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts`
+  passed in 99.89 seconds including seven automated Chromium journeys at
+  1440 and 390 px. The first browser run matched two displays of the same
+  residual. The corrected test checks the expanded row and summary separately.
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/{intercompany,consolidation,consolidation-period-alignment,advanced-consolidation}-ui.integration.ts`
+  passed all four isolated suites.
+- `bun --bun run ng test ui --watch=false --include='**/consolidation/*.spec.ts'`
+  passed 96 tests. `bun --bun run verify:affected` passed production builds,
+  boundaries, types and 584 tests. Lint, contract checks, CI workflow
+  verification, traceability and final tools type checking passed.
+- `bun scripts/parity/rehearse-upgrade.ts` passed 108 to 309 migrations,
+  replay and role checks. `bun --bun run db:typed-sql:check` passed.
+
+Synced through `5493fba2`. Keep matching closed on older application
+versions. Do not delete retained matches or reverse migrations in place.
+M3-08 remains partial for foreign openings and combined foreign partial
+ownership. No production or live provider actions.

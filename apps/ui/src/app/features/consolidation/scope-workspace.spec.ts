@@ -299,6 +299,14 @@ describe('Consolidation Scope Workspace Contracts', () => {
     expect(api.command).not.toHaveBeenCalled();
   });
 
+  it('withholds retained matches and member pickers when package access is revoked', () => {
+    const { fixture } = open(workspacePayload({ intercompanyExceptions: {
+      available: false, value: null, errorCode: 'scope.denied', message: 'Current package access required.' } }));
+    expect(fixture.nativeElement.textContent).toContain('Current package access required.');
+    expect(fixture.nativeElement.textContent).not.toContain('All matches & history');
+    for (const index of [2, 3]) expect((api.resource.mock.calls[index][0] as () => string | null)()).toBeNull();
+  });
+
   it('renders oversight as read-only and never requests action-only match options or dispatches approval', async () => {
     const accessReason = 'Synthetic administrator oversight reason';
     const raw = workspacePayload({ accessMode: 'READ_ONLY', accessReason, canPrepare: false, canReview: false,

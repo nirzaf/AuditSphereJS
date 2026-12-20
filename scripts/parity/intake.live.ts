@@ -2365,6 +2365,22 @@ test('Review a selected internal package and enforce independent component appro
       await page.setViewportSize({ width, height: 900 });
       await page.goto(origin + '/ui/app/consolidation/scopes/' + scope);
       const report = process.env['INTERNAL_REPORT'];
+      if (report?.startsWith('mixed')) {
+        const panel = page.locator('#intercompany');
+        const summary = panel.locator('summary').filter({ hasText: 'IC-2029' });
+        if (report === 'mixed') {
+          await summary.click();
+          await expect(panel.locator('details[open]').getByText('9.753088', { exact: true })).toBeVisible();
+          await expect(panel.getByText(/gross unmatched exposure across 1 matches/)).toContainText('9.753088');
+          await expect(panel.getByText('Retained unmatched balance')).toBeVisible();
+          await expect(panel.getByRole('button', { name: 'Approve match' })).toHaveCount(0);
+        } else {
+          await expect(panel.getByText(/Current access to every internal package/)).toBeVisible();
+          await expect(summary).toHaveCount(0);
+          await expect(panel.getByRole('button', { name: 'All matches & history' })).toHaveCount(0);
+        }
+        continue;
+      }
       if (report) {
         const table = page.getByRole('table', { name: 'Authoritative consolidated report' });
         const archived = page.getByRole('row').filter({ hasText: 'ARCHIVED' });

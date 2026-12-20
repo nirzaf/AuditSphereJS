@@ -1,3 +1,5 @@
+import { canReadGroupDelivery } from './group-delivery-access.js';
+import { requireMatchExposure } from './internal-matches.js';
 import { matchSource } from './intercompany-exposure.js';
 import { z } from 'zod';
 import { Decimal6 } from '../../platform/decimal6.js';
@@ -27,7 +29,7 @@ function current(ctx: Context, expected: number) {
 }
 
 export const addMatch = (a: Actor, scopeId: string, body: unknown) => scoped(a, scopeId, true, async (tx, ctx) => {
-  if (!ctx.access.prepare) throw denied();
+  if (!ctx.access.prepare || (ctx.scope.approval && !await canReadGroupDelivery(tx, a, scopeId))) throw denied();
   const { reviewed, expectedGroupRevision, sellerAmount, buyerAmount, matchedAmount, ...fields } = parse(submission, body);
   current(ctx, expectedGroupRevision);
   if (ctx.scope.exchangeRateSetVersionId && [fields.sellerTaxonomyCode, fields.buyerTaxonomyCode].includes('CTA_RESERVE'))
@@ -51,12 +53,14 @@ export const addMatch = (a: Actor, scopeId: string, body: unknown) => scoped(a, 
     if (members !== 2) throw blocked('An outside party must be explicitly reviewed as outside-perimeter.');
     if (!['RECEIVABLE_PAYABLE', 'REVENUE_EXPENSE', 'DIVIDEND', 'INVESTMENT_EQUITY'].includes(fields.accountNature))
       throw blocked('Choose a supported intercompany nature.');
-    if (await tx.componentPin.count({ where: { scopeId, clientId: { in: ids }, packId: { not: null }, approval: { isNot: null } } }) !== 2)
+    if (await tx.componentPin.count({ where: { scopeId, clientId: { in: ids }, approval: { isNot: null } } }) !== 2)
       throw blocked('Both counterparties must have approved component packages before matching.');
   }
   // guarded() holds the firm write lock through this lookup and the insert.
   if (await tx.intercompanyMatch.findFirst({ where: matchSource(scopeId, fields), select: { id: true } }))
     throw new UiError(409, 'idempotency.conflict', 'This source transaction is already recorded in the perimeter.');
+  if (!fields.outsidePerimeterReview)
+    await requireMatchExposure(tx, a, scopeId, fields, sellerAmount.toString(), buyerAmount.toString());
   const match = await tx.intercompanyMatch.create({ data: { ...fields, firmId, groupId, scopeId, createdByUserId: a.userId,
     sellerAmount: sellerAmount.toString(), buyerAmount: buyerAmount.toString(), matchedAmount: matchedAmount.toString(),
     difference: difference.toString(), unmatchedResidual: residual.toString() }, select: { id: true } });
@@ -70,7 +74,7 @@ export const approveMatch = (a: Actor, matchId: string, body: unknown) => scoped
   if (!match) throw denied();
   return match.scopeId;
 }, true, async (tx, ctx) => {
-  if (!ctx.access.manage) throw denied();
+  if (!ctx.access.manage || (ctx.scope.approval && !await canReadGroupDelivery(tx, a, ctx.scope.id))) throw denied();
   const input = parse(review, body);
   current(ctx, input.expectedGroupRevision);
   const scopeId = ctx.scope.id;
@@ -88,6 +92,8 @@ export const approveMatch = (a: Actor, matchId: string, body: unknown) => scoped
       periodCode, currency, id: { not: matchId } }, select: { id: true } }))
       throw rejected('A grouped match needs at least two reviewed source rows.');
   }
+  if (!row.outsidePerimeterReview)
+    await requireMatchExposure(tx, a, scopeId, row, row.sellerAmount.toFixed(6), row.buyerAmount.toFixed(6), row.id);
   await tx.matchApproval.create({ data: { matchId, actorId: a.userId } });
   await tx.securityEvent.create({ data: { actorId: a.userId, action: 'consolidation.match.approved',
     detail: { firmId: a.firmId, scopeId, matchId, ...input } } });

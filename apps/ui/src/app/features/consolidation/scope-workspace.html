@@ -631,6 +631,7 @@
           <p class="error-text" role="alert">Exception history unavailable ({{ w.intercompanyExceptions.errorCode }}): {{ w.intercompanyExceptions.message }}</p>
         }
 
+        @if (w.intercompanyExceptions.errorCode !== 'scope.denied') {
         <div class="actions" role="group" aria-label="Intercompany match view">
           <button matButton="outlined" type="button" [attr.aria-pressed]="!intercompanyUnresolvedOnly()" (click)="showIntercompanyHistory()">All matches & history</button>
           <button matButton="outlined" type="button" [attr.aria-pressed]="intercompanyUnresolvedOnly()" (click)="showIntercompanyExceptions()">Unresolved exceptions</button>
@@ -839,6 +840,7 @@
             <span>Page {{ matchPage.page }} of {{ Math.max(1, Math.ceil(matchPage.totalCount / matchPage.pageSize)) }}</span>
             <button matButton="outlined" type="button" (click)="nextIntercompanyPage(matchPage)" [disabled]="matchPage.page * matchPage.pageSize >= matchPage.totalCount || intercompanyMatches.loading()">Next</button>
           </nav>
+        }
         }
       </section>
     }
