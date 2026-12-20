@@ -324,3 +324,23 @@ again and preserve the new records. No live database was used.
 - `bun scripts/parity/rehearse-upgrade.ts` passed migration 108 to 304, replay, privilege checks and isolated restore. `bun --bun run db:typed-sql:check` passed.
 - `bun --bun run verify:affected` passed boundaries, type checks, production builds and 581 tests. `bun --bun run contracts:check`, `bun --bun run lint`, `bun scripts/verify-ci-workflow.ts` and `bun scripts/parity/traceability.ts --check` passed. After extending the mixed fixture, test TypeScript compilation, lint and traceability checks passed again.
 - `bun scripts/run-bun-tests.ts --integration apps/api/tests/{advanced-consolidation,intercompany,consolidation}-ui.integration.ts` with RUN_ADVANCED_BROWSER, RUN_MATCH_BROWSER and RUN_GROUP_BROWSER enabled passed all three PostgreSQL suites and four automated Chromium comparisons with Node 26.15.0. The new foreign run was exercised by HTTP, separate from these existing UI workflows.
+
+## 2026-12-20 — M3-08 staff translation review
+
+Started at 1d53e7b9 and synchronized with c3fa930e. Baseline server build,
+48 scope workspace tests and the AC-36/38 integration passed. The new
+translation/workspace GET reads a scoped retained receipt or prepares an
+approved external pin using the calculator's taxonomy and direct rate set.
+The Angular scope workspace binds each choice to its source line and
+invalidates review on edit. The API still calculates all amounts and
+independently replays the reviewed digest. No migration or public contract
+change. Revert this milestone to remove the new panel and read route while
+preserving all submissions and approvals.
+
+- `bun --bun run ng test ui --watch=false --include='**/consolidation/*.spec.ts'` passed 90 tests in nine files, including stale, duplicated, mismatched and self-review cases.
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/consolidation-period-alignment-ui.integration.ts` passed on disposable PostgreSQL 18.6, including scope denial, exact observations, concurrent approval and retained receipt reads.
+- `bun --bun run verify:affected` passed boundaries, type checks, production builds and 581 tests. `bun --bun run contracts:check`, `bun --bun run lint`, `bun scripts/verify-ci-workflow.ts` and `bun scripts/parity/traceability.ts --check` passed.
+- Repeated the integration with `RUN_TRANSLATION_BROWSER=maker` and `RUN_TRANSLATION_BROWSER=peer` separately using pinned Node 26.15.0 for Playwright. Each used a fresh database and the matching fixture identity. Chromium exercised evidence changes, fresh consent, submission without self-review and independent approval. Both checked the retained or previewed sales amount −1.040000 and closing reserve −0.207250 USD, the panel at 390px, and browser and API errors.
+
+Transaction rates, carry-forward, internal packages and combined foreign
+partial ownership remain open. No live tenant or professional sign-off.

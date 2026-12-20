@@ -7,6 +7,14 @@ type Observation = { id: string; rateType: string; rateDate: Date; rate: { toFix
 type Source = { id: string; taxonomyCode: string; amount: string; sourceLineReference: string };
 type Selection = { lineId: string; rateDate: string; evidence: string };
 
+export function translationPurpose(section: string | undefined) {
+  const purpose = section === 'ASSETS' || section === 'LIABILITIES' ? 'CLOSING' :
+    section === 'EQUITY' || section === 'OCI' ? 'HISTORICAL' :
+    section === 'INCOME' || section === 'EXPENSE' ? 'AVERAGE' : null;
+  if (!purpose) throw blocked('Each component line requires an approved taxonomy section.');
+  return purpose;
+}
+
 // Initial consolidation has no brought-forward reserve. Round each translated
 // line once, then compare it with that same line translated at closing.
 export function componentBridge(source: Source[], sections: Map<string, string>, closing: Observation,
@@ -21,10 +29,7 @@ export function componentBridge(source: Source[], sections: Map<string, string>,
   let equity = Decimal6.zero(), profit = Decimal6.zero();
   const lines = source.map(line => {
     const section = sections.get(line.taxonomyCode);
-    const purpose = section === 'ASSETS' || section === 'LIABILITIES' ? 'CLOSING' :
-      section === 'EQUITY' || section === 'OCI' ? 'HISTORICAL' :
-      section === 'INCOME' || section === 'EXPENSE' ? 'AVERAGE' : null;
-    if (!purpose) throw blocked('Each component line requires an approved taxonomy section.');
+    const purpose = translationPurpose(section);
     const choice = selected.get(line.id);
     let observation = closing;
     if (purpose !== 'CLOSING') {

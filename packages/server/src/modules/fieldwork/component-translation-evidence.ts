@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { ComponentTranslation, ConsolidationScope, ExternalPack, Prisma } from '../../generated/prisma/client.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { componentBridge } from './component-bridge.js';
+import { componentBridge, translationPurpose } from './component-bridge.js';
 import { translationObservation } from './consolidation-translation.js';
 import { verify } from './pack-integrity.js';
 
@@ -23,9 +23,7 @@ export const translationInput = z.strictObject({
 const saved = z.object({ groupRevision: z.int(), packDigest: z.string(),
   lines: z.array(z.object({ id: z.uuid(), rateDate: z.iso.date(), evidence: z.string().nullable() })).max(500) });
 
-export async function translatePack(tx: Prisma.TransactionClient, scope: Basis, componentId: string, pack: ExternalPack,
-  body: z.infer<typeof translationInput>) {
-  const scopeId = scope.id;
+async function packBasis(tx: Prisma.TransactionClient, scope: Basis, pack: ExternalPack) {
   if (scope.method !== foreignMethod || scope.openingBasis !== 'INITIAL_CONSOLIDATION' ||
     scope.translationRateType !== 'CLOSING' || scope.translationRateDate?.getTime() !== scope.period.endDate.getTime() ||
     !scope.exchangeRateSetVersionId || !scope.translationPolicyVersionId || pack.reportingCurrency === scope.reportingCurrency)
@@ -38,17 +36,40 @@ export async function translatePack(tx: Prisma.TransactionClient, scope: Basis, 
   const sections = await tx.taxonomyLine.findMany({ where: { taxonomyVersionId: taxonomy.data,
     taxonomyVersion: { firmId: scope.firmId, status: 'APPROVED' }, code: { in: source.map(l => l.taxonomyCode) } },
     select: { code: true, statementSection: true } });
-  const rates = await tx.currencyObservation.findMany({ where: { configurationId: scope.exchangeRateSetVersionId,
+  return { source, sections: new Map(sections.map(s => [s.code, s.statementSection])),
+    setId: scope.exchangeRateSetVersionId, closingId: basis.observationId };
+}
+
+export async function translationChoices(tx: Prisma.TransactionClient, scope: Basis, pack: ExternalPack) {
+  const { source, sections, setId, closingId } = await packBasis(tx, scope, pack);
+  const observations = await tx.currencyObservation.findMany({ where: { configurationId: setId,
+    fromCurrency: pack.reportingCurrency, toCurrency: scope.reportingCurrency,
+    OR: [{ id: closingId }, { rateType: 'HISTORICAL', rateDate: { lte: scope.period.endDate } },
+      { rateType: 'AVERAGE', rateDate: { gte: scope.period.startDate, lte: scope.period.endDate } }] },
+    orderBy: [{ rateDate: 'desc' }, { rateType: 'asc' }], take: 1001 });
+  if (observations.length > 1000 || !observations.some(r => r.id === closingId))
+    throw blocked('Check the approved rate set and component currency.');
+  return { status: 'DRAFT', scopeId: scope.id, groupRevision: scope.groupRevision, packDigest: pack.packDigest,
+    fromCurrency: pack.reportingCurrency, toCurrency: scope.reportingCurrency,
+    lines: source.map(l => ({ ...l, purpose: translationPurpose(sections.get(l.taxonomyCode)) })),
+    rates: observations.map(r => ({ purpose: r.rateType, rateDate: day(r.rateDate), rate: r.rate.toFixed(6) })) };
+}
+
+export async function translatePack(tx: Prisma.TransactionClient, scope: Basis, componentId: string, pack: ExternalPack,
+  body: z.infer<typeof translationInput>) {
+  const scopeId = scope.id;
+  const { source, sections, setId, closingId } = await packBasis(tx, scope, pack);
+  const rates = await tx.currencyObservation.findMany({ where: { configurationId: setId,
     fromCurrency: pack.reportingCurrency, toCurrency: scope.reportingCurrency,
     rateDate: { in: [scope.period.endDate, ...body.selections.map(s => new Date(s.rateDate))] } } });
-  const closing = rates.find(r => r.id === basis.observationId);
+  const closing = rates.find(r => r.id === closingId);
   if (!closing) throw blocked('The component currency must match the approved policy.');
   const result = { version: 'INITIAL_EXTERNAL_TRANSLATION_V1', scopeId, componentId, groupRevision: scope.groupRevision,
     packId: pack.id, packDigest: pack.packDigest, taxonomyVersion: pack.taxonomyVersion, mappingVersion: pack.mappingVersion,
     policyId: scope.translationPolicyVersionId, setId: scope.exchangeRateSetVersionId,
     fromCurrency: pack.reportingCurrency, toCurrency: scope.reportingCurrency, closingObservationId: closing.id,
     closingRate: closing.rate.toFixed(6), closingDate: day(closing.rateDate),
-    ...componentBridge(source, new Map(sections.map(s => [s.code, s.statementSection])), closing, rates,
+    ...componentBridge(source, sections, closing, rates,
       body.selections, day(scope.period.startDate)) };
   const resultJson = JSON.stringify(result);
   return { result, resultJson, digest: createHash('sha256').update(resultJson).digest('hex') };

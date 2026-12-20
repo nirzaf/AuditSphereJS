@@ -11,7 +11,7 @@ import { PostgreSqlContainer } from '@testcontainers/postgresql';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
-export async function consolidationFixture() {
+export async function consolidationFixture(browserRole?: 'maker' | 'peer') {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_groups').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: NestFastifyApplication | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -60,7 +60,9 @@ export async function consolidationFixture() {
       assert.ok(actor);
       return { id, request, ok, permission, actor };
     }
-    const maker = await member('REVIEWER'), peer = await member('APPROVER'), foreign = await member('REVIEWER', other);
+    const maker = await member('REVIEWER', firmId, false, browserRole === 'maker' ? fixtureUser : undefined);
+    const peer = await member('APPROVER', firmId, false, browserRole === 'peer' ? fixtureUser : undefined);
+    const foreign = await member('REVIEWER', other);
     return { db, fixtureUser, firmId, other, clientId, member, maker, peer, foreign, origin, close };
   } catch (error) {
     await close();

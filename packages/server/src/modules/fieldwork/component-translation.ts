@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { replayTranslation, translatePack, translationInput as request } from './component-translation-evidence.js';
+import { replayTranslation, translatePack, translationChoices, translationInput as request } from './component-translation-evidence.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -11,11 +11,10 @@ const expected = z.strictObject({ expectedDigest: z.string().regex(/^[a-f0-9]{64
 const stale = () => new UiError(409, 'generation.stale', 'Reload the exact component translation before continuing.');
 type Tx = Prisma.TransactionClient;
 
-async function calculate(tx: Tx, ctx: Context, actor: Actor, componentId: string, input: unknown) {
+async function approvedSource(tx: Tx, ctx: Context, actor: Actor, componentId: string) {
   const scopeId = ctx.scope.id;
   if (!ctx.access.prepare) throw denied();
   const { scope } = ctx;
-  const body = parse(request, input);
   const pin = await tx.componentPin.findFirst({ where: { id: componentId, scopeId },
     include: { approval: true, pack: { include: { decisions: true } } } });
   if (!pin) throw denied();
@@ -23,11 +22,17 @@ async function calculate(tx: Tx, ctx: Context, actor: Actor, componentId: string
   if (!pin.approval || !pack || !pack.decisions.some(d => d.action === 'APPROVE') ||
     !pack.decisions.some(d => d.action === 'RECONCILE'))
     throw blocked('An independently approved external component is required.');
-  if (scope.approval || scope.groupRevision !== body.expectedGroupRevision ||
-    scope.groupRevision !== ctx.basis.currentGroupRevision || pack.packDigest !== body.expectedPackDigest ||
+  if (scope.approval || scope.groupRevision !== ctx.basis.currentGroupRevision ||
     pin.packageHash !== pack.packDigest || pack.scopeId !== scopeId || pack.clientId !== pin.clientId ||
     pack.firmId !== actor.firmId) throw new UiError(409, 'generation.stale');
-  return translatePack(tx, scope, componentId, pack, body);
+  return pack;
+}
+
+async function calculate(tx: Tx, ctx: Context, actor: Actor, componentId: string, input: unknown) {
+  const pack = await approvedSource(tx, ctx, actor, componentId);
+  const body = parse(request, input);
+  if (ctx.scope.groupRevision !== body.expectedGroupRevision || pack.packDigest !== body.expectedPackDigest) throw stale();
+  return translatePack(tx, ctx.scope, componentId, pack, body);
 }
 
 export const previewComponentTranslation = (actor: Actor, scopeId: string, componentId: string, input: unknown) =>
@@ -54,15 +59,18 @@ export const submitComponentTranslation = (actor: Actor, scopeId: string, compon
   });
 
 async function retained(tx: Tx, scopeId: string, componentId: string) {
-  const row = await tx.componentTranslation.findFirst({ where: { componentId, pinApproval: { component: { scopeId } } },
+  return tx.componentTranslation.findFirst({ where: { componentId, pinApproval: { component: { scopeId } } },
     include: { approval: true } });
-  if (!row) throw denied();
-  return row;
 }
 
-export const readComponentTranslation = (actor: Actor, scopeId: string, componentId: string) =>
+export const readComponentTranslation = (actor: Actor, scopeId: string, componentId: string, workspace = false) =>
   scoped(actor, scopeId, false, async (tx, ctx) => {
     const row = await retained(tx, scopeId, componentId);
+    if (!row) {
+      if (!workspace) throw denied();
+      const pack = await approvedSource(tx, ctx, actor, componentId);
+      return { componentId, ...await translationChoices(tx, ctx.scope, pack) };
+    }
     return { status: row.approval ? 'APPROVED' : 'SUBMITTED', digest: row.digest, result: JSON.parse(row.resultJson) as unknown,
       createdAt: row.createdAt, createdByUserId: row.createdByUserId, approvedAt: row.approval?.approvedAt ?? null,
       approvedByUserId: row.approval?.actorId ?? null, canApprove: ctx.access.manage && !ctx.scope.approval &&
@@ -74,6 +82,7 @@ export const approveComponentTranslation = (actor: Actor, scopeId: string, compo
     if (!ctx.access.manage) throw denied();
     const { expectedDigest } = parse(expected, input);
     const row = await retained(tx, scopeId, componentId);
+    if (!row) throw denied();
     if (row.createdByUserId === actor.userId || row.approval)
       throw blocked('A submitted translation prepared by another user is required.');
     if (row.digest !== expectedDigest) throw stale();

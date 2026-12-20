@@ -2226,3 +2226,51 @@ if (process.env['LAYOUT_CLIENT']) test('Oversized statement layout stays editabl
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });
+
+if (process.env['RUN_TRANSLATION_BROWSER']) test('Translate an approved component', async ({ browser }) => {
+  const origin = process.env['INTAKE_FIXTURE_ORIGIN']!;
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error('Expected local consolidation fixture');
+  const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+  try {
+    expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+    const errors: string[] = [];
+    const page = await context.newPage();
+    page.on('pageerror', e => errors.push(e.name));
+    page.on('console', message => { if (message.type() === 'error') errors.push('console error'); });
+    page.on('response', r => {
+      if (r.url().startsWith(origin + '/api/ui/') && r.status() >= 400) errors.push(String(r.status()));
+    });
+    await serveBuild(page, resolve('dist/ui/browser'), origin);
+    await page.goto(origin + '/ui/app/consolidation/scopes/' + process.env['INTAKE_FIXTURE_ID']);
+    await page.getByRole('button', { name: 'Open translation' }).click();
+    const panel = page.getByRole('region', { name: 'Component translation' });
+    const maker = process.env['RUN_TRANSLATION_BROWSER'] === 'maker';
+    if (maker) {
+      const calculate = panel.getByRole('button', { name: 'Preview translation' });
+      await expect(calculate).toBeDisabled();
+      await panel.getByLabel('HISTORICAL rate for CAP').selectOption('2025-11-01');
+      await panel.getByLabel('Evidence for CAP').fill('Share issue date');
+      await panel.getByLabel('AVERAGE rate for SALES').selectOption('2026-03-31');
+      const evidence = panel.getByLabel('Evidence for SALES');
+      await evidence.fill('Initial basis');
+      await calculate.click();
+      await panel.getByRole('checkbox').check();
+      await evidence.fill('Policy permits average for uniform H1 sales');
+      await expect(panel.getByRole('checkbox')).toHaveCount(0);
+      await calculate.click();
+    }
+    await expect(panel).toContainText('Closing reserve -0.207250 USD');
+    await expect(panel.getByRole('table')).toContainText('Policy permits average for uniform H1 sales');
+    await expect(panel.getByRole('table')).toContainText('-1.040000');
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth + 1)).toBe(true);
+    const action = panel.getByRole('button', { name: maker ? 'Submit translation' : 'Approve translation' });
+    await expect(action).toBeDisabled();
+    await panel.getByRole('checkbox').check();
+    await action.click();
+    await expect(panel.getByRole('status')).toHaveText(maker ? 'Translation submitted' : 'Translation approved');
+    await expect(panel.getByRole('checkbox')).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: 'Approve translation' })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});

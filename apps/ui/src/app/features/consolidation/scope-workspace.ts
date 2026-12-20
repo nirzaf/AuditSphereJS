@@ -8,6 +8,7 @@ import { SessionService } from '../../core/session';
 import { SHARED } from '../../core/ui';
 import { ConsolidationOwnership } from './ownership';
 import { ConsolidationComponentCorrection } from './component-correction';
+import { ComponentTranslation } from './component-translation';
 import { ConsolidationExternalPacks } from './external-packs';
 import { decodeGroupDeliverablePage, decodeScopeWorkspace, type ScopeWorkspace, type ConsolidationComponent, type IntercompanyException, type IntercompanyExceptionsPage, type IntercompanyMatchOptions } from './scope-contracts';
 import { formatOwnershipPercent, isValidOwnershipPercent } from './scope-amounts';
@@ -19,7 +20,7 @@ export { formatOwnershipPercent } from './scope-amounts';
 
 @Component({
   selector: 'audit-consolidation-scope-workspace',
-  imports: [FormsModule, RouterLink, MatButtonModule, DatePipe, ConsolidationOwnership, ConsolidationComponentCorrection, ConsolidationExternalPacks, ...SHARED],
+  imports: [FormsModule, RouterLink, MatButtonModule, DatePipe, ConsolidationOwnership, ConsolidationComponentCorrection, ConsolidationExternalPacks, ComponentTranslation, ...SHARED],
   templateUrl: './scope-workspace.html',
   styles: [`
     .inline-form { min-width: 0; max-width: 100%; }
@@ -42,6 +43,7 @@ export class ConsolidationScopeWorkspace {
     const session = this.session.current();
     return [scopeId, this.session.invalidation(), session?.firmId ?? '', session?.userId ?? '', session?.generation ?? ''].join(':');
   });
+  readonly translationId = signal('');
   readonly componentsPageNumber = signal(1);
   readonly readinessPageNumber = signal(1);
   readonly eligiblePackagesPageNumber = signal(1);

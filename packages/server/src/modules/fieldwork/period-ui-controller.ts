@@ -260,6 +260,12 @@ export class PeriodIntakeController {
     return this.respond(request, reply, () => submitComponentTranslation(request.staffActor, guid(scope), guid(id), input));
   }
 
+  @Get('consolidation/scopes/:scopeId/components/:id/translation/workspace')
+  componentTranslationWorkspace(@Req() request: Request, @Param('scopeId') scope: string, @Param('id') id: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => readComponentTranslation(request.staffActor, guid(scope), guid(id), true));
+  }
+
   @Get('consolidation/scopes/:scopeId/components/:id/translation')
   readComponentTranslation(@Req() request: Request, @Param('scopeId') scope: string, @Param('id') id: string,
     @Res({ passthrough: true }) reply: Reply) {

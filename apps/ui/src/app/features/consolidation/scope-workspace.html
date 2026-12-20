@@ -161,6 +161,13 @@
                     } @else if (c.status === 'APPROVED') {
                       <small>Approved {{ c.approvedAt ? c.approvedAt.slice(0, 10) : '' }}</small>
                     }
+                    @if (w.scope.method === 'CONTROLLED_FOREIGN_OPERATION_TRANSLATION_V1' && c.externalComponentPackId &&
+                      c.status === 'APPROVED' && c.currency !== w.scope.reportingCurrency) {
+                      <button type="button" matButton="outlined" [attr.aria-expanded]="translationId() === ownerKey() + c.id"
+                        (click)="translationId.set(translationId() === ownerKey() + c.id ? '' : ownerKey() + c.id)">
+                        {{ translationId() === ownerKey() + c.id ? 'Close' : 'Open' }} translation
+                      </button>
+                    }
                     @if (w.canPrepare) {
                       <button matButton="outlined" type="button" (click)="toggleComponentCorrection(w, c.id)" [attr.aria-pressed]="isComponentCorrectionSelected(w, c.id)">
                         {{ isComponentCorrectionSelected(w, c.id) ? 'Selected for correction' : 'Correct source' }}
@@ -179,6 +186,12 @@
           <span>{{ w.componentPaging.totalCount }} components · Page {{ w.componentPaging.page }} of {{ Math.max(1, Math.ceil(w.componentPaging.totalCount / w.componentPaging.pageSize)) }}</span>
           <button matButton="outlined" type="button" (click)="nextComponentsPage(w.componentPaging)" [disabled]="w.componentPaging.page * w.componentPaging.pageSize >= w.componentPaging.totalCount || ws.loading()">Next</button>
         </nav>
+        @for (c of w.components; track c.id) {
+          @if (translationId() === ownerKey() + c.id && c.status === 'APPROVED') {
+            <audit-component-translation [pin]="c" [scope]="w.scope" [canPrepare]="w.canPrepare"
+              [blocked]="cmd.busy() || cmd.uncertain() || w.accessMode === 'READ_ONLY'" (changed)="ws.reload()" />
+          }
+        }
         @if (selectedComponentCorrectionFor(w); as correction) {
           <audit-consolidation-component-correction
             [scopeId]="w.scope.id"

@@ -1,0 +1,82 @@
+<section aria-label="Component translation">
+  <h3>Component translation · {{ pin().currency }} to {{ scope().reportingCurrency }}</h3>
+  <p>Group revision {{ scope().groupRevision }} · Pack <code>{{ pin().packageHash }}</code></p>
+  @if (workspace.loading()) { <p role="status">Loading translation…</p> }
+  @if (workspace.error()) { <p role="alert">{{ workspace.error() }}</p> }
+  @if (cmd.message()) { <p role="alert">{{ cmd.message() }}</p> }
+  @if (workspace.error() || cmd.message()) {
+    <button type="button" matButton="outlined" (click)="changed.emit()">Reload translation</button>
+  }
+  @if (workspace.data(); as data) {
+    @if (data.status === 'DRAFT') {
+      <p>Closing rates apply automatically. For each other line, select an approved rate and explain its policy basis.</p>
+      <div class="rates">
+        @for (line of data.lines; track line.id) {
+          <fieldset [disabled]="locked() || !canPrepare()">
+            <legend>{{ line.taxonomyCode }} · {{ line.sourceLineReference }}</legend>
+            <p>{{ line.amount }} {{ data.fromCurrency }}</p>
+            @if (line.purpose === 'CLOSING') {
+              @for (rate of rates().CLOSING; track rate.rateDate) {
+                Closing {{ rate.rateDate }} · {{ rate.rate }}
+              }
+            } @else if (!rates()[line.purpose].length) {
+              <p>No approved {{ line.purpose }} rate is available for this period.</p>
+            } @else {
+              <label>{{ line.purpose }} rate for {{ line.taxonomyCode }}
+                <select #day (change)="edit(line.id, 'rateDate', day.value)">
+                  <option value="">Select approved rate</option>
+                  @for (rate of rates()[line.purpose]; track rate.rateDate) {
+                    <option [value]="rate.rateDate">{{ rate.rateDate }} · {{ rate.rate }}</option>
+                  }
+                </select>
+              </label>
+              <label>Evidence for {{ line.taxonomyCode }}
+                <textarea #basis maxlength="2000" (input)="edit(line.id, 'evidence', basis.value)"></textarea>
+              </label>
+            }
+          </fieldset>
+        }
+      </div>
+      @if (canPrepare()) {
+        <button type="button" matButton="outlined" [disabled]="locked() || !selections()" (click)="calculate(data)">Preview translation</button>
+      }
+    }
+  }
+  @if (receipt(); as row) {
+    @let r = row.result;
+    <h4 role="status">Translation {{ row.status.toLowerCase() }}</h4>
+    <div class="scroll">
+      <table>
+        <caption>Translation at approved rates · closing {{ r.closingDate }} at {{ r.closingRate }}</caption>
+        <thead><tr><th>Source</th><th>{{ r.fromCurrency }}</th><th>Rate</th><th>Evidence</th>
+          <th>Translated {{ r.toCurrency }}</th><th>At closing</th><th>Difference</th></tr></thead>
+        <tbody>
+          @for (line of r.lines; track line.id) {
+            <tr><th scope="row">{{ line.taxonomyCode }} · {{ line.sourceLineReference }} · {{ line.section }}</th>
+              <td>{{ line.amount }}</td><td>{{ line.purpose }} {{ line.rateDate }} · {{ line.rate }}</td>
+              <td>{{ line.evidence ?? 'Period end' }}</td><td>{{ line.translated }}</td><td>{{ line.atClosing }}</td><td>{{ line.difference }}</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <p>Equity difference {{ r.equityDifference }} · Profit difference {{ r.profitDifference }}</p>
+    <p>Opening reserve {{ r.openingReserve }} · Movement {{ r.reserveMovement }} · Closing reserve {{ r.closingReserve }} {{ r.toCurrency }}</p>
+    <p>Signed totals including reserve · {{ r.functionalTotal }} {{ r.fromCurrency }} · {{ r.translatedTotal }} {{ r.toCurrency }}</p>
+    <details>
+      <summary>Review references</summary>
+      <p>Digest <code>{{ row.digest }}</code></p>
+      <p>Policy <code>{{ r.policyId }}</code> · Rate set <code>{{ r.setId }}</code></p>
+      @for (line of r.lines; track line.id) { <p>{{ line.sourceLineReference }} · Observation <code>{{ line.observationId }}</code></p> }
+      @if (row.status !== 'PREVIEW') {
+        <p>Submitted by <code>{{ row.createdByUserId }}</code> at {{ row.createdAt }}</p>
+        @if (row.approvedAt) { <p>Approved by <code>{{ row.approvedByUserId }}</code> at {{ row.approvedAt }}</p> }
+      }
+    </details>
+    @if ((row.status === 'PREVIEW' && canPrepare()) || (row.status === 'SUBMITTED' && row.canApprove)) {
+      <label><input #consent type="checkbox" [disabled]="locked()" [checked]="acknowledged() === row.digest"
+        (change)="acknowledged.set(consent.checked ? row.digest : '')">I reviewed the rates, evidence and reserve</label>
+      <button type="button" matButton="filled" [disabled]="locked() || acknowledged() !== row.digest"
+        (click)="confirm(row)">{{ row.status === 'PREVIEW' ? 'Submit' : 'Approve' }} translation</button>
+    } @else if (row.status === 'SUBMITTED') { <p>Independent approval required.</p> }
+  }
+</section>

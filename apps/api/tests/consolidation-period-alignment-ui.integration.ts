@@ -1,10 +1,13 @@
+import { spawn } from 'node:child_process';
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { consolidationFixture } from './consolidation-fixture.js';
 
 test('[AC-36][AC-38] component periods and translated scopes require aligned evidence at pin and run', async () => {
-  const { db, firmId, clientId, maker, peer, foreign, member, close } = await consolidationFixture();
+  const browser = process.env['RUN_TRANSLATION_BROWSER'];
+  if (browser !== undefined && browser !== 'maker' && browser !== 'peer') throw new Error('Invalid translation fixture role');
+  const { origin, db, firmId, clientId, maker, peer, foreign, member, close } = await consolidationFixture(browser);
   try {
     const groupId = (await maker.ok('/groups', { code: 'AC36P', name: 'Period alignment group' })).value;
     const memberInput = { clientId, effectiveFrom: '2026-01-01', controlMethod: 'CONTROLLED', ownershipPercent: '100',
@@ -167,12 +170,26 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
     const component = (await maker.ok(fxScope + '/external-components', { ...fxReview, externalComponentPackId: fxPack,
       ownershipPercent: '100', controlMethod: 'CONTROLLED' })).value;
     const detail = await maker.ok(path);
-    const preview = fxScope + '/components/' + component + '/translation/preview';
+    const translation = fxScope + '/components/' + component + '/translation';
+    const preview = translation + '/preview', translationWorkspace = translation + '/workspace';
+    assert.equal((await maker.request(translationWorkspace)).status, 400);
     const capital = { lineId: detail.lines[1].id, rateDate: '2025-11-01', evidence: 'Share issue date' };
     const income = { lineId: detail.lines[2].id, rateDate: '2026-03-31', evidence: 'Policy permits average for uniform H1 sales' };
     const input = { expectedGroupRevision: 3, expectedPackDigest: detail.pack.packDigest, selections: [capital, income] };
     assert.equal((await maker.request(preview, input)).status, 400);
     await peer.ok('/components/' + component + '/approve', {});
+    assert.equal((await foreign.request(translationWorkspace)).status, 403);
+    assert.equal((await maker.request(scope + '/components/' + component + '/translation/workspace')).status, 403);
+    const draft = await maker.ok(translationWorkspace);
+    assert.equal(draft.status, 'DRAFT');
+    assert.equal(draft.packDigest, input.expectedPackDigest);
+    assert.deepEqual(draft.lines.map((line: { id: string; purpose: string }) => [line.id, line.purpose]),
+      [[detail.lines[0].id, 'CLOSING'], [capital.lineId, 'HISTORICAL'], [income.lineId, 'AVERAGE']]);
+    assert.deepEqual(draft.rates, [
+      { purpose: 'CLOSING', rateDate: fx.translationRateDate, rate: '0.274725' },
+      { purpose: 'AVERAGE', rateDate: income.rateDate, rate: '0.260000' },
+      { purpose: 'HISTORICAL', rateDate: capital.rateDate, rate: '0.250000' },
+    ]);
     assert.equal((await foreign.request(preview, input)).status, 403);
     const unassigned = await member('APPROVER');
     assert.equal((await unassigned.request(preview, input)).status, 403);
@@ -194,7 +211,6 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
     assert.equal(receipt.result.closingReserve, '-0.207250');
     assert.equal(receipt.result.translatedTotal, '0.000000');
     assert.equal(await db.perimeterApproval.count({ where: { scopeId: translated } }), 0);
-    const translation = fxScope + '/components/' + component + '/translation';
     const approve = translation + '/approve';
     const decision = { expectedDigest: receipt.digest, reviewed: true };
     const submission = { ...input, ...decision };
@@ -209,6 +225,15 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
     const otherScope = JSON.stringify({ ...receipt.result, scopeId });
     await assert.rejects(db.componentTranslation.create({ data: { ...stored, resultJson: otherScope, digest: sha(otherScope) } }),
       /authorized component/);
+    const runBrowser = () => new Promise<void>((done, reject) => {
+      const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
+        '--grep', 'Translate an approved component', '--output', 'dist/parity-translation-' + browser], {
+        env: { ...process.env, INTAKE_FIXTURE_ORIGIN: origin, INTAKE_FIXTURE_ID: translated }, stdio: 'inherit',
+      });
+      child.once('error', reject);
+      child.once('exit', code => code === 0 ? done() : reject(new Error('Translation browser verification failed')));
+    });
+    if (browser === 'maker') await runBrowser();
     const replays = await Promise.all([maker.ok(translation, submission), maker.ok(translation, submission)]);
     assert.deepEqual(replays, [{ value: receipt.digest }, { value: receipt.digest }]);
     assert.equal((await peer.request(translation, submission)).status, 409);
@@ -219,6 +244,7 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
     assert.equal((await foreign.request(translation)).status, 403);
     assert.equal((await unassigned.request(translation)).status, 403);
     const submitted = await peer.ok(translation);
+    assert.deepEqual(await peer.ok(translationWorkspace), submitted);
     assert.equal(submitted.status, 'SUBMITTED');
     assert.equal(submitted.createdByUserId, maker.id);
     assert.equal(submitted.canApprove, true);
@@ -253,9 +279,11 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
       .find((r: { clientId: string }) => r.clientId === clientId).currencyCompatible, false);
     await assert.rejects(db.perimeterApproval.create({ data: { scopeId: translated, acceptanceId, actorId: peer.id } }),
       /reviewed translations required/);
+    if (browser === 'peer') await runBrowser();
     const approvals = await Promise.all([peer.request(approve, decision), peer.request(approve, decision)]);
-    assert.deepEqual(approvals.map(r => r.status).sort(), [200, 400]);
+    assert.deepEqual(approvals.map(r => r.status).sort(), browser === 'peer' ? [400, 400] : [200, 400]);
     const reviewedTranslation = await maker.ok(translation);
+    assert.deepEqual(await maker.ok(translationWorkspace), reviewedTranslation);
     assert.equal(reviewedTranslation.status, 'APPROVED');
     assert.equal(reviewedTranslation.digest, receipt.digest);
     assert.equal(reviewedTranslation.approvedByUserId, peer.id);
