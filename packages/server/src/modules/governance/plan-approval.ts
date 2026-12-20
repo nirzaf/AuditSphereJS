@@ -32,6 +32,8 @@ export async function planApproval(tx: TransactionClient, actor: StaffSessionAct
   const review = await evaluateEvidence(tx, engagement, 'REAPPROVE_PLAN', actor.userId);
   if (review.unmet.length || !review.planDigest || !review.changedPlanSections?.length) return null;
   return { renewal: { expectedVersion: engagement.version, expectedPlanDigest: review.planDigest, sections: review.changedPlanSections,
+    mandate: review.initialReview?.mandate ?? null, signedPdfVerifiedAt: review.initialReview?.signedPdfVerifiedAt ?? null,
+    receiptedProposalRevision: review.initialReview?.receiptedProposalRevision ?? null,
     serviceProfileId: engagement.serviceProfileId, previousScope: review.previousScope,
     periodStart: engagement.periodStart?.toISOString().slice(0, 10) ?? null,
     periodEnd: engagement.periodEnd?.toISOString().slice(0, 10) ?? null } };

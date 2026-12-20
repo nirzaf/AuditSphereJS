@@ -28,12 +28,17 @@ test(initial ? 'Partner approves the initial plan and starts fieldwork' : 'Partn
     await expect(panel).toContainText('Engagement service profile · ' + (period ? 'standard' : 'Not recorded'));
     if (period) {
       await expect(panel).toContainText('Accepted engagement letter');
+      await expect(panel).toContainText('Signed PDF reviewed by a Partner');
       await expect(panel).toContainText('Accepted reporting-period trial balance');
       await expect(panel).toContainText('Mapping version 1');
       await expect(panel).toContainText('Pat Partner');
       await expect(panel).toContainText('Cash deposits · Existence — Pat Partner');
       await expect(page.locator('[data-risk="Cash deposits"]')).toContainText('Proposed reviewer · Pat Partner');
-    } else await expect(panel).toContainText('Issued letter and receipted advance');
+    } else {
+      await expect(panel).toContainText('Financial statement audit · Issued letter and receipted advance');
+      await expect(panel).toContainText('Proposal revision 1');
+      await expect(panel).not.toContainText('Signed PDF reviewed by a Partner');
+    }
     await expect(panel).toContainText('9 planning procedures reviewed');
     await expect(panel).toContainText(period ? 'PBC Reviewer' : 'Reviewer User');
     await expect(panel).toContainText(period ? 'Workflow Associate' : 'Preparer User');
@@ -43,6 +48,9 @@ test(initial ? 'Partner approves the initial plan and starts fieldwork' : 'Partn
     await expect(panel).toContainText('Previously approved service profile · Not recorded');
     await expect(panel).not.toContainText('Previously approved period');
     await expect(panel).toContainText('Accepted engagement terms');
+    await expect(panel).toContainText('Accepted engagement letter');
+    await expect(panel).toContainText('Proposal revision 1');
+    await expect(panel).not.toContainText('Signed PDF reviewed by a Partner');
     await expect(panel).toContainText('Materiality assessment');
   }
   for (const width of [390, 1280]) {

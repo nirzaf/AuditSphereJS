@@ -48,7 +48,15 @@ export const decodeNativeFindingCreation = obj({ findingId: guid, findingType: t
   corrected: (v: unknown, path: string) => { if (v !== false) throw new Error(path); return false; },
   status: (v: unknown, path: string) => { if (v !== 'OPEN') throw new Error(path); return 'OPEN'; } });
 const approvalScope = { serviceProfileId: nullable(text), periodStart: nullable(date), periodEnd: nullable(date) };
+const mandate = oneOf('ACCEPTED_LETTER', 'RECEIPTED_PROPOSAL');
+const mandateDetails = { signedPdfVerifiedAt: nullable(instant), receiptedProposalRevision: nullable(nat) };
+function checkMandate(review: { mandate: string | null; signedPdfVerifiedAt: string | null; receiptedProposalRevision: number | null }) {
+  if (review.receiptedProposalRevision === 0 || (review.signedPdfVerifiedAt !== null &&
+      (review.mandate !== 'ACCEPTED_LETTER' || !Number.isFinite(Date.parse(review.signedPdfVerifiedAt)))))
+    throw new Error('Invalid planning mandate');
+}
 const renewal = obj({
+  mandate: nullable(mandate), ...mandateDetails,
   expectedVersion: nat, expectedPlanDigest: sha256, ...approvalScope, previousScope: obj(approvalScope),
   sections: arr(oneOf('scope', 'terms', 'source', 'materiality', 'staffing', 'milestones', 'risks', 'procedures'), 8),
 });
@@ -57,12 +65,13 @@ const initialApproval = obj({
   periodMappingVersion: (v: unknown, path: string) => v === undefined ? null : nullable(nat)(v, path),
   reviewedProcedures: nat, team: arr(obj({ name: text, role: text }), 500),
   fieldworkStart: date, draftReport: date, finalReport: date, filingCutoff: date,
-  mandate: oneOf('ACCEPTED_LETTER', 'RECEIPTED_PROPOSAL'),
+  mandate, ...mandateDetails,
 });
 export const decodePlan = obj({
   initialApproval: (value: unknown, path: string) => {
     if (value === undefined) return null;
     const review = initialApproval(value, path);
+    checkMandate(review);
     if ((review.publication === null) === (review.periodMappingVersion === null) ||
         review.periodMappingVersion === 0 || !review.expectedVersion || !review.reviewedProcedures || review.periodStart > review.periodEnd ||
         review.team.length < 3 || review.team.some(member => !member.name.trim() || !member.role.trim()))
@@ -72,6 +81,7 @@ export const decodePlan = obj({
   renewal: (value: unknown, path: string) => {
     if (value === undefined) return null;
     const review = renewal(value, path);
+    checkMandate(review);
     if (!review.expectedVersion || !review.sections.length || new Set(review.sections).size !== review.sections.length)
       throw new Error('Invalid plan changes at ' + path);
     return review;

@@ -80,8 +80,18 @@ function benchmarkRateUnits(value: string): bigint | null {
             }
           }
           @if (review.periodStart && review.periodEnd) { <p>Reporting period {{ review.periodStart }} to {{ review.periodEnd }}</p> }
+          @if (review.mandate === 'ACCEPTED_LETTER') {
+            <p>Financial statement audit · Accepted engagement letter</p>
+            @if (review.signedPdfVerifiedAt) {
+              <p>Signed PDF reviewed by a Partner · {{ review.signedPdfVerifiedAt | utcTime }}</p>
+            }
+          }
+          @if (review.receiptedProposalRevision || review.mandate === 'RECEIPTED_PROPOSAL') {
+            <p>{{ review.mandate === 'RECEIPTED_PROPOSAL' ? 'Financial statement audit · ' : '' }}Issued letter and receipted advance
+              @if (review.receiptedProposalRevision) { · Proposal revision {{ review.receiptedProposalRevision }} }
+            </p>
+          }
           @if (review.kind === 'approval') {
-            <p>Financial statement audit · {{ review.mandate === 'ACCEPTED_LETTER' ? 'Accepted engagement letter' : 'Issued letter and receipted advance' }}</p>
             <p>
               @if (review.periodMappingVersion !== null) { Accepted reporting-period trial balance · Mapping version {{ review.periodMappingVersion }} }
               @else { Trial balance publication {{ review.publication }} }

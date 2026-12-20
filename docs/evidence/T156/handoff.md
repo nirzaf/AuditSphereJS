@@ -770,3 +770,7 @@ Baseline `bffaa55c`. Firm-wide administrators now see the number of unrevoked lo
 The count is evidence for a restricted review. It does not prove effective sign-in rights, Microsoft 365 guest or sharing revocation, or a completed client exit. W and X remain open.
 
 `bun --bun run verify:affected` passed both builds, boundaries, type checks and 589 Bun tests. `bun --bun run test:ui` passed 2,604 tests across 259 files with scrollTo emulator warnings. Lint, contracts, OpenAPI, CI inventory and traceability passed. The final fixture and browser edits also passed both test and tools TypeScript checks.
+
+### 2026-12-20 · M2-07 planning mandate evidence
+
+[Planning approval and renewal](../T088/handoff.md#2026-12-20--m2-07-signed-mandate-evidence) now retain the verified signed copy and distinguish receipted proposal evidence from accepted terms. M2-07 remains partial. Group capability editions are scoped to consolidation and do not establish an individual engagement's reporting edition. D03 professional acceptance remains pending.

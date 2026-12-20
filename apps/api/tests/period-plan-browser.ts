@@ -40,6 +40,13 @@ try {
     assert.equal(saved.version, version + 1);
     const rows = await db.engagementTransition.findMany({ where: { engagementId, command: 'START_FIELDWORK' } });
     assert.equal(rows.length, 1);
+    const { acceptedLetter } = (rows[0]!.evidence as { planningApproval: {
+      acceptedLetter: { acceptanceId: string; signedPdf: unknown } } }).planningApproval;
+    const proof = await db.engagementLetterSignedPdfVerification.findFirstOrThrow({
+      where: { firmId, clientId, acceptanceId: acceptedLetter.acceptanceId },
+    });
+    assert.deepEqual(acceptedLetter.signedPdf, { verificationId: proof.id, signedPdfId: proof.signedPdfId,
+      sha256: proof.signedPdfSha256, verifiedAt: proof.verifiedAt.toISOString() });
     const source = (rows[0]!.evidence as { planningApproval: { source: Record<string, unknown> } }).planningApproval.source;
     assert.deepEqual([source.periodId, source.datasetId, source.mappingId, source.publicationId], [period, dataset, mapping, undefined]);
   } finally { await http.app.close(); }

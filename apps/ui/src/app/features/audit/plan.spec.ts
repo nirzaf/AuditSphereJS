@@ -301,6 +301,18 @@ describe('Practical rounding form (STE 3.2)', () => {
     expect(panel.textContent).not.toContain('Trial balance publication');
   });
 
+  it('shows separate acceptance and advance evidence when renewing a signed mandate', () => {
+    const signedPdfVerifiedAt = '2026-10-26T18:08:00.000Z';
+    const details = { ...renewal, mandate: 'ACCEPTED_LETTER', signedPdfVerifiedAt, receiptedProposalRevision: 3 };
+    const f = render({ ...planPayload, renewal: details });
+    const panel = f.nativeElement.querySelector('[data-plan-renewal]');
+    expect(panel.textContent).toContain('Accepted engagement letter');
+    expect(panel.textContent).toContain('Signed PDF reviewed by a Partner · 26 Oct 2026, 18:08 UTC');
+    expect(panel.textContent).toContain('Proposal revision 3');
+    for (const bad of [{ mandate: 'RECEIPTED_PROPOSAL' }, { signedPdfVerifiedAt: 'unverified' }, { receiptedProposalRevision: 0 }])
+      expect(() => decodePlan({ ...planPayload, renewal: { ...details, ...bad } }, 'plan')).toThrow();
+  });
+
   it('confirms the initial plan separately and refuses an unexpected result version', async () => {
     const f = render({ ...planPayload, initialApproval });
     const http = TestBed.inject(HttpTestingController);

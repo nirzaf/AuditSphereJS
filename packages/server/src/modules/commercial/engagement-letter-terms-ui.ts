@@ -136,10 +136,12 @@ async function currentVerification(client: Client, firmId: string, letter: Curre
 }
 
 /** Source CurrentAcceptanceAsync: a signed-letter response stands only once a Partner verified its signed PDF. */
-async function currentAcceptance(client: Client, firmId: string, letter: CurrentLetter, dispatch: Dispatch | null): Promise<Acceptance | null> {
+async function currentAcceptance(client: Client, firmId: string, letter: CurrentLetter, dispatch: Dispatch | null) {
   const acceptance = await acceptanceEvidence(client, firmId, letter, dispatch);
-  if (!acceptance || acceptance.channel !== SIGNED_LETTER) return acceptance;
-  return (await currentVerification(client, firmId, letter, acceptance)) ? acceptance : null;
+  if (!acceptance) return null;
+  if (acceptance.channel !== SIGNED_LETTER) return { acceptance, verification: null };
+  const verification = await currentVerification(client, firmId, letter, acceptance);
+  return verification ? { acceptance, verification } : null;
 }
 
 /** Verify the exact current terms without loading dispatch routing or other UI details outside the snapshot. */
@@ -152,9 +154,12 @@ async function acceptedLetterReference(tx: Client, firmId: string, proposalId: s
   const letter = await resolveCurrentLetter(tx, firmId, proposalId, documentId, null);
   if (typeof letter === 'string' || letter.riskDecisionId !== decisionId) return null;
   const dispatches = await dispatchesFor(tx, firmId, letter);
-  const acceptance = dispatches.length === 1 ? await currentAcceptance(tx, firmId, letter, dispatches[0]) : null;
-  if (!acceptance) return null;
+  const current = dispatches.length === 1 ? await currentAcceptance(tx, firmId, letter, dispatches[0]) : null;
+  if (!current) return null;
+  const { acceptance, verification } = current;
   return { proposalId, documentId, decisionId, letterSha256: letter.document.sha256Hex,
+    ...(verification && { signedPdf: { signedPdfId: verification.signedPdfId, verificationId: verification.id,
+      sha256: verification.signedPdfSha256, verifiedAt: verification.verifiedAt.toISOString() } }),
     acceptanceId: acceptance.id, dispatchId: acceptance.dispatchRecordId };
 }
 
@@ -485,7 +490,8 @@ export async function letterTermsWorkspace(actor: StaffSessionActor, proposal: P
   if (!designatedDispatch(dispatch))
     return terms('STALE', { document, authorization, dispatch, blocker: 'This dispatch lacks the current designated signatory evidence required for engagement terms.' });
   const evidence = await acceptanceEvidence(client, firmId, letter, dispatch);
-  const acceptance = await currentAcceptance(client, firmId, letter, dispatch);
+  const current = await currentAcceptance(client, firmId, letter, dispatch);
+  const acceptance = current?.acceptance;
   const anyAcceptance = await client.engagementLetterAcceptance.findFirst({ where: { firmId, commercialDocumentId: document.id }, select: { id: true } });
   if (evidence?.channel === SIGNED_LETTER && !acceptance) {
     const verification = await client.engagementLetterSignedPdfVerification.findFirst({ where: { firmId, acceptanceId: evidence.id } });
@@ -517,15 +523,16 @@ export async function letterTermsWorkspace(actor: StaffSessionActor, proposal: P
     return terms('STALE', { document, authorization, dispatch, blocker: 'Retained client response evidence does not match this exact dispatch or letter.' });
   if (acceptance) {
     let signedPdfEvidence: Candidate[] | null = null;
-    if (acceptance.channel === SIGNED_LETTER) {
-      const verification = await currentVerification(client, firmId, letter, acceptance);
-      if (verification) {
-        const pdf = await client.engagementLetterSignedPdf.findFirstOrThrow({ where: { firmId, clientId: letter.clientId, acceptanceId: acceptance.id, id: verification.signedPdfId } });
-        signedPdfEvidence = [{
-          id: pdf.id, fileName: pdf.fileName, sha256: pdf.contentSha256, uploadedAt: pdf.uploadedAt.toISOString(), uploadedByUserId: pdf.uploadedByUserId,
-          verifiedByUserId: verification.verifiedByUserId, verifiedAt: verification.verifiedAt.toISOString(), verificationReason: verification.reason,
-        }];
-      }
+    const verification = current.verification;
+    if (verification) {
+      const pdf = await client.engagementLetterSignedPdf.findFirstOrThrow({
+        where: { firmId, clientId: letter.clientId, acceptanceId: acceptance.id, id: verification.signedPdfId },
+        select: { id: true, fileName: true, contentSha256: true, uploadedAt: true, uploadedByUserId: true },
+      });
+      signedPdfEvidence = [{
+        id: pdf.id, fileName: pdf.fileName, sha256: pdf.contentSha256, uploadedAt: pdf.uploadedAt.toISOString(), uploadedByUserId: pdf.uploadedByUserId,
+        verifiedByUserId: verification.verifiedByUserId, verifiedAt: verification.verifiedAt.toISOString(), verificationReason: verification.reason,
+      }];
     }
     return terms('ACCEPTED', {
       document, authorization, dispatch, acceptance, dispatchDetails: true, signedPdfEvidence,

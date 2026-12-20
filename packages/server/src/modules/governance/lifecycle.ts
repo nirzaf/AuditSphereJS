@@ -1,4 +1,5 @@
 import { normalizedRequestHash } from '../../platform/idempotency.js';
+import { priorLetterForComparison } from './plan-mandate.js';
 import { planningBasis } from './planning-basis.js';
 import { lifecycleRiskEvidence } from './lifecycle-risk-evidence.js';
 import { partnerAssignmentAt } from './partner-authority.js';
@@ -186,6 +187,7 @@ type InitialPlanReview = {
   periodStart: string; periodEnd: string; publication: number | null; periodMappingVersion: number | null; reviewedProcedures: number;
   team: { name: string; role: string }[]; fieldworkStart: string; draftReport: string; finalReport: string; filingCutoff: string;
   mandate: 'ACCEPTED_LETTER' | 'RECEIPTED_PROPOSAL';
+  signedPdfVerifiedAt: string | null; receiptedProposalRevision: number | null;
 };
 type ApprovedScope = { serviceProfileId: string | null; periodStart: string | null; periodEnd: string | null };
 type LifecycleEvidence = { previousScope?: ApprovedScope; initialReview?: InitialPlanReview; values: Record<string, unknown>; unmet: LifecycleGateReason[]; planDigest?: string; changedPlanSections?: string[] };
@@ -358,20 +360,23 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
   if (command === 'REAPPROVE_PLAN' || command === 'SUBMIT_FOR_REVIEW') {
     const previous = await client.engagementTransition.findFirst({
       where: { engagementId: engagement.id, command: { in: ['START_FIELDWORK', 'REAPPROVE_PLAN'] }, toState: 'FIELDWORK_EXECUTION' },
-      orderBy: { version: 'desc' }, select: { id: true, evidence: true },
+      orderBy: { version: 'desc' }, select: { id: true, evidence: true, createdAt: true },
     });
     const evidence = previous?.evidence;
     const prior = evidence && typeof evidence === 'object' && !Array.isArray(evidence) ? evidence['planningApproval'] : null;
     if (previous && prior && typeof prior === 'object' && !Array.isArray(prior)) {
       const candidate = await evaluateEvidence(client, engagement, 'START_FIELDWORK', actorId, locked);
       if (candidate.unmet.length) return candidate;
-      const current = planningSections(candidate.values['planningApproval'] as Record<string, unknown>);
-      const original = planningSections(prior);
+      const plan = candidate.values['planningApproval'] as Record<string, unknown>;
+      const current = planningSections(plan);
+      const original = planningSections({ ...prior,
+        acceptedLetter: priorLetterForComparison(prior['acceptedLetter'], plan['acceptedLetter'], previous.createdAt),
+      });
       const changedPlanSections = (Object.keys(current) as (keyof typeof current)[]).filter(key =>
         normalizedRequestHash(current[key]) !== normalizedRequestHash(original[key] ?? null));
       if (command === 'REAPPROVE_PLAN') {
         if (!changedPlanSections.length) fail('PLANNING_UNCHANGED', 'The plan is already approved for these inputs');
-        return { values: { ...candidate.values, previousApprovalId: previous.id, changedPlanSections }, unmet,
+        return { values: { ...candidate.values, previousApprovalId: previous.id, changedPlanSections }, unmet, initialReview: candidate.initialReview,
           previousScope: {
             serviceProfileId: typeof prior['serviceProfileId'] === 'string' ? prior['serviceProfileId'] : null,
             periodStart: typeof prior['periodStart'] === 'string' ? prior['periodStart'] : null,
@@ -510,6 +515,8 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
               periodMappingVersion: period?.mappingVersion ?? null, reviewedProcedures: planning.satisfiedCount,
               team: roster.team.map(m => ({ name: m.name, role: m.levelLabel })),
               fieldworkStart: schedule.fieldworkStart, draftReport: schedule.draftReport, finalReport: schedule.finalReport,
+              signedPdfVerifiedAt: typeof terms === 'object' ? terms.signedPdf?.verifiedAt ?? null : null,
+              receiptedProposalRevision: receiptedProposal?.revision ?? null,
               filingCutoff: schedule.filingCutoff, mandate: typeof terms === 'object' ? 'ACCEPTED_LETTER' : 'RECEIPTED_PROPOSAL' };
           }
           values.planningApproval = {

@@ -248,3 +248,17 @@ Baseline `ebc216ba`. The approving Engagement Partner can see the current engage
 - `bun --bun run verify:task -- T088` passed contracts, OpenAPI, materiality and lifecycle. `bun --bun run test:ui` passed 2,602 tests across 259 files with two scrollTo emulator warnings. Traceability passed.
 
 The engagement service profile and proposal label can differ in the current fixture. Neither supplies an approved reporting edition. Full mandate and reporting policy acceptance remain open.
+
+### 2026-12-20 · M2-07 signed mandate evidence
+
+Base `91704076`. Commercial acceptance returns the validated signed copy ID, SHA-256, verification ID and review instant only for a verified signed response. Governance binds these to the terms comparison and approval digest. The audit plan shows the review time and any receipted proposal revision independently during approval and renewal. No document bytes, contact details or reviewer reasons are added to this browser response. No migration or permission change.
+
+Earlier snapshots without a PDF field compare against the original acceptance's unique verification only if it existed by approval time. The comparison preserves every other historical field. No historical transition is updated. Bun tests cover changed letters, changed acceptances, explicit nulls, different copies and hashes, invalid dates and late verification.
+
+- Baseline on the original code passed the engagement-letter integration and 46 plan tests. After the change, `bun scripts/run-bun-tests.ts --integration apps/api/tests/engagement-letter-terms-ui.integration.ts` passed AC-03 in 26.99s, including a later rescan and the selected verification. `bun --bun run test:ui --include='**/audit/plan.spec.ts'` passed 47 tests.
+- `RUN_PERIOD_PLAN_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/fee-payments-ui.integration.ts` passed in 175.46s with pinned Node for Playwright. Chromium exercised the signed-letter path in a disposable PostgreSQL copy. The saved transition matched the selected verification and signed PDF digest. A subsequent label correction concerned the receipted-only path.
+- `bun --bun run test:ui` passed 2,605 tests in 259 files including the label correction, with two scrollTo emulator warnings. Lint passed.
+- `bun --bun run verify:affected` passed both builds, type checking, boundaries and 593 Bun tests. `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed in 21.07s. Chromium verified the receipted-only label and revision, then renewal with an accepted letter and receipt, without asserting a signed PDF for email acceptance. Both journeys checked narrow and desktop widths.
+- `bun --bun run verify:task -- T088` passed contracts, OpenAPI, materiality and lifecycle checks. CI inventory and traceability checks passed.
+
+Full service mandate, engagement reporting framework and edition, and qualified D03 review remain open.
