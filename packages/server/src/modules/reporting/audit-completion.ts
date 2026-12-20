@@ -756,6 +756,7 @@ export async function auditManagerReviewEvidence(
     srm: validSrm && srm ? { id: srm.id } : null,
     clearance: criticalConfirmationsCleared && clearance ? { id: clearance.id } : null,
     criticalConfirmationsCleared,
+    criticalConfirmationEvidence: confirmations,
   };
 }
 
@@ -1002,7 +1003,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
 
     const member = await tx.membership.findFirst({
       where: { ...scope, userId: actorId, role: { in: ['PREPARER', 'REVIEWER', 'APPROVER'] }, user: { active: true } },
-      select: { role: true },
+      select: { role: true, user: { select: { role: true } } },
     });
     if (!member || !await hasCapability(tx, actorId, 'ENGAGEMENT_READ', scope)) {
       throw new UiError(403, 'access.denied', 'Engagement staff scope is required to view completion status.');
@@ -1225,6 +1226,19 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
         };
     const srmStatus = await loadSummaryReviewMemorandumStatus(tx, scope, planning);
     const srmIsCurrent = srmStatus.state === 'CURRENT';
+    const partnerIdentity = member.role === 'APPROVER' && member.user.role === 'APPROVER';
+    const clearanceState = engagement.state === 'MANAGERIAL_REVIEW' || engagement.state === 'PARTNER_APPROVAL';
+    const { criticalCount, unresolvedCriticalCount } = managerEvidence.criticalConfirmationEvidence;
+    const availableForClearance = clearanceState && openHolds === 0 && engagement.client.status !== 'ARCHIVED';
+    const canActAsPartner = routeSupported && availableForClearance && partnerIdentity &&
+      await hasCapability(tx, actorId, 'LIFECYCLE_COMMAND', scope, at) && !!await partnerAssignmentAt(tx, scope, actorId, at);
+    const partnerClearanceBasis = routeSupported ? {
+      currentSrmId: srmIsCurrent ? srmStatus.id : null,
+      criticalCount,
+      unresolvedCriticalCount,
+      status: !availableForClearance ? 'UNAVAILABLE' as const : !canActAsPartner ? 'PARTNER_REQUIRED' as const :
+        !srmIsCurrent ? 'SRM_REQUIRED' as const : unresolvedCriticalCount > 0 ? 'UNRESOLVED_CRITICAL' as const : 'READY_TO_REQUEST' as const,
+    } : null;
     const planningCurrent = Boolean(planning.assessment && planning.independent && planning.current);
     const partnerApproved = Boolean(managerEvidence.clearance) && srmIsCurrent && routeSupported;
     const workprogramCurrent = Boolean(
@@ -1477,6 +1491,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
         : null,
       packageReviews,
       partnerApproved,
+      partnerClearanceBasis,
       eqrStatus,
       eqrStatusDetail,
       canRecordEqrApplicability: await canEditEqrApplicability(tx, scope, actorId, member.role, {

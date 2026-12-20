@@ -28,7 +28,8 @@ export const decodeCompletion = obj({ engagementId: guid,
     financialPackageArtifactId: guid, artifactVersion: text, artifactSha256Hex: text, presentationRevisionId: nullable(guid),
     presentationCompositionId: nullable(guid), compositionManifestDigest: nullable(text), stage: text, decision: text, evidenceMode: text,
     evidenceReference: text, decidedByUserId: nullable(guid), decidedAt: instant, sequence: nat }), 1000),
-  partnerApproved: bool, eqrStatus: text, eqrStatusDetail: nullable(text), canRecordEqrApplicability: nullable(bool), releaseCandidateId: nullable(guid),
+  partnerApproved: bool, partnerClearanceBasis: nullable(obj({ currentSrmId: nullable(guid), criticalCount: nat, unresolvedCriticalCount: nat,
+    status: oneOf('UNAVAILABLE', 'PARTNER_REQUIRED', 'SRM_REQUIRED', 'UNRESOLVED_CRITICAL', 'READY_TO_REQUEST') })), eqrStatus: text, eqrStatusDetail: nullable(text), canRecordEqrApplicability: nullable(bool), releaseCandidateId: nullable(guid),
   release: nullable(obj({ candidateId: guid, candidateStatus: oneOf('READY', 'ISSUED'), targetKind: text, targetRevision: nat, candidateRevision: nat,
     manifestDigest: text, candidateCreatedAt: instant, checkpointId: nullable(guid), checkpointState: oneOf('ABSENT', 'VERIFIED', 'PENDING', 'MISMATCHED', 'EXPIRED'),
     checkpointVerifiedAt: nullable(instant), checkpointMatchesCandidate: bool, checkpointReadBackMatchesManifest: bool, releaseId: nullable(guid),
@@ -363,7 +364,7 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
         <button matButton="outlined" (click)="send(base() + '/srm', { recommendations: f.recommendations }, 'Summary Review Memorandum generated.')" [disabled]="cmd.busy()">Generate Summary Review Memorandum</button>
         @if (srm(w); as s) {
           <p>Latest SRM v{{ s.version }} is <strong>{{ s.current ? 'current' : 'stale' }}</strong>.</p>
-          @if (s.current && w.clearance?.summaryReviewMemorandumId === s.id) {
+          @if (w.partnerApproved && s.current && w.clearance?.summaryReviewMemorandumId === s.id) {
             <dl data-partner-clearance>
               <dt>Current Partner clearance</dt><dd><code>{{ w.clearance.id }}</code></dd>
               <dt>Cleared Summary Review Memorandum</dt><dd><code>{{ w.clearance.summaryReviewMemorandumId }}</code></dd>
@@ -373,9 +374,25 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
           } @else {
             <p>No current Partner clearance is established for this SRM.</p>
           }
+          <div id="partner-clearance-basis" data-partner-clearance-basis>
+            @if (w.partnerClearanceBasis; as basis) {
+              @if (basis.unresolvedCriticalCount > 0) {
+                <p role="alert">{{ basis.unresolvedCriticalCount }} of {{ basis.criticalCount }} registered critical confirmations remain unresolved.
+                  <a [routerLink]="['/app/engagements', id(), 'confirmations']">Review critical confirmation evidence</a>. There is no clearance override here.</p>
+              } @else if (basis.criticalCount > 0) {
+                <p role="status">No registered critical confirmations are outstanding on this snapshot. This does not itself record clearance.</p>
+              } @else { <p role="status">No critical confirmations are registered on this snapshot. This does not itself record clearance.</p> }
+              @switch (basis.status) {
+                @case ('UNAVAILABLE') { <p role="status">Partner clearance is unavailable in the current engagement state.</p> }
+                @case ('PARTNER_REQUIRED') { <p role="status">Only the effective Engagement Partner can record clearance.</p> }
+                @case ('SRM_REQUIRED') { <p role="status">Refresh and review the current Summary Review Memorandum before recording clearance.</p> }
+              }
+            } @else { <p role="status">Current Partner clearance evidence is unavailable. Refresh before continuing.</p> }
+          </div>
           <label>Key risk areas reviewed <input name="risks" [(ngModel)]="f.risks" maxlength="2000" /></label>
           <label>Financial-statement notes reviewed <input name="notes" [(ngModel)]="f.notes" maxlength="2000" /></label>
-          <button matButton="filled" (click)="send(base() + '/clearance', { srmId: s.id, keyRiskAreasComment: f.risks, notesComment: f.notes }, 'Partner clearance recorded.')" [disabled]="cmd.busy()">Record Partner clearance</button>
+          <button matButton="filled" type="button" aria-describedby="partner-clearance-basis" (click)="recordCurrentPartnerClearance()"
+            [disabled]="cmd.busy() || !canRequestPartnerClearance(w, s.id)">Record Partner clearance</button>
         }
 
         <h3>Audit opinion</h3>
@@ -401,7 +418,7 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
           [disabled]="cmd.busy() || cmd.uncertain() || !opinionRequest()">Record opinion (Engagement Partner)</button>
         @if (w.opinion; as o) {
           @if (srm(w); as currentSrm) {
-            @if (currentSrm.current && w.clearance?.summaryReviewMemorandumId === currentSrm.id && w.clearance.id === o.partnerClearanceId) {
+            @if (w.partnerApproved && currentSrm.current && w.clearance?.summaryReviewMemorandumId === currentSrm.id && w.clearance.id === o.partnerClearanceId) {
               <dl class="facts" data-current-opinion>
                 <dt>Current opinion</dt><dd><strong>{{ o.label }}</strong>{{ o.focusArea ? ' — ' + o.focusArea : '' }}</dd>
                 <dt>Opinion decision ID</dt><dd><code>{{ o.id }}</code></dd>
@@ -658,13 +675,23 @@ export class EngagementCompletion {
     if (!w || !viewer || !owner || owner.projection !== w || owner.viewer !== viewer ||
         w.engagementId.toLowerCase() !== this.id() || !this.availableOpinionTypes().length || w.freeze?.state === 'FROZEN') return null;
     const srm = this.srm(w), clearance = w.clearance;
-    if (!srm?.current || !clearance || clearance.summaryReviewMemorandumId !== srm.id || !/^[0-9a-f]{64}$/i.test(srm.contentSha256)) return null;
+    if (!w.partnerApproved || !srm?.current || !clearance || clearance.summaryReviewMemorandumId !== srm.id || !/^[0-9a-f]{64}$/i.test(srm.contentSha256)) return null;
     // This only binds the visible draft. The server must still establish professional authority and current Records writability.
     return JSON.stringify([viewer, w.engagementId, srm.id, srm.version, srm.contentSha256,
       clearance.id, clearance.partnerUserId, clearance.clearedAt, this.availableOpinionTypes()]);
   });
 
   private readonly eqrReceipt = signal<{ context: string; decisionId: string } | null>(null);
+  protected canRequestPartnerClearance(w: Completion, srmId: string): boolean {
+    const basis = w.partnerClearanceBasis;
+    return w.serviceRouteAvailability.supported && w.engagementId.toLowerCase() === this.id() &&
+      basis?.status === 'READY_TO_REQUEST' && basis.currentSrmId === srmId && basis.unresolvedCriticalCount === 0 && w.freeze?.state !== 'FROZEN';
+  }
+  protected async recordCurrentPartnerClearance(): Promise<void> {
+    const w = this.ws.data(), srm = w ? this.srm(w) : null;
+    if (!w || !srm?.current || !this.canRequestPartnerClearance(w, srm.id) || this.cmd.busy()) return;
+    await this.send(this.base() + '/clearance', { srmId: srm.id, keyRiskAreasComment: this.f.risks, notesComment: this.f.notes }, 'Partner clearance recorded.');
+  }
   private readonly applicabilityHistorySession = inject(SessionService);
   private readonly openApplicabilityHistory = signal<{ staff: string; engagementId: string } | null>(null);
   protected applicabilityHistoryOpen(engagementId: string): boolean {

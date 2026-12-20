@@ -552,3 +552,24 @@ and 73 scoped Angular tests passed. Pinned Chromium at 320 and 1440 CSS
 pixels proved keyboard open/close, distinct current and historic rationale,
 one existing scoped read per open and no writes. No provider activity,
 new access grant, approval command, or rollout.
+
+### 2026-12-20 — D05 current critical-confirmation clearance status
+
+Completion now shows the authoritative registered critical-confirmation
+count at the Partner-clearance action and links unresolved items to the
+existing confirmations workspace. It does not offer the command unless
+its current scoped read confirms the effective Partner, the eligible
+engagement state, the exact current SRM, and no unresolved registered
+critical cases. The existing transactional command still rechecks all
+requirements. A stale clearance is not labeled current or used to enable
+an opinion. There is no override, permission change, or signing action.
+
+Verified on `54b85af8`: 580 backend tests, both production Angular builds,
+strict types, lint, contracts, CI inventory and 54 Angular completion
+cases. Disposable PostgreSQL observes one critical case blocking the
+current SRM before a separately reviewed response, and zero unresolved
+before the existing legitimate Partner command. Fresh TypedSQL matches.
+Pinned Chromium at 320 and 1440 CSS pixels verified the blocked reason,
+linked evidence, absence of a stale clearance readout, and a single
+keyboard-initiated synthetic command only after a fresh eligible basis.
+No deployment or change to professional policy.

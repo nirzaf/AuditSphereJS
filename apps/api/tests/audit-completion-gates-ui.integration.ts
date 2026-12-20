@@ -546,6 +546,12 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
       },
     });
 
+    const projectedCriticalBlock = await req(base, partnerHeaders);
+    assert.equal(projectedCriticalBlock.status, 200, await projectedCriticalBlock.clone().text());
+    assert.deepEqual((await projectedCriticalBlock.json()).partnerClearanceBasis, {
+      currentSrmId: srm.id, criticalCount: 1, unresolvedCriticalCount: 1, status: 'UNRESOLVED_CRITICAL',
+    });
+
     // Even when request claims criticalConfirmationsCleared: true, stored DRAFT critical case blocks clearance.
     const blockedByDraft = await req(`${base}/clearance`, partnerHeaders, {
       srmId: srm.id, keyRiskAreasComment: 'Revenue cutoff tested', notesComment: 'Disclosures checked',
@@ -613,6 +619,12 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     await recordConfirmationResponseReview(preparerId, managerId, engagementId, nonCriticalCase.id, {
       outcome: 'ALTERNATIVE_PROCEDURES_REVIEWED', reliable: true, alternativeEvidenceRef: 'SUBS-RECEIPT-AR-NONCRIT-02',
       rationale: 'Agreed full balance to January bank receipt and signed delivery note',
+    });
+
+    const projectedCriticalResolved = await req(base, partnerHeaders);
+    assert.equal(projectedCriticalResolved.status, 200, await projectedCriticalResolved.clone().text());
+    assert.deepEqual((await projectedCriticalResolved.json()).partnerClearanceBasis, {
+      currentSrmId: srm.id, criticalCount: 1, unresolvedCriticalCount: 0, status: 'READY_TO_REQUEST',
     });
 
     const clearanceRes = await req(`${base}/clearance`, partnerHeaders, {

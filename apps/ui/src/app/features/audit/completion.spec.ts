@@ -547,6 +547,51 @@ describe('Early compliance lock panel (STE 4.4.3)', () => {
     deliverables: [...validPayload.deliverables, opinionSrm], opinion: null,
     clearance: { ...validPayload.clearance, summaryReviewMemorandumId: opinionSrm.id } };
 
+  it('shows the exact unresolved critical confirmation count and offers clearance only after the current evidence is ready', async () => {
+    const http = setup();
+    const completionUrl = `/api/ui/engagements/${id1}/completion`;
+    const clearanceUrl = `${completionUrl}/clearance`;
+    const oldClearance = { ...opinionPayload.clearance, id: id1 };
+    const basis = { currentSrmId: opinionSrm.id, criticalCount: 2, unresolvedCriticalCount: 1, status: 'UNRESOLVED_CRITICAL' };
+    const payload = { ...opinionPayload, clearance: oldClearance, partnerApproved: false, partnerClearanceBasis: basis };
+    const f = load(http, payload);
+    const host = f.nativeElement as HTMLElement;
+    const scope = host.querySelector('[data-partner-clearance-basis]');
+    const action = [...host.querySelectorAll('button')].find(button => button.textContent?.includes('Record Partner clearance'))!;
+    expect(scope?.querySelector('[role="alert"]')?.textContent).toContain('1 of 2 registered critical confirmations remain unresolved');
+    expect(scope?.querySelector('a')?.textContent).toBe('Review critical confirmation evidence');
+    expect(host.querySelector('[data-partner-clearance]')).toBeNull();
+    expect(action.disabled).toBe(true);
+    action.click();
+    http.expectNone({ method: 'POST', url: clearanceUrl });
+
+    const next = { ...payload, partnerClearanceBasis: { ...basis, unresolvedCriticalCount: 0, status: 'READY_TO_REQUEST' } };
+    f.componentInstance.ws.reload();
+    http.expectOne(completionUrl).flush(next);
+    f.detectChanges();
+    const ready = [...host.querySelectorAll('button')].find(button => button.textContent?.includes('Record Partner clearance'))!;
+    expect(host.querySelector('[data-partner-clearance-basis]')?.textContent).toContain('This does not itself record clearance');
+    expect(ready.disabled).toBe(false);
+    ready.click();
+    const request = http.expectOne({ method: 'POST', url: clearanceUrl });
+    expect(request.request.body).toEqual({ srmId: opinionSrm.id, keyRiskAreasComment: '', notesComment: '' });
+    request.flush({ value: id2 });
+    await f.whenStable();
+    http.expectOne(completionUrl).flush({ ...next, partnerApproved: true, clearance: { ...oldClearance, id: id2 } });
+    f.detectChanges();
+    expect(host.querySelector('[data-partner-clearance]')?.textContent).toContain(id2);
+  });
+
+  it('does not show stale clearance as current or offer a clearance command without a confirmed basis', () => {
+    const http = setup();
+    const f = load(http, { ...opinionPayload, partnerApproved: false, partnerClearanceBasis: null });
+    const host = f.nativeElement as HTMLElement;
+    expect(host.querySelector('[data-partner-clearance-basis]')?.textContent).toContain('Current Partner clearance evidence is unavailable');
+    expect(host.querySelector('[data-partner-clearance]')).toBeNull();
+    expect([...host.querySelectorAll('button')].find(button => button.textContent?.includes('Record Partner clearance'))?.disabled).toBe(true);
+    expect(host.querySelector<HTMLButtonElement>('[data-record-opinion]')?.disabled).toBe(true);
+  });
+
   it('starts with no opinion chosen and sends an explicitly selected clean opinion without prior modified fields', async () => {
     const http = setup();
     const f = load(http, opinionPayload);
