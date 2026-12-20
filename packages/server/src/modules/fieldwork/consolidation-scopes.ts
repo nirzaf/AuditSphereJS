@@ -91,7 +91,7 @@ export const scopeOptions = (a: Actor, groupId: string) => guarded(a, false, asy
       translationPolicyVersionId: s.translationPolicyVersionId, translationRateDate: s.translationRateDate && date(s.translationRateDate),
       translationRateType: s.translationRateType, priorScopeVersionId: s.priorScopeVersionId, openingRunHash: s.openingRunHash,
       groupRevision: s.groupRevision, status: s.approval ? 'APPROVED' : 'DRAFT',
-      supersedesScopeVersionId: null, supersedesComponentId: null })),
+      supersedesScopeVersionId: s.supersedesScopeVersionId, supersedesComponentId: s.supersedesComponentId })),
     guidance: periods.length
       ? 'Options are limited to this explicitly granted group. Advanced methods remain unavailable until their separate owner-acceptance and execution gates are satisfied.'
       : 'A valid client reporting period overlapping an approved group membership is required before a scope can be created.' };
@@ -109,8 +109,25 @@ export const createScope = (a: Actor, body: unknown) => guarded(a, true, async (
     'The accounting group perimeter changed after these options were loaded. Refresh and review the current group basis before creating a scope.');
   const [period] = await eligible(tx, firmId, groupId, periodId);
   if (!period) throw blocked('The selected reporting period is not eligible for the current group perimeter.');
-  if (input.data.supersedesScopeVersionId || input.data.supersedesComponentId)
-    throw blocked('A correction requires an authorized source component from this group and period.');
+  const supersedesScopeVersionId = input.data.supersedesScopeVersionId?.toLowerCase() ?? null;
+  const supersedesComponentId = input.data.supersedesComponentId?.toLowerCase() ?? null;
+  if ((supersedesScopeVersionId === null) !== (supersedesComponentId === null))
+    throw blocked('A correction requires both its source scope and source component.');
+  if (supersedesScopeVersionId && supersedesComponentId) {
+    if (method !== domestic || openingBasis !== 'INITIAL_CONSOLIDATION')
+      throw blocked('Component correction drafts currently support only the fully owned domestic initial basis.');
+    const source = await tx.consolidationScope.findFirst({
+      where: { id: supersedesScopeVersionId, firmId, groupId, groupRevision, periodId, clientId: period.clientId,
+        method, reportingCurrency, openingBasis },
+      select: { componentPins: {
+        where: { id: supersedesComponentId, packId: { not: null }, packageId: null, ownershipPercent: 100 },
+        select: { submittedByUserId: true, approval: { select: { actorId: true } } },
+      } },
+    });
+    const component = source?.componentPins[0];
+    if (!component?.approval || component.approval.actorId === component.submittedByUserId)
+      throw blocked('Choose an independently approved domestic external component from the same group, period, currency and current perimeter.');
+  }
   const { priorScopeVersionId, expectedOpeningRunHash: openingRunHash } = input.data;
   if (openingBasis === 'APPROVED_PRIOR_SCOPE') {
     if (!priorScopeVersionId || !openingRunHash || (method !== translated && (method !== domestic || reportingCurrency !== period.currency)))
@@ -149,9 +166,13 @@ export const createScope = (a: Actor, body: unknown) => guarded(a, true, async (
   const version = (last?.version ?? 0) + 1;
   const scope = await tx.consolidationScope.create({ data: { firmId, groupId, periodId, groupRevision, version,
     clientId: period.clientId, createdByUserId: userId, method, reportingCurrency, openingBasis,
-    priorScopeVersionId: priorScopeVersionId ?? null, openingRunHash: openingRunHash ?? null, ...translation } });
+    priorScopeVersionId: priorScopeVersionId ?? null, openingRunHash: openingRunHash ?? null,
+    supersedesScopeVersionId, supersedesComponentId, ...translation } });
   await tx.securityEvent.create({ data: { actorId: userId, action: 'consolidation.scope.created',
-    detail: { firmId, groupId, periodId, scopeId: scope.id, groupRevision, version, ...(openingRunHash && { priorScopeVersionId, openingRunHash }), ...(observationId ? { observationId } : {}) } } });
+    detail: { firmId, groupId, periodId, scopeId: scope.id, groupRevision, version,
+      ...(openingRunHash && { priorScopeVersionId, openingRunHash }),
+      ...(supersedesScopeVersionId && { supersedesScopeVersionId, supersedesComponentId }),
+      ...(observationId ? { observationId } : {}) } } });
   await requirePreparation(tx, a, role, groupId);
   return { value: scope.id };
 });

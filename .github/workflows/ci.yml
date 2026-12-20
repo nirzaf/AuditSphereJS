@@ -167,6 +167,7 @@ jobs:
             apps/api/tests/acceptance-scoring-ui.integration.ts
             apps/api/tests/client-acceptance-ui.integration.ts
             apps/api/tests/client-assessment-ui.integration.ts
+            apps/api/tests/consolidation-scope-correction-ui.integration.ts
             apps/api/tests/contracts.integration.ts
             apps/api/tests/document-upload.integration.ts
             apps/api/tests/edit-leases.integration.ts

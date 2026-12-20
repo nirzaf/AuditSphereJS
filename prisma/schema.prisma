@@ -5913,6 +5913,11 @@ model ConsolidationScope {
   reportingCurrency String
   method String
   openingBasis String
+  supersedesScopeVersionId String? @db.Uuid
+  supersedesComponentId String? @db.Uuid
+  correctionSourceScope ConsolidationScope? @relation("ConsolidationScopeCorrectionSource", fields: [supersedesScopeVersionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  correctionSourceComponent ComponentPin? @relation("ConsolidationScopeCorrectionComponent", fields: [supersedesComponentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  correctionSuccessors ConsolidationScope[] @relation("ConsolidationScopeCorrectionSource")
   priorScopeVersionId String? @db.Uuid
   openingRunHash String? @db.Char(64)
   openingRun ConsolidationRun? @relation("OpeningRun", fields: [priorScopeVersionId, openingRunHash], references: [scopeId, runHash], onDelete: Restrict, onUpdate: NoAction)
@@ -6024,6 +6029,7 @@ model ComponentPin {
   pack ExternalPack? @relation(fields: [packId], references: [id], onUpdate: NoAction, onDelete: Restrict)
   submitter User @relation(fields: [submittedByUserId], references: [id])
   approval PinApproval?
+  correctionScopes ConsolidationScope[] @relation("ConsolidationScopeCorrectionComponent")
   @@unique([scopeId, clientId])
 }
 
