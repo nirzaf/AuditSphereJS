@@ -33,6 +33,14 @@ type Tx = Prisma.TransactionClient;
 type Page = ReturnType<typeof parse>;
 type Data = Awaited<ReturnType<typeof visibleProgressRows>>[number];
 
+function overlapsPeriod(row: Data, { periodFrom, periodTo }: Page['filter']) {
+  if (!periodFrom && !periodTo) return true;
+  // A one-sided filter still needs both retained dates to establish the period.
+  // Unfiltered results continue through the existing unsupported-evidence check.
+  if (!row.periodStart || !row.periodEnd || row.periodStart > row.periodEnd) return false;
+  return (!periodFrom || day(row.periodEnd) >= periodFrom) && (!periodTo || day(row.periodStart) <= periodTo);
+}
+
 /** The service selector is scoped independently of filtering. Never build client names or counts from unassigned rows. */
 async function groupBasis(tx: Tx, actor: StaffSessionActor, { filter }: Page, selected?: string) {
   const records = await visibleProgressRows(tx, actor, undefined, 'grouped');
@@ -46,9 +54,7 @@ async function groupBasis(tx: Tx, actor: StaffSessionActor, { filter }: Page, se
   const serviceOptions = [...new Set(records.flatMap(row => row.serviceRoute ? [row.serviceRoute] : []))].sort().slice(0, 100);
   if (filter.service && !serviceOptions.includes(filter.service)) throw bad();
   for (const row of records) {
-    if (filter.service && row.serviceRoute !== filter.service ||
-        filter.periodFrom && (!row.periodEnd || day(row.periodEnd) < filter.periodFrom) ||
-        filter.periodTo && (!row.periodStart || day(row.periodStart) > filter.periodTo)) continue;
+    if ((filter.service && row.serviceRoute !== filter.service) || !overlapsPeriod(row, filter)) continue;
     clients.get(row.clientId)!.rows.push(row);
   }
   const term = filter.search.toLowerCase();

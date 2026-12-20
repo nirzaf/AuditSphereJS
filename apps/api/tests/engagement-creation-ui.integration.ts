@@ -268,6 +268,30 @@ test('engagement creation previews, creates one blocked draft and recovers its r
         const archivedOnly = await listView(groupedUrl + '?clientState=archived');
         assert.deepEqual([archivedOnly.totalClients, archivedOnly.totalVisibleEngagements, archivedOnly.items], [0, 0, []]);
 
+        // Retained years can have only one endpoint. Neither incomplete period
+        // establishes overlap, even against a filter using only the known end.
+        const incompleteWorkIds: string[] = [];
+        for (const [periodStart, periodEnd] of [[null, new Date('2027-12-31')], [new Date('2026-01-01'), null]] as const) {
+          const { id } = await db.engagement.create({ data: { firmId, clientId: progressClient, name: 'Imported audit period',
+            serviceRoute: 'FinancialStatementAudit', serviceProfileId: 'standard', periodStart, periodEnd } });
+          await db.membership.create({ data: { userId: fixtureUser, firmId, clientId: progressClient, engagementId: id, role: 'APPROVER' } });
+          incompleteWorkIds.push((await grantWorkFor(progressClient, id)).id);
+        }
+        for (const [filter, expectedIds] of [
+          ['periodFrom=2027-01-01', extraAuditIds.slice(0, 2)],
+          ['periodTo=2026-12-31', [extraAuditIds[2]!, progressId]],
+        ] as const) {
+          const filterQuery = '?search=progress&' + filter;
+          const [list, drilldown] = await Promise.all([listView(groupedUrl + filterQuery), listView(groupedDetail(progressClient) + filterQuery)]);
+          assert.deepEqual([list.totalClients, list.totalVisibleEngagements, list.zeroVisibleEngagementClients,
+            list.items[0]?.engagementPreview.map((entry: { engagementId: string }) => entry.engagementId)],
+          [1, 2, null, expectedIds]);
+          assert.deepEqual([drilldown.totalVisibleEngagements, drilldown.items.map((entry: { engagementId: string }) => entry.engagementId)],
+            [2, expectedIds]);
+        }
+        await listRefused(groupedUrl + '?search=progress', 409, 'progress.evidence-unsupported');
+        await db.roleGrant.updateMany({ where: { id: { in: incompleteWorkIds } }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+
         await listRefused(groupedDetail(foreign), 403, 'scope.denied');
         await listRefused(groupedDetail(randomUUID()), 403, 'scope.denied');
         for (const invalid of ['?search=' + 'a'.repeat(101), '?pageSize=50', '?periodFrom=2025-02-29', '?service=TaxAdvisory', '?page=10001'])
