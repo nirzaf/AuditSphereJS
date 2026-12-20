@@ -5,7 +5,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { uiServiceRoute } from '../../platform/ui-scope.js';
-import { lifecycleTrialBalanceAccepted } from '../fieldwork/public.js';
+import { lifecycleTrialBalanceAccepted, procedurePlanDigest } from '../fieldwork/public.js';
 import { planningBasis, workflowEvidenceGate } from '../governance/public.js';
 import { canWorkOnEngagement, nativeEngagementProgress } from '../practice/public.js';
 import { commercialOnboardingCleared, paidAdvance } from './activation-evidence.js';
@@ -96,7 +96,9 @@ async function snapshot(tx: Tx, actor: Actor, engagementId: string, requireWork 
         approved['engagementId'] !== engagementId || approved['serviceRoute'] !== serviceRoute ||
         (approved['serviceProfileId'] ?? null) !== engagement.serviceProfileId ||
         approved['periodStart'] !== periodStart.toISOString().slice(0, 10) ||
-        approved['periodEnd'] !== periodEnd.toISOString().slice(0, 10))) return unsupportedReport;
+        approved['periodEnd'] !== periodEnd.toISOString().slice(0, 10) ||
+        (approved['procedurePlanDigest'] !== undefined && approved['procedurePlanDigest'] !== await procedurePlanDigest(tx, scope))))
+      return unsupportedReport;
     const { assessment, publication, ready } = await planningBasis(tx, engagementId);
     if (!ready || !assessment || !publication || assessment.firmId !== firmId || assessment.clientId !== clientId ||
         publication.firmId !== firmId || publication.clientId !== clientId ||

@@ -4,7 +4,7 @@ import { partnerAssignmentAt } from './partner-authority.js';
 import {
   describeGate,
   evaluateWorkprogramGate,
-  loadWorkprogramReadiness,
+  loadWorkprogramReadiness, procedurePlanDigest,
   nativeBankCompletionEvidence,
   nativeDifferenceCompletionEvidence,
   nativeGoingConcernCompletionEvidence,
@@ -374,6 +374,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
               mappingApprovalId: latestPublication.mappingApprovalId, taxonomyVersionId: approved.taxonomyVersionId, digest: latestPublication.digest },
             materiality: { assessmentId: approved.id, inputHash: approved.inputHash, policyVersion: approved.policyVersion },
             workprogram: { ...readiness.adoption, stateDigest: readiness.stateDigest, reviewed: planning.satisfiedCount },
+            procedurePlanDigest: await procedurePlanDigest(client, planScope),
             staffing: roster.staffing, milestones: await milestoneRevision(client, planScope), riskRouting: routing,
           };
         }

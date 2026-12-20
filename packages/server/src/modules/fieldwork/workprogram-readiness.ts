@@ -81,6 +81,38 @@ export function evaluateWorkprogramGate(readiness: Pick<WorkprogramReadiness, 'a
   };
 }
 
+/**
+ * Unlike execution status, these inputs define what was approved. Preserve revisions
+ * even when an exclusion is reversed or a risk is detached and linked again.
+ */
+export async function procedurePlanDigest(client: Client, scope: WorkprogramScope) {
+  const [adoption, retained, tailoring] = await Promise.all([
+    client.auditWorkprogramAdoption.findFirst({
+      where: scope, orderBy: { version: 'desc' },
+      select: { id: true, catalogSha256: true, procedures: {
+        orderBy: { id: 'asc' }, select: { id: true, procedureCode: true, duePhase: true, events: {
+          where: { eventKind: 'SET_APPLICABILITY' }, orderBy: { revision: 'desc' }, take: 1,
+          select: { revision: true, applicability: true },
+        } },
+      } },
+    }),
+    client.retainedAuditProcedure.findMany({
+      where: scope, orderBy: { id: 'asc' },
+      select: { id: true, definition: { select: { definitionRevision: true, applicabilityStatus: true, policyGeneration: true } },
+        procedureRiskLinks: { orderBy: { revision: 'desc' }, take: 1, select: { revision: true, riskId: true } } },
+    }),
+    client.auditProcedureTailoring.groupBy({ by: ['procedureId'], where: scope,
+      orderBy: { procedureId: 'asc' }, _max: { definitionRevision: true } }),
+  ]);
+  // Explicit tuples avoid depending on ORM object-key order. No paper content or staff details.
+  const inputs = ['procedure-plan.v1', adoption?.id, adoption?.catalogSha256,
+    adoption?.procedures.map(p => [p.id, p.procedureCode, p.duePhase, p.events[0]?.revision, p.events[0]?.applicability]),
+    retained.map(p => [p.id, p.definition?.definitionRevision, p.definition?.applicabilityStatus,
+      p.definition?.policyGeneration.toString(), p.procedureRiskLinks[0]?.revision.toString(), p.procedureRiskLinks[0]?.riskId]),
+    tailoring.map(t => [t.procedureId, t._max.definitionRevision])];
+  return createHash('sha256').update(JSON.stringify(inputs)).digest('hex');
+}
+
 export function workprogramStateDigest(procedures: readonly WorkprogramProcedureState[]): string {
   return createHash('sha256')
     .update(JSON.stringify(procedures.map((p) => [p.code, p.revision, p.applicability, p.status])))

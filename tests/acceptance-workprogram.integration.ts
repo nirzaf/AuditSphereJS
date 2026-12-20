@@ -75,6 +75,10 @@ test('[AC-12] [AC-22] workprogramme adoption keeps every source procedure and re
     assert.deepEqual(view.procedures.map((p) => p.procedureCode), rev23.procedures.map((p) => p.id));
     assert.deepEqual(view.procedures.map((p) => p.areaCode), rev23.procedures.map((p) => p.area));
 
+    const { procedurePlanDigest } = await import('../packages/server/src/modules/fieldwork/public.js');
+    const planDigest = () => procedurePlanDigest(db, { firmId, clientId, engagementId });
+    const originalPlan = await planDigest();
+
     // Adding an engagement-specific step keeps all 165 and leaves the adoption unchanged.
     await addAdHocProcedure(preparerId, engagementId, {
       areaCode: 'WF-05', procedureCode: 'ADHOC-RE-01', title: 'Inspect title deeds for investment property held in trust.', duePhase: 'FIELDWORK_SUBMISSION',
@@ -86,6 +90,9 @@ test('[AC-12] [AC-22] workprogramme adoption keeps every source procedure and re
     assert.equal(afterAdHoc.procedures.length, 166);
     assert.deepEqual(afterAdHoc.procedures.map((p) => p.procedureCode).filter((c) => c.startsWith('WF-')), rev23.procedures.map((p) => p.id));
     assert.equal(await db.auditWorkprogramAdoption.count({ where: { engagementId } }), 1);
+
+    const expandedPlan = await planDigest();
+    assert.notEqual(expandedPlan, originalPlan);
 
     // N/A decisions are authorized and versioned, never deletions.
     await assert.rejects(
@@ -102,6 +109,8 @@ test('[AC-12] [AC-22] workprogramme adoption keeps every source procedure and re
     await setProcedureApplicability(managerId, engagementId, 'WF-08-04', {
       applicability: 'APPLICABLE', rationale: 'A late overdraft facility was identified, so the step applies again',
     });
+    const reinstatedPlan = await planDigest();
+    assert.notEqual(reinstatedPlan, expandedPlan, 'reinstating applicability must not revive earlier approval');
     const tailored = await db.auditWorkprogramProcedureEvent.findMany({
       where: { engagementId, procedure: { procedureCode: 'WF-08-04' } }, orderBy: { revision: 'asc' },
       select: { revision: true, eventKind: true, applicability: true, status: true, rationale: true, actorUserId: true },
@@ -147,6 +156,7 @@ test('[AC-12] [AC-22] workprogramme adoption keeps every source procedure and re
     // Only an eligible independent reviewer closes the point.
     const closed = await reviewProcedureWork(seniorId, engagementId, 'WF-02-03', { decision: 'ACCEPT', rationale: 'Both confirmations agree to the reconciliation' });
     assert.deepEqual([closed.revision, closed.status], [4, 'REVIEWED']);
+    assert.equal(await planDigest(), reinstatedPlan, 'submission, return, rework and review are execution, not changes to the plan');
     // Every revision, comment and actor is preserved.
     const history = await db.auditWorkprogramProcedureEvent.findMany({
       where: { engagementId, procedure: { procedureCode: 'WF-02-03' } }, orderBy: { revision: 'asc' },

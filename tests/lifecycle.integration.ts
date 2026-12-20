@@ -196,11 +196,13 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       // The plan is otherwise ready. A risk added since the last read must block the locked command too.
       const { UnitOfWork, assessRiskBand, clearRiskBand, assignRiskOwner } = server;
       const { workflowEvidenceGate } = await import('../packages/server/src/modules/governance/public.js');
+      const { procedurePlanDigest } = await import('../packages/server/src/modules/fieldwork/public.js');
       const rollback = new Error('Discard synthetic planning risk');
       await assert.rejects(db.$transaction(async tx => {
         const scope = { firmId, clientId, engagementId };
         const work = new UnitOfWork(tx);
-        const risk = await tx.riskItem.create({ data: { ...scope, title: 'New risk before sign-off', createdBy: reviewerId } });
+        const risk = await tx.riskItem.create({ data: { ...scope, title: 'New risk before sign-off', createdBy: reviewerId,
+          assertion: 'Existence', significanceDecision: 'NORMAL', drivers: 'New deposits', description: 'Unconfirmed cash', response: 'Confirm deposits' } });
         const preview = await workflowEvidenceGate(tx, scope, approverId);
         assert.equal(preview?.command, 'START_FIELDWORK');
         assert.ok(preview?.unmet.some(message => message.includes('risk assessments')));
@@ -236,6 +238,12 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         const clearance = await clearRiskBand(approverId, engagementId, assessment.assessmentId, { note: 'Reviewed cash exposure' }, work);
         const start = { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey };
         await assert.rejects(applyLifecycleCommand(engagementId, approverId, start, work), /RISK_OWNERS_MISSING/);
+        const procedureId = randomUUID();
+        await tx.retainedAuditProcedure.create({ data: { ...scope, id: procedureId, procedureCode: 'BANK-71',
+          status: 'PLANNED', currentResultRevision: 0 } });
+        await tx.retainedProcedureDefinition.create({ data: { procedureId, title: 'Bank deposits', effectiveTitle: 'Confirm deposits',
+          effectiveWording: 'Trace bank confirmation', definitionRevision: 1, policyGeneration: 1n, applicabilityStatus: 'APPLICABLE' } });
+        await tx.procedureRiskLink.create({ data: { procedureId, riskId: risk.id, actorId: reviewerId, revision: 1n } });
         const owner = await assignRiskOwner(reviewerId, engagementId, risk.id, { ownerUserId: ownerId, ownerStaffingLevel: 'AuditManager' }, work);
         await applyLifecycleCommand(engagementId, approverId, start, work);
         const transition = await tx.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'START_FIELDWORK' } });
@@ -249,6 +257,16 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         const grades = await tx.practiceStaffGradeAssignment.findMany({ where: { firmId } });
         assert.deepEqual(snapshot.staffing, assignments.map(a => ({ engagementAssignmentId: a.id,
           gradeAssignmentId: grades.find(g => g.userId === a.userId)!.id })));
+        assert.equal(snapshot.procedurePlanDigest, await procedurePlanDigest(tx, scope));
+        await tx.procedureRiskLink.create({ data: { procedureId, riskId: null, actorId: reviewerId, revision: 2n } });
+        assert.notEqual(snapshot.procedurePlanDigest, await procedurePlanDigest(tx, scope));
+        await tx.procedureRiskLink.create({ data: { procedureId, riskId: risk.id, actorId: reviewerId, revision: 3n } });
+        const relinked = await procedurePlanDigest(tx, scope);
+        assert.notEqual(snapshot.procedurePlanDigest, relinked, 'relinking the same risk is a new decision');
+        await tx.auditProcedureTailoring.create({ data: { ...scope, id: randomUUID(), procedureId, sourceType: 'RETAINED',
+          commandId: randomUUID(), definitionRevision: 2, title: 'Confirm deposits', previousWording: 'Trace bank confirmation',
+          customWording: 'Trace every bank confirmation', rationale: 'Additional deposits identified', actorUserId: reviewerId } });
+        assert.notEqual(relinked, await procedurePlanDigest(tx, scope));
         throw rollback;
       }), error => error === rollback);
 
@@ -313,6 +331,23 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       await db.engagement.update({ where: { id: engagementId }, data: approvedScope });
       assert.equal((await progress()).status, 200, 'the original approved scope remains readable');
       assert.deepEqual((await db.engagementTransition.findUniqueOrThrow({ where: { id: approval.id } })).evidence, approval.evidence);
+
+      // Exercise the production projection in an isolated transaction so the
+      // materiality replacement below still tests an otherwise unchanged plan.
+      const { progressSnapshot } = await import('../packages/server/src/modules/commercial/engagement-lifecycle-ui.js');
+      const viewer = await server.resolveStaffSession(sessionToken);
+      assert.ok(viewer);
+      const discardTailoring = new Error('Discard changed procedure wording');
+      await assert.rejects(db.$transaction(async tx => {
+        assert.ok((await progressSnapshot(tx, viewer, engagementId)).result);
+        const procedure = await tx.auditWorkprogramProcedure.findFirstOrThrow({ where: { engagementId, procedureCode: 'WF-02-03' } });
+        await tx.auditProcedureTailoring.create({ data: { firmId, clientId, engagementId, id: randomUUID(), procedureId: procedure.id,
+          sourceType: 'WORKPROGRAM', commandId: randomUUID(), definitionRevision: 2, title: procedure.title,
+          previousWording: procedure.title, customWording: 'Obtain confirmations for every account',
+          rationale: 'Changed account population', actorUserId: reviewerId } });
+        assert.equal((await progressSnapshot(tx, viewer, engagementId)).result, null, 'a wording change suspends reliance on the plan');
+        throw discardTailoring;
+      }), error => error === discardTailoring);
 
       // Replaying the same authorized command returns the stored outcome and writes nothing new.
       const replayed = await applyLifecycleCommand(engagementId, approverId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') });
