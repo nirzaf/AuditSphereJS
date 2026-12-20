@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+
+// All paths, socket and identities belong exclusively to the release test's disposable container.
+async function run(container: StartedPostgreSqlContainer, script: string) {
+  const result = await container.exec(['sh', '-ec', script], { user: 'postgres' });
+  assert.equal(result.exitCode, 0, result.output);
+  return result.output.trim();
+}
+
+const sql = 'psql -XqAt -v ON_ERROR_STOP=1 -U test_owner -d auditsphere_release_archive';
+
+export async function backupReviewedArchive(container: StartedPostgreSqlContainer) {
+  await run(container, `
+    mkdir -m 700 /tmp/dr
+    pg_basebackup -U test_owner -D /tmp/dr/base -X stream -c fast
+    pg_verifybackup /tmp/dr/base
+  `);
+}
+
+export async function recoverFrozenArchive(container: StartedPostgreSqlContainer) {
+  const snapshot = `
+    SELECT a.status, e.state, m.digest, r."bundleManifestSha256",
+      (SELECT count(*) FROM "EngagementInvoice" WHERE "engagementId" = e.id),
+      (SELECT sum(amount) FROM "EngagementInvoice" WHERE "engagementId" = e.id),
+      (SELECT count(*) FROM "PracticeJournalLine" WHERE "firmId" = a."firmId"),
+      (SELECT sum(debit) FROM "PracticeJournalLine" WHERE "firmId" = a."firmId"),
+      (SELECT sum(credit) FROM "PracticeJournalLine" WHERE "firmId" = a."firmId"),
+      (SELECT json_agg(l ORDER BY l.id) FROM "PracticeJournalLine" l WHERE l."firmId" = a."firmId"),
+      (SELECT json_agg(i ORDER BY i.id) FROM "EngagementInvoice" i WHERE i."engagementId" = e.id)
+    FROM "RecordsArchive" a JOIN "Engagement" e ON a."engagementId" = e.id
+    JOIN "RecordsArchiveManifest" m ON m."archiveId" = a.id
+    JOIN "AuditDeliverableRelease" r ON r.id = a."releaseId";
+  `;
+  const expected = await run(container, `${sql} -c '${snapshot}'`);
+  assert.match(expected, /^FROZEN\|ARCHIVED_READ_ONLY\|[a-f0-9]{64}\|[a-f0-9]{64}\|2\|50000\.00\|4\|50000\.000000\|50000\.000000\|\[/);
+  const point = await run(container, `
+    ${sql} -c "SELECT pg_create_restore_point('archive_locked')"
+    ${sql} -c 'CREATE TABLE public.after_target (id int)'
+    segment=$(${sql} -c 'SELECT pg_walfile_name(pg_current_wal_lsn())')
+    ${sql} -c 'SELECT pg_switch_wal()' >/dev/null
+    for i in $(seq 1 60); do
+      [ -f "$PGDATA/pg_wal/archive_status/$segment.done" ] && exit 0
+      sleep 1
+    done
+    exit 1
+  `);
+  assert.equal(await run(container, `${sql} -c "SELECT to_regclass('public.after_target') IS NOT NULL"`), 't');
+  const start = performance.now();
+  const actual = await run(container, `
+    cd /tmp/dr
+    cp -a base recovered
+    cat >> recovered/postgresql.auto.conf <<'CONFIG'
+restore_command = 'cp /tmp/wal/%f %p'
+recovery_target_name = 'archive_locked'
+recovery_target_action = 'promote'
+listen_addresses = ''
+unix_socket_directories = '/tmp/dr'
+archive_mode = off
+CONFIG
+    touch recovered/recovery.signal
+    pg_ctl -D recovered -l recovery.log -w start >/dev/null || { tail recovery.log; exit 1; }
+    trap 'pg_ctl -D recovered -m fast -w stop >/dev/null' EXIT
+    ${sql} -h /tmp/dr -c '${snapshot}'
+    ${sql} -h /tmp/dr -c "SELECT NOT pg_is_in_recovery(), to_regclass('public.after_target') IS NULL"
+  `);
+  assert.equal(actual, expected + '\nt|t');
+  const [, , manifest, release, invoices, amount, lines, debit, credit] = expected.split('|');
+  assert.equal(debit, credit);
+  console.log('AC-49 physical recovery', { point, elapsedMs: Math.round(performance.now() - start), invoices, amount, lines, debit, credit });
+  return { manifest, release };
+}

@@ -58,7 +58,7 @@ The PostgreSQL 18.6 client archive integration suite covers cross-client exclusi
 - [ ] **AC-34** Live SharePoint secondary archive copy verification remains externally gated.
 - [ ] **AC-46** Verify live Microsoft 365 tenant acceptance and the D08 scope decision.
 - [ ] **AC-48** Production-scale 25/20 concurrent load testing and live backup alerting require staging infrastructure.
-- [ ] **AC-49** Full staging RPO/RTO backup and PITR rehearsal requires staging infrastructure.
+- [ ] **AC-49** [Local physical backup and WAL replay](../evidence/C26/ac49-physical-recovery.md) recovered the frozen release, invoices and journal lines. Full staging RPO/RTO backup and PITR rehearsal requires staging infrastructure.
 - [ ] **AC-53** Live external provider and professional owner sign-off remain outside local CI.
 
 ## Lifecycle checks

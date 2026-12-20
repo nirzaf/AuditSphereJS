@@ -498,7 +498,7 @@
     },
     "AC-49": {
       "status": "Partial",
-      "note": "apps/api/tests/audit-release-archive-ui.integration.ts, tests/outbox.integration.ts, and tests/acceptance-ops-release-readiness.test.ts: proves ordered PostgreSQL 18.6 prisma migrate deploy, records archive export and isolated restore with SHA-256 and cross-firm tamper rejection, and PostgreSQL+Redis durable outbox recovery after worker loss. Full staging RPO/RTO backup and PITR rehearsal requires staging infrastructure.",
+      "note": "apps/api/tests/audit-release-archive-ui.integration.ts, tests/outbox.integration.ts, and tests/acceptance-ops-release-readiness.test.ts: proves ordered PostgreSQL 18.6 prisma migrate deploy, records archive export and isolated restore with SHA-256 and cross-firm tamper rejection, and PostgreSQL+Redis durable outbox recovery after worker loss. Local physical backup and WAL replay recovered the frozen release and exact journal and invoice rows while excluding a later write. Staging RPO/RTO and independent custody remain open.",
       "evidence": [
         "apps/api/tests/audit-release-archive-ui.integration.ts",
         "tests/outbox.integration.ts",

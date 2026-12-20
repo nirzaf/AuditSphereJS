@@ -10,6 +10,7 @@ import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { backupReviewedArchive, recoverFrozenArchive } from './archive-pitr.js';
 import { driveWorkprogram } from '../../../tests/integration/workprogram.js';
 import { recordEqrApplicability } from '../../../tests/integration/eqr.js';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
@@ -56,6 +57,7 @@ test('[AC-25] [AC-35] [AC-49] audit opinion, D08 signature approval, release, re
     .withDatabase('auditsphere_release_archive')
     .withUsername('test_owner')
     .withPassword(randomBytes(24).toString('hex'))
+    .withCommand(['postgres', '-c', 'archive_mode=on', '-c', 'archive_command=mkdir -p /tmp/wal && cp %p /tmp/wal/%f'])
     .start();
   let app: NestFastifyApplication | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -1020,6 +1022,8 @@ test('[AC-25] [AC-35] [AC-49] audit opinion, D08 signature approval, release, re
     );
     assert.equal(readdirSync(badRestoreDir).length, 0);
 
+    await backupReviewedArchive(container);
+
     // Lock archive lifecycle -> ARCHIVED_READ_ONLY
     const lockRes = await applyLifecycleCommand(engagementId, partnerId, {
       command: 'LOCK_ARCHIVE',
@@ -1028,6 +1032,15 @@ test('[AC-25] [AC-35] [AC-49] audit opinion, D08 signature approval, release, re
       reason: 'Statutory engagement archive reviewed and retained',
     });
     assert.deepEqual(lockRes, { state: 'ARCHIVED_READ_ONLY', version: 4 });
+
+    const recovered = await recoverFrozenArchive(container);
+    assert.equal(recovered.manifest, restored.manifestDigest);
+    assert.equal(recovered.release, release.bundleManifestSha256);
+    const recoveredDir = mkdtempSync(join(tmpdir(), 'auditsphere-pitr-'));
+    tempDirs.push(recoveredDir);
+    const recoveredFiles = verifyAndRestoreArchiveExport(exportBytes, { firmId, archiveId }, recoveredDir);
+    assert.equal(recoveredFiles.manifestDigest, recovered.manifest);
+    assert.deepEqual(recoveredFiles.restoredFiles, restored.restoredFiles);
 
     // Append-only triggers reject updates and deletes
     await assert.rejects(
