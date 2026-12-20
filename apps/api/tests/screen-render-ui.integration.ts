@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { deflateSync } from 'node:zlib';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -50,13 +51,14 @@ const recordPending: Record<string, string> = {
   statements: 'shows the source gate: no approved mapping in a reporting context',
   accounting: 'shows the source gate: the client has no accounting profile',
 };
-type RecordIds = { clientId: string; engagementId: string; proposalId: string; prospectId: string; decisionId: string; libraryEntryId: string; agreementId: string; periodId: string; datasetId: string };
+type RecordIds = { clientId: string; engagementId: string; proposalId: string; prospectId: string; decisionId: string; libraryEntryId: string; agreementId: string; invoiceId: string; periodId: string; datasetId: string };
 const recordRoutes = (ids: RecordIds): ScreenRoute[] => [
   // The source resolves an assessment link to its client's acceptance workspace (AssessmentRoute).
   { path: 'app/assessments/:id', url: `app/assessments/${ids.prospectId}`, redirect: `app/clients/${ids.prospectId}/assessment`, as: 'partner' },
   { path: 'app/assessments/:id/decision', url: `app/assessments/${ids.decisionId}/decision`, redirect: `app/clients/${ids.prospectId}/assessment`, as: 'partner' },
   { path: 'app/library/:id', url: `app/library/${ids.libraryEntryId}`, as: 'partner' },
   { path: 'app/finance/fee-agreements/:id', url: `app/finance/fee-agreements/${ids.agreementId}`, as: 'finance' },
+  { path: 'app/practice/invoices/:id', url: `app/practice/invoices/${ids.invoiceId}`, as: 'finance' },
   { path: 'app/accounting/periods/:id', url: `app/accounting/periods/${ids.periodId}`, as: 'partner' },
   { path: 'app/accounting/clients/:clientId/native-sources/:datasetId', url: `app/accounting/clients/${ids.clientId}/native-sources/${ids.datasetId}`, as: 'partner',
     pending: 'the fixture dataset is an external trial balance, not a native source' },
@@ -142,6 +144,35 @@ async function renderScreens(origin: string, root: string, sessions: Sessions, s
   }
   writeFileSync(resolve(out, 'summary.json'), JSON.stringify(results, null, 2));
   return results.filter(r => r.problems.length && !r.pending).map(r => `/${r.path}: ${r.problems.join('; ')}`);
+}
+
+
+/** A minimal valid RGBA PNG, as the commercial suites register signature and seal specimens. */
+function png(width: number, height: number, shade = 0x7f): Buffer {
+  const table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (bytes: Buffer) => { let c = 0xffffffff; for (const b of bytes) c = table[(c ^ b) & 0xff]! ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type: string, body: Buffer) => {
+    const head = Buffer.alloc(8); head.writeUInt32BE(body.length, 0); head.write(type, 4, 'ascii');
+    const sum = Buffer.alloc(4); sum.writeUInt32BE(crc(Buffer.concat([head.subarray(4), body])), 0);
+    return Buffer.concat([head, body, sum]);
+  };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4); ihdr[8] = 8; ihdr[9] = 6;
+  const raw = Buffer.alloc(height * (1 + width * 4), shade); for (let r = 0; r < height; r++) raw[r * (1 + width * 4)] = 0;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+/** A one-page unencrypted PDF standing in for the client's signed engagement letter. */
+function syntheticPdf(label: string) {
+  const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> /Contents 4 0 R >>',
+    `<< /Length ${label.length + 2} >>\nstream\n% ${label}\nendstream`];
+  const parts = ['%PDF-1.7\n']; const offsets: number[] = []; let length = Buffer.byteLength(parts[0]!);
+  for (let index = 0; index < objects.length; index++) {
+    offsets.push(length); const object = `${index + 1} 0 obj\n${objects[index]}\nendobj\n`; parts.push(object); length += Buffer.byteLength(object);
+  }
+  parts.push(`xref\n0 ${objects.length + 1}\n`, '0000000000 65535 f \n', ...offsets.map(offset => `${offset.toString().padStart(10, '0')} 00000 n \n`),
+    `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${length}\n%%EOF\n`);
+  return Buffer.from(parts.join(''), 'ascii');
 }
 
 test('ported Angular screens render against a seeded fixture for the role that may use them', { timeout: 900_000 }, async () => {
@@ -263,6 +294,38 @@ test('ported Angular screens render against a seeded fixture for the role that m
     const prospectEngagement = (await db.engagement.create({ data: { firmId, clientId: prospectId, name: 'Statutory audit 2026', serviceRoute: 'FinancialStatementAudit',
       serviceProfileId: 'standard', periodStart: new Date('2026-01-01T00:00:00Z'), periodEnd: new Date('2026-12-31T00:00:00Z') } })).id;
     await db.membership.create({ data: { userId: fixtureUser, firmId, clientId: prospectId, engagementId: prospectEngagement, role: 'APPROVER' } });
+    // The engagement letter is authorized, dispatched, accepted and its signed copy verified, as the billing suite does,
+    // so finance can raise the agreed advance invoice for the invoice screen.
+    await server.registerSignature(partnerActor, png(240, 80));
+    await server.registerFirmSeal(partnerActor, png(120, 120, 0x30));
+    const { id: letterId } = await post(`proposals/${proposalId}/documents/letter`, documentInput) as { id: string };
+    const letterSha256 = (await db.commercialDocument.findFirstOrThrow({ where: { id: letterId } })).sha256Hex;
+    const letter = `proposals/${proposalId}/documents/${letterId}`;
+    await post(`${letter}/authorization`, { letterSha256, reviewed: true });
+    const signatory = (await db.clientContact.create({ data: { firmId, clientId: prospectId, name: 'Mona Saleh', email: 'mona@gulf.example',
+      contactRole: 'Finance Director', signatoryAuthority: 'Board resolution 2026/04', createdBy: fixtureUser } })).id;
+    await db.clientContactRouting.create({ data: { firmId, clientId: prospectId, clientContactId: signatory, purpose: 'COMMERCIAL', isPrimaryForPurpose: true, createdBy: fixtureUser } });
+    const { id: dispatchId } = await post(`${letter}/dispatch`, { letterSha256, channel: 'EMAIL', evidenceReference: 'Sent from the partner mailbox', reviewed: true }) as { id: string };
+    const dispatchedAt = (await db.correspondenceDispatchRecord.findUniqueOrThrow({ where: { id: dispatchId } })).dispatchedAt;
+    const acceptedAt = new Date(Math.max(Date.now(), dispatchedAt.getTime()) + 5).toISOString();
+    await new Promise(done => setTimeout(done, 20));
+    const { id: letterAcceptanceId } = await post(`${letter}/acceptance`, { dispatchRecordId: dispatchId, letterSha256, channel: 'SIGNED_LETTER',
+      evidenceReference: 'Signed letter received by courier', acceptedAt, reviewed: true }) as { id: string };
+    const signed = syntheticPdf('signed by Mona Saleh');
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(signed)], { type: 'application/pdf' }), 'signed-letter.pdf');
+    form.append('letterSha256', letterSha256);
+    const upload = await fetch(`${origin}/api/ui/${letter}/acceptance/${letterAcceptanceId}/signed-pdf`, { method: 'POST', body: form,
+      headers: { cookie: partnerCookie, 'x-xsrf-token': sessions.partner.xsrf } });
+    assert.ok(upload.ok, `signed letter upload: ${upload.status} ${await upload.clone().text()}`);
+    const { id: signedPdfId } = await upload.json() as { id: string };
+    await post(`${letter}/acceptance/${letterAcceptanceId}/signed-pdfs/${signedPdfId}/verification`, {
+      letterSha256, pdfSha256: createHash('sha256').update(signed).digest('hex'), reason: 'Signature matches the board resolution on file.', reviewed: true });
+    const financeCookie = `auditsphere_session=${encodeURIComponent(sessions.finance.session)}; XSRF-TOKEN=${sessions.finance.xsrf}`;
+    const advance = await fetch(`${origin}/api/ui/fee-agreements/${agreementId}/advance-invoice`, { method: 'POST', body: JSON.stringify({ reviewed: true }),
+      headers: { cookie: financeCookie, 'x-xsrf-token': sessions.finance.xsrf, 'content-type': 'application/json' } });
+    assert.ok(advance.ok, `advance invoice: ${advance.status} ${await advance.clone().text()}`);
+    const { id: invoiceId } = await advance.json() as { id: string };
     const libraryEntryId = await server.createLibraryEntry({ userId: fixtureUser, firmId },
       { code: 'ISA-315', title: 'Identifying risks', category: 'ISA', audience: 'ALL_STAFF', body: 'Understand the entity and its environment.', sourceReference: 'ISA 315 (Revised 2019)' });
 
@@ -299,7 +362,7 @@ test('ported Angular screens render against a seeded fixture for the role that m
     }
     if (!existsSync('dist/ui/browser/index.html'))
       execFileSync(process.execPath, ['--bun', 'node_modules/@angular/cli/bin/ng.js', 'build', 'ui'], { stdio: 'inherit', timeout: 600_000 });
-    const failures = await renderScreens(origin, resolve('dist/ui/browser'), sessions, [...routes, ...recordRoutes({ clientId, engagementId, proposalId, prospectId, decisionId, libraryEntryId: String(libraryEntryId), agreementId, periodId: String(basis.period), datasetId: String(basis.dataset) })]);
+    const failures = await renderScreens(origin, resolve('dist/ui/browser'), sessions, [...routes, ...recordRoutes({ clientId, engagementId, proposalId, prospectId, decisionId, libraryEntryId: String(libraryEntryId), agreementId, invoiceId, periodId: String(basis.period), datasetId: String(basis.dataset) })]);
     assert.deepEqual(failures, [], 'Screens that did not render cleanly');
   } finally {
     await app?.close();
