@@ -76,6 +76,25 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
       currency: 'QAR', agreedFee: '20000', advancePercent: '50', createdByUserId: fixtureUser, createdAt: now,
     } });
 
+    class EconomicsModule {}
+    Module({ controllers: [StaffSessionController, StaffSignInController, PracticeAnalyticsUiController, PracticeTimeEntryController],
+      providers: [StaffSessionGuard, InternalGuard] })(EconomicsModule);
+    app = await NestFactory.create<NestFastifyApplication>(EconomicsModule, createFastifyAdapter(), { logger: false });
+    await configureHttpSecurity(app, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
+    app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'auth/{*splat}'] });
+    await app.listen(0, '127.0.0.1');
+    const address = app.getHttpServer().address();
+    assert.ok(address && typeof address === 'object');
+    const origin = `http://127.0.0.1:${address.port}`;
+    const signIn = await fetch(`${origin}/auth/sign-in`, { redirect: 'manual' });
+    const jar = new Map(signIn.headers.getSetCookie().map(line => line.split(';')[0].split('=') as [string, string]));
+    const cookie = `auditsphere_session=${jar.get('auditsphere_session')}; XSRF-TOKEN=${jar.get('XSRF-TOKEN')}`;
+    const unworked = await fetch(`${origin}/api/ui/practice/analytics?from=2026-11-01&to=2026-11-17`, { headers: { cookie } });
+    assert.equal(unworked.status, 200);
+    const beforeTime = (await unworked.json()).engagements[0];
+    assert.equal(beforeTime.engagementId, engagementId);
+    assert.equal(beforeTime.contractRealizationPercent, null, 'no approved billable time gives no denominator');
+
     // Sam's charge-out rate is QAR 250 an hour. 80 hours fall inside the reporting period and 20 earlier hours on the same
     // engagement complete 100 lifetime billable hours, a standard value of QAR 25,000. No staff cost rate is recorded.
     const rateCard = (await db.practiceRateCard.create({ data: { firmId, grade: 'AUDIT_SENIOR', currency: 'QAR', hourlyRate: '250',
@@ -163,19 +182,6 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
         kind: 'LEAVE', minutesPerDay: 480, recordedAt: now, recordedByUserId: fixtureUser },
     ] });
 
-    class EconomicsModule {}
-    Module({ controllers: [StaffSessionController, StaffSignInController, PracticeAnalyticsUiController, PracticeTimeEntryController],
-      providers: [StaffSessionGuard, InternalGuard] })(EconomicsModule);
-    app = await NestFactory.create<NestFastifyApplication>(EconomicsModule, createFastifyAdapter(), { logger: false });
-    await configureHttpSecurity(app, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
-    app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'auth/{*splat}'] });
-    await app.listen(0, '127.0.0.1');
-    const address = app.getHttpServer().address();
-    assert.ok(address && typeof address === 'object');
-    const origin = `http://127.0.0.1:${address.port}`;
-    const signIn = await fetch(`${origin}/auth/sign-in`, { redirect: 'manual' });
-    const jar = new Map(signIn.headers.getSetCookie().map(line => line.split(';')[0].split('=') as [string, string]));
-    const cookie = `auditsphere_session=${jar.get('auditsphere_session')}; XSRF-TOKEN=${jar.get('XSRF-TOKEN')}`;
     const response = await fetch(`${origin}/api/ui/practice/analytics?from=2026-11-01&to=2026-11-17`, { headers: { cookie } });
     assert.equal(response.status, 200, await response.clone().text());
     const view = await response.json();
@@ -192,6 +198,7 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
     assert.equal(view.engagements.length, 1);
     const row = view.engagements[0];
     assert.equal(row.engagementId, engagementId);
+    assert.equal(row.contractRealizationPercent, '80', 'agreed fee over lifetime standard value, independent of invoicing');
     assert.deepEqual([row.currency, row.actualMinutes, row.standardValue, row.nonChargeableMinutes],
       ['QAR', 6000, '20000.000000', 1200], '100 actual hours: 80 billable, 20 no-charge with no standard value');
     assert.deepEqual([row.contractedFee, row.contractCurrency, row.lifetimeStandardValue, row.contractedFeeLessStandardValue],
@@ -205,6 +212,7 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
     const incompleteResponse = await fetch(`${origin}/api/ui/practice/analytics?from=2026-11-01&to=2026-11-17`, { headers: { cookie } });
     assert.equal(incompleteResponse.status, 200, await incompleteResponse.clone().text());
     const incomplete = (await incompleteResponse.json()).engagements[0];
+    assert.equal(incomplete.contractRealizationPercent, null);
     assert.deepEqual([incomplete.standardValue, incomplete.realizationPercent, incomplete.billingRealizationToDatePreviewPercent, incomplete.collectionPercent],
       ['20000.000000', '22.5', null, '0']);
 

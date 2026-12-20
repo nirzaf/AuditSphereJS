@@ -173,13 +173,13 @@ describe('Analytics focused views and metric labels', () => {
     billed: '15000.00', collected: '6000.00', realizationPercent: '60.0', collectionPercent: '40.0', profit: '5000.00',
     marginPercent: '33.3', budgetVarianceMinutes: -60, costComplete: true, contractedFee: '20000.00', contractCurrency: 'QAR',
     lifetimeStandardValue: '30000.00', contractedFeeLessStandardValue: '-10000.00',
-    billingRealizationToDatePreviewPercent: '50.0', nonChargeableMinutes: 30,
+    contractRealizationPercent: '66.7', billingRealizationToDatePreviewPercent: '50.0', nonChargeableMinutes: 30,
   };
   const mixed = {
     ...engagement, engagementId: '33333333-3333-4333-8333-333333333333', label: 'Mixed client · AUDIT 2026-12-31', currency: 'MIXED',
     budgetValue: null, standardValue: null, actualCost: null, billed: null, collected: null, realizationPercent: null,
     collectionPercent: null, profit: null, marginPercent: null, costComplete: false, contractedFee: null, contractCurrency: null,
-    lifetimeStandardValue: null, contractedFeeLessStandardValue: null, billingRealizationToDatePreviewPercent: null,
+    lifetimeStandardValue: null, contractedFeeLessStandardValue: null, contractRealizationPercent: null, billingRealizationToDatePreviewPercent: null,
   };
 
   it('refuses unordered, duplicate or previous-page engagement economics rows', () => {
@@ -190,7 +190,10 @@ describe('Analytics focused views and metric labels', () => {
   });
 
   it('withholds the optional preview for an older API response and rejects non-decimal preview values', () => {
-    const { billingRealizationToDatePreviewPercent, ...legacy } = engagement;
+    const { contractRealizationPercent, billingRealizationToDatePreviewPercent, ...legacy } = engagement;
+    expect(contractRealizationPercent).toBe('66.7');
+    expect(decodeAnalytics({ ...payload, engagements: [legacy] }, 'analytics').engagements[0].contractRealizationPercent).toBeNull();
+    expect(() => decodeAnalytics({ ...payload, engagements: [{ ...engagement, contractRealizationPercent: 80 }] }, 'analytics')).toThrow();
     expect(billingRealizationToDatePreviewPercent).toBe('50.0');
     expect(decodeAnalytics({ ...payload, engagements: [legacy] }, 'analytics').engagements[0].billingRealizationToDatePreviewPercent).toBeNull();
     expect(() => decodeAnalytics({ ...payload, engagements: [{ ...engagement, billingRealizationToDatePreviewPercent: 50 }] }, 'analytics')).toThrow();
@@ -231,9 +234,10 @@ describe('Analytics focused views and metric labels', () => {
 
       select('Contract comparison');
       expect(headers()).toEqual(['Engagement', 'Contract currency', 'Agreed contract fee', 'Lifetime standard value', 'Contract contribution',
-        'To-date billing realization (preview)']);
-      expect(cells('Synthetic client')).toEqual(['QAR', '20,000.00', '30,000.00', '-10,000.00', '50%']);
-      expect(cells('Mixed client')).toEqual(['Unavailable', 'Unavailable', 'Unavailable', 'Unavailable', 'n/a']);
+        'Contract realization', 'To-date billing realization (preview)']);
+      expect(cells('Synthetic client')).toEqual(['QAR', '20,000.00', '30,000.00', '-10,000.00', '66.7%', '50%']);
+      expect(cells('Mixed client')).toEqual(['Unavailable', 'Unavailable', 'Unavailable', 'Unavailable', 'n/a', 'n/a']);
+      expect(host.textContent).toContain('Contract contribution (fee minus charge-out value of approved time) — not accounting profit');
       expect(host.textContent).toContain('does not change the finance policy');
 
       select('Capacity and time');

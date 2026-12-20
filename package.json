@@ -64,6 +64,7 @@
     "build:linux": "bun scripts/build-linux.ts",
     "dev:ui": "PORT=4300 ng serve ui --host 127.0.0.1 --port 4300",
     "benchmark:runtime": "bun packages/server/scripts/benchmark-runtime.ts",
+    "test:ui:analytics": "bun --bun run test:ui --include=apps/ui/src/app/features/practice/analytics.spec.ts",
     "test:ui": "bun --bun node_modules/@angular/cli/bin/ng.js test ui --watch=false"
   },
   "dependencies": {

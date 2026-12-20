@@ -11,7 +11,7 @@ const row = obj({ engagementId: guid, label: text, currency: text, budgetMinutes
   actualCost: nullable(dec), billed: nullable(dec), collected: nullable(dec), realizationPercent: nullable(dec), collectionPercent: nullable(dec), profit: nullable(dec),
   marginPercent: nullable(dec), budgetVarianceMinutes: int, costComplete: bool, contractedFee: nullable(dec), contractCurrency: nullable(text),
   lifetimeStandardValue: nullable(dec), contractedFeeLessStandardValue: nullable(dec),
-  billingRealizationToDatePreviewPercent: nullable(dec), nonChargeableMinutes: nat });
+  contractRealizationPercent: nullable(dec), billingRealizationToDatePreviewPercent: nullable(dec), nonChargeableMinutes: nat });
 const analyticsProjection = obj({ from: date, to: date, engagements: arr(row, 100),
   engagementPageSize: int, hasMoreEngagements: bool, nextEngagementId: nullable(guid),
   departments: arr(obj({ department: text, capacityMinutes: nat, chargeableMinutes: nat, utilizationPercent: nullable(dec), targetPercent: nullable(dec) })),
@@ -42,7 +42,8 @@ export type AnalyticsView = 'economics' | 'contract' | 'capacity' | 'operations'
 export const ANALYTICS_VIEWS: readonly { key: AnalyticsView; label: string; basis: string }[] = [
   { key: 'economics', label: 'Engagement economics', basis: 'Standard value and recorded staff cost use approved time in the selected work dates. Billing realization here compares billed to date with that selected-period value. ' +
     'Billed less recorded staff cost excludes overheads and is not the firm\'s accounting profit.' },
-  { key: 'contract', label: 'Contract comparison', basis: 'Agreed contract fee against lifetime approved billable standard value in the contract currency. ' +
+  { key: 'contract', label: 'Contract comparison', basis: 'Contract contribution (fee minus charge-out value of approved time) — not accounting profit. ' +
+    'Contract realization divides the agreed fee by lifetime approved billable standard value in the contract currency. ' +
     'The to-date billing preview compares billed to date with this lifetime standard value. It is not the collection ratio and does not change the finance policy.' },
   { key: 'capacity', label: 'Capacity and time', basis: 'Approved actual time in the selected work dates against the current approved budget. ' +
     'Department utilization is approved billable time over net capacity; planned allocation is not shown here.' },
@@ -93,14 +94,16 @@ export function hours(minutes: number, places = 1): string {
               @case ('contract') {
                 <thead><tr><th scope="col">Engagement</th><th scope="col">Contract currency</th><th class="number" scope="col">Agreed contract fee</th>
                   <th class="number" scope="col">Lifetime standard value</th><th class="number" scope="col">Contract contribution</th>
+                  <th class="number" scope="col">Contract realization</th>
                   <th class="number" scope="col">To-date billing realization (preview)</th></tr></thead>
                 <tbody>@for (r of v.engagements; track r.engagementId) {
                   <tr><th scope="row">{{ r.label }}</th><td>{{ r.contractCurrency ?? 'Unavailable' }}</td>
                     <td class="number">{{ r.contractedFee === null ? 'Unavailable' : (r.contractedFee | money) }}</td>
                     <td class="number">{{ r.lifetimeStandardValue === null ? 'Unavailable' : (r.lifetimeStandardValue | money) }}</td>
                     <td class="number">{{ r.contractedFeeLessStandardValue === null ? 'Unavailable' : (r.contractedFeeLessStandardValue | money) }}</td>
+                    <td class="number">{{ pct(r.contractRealizationPercent) }}</td>
                     <td class="number">{{ pct(r.billingRealizationToDatePreviewPercent) }}</td></tr>
-                } @empty { <tr><td colspan="6">No engagements on this page.</td></tr> }</tbody>
+                } @empty { <tr><td colspan="7">No engagements on this page.</td></tr> }</tbody>
               }
               @case ('capacity') {
                 <thead><tr><th scope="col">Engagement</th><th class="number" scope="col">Approved budget h</th><th class="number" scope="col">Actual h</th>

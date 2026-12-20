@@ -39,7 +39,7 @@ The PostgreSQL 18.6 client archive integration suite covers cross-client exclusi
 - [ ] **M3-08** Resolve D10 after the AC-37 comparison.
 - [ ] **M4-05** Verify provider signing and seal policy under D06.
 - [ ] **M4-08** Verify secondary archive read-back and retention separately from local freeze.
-- [x] **M5-02** [Utilization, contribution and unavailable cost under D07](../evidence/C20/materiality-finance-controls-2026-12-20.md).
+- [x] **M5-02** [Contract realization](../evidence/T143/handoff.md), [utilization, contribution and unavailable cost under D07](../evidence/C20/materiality-finance-controls-2026-12-20.md).
 - [x] **M5-04** [Posting, deferred advances and period locks under D07](../evidence/C20/materiality-finance-controls-2026-12-20.md).
 - [x] **M5-05** [Comparative reports and historical receivables reconciliation under D07](../evidence/C20/materiality-finance-controls-2026-12-20.md).
 - [ ] **SEC-01** Verify external onboarding and identity boundaries.
