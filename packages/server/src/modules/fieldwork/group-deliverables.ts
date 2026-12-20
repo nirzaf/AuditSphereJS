@@ -8,6 +8,7 @@ import type { StaffSessionActor as Actor } from '../../platform/staff-session.js
 import { UiError } from '../../platform/ui-errors.js';
 import { parse, scoped } from './consolidation-workspace.js';
 import { latestReport } from './consolidation-runs.js';
+import { consolidationClientName } from './consolidation-calculation.js';
 
 const formatVersion = 'GROUP_DELIVERABLE_V1';
 const denied = () => new UiError(403, 'scope.denied');
@@ -56,11 +57,11 @@ export const buildDeliverable = (a: Actor, scopeId: string, body: unknown) => sc
   if (report.state !== 'CURRENT_APPROVED' || report.runId !== runId || report.runHash !== runHash) throw stale();
   const run = await tx.consolidationRun.findUniqueOrThrow({ where: { id: runId }, select: { inputManifest: true } });
   const pins = await tx.componentPin.findMany({ where: { scopeId }, orderBy: { id: 'asc' },
-    select: { id: true, clientId: true, packageHash: true, packageId: true, client: { select: { name: true, firmId: true } },
+    select: { id: true, clientId: true, packageHash: true, packageId: true, client: { select: { legalName: true, name: true, firmId: true } },
       currency: true, periodBasis: true, taxonomyVersion: true, mappingVersion: true,
       approval: { select: { partnerDecision: { select: { id: true, packageId: true,
         composition: { select: { id: true, manifestDigest: true } } } } } }, pack: { select: { reportingCurrency: true, periodBasis: true, taxonomyVersion: true,
-      mappingVersion: true, engagement: { select: { client: { select: { name: true, firmId: true } } } } } } } });
+      mappingVersion: true, engagement: { select: { client: { select: { legalName: true, name: true, firmId: true } } } } } } } });
   const createdAt = new Date();
   const deliverableJson = JSON.stringify({ formatVersion, firmId, groupId, groupRevision, scopeVersionId: scopeId,
     runId, runHash, inputManifest: run.inputManifest, reportingCurrency, method, openingBasis,
@@ -70,13 +71,13 @@ export const buildDeliverable = (a: Actor, scopeId: string, body: unknown) => sc
         const decision = approval?.partnerDecision;
         if (pack || !decision?.composition || decision.packageId !== packageId || client.firmId !== firmId ||
             currency !== reportingCurrency || !periodBasis || !taxonomyVersion || !mappingVersion) throw stale();
-        return { componentId: id, clientId, clientName: client.name, sourceType: 'INTERNAL_PACKAGE',
+        return { componentId: id, clientId, clientName: consolidationClientName(client), sourceType: 'INTERNAL_PACKAGE',
           packageId, packageHash, partnerDecisionId: decision.id, compositionId: decision.composition.id,
           compositionManifestDigest: decision.composition.manifestDigest, currency, ownershipPercent: decimal('100.000000'),
           controlMethod: 'CONTROLLED', periodBasis, taxonomyVersion, mappingVersion };
       }
       if (!pack || pack.engagement.client.firmId !== firmId) throw denied();
-      return { componentId: id, clientId, clientName: pack.engagement.client.name, sourceType: 'EXTERNAL_PACK',
+      return { componentId: id, clientId, clientName: consolidationClientName(pack.engagement.client), sourceType: 'EXTERNAL_PACK',
         packageHash, currency: pack.reportingCurrency, ownershipPercent: decimal('100.000000'), controlMethod: 'CONTROLLED',
         periodBasis: pack.periodBasis, taxonomyVersion: pack.taxonomyVersion, mappingVersion: pack.mappingVersion };
     }),

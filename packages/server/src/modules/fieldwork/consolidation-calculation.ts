@@ -88,12 +88,34 @@ export function calculateGroup(scope: Basis, balances: Balance[], eliminations: 
     signedTotal: total.toString(), lines: [...balances, ...eliminations] };
 }
 
+export function consolidationClientName(client: { legalName: string | null; name: string }): string {
+  return client.legalName?.trim() || client.name;
+}
+
 export function reportLines(lines: (Balance | Elimination)[], names: Map<string, string>) {
+  const adjustmentLabel = 'Group-only adjustment';
+  const nameCounts = new Map<string, number>();
+  for (const name of names.values()) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+  const used = new Set([adjustmentLabel, ...nameCounts.keys()]);
+  const labels = new Map<string, string>();
+  for (const [id, name] of [...names].sort(([a], [b]) => ordinal(a, b))) {
+    if (!name) continue;
+    let label = name;
+    if (name === adjustmentLabel || (nameCounts.get(name) ?? 0) > 1) {
+      const suffix = ` [component ${id}]`;
+      do { label += suffix; } while (used.has(label));
+      used.add(label);
+    }
+    labels.set(id, label);
+  }
+
   const grouped = new Map<string, { component: string; taxonomyCode: string; currency: string; balance: Decimal6; adjustment: Decimal6 }>();
   for (const l of lines) {
-    const component = 'componentId' in l ? names.get(l.componentId) : 'Group-only adjustment';
+    const componentId = 'componentId' in l ? l.componentId : null;
+    const component = componentId === null ? adjustmentLabel : labels.get(componentId);
     if (!component) throw blocked('Missing component name.');
-    const key = JSON.stringify([component, l.taxonomyCode, l.currency]);
+    // Display names are not a financial identity. Null is the separate group-adjustment row.
+    const key = JSON.stringify([componentId, l.taxonomyCode, l.currency]);
     const row = grouped.get(key) ?? { component, taxonomyCode: l.taxonomyCode, currency: l.currency,
       balance: Decimal6.zero(), adjustment: Decimal6.zero() };
     if ('componentId' in l) row.balance = row.balance.add(Decimal6.from(l.amount));
@@ -101,7 +123,7 @@ export function reportLines(lines: (Balance | Elimination)[], names: Map<string,
     grouped.set(key, row);
   }
   if (grouped.size > 20000) throw blocked('The report exceeds the workspace line limit.');
-  return [...grouped.values()].sort((a, b) => ordinal(a.component, b.component) || ordinal(a.taxonomyCode, b.taxonomyCode))
+  return [...grouped.values()].sort((a, b) => ordinal(a.component, b.component) || ordinal(a.taxonomyCode, b.taxonomyCode) || ordinal(a.currency, b.currency))
     .map(({ balance, adjustment, ...fields }) => ({ ...fields, componentAmount: balance.toString(), alignmentAmount: zero,
       eliminationAmount: adjustment.toString(), consolidatedAmount: balance.add(adjustment).toString() }));
 }

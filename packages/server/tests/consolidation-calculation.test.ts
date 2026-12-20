@@ -68,3 +68,20 @@ test('approved domestic opening binds prior scope and run without rebooking old 
   expect(() => calculate({ ...opening, openingRunHash: '' })).toThrow(/opening/);
   expect(() => calculate({ ...opening, openingBasis: 'INITIAL_CONSOLIDATION' })).toThrow(/opening/);
 });
+
+test('reports distinct component identities even when their labels or the adjustment label are shared', () => {
+  const sameCode = { ...ap, taxonomyCode: 'AR' };
+  const more = { ...ar, sourceLineId: id(17), amount: '0.000001' };
+  const distinct = { ...sameCode, componentId: id(8), sourceLineId: id(18), amount: '2.000000' };
+  const names = new Map([[id(1), 'Shared name'], [id(2), 'Shared name'], [id(8), 'Group-only adjustment']]);
+  const input = [ar, sameCode, more, distinct, seller];
+  const rows = reportLines(input, names);
+  expect(rows.map(l => [l.component, l.componentAmount, l.eliminationAmount])).toEqual([
+    ['Group-only adjustment', '0.000000', '-1200.000000'],
+    [`Group-only adjustment [component ${id(8)}]`, '2.000000', '0.000000'],
+    [`Shared name [component ${id(1)}]`, '1200.123457', '0.000000'],
+    [`Shared name [component ${id(2)}]`, '-1200.123456', '0.000000'],
+  ]);
+  expect(reportLines([...input].reverse(), new Map([...names].reverse()))).toEqual(rows);
+  expect(() => reportLines([ar], new Map([[id(1), '']]))).toThrow('Missing component name.');
+});

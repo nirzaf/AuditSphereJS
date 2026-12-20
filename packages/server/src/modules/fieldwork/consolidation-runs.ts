@@ -10,7 +10,7 @@ import type { ConsolidationRun, ConsolidationScope, Prisma } from '../../generat
 import { UiError } from '../../platform/ui-errors.js';
 import { Decimal6 } from '../../platform/decimal6.js';
 import { verify } from './pack-integrity.js';
-import { calculateGroup, reportLines, type Balance, type Elimination } from './consolidation-calculation.js';
+import { calculateGroup, consolidationClientName, reportLines, type Balance, type Elimination } from './consolidation-calculation.js';
 import { readComponentPeriodBlocker } from './consolidation-period-alignment.js';
 
 type Tx = Prisma.TransactionClient;
@@ -49,7 +49,8 @@ export async function buildRun(tx: Tx, scope: Scope, actor: Actor) {
   if (await tx.intercompanyMatch.findFirst({ where: { scopeId, matchMode: 'GROUPED', approval: null }, select: { id: true } }))
     throw blocked(GROUPED_MATCH_BLOCKER);
   const pins = await tx.componentPin.findMany({ where: { scopeId }, orderBy: { id: 'asc' },
-    include: { client: { select: { name: true } }, approval: { include: { translation: { include: { approval: true } } } }, pack: { include: { decisions: true, engagement: { select: { client: { select: { name: true } } } } } } } });
+    include: { client: { select: { legalName: true, name: true } },
+      approval: { include: { translation: { include: { approval: true } } } }, pack: { include: { decisions: true } } } });
   if (pins.some(pin => pin.packageId)) {
     const [row] = await tx.$queryRaw<{ valid: boolean }[]>`
       SELECT internal_perimeter_current("scopeId", "acceptanceId") AS valid FROM "PerimeterApproval" WHERE "scopeId" = ${scopeId}::uuid`;
@@ -58,6 +59,7 @@ export async function buildRun(tx: Tx, scope: Scope, actor: Actor) {
   const balances: Balance[] = [], eliminations: Elimination[] = [];
   const names = new Map<string, string>();
   for (const pin of pins) {
+    const label = consolidationClientName(pin.client);
     if (pin.packageId) {
       if (scope.method !== 'FULLY_OWNED_SAME_CURRENCY' || actor.firmId !== firmId || pin.packId ||
           !pin.approval?.partnerDecisionId || pin.approval.actorId === pin.submittedByUserId ||
@@ -65,7 +67,7 @@ export async function buildRun(tx: Tx, scope: Scope, actor: Actor) {
           pin.currency !== scope.reportingCurrency) throw stale();
       const lines = await reviewedPackageLines(tx, actor, pin.clientId, pin.packageId, pin.approval.partnerDecisionId, pin.packageHash);
       if (!lines) throw stale();
-      names.set(pin.id, pin.client.name);
+      names.set(pin.id, label);
       for (const line of lines) balances.push({ ...line, componentId: pin.id, packageHash: pin.packageHash,
         periodBasis: pin.periodBasis, taxonomyVersion: pin.taxonomyVersion, mappingVersion: pin.mappingVersion });
       continue;
@@ -74,7 +76,7 @@ export async function buildRun(tx: Tx, scope: Scope, actor: Actor) {
     if (!p || !pin.approval || pin.approval.actorId === pin.submittedByUserId || p.firmId !== firmId || p.groupId !== groupId ||
         p.scopeId !== scopeId || pin.clientId !== p.clientId || p.packDigest !== pin.packageHash ||
         !p.decisions.some(d => d.action === 'APPROVE') || !p.decisions.some(d => d.action === 'RECONCILE')) throw stale();
-    names.set(pin.id, p.engagement.client.name);
+    names.set(pin.id, label);
     const base = { componentId: pin.id, packageHash: pin.packageHash, periodBasis: p.periodBasis,
       taxonomyVersion: p.taxonomyVersion, mappingVersion: p.mappingVersion, currency: scope.reportingCurrency };
     if (p.reportingCurrency === scope.reportingCurrency) {

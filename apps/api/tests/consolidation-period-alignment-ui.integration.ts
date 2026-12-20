@@ -104,7 +104,9 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
       functionalCurrency: 'QAR', presentationCurrency: 'USD' } });
     const set = await db.currencyConfiguration.create({ data: { ...configuration, kind: 'SET', code: 'BANK', version: 1,
       effectiveFrom: new Date('2025-11-01'), effectiveTo: new Date('2026-06-30'), source: 'Fixture' } });
-    const domestic = await db.client.create({ data: { firmId, name: 'USD parent' } });
+    const registeredName = 'Joint registered test entity';
+    await db.client.update({ where: { id: clientId }, data: { legalName: registeredName } });
+    const domestic = await db.client.create({ data: { firmId, name: 'USD parent', legalName: registeredName } });
     await maker.ok('/groups/' + groupId + '/members', { ...memberInput, clientId: domestic.id });
     const fxReview = { reviewed: true, expectedGroupRevision: 3 };
     const fx = { groupId, periodId: period.id, openingBasis: 'INITIAL_CONSOLIDATION', expectedGroupRevision: 3,
@@ -356,17 +358,23 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
     const report = (await maker.ok(fxScope)).latestReport.value;
     assert.equal(report.state, 'CURRENT_APPROVED');
     assert.equal(report.runHash, fxRecord.runHash);
-    assert.deepEqual(report.lines.map((l: { taxonomyCode: string; consolidatedAmount: string; currency: string }) =>
-      [l.taxonomyCode, l.consolidatedAmount, l.currency]), [['CAP', '-1.500000', 'USD'], ['CASH', '2.747250', 'USD'],
-      ['CTA_RESERVE', reserve, 'USD'], ['SALES', sales, 'USD'],
-      ['CAP', '-12.000000', 'USD'], ['CASH', '12.000000', 'USD']]);
+    type Line = { component: string; taxonomyCode: string; consolidatedAmount: string; currency: string };
+    assert.equal(report.lines.length, 6);
+    const componentLabel = (id: string) => `${registeredName} [component ${id}]`;
+    const reportLinesFor = (id: string) => report.lines.filter((line: Line) => line.component === componentLabel(id))
+      .map((line: Line) => [line.taxonomyCode, line.consolidatedAmount, line.currency]);
+    assert.deepEqual(reportLinesFor(component), [['CAP', '-1.500000', 'USD'], ['CASH', '2.747250', 'USD'],
+      ['CTA_RESERVE', reserve, 'USD'], ['SALES', sales, 'USD']]);
+    assert.deepEqual(reportLinesFor(parentPin), [['CAP', '-12.000000', 'USD'], ['CASH', '12.000000', 'USD']]);
     const build = { runId, expectedRunHash: report.runHash, expectedGroupRevision: 3, requestKey: randomUUID() };
     const artifact = (await maker.ok(fxScope + '/deliverables/build', build)).value;
     const payload = JSON.parse(artifact.deliverableJson);
     assert.deepEqual(payload.components.map((c: { currency: string }) => c.currency).sort(), ['QAR', 'USD']);
+    assert.deepEqual(payload.components.map((c: { clientName: string }) => c.clientName), [registeredName, registeredName]);
     assert.equal(payload.reportingCurrency, 'USD');
     assert.equal(payload.inputManifest, fxRecord.inputManifest);
     assert.equal(sha(artifact.deliverableJson), artifact.deliverableSha256);
+    assert.deepEqual(payload.lines.map((line: Line) => line.component), report.lines.map((line: Line) => line.component));
     const journal = { journalNumber: 'FX-J1', journalType: 'INTERCOMPANY_ELIMINATION', currency: 'USD',
       evidenceReference: 'Reviewed group adjustment', lines: [
         { taxonomyCode: 'CASH', debit: '0.100000', credit: '0', description: 'Group cash' },
@@ -386,6 +394,8 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
     const updated = (await maker.ok(fxScope)).latestReport.value;
     assert.equal(updated.state, 'CURRENT_APPROVED');
     assert.notEqual(updated.runHash, report.runHash);
+    // An idempotent rebuild returns the saved artifact bytes, not a report rebuilt from the newer run.
+    assert.deepEqual((await maker.ok(fxScope + '/deliverables/build', build)).value, artifact);
     assert.deepEqual(updated.lines.filter((l: { component: string }) => l.component !== 'Group-only adjustment'), report.lines);
     assert.deepEqual(updated.lines.filter((l: { component: string }) => l.component === 'Group-only adjustment')
       .map((l: { eliminationAmount: string }) => l.eliminationAmount), ['0.100000', '-0.100000']);

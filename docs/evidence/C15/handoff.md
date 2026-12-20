@@ -695,3 +695,13 @@ These measurements include fixture setup and are indicative only.
 
 Rollback restores the two fixture callers and removes period-intake-worker.ts.
 This change supplies no additional live or professional acceptance.
+
+### 2026-12-20 · Keep same-name components separate in approved group reports
+
+The [pinned original report](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/src/AuditSphereOps.Application/Accounting/Consolidation/ConsolidationService.Reports.cs#L48-L74) reads registered legal names, but groups by displayed name. That can net separate legal entities that share a label. The former JS projection also grouped by name and used display names even when the registered name was recorded.
+
+The report now uses the registered name when available and the retained display name otherwise. Aggregation uses the pinned component identity, taxonomy code, and currency; group-only adjustments are distinct from every component. Only ambiguous labels get a component identifier. The decimal calculation, run manifest/hash, approval checks, and stored records are unchanged. New artifact component headers use the same registered-name lookup as [the pinned source export](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/src/AuditSphereOps.Application/Accounting/Consolidation/ConsolidationService.Deliverables.cs#L85-L114), while component IDs in that manifest match the disambiguated report labels. Existing artifact reads and exact request replays still return the original stored bytes; this is not permission to recast or reissue a historic artifact.
+
+Red on `1e9e533d`: the focused fixture merged three signed source lines from two same-name components into one 0.000001 row and coalesced a separate component with the adjustment label. The correction produces separate rows without changing the total or rounding. The PostgreSQL API fixture independently approves the real synthetic translation and group run, reads both components under their shared legal name, checks their exact six-place amounts and the new artifact, then replays the original artifact after a newer run. No UI edits, method approval, provider operation, rollout, or release-readiness classification change.
+
+Corrected checks on the `1e9e533d` worktree: five focused Bun cases; 97 consolidation Angular cases; and the signed-in PostgreSQL/Chromium maker fixture in 169.19 seconds. The browser verified the existing translated successor screen; the same-name financial rows and artifact replay were asserted over the real signed-in API.
