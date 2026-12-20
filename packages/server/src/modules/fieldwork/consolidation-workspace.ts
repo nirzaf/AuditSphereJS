@@ -1,4 +1,4 @@
-import { componentCompositionCurrent, componentPackages } from '../reporting/public.js';
+import { componentReviewDecision, componentPackages } from '../reporting/public.js';
 import { advancedMethods } from './advanced-calculation.js';
 import { buildRun, latestReport, runInputBlocker, runPage, verifyRun } from './consolidation-runs.js';
 import { componentPeriodAlignmentReason, componentPeriodClaims } from './consolidation-period-alignment.js';
@@ -102,6 +102,20 @@ async function exceptions(tx: Tx, ctx: Context, page: number, pageSize: number, 
       reviewedByUserId: m.approval?.actorId ?? null, reviewedAt: m.approval?.approvedAt ?? null })) };
 }
 
+export async function currentInternalDecision(tx: Tx, a: Actor, scope: Context['scope'],
+  pin: import('../../generated/prisma/client.js').ComponentPin & { approval: { partnerDecisionId: string | null } | null }) {
+  if (!pin.packageId || pin.scopeId !== scope.id || pin.packId) return null;
+  const decision = await componentReviewDecision(tx, a, pin.packageId);
+  if (!decision || (pin.approval && pin.approval.partnerDecisionId !== decision)) return null;
+  const [header] = (await componentPackages(tx, scope, 1, pin.packageId)).items;
+  if (!header || header.clientId !== pin.clientId || header.calculationHash !== pin.packageHash ||
+      header.mappingVersion !== pin.mappingVersion || header.taxonomyVersion !== pin.taxonomyVersion ||
+      header.currency !== pin.currency || header.periodBasis !== pin.periodBasis ||
+      componentPeriodAlignmentReason(scope.period, { clientName: header.clientLegalName, startDate: header.periodStart,
+        endDate: header.periodEnd, basis: header.periodBasis })) return null;
+  return decision;
+}
+
 export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a, id, false, async (tx, ctx) => {
   const q = parse(workspace, query);
   const { scope: s, access, basis, window } = ctx;
@@ -120,23 +134,17 @@ export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a
   const periodClaims = new Map((await componentPeriodClaims(tx, id)).map(claim => [claim.componentId, claim]));
   const stale = s.groupRevision !== basis.currentGroupRevision;
   // Recheck a single requested package. A page of pins must never fan out to 100 presentation builds.
-  let reviewedId: string | undefined;
-  if (!stale && access.manage && selected && selected.packageId && !selected.approval &&
-      selected.submittedByUserId !== a.userId && await componentCompositionCurrent(tx, a, selected.packageId)) {
-    const [header] = (await componentPackages(tx, s, 1, selected.packageId)).items;
-    if (header && header.clientId === selected.clientId && header.calculationHash === selected.packageHash &&
-        header.mappingVersion === selected.mappingVersion && header.taxonomyVersion === selected.taxonomyVersion &&
-        header.currency === selected.currency && header.periodBasis === selected.periodBasis &&
-        !componentPeriodAlignmentReason(s.period, { clientName: header.clientLegalName, startDate: header.periodStart,
-          endDate: header.periodEnd, basis: header.periodBasis })) reviewedId = selected.id;
-  }
+  const decision = !stale && access.manage && selected && selected.submittedByUserId !== a.userId
+    ? await currentInternalDecision(tx, a, s, selected) : null;
+  const reviewedId = decision && selected ? selected.id : null;
   const component = (pin: typeof pins[number]) => {
     const { approval, pack } = pin;
     const approvalBlocker = stale ? 'The group perimeter changed; create a new scope version.'
       : approval ? 'Only a submitted component can be approved.'
       : !access.manage ? 'Current consolidation reviewer authorization is required.'
       : pin.submittedByUserId === a.userId ? 'The component preparer cannot approve the same submission.'
-      : pin.id === reviewedId ? 'Package composition reviews are current. Independent group approval for internal packages is unavailable.'
+      : pin.id === reviewedId && s.method === 'FULLY_OWNED_SAME_CURRENCY' ? null
+      : pin.id === reviewedId ? 'Only fully owned domestic internal components can be approved.'
       : !pack && pin.id !== q.selectedComponentId ? 'Check the current package composition and reviews.'
       : !pack ? 'Current management, accounting and partner approval of the exact package composition is required.' : null;
     return { id: pin.id, clientId: pin.clientId, clientLegalName: pin.client.name, sourceType: pack ? 'EXTERNAL_PACK' : 'INTERNAL_PACKAGE',
@@ -145,8 +153,9 @@ export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a
       ownershipPercent: pin.ownershipPercent.toFixed(6), controlMethod: 'CONTROLLED', status: approval ? 'APPROVED' : 'SUBMITTED',
       submittedByUserId: pin.submittedByUserId, submittedAt: pin.submittedAt, approvedByUserId: approval?.actorId ?? null,
       approvedAt: approval?.approvedAt ?? null, canApprove: !approvalBlocker, approvalBlocker,
-      currentnessState: stale ? 'STALE' : approval || pin.id === reviewedId ? 'CURRENT' : 'UNAVAILABLE',
-      currentnessBlockerCode: stale ? 'PERIMETER_STALE' : approval || pin.id === reviewedId ? null : pack ? 'COMPONENT_APPROVAL_REQUIRED' : 'SOURCE_UNAVAILABLE' };
+      currentPartnerDecisionId: reviewedId === pin.id ? decision : null,
+      currentnessState: stale ? 'STALE' : (approval && pack) || pin.id === reviewedId ? 'CURRENT' : 'UNAVAILABLE',
+      currentnessBlockerCode: stale ? 'PERIMETER_STALE' : (approval && pack) || pin.id === reviewedId ? null : pack ? 'COMPONENT_APPROVAL_REQUIRED' : 'SOURCE_UNAVAILABLE' };
   };
   const { blocker: scopeApprovalBlocker } = await perimeterReadiness(tx, a, ctx);
   const runBlocker = await runInputBlocker(tx, s, s.period);
@@ -170,8 +179,9 @@ export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a
       return { clientId: c.id, memberName: c.name, componentState: !pin ? 'NONE' : pin.approval ? 'APPROVED' : 'SUBMITTED',
         componentId: pin?.id ?? null, currency: pin?.pack?.reportingCurrency ?? pin?.currency ?? '', periodBasis: pin?.pack?.periodBasis ?? pin?.periodBasis ?? '',
         taxonomyVersion: pin?.pack?.taxonomyVersion ?? pin?.taxonomyVersion ?? '', mappingVersion: pin?.pack?.mappingVersion ?? pin?.mappingVersion ?? '',
-        currencyCompatible: !!pin?.approval && !periodMismatch && !missingTranslation, mismatchReason: !pin ? 'No component has been pinned for this required member.'
+        currencyCompatible: !!pin?.approval && !!pin.pack && !periodMismatch && !missingTranslation, mismatchReason: !pin ? 'No component has been pinned for this required member.'
           : periodMismatch ?? (!pin.approval ? 'The pinned component is not independently approved.'
+            : !pin.pack ? 'Internal package execution is unavailable.'
             : missingTranslation ? 'The foreign component requires an independently reviewed translation.' : null) };
     })),
     intercompanyExceptions: available(await exceptions(tx, ctx, 1, 100)) };

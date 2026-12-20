@@ -281,8 +281,8 @@ export class PeriodIntakeController {
 
   @Post('consolidation/components/:id/approve')
   @HttpCode(200)
-  approvePin(@Req() request: Request, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
-    return this.respond(request, reply, () => approvePin(request.staffActor, guid(id)));
+  approvePin(@Req() request: Request, @Param('id') id: string, @Body() input: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => approvePin(request.staffActor, guid(id), input));
   }
 
   @Get('consolidation/scopes/:scopeId/external-packs')

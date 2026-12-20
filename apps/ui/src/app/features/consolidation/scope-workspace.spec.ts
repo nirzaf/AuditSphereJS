@@ -1517,6 +1517,23 @@ describe('Consolidation Scope Workspace Contracts', () => {
     expect(api.command).not.toHaveBeenCalled();
   });
 
+  it('requires the selected internal review decision before approving a component', async () => {
+    const ready = { ...consolidationComponent(matchId1, id2), sourceType: 'INTERNAL_PACKAGE',
+      status: 'SUBMITTED', approvedByUserId: null, approvedAt: null, canApprove: true, currentPartnerDecisionId: id3 };
+    const raw = workspacePayload({ components: [ready] });
+    for (const patch of [{ currentPartnerDecisionId: null }, { currentPartnerDecisionId: 'invalid' },
+      { currentnessState: 'UNAVAILABLE', currentnessBlockerCode: 'SOURCE_UNAVAILABLE' }]) {
+      expect(() => decodeScopeWorkspace({ ...raw, components: [{ ...ready, ...patch }] }, 'root')).toThrow();
+    }
+    const { component } = open(raw);
+    component.approveComponent(ready.id);
+    expect(api.command).not.toHaveBeenCalled();
+    component.checkPackageReviews(ready.id);
+    component.approveComponent(ready.id);
+    expect(api.command).toHaveBeenCalledWith(`/api/ui/consolidation/components/${ready.id}/approve`, { expectedPartnerDecisionId: id3 }, 'POST');
+    await vi.waitFor(() => expect(component.cmd.busy()).toBe(false));
+  });
+
   it('keeps component approval disabled with the server blocker and dispatches only ready independent submissions', async () => {
     const blockedId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     const readyId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';

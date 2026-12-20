@@ -51,7 +51,7 @@ export const addMatch = (a: Actor, scopeId: string, body: unknown) => scoped(a, 
     if (members !== 2) throw blocked('An outside party must be explicitly reviewed as outside-perimeter.');
     if (!['RECEIVABLE_PAYABLE', 'REVENUE_EXPENSE', 'DIVIDEND', 'INVESTMENT_EQUITY'].includes(fields.accountNature))
       throw blocked('Choose a supported intercompany nature.');
-    if (await tx.componentPin.count({ where: { scopeId, clientId: { in: ids }, approval: { isNot: null } } }) !== 2)
+    if (await tx.componentPin.count({ where: { scopeId, clientId: { in: ids }, packId: { not: null }, approval: { isNot: null } } }) !== 2)
       throw blocked('Both counterparties must have approved component packages before matching.');
   }
   // guarded() holds the firm write lock through this lookup and the insert.

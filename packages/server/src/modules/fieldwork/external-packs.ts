@@ -5,7 +5,7 @@ import type { ExternalPack, ExternalPackDecision, Prisma } from '../../generated
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
 import { uiDate, uiEngagementStatus, uiServiceRoute } from '../../platform/ui-scope.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { parse, scoped, type Context } from './consolidation-workspace.js';
+import { currentInternalDecision, parse, scoped, type Context } from './consolidation-workspace.js';
 import { componentPeriodAlignmentReason } from './consolidation-period-alignment.js';
 import { amount, line, compare, total, normalized, digest, verify } from './pack-integrity.js';
 
@@ -217,7 +217,7 @@ export const pinPack = (a: Actor, scopeId: string, body: unknown) => scoped(a, s
   return { value: pin.id };
 });
 
-export const approvePin = (a: Actor, componentId: string) => scoped(a, async tx => {
+export const approvePin = (a: Actor, componentId: string, input: unknown) => scoped(a, async tx => {
   const pin = await tx.componentPin.findFirst({ where: { id: componentId, scope: { firmId: a.firmId } }, select: { scopeId: true } });
   if (!pin) throw denied();
   return pin.scopeId;
@@ -232,7 +232,17 @@ export const approvePin = (a: Actor, componentId: string) => scoped(a, async tx 
   if (!pin.pack) {
     if (!pin.package || !await hasCapability(tx, a.userId, 'ENGAGEMENT_READ',
       { firmId: a.firmId, clientId: pin.clientId, engagementId: pin.package.build.engagementId })) throw denied();
-    throw blocked('Current management, accounting and partner approval of the exact package composition is required.');
+    if (ctx.scope.method !== 'FULLY_OWNED_SAME_CURRENCY' || ctx.scope.approval || !pin.ownershipPercent.eq(100))
+      throw blocked('A fully owned same-currency draft scope is required.');
+    const expected = parse(z.strictObject({ expectedPartnerDecisionId: id.optional() }), input ?? {});
+    const partnerDecisionId = await currentInternalDecision(tx, a, ctx.scope, pin);
+    if (!partnerDecisionId) throw blocked('Current management, accounting and partner approval of the exact package composition is required.');
+    if (partnerDecisionId !== expected.expectedPartnerDecisionId)
+      throw new UiError(409, 'generation.stale', 'Check the current package reviews before approving this component.');
+    await tx.pinApproval.create({ data: { componentId, actorId: a.userId, partnerDecisionId } });
+    await tx.securityEvent.create({ data: { actorId: a.userId, action: 'consolidation.component.approved',
+      detail: { firmId: a.firmId, scopeId: pin.scopeId, componentId, packageId: pin.packageId, packageHash: pin.packageHash, partnerDecisionId } } });
+    return { value: true };
   }
   if (pin.packageHash !== pin.pack.packDigest) throw stale();
   await validatePin(tx, ctx, pin.pack);

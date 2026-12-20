@@ -29,12 +29,12 @@ async function currentFinal(actor:StaffSessionActor,packageId:string,layoutVersi
 }
 
 // Reuse the caller's transaction and period locks for a selected group component.
-export async function componentCompositionCurrent(tx:Prisma.TransactionClient,actor:StaffSessionActor,packageId:string){
+export async function componentReviewDecision(tx:Prisma.TransactionClient,actor:StaffSessionActor,packageId:string){
   try{
-    await reviewedComposition(tx,actor,packageId);
-    return true;
+    const {version}=await reviewedComposition(tx,actor,packageId);
+    return version.currentPartnerApprovalId;
   }catch(e){
-    if(e instanceof UiError&&[400,403,409].includes(e.getStatus()))return false;
+    if(e instanceof UiError&&[400,403,409].includes(e.getStatus()))return null;
     throw e;
   }
 }

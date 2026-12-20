@@ -438,3 +438,39 @@ the source unavailable. No bulk statement generation or approval write occurs.
 
 No migration or new route. Revert the workspace and reporting changes together.
 Independent internal component approval, execution and archival replay remain open.
+
+## 2026-12-20 · M3-08 · Independent domestic internal component approval
+
+On the working tree based on `77549248` with the isolated workspace test
+correction `06765553`, a reviewer can approve a fully owned domestic
+internal component after checking the current package. The existing
+approval route now requires the selected partner decision for that source.
+The firm lock covers the fresh check and the append-only approval and
+security event. Migration `202612200008_internal_component_review` binds
+the decision with a foreign key and validates the scope, package, period,
+composition and ordered review chain. External packs retain their trigger.
+Rollback must retain the migration and approvals and stop internal
+processing until the new decision reference is understood.
+
+- `bun scripts/parity/rehearse-upgrade.ts` passed 108 to 307 migrations,
+  replay, role provisioning, privileges and isolated restore.
+  `bun --bun run db:typed-sql:check` passed.
+- `bun --bun run verify:affected` passed type checking, production builds,
+  boundaries and 584 tests. Lint, OpenAPI, contracts, traceability and
+  workflow checks passed. The consolidation Angular suite passed 94 tests.
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/{intercompany,consolidation,consolidation-period-alignment,advanced-consolidation}-ui.integration.ts`
+  passed all four suites.
+- `RUN_INTERNAL_REVIEW_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts`
+  passed in 109.37 seconds including three Chromium journeys on pinned Node
+  26.15.0. The current review enabled approval at 1440px and 390px, a
+  returned review disabled it, and renewal required the new decision.
+  Mobile approval persisted after a reload. SQL rejected superseded and
+  maker evidence. Repeating the command produced no second approval.
+
+The internal matching and perimeter gates stay closed. No internal group
+execution, delivery, live data change or qualified acceptance is claimed.
+
+The same period intake suite passed without the browser flag in 77.71
+seconds after adding missing-CSRF refusal and a count of exactly one
+approval audit event for the reviewer and partner decision. Tests type
+checking and lint passed again.

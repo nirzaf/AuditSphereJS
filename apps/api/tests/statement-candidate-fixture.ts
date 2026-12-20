@@ -525,8 +525,14 @@ export async function exerciseStatementCandidate(f: Fixture) {
     assert.deepEqual(component, selected.components[0]);
     assert.equal(component.currentnessState, eligible ? 'CURRENT' : 'UNAVAILABLE');
     assert.equal(component.status, 'SUBMITTED');
-    assert.equal(component.canApprove, false);
-    assert.match(component.approvalBlocker, eligible ? /reviews are current/ : /approval of the exact package/);
+    assert.equal(component.canApprove, eligible);
+    if (eligible) {
+      assert.equal(component.approvalBlocker, null);
+      assert.ok(component.currentPartnerDecisionId);
+    } else {
+      assert.equal(component.currentPartnerDecisionId, null);
+      assert.match(component.approvalBlocker, /approval of the exact package/);
+    }
     assert.equal(await db.pinApproval.count({ where: { componentId } }), 0);
     const presentation = await get(reviewedPresentation);
     const downloaded = await post(reviewedExport, { format: 'pdf', layoutVersionId: layout.layoutVersionId });
@@ -563,13 +569,16 @@ export async function exerciseStatementCandidate(f: Fixture) {
       child.once('exit', code => code === 0 ? done() : reject(new Error('Native retained presentation browser verification failed.')));
     });
   };
-  const componentBrowser = async (returned: boolean) => {
+  const approvalUrl = consolidation + '/components/' + componentId + '/approve';
+  const approve = (expectedPartnerDecisionId: string, headers = reviewer) =>
+    post(approvalUrl, { expectedPartnerDecisionId }, headers);
+  const componentBrowser = async (returned: boolean, approveNow = false) => {
     if (process.env['RUN_INTERNAL_REVIEW_BROWSER'] !== '1') return;
     await new Promise<void>((resolve, reject) => {
       const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
         '--grep', 'Review a selected internal package'], { stdio: 'inherit', env: { ...process.env,
           INTAKE_FIXTURE_ORIGIN: new URL(f.siblingBase).origin, INTAKE_FIXTURE_ID: scopeId,
-          INTERNAL_REVIEW_FIXTURE: reviewer.cookie, INTERNAL_RETURNED: returned ? '1' : '0' } });
+          INTERNAL_APPROVE: approveNow ? '1' : '0', INTERNAL_REVIEW_FIXTURE: reviewer.cookie, INTERNAL_RETURNED: returned ? '1' : '0' } });
       child.once('error', reject);
       child.once('exit', code => code === 0 ? resolve() : reject(new Error('Internal package review browser failed')));
     });
@@ -606,6 +615,9 @@ export async function exerciseStatementCandidate(f: Fixture) {
     changes = await send(after({ ...management, decision: 'CHANGES_REQUIRED' }, approvedPartner.value)).then(ok);
     await assertRenewalBlocker(false, true);
     await assertReviewedExport(false);
+    assert.equal((await approve(approvedPartner.value)).status, 400);
+    await assert.rejects(db.pinApproval.create({ data: { componentId, actorId: reviewerId,
+      partnerDecisionId: approvedPartner.value } }), /composition/);
     await componentBrowser(true);
     await reviewBrowser(true);
     assert.deepEqual(await item(), { ...initial, managementDecision: 'CHANGES_REQUIRED' });
@@ -638,6 +650,29 @@ export async function exerciseStatementCandidate(f: Fixture) {
     last = await send(after(final, checked.value), f.partner).then(ok);
     await assertRenewalBlocker(false);
     await assertReviewedExport(true);
+    assert.equal((await get(selection, reviewer)).resolvedComponent.currentPartnerDecisionId, last.value);
+    assert.equal((await post(approvalUrl, {}, reviewer)).status, 409);
+    assert.equal((await approve(approvedPartner.value)).status, 409);
+    assert.equal((await approve(last.value, xsrf)).status, 403);
+    assert.equal((await fetch(approvalUrl, { method: 'POST', headers: { cookie: reviewer.cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ expectedPartnerDecisionId: last.value }) })).status, 403);
+    await assert.rejects(db.pinApproval.create({ data: { componentId, actorId: reviewerId,
+      partnerDecisionId: approvedPartner.value } }), /composition/);
+    await assert.rejects(db.pinApproval.create({ data: { componentId, actorId: fixtureUser,
+      partnerDecisionId: last.value } }), /composition/);
+    if (process.env['RUN_INTERNAL_REVIEW_BROWSER'] === '1') await componentBrowser(false, true);
+    else await approve(last.value).then(ok);
+    assert.equal((await approve(last.value)).status, 400);
+    const approval = await db.pinApproval.findUniqueOrThrow({ where: { componentId } });
+    assert.equal(approval.actorId, reviewerId);
+    assert.equal(approval.partnerDecisionId, last.value);
+    assert.equal(await db.securityEvent.count({ where: { action: 'consolidation.component.approved', actorId: reviewerId,
+      detail: { path: ['partnerDecisionId'], equals: last.value } } }), 1);
+    const approvedWorkspace = await get(selection, reviewer);
+    assert.equal(approvedWorkspace.resolvedComponent.status, 'APPROVED');
+    assert.equal(approvedWorkspace.resolvedComponent.currentnessState, 'CURRENT');
+    assert.equal(approvedWorkspace.canApproveScope, false);
+    assert.equal(await db.consolidationRun.count({ where: { scopeId } }), 0);
   } finally {
     await db.roleGrant.update({ where: { id: sourceAccess.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     if (renewalGrant) await db.roleGrant.update({ where: { id: renewalGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });

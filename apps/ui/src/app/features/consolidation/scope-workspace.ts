@@ -541,7 +541,10 @@ export class ConsolidationScopeWorkspace {
     const component = workspace?.components.find(item => item.id.toLowerCase() === componentId.toLowerCase());
     if (!workspace || !workspace.canReview || !component || component.status !== 'SUBMITTED' ||
         component.submittedByUserId === workspace.currentUserId || !component.canApprove) return;
-    void this.runScopedCommand(this.ownerKey(), `/api/ui/consolidation/components/${componentId}/approve`, {}, 'Component approved.', undefined, () => this.ws.reload());
+    const internal = component.sourceType === 'INTERNAL_PACKAGE';
+    if (internal && (!component.currentPartnerDecisionId || this.packageReviewId() !== component.id)) return;
+    const body = internal ? { expectedPartnerDecisionId: component.currentPartnerDecisionId } : {};
+    void this.runScopedCommand(this.ownerKey(), `/api/ui/consolidation/components/${componentId}/approve`, body, 'Component approved.', undefined, () => this.ws.reload());
   }
   updateJournalLine(index: number, field: keyof NewJournalLine, value: string): void { this.journal.updateLine(index, field, value); }
   addJournalLine(): void { this.journal.addLine(); }

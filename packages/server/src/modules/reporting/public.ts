@@ -25,4 +25,4 @@ export { auditFinalReleaseEvidence, auditReportAuthorizationEvidence } from './a
 export { auditManagerReviewEvidence, auditWorkprogramSubmissionEvidence } from './audit-completion.js';
 export { freezeReviewedArchivesForEngagement, offboardingArchives, nativeWorkflowPostReleaseSummary } from './records-archive.js';
 export { eqrSigningEvidence } from './eqr-applicability.js';
-export { componentCompositionCurrent } from './final-statement-export.js';
+export { componentReviewDecision } from './final-statement-export.js';

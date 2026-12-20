@@ -6048,6 +6048,8 @@ model TranslationReview {
 }
 
 model PinApproval {
+  partnerDecisionId String? @db.Uuid
+  partnerDecision PackageDecision? @relation(fields: [partnerDecisionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   translation ComponentTranslation?
   componentId String @id @db.Uuid
   actorId String @db.Uuid
@@ -6384,6 +6386,7 @@ model StatementComposition {
 }
 
 model PackageDecision {
+  componentApprovals PinApproval[]
   textRenderId String? @db.Uuid
   textRender PackageTextRender? @relation(fields: [textRenderId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   id String @id @db.Uuid

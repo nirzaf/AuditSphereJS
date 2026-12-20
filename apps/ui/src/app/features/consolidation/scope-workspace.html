@@ -150,12 +150,15 @@
                     }
                   </td>
                   <td>
-                    @if (c.status === 'SUBMITTED' && w.canReview && c.submittedByUserId !== w.currentUserId) {
-                      @if (c.sourceType === 'INTERNAL_PACKAGE') {
-                        <button matButton (click)="checkPackageReviews(c.id)" [disabled]="cmd.busy() || cmd.uncertain()">
-                          Check package reviews
-                        </button>
+                    @if (c.sourceType === 'INTERNAL_PACKAGE' && w.canReview && c.submittedByUserId !== w.currentUserId) {
+                      <button matButton (click)="checkPackageReviews(c.id)" [disabled]="cmd.busy() || cmd.uncertain()">
+                        Check package reviews
+                      </button>
+                      @if (c.currentPartnerDecisionId) {
+                        <small>Package reviews are current. Decision {{ c.currentPartnerDecisionId.slice(0, 12) }}…</small>
                       }
+                    }
+                    @if (c.status === 'SUBMITTED' && w.canReview && c.submittedByUserId !== w.currentUserId) {
                       @if (!c.canApprove) {
                         <small [id]="'component-approval-blocker-' + c.id">
                           Approval unavailable: {{ c.approvalBlocker }}

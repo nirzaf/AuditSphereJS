@@ -78,6 +78,7 @@ const decodeConsolidationComponentShape = obj({
   approvedAt: nullable(instant),
   canApprove: bool,
   approvalBlocker: nullable(text),
+  currentPartnerDecisionId: nullable(guid),
   currentnessState: oneOf('CURRENT', 'STALE', 'UNAVAILABLE'),
   currentnessBlockerCode: nullable(text),
 });
@@ -94,6 +95,9 @@ export const decodeConsolidationComponent: Decoder<ReturnType<typeof decodeConso
   if ((component.currentnessState === 'CURRENT' && component.currentnessBlockerCode !== null) ||
       (component.currentnessState !== 'CURRENT' && !component.currentnessBlockerCode?.trim()))
     throw new Error(`${path || 'response'}: inconsistent pinned-source currentness`);
+  if (component.sourceType === 'INTERNAL_PACKAGE' && component.canApprove &&
+      (!component.currentPartnerDecisionId || component.currentnessState !== 'CURRENT' || component.status !== 'SUBMITTED'))
+    throw new Error(`${path || 'response'}: internal approval requires the current package decision`);
   return component;
 };
 

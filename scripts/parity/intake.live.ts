@@ -2341,18 +2341,23 @@ if (process.env['NEXT_PERIOD_ID']) test('Roll forward a reviewed group', async (
   } finally { await context.close(); }
 });
 
-test('Review a selected internal package without approving the group component', async ({ browser }) => {
+test('Review a selected internal package and enforce independent component approval', async ({ browser }) => {
   const origin = process.env['INTAKE_FIXTURE_ORIGIN'], scope = process.env['INTAKE_FIXTURE_ID'];
   const session = process.env['INTERNAL_REVIEW_FIXTURE']?.split(';')[0]?.split('=')[1];
   if (!origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || !scope || !session) throw new Error('Local review fixture required');
+  const approve = process.env['INTERNAL_APPROVE'] === '1';
+  const returned = process.env['INTERNAL_RETURNED'] === '1';
+  const xsrf = process.env['INTERNAL_REVIEW_FIXTURE']?.split('; ').find(x => x.startsWith('XSRF-TOKEN='))?.slice(11);
+  if (!xsrf) throw new Error('Missing synthetic reviewer fixture');
   const context = await browser.newContext({ reducedMotion: 'reduce' });
   try {
-    await context.addCookies([{ name: 'auditsphere_session', value: session, url: origin, httpOnly: true, sameSite: 'Lax' }]);
+    await context.addCookies([{ name: 'auditsphere_session', value: session, url: origin, httpOnly: true, sameSite: 'Lax' },
+      { name: 'XSRF-TOKEN', value: xsrf, url: origin, sameSite: 'Lax' }]);
     const page = await context.newPage();
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.name));
     page.on('response', response => {
-      if (response.url().startsWith(origin + '/api/ui/') && (!response.ok() || response.request().method() !== 'GET'))
+      if (response.url().startsWith(origin + '/api/ui/') && (!response.ok() || (!approve || !response.url().endsWith('/approve')) && response.request().method() !== 'GET'))
         errors.push(String(response.status()));
     });
     await serveBuild(page, resolve('dist/ui/browser'), origin);
@@ -2363,7 +2368,16 @@ test('Review a selected internal package without approving the group component',
       await expect(row).toContainText('Check the current package');
       await row.getByRole('button', { name: 'Check package reviews' }).click();
       await expect(row).toContainText(process.env['INTERNAL_RETURNED'] === '1' ? 'approval of the exact package' : 'reviews are current');
-      await expect(row.getByRole('button', { name: 'Approve', exact: true })).toBeDisabled();
+      const button = row.getByRole('button', { name: 'Approve', exact: true });
+      if (returned) await expect(button).toBeDisabled();
+      else await expect(button).toBeEnabled();
+      if (approve && width === 390) {
+        await button.click();
+        await expect(row).toContainText('Approved ');
+        await page.reload();
+        await expect(row).toContainText('Approved ');
+        await expect(button).toHaveCount(0);
+      }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     }
     expect(errors).toEqual([]);
