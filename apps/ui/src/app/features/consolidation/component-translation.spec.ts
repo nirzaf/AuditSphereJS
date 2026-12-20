@@ -51,15 +51,38 @@ describe('component translation', () => {
     const data = panel.workspace.data();
     if (data?.status !== 'DRAFT') throw new Error('Expected draft');
     panel.edit(id, 'evidence', 'Issue');
-    panel.edit(id, 'rateDate', '2026-06-30');
+    panel.edit(id, 'rateKey', 'TRANSACTION/2025-11-01');
     await panel.calculate(data);
     expect(command).not.toHaveBeenCalled();
-    panel.edit(id, 'rateDate', rate.rateDate);
+    panel.edit(id, 'rateKey', 'HISTORICAL/' + rate.rateDate);
     command.mockResolvedValue({ ok: true, value: { status: 'PREVIEW', digest,
       result: { ...result, lines: [{ ...result.lines[0], amount: '1.000000' }] } } });
     await panel.calculate(data);
     expect(panel.receipt()).toBeNull();
     expect(panel.cmd.failed()).toBe(true);
+  });
+  it('distinguishes equal same-day rates by purpose and clears acknowledgement on a switch', async () => {
+    const income = { ...line, taxonomyCode: 'SALES', purpose: 'AVERAGE' };
+    const average = { ...rate, purpose: 'AVERAGE' };
+    const transaction = { ...rate, purpose: 'TRANSACTION' };
+    const { panel, command } = setup({ ...draft, lines: [income], rates: [average, transaction] });
+    const data = panel.workspace.data();
+    if (data?.status !== 'DRAFT') throw new Error('Expected draft');
+    panel.edit(id, 'evidence', 'Issue');
+    panel.edit(id, 'rateKey', 'TRANSACTION/' + rate.rateDate);
+    expect(panel.selections()).toEqual([{ lineId: id, evidence: 'Issue', rateDate: rate.rateDate, purpose: 'TRANSACTION' }]);
+    const lines = [{ ...result.lines[0], ...income, section: 'INCOME', ...average }];
+    command.mockResolvedValue({ ok: true, value: { status: 'PREVIEW', digest, result: { ...result, lines } } });
+    await panel.calculate(data);
+    expect(panel.receipt()).toBeNull();
+    panel.edit(id, 'rateKey', 'AVERAGE/' + rate.rateDate);
+    expect(panel.selections()).toEqual([{ lineId: id, evidence: 'Issue', rateDate: rate.rateDate }]);
+    await panel.calculate(data);
+    expect(panel.receipt()?.digest).toBe(digest);
+    panel.acknowledged.set(digest);
+    panel.edit(id, 'rateKey', 'TRANSACTION/' + rate.rateDate);
+    expect(panel.receipt()).toBeNull();
+    expect(panel.acknowledged()).toBe('');
   });
   it('blocks self-review even if consent is set', async () => {
     const { panel, command } = setup({ ...submitted, canApprove: false });

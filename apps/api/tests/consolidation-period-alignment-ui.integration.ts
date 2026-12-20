@@ -116,6 +116,8 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
       rateDate: new Date('2025-11-01'), rate: '0.250000' } });
     const average = await db.currencyObservation.create({ data: { ...rateBasis, rateType: 'AVERAGE',
       rateDate: new Date('2026-03-31'), rate: '0.260000' } });
+    const transaction = await db.currencyObservation.create({ data: { ...rateBasis, rateType: 'TRANSACTION',
+      rateDate: average.rateDate, rate: '0.270000' } });
     await db.currencyApproval.createMany({ data: [policy, set].map(c => ({ configurationId: c.id,
       approvedByUserId: peer.id, revision: 'a'.repeat(64) })) });
     const inverse = await db.currencyConfiguration.create({ data: { ...configuration, kind: 'SET', code: 'REVERSE',
@@ -174,7 +176,13 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
     const preview = translation + '/preview', translationWorkspace = translation + '/workspace';
     assert.equal((await maker.request(translationWorkspace)).status, 400);
     const capital = { lineId: detail.lines[1].id, rateDate: '2025-11-01', evidence: 'Share issue date' };
-    const income = { lineId: detail.lines[2].id, rateDate: '2026-03-31', evidence: 'Policy permits average for uniform H1 sales' };
+    const useTransaction = browser !== 'peer';
+    const sales = useTransaction ? '-1.080000' : '-1.040000';
+    const reserve = useTransaction ? '-0.167250' : '-0.207250';
+    const observation = useTransaction ? transaction : average;
+    const averaged = { lineId: detail.lines[2].id, rateDate: '2026-03-31', evidence: 'Policy permits average for uniform H1 sales' };
+    const dated = { ...averaged, purpose: 'TRANSACTION', evidence: 'Invoice issued on 31 March' };
+    const income = useTransaction ? dated : averaged;
     const input = { expectedGroupRevision: 3, expectedPackDigest: detail.pack.packDigest, selections: [capital, income] };
     assert.equal((await maker.request(preview, input)).status, 400);
     await peer.ok('/components/' + component + '/approve', {});
@@ -188,6 +196,7 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
     assert.deepEqual(draft.rates, [
       { purpose: 'CLOSING', rateDate: fx.translationRateDate, rate: '0.274725' },
       { purpose: 'AVERAGE', rateDate: income.rateDate, rate: '0.260000' },
+      { purpose: 'TRANSACTION', rateDate: income.rateDate, rate: '0.270000' },
       { purpose: 'HISTORICAL', rateDate: capital.rateDate, rate: '0.250000' },
     ]);
     assert.equal((await foreign.request(preview, input)).status, 403);
@@ -198,17 +207,21 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
     assert.equal((await maker.request(preview, { ...input, expectedPackDigest: '0'.repeat(64) })).status, 409);
     assert.equal((await maker.request(preview, { ...input, expectedGroupRevision: 4 })).status, 409);
     for (const selections of [[capital], [capital, income, capital], [income, { ...capital, rateDate: income.rateDate }],
+      [{ ...capital, purpose: 'TRANSACTION' }, income], [capital, { ...dated, rateDate: capital.rateDate }],
       [capital, { ...income, evidence: ' ' }], [capital, { ...income, rate: '1' }],
       [capital, income, { ...capital, lineId: detail.lines[0].id }]])
       assert.equal((await maker.request(preview, { ...input, selections })).status, 400);
     const receipt = await maker.ok(preview, input);
+    const alternate = await maker.ok(preview, { ...input, selections: [capital, useTransaction ? averaged : dated] });
+    assert.notEqual(receipt.digest, alternate.digest);
+    assert.equal(alternate.result.lines[2].observationId, useTransaction ? average.id : transaction.id);
     assert.equal(receipt.status, 'PREVIEW');
     assert.equal(receipt.digest, sha(JSON.stringify(receipt.result)));
     assert.deepEqual(await peer.ok(preview, { ...input, selections: [income, capital] }), receipt);
     assert.deepEqual(receipt.result.lines.map((l: { observationId: string; translated: string; difference: string }) =>
       [l.observationId, l.translated, l.difference]), [[closing.id, '2.747250', '0.000000'],
-      [historical.id, '-1.500000', '-0.148350'], [average.id, '-1.040000', '-0.058900']]);
-    assert.equal(receipt.result.closingReserve, '-0.207250');
+      [historical.id, '-1.500000', '-0.148350'], [observation.id, sales, useTransaction ? '-0.018900' : '-0.058900']]);
+    assert.equal(receipt.result.closingReserve, reserve);
     assert.equal(receipt.result.translatedTotal, '0.000000');
     assert.equal(await db.perimeterApproval.count({ where: { scopeId: translated } }), 0);
     const approve = translation + '/approve';
@@ -321,7 +334,7 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
     const runId = calculated.value;
     const fxRecord = await db.consolidationRun.findUniqueOrThrow({ where: { id: runId } });
     assert.equal(fxRecord.runHash, sha(fxRecord.inputManifest));
-    for (const value of [receipt.digest, before.packDigest, historical.id, closing.id, average.id, 'CTA_RESERVE'])
+    for (const value of [receipt.digest, before.packDigest, historical.id, closing.id, observation.id, 'CTA_RESERVE'])
       assert.ok(fxRecord.inputManifest.includes(value));
     const substituted = JSON.parse(JSON.stringify(fxRecord.lines).replaceAll(historical.id, closing.id));
     const changedManifest = fxRecord.inputManifest.replaceAll(historical.id, closing.id);
@@ -338,7 +351,7 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
     assert.equal(report.runHash, fxRecord.runHash);
     assert.deepEqual(report.lines.map((l: { taxonomyCode: string; consolidatedAmount: string; currency: string }) =>
       [l.taxonomyCode, l.consolidatedAmount, l.currency]), [['CAP', '-1.500000', 'USD'], ['CASH', '2.747250', 'USD'],
-      ['CTA_RESERVE', '-0.207250', 'USD'], ['SALES', '-1.040000', 'USD'],
+      ['CTA_RESERVE', reserve, 'USD'], ['SALES', sales, 'USD'],
       ['CAP', '-12.000000', 'USD'], ['CASH', '12.000000', 'USD']]);
     const build = { runId, expectedRunHash: report.runHash, expectedGroupRevision: 3, requestKey: randomUUID() };
     const artifact = (await maker.ok(fxScope + '/deliverables/build', build)).value;

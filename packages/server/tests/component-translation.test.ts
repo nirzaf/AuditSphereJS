@@ -37,3 +37,18 @@ test('[AC-38] historical and average dates and positive rates are mandatory even
   expect(() => componentBridge([line('E', '0')], sections, closing, [{ ...historical, rateType: 'AVERAGE' }],
     [{ ...choice, lineId: 'E' }], start)).toThrow(/AVERAGE/);
 });
+
+test('transaction evidence applies only to in-period profit lines and never substitutes a same-day average', () => {
+  const tx = { ...historical, id: 'transaction', rateType: 'TRANSACTION', rateDate: new Date(start) };
+  const average = { ...tx, id: 'average', rateType: 'AVERAGE', rate: Decimal6.from('0.6') };
+  const selected = { lineId: 'E', purpose: 'TRANSACTION' as const, rateDate: start, evidence: 'Invoice on period start' };
+  const source = [line('A', '-1'), line('E', '1')];
+  const result = componentBridge(source, sections, closing, [average, tx], [selected], start);
+  expect(result.lines[1]?.observationId).toBe(tx.id);
+  expect(result.profitDifference).toBe('-0.200000');
+  expect(result.translatedTotal).toBe('0.000000');
+  expect(() => componentBridge(source, sections, closing, [average], [selected], start)).toThrow(/TRANSACTION/);
+  expect(() => componentBridge(source, sections, closing, [tx], [{ ...selected, evidence: ' ' }], start)).toThrow(/TRANSACTION/);
+  expect(() => componentBridge(source, sections, closing, [tx], [selected], '2026-01-02')).toThrow(/TRANSACTION/);
+  expect(() => componentBridge([line('O', '0')], sections, closing, [tx], [{ ...selected, lineId: 'O' }], start)).toThrow(/income/);
+});

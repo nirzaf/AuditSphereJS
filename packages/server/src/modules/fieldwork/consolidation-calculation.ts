@@ -44,7 +44,7 @@ export function calculateGroup(scope: Basis, balances: Balance[], eliminations: 
       throw blocked('Only a reviewed translation can supply the cumulative translation reserve.');
     if (fx && (!/^[a-f0-9]{64}$/.test(fx.digest) || !/^[A-Z]{3}$/.test(fx.fromCurrency) ||
       fx.fromCurrency === reportingCurrency || !fx.observationId || !/^\d{4}-\d{2}-\d{2}$/.test(fx.rateDate) ||
-      !['CLOSING', 'AVERAGE', 'HISTORICAL'].includes(fx.purpose) || !amount(fx.rate).isPositive()))
+      !['CLOSING', 'AVERAGE', 'HISTORICAL', 'TRANSACTION'].includes(fx.purpose) || !amount(fx.rate).isPositive()))
       throw blocked('Invalid translation evidence.');
     sources.add(key);
     total = total.add(amount(b.amount));

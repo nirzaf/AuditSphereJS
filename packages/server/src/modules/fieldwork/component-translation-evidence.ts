@@ -15,13 +15,14 @@ export const translationInput = z.strictObject({
   expectedPackDigest: z.string().regex(/^[a-f0-9]{64}$/),
   selections: z.array(z.strictObject({
     lineId: z.uuid().toLowerCase(),
+    purpose: z.literal('TRANSACTION').optional(),
     rateDate: z.iso.date().refine(s => !s.startsWith('0000-')),
     evidence: z.string().max(2000).trim().min(1),
   })).max(500),
 });
 
 const saved = z.object({ groupRevision: z.int(), packDigest: z.string(),
-  lines: z.array(z.object({ id: z.uuid(), rateDate: z.iso.date(), evidence: z.string().nullable() })).max(500) });
+  lines: z.array(z.object({ id: z.uuid(), purpose: z.string(), rateDate: z.iso.date(), evidence: z.string().nullable() })).max(500) });
 
 async function packBasis(tx: Prisma.TransactionClient, scope: Basis, pack: ExternalPack) {
   if (scope.method !== foreignMethod || scope.openingBasis !== 'INITIAL_CONSOLIDATION' ||
@@ -45,7 +46,7 @@ export async function translationChoices(tx: Prisma.TransactionClient, scope: Ba
   const observations = await tx.currencyObservation.findMany({ where: { configurationId: setId,
     fromCurrency: pack.reportingCurrency, toCurrency: scope.reportingCurrency,
     OR: [{ id: closingId }, { rateType: 'HISTORICAL', rateDate: { lte: scope.period.endDate } },
-      { rateType: 'AVERAGE', rateDate: { gte: scope.period.startDate, lte: scope.period.endDate } }] },
+      { rateType: { in: ['AVERAGE', 'TRANSACTION'] }, rateDate: { gte: scope.period.startDate, lte: scope.period.endDate } }] },
     orderBy: [{ rateDate: 'desc' }, { rateType: 'asc' }], take: 1001 });
   if (observations.length > 1000 || !observations.some(r => r.id === closingId))
     throw blocked('Check the approved rate set and component currency.');
@@ -82,7 +83,8 @@ export async function replayTranslation(tx: Prisma.TransactionClient, scope: Bas
   const input = translationInput.safeParse({
     expectedGroupRevision: stored.data.groupRevision, expectedPackDigest: stored.data.packDigest,
     selections: stored.data.lines.flatMap(l => l.evidence === null ? [] :
-      [{ lineId: l.id, rateDate: l.rateDate, evidence: l.evidence }]),
+      [{ lineId: l.id, rateDate: l.rateDate, evidence: l.evidence,
+        ...(l.purpose === 'TRANSACTION' && { purpose: l.purpose }) }]),
   });
   if (!input.success || input.data.expectedGroupRevision !== scope.groupRevision ||
     input.data.expectedPackDigest !== pack.packDigest || pack.scopeId !== scope.id || pack.firmId !== scope.firmId) throw stale();

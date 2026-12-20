@@ -344,3 +344,28 @@ preserving all submissions and approvals.
 
 Transaction rates, carry-forward, internal packages and combined foreign
 partial ownership remain open. No live tenant or professional sign-off.
+
+## 2026-12-20 — M3-08 transaction-date observations
+
+Baseline b383c619 passed eight currency configuration tests and the original
+PostgreSQL currency suite. Migration 202612200006_transaction_observations
+adds TRANSACTION to the direct observation purpose constraint. Scope closing
+rules, approval guards and immutable history are unchanged. Roll back the
+application to stop new selections and retain the expanded constraint and
+history. The previous build cannot replay transaction-based approvals.
+
+The approved set held an average of 0.260000 and a transaction rate of
+0.270000 on the same day. A documented −4 QAR sale produced −1.080000 USD
+and a −0.167250 USD closing reserve on the transaction basis. The legacy
+average request reproduced −1.040000 USD and −0.207250 USD. Both reconciled
+through approval and group execution. The transaction date is attested in
+line evidence and independently reviewed. It is not inferred from an invoice.
+
+- `bun --bun run verify:affected` passed both Angular builds, server compilation, type checks, boundaries and 582 tests. Contracts, lint, workflow and traceability checks passed.
+- `bun --bun run ng test ui --watch=false --include='**/consolidation/*.spec.ts' --include='**/currency-configuration.spec.ts'` passed 99 tests. Equal same-day rates cannot be interchanged without invalidating consent.
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/consolidation-period-alignment-ui.integration.ts` passed on PostgreSQL 18.6, also with RUN_TRANSLATION_BROWSER set separately to maker (transaction) and peer (average). Both Chromium journeys passed.
+- `RUN_CURRENCY_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/currency-configuration-ui.integration.ts` passed with the local AC-37 reference build and pinned Node 26.15.0. The extra observation brought the expected audit count to six, including two rate additions. The first browser attempt timed out on the purpose selection. Using the named combobox passed the 390px and 1440px reference comparisons, draft additions, reload and independent approval checks.
+- `bun scripts/parity/rehearse-upgrade.ts` passed 108 to 305 migrations, replay, privileges and isolated restore. `bun --bun run db:typed-sql:check` passed.
+
+Carry-forward, internal packages, combined foreign partial ownership and
+qualified acceptance remain open. No production operation.

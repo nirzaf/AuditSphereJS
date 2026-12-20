@@ -89,7 +89,11 @@ test('currency configuration binds exact observations to firm authority and inde
     assert.equal((await foreign.request(path + '/rates', rate)).status, 403);
     assert.equal((await contributor.request(path + '/rates', rate)).status, 409);
     await contributor.ok(path + '/rates', { ...rate, revision: (await contributor.set(path)).revision });
+    const transaction = { ...rate, rate: '3.680000', purpose: 'TRANSACTION' };
+    await contributor.ok(path + '/rates', { ...transaction, ...approve(await contributor.set(path)) });
     const populated = await maker.set(path);
+    assert.deepEqual(populated.rates.map(r => [r.rateType, r.rate]), [['CLOSING', '3.700001'], ['TRANSACTION', '3.680000']]);
+    assert.equal((await maker.request(path + '/rates', { ...transaction, ...approve(populated) })).status, 409);
     assert.equal(populated.rates[0]?.rate, '3.700001');
     assert.equal((await maker.request(path + '/rates', { ...rate, revision: populated.revision })).status, 409);
     assert.equal((await maker.request(path + '/approve', approve(initial))).status, 409);
@@ -115,7 +119,8 @@ test('currency configuration binds exact observations to firm authority and inde
     assert.equal((await maker.request(policyPath + '/approve', approve(await maker.policy(policyPath)))).status, 400);
     await checker.ok(policyPath + '/approve', approve(await checker.policy(policyPath)));
     assert.equal((await maker.policy(policyPath)).policy.status, 'APPROVED');
-    assert.equal(await db.securityEvent.count({ where: { action: { startsWith: 'CURRENCY_' } } }), 5);
+    assert.equal(await db.securityEvent.count({ where: { action: { startsWith: 'CURRENCY_' } } }), 6);
+    assert.equal(await db.securityEvent.count({ where: { action: 'CURRENCY_RATE_ADDED' } }), 2);
     // The client comparison reads sealed sources and independently approved rates, not draft rows.
     const priorFile = await db.engagement.create({ data: { firmId, clientId, name: 'Prior assignment' } });
     const currentFile = await db.engagement.create({ data: { firmId, clientId, name: 'Current assignment' } });
@@ -190,6 +195,8 @@ test('currency configuration binds exact observations to firm authority and inde
       assert.ok(browserSet);
       const saved = await maker.set('/sets/' + browserSet.id);
       assert.equal(saved.rates[0]?.rate, '0.000001');
+      assert.equal(saved.rates[1]?.rateType, 'TRANSACTION');
+      assert.equal(saved.rates[1]?.rate, '0.260000');
       assert.equal(saved.set.status, 'DRAFT');
     }
     await db.roleGrant.update({ where: { id: contributor.permission.id }, data: { revokedAt: new Date(), revokedBy: checker.id } });

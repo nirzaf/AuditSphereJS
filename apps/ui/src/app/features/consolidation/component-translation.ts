@@ -7,7 +7,7 @@ import type { ConsolidationComponent, ScopeWorkspace } from './scope-contracts';
 const purpose = oneOf('CLOSING', 'HISTORICAL', 'AVERAGE');
 const basis = { scopeId: guid, componentId: guid, groupRevision: nat, packDigest: sha256, fromCurrency: str(3), toCurrency: str(3) };
 const source = { id: guid, taxonomyCode: str(100), amount: dec, sourceLineReference: str(200), purpose };
-const rate = { purpose, rateDate: date, rate: dec };
+const rate = { purpose: oneOf('CLOSING', 'HISTORICAL', 'AVERAGE', 'TRANSACTION'), rateDate: date, rate: dec };
 const draft = obj({ ...basis, status: oneOf('DRAFT'), lines: arr(obj(source), 500), rates: arr(obj(rate), 1000) });
 const result = obj({ ...basis, version: oneOf('INITIAL_EXTERNAL_TRANSLATION_V1'), closingRate: dec, closingDate: date,
   policyId: guid, setId: guid, equityDifference: dec, profitDifference: dec, openingReserve: dec, reserveMovement: dec,
@@ -19,7 +19,7 @@ const retained = obj({ status: oneOf('SUBMITTED', 'APPROVED'), digest: sha256, r
   createdByUserId: guid, createdAt: instant, approvedByUserId: nullable(guid), approvedAt: nullable(instant) });
 type Draft = ReturnType<typeof draft>;
 type Receipt = ReturnType<typeof preview> | ReturnType<typeof retained>;
-type Selection = { rateDate: string; evidence: string };
+type Selection = { rateKey: string; evidence: string };
 
 @Component({
   selector: 'audit-component-translation',
@@ -63,7 +63,7 @@ export class ComponentTranslation {
   readonly rates = computed(() => {
     const data = this.workspace.data();
     const rates = data?.status === 'DRAFT' ? data.rates : [];
-    return { CLOSING: rates.filter(r => r.purpose === 'CLOSING'), AVERAGE: rates.filter(r => r.purpose === 'AVERAGE'),
+    return { CLOSING: rates.filter(r => r.purpose === 'CLOSING'), AVERAGE: rates.filter(r => r.purpose === 'AVERAGE' || r.purpose === 'TRANSACTION'),
       HISTORICAL: rates.filter(r => r.purpose === 'HISTORICAL') };
   });
   readonly selections = computed(() => {
@@ -73,9 +73,10 @@ export class ComponentTranslation {
     for (const line of data.lines) {
       if (line.purpose === 'CLOSING') continue;
       const choice = this.choices()[line.id];
-      if (!choice?.rateDate || !choice.evidence.trim() ||
-        !this.rates()[line.purpose].some(rate => rate.rateDate === choice.rateDate)) return null;
-      selected.push({ lineId: line.id, rateDate: choice.rateDate, evidence: choice.evidence.trim() });
+      const selectedRate = this.rates()[line.purpose].find(rate => rate.purpose + '/' + rate.rateDate === choice?.rateKey);
+      if (!selectedRate || !choice?.evidence.trim()) return null;
+      selected.push({ lineId: line.id, rateDate: selectedRate.rateDate, evidence: choice.evidence.trim(),
+        ...(selectedRate.purpose === 'TRANSACTION' && { purpose: selectedRate.purpose }) });
     }
     return selected;
   });
@@ -89,7 +90,7 @@ export class ComponentTranslation {
   }
 
   edit(id: string, key: keyof Selection, value: string) {
-    const current = this.choices()[id] ?? { rateDate: '', evidence: '' };
+    const current = this.choices()[id] ?? { rateKey: '', evidence: '' };
     this.choices.update(all => ({ ...all, [id]: { ...current, [key]: value } }));
     this.estimate.set(null);
     this.acknowledged.set('');
@@ -114,9 +115,9 @@ export class ComponentTranslation {
         if (lines.length !== data.lines.length || data.lines.some((line, i) => {
           const actual = lines[i], choice = choices[line.id];
           return !actual || actual.id !== line.id || actual.amount !== line.amount || actual.taxonomyCode !== line.taxonomyCode ||
-            actual.sourceLineReference !== line.sourceLineReference || actual.purpose !== line.purpose ||
-            !this.rates()[line.purpose].some(rate => rate.rateDate === actual.rateDate && rate.rate === actual.rate) ||
-            (line.purpose !== 'CLOSING' && (choice?.rateDate !== actual.rateDate || choice.evidence.trim() !== actual.evidence));
+            actual.sourceLineReference !== line.sourceLineReference ||
+            !this.rates()[line.purpose].some(rate => rate.purpose === actual.purpose && rate.rateDate === actual.rateDate && rate.rate === actual.rate) ||
+            (line.purpose !== 'CLOSING' && (choice?.rateKey !== actual.purpose + '/' + actual.rateDate || choice.evidence.trim() !== actual.evidence));
         })) throw new Error('Translation lines changed.');
         this.estimate.set(response);
       } catch {

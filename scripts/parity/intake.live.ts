@@ -1230,6 +1230,14 @@ if (process.env['CURRENCY_FIXTURE_ORIGIN']) test('Compare reviewed currency conf
     await reviewed.check();
     await add.click();
     await expect(target.getByRole('cell', { name: '0.000001' })).toBeVisible();
+    await target.getByLabel('From currency').fill('USD');
+    await target.getByLabel('To currency').fill('QAR');
+    await target.getByLabel('Observation date').fill('2026-12-31');
+    await target.getByRole('combobox', { name: 'Purpose', exact: true }).selectOption('TRANSACTION', { timeout: 5000 });
+    await target.getByLabel('Exact DIRECT rate').fill('0.260000');
+    await reviewed.check();
+    await add.click();
+    await expect(target.getByRole('cell', { name: '2026-12-31 / TRANSACTION' })).toBeVisible();
     await target.reload();
     await target.getByRole('button', { name: 'Open BROWSER-FX' }).click();
     await expect(target.getByRole('cell', { name: '0.000001' })).toBeVisible();
@@ -2248,20 +2256,20 @@ if (process.env['RUN_TRANSLATION_BROWSER']) test('Translate an approved componen
     if (maker) {
       const calculate = panel.getByRole('button', { name: 'Preview translation' });
       await expect(calculate).toBeDisabled();
-      await panel.getByLabel('HISTORICAL rate for CAP').selectOption('2025-11-01');
+      await panel.getByLabel('Historical rate for CAP').selectOption('HISTORICAL/2025-11-01');
       await panel.getByLabel('Evidence for CAP').fill('Share issue date');
-      await panel.getByLabel('AVERAGE rate for SALES').selectOption('2026-03-31');
+      await panel.getByLabel('Transaction or average rate for SALES').selectOption('TRANSACTION/2026-03-31');
       const evidence = panel.getByLabel('Evidence for SALES');
       await evidence.fill('Initial basis');
       await calculate.click();
       await panel.getByRole('checkbox').check();
-      await evidence.fill('Policy permits average for uniform H1 sales');
+      await evidence.fill('Invoice issued on 31 March');
       await expect(panel.getByRole('checkbox')).toHaveCount(0);
       await calculate.click();
     }
-    await expect(panel).toContainText('Closing reserve -0.207250 USD');
-    await expect(panel.getByRole('table')).toContainText('Policy permits average for uniform H1 sales');
-    await expect(panel.getByRole('table')).toContainText('-1.040000');
+    await expect(panel).toContainText(maker ? 'Closing reserve -0.167250 USD' : 'Closing reserve -0.207250 USD');
+    await expect(panel.getByRole('table')).toContainText(maker ? 'Invoice issued on 31 March' : 'Policy permits average for uniform H1 sales');
+    await expect(panel.getByRole('table')).toContainText(maker ? '-1.080000' : '-1.040000');
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth + 1)).toBe(true);
     const action = panel.getByRole('button', { name: maker ? 'Submit translation' : 'Approve translation' });

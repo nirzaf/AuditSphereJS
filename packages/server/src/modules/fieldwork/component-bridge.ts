@@ -5,7 +5,7 @@ const blocked = (message: string) => new UiError(400, 'gate.blocked', message);
 const day = (date: Date) => date.toISOString().slice(0, 10);
 type Observation = { id: string; rateType: string; rateDate: Date; rate: { toFixed(scale: number): string } };
 type Source = { id: string; taxonomyCode: string; amount: string; sourceLineReference: string };
-type Selection = { lineId: string; rateDate: string; evidence: string };
+type Selection = { lineId: string; purpose?: 'TRANSACTION' | undefined; rateDate: string; evidence: string };
 
 export function translationPurpose(section: string | undefined) {
   const purpose = section === 'ASSETS' || section === 'LIABILITIES' ? 'CLOSING' :
@@ -29,11 +29,14 @@ export function componentBridge(source: Source[], sections: Map<string, string>,
   let equity = Decimal6.zero(), profit = Decimal6.zero();
   const lines = source.map(line => {
     const section = sections.get(line.taxonomyCode);
-    const purpose = translationPurpose(section);
+    const standard = translationPurpose(section);
     const choice = selected.get(line.id);
+    if (choice?.purpose && standard !== 'AVERAGE')
+      throw blocked('Transaction dates are available only for income and expense lines.');
+    const purpose = choice?.purpose ?? standard;
     let observation = closing;
     if (purpose !== 'CLOSING') {
-      if (!choice || choice.rateDate > end || (purpose === 'AVERAGE' && choice.rateDate < start))
+      if (!choice?.evidence.trim() || choice.rateDate > end || (standard === 'AVERAGE' && choice.rateDate < start))
         throw blocked('Select a valid ' + purpose + ' date and document the policy basis for each applicable line.');
       const rate = rates.get(purpose + '/' + choice.rateDate);
       if (!rate) throw blocked('Missing approved direct ' + purpose + ' rate on ' + choice.rateDate + '.');
@@ -46,7 +49,7 @@ export function componentBridge(source: Source[], sections: Map<string, string>,
     const translated = amount.multiply(rate), atClosing = amount.multiply(closingRate);
     const difference = atClosing.subtract(translated);
     if (purpose === 'HISTORICAL') equity = equity.add(difference);
-    if (purpose === 'AVERAGE') profit = profit.add(difference);
+    if (standard === 'AVERAGE') profit = profit.add(difference);
     return { ...line, section, purpose, observationId: observation.id, rateDate: day(observation.rateDate),
       rate: rate.toString(), evidence: choice?.evidence ?? null, translated: translated.toString(),
       atClosing: atClosing.toString(), difference: difference.toString() };

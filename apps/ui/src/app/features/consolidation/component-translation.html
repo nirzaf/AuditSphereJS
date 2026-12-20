@@ -9,7 +9,7 @@
   }
   @if (workspace.data(); as data) {
     @if (data.status === 'DRAFT') {
-      <p>Closing rates apply automatically. For each other line, select an approved rate and explain its policy basis.</p>
+      <p>Closing rates apply automatically. For each other line, select an approved rate and explain its policy basis. For income and expenses, document the transaction date or justify the average.</p>
       <div class="rates">
         @for (line of data.lines; track line.id) {
           <fieldset [disabled]="locked() || !canPrepare()">
@@ -20,13 +20,13 @@
                 Closing {{ rate.rateDate }} · {{ rate.rate }}
               }
             } @else if (!rates()[line.purpose].length) {
-              <p>No approved {{ line.purpose }} rate is available for this period.</p>
+              <p>No approved {{ line.purpose === 'AVERAGE' ? 'transaction or average' : 'historical' }} rate is available for this period.</p>
             } @else {
-              <label>{{ line.purpose }} rate for {{ line.taxonomyCode }}
-                <select #day (change)="edit(line.id, 'rateDate', day.value)">
+              <label>{{ line.purpose === 'AVERAGE' ? 'Transaction or average' : 'Historical' }} rate for {{ line.taxonomyCode }}
+                <select #day (change)="edit(line.id, 'rateKey', day.value)">
                   <option value="">Select approved rate</option>
-                  @for (rate of rates()[line.purpose]; track rate.rateDate) {
-                    <option [value]="rate.rateDate">{{ rate.rateDate }} · {{ rate.rate }}</option>
+                  @for (rate of rates()[line.purpose]; track rate.purpose + rate.rateDate) {
+                    <option [value]="rate.purpose + '/' + rate.rateDate">{{ rate.purpose }} {{ rate.rateDate }} · {{ rate.rate }}</option>
                   }
                 </select>
               </label>

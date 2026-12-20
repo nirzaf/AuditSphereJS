@@ -25,7 +25,7 @@ const setInput = review.extend({ code, source: z.string().max(2000).trim().min(1
 const policyInput = review.extend({ code, functionalCurrency: currency, presentationCurrency: currency,
   closingRule: z.literal('CLOSING'), averageRule: z.literal('AVERAGE'), historicalRule: z.literal('HISTORICAL') });
 const rateInput = review.extend({ fromCurrency: currency, toCurrency: currency, date: calendar,
-  purpose: z.enum(['CLOSING', 'AVERAGE', 'HISTORICAL']), direction: z.literal('DIRECT'),
+  purpose: z.enum(['CLOSING', 'AVERAGE', 'HISTORICAL', 'TRANSACTION']), direction: z.literal('DIRECT'),
   rate: z.string().regex(/^\d{1,12}(\.\d{1,6})?$/).regex(/[1-9]/) }).refine(v => v.fromCurrency !== v.toCurrency);
 
 async function authorize(tx: Tx, actor: Actor) {

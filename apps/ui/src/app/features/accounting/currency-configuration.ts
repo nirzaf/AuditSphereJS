@@ -307,6 +307,7 @@ const root = '/api/ui/accounting/currency-configuration';
                       >Purpose<select [formField]="fields.purpose">
                         <option>CLOSING</option>
                         <option>AVERAGE</option>
+                        <option>TRANSACTION</option>
                         <option>HISTORICAL</option>
                       </select></label
                     ><label
@@ -515,7 +516,7 @@ export class CurrencyConfiguration {
       currency(m.toCurrency) &&
       m.fromCurrency !== m.toCurrency &&
       date(m.date) &&
-      ['CLOSING', 'AVERAGE', 'HISTORICAL'].includes(m.purpose) &&
+      ['CLOSING', 'AVERAGE', 'HISTORICAL', 'TRANSACTION'].includes(m.purpose) &&
       exactRate(m.rate)
     );
   });
