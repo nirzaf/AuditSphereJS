@@ -872,7 +872,7 @@ Angular	Management review	GET	portal/accounting/packages/:id	apps/ui/src/app/app
 Angular	Document request	GET	portal/requests/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Client portal	GET	portal	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Group consolidation	GET	app/consolidation	apps/ui/src/app/app.routes.ts	Review rendered workflow	Group membership and scope options panels - docs/evidence/C15/handoff.md
-Angular	Consolidation scope workspace	GET	app/consolidation/scopes/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Draft readiness and ownership - docs/evidence/C15/handoff.md
+Angular	Consolidation scope workspace	GET	app/consolidation/scopes/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Readiness, ownership, reviewed translations, mixed matches and retained reports - docs/evidence/C15/handoff.md
 Angular	Advanced consolidation	GET	app/consolidation/advanced/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Asset transfer schedule review and execution - docs/evidence/C15/handoff.md
 Angular	Operations	GET	app/operations	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Project task progress	GET	app/administration/project-progress	apps/ui/src/app/app.routes.ts	Review scripts/parity/admin-project-progress.live.ts	Partial: published JS ledger, real administrator and denied staff - docs/evidence/C02/project-progress-publication.md

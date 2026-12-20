@@ -447,7 +447,7 @@ for (const [path, title] of sourceRoutes) {
       : path === 'app/accounting/mappings/:id/edit' ? 'Split preview, creation and receipt recovery - docs/evidence/C10/handoff.md'
       : path === 'app/consolidation' ? 'Group membership and scope options panels - docs/evidence/C15/handoff.md'
       : path === 'app/consolidation/advanced/:id' ? 'Asset transfer schedule review and execution - docs/evidence/C15/handoff.md'
-      : path === 'app/consolidation/scopes/:id' ? 'Draft readiness and ownership - docs/evidence/C15/handoff.md'
+      : path === 'app/consolidation/scopes/:id' ? 'Readiness, ownership, reviewed translations, mixed matches and retained reports - docs/evidence/C15/handoff.md'
       : path === 'app/accounting' ? 'Assigned task owners and external profile revision - docs/evidence/C14/handoff.md'
       : path === 'app/accounting/remeasurement' ? 'Preparation and approved review panels - docs/evidence/C14/handoff.md'
       : path === 'app/accounting/currency-configuration' ? 'Reviewed set panel only - docs/evidence/C14/handoff.md'

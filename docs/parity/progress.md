@@ -846,3 +846,12 @@ Microsoft directory search and binding, tenant user creation, guest invitation, 
 ### 2026-12-19 · AC-36 CI isolation fix
 
 - The new AC-36 incompatible-period test was extracted to its own `consolidation-period-alignment-ui.integration.ts` (the consolidated fixture creates a fresh database per test, and the second fixture call reused the first call's cached DB URL under bun test). Registered it in package.json test:integration and CI shard 3; both consolidation files pass.
+
+### 2026-12-20 · M3-08 reviewed consolidation
+
+- `59d9fbcb` replays domestic internal allocations. Its original CI run was superseded. The containing [run 50622004310](https://github.com/nirzaf/AuditSphereJS/actions/runs/50622004310) passed.
+- `8408b966` retains and restores internal group reports with current source access. [Run 50622629807](https://github.com/nirzaf/AuditSphereJS/actions/runs/50622629807) passed.
+- `200e1778` checks aligned mixed-source group execution and unchanged component records. `bb228b83` enforces signed exposure, residuals and access for mixed matching. The individual CI runs were superseded.
+- `f9a4252f` binds approved zero closing reserves to adjacent foreign openings. [Run 50624941009](https://github.com/nirzaf/AuditSphereJS/actions/runs/50624941009) contains all three changes. See the [C15 evidence](../evidence/C15/handoff.md) for local PostgreSQL, browser, migration and regression results.
+
+M3-08 stays partial. The qualified group-reporting owner must confirm how to account for a nonzero opening against complete current balances and how to allocate translated amounts under partial ownership. Preserve the current refusals. D01–D10 interim boundaries remain in force. Live delivery, retention and custody still need their own acceptance records. The 42 route candidates do not change the 283/314 verified count.
