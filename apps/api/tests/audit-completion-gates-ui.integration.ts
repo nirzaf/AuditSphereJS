@@ -807,7 +807,7 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     // 8. EQR basis + independence + idempotency + concurrency checks
     const basisRes = await req(`${base}/eqr-review-basis`, eqrHeaders);
     assert.equal(basisRes.status, 200, await basisRes.clone().text());
-    const basis = (await basisRes.json()) as {
+    let basis = (await basisRes.json()) as {
       caseRevision: number;
       factsDigest: string;
       reportDeliverableId: string | null;
@@ -905,6 +905,9 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     const required = await req(`${base}/eqr-applicability`, partnerHeaders, applicabilityBody(eqrId));
     assert.equal(required.status, 200, await required.clone().text());
     assert.equal(((await required.json()) as { version: number }).version, 1);
+    const firstRevisionBasis = await req(`${base}/eqr-review-basis`, eqrHeaders);
+    assert.equal(firstRevisionBasis.status, 200, await firstRevisionBasis.clone().text());
+    basis = await firstRevisionBasis.json() as typeof basis;
     const staleApplicability = await req(`${base}/eqr-applicability`, partnerHeaders, applicabilityBody(null));
     assert.equal(staleApplicability.status, 409);
     assert.equal((await staleApplicability.json()).code, 'EQR_APPLICABILITY_STALE');
@@ -926,6 +929,17 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     assert.equal(revisionHistory.current.id, revisionHistory.history[0]?.id);
     assert.equal(revisionHistory.current.version, 2);
     assert.notEqual(revisionHistory.history[0]?.id, revisionHistory.history[1]?.id);
+    const previousReviewBasis = basis;
+    const staleReview = await req(`${base}/eqr-decision`, eqrHeaders, eqrBody('IN_PROGRESS', false));
+    assert.equal(staleReview.status, 409);
+    assert.equal((await staleReview.json()).code, 'EQR_BASIS_CHANGED');
+    const currentRevisionBasis = await req(`${base}/eqr-review-basis`, eqrHeaders);
+    assert.equal(currentRevisionBasis.status, 200, await currentRevisionBasis.clone().text());
+    basis = await currentRevisionBasis.json() as typeof basis;
+    assert.equal(basis.caseRevision, previousReviewBasis.caseRevision);
+    assert.equal(basis.reportDeliverableId, previousReviewBasis.reportDeliverableId);
+    assert.equal(basis.reportSha256, previousReviewBasis.reportSha256);
+    assert.notEqual(basis.factsDigest, previousReviewBasis.factsDigest);
     await completionEqrState('REVIEW_PENDING', /has no decision from the assigned reviewer/);
     await assert.rejects(
       approveReportSignature(partnerId, engagementId, { opinionRecordId: opinion.id, expectedReportSha256: opinion.reportDigest, requestKey: randomUUID() }),
@@ -970,6 +984,11 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     assert.equal(eqrRes.status, 200, await eqrRes.clone().text());
     const eqrDecisionId = ((await eqrRes.json()) as { value: string }).value;
     assert.match(eqrDecisionId, /^[0-9a-f-]{36}$/);
+    const recorded = await db.auditEvent.findFirstOrThrow({
+      where: { engagementId, action: 'AUDIT_EQR_DECISION_RECORDED', payload: { path: ['decisionId'], equals: eqrDecisionId } },
+      select: { payload: true },
+    });
+    assert.equal((recorded.payload as { applicabilityId: string }).applicabilityId, revisionHistory.current.id);
     await completionEqrState('CONCURRED', /concurrence covers the current report/);
 
     // Exact replay is idempotent

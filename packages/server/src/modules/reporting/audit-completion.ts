@@ -481,6 +481,7 @@ export async function recordPartnerClearance(actorId: string, engagementId: stri
 async function computeEqrReviewBasis(
   tx: Prisma.TransactionClient,
   engagement: { id: string; firmId: string; clientId: string; version: number },
+  applicabilityId: string | null,
 ) {
   const scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
   const [caseRevision, srm, clearance, opinion] = await Promise.all([
@@ -495,6 +496,7 @@ async function computeEqrReviewBasis(
   const factsDigest = sha256Hex(JSON.stringify({
     engagementId: engagement.id,
     engagementVersion: engagement.version,
+    applicabilityId,
     latestSrmId: srm?.id ?? null,
     latestClearanceId: clearance?.id ?? null,
     reportDeliverableId,
@@ -525,7 +527,8 @@ export async function getEqrReviewBasis(actorId: string, engagementId: string) {
     if (!membership || !await hasCapability(tx, actorId, 'LIFECYCLE_COMMAND', scope)) {
       throw new UiError(403, 'access.denied', 'An authorized independent reviewer membership is required to inspect the EQR review basis');
     }
-    return computeEqrReviewBasis(tx, engagement);
+    const applicability = await currentEqrApplicability(tx, scope);
+    return computeEqrReviewBasis(tx, engagement, applicability?.id ?? null);
   });
 }
 
@@ -593,7 +596,9 @@ export async function recordEqrDecision(actorId: string, engagementId: string, i
       throw new UiError(403, 'EQR_REVIEWER_NOT_ASSIGNED', 'Only the assigned engagement quality reviewer records EQR decisions');
     }
 
-    const basis = await computeEqrReviewBasis(tx, engagement);
+    // Use the same immutable decision that the command just checked while holding the
+    // engagement lock. A change in rationale still requires the reviewer to refresh.
+    const basis = await computeEqrReviewBasis(tx, engagement, applicability.id);
     if (
       basis.caseRevision !== body.expectedCaseRevision ||
       basis.factsDigest !== body.expectedFactsDigest ||
@@ -638,6 +643,7 @@ export async function recordEqrDecision(actorId: string, engagementId: string, i
           status: decision.status,
           findingsDiscussed: body.findingsDiscussed,
           factsDigest: basis.factsDigest,
+          applicabilityId: applicability.id,
           reportDeliverableId: basis.reportDeliverableId,
         },
       },
