@@ -447,3 +447,22 @@ fully paid advance without publication evidence. The existing balance draft
 response was still refused and no balance allocation was written. All 32
 affected Angular tests and the 390/1440-pixel Chromium checks passed. No
 acceptance or route-mapping score changed.
+
+### 2026-12-20 — D04 materiality draft rate guidance
+
+The planning screen previously used 1% for every benchmark, including profit
+before tax (PBT), whose policy range is 5–10%. It now retains 1% only as an
+editable suggestion when the server's existing range accepts it. It leaves
+other rates blank, validates the typed rate before preview, and clears the
+prior rate and rationale when the benchmark or reporting context changes.
+Existing calculation inputs, formulas, ranges, ±5% rounding, risk routing,
+approvals and recorded assessments are unchanged. This does not create an
+Administrative methodology setting. A separate qualified, independently
+reviewed setting and version lineage are needed before supplying a different
+firm suggestion.
+
+Scoped verification: `bun --bun run test:ui
+--include=apps/ui/src/app/features/audit/plan.spec.ts`; `bun --bun run
+verify:task -- T085` uses only disposable PostgreSQL. The browser witness
+renders the built Planning route with a synthetic API and did not exercise
+Partner approval.

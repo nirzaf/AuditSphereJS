@@ -18,6 +18,15 @@ import { SHARED } from '../../core/ui';
 type Plan = ReturnType<typeof decodePlan>;
 interface RowInput { accountCode: string; likelihood: number; magnitude: number; fraud: boolean; criticalEstimate: boolean; rationale: string; owner: string; note: string }
 interface WorkpaperContext { engagementId: string; generation: number; actorKey: string }
+const existingSuggestedRatePercent = '1';
+
+function benchmarkRateUnits(value: string): bigint | null {
+  const decimal = decimalInput(value, 6);
+  if (decimal === null || decimal.startsWith('-')) return null;
+  const [whole, fraction = ''] = decimal.split('.');
+  return BigInt(whole + fraction.padEnd(6, '0'));
+}
+
 
 @Component({
   selector: 'audit-plan',
@@ -198,16 +207,23 @@ interface WorkpaperContext { engagementId: string; generation: number; actorKey:
         @if (selectedMaterialitySource(p); as s) {
           <p>Source: mapping version {{ s.mappingVersion }} over trial balance <code>{{ s.datasetDigest.slice(0, 12) }}</code> ({{ s.currency }}).</p>
           <div class="inline-form">
-            <label>Benchmark <select name="option" [(ngModel)]="calc.option">
+            <label>Benchmark <select name="option" [ngModel]="option(p)" (ngModelChange)="selectBenchmark($event)">
               @for (o of s.options; track o.kind + (o.destinationCode ?? '')) { @if (o.amount !== null) { <option [value]="o.kind + '|' + (o.destinationCode ?? '')">{{ o.label }} — {{ o.amount | money }}</option> } }</select></label>
-            <label>Base rate % <input name="rate" inputmode="decimal" [(ngModel)]="calc.rate" /></label>
+            <label>Base rate % <input name="rate" inputmode="decimal" [ngModel]="benchmarkRateInput(p)" (ngModelChange)="calc.rate = $event"
+              aria-describedby="benchmark-rate-guidance" [attr.aria-invalid]="calc.rate !== null && !validBenchmarkRate(p) ? 'true' : null" /></label>
             <label>TE % of PM <input name="te" inputmode="decimal" [(ngModel)]="calc.performance" /></label>
             <label>SAD % of PM <input name="sad" inputmode="decimal" [(ngModel)]="calc.trivial" /></label>
           </div>
-          @if (range(p); as r) { <p><small>Policy range for this benchmark: {{ r.minRatePercent }}%–{{ r.maxRatePercent }}%; TE {{ p.performanceMin }}–{{ p.performanceMax }}% of PM; SAD {{ p.trivialMin }}–{{ p.trivialMax }}% of PM.</small></p> }
+          <p id="benchmark-rate-guidance">
+            @if (range(p); as r) {
+              <small>Policy range for this benchmark: {{ r.minRatePercent }}%–{{ r.maxRatePercent }}%; TE {{ p.performanceMin }}–{{ p.performanceMax }}% of PM; SAD {{ p.trivialMin }}–{{ p.trivialMax }}% of PM.</small>
+              @if (!validBenchmarkRate(p)) { <br /><small>Enter a base rate within the policy range before previewing.</small> }
+              @else if (calc.rate === null) { <br /><small>The suggested entry is a starting point, not an approved assessment.</small> }
+            } @else { <small>No policy rate range is available for this benchmark.</small> }
+          </p>
           @if (p.canCalculateMateriality ?? !p.limitedPlanning) {
             <label>Rationale for the benchmark <textarea name="calcRationale" [(ngModel)]="calc.rationale" maxlength="2000" rows="2"></textarea></label>
-            <button matButton="filled" (click)="calculate(p)" [disabled]="cmd.busy() || !planning.canPrepare('CALCULATE_MATERIALITY') || !option(p)">Preview materiality calculation</button>
+            <button matButton="filled" (click)="calculate(p)" [disabled]="cmd.busy() || !planning.canPrepare('CALCULATE_MATERIALITY') || !validBenchmarkRate(p)">Preview materiality calculation</button>
           } @else {
             <p>Mapped benchmarks are available for review. New calculations from this reporting context are unavailable.</p>
           }
@@ -444,7 +460,7 @@ export class AuditPlan {
 
   private readonly inputs = new Map<string, RowInput>();
   private readonly inputHeads = new Map<string, string | null>();
-  calc = this.planning.protect({ option: '', rate: '1', performance: '75', trivial: '5', rationale: '' });
+  calc = this.planning.protect({ option: '', rate: null as string | null, performance: '75', trivial: '5', rationale: '' });
   round = this.planning.protect({ pm: '', te: '', sad: '', rationale: '' });
   private roundPrefilledFor = '';
   private handledPlanningReceipt = '';
@@ -490,7 +506,7 @@ export class AuditPlan {
         this.workpaperUncertainProcedureId.set(null);
         this.workpaperMessage.set('');
         this.inputs.clear(); this.inputHeads.clear(); this.roundPrefilledFor = '';
-        this.calc = this.planning.protect({ option: '', rate: '1', performance: '75', trivial: '5', rationale: '' });
+        this.calc = this.planning.protect({ option: '', rate: null as string | null, performance: '75', trivial: '5', rationale: '' });
         this.round = this.planning.protect({ pm: '', te: '', sad: '', rationale: '' });
         this.risk = this.planning.protect({ area: '', assertion: '', description: '', drivers: '', significance: 'NORMAL', response: '' });
         this.changeDetector.markForCheck();
@@ -696,6 +712,7 @@ export class AuditPlan {
     if ((this.selectedMappingId() ?? '').toLowerCase() === (selected ?? '').toLowerCase()) return;
     this.planning.invalidate();
     this.calc.option = '';
+    this.calc.rate = null;
     this.calc.rationale = '';
     this.round.pm = '';
     this.round.te = '';
@@ -705,6 +722,28 @@ export class AuditPlan {
     void this.router.navigate([], { relativeTo: this.route, queryParams: { mappingId: selected }, queryParamsHandling: 'merge', replaceUrl: true });
   }
   range(p: Plan) { const kind = this.option(p).split('|')[0]; return p.rateRanges.find((r) => r.kind === kind) ?? null; }
+  protected selectBenchmark(value: string): void {
+    if (this.calc.option === value) return;
+    this.calc.option = value;
+    this.calc.rate = null;
+    this.calc.rationale = '';
+  }
+  private rateWithinBenchmarkRange(p: Plan, value: string): string | null {
+    const range = this.range(p);
+    if (!range) return null;
+    const units = benchmarkRateUnits(value);
+    const min = benchmarkRateUnits(range.minRatePercent);
+    const max = benchmarkRateUnits(range.maxRatePercent);
+    return units !== null && min !== null && max !== null && units >= min && units <= max
+      ? decimalInput(value, 6) : null;
+  }
+  protected benchmarkRateInput(p: Plan): string {
+    return this.calc.rate ?? this.rateWithinBenchmarkRange(p, existingSuggestedRatePercent) ?? '';
+  }
+  protected validBenchmarkRate(p: Plan): boolean {
+    return this.rateWithinBenchmarkRange(p, this.benchmarkRateInput(p)) !== null;
+  }
+
   input(row: { riskId: string; accountCode?: string | null; assessmentId?: string | null; likelihood: number | null; magnitude: number | null; fraudRisk: boolean; criticalEstimate: boolean }): RowInput {
     const head = row.assessmentId ?? null;
     if (this.inputHeads.get(row.riskId) !== head) { this.inputs.delete(row.riskId); this.inputHeads.set(row.riskId, head); }
@@ -724,8 +763,10 @@ export class AuditPlan {
     if (!selectedSource) return this.invalid('Refresh and select an eligible reporting context before materiality calculation.');
     const [kind, destination] = this.option(p).split('|');
     if (!kind || !p.materialitySource?.options.some(o => o.kind === kind && (o.destinationCode ?? '') === (destination ?? '') && o.amount !== null)) return this.invalid('Choose a current materiality benchmark.');
-    await this.planning.prepare(() => ({ action: 'CALCULATE_MATERIALITY', calculate: { benchmarkKind: this.option(p).split('|')[0].trim().toUpperCase(),
-      destinationCode: this.option(p).split('|')[0] === 'MAPPED_LINE' ? this.option(p).split('|')[1]?.trim().toUpperCase() || null : null, ratePercent: decimalInput(this.calc.rate, 6), performancePercent: decimalInput(this.calc.performance, 6),
+    const ratePercent = this.rateWithinBenchmarkRange(p, this.benchmarkRateInput(p));
+    if (ratePercent === null) return this.invalid('Enter a base rate within the benchmark’s policy range before previewing.');
+    await this.planning.prepare(() => ({ action: 'CALCULATE_MATERIALITY', calculate: { benchmarkKind: kind.trim().toUpperCase(),
+      destinationCode: kind === 'MAPPED_LINE' ? destination?.trim().toUpperCase() || null : null, ratePercent, performancePercent: decimalInput(this.calc.performance, 6),
       trivialPercent: decimalInput(this.calc.trivial, 6), rationale: this.calc.rationale.trim(), qualitativeConsiderations: null,
       mappingId: this.selectedMappingId() ? selectedSource.mappingVersionId : null,
       expectedDatasetId: this.selectedMappingId() ? selectedSource.datasetId : null,

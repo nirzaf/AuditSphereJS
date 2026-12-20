@@ -393,6 +393,67 @@ describe('Practical rounding form (STE 3.2)', () => {
     expect(text).toContain('-1.33%');
     expect(text).toContain('Each effective threshold stays within ±5% of its computed value.');
   });
+  it('does not guess a PBT rate, enforces exact policy endpoints, and does not change existing evidence', async () => {
+    const payload = { ...planPayload, rateRanges: [
+      { kind: 'PROFIT_BEFORE_TAX', minRatePercent: '5.000000', maxRatePercent: '10.000000' },
+    ], materialitySource: { ...planPayload.materialitySource, options: [
+      { kind: 'PROFIT_BEFORE_TAX', destinationCode: null, label: 'Profit before tax', amount: '100000.000000', lineCount: 5 },
+    ] } };
+    const f = render(payload, fieldworkPayload, id3);
+    await f.whenStable(); f.detectChanges();
+    const page = f.componentInstance, host = f.nativeElement as HTMLElement;
+    const rate = host.querySelector<HTMLInputElement>('input[name="rate"]')!;
+    const preview = [...host.querySelectorAll('button')].find(button => button.textContent?.includes('Preview materiality calculation'))!;
+    const prepare = vi.spyOn(page.planning, 'prepare').mockResolvedValue();
+    page.calc.rationale = 'Reviewed unadjusted profit benchmark';
+    expect(rate.value).toBe('');
+    expect(rate.getAttribute('aria-describedby')).toBe('benchmark-rate-guidance');
+    expect(host.querySelector('#benchmark-rate-guidance')?.textContent).toContain('5.000000%–10.000000%');
+    expect(preview.disabled).toBe(true);
+    for (const value of ['', '4.999999', '10.000001', '5.0000001']) {
+      rate.value = value; rate.dispatchEvent(new Event('input')); f.detectChanges();
+      expect(preview.disabled).toBe(true);
+      await page.calculate(page.plan.data()!);
+    }
+    expect(prepare).not.toHaveBeenCalled();
+    for (const value of ['5.000000', '10.000000']) {
+      rate.value = value; rate.dispatchEvent(new Event('input')); f.detectChanges();
+      expect(rate.getAttribute('aria-invalid')).toBeNull();
+      await page.calculate(page.plan.data()!);
+      const fields = prepare.mock.calls.at(-1)?.[0]() as { calculate: { ratePercent: string } } | undefined;
+      expect(fields?.calculate.ratePercent).toBe(value);
+    }
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(page.plan.data()?.latestCalculation?.ratePercent).toBe('1.00');
+    TestBed.inject(HttpTestingController).expectNone(r => r.method === 'POST');
+  });
+
+  it('keeps the existing in-range suggestion as advice and does not carry a rate or rationale to a different benchmark', async () => {
+    const payload = { ...planPayload, rateRanges: [
+      ...planPayload.rateRanges, { kind: 'PROFIT_BEFORE_TAX', minRatePercent: '5.000000', maxRatePercent: '10.000000' },
+    ], materialitySource: { ...planPayload.materialitySource, options: [
+      ...planPayload.materialitySource.options,
+      { kind: 'PROFIT_BEFORE_TAX', destinationCode: null, label: 'Profit before tax', amount: '100000.000000', lineCount: 5 },
+    ] } };
+    const f = render(payload, fieldworkPayload, id3);
+    await f.whenStable(); f.detectChanges();
+    const page = f.componentInstance, host = f.nativeElement as HTMLElement;
+    const rate = host.querySelector<HTMLInputElement>('input[name="rate"]')!;
+    const select = host.querySelector<HTMLSelectElement>('select[name="option"]')!;
+    expect(rate.value).toBe('1');
+    expect(host.querySelector('#benchmark-rate-guidance')?.textContent).toContain('not an approved assessment');
+    const editRate = (value: string) => { rate.value = value; rate.dispatchEvent(new Event('input')); f.detectChanges(); };
+    editRate('');
+    expect(rate.value).toBe('');
+    editRate('1.25');
+    page.calc.rationale = 'Revenue judgment';
+    select.value = 'PROFIT_BEFORE_TAX|'; select.dispatchEvent(new Event('change'));
+    f.detectChanges(); await f.whenStable(); f.detectChanges();
+    expect(rate.value).toBe('');
+    expect(page.calc.rationale).toBe('');
+    expect(host.querySelector('#benchmark-rate-guidance')?.textContent).toContain('5.000000%–10.000000%');
+  });
+
   it('binds reviewed materiality calculation to the selected mapping, dataset and digest', async () => {
     const f = render(planPayload, fieldworkPayload, id3);
     const page = f.componentInstance;
@@ -417,12 +478,12 @@ describe('Practical rounding form (STE 3.2)', () => {
     expect(host.querySelector('dl[aria-label="Materiality thresholds"]')).not.toBeNull();
     expect(host.querySelector('input[name="roundPm"]')).not.toBeNull();
     expect(host.textContent).toContain('Standard commercial entity benchmark');
-    page.calc.option = 'REVENUE|REV'; page.calc.rationale = 'Discard this context draft';
+    page.calc.option = 'REVENUE|REV'; page.calc.rate = '1.25'; page.calc.rationale = 'Discard this context draft';
     page.round.pm = '99000'; page.round.te = '74000'; page.round.sad = '4950'; page.round.rationale = 'Discard stale rounding';
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     page.selectMaterialityContext(secondMappingId, page.plan.data()!);
     expect(navigate).toHaveBeenCalled();
-    expect(page.calc.option).toBe(''); expect(page.calc.rationale).toBe('');
+    expect(page.calc.option).toBe(''); expect(page.calc.rate).toBeNull(); expect(page.calc.rationale).toBe('');
     expect(page.round.pm).toBe(''); expect(page.round.rationale).toBe('');
     (TestBed.inject(ActivatedRoute).queryParamMap as BehaviorSubject<ReturnType<typeof convertToParamMap>>)
       .next(convertToParamMap({ mappingId: secondMappingId }));
