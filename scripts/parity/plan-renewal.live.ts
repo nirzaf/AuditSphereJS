@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { resolve, sep } from 'node:path';
 
-const initial = process.env['PLAN_ACTION'] === 'approval';
+const period = process.env['PLAN_ACTION'] === 'period';
+const initial = period || process.env['PLAN_ACTION'] === 'approval';
 test(initial ? 'Partner approves the initial plan and starts fieldwork' : 'Partner reviews changed planning inputs before fieldwork submission', async ({ page }) => {
   const origin = process.env['PLAN_RENEWAL_ORIGIN'], id = process.env['PLAN_RENEWAL_ID'];
   if (!origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || !id) throw new Error('Local planning fixture required');
@@ -24,11 +25,16 @@ test(initial ? 'Partner approves the initial plan and starts fieldwork' : 'Partn
   await page.goto(origin + '/ui/app/engagements/' + id + '/audit-plan');
   const panel = page.locator(initial ? '[data-plan-approval]' : '[data-plan-renewal]');
   if (initial) {
-    await expect(panel).toContainText('Issued letter and receipted advance');
+    if (period) {
+      await expect(panel).toContainText('Accepted engagement letter');
+      await expect(panel).toContainText('Accepted reporting-period trial balance');
+      await expect(panel).toContainText('Mapping version 1');
+      await expect(panel).toContainText('Pat Partner');
+    } else await expect(panel).toContainText('Issued letter and receipted advance');
     await expect(panel).toContainText('9 planning procedures reviewed');
-    await expect(panel).toContainText('Reviewer User');
-    await expect(panel).toContainText('Preparer User');
-    await expect(panel).toContainText('Filing cutoff 2027-04-30');
+    await expect(panel).toContainText(period ? 'PBC Reviewer' : 'Reviewer User');
+    await expect(panel).toContainText(period ? 'Workflow Associate' : 'Preparer User');
+    await expect(panel).toContainText(period ? 'Filing cutoff ' + process.env['PLAN_CUTOFF'] : 'Filing cutoff 2027-04-30');
   } else {
     await expect(panel).toContainText('Accepted engagement terms');
     await expect(panel).toContainText('Materiality assessment');

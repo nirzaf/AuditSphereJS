@@ -729,3 +729,7 @@ Passed `bun --bun run verify:affected` (586 tests, both builds), `bun --bun run 
 ### 2026-12-20 · M2-07 reporting-period approval
 
 [Reporting-period approval](../T088/handoff.md#2026-12-20--m2-07-reporting-period-approval) exercises an activated engagement with an independently accepted trial balance, approved mapping, reviewed workprogram and assigned Partner. The period and publication evidence paths remain distinct.
+
+### 2026-12-20 · M2-07 activated approval in Chromium
+
+[Activated approval in Chromium](../T088/handoff.md#2026-12-20--m2-07-activated-approval-in-chromium) passed in an isolated copy of the finance fixture with PostgreSQL read-back. Both publication journeys also passed. These local checks leave the professional scope and external acceptance gates open.

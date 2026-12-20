@@ -103,7 +103,7 @@ export async function approveNativePlanningBasisFixture(args:{
  * start so the remaining planning scenarios can use the same disposable audit. */
 export async function verifyPeriodPlanApproval(scope: { firmId: string; clientId: string; engagementId: string },
   basis: Awaited<ReturnType<typeof approveNativePlanningBasisFixture>>, preparerId: string, reviewerId: string, grantedBy: string) {
-  const { firmId, engagementId } = scope;
+  const { engagementId } = scope;
   const server = await import('@auditsphere/server');
   const { db } = server;
   const { driveWorkprogram } = await import('../../../tests/integration/workprogram.js');
@@ -136,17 +136,7 @@ export async function verifyPeriodPlanApproval(scope: { firmId: string; clientId
     await assert.rejects(db.$transaction(async tx => {
       const partnerId = randomUUID();
       await tx.user.create({ data: { id: partnerId, email: 'period-partner@example.test', role: 'APPROVER' } });
-      await tx.membership.create({ data: { ...scope, userId: partnerId, role: 'APPROVER' } });
-      for (const capability of ['ENGAGEMENT_READ', 'LIFECYCLE_COMMAND'] as const)
-        await tx.roleGrant.create({ data: { ...scope, userId: partnerId, capability, grantedBy } });
-      const from = new Date('2025-01-01');
-      for (const [userId, grade] of [[partnerId, 'ENGAGEMENT_PARTNER'], [reviewerId, 'AUDIT_MANAGER']] as const)
-        await tx.practiceStaffGradeAssignment.create({ data: { firmId, userId, grade, effectiveFrom: from, assignedBy: grantedBy } });
-      for (const [userId, staffingLevel, membershipRole] of [
-        [partnerId, 'ENGAGEMENT_PARTNER', 'APPROVER'], [reviewerId, 'AUDIT_MANAGER', 'REVIEWER'], [preparerId, 'STAFF_ASSOCIATE', 'PREPARER'],
-      ] as const) await tx.engagementStaffAssignment.create({ data: {
-        id: randomUUID(), ...scope, userId, staffingLevel, membershipRole, assignedAt: from, assignedByUserId: grantedBy,
-      } });
+      await assignPeriodTeam(tx, scope, partnerId, preparerId, reviewerId, grantedBy);
       const current = await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } });
       const preview = await evaluateEvidence(tx, current, 'START_FIELDWORK', partnerId);
       assert.deepEqual(preview.unmet, []);
@@ -169,4 +159,22 @@ export async function verifyPeriodPlanApproval(scope: { firmId: string; clientId
   } finally {
     await db.roleGrant.updateMany({ where: { id: { in: grants.map(g => g.id) } }, data: { revokedAt: new Date(), revokedBy: grantedBy } });
   }
+}
+
+export async function assignPeriodTeam(tx: import('@auditsphere/server').TransactionClient,
+  scope: { firmId: string; clientId: string; engagementId: string }, partnerId: string,
+  preparerId: string, reviewerId: string, grantedBy: string) {
+  const { firmId } = scope;
+  if (!await tx.membership.findFirst({ where: { ...scope, userId: partnerId, role: 'APPROVER' } }))
+    await tx.membership.create({ data: { ...scope, userId: partnerId, role: 'APPROVER' } });
+  for (const capability of ['ENGAGEMENT_READ', 'LIFECYCLE_COMMAND'] as const)
+    await tx.roleGrant.create({ data: { ...scope, userId: partnerId, capability, grantedBy } });
+  const from = new Date('2025-01-01');
+  for (const [userId, grade] of [[partnerId, 'ENGAGEMENT_PARTNER'], [reviewerId, 'AUDIT_MANAGER']] as const)
+    await tx.practiceStaffGradeAssignment.create({ data: { firmId, userId, grade, effectiveFrom: from, assignedBy: grantedBy } });
+  for (const [userId, staffingLevel, membershipRole] of [
+    [partnerId, 'ENGAGEMENT_PARTNER', 'APPROVER'], [reviewerId, 'AUDIT_MANAGER', 'REVIEWER'], [preparerId, 'STAFF_ASSOCIATE', 'PREPARER'],
+  ] as const) await tx.engagementStaffAssignment.create({ data: {
+    id: randomUUID(), ...scope, userId, staffingLevel, membershipRole, assignedAt: from, assignedByUserId: grantedBy,
+  } });
 }

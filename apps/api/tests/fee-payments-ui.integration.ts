@@ -71,6 +71,7 @@ function syntheticPdf(label: string, unsignedRepresentationHash?: string) {
 const hostedJobWatchdog = process.env.AUDITSPHERE_FEE_HOSTED_JOB_WATCHDOG === '1';
 const withFeeBrowser = [
   'RUN_ACTIVATION_BROWSER',
+  'RUN_PERIOD_PLAN_BROWSER',
   'RUN_PBC_DRAFT_BROWSER',
   'RUN_DEFERRED_PBC_BROWSER',
   'RUN_COMMUNICATIONS_BROWSER',
@@ -3179,6 +3180,20 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
               approverId:planManagerId,reviewerId:pbcReviewerId,preparer:pbcAuth,reviewer:pbcReviewerAuth,approver:planAuth});
             planningBasis160PeriodId=basis160.period;
             await verifyPeriodPlanApproval(pbcScope, basis160, pbcPreparerId, pbcReviewerId, fixtureUser);
+            if (process.env.RUN_PERIOD_PLAN_BROWSER === '1') {
+              // Browser approval commits. Keep the original planning audit intact for every later scenario.
+              for (const command of [
+                ['createdb', '-U', 'test_owner', 'period_plan_browser'],
+                ['pg_dump', '-U', 'test_owner', '-Fc', '-f', '/tmp/plan.dump', 'auditsphere_ui_fee_payments'],
+                ['pg_restore', '-U', 'test_owner', '-e', '-d', 'period_plan_browser', '/tmp/plan.dump'],
+              ]) assert.equal((await container.exec(command)).exitCode, 0, command[0]);
+              const copy = new URL(uri);
+              copy.pathname = '/period_plan_browser';
+              execFileSync(process.execPath, ['apps/api/tests/period-plan-browser.ts', engagementId, pbcPreparerId, pbcReviewerId,
+                basis160.period, basis160.dataset, basis160.mappingId, colleague], {
+                env: { ...env, DATABASE_URL: copy.href, MIGRATION_DATABASE_URL: copy.href }, stdio: 'inherit', timeout: 90000,
+              });
+            }
             const panel=await ok(await resultCall());
             assert.deepEqual([panel.nativeManualResultsOnly,panel.engagementId,panel.canSubmit,panel.canReview,panel.planningReady,
               panel.unavailablePriorResults],[true,engagementId,true,false,true,0]);
