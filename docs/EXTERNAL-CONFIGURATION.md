@@ -1,0 +1,101 @@
+# External configuration guide
+
+Last updated 2026-12-20. This is the one list of setup that happens outside the code: the Microsoft 365 tenant, mail, retention, signing certificates and a staging environment. The application code for each item is in place and tested locally. Each item below stays partial in the [traceability register](parity/traceability/README.md) until it is configured and its acceptance check passes against the real service.
+
+Never put a secret in the repository, a screenshot, a CI artifact or a chat. Keep values in a private `.env` or the server's secret manager, and record only where they live and when they expire. Restart the API and worker after changing any of them.
+
+## What each item unlocks
+
+| # | Setup | Unlocks in the register | Detailed guide |
+|---|---|---|---|
+| 1 | Microsoft 365 tenant, staff sign-in and installation | Step A; SEC-01 | [Tenant setup](microsoft365/tenant-setup.md), [Application configuration](microsoft365/application-configuration.md) |
+| 2 | SharePoint and OneDrive storage, selected sites and workspace provisioning | Steps F, H; M1-06, M2-05, SEC-02; AC-06, AC-46 | [Tenant setup](microsoft365/tenant-setup.md), [Permission boundary](microsoft365/permission-matrix.md) |
+| 3 | Outbound mail (one sender mailbox) | Steps F, J, U; ARCH-06 | [Application configuration](microsoft365/application-configuration.md), [Verification](microsoft365/verification-and-troubleshooting.md) |
+| 4 | Purview retention labels and the secondary archive copy | Steps K, V; M4-08; AC-34 | [Spike SPK-02](evidence/SPK-02/spike.md) |
+| 5 | Report signing certificate | Step J; M4-05 (D06) | [Owner decisions](parity/handoff/2026-12-20-owner-decisions-adopted.md) |
+| 6 | Staging environment: hosting, backups, recovery, load and alerting | OPS-01 to OPS-04, ARCH-02; AC-48, AC-49, AC-53; D08 | [Recovery targets](guides/12-performance-and-recovery-targets.md), [Backup monitor](runbooks/backup-monitor.md), [Queue monitor](runbooks/queue-monitor.md) |
+| 7 | Client exit: external access removal | Steps W, X | [Client archive and restore evidence](evidence/C04/client-archive-restore-2026-12-18.md) |
+
+Work through them in this order: 1 and 2 first (everything else signs in or stores through them), then 3, 5, 4, and 6 and 7 last.
+
+## 1. Microsoft 365 tenant and staff sign-in
+
+You need a Microsoft 365 tenant where you are a Global Administrator, or someone who is.
+
+1. Run `bun run setup:m365 --tenant <tenant ID> --web-origin https://<your app address> --site https://<tenant>.sharepoint.com/sites/<working site>` on a machine with this repository. Add `--control-site <a site the app must not reach>` and, for item 3, `--sender <mailbox>`. It signs you in as the tenant administrator, shows every change it will make (app registrations, consent, site grants) and makes them only after you confirm.
+2. It writes the IDs and secrets to the environment file you name with `--env-file` (default `.env`), kept private to its owner. Copy them to the server's secret manager for staging and production; never commit them.
+3. Set `AUTH_PROVIDER=entra`, `DEV_AUTH_ENABLED=false`, `M365_TENANT_ID`, `ENTRA_API_AUDIENCE`, `ENTRA_BROWSER_CLIENT_ID`, `ENTRA_BROWSER_API_SCOPE`, `ENTRA_BROWSER_REDIRECT_URI`, the three `ENTRA_WEB_*` values together, and `WEB_ORIGIN` (HTTPS in production).
+4. First installation: set the `SETUP_*` values from the setup output and open `/ui/setup/microsoft365` as the initial administrator. This creates the firm and its first administrator from a proof, once.
+5. Map staff: each person signs in once, or an administrator binds them from an approved roster in Administration, then assigns roles and grants there.
+
+Check: `GET /api/v1/identity/config` reports `provider: "entra"` with your tenant and client IDs, and a mapped staff member reaches the portfolio after Microsoft sign-in. An unmapped account lands on "access not assigned".
+
+## 2. SharePoint and OneDrive storage, sites and workspace provisioning
+
+1. In Administration > Microsoft 365, connect the tenant, choose the working SharePoint site and approve the folder templates. The app checks that it can reach only the selected site.
+2. Set `STORAGE_PROVIDER=graph`, `M365_CLIENT_ID` (the storage app, not the browser or API app), `SHAREPOINT_DRIVE_ID`, `SHAREPOINT_FOLDER_ID`, `ONEDRIVE_DRIVE_ID`, `ONEDRIVE_FOLDER_ID`, and optionally `M365_PRACTICE_*` and `M365_TEMPLATE_ASSETS_*` for firm-private files.
+3. Set `M365_TENANT_CONSENT_ENABLED=true` once consent is approved. Leave `M365_CLIENT_SITES_ENABLED` off: the dedicated client-site panel is reported as switched off, as in the source.
+4. Set `M365_SELECTED_SITE_NEGATIVE_CONTROL_URL` to a site the app must not reach, so the boundary check can prove the refusal.
+5. Activate a client and engagement as a Partner and confirm the worker creates their folders.
+
+Check: `bun run test:m365:storage:live`, `bun run test:m365:upload-cleanup:live` and `bun run test:m365:template-assets:live` (they read the restricted `.env.m365.acceptance` file). Then upload a PBC file from the client portal and see it in the engagement folder. Record the run under `docs/evidence/T156/`.
+
+Decision to record (D08): staff currently get site-wide Full Control on the working site. Accept this as the documented limit or narrow it before production.
+
+## 3. Outbound mail
+
+Proposal, receipt and voucher emails, PBC reminders and release notices go out through Microsoft Graph from one dedicated mailbox.
+
+1. Create a licensed mailbox for sending, for example `audit-notices@yourfirm`.
+2. Register a separate mail-only Entra app (never reuse the storage app) with the application permission `Mail.Send`, and grant administrator consent. `bun run setup:m365 ... --sender <mailbox>` does this for you.
+3. Limit that app to the one mailbox with an Exchange application access policy, so it cannot send as anyone else.
+4. Set `NOTIFICATION_PROVIDER=graph`, `M365_MAIL_TENANT_ID`, `M365_MAIL_CLIENT_ID`, `M365_MAIL_CLIENT_SECRET` and `M365_NOTIFICATION_SENDER`.
+
+Check: send a proposal to an address you control. The email arrives with the exact quotation attached, and the proposal shows it as accepted by the provider. Revoke the contact's routing on a second proposal before the worker runs: it is held as blocked, and an administrator can re-arm it from Operations once the routing is fixed. An uncertain outcome is never resent. See [Verification and troubleshooting](microsoft365/verification-and-troubleshooting.md) for the error codes.
+
+## 4. Purview retention and the secondary archive copy
+
+1. In Microsoft Purview, create the retention labels your records owner approves (for example engagement file retention, seven years from archive) and publish them to the working site.
+2. Choose the secondary archive location and give the storage app access to it only.
+3. In Records > archive copies, configure the secondary copy target.
+
+Check: freeze an engagement archive. The local freeze completes first, and the secondary copy shows as observed only after the app reads the uploaded copy back. A failed copy stays blocked externally and never shows as observed. Run the SPK-02 label test in a test tenant and record it in `docs/evidence/SPK-02/`.
+
+## 5. Report signing certificate
+
+Signed reports always carry the Partner's image signature and the firm seal (D08). A certificate adds a digital signature on top.
+
+1. Obtain a signing certificate and private key from your chosen authority, in PEM.
+2. Store them where only the worker can read them and set `REPORT_SIGNING_CERTIFICATE_PATH` and `REPORT_SIGNING_PRIVATE_KEY_PATH`.
+3. Set `REPORT_SIGNING_REQUIRED=true` if every report must carry the certificate. With it required, a missing or unusable certificate blocks signing. With it optional and unconfigured, reports are image-signed only.
+
+Check: sign a test report and verify the signature in a PDF reader. The app makes no PAdES or long-term validation claim; record any such requirement against D06 before relying on it.
+
+## 6. Staging environment
+
+Most operational controls need a production-shaped environment to measure against. You need PostgreSQL 18, Redis, the API, the worker and the static `apps/ui` build behind HTTPS.
+
+1. Hosting and owners: choose the region and record the accountable owners for operations, security and records.
+2. Database roles: run `bun run db:migrate` then `bun run db:roles` so the API, worker and report roles get only their own rights. Set `WORKER_DATABASE_URL`, `REPORT_DATABASE_URL`, `MIGRATION_DATABASE_URL` and `DATABASE_TLS_CA_FILE`.
+3. Backups: turn on base backups and WAL archiving. Schedule `bun scripts/check-backup.ts` with `BACKUP_MONITOR_DATABASE_URL`, `BACKUP_VERIFIED_AT` and `BACKUP_MAX_AGE_SECONDS`, and page database operations on any failure ([Backup monitor](runbooks/backup-monitor.md)).
+4. Recovery targets: agree RPO and RTO, then rehearse a point-in-time restore into an isolated environment with `bun scripts/parity/rehearse-upgrade.ts` and record the timing.
+5. Load: agree the workload (the plan proposes 25 concurrent users and 20 concurrent imports) and run it against staging, recording p95 latency and failures ([Recovery targets](guides/12-performance-and-recovery-targets.md)).
+6. Alerting: scrape the metrics listener (`OBSERVABILITY_METRICS_HOST`, `OBSERVABILITY_METRICS_PORT`) with `OBSERVABILITY_METRICS_TOKEN`, and alert on queue age and failed jobs ([Queue monitor](runbooks/queue-monitor.md)) and on signing failures.
+
+Check: the restore meets the agreed RPO and RTO with matching hashes and totals, the load run meets or honestly misses its budgets, and a forced queue and backup failure each page the named owner.
+
+## 7. Client exit
+
+When a client is offboarded, the app records the review, archive and restore locally. Outside the app:
+
+1. Remove the client's guest accounts and sharing links in the tenant.
+2. Apply the approved retention or disposal to the client's SharePoint folders.
+3. Confirm no mail or provisioning job for the client is still queued in Operations.
+
+Check: the client's portal sign-in is refused, its folders carry the approved label, and the offboarding review shows no open external items.
+
+## After each item
+
+1. Run its check and keep the redacted result under `docs/evidence/`.
+2. Ask for the register entry to move from partial to verified, quoting the evidence file.
+3. Update [Current tenant inventory](microsoft365/current-tenant.md) with the date and scope, never the secret values.
