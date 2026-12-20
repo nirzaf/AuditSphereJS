@@ -121,7 +121,7 @@ async function renderScreens(origin: string, root: string, sessions: Sessions, s
       // Let client-side redirects and the first reads settle before judging the page.
       if (route.redirect) await page.waitForURL(url => url.pathname === '/ui/' + route.redirect, { timeout: 15_000 }).catch(() => undefined);
       await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => undefined);
-      try { await page.locator('mat-progress-bar').first().waitFor({ state: 'detached', timeout: 15_000 }); }
+      try { await page.locator('mat-progress-bar[mode="indeterminate"]').first().waitFor({ state: 'detached', timeout: 15_000 }); }
       catch { problems.push('still loading after 15 s'); }
       for (const message of await page.locator('.state-error').allInnerTexts()) problems.push('error state: ' + message.trim().slice(0, 160));
       const at = new URL(page.url()).pathname;
