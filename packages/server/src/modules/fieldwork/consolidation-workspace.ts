@@ -140,6 +140,7 @@ export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a
   return { accessMode: 'OPERATIONAL', accessReason: null, currentUserId: a.userId, runBlocker,
     scope: { id, groupId: s.groupId, groupName: s.group.name, groupCode: s.group.code, version: s.version,
       groupRevision: s.groupRevision, periodId: s.periodId, reportingCurrency: s.reportingCurrency, method: s.method,
+      priorScopeVersionId: s.priorScopeVersionId, openingRunHash: s.openingRunHash,
       status: s.approval ? 'APPROVED' : 'DRAFT', openingBasis: s.openingBasis, isAdvanced: advancedMethods.some(m => m === s.method), supersedesScopeVersionId: null, supersedesComponentId: null },
     canPrepare: access.prepare, canReview: access.manage, canApproveScope: !scopeApprovalBlocker, scopeApprovalBlocker,
     canIssueDeliverable: ctx.canRelease, canArchiveDeliverable: ctx.canRelease, components: pins.map(component), resolvedComponent: selected ? component(selected) : null,

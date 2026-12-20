@@ -4,7 +4,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { Router, RouterLink } from '@angular/router';
 import { Api, CommandState, queryParam } from '../../core/api';
 import { guidPattern } from '../../core/contracts';
-import { arr, bool, dec, guid, instant, int, nat, nullable, obj, oneOf, text } from '../../core/decode';
+import { arr, bool, dec, guid, instant, int, nat, nullable, obj, oneOf, sha256, text } from '../../core/decode';
 import { SHARED } from '../../core/ui';
 import { ConsolidationGroupMembership } from './group-membership';
 
@@ -20,10 +20,10 @@ const methodOption = obj({ code: text, label: text, enabled: bool, guidance: tex
 const rateSetOption = obj({ id: guid, code: text, version: int, effectiveFrom: nullable(text), effectiveTo: nullable(text) });
 const policyOption = obj({ id: guid, code: text, functionalCurrency: text, presentationCurrency: text,
   closingRateType: text, averageRateType: text, historicalRateType: text });
-const priorScopeOption = obj({ id: guid, periodId: guid, version: int, method: text, currency: text, approvedRun: text });
+const priorScopeOption = obj({ id: guid, periodId: guid, version: int, method: text, currency: text, approvedRun: sha256, nextPeriodId: guid, periodCode: text });
 const existingScopeOption = obj({ id: guid, periodId: guid, reportingCurrency: text, method: text, openingBasis: text,
   exchangeRateSetVersionId: nullable(guid), translationPolicyVersionId: nullable(guid), translationRateDate: nullable(text),
-  translationRateType: text, priorScopeVersionId: nullable(guid), groupRevision: nat, status: text,
+  translationRateType: text, priorScopeVersionId: nullable(guid), openingRunHash: nullable(sha256), groupRevision: nat, status: text,
   supersedesScopeVersionId: nullable(guid), supersedesComponentId: nullable(guid) });
 const decodeScopeOptions = obj({ groupId: guid, groupCode: text, groupName: text, groupRevision: nat, canCreateScope: bool,
   periods: arr(periodOption, 500), currencies: arr(text, 100), methods: arr(methodOption, 20),
@@ -32,7 +32,7 @@ const decodeScopeOptions = obj({ groupId: guid, groupCode: text, groupName: text
 type ScopeOptions = ReturnType<typeof decodeScopeOptions>;
 type ScopeIntent = { groupId: string; groupRevision: number; periodId: string; reportingCurrency: string; method: string;
   openingBasis: string; exchangeRateSetVersionId: string | null; translationPolicyVersionId: string | null;
-  translationRateDate: string | null; translationRateType: string | null; priorScopeVersionId: string | null;
+  translationRateDate: string | null; translationRateType: string | null; priorScopeVersionId: string | null; openingRunHash: string | null;
   supersedesScopeVersionId: string | null; supersedesComponentId: string | null };
 type Group = Pick<ReturnType<typeof decodeConsolidation>['groups'][number], 'id' | 'code' | 'name' | 'scopes'>;
 type ScopeVersion = Group['scopes'][number];
@@ -170,13 +170,17 @@ export function displayUtcInstant(value: string | null): string {
                 </select></label>
                 <label>Opening basis * <select name="scopeOpeningBasis" [(ngModel)]="scopeBasis" required>
                   <option value="INITIAL">Initial consolidation</option>
-                  <option value="PRIOR" [disabled]="!options.approvedPriorScopes.length">Roll forward from an approved scope</option>
+                  <option value="PRIOR" [disabled]="!priorOptions(options).length">Roll forward from an approved scope</option>
                 </select></label>
                 @if (scopeBasis === 'PRIOR') {
                   <label>Approved prior scope * <select name="priorScope" [(ngModel)]="scopePriorId" required>
                     <option value="">Choose an approved scope with an approved run</option>
-                    @for (prior of options.approvedPriorScopes; track prior.id) { <option [value]="prior.id">v{{ prior.version }} · {{ prior.method }} · {{ prior.currency }} · {{ prior.approvedRun }}</option> }
+                    @for (prior of priorOptions(options); track prior.id) { <option [value]="prior.id">{{ prior.periodCode }} · v{{ prior.version }} · {{ prior.currency }} · {{ prior.approvedRun.slice(0, 12) }}…</option> }
                   </select></label>
+                  @if (selectedPrior(options); as prior) {
+                    <p>Approved opening run <code style="overflow-wrap: anywhere">{{ prior.approvedRun }}</code></p>
+                    <p>The prior run stays linked for comparison. Submit new component snapshots and review any recurring eliminations separately.</p>
+                  }
                 }
                 @if (scopeMethod === foreignMethod) {
                   <label>Approved translation policy * <select name="scopePolicy" [(ngModel)]="scopePolicyId" required>
@@ -345,6 +349,15 @@ export class ConsolidationOverview {
       .map(x => x.presentationCurrency).filter((value, index, all) => all.indexOf(value) === index);
   }
 
+  priorOptions(options: ScopeOptions) {
+    return options.approvedPriorScopes.filter(p => p.nextPeriodId === this.scopePeriodId &&
+      p.method === this.scopeMethod && p.currency === this.scopeCurrency);
+  }
+
+  selectedPrior(options: ScopeOptions) {
+    return this.priorOptions(options).find(p => p.id === this.scopePriorId);
+  }
+
   policiesFor(options: ScopeOptions): ScopeOptions['approvedTranslationPolicies'] {
     return options.approvedTranslationPolicies.filter(x => x.presentationCurrency === this.scopeCurrency);
   }
@@ -383,8 +396,9 @@ export class ConsolidationOverview {
       return;
     }
     const isForeign = this.scopeMethod === this.foreignMethod;
-    const priorId = this.scopeBasis === 'PRIOR' ? this.scopePriorId : null;
-    if (this.scopeBasis === 'PRIOR' && !options.approvedPriorScopes.some(x => x.id === priorId)) {
+    const prior = this.scopeBasis === 'PRIOR' ? this.selectedPrior(options) : null;
+    const priorId = prior?.id ?? null;
+    if (this.scopeBasis === 'PRIOR' && !prior) {
       this.scopeValidation.set('Choose an approved prior scope with an approved run, or select an initial consolidation.');
       return;
     }
@@ -402,7 +416,7 @@ export class ConsolidationOverview {
       translationPolicyVersionId: isForeign ? this.scopePolicyId : null,
       translationRateDate: isForeign ? this.scopeRateDate : null,
       translationRateType: isForeign ? this.scopeRateType : null,
-      priorScopeVersionId: priorId,
+      priorScopeVersionId: priorId, openingRunHash: prior?.approvedRun ?? null,
       supersedesScopeVersionId: correction.state === 'valid' ? correction.scope.id : null,
       supersedesComponentId: correction.state === 'valid' ? correction.componentId : null,
     };
@@ -413,6 +427,7 @@ export class ConsolidationOverview {
       exchangeRateSetVersionId: intent.exchangeRateSetVersionId,
       translationPolicyVersionId: intent.translationPolicyVersionId,
       translationRateDate: intent.translationRateDate, translationRateType: intent.translationRateType,
+      ...(intent.openingRunHash && { expectedOpeningRunHash: intent.openingRunHash }),
       priorScopeVersionId: intent.priorScopeVersionId, expectedGroupRevision: intent.groupRevision,
       supersedesScopeVersionId: intent.supersedesScopeVersionId,
       supersedesComponentId: intent.supersedesComponentId
@@ -442,6 +457,7 @@ export class ConsolidationOverview {
         x.openingBasis === intent.openingBasis && x.exchangeRateSetVersionId === intent.exchangeRateSetVersionId &&
         x.translationPolicyVersionId === intent.translationPolicyVersionId && x.translationRateDate === intent.translationRateDate &&
         x.translationRateType === (intent.translationRateType ?? '') && x.priorScopeVersionId === intent.priorScopeVersionId &&
+        x.openingRunHash === intent.openingRunHash &&
         x.supersedesScopeVersionId === intent.supersedesScopeVersionId &&
         x.supersedesComponentId === intent.supersedesComponentId &&
         x.groupRevision === intent.groupRevision);

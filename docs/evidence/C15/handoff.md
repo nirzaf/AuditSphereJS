@@ -389,3 +389,25 @@ change. Reverting this UI change restores rounded foreign report displays.
 - `bun scripts/run-bun-tests.ts --integration apps/api/tests/consolidation-period-alignment-ui.integration.ts` passed with RUN_TRANSLATION_BROWSER set separately to maker and peer. The peer browser approved the revised run after the group-only journal. Before approval no authoritative report appeared. After approval it showed −0.207250 USD CTA, 2.747250 cash and both adjustment rows. The mobile overview reconciled to 0.000000. PostgreSQL confirmed the reviewer identity, unchanged pack hashes and preservation of the previous run.
 - `bun scripts/run-bun-tests.ts --integration apps/api/tests/{advanced-consolidation,intercompany,consolidation}-ui.integration.ts` with RUN_ADVANCED_BROWSER, RUN_MATCH_BROWSER and RUN_GROUP_BROWSER enabled passed advanced and membership cases. The intercompany comparison initially failed as described above. The corrected RUN_MATCH_BROWSER=1 rerun passed both browser phases and the PostgreSQL test, including consumption limits and unchanged component books.
 - `bun --bun run verify:affected` passed builds, type checks, boundaries and 582 tests. Contracts, lint, workflow checks, traceability generation and verification passed. `bun test tests/lifecycle-register.test.ts tests/traceability-register.test.ts` passed all eight tests.
+
+## 2026-12-20 — M3-08 domestic roll-forward
+
+Baseline c4c2f16e. Compared scope creation and options with
+ConsolidationService.Scopes.cs and ConsolidationScopeCreationQuery.cs in
+the AC-37 reference. Migration 202612200007_domestic_scope_opening binds
+the prior scope and approved run hash using the existing unique pair.
+Selection requires consecutive periods for the same reporting client,
+group, revision, currency, basis and fully owned domestic method. The API
+rebuilds the prior run before pinning. The new opening engine includes
+the prior scope and hash in the successor manifest. Existing initial
+manifests are unchanged. Preserve the migration and successor records on
+rollback. An older server cannot interpret the new opening manifest.
+
+- `bun scripts/parity/rehearse-upgrade.ts` verified migrations 108 to 306, replay, role provisioning, privileges and isolated restore. `bun --bun run db:typed-sql:check` passed.
+- `bun --bun run verify:affected` passed builds, type checks, boundaries and 583 tests. Lint, contract verification, workflow and traceability checks passed. Retested the integration fixture with the tests TypeScript project after adding second-period execution.
+- `bun --bun run ng test ui --watch=false --include='**/consolidation/*.spec.ts'` passed 93 tests. `bun scripts/run-bun-tests.ts --integration apps/api/tests/{intercompany,consolidation,consolidation-period-alignment,advanced-consolidation}-ui.integration.ts` passed all four suites. Tests refused stale hashes before and after recalculation, a nonadjacent period, a mixed initial basis, another firm and missing CSRF.
+- `RUN_MATCH_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/intercompany-ui.integration.ts` passed the two existing comparison journeys and a Chromium roll-forward with pinned Node 26.15.0. The fixture created H2 from H1 and reloaded the approved hash at 390px. The new draft had no pins, journals or approval. Submitting fresh H2 evidence produced an independently approved report with two component lines and zero repeated eliminations. H1 and the component snapshots stayed unchanged.
+
+No live operation. Foreign opening reserves remain blocked pending the
+accounting treatment of a nonzero opening on a complete current balance.
+Internal packages and combined foreign partial ownership remain open.

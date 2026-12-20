@@ -156,6 +156,32 @@ describe('accounting group creation', () => {
     expect(() => decodeConsolidation(overview([{ ...createdGroup, id: 'invalid' }]), 'overview')).toThrow();
   });
 
+  it('binds a roll-forward to the selected period, currency, method and approved hash', async () => {
+    const { fixture, component } = open(overview([createdGroup]));
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    component.selectScopeGroup(groupId);
+    fixture.detectChanges();
+    const periodId = scopeOptions.periods[0].id;
+    const prior = { id: scopeId, nextPeriodId: periodId, periodId: groupId, periodCode: 'FY2025', version: 1,
+      method: 'FULLY_OWNED_SAME_CURRENCY', currency: 'QAR', approvedRun: 'a'.repeat(64) };
+    http.expectOne(optionsUrl).flush({ ...scopeOptions, approvedPriorScopes: [prior, { ...prior, id: groupId, nextPeriodId: scopeId }] });
+    fixture.detectChanges();
+    component.scopePeriodId = periodId;
+    component.scopeMethod = prior.method;
+    component.scopeCurrency = prior.currency;
+    component.scopeBasis = 'PRIOR';
+    component.scopePriorId = groupId;
+    await component.createScope();
+    http.expectNone(groupsUrl + '/scopes');
+    component.scopePriorId = prior.id;
+    const creating = component.createScope();
+    const post = http.expectOne(groupsUrl + '/scopes');
+    expect(post.request.body).toMatchObject({ openingBasis: 'APPROVED_PRIOR_SCOPE',
+      priorScopeVersionId: prior.id, expectedOpeningRunHash: prior.approvedRun });
+    post.flush({ value: periodId });
+    await creating;
+  });
+
   it('loads authorized options and posts explicit nullable pins before navigating to the new scope workspace', async () => {
     const { fixture, component } = open(overview([createdGroup]));
     const router = TestBed.inject(Router);

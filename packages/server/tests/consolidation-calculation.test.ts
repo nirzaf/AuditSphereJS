@@ -49,3 +49,15 @@ test('[AC-38] translated runs bind approved rate evidence even for a zero reserv
   for (const patch of [{ rate: '0.000000' }, { purpose: 'INVERSE' }, { fromCurrency: 'QAR' }, { digest: '' }])
     expect(() => calculateGroup(translated, [{ ...ar, translation: { ...translation, ...patch } }, ap], [])).toThrow();
 });
+
+test('approved domestic opening binds prior scope and run without rebooking old eliminations', () => {
+  const opening = { ...scope, openingBasis: 'APPROVED_PRIOR_SCOPE', priorScopeVersionId: id(9), openingRunHash: 'c'.repeat(64) };
+  const calculate = (basis: typeof opening) => calculateGroup(basis, [ar, ap], []);
+  const result = calculate(opening);
+  expect(result.lines).toEqual([ar, ap]);
+  expect(result.inputManifest.split('\n')[5]).toBe('PRIOR|' + id(9) + '|' + opening.openingRunHash);
+  expect(calculate({ ...opening, openingRunHash: 'd'.repeat(64) }).runHash).not.toBe(result.runHash);
+  expect(calculate({ ...opening, priorScopeVersionId: id(8) }).runHash).not.toBe(result.runHash);
+  expect(() => calculate({ ...opening, openingRunHash: '' })).toThrow(/opening/);
+  expect(() => calculate({ ...opening, openingBasis: 'INITIAL_CONSOLIDATION' })).toThrow(/opening/);
+});

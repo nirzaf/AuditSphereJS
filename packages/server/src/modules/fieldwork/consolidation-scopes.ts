@@ -1,3 +1,4 @@
+import { verifyRun } from './consolidation-runs.js';
 import { translationObservation } from './consolidation-translation.js';
 import { advancedMethods } from './advanced-calculation.js';
 import { z } from 'zod';
@@ -14,6 +15,7 @@ const scopeInput = z.strictObject({
   groupId: z.uuid(), periodId: z.uuid(), expectedGroupRevision: z.int().positive(),
   reportingCurrency: z.string().trim().toUpperCase().nullish().transform(v => v || 'QAR').pipe(z.string().regex(/^[A-Z]{3}$/)),
   method: z.string().trim().toUpperCase().pipe(z.enum([domestic, translated, ...advancedMethods])),
+  expectedOpeningRunHash: z.string().regex(/^[a-f0-9]{64}$/).nullish(),
   openingBasis: z.string().trim().min(1), priorScopeVersionId: z.uuid().nullish(),
   supersedesScopeVersionId: z.uuid().nullish(), supersedesComponentId: z.uuid().nullish(),
   exchangeRateSetVersionId: z.uuid().nullish(), translationPolicyVersionId: z.uuid().nullish(),
@@ -53,7 +55,21 @@ export const scopeOptions = (a: Actor, groupId: string) => guarded(a, false, asy
   const policies = await tx.currencyConfiguration.findMany({ where: { firmId, kind: 'POLICY', approval: { isNot: null } },
     orderBy: [{ presentationCurrency: 'asc' }, { code: 'asc' }], take: 200 });
   const enabled = sets.length > 0 && policies.length > 0;
-  const scopes = await tx.consolidationScope.findMany({ where: { firmId, groupId },
+  const approvedPriorScopes = await tx.$queryRaw<{ id: string; periodId: string; version: number; method: string;
+    currency: string; approvedRun: string; nextPeriodId: string; periodCode: string }[]>`
+    SELECT s.id, s."periodId", s.version, s.method, s."reportingCurrency" AS currency,
+      r."runHash" AS "approvedRun", n.id AS "nextPeriodId", p."periodCode"
+    FROM "ConsolidationScope" s JOIN "PerimeterApproval" a ON a."scopeId" = s.id
+      JOIN "ClientReportingPeriod" p ON p.id = s."periodId"
+      JOIN "ClientReportingPeriod" n ON n."firmId" = s."firmId" AND n."clientId" = s."clientId"
+        AND n."startDate" = p."endDate" + 1 AND n.basis = p.basis AND n.currency = s."reportingCurrency"
+      JOIN LATERAL (SELECT id, "runHash" FROM "ConsolidationRun" WHERE "scopeId" = s.id
+        ORDER BY "createdAt" DESC, id DESC LIMIT 1) r ON true
+      JOIN "RunApproval" ra ON ra."runId" = r.id
+    WHERE s."firmId" = ${firmId}::uuid AND s."groupId" = ${groupId}::uuid AND s.method = ${domestic}
+      AND s."groupRevision" = ${1 + group._count.members} AND n.id = ANY(${periods.map(p => p.id)}::uuid[])
+    ORDER BY p."endDate" DESC, s.version DESC, s.id, n.id LIMIT 100`;
+  const scopes = await tx.consolidationScope.findMany({ where: { firmId, groupId }, include: { approval: true },
     orderBy: [{ version: 'desc' }, { id: 'asc' }], take: 500 });
   await requirePreparation(tx, a, role, groupId);
   return { groupId, groupCode: group.code, groupName: group.name, groupRevision: 1 + group._count.members,
@@ -67,11 +83,12 @@ export const scopeOptions = (a: Actor, groupId: string) => guarded(a, false, asy
       effectiveFrom: s.effectiveFrom && date(s.effectiveFrom), effectiveTo: s.effectiveTo && date(s.effectiveTo) })),
     approvedTranslationPolicies: policies.map(p => ({ id: p.id, code: p.code, functionalCurrency: p.functionalCurrency,
       presentationCurrency: p.presentationCurrency, closingRateType: 'CLOSING', averageRateType: 'AVERAGE', historicalRateType: 'HISTORICAL' })),
-    approvedPriorScopes: [],
+    approvedPriorScopes,
     existingScopes: scopes.map(s => ({ id: s.id, periodId: s.periodId, reportingCurrency: s.reportingCurrency,
       method: s.method, openingBasis: s.openingBasis, exchangeRateSetVersionId: s.exchangeRateSetVersionId,
       translationPolicyVersionId: s.translationPolicyVersionId, translationRateDate: s.translationRateDate && date(s.translationRateDate),
-      translationRateType: s.translationRateType, priorScopeVersionId: null, groupRevision: s.groupRevision, status: 'DRAFT',
+      translationRateType: s.translationRateType, priorScopeVersionId: s.priorScopeVersionId, openingRunHash: s.openingRunHash,
+      groupRevision: s.groupRevision, status: s.approval ? 'APPROVED' : 'DRAFT',
       supersedesScopeVersionId: null, supersedesComponentId: null })),
     guidance: periods.length
       ? 'Options are limited to this explicitly granted group. Advanced methods remain unavailable until their separate owner-acceptance and execution gates are satisfied.'
@@ -92,7 +109,19 @@ export const createScope = (a: Actor, body: unknown) => guarded(a, true, async (
   if (!period) throw blocked('The selected reporting period is not eligible for the current group perimeter.');
   if (input.data.supersedesScopeVersionId || input.data.supersedesComponentId)
     throw blocked('A correction requires an authorized source component from this group and period.');
-  if (input.data.priorScopeVersionId || openingBasis !== 'INITIAL_CONSOLIDATION')
+  const { priorScopeVersionId, expectedOpeningRunHash: openingRunHash } = input.data;
+  if (openingBasis === 'APPROVED_PRIOR_SCOPE') {
+    if (!priorScopeVersionId || !openingRunHash || method !== domestic || reportingCurrency !== period.currency)
+      throw blocked('Select a fully owned same-currency predecessor and its approved run.');
+    const prior = await tx.consolidationScope.findFirst({ where: { id: priorScopeVersionId, firmId, groupId,
+      groupRevision, method, reportingCurrency, clientId: period.clientId, approval: { isNot: null },
+      period: { basis: period.basis, endDate: new Date(period.startDate.getTime() - 86_400_000) } },
+      include: { approval: true, runs: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1, include: { approval: true } } } });
+    const run = prior?.runs[0];
+    if (!prior || !run?.approval || run.runHash !== openingRunHash)
+      throw new UiError(409, 'generation.stale', 'Refresh and select the approved run from the immediately preceding period.');
+    await verifyRun(tx, prior, run);
+  } else if (openingBasis !== 'INITIAL_CONSOLIDATION' || priorScopeVersionId || openingRunHash)
     throw blocked('A group roll-forward requires an approved prior consolidation scope and run.');
   const translation = {
     exchangeRateSetVersionId: exchangeRateSetVersionId ?? null, translationPolicyVersionId: translationPolicyVersionId ?? null,
@@ -111,9 +140,9 @@ export const createScope = (a: Actor, body: unknown) => guarded(a, true, async (
   const version = (last?.version ?? 0) + 1;
   const scope = await tx.consolidationScope.create({ data: { firmId, groupId, periodId, groupRevision, version,
     clientId: period.clientId, createdByUserId: userId, method, reportingCurrency, openingBasis,
-    ...translation } });
+    priorScopeVersionId: priorScopeVersionId ?? null, openingRunHash: openingRunHash ?? null, ...translation } });
   await tx.securityEvent.create({ data: { actorId: userId, action: 'consolidation.scope.created',
-    detail: { firmId, groupId, periodId, scopeId: scope.id, groupRevision, version, ...(observationId ? { observationId } : {}) } } });
+    detail: { firmId, groupId, periodId, scopeId: scope.id, groupRevision, version, ...(openingRunHash && { priorScopeVersionId, openingRunHash }), ...(observationId ? { observationId } : {}) } } });
   await requirePreparation(tx, a, role, groupId);
   return { value: scope.id };
 });

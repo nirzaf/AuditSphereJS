@@ -103,19 +103,22 @@ test('[AC-37][AC-38] intercompany matches preserve signed differences, gross exp
     await assert.rejects(db.intercompanyMatch.delete({ where: { id: first } }));
     await assert.rejects(db.matchApproval.delete({ where: { matchId: first } }));
 
-    for (const { id, code, engagementId, signed } of components) {
-      const lines = [{ taxonomyCode: code, amount: signed, currency: 'QAR', sourceLineReference: 'ROW' }];
-      const packs = scope + '/external-packs';
-      const packId = (await maker.ok(packs, { ...review, clientId: id, engagementId, lines,
-        periodStart: '2026-01-01', periodEnd: '2026-06-30', framework: 'IFRS', reportingCurrency: 'QAR', periodBasis: 'H1',
-        taxonomyVersion: 'T1', mappingVersion: 'M1', sourceReference: 'Fixture', rawSourceHash: sha(JSON.stringify({ lines })),
-        declaredSignedTotal: signed, normalizedSourceDigest: sha(code + '|' + signed + '|QAR|ROW') })).value;
-      await peer.ok(packs + '/' + packId + '/reconcile', { ...review, evidenceReference: 'Tie out' });
-      await peer.ok(packs + '/' + packId + '/approve', review);
-      const pin = await maker.ok(scope + '/external-components', { ...review, externalComponentPackId: packId,
-        ownershipPercent: '100', controlMethod: 'CONTROLLED' });
-      await peer.ok('/components/' + pin.value + '/approve', {});
-    }
+    const submitComponents = async (path: string, periodStart: string, periodEnd: string, periodBasis: string) => {
+      for (const { id, code, engagementId, signed } of components) {
+        const lines = [{ taxonomyCode: code, amount: signed, currency: 'QAR', sourceLineReference: 'ROW' }];
+        const packs = path + '/external-packs';
+        const packId = (await maker.ok(packs, { ...review, clientId: id, engagementId, lines,
+          periodStart, periodEnd, framework: 'IFRS', reportingCurrency: 'QAR', periodBasis,
+          taxonomyVersion: 'T1', mappingVersion: 'M1', sourceReference: 'Fixture', rawSourceHash: sha(JSON.stringify({ lines })),
+          declaredSignedTotal: signed, normalizedSourceDigest: sha(code + '|' + signed + '|QAR|ROW') })).value;
+        await peer.ok(packs + '/' + packId + '/reconcile', { ...review, evidenceReference: 'Tie out' });
+        await peer.ok(packs + '/' + packId + '/approve', review);
+        const pin = await maker.ok(path + '/external-components', { ...review, externalComponentPackId: packId,
+          ownershipPercent: '100', controlMethod: 'CONTROLLED' });
+        await peer.ok('/components/' + pin.value + '/approve', {});
+      }
+    };
+    await submitComponents(scope, '2026-01-01', '2026-06-30', 'H1');
     assert.deepEqual((await maker.ok(scope + '/intercompany-match-options')).taxonomyCodes, ['AP', 'AR']);
     const packs = () => db.externalPack.findMany({ where: { scopeId }, orderBy: { id: 'asc' } });
     const approvedPacks = await packs();
@@ -324,7 +327,21 @@ test('[AC-37][AC-38] intercompany matches preserve signed differences, gross exp
       const entry = await maker.ok(journals, { ...journal, journalNumber });
       assert.equal((await approveEntry(entry.value)).status, 200);
     };
+    const next = await db.clientReportingPeriod.create({ data: { firmId, clientId, periodCode: 'H2', basis: 'IFRS', currency: 'QAR',
+      startDate: new Date('2026-07-01'), endDate: new Date('2026-12-31'), createdAt: new Date(), createdByUserId: maker.id } });
+    const opening = { groupId, periodId: next.id, method: 'FULLY_OWNED_SAME_CURRENCY', reportingCurrency: 'QAR',
+      openingBasis: 'APPROVED_PRIOR_SCOPE', priorScopeVersionId: scopeId, expectedOpeningRunHash: current.runHash, expectedGroupRevision: 4 };
+    const optionsPath = '/groups/' + groupId + '/scope-options';
+    const options = await maker.ok(optionsPath);
+    assert.deepEqual(options.approvedPriorScopes.map((p: { id: string; approvedRun: string; nextPeriodId: string }) =>
+      [p.id, p.approvedRun, p.nextPeriodId]), [[scopeId, current.runHash, next.id]]);
+    assert.equal((await foreign.request('/scopes', opening)).status, 403);
+    assert.equal((await maker.request('/scopes', opening, false)).status, 403);
+    assert.equal((await maker.request('/scopes', { ...opening, periodId: period.id })).status, 409);
+    assert.equal((await maker.request('/scopes', { ...opening, expectedOpeningRunHash: 'a'.repeat(64) })).status, 409);
+    assert.equal((await maker.request('/scopes', { ...opening, openingBasis: 'INITIAL_CONSOLIDATION' })).status, 400);
     await change('EJ-008');
+    assert.equal((await maker.request('/scopes', opening)).status, 409);
     assert.equal((await maker.request(buildPath, { ...build, requestKey: randomUUID() })).status, 409);
     assert.equal((await peer.request(deliveries + '/' + pendingDelivery.deliverableId + '/issue', { ...issue,
       expectedDeliverableSha256: pendingDelivery.deliverableSha256, requestKey: randomUUID() })).status, 409);
@@ -338,6 +355,49 @@ test('[AC-37][AC-38] intercompany matches preserve signed differences, gross exp
     await maker.ok(reviewRun(peerRun), {});
     const finalReport = await report();
     assert.equal(finalReport.state, 'CURRENT_APPROVED');
+    assert.equal((await maker.request('/scopes', opening)).status, 409);
+    const fresh = { ...opening, expectedOpeningRunHash: finalReport.runHash };
+    if (browser) {
+      await new Promise<void>((done, reject) => {
+        const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
+          '--grep', 'Roll forward a reviewed group', '--output', 'dist/parity-opening'], {
+          env: { ...process.env, INTAKE_FIXTURE_ORIGIN: origin, INTAKE_FIXTURE_ID: groupId, PRIOR_SCOPE_ID: scopeId,
+            NEXT_PERIOD_ID: next.id, OPENING_HASH: finalReport.runHash }, stdio: 'inherit',
+        });
+        child.once('error', reject);
+        child.once('exit', code => code === 0 ? done() : reject(new Error('Opening browser verification failed')));
+      });
+    } else await maker.ok('/scopes', fresh);
+    const successor = await db.consolidationScope.findFirstOrThrow({ where: { periodId: next.id, groupId },
+      include: { approval: true, journals: true, componentPins: true } });
+    assert.equal(successor.openingRunHash, finalReport.runHash);
+    assert.equal(successor.priorScopeVersionId, scopeId);
+    assert.equal(successor.approval, null);
+    assert.deepEqual(successor.journals, []);
+    assert.deepEqual(successor.componentPins, []);
+    const savedScope = (await maker.ok(optionsPath)).existingScopes.find((s: { id: string }) => s.id === successor.id);
+    assert.equal(savedScope.openingRunHash, finalReport.runHash);
+    assert.equal(savedScope.priorScopeVersionId, scopeId);
+    assert.equal((await maker.request('/scopes/' + successor.id + '/run', {})).status, 400);
+    await assert.rejects(db.consolidationScope.create({ data: { firmId, groupId, clientId, periodId: next.id,
+      method: opening.method, reportingCurrency: 'QAR', groupRevision: 4, version: 2, openingBasis: opening.openingBasis,
+      priorScopeVersionId: scopeId, openingRunHash: current.runHash, createdByUserId: maker.id, translationRateType: '' } }),
+      /approved adjacent domestic opening/);
+    if (browser) {
+      // The browser fixture has a fresh request window for the second full period.
+      const path = '/scopes/' + successor.id;
+      await submitComponents(path, '2026-07-01', '2026-12-31', 'H2');
+      await maker.ok(path + '/approve', {});
+      const nextRun = (await maker.ok(path + '/run', {})).value;
+      await peer.ok('/runs/' + nextRun + '/approve', {});
+      const stored = await db.consolidationRun.findUniqueOrThrow({ where: { id: nextRun } });
+      assert.equal(stored.inputManifest.split('\n')[5], 'PRIOR|' + scopeId + '|' + finalReport.runHash);
+      const nextReport = (await maker.ok(path)).latestReport.value;
+      assert.equal(nextReport.state, 'CURRENT_APPROVED');
+      assert.equal(nextReport.lines.length, 2);
+      assert.ok(nextReport.lines.every((l: { eliminationAmount: string }) => l.eliminationAmount === '0.000000'));
+      assert.deepEqual(await report(), finalReport);
+    }
     const independentBuild = (await maker.ok(buildPath, { ...build, runId: peerRun, expectedRunHash: finalReport.runHash,
       requestKey: randomUUID() })).value;
     assert.equal((await peer.request(deliveries + '/' + independentBuild.deliverableId + '/issue', { ...issue,

@@ -2307,3 +2307,36 @@ if (process.env['RUN_TRANSLATION_BROWSER']) test('Translate an approved componen
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });
+
+if (process.env['NEXT_PERIOD_ID']) test('Roll forward a reviewed group', async ({ browser }) => {
+  const origin = process.env['INTAKE_FIXTURE_ORIGIN']!;
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error('Local group fixture required');
+  const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+  try {
+    expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+    const errors: string[] = [];
+    const page = await context.newPage();
+    page.on('pageerror', e => errors.push(e.name));
+    page.on('response', r => {
+      if (r.url().startsWith(origin + '/api/ui/') && r.status() >= 400) errors.push(String(r.status()));
+    });
+    await serveBuild(page, resolve('dist/ui/browser'), origin);
+    await page.goto(origin + '/ui/app/consolidation');
+    await page.locator('[name=scopeGroup]').selectOption(process.env['INTAKE_FIXTURE_ID']!);
+    await page.locator('[name=scopePeriod]').selectOption(process.env['NEXT_PERIOD_ID']!);
+    await page.locator('[name=scopeMethod]').selectOption('FULLY_OWNED_SAME_CURRENCY');
+    await page.locator('[name=scopeCurrency]').selectOption('QAR');
+    await page.locator('[name=scopeOpeningBasis]').selectOption('PRIOR');
+    await page.locator('[name=priorScope]').selectOption(process.env['PRIOR_SCOPE_ID']!);
+    const hash = process.env['OPENING_HASH']!;
+    await expect(page.getByText(hash, { exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Create scope version' }).click();
+    const link = page.getByRole('link', { name: 'Prior scope', exact: true });
+    await expect(link).toHaveAttribute('href', new RegExp('/consolidation/scopes/' + process.env['PRIOR_SCOPE_ID'] + '$'));
+    await page.reload();
+    await expect(page.getByText(hash, { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Calculate consolidation run' })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});

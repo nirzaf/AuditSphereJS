@@ -8,7 +8,7 @@ const zero = '0.000000';
 const ordinal = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 const blocked = (reason: string) => new UiError(400, 'gate.blocked', reason);
 
-type Basis = { method: string; reportingCurrency: string; openingBasis: string; groupRevision: number };
+type Basis = { method: string; reportingCurrency: string; openingBasis: string; priorScopeVersionId?: string | null; openingRunHash?: string | null; groupRevision: number };
 export type Balance = { componentId: string; sourceLineId: string; taxonomyCode: string; amount: string; currency: string;
   packageHash: string; periodBasis: string; taxonomyVersion: string; mappingVersion: string;
   translation?: { digest: string; fromCurrency: string; observationId: string; rateDate: string; rate: string; purpose: string } };
@@ -18,7 +18,12 @@ export type Elimination = { id: string; taxonomyCode: string; amount: string; cu
 export function calculateGroup(scope: Basis, balances: Balance[], eliminations: Elimination[]) {
   const { method, reportingCurrency, openingBasis, groupRevision } = scope;
   const foreign = method === foreignMethod;
-  const engineVersion = foreign ? 'auditsphere.consolidation-engine.fx.v1' : 'auditsphere.consolidation-engine.v1';
+  const prior = openingBasis === 'APPROVED_PRIOR_SCOPE';
+  if (prior ? !scope.priorScopeVersionId || !/^[0-9a-f-]{36}$/.test(scope.priorScopeVersionId) ||
+    !scope.openingRunHash || !/^[a-f0-9]{64}$/.test(scope.openingRunHash) :
+    openingBasis !== 'INITIAL_CONSOLIDATION' || scope.priorScopeVersionId || scope.openingRunHash)
+    throw blocked('Invalid consolidation opening evidence.');
+  const engineVersion = prior ? 'auditsphere.consolidation-engine.opening.v1' : foreign ? 'auditsphere.consolidation-engine.fx.v1' : 'auditsphere.consolidation-engine.v1';
   if (foreign ? openingBasis !== 'INITIAL_CONSOLIDATION' || !balances.some(b => b.translation) :
     method !== 'FULLY_OWNED_SAME_CURRENCY' || balances.some(b => b.translation))
     throw blocked('The consolidation method requires compatible reviewed inputs.');
@@ -70,6 +75,7 @@ export function calculateGroup(scope: Basis, balances: Balance[], eliminations: 
   }
   if (total.minor !== 0n) throw blocked('The consolidated working trial balance is not balanced.');
   const header = [engineVersion, method, openingBasis, reportingCurrency, String(groupRevision)];
+  if (prior) header.push(`PRIOR|${scope.priorScopeVersionId}|${scope.openingRunHash}`);
   const ordered = rows.sort((a, b) => ordinal(a.code, b.code) || ordinal(a.component, b.component) ||
     ordinal(a.adjustment, b.adjustment) || ordinal(a.source, b.source));
   const manifest = [...header, ...ordered.map(r => {

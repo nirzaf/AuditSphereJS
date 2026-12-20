@@ -5913,6 +5913,9 @@ model ConsolidationScope {
   reportingCurrency String
   method String
   openingBasis String
+  priorScopeVersionId String? @db.Uuid
+  openingRunHash String? @db.Char(64)
+  openingRun ConsolidationRun? @relation("OpeningRun", fields: [priorScopeVersionId, openingRunHash], references: [scopeId, runHash], onDelete: Restrict, onUpdate: NoAction)
   exchangeRateSetVersionId String? @db.Uuid
   translationPolicyVersionId String? @db.Uuid
   translationRateDate DateTime? @db.Date
@@ -6175,6 +6178,7 @@ model MatchReservation {
 }
 
 model ConsolidationRun {
+  successorScopes ConsolidationScope[] @relation("OpeningRun")
   deliverables GroupDeliverable[]
   id String @id @default(uuid()) @db.Uuid
   scopeId String @db.Uuid

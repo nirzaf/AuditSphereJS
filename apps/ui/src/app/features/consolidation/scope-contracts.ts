@@ -1,4 +1,4 @@
-import { arr, bool, date, dec, guid, instant, int, nat, nullable, obj, oneOf, text, type Decoder } from '../../core/decode';
+import { arr, bool, date, dec, guid, instant, int, nat, nullable, obj, oneOf, sha256, text, type Decoder } from '../../core/decode';
 
 function pageOf<T>(item: Decoder<T>): Decoder<{ items: T[]; totalCount: number; page: number; pageSize: number }> {
   const decode = obj({ items: arr(item, 100), totalCount: int, page: int, pageSize: int });
@@ -43,6 +43,8 @@ const decodeScopeSummaryShape = obj({
   method: text,
   status: scopeStatus,
   openingBasis: text,
+  priorScopeVersionId: nullable(guid),
+  openingRunHash: nullable(sha256),
   isAdvanced: bool,
   supersedesScopeVersionId: nullable(guid),
   supersedesComponentId: nullable(guid),
