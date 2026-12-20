@@ -892,6 +892,85 @@ export async function exerciseStatementCandidate(f: Fixture) {
     assert.match((await reused.json()).message, /separately reviewed replacement package/i);
     assert.equal((await post(correction + '/approve', {}, reviewer)).status, 400);
     assert.equal((await post(correction + '/run', {})).status, 400);
+    if (!positions.length) {
+      // Correct the disclosure while retaining the exact approved underlying ledger and group amounts.
+      const correctionApi = f.preparationOrigin + '/api/ui';
+      const correctedBuild = await post(correctionApi + '/accounting/packages/builds', { ...buildRequest,
+        supplementaryInformation: { ...buildRequest.supplementaryInformation, disclosures: [{ code: 'N1',
+          response: 'Contributions exclude prior year subscriptions', notApplicable: false }] } }).then(ok);
+      await f.processPackages(1);
+      const completed = await get(correctionApi + '/engagements/' + engagementId + '/financial-package-builds/' + correctedBuild.value);
+      assert.equal(completed.status, 'COMPLETED');
+      const packageId: string = completed.packageId;
+      assert.notEqual(packageId, result.packageId);
+      const replacement = correctionApi + '/accounting/packages/' + packageId;
+      const correctedPackage = await get(replacement);
+      assert.notEqual(correctedPackage.supplementaryHash, detail.supplementaryHash);
+      assert.deepEqual(correctedPackage.statementTotals, detail.statementTotals);
+      const cash = replacement + '/cash-flow-source-review';
+      await post(cash, { requestId: randomUUID(), decision: 'APPROVED', reason: 'Recheck cash movement sources',
+        expectedPreviousReviewId: null, expectedLinkDigest: (await get(cash, reviewer)).linkDigest }, reviewer).then(ok);
+      const pins = replacement + '/presentation/pins';
+      const replacementDraft = await post(pins, { layoutVersionId: layout.layoutVersionId }).then(ok);
+      const saved = pins + '/' + replacementDraft.revisionId;
+      const render = async (url: string, body: object, formats: string[]) => {
+        const response = post(url, body);
+        for (const format of formats) {
+          const ready = await Promise.race([queued(packageId), response]);
+          if (ready instanceof Response) throw new Error(`Expected replacement ${format} job: ${ready.status} ${await ready.text()}`);
+          assert.equal(ready.format, format);
+          await f.render();
+        }
+        return response;
+      };
+      const disclosurePdf = await render(saved + '/artifacts', { format: 'pdf' }, ['pdf']);
+      assert.equal(disclosurePdf.status, 200, await disclosurePdf.clone().text());
+      assert.equal(Buffer.from(await disclosurePdf.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');
+      await post(saved + '/content-review', { requestId: randomUUID(), decision: 'APPROVED', expectedPreviousReviewId: null,
+        expectedSnapshotSha256Hex: replacementDraft.snapshotSha256Hex, reason: 'Reviewed the corrected disclosure' }, reviewer).then(ok);
+      const promoted = await render(saved + '/candidate', {}, ['pdf']).then(ok);
+      const composition = (await render(pins + '/' + promoted.revisionId + '/composition', {}, ['docx', 'xlsx']).then(ok)).value;
+      const option = (await get(correction)).eligiblePackages.items.find((p: { packageId: string }) => p.packageId === packageId);
+      assert.ok(option);
+      const pinned = (await post(correction + '/components', { ...oldPackage, packageId, periodBasis: option.periodBasis,
+        taxonomyVersion: option.taxonomyVersion, mappingVersion: option.mappingVersion }).then(ok)).value;
+      const approve = consolidation + '/components/' + pinned + '/approve';
+      assert.equal((await post(approve, { expectedPartnerDecisionId: last.value }, reviewer)).status, 400);
+      assert.equal((await post(correction + '/approve', {}, reviewer)).status, 400);
+      const exact = { ...management, requestId: randomUUID(), presentationRevisionId: promoted.revisionId,
+        presentationCompositionId: composition.id, compositionManifestDigest: composition.manifestDigest,
+        evidenceReference: 'Management acknowledges the corrected disclosure' };
+      const reviews = replacement + '/reviews';
+      const accepted = await post(reviews, exact).then(ok);
+      const reviewed = await post(reviews, after({ ...exact, stage: 'ACCOUNTING_REVIEW', evidenceMode: 'SIGNED_IN',
+        evidenceReference: 'Accounting reviewed the corrected package' }, accepted.value), reviewer).then(ok);
+      const partner = await post(reviews, after({ ...exact, stage: 'PARTNER_APPROVAL', evidenceMode: 'SIGNED_IN',
+        evidenceReference: 'Partner approved the exact corrected package' }, reviewed.value), f.partner).then(ok);
+      assert.notEqual(partner.value, last.value);
+      assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PACKAGE_DECISION_RECORDED',
+        payload: { path: ['packageId'], equals: packageId } } }), 3);
+      assert.equal((await post(approve, { expectedPartnerDecisionId: last.value }, reviewer)).status, 409);
+      await post(approve, { expectedPartnerDecisionId: partner.value }, reviewer).then(ok);
+      await post(correction + '/approve', {}, reviewer).then(ok);
+      const correctedRunId = (await post(correction + '/run', {}).then(ok)).value;
+      assert.notEqual(correctedRunId, runId);
+      await post(consolidation + '/runs/' + correctedRunId + '/approve', {}, reviewer).then(ok);
+      const correctedReport = (await get(correction)).latestReport.value;
+      assert.equal(correctedReport.state, 'CURRENT_APPROVED');
+      assert.notEqual(correctedReport.runHash, currentReport.runHash);
+      const amounts = (report: typeof currentReport) => report.lines.map((line: { taxonomyCode: string; consolidatedAmount: string }) =>
+        [line.taxonomyCode, line.consolidatedAmount]);
+      assert.deepEqual(amounts(correctedReport), amounts(currentReport));
+      const correctedArtifact = (await post(correction + '/deliverables/build', { runId: correctedRunId,
+        expectedRunHash: correctedReport.runHash, expectedGroupRevision: 2, requestKey: randomUUID() }).then(ok)).value;
+      const [correctedSource] = JSON.parse(correctedArtifact.deliverableJson).components;
+      assert.deepEqual([correctedSource.packageId, correctedSource.partnerDecisionId, correctedSource.compositionId,
+        correctedSource.compositionManifestDigest], [packageId, partner.value, composition.id, composition.manifestDigest]);
+      assert.notEqual(correctedArtifact.deliverableSha256, built.deliverableSha256);
+      const original = await fetch(artifactPath + '/download', { headers: reviewer });
+      assert.equal(original.status, 200);
+      assert.equal(await original.text(), built.deliverableJson);
+    }
     assert.deepEqual((await get(workspace)).latestReport.value, currentReport);
     assert.deepEqual(await db.financialPackage.findUniqueOrThrow({ where: { id: result.packageId } }), retained);
   } finally {
@@ -925,7 +1004,8 @@ export async function exerciseStatementCandidate(f: Fixture) {
     orderBy: { sequence: 'asc' }, select: { id: true, previousId: true } });
   assert.deepEqual(storedChain, sequence.map((id, index) => ({ id, previousId: sequence[index - 1] ?? null })));
   assert.equal(entries.at(-1).id, last.value);
-  assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PACKAGE_DECISION_RECORDED' } }), sequence.length + 1);
+  assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PACKAGE_DECISION_RECORDED',
+    payload: { path: ['packageId'], equals: result.packageId } } }), sequence.length + 1);
   await assert.rejects(db.packageDecision.delete({ where: { id: last.value } }));
   // C09 true external-source DRAFT readiness; not an authorization to close or reopen.
   const overview195=f.maintenanceBase+'/accounting/external-period-maintenance';
