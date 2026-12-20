@@ -44,7 +44,7 @@ The PostgreSQL 18.6 client archive integration suite covers cross-client exclusi
 - [ ] **SEC-01** Verify external onboarding and identity boundaries.
 - [ ] **SEC-02** Verify tenant consent, selected sites, denied control sites and D08.
 - [ ] **OPS-01** Rehearse staged release and recovery.
-- [ ] **OPS-02** Confirm the proposed import sizes and measure 25 staff and 20 portal sessions. [The interactive CSV profiles refused 100,000 TB and 250,000 GL rows](../evidence/C26/ac48-intake-envelope.md).
+- [ ] **OPS-02** Confirm import sizes and repeat the [25 staff and 20 portal session sample](../evidence/C26/ac48-mixed-sessions.md) under sustained staging load. [The interactive CSV profiles refused 100,000 TB and 250,000 GL rows](../evidence/C26/ac48-intake-envelope.md).
 - [ ] **OPS-03** Measure recovery objectives and point-in-time restore in staging.
 - [ ] **OPS-04** [Backup monitor](../runbooks/backup-monitor.md) detected local WAL failure and recovery. Verify delivery of production backup and failure alerts.
 

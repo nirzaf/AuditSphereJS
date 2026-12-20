@@ -9,6 +9,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
 import { png, jpeg, docx, docxType, alteredDocument } from './question-file-fixture.js';
+import { mixedSessionLoad } from './mixed-session-load.js';
 import { questionUpload, prerequisiteEvidence } from './question-evidence-fixture.js';
 import { legacyWord } from '../../../packages/server/tests/word-binary-fixture.js';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
@@ -16,7 +17,7 @@ import { assertQuestionnaireHttpContract } from '../../../packages/server/tests/
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
-test('[AC-18] [AC-19] client acceptance answers, specialist reviews and continuance follow the source rules', { timeout: process.platform === 'win32' ? 480_000 : 180_000 }, async () => {
+test('[AC-18] [AC-19] [AC-48] client acceptance answers, specialist reviews and continuance follow the source rules', { timeout: process.platform === 'win32' ? 480_000 : 180_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withStartupTimeout(process.platform === 'win32' ? 240_000 : 120_000).withDatabase('auditsphere_ui_client_acceptance').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -25,7 +26,7 @@ test('[AC-18] [AC-19] client acceptance answers, specialist reviews and continua
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-client-acceptance-token', AUTH_PROVIDER: 'development' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    const { db, fixtureUser, acceptanceQuestionBanks, isCurrentUnconditionalAcceptance, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController, PeriodIntakeController, createStaffSession, staffXsrfToken, closeNativePeriod } = await import('@auditsphere/server');
+    const { PortalAuthController, PortalBrandingController, db, fixtureUser, acceptanceQuestionBanks, isCurrentUnconditionalAcceptance, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController, PeriodIntakeController, createStaffSession, staffXsrfToken, closeNativePeriod } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
     const firmId = randomUUID(), otherFirm = randomUUID();
@@ -41,10 +42,10 @@ test('[AC-18] [AC-19] client acceptance answers, specialist reviews and continua
       await db.roleGrant.create({ data: { userId, capability: 'PRACTICE_READ', firmId: firm, grantedBy: fixtureUser, reason: 'staff' } });
     }
 
-    const startFixture = async () => {
+    const startFixture = async (mixed = false) => {
       const server = await NestFactory.create((() => {
         class AcceptanceModule {}
-        Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, PeriodIntakeController], providers: [StaffSessionGuard] })(AcceptanceModule);
+        Module({ controllers: [...(mixed ? [PortalAuthController, PortalBrandingController] : []), StaffSessionController, StaffSignInController, WorkspaceUiController, PeriodIntakeController], providers: [StaffSessionGuard] })(AcceptanceModule);
         return AcceptanceModule;
       })(), createFastifyAdapter(), { logger: false });
       await configureHttpSecurity(server as NestFastifyApplication, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
@@ -2823,6 +2824,9 @@ test('[AC-18] [AC-19] client acceptance answers, specialist reviews and continua
       if (nativeBefore === undefined) delete process.env.AUDITSPHERE_NATIVE_BOOKKEEPING_ENABLED;
       else process.env.AUDITSPHERE_NATIVE_BOOKKEEPING_ENABLED = nativeBefore;
     }
+    // A fresh listener keeps the 45-session sample independent of the earlier per-IP request counts.
+    const load = await startFixture(true);
+    try { await mixedSessionLoad(load.origin, firmId); } finally { await load.server.close(); }
   } finally {
     await app?.close();
     await disconnect?.();
