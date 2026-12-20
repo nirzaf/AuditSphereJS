@@ -184,7 +184,7 @@ Run 50668736511 (commit 6d54544, integration (browser) job): 65 routes, 64 pass,
 
 ## Not yet covered
 
-- Release candidates and records archives need the final deliverable release of a completed audit. Building those in this fixture would repeat the release suites. Their reads are covered at the API level by `apps/api/tests/fee-payments-ui.integration.ts` (supplemental review points) and `apps/api/tests/audit-release-archive-ui.integration.ts` (releases and archives), and they stay unverified in the browser.
+- Release candidates and records archives need the final deliverable release of a completed audit. Building those in this fixture would repeat the release suites. Their reads are covered at the API level by `apps/api/tests/audit-release-archive-ui.integration.ts`, and they stay unverified in this browser check.
 - The portal's journal and request screens are covered by their own browser witnesses (see the parity matrix).
 
 ## Matrix reconciliation and overview comparison
