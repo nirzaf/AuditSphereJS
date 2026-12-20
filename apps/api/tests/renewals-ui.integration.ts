@@ -36,8 +36,10 @@ test('annual renewals propose next periods only for clients with client-wide pre
     await db.firm.create({ data: { id: firmId, name: 'Renewals firm' } });
     await db.user.create({ data: { id: fixtureUser, email: 'partner@example.test', role: 'APPROVER' } });
     await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'PRACTICE_READ', firmId, grantedBy: fixtureUser, reason: 'session firm' } });
-    const client = async (name: string, status = 'ACTIVE') => (await db.client.create({ data: { firmId, name, status } })).id;
-    const alpha = await client('Alpha Trading'), beta = await client('Beta Holdings'), gamma = await client('Gamma Engagement Only');
+    const client = async (name: string, status = 'ACTIVE', legalName?: string) =>
+      (await db.client.create({ data: { firmId, name, status, legalName } })).id;
+    const alpha = await client('Trading desk alias', 'ACTIVE', 'Alpha Trading and Services LLC');
+    const beta = await client('Beta Holdings'), gamma = await client('Gamma Engagement Only');
     const delta = await client('Delta Preparer Role'), archived = await client('Archived Retail', 'ARCHIVED');
     const engagement = async (clientId: string, route: string | null, start: Date, end: Date, role = 'APPROVER') => {
       const id = (await db.engagement.create({ data: { firmId, clientId, name: route ?? 'Legacy audit', serviceRoute: route, serviceProfileId: route ? route.toLowerCase() : null, periodStart: start, periodEnd: end } })).id;
@@ -126,9 +128,9 @@ test('annual renewals propose next periods only for clients with client-wide pre
       items: [
         row(beta, 'Beta Holdings', betaCompilation, 'Compilation', at(-40), 'OVERLAP'),
         row(beta, 'Beta Holdings', betaAudit, 'StatutoryAudit', at(-30), 'EXISTS'),
-        row(alpha, 'Alpha Trading', alphaAudit, 'StatutoryAudit', at(-10), 'OVERDUE'),
-        row(alpha, 'Alpha Trading', alphaReview, 'ReviewEngagement', at(-1), 'DUE_TODAY'),
-        row(alpha, 'Alpha Trading', alphaTax, 'TaxReview', at(20), 'UPCOMING'),
+        row(alpha, 'Alpha Trading and Services LLC', alphaAudit, 'StatutoryAudit', at(-10), 'OVERDUE'),
+        row(alpha, 'Alpha Trading and Services LLC', alphaReview, 'ReviewEngagement', at(-1), 'DUE_TODAY'),
+        row(alpha, 'Alpha Trading and Services LLC', alphaTax, 'TaxReview', at(20), 'UPCOMING'),
       ],
     }, 'engagement-only grants, a role without preparation authority and archived clients add no rows; preparation scope does not expose fees');
 
@@ -136,6 +138,10 @@ test('annual renewals propose next periods only for clients with client-wide pre
     assert.deepEqual([overdue.total, overdue.items.map((i: { sourceEngagementId: string }) => i.sourceEngagementId)], [1, [alphaAudit]]);
     const searched = await (await get('?search=%20beta%20')).json();
     assert.deepEqual([searched.search, searched.total, searched.counts.exists], ['beta', 2, 1]);
+    const byLegalName = await (await get('?search=alpha%20trading%20and%20services')).json();
+    assert.equal(byLegalName.total, 3);
+    assert.ok(byLegalName.items.every((item: { clientName: string }) => item.clientName === 'Alpha Trading and Services LLC'));
+    assert.equal((await (await get('?search=trading%20desk%20alias')).json()).total, 0);
     assert.equal((await (await get(`?search=${alpha}`)).json()).total, 3, 'a client id finds its rows');
     for (const bad of ['?status=LATE', '?page=-1', '?page=10001', `?search=${'x'.repeat(101)}`, '?search=a%01b'])
       assert.deepEqual([bad, (await get(bad)).status], [bad, 400]);
@@ -156,6 +162,27 @@ test('annual renewals propose next periods only for clients with client-wide pre
     assert.equal(remaining.total, 5, 'client preparation remains available after firm fee access is withdrawn');
     assert.equal(remaining.canReadPriorFees, false);
     assert.ok(remaining.items.every((i: { priorFee: unknown }) => i.priorFee === null));
+
+    // Open the same retained source in the calendar and the actual next-period
+    // preparation workspace, including the DateOnly leap-day boundary.
+    const leapClient = await client('Leap renewal display', 'ACTIVE', 'Leap Renewal Company');
+    const leapSource = await engagement(leapClient, 'FinancialStatementAudit', new Date('2023-03-01'), new Date('2024-02-28'));
+    await grant({ clientId: leapClient });
+    const leapRenewal = await get('?search=leap%20renewal%20company');
+    assert.equal(leapRenewal.status, 200, await leapRenewal.clone().text());
+    const leapItems = (await leapRenewal.json()) as { items: Array<{ sourceEngagementId: string; clientName: string;
+      nextPeriodStart: string; nextPeriodEnd: string; serviceRoute: string; priorFee: unknown }> };
+    assert.equal(leapItems.items.length, 1);
+    const leapRow = leapItems.items[0]!;
+    assert.deepEqual([leapRow.sourceEngagementId, leapRow.clientName, leapRow.nextPeriodStart, leapRow.nextPeriodEnd, leapRow.priorFee],
+      [leapSource, 'Leap Renewal Company', '2024-02-29', '2025-02-27', null]);
+    const prepare = await fetch(`${origin}/api/ui/clients/${leapClient}/annual-engagement/${leapSource}`, { headers: { cookie } });
+    assert.equal(prepare.status, 200, await prepare.clone().text());
+    const annualFields = (await prepare.json()).fields as { serviceRoute: string; periodStart: string; periodEnd: string; annualSourceEngagementId: string };
+    assert.deepEqual([annualFields.annualSourceEngagementId, annualFields.serviceRoute, annualFields.periodStart, annualFields.periodEnd],
+      [leapRow.sourceEngagementId, leapRow.serviceRoute, leapRow.nextPeriodStart, leapRow.nextPeriodEnd]);
+    assert.equal(await db.engagement.count({ where: { firmId, clientId: leapClient } }), 1, 'previewing the renewal does not create a new engagement');
+
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: 'COMMERCIAL_MANAGE' }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     assert.ok(firmWide.id);
     const denied = await get();

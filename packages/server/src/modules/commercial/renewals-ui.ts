@@ -3,6 +3,7 @@ import { db } from '../../platform/db.js';
 import { clientPreparationScope, firmCommercialAuthority, uiDate } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
+import { suggestAnnualFields } from './annual-engagement-preparation.js';
 
 /**
  * Annual renewal portfolio for the ported UI (source PortfolioQuery.RenewalsAsync).
@@ -39,12 +40,6 @@ export type RenewalPage = {
 
 const day = (value: string) => new Date(`${value}T00:00:00Z`);
 const addDays = (value: Date, days: number) => new Date(value.getTime() + days * DAY);
-/** .NET DateOnly.AddYears: 29 February moves to 28 February in a common year. */
-function addYear(value: Date): Date {
-  const year = value.getUTCFullYear() + 1, month = value.getUTCMonth(), date = value.getUTCDate();
-  const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-  return new Date(Date.UTC(year, month, Math.min(date, last)));
-}
 
 function invalid(): never {
   throw new UiError(400, 'request.invalid', 'Invalid annual renewal filters.');
@@ -87,8 +82,9 @@ async function readRenewals(tx: Prisma.TransactionClient, actor: StaffSessionAct
   const term = search.toLowerCase();
   const clients = (await tx.client.findMany({
     where: { firmId: actor.firmId, id: { in: [...scope.clientIds] }, status: { not: 'ARCHIVED' } },
-    select: { id: true, name: true },
-  })).filter(c => !term || c.name.toLowerCase().includes(term) || (GUID.test(term) && c.id.toLowerCase() === term));
+    select: { id: true, name: true, legalName: true },
+  })).map(c => ({ id: c.id, name: c.legalName?.trim() || c.name }))
+    .filter(c => !term || c.name.toLowerCase().includes(term) || (GUID.test(term) && c.id.toLowerCase() === term));
   const names = new Map(clients.map(c => [c.id, c.name]));
   const engagements = await tx.engagement.findMany({
     where: { firmId: actor.firmId, clientId: { in: [...names.keys()] } },
@@ -115,9 +111,9 @@ async function readRenewals(tx: Prisma.TransactionClient, actor: StaffSessionAct
   }
 
   const candidates = [...latest.values()].map(source => {
-    const nextStartDate = addDays(source.periodEnd!, 1);
-    const nextStart = uiDate(nextStartDate), nextEnd = uiDate(addDays(addYear(nextStartDate), -1));
-    const route = source.serviceRoute!;
+    const fields = suggestAnnualFields(source);
+    if (!fields) throw new UiError(409, 'gate.blocked', 'Annual source periods require reconciliation.');
+    const { periodStart: nextStart, periodEnd: nextEnd, serviceRoute: route } = fields;
     const sameRoute = periods.filter(p => p.clientId === source.clientId && p.route === route);
     const rowStatus: RenewalStatus = sameRoute.some(p => p.start === nextStart && p.end === nextEnd) ? 'EXISTS'
       : sameRoute.some(p => p.start <= nextEnd && p.end >= nextStart) ? 'OVERLAP'
