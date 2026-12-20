@@ -424,10 +424,18 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
           const full = await db.roleGrant.create({ data: commercial });
           const permitted = await readPlan(partner);
           assert.deepEqual(permitted.acceptedProposal, { revision: '1', serviceProfileId: 'standard', scope: 'FY2026 FSA',
-            deliverables: 'Audit report', exclusions: 'None', timeline: '', dependencies: 'TB & GL' });
+            deliverables: 'Audit report', exclusions: 'None', timeline: '', dependencies: 'TB & GL',
+            letter: { documentId: letterDocId, letterSha256: letterSha, amended: false, authorizedAt: t3.toISOString(),
+              dispatchedAt: t3.toISOString(), dispatchChannel: 'EMAIL', acceptedAt: t4.toISOString(), acceptanceChannel: 'EMAIL' } });
+          const download = http.origin + '/api/commercial/documents/' + permitted.acceptedProposal.letter.documentId + '/download';
+          const bytes = await fetch(download, { headers: partner });
+          assert.equal(bytes.status, 200);
+          assert.equal(bytes.headers.get('cache-control'), 'no-store');
+          assert.equal(sha256(Buffer.from(await bytes.arrayBuffer())), letterSha);
           assert.equal(permitted.expectedPlanDigest, preview.expectedPlanDigest, 'authority changes visibility only');
           await db.roleGrant.update({ where: { id: full.id }, data: { revokedAt: new Date(), revokedBy: reviewerId } });
           assert.equal((await readPlan(partner)).acceptedProposal, null, 'revocation removes scope from the next read');
+          assert.equal((await fetch(download, { headers: partner })).status, 403, 'a copied link cannot outlive authority');
           assert.deepEqual(preview.sections, ['scope', 'terms', 'materiality']);
           assert.equal(preview.serviceProfileId, 'Revised annual audit');
           assert.deepEqual(preview.previousScope, { serviceProfileId: null, periodStart: '2026-01-01', periodEnd: '2026-12-31' });

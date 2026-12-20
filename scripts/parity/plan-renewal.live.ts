@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { resolve, sep } from 'node:path';
 
@@ -32,6 +34,15 @@ test(initial ? 'Partner approves the initial plan and starts fieldwork' : 'Partn
       await expect(panel).toContainText('Accepted engagement letter');
       await expect(panel).toContainText('Signed PDF reviewed by a Partner');
       await expect(panel).toContainText('Accepted proposal · Revision 1');
+      await expect(panel).toContainText('Partner authorized');
+      await expect(panel).toContainText('Dispatched · Email');
+      await expect(panel).toContainText('Client accepted · Signed letter');
+      const pending = page.waitForEvent('download');
+      await panel.getByRole('link', { name: 'Download accepted engagement letter' }).click();
+      const file = await pending;
+      const bytes = await readFile(await file.path());
+      expect(bytes.length).toBeGreaterThan(0);
+      await expect(panel.locator('.letter-history code')).toHaveText(createHash('sha256').update(bytes).digest('hex'));
       await expect(panel.locator('.proposal-terms dd')).toHaveText(['IFRS audit', 'Audit of Gulf Trading WLL.', 'Audit report', 'Fieldwork in February', 'Tax filings']);
       await expect(panel).toContainText('different service profiles');
       await expect(panel).toContainText('Accepted reporting-period trial balance');
@@ -58,6 +69,10 @@ test(initial ? 'Partner approves the initial plan and starts fieldwork' : 'Partn
     await expect(panel).toContainText('Proposal revision 1');
     await expect(panel).not.toContainText('Signed PDF reviewed by a Partner');
     await expect(panel).toContainText('Materiality assessment');
+  }
+  if (!period) {
+    await expect(panel.locator('.letter-history')).toHaveCount(0);
+    await expect(panel.getByRole('link', { name: 'Download accepted engagement letter' })).toHaveCount(0);
   }
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 850 });

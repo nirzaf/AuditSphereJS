@@ -193,7 +193,7 @@ type InitialPlanReview = {
 };
 type ApprovedScope = { serviceProfileId: string | null; periodStart: string | null; periodEnd: string | null };
 type LifecycleEvidence = {
-  proposalReference?: { proposalId: string; offer: { revision: string; sha256: string } };
+  proposalReference?: { proposalId: string; documentId: string; letterSha256: string; acceptanceId: string; dispatchId: string; offer: { revision: string; sha256: string } };
   accountingBasis?: string | null; previousAccountingBasis?: string | null; previousScope?: ApprovedScope; initialReview?: InitialPlanReview; values: Record<string, unknown>; unmet: LifecycleGateReason[]; planDigest?: string; changedPlanSections?: string[] };
 
 function planningSections(snapshot: Record<string, unknown>) {
@@ -529,7 +529,10 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
               receiptedProposalRevision: receiptedProposal?.revision ?? null,
               filingCutoff: schedule.filingCutoff, mandate: typeof terms === 'object' ? 'ACCEPTED_LETTER' : 'RECEIPTED_PROPOSAL' };
           }
-          if (typeof terms === 'object') proposalReference = { proposalId: terms.proposalId, offer: terms.offer };
+          if (typeof terms === 'object') {
+            const { proposalId, documentId, letterSha256, acceptanceId, dispatchId, offer } = terms;
+            proposalReference = { proposalId, documentId, letterSha256, acceptanceId, dispatchId, offer };
+          }
           values.planningApproval = {
             schemaVersion: 1, ...planScope, serviceRoute: engagement.serviceRoute, serviceProfileId: engagement.serviceProfileId ?? null,
             activation, receiptedProposal, acceptedLetter: typeof terms === 'object' ? terms : null,

@@ -30,7 +30,7 @@ function benchmarkRateUnits(value: string): bigint | null {
 
 @Component({
   selector: 'audit-plan',
-  styles: ['.risk-response, .proposal-terms dd { white-space: pre-wrap; overflow-wrap: anywhere; }'],
+  styles: ['.risk-response, .proposal-terms dd, .letter-history dd { white-space: pre-wrap; overflow-wrap: anywhere; }'],
   imports: [FormsModule, RouterLink, MatButtonModule, PlanningCommandReview, NativeSupplementalProcedures, NativeManualResults, ...SHARED],
   template: `
     <nav aria-label="Breadcrumb"><a routerLink="/app">Portfolio</a> / <a [routerLink]="['/app/engagements', id()]">Engagement</a> / <span>Audit plan</span></nav>
@@ -90,7 +90,20 @@ function benchmarkRateUnits(value: string): bigint | null {
           @if (review.mandate === 'ACCEPTED_LETTER') {
             <p>Financial statement audit · Accepted engagement letter</p>
             @if (review.acceptedProposal; as proposal) {
-              <h3>Accepted proposal · Revision {{ proposal.revision }}</h3>
+              <h3>Engagement letter history</h3>
+              <dl class="letter-history">
+                <dt>Partner authorized</dt><dd>{{ proposal.letter.authorizedAt | utcTime }}</dd>
+                <dt>Dispatched · {{ proposal.letter.dispatchChannel | codeLabel }}</dt><dd>{{ proposal.letter.dispatchedAt | utcTime }}</dd>
+                <dt>Client accepted · {{ proposal.letter.acceptanceChannel | codeLabel }}</dt><dd>{{ proposal.letter.acceptedAt | utcTime }}</dd>
+                <dt>Letter SHA-256</dt><dd><code>{{ proposal.letter.letterSha256 }}</code></dd>
+              </dl>
+              <a [href]="'/api/commercial/documents/' + proposal.letter.documentId + '/download'" download>Download accepted engagement letter</a>
+              @if (proposal.letter.amended) {
+                <p>The client accepted an amended letter. Review it for the current scope and deliverables.</p>
+                <h3>Original proposal for comparison · Revision {{ proposal.revision }}</h3>
+              } @else {
+                <h3>Accepted proposal · Revision {{ proposal.revision }}</h3>
+              }
               <dl class="proposal-terms">
                 <dt>Proposal service profile</dt><dd><bdi>{{ proposal.serviceProfileId }}</bdi></dd>
                 <dt>Scope of work</dt><dd>{{ proposal.scope }}</dd>

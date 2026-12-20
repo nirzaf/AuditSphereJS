@@ -195,7 +195,7 @@ test('[AC-03] a Partner authorizes, dispatches and records the client\'s signed 
     const { id: letterId } = await ok(await generate(gulf.proposalId, input(gulf.quotationId)));
     const letter = await db.commercialDocument.findFirstOrThrow({ where: { id: letterId } });
     const letterSha256 = letter.sha256Hex;
-    const { engagementLetterTermsState } = await import('../../../packages/server/src/modules/commercial/public.js');
+    const { engagementLetterTermsState, planningProposal } = await import('../../../packages/server/src/modules/commercial/public.js');
     const planningTerms = () => engagementLetterTermsState(db, current);
     assert.equal(await engagementLetterTermsState(db, { ...current, clientId: randomUUID() }), 'absent');
     const base = `proposals/${gulf.proposalId}/documents/${letterId}`;
@@ -415,6 +415,32 @@ test('[AC-03] a Partner authorizes, dispatches and records the client\'s signed 
     assert.equal((await startFieldworkGate())?.unmet.some((u: { code: string }) => u.code === 'CLIENT_ACCEPTANCE_STALE'), false,
       'the amended terms gate clears once the amended letter is accepted');
     assert.equal(await db.engagementLetterAcceptance.count({ where: { commercialDocumentId: letterId } }), 1, 'v1 acceptance history remains');
+
+    const amendedTerms = await planningTerms();
+    assert.ok(typeof amendedTerms === 'object');
+    const amendmentPreview = await planningProposal(db, actor(fixtureUser), gulf.clientId, amendedTerms);
+    assert.equal(amendmentPreview?.letter.amended, true);
+    assert.equal(amendmentPreview?.letter.documentId, amendedId);
+    assert.equal(amendmentPreview?.letter.letterSha256, amendedSha);
+    assert.equal(await planningProposal(db, actor(fixtureUser), gulf.clientId, { ...amendedTerms, dispatchId }), null);
+    assert.equal(await planningProposal(db, actor(fixtureUser), randomUUID(), amendedTerms), null);
+
+    // Retained correspondence dated before authorization cannot establish current terms.
+    const next = await ok(await post(`${amendedBase}/amendment`, {
+      letterSha256: amendedSha, reason: 'Revised inventory deliverables for the client.', changes: { deliverables: 'Updated inventory report' },
+    }));
+    const newer = await db.commercialDocument.findUniqueOrThrow({ where: { id: next.id } });
+    const nextBase = `proposals/${gulf.proposalId}/documents/${newer.id}`;
+    await ok(await post(`${nextBase}/authorization`, { letterSha256: newer.sha256Hex, reviewed: true }));
+    const earlyDispatch = await db.correspondenceDispatchRecord.create({ data: { ...amendedDispatchRow, id: randomUUID(),
+      documentReference: newer.id, documentSha256: newer.sha256Hex, dispatchedAt: amendedDispatchRow.dispatchedAt } });
+    assert.equal((await terms()).status, 'STALE');
+    await failure(await post(`${nextBase}/dispatch`, { letterSha256: newer.sha256Hex, channel: earlyDispatch.dispatchChannel,
+      evidenceReference: earlyDispatch.dispatchEvidenceReference, reviewed: true }), 400, 'generation.stale');
+    await failure(await post(`${nextBase}/acceptance`, { letterSha256: newer.sha256Hex, dispatchRecordId: earlyDispatch.id,
+      acceptedAt: new Date().toISOString(), channel: 'EMAIL', evidenceReference: 'Client response', reviewed: true }), 400, 'generation.stale');
+    assert.equal(await planningTerms(), 'not-accepted');
+    assert.equal(await db.engagementLetterAcceptance.count({ where: { commercialDocumentId: newer.id } }), 0);
 
     // Only a current firm-wide Partner records terms evidence.
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: 'COMMERCIAL_MANAGE' }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });

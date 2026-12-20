@@ -103,12 +103,15 @@ async function currentAuthorization(client: Client, firmId: string, letter: Curr
 }
 
 /** A dispatch that carries the designated signatory evidence engagement terms need. */
-const designatedDispatch = (dispatch: Dispatch) => !dispatch.wasOverridden && dispatch.recipientRoutingId !== null && !blank(dispatch.recipientAuthorityBasis)
+const designatedDispatch = (dispatch: Dispatch, authorization: Authorization) =>
+  dispatch.dispatchedAt >= authorization.authorizedAt && !dispatch.wasOverridden && dispatch.recipientRoutingId !== null && !blank(dispatch.recipientAuthorityBasis)
   && dispatch.dispatchChannel !== null && CHANNELS.includes(dispatch.dispatchChannel)
   && !blank(dispatch.dispatchEvidenceReference) && dispatch.dispatchEvidenceReference!.length <= 1000;
 
 async function acceptanceEvidence(client: Client, firmId: string, letter: CurrentLetter, dispatch: Dispatch | null): Promise<Acceptance | null> {
-  if (!dispatch || !designatedDispatch(dispatch) || !(await currentAuthorization(client, firmId, letter))) return null;
+  if (!dispatch) return null;
+  const authorization = await currentAuthorization(client, firmId, letter);
+  if (!authorization || !designatedDispatch(dispatch, authorization)) return null;
   const evidence = await client.engagementLetterAcceptance.findFirst({ where: { firmId, commercialDocumentId: letter.document.id } });
   if (!evidence || evidence.dispatchRecordId !== dispatch.id || evidence.clientId !== letter.clientId || evidence.respondentContactId !== dispatch.recipientContactId
       || evidence.letterSha256 !== letter.document.sha256Hex || evidence.respondentName !== dispatch.recipientName
@@ -167,14 +170,27 @@ async function acceptedLetterReference(tx: Client, firmId: string, proposalId: s
 // Planning already checked the assigned Partner and exact accepted letter.
 // Commercial prose requires its own current firm-wide authority, even for that Partner.
 export async function planningProposal(client: Client, actor: StaffSessionActor, clientId: string,
-  reference: { proposalId: string; offer: { revision: string; sha256: string } } | undefined) {
+  reference: { proposalId: string; documentId: string; letterSha256: string; acceptanceId: string; dispatchId: string;
+    offer: { revision: string; sha256: string } } | undefined) {
   if (!reference || !await authorized(actor, client)) return null;
-  const proposal = await client.opportunityProposal.findFirst({
-    where: { firmId: actor.firmId, practiceClientId: clientId, id: reference.proposalId, status: 'ACCEPTED',
-      revision: BigInt(reference.offer.revision), responseOfferSha256: reference.offer.sha256 },
-    select: { serviceProfileId: true, scope: true, deliverables: true, exclusions: true, timeline: true, dependencies: true },
+  const { documentId, letterSha256, acceptanceId, dispatchId, proposalId, offer } = reference;
+  const response = await client.engagementLetterAcceptance.findFirst({
+    where: { firmId: actor.firmId, clientId, id: acceptanceId, commercialDocumentId: documentId, letterSha256,
+      dispatchRecordId: dispatchId, document: { kind: DOCUMENT_TYPE, sha256Hex: letterSha256,
+        proposal: { practiceClientId: clientId, id: proposalId, status: 'ACCEPTED',
+          revision: BigInt(offer.revision), responseOfferSha256: offer.sha256 } } },
+    select: { channel: true, acceptedAt: true, dispatch: { select: { dispatchedAt: true, dispatchChannel: true } },
+      document: { select: { supersedesDocumentId: true,
+        letterAuthorizations: { where: { letterSha256 }, select: { authorizedAt: true } },
+        proposal: { select: { serviceProfileId: true, scope: true, deliverables: true, exclusions: true, timeline: true, dependencies: true } },
+      } } },
   });
-  return proposal && { ...proposal, revision: reference.offer.revision };
+  const authorization = response?.document.letterAuthorizations[0];
+  if (!response?.document.proposal || !authorization || !response.dispatch.dispatchChannel) return null;
+  return { ...response.document.proposal, revision: offer.revision, letter: { documentId, letterSha256,
+    amended: response.document.supersedesDocumentId !== null, authorizedAt: authorization.authorizedAt.toISOString(),
+    dispatchedAt: response.dispatch.dispatchedAt.toISOString(), dispatchChannel: response.dispatch.dispatchChannel,
+    acceptedAt: response.acceptedAt.toISOString(), acceptanceChannel: response.channel } };
 }
 
 /**
@@ -274,12 +290,13 @@ export async function recordLetterDispatch(actor: StaffSessionActor, proposalId:
   const channel = rawChannel.trim().toUpperCase(), evidenceReference = rawReference.trim();
   if (reviewed !== true || !HEX64.test(letterSha256) || !CHANNELS.includes(channel)) throw invalid();
   return partnerCommand(actor, proposalId, documentId, letterSha256, refuse, async (tx, letter) => {
-    if (!(await currentAuthorization(tx, actor.firmId, letter))) throw refuse('gate.blocked');
+    const authorization = await currentAuthorization(tx, actor.firmId, letter);
+    if (!authorization) throw refuse('gate.blocked');
     const existing = await dispatchesFor(tx, actor.firmId, letter);
     if (existing.length > 1) throw refuse('protected-state.denied');
     if (existing.length === 1) {
       const prior = existing[0];
-      if (prior.recipientRoutingId === null || blank(prior.recipientAuthorityBasis) || prior.wasOverridden) throw refuse('generation.stale');
+      if (!designatedDispatch(prior, authorization)) throw refuse('generation.stale');
       if (prior.dispatchChannel !== channel || prior.dispatchEvidenceReference !== evidenceReference) throw refuse('idempotency.conflict');
       return { id: prior.id };
     }
@@ -328,10 +345,11 @@ export async function recordLetterAcceptance(actor: StaffSessionActor, proposalI
   const acceptedAt = new Date(rawAcceptedAt);
   if (reviewed !== true || !HEX64.test(letterSha256) || !CHANNELS.includes(channel) || Number.isNaN(acceptedAt.getTime()) || acceptedAt > new Date()) throw invalid();
   return partnerCommand(actor, proposalId, documentId, letterSha256, refuse, async (tx, letter) => {
-    if (!(await currentAuthorization(tx, actor.firmId, letter))) throw refuse('gate.blocked');
+    const authorization = await currentAuthorization(tx, actor.firmId, letter);
+    if (!authorization) throw refuse('gate.blocked');
     const dispatches = await dispatchesFor(tx, actor.firmId, letter);
     const dispatch = dispatches.length === 1 ? dispatches[0] : null;
-    if (!dispatch || dispatch.id !== dispatchRecordId.toLowerCase() || !designatedDispatch(dispatch) || acceptedAt < dispatch.dispatchedAt) throw refuse('generation.stale');
+    if (!dispatch || dispatch.id !== dispatchRecordId.toLowerCase() || !designatedDispatch(dispatch, authorization) || acceptedAt < dispatch.dispatchedAt) throw refuse('generation.stale');
     const requestHash = acceptanceHash(actor.userId, dispatch.id, letter.document.sha256Hex, channel, evidenceReference, acceptedAt);
     const prior = await tx.engagementLetterAcceptance.findFirst({ where: { firmId: actor.firmId, commercialDocumentId: letter.document.id } });
     if (prior) {
@@ -501,8 +519,8 @@ export async function letterTermsWorkspace(actor: StaffSessionActor, proposal: P
     });
   }
   const dispatch = dispatches[0];
-  if (!designatedDispatch(dispatch))
-    return terms('STALE', { document, authorization, dispatch, blocker: 'This dispatch lacks the current designated signatory evidence required for engagement terms.' });
+  if (!designatedDispatch(dispatch, authorization))
+    return terms('STALE', { document, authorization, dispatch, blocker: 'Dispatch must follow Partner authorization and identify the designated signatory.' });
   const evidence = await acceptanceEvidence(client, firmId, letter, dispatch);
   const current = await currentAcceptance(client, firmId, letter, dispatch);
   const acceptance = current?.acceptance;
