@@ -120,7 +120,19 @@ Run 50625180145 (commit 850fbe7, which includes 14635b9; integration (browser) j
 |---|---|---|---|---|
 | `/app/administration/users` | admin | Pass | Users & Access | was pending on width |
 
+## Reconciliation, confirmations and PBC
+
+Run 50627658470 (commit 3f6ab41, integration (browser) job): 58 routes, 53 pass, 5 pending, none fail. The fixture stores a retained bank reconciliation on the approved trial balance, as the period intake suite does. The confirmation register and PBC requests now open on the activated native audit.
+
+| Route | Role | Result | Heading | Problems |
+|---|---|---|---|---|
+| `/app/accounting/reconciliations/:id` | partner | Pass | Reconciliation evidence | new |
+| `/app/engagements/:id/confirmations` | partner | Pass | Confirmations | was pending on the activation gate |
+| `/app/engagements/:id/pbc` | partner | Pass | Prepared-by-client requests | was pending on the text-only request gate |
+
+Still pending: the three native-books screens (the fixture client keeps its books outside AuditSphere), `/app/audit/library` (needs a published audit programme catalogue) and `/app/overview` (the source shows no progress percentage without task and lifecycle evidence).
+
 ## Not yet covered
 
 - Review points, release candidates and records archives need a completed audit: a separately reviewed, signed native supplemental workpaper for a review point, and the final deliverable release for a release candidate or archive. Building those in this fixture would repeat the release suites. Their reads are covered at the API level by `apps/api/tests/fee-payments-ui.integration.ts` (supplemental review points) and `apps/api/tests/audit-release-archive-ui.integration.ts` (releases and archives), and they stay unverified in the browser.
-- Native GL sources and imports, reconciliations, accounting evidence records and the portal's journals and requests are not yet seeded.
+- Native GL sources and imports, valuation preparation, accounting evidence records and the portal's journals and requests are not yet seeded.

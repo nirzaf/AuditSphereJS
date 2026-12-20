@@ -46,7 +46,6 @@ const routes: readonly ScreenRoute[] = [
 
 /** Matrix routes that open a record, filled with the fixture's own ids. */
 const recordPending: Record<string, string> = {
-  pbc: 'shows the source gate for a text-only request; the fixture seeds no PBC request',
   statements: 'shows the source gate: no approved mapping in a reporting context',
   accounting: 'shows the source gate: the client has no accounting profile',
 };
