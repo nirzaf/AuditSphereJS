@@ -11,7 +11,7 @@ import {
   nativeGoingConcernCompletionEvidence,
   unresolvedReviewNotes,
 } from '../fieldwork/public.js';
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
@@ -658,6 +658,9 @@ export async function applyLifecycleCommand(engagementId: string, actorId: strin
     const scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId };
     await requireCapability(tx, actorId, 'LIFECYCLE_COMMAND', scope);
     await requireStaffRole(tx, actorId, commandRoles[body.command], body.command, scope);
+    const renewalAssignment = body.command === 'REAPPROVE_PLAN' ? await partnerAssignmentAt(tx, scope, actorId, new Date()) : null;
+    if (body.command === 'REAPPROVE_PLAN' && !renewalAssignment)
+      throw new ForbiddenException('Renewing a plan requires an effective engagement Partner assignment');
     const receipt = await tx.commandReceipt.findUnique({ where: { key: body.idempotencyKey } });
     if (receipt) {
       if (receipt.hash !== hash || receipt.actorId !== actorId || receipt.engagementId !== engagementId) throw new ConflictException('Idempotency key reused');
@@ -677,6 +680,7 @@ export async function applyLifecycleCommand(engagementId: string, actorId: strin
         (!checked.planDigest || checked.planDigest !== body.expectedPlanDigest))
       throw new ConflictException('Planning inputs changed or were not reviewed. Reload the current plan before approving.');
     const evidence = checked.values;
+    if (renewalAssignment) evidence.renewalAssignmentId = renewalAssignment.id;
     if (checked.planDigest) evidence.planDigest = checked.planDigest;
     const changed = await tx.engagement.updateMany({
       where: { id: engagementId, state: engagement.state, version: body.expectedVersion },

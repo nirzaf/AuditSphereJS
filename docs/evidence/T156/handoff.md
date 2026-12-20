@@ -705,3 +705,7 @@ Passed `bun --bun run verify:affected` (586 tests, both builds), `bun --bun run 
 ### 2026-12-20 · M2-07 staff plan renewal
 
 [Staff plan renewal](../T088/handoff.md#2026-12-20--m2-07-staff-plan-renewal) was exercised from the Angular plan through the staff controller to the PostgreSQL lifecycle decision and subsequent archive lock. This is a scoped synthetic journey. M2-07 stays partial.
+
+### 2026-12-20 · M2-07 renewal authority
+
+[Plan renewal authority](../T088/handoff.md#2026-12-20--m2-07-renewal-authority) now includes the effective Partner assignment on the internal command and receipt replay. Initial planning approval, significant-risk response and reviewer coverage remain partial.

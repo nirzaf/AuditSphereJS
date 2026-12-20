@@ -363,6 +363,14 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         const renew = { command: 'REAPPROVE_PLAN', expectedVersion: 2, idempotencyKey: randomUUID(),
           reason: 'Reviewed revised confirmations and scope', expectedPlanDigest: changed.planDigest };
         await assert.rejects(applyLifecycleCommand(engagementId, reviewerId, renew, work), /authorized staff role/);
+        await assert.rejects(applyLifecycleCommand(engagementId, approverId, renew, work), /effective engagement Partner/);
+        await tx.practiceStaffGradeAssignment.create({ data: { firmId, userId: approverId, grade: 'ENGAGEMENT_PARTNER',
+          effectiveFrom: new Date('2020-01-01'), assignedBy: reviewerId } });
+        await assert.rejects(applyLifecycleCommand(engagementId, approverId, renew, work), /effective engagement Partner/);
+        const renewalAssignment = randomUUID();
+        await tx.engagementStaffAssignment.create({ data: { id: renewalAssignment, firmId, clientId, engagementId,
+          userId: approverId, staffingLevel: 'ENGAGEMENT_PARTNER', membershipRole: 'APPROVER',
+          assignedAt: new Date('2020-01-01'), assignedByUserId: reviewerId } });
         await assert.rejects(applyLifecycleCommand(engagementId, approverId, { ...renew, reason: undefined }, work), /reason is required/);
         await assert.rejects(applyLifecycleCommand(engagementId, approverId, { ...renew, expectedPlanDigest: undefined }, work), /Planning inputs changed/);
         await assert.rejects(applyLifecycleCommand(engagementId, actorId, {
@@ -383,6 +391,13 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         assert.deepEqual(history[0]!.evidence, approval.evidence);
         assert.equal((history[1]!.evidence as { previousApprovalId: string }).previousApprovalId, approval.id);
         assert.ok((await progressSnapshot(tx, viewer, engagementId)).result, 'new Partner decision restores progress');
+        assert.equal((history[1]!.evidence as { renewalAssignmentId: string }).renewalAssignmentId, renewalAssignment);
+        const renewals = await tx.auditEvent.findMany({ where: { engagementId, action: 'LIFECYCLE_REAPPROVE_PLAN' } });
+        assert.equal(renewals.length, 1);
+        assert.equal((renewals[0]!.payload as { renewalAssignmentId: string }).renewalAssignmentId, renewalAssignment);
+        await tx.engagementStaffAssignment.update({ where: { id: renewalAssignment },
+          data: { revokedAt: new Date(), revokedByUserId: reviewerId } });
+        await assert.rejects(applyLifecycleCommand(engagementId, approverId, approvedChange, work), /effective engagement Partner/);
         throw discardTailoring;
       }, { timeout: 20000 }), error => error === discardTailoring);
 
@@ -480,6 +495,19 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
 
       // Exercise the real command service against every state/command pair. Invalid jumps are
       // denied after authorization; each declared edge reaches its own evidence or reason guard.
+      const renewalPartner = randomUUID();
+      await db.user.create({ data: { id: renewalPartner, email: 'renewal-matrix@example.test', role: 'APPROVER' } });
+      await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: renewalPartner, grade: 'ENGAGEMENT_PARTNER',
+        effectiveFrom: new Date('2020-01-01'), assignedBy: reviewerId } });
+      async function matrixActor(command: string, target: string) {
+        if (command !== 'REAPPROVE_PLAN') return approverId;
+        const scope = { firmId, clientId, engagementId: target, userId: renewalPartner };
+        await db.membership.create({ data: { ...scope, role: 'APPROVER' } });
+        await db.roleGrant.create({ data: { ...scope, capability: 'LIFECYCLE_COMMAND', grantedBy: reviewerId } });
+        await db.engagementStaffAssignment.create({ data: { ...scope, id: randomUUID(), staffingLevel: 'ENGAGEMENT_PARTNER',
+          membershipRole: 'APPROVER', assignedAt: new Date('2020-01-01'), assignedByUserId: reviewerId } });
+        return renewalPartner;
+      }
       const commandNames = Object.keys(transitions) as Array<keyof typeof transitions>;
       const expectedMissingEvidence: Partial<Record<keyof typeof transitions, string>> = {
         OPEN_PROPOSAL: 'PROPOSAL_NOT_DRAFTED',
@@ -524,7 +552,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         assert.deepEqual(permittedCommands(state), allowed, `permitted commands from ${state}`);
         for (const command of commandNames.filter(candidate => !allowed.includes(candidate))) {
           await assert.rejects(
-            applyLifecycleCommand(matrixEngagementId, approverId, {
+            applyLifecycleCommand(matrixEngagementId, await matrixActor(command, matrixEngagementId), {
               command,
               expectedVersion: 1,
               idempotencyKey: randomUUID(),
@@ -586,7 +614,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
           };
           if (expectedCode) {
             await assert.rejects(
-              applyLifecycleCommand(commandEngagementId, approverId, input),
+              applyLifecycleCommand(commandEngagementId, await matrixActor(command, commandEngagementId), input),
               (error: { message?: string }) => Boolean(error.message?.includes(expectedCode)),
               `${command} from ${state} must be evidence-gated by ${expectedCode}`,
             );
@@ -603,7 +631,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
               );
             }
           } else {
-            const result = await applyLifecycleCommand(commandEngagementId, approverId, input);
+            const result = await applyLifecycleCommand(commandEngagementId, await matrixActor(command, commandEngagementId), input);
             assert.ok(result && typeof result === 'object' && !Array.isArray(result), `${command} returns an object outcome`);
             const outcome = result as { state: string; version: number };
             assert.equal(outcome.state, definition.to, `${command} target from ${state}`);
