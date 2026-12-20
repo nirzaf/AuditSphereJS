@@ -44,7 +44,7 @@ Limits: this is a render check of the JavaScript build against seeded data, not 
 
 ## Pending
 
-- `/app/administration/users` is wider than a 390 px screen. `features/admin/access.ts` differs from the source in 35 diff lines, so this needs a side-by-side check before it is called a source defect or a port regression.
+- `/app/administration/users` was wider than a 390 px screen; fixed in 14635b9, see Users and access width below.
 - `/app/audit/library` needs a published controlled audit programme catalogue in the fixture.
 - `/app/accounting/rollforward` and `/app/accounting/restatements` need an external-source accounting profile with a draft period in the fixture.
 
@@ -111,6 +111,14 @@ Run 50622629807 (commit 8408b96, which includes df45878; integration (browser) j
 |---|---|---|---|---|
 | `/app/findings/:id` | partner | Pass | Finding | new |
 | `/app/audit/populations/:id` | partner | Pass | Population record | new |
+
+## Users and access width
+
+Run 50625180145 (commit 850fbe7, which includes 14635b9; integration (browser) job): 57 routes, 50 pass, 7 pending, none fail. The width check logged the grant list's role label and scope text at 460 to 487 px on a 390 px screen. The source styles are the same, so the source screen overflows too. The fix only lets long role labels wrap and lets the narrow grant grid shrink (`minmax(0, 1fr)`); nothing else on the screen changes.
+
+| Route | Role | Result | Heading | Problems |
+|---|---|---|---|---|
+| `/app/administration/users` | admin | Pass | Users & Access | was pending on width |
 
 ## Not yet covered
 
