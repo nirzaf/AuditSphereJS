@@ -103,6 +103,11 @@ describe('Fee agreement contract', () => {
       }),
     ).toThrow();
   });
+  it('rejects an unknown or malformed balance draft blocker', () => {
+    for (const balanceDraftBlocker of ['READY', '', [], false]) {
+      expect(() => decodeFeeAgreement({ ...workspace, balanceDraftBlocker })).toThrow();
+    }
+  });
   it('supports a guarded pre-agreement state', () => {
     expect(
       decodeFeeAgreement({
@@ -175,6 +180,38 @@ describe('Advance invoice preparation display', () => {
       );
     });
   }
+  it.each([
+    ['LINK_ENGAGEMENT', 'Link this agreement'],
+    ['ACCEPT_ENGAGEMENT_TERMS', 'acceptance of the exact linked engagement-letter terms'],
+    ['CLEAR_ADVANCE', 'clear and apply the full advance payment'],
+    ['VERIFY_INTERNAL_PACKAGE_PUBLICATION', 'An issued client bundle does not satisfy this requirement'],
+    [undefined, 'checks are not confirmed'],
+  ] as const)('announces the %s balance blocker and does not dispatch a draft', (balanceDraftBlocker, message) => {
+    const http = setup();
+    const f = TestBed.createComponent(FeeAgreement);
+    f.componentRef.setInput('agreementId', financeAgreementId);
+    f.detectChanges();
+    const payload = financeWorkspace({
+      // Even a paid advance and the older release flag cannot replace explicit current verification.
+      engagementId: linkedEngagementId, releaseRecorded: true,
+      milestones: [{ ...milestone, state: 'PAID', outstanding: '0.00' }, workspace.milestones[1]],
+    });
+    http.expectOne('/api/ui/finance/fee-agreements/' + financeAgreementId)
+      .flush(balanceDraftBlocker === undefined ? payload : { ...payload, balanceDraftBlocker });
+    f.componentInstance.reviewed = true;
+    f.detectChanges();
+    const host = f.nativeElement as HTMLElement;
+    const button = [...host.querySelectorAll('button')].find(el => el.textContent?.includes('Draft balance invoice'));
+    const reason = host.querySelector('[data-testid="balance-draft-reason"]');
+    expect(button?.disabled).toBe(true);
+    expect(button?.getAttribute('aria-describedby')).toBe(reason?.id);
+    expect(reason?.getAttribute('role')).toBe('status');
+    expect(reason?.textContent).toContain(message);
+    button?.click();
+    f.componentInstance.invoice('balance');
+    http.expectNone(request => request.method === 'POST');
+  });
+
   it('shows the standard decode error when the advance state is outside the nine states', () => {
     const http = setup();
     const f = TestBed.createComponent(FeeAgreement);

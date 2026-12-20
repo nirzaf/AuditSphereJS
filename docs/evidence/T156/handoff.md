@@ -419,3 +419,31 @@ Base c7886da plus the staged package acknowledgement changes. bun --bun run veri
 ### 2026-12-16 — Scheduled workflow and finance access
 
 [T021](../T021/handoff.md) records three PostgreSQL regressions and the active client limit check. No external provider actions.
+
+### 2026-12-20 — D01 fee balance preflight
+
+The Commercial fee agreement and Finance fee settlement read the next balance
+draft prerequisite within their existing scoped snapshots. The text separates
+linking the engagement, accepting its exact letter terms, applying the full
+advance, and verifying approved **internal** financial-package publication.
+The last check cannot yet be verified by billing; an issued client bundle is
+not a substitute. This change does not alter the 50/50 split, payment rules,
+existing agreements, invoice drafting authority, posting, or client delivery.
+The [Revision 2.3 decision record](../../parity/handoff/2026-12-20-owner-decisions-adopted.md)
+does not grant operational or professional approval.
+
+To repeat the scoped checks: run `bun scripts/run-bun-tests.ts --integration
+apps/api/tests/fee-agreements-ui.integration.ts apps/api/tests/fee-payments-ui.integration.ts`
+with a local disposable PostgreSQL runner, then `bun --bun run test:ui
+--include=apps/ui/src/app/features/commercial/fee-agreement.spec.ts`. The browser
+check renders the built Finance fee settlement with synthetic HTTP responses;
+it is separate from the PostgreSQL integration. No live records, channels or
+deployment were used.
+
+On base `76028b9f`, `verify:affected` passed 572 backend tests, strict types
+and both Angular production builds. Lint and contract checks passed. Both
+PostgreSQL 18.6 HTTP suites passed, including the 0.01 QAR shortfall and then a
+fully paid advance without publication evidence. The existing balance draft
+response was still refused and no balance allocation was written. All 32
+affected Angular tests and the 390/1440-pixel Chromium checks passed. No
+acceptance or route-mapping score changed.

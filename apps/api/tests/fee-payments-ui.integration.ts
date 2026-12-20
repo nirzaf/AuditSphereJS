@@ -429,6 +429,10 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
     assert.equal(await db.engagementActivation.count({ where: { engagementId } }), 0);
     await db.user.update({ where: { id: fixtureUser }, data: { role: 'BILLING' } });
 
+    const partialSettlement = await ok(await get(`finance/fee-agreements/${agreement.id}`));
+    assert.equal(partialSettlement.balanceDraftBlocker, 'CLEAR_ADVANCE');
+    assert.equal((await workspace()).balanceDraftBlocker, 'CLEAR_ADVANCE');
+
     // The rest of the advance settles the milestone: its voucher goes to the finance routing, then one settlement receipt lists both payments.
     const routing = (await db.clientContactRouting.create({ data: { firmId, clientId, clientContactId: mona, purpose: 'FINANCE', isPrimaryForPurpose: true, createdBy: fixtureUser } })).id;
     const rest = total.minus('9999.99').toFixed(2);
@@ -493,16 +497,22 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
     for (const page of ['-1', '10001', '1.5', '', ' ', '99999999999', ['0']])
       await assert.rejects(server.feeSettlementPage(actor(fixtureUser), page), uiRefused('request.invalid', 'Invalid fee agreement page.'));
     const settlementView = await ok(await get(`finance/fee-agreements/${agreement.id}`));
-    assert.deepEqual(Object.keys(settlementView).sort(), ['advancePercent', 'advancePreparation', 'agreementId', 'canCreate', 'canFinance', 'clientId', 'clientName',
+    assert.deepEqual(Object.keys(settlementView).sort(), ['advancePercent', 'advancePreparation', 'agreementId', 'balanceDraftBlocker', 'canCreate', 'canFinance', 'clientId', 'clientName',
       'creationBlockers', 'currency', 'engagementId', 'engagements', 'fee', 'milestones', 'proposalId', 'releaseRecorded']);
     const proposalView = await workspace();
     assert.deepEqual({ ...settlementView, milestones: undefined }, {
       proposalId, agreementId: agreement.id, clientId, engagementId, fee: agreement.agreedFee.toFixed(6), currency: 'QAR',
       advancePercent: agreement.advancePercent.toFixed(4), canCreate: false, canFinance: true, releaseRecorded: false, creationBlockers: [], milestones: undefined,
-      engagements: [], clientName: 'Gulf Trading WLL',
+      engagements: [], clientName: 'Gulf Trading WLL', balanceDraftBlocker: 'VERIFY_INTERNAL_PACKAGE_PUBLICATION',
       advancePreparation: { state: 'OFFICIAL_INVOICE', reconciliationRequired: false, message: 'The advance invoice is POSTED. Delivery is recorded separately from posting.' },
     });
     assert.deepEqual(settlementView.milestones, proposalView.milestones);
+    assert.equal(proposalView.balanceDraftBlocker, 'VERIFY_INTERNAL_PACKAGE_PUBLICATION');
+    const pendingBalance = agreement.milestones.find(m => m.kind === 'BALANCE')!;
+    await failure(await post(`fee-agreements/${agreement.id}/balance-invoice`, { reviewed: true }), 400, 'gate.blocked');
+    assert.equal((await db.feeMilestone.findUniqueOrThrow({ where: { id: pendingBalance.id } })).invoiceId, null);
+    assert.equal(await db.billingSourceAllocation.count({ where: { firmId, sourceId: pendingBalance.id } }), 0);
+
     assert.deepEqual(settlementView.milestones.map((m: { kind: string; state: string; invoiceId: string | null; outstanding: string }) => [m.kind, m.state, m.invoiceId, m.outstanding]),
       [['ADVANCE', 'PAID', invoiceId, '0.000000'], ['BALANCE', 'PLANNED', null, agreement.milestones.find(m => m.kind === 'BALANCE')!.amount.toFixed(6)]]);
     assert.equal((await get('finance/fee-agreements/not-a-guid')).status, 404);

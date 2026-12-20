@@ -7,7 +7,7 @@ import {
   creditedOnInvoice, FEE_MILESTONE_SOURCE, financeAuthority, INVOICE_APPROVED, INVOICE_DRAFT, INVOICE_POSTED, INVOICE_REVIEW_REQUIRED,
   INVOICE_SENT, netAppliedToInvoice, normalizeMoney,
 } from '../practice/public.js';
-import { advancePreparation, isCurrentlyPaid } from './fee-agreements-ui.js';
+import { advancePreparation, balanceDraftBlocker, isCurrentlyPaid } from './fee-agreements-ui.js';
 import type { AdvanceInvoicePreparation, Agreement, FeeAgreementWorkspace, FeeMilestoneItem, Milestone } from './fee-agreements-ui.js';
 
 /**
@@ -18,7 +18,7 @@ import type { AdvanceInvoicePreparation, Agreement, FeeAgreementWorkspace, FeeMi
  *
  * The detail read checks the milestones against their exact FEE_MILESTONE source allocation, invoice line and invoice,
  * as the source does, and answers gate.blocked "Fee milestones require reconciliation." for anything inconsistent. No
- * release can be recorded in this application yet, so releaseRecorded reads false (as on the proposal fee page).
+ * internal publication can be verified by this billing path yet, so the compatibility flag releaseRecorded is false.
  */
 export type FeeSettlementRow = { agreementId: string; clientId: string; clientName: string; fee: string; currency: string; createdAt: string };
 export type FeeSettlementPage = { page: number; hasMore: boolean; rows: FeeSettlementRow[] };
@@ -200,6 +200,7 @@ export async function feeSettlementSnapshot(tx: Prisma.TransactionClient, actor:
     proposalId: agreement.proposalId, agreementId: agreement.id, clientId: agreement.practiceClientId, engagementId: agreement.engagementId,
     fee: agreement.agreedFee.toFixed(6), currency: agreement.currency, advancePercent: agreement.advancePercent.toFixed(4),
     canCreate: false, canFinance: true, releaseRecorded: false, creationBlockers: [], milestones: items, engagements: [],
-    advancePreparation: preparation, clientName: client.legalName ?? client.name,
+    advancePreparation: preparation, balanceDraftBlocker: await balanceDraftBlocker(tx, agreement, items),
+    clientName: client.legalName ?? client.name,
   } satisfies FeeAgreementWorkspace;
 }

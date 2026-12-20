@@ -45,6 +45,7 @@ interface Workspace {
   milestones: Milestone[];
   engagements: Engagement[];
   advancePreparation: AdvancePreparation;
+  balanceDraftBlocker?: BalanceDraftBlocker | null;
 }
 /** Advance-invoice states mirror AdvanceInvoicePreparationStates on the server (STE 4.1.5). */
 export const advancePreparationStates = [
@@ -59,6 +60,15 @@ export interface AdvancePreparation {
   message: string;
   reconciliationRequired: boolean;
 }
+const balanceDraftMessages = {
+  LINK_ENGAGEMENT: 'Link this agreement to its engagement before preparing the balance invoice.',
+  ACCEPT_ENGAGEMENT_TERMS: 'Record and review the client’s acceptance of the exact linked engagement-letter terms.',
+  CLEAR_ADVANCE: 'Finance must clear and apply the full advance payment before the balance invoice can be drafted.',
+  VERIFY_INTERNAL_PACKAGE_PUBLICATION: 'Internal financial-package publication is not verified. An issued client bundle does not satisfy this requirement.',
+} as const;
+type BalanceDraftBlocker = keyof typeof balanceDraftMessages;
+const isBalanceDraftBlocker = (value: unknown): value is BalanceDraftBlocker =>
+  typeof value === 'string' && Object.hasOwn(balanceDraftMessages, value);
 const guid = (v: unknown): v is string => typeof v === 'string' && guidPattern.test(v);
 type FeePaymentKind = 'advance' | 'balance';
 interface PendingFeePaymentIntent {
@@ -125,7 +135,8 @@ export function decodeFeeAgreement(value: unknown): Workspace {
     !Array.isArray(v['engagements']) ||
     v['engagements'].length > 100 ||
     (v['agreementId'] === null ? v['milestones'].length !== 0 : v['milestones'].length !== 2) ||
-    !advancePreparationValid(v['advancePreparation'])
+    !advancePreparationValid(v['advancePreparation']) ||
+    (v['balanceDraftBlocker'] != null && !isBalanceDraftBlocker(v['balanceDraftBlocker']))
   )
     throw new Error('Invalid fee agreement');
   for (const m of v['milestones'])
@@ -161,7 +172,8 @@ function decodeFinanceFeeAgreement(value: unknown, expectedAgreementId: string):
     'canCreate', 'canFinance', 'releaseRecorded', 'creationBlockers', 'milestones', 'engagements',
     'advancePreparation',
   ];
-  if (!exactKeys(value, workspaceKeys)) throw new Error('Invalid finance fee agreement');
+  if (!exactKeys(value, [...workspaceKeys, 'balanceDraftBlocker']) && !exactKeys(value, workspaceKeys))
+    throw new Error('Invalid finance fee agreement');
   const raw = value;
   const milestones = raw['milestones'];
   const engagements = raw['engagements'];
@@ -391,22 +403,19 @@ function decodeFinanceFeeAgreement(value: unknown, expectedAgreementId: string):
                 matButton
                 [disabled]="
                   !w.canFinance ||
-                  !w.releaseRecorded ||
-                  !advancePaid() ||
+                  !balanceDraftReady(w) ||
                   !reviewed ||
                   basisNeedsReview() ||
                   busy() ||
                   uncertain()
                 "
+                [attr.aria-describedby]="balanceDraftReady(w) ? null : 'balance-draft-reason'"
                 (click)="invoice('balance')"
               >
                 Draft balance invoice
               </button>
-              @if (!w.releaseRecorded || !advancePaid()) {
-                <p>
-                  The advance must be paid and the linked engagement must have an issued final
-                  release before balance invoicing.
-                </p>
+              @if (!balanceDraftReady(w)) {
+                <p id="balance-draft-reason" role="status" data-testid="balance-draft-reason">{{ balanceDraftMessage(w) }}</p>
               }
             }
             @if (m.kind === 'BALANCE' && m.invoiceId) {
@@ -485,14 +494,12 @@ function decodeFinanceFeeAgreement(value: unknown, expectedAgreementId: string):
               }
             } @else {
               <p>
-                Linked engagement <code>{{ w.engagementId }}</code> · final release
-                {{ w.releaseRecorded ? 'Recorded' : 'Not recorded' }}.
+                Linked engagement <code>{{ w.engagementId }}</code>.
               </p>
             }
           } @else if (w.engagementId) {
             <p>
-              Linked engagement <code>{{ w.engagementId }}</code> · final release
-              {{ w.releaseRecorded ? 'Recorded' : 'Not recorded' }}.
+              Linked engagement <code>{{ w.engagementId }}</code>.
             </p>
           }
         }
@@ -743,8 +750,13 @@ export class FeeAgreement implements NavigationProtected {
       this.write?.unsubscribe();
     });
   }
-  advancePaid(): boolean {
-    return this.data()?.milestones.some((m) => m.kind === 'ADVANCE' && m.state === 'PAID') ?? false;
+  protected balanceDraftReady(w: Workspace): boolean {
+    return w.balanceDraftBlocker === null && w.releaseRecorded && w.engagementId !== null &&
+      w.milestones.some(m => m.kind === 'ADVANCE' && m.state === 'PAID');
+  }
+  protected balanceDraftMessage(w: Workspace): string {
+    return w.balanceDraftBlocker ? balanceDraftMessages[w.balanceDraftBlocker] :
+      'The advance and internal financial-package publication checks are not confirmed. Refresh the fee agreement before continuing.';
   }
   acknowledge(): void {
     if (this.data() && !this.busy()) {
@@ -763,7 +775,7 @@ export class FeeAgreement implements NavigationProtected {
   }
   invoice(kind: 'advance' | 'balance'): void {
     const w = this.data();
-    if (w?.agreementId && w.canFinance)
+    if (w?.agreementId && w.canFinance && (kind === 'advance' || this.balanceDraftReady(w)))
       this.command('/api/ui/fee-agreements/' + w.agreementId + '/' + kind + '-invoice', {
         reviewed: this.reviewed,
       });
