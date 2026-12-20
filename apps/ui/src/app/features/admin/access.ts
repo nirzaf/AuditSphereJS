@@ -30,12 +30,13 @@ import { capabilityAvailable, recoverableOperation } from './operations-contract
   .grant { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .25rem 1rem; padding: .5rem 0;
     border-bottom: 1px solid var(--as-line, #dfe6ee); }
   .grant-text { display: grid; gap: .125rem; min-width: 0; }
+  .grant-text strong { overflow-wrap: anywhere; }
   .grant-text span { color: var(--as-text-muted, #52667a); font-size: .875rem; overflow-wrap: anywhere; }
   .grant-actions, .user-actions { display: flex; flex-wrap: wrap; gap: .25rem .5rem; }
   .grant-history { grid-column: 1 / -1; margin: .25rem 0; padding: .5rem .75rem .5rem 1.75rem; border-radius: var(--as-radius-sm, 6px);
     background: var(--as-surface-sunken, #f6f8fb); font-size: .875rem; overflow-wrap: anywhere; }
   .grant-history .history-head { list-style: none; margin-inline-start: -1rem; font-weight: 600; }
-  @media (max-width: 560px) { .grant { grid-template-columns: 1fr; } }
+  @media (max-width: 560px) { .grant { grid-template-columns: minmax(0, 1fr); } }
 `], template: `
   <audit-page-header title="Users & Access" eyebrow="Firm administration" description="Local AuditSphere roles and scope are separate from Microsoft directory authority." />
   <button matButton (click)="ws.reload()">Refresh access</button>

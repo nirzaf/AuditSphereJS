@@ -23,7 +23,7 @@ const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules
 type ScreenRoute = { path: string; as: Role; redirect?: string; pending?: string; url?: string };
 const routes: readonly ScreenRoute[] = [
   { path: 'app/administration', as: 'admin' },
-  { path: 'app/administration/users', as: 'admin', pending: 'wider than 390 px; features/admin/access.ts differs from the source (offboarding review), so the widest elements are logged to trace it' },
+  { path: 'app/administration/users', as: 'admin' },
   { path: 'app/administration/oversight-access', as: 'admin' },
   { path: 'app/administration/microsoft365', as: 'admin', redirect: 'app/administration/microsoft365/tenant-connection' },
   { path: 'app/administration/microsoft365/tenant-connection', as: 'admin' }, { path: 'app/operations', as: 'admin' },
