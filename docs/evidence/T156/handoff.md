@@ -599,3 +599,17 @@ unavailable for audit planning and could not reach an audit opinion.
 The existing scoped engagement projection distinguishes a named financial-statement audit, a named service without the financial-statement audit workflow, and an unclassified legacy record. A legacy display name is not a service classification. The staff workspace does not offer statutory audit planning, fieldwork, completion, opening-balance verification, subsequent-events checks or audit progress for the named out-of-scope services. It describes the distinction and keeps shared tools, the original hold checks, and the existing routes and authorization rules. This is a display and readback change, not a new permission, professional service profile, or completion approval.
 
 Local evidence on baseline `c4c2f16e`: `verify:affected` (38.838s) passed boundaries, strict checks, both Angular production builds and 582 unit tests. The focused engagement specs passed 17 tests. On disposable PostgreSQL 18.6, AC-52 verifies the applicability readback plus the retained plan contract for both named non-audit routes, a financial statement audit and a record with an unclassified legacy name. Repaired AC-08 continued to exercise the existing materiality approvals and retained evidence (both suites in 47.843s). Built Chromium validated the applicable links, hidden audit progress, retained PBC navigation and focus at 320, 390 and 1440 CSS pixels (1.601s) with loopback-only synthetic data. The full staff Angular suite passed 2,569 tests across 258 files (94.760s). Lint, contracts, workflow validation, migrated TypedSQL (15.752s), and the offline Linux publisher fixture (0.658s) passed. No provider acceptance, new mapping, or replacement readiness is claimed.
+
+### Workspace applicability response · 2026-12-20
+
+Hosted run 50619779215, integration shard 5, failed the exact engagement
+object assertion in `workspace-ui.integration.ts`. Reproduction at
+`77549248` plus local consolidation work showed the extra
+`financialAuditWorkflowApplies: false` introduced in `6b3b17e0`.
+The fixture uses `StatutoryAudit`, distinct from the current
+`FinancialStatementAudit` service key. Kept the full object comparison
+and added the explicit false value. No production route or grant changed.
+
+`bun scripts/run-bun-tests.ts --integration apps/api/tests/{workspace,acceptance-unsupported-route}-ui.integration.ts`
+passed both suites, including true applicability for the canonical service
+and scoped denial. The combined local build and 584 unit tests passed.
