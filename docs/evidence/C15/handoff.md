@@ -157,3 +157,38 @@ Local verification on Bun 1.5.0 and disposable PostgreSQL 18.6:
 M3-08 and step T stay partial. A pinned observation does not establish approved
 component translations or CTA reconciliation. A rollback should retain historical
 events and the insert guard. No production migration was executed.
+
+## 2026-12-20 · AC-38 · Component books and retained statements
+
+Base fe9f0c4f. The earlier advanced schedule fixture compared one zero pack
+and counts. It did not demonstrate an approved translated run. AC-38 is
+partial until CTA reconciles to independently reviewed translation inputs.
+
+The Fastify intercompany suite now seeds two separate clients before group
+creation. Each has a balanced QAR trial balance (AR +1200 or AP -1200 and
+an offset), two version-1 rows in one version-1 import, and a version-1 local
+draft with a balanced 0.000001 adjustment. Each repeatable-read snapshot
+hashes full ordered imports, adjustments and ledger batches with their
+children for the firm and client. There were no GL batches in this fixture.
+The consolidation inputs are independently approved external packs. The
+local books serve as mutation checks, not as internal package inputs.
+
+On Bun 1.5.0 and disposable PostgreSQL 18.6 the baseline intercompany suite
+passed. During fixture setup a misplaced group declaration failed before
+the checks ran. After correction, the API run had identical versions and
+hashes after pinning, journal review, run approval and the final rerun,
+issue, archive, restore and stale-command checks. IDs and timestamps vary
+between fixtures. Compare within a run only.
+
+| Client | SHA-256 before | SHA-256 after |
+|---|---|---|
+| AR | 4f24b177f9547b4e0a4f69d4d162855a4e4d88202ccba6138fdf524ad20e3b89 | 4f24b177f9547b4e0a4f69d4d162855a4e4d88202ccba6138fdf524ad20e3b89 |
+| AP | 84129d497cde839a1260eb0c608acde342ee9dc91b7d38bd8a42e3d7fc87d602 | 84129d497cde839a1260eb0c608acde342ee9dc91b7d38bd8a42e3d7fc87d602 |
+
+The advanced suite now compares the stored current and comparative JSON
+to the reviewed acquisition and ownership schedules, including the signed
+NCI and equity amounts. No application, migration or contract changes.
+
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/advanced-consolidation-ui.integration.ts apps/api/tests/intercompany-ui.integration.ts` with RUN_ADVANCED_BROWSER=1 and RUN_MATCH_BROWSER=1 passed both suites and three automated Chromium comparisons on pinned Node 26.15.0 against the local reference build. No manual browser check.
+- `bun --bun run verify:affected` passed server and both Angular builds and 572 unit tests. After adding retained statement assertions, `bun --bun tsc -p tsconfig.tests.json --noEmit` and the browser-backed integration run passed.
+- `bun --bun run lint`, `bun --bun run contracts:check`, `bun scripts/verify-ci-workflow.ts`, `bun scripts/parity/traceability.ts --check` and `git diff --check` passed.

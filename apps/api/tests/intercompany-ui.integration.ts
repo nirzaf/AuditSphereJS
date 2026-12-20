@@ -8,21 +8,62 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { consolidationFixture } from './consolidation-fixture.js';
 
-test('[AC-37] intercompany matches preserve signed differences, gross exposure and independent review', async () => {
+test('[AC-37][AC-38] intercompany matches preserve signed differences, gross exposure and independent review', async () => {
   const { db, firmId, other, clientId, maker, peer, foreign, fixtureUser, member, origin, close } = await consolidationFixture();
   const tempDirs: string[] = [];
   try {
-    const groupId = (await maker.ok('/groups', { code: 'IC', name: 'Intercompany' })).value;
     const buyer = await db.client.create({ data: { firmId, name: 'Subsidiary' } });
     const related = await db.client.create({ data: { firmId, name: 'Related party' } });
     const cross = await db.client.create({ data: { firmId: other, name: 'Foreign' } });
+    const period = await db.clientReportingPeriod.create({ data: { firmId, clientId, periodCode: 'H1', basis: 'IFRS', currency: 'QAR',
+      startDate: new Date('2026-01-01'), endDate: new Date('2026-06-30'), createdAt: new Date(), createdByUserId: maker.id } });
+    const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+    const components: { id: string; code: string; engagementId: string; signed: string }[] = [];
+    for (const [id, code] of [[clientId, 'AR'], [buyer.id, 'AP']] as const) {
+      const engagement = await db.engagement.create({ data: { clientId: id, firmId, name: 'H1', serviceRoute: 'AUDIT',
+        periodStart: period.startDate, periodEnd: period.endDate } });
+      const signed = code === 'AR' ? '1200.000000' : '-1200.000000';
+      const offset = code === 'AR' ? '-1200.000000' : '1200.000000';
+      const sha256 = sha(code + ',' + signed + '\nOFFSET,' + offset);
+      const document = await db.document.create({ data: { engagementId: engagement.id,
+        key: 'component/' + code + '.csv', filename: code + '.csv', sha256 } });
+      await db.tbImport.create({ data: { firmId, clientId: id, engagementId: engagement.id,
+        documentId: document.id, sha256, status: 'MAPPING_REQUIRED', rowCount: 2, rows: { create: [
+          { code, name: code, position: 1, current: signed, prior: '0' },
+          { code: 'OFFSET', name: 'Offset', position: 2, current: offset, prior: '0' },
+        ] } } });
+      await db.adjustmentJournal.create({ data: { firmId, clientId: id, engagementId: engagement.id,
+        reference: 'LOCAL-1', memo: 'Component draft', createdBy: maker.id, lines: { create: [
+          { position: 1, accountCode: code, debit: '0.000001' },
+          { position: 2, accountCode: 'OFFSET', credit: '0.000001' },
+        ] } } });
+      components.push({ id, code, engagementId: engagement.id, signed });
+    }
+    // Hash every version and its ordered rows, including new journals outside the original engagement.
+    const snapshot = async () => db.$transaction(async tx => {
+      const result = [];
+      const orderBy = { id: 'asc' } as const;
+      for (const { id, code } of components) {
+        const where = { firmId, clientId: id };
+        const imports = await tx.tbImport.findMany({ where, orderBy, include: { rows: { orderBy } } });
+        const adjustments = await tx.adjustmentJournal.findMany({ where, orderBy, include: { lines: { orderBy } } });
+        const batches = await tx.clientLedgerBatch.findMany({ where, orderBy,
+          include: { journals: { orderBy, include: { lines: { orderBy } } } } });
+        result.push({ code, versions: imports.map(i => [i.version, ...i.rows.map(row => row.version)]),
+          adjustments: adjustments.map(j => j.version), batches: batches.length,
+          sha256: sha(JSON.stringify({ imports, adjustments, batches })) });
+      }
+      return result;
+    }, { isolationLevel: 'RepeatableRead' });
+    const before = await snapshot();
+    assert.deepEqual(before.map(book => book.versions), [[[1, 1, 1]], [[1, 1, 1]]]);
+    assert.deepEqual(before.map(book => book.adjustments), [[1], [1]]);
+    const groupId = (await maker.ok('/groups', { code: 'IC', name: 'Intercompany' })).value;
     const membership = { effectiveFrom: '2026-01-01', controlMethod: 'CONTROLLED', ownershipPercent: '100',
       economicInterestPercent: '100', evidenceReference: 'Control' };
     const members = '/groups/' + groupId + '/members';
     for (const id of [clientId, buyer.id]) await maker.ok(members, { ...membership, clientId: id });
     await maker.ok(members, { ...membership, clientId: related.id, effectiveFrom: '2027-01-01' });
-    const period = await db.clientReportingPeriod.create({ data: { firmId, clientId, periodCode: 'H1', basis: 'IFRS', currency: 'QAR',
-      startDate: new Date('2026-01-01'), endDate: new Date('2026-06-30'), createdAt: new Date(), createdByUserId: maker.id } });
     const review = { reviewed: true, expectedGroupRevision: 4 };
     const scopeId = (await maker.ok('/scopes', { groupId, periodId: period.id, method: 'FULLY_OWNED_SAME_CURRENCY',
       reportingCurrency: 'QAR', openingBasis: 'INITIAL_CONSOLIDATION', expectedGroupRevision: 4 })).value;
@@ -62,14 +103,10 @@ test('[AC-37] intercompany matches preserve signed differences, gross exposure a
     await assert.rejects(db.intercompanyMatch.delete({ where: { id: first } }));
     await assert.rejects(db.matchApproval.delete({ where: { matchId: first } }));
 
-    for (const [id, code] of [[clientId, 'AR'], [buyer.id, 'AP']] as const) {
-      const engagement = await db.engagement.create({ data: { clientId: id, firmId, name: 'H1', serviceRoute: 'AUDIT',
-        periodStart: period.startDate, periodEnd: period.endDate } });
-      const sha = (s: string) => createHash('sha256').update(s).digest('hex');
-      const signed = code === 'AR' ? '1200.000000' : '-1200.000000';
+    for (const { id, code, engagementId, signed } of components) {
       const lines = [{ taxonomyCode: code, amount: signed, currency: 'QAR', sourceLineReference: 'ROW' }];
       const packs = scope + '/external-packs';
-      const packId = (await maker.ok(packs, { ...review, clientId: id, engagementId: engagement.id, lines,
+      const packId = (await maker.ok(packs, { ...review, clientId: id, engagementId, lines,
         periodStart: '2026-01-01', periodEnd: '2026-06-30', framework: 'IFRS', reportingCurrency: 'QAR', periodBasis: 'H1',
         taxonomyVersion: 'T1', mappingVersion: 'M1', sourceReference: 'Fixture', rawSourceHash: sha(JSON.stringify({ lines })),
         declaredSignedTotal: signed, normalizedSourceDigest: sha(code + '|' + signed + '|QAR|ROW') })).value;
@@ -80,6 +117,10 @@ test('[AC-37] intercompany matches preserve signed differences, gross exposure a
       await peer.ok('/components/' + pin.value + '/approve', {});
     }
     assert.deepEqual((await maker.ok(scope + '/intercompany-match-options')).taxonomyCodes, ['AP', 'AR']);
+    const packs = () => db.externalPack.findMany({ where: { scopeId }, orderBy: { id: 'asc' } });
+    const approvedPacks = await packs();
+    assert.equal(approvedPacks.length, 2);
+    assert.deepEqual(await snapshot(), before);
     const grouped = { ...internal, matchMode: 'GROUPED', matchGroupReference: 'G1', sellerTaxonomyCode: 'AR', buyerTaxonomyCode: 'AP' };
     const second = (await maker.ok(matches, { ...grouped, transactionReference: 'IC-2' })).value;
     assert.equal((await peer.request(approve(second), review)).status, 400);
@@ -211,6 +252,7 @@ test('[AC-37] intercompany matches preserve signed differences, gross exposure a
       await peer.ok(approve(pending.matchId), review);
       await maker.ok(matches, { ...internal, transactionReference: 'IC-4', sellerTaxonomyCode: 'AR', buyerTaxonomyCode: 'AP' });
     }
+    assert.deepEqual(await snapshot(), before);
     const reviewRun = (id: string) => '/runs/' + id + '/approve';
     const report = async () => (await maker.ok(scope)).latestReport.value;
     const [a, b] = await Promise.all([maker.ok(run, {}), maker.ok(run, {})]);
@@ -233,6 +275,11 @@ test('[AC-37] intercompany matches preserve signed differences, gross exposure a
     const amount = browser ? '999.999998' : '1099.999998';
     assert.deepEqual(current.lines.filter((l: { component: string }) => l.component === 'Group-only adjustment')
       .map((l: { eliminationAmount: string }) => l.eliminationAmount), [amount, '-' + amount]);
+    assert.deepEqual(current.lines.filter((l: { component: string }) => l.component !== 'Group-only adjustment')
+      .map((l: { taxonomyCode: string; componentAmount: string; consolidatedAmount: string }) =>
+        [l.taxonomyCode, l.componentAmount, l.consolidatedAmount]).sort(),
+    [['AP', '-1200.000000', '-1200.000000'], ['AR', '1200.000000', '1200.000000']]);
+    assert.deepEqual(await snapshot(), before);
     assert.equal((await maker.ok('')).groups[0].scopes[0].report.runHash, current.runHash);
     assert.deepEqual((await maker.ok(scope + '?runsPage=2')).runs.items, []);
     await assert.rejects(db.consolidationRun.delete({ where: { id: a.value } }));
@@ -344,6 +391,10 @@ test('[AC-37] intercompany matches preserve signed differences, gross exposure a
     assert.deepEqual((await report()).lines, []);
     assert.equal(await db.securityEvent.count({ where: { action: 'consolidation.match.approved' } }), 4);
     assert.equal(await db.intercompanyMatch.count(), 5);
+    const after = await snapshot();
+    assert.deepEqual(after, before);
+    assert.deepEqual(await packs(), approvedPacks);
+    console.info('AC-38 component evidence', JSON.stringify({ before, after }));
   } finally {
     for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
     await close();

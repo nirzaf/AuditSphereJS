@@ -150,7 +150,12 @@ test('[AC-38] advanced execution binds approved components, exact method journal
       const submitted = await maker.ok(base + '/schedules', { sourceManifestJson: (await maker.ok(base)).suggestedSourceManifestJson,
         inputSnapshotJson: JSON.stringify(example.snapshot) });
       await peer.ok(approve(submitted.value), {});
-      await peer.ok(sign((await maker.ok(base + '/executions', {})).value), {});
+      const executionId = (await maker.ok(base + '/executions', {})).value;
+      await peer.ok(sign(executionId), {});
+      const retained = await db.advancedExecution.findUniqueOrThrow({ where: { id: executionId } });
+      const ordered = [...example.snapshot.statementLines].sort((a, b) => a.code.localeCompare(b.code));
+      assert.equal(retained.currentStatementJson, JSON.stringify(ordered.map(line => ({ code: line.code, amount: line.currentAmount }))));
+      assert.equal(retained.comparativeStatementJson, JSON.stringify(ordered.map(line => ({ code: line.code, amount: line.comparativeAmount }))));
       assert.equal((await maker.ok(base)).executions[0].status, 'APPROVED');
     }
     const source = await next('FULLY_OWNED_SAME_CURRENCY');

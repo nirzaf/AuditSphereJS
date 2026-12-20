@@ -406,9 +406,10 @@
       ]
     },
     "AC-38": {
-      "status": "Implemented and verified",
-      "note": "apps/api/tests/advanced-consolidation-ui.integration.ts (PostgreSQL + Fastify HTTP): executes group consolidation across same-currency, asset-transfer elimination, acquisition/NCI, ownership change, and nested group runs with group-only journals, independent reviews, reconciled outputs, and identical before/after component-book snapshots (zero component mutation).",
+      "status": "Partial",
+      "note": "Two populated component trial balances and local adjustments retain their hashes and versions through group-only eliminations, reruns, issuance and archive. Acquisition and ownership schedules exercise NCI. Reviewed foreign component translation and CTA reconciliation remain open.",
       "evidence": [
+        "apps/api/tests/intercompany-ui.integration.ts",
         "apps/api/tests/advanced-consolidation-ui.integration.ts"
       ]
     },
