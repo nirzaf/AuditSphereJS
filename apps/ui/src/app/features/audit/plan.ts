@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, computed, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
+import { ChangeDetectorRef, Component, computed, DestroyRef, effect, inject, linkedSignal, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -7,7 +7,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { Api, CommandState, routeGuid } from '../../core/api';
 import { SessionService } from '../../core/session';
 import { decode, decimalInput, guid } from '../../core/decode';
-import { calculatedMilestones, decodeNativeFindingCreation, decodeNativePopulationCreation, decodePlan, source, workpaperProcedure, workpaperFieldwork } from './plan-contracts';
+import { calculatedMilestones, decodeAuditPlanRead, decodeNativeFindingCreation, decodeNativePopulationCreation, decodePlan, source, workpaperProcedure, workpaperFieldwork } from './plan-contracts';
 export { decodePlan } from './plan-contracts';
 import { PlanningCommandState } from './planning-command-state';
 import { PlanningCommandReview } from './planning-command-review';
@@ -35,6 +35,13 @@ function benchmarkRateUnits(value: string): bigint | null {
     <nav aria-label="Breadcrumb"><a routerLink="/app">Portfolio</a> / <a [routerLink]="['/app/engagements', id()]">Engagement</a> / <span>Audit plan</span></nav>
     <audit-page-header title="Audit plan & strategy" eyebrow="Engagement audit" description="Planning, risk assessment, materiality, and program adoption for this engagement." />
     <audit-state [loading]="plan.loading()" [error]="plan.error()" label="audit plan" />
+    @if (unavailable(); as applicability) {
+      <section class="panel" role="status" aria-labelledby="planning-unavailable-heading" data-audit-planning-unavailable>
+        <h2 id="planning-unavailable-heading">Financial-statement audit planning is unavailable</h2>
+        <p>{{ applicability.serviceRoute | codeLabel }} does not have an approved financial-statement audit planning profile.</p>
+        <a [routerLink]="['/app/engagements', applicability.engagementId]">Return to the engagement</a>
+      </section>
+    }
     @if (plan.data(); as p) {
       <p class="actions" aria-label="Audit plan navigation">
         <audit-status [value]="p.professionalWorkBlocked ? 'PLANNING_BLOCKED' : 'PLANNING_ACTIVE'" />
@@ -426,8 +433,8 @@ function benchmarkRateUnits(value: string): bigint | null {
           }
         }
       </section>
+      <audit-planning-command-review [flow]="planning" />
     }
-    <audit-planning-command-review [flow]="planning" />
     <audit-command-message [message]="cmd.message()" [failed]="cmd.failed()" />
   `,
 })
@@ -440,13 +447,34 @@ export class AuditPlan {
   readonly id = routeGuid();
   readonly selectedMappingId = toSignal(this.route.queryParamMap.pipe(map(params => params.get('mappingId'))),
     { initialValue: this.route.snapshot.queryParamMap.get('mappingId') });
-  readonly plan = this.api.resource(() => {
+  private readonly readback = this.api.resource(() => {
     const id = this.id(), mappingId = this.selectedMappingId();
     return id ? `/api/ui/engagements/${id}/audit-plan${mappingId ? `?mappingId=${encodeURIComponent(mappingId)}` : ''}` : null;
-  }, decodePlan,
+  }, decodeAuditPlanRead,
     'Sign in with an authorized internal staff identity assigned to this engagement to view its audit plan.');
-  readonly fieldwork = this.api.resource(() => (this.id() ? `/api/ui/engagements/${this.id()}/fieldwork` : null), workpaperFieldwork,
-    'No authorized procedure context is available for this engagement.');
+  protected readonly unavailable = computed(() => {
+    const result = this.readback.data();
+    return result?.kind === 'UNAVAILABLE' && result.engagementId === this.id() ? result : null;
+  });
+  readonly plan = { ...this.readback, data: computed(() => {
+    const result = this.readback.data();
+    return result?.kind === 'PLAN' && result.plan.engagementId === this.id() ? result.plan : null;
+  }) };
+  private readonly fieldworkEngagement = linkedSignal({
+    source: () => ({ id: this.id(), actor: this.session.current(), generation: this.session.invalidation(),
+      result: this.readback.data(), loading: this.readback.loading() }),
+    computation: (current, previous): string | null => {
+      if (current.result?.kind === 'PLAN' && current.result.plan.engagementId === current.id) return current.id;
+      // A mapping refresh within the same staff session does not change an engagement-wide fieldwork read.
+      if (current.loading && previous && previous.source.id === current.id && previous.source.actor === current.actor &&
+          previous.source.generation === current.generation) return previous.value;
+      return null;
+    },
+  });
+  readonly fieldwork = this.api.resource(() => {
+    const id = this.fieldworkEngagement();
+    return id ? `/api/ui/engagements/${id}/fieldwork` : null;
+  }, workpaperFieldwork, 'No authorized procedure context is available for this engagement.');
   readonly workpaperBusy = signal(false);
   readonly workpaperUncertainProcedureId = signal<string | null>(null);
   readonly workpaperMessage = signal('');

@@ -6,6 +6,7 @@ import { BehaviorSubject } from 'rxjs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SessionService } from '../../core/session';
 import { AuditPlan, decodePlan } from './plan';
+import { decodeAuditPlanRead } from './plan-contracts';
 
 const id1 = '11111111-1111-4111-8111-111111111111';
 const id2 = '22222222-2222-4222-8222-222222222222';
@@ -234,14 +235,21 @@ describe('Audit Plan Contracts', () => {
   });
 });
 
+it('refuses an unavailable response that contradicts the service or carries planning data', () => {
+  const status = { engagementId: id1, auditPlanningAvailability: 'UNAVAILABLE_FOR_SERVICE', serviceRoute: 'InternalAudit' };
+  expect(() => decodeAuditPlanRead({ ...status, serviceRoute: 'FinancialStatementAudit' }, '')).toThrow();
+  expect(() => decodeAuditPlanRead({ ...status, risks: [] }, '')).toThrow();
+  expect(() => decodeAuditPlanRead({ ...status, auditPlanningAvailability: 'unknown' }, '')).toThrow();
+});
+
 describe('Practical rounding form (STE 3.2)', () => {
   afterEach(() => {
-    TestBed.inject(HttpTestingController).verify({ ignoreCancelled: true });
-    TestBed.resetTestingModule();
+    try { TestBed.inject(HttpTestingController).verify({ ignoreCancelled: true }); }
+    finally { TestBed.resetTestingModule(); }
   });
 
   /** Renders the audit plan and answers its two scoped workspace reads. */
-  function render(payload: object, fieldwork: object = fieldworkPayload, mappingId: string | null = null) {
+  function render(payload: object, fieldwork: object | null = fieldworkPayload, mappingId: string | null = null) {
     const params = new BehaviorSubject(convertToParamMap({ id: id1 }));
     const queryParams = new BehaviorSubject(convertToParamMap(mappingId ? { mappingId } : {}));
     TestBed.configureTestingModule({
@@ -258,11 +266,30 @@ describe('Practical rounding form (STE 3.2)', () => {
     const http = TestBed.inject(HttpTestingController);
     const f = TestBed.createComponent(AuditPlan);
     f.detectChanges();
+    http.expectNone(`/api/ui/engagements/${id1}/fieldwork`);
     http.expectOne(`/api/ui/engagements/${id1}/audit-plan${mappingId ? `?mappingId=${encodeURIComponent(mappingId)}` : ''}`).flush(payload);
-    http.expectOne(`/api/ui/engagements/${id1}/fieldwork`).flush(fieldwork);
+    f.detectChanges();
+    if (fieldwork) http.expectOne(`/api/ui/engagements/${id1}/fieldwork`).flush(fieldwork);
+    else http.expectNone(`/api/ui/engagements/${id1}/fieldwork`);
     f.detectChanges();
     return f;
   }
+
+  it.each([['AgreedUponProcedures', 'Agreed Upon Procedures'], ['InternalAudit', 'Internal Audit']])(
+    'shows %s as an unavailable professional plan without requesting fieldwork or commands', (serviceRoute, label) => {
+      const f = render({ engagementId: id1, auditPlanningAvailability: 'UNAVAILABLE_FOR_SERVICE', serviceRoute }, null);
+      const host = f.nativeElement as HTMLElement;
+      const status = host.querySelector('[data-audit-planning-unavailable]');
+      expect(status?.getAttribute('role')).toBe('status');
+      expect(status?.textContent).toContain('Financial-statement audit planning is unavailable');
+      expect(status?.textContent).toContain(label);
+      expect(status?.querySelector('a')?.getAttribute('href')).toBe(`/app/engagements/${id1}`);
+      expect(host.querySelector('audit-planning-command-review')).toBeNull();
+      expect(host.querySelector('[aria-label="Audit plan navigation"]')).toBeNull();
+      expect(host.querySelector('button')).toBeNull();
+      TestBed.inject(HttpTestingController).expectNone((request) => request.method !== 'GET' ||
+        request.url.includes('/commands/') || request.url.endsWith('/fieldwork'));
+    });
 
   it('offers calculation on a limited plan only with explicit authority', () => {
     const view = render({ ...planPayload, limitedPlanning: true, canCalculateMateriality: true });
@@ -352,6 +379,7 @@ describe('Practical rounding form (STE 3.2)', () => {
       f.detectChanges();
       const nextId = change === 'route' ? id2 : id1;
       http.expectOne(`/api/ui/engagements/${nextId}/audit-plan`).flush({ ...planPayload, engagementId: nextId });
+      f.detectChanges();
       http.expectOne(`/api/ui/engagements/${nextId}/fieldwork`).flush({ ...fieldworkPayload, engagementId: nextId });
       f.detectChanges();
     }
@@ -492,6 +520,7 @@ describe('Practical rounding form (STE 3.2)', () => {
     expect(host.textContent).not.toContain('Standard commercial entity benchmark');
     changedContext.flush({ ...payload, materialitySource: { ...planPayload.materialitySource, mappingVersionId: secondMappingId, datasetId: secondDatasetId } });
     await f.whenStable(); f.detectChanges();
+    TestBed.inject(HttpTestingController).expectNone(`/api/ui/engagements/${id1}/fieldwork`);
     expect(host.querySelector('dl[aria-label="Materiality thresholds"]')).toBeNull();
     expect(host.querySelector('input[name="roundPm"]')).toBeNull();
     expect(host.textContent).not.toContain('Standard commercial entity benchmark');
@@ -670,6 +699,7 @@ describe('Practical rounding form (STE 3.2)', () => {
       .next(convertToParamMap({ id: id2 }));
     f.detectChanges();
     http.expectOne(`/api/ui/engagements/${id2}/audit-plan`).flush({ ...planPayload, engagementId: id2 });
+    f.detectChanges();
     http.expectOne(`/api/ui/engagements/${id2}/fieldwork`).flush({ ...fieldworkPayload, engagementId: id2 });
     f.detectChanges();
     pending.flush({ value: {

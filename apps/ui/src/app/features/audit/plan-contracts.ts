@@ -74,6 +74,21 @@ export const decodePlan = obj({
   canAssignOwners: bool, isPartner: bool, fsliStratification: arr(fsliRow, 500),
   milestonePlan: nullable(milestonePlan), canApplyPracticalRounding: bool });
 
+const unavailablePlan = obj({ engagementId: guid, auditPlanningAvailability: oneOf('UNAVAILABLE_FOR_SERVICE'),
+  serviceRoute: text });
+
+/** This small readback is intentionally not a plan and cannot carry professional controls or evidence. */
+export function decodeAuditPlanRead(value: unknown, path: string) {
+  if (typeof value === 'object' && value !== null && 'auditPlanningAvailability' in value) {
+    const keys = Object.keys(value);
+    const result = unavailablePlan(value, path);
+    if (keys.length !== 3 || !result.serviceRoute.trim() || result.serviceRoute.length > 50 || result.serviceRoute === 'FinancialStatementAudit')
+      throw new Error('Invalid audit planning availability at ' + path);
+    return { kind: 'UNAVAILABLE' as const, ...result };
+  }
+  return { kind: 'PLAN' as const, plan: decodePlan(value, path) };
+}
+
 export function populationFixedSix(value: unknown, path: string): string {
   if (typeof value !== 'string' || !/^-?\d+\.\d{6}$/.test(value)) throw new Error('Invalid fixed-six population total at ' + path);
   return value;

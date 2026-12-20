@@ -31,7 +31,7 @@ test('[AC-52] unsupported service routes stay unavailable and never reach a stat
     Object.assign(process.env, env);
     const server = await import('@auditsphere/server');
     const { db, fixtureUser, WorkspaceUiController, AuditCompletionUiController, WorkprogramUiController, StaffSessionController,
-      StaffSignInController, StaffSessionGuard, applyLifecycleCommand, lifecycleGates, decideUnlistedServiceRequest,
+      StaffSignInController, StaffSessionGuard, PlanningUiController, applyLifecycleCommand, lifecycleGates, decideUnlistedServiceRequest,
       resolveEngagementLetterTemplate } = server;
     disconnect = () => db.$disconnect();
 
@@ -59,7 +59,7 @@ test('[AC-52] unsupported service routes stay unavailable and never reach a stat
     const lead = await db.lead.create({ data: { firmId, source: 'REFERRAL', legalName: 'Prospect Trading WLL', status: 'QUALIFIED', createdBy: fixtureUser } });
 
     class AcceptanceModule {}
-    Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, AuditCompletionUiController, WorkprogramUiController],
+    Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, AuditCompletionUiController, WorkprogramUiController, PlanningUiController],
       providers: [StaffSessionGuard] })(AcceptanceModule);
     app = await NestFactory.create<NestFastifyApplication>(AcceptanceModule, createFastifyAdapter(), { logger: false });
     await configureHttpSecurity(app, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
@@ -119,6 +119,16 @@ test('[AC-52] unsupported service routes stay unavailable and never reach a stat
     await ok(await post(`leads/${lead.id}/opportunities`, discovery('AgreedUponProcedures')));
     assert.equal(await db.opportunity.count({ where: { firmId, serviceRoute: 'AgreedUponProcedures' } }), 1);
 
+    // The ordinary linked planning read covers only the applicable service profile.
+    const eligible = await db.engagement.create({ data: { firmId, clientId, name: 'FY2026 Financial audit',
+      serviceRoute: 'FinancialStatementAudit', state: 'PORTAL_ACTIVE_PLANNING',
+      periodStart: new Date('2026-01-01T00:00:00Z'), periodEnd: new Date('2026-12-31T00:00:00Z') } });
+    await db.membership.create({ data: { firmId, clientId, engagementId: eligible.id, userId: fixtureUser, role: 'APPROVER' } });
+    const { decodeAuditPlanRead } = await import('../../ui/src/app/features/audit/plan-contracts.js');
+    const eligiblePlan = decodeAuditPlanRead(await ok(await get(`engagements/${eligible.id}/audit-plan`)), '');
+    assert.equal(eligiblePlan.kind, 'PLAN');
+    assert.equal(eligiblePlan.plan.engagementId, eligible.id);
+
     // Neither can use a financial-statement audit gate, page or command.
     const auditCommands = ['START_FIELDWORK', 'SUBMIT_FOR_REVIEW', 'APPROVE_MANAGER_REVIEW', 'AUTHORIZE_FINAL_REPORT', 'RELEASE_FINAL_PACKAGE'];
     for (const serviceRoute of routes) {
@@ -130,6 +140,9 @@ test('[AC-52] unsupported service routes stay unavailable and never reach a stat
       }
       await assert.rejects(applyLifecycleCommand(id, fixtureUser, { command: 'START_FIELDWORK', expectedVersion: version, idempotencyKey: randomUUID() }),
         /AUDIT_SERVICE_ROUTE_REQUIRED/);
+      const unavailable = await ok(await get(`engagements/${id}/audit-plan`));
+      assert.deepEqual(unavailable, { engagementId: id, auditPlanningAvailability: 'UNAVAILABLE_FOR_SERVICE', serviceRoute });
+      assert.equal(decodeAuditPlanRead(unavailable, '').kind, 'UNAVAILABLE');
       // The firm catalogue is readable, but nothing is adopted for this engagement and adoption is refused.
       const program = await ok(await get(`engagements/${id}/workprogram`));
       assert.deepEqual([program.adoption, program.procedures.length, program.phaseReadiness.releaseReady], [null, 0, false]);

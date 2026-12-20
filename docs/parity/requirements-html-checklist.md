@@ -34,7 +34,7 @@ The PostgreSQL 18.6 client archive integration suite covers cross-client exclusi
 - [ ] **M1-06** Verify live workspace provisioning, retry recovery and mail delivery.
 - [ ] **M2-05** Verify tenant-backed workspace and template reuse.
 - [x] **M2-06** [Materiality approvals and risk thresholds under D04](../evidence/C20/materiality-finance-controls-2026-12-20.md).
-- [ ] **M2-07** Confirm supported routes and planning applicability under D03.
+- [ ] **M2-07** [The financial-statement audit plan explains when it does not apply to a named non-audit service](../evidence/T156/handoff.md#revision-23-d03--m2-07--service-applicability-in-the-audit-plan-2026-12-20). The applicable non-audit planning profiles and professional scope remain to be confirmed under D03.
 - [ ] **M3-06** Confirm D05 and external confirmation delivery.
 - [ ] **M3-08** [Direct rate selection](../evidence/C15/handoff.md) is verified. Initial foreign runs reconcile reviewed external translations. Verify transaction rates, carry-forward, internal packages and the translation review UI. [AC-37](../evidence/C15/ac37-comparison.md) covers source reuse and elimination limits.
 - [ ] **M4-05** Verify provider signing and seal policy under D06.

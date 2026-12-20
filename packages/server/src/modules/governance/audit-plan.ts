@@ -76,6 +76,14 @@ export function auditPlan(actor: StaffSessionActor, id: string, raw: unknown) {
           !await planningCapability(tx, actor.userId, 'ENGAGEMENT_READ', scope)) throw denied();
     };
     await check();
+    // Named non-audit routes can have commercial terms without an approved professional planning profile.
+    // A null legacy route retains the existing planning read; it does not authorize audit lifecycle exits.
+    const { serviceRoute } = await tx.engagement.findFirstOrThrow({ where: { id, firmId: scope.firmId, clientId: scope.clientId },
+      select: { serviceRoute: true } });
+    if (serviceRoute !== null && serviceRoute !== 'FinancialStatementAudit') {
+      await check();
+      return { engagementId: id, auditPlanningAvailability: 'UNAVAILABLE_FOR_SERVICE' as const, serviceRoute };
+    }
     const { contexts, selected } = await planningSources(tx, scope, actor.userId, parsed.data.mappingId);
     const materialitySource = sourceView(selected);
     const basis = await planningBasis(tx, id);
