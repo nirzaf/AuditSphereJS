@@ -197,8 +197,9 @@ describe('Engagement workflow saved milestone display', () => {
     const http = TestBed.inject(HttpTestingController);
     const path = `/api/ui/engagements/${engagementId}/workflow`;
     const native = {
-      auditContext: { clientName: 'Test client', legalName: null, periodStart: '2026-01-01', periodEnd: '2026-12-31', schedule: null },
+      auditContext: { clientName: 'Test client', legalName: null, periodStart: '2026-01-01', periodEnd: '2026-12-31', schedule: null, staffing: [] },
       evidenceGate: { command: 'START_FIELDWORK', unmet: [] },
+      postRelease: null,
       nativeActivePlanningOnly: true, engagementId, clientId: savedPlan.id, serviceRoute: 'FinancialStatementAudit',
       canonicalStage: 'PORTAL_ACTIVE_PLANNING', canonicalIndex: null, currentPhase: 'AUDIT_PLANNING',
       canonicalLabel: 'Active audit planning', phases: null, responsibleRole: null, responsibleUsers: null,
@@ -212,6 +213,7 @@ describe('Engagement workflow saved milestone display', () => {
     expect(fixture.nativeElement.textContent).toContain('Current staffed owner: Test associate');
     expect(fixture.nativeElement.textContent).toContain('Legal entity: Unavailable');
     expect(fixture.nativeElement.textContent).toContain('No matching milestone plan');
+    expect(fixture.nativeElement.textContent).toContain('Unavailable for this period');
     expect(fixture.nativeElement.textContent).toContain('0 of 1 complete');
     expect(fixture.nativeElement.querySelectorAll('.phase-step')).toHaveLength(7);
     expect(fixture.nativeElement.querySelector('[aria-current="step"]').textContent).toContain('Audit Planning');
@@ -220,13 +222,15 @@ describe('Engagement workflow saved milestone display', () => {
     http.expectNone(`/api/ui/engagements/${engagementId}/milestones`);
 
     fixture.componentInstance.load();
-    const fieldwork = { ...native, evidenceGate: { command: 'SUBMIT_FOR_REVIEW', unmet: ['Submit outstanding procedures'] },
+    const fieldwork = { ...native, auditContext: { ...native.auditContext, sourceMode: 'NATIVE_BOOKKEEPING' },
+      evidenceGate: { command: 'SUBMIT_FOR_REVIEW', unmet: ['Submit outstanding procedures'] },
       nativeActivePlanningOnly: false, canonicalStage: 'FIELDWORK_EXECUTION',
       currentPhase: 'AUDIT_FIELDWORK', canonicalLabel: 'Audit fieldwork',
       tasks: [{ ...native.tasks[0], status: 'COMPLETED' }, { ...native.tasks[0], id: engagementId, status: 'CANCELLED' }] };
     http.expectOne(path).flush(fieldwork);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[aria-current="step"]').textContent).toContain('Audit Fieldwork');
+    expect(fixture.nativeElement.textContent).toContain('Native bookkeeping');
     expect(fixture.nativeElement.textContent).toContain('1 of 1 complete');
     expect(fixture.nativeElement.textContent).toContain('Submit outstanding procedures');
     expect(fixture.nativeElement.textContent).not.toContain('No missing evidence is visible with your access');
@@ -254,6 +258,177 @@ describe('Engagement workflow saved milestone display', () => {
     http.expectOne(path).flush({ ...native, engagementId: savedPlan.id });
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).not.toContain('Review planning notes');
+  });
+
+  it('renders staffing and authoritative post-release stages and rejects mismatched postRelease payloads', () => {
+    const fixture = TestBed.createComponent(EngagementWorkflow);
+    fixture.componentRef.setInput('engagementId', engagementId);
+    fixture.detectChanges();
+    TestBed.tick();
+    const http = TestBed.inject(HttpTestingController);
+    const path = `/api/ui/engagements/${engagementId}/workflow`;
+    const base = {
+      nativeActivePlanningOnly: false,
+      engagementId,
+      clientId: savedPlan.id,
+      serviceRoute: 'FinancialStatementAudit',
+      auditContext: {
+        sourceMode: 'EXTERNAL_SOURCE',
+        clientName: 'Test client',
+        legalName: 'Test client WLL',
+        periodStart: '2026-01-01',
+        periodEnd: '2026-12-31',
+        schedule: null,
+        staffing: [{ role: 'Engagement Partner', name: 'Partner User' }],
+      },
+      canonicalIndex: null,
+      phases: null,
+      responsibleRole: null,
+      responsibleUsers: null,
+      nextActions: null,
+      blockers: null,
+      archive: null,
+      evaluatedAtUtc: savedPlan.scheduledAt,
+      tasks: [],
+    };
+    const digestA = 'a'.repeat(64);
+    const digestB = 'b'.repeat(64);
+    const digestC = 'c'.repeat(64);
+
+    http.expectOne(path).flush({
+      ...base,
+      canonicalStage: 'DELIVERABLE_RELEASE',
+      currentPhase: 'REPORT_DELIVERY',
+      canonicalLabel: 'Report & delivery',
+      evidenceGate: { command: 'RELEASE_FINAL_PACKAGE', unmet: ['Pin final balance fee note'] },
+      postRelease: {
+        signedReportSha256: digestA,
+        releaseId: null,
+        bundleManifestSha256: null,
+        portalUploadsFrozenAt: null,
+        archiveDeadline: null,
+        localArchiveStatus: null,
+        localManifestSha256: null,
+        secondarySharePointStatus: 'NOT_CONFIGURED',
+        amendmentCount: 0,
+        latestAmendmentStatus: null,
+        readOnly: false,
+      },
+    });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Staffed team (1)');
+    expect(fixture.nativeElement.textContent).toContain('Engagement Partner: Partner User');
+    expect(fixture.nativeElement.querySelector('[aria-current="step"]').textContent).toContain('Report and Delivery');
+    expect(fixture.nativeElement.textContent).toContain(digestA);
+    expect(fixture.nativeElement.textContent).toContain('Pin final balance fee note');
+
+    fixture.componentInstance.load();
+    http.expectOne(path).flush({
+      ...base,
+      canonicalStage: 'COMPLIANCE_COUNTDOWN',
+      currentPhase: 'ARCHIVE_CLOSE',
+      canonicalLabel: 'Compliance countdown',
+      evidenceGate: { command: 'LOCK_ARCHIVE', unmet: [] },
+      postRelease: {
+        signedReportSha256: digestA,
+        releaseId: savedPlan.id,
+        bundleManifestSha256: digestB,
+        portalUploadsFrozenAt: savedPlan.scheduledAt,
+        archiveDeadline: {
+          overdue: true,
+          daysOverdue: 3,
+          deadlineId: savedPlan.id,
+          deadlineState: 'FAILED',
+          deadlineFailedAt: savedPlan.scheduledAt,
+          deadlineCompletedAt: null,
+          rearmable: true,
+          holdDeferred: false,
+          escalation: 'The 60-day compliance archive deadline is overdue and its automatic freeze FAILED.',
+        },
+        localArchiveStatus: 'REVIEWED',
+        localManifestSha256: digestC,
+        secondarySharePointStatus: 'BLOCKED_EXTERNAL',
+        amendmentCount: 0,
+        latestAmendmentStatus: null,
+        readOnly: false,
+      },
+    });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[aria-current="step"]').textContent).toContain('Archive and Close');
+    expect(fixture.nativeElement.textContent).toContain('automatic freeze FAILED');
+    expect(fixture.nativeElement.textContent).toContain('BLOCKED_EXTERNAL');
+
+    fixture.componentInstance.load();
+    http.expectOne(path).flush({
+      ...base,
+      canonicalStage: 'ARCHIVED_READ_ONLY',
+      currentPhase: 'ARCHIVE_CLOSE',
+      canonicalLabel: 'Archived (read-only)',
+      evidenceGate: null,
+      postRelease: {
+        signedReportSha256: digestA,
+        releaseId: savedPlan.id,
+        bundleManifestSha256: digestB,
+        portalUploadsFrozenAt: savedPlan.scheduledAt,
+        archiveDeadline: {
+          overdue: false,
+          daysOverdue: 0,
+          deadlineId: savedPlan.id,
+          deadlineState: 'COMPLETED',
+          deadlineFailedAt: null,
+          deadlineCompletedAt: savedPlan.scheduledAt,
+          rearmable: false,
+          holdDeferred: false,
+          escalation: null,
+        },
+        localArchiveStatus: 'FROZEN',
+        localManifestSha256: digestC,
+        secondarySharePointStatus: 'NOT_CONFIGURED',
+        amendmentCount: 2,
+        latestAmendmentStatus: 'CLOSED',
+        readOnly: true,
+      },
+    });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('read-only');
+    expect(fixture.nativeElement.textContent).toContain('Linked amendments: 2 (latest: CLOSED)');
+    expect(fixture.nativeElement.textContent).not.toContain('Gate readiness unavailable');
+
+    fixture.componentInstance.load();
+    http.expectOne(path).flush({
+      ...base,
+      canonicalStage: 'DELIVERABLE_RELEASE',
+      currentPhase: 'REPORT_DELIVERY',
+      canonicalLabel: 'Report & delivery',
+      evidenceGate: { command: 'RELEASE_FINAL_PACKAGE', unmet: [] },
+      postRelease: null,
+    });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Unsupported workflow response format');
+
+    fixture.componentInstance.load();
+    http.expectOne(path).flush({
+      ...base,
+      canonicalStage: 'FIELDWORK_EXECUTION',
+      currentPhase: 'AUDIT_FIELDWORK',
+      canonicalLabel: 'Audit fieldwork',
+      evidenceGate: { command: 'SUBMIT_FOR_REVIEW', unmet: [] },
+      postRelease: {
+        signedReportSha256: digestA,
+        releaseId: null,
+        bundleManifestSha256: null,
+        portalUploadsFrozenAt: null,
+        archiveDeadline: null,
+        localArchiveStatus: null,
+        localManifestSha256: null,
+        secondarySharePointStatus: 'NOT_CONFIGURED',
+        amendmentCount: 0,
+        latestAmendmentStatus: null,
+        readOnly: false,
+      },
+    });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Unsupported workflow response format');
   });
 
   it('announces workflow loading through a persistent status region and clears it after the response', () => {

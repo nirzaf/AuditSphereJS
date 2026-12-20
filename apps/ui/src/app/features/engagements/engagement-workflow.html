@@ -19,6 +19,8 @@
         <p>Client: {{ audit.clientName }} · Legal entity: {{ audit.legalName || 'Unavailable' }}</p>
         <p>Financial statement audit · <time [attr.datetime]="audit.periodStart">{{ audit.periodStart }}</time>
           to <time [attr.datetime]="audit.periodEnd">{{ audit.periodEnd }}</time></p>
+        <p>Accounting source: {{ audit.sourceMode === 'EXTERNAL_SOURCE' ? 'External source' :
+          audit.sourceMode === 'NATIVE_BOOKKEEPING' ? 'Native bookkeeping' : 'Unavailable for this period' }}</p>
         @if (audit.schedule; as plan) {
           <details>
             <summary>Planned milestones</summary>
@@ -32,6 +34,16 @@
           </details>
         } @else {
           <p>No matching milestone plan for this period.</p>
+        }
+        @if (audit.staffing.length) {
+          <details>
+            <summary>Staffed team ({{ audit.staffing.length }})</summary>
+            <ul aria-label="Staffed team">
+              @for (member of audit.staffing; track member.role + ':' + member.name) {
+                <li>{{ member.role }}: {{ member.name }}</li>
+              }
+            </ul>
+          </details>
         }
       }
       <ol class="phase-stepper" role="list" aria-label="Seven workflow phases">
@@ -50,6 +62,38 @@
         @if (native.taskCount) { {{ native.completedCount }} of {{ native.taskCount }} complete (excluding cancelled tasks). }
         @else { No applicable tasks. }
       </p>
+      @if (native.postRelease; as post) {
+        <section aria-label="Release, archive and amendments">
+          <h5>Release, archive &amp; amendments</h5>
+          @if (post.readOnly) {
+            <p role="status">This engagement archive is read-only. Corrections use linked supplementary amendments.</p>
+          }
+          <ul>
+            @if (post.signedReportSha256) {
+              <li>Signed report SHA-256: <code>{{ post.signedReportSha256 }}</code></li>
+            }
+            @if (post.bundleManifestSha256) {
+              <li>Release bundle manifest SHA-256: <code>{{ post.bundleManifestSha256 }}</code></li>
+            }
+            @if (post.portalUploadsFrozenAt) {
+              <li>Portal uploads frozen at <time [attr.datetime]="post.portalUploadsFrozenAt">{{ post.portalUploadsFrozenAt }}</time></li>
+            }
+            <li>Local archive status: {{ post.localArchiveStatus || 'Not yet created' }}</li>
+            @if (post.localManifestSha256) {
+              <li>Local manifest SHA-256: <code>{{ post.localManifestSha256 }}</code></li>
+            }
+            <li>Secondary SharePoint observation (separate from timer): {{ post.secondarySharePointStatus }}</li>
+            <li>Linked amendments: {{ post.amendmentCount }}@if (post.latestAmendmentStatus) { (latest: {{ post.latestAmendmentStatus }})}</li>
+          </ul>
+          @if (post.archiveDeadline; as dl) {
+            @if (dl.escalation) {
+              <p role="alert">{{ dl.escalation }}</p>
+            } @else if (dl.deadlineState) {
+              <p>Archive deadline status: {{ dl.deadlineState }}</p>
+            }
+          }
+        </section>
+      }
       @if (native.evidenceGate; as gate) {
         <h5>{{ native.transitionLabel }}</h5>
         @if (gate.unmet.length) {
@@ -60,7 +104,7 @@
         } @else {
           <p>No missing evidence is visible with your access. An authorized decision is still required.</p>
         }
-      } @else {
+      } @else if (!native.postRelease?.readOnly) {
         <p>Gate readiness unavailable.</p>
       }
       <p>Completing tasks does not grant professional clearance or advance the engagement.</p>

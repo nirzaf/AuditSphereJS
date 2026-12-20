@@ -96,6 +96,7 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
       WorkspaceUiController,
       FieldworkProgramUiController,
       EarlyLockUiController,
+      PlanningUiController,
       AuditDeliverablesAndAmendmentsUiController,
     } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
@@ -105,6 +106,7 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
     const engagementId = randomUUID();
     const partnerId = randomUUID();
     const reviewerId = randomUUID();
+    const preparerId = randomUUID();
     const billingId = randomUUID();
     const adminId = randomUUID();
     const pastGrant = new Date(Date.now() - 60_000);
@@ -119,6 +121,9 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
         name: 'FY2026 Early Lock Audit',
         serviceRoute: 'FinancialStatementAudit',
         state: 'PARTNER_APPROVAL',
+        periodStart: new Date('2026-01-01'),
+        periodEnd: new Date('2026-12-31'),
+        currency: 'QAR',
         version: 1,
       },
     });
@@ -126,6 +131,7 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
       data: [
         { id: partnerId, email: 'partner@lock.test', displayName: 'Partner User', role: 'APPROVER' },
         { id: reviewerId, email: 'reviewer@lock.test', displayName: 'Reviewer User', role: 'REVIEWER' },
+        { id: preparerId, email: 'preparer@lock.test', displayName: 'Preparer User', role: 'PREPARER' },
         { id: billingId, email: 'billing@lock.test', displayName: 'Billing User', role: 'BILLING' },
         { id: adminId, email: 'admin@lock.test', displayName: 'Admin User', role: 'ADMIN' },
       ],
@@ -135,6 +141,7 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
       data: [
         { userId: partnerId, ...scope, role: 'APPROVER' },
         { userId: reviewerId, ...scope, role: 'REVIEWER' },
+        { userId: preparerId, ...scope, role: 'PREPARER' },
         { userId: billingId, ...scope, role: 'BILLING' },
       ],
     });
@@ -142,11 +149,18 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
       data: [
         { userId: partnerId, capability: 'PRACTICE_READ', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'session' },
         { userId: partnerId, capability: 'ENGAGEMENT_READ', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'read' },
+        { userId: partnerId, capability: 'FIELDWORK_WRITE', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'write' },
+        { userId: partnerId, capability: 'REVIEW_RESOLVE', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'review' },
         { userId: partnerId, capability: 'LIFECYCLE_COMMAND', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'lifecycle' },
         { userId: partnerId, capability: 'MATERIALITY_APPROVE', ...scope, grantedBy: reviewerId, grantedAt: pastGrant, reason: 'materiality' },
         { userId: reviewerId, capability: 'PRACTICE_READ', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'session' },
         { userId: reviewerId, capability: 'ENGAGEMENT_READ', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'read' },
+        { userId: reviewerId, capability: 'FIELDWORK_WRITE', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'write' },
+        { userId: reviewerId, capability: 'REVIEW_RESOLVE', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'review' },
         { userId: reviewerId, capability: 'LIFECYCLE_COMMAND', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'work' },
+        { userId: preparerId, capability: 'PRACTICE_READ', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'session' },
+        { userId: preparerId, capability: 'ENGAGEMENT_READ', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'read' },
+        { userId: preparerId, capability: 'FIELDWORK_WRITE', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'write' },
         { userId: billingId, capability: 'PRACTICE_MANAGE', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'billing' },
         { userId: billingId, capability: 'PRACTICE_POST', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'post' },
       ],
@@ -245,6 +259,7 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
           WorkspaceUiController,
           FieldworkProgramUiController,
           EarlyLockUiController,
+          PlanningUiController,
           AuditDeliverablesAndAmendmentsUiController,
         ],
         providers: [StaffSessionGuard],
@@ -267,6 +282,7 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
     };
     const partnerHeaders = await sessionHeadersFor(partnerId);
     const reviewerHeaders = await sessionHeadersFor(reviewerId);
+    const preparerHeaders = await sessionHeadersFor(preparerId);
 
     const req = (path: string, headers: Record<string, string>, body?: unknown) =>
       fetch(`${origin}${path}`, {
@@ -647,11 +663,48 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
       },
     });
 
+    // Native 7-phase workflow check at DELIVERABLE_RELEASE
+    assert.equal((await req(`/api/ui/engagements/${engagementId}/workflow`, preparerHeaders)).status, 403);
+    const releaseWorkflowRes = await req(`/api/ui/engagements/${engagementId}/workflow`, partnerHeaders);
+    assert.equal(releaseWorkflowRes.status, 200, await releaseWorkflowRes.clone().text());
+    const releaseWorkflow = (await releaseWorkflowRes.json()) as {
+      canonicalStage: string; currentPhase: string; canonicalLabel: string;
+      auditContext: { staffing: { role: string; name: string }[] };
+      evidenceGate: { command: string; unmet: string[] } | null;
+      postRelease: {
+        signedReportSha256: string | null; releaseId: string | null; bundleManifestSha256: string | null;
+        archiveDeadline: { deadlineState: string | null; overdue: boolean } | null;
+        localArchiveStatus: string | null; localManifestSha256: string | null;
+        secondarySharePointStatus: string; amendmentCount: number; latestAmendmentStatus: string | null; readOnly: boolean;
+      } | null;
+    };
+    assert.equal(releaseWorkflow.canonicalStage, 'DELIVERABLE_RELEASE');
+    assert.equal(releaseWorkflow.currentPhase, 'REPORT_DELIVERY');
+    assert.equal(releaseWorkflow.canonicalLabel, 'Report & delivery');
+    assert.equal(releaseWorkflow.evidenceGate?.command, 'RELEASE_FINAL_PACKAGE');
+    assert.equal(releaseWorkflow.postRelease?.signedReportSha256, certifiedApproval.signedReportSha256);
+    assert.equal(releaseWorkflow.postRelease?.readOnly, false);
+    assert.ok(releaseWorkflow.auditContext.staffing.some((m) => m.name === 'Partner User'));
+
     await applyLifecycleCommand(engagementId, partnerId, {
       command: 'RELEASE_FINAL_PACKAGE',
       expectedVersion: 2,
       idempotencyKey: randomUUID(),
     });
+
+    // Native 7-phase workflow check at COMPLIANCE_COUNTDOWN
+    const countdownWorkflowRes = await req(`/api/ui/engagements/${engagementId}/workflow`, reviewerHeaders);
+    assert.equal(countdownWorkflowRes.status, 200, await countdownWorkflowRes.clone().text());
+    const countdownWorkflow = (await countdownWorkflowRes.json()) as typeof releaseWorkflow;
+    assert.equal(countdownWorkflow.canonicalStage, 'COMPLIANCE_COUNTDOWN');
+    assert.equal(countdownWorkflow.currentPhase, 'ARCHIVE_CLOSE');
+    assert.equal(countdownWorkflow.canonicalLabel, 'Compliance countdown');
+    assert.equal(countdownWorkflow.evidenceGate?.command, 'LOCK_ARCHIVE');
+    assert.equal(countdownWorkflow.postRelease?.releaseId, release.id);
+    assert.ok(countdownWorkflow.postRelease?.bundleManifestSha256);
+    assert.equal(countdownWorkflow.postRelease?.archiveDeadline?.deadlineState, 'SCHEDULED');
+    assert.equal(countdownWorkflow.postRelease?.secondarySharePointStatus, 'NOT_CONFIGURED');
+    assert.equal(countdownWorkflow.postRelease?.readOnly, false);
 
     // 4. Early lock readiness & execution
     assert.equal((await req(`/api/ui/engagements/${engagementId}/early-lock/readiness`, reviewerHeaders)).status, 403);
@@ -720,6 +773,21 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
     assert.equal((await req(`/api/ui/amendments/${amendment.id}/close`, partnerHeaders, {})).status, 409);
     // Original archive stays FROZEN
     assert.equal((await db.recordsArchive.findUniqueOrThrow({ where: { id: archiveId } })).status, 'FROZEN');
+
+    // Native 7-phase workflow check at ARCHIVED_READ_ONLY
+    const archivedWorkflowRes = await req(`/api/ui/engagements/${engagementId}/workflow`, partnerHeaders);
+    assert.equal(archivedWorkflowRes.status, 200, await archivedWorkflowRes.clone().text());
+    const archivedWorkflow = (await archivedWorkflowRes.json()) as typeof releaseWorkflow;
+    assert.equal(archivedWorkflow.canonicalStage, 'ARCHIVED_READ_ONLY');
+    assert.equal(archivedWorkflow.currentPhase, 'ARCHIVE_CLOSE');
+    assert.equal(archivedWorkflow.canonicalLabel, 'Archived (read-only)');
+    assert.equal(archivedWorkflow.evidenceGate, null);
+    assert.equal(archivedWorkflow.postRelease?.readOnly, true);
+    assert.equal(archivedWorkflow.postRelease?.localArchiveStatus, 'FROZEN');
+    assert.equal(archivedWorkflow.postRelease?.secondarySharePointStatus, 'NOT_CONFIGURED');
+    assert.equal(archivedWorkflow.postRelease?.amendmentCount, 2);
+    // partnerSelfAmend is the most recently requested amendment (self-approval rejected).
+    assert.equal(archivedWorkflow.postRelease?.latestAmendmentStatus, 'REQUESTED');
 
     // 6. Append-only DB immutability triggers
     await assert.rejects(

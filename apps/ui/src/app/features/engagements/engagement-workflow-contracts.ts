@@ -151,15 +151,50 @@ const activeStages = {
   FIELDWORK_EXECUTION: ['AUDIT_FIELDWORK', 'Audit fieldwork', 'SUBMIT_FOR_REVIEW', 'Submit for manager review'],
   MANAGERIAL_REVIEW: ['MANAGER_REVIEW', 'Manager review', 'APPROVE_MANAGER_REVIEW', 'Approve manager review'],
   PARTNER_APPROVAL: ['PARTNER_SIGNOFF', 'Partner sign-off', 'AUTHORIZE_FINAL_REPORT', 'Authorize the final report'],
+  DELIVERABLE_RELEASE: ['REPORT_DELIVERY', 'Report & delivery', 'RELEASE_FINAL_PACKAGE', 'Release final package'],
+  COMPLIANCE_COUNTDOWN: ['ARCHIVE_CLOSE', 'Compliance countdown', 'LOCK_ARCHIVE', 'Lock compliance archive'],
+  ARCHIVED_READ_ONLY: ['ARCHIVE_CLOSE', 'Archived (read-only)', null, null],
 } as const;
+
+const archiveDeadlineShape = obj({
+  overdue: bool,
+  daysOverdue: int,
+  deadlineId: nullable(guid),
+  deadlineState: nullable(str(64)),
+  deadlineFailedAt: nullable(instant),
+  deadlineCompletedAt: nullable(instant),
+  rearmable: bool,
+  holdDeferred: bool,
+  escalation: nullable(str(500)),
+});
+
+const postReleaseShape = obj({
+  signedReportSha256: nullable(str(128)),
+  releaseId: nullable(guid),
+  bundleManifestSha256: nullable(str(128)),
+  portalUploadsFrozenAt: nullable(instant),
+  archiveDeadline: nullable(archiveDeadlineShape),
+  localArchiveStatus: nullable(str(64)),
+  localManifestSha256: nullable(str(128)),
+  secondarySharePointStatus: str(64),
+  amendmentCount: int,
+  latestAmendmentStatus: nullable(oneOf('REQUESTED', 'APPROVED', 'CLOSED')),
+  readOnly: bool,
+});
 
 const nativeActiveWorkflowShape = obj({
   nativeActivePlanningOnly: bool,
-  auditContext: nullable(obj({ clientName: str(500), legalName: nullable(str(500)), periodStart: date, periodEnd: date,
-    schedule: nullable(obj({ fieldworkStart: date, draftReport: date, finalReport: date, filingCutoff: date, plannedArchive: date })) })),
+  auditContext: nullable(obj({ sourceMode: nullable(oneOf('EXTERNAL_SOURCE', 'NATIVE_BOOKKEEPING')),
+    clientName: str(500), legalName: nullable(str(500)), periodStart: date, periodEnd: date,
+    schedule: nullable(obj({ fieldworkStart: date, draftReport: date, finalReport: date, filingCutoff: date, plannedArchive: date })),
+    staffing: arr(obj({ role: str(100), name: str(200) }), 100) })),
   evidenceGate: nullable(obj({ command: str(100), unmet: arr(str(2000), 100) })),
+  postRelease: nullable(postReleaseShape),
   engagementId: guid, clientId: guid, serviceRoute: str(200),
-  canonicalStage: oneOf('PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW', 'PARTNER_APPROVAL'),
+  canonicalStage: oneOf(
+    'PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW', 'PARTNER_APPROVAL',
+    'DELIVERABLE_RELEASE', 'COMPLIANCE_COUNTDOWN', 'ARCHIVED_READ_ONLY',
+  ),
   canonicalIndex: absentWorkflowFact, currentPhase: str(100), canonicalLabel: str(200),
   phases: absentWorkflowFact, responsibleRole: absentWorkflowFact, responsibleUsers: absentWorkflowFact,
   nextActions: absentWorkflowFact, blockers: absentWorkflowFact, archive: absentWorkflowFact,
@@ -171,11 +206,28 @@ const nativeActiveWorkflowShape = obj({
 export function decodeNativeActiveWorkflow(value: unknown) {
   const report = decode(nativeActiveWorkflowShape, value);
   const [phase, label, command, transitionLabel] = activeStages[report.canonicalStage];
-  if (report.evidenceGate && (report.evidenceGate.command !== command ||
+  if (command !== null && report.evidenceGate && (report.evidenceGate.command !== command ||
       report.evidenceGate.unmet.some(message => !message.trim()))) throw new Error('Invalid workflow gate');
+  if (command === null && report.evidenceGate !== null) throw new Error('Invalid workflow gate');
   if (report.nativeActivePlanningOnly !== (report.canonicalStage === 'PORTAL_ACTIVE_PLANNING') ||
       report.currentPhase !== phase || report.canonicalLabel !== label) {
     throw new Error('Inconsistent native workflow phase');
+  }
+  const post = report.postRelease;
+  if (post && (post.amendmentCount < 0 || !post.secondarySharePointStatus.trim() ||
+      (post.archiveDeadline !== null && post.archiveDeadline.daysOverdue < 0))) {
+    throw new Error('Invalid post-release summary');
+  }
+  if (report.canonicalStage === 'DELIVERABLE_RELEASE') {
+    if (!post || !post.signedReportSha256 || post.readOnly) throw new Error('Invalid post-release summary');
+  } else if (report.canonicalStage === 'COMPLIANCE_COUNTDOWN') {
+    if (!post || !post.releaseId || !post.bundleManifestSha256 || !post.archiveDeadline || post.readOnly) {
+      throw new Error('Invalid post-release summary');
+    }
+  } else if (report.canonicalStage === 'ARCHIVED_READ_ONLY') {
+    if (!post || !post.readOnly) throw new Error('Invalid post-release summary');
+  } else if (post !== null) {
+    throw new Error('Unexpected post-release summary for active stage');
   }
   if (report.auditContext && (!report.auditContext.clientName.trim() ||
       report.auditContext.periodStart > report.auditContext.periodEnd)) throw new Error('Invalid audit context');

@@ -1,4 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
+import {
+  COMPLIANCE_ARCHIVE_LOCK_DAYS,
+  COMPLIANCE_ARCHIVE_LOCK_EVENT,
+  complianceArchiveDeadlineView,
+} from '../governance/public.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, posix, resolve } from 'node:path';
 import { z } from 'zod';
@@ -919,4 +924,111 @@ export async function offboardingArchives(tx: Prisma.TransactionClient, firmId: 
         manifestVersion: latest.manifestVersion, commercialBundleId: latest.commercialBundleId, entries: latest.entries });
     return { id, engagementId, status, verified, manifestId: latest?.id ?? null, reviewId: review?.id ?? null };
   });
+}
+
+/**
+ * Authoritative read-only post-signoff workflow summary for DELIVERABLE_RELEASE,
+ * COMPLIANCE_COUNTDOWN and ARCHIVED_READ_ONLY. Returns null if the required
+ * underlying evidence for that stage is absent (never infers state from bare column).
+ * Secondary SharePoint observation is reported strictly from RecordsArchiveCopyOperation
+ * and never inferred from the 60-day timer.
+ */
+export async function nativeWorkflowPostReleaseSummary(
+  tx: Prisma.TransactionClient,
+  scope: { firmId: string; clientId: string; engagementId: string },
+  stage: string,
+  now = new Date(),
+) {
+  const [signatureApproval, release, releaseTransition, archiveLockTransition, deadline, openHolds, archive, secondaryCopy, amendments] =
+    await Promise.all([
+      tx.auditReportSignatureApproval.findFirst({
+        where: scope,
+        orderBy: [{ approvedAt: 'desc' }, { id: 'desc' }],
+        select: { id: true, signedReportSha256: true, approvedAt: true },
+      }),
+      tx.auditDeliverableRelease.findFirst({
+        where: scope,
+        orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }],
+        select: { id: true, bundleManifestSha256: true, issuedAt: true, portalUploadsFrozenAt: true },
+      }),
+      tx.engagementTransition.findFirst({
+        where: { engagementId: scope.engagementId, command: 'RELEASE_FINAL_PACKAGE', toState: 'COMPLIANCE_COUNTDOWN' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true, createdAt: true },
+      }),
+      tx.engagementTransition.findFirst({
+        where: { engagementId: scope.engagementId, command: 'LOCK_ARCHIVE', toState: 'ARCHIVED_READ_ONLY' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true, createdAt: true },
+      }),
+      tx.scheduledDeadline.findFirst({
+        where: { ...scope, eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true, state: true, dueAt: true, failedAt: true, completedAt: true },
+      }),
+      tx.engagementHold.count({ where: { ...scope, releasedAt: null } }),
+      tx.recordsArchive.findFirst({
+        where: scope,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: {
+          id: true,
+          status: true,
+          manifests: {
+            orderBy: { manifestVersion: 'desc' },
+            take: 1,
+            select: { status: true, digest: true },
+          },
+        },
+      }),
+      tx.recordsArchiveCopyOperation.findFirst({
+        where: scope,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { operationStatus: true, createdAt: true },
+      }),
+      tx.auditArchiveAmendment.findMany({
+        where: scope,
+        orderBy: [{ requestedAt: 'desc' }, { id: 'desc' }],
+        select: {
+          id: true,
+          events: { orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }], select: { kind: true } },
+        },
+      }),
+    ]);
+
+  if (stage === 'DELIVERABLE_RELEASE' && !signatureApproval) return null;
+  if (stage === 'COMPLIANCE_COUNTDOWN' && (!release || !releaseTransition)) return null;
+  if (stage === 'ARCHIVED_READ_ONLY' && !archiveLockTransition) return null;
+
+  const latestAmendment = amendments[0];
+  const latestAmendmentStatus = !latestAmendment
+    ? null
+    : latestAmendment.events.some((e) => e.kind === 'CLOSED')
+      ? 'CLOSED'
+      : latestAmendment.events.some((e) => e.kind === 'APPROVED')
+        ? 'APPROVED'
+        : 'REQUESTED';
+
+  return {
+    signedReportSha256: signatureApproval?.signedReportSha256 ?? null,
+    releaseId: release?.id ?? null,
+    bundleManifestSha256: release?.bundleManifestSha256 ?? null,
+    portalUploadsFrozenAt: release?.portalUploadsFrozenAt.toISOString() ?? null,
+    archiveDeadline: (stage === 'COMPLIANCE_COUNTDOWN' || stage === 'ARCHIVED_READ_ONLY')
+      ? complianceArchiveDeadlineView(deadline, {
+          now,
+          frozen: stage === 'ARCHIVED_READ_ONLY',
+          engagementState: stage,
+          openHolds,
+          fallbackDueAt: releaseTransition
+            ? new Date(releaseTransition.createdAt.getTime() + COMPLIANCE_ARCHIVE_LOCK_DAYS * 86_400_000)
+            : null,
+        })
+      : null,
+    localArchiveStatus: archive?.status ?? null,
+    localManifestSha256: archive?.manifests[0]?.digest ?? null,
+    secondarySharePointStatus: secondaryCopy?.operationStatus ?? 'NOT_CONFIGURED',
+    amendmentCount: amendments.length,
+    latestAmendmentStatus,
+    readOnly: stage === 'ARCHIVED_READ_ONLY',
+  };
 }

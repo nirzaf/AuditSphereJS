@@ -532,7 +532,14 @@ export async function workflowEvidenceGate(tx: Prisma.TransactionClient, scope: 
     select: { id: true, firmId: true, clientId: true, state: true, serviceRoute: true, periodStart: true, periodEnd: true },
   });
   const command = permittedCommands(engagement.state, await terminalOutcome(tx, engagement.id))
-    .find(candidate => ['START_FIELDWORK', 'SUBMIT_FOR_REVIEW', 'APPROVE_MANAGER_REVIEW', 'AUTHORIZE_FINAL_REPORT'].includes(candidate));
+    .find(candidate => [
+      'START_FIELDWORK',
+      'SUBMIT_FOR_REVIEW',
+      'APPROVE_MANAGER_REVIEW',
+      'AUTHORIZE_FINAL_REPORT',
+      'RELEASE_FINAL_PACKAGE',
+      'LOCK_ARCHIVE',
+    ].includes(candidate));
   if (!command) return null;
   const { unmet } = await evaluateEvidence(tx, engagement, command, actorId);
   return { command, unmet: unmet.map(item => item.message) };

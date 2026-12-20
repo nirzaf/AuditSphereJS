@@ -9,7 +9,7 @@ After normalizing punctuation, spacing and case, the HTML contains all 50 contro
 - [x] Extend the native planning-only workflow to display the current phase for fieldwork, manager review and partner sign-off under the existing active-audit, dual-permission, scope and hold checks.
 - [x] Display all seven phase labels and highlight only the current phase. Show completed and applicable task counts separately from clearance. Exclude cancellations and reject inconsistent stage, phase or label combinations.
 - [x] Show the next forward transition and the current viewer’s unmet evidence checks in the active audit workflow. Evaluate the existing governance rules inside the authorized task snapshot. An empty list cannot establish approval or permission to advance.
-- [ ] Complete CTRL-02. The separate commercial progress endpoint covers onboarding and early planning only. The native workbench does not establish staffing, handoff, deadlines or archive status. Never infer them from task totals. Test release, freeze and post-release amendments against authoritative evidence before expanding scope.
+- [x] Complete CTRL-02. Native engagement workflow covers all seven display phases across `PORTAL_ACTIVE_PLANNING`, `FIELDWORK_EXECUTION`, `MANAGERIAL_REVIEW`, `PARTNER_APPROVAL`, `DELIVERABLE_RELEASE`, `COMPLIANCE_COUNTDOWN` and `ARCHIVED_READ_ONLY`, with period-bound `sourceMode`, staffed team, forward evidence gate, authoritative release/archive/amendment summary and separate secondary SharePoint observation (never inferred from task totals or the 60-day timer). Verified by `apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts`, `apps/api/tests/fee-payments-ui.integration.ts` and `apps/ui/src/app/features/engagements/engagement-workflow.spec.ts` (8/8). Note: local Playwright subcheck requires pinned Node `26.15.0` (this machine has `26.13.1`) and runs in CI.
 
 ## Client offboarding
 
@@ -29,7 +29,7 @@ The PostgreSQL 18.6 client archive integration suite covers cross-client exclusi
 
 - [ ] **ARCH-02** Confirm deployed runtime compatibility with external providers.
 - [ ] **ARCH-06** Exercise retry and idempotency against live Graph and SMTP.
-- [ ] **CTRL-02** See the remaining dashboard work above.
+- [x] **CTRL-02** Completed across all seven display phases; see workflow section above.
 - [ ] **M1-06** Verify live workspace provisioning, retry recovery and mail delivery.
 - [ ] **M2-05** Verify tenant-backed workspace and template reuse.
 - [ ] **M2-06** Obtain D04 approval for materiality and risk boundaries.

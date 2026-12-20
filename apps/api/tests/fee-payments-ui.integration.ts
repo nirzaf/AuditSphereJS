@@ -5040,6 +5040,8 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
           assert.deepEqual([retainedWork.firmId,retainedWork.clientId,retainedWork.engagementId],[firmId,clientId,engagementId]);
           // The dated item originates in the genuine reviewed plan, not a generated default or a milestone guess.
           const beforeStaffing = await ok(await workflowGet());
+          assert.equal(beforeStaffing.auditContext.sourceMode, 'EXTERNAL_SOURCE');
+          assert.equal(Object.hasOwn(beforeStaffing.auditContext, 'sourceIdentifier'), false);
           assert.equal(beforeStaffing.tasks.find((row:{id:string}) => row.id === retainedTaskId).staffedOwner, null);
           const workflowAssignment = await db.engagementStaffAssignment.create({ data: {
             ...pbcScope, id: randomUUID(), userId: pbcPreparerId, staffingLevel: 'STAFF_ASSOCIATE',
@@ -5066,6 +5068,13 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
           assert.deepEqual(task,{id:retainedTaskId,title:retainedWork.title,staffedOwner:'Workflow Associate',status:retainedWork.status,
             dueDate:retainedWork.dueDate?.toISOString().slice(0,10)??null});
           assert.equal(nativeWorkflow.tasks.some((row:object)=>Object.hasOwn(row,'href')||Object.hasOwn(row,'assigneeUserId')),false);
+          // A retained profile and an older plan cannot supply facts for another period.
+          try {
+            await db.engagement.update({ where: { id: engagementId }, data: { periodEnd: new Date('2026-12-30') } });
+            await failure(await workflowGet(), 400, 'gate.blocked');
+          } finally {
+            await db.engagement.update({ where: { id: engagementId }, data: { periodEnd: activeEngagement.periodEnd } });
+          }
           // Only the stored stage selects the current phase. A task never grants clearance.
           try {
             for (const [state, phase] of [

@@ -21,7 +21,7 @@ const states = new Set(['PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION', 'MANAGE
  * establish authority. Do not infer a file freeze from an unrelated hold or expose
  * professional writes on historical, archived or post-release engagements.
  */
-async function authority(tx: CompletionTx, actor: CompletionActor, engagementId: string) {
+async function authority(tx: CompletionTx, actor: CompletionActor, engagementId: string, options?: { allowPostReleaseRead?: boolean }) {
   if (!actor.staff) throw denied();
   await requireStaffSession(tx, actor);
   const userId = actor.userId, firmId = actor.firmId;
@@ -50,8 +50,15 @@ async function authority(tx: CompletionTx, actor: CompletionActor, engagementId:
     select: { id: true, state: true, sourceProposalId: true, updatedAt: true },
   });
   const held = !!await tx.engagementHold.findFirst({ where: { ...scope, releasedAt: null }, select: { id: true } });
-  const writable = !held && states.has(engagement.state) && engagement.client.status === 'ACTIVE' &&
-    intent?.state === 'READY_TO_INVITE' && await commercialOnboardingCleared(tx, scope);
+  const isPostSignoffRead = !!options?.allowPostReleaseRead &&
+    (engagement.state === 'COMPLIANCE_COUNTDOWN' || engagement.state === 'ARCHIVED_READ_ONLY');
+  const writable = isPostSignoffRead
+    ? engagement.client.status === 'ACTIVE'
+    : options?.allowPostReleaseRead && engagement.state === 'DELIVERABLE_RELEASE'
+      ? !held && engagement.client.status === 'ACTIVE' &&
+        (!intent || (intent.state === 'READY_TO_INVITE' && await commercialOnboardingCleared(tx, scope)))
+      : !held && states.has(engagement.state) && engagement.client.status === 'ACTIVE' &&
+        intent?.state === 'READY_TO_INVITE' && await commercialOnboardingCleared(tx, scope);
   const obstacle = writable ? null : held ? 'Professional work is held on this engagement.' : 'Professional work is blocked on this engagement.';
   const basis = dotnetJsonHash(['native-completion.authority.v1', scope, userId, actor.generation, seat.role,
     prepare, review, activation, intent, engagement.state, engagement.version, engagement.serviceRoute, engagement.serviceProfileId,
@@ -68,12 +75,12 @@ export type CompletionAuthority = Awaited<ReturnType<typeof authority>>;
 type Operation<T> = (tx: CompletionTx, context: CompletionAuthority) => Promise<T>;
 
 /** The result is never returned under an expired, replaced or newly narrowed authority. */
-export async function completionRead<T>(actor: CompletionActor, id: string, read: Operation<T>) {
+export async function completionRead<T>(actor: CompletionActor, id: string, read: Operation<T>, options?: { allowPostReleaseRead?: boolean }) {
   const first = await db.$transaction(async tx => {
-    const context = await authority(tx, actor, id);
+    const context = await authority(tx, actor, id, options);
     return { basis: context.basis, result: await read(tx, context) };
   }, { isolationLevel: 'RepeatableRead', timeout: 15_000 });
-  const fresh = await db.$transaction(tx => authority(tx, actor, id), { isolationLevel: 'RepeatableRead' });
+  const fresh = await db.$transaction(tx => authority(tx, actor, id, options), { isolationLevel: 'RepeatableRead' });
   if (fresh.basis !== first.basis) throw stale();
   return first.result;
 }

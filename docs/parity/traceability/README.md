@@ -10,13 +10,13 @@ Each identifier is classified as Implemented and verified, Partial, Missing, Unv
 
 Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 165 procedures, 54 scenarios, 10 decisions). Modules, the 34 functional groups and the 7 phases are subsets of these and are not counted twice.
 
-- Implemented and verified: 257 of 314 applicable (81.8%)
-- Partial: 47 (15.0%)
+- Implemented and verified: 258 of 314 applicable (82.2%)
+- Partial: 46 (14.6%)
 
 | Family | Total | Implemented and verified | Partial | Missing | Unverified | Not applicable |
 |---|---:|---:|---:|---:|---:|---:|
 | Lifecycle steps A–X | 24 | 14 | 10 | 0 | 0 | 0 |
-| Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 30 | 20 | 0 | 0 | 0 |
+| Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 31 | 19 | 0 | 0 | 0 |
 | Canonical audit states | 11 | 0 | 11 | 0 | 0 | 0 |
 | Audit procedures (WF-01 to WF-20) | 165 | 165 | 0 | 0 | 0 | 0 |
 | Acceptance scenarios | 54 | 48 | 6 | 0 | 0 | 0 |
@@ -142,7 +142,7 @@ Status comes from the [requirements crosswalk](../requirements-crosswalk.md).
 | ARCH-05 | Protected command contract | Implemented and verified |
 | ARCH-06 | Transactions and recoverable external effects | Partial |
 | CTRL-01 | Approval dependency and invalidation matrix | Implemented and verified |
-| CTRL-02 | Dashboard and task behavior | Partial |
+| CTRL-02 | Dashboard and task behavior | Implemented and verified |
 | M1-01 | Client profiles and communication routing | Implemented and verified |
 | M1-02 | Quotation and proposal versions | Implemented and verified |
 | M1-03 | Independent dual-key acceptance | Implemented and verified |
