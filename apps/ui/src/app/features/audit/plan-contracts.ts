@@ -45,7 +45,18 @@ function paperRevision(value: unknown, path: string) {
 export const decodeNativeFindingCreation = obj({ findingId: guid, findingType: text,
   corrected: (v: unknown, path: string) => { if (v !== false) throw new Error(path); return false; },
   status: (v: unknown, path: string) => { if (v !== 'OPEN') throw new Error(path); return 'OPEN'; } });
+const renewal = obj({
+  expectedVersion: nat, expectedPlanDigest: sha256, periodStart: nullable(date), periodEnd: nullable(date),
+  sections: arr(oneOf('scope', 'terms', 'source', 'materiality', 'staffing', 'milestones', 'risks', 'procedures'), 8),
+});
 export const decodePlan = obj({
+  renewal: (value: unknown, path: string) => {
+    if (value === undefined) return null;
+    const review = renewal(value, path);
+    if (!review.expectedVersion || !review.sections.length || new Set(review.sections).size !== review.sections.length)
+      throw new Error('Invalid plan changes at ' + path);
+    return review;
+  },
   nativeInvestigations: (value: unknown, path: string) => value === undefined ? false : bool(value, path),
   nativeVarianceInvestigations: (value: unknown, path: string) => value === undefined ? false : bool(value, path),
   nativeQualitativeRisk: (value: unknown, path: string) => value === undefined ? false : bool(value, path),

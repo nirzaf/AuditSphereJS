@@ -3,10 +3,10 @@ import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
 
 /** The production progress controller and session guard against a disposable database. */
-export async function createProgressHttpApp() {
-  const { StaffSessionGuard, WorkspaceUiController } = await import('@auditsphere/server');
+export async function createProgressHttpApp(planning = false) {
+  const { StaffSessionGuard, WorkspaceUiController, PlanningUiController, StaffSignInController, StaffSessionController, PortfolioUiController, PeriodIntakeController } = await import('@auditsphere/server');
   class ProgressHttpModule {}
-  Module({ controllers: [WorkspaceUiController], providers: [StaffSessionGuard] })(ProgressHttpModule);
+  Module({ controllers: [WorkspaceUiController, ...(planning ? [PlanningUiController, StaffSignInController, StaffSessionController, PortfolioUiController, PeriodIntakeController] : [])], providers: [StaffSessionGuard] })(ProgressHttpModule);
   const app = await NestFactory.create(ProgressHttpModule, new FastifyAdapter(), { logger: false });
   app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'auth/{*splat}'] });
   await app.listen(0, '127.0.0.1');

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { deflateSync } from 'node:zlib';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { driveWorkprogram } from './integration/workprogram.js';
@@ -56,9 +56,11 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
 
   try {
     const uri = container.getConnectionUri();
+    const browser = process.env.RUN_PLAN_RENEWAL_BROWSER === '1';
     const env = {
       ...process.env,
       NODE_ENV: 'test',
+      ...(browser ? { AUTH_PROVIDER: 'development', DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: randomBytes(32).toString('hex') } : {}),
       SERVICE_NAME: 'integration',
       DATABASE_URL: uri,
       MIGRATION_DATABASE_URL: uri,
@@ -95,7 +97,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     const engagementId = randomUUID();
     const preparerId = randomUUID();
     const reviewerId = randomUUID();
-    const partnerId = randomUUID();
+    const partnerId = browser ? server.fixtureUser : randomUUID();
     const billingId = randomUUID();
     const adminId = randomUUID();
     const past = new Date(Date.now() - 120_000);
@@ -564,9 +566,56 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     assert.deepEqual(termsChange?.changedPlanSections, ['terms', 'materiality']);
     await assert.rejects(applyLifecycleCommand(engagementId, partnerId,
       { ...renewal, expectedPlanDigest: materialityChange.planDigest }), /Planning inputs changed/);
-    const renewed = await applyLifecycleCommand(engagementId, partnerId,
-      { ...renewal, expectedPlanDigest: termsChange?.planDigest }) as { version: number };
-    version = renewed.version;
+    const { createProgressHttpApp } = await import('../apps/api/tests/progress-http-fixture.js');
+    const http = await createProgressHttpApp(true);
+    try {
+      const planUrl = http.origin + '/api/ui/engagements/' + engagementId + '/audit-plan';
+      const headers = async (user: string) => {
+        const { sessionToken } = await server.createStaffSession(user);
+        const token = server.staffXsrfToken(sessionToken);
+        return { cookie: 'auditsphere_session=' + sessionToken + '; XSRF-TOKEN=' + token, 'x-xsrf-token': token, 'content-type': 'application/json' };
+      };
+      const partner = await headers(partnerId);
+      const reviewer = await headers(reviewerId);
+      const readPlan = async (auth: typeof partner) => {
+        const response = await fetch(planUrl, { headers: auth });
+        assert.equal(response.status, 200);
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+        return (await response.json()).renewal;
+      };
+      assert.equal(await readPlan(reviewer), undefined);
+      const preview = await readPlan(partner);
+      assert.deepEqual(preview.sections, ['terms', 'materiality']);
+      assert.equal(preview.expectedPlanDigest, termsChange?.planDigest);
+      const body = { expectedVersion: preview.expectedVersion, expectedPlanDigest: preview.expectedPlanDigest,
+        reason: renewal.reason, reviewed: true, idempotencyKey: renewal.idempotencyKey };
+      const post = (auth: Record<string, string>, changes = {}) => fetch(planUrl + '/renewal', {
+        headers: auth, method: 'POST', body: JSON.stringify({ ...body, ...changes }),
+      });
+      assert.equal((await post({ cookie: partner.cookie, 'content-type': 'application/json' })).status, 403);
+      assert.equal((await post(reviewer)).status, 403);
+      assert.equal((await post(partner, { reviewed: false })).status, 400);
+      assert.equal((await post(partner, { expectedPlanDigest: materialityChange.planDigest })).status, 409);
+      if (browser) {
+        await new Promise<void>((done, reject) => {
+          const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
+            env: { ...process.env, PLAN_RENEWAL_ORIGIN: http.origin, PLAN_RENEWAL_ID: engagementId }, stdio: 'inherit',
+          });
+          child.once('error', reject);
+          child.once('exit', code => code === 0 ? done() : reject(new Error('Plan renewal browser verification failed')));
+        });
+      } else {
+        const response = await post(partner);
+        assert.equal(response.status, 200);
+        const renewed = await response.json();
+        assert.deepEqual(renewed, { state: 'FIELDWORK_EXECUTION', version: version + 1 });
+        assert.deepEqual(await (await post(partner)).json(), renewed);
+      }
+      assert.equal(await readPlan(partner), undefined);
+      version += 1;
+    } finally {
+      await http.app.close();
+    }
     const decision = await db.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'REAPPROVE_PLAN' } });
     const approvedTerms = (decision.evidence as { planningApproval: { acceptedLetter: { documentId: string; letterSha256: string } } }).planningApproval.acceptedLetter;
     assert.deepEqual([approvedTerms.documentId, approvedTerms.letterSha256], [letterDocId, letterSha]);

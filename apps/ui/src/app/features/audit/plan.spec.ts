@@ -275,6 +275,44 @@ describe('Practical rounding form (STE 3.2)', () => {
     return f;
   }
 
+  const renewal = { expectedVersion: 4, expectedPlanDigest: hash64, sections: ['terms', 'materiality'],
+    periodStart: '2026-01-01', periodEnd: '2026-12-31' };
+
+  it('rejects ambiguous renewal previews and hides approval on a blocked plan', () => {
+    for (const sections of [[], ['terms', 'terms'], ['unknown']]) {
+      expect(() => decodePlan({ ...planPayload, renewal: { ...renewal, sections } }, 'plan')).toThrow();
+    }
+    const f = render({ ...planPayload, professionalWorkBlocked: true, renewal });
+    expect(f.nativeElement.querySelector('[data-plan-renewal]')).toBeNull();
+  });
+
+  for (const status of [409, 503]) it('requires a new read before repeating a renewal after HTTP ' + status, async () => {
+    const f = render({ ...planPayload, renewal });
+    const http = TestBed.inject(HttpTestingController);
+    const host = f.nativeElement as HTMLElement;
+    const panel = host.querySelector<HTMLElement>('[data-plan-renewal]')!;
+    const button = panel.querySelector('button')!;
+    const reason = panel.querySelector('textarea')!;
+    expect(button.disabled).toBe(true);
+    reason.value = 'Reviewed changed terms and thresholds.';
+    reason.dispatchEvent(new Event('input'));
+    f.detectChanges();
+    panel.querySelector('input')!.click();
+    f.detectChanges();
+    expect(button.disabled).toBe(false);
+    button.click();
+    button.click();
+    const request = http.expectOne({ method: 'POST', url: `/api/ui/engagements/${id1}/audit-plan/renewal` });
+    expect(request.request.body).toMatchObject({ expectedVersion: 4, expectedPlanDigest: hash64, reviewed: true, reason: reason.value });
+    request.flush({}, { status, statusText: 'Refused' });
+    await f.whenStable();
+    f.detectChanges();
+    expect(button.disabled).toBe(true);
+    expect(host.textContent).toContain(status === 409 ? 'Approval was refused' : 'Approval could not be confirmed');
+    button.click();
+    http.expectNone(r => r.method === 'POST');
+  });
+
   it.each([['AgreedUponProcedures', 'Agreed Upon Procedures'], ['InternalAudit', 'Internal Audit']])(
     'shows %s as an unavailable professional plan without requesting fieldwork or commands', (serviceRoute, label) => {
       const f = render({ engagementId: id1, auditPlanningAvailability: 'UNAVAILABLE_FOR_SERVICE', serviceRoute }, null);

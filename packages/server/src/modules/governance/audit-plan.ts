@@ -1,3 +1,4 @@
+import { planRenewal } from './plan-renewal.js';
 import { z } from 'zod';
 import { planningCapability, type Scope } from '../../platform/authorization.js';
 import { Decimal6 } from '../../platform/decimal6.js';
@@ -121,8 +122,10 @@ export function auditPlan(actor: StaffSessionActor, id: string, raw: unknown) {
     const canApplyPracticalRounding = editable && await authorized(tx, actor, scope, 'ROUND_MATERIALITY');
     const canAssignOwners = !professionalWorkBlocked && basis.ready && matching && await authorized(tx, actor, scope, 'ASSIGN_RISK_OWNER');
     const canClearRisk = !professionalWorkBlocked && basis.ready && matching && isPartner;
+    const renewal = !professionalWorkBlocked && matching && serviceRoute === 'FinancialStatementAudit' &&
+      engagement.state === 'FIELDWORK_EXECUTION' ? await planRenewal(tx, actor, scope) : null;
     await check();
-    return { engagementId: id, limitedPlanning: true, canClearRisk, canAssessRisk, canCreateRisk, canCalculateMateriality, professionalWorkBlocked, materiality, canApproveMateriality, canApplyPracticalRounding,
+    return { engagementId: id, ...(renewal ? { renewal } : {}), limitedPlanning: true, canClearRisk, canAssessRisk, canCreateRisk, canCalculateMateriality, professionalWorkBlocked, materiality, canApproveMateriality, canApplyPracticalRounding,
       ...register, workpapers, materialitySource, materialityContexts: contexts, latestCalculation,
       materialitySourceMessage: selected ? null : 'Select one approved mapping over a sealed balanced trial balance.',
       ...planningPolicy(), riskRuleVersion: reviewedRiskRuleVersion, canAssignOwners, isPartner,

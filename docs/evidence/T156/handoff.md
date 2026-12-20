@@ -701,3 +701,7 @@ Passed `bun --bun run verify:affected` (586 tests, both builds), `bun --bun run 
 ### 2026-12-20 · M2-07 Partner impact review
 
 [Partner impact review](../T088/handoff.md#2026-12-20--m2-07-partner-impact-review) covers changed plan inputs, stale decisions, blocked submission and approval renewal through the internal lifecycle API. A synthetic accepted commercial letter was pinned at renewal in the eleven-state integration. No external delivery or owner approval was inferred.
+
+### 2026-12-20 · M2-07 staff plan renewal
+
+[Staff plan renewal](../T088/handoff.md#2026-12-20--m2-07-staff-plan-renewal) was exercised from the Angular plan through the staff controller to the PostgreSQL lifecycle decision and subsequent archive lock. This is a scoped synthetic journey. M2-07 stays partial.

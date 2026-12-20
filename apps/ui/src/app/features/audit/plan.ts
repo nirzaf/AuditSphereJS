@@ -65,6 +65,29 @@ function benchmarkRateUnits(value: string): bigint | null {
         <a routerLink="/app/audit/library">Program library</a>
         <a [routerLink]="['/app/engagements', p.engagementId, 'completion']">Completion checklist</a>
       </p>
+      @if (renewalMessage(); as message) { <p role="status">{{ message }}</p> }
+      @if (renewal(); as review) {
+        <section class="panel" aria-labelledby="impact-heading" data-plan-renewal>
+          <h2 id="impact-heading">Review changes to the approved plan</h2>
+          <p>Fieldwork submission is blocked until the Engagement Partner reviews the changes.</p>
+          @if (review.periodStart && review.periodEnd) { <p>Reporting period {{ review.periodStart }} to {{ review.periodEnd }}</p> }
+          <ul>
+            @for (section of review.sections; track section) { <li>{{ sectionLabels[section] }}</li> }
+          </ul>
+          <label>Impact on the audit and reason for approval
+            <textarea maxlength="500" rows="3" [disabled]="renewalBusy() || renewalBlocked()"
+              [ngModel]="renewalReason()" (ngModelChange)="renewalReason.set($event); renewalReviewed.set(false)"></textarea>
+          </label>
+          <label><input type="checkbox" [disabled]="renewalBusy() || renewalBlocked() || !renewalReason().trim()"
+            [ngModel]="renewalReviewed()" (ngModelChange)="renewalReviewed.set($event)" />
+            I reviewed the changed sections and their impact on the planned procedures.
+          </label>
+          <div class="actions">
+            <button type="button" matButton="filled" [disabled]="!canRenew()" (click)="renewPlan()">Approve revised plan</button>
+            <button type="button" matButton="outlined" [disabled]="renewalBusy()" (click)="plan.reload()">Refresh plan</button>
+          </div>
+        </section>
+      }
       @if (p.limitedPlanning) {
         <p role="status">{{ p.risks.length }} identified risks · {{ p.workpapers.length }} workpapers · Limited planning access</p>
       } @else {
@@ -478,6 +501,47 @@ export class AuditPlan {
     const result = this.readback.data();
     return result?.kind === 'PLAN' && result.plan.engagementId === this.id() ? result.plan : null;
   }) };
+  protected readonly sectionLabels = {
+    scope: 'Engagement scope or reporting period', terms: 'Accepted engagement terms', source: 'Trial balance or mapping',
+    materiality: 'Materiality assessment', staffing: 'Team assignments', milestones: 'Milestone schedule',
+    risks: 'Risk assessments, ownership or clearance', procedures: 'Procedure definitions, applicability or risk links',
+  };
+  protected readonly renewal = computed(() => {
+    const plan = this.plan.data();
+    return !plan || plan.professionalWorkBlocked || this.plan.loading() ? null : plan.renewal;
+  });
+  protected readonly renewalReason = linkedSignal({ source: this.renewal, computation: () => '' });
+  protected readonly renewalReviewed = linkedSignal({ source: this.renewal, computation: () => false });
+  protected readonly renewalBlocked = linkedSignal({ source: this.renewal, computation: () => false });
+  protected readonly renewalBusy = signal(false);
+  protected readonly renewalMessage = linkedSignal({ source: () => [this.id(), this.session.invalidation()], computation: () => '' });
+  protected readonly canRenew = computed(() => !!this.renewal() && !this.renewalBusy() && !this.renewalBlocked() &&
+    this.renewalReviewed() && !!this.renewalReason().trim() && this.renewalReason().length <= 500);
+
+  protected async renewPlan() {
+    const review = this.renewal(), id = this.id();
+    if (!id || !review || !this.canRenew()) return;
+    this.renewalBusy.set(true);
+    this.renewalMessage.set('');
+    try {
+      const result = await this.api.command<{ state: string; version: number }>(`/api/ui/engagements/${id}/audit-plan/renewal`, {
+        expectedPlanDigest: review.expectedPlanDigest, expectedVersion: review.expectedVersion, idempotencyKey: crypto.randomUUID(),
+        reason: this.renewalReason().trim(), reviewed: true,
+      });
+      if (this.renewal() !== review || this.id() !== id) return;
+      this.renewalBlocked.set(true);
+      if (result.ok && result.value?.state === 'FIELDWORK_EXECUTION' && result.value.version === review.expectedVersion + 1) {
+        this.renewalMessage.set('Revised plan approved. Fieldwork continues.');
+        this.plan.reload();
+      } else {
+        this.renewalMessage.set(!result.ok && !result.unknown ? 'Approval was refused. Refresh the plan and review the latest changes.'
+          : 'Approval could not be confirmed. Refresh the plan before taking further action.');
+      }
+    } finally {
+      this.renewalBusy.set(false);
+    }
+  }
+
   private readonly fieldworkEngagement = linkedSignal({
     source: () => ({ id: this.id(), actor: this.session.current(), generation: this.session.invalidation(),
       result: this.readback.data(), loading: this.readback.loading() }),
