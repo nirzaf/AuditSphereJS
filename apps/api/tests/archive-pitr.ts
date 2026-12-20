@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 
@@ -76,4 +77,44 @@ CONFIG
   assert.equal(debit, credit);
   console.log('AC-49 physical recovery', { point, elapsedMs: Math.round(performance.now() - start), invoices, amount, lines, debit, credit });
   return { manifest, release };
+}
+
+// [AC-48] Exercise the operator command against a genuine archive_command failure.
+export async function verifyArchiveAlert(container: StartedPostgreSqlContainer, verifiedAt: string) {
+  function observe(expected: string[]) {
+    const result = spawnSync(process.execPath, ['scripts/check-backup.ts'], {
+      encoding: 'utf8', timeout: 15000,
+      env: {
+        ...process.env, BACKUP_MONITOR_DATABASE_URL: container.getConnectionUri(),
+        BACKUP_MAX_AGE_SECONDS: '300', BACKUP_VERIFIED_AT: verifiedAt,
+      },
+    });
+    assert.equal(result.status, expected.length ? 1 : 0);
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.owner, 'database-operations');
+    assert.deepEqual(report.issues, expected);
+  }
+  observe([]);
+  await run(container, `
+    touch /tmp/dr/interrupt
+    ${sql} -c "SELECT pg_create_restore_point('backup_alert_test')" >/dev/null
+    ${sql} -c 'SELECT pg_switch_wal()' >/dev/null
+    for i in $(seq 1 30); do
+      [ "$(${sql} -c 'SELECT last_failed_time > last_archived_time FROM pg_stat_archiver')" = t ] && exit 0
+      sleep 1
+    done
+    exit 1
+  `);
+  observe(['WAL_ARCHIVE_FAILED']);
+  await run(container, `
+    rm /tmp/dr/interrupt
+    ${sql} -c "SELECT pg_create_restore_point('backup_alert_retry')" >/dev/null
+    ${sql} -c 'SELECT pg_switch_wal()' >/dev/null
+    for i in $(seq 1 30); do
+      [ "$(${sql} -c 'SELECT last_archived_time > last_failed_time FROM pg_stat_archiver')" = t ] && exit 0
+      sleep 1
+    done
+    exit 1
+  `);
+  observe([]);
 }

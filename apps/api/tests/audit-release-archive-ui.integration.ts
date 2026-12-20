@@ -10,7 +10,7 @@ import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
-import { backupReviewedArchive, recoverFrozenArchive } from './archive-pitr.js';
+import { backupReviewedArchive, recoverFrozenArchive, verifyArchiveAlert } from './archive-pitr.js';
 import { driveWorkprogram } from '../../../tests/integration/workprogram.js';
 import { recordEqrApplicability } from '../../../tests/integration/eqr.js';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
@@ -52,12 +52,12 @@ function png(width: number, height: number, shade = 0x5a): Buffer {
   ]);
 }
 
-test('[AC-25] [AC-35] [AC-49] audit opinion, D08 signature approval, release, records archive build/review/export and isolated restore', { timeout: 240_000 }, async () => {
+test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, release, records archive build/review/export and isolated restore', { timeout: 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6')
     .withDatabase('auditsphere_release_archive')
     .withUsername('test_owner')
     .withPassword(randomBytes(24).toString('hex'))
-    .withCommand(['postgres', '-c', 'archive_mode=on', '-c', 'archive_command=mkdir -p /tmp/wal && cp %p /tmp/wal/%f'])
+    .withCommand(['postgres', '-c', 'archive_mode=on', '-c', 'archive_command=test ! -f /tmp/dr/interrupt && mkdir -p /tmp/wal && cp %p /tmp/wal/%f'])
     .start();
   let app: NestFastifyApplication | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -1023,6 +1023,7 @@ test('[AC-25] [AC-35] [AC-49] audit opinion, D08 signature approval, release, re
     assert.equal(readdirSync(badRestoreDir).length, 0);
 
     await backupReviewedArchive(container);
+    const backupVerifiedAt = new Date().toISOString();
 
     // Lock archive lifecycle -> ARCHIVED_READ_ONLY
     const lockRes = await applyLifecycleCommand(engagementId, partnerId, {
@@ -1041,6 +1042,8 @@ test('[AC-25] [AC-35] [AC-49] audit opinion, D08 signature approval, release, re
     const recoveredFiles = verifyAndRestoreArchiveExport(exportBytes, { firmId, archiveId }, recoveredDir);
     assert.equal(recoveredFiles.manifestDigest, recovered.manifest);
     assert.deepEqual(recoveredFiles.restoredFiles, restored.restoredFiles);
+
+    await verifyArchiveAlert(container, backupVerifiedAt);
 
     // Append-only triggers reject updates and deletes
     await assert.rejects(
