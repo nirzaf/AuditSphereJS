@@ -187,7 +187,7 @@ function planningSections(snapshot: Record<string, unknown>) {
   const program = snapshot['workprogram'] as Record<string, unknown> | undefined;
   return {
     scope: ['firmId', 'clientId', 'engagementId', 'serviceRoute', 'serviceProfileId', 'periodStart', 'periodEnd'].map(key => snapshot[key] ?? null),
-    terms: snapshot['acceptedLetter'] ?? null,
+    terms: [snapshot['acceptedLetter'] ?? null, snapshot['activation'] ?? null],
     source: snapshot['source'], materiality: snapshot['materiality'], staffing: snapshot['staffing'],
     milestones: snapshot['milestones'], risks: snapshot['riskRouting'],
     // Ordinary submissions and reviews change the execution digest only.
@@ -414,14 +414,16 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
       else values.planningProceduresReviewed = planning.satisfiedCount;
       // AC-03: protected commencement needs the engagement's current engagement letter terms accepted.
       // A legacy engagement with no commercial basis at all is left to its legacy planning preconditions.
+      const activation = await client.engagementActivation.findFirst({ where: planScope,
+        select: { id: true, acceptanceDecisionId: true, acceptancePath: true, reviewBasis: true } });
       const terms = await engagementLetterTermsState(client, {
-        firmId: engagement.firmId, clientId: engagement.clientId, serviceRoute: engagement.serviceRoute,
+        id: engagement.id, firmId: engagement.firmId, clientId: engagement.clientId, serviceRoute: engagement.serviceRoute,
         periodStart: engagement.periodStart ?? null, periodEnd: engagement.periodEnd ?? null,
       });
       if (terms === 'not-accepted') fail('CLIENT_ACCEPTANCE_STALE',
         'The current engagement letter terms are not accepted; record the client\'s agreement to the exact current Partner-authorized letter before fieldwork can start');
       else if (terms === 'absent') {
-        const commercial = await client.engagementActivation.count({ where: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id } }) > 0
+        const commercial = activation !== null
           || await client.engagementFeeAgreement.count({ where: { firmId: engagement.firmId, engagementId: engagement.id } }) > 0;
         if (commercial) fail('CLIENT_ACCEPTANCE_STALE',
           'The engagement has a commercial basis but no current accepted engagement letter terms; record the current terms before fieldwork can start');
@@ -433,7 +435,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
         if (roster && !unmet.length && latestPublication && approved && readiness.adoption) {
           values.planningApproval = {
             schemaVersion: 1, ...planScope, serviceRoute: engagement.serviceRoute, serviceProfileId: engagement.serviceProfileId ?? null,
-            acceptedLetter: typeof terms === 'object' ? terms : null,
+            activation, acceptedLetter: typeof terms === 'object' ? terms : null,
             periodStart: engagement.periodStart?.toISOString().slice(0, 10) ?? null,
             periodEnd: engagement.periodEnd?.toISOString().slice(0, 10) ?? null,
             source: { publicationId: latestPublication.id, sequence: latestPublication.sequence, importId: latestPublication.importId,

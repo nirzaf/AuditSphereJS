@@ -318,6 +318,18 @@ test('[AC-03] a Partner authorizes, dispatches and records the client\'s signed 
     assert.equal(await server.hasAcceptedTermsForFeeAgreement(db, agreement), true);
     assert.deepEqual(await planningTerms(), { proposalId: gulf.proposalId, documentId: letterId, decisionId: letter.acceptanceDecisionId,
       letterSha256, acceptanceId, dispatchId });
+    // A fee agreement can only be linked once. Roll each case back to preserve the unlinked fixture.
+    for (const target of [engagement, current.id]) {
+      const rollback = new Error('discard planning agreement');
+      await assert.rejects(db.$transaction(async tx => {
+        await tx.engagementFeeAgreement.update({ where: { id: agreement.id }, data: { engagementId: target } });
+        const scoped = await engagementLetterTermsState(tx, current);
+        if (target !== current.id) assert.equal(scoped, 'not-accepted', 'another engagement owns the agreement');
+        else assert.deepEqual(scoped, { proposalId: gulf.proposalId, documentId: letterId, decisionId: letter.acceptanceDecisionId,
+          letterSha256, acceptanceId, dispatchId, feeAgreementId: agreement.id, quotationVersionId: agreement.quotationVersionId });
+        throw rollback;
+      }), error => error === rollback);
+    }
     const verified = await readiness();
     assert.deepEqual([verified.engagementLetter.status, verified.advancePayment.status, verified.activation.status],
       ['ISSUED', 'NOT_LINKED', 'BLOCKED']);

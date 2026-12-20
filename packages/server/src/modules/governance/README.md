@@ -77,6 +77,8 @@ Planning approval and submission recheck risk routing against the current approv
 
 A successful locked `START_FIELDWORK` records `planningApproval` schema version 1 in the transition and audit event. The transition supplies the actor, engagement version and time. The snapshot pins publication, mapping, materiality, workprogram state at approval, risk routing, effective staffing assignments and latest saved milestone revision. Empty staffing and null milestones describe absent evidence. They confer no authority. The workprogram digest includes execution status and changes during normal testing, so it cannot by itself distinguish a plan amendment from ordinary work.
 
+The terms section includes the activation receipt, acceptance path, original decision and review basis when present. It also records the current accepted letter and any linked fee agreement and quotation. A newly linked agreement requires impact review even when the letter bytes are unchanged. Previously approved snapshots with no such links remain comparable. Existing activations or linked agreements missing from a historical versioned snapshot require renewed review.
+
 ### Reviewing an amended audit plan
 
 Read the engagement's lifecycle gates and compare the current audit plan to the previously approved evidence. `START_FIELDWORK` accepts the returned `planDigest` as `expectedPlanDigest`. Older callers may omit it for initial commencement. New callers should always send it.

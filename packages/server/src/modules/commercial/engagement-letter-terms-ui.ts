@@ -164,7 +164,7 @@ async function acceptedLetterReference(tx: Client, firmId: string, proposalId: s
  * commercial basis); the lifecycle gate decides whether that can start fieldwork.
  */
 export async function engagementLetterTermsState(client: Client, engagement: {
-  firmId: string; clientId: string; serviceRoute: string | null; periodStart: Date | null; periodEnd: Date | null;
+  id: string; firmId: string; clientId: string; serviceRoute: string | null; periodStart: Date | null; periodEnd: Date | null;
 }) {
   if (!engagement.serviceRoute || !engagement.periodStart || !engagement.periodEnd) return 'absent';
   const letter = await client.commercialDocument.findFirst({
@@ -174,12 +174,23 @@ export async function engagementLetterTermsState(client: Client, engagement: {
         opportunity: { serviceRoute: engagement.serviceRoute } },
     },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    select: { id: true, proposalId: true, acceptanceDecisionId: true },
+    select: { id: true, proposalId: true, acceptanceDecisionId: true, quotationVersionId: true },
   });
   if (!letter) return 'absent';
   if (!letter.proposalId || !letter.acceptanceDecisionId) return 'not-accepted';
-  return await acceptedLetterReference(client, engagement.firmId, letter.proposalId, letter.id, letter.acceptanceDecisionId)
-    ?? 'not-accepted';
+  // Check both directions. Neither a different engagement's agreement nor an
+  // unrelated proposal for this engagement can establish the current mandate.
+  const agreements = await client.engagementFeeAgreement.findMany({
+    where: { firmId: engagement.firmId, practiceClientId: engagement.clientId,
+      OR: [{ engagementId: engagement.id }, { proposalId: letter.proposalId }] },
+    select: { id: true, engagementId: true, proposalId: true, quotationVersionId: true }, take: 2,
+  });
+  const agreement = agreements[0];
+  if (agreements.length > 1 || (agreement && ((agreement.engagementId !== null && agreement.engagementId !== engagement.id)
+      || agreement.proposalId !== letter.proposalId || agreement.quotationVersionId !== letter.quotationVersionId))) return 'not-accepted';
+  const reference = await acceptedLetterReference(client, engagement.firmId, letter.proposalId, letter.id, letter.acceptanceDecisionId);
+  if (!reference) return 'not-accepted';
+  return agreement?.engagementId ? { ...reference, feeAgreementId: agreement.id, quotationVersionId: agreement.quotationVersionId } : reference;
 }
 
 /** Runs a Partner command: authority, then the firm lock and the current letter, with authority rechecked inside. */

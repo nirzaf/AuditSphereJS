@@ -709,3 +709,7 @@ Passed `bun --bun run verify:affected` (586 tests, both builds), `bun --bun run 
 ### 2026-12-20 · M2-07 renewal authority
 
 [Plan renewal authority](../T088/handoff.md#2026-12-20--m2-07-renewal-authority) now includes the effective Partner assignment on the internal command and receipt replay. Initial planning approval, significant-risk response and reviewer coverage remain partial.
+
+### 2026-12-20 · M2-07 commercial links
+
+[Commercial links at approval](../T088/handoff.md#2026-12-20--m2-07-commercial-links-at-approval) covers the original engagement activation and the current letter's fee agreement and quotation. Full mandate, framework, staffing and significant-risk coverage remain open.

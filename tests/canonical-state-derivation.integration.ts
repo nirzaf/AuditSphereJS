@@ -617,9 +617,30 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
       await http.app.close();
     }
     const decision = await db.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'REAPPROVE_PLAN' } });
+    assert.deepEqual((decision.evidence as { planningApproval: { activation: unknown } }).planningApproval.activation,
+      { id: activationId, acceptanceDecisionId, acceptancePath: 'NEW_CLIENT', reviewBasis: 'e'.repeat(64) });
     const approvedTerms = (decision.evidence as { planningApproval: { acceptedLetter: { documentId: string; letterSha256: string } } }).planningApproval.acceptedLetter;
     assert.deepEqual([approvedTerms.documentId, approvedTerms.letterSha256], [letterDocId, letterSha]);
     assert.equal((await reviewGate())?.unmet[0]?.code, 'PLANNING_UNCHANGED');
+
+    // Linking the same accepted offer later still changes the mandate under review.
+    const { evaluateEvidence } = await import('../packages/server/src/modules/governance/lifecycle.js');
+    const discardLink = new Error('discard fee link');
+    await assert.rejects(db.$transaction(async tx => {
+      const agreement = await tx.engagementFeeAgreement.create({ data: {
+        id: randomUUID(), firmId, practiceClientId: clientId, engagementId, proposalId: oppProposalId,
+        quotationVersionId: quotationId, currency: 'QAR', agreedFee: '50000.00', advancePercent: '50',
+        createdByUserId: partnerId, createdAt: t5,
+      } });
+      const current = await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } });
+      const change = await evaluateEvidence(tx, current, 'REAPPROVE_PLAN', partnerId);
+      assert.deepEqual(change.changedPlanSections, ['terms']);
+      const snapshot = change.values['planningApproval'] as { acceptedLetter: { feeAgreementId: string } };
+      assert.equal(snapshot.acceptedLetter.feeAgreementId, agreement.id);
+      const submission = await evaluateEvidence(tx, current, 'SUBMIT_FOR_REVIEW', preparerId);
+      assert.equal(submission.unmet[0]?.code, 'PLANNING_IMPACT_REVIEW_REQUIRED');
+      throw discardLink;
+    }, { timeout: 20000 }), error => error === discardLink);
 
     // 6. FIELDWORK_EXECUTION -> MANAGERIAL_REVIEW (SUBMIT_FOR_REVIEW)
     await assertBlockedAndDrift('FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW', 'SUBMIT_FOR_REVIEW', preparerId);
