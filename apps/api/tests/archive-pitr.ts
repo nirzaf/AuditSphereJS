@@ -61,6 +61,13 @@ CONFIG
     touch recovered/recovery.signal
     pg_ctl -D recovered -l recovery.log -w start >/dev/null || { tail recovery.log; exit 1; }
     trap 'pg_ctl -D recovered -m fast -w stop >/dev/null' EXIT
+    # pg_ctl can report startup while the server still accepts only standby reads.
+    for i in $(seq 1 60); do
+      ready=$(${sql} -h /tmp/dr -c 'SELECT NOT pg_is_in_recovery()')
+      [ "$ready" = t ] && break
+      sleep 1
+    done
+    [ "$ready" = t ] || { tail recovery.log; exit 1; }
     ${sql} -h /tmp/dr -c '${snapshot}'
     ${sql} -h /tmp/dr -c "SELECT NOT pg_is_in_recovery(), to_regclass('public.after_target') IS NULL"
   `);
