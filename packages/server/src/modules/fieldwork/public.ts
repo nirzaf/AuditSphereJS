@@ -27,3 +27,4 @@ export { nativeBankCompletionEvidence } from './completion-bank-evidence.js';
 export { criticalConfirmationCompletionEvidence } from './completion-confirmations-evidence.js';
 export { fieldworkCompletionSnapshot } from './completion-snapshot.js';
 export { describeGate, evaluateWorkprogramGate, loadWorkprogramReadiness, procedurePlanDigest, type WorkprogramGate } from './workprogram-readiness.js';
+export { workprogramReviewTiming } from './workprogram-review-timing.js';

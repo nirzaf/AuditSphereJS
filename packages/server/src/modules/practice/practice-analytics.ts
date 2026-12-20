@@ -3,6 +3,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { Decimal6 } from '../../platform/decimal6.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { workprogramReviewTiming } from '../fieldwork/public.js';
 import { calculateContractContribution } from './analytics.js';
 import { practicePreviewPolicy } from './practice-preview-policy.js';
 import { BUDGET_APPROVED } from './engagement-budgets.js';
@@ -23,8 +24,8 @@ import { WORKFLOW_TASK_PHASES } from './workflow-tasks.js';
  *   NativePracticeTimeEntry (billable = false) and counts in approved actual hours without a standard value.
  * - No staff cost rate is recorded here, so the source's empty rate table applies: any period time leaves recorded staff
  *   cost, billed less staff cost and its margin unavailable.
- * - Review turnaround reads the immutable native procedure review, whose result is submitted once and reviewed once: the
- *   result's creation is its submission, the revision always matches and every decision is REVIEWED.
+ * - Review turnaround reads immutable work-program decisions against their exact preceding submit revision. It also
+ *   includes the separate manual procedure reviews, whose result creation is its submission and every decision is REVIEWED.
  * - No provider-accepted PBC email send is recorded, so client wait is reported unavailable rather than as zero.
  */
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -354,15 +355,20 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
       overdue: phaseTasks.filter(isOverdue).length, completionPercent: phaseTasks.length > 0 ? percent(phaseCompleted, phaseTasks.length) : null };
   });
 
-  // Review decisions created in the period; the native result is submitted once, so its creation is the submission.
-  const reviews = await db.nativeManualProcedureResultReview.findMany({
-    where: { firmId, createdAt: { gte: fromDate, lt: endExclusive } }, select: { createdAt: true, result: { select: { createdAt: true } } },
-  });
-  const measurable = reviews.filter(review => review.createdAt.getTime() >= review.result.createdAt.getTime());
+  // These two review histories are disjoint. Keep returned attempts even if a later revision is accepted.
+  const [manualReviews, programme] = await Promise.all([
+    db.nativeManualProcedureResultReview.findMany({
+      where: { firmId, createdAt: { gte: fromDate, lt: endExclusive } }, select: { createdAt: true, result: { select: { createdAt: true } } },
+    }),
+    workprogramReviewTiming(firmId, fromDate, endExclusive),
+  ]);
+  const manualMeasured = manualReviews.filter(review => review.createdAt.getTime() >= review.result.createdAt.getTime());
+  const manualMilliseconds = sum(manualMeasured.map(review => new Prisma.Decimal(review.createdAt.getTime() - review.result.createdAt.getTime())));
+  const reviewed = manualReviews.length + programme.reviewed;
+  const decisions = reviewed + programme.changesRequired, measured = manualMeasured.length + programme.measured;
   const reviewTurnaround = {
-    decisions: reviews.length, reviewed: reviews.length, changesRequired: 0, measured: measurable.length, excluded: reviews.length - measurable.length,
-    averageHours: measurable.length === 0 ? null
-      : tenth(sum(measurable.map(review => new Prisma.Decimal(review.createdAt.getTime() - review.result.createdAt.getTime()).div(3_600_000))).div(measurable.length)),
+    decisions, reviewed, changesRequired: programme.changesRequired, measured, excluded: decisions - measured,
+    averageHours: measured === 0 ? null : tenth(manualMilliseconds.plus(programme.elapsedSeconds.mul(1_000)).div(new Prisma.Decimal(3_600_000).mul(measured))),
   };
   const clientWait = { intervals: 0, completed: 0, open: 0, excluded: 0, averageCompletedHours: null, averageOpenHours: null, available: false, unavailableReason: CLIENT_WAIT_UNAVAILABLE };
 

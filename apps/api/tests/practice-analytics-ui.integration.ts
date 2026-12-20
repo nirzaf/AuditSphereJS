@@ -23,7 +23,7 @@ test('practice analytics pages engagement economics and reports utilization, tas
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
     const { db, fixtureUser, PracticeAnalyticsUiController, StaffSessionController, StaffSignInController, StaffSessionGuard, practiceAnalytics,
-      PRACTICE_ANALYTICS_DEFINITIONS } = await import('@auditsphere/server');
+      PRACTICE_ANALYTICS_DEFINITIONS, adoptAuditWorkprogram, submitProcedureWork, reviewProcedureWork } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
     // Pat is a firm-wide Partner; Sam prepares on one client; Cleo holds no grant in the firm, so her assignment is unavailable.
@@ -167,6 +167,61 @@ test('practice analytics pages engagement economics and reports utilization, tas
     const pageTwo = await ok(await get(`from=2026-11-01&to=2026-11-30&engagementPageSize=1&afterEngagementId=${first.toUpperCase()}`));
     assert.deepEqual([pageTwo.engagements.map((row: { engagementId: string }) => row.engagementId), pageTwo.hasMoreEngagements, pageTwo.nextEngagementId], [[second], false, null]);
     assert.deepEqual(pageTwo.milestones, view.milestones);
+
+    // Exercise the normal work-program commands and read their actual independent decisions through the signed-in API.
+    // A return remains a historical decision after corrected work is submitted and accepted.
+    await db.engagement.update({ where: { id: first }, data: { state: 'FIELDWORK_EXECUTION' } });
+    await db.membership.create({ data: { userId: sam, firmId, clientId, engagementId: first, role: 'PREPARER' } });
+    await db.roleGrant.createMany({ data: [fixtureUser, sam].flatMap(userId => ['ENGAGEMENT_READ', 'LIFECYCLE_COMMAND'].map(capability => ({
+      userId, capability, firmId, clientId, engagementId: first, grantedBy: fixtureUser, reason: 'Work-program analytics fixture',
+    }))) });
+    await adoptAuditWorkprogram(fixtureUser, first);
+    const procedureCode = 'WF-02-03';
+    const submitWork = (evidence: string) => submitProcedureWork(sam, first, procedureCode, {
+      workPerformed: 'Reconcile the test ledger to its supporting schedule',
+      evidenceReferences: [evidence], conclusion: 'Investigate any remaining discrepancy',
+    });
+    const reportFrom = new Date().toISOString().slice(0, 10);
+    await submitWork('analytics-first-test-schedule');
+    await reviewProcedureWork(fixtureUser, first, procedureCode, { decision: 'RETURN', rationale: 'Identify the outstanding synthetic adjustment.' });
+    await submitWork('analytics-corrected-test-schedule');
+    await reviewProcedureWork(fixtureUser, first, procedureCode, { decision: 'ACCEPT', rationale: 'The corrected schedule agrees to the test ledger.' });
+    const reportTo = new Date().toISOString().slice(0, 10);
+    const actual = await ok(await get(`from=${reportFrom}&to=${reportTo}`));
+    assert.deepEqual(actual.reviewTurnaround, { decisions: 2, reviewed: 1, changesRequired: 1, measured: 2, excluded: 0, averageHours: '0' });
+
+    // Fixed historic timestamps exercise the UTC range, exact preceding submission and half-even mean.
+    // Seed timestamps in the disposable database, not by changing the application clock or a stored event.
+    const events = await db.auditWorkprogramProcedure.findMany({
+      where: { engagementId: first, procedureCode: { in: ['WF-02-04', 'WF-02-05', 'WF-02-06', 'WF-02-07'] } },
+      select: { id: true, procedureCode: true }, orderBy: { procedureCode: 'asc' },
+    });
+    assert.equal(events.length, 4);
+    type EventKind = 'SUBMIT_WORK' | 'REVIEW_ACCEPT' | 'REVIEW_RETURN' | 'SET_APPLICABILITY';
+    const datedEvent = (index: number, revision: number, eventKind: EventKind, time: string) => ({
+      id: randomUUID(), firmId, clientId, engagementId: first, procedureId: events[index]!.id, revision, eventKind,
+      status: eventKind === 'SUBMIT_WORK' ? 'SUBMITTED' : eventKind === 'REVIEW_ACCEPT' ? 'REVIEWED' : eventKind === 'REVIEW_RETURN' ? 'RETURNED' : 'OPEN',
+      actorUserId: eventKind === 'SUBMIT_WORK' ? sam : fixtureUser, applicability: 'APPLICABLE',
+      workPerformed: 'Historical synthetic schedule', evidenceReferences: ['test-schedule'], conclusion: 'Fixture only',
+      rationale: '', occurredAt: new Date(time),
+    });
+    await db.auditWorkprogramProcedureEvent.createMany({ data: [
+      datedEvent(0, 1, 'SUBMIT_WORK', '2026-10-31T20:00:00Z'),
+      datedEvent(0, 2, 'REVIEW_RETURN', '2026-11-01T02:15:00Z'), // 6.25 h
+      datedEvent(0, 3, 'SUBMIT_WORK', '2026-11-01T02:45:00Z'),
+      datedEvent(0, 4, 'REVIEW_ACCEPT', '2026-11-01T07:00:00Z'), // 4.25 h, average 5.25 => 5.2
+      datedEvent(1, 1, 'SUBMIT_WORK', '2026-11-03T09:00:00Z'),
+      datedEvent(1, 2, 'REVIEW_ACCEPT', '2026-11-03T08:00:00Z'), // chronology is excluded from the mean
+      datedEvent(2, 1, 'SUBMIT_WORK', '2026-11-30T23:00:00Z'),
+      datedEvent(2, 2, 'REVIEW_ACCEPT', '2026-12-01T00:00:00Z'), // exclusive end of November
+      datedEvent(3, 1, 'SUBMIT_WORK', '2026-11-03T06:00:00Z'),
+      datedEvent(3, 2, 'SET_APPLICABILITY', '2026-11-03T07:00:00Z'),
+      datedEvent(3, 3, 'REVIEW_ACCEPT', '2026-11-03T08:00:00Z'), // no exact preceding submission
+    ] });
+    const november = await ok(await get('from=2026-11-01&to=2026-11-30'));
+    assert.deepEqual(november.reviewTurnaround, { decisions: 4, reviewed: 3, changesRequired: 1, measured: 2, excluded: 2, averageHours: '5.2' });
+    const novemberPageTwo = await ok(await get(`from=2026-11-01&to=2026-11-30&engagementPageSize=1&afterEngagementId=${first}`));
+    assert.deepEqual(novemberPageTwo.reviewTurnaround, november.reviewTurnaround);
 
     // Mixed currencies make the engagement's money unavailable rather than converted.
     // A posted USD invoice for the second engagement's time makes its money unavailable rather than converted.

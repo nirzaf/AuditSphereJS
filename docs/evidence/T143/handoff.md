@@ -29,3 +29,11 @@ produce no percentage. No migration, posting, rate or permission changed.
 
 Professional sign-off and production acceptance remain external. The additive
 field and column can be reverted together without changing stored financial data.
+
+## 2026-12-20 · Measure independent work-program review attempts
+
+The [pinned original practice analytics](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/src/AuditSphereOps.Application/Practice/FirmOperationsServices.cs#L400-L422) counts both reviewed and changes-required decisions in the requested period and measures each against the exact submitted revision. AuditSphereJS already retained both decisions from work-program reviews; the existing Practice analytics read counted only separate manual-procedure approvals.
+
+The same authenticated Practice API now includes independently accepted and returned work-program attempts. Historical returns survive later acceptance. A duration needs the exact preceding submitted revision and valid chronology; excluded records do not contribute to the mean. The UTC range applies to the decision, not the submission, and the engagement cursor does not change the firm-wide count. The existing manual-review population and report permissions remain unchanged. Timing is operational only and does not establish review quality or audit clearance.
+
+The signed-in regression against unchanged `fe000dff` received zero decisions after real submit, return, resubmit and accept commands. Fixed-clock PostgreSQL fixtures cover a prior-month submission, the exclusive upper decision boundary, a missing matching revision, reversed chronology, and half-even rounding (5.25 to 5.2 hours). No UI, authorization, reviewer workflow, accounting policy, provider or acceptance classification changed.
