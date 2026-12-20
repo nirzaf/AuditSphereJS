@@ -103,6 +103,15 @@ Run 50621094503 (commit 06e712e, integration (browser) job): 55 routes, 47 pass,
 | `/app/accounting/restatements` | partner | Pass | Period restatements | was pending on the overview gap |
 | `/app/practice/invoices/:id` | finance | Pass | Practice invoice | new |
 
+## Activated audit records
+
+Run 50622629807 (commit 8408b96, which includes df45878; integration (browser) job): 57 routes, 49 pass, 8 pending, none fail. The fixture posts the advance invoice under an approved finance profile, records the full advance, links the fee agreement to the engagement and activates it through the activation review, then registers a native finding and a population through their commands.
+
+| Route | Role | Result | Heading | Problems |
+|---|---|---|---|---|
+| `/app/findings/:id` | partner | Pass | Finding | new |
+| `/app/audit/populations/:id` | partner | Pass | Population record | new |
+
 ## Not yet covered
 
-Record routes still to seed: populations, findings, review points, releases, records archives, native GL sources and imports, reconciliations, accounting evidence records, and the portal's journals and requests. Populations, findings, releases and archives read through the native activated audit authority, and the database refuses their rows unless professional work is open, which needs the full cleared commercial chain (risk decision, paid advance, accepted terms, sealed letter, activation). Their reads are covered at the API level by `apps/api/tests/fee-payments-ui.integration.ts`.
+Record routes still to seed: review points, releases, records archives, native GL sources and imports, reconciliations, accounting evidence records, and the portal's journals and requests. The fixture now has an activated audit, so the release and archive routes can be seeded on it next.
