@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from 'bun:test';
-import { checkMatrix, inventoryRows, literalControllerRoutes, validateAreas } from '../scripts/parity/matrix-validation.ts';
+import { checkMatrix, inventoryRows, literalControllerRoutes, renderedScreens, validateAreas } from '../scripts/parity/matrix-validation.ts';
 
 const columns = ['method', 'path', 'area', 'summary'];
 const header = columns.join('\t') + '\n';
@@ -65,4 +65,13 @@ test('period maintenance links the scoped overview and external draft state to t
   expect(evidence(root + '/clients/{clientId}/state')).toEqual([
     'Review apps/api/tests/period-intake-ui.integration.ts', expect.stringContaining('DRAFT'),
   ]);
+});
+
+test('only exact passing screen routes receive render evidence', () => {
+  const paths = new Set(['app', 'app/overview', 'app/clients/:id']);
+  const rows = 'path\trole\tresult\napp\tpartner\tPENDING\napp/overview\tfinance\tFAIL\napp/clients/:id\tadmin\tPASS\n';
+  expect([...renderedScreens(rows, paths, 3)]).toEqual([['app/clients/:id', 'admin']]);
+  for (const invalid of [rows.replace(':id', '123'), rows.replace('admin', 'guest'), rows.replace('PASS', 'UNKNOWN')])
+    expect(() => renderedScreens(invalid, paths, 3)).toThrow(/Invalid screen evidence/);
+  expect(() => renderedScreens(rows.replace('app/overview', 'app'), paths, 3)).toThrow(/Duplicate/);
 });

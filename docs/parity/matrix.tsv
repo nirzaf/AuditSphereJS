@@ -862,11 +862,11 @@ HTTP	auth/m365-consent/identity-callback	GET	/auth/m365-consent/identity-callbac
 HTTP	auth/sign-in	GET	/auth/sign-in	platform/staff-session-controller.ts	Review behavior	Unverified
 HTTP	auth/sign-out	POST	/auth/sign-out	platform/staff-session-controller.ts	Review apps/api/tests/staff-ui-session.integration.ts	Partial: same-origin staff navigation and exact-session sign-out; no portal routing - docs/evidence/C02/staff-entry-and-sign-out-2026-12-17.md
 Angular	Initial administrator setup	GET	setup/microsoft365	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Microsoft tenant connection	GET	app/administration/microsoft365/tenant-connection	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular		GET	app/administration/microsoft365	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Users & Access	GET	app/administration/users	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Oversight access	GET	app/administration/oversight-access	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Administration	GET	app/administration	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Microsoft tenant connection	GET	app/administration/microsoft365/tenant-connection	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as admin only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular		GET	app/administration/microsoft365	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as admin only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Users & Access	GET	app/administration/users	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as admin only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Oversight access	GET	app/administration/oversight-access	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as admin only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Administration	GET	app/administration	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as admin only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
 Angular	Journal management response	GET	portal/accounting/journals/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Management review	GET	portal/accounting/packages/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Partial - figures and sealed report decisions - docs/evidence/C10/handoff.md
 Angular	Document request	GET	portal/requests/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
@@ -874,51 +874,51 @@ Angular	Client portal	GET	portal	apps/ui/src/app/app.routes.ts	Review rendered w
 Angular	Group consolidation	GET	app/consolidation	apps/ui/src/app/app.routes.ts	Review rendered workflow	Group membership and scope options panels - docs/evidence/C15/handoff.md
 Angular	Consolidation scope workspace	GET	app/consolidation/scopes/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Readiness, ownership, reviewed translations, mixed matches and retained reports - docs/evidence/C15/handoff.md
 Angular	Advanced consolidation	GET	app/consolidation/advanced/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Asset transfer schedule review and execution - docs/evidence/C15/handoff.md
-Angular	Operations	GET	app/operations	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Operations	GET	app/operations	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as admin only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
 Angular	Project task progress	GET	app/administration/project-progress	apps/ui/src/app/app.routes.ts	Review scripts/parity/admin-project-progress.live.ts	Partial: published JS ledger, real administrator and denied staff - docs/evidence/C02/project-progress-publication.md
-Angular		GET	app/overview	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Client acceptance	GET	app/assessments/:id/decision	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Client acceptance	GET	app/assessments/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Audit program library	GET	app/audit/library	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Population	GET	app/audit/populations/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular		GET	app/overview	apps/ui/src/app/app.routes.ts	Review scripts/parity/progress.live.ts	Partial: redirect, supported progress and withheld figures - docs/evidence/UI/screen-render-2026-12-20.md
+Angular	Client acceptance	GET	app/assessments/:id/decision	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Client acceptance	GET	app/assessments/:id	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Audit program library	GET	app/audit/library	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Population	GET	app/audit/populations/:id	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
 Angular	Workpaper	GET	app/audit/workpapers/:id	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Partial - autosave and reviewed submission - docs/evidence/C17/handoff.md
-Angular	Finding	GET	app/findings/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Finding	GET	app/findings/:id	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
 Angular	Review point	GET	app/reviews/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Release candidate	GET	app/releases/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Engagement archive	GET	app/engagements/:id/archive	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Engagement archive	GET	app/engagements/:id/archive	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
 Angular	Records archive	GET	app/records/archives/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Firm ledger	GET	app/finance	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Fee settlements	GET	app/finance/fee-agreements	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Fee settlement	GET	app/finance/fee-agreements/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Firm invoices	GET	app/finance/invoices	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Firm receivables ageing	GET	app/finance/receivables-aging	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	End-of-service provision	GET	app/finance/end-of-service	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Invoice	GET	app/practice/invoices/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Native successor opening	GET	app/accounting/clients/:clientId/operational-opening-balances	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Firm ledger	GET	app/finance	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as finance only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Fee settlements	GET	app/finance/fee-agreements	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as finance only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Fee settlement	GET	app/finance/fee-agreements/:id	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as finance only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Firm invoices	GET	app/finance/invoices	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as finance only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Firm receivables ageing	GET	app/finance/receivables-aging	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as finance only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	End-of-service provision	GET	app/finance/end-of-service	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Invoice	GET	app/practice/invoices/:id	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as finance only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Native successor opening	GET	app/accounting/clients/:clientId/operational-opening-balances	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
 Angular	Statement layouts	GET	app/accounting/clients/:clientId/statement-layouts	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Draft edit and receipt recovery - docs/evidence/C10/handoff.md
-Angular	Capture native trial balance source	GET	app/accounting/clients/:clientId/native-sources/new	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Capture native trial balance source	GET	app/accounting/clients/:clientId/native-sources/new	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
 Angular	Capture native general ledger source	GET	app/accounting/clients/:clientId/native-sources/:datasetId/general-ledger	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Retained native general ledger source	GET	app/accounting/clients/:clientId/native-gl-sources/:importBatchId	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Retained native trial balance source	GET	app/accounting/clients/:clientId/native-sources/:datasetId	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Retained native trial balance source	GET	app/accounting/clients/:clientId/native-sources/:datasetId	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
 Angular	FX rates & policies	GET	app/accounting/currency-configuration	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Reviewed set panel only - docs/evidence/C14/handoff.md
 Angular	Currency remeasurement	GET	app/accounting/remeasurement	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Preparation and approved review panels - docs/evidence/C14/handoff.md
 Angular	General ledger completeness	GET	app/accounting/gl-sources/:id/completeness	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Approved review region - docs/evidence/C09/handoff.md
 Angular	General ledger source acceptance	GET	app/accounting/gl-sources/:id/acceptance	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Receipt only - docs/evidence/C09/handoff.md
 Angular	Source acceptance	GET	app/accounting/sources/:id/acceptance	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Receipt only - docs/evidence/C09/handoff.md
 Angular	Prepare journal	GET	app/accounting/sources/:id/journal-draft	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Draft preview and receipt recovery - docs/evidence/C11/handoff.md
-Angular	Accounting evidence	GET	app/accounting/evidence	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Accounting evidence	GET	app/accounting/evidence	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
 Angular	Prepare valuation	GET	app/accounting/reconciliations/:id/prepare/:kind	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Reconciliation evidence	GET	app/accounting/reconciliations/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Reconciliation evidence	GET	app/accounting/reconciliations/:id	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
 Angular	Analysis evidence	GET	app/accounting/evidence/:kind/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Review accounting evidence	GET	app/accounting/evidence/:kind/:id/actions	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Period roll-forward	GET	app/accounting/rollforward	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Period restatements	GET	app/accounting/restatements	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Period roll-forward	GET	app/accounting/rollforward	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Period restatements	GET	app/accounting/restatements	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
 Angular	Financial statement package	GET	app/accounting/packages/:id	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Draft build and validation results - docs/evidence/C10/handoff.md
-Angular	Audit file review	GET	app/accounting/reviews	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Audit file review	GET	app/accounting/reviews	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
 Angular	Prepare mapping version	GET	app/accounting/mappings/:id/edit	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Split preview, creation and receipt recovery - docs/evidence/C10/handoff.md
 Angular	Independent mapping review	GET	app/accounting/mappings/:id/approval	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Retained approval panel only - docs/evidence/C10/handoff.md
 Angular	Accounting mapping	GET	app/accounting/mappings/:id	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Prior comparison and report impact - docs/evidence/C10/handoff.md
-Angular	Accounting period	GET	app/accounting/periods/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Accounting period	GET	app/accounting/periods/:id	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
 Angular	Mappings	GET	app/accounting/mappings	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Scoped queue to version 2 - docs/evidence/C10/handoff.md
 Angular	Journal management evidence	GET	app/accounting/journals/:id/management	apps/ui/src/app/app.routes.ts	Review scripts/parity/journal-management.live.ts	Partial: offline evidence only - docs/evidence/C14/offline-journal-management-2026-12-16.md
 Angular	Adjustment journal	GET	app/accounting/journals/:id	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Queue, retained creation and submission - docs/evidence/C11/handoff.md
@@ -927,45 +927,45 @@ Angular	Prepare adjustment plan	GET	app/accounting/sources/:id/adjustment-plan	a
 Angular	Finalize adjustment plan	GET	app/accounting/adjustment-plans/:id/finalize	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Selection, recovery and retained calculation - docs/evidence/C11/handoff.md
 Angular	Adjustment plan eligibility	GET	app/accounting/adjustment-plans/:id	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Selection, recovery and retained calculation - docs/evidence/C11/handoff.md
 Angular	Adjustment plan review	GET	app/accounting/adjustment-plans	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Selection, recovery and retained calculation - docs/evidence/C11/handoff.md
-Angular	Audit differences	GET	app/accounting/differences	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	PBC requests	GET	app/engagements/:id/pbc	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Engagement completion	GET	app/engagements/:id/completion	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Engagement completion	GET	app/completion/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Confirmations	GET	app/engagements/:id/confirmations	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Audit fieldwork	GET	app/engagements/:id/audit-fieldwork	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Audit plan	GET	app/engagements/:id/audit-plan	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Audit plan	GET	app/audit/plans/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Time & work records	GET	app/practice/time	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	My profile	GET	app/profile	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	My work	GET	app/work	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Workflow templates	GET	app/practice/workflow-templates	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Reminder rules	GET	app/practice/reminder-rules	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Charge-out rates	GET	app/practice/rate-cards	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Audit differences	GET	app/accounting/differences	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	PBC requests	GET	app/engagements/:id/pbc	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Engagement completion	GET	app/engagements/:id/completion	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Engagement completion	GET	app/completion/:id	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Confirmations	GET	app/engagements/:id/confirmations	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Audit fieldwork	GET	app/engagements/:id/audit-fieldwork	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Audit plan	GET	app/engagements/:id/audit-plan	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Audit plan	GET	app/audit/plans/:id	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Time & work records	GET	app/practice/time	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	My profile	GET	app/profile	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	My work	GET	app/work	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Workflow templates	GET	app/practice/workflow-templates	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Reminder rules	GET	app/practice/reminder-rules	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Charge-out rates	GET	app/practice/rate-cards	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
 Angular	General ledger upload	GET	app/engagements/:id/general-ledger/upload	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Review, seal, replay and preview screenshots - docs/evidence/C09/handoff.md
 Angular	General ledger	GET	app/engagements/:id/general-ledger	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Filtered drill-down and journal screenshots - docs/evidence/C09/handoff.md
 Angular	Trial balance intake	GET	app/engagements/:id/tb-intake	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Upload and source review - docs/evidence/C09/handoff.md
-Angular	Resource planning	GET	app/practice/resources	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Resource planning	GET	app/practice/resources	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
 Angular	Build financial package	GET	app/engagements/:id/financial-package	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Draft build and validation results - docs/evidence/C10/handoff.md
-Angular	Financial statements	GET	app/engagements/:id/statements	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Practice analytics	GET	app/practice/analytics	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Technical library	GET	app/library/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Technical library	GET	app/library	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Firm books	GET	app/finance/books	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Financial statements	GET	app/engagements/:id/statements	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Practice analytics	GET	app/practice/analytics	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Technical library	GET	app/library/:id	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Technical library	GET	app/library	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Firm books	GET	app/finance/books	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as finance only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
 Angular	Accounting	GET	app/accounting	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Assigned task owners and external profile revision - docs/evidence/C14/handoff.md
-Angular	Commercial settings	GET	app/practice/commercial-settings	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Commercial settings	GET	app/practice/commercial-settings	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
 Angular	Opportunities	GET	app/practice/leads/:id	apps/ui/src/app/app.routes.ts	Review scripts/parity/acceptance.visual.ts	Fixture screenshots - docs/evidence/C06/handoff.md
-Angular	Convert prospect	GET	app/practice/proposals/:id/client-conversion	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Proposal	GET	app/practice/proposals/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Opportunity pipeline	GET	app/practice/pipeline	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Leads	GET	app/practice/leads	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Convert prospect	GET	app/practice/proposals/:id/client-conversion	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Proposal	GET	app/practice/proposals/:id	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Opportunity pipeline	GET	app/practice/pipeline	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Leads	GET	app/practice/leads	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
 Angular	Acceptance	GET	app/clients/:id/assessment	apps/ui/src/app/app.routes.ts	Review scripts/parity/evidence.live.ts and scripts/parity/acceptance.visual.ts	Live deferral and later attachment - docs/evidence/C06/handoff.md
 Angular	Review activation	GET	app/engagements/:id/activation	apps/ui/src/app/app.routes.ts	Review scripts/parity/activation.live.ts and docs/evidence/C07/handoff.md	Live review and recovery - docs/evidence/C07/handoff.md
 Angular	Prepare analytical review	GET	app/engagements/:id/analysis/new	apps/ui/src/app/app.routes.ts	Review scripts/parity/analytical-preparation.live.ts	Partial: manual draft and retained receipts - docs/evidence/C14/analytical-preparation-2026-12-16.md
-Angular	Prepare reconciliation	GET	app/engagements/:id/reconciliation/new	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Prepare specialist schedule	GET	app/engagements/:id/specialists/new	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Prepare reconciliation	GET	app/engagements/:id/reconciliation/new	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Prepare specialist schedule	GET	app/engagements/:id/specialists/new	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
 Angular	Engagement	GET	app/engagements/:id	apps/ui/src/app/app.routes.ts	Review scripts/parity/activation.live.ts and docs/evidence/C07/handoff.md	Partial: readiness and supported communications - docs/evidence/C07/native-engagement-communications-2026-12-16.md
-Angular	Create blocked engagement	GET	app/clients/:id/engagements/new	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Add client contact	GET	app/clients/:id/contacts/new	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Create blocked engagement	GET	app/clients/:id/engagements/new	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
+Angular	Add client contact	GET	app/clients/:id/contacts/new	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as partner only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
 Angular	Client profile	GET	app/clients/:id	apps/ui/src/app/app.routes.ts	Review scripts/parity/activation.live.ts and docs/evidence/C04/handoff.md	Offboarding review only - docs/evidence/C04/handoff.md
 Angular	Portfolio	GET	app	apps/ui/src/app/app.routes.ts	Review scripts/parity/native-portfolio.live.ts	Partial: scoped dashboard - docs/evidence/C07/native-portfolio-page-2026-12-16.md
 Angular		GET		apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified

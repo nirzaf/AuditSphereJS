@@ -36,7 +36,25 @@ test('engagement progress keeps the release blocked after the required work is d
         await tracker.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
         const name = panel + '-' + width;
         const path = info.outputPath(name + (source && root === roots[0] ? '-source' : '-target') + '.png');
-        const image = await tracker.screenshot({ path, animations: 'disabled', caret: 'hide' });
+        const options = { animations: 'disabled', caret: 'hide' } as const;
+        // Portfolio notices above the panel wrap differently. Retain the natural capture,
+        // then align the page by less than one CSS pixel without changing panel layout.
+        const align = panel === 'portfolio' || panel === 'overview';
+        if (align) await tracker.screenshot({ ...options, path: path.replace('.png', '-natural.png') });
+        const before = await tracker.boundingBox();
+        if (!before) throw new Error('Progress panel missing');
+        const offset = Math.round(before.y) - before.y;
+        const alignment = align && offset ? await page.addStyleTag({
+          content: `body { position: relative; top: ${offset}px; }`,
+        }) : null;
+        let image: Buffer;
+        try {
+          const after = await tracker.boundingBox();
+          expect(after).toEqual({ ...before, y: align ? Math.round(before.y) : before.y });
+          image = await tracker.screenshot({ ...options, path });
+        } finally {
+          await alignment?.evaluate(tag => { tag.parentNode?.removeChild(tag); });
+        }
         if (source && root === roots[0]) originals.set(name, image);
         else if (source) expect.soft(image.equals(originals.get(name)!), 'progress ' + name).toBe(true);
       }
@@ -79,9 +97,11 @@ test('engagement progress keeps the release blocked after the required work is d
       for (const [path, endpoint, heading, count] of [
         ['/ui/app/clients/' + clientId, '/api/ui/clients/' + clientId + '/progress', 'Progress by engagement', 1],
         ['/ui/app', '/api/ui/portfolio/progress', 'Engagement progress', 2],
+        ['/ui/app/overview', '/api/ui/portfolio/progress', 'Engagement progress', 2],
       ] as const) {
         const pending = page.waitForResponse(r => r.url() === origin + endpoint, { timeout: 20_000 });
         await page.goto(origin + path);
+        if (path === '/ui/app/overview') await expect(page).toHaveURL(origin + '/ui/app');
         const result = await pending;
         expect(result.status()).toBe(200);
         expect(result.headers()['cache-control']).toBe('no-store');
@@ -94,10 +114,26 @@ test('engagement progress keeps the release blocked after the required work is d
         await expect(row).toContainText('Some engagement readiness details are restricted to firm-wide management.');
         await expect(row.getByRole('rowheader').getByRole('link')).toHaveAttribute('href', '/ui/app/engagements/' + id);
         await expect(tracker.getByRole('button', { name: 'Next progress page' })).toBeDisabled();
-        await comparePanel(tracker, count === 1 ? 'client' : 'portfolio');
+        await comparePanel(tracker, count === 1 ? 'client' : path === '/ui/app/overview' ? 'overview' : 'portfolio');
       }
       continue;
     }
+    // The same Partner still has an unsupported advisory engagement in scope here.
+    const denied = page.waitForResponse(r => r.url() === origin + '/api/ui/portfolio/progress');
+    await page.goto(origin + '/ui/app/overview');
+    await expect(page).toHaveURL(origin + '/ui/app');
+    const refusal = await denied;
+    expect(refusal.status()).toBe(409);
+    expect(refusal.headers()['cache-control']).toBe('no-store');
+    const body = await refusal.json();
+    expect(body.code).toBe('progress.evidence-unsupported');
+    expect(body).not.toHaveProperty('items');
+    expect(body).not.toHaveProperty('total');
+    const overview = page.getByRole('region', { name: 'Engagement progress', exact: true });
+    await expect(overview).toContainText('No percentage is available.');
+    await expect(overview.getByRole('table')).toHaveCount(0);
+    await expect(overview).not.toContainText(/\d+%/);
+
     const response = page.waitForResponse(r => r.url() === origin + '/api/ui/engagements/' + id + '/progress');
     await page.goto(origin + '/ui/app/engagements/' + id);
     const progress = await response;
@@ -115,7 +151,7 @@ test('engagement progress keeps the release blocked after the required work is d
     views.push({ page, tracker });
   }
   if (clientId) {
-    expect(originals.size).toBe(source ? grouped ? 2 : 4 : 0);
+    expect(originals.size).toBe(source ? grouped ? 2 : 6 : 0);
     await context.close();
     return;
   }

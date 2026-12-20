@@ -1,6 +1,6 @@
 // Inventory only. A route match never certifies the handler, guards, UI or persistence.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { checkMatrix, inventoryRows, literalControllerRoutes, validateAreas } from './matrix-validation.ts';
+import { checkMatrix, inventoryRows, literalControllerRoutes, renderedScreens, validateAreas } from './matrix-validation.ts';
 import { join } from 'node:path';
 const read = (path: string) => readFileSync(path, 'utf8').replaceAll('\r', '');
 const normalize = (path: string) => path.replace(/\{[^/}]+\}|:[^/]+/g, '{}');
@@ -405,7 +405,10 @@ for (const [method, path, area] of operations) {
   matrix.push(['HTTP', area, method, path, handler ?? '', verification, evidence(path, method)].join('\t'));
 }
 const routes = new Set([...read('apps/ui/src/app/app.routes.ts').matchAll(/\bpath:\s*'([^']*)'/g)].map(m => m[1]));
+const screens = renderedScreens(read('docs/evidence/UI/screen-render-50632424968.tsv'),
+  new Set(sourceRoutes.map(([path]) => path)), 58);
 for (const [path, title] of sourceRoutes) {
+  const renderedAs = routes.has(path) && screens.get(path);
   matrix.push(['Angular', title, 'GET', path, routes.has(path) ? 'apps/ui/src/app/app.routes.ts' : '',
     path === 'app' ? 'Review scripts/parity/native-portfolio.live.ts'
       : path === 'app/administration/project-progress' ? 'Review scripts/parity/admin-project-progress.live.ts'
@@ -420,6 +423,8 @@ for (const [path, title] of sourceRoutes) {
         'app/accounting/clients/:clientId/statement-layouts', 'app/accounting/currency-configuration', 'app/accounting/remeasurement', 'app/accounting/mappings', 'app/accounting/mappings/:id', 'app/accounting/mappings/:id/edit', 'app/accounting/mappings/:id/approval',
         'app/engagements/:id/tb-intake', 'app/accounting/sources/:id/acceptance',
         'app/accounting/gl-sources/:id/completeness', 'app/engagements/:id/general-ledger', 'app/engagements/:id/general-ledger/upload', 'app/accounting/gl-sources/:id/acceptance'].includes(path) ? 'Review scripts/parity/intake.live.ts'
+      : path === 'app/overview' ? 'Review scripts/parity/progress.live.ts'
+      : renderedAs ? 'Review apps/api/tests/screen-render-ui.integration.ts'
       : routes.has(path) ? 'Review rendered workflow' : 'No literal path found',
     path === 'app' ? 'Partial: scoped dashboard - docs/evidence/C07/native-portfolio-page-2026-12-16.md'
       : path === 'app/administration/project-progress' ? 'Partial: published JS ledger, real administrator and denied staff - docs/evidence/C02/project-progress-publication.md'
@@ -452,6 +457,8 @@ for (const [path, title] of sourceRoutes) {
       : path === 'app/accounting/remeasurement' ? 'Preparation and approved review panels - docs/evidence/C14/handoff.md'
       : path === 'app/accounting/currency-configuration' ? 'Reviewed set panel only - docs/evidence/C14/handoff.md'
       : path === 'app/accounting/mappings/:id/approval' ? 'Retained approval panel only - docs/evidence/C10/handoff.md'
+      : path === 'app/overview' ? 'Partial: redirect, supported progress and withheld figures - docs/evidence/UI/screen-render-2026-12-20.md'
+      : renderedAs ? `Partial: rendered as ${renderedAs} only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)`
       : 'Unverified'].join('\t'));
 }
 const output = 'docs/parity/matrix.tsv';

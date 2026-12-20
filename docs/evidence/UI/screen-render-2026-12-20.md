@@ -158,3 +158,40 @@ The one pending route, `/app/overview`, shows the source's own message that no p
 
 - Review points, release candidates and records archives need a completed audit: a separately reviewed, signed native supplemental workpaper for a review point, and the final deliverable release for a release candidate or archive. Building those in this fixture would repeat the release suites. Their reads are covered at the API level by `apps/api/tests/fee-payments-ui.integration.ts` (supplemental review points) and `apps/api/tests/audit-release-archive-ui.integration.ts` (releases and archives), and they stay unverified in the browser.
 - Native GL sources and imports, valuation preparation, accounting evidence records and the portal's journals and requests are not yet seeded.
+
+## Matrix reconciliation and overview comparison
+
+[Browser job 156237186789](https://github.com/nirzaf/AuditSphereJS/actions/runs/50632424968/job/156237186789)
+at `8dff07f20d5f237f4bd52178becb336e595dae0f` emitted 58 SCREEN records.
+[The route, role and result extract](screen-render-50632424968.tsv) retains all
+58 in job order. Only the 57 PASS records supply render evidence in the matrix.
+The overview stays PENDING in this extract. Rendering alone establishes neither
+functional equivalence nor completion of a requirements identifier.
+
+On base `921ff4f2`, the separate progress fixture opened `/ui/app/overview`
+through both the reference Angular build from AuditSphere `1f452b1` and the
+destination production build. Both used the same disposable PostgreSQL 18.6
+and Fastify application. This compares the two UIs only.
+
+- With an unsupported engagement in scope, both redirected to `/ui/app`.
+  The progress read returned 409 with no items or total and no caching.
+  The panel explained why no percentage was available and showed no table.
+- With supported work in scope, the same redirect showed two engagements.
+  Expanding the gates showed restricted details. The completed two-step
+  engagement stayed at 99% with its release gate open.
+- Natural portfolio screenshots differed. At 390 px the panel started at
+  704.421875 and 703.8125 CSS pixels in the viewport. At 1440 px the starts
+  were 709.484375 and 720.984375. Content above the panel differs between
+  builds. The comparison retains natural captures, temporarily shifts the
+  page by at most half a CSS pixel to align the panel to a pixel boundary,
+  checks that its size and horizontal position are unchanged, and compares
+  the entire panel byte for byte. This does not certify full-page equality.
+
+With Bun 1.5.0, pinned Node 26.15.0 for the Playwright CLI and
+`AUDITSPHERE_REFERENCE_BUILD` pointing at the reference browser directory,
+`RUN_PROGRESS_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/engagement-creation-ui.integration.ts`
+passed all three Chromium journeys and the PostgreSQL test in 32.62 s.
+Aligned panels matched at both widths. Lint, production builds,
+`bun --bun run verify:affected` (585 tests), the seven matrix tests and
+`bun scripts/parity/traceability.ts --check` passed. No application,
+schema or authorization changes.

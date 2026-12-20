@@ -49,3 +49,14 @@ export function checkMatrix(actual: string, expected: string) {
       throw new Error(`Parity matrix differs at line ${index + 1}. Run bun scripts/parity/matrix.ts and review the diff.`);
   }
 }
+
+/** A hosted render records a role and route, never an entire workflow. */
+export function renderedScreens(tsv: string, sourcePaths: Set<string>, count: number) {
+  const rendered = new Map<string, string>();
+  for (const [path, role, result] of inventoryRows(tsv, ['path', 'role', 'result'], count)) {
+    if (!sourcePaths.has(path) || !['admin', 'partner', 'finance'].includes(role) ||
+        !['PASS', 'PENDING', 'FAIL'].includes(result)) throw new Error('Invalid screen evidence for ' + path);
+    if (result === 'PASS') rendered.set(path, role);
+  }
+  return rendered;
+}
