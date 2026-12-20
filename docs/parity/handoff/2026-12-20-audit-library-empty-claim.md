@@ -34,3 +34,5 @@ Local Bun 1.5.0 and PostgreSQL 18.6 verification on 2026-12-20
 
 Roll back the UI and server changes together. Deploy the API first if
 upgrading them separately. This result supplies no professional sign-off.
+
+Closed 2026-12-20: Codex served the empty library in 6363b57; the browser check passes the screen in run 50631139735.

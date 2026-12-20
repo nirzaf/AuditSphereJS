@@ -132,6 +132,18 @@ Run 50627658470 (commit 3f6ab41, integration (browser) job): 58 routes, 53 pass,
 
 Still pending: the three native-books screens (the fixture client keeps its books outside AuditSphere), `/app/audit/library` (needs a published audit programme catalogue) and `/app/overview` (the source shows no progress percentage without task and lifecycle evidence).
 
+## Native books and the audit library
+
+Run 50631139735 (commit c0c70ec, integration (browser) job): 58 routes, 56 pass, 2 pending, none fail. The fixture answers and decides a bookkeeping acceptance for a second client and sets up its native bookkeeping profile through the profile command. The audit library now shows the source's empty library after Codex's 6363b57.
+
+| Route | Role | Result | Heading | Problems |
+|---|---|---|---|---|
+| `/app/accounting/clients/:clientId/native-sources/new` | partner | Pass | Native trial balance source | was pending on the native-books gate |
+| `/app/accounting/clients/:clientId/operational-opening-balances` | partner | Pass | Native successor opening | was pending on the native-books gate |
+| `/app/audit/library` | partner | Pass | Audit program library | was pending on the empty library gap |
+
+Still pending: `/app/accounting/clients/:clientId/native-sources/:datasetId`, which needs a captured native trial balance (a native period with posted, independently reviewed journals, as the client acceptance suite builds), and `/app/overview`, where the source itself shows no progress percentage without task and lifecycle evidence.
+
 ## Not yet covered
 
 - Review points, release candidates and records archives need a completed audit: a separately reviewed, signed native supplemental workpaper for a review point, and the final deliverable release for a release candidate or archive. Building those in this fixture would repeat the release suites. Their reads are covered at the API level by `apps/api/tests/fee-payments-ui.integration.ts` (supplemental review points) and `apps/api/tests/audit-release-archive-ui.integration.ts` (releases and archives), and they stay unverified in the browser.
