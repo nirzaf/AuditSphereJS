@@ -52,18 +52,7 @@ export async function readNativeControlledCatalogue(a:Actor,raw:unknown,id?:stri
       ${kind}::text,${v}::uuid,${n}::int,${term}::text) AS value`;
     if (!r?.value) throw new UiError(409,'gate.blocked');
     return r.value;
-  } catch (e) {
-    // Source GetLibraryAsync answers an empty library to an authorized reader when the firm has no programme.
-    // The database authorizes the actor (42501 only) before it looks up the policy, so a missing policy here is
-    // an authorized reader with nothing to read. Without a policy nothing can be prepared or published.
-    if (kind==='LIBRARY' && missingPolicy(e))
-      return { canPrepare:false, canPublish:false, canPublishSelected:false, versions:[], selectedVersion:null, sections:[] };
-    raiseNativeCatalogueError(e);
-  }
-}
-function missingPolicy(error:unknown) {
-  try { raiseNativeCatalogueError(error); }
-  catch (mapped) { return mapped instanceof UiError && mapped.getStatus()===404; }
+  } catch (e) { raiseNativeCatalogueError(e); }
 }
 export async function writeNativeControlledCatalogue(a:Actor,raw:unknown,id?:string) {
   const publication=id!==undefined;

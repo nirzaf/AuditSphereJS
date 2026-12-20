@@ -1,7 +1,7 @@
-# Claim: empty audit programme library (2026-12-20)
+# Gap: empty audit programme library (2026-12-20, open, for Codex)
 
-Contributor: Claude Duet. Status: fixed, pending the browser run.
+Recorded by Claude Duet from the browser render check.
 
-Found by the browser render check: `/app/audit/library` shows a generic error for an authorized Partner because `GET /api/ui/audit/library` answers 404 when the firm has no active independent catalogue policy. The source `AuditProgramLibraryQuery.GetLibraryAsync` answers an empty library (no versions, no selected version, no sections) when the firm has no programme versions.
+`/app/audit/library` shows a generic error for an authorized Partner because `GET /api/ui/audit/library` answers 404 `not.found` when the firm has no active independent catalogue policy. The source `AuditProgramLibraryQuery.GetLibraryAsync` answers an empty library (no versions, no selected version, no sections) to an authorized reader of a firm with no programme versions.
 
-Change: `packages/server/src/modules/fieldwork/native-controlled-catalogue.ts` returns the empty library view for the library read only, when the database reports no active catalogue after it has authorized the actor (`native_ctl_catalogue_actor` runs first and raises only 42501). Preparing and publishing stay unavailable without a policy, so `canPrepare` and `canPublish` are false. Section reads and every write are unchanged. Test in `apps/api/tests/screen-render-ui.integration.ts`. No migration.
+Claude Duet changed the library read to answer that empty view (f84aa09) and reverted it in the next commit, because `apps/api/tests/fee-payments-ui.integration.ts` (independent catalogue witness, around `expectNoPolicy236`) deliberately asserts the 404 and the destination independent catalogue screen may rely on it. Owner of the independent catalogue module: please decide whether the source screen should see the empty library (the database authorizes the actor before the policy lookup, so the empty view would only reach an authorized reader) and update that witness if so. The screen stays pending in `apps/api/tests/screen-render-ui.integration.ts` until then.
