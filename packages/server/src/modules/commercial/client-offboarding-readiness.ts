@@ -166,7 +166,7 @@ export async function assessOffboarding(tx: Tx, actor: StaffSessionActor, client
   const noFinance = unavailable('Your access does not include firm finance for this client.');
   const finance = section('FINANCE', 'Money', balances ? '/app/finance/receivables-aging' : null,
     item('OUTSTANDING_INVOICES', 'Posted invoices with an outstanding balance', balances?.invoices ?? noFinance),
-    item('UNPOSTED_INVOICES', 'Invoices not yet posted', balances ? counted(balances.unposted) : noFinance),
+    item('UNPOSTED_INVOICES', 'Invoices not yet posted', balances?.unposted ?? noFinance),
     item('UNAPPLIED_RECEIPTS', 'Recorded receipts with unapplied value', balances?.receipts ?? noFinance),
     item('APPROVED_UNBILLED_TIME', 'Approved billable time not yet invoiced',
       balances?.time ?? noFinance));
@@ -193,7 +193,7 @@ export async function assessOffboarding(tx: Tx, actor: StaffSessionActor, client
   const engagementFacts = engagements?.map(({ id, state }) => ({ id, state }))
     .sort((a, b) => a.id.localeCompare(b.id)) ?? null;
   const encoded = JSON.stringify({ ...payload, engagementFacts, feeReadinessFacts, tasks, requests, legal, archives,
-    timeFacts: balances?.time.facts }).replace(/"(?:[^"\\]|\\.)*"/g, literal => jsonText(JSON.parse(literal) as string));
+    unpostedInvoiceFacts: balances?.unpostedInvoiceFacts, timeFacts: balances?.time.facts }).replace(/"(?:[^"\\]|\\.)*"/g, literal => jsonText(JSON.parse(literal) as string));
   const readinessDigest = createHash('sha256').update(encoded).digest('hex');
   return { ...payload, assessedAt: at.toISOString(), readinessDigest };
 }

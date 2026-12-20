@@ -251,8 +251,32 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     await failure(await post(invoicePath('post')), 400, 'gate.blocked');
     await failure(await post(invoicePath('send')), 400, 'protected-state.denied');
     await failure(await post(invoicePath('submit'), undefined, false), 403, 'csrf.invalid');
+    const offboardingPath = `clients/${clientId}/offboarding-readiness`;
+    const closeoutPath = `clients/${clientId}/offboarding-closeout`;
+    const beforeSubmission = await ok(await get(offboardingPath));
+    const unposted = (readiness: typeof beforeSubmission) =>
+      readiness.sections[1].items.find((item: { key: string }) => item.key === 'UNPOSTED_INVOICES');
+    assert.deepEqual([unposted(beforeSubmission).state, unposted(beforeSubmission).count], ['ACTION_REQUIRED', 1]);
+
     assert.deepEqual(await ok(await post(invoicePath('submit'))), { value: true });
     assert.deepEqual(await ok(await post(invoicePath('submit'))), { value: true });
+    const afterSubmission = await ok(await get(offboardingPath));
+    assert.deepEqual(afterSubmission.sections, beforeSubmission.sections);
+    assert.notEqual(afterSubmission.readinessDigest, beforeSubmission.readinessDigest);
+    assert.doesNotMatch(JSON.stringify(afterSubmission), new RegExp(invoiceId));
+    assert.equal((await ok(await get(offboardingPath))).readinessDigest, afterSubmission.readinessDigest);
+
+    const reviewedInvoiceStage = {
+      requestKey: randomUUID(), expectedRevision: afterSubmission.archiveRevision,
+      expectedReadinessDigest: afterSubmission.readinessDigest,
+      dispositionNotes: 'Invoice submitted and awaiting independent finance review.',
+      acknowledgedActionItems: ['UNPOSTED_INVOICES'], archiveClientOnCloseout: false,
+    };
+    await failure(await post(closeoutPath, { ...reviewedInvoiceStage,
+      requestKey: randomUUID(), expectedReadinessDigest: beforeSubmission.readinessDigest,
+    }), 409, 'generation.stale');
+    const offboardingReceipt = await ok(await post(closeoutPath, reviewedInvoiceStage));
+    assert.equal(offboardingReceipt.status, 'BLOCKED_DECISION');
     const own = await post(invoicePath('approve'));
     assert.equal(own.status, 400);
     assert.deepEqual(await own.json(), { code: 'protected-state.denied', message: 'Invoice preparers cannot approve their own invoice.' });
@@ -263,6 +287,11 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     await server.approveInvoice(actor(checker), invoiceId);
     const approved = await db.billingInvoice.findUniqueOrThrow({ where: { id: invoiceId } });
     assert.deepEqual([approved.status, approved.approvedByUserId], ['APPROVED', checker]);
+    const afterInvoiceApproval = await ok(await get(offboardingPath));
+    assert.deepEqual(afterInvoiceApproval.sections, afterSubmission.sections);
+    assert.notEqual(afterInvoiceApproval.readinessDigest, afterSubmission.readinessDigest);
+    assert.deepEqual(await ok(await post(closeoutPath, reviewedInvoiceStage)), offboardingReceipt);
+    assert.equal(await db.clientOffboardingRecord.count({ where: { clientId } }), 1);
     assert.equal((await workspace()).advancePreparation.state, 'DRAFT_CREATED');
     await assert.rejects(server.postInvoice(actor(checker), invoiceId), refused('scope.denied'));
     const blocked = await post(invoicePath('post'));
@@ -710,6 +739,27 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     assert.equal(await db.billingReceiptAllocation.count({ where: { firmId, receiptId: checkerReceipt } }), 1);
     assert.equal(await db.billingCommandReceipt.count({ where: { firmId, requestId: { in: again.map(item => item.requestId) } } }), 0);
     assert.equal(await db.billingReceiptAllocationReversal.count({ where: { firmId, receiptAllocationId: success.value.allocationId } }), 1);
+
+    // The assessment refuses a partial invoice population instead of certifying a truncated count.
+    // These drafts exercise the query boundary only; no business commands or provider actions are needed.
+    const seedUnposted = (first: number, last: number) => db.$executeRaw`
+      INSERT INTO "BillingInvoice" (id, "firmId", "billingAccountId", "invoiceNumber", currency,
+        subtotal, tax, total, "createdByUserId", "createdAt")
+      SELECT gen_random_uuid(), ${firmId}::uuid, ${account.id}::uuid, 'SYN-OFFBOARDING-DRAFT-' || serial,
+        'QAR', 1, 0, 1, ${fixtureUser}::uuid, now()
+      FROM generate_series(${first}::integer, ${last}::integer) AS serial`;
+    const existingDrafts = await db.billingInvoice.count({ where: {
+      firmId, billingAccountId: account.id, status: { in: ['DRAFT', 'REVIEW_REQUIRED', 'APPROVED'] },
+    } });
+    assert.ok(existingDrafts < 10_000);
+    const remaining = 10_000 - existingDrafts;
+    assert.equal(await seedUnposted(1, remaining), remaining);
+    const supportedUnposted = unposted(await ok(await get(offboardingPath)));
+    assert.deepEqual([supportedUnposted.state, supportedUnposted.count], ['ACTION_REQUIRED', 10_000]);
+    assert.equal(await seedUnposted(remaining + 1, remaining + 1), 1);
+    const excessiveUnposted = unposted(await ok(await get(offboardingPath)));
+    assert.deepEqual([excessiveUnposted.state, excessiveUnposted.count], ['UNKNOWN', null]);
+    assert.match(excessiveUnposted.detail, /exceeds the supported assessment limit/);
 
     // A revoked finance grant ends finance authority at once.
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: { in: ['PRACTICE_MANAGE', 'PRACTICE_POST'] } }, data: { revokedAt: new Date(), revokedBy: colleague } });

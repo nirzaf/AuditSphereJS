@@ -7,6 +7,7 @@ import { agingForSnapshot } from './receivables-aging.js';
 type Tx = Prisma.TransactionClient;
 type Observation = { count: number | null; detail: string | null };
 const unknown = (detail: string): Observation => ({ count: null, detail });
+const MAX_UNPOSTED_INVOICE_FACTS = 10_000;
 // At most 20,000 retained decimal(19,6) amounts. Keep all digits when accumulating.
 const Sum = Prisma.Decimal.clone({ precision: 30 });
 const amounts = () => new Map<string, { count: number; total: Prisma.Decimal }>();
@@ -83,9 +84,21 @@ export async function offboardingFinance(tx: Tx, actor: StaffSessionActor, clien
   if (!await financeAuthority(actor, 'BILLING', null, tx)) return null;
   const firmId = actor.firmId;
   const accounts = await tx.billingAccount.findMany({ where: { firmId, clientId }, select: { id: true, currency: true } });
-  const unposted = await tx.billingInvoice.count({ where: {
-    firmId, billingAccountId: { in: accounts.map(a => a.id) }, status: { in: [INVOICE_DRAFT, INVOICE_REVIEW_REQUIRED, INVOICE_APPROVED] },
-  } });
+  // A stable count does not mean the same invoices were reviewed. Read the count
+  // and exact permitted invoice facts from one bounded, deterministic population.
+  const pending = await tx.billingInvoice.findMany({
+    where: {
+      firmId, billingAccountId: { in: accounts.map(a => a.id) }, status: { in: [INVOICE_DRAFT, INVOICE_REVIEW_REQUIRED, INVOICE_APPROVED] },
+    },
+    orderBy: { id: 'asc' },
+    take: MAX_UNPOSTED_INVOICE_FACTS + 1,
+    select: { id: true, revision: true, status: true },
+  });
+  const unpostedInvoiceFacts = pending.length > MAX_UNPOSTED_INVOICE_FACTS ? null
+    : pending.map(row => ({ id: row.id, revision: row.revision.toString(), status: row.status }));
+  const unposted = unpostedInvoiceFacts === null
+    ? unknown('The unposted-invoice population exceeds the supported assessment limit.')
+    : { count: unpostedInvoiceFacts.length, detail: null };
   const receipts = await unapplied(tx, firmId, new Map(accounts.map(a => [a.id, a.currency.toUpperCase()])));
   let invoices: Observation;
   try {
@@ -104,5 +117,5 @@ export async function offboardingFinance(tx: Tx, actor: StaffSessionActor, clien
     if (!(error instanceof BillingRefusal) || error.code === 'scope.denied') throw error;
     return { ...unknown('Approved-time billing links could not be fully classified.'), facts: null };
   });
-  return { invoices, unposted, receipts, time };
+  return { invoices, unposted, unpostedInvoiceFacts, receipts, time };
 }
