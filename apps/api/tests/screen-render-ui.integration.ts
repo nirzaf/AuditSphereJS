@@ -33,8 +33,8 @@ const routes: readonly ScreenRoute[] = [
   { path: 'app/finance/fee-agreements', as: 'finance' }, { path: 'app/finance/invoices', as: 'finance' },
   { path: 'app/finance/receivables-aging', as: 'finance' }, { path: 'app/finance/end-of-service', as: 'partner' },
   { path: 'app/accounting/evidence', as: 'partner' },
-  { path: 'app/accounting/rollforward', as: 'partner', pending: 'no external-source accounting profile and draft period in the fixture' },
-  { path: 'app/accounting/restatements', as: 'partner', pending: 'no external-source accounting profile and draft period in the fixture' },
+  { path: 'app/accounting/rollforward', as: 'partner', pending: 'gap: the server answers the narrower external-period read (null restatements) that the ported screen cannot decode; see docs/parity/handoff/2026-12-20-period-maintenance-overview-gap.md' },
+  { path: 'app/accounting/restatements', as: 'partner', pending: 'gap: same period maintenance overview as roll-forward' },
   { path: 'app/accounting/reviews', as: 'partner' }, { path: 'app/accounting/differences', as: 'partner' },
   { path: 'app/practice/time', as: 'partner' }, { path: 'app/practice/workflow-templates', as: 'partner' },
   { path: 'app/practice/reminder-rules', as: 'partner' }, { path: 'app/practice/rate-cards', as: 'partner' },
@@ -118,6 +118,9 @@ async function renderScreens(origin: string, root: string, sessions: Sessions, s
         await h1.waitFor({ state: 'visible', timeout: 25_000 });
         heading = (await h1.innerText()).trim();
       } catch { problems.push('no page heading'); }
+      // Let client-side redirects and the first reads settle before judging the page.
+      if (route.redirect) await page.waitForURL(url => url.pathname === '/ui/' + route.redirect, { timeout: 15_000 }).catch(() => undefined);
+      await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => undefined);
       try { await page.locator('mat-progress-bar').first().waitFor({ state: 'detached', timeout: 15_000 }); }
       catch { problems.push('still loading after 15 s'); }
       for (const message of await page.locator('.state-error').allInnerTexts()) problems.push('error state: ' + message.trim().slice(0, 160));
