@@ -148,7 +148,26 @@ test('[AC-37] intercompany matches preserve signed differences, gross exposure a
     assert.deepEqual(approved.lines, returned.lines);
     assert.equal(approved.totalDebits, '100.000000');
     await assert.rejects(db.groupJournal.delete({ where: { id: entry } }));
-    const extra = (await maker.ok(matches, { ...internal, transactionReference: 'IC-5' })).value;
+    // A balanced journal can still exceed one approved source across multiple lines.
+    const split = (amount: string) => [
+      { ...journal.lines[0], debit: '600', intercompanyMatchId: second },
+      { ...journal.lines[0], debit: amount, intercompanyMatchId: second },
+      { ...journal.lines[1], credit: '600', intercompanyMatchId: second },
+      { ...journal.lines[1], credit: amount, intercompanyMatchId: second },
+    ];
+    for (const side of ['debit', 'credit'] as const) {
+      const lines = split('600.000001').map(line => line[side] === 0 ? { ...line, intercompanyMatchId: null } : line);
+      const over = await maker.request(journals, { ...journal, journalNumber: 'EXCESS', lines });
+      assert.equal(over.status, 400, side);
+    }
+    const source = { ...internal, transactionReference: 'IC-5' };
+    const submissions = await Promise.all([maker.request(matches, source), maker.request(matches, source)]);
+    assert.deepEqual(submissions.map(r => r.status).sort(), [200, 409]);
+    assert.equal(await db.groupJournal.count({ where: { scopeId, journalNumber: 'EXCESS' } }), 0);
+    const extra = (await submissions.find(r => r.status === 200)!.json()).value;
+    assert.equal((await maker.request(matches, { ...source, matchedAmount: '500', matchMode: 'GROUPED',
+      matchGroupReference: 'REPLAY', evidenceReference: 'Different note' })).status, 409);
+    await maker.ok(journals, { ...journal, journalNumber: 'AT-LIMIT', lines: split('600') });
     await peer.ok(approve(extra), review);
     const linked = async (number: string, left: string, right: string) => (await maker.ok(journals, { ...journal,
       journalNumber: number, lines: [{ ...journal.lines[0], debit: '0.000001', intercompanyMatchId: left },
@@ -169,7 +188,7 @@ test('[AC-37] intercompany matches preserve signed differences, gross exposure a
     assert.equal((await approveEntry(await linked('EJ-005', extra, extra))).status, 200);
     assert.equal(await db.matchReservation.count(), 2);
     const summary = (await maker.ok('')).groups[0].scopes[0];
-    assert.deepEqual([summary.status, summary.eliminationJournalCount, summary.approvedEliminationJournalCount], ['APPROVED', 5, 3]);
+    assert.deepEqual([summary.status, summary.eliminationJournalCount, summary.approvedEliminationJournalCount], ['APPROVED', 6, 3]);
     assert.deepEqual((await maker.ok(scope + '?journalsPage=2')).journals.items, []);
     assert.equal((await maker.request(run, {})).status, 400);
     const browser = process.env['RUN_MATCH_BROWSER'] === '1';

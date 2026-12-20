@@ -1,3 +1,4 @@
+import { fitsMatchAmounts } from './intercompany-exposure.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -32,9 +33,14 @@ async function reconcile(tx: Tx, ctx: Context, currency: string, lines: z.infer<
   if (total.compare(Decimal6.sum(lines.map(l => Decimal6.from(l.credit)))) !== 0)
     throw blocked('The consolidation journal must balance.');
   const ids = [...new Set(lines.flatMap(l => l.intercompanyMatchId ? [l.intercompanyMatchId] : []))];
-  if (ids.length && await tx.intercompanyMatch.count({ where: { id: { in: ids }, scopeId: ctx.scope.id, currency,
-    firmId: ctx.scope.firmId, outsidePerimeterReview: false, approval: { isNot: null } } }) !== ids.length)
-    throw blocked('Every linked intercompany match must be approved in the same perimeter.');
+  if (ids.length) {
+    const matches = await tx.intercompanyMatch.findMany({ where: { id: { in: ids }, scopeId: ctx.scope.id, currency,
+      firmId: ctx.scope.firmId, outsidePerimeterReview: false, approval: { isNot: null } },
+      select: { id: true, matchedAmount: true } });
+    if (matches.length !== ids.length) throw blocked('Every linked intercompany match must be approved in the same perimeter.');
+    const limits = new Map(matches.map(m => [m.id, Decimal6.from(m.matchedAmount.toFixed(6))]));
+    if (!fitsMatchAmounts(lines, limits)) throw blocked('Linked journal lines exceed the approved intercompany match amount.');
+  }
   return { total: total.toString(), ids };
 }
 

@@ -1,3 +1,4 @@
+import { fitsMatchAmounts, matchSource } from './intercompany-exposure.js';
 import { advancedMethods } from './advanced-calculation.js';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
@@ -44,9 +45,15 @@ export async function buildRun(tx: Tx, scope: Scope) {
   const matches = await tx.intercompanyMatch.findMany({ where: { scopeId, firmId, groupId, outsidePerimeterReview: false,
     approval: { isNot: null } }, orderBy: { id: 'asc' }, include: { reservation: true } });
   const owners = new Map<string, string>();
+  const limits = new Map<string, Decimal6>();
+  const sources = new Set<string>();
   for (const m of matches) {
+    const source = JSON.stringify(matchSource(scopeId, m));
+    if (sources.has(source)) throw blocked('Multiple approved matches claim the same source transaction.');
+    sources.add(source);
     if (m.reservation) {
       owners.set(m.id, m.reservation.journalId);
+      limits.set(m.id, Decimal6.from(m.matchedAmount.toFixed(6)));
       continue;
     }
     const amount = Decimal6.from(m.matchedAmount.toFixed(6));
@@ -63,7 +70,7 @@ export async function buildRun(tx: Tx, scope: Scope) {
   const consumed = new Set<string>();
   for (const j of journals) {
     const parsed = journalLines.safeParse(j.lines);
-    if (!parsed.success) throw stale();
+    if (!parsed.success || !fitsMatchAmounts(parsed.data, limits)) throw stale();
     let debit = Decimal6.zero(), credit = Decimal6.zero();
     for (const l of parsed.data) {
       if (l.intercompanyMatchId) {

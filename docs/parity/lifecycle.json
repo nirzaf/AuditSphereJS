@@ -137,14 +137,14 @@
     "name": "Consolidate and eliminate",
     "status": "partial",
     "evidence": "docs/evidence/C15/handoff.md",
-    "remaining": "Owner decision D10. AC-37 comparison recorded in docs/evidence/C15/ac37-comparison.md."
+    "remaining": "D10 adopted. Translated execution still requires verified rate inputs and results. AC-37 comparison recorded in docs/evidence/C15/ac37-comparison.md."
   },
   {
     "step": "U",
     "name": "Group approval and delivery",
     "status": "partial",
     "evidence": "docs/evidence/C15/handoff.md",
-    "remaining": "Live external delivery and owner decision D10"
+    "remaining": "Live external delivery under the adopted D10 boundary"
   },
   {
     "step": "V",

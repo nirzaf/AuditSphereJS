@@ -1,3 +1,4 @@
+import { matchSource } from './intercompany-exposure.js';
 import { z } from 'zod';
 import { Decimal6 } from '../../platform/decimal6.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
@@ -51,6 +52,9 @@ export const addMatch = (a: Actor, scopeId: string, body: unknown) => scoped(a, 
     if (await tx.componentPin.count({ where: { scopeId, clientId: { in: ids }, approval: { isNot: null } } }) !== 2)
       throw blocked('Both counterparties must have approved component packages before matching.');
   }
+  // guarded() holds the firm write lock through this lookup and the insert.
+  if (await tx.intercompanyMatch.findFirst({ where: matchSource(scopeId, fields), select: { id: true } }))
+    throw new UiError(409, 'idempotency.conflict', 'This source transaction is already recorded in the perimeter.');
   const match = await tx.intercompanyMatch.create({ data: { ...fields, firmId, groupId, scopeId, createdByUserId: a.userId,
     sellerAmount: sellerAmount.toString(), buyerAmount: buyerAmount.toString(), matchedAmount: matchedAmount.toString(),
     difference: difference.toString(), unmatchedResidual: residual.toString() }, select: { id: true } });
@@ -71,6 +75,9 @@ export const approveMatch = (a: Actor, matchId: string, body: unknown) => scoped
   const row = await tx.intercompanyMatch.findFirst({ where: { id: matchId, scopeId, firmId: a.firmId }, include: { approval: true } });
   if (!row) throw denied();
   if (row.approval || row.createdByUserId === a.userId) throw rejected('Only a submitted match prepared by another user can be approved.');
+  if (await tx.intercompanyMatch.findFirst({ where: { ...matchSource(scopeId, row), id: { not: row.id },
+    approval: { isNot: null } }, select: { id: true } }))
+    throw rejected('An approved match already consumes this source transaction.');
   if (row.matchMode === 'GROUPED') {
     const { matchMode, matchGroupReference, accountNature, periodCode, currency } = row;
     // Each nonnegative matched amount is bounded by both absolute balances in PostgreSQL.

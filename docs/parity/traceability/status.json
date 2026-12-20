@@ -400,7 +400,7 @@
     },
     "AC-37": {
       "status": "Implemented and verified",
-      "note": "2026-12-20, base f0a78895. PostgreSQL and Chromium verified residuals, excess refusal, balanced eliminations and exclusive reservation. The pinned .NET query and API tests matched the financial inputs, and both Angular builds matched at 390 and 1440 px. See docs/evidence/C15/ac37-comparison.md. D10 remains open.",
+      "note": "2026-12-20, base f0a78895. PostgreSQL and Chromium verified residuals, excess refusal, balanced eliminations and exclusive reservation. The pinned .NET query and API tests matched the financial inputs, and both Angular builds matched at 390 and 1440 px. Follow-up on 45170134 verifies duplicate source rejection and per-match debit and credit limits across split lines. See docs/evidence/C15/ac37-comparison.md.",
       "evidence": [
         "apps/api/tests/intercompany-ui.integration.ts"
       ]

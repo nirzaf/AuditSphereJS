@@ -36,7 +36,7 @@ The PostgreSQL 18.6 client archive integration suite covers cross-client exclusi
 - [x] **M2-06** [Materiality approvals and risk thresholds under D04](../evidence/C20/materiality-finance-controls-2026-12-20.md).
 - [ ] **M2-07** Confirm supported routes and planning applicability under D03.
 - [ ] **M3-06** Confirm D05 and external confirmation delivery.
-- [ ] **M3-08** Resolve D10 after the AC-37 comparison.
+- [ ] **M3-08** Verify reviewed translation inputs and results for foreign-currency consolidation. [AC-37](../evidence/C15/ac37-comparison.md) covers source reuse and elimination limits.
 - [ ] **M4-05** Verify provider signing and seal policy under D06.
 - [ ] **M4-08** Verify secondary archive read-back and retention separately from local freeze.
 - [x] **M5-02** [Contract realization](../evidence/T143/handoff.md), [utilization, contribution and unavailable cost under D07](../evidence/C20/materiality-finance-controls-2026-12-20.md).
@@ -69,8 +69,8 @@ The PostgreSQL 18.6 client archive integration suite covers cross-client exclusi
 - [ ] **H · Fieldwork** Live SharePoint provider-backed PBC uploads
 - [ ] **J · Sign and release** Live PAdES/HSM legal signing (D06) and live external SMTP/client delivery
 - [ ] **K · Freeze and archive** Live Purview retention labels and live SharePoint secondary archive upload/read-back
-- [ ] **T · Consolidate and eliminate** Owner decision D10
-- [ ] **U · Group approval and delivery** Live external delivery and owner decision D10
+- [ ] **T · Consolidate and eliminate** Verify translated execution under the adopted D10 boundary.
+- [ ] **U · Group approval and delivery** Verify live external delivery under the adopted D10 boundary.
 - [ ] **V · Group retention** Live external custody, Purview retention, and multi-period group archive policy
 - [ ] **W · Offboarding** Complete the outstanding checks in the client offboarding section.
 - [ ] **X · Client archive and restore** External access revocation and live tenant exit

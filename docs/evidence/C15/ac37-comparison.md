@@ -24,3 +24,38 @@ The added fact `AuditSphereJsGroupedQarComparison` passed. It called `Consolidat
 On an isolated main checkout based on `f0a78895` with the new row assertions and active audit source display changes, run `bun scripts/run-bun-tests.ts --integration apps/api/tests/intercompany-ui.integration.ts` with `RUN_MATCH_BROWSER=1`, `AUDITSPHERE_NODE_BIN` pointing to Node 26.15.0 and `AUDITSPHERE_REFERENCE_BUILD` pointing to the independently compiled reference UI. Build the reference with its original angular.json and the pinned workspace Angular dependencies as described in the C06 handoff. Both screens read the same local Fastify API. The .NET checks above used independent PostgreSQL fixtures with matching financial inputs.
 
 The test passed in 90.14 seconds. The second page matched all five reference assertions. Overmatching by 0.000001 was rejected, the competing approvals returned 200 and 409, and the rejected multi-match journal left no partial review. Chromium passed both sessions, including byte comparisons of the reference and target intercompany and journal regions at 390 and 1440 pixels. Earlier local runs hit the migration and parent test timeouts. The isolated rerun retained all timeouts and the rate-limit wait. D10 and live group custody remain open.
+
+## 2026-12-20 · Duplicate source claims and split elimination lines
+
+The earlier comparison proved exclusive journal reservation by match ID. A second
+match ID could still claim the same transaction, and a balanced journal could
+exceed its match across several lines. Against d2433441 the original suite passed
+but the new over-limit journal and both concurrent submissions all returned 200.
+
+The follow-up on main through 45170134 uses the existing firm write lock.
+Within a perimeter, source identity uses the submitted transaction reference,
+ordered counterparties, taxonomy pair, account nature, period and currency.
+A change of grouping, evidence or amount cannot reclaim that source. This
+assumes distinct source references for distinct transactions. Matching does
+not infer that two different references are aliases. The existing immutable
+match retains its residual. No migration or change to historical records.
+
+With Bun 1.5.0, PostgreSQL 18.6 and the compiled Fastify application:
+
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/intercompany-ui.integration.ts`
+  passed. Competing submissions gave 200 and 409. A replay with revised metadata
+  gave 409. Separate debit and credit tests rejected 1,200.000001 against 1,200
+  with HTTP 400 and no stored journal. Two 600 lines per side were accepted.
+  The new boundary draft raised the expected draft-inclusive journal count to
+  six. Approved journals remained three.
+- With the same command and browser settings above, both Playwright comparisons
+  passed using Node 26.15.0 and the retained reference UI build. The fixture
+  exercised match history, journal review and run approval. The .NET API suite
+  was not rerun for these additional destination checks.
+- The same integration runner passed consolidation-ui, consolidation-period-alignment-ui
+  and advanced-consolidation-ui under apps/api/tests. `bun --bun run verify:affected`
+  passed both Angular builds, type checks and 572 unit tests. Lint, contract
+  checks, CI workflow checks, lifecycle and traceability checks passed.
+
+D10 retains the supported profiles. Foreign-currency perimeter approval still
+requires verified translation inputs and results under group-capability.ts.
