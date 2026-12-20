@@ -41,7 +41,8 @@ export const PRACTICE_ANALYTICS_DEFINITIONS: readonly string[] = [
   'Actual cost = approved minutes × staff cost rate effective on the work date ÷ 60 (charge-out rates are not costs). Missing or conflicting latest effective rates make recorded staff cost, billed less recorded staff cost and its margin unavailable.',
   'Billed = posted invoice lines sourced from the engagement\'s approved time or fee milestones (credit notes deducted), engagement to date at the time of the query rather than limited to the selected work dates. It is not recognized revenue.',
   'Collected = receipt allocations to those invoices net of approved reversals, pro rata to the engagement\'s share of each invoice, engagement to date. It is not cash received within the selected period.',
-  'Billing realization = billed ÷ standard value; collection ratio = collected ÷ billed; billed-less-staff-cost margin = (billed − recorded staff cost) ÷ billed. Billed less recorded staff cost excludes overheads and is not firm accounting profit. Ratios are per engagement and are never averaged into a firm ratio.',
+  'Existing billing realization compares billed to date against standard value in the selected work dates; collection ratio = collected ÷ billed; billed-less-staff-cost margin = (billed − recorded staff cost) ÷ billed. Billed less recorded staff cost excludes overheads and is not firm accounting profit. Ratios are per engagement and are never averaged into a firm ratio.',
+  'To-date billing realization preview = engagement-to-date billed ÷ lifetime approved billable standard value. It requires a single contract, the same known currency and a positive standard value with complete captured rates. It does not change the existing finance policy or use collections as billed revenue.',
   'Budget hours remaining / overrun = current approved budget minutes − approved actual minutes in the selected work dates; a negative value is an overrun, and an engagement without an approved budget has no budget minutes.',
   'Engagement financial figures are available only when approved time, the current approved budget and posted invoices use one known currency; no foreign-exchange conversion is implied.',
   'Recorded staff cost and billed less recorded staff cost are unavailable when an effective staff cost rate is missing or uses a different currency from the approved time entry.',
@@ -250,6 +251,11 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
         capturedRate: entry.hourlyRateSnapshot === null ? null : Decimal6.from(entry.hourlyRateSnapshot.toFixed(6)),
         currency: entry.currency,
       })));
+    // D07 comparison only: both operands cover the engagement to date. Do not replace the retained reporting basis.
+    const lifetimeStandard = contribution === null ? null : new Prisma.Decimal(contribution.lifetimeStandardValue.toFixed(6));
+    const billingRealizationToDatePreviewPercent =
+      lifetimeStandard !== null && lifetimeStandard.greaterThan(0) && safeBilled !== null && contract?.currency === currency
+        ? percent(safeBilled, lifetimeStandard) : null;
     const actualMinutes = mine.reduce((total, entry) => total + entry.minutes, 0) + nativeMinutes;
     return {
       engagementId: id, label: labels.get(id) ?? 'Engagement', currency, budgetMinutes,
@@ -257,6 +263,7 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
       standardValue: standard === null ? null : money(standard), actualCost: cost === null ? null : money(cost),
       billed: safeBilled === null ? null : money(safeBilled), collected: safeCollected === null ? null : money(safeCollected),
       realizationPercent: standard !== null && standard.greaterThan(0) && safeBilled !== null ? percent(safeBilled, standard) : null,
+      billingRealizationToDatePreviewPercent,
       collectionPercent: safeBilled !== null && safeBilled.greaterThan(0) && safeCollected !== null ? percent(safeCollected, safeBilled) : null,
       profit: profit === null ? null : money(profit),
       marginPercent: safeBilled !== null && safeBilled.greaterThan(0) && profit !== null ? percent(profit, safeBilled) : null,

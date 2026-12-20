@@ -138,7 +138,7 @@ test('practice analytics pages engagement economics and reports utilization, tas
     const firstEnd = (await db.engagement.findUniqueOrThrow({ where: { id: first } })).periodEnd!.toISOString().slice(0, 10);
     assert.deepEqual(firstRow, {
       engagementId: first, label: `Gulf · FinancialStatementAudit ${firstEnd}`, currency: 'QAR', budgetMinutes: 180, budgetValue: '900.000000', actualMinutes: 180,
-      standardValue: '900.000000', actualCost: null, billed: '450.000000', collected: '0.000000', realizationPercent: '50', collectionPercent: '0', profit: null,
+      standardValue: '900.000000', actualCost: null, billed: '450.000000', collected: '0.000000', realizationPercent: '50', billingRealizationToDatePreviewPercent: null, collectionPercent: '0', profit: null,
       marginPercent: null, budgetVarianceMinutes: 0, costComplete: false, contractedFee: null, contractCurrency: null, lifetimeStandardValue: null,
       contractedFeeLessStandardValue: null, nonChargeableMinutes: 0,
     });

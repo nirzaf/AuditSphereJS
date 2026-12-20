@@ -93,6 +93,24 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
       ...periodDays.map(day => time(day, 480)),
       time('2026-10-20', 600), time('2026-10-21', 600),
     ] });
+    // A posted QAR 4,500 invoice ties back to work in both periods, so the existing mixed-date ratio and
+    // the D07 same-cohort preview must differ. No receipt is recorded and collection is a separate measure.
+    const billedTimes = await db.practiceTimeEntry.findMany({
+      where: { firmId, engagementId, workDate: { in: [new Date('2026-10-20T00:00:00Z'), new Date('2026-11-01T00:00:00Z')] } },
+      select: { id: true, minutes: true, chargeOutValueSnapshot: true },
+    });
+    assert.equal(billedTimes.length, 2);
+    const account = randomUUID(), invoice = randomUUID();
+    await db.billingAccount.create({ data: { id: account, firmId, clientId, currency: 'QAR', createdAt: now } });
+    await db.billingInvoice.create({ data: { id: invoice, firmId, billingAccountId: account, invoiceNumber: 'D07-0001',
+      currency: 'QAR', subtotal: '4500', tax: '0', total: '4500', createdByUserId: sam, createdAt: now,
+      status: 'POSTED', approvedByUserId: fixtureUser, approvedAt: now, postedAt: now } });
+    for (const priced of billedTimes) {
+      assert.ok(priced.chargeOutValueSnapshot);
+      await db.billingInvoiceLine.create({ data: { id: randomUUID(), firmId, invoiceId: invoice, description: 'Retained billable time',
+        quantity: String(priced.minutes / 60), unitPrice: '250', lineTotal: priced.chargeOutValueSnapshot,
+        sourceKind: 'TIME', sourceId: priced.id, sourceRevision: 1n } });
+    }
     // AC-39: independently approved non-billable (no-charge) time lives in the native time ledger. It counts in
     // approved actual/total hours but has no captured charge-out rate and no standard value. The append-only event
     // stream moves a draft through submission to an approval by someone other than its owner.
@@ -179,6 +197,17 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
     assert.deepEqual([row.contractedFee, row.contractCurrency, row.lifetimeStandardValue, row.contractedFeeLessStandardValue],
       ['20000.000000', 'QAR', '25000.000000', '-5000.000000']);
     assert.deepEqual([row.actualCost, row.costComplete, row.profit, row.marginPercent], [null, false, null, null]);
+    assert.deepEqual([row.billed, row.collected, row.realizationPercent, row.billingRealizationToDatePreviewPercent, row.collectionPercent],
+      ['4500.000000', '0.000000', '22.5', '18', '0']);
+    // A missing rate before the displayed work dates cannot change period metrics, but makes the lifetime comparison unavailable.
+    await db.practiceTimeEntry.create({ data: { ...time('2026-10-22', 60), rateCardId: null,
+      hourlyRateSnapshot: null, chargeOutValueSnapshot: null } });
+    const incompleteResponse = await fetch(`${origin}/api/ui/practice/analytics?from=2026-11-01&to=2026-11-17`, { headers: { cookie } });
+    assert.equal(incompleteResponse.status, 200, await incompleteResponse.clone().text());
+    const incomplete = (await incompleteResponse.json()).engagements[0];
+    assert.deepEqual([incomplete.standardValue, incomplete.realizationPercent, incomplete.billingRealizationToDatePreviewPercent, incomplete.collectionPercent],
+      ['20000.000000', '22.5', null, '0']);
+
 
     // The contribution is defined as fee less standard value, explicitly not firm ledger profit, and cost is not invented.
     assert.deepEqual(view.definitions, PRACTICE_ANALYTICS_DEFINITIONS);

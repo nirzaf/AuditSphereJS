@@ -172,13 +172,14 @@ describe('Analytics focused views and metric labels', () => {
     budgetMinutes: 600, budgetValue: '30000.00', actualMinutes: 660, standardValue: '25000.00', actualCost: '10000.00',
     billed: '15000.00', collected: '6000.00', realizationPercent: '60.0', collectionPercent: '40.0', profit: '5000.00',
     marginPercent: '33.3', budgetVarianceMinutes: -60, costComplete: true, contractedFee: '20000.00', contractCurrency: 'QAR',
-    lifetimeStandardValue: '25000.00', contractedFeeLessStandardValue: '-5000.00', nonChargeableMinutes: 30,
+    lifetimeStandardValue: '30000.00', contractedFeeLessStandardValue: '-10000.00',
+    billingRealizationToDatePreviewPercent: '50.0', nonChargeableMinutes: 30,
   };
   const mixed = {
     ...engagement, engagementId: '33333333-3333-4333-8333-333333333333', label: 'Mixed client · AUDIT 2026-12-31', currency: 'MIXED',
     budgetValue: null, standardValue: null, actualCost: null, billed: null, collected: null, realizationPercent: null,
     collectionPercent: null, profit: null, marginPercent: null, costComplete: false, contractedFee: null, contractCurrency: null,
-    lifetimeStandardValue: null, contractedFeeLessStandardValue: null,
+    lifetimeStandardValue: null, contractedFeeLessStandardValue: null, billingRealizationToDatePreviewPercent: null,
   };
 
   it('refuses unordered, duplicate or previous-page engagement economics rows', () => {
@@ -186,6 +187,13 @@ describe('Analytics focused views and metric labels', () => {
     expect(() => decodeAnalytics({ ...payload, engagements: [mixed, engagement] }, 'analytics')).toThrow();
     expect(() => decodeAnalytics({ ...payload, engagements: [engagement, engagement] }, 'analytics')).toThrow();
     expect(() => decodeAnalytics({ ...payload, engagements: [engagement] }, 'analytics', engagement.engagementId)).toThrow();
+  });
+
+  it('withholds the optional preview for an older API response and rejects non-decimal preview values', () => {
+    const { billingRealizationToDatePreviewPercent, ...legacy } = engagement;
+    expect(billingRealizationToDatePreviewPercent).toBe('50.0');
+    expect(decodeAnalytics({ ...payload, engagements: [legacy] }, 'analytics').engagements[0].billingRealizationToDatePreviewPercent).toBeNull();
+    expect(() => decodeAnalytics({ ...payload, engagements: [{ ...engagement, billingRealizationToDatePreviewPercent: 50 }] }, 'analytics')).toThrow();
   });
 
   function render() {
@@ -213,7 +221,7 @@ describe('Analytics focused views and metric labels', () => {
     const { fixture, http, host, select, headers, cells } = render();
     try {
       expect(host.querySelector('.analytics-views button[aria-pressed="true"]')?.textContent?.trim()).toBe('Engagement economics');
-      expect(headers()).toContain('Billing realization');
+      expect(headers()).toContain('Billing realization (mixed dates)');
       expect(headers()).toContain('Billed less recorded staff cost');
       expect(headers().some(h => /profit/i.test(h ?? ''))).toBe(false);
       expect(cells('Synthetic client')).toEqual(['QAR', '25,000.00', '10,000.00', '15,000.00', '6,000.00', '60%', '40%', '5,000.00', '33.3%']);
@@ -222,9 +230,11 @@ describe('Analytics focused views and metric labels', () => {
       expect(host.textContent).toContain('not the firm\'s accounting profit');
 
       select('Contract comparison');
-      expect(headers()).toEqual(['Engagement', 'Contract currency', 'Agreed contract fee', 'Lifetime standard value', 'Contract contribution']);
-      expect(cells('Synthetic client')).toEqual(['QAR', '20,000.00', '25,000.00', '-5,000.00']);
-      expect(cells('Mixed client')).toEqual(['Unavailable', 'Unavailable', 'Unavailable', 'Unavailable']);
+      expect(headers()).toEqual(['Engagement', 'Contract currency', 'Agreed contract fee', 'Lifetime standard value', 'Contract contribution',
+        'To-date billing realization (preview)']);
+      expect(cells('Synthetic client')).toEqual(['QAR', '20,000.00', '30,000.00', '-10,000.00', '50%']);
+      expect(cells('Mixed client')).toEqual(['Unavailable', 'Unavailable', 'Unavailable', 'Unavailable', 'n/a']);
+      expect(host.textContent).toContain('does not change the finance policy');
 
       select('Capacity and time');
       expect(cells('Synthetic client')).toEqual(['10.0', '11.0', '0.5', '-1.0 overrun']);
