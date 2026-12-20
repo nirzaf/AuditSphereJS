@@ -23,10 +23,12 @@ const key = (suffix: string) => `00000000-0000-4000-8000-0000000000${suffix}`;
 // The workflow suite runs many guarded commands on one container; 120 s was within 20 s of the limit on an idle machine.
 test('guarded lifecycle commands reject invalid paths, enforce evidence and stay idempotent', { timeout: 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_lifecycle').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
+  let app: { close(): Promise<void> } | undefined;
   try {
     const uri = container.getConnectionUri();
-    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env: { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri }, timeout: 45_000, stdio: 'pipe' });
-    Object.assign(process.env, { NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri });
+    const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri };
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
+    Object.assign(process.env, env);
     const { db, engagementIdentity, applyLifecycleCommand, lifecycleGates, lifecycleHistory, permittedCommands, canApply, transitions, raiseReviewNote, resolveReviewNote } = await import('@auditsphere/server');
     try {
       const lifecycleStates = ['LEAD_INGESTION','PROPOSAL_GENERATION','DUAL_KEY_PENDING','ADVANCE_BILLING','PORTAL_ACTIVE_PLANNING','FIELDWORK_EXECUTION','MANAGERIAL_REVIEW','PARTNER_APPROVAL','DELIVERABLE_RELEASE','COMPLIANCE_COUNTDOWN','ARCHIVED_READ_ONLY'];
@@ -36,7 +38,9 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       assert.equal(canApply('ISSUE_ENGAGEMENT_LETTER', 'DUAL_KEY_PENDING', 'PROSPECT_REJECTED'), false);
       await db.firm.create({ data: { id: firmId, name: 'Lifecycle firm' } });
       await db.client.create({ data: { id: clientId, firmId, name: 'Lifecycle client' } });
-      await db.engagement.create({ data: { id: engagementId, firmId, clientId, name: 'Lifecycle engagement', serviceRoute: 'FinancialStatementAudit', state: 'PORTAL_ACTIVE_PLANNING' } });
+      await db.engagement.create({ data: { id: engagementId, firmId, clientId, name: 'Lifecycle engagement',
+        serviceRoute: 'FinancialStatementAudit', state: 'PORTAL_ACTIVE_PLANNING',
+        periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31') } });
       // Membership and a legacy role string are not authorization: without a grant, no command runs.
       await assert.rejects(
         applyLifecycleCommand(engagementId, actorId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('09') }),
@@ -192,6 +196,34 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       const started = await applyLifecycleCommand(engagementId, approverId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') });
       assert.deepEqual(started, { state: 'FIELDWORK_EXECUTION', version: 2 });
 
+      // Read the real committed start through the signed-in staff progress entry
+      // point. The reader does not receive command authority or change any rows.
+      const progressViewerId = randomUUID();
+      await db.user.create({ data: { id: progressViewerId, email: 'lifecycle-progress@example.test', role: 'APPROVER' } });
+      await db.membership.create({ data: { userId: progressViewerId, firmId, clientId, engagementId, role: 'APPROVER' } });
+      await db.roleGrant.createMany({ data: ['PRACTICE_READ', 'ENGAGEMENT_READ', 'FIELDWORK_WRITE'].map(capability => ({
+        userId: progressViewerId, capability, firmId, grantedBy: approverId, reason: 'Lifecycle progress fixture',
+      })) });
+      const { createProgressHttpApp } = await import('../apps/api/tests/progress-http-fixture.js');
+      const http = await createProgressHttpApp();
+      app = http.app;
+      const { origin } = http;
+      const { sessionToken } = await server.createStaffSession(progressViewerId);
+      const cookie = `auditsphere_session=${sessionToken}`;
+      const progress = () => fetch(`${origin}/api/ui/engagements/${engagementId}/progress`, { headers: { cookie } });
+      const progressResponse = await progress();
+      assert.equal(progressResponse.status, 200, await progressResponse.clone().text());
+      assert.equal(progressResponse.headers.get('cache-control'), 'no-store');
+      const readback = await progressResponse.json();
+      const submission = (await lifecycleGates(engagementId, progressViewerId)).commands.find(gate => gate.command === 'SUBMIT_FOR_REVIEW');
+      assert.ok(submission);
+      assert.ok(submission.unmet.some(item => item.code === 'WORKPROGRAM_SUBMISSIONS_MISSING'));
+      assert.deepEqual([readback.canonicalStage, readback.stageLabel, readback.stageIndex, readback.phase,
+        readback.gateOpen, readback.percentComplete, readback.steps, readback.gates, readback.nextActionLink],
+      ['FIELDWORK_EXECUTION', 'Fieldwork Execution', 6, 'Audit fieldwork', true, null, [],
+        submission.unmet.map(item => item.message), `/app/engagements/${engagementId}/audit-fieldwork`]);
+      assert.equal(await db.engagementTransition.count({ where: { engagementId } }), 1, 'reading progress never writes a transition');
+
       // Replaying the same authorized command returns the stored outcome and writes nothing new.
       const replayed = await applyLifecycleCommand(engagementId, approverId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') });
       assert.deepEqual(replayed, started);
@@ -214,6 +246,9 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       );
       await seedAssessment(publication2.id, 'd', null);
       const submissionGate = (await lifecycleGates(engagementId)).commands.find(g => g.command === 'SUBMIT_FOR_REVIEW');
+      const staleProgress = await progress();
+      assert.equal(staleProgress.status, 409);
+      assert.equal((await staleProgress.json()).code, 'progress.evidence-unsupported');
       assert.ok(submissionGate?.unmet.some(reason => reason.code === 'APPROVED_MATERIALITY_MISSING'));
       await assert.rejects(applyLifecycleCommand(engagementId, actorId, {
         command: 'SUBMIT_FOR_REVIEW', expectedVersion: 2, idempotencyKey: key('03'),
@@ -536,6 +571,6 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       await assert.rejects(db.$executeRaw`DELETE FROM "AuditEvent" WHERE "engagementId" = ${engagementId}::uuid`, /append-only/);
 
       console.log('lifecycle commands guarded, idempotent and append-only');
-    } finally { await db.$disconnect(); }
+    } finally { await app?.close(); await db.$disconnect(); }
   } finally { await container.stop(); }
 });

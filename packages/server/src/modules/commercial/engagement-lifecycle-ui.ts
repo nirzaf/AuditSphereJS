@@ -6,6 +6,7 @@ import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { uiServiceRoute } from '../../platform/ui-scope.js';
 import { lifecycleTrialBalanceAccepted } from '../fieldwork/public.js';
+import { planningBasis, workflowEvidenceGate } from '../governance/public.js';
 import { canWorkOnEngagement, nativeEngagementProgress } from '../practice/public.js';
 import { commercialOnboardingCleared, paidAdvance } from './activation-evidence.js';
 import { isCurrentUnconditionalAcceptance } from './client-acceptance-ui.js';
@@ -59,7 +60,8 @@ async function snapshot(tx: Tx, actor: Actor, engagementId: string, requireWork 
     id: true, actorId: true, engagementGeneration: true, resultGeneration: true, reviewBasis: true, activatedAt: true,
     clientGeneration: true, acceptanceDecisionId: true,
   } });
-  if (engagement.state !== 'PORTAL_ACTIVE_PLANNING' && (!commercialStates.has(engagement.state) || activation))
+  const fieldwork = requireWork && engagement.state === 'FIELDWORK_EXECUTION';
+  if (!fieldwork && engagement.state !== 'PORTAL_ACTIVE_PLANNING' && (!commercialStates.has(engagement.state) || activation))
     return unsupportedReport;
 
   const details = await canViewDetails(tx, actor, at);
@@ -71,6 +73,31 @@ async function snapshot(tx: Tx, actor: Actor, engagementId: string, requireWork 
       serviceRoute: uiServiceRoute(engagement), summary: value, evaluatedAtUtc: at.toISOString(),
     },
   });
+
+  if (fieldwork) {
+    // This bridge is limited to a directly commenced legacy financial audit. The
+    // activated source workflow also needs exact current accounting acceptance.
+    // Do not infer that from a finalized legacy import or from a stored stage.
+    if (serviceRoute !== 'FinancialStatementAudit' || activation ||
+        await tx.engagementFeeAgreement.findFirst({ where: { firmId, practiceClientId: clientId, engagementId }, select: { id: true } }))
+      return unsupportedReport;
+    const [start, duplicate] = await tx.engagementTransition.findMany({
+      where: { engagementId, version: engagement.version - 1 },
+      select: { command: true, fromState: true, toState: true, evidence: true }, take: 2,
+    });
+    if (!start || duplicate || start.command !== 'START_FIELDWORK' || start.fromState !== 'PORTAL_ACTIVE_PLANNING' ||
+        start.toState !== 'FIELDWORK_EXECUTION' || !start.evidence || typeof start.evidence !== 'object' ||
+        Array.isArray(start.evidence)) return unsupportedReport;
+    const { assessment, publication, ready } = await planningBasis(tx, engagementId);
+    if (!ready || !assessment || !publication || assessment.firmId !== firmId || assessment.clientId !== clientId ||
+        publication.firmId !== firmId || publication.clientId !== clientId ||
+        start.evidence['approvedMaterialityAssessmentId'] !== assessment.id ||
+        start.evidence['publicationId'] !== publication.id) return unsupportedReport;
+    const gate = await workflowEvidenceGate(tx, scope, actor.userId);
+    if (gate?.command !== 'SUBMIT_FOR_REVIEW') return unsupportedReport;
+    return project(summary('FIELDWORK_EXECUTION', 'Fieldwork Execution', 6, gate.unmet,
+      'SeniorAuditor', `/app/engagements/${engagementId}/audit-fieldwork`));
+  }
 
   if (engagement.state === 'PORTAL_ACTIVE_PLANNING') {
     // Only the bounded early planning workflow is supported here. A mutable stage label
@@ -204,7 +231,7 @@ export const progressRead = { isolationLevel: Prisma.TransactionIsolationLevel.R
 export async function progressSnapshot(tx: Tx, actor: Actor, engagementId: string) {
   const view = await snapshot(tx, actor, engagementId, true);
   const { report, scope } = view;
-  if (!report || report.serviceRoute !== 'FinancialStatementAudit' || report.summary.stageIndex > 5) return { scope, result: null };
+  if (!report || report.serviceRoute !== 'FinancialStatementAudit' || report.summary.stageIndex > 6) return { scope, result: null };
   const { summary } = report;
   const openHold = !!await tx.engagementHold.findFirst({ where: { ...scope, releasedAt: null }, select: { id: true } });
   const blockers = summary.blockedReasons;
@@ -229,7 +256,7 @@ export function renderProgress(value: ProgressSnapshot, detailed: boolean, inclu
   if (gates.length > 50) throw progressUnsupported();
   return {
     engagementId, clientId, clientName, serviceRoute, periodStart, periodEnd, lifecycleRoute: true,
-    phase: stageIndex <= 4 ? 'Client onboarding' : 'Audit planning',
+    phase: stageIndex <= 4 ? 'Client onboarding' : stageIndex === 5 ? 'Audit planning' : 'Audit fieldwork',
     stageLabel, stageIndex, canonicalStage, evaluationComplete: true, ...figures, steps: includeSteps ? figures.steps : [],
     gates, disclosure: null, responsibleRole, nextAction: task ? task.action : gates[0],
     nextActionLink: task ? task.link : detailed ? summary.deepLink : '/app/engagements/' + engagementId, evaluatedAtUtc,
