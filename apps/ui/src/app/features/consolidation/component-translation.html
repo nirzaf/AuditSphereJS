@@ -60,6 +60,9 @@
       </table>
     </div>
     <p>Equity difference {{ r.equityDifference }} · Profit difference {{ r.profitDifference }}</p>
+    @if (r.openingRunHash) {
+      <p>Approved prior run <code>{{ r.openingRunHash }}</code></p>
+    }
     <p>Opening reserve {{ r.openingReserve }} · Movement {{ r.reserveMovement }} · Closing reserve {{ r.closingReserve }} {{ r.toCurrency }}</p>
     <p>Signed totals including reserve · {{ r.functionalTotal }} {{ r.fromCurrency }} · {{ r.translatedTotal }} {{ r.toCurrency }}</p>
     <details>

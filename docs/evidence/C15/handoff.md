@@ -626,3 +626,44 @@ Synced through `5493fba2`. Keep matching closed on older application
 versions. Do not delete retained matches or reverse migrations in place.
 M3-08 remains partial for foreign openings and combined foreign partial
 ownership. No production or live provider actions.
+
+### 2026-12-20 · M3-08 foreign roll-forward with an exact zero opening
+
+Based on `bb228b83`. Migration `202612200011_zero_translation_opening`
+requires an independently reviewed zero closing reserve on each foreign
+component. Scope creation verifies the exact approved adjacent run,
+group revision, basis, policy and currencies. A successor uses its own
+approved observations, binds the prior hash in the translation and
+manifest, and uses a separate FX opening engine version. The UI checks
+the prior digest and displays it with the reserve. Initial runs retain
+their existing representation.
+
+The fixture originally attempted a December observation in a rate set
+ending in June. PostgreSQL refused it. A separately approved second-half
+rate set now proves the change from 0.274725 to 0.275000. The zero case
+passed, the nonzero case was excluded from the picker and rejected both
+by HTTP and direct scope insertion, and a mismatched prior hash was
+refused. The first browser run hit the normal HTTP 429 limit after the
+second period. Browser runs now wait one normal window between periods.
+A separate domestic assertion caught changed database error wording.
+The original domestic refusal message was restored.
+
+- With the pinned Node runner, `RUN_TRANSLATION_BROWSER=maker` and
+  `RUN_TRANSLATION_BROWSER=peer` each ran
+  `bun scripts/run-bun-tests.ts --integration apps/api/tests/consolidation-period-alignment-ui.integration.ts`.
+  Both passed in 77.15 and 79.88 seconds respectively including pacing.
+  Automated Chromium verified the prior digest, zero reserve, current
+  closing rate and read-only retained translation at 1440 and 390 px.
+- `bun --bun run verify:affected` passed boundaries, builds, types and
+  584 tests. `bun --bun run ng test ui --watch=false --include='**/consolidation/*.spec.ts'`
+  passed 97 tests. Lint, contracts, CI workflow and traceability checks passed.
+- After restoring the domestic error text, `bun scripts/parity/rehearse-upgrade.ts`
+  verified 108 to 310 migrations, replay and role checks.
+  `bun --bun run db:typed-sql:check` passed.
+  `bun scripts/run-bun-tests.ts --integration apps/api/tests/{intercompany,consolidation-period-alignment,consolidation,advanced-consolidation}-ui.integration.ts`
+  passed all four suites.
+
+M3-08 remains partial. Nonzero reserves and foreign partial ownership
+require qualified treatment. Preserve prior evidence on rollback. Older
+servers cannot read the new translation or opening engine versions.
+No deployment, live provider test or professional sign-off.

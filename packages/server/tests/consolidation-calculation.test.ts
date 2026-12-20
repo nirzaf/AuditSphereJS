@@ -38,6 +38,13 @@ test('[AC-38] translated runs bind approved rate evidence even for a zero reserv
     rateDate: '2026-06-30', rate: '3.640000', purpose: 'CLOSING' };
   const rows = [ar, ap].map(row => ({ ...row, translation }));
   const base = calculateGroup(translated, rows, []);
+  const prior = { ...translated, openingBasis: 'APPROVED_PRIOR_SCOPE', priorScopeVersionId: id(10), openingRunHash: 'a'.repeat(64) };
+  const carried = calculateGroup(prior, rows, []);
+  expect(carried.engineVersion).toBe('auditsphere.consolidation-engine.fx.opening.v1');
+  expect(carried.runHash).not.toBe(base.runHash);
+  expect(carried.lines).toEqual(base.lines);
+  expect(calculateGroup({ ...prior, openingRunHash: 'b'.repeat(64) }, rows, []).runHash).not.toBe(carried.runHash);
+  expect(() => calculateGroup({ ...prior, openingRunHash: null }, rows, [])).toThrow(/opening/);
   expect(base.signedTotal).toBe('0.000000');
   expect(calculateGroup(translated, [...rows].reverse(), []).runHash).toBe(base.runHash);
   for (const patch of [{ observationId: id(22) }, { digest: 'e'.repeat(64) }, { rate: '3.640001' }]) {

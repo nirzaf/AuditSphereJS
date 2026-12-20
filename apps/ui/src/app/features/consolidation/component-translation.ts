@@ -9,7 +9,8 @@ const basis = { scopeId: guid, componentId: guid, groupRevision: nat, packDigest
 const source = { id: guid, taxonomyCode: str(100), amount: dec, sourceLineReference: str(200), purpose };
 const rate = { purpose: oneOf('CLOSING', 'HISTORICAL', 'AVERAGE', 'TRANSACTION'), rateDate: date, rate: dec };
 const draft = obj({ ...basis, status: oneOf('DRAFT'), lines: arr(obj(source), 500), rates: arr(obj(rate), 1000) });
-const result = obj({ ...basis, version: oneOf('INITIAL_EXTERNAL_TRANSLATION_V1'), closingRate: dec, closingDate: date,
+const result = obj({ ...basis, version: oneOf('INITIAL_EXTERNAL_TRANSLATION_V1', 'ZERO_OPENING_TRANSLATION_V1'), closingRate: dec, closingDate: date,
+  openingRunHash: (v: unknown, path: string) => v === undefined ? null : sha256(v, path),
   policyId: guid, setId: guid, equityDifference: dec, profitDifference: dec, openingReserve: dec, reserveMovement: dec,
   closingReserve: dec, translatedTotal: dec, functionalTotal: dec,
   lines: arr(obj({ ...source, ...rate, section: text, observationId: guid, evidence: nullable(str(2000)),
@@ -82,6 +83,10 @@ export class ComponentTranslation {
   });
 
   private check(data: Draft | ReturnType<typeof result>) {
+    if ('version' in data && (data.openingReserve !== '0.000000' ||
+        data.openingRunHash !== (this.scope().openingRunHash ?? null) ||
+        (data.version === 'ZERO_OPENING_TRANSLATION_V1') !== !!data.openingRunHash))
+      throw new Error('Translation opening mismatch.');
     if (data.scopeId !== this.scope().id || data.componentId !== this.pin().id ||
       data.packDigest !== this.pin().packageHash || data.groupRevision !== this.scope().groupRevision ||
       data.fromCurrency !== this.pin().currency || data.toCurrency !== this.scope().reportingCurrency ||

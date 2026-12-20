@@ -19,7 +19,7 @@ const result = { ...basis, version: 'INITIAL_EXTERNAL_TRANSLATION_V1', closingRa
 const submitted = { status: 'SUBMITTED', digest, result, canApprove: true, createdByUserId: id, createdAt: '2026-07-01T12:00:00Z',
   approvedByUserId: null, approvedAt: null };
 
-function setup(raw: unknown) {
+function setup(raw: unknown, openingRunHash: string | null = null) {
   const command = vi.fn();
   let decode!: Decoder<unknown>;
   const data = signal<unknown>(null);
@@ -29,7 +29,7 @@ function setup(raw: unknown) {
   };
   TestBed.configureTestingModule({ imports: [ComponentTranslation], providers: [{ provide: Api, useValue: { resource, command } }] });
   const fixture = TestBed.createComponent(ComponentTranslation);
-  fixture.componentRef.setInput('scope', { id: scopeId, reportingCurrency: 'USD', groupRevision: 3 });
+  fixture.componentRef.setInput('scope', { id: scopeId, reportingCurrency: 'USD', groupRevision: 3, openingRunHash });
   fixture.componentRef.setInput('pin', { id: componentId, packageHash: basis.packDigest, currency: 'QAR' });
   fixture.componentRef.setInput('blocked', false);
   fixture.componentRef.setInput('canPrepare', true);
@@ -40,6 +40,13 @@ function setup(raw: unknown) {
 
 describe('component translation', () => {
   afterEach(() => TestBed.resetTestingModule());
+  it('requires the approved prior run and exact zero opening for carried translations', () => {
+    const carried = { ...result, version: 'ZERO_OPENING_TRANSLATION_V1', openingRunHash: digest };
+    const { decode } = setup({ ...submitted, result: carried }, digest);
+    for (const invalid of [result, { ...carried, openingRunHash: 'b'.repeat(64) },
+      { ...carried, openingReserve: '0.000001' }, { ...carried, version: result.version }])
+      expect(() => decode({ ...submitted, result: invalid }, 'workspace')).toThrow();
+  });
   it('rejects unrelated, duplicated and inconsistent retained evidence', () => {
     const { decode } = setup(draft);
     for (const value of [{ ...draft, groupRevision: 4 }, { ...draft, lines: [line, line] },

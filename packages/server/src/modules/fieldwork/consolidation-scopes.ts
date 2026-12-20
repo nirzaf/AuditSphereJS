@@ -62,11 +62,13 @@ export const scopeOptions = (a: Actor, groupId: string) => guarded(a, false, asy
     FROM "ConsolidationScope" s JOIN "PerimeterApproval" a ON a."scopeId" = s.id
       JOIN "ClientReportingPeriod" p ON p.id = s."periodId"
       JOIN "ClientReportingPeriod" n ON n."firmId" = s."firmId" AND n."clientId" = s."clientId"
-        AND n."startDate" = p."endDate" + 1 AND n.basis = p.basis AND n.currency = s."reportingCurrency"
+        AND n."startDate" = p."endDate" + 1 AND n.basis = p.basis
       JOIN LATERAL (SELECT id, "runHash" FROM "ConsolidationRun" WHERE "scopeId" = s.id
         ORDER BY "createdAt" DESC, id DESC LIMIT 1) r ON true
       JOIN "RunApproval" ra ON ra."runId" = r.id
-    WHERE s."firmId" = ${firmId}::uuid AND s."groupId" = ${groupId}::uuid AND s.method = ${domestic}
+    WHERE s."firmId" = ${firmId}::uuid AND s."groupId" = ${groupId}::uuid AND (
+      (s.method = ${domestic} AND s."reportingCurrency" = n.currency) OR
+      (s.method = ${translated} AND n.currency = p.currency AND zero_translation_opening(s.id)))
       AND s."groupRevision" = ${1 + group._count.members} AND n.id = ANY(${periods.map(p => p.id)}::uuid[])
     ORDER BY p."endDate" DESC, s.version DESC, s.id, n.id LIMIT 100`;
   const scopes = await tx.consolidationScope.findMany({ where: { firmId, groupId }, include: { approval: true },
@@ -77,7 +79,7 @@ export const scopeOptions = (a: Actor, groupId: string) => guarded(a, false, asy
     methods: [{ code: domestic, label: 'Fully owned · same currency', enabled: true,
       guidance: 'Enabled first profile. All submitted components must remain 100% controlled and in the selected reporting currency.' },
     { code: translated, label: 'Controlled foreign operation translation', enabled, guidance: enabled
-      ? 'Requires an approved matching rate set and translation policy; profile acceptance and component translations remain separate gates.'
+      ? 'Use an approved matching rate set and policy. Roll-forward requires the same policy and a zero closing reserve on every translated component.'
       : 'Unavailable until an approved exchange-rate set and translation policy exist.' }],
     approvedRateSets: sets.map(s => ({ id: s.id, code: s.code, version: s.version,
       effectiveFrom: s.effectiveFrom && date(s.effectiveFrom), effectiveTo: s.effectiveTo && date(s.effectiveTo) })),
@@ -111,8 +113,8 @@ export const createScope = (a: Actor, body: unknown) => guarded(a, true, async (
     throw blocked('A correction requires an authorized source component from this group and period.');
   const { priorScopeVersionId, expectedOpeningRunHash: openingRunHash } = input.data;
   if (openingBasis === 'APPROVED_PRIOR_SCOPE') {
-    if (!priorScopeVersionId || !openingRunHash || method !== domestic || reportingCurrency !== period.currency)
-      throw blocked('Select a fully owned same-currency predecessor and its approved run.');
+    if (!priorScopeVersionId || !openingRunHash || (method !== translated && (method !== domestic || reportingCurrency !== period.currency)))
+      throw blocked('Select a compatible fully owned predecessor and its approved run.');
     const prior = await tx.consolidationScope.findFirst({ where: { id: priorScopeVersionId, firmId, groupId,
       groupRevision, method, reportingCurrency, clientId: period.clientId, approval: { isNot: null },
       period: { basis: period.basis, endDate: new Date(period.startDate.getTime() - 86_400_000) } },
@@ -121,6 +123,13 @@ export const createScope = (a: Actor, body: unknown) => guarded(a, true, async (
     if (!prior || !run?.approval || run.runHash !== openingRunHash)
       throw new UiError(409, 'generation.stale', 'Refresh and select the approved run from the immediately preceding period.');
     await verifyRun(tx, prior, run, a);
+    if (method === translated) {
+      const [basis] = await tx.$queryRaw<{ valid: boolean }[]>`
+        SELECT zero_translation_opening(${prior.id}::uuid) AND currency = ${period.currency} AS valid
+        FROM "ClientReportingPeriod" WHERE id = ${prior.periodId}::uuid`;
+      if (!basis?.valid || !translationPolicyVersionId || prior.translationPolicyVersionId !== translationPolicyVersionId)
+        throw blocked('Foreign roll-forward requires the same policy and currency and a zero closing reserve on every translated component.');
+    }
   } else if (openingBasis !== 'INITIAL_CONSOLIDATION' || priorScopeVersionId || openingRunHash)
     throw blocked('A group roll-forward requires an approved prior consolidation scope and run.');
   const translation = {

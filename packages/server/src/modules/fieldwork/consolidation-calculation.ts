@@ -23,8 +23,10 @@ export function calculateGroup(scope: Basis, balances: Balance[], eliminations: 
     !scope.openingRunHash || !/^[a-f0-9]{64}$/.test(scope.openingRunHash) :
     openingBasis !== 'INITIAL_CONSOLIDATION' || scope.priorScopeVersionId || scope.openingRunHash)
     throw blocked('Invalid consolidation opening evidence.');
-  const engineVersion = prior ? 'auditsphere.consolidation-engine.opening.v1' : foreign ? 'auditsphere.consolidation-engine.fx.v1' : 'auditsphere.consolidation-engine.v1';
-  if (foreign ? openingBasis !== 'INITIAL_CONSOLIDATION' || !balances.some(b => b.translation) :
+  const engineVersion = foreign
+    ? prior ? 'auditsphere.consolidation-engine.fx.opening.v1' : 'auditsphere.consolidation-engine.fx.v1'
+    : prior ? 'auditsphere.consolidation-engine.opening.v1' : 'auditsphere.consolidation-engine.v1';
+  if (foreign ? !balances.some(b => b.translation) :
     method !== 'FULLY_OWNED_SAME_CURRENCY' || balances.some(b => b.translation))
     throw blocked('The consolidation method requires compatible reviewed inputs.');
   if (!/^[A-Z]{3}$/.test(reportingCurrency) || !openingBasis.trim() || !balances.length)

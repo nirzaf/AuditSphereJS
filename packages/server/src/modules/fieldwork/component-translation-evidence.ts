@@ -25,10 +25,11 @@ const saved = z.object({ groupRevision: z.int(), packDigest: z.string(),
   lines: z.array(z.object({ id: z.uuid(), purpose: z.string(), rateDate: z.iso.date(), evidence: z.string().nullable() })).max(500) });
 
 async function packBasis(tx: Prisma.TransactionClient, scope: Basis, pack: ExternalPack) {
-  if (scope.method !== foreignMethod || scope.openingBasis !== 'INITIAL_CONSOLIDATION' ||
+  if (scope.method !== foreignMethod || (scope.openingBasis !== 'INITIAL_CONSOLIDATION' &&
+      !(scope.openingBasis === 'APPROVED_PRIOR_SCOPE' && scope.priorScopeVersionId && scope.openingRunHash)) ||
     scope.translationRateType !== 'CLOSING' || scope.translationRateDate?.getTime() !== scope.period.endDate.getTime() ||
     !scope.exchangeRateSetVersionId || !scope.translationPolicyVersionId || pack.reportingCurrency === scope.reportingCurrency)
-    throw blocked('Translation requires initial foreign consolidation with a period-end closing rate.');
+    throw blocked('Translation requires a supported foreign consolidation with a period-end closing rate.');
   const basis = await translationObservation(tx, scope);
   if (basis.blocker || !basis.observationId) throw blocked(basis.blocker ?? 'Missing closing observation.');
   const source = verify(pack);
@@ -65,7 +66,9 @@ export async function translatePack(tx: Prisma.TransactionClient, scope: Basis, 
     rateDate: { in: [scope.period.endDate, ...body.selections.map(s => new Date(s.rateDate))] } } });
   const closing = rates.find(r => r.id === closingId);
   if (!closing) throw blocked('The component currency must match the approved policy.');
-  const result = { version: 'INITIAL_EXTERNAL_TRANSLATION_V1', scopeId, componentId, groupRevision: scope.groupRevision,
+  const result = { ...(scope.openingRunHash
+    ? { version: 'ZERO_OPENING_TRANSLATION_V1', openingRunHash: scope.openingRunHash }
+    : { version: 'INITIAL_EXTERNAL_TRANSLATION_V1' }), scopeId, componentId, groupRevision: scope.groupRevision,
     packId: pack.id, packDigest: pack.packDigest, taxonomyVersion: pack.taxonomyVersion, mappingVersion: pack.mappingVersion,
     policyId: scope.translationPolicyVersionId, setId: scope.exchangeRateSetVersionId,
     fromCurrency: pack.reportingCurrency, toCurrency: scope.reportingCurrency, closingObservationId: closing.id,

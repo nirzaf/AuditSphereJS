@@ -15,7 +15,7 @@ export function translationPurpose(section: string | undefined) {
   return purpose;
 }
 
-// Initial consolidation has no brought-forward reserve. Round each translated
+// Only initial or evidenced zero openings reach this calculation. Round each translated
 // line once, then compare it with that same line translated at closing.
 export function componentBridge(source: Source[], sections: Map<string, string>, closing: Observation,
   observations: Observation[], selections: Selection[], start: string) {

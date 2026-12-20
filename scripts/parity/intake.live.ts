@@ -2277,6 +2277,20 @@ if (process.env['RUN_TRANSLATION_BROWSER']) test('Translate an approved componen
     }
     await page.getByRole('button', { name: 'Open translation' }).click();
     const panel = page.getByRole('region', { name: 'Component translation' });
+    const opening = process.env['TRANSLATION_OPENING'];
+    if (opening) {
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(panel.getByText('Approved prior run', { exact: false })).toContainText(opening);
+        await expect(panel).toContainText('Opening reserve 0.000000');
+        await expect(panel).toContainText('Closing reserve 0.000000 USD');
+        await expect(panel.getByRole('table')).toContainText('0.275000');
+        await expect(panel.getByRole('checkbox')).toHaveCount(0);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+      }
+      expect(errors).toEqual([]);
+      return;
+    }
     const maker = process.env['RUN_TRANSLATION_BROWSER'] === 'maker';
     if (maker) {
       const calculate = panel.getByRole('button', { name: 'Preview translation' });
