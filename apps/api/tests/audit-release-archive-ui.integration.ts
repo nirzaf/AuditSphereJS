@@ -1107,7 +1107,7 @@ test('[AC-25] [AC-35] [AC-49] audit opinion, D08 signature approval, release, re
     });
     assert.equal(supplement.originalArtifactId, release.id);
     assert.equal(supplement.originalArtifactSha256, release.bundleManifestSha256);
-    assert.equal((await db.recordsArchive.findUniqueOrThrow({ where: { id: archiveId } })).status, 'REVIEWED');
+    assert.equal((await db.recordsArchive.findUniqueOrThrow({ where: { id: archiveId } })).status, 'FROZEN');
     assert.equal((await db.auditDeliverableRelease.findUniqueOrThrow({ where: { id: release.id } })).bundleManifestSha256, release.bundleManifestSha256);
   } finally {
     for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });

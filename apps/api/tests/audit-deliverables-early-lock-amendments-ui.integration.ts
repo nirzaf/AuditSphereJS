@@ -738,6 +738,18 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
     const lockBody = (await lockRes.json()) as { state: string; version: number; frozenArchives: number };
     assert.equal(lockBody.state, 'ARCHIVED_READ_ONLY');
     assert.equal(lockBody.frozenArchives, 1);
+    const lockTransition = await db.engagementTransition.findFirstOrThrow({
+      where: { engagementId, command: 'LOCK_ARCHIVE', version: readiness.revision },
+      select: { evidence: true },
+    });
+    const lockAudit = await db.auditEvent.findFirstOrThrow({
+      where: { engagementId, action: 'LIFECYCLE_LOCK_ARCHIVE' },
+      select: { payload: true },
+    });
+    for (const record of [lockTransition.evidence, lockAudit.payload]) {
+      assert.ok(record && typeof record === 'object' && !Array.isArray(record));
+      assert.equal(record['frozenArchives'], lockBody.frozenArchives);
+    }
     assert.equal((await db.recordsArchive.findUniqueOrThrow({ where: { id: archiveId } })).status, 'FROZEN');
 
     // 5. Post-archive linked amendments (request -> independent approve -> close)

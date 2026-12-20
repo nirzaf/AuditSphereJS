@@ -605,6 +605,13 @@ export async function applyLifecycleCommand(engagementId: string, actorId: strin
       ].join('\n');
       await tx.engagementLetterRecord.create({ data: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId, proposalId: key1.id, letterText, issuedBy: actorId } });
     }
+    if (definition.to === 'ARCHIVED_READ_ONLY' && body.command === 'LOCK_ARCHIVE') {
+      evidence.frozenArchives = await freezeReviewedArchivesForEngagement(tx, {
+        firmId: engagement.firmId,
+        clientId: engagement.clientId,
+        engagementId,
+      });
+    }
     const transition = await tx.engagementTransition.create({
       data: {
         engagementId,
@@ -632,13 +639,6 @@ export async function applyLifecycleCommand(engagementId: string, actorId: strin
           finalReleaseTransitionId: transition.id,
           releasedAt: transition.createdAt.toISOString(),
         },
-      });
-    }
-    if (definition.to === 'ARCHIVED_READ_ONLY' && body.command === 'LOCK_ARCHIVE') {
-      evidence.frozenArchives = await freezeReviewedArchivesForEngagement(tx, {
-        firmId: engagement.firmId,
-        clientId: engagement.clientId,
-        engagementId,
       });
     }
     await tx.auditEvent.create({ data: { engagementId, actorId, action: `LIFECYCLE_${body.command}`, payload: { from: engagement.state, to: definition.to, reason: body.reason ?? null, ...evidence } } });

@@ -145,11 +145,24 @@ export async function executeEarlyLock(actorId: string, engagementId: string, in
       where: { id: engagementId },
       select: { firmId: true, clientId: true },
     });
-    return freezeReviewedArchivesForEngagement(tx, {
+    const transition = await tx.engagementTransition.findFirst({
+      where: { engagementId, command: 'LOCK_ARCHIVE', version: readiness.revision },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { evidence: true },
+    });
+    const alreadyFrozen =
+      transition?.evidence &&
+      typeof transition.evidence === 'object' &&
+      !Array.isArray(transition.evidence) &&
+      typeof (transition.evidence as Record<string, unknown>)['frozenArchives'] === 'number'
+        ? ((transition.evidence as Record<string, unknown>)['frozenArchives'] as number)
+        : 0;
+    const extraFrozen = await freezeReviewedArchivesForEngagement(tx, {
       firmId: engagement.firmId,
       clientId: engagement.clientId,
       engagementId,
     });
+    return alreadyFrozen + extraFrozen;
   });
 
   const lockedObj = (locked && typeof locked === 'object' && !Array.isArray(locked) ? locked : {}) as Record<string, unknown>;
