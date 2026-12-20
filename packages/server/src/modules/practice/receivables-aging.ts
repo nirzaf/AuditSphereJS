@@ -116,14 +116,13 @@ export async function agingForSnapshot(tx: Prisma.TransactionClient, actor: Staf
   if (terms.length > MAX_TERMS_REVISIONS)
     throw refusal('finance.report-limit', 'This report has too much retained payment-terms history to calculate safely. Contact a firm administrator.');
   const termsByInvoice = new Map<string, { dueDate: string | null; status: string }>();
-  for (const invoiceId of new Set(terms.map(row => row.invoiceId))) {
-    const revisions = terms.filter(row => row.invoiceId === invoiceId);
-    const latest = revisions[revisions.length - 1];
-    const approved = revisions.filter(row => row.status === 'APPROVED' && row.reviewedAt !== null && row.reviewedAt < cutoff).at(-1);
-    termsByInvoice.set(invoiceId, {
-      dueDate: approved ? day(approved.dueDate) : null,
-      status: latest.reviewedAt === null || latest.reviewedAt >= cutoff ? 'PENDING_REVIEW' : latest.status,
-    });
+  // SQL orders revisions ascending. Replace the status at every revision but keep
+  // the last effective approved due date through a later rejection or pending review.
+  for (const term of terms) {
+    const effective = term.reviewedAt !== null && term.reviewedAt < cutoff;
+    const dueDate = effective && term.status === 'APPROVED'
+      ? day(term.dueDate) : (termsByInvoice.get(term.invoiceId)?.dueDate ?? null);
+    termsByInvoice.set(term.invoiceId, { dueDate, status: effective ? term.status : 'PENDING_REVIEW' });
   }
 
   const allocations = invoiceIds.length === 0 ? [] : await tx.billingReceiptAllocation.findMany({
@@ -246,7 +245,11 @@ export async function agingForSnapshot(tx: Prisma.TransactionClient, actor: Staf
   });
   const groupBy = (source: Row[], key: (row: Row) => string) => {
     const groups = new Map<string, Row[]>();
-    for (const row of source) { const k = key(row); groups.set(k, [...(groups.get(k) ?? []), row]); }
+    for (const row of source) {
+      const k = key(row), group = groups.get(k);
+      if (group) group.push(row);
+      else groups.set(k, [row]);
+    }
     return [...groups.values()];
   };
   const clientCurrencySubtotals = groupBy(rows, row => `${row.clientId}\u0000${row.currency}`)

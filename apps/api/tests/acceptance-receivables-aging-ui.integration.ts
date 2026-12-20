@@ -236,6 +236,61 @@ test('[AC-41] firm receivables age every invoice type at a prior date before lat
     );
     assert.equal(String(may.currencySubtotals.find((s) => s.currency === 'QAR')?.outstanding), '10500');
     assert.equal(await db.nativeOperationalInvoiceOpenItem.count({ where: { firmId } }), 0);
+
+    // [OPS-02] A skewed client/currency population exercises the actual as-of reader.
+    // This sample is local synthetic evidence, not a staging workload or a latency threshold.
+    const sampleInvoices = 4_000, prefix = 'SYN-AGING-BULK-';
+    const insertedTerms = await db.$executeRaw`
+      WITH bulk AS (
+        INSERT INTO "BillingInvoice" (id, "firmId", "billingAccountId", "invoiceNumber", currency,
+          subtotal, tax, total, status, "createdByUserId", "createdAt", "approvedByUserId", "approvedAt", "postedAt")
+        SELECT gen_random_uuid(), ${firmId}::uuid, i."billingAccountId", ${prefix} || n,
+          i.currency, 1.25, 0, 1.25, 'POSTED', ${finance}::uuid,
+          TIMESTAMPTZ '2026-02-20 08:00Z', ${reviewer}::uuid,
+          TIMESTAMPTZ '2026-02-20 09:00Z', TIMESTAMPTZ '2026-02-20 10:00Z'
+        FROM "BillingInvoice" i
+        CROSS JOIN generate_series(1, ${sampleInvoices}::integer) AS n
+        WHERE i.id = ${advance}::uuid AND i."firmId" = ${firmId}::uuid
+        RETURNING id, "invoiceNumber"
+      )
+      INSERT INTO "BillingInvoicePaymentTermsRevision"
+        (id, "firmId", "invoiceId", revision, "dueDate", basis, "termsDescription", "evidenceReference",
+         status, "submittedByUserId", "submittedAt", "reviewedByUserId", "reviewedAt", "reviewReason")
+      SELECT gen_random_uuid(), ${firmId}::uuid, bulk.id, r,
+        CASE r WHEN 1 THEN DATE '2026-03-31' WHEN 2 THEN DATE '2026-06-10' ELSE DATE '2026-08-31' END,
+        'CONTRACTUAL_DUE_DATE', 'Synthetic collection terms', 'Local bounded operations fixture',
+        CASE WHEN r = 3 AND split_part(bulk."invoiceNumber", '-', 4)::integer % 2 = 1 THEN 'REJECTED' ELSE 'APPROVED' END,
+        ${finance}::uuid, CASE r WHEN 1 THEN TIMESTAMPTZ '2026-02-21 11:00Z'
+          WHEN 2 THEN TIMESTAMPTZ '2026-05-01 11:00Z' ELSE TIMESTAMPTZ '2026-05-17 11:00Z' END,
+        ${reviewer}::uuid,
+        CASE WHEN r = 1 THEN TIMESTAMPTZ '2026-02-22 11:00Z'
+          WHEN r = 2 THEN TIMESTAMPTZ '2026-05-03 11:00Z'
+          WHEN split_part(bulk."invoiceNumber", '-', 4)::integer % 2 = 1 THEN TIMESTAMPTZ '2026-05-18 11:00Z'
+          ELSE TIMESTAMPTZ '2026-06-01 11:00Z' END,
+        'Synthetic independent decision'
+      FROM bulk CROSS JOIN generate_series(1, 3) AS r`;
+    assert.equal(insertedTerms, sampleInvoices * 3);
+    const elapsedMs: number[] = [];
+    for (let take = 0; take < 3; take++) {
+      const start = performance.now();
+      const sample = await receivablesAging(actor, '2026-05-20');
+      elapsedMs.push(Math.round(performance.now() - start));
+      const bulk = sample.rows.filter(item => item.invoiceNumber.startsWith(prefix));
+      assert.equal(bulk.length, sampleInvoices);
+      assert.deepEqual(sample.rows.filter(item => !item.invoiceNumber.startsWith(prefix)), may.rows);
+      for (const item of bulk) {
+        const ordinal = Number(item.invoiceNumber.slice(prefix.length));
+        assert.equal(item.dueDate, '2026-06-10');
+        assert.equal(item.paymentTermsStatus, ordinal % 2 === 1 ? 'REJECTED' : 'PENDING_REVIEW');
+        assert.equal(item.bucket, 'CURRENT_NOT_YET_DUE');
+        assert.equal(micros(item.outstanding), 1250000n);
+      }
+      assert.deepEqual(totals(sample), {
+        QAR: [4 + sampleInvoices, '25800', '10000', '300', '15500'], USD: [1, '800', '0', '0', '800'],
+      });
+    }
+    console.log('OPS-02 local practice receivables sample', { sampleInvoices, terms: insertedTerms, elapsedMs });
+
   } finally {
     await disconnect?.();
     await container.stop();
