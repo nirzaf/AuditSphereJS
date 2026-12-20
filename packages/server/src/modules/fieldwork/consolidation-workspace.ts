@@ -53,6 +53,7 @@ function offset(page: number, pageSize: number) {
 async function load(tx: Tx, a: Actor, role: string, scopeId: string) {
   const scope = await tx.consolidationScope.findFirst({ where: { id: scopeId, firmId: a.firmId },
     include: { approval: true, group: { select: { code: true, name: true, _count: { select: { members: true } } } },
+      correctionSourceComponent: { select: { packageId: true } },
       period: { select: { startDate: true, endDate: true, basis: true } }, _count: { select: { ownershipInterests: true } } } });
   if (!scope) throw denied();
   const access = await groupAccess(tx, a, role, scope.groupId);
@@ -104,12 +105,12 @@ async function exceptions(tx: Tx, ctx: Context, page: number, pageSize: number, 
       reviewedByUserId: m.approval?.actorId ?? null, reviewedAt: m.approval?.approvedAt ?? null })) };
 }
 
-export async function currentInternalDecision(tx: Tx, a: Actor, scope: Context['scope'],
+export async function currentInternalDecision(tx: Tx, a: Actor, scope: Pick<Context['scope'], 'id' | 'firmId' | 'groupId' | 'period'>,
   pin: import('../../generated/prisma/client.js').ComponentPin & { approval: { partnerDecisionId: string | null } | null }) {
   if (!pin.packageId || pin.scopeId !== scope.id || pin.packId) return null;
   const decision = await componentReviewDecision(tx, a, pin.packageId);
   if (!decision || (pin.approval && pin.approval.partnerDecisionId !== decision)) return null;
-  const [header] = (await componentPackages(tx, scope, 1, pin.packageId)).items;
+  const [header] = (await componentPackages(tx, scope, 1, { packageId: pin.packageId })).items;
   if (!header || header.clientId !== pin.clientId || header.calculationHash !== pin.packageHash ||
       header.mappingVersion !== pin.mappingVersion || header.taxonomyVersion !== pin.taxonomyVersion ||
       header.currency !== pin.currency || header.periodBasis !== pin.periodBasis ||
@@ -172,7 +173,7 @@ export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a
     deliverableBlocker: deliveryAccess ? null : 'Current access to every internal package is required for group delivery.',
     canIssueDeliverable: ctx.canRelease && deliveryAccess, canArchiveDeliverable: ctx.canRelease && deliveryAccess, components: pins.map(component), resolvedComponent: selected ? component(selected) : null,
     componentPaging: { page: q.componentsPage, pageSize: 100, totalCount: await tx.componentPin.count({ where: { scopeId: id } }) }, eligiblePackages: access.prepare && !s.approval
-      ? await componentPackages(tx, s, q.eligiblePackagesPage) : empty(q.eligiblePackagesPage),
+      ? await componentPackages(tx, s, q.eligiblePackagesPage, { excludePackageId: s.correctionSourceComponent?.packageId ?? null }) : empty(q.eligiblePackagesPage),
     journals: await journalPage(tx, id, q.journalsPage), runs: await runPage(tx, id, q.runsPage),
     latestReport: available(await latestReport(tx, s, a)),
     readinessPaging: { page: q.readinessPage, pageSize: 100, totalCount },
@@ -357,7 +358,9 @@ export const pinInternal = (a: Actor, scopeId: string, body: unknown) => scoped(
   const { clientId, packageId, engagementId, ownershipPercent, periodBasis, taxonomyVersion, mappingVersion } = input;
   if (scope.approval || scope.groupRevision !== basis.currentGroupRevision) throw new UiError(409, 'idempotency.conflict');
   if (!ownershipPercent.eq(100) && !advancedMethods.some(m => m === scope.method)) throw invalid();
-  const [p] = (await componentPackages(tx, scope, 1, packageId)).items;
+  if (scope.correctionSourceComponent?.packageId === packageId)
+    throw blocked('A correction requires a separately reviewed replacement package, not the package it corrects.');
+  const [p] = (await componentPackages(tx, scope, 1, { packageId })).items;
   if (!p) throw invalid();
   if (p.clientId !== clientId || p.engagementId !== engagementId) throw denied();
   if (scope.translationPolicyVersionId) {

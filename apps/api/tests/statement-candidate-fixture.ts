@@ -580,6 +580,9 @@ export async function exerciseStatementCandidate(f: Fixture) {
   const approvalUrl = consolidation + '/components/' + componentId + '/approve';
   const approve = (expectedPartnerDecisionId: string, headers = reviewer) =>
     post(approvalUrl, { expectedPartnerDecisionId }, headers);
+  const correctionIntent = { groupId: group.id, periodId, method: 'FULLY_OWNED_SAME_CURRENCY', reportingCurrency: 'QAR',
+    openingBasis: 'INITIAL_CONSOLIDATION', expectedGroupRevision: 2,
+    supersedesScopeVersionId: scopeId, supersedesComponentId: componentId };
   const componentBrowser = async (returned: boolean, approveNow = false, report = '') => {
     if (process.env['RUN_INTERNAL_REVIEW_BROWSER'] !== '1') return;
     await new Promise<void>((resolve, reject) => {
@@ -693,6 +696,8 @@ export async function exerciseStatementCandidate(f: Fixture) {
     await acceptGroupProfile(profileOwner, { profileId, stage: 'LOCAL_CONSTRUCTION', evidence: 'Synthetic construction' });
     await acceptGroupProfile(groupReviewer, { profileId, stage: 'METHOD_OWNER_APPROVAL', evidence: 'Independent acceptance' });
     assert.equal((await get(selection, reviewer)).canApproveScope, true);
+    assert.equal((await post(consolidation + '/scopes', correctionIntent)).status, 400,
+      'a reviewed internal component does not admit correction from an unapproved perimeter');
     const retained = await db.financialPackage.findUniqueOrThrow({ where: { id: result.packageId } });
     await post(workspace + '/approve', {}, reviewer).then(ok);
     const runId = (await post(workspace + '/run', {}).then(ok)).value;
@@ -867,6 +872,22 @@ export async function exerciseStatementCandidate(f: Fixture) {
       beforeMixed.packDigest);
     await componentBrowser(false, false, 'mixed');
     assert.deepEqual(await inventory(), beforeMixed);
+    const correctionId: string = (await post(consolidation + '/scopes', correctionIntent).then(ok)).value;
+    const correction = consolidation + '/scopes/' + correctionId;
+    const draft = await get(correction);
+    assert.deepEqual([draft.scope.status, draft.scope.supersedesScopeVersionId, draft.scope.supersedesComponentId],
+      ['DRAFT', scopeId, componentId]);
+    assert.deepEqual(draft.components, []);
+    assert.equal(draft.latestReport.value.state, 'NO_RUN');
+    const oldPackage = { packageId: result.packageId, clientId, engagementId, ownershipPercent: '100', controlMethod: 'CONTROLLED',
+      periodBasis: header.periodBasis, taxonomyVersion: header.taxonomyVersion, mappingVersion: header.mappingVersion };
+    assert.ok(!draft.eligiblePackages.items.some((p: { packageId: string }) => p.packageId === oldPackage.packageId));
+    const reused = await post(correction + '/components', oldPackage);
+    assert.equal(reused.status, 400);
+    assert.match((await reused.json()).message, /separately reviewed replacement package/i);
+    assert.equal((await post(correction + '/approve', {}, reviewer)).status, 400);
+    assert.equal((await post(correction + '/run', {})).status, 400);
+    assert.deepEqual((await get(workspace)).latestReport.value, currentReport);
     assert.deepEqual(await db.financialPackage.findUniqueOrThrow({ where: { id: result.packageId } }), retained);
   } finally {
     await db.roleGrant.update({ where: { id: sourceAccess.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
@@ -874,6 +895,8 @@ export async function exerciseStatementCandidate(f: Fixture) {
   }
   assert.equal(await item(), undefined);
   assert.equal((await get(selection, reviewer)).resolvedComponent.currentnessState, 'UNAVAILABLE');
+  assert.equal((await post(consolidation + '/scopes', correctionIntent, reviewer)).status, 400,
+    'retained component approval cannot replace current package access');
   for (const path of [artifactPath, artifactPath + '/download', deliveries + '/issued/download'])
     assert.equal((await fetch(path, { headers: reviewer })).status, 403);
   assert.equal((await get(artifactPath)).status, 'ARCHIVED');

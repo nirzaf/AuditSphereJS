@@ -1,4 +1,5 @@
 import { verifyRun } from './consolidation-runs.js';
+import { currentInternalDecision } from './consolidation-workspace.js';
 import { translationObservation } from './consolidation-translation.js';
 import { advancedMethods } from './advanced-calculation.js';
 import { z } from 'zod';
@@ -119,14 +120,22 @@ export const createScope = (a: Actor, body: unknown) => guarded(a, true, async (
     const source = await tx.consolidationScope.findFirst({
       where: { id: supersedesScopeVersionId, firmId, groupId, groupRevision, periodId, clientId: period.clientId,
         method, reportingCurrency, openingBasis },
-      select: { componentPins: {
-        where: { id: supersedesComponentId, packId: { not: null }, packageId: null, ownershipPercent: 100 },
-        select: { submittedByUserId: true, approval: { select: { actorId: true } } },
-      } },
+      select: { id: true, firmId: true, groupId: true, approval: { select: { acceptanceId: true } },
+        period: { select: { startDate: true, endDate: true, basis: true } },
+        componentPins: { where: { id: supersedesComponentId, ownershipPercent: 100 },
+          include: { approval: { select: { actorId: true, partnerDecisionId: true } } } } },
     });
     const component = source?.componentPins[0];
-    if (!component?.approval || component.approval.actorId === component.submittedByUserId)
-      throw blocked('Choose an independently approved domestic external component from the same group, period, currency and current perimeter.');
+    if (!source || !component?.approval || component.approval.actorId === component.submittedByUserId)
+      throw blocked('Choose an independently approved domestic component from the same group, period, currency and current perimeter.');
+    if (!(component.packId && !component.packageId)) {
+      const unavailable = () => blocked('A currently readable, independently reviewed internal component on an approved perimeter is required.');
+      if (!source.approval || !component.packageId || component.packId || !component.approval.partnerDecisionId) throw unavailable();
+      if (await currentInternalDecision(tx, a, source, component) !== component.approval.partnerDecisionId) throw unavailable();
+      const [basis] = await tx.$queryRaw<{ current: boolean }[]>`
+        SELECT internal_perimeter_current(${source.id}::uuid, ${source.approval.acceptanceId}::uuid) AS "current"`;
+      if (!basis?.current) throw unavailable();
+    }
   }
   const { priorScopeVersionId, expectedOpeningRunHash: openingRunHash } = input.data;
   if (openingBasis === 'APPROVED_PRIOR_SCOPE') {
