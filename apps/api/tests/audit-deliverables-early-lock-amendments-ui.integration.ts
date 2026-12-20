@@ -742,11 +742,34 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
     assert.equal(releaseWorkflow.postRelease?.readOnly, false);
     assert.ok(releaseWorkflow.auditContext.staffing.some((m) => m.name === 'Partner User'));
 
+    const operationalDay = Math.floor(Date.now() / 86_400_000);
     const dueTaskId = await createWorkflowTask({ firmId, userId: partnerId }, engagementId, {
       title: 'Review the operational archive index', phase: 'ARCHIVE_CLOSE', ordinal: 1,
-      dueDate: Math.floor(Date.now() / 86_400_000) - 1, plannedEffortMinutes: null, assigneeUserId: null,
+      dueDate: operationalDay - 2, plannedEffortMinutes: null, assigneeUserId: null,
       mappingVersionId: null, fsliCode: null, assignedRole: null, idempotencyKey: randomUUID(),
     });
+    const neighbour = await db.engagement.create({ data: {
+      firmId, clientId, name: 'Separate active engagement for calendar paging', serviceRoute: 'FinancialStatementAudit',
+      periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31'),
+    }, select: { id: true } });
+    await db.roleGrant.create({ data: { firmId, clientId, engagementId: neighbour.id, userId: reviewerId,
+      capability: 'FIELDWORK_WRITE', grantedBy: partnerId, grantedAt: pastGrant, reason: 'Calendar fixture' } });
+    const nextPageTasks: string[] = [];
+    for (let i = 1; i <= 26; i++) {
+      nextPageTasks.push(await createWorkflowTask({ firmId, userId: reviewerId }, neighbour.id, {
+        title: `Active engagement calendar task ${i}`, phase: 'AUDIT_PLANNING', ordinal: i,
+        dueDate: operationalDay - 1, plannedEffortMinutes: null, assigneeUserId: null,
+        mappingVersionId: null, fsliCode: null, assignedRole: null, idempotencyKey: randomUUID(),
+      }));
+    }
+    nextPageTasks.sort();
+    const calendarPage = async (page: number) => {
+      const response = await req(`/api/ui/portfolio/deadlines?days=7&timing=overdue&page=${page}`, reviewerHeaders);
+      assert.equal(response.status, 200, await response.clone().text());
+      const body = await response.json() as { page: number; hasMore: boolean; items: Array<{ sourceId: string }> };
+      assert.equal(body.page, page);
+      return { ids: body.items.map(item => item.sourceId), hasMore: body.hasMore };
+    };
     await applyLifecycleCommand(engagementId, partnerId, {
       command: 'RELEASE_FINAL_PACKAGE',
       expectedVersion: 2,
@@ -772,6 +795,8 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
     assert.equal(beforeFreeze.status, 200, await beforeFreeze.clone().text());
     const activeReminders = await beforeFreeze.json() as { items: Array<{ sourceId: string; tone: string }> };
     assert.ok(activeReminders.items.some(item => item.sourceId === dueTaskId && item.tone === 'OVERDUE'));
+    assert.deepEqual(await calendarPage(0), { ids: [dueTaskId, ...nextPageTasks.slice(0, 24)], hasMore: true });
+    assert.deepEqual(await calendarPage(1), { ids: nextPageTasks.slice(24), hasMore: false });
 
     // 4. Early lock readiness & execution
     assert.equal((await req(`/api/ui/engagements/${engagementId}/early-lock/readiness`, reviewerHeaders)).status, 403);
@@ -824,6 +849,8 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
     assert.match(asOfDateUtc, /^\d{4}-\d{2}-\d{2}$/);
     assert.deepEqual(frozenReminders, { engagementId, items: [], truncated: false });
     assert.equal((await db.workTask.findUniqueOrThrow({ where: { id: dueTaskId } })).status, 'OPEN');
+    assert.deepEqual(await calendarPage(0), { ids: nextPageTasks.slice(0, 25), hasMore: true });
+    assert.deepEqual(await calendarPage(1), { ids: nextPageTasks.slice(25), hasMore: false });
 
     // 5. Post-archive linked amendments (request -> independent approve -> close)
     const reqAmendRes = await req(`/api/ui/engagements/${engagementId}/amendments`, reviewerHeaders, {

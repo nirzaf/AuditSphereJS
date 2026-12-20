@@ -20,8 +20,8 @@ import { MAX_DAY, dateOfDay, dayOf, dayOfWeek, isoDay, todayDay, trimText } from
  * Authority (D-P47): reading follows the source internal read roles, Administrator included, as active internal staff
  * with a current ENGAGEMENT_READ grant covering the engagement. Configuring follows the source configure roles as the
  * D-P46 management authority (REVIEWER or APPROVER with REVIEW_RESOLVE); the operational ADMIN configures nothing
- * (D-P10). The calendar and reminders use the D-P46 work authority. The engagement reminder read excludes a
- * committed audit-file freeze; the portfolio calendar and PBC client-wait reminders are separate.
+ * (D-P10). The calendar and reminders use the D-P46 work authority and exclude a committed audit-file freeze.
+ * PBC client-wait reminders are separate.
  */
 type Tx = Prisma.TransactionClient;
 
@@ -286,11 +286,11 @@ const deadlineScopeDenied = () => refusal('scope.denied', 'The deadline calendar
 type WorkScope = { firmWide: boolean; clients: string[]; engagements: string[] };
 
 /** Source PortfolioQuery.ScopeAsync with the work roles: the scopes of the actor's current work grants (D-P46). */
-async function workScope(actor: EngagementActor): Promise<WorkScope | null> {
+async function workScope(actor: EngagementActor, client: Tx | typeof db = db): Promise<WorkScope | null> {
   const at = new Date();
   const [identity, grants] = await Promise.all([
-    db.user.findUnique({ where: { id: actor.userId }, select: { active: true, role: true } }),
-    activeGrants(db, actor.userId, 'FIELDWORK_WRITE', at),
+    client.user.findUnique({ where: { id: actor.userId }, select: { active: true, role: true } }),
+    activeGrants(client, actor.userId, 'FIELDWORK_WRITE', at),
   ]);
   if (!identity?.active || !WORK_ROLES.includes(identity.role) || !roleCapabilityAllowed(identity.role, 'FIELDWORK_WRITE', identity.role)) return null;
   const current = grants.filter(grant => isActive(grant, at) && grant.firmId === actor.firmId);
@@ -332,9 +332,20 @@ export async function deadlineCalendar(actor: EngagementActor, query: DeadlineQu
     staffName: row.staffId ? names.get(row.staffId) ?? null : null,
   }));
   const rowScopes = new Map(rows.map(row => [row.engagementId!, row.clientId!]));
-  if (!await workScope(actor)) throw deadlineScopeDenied();
-  for (const [engagementId, clientId] of rowScopes)
-    if (!await canWorkOnEngagement(db, actor, { clientId, engagementId })) throw deadlineScopeDenied();
+  await db.$transaction(async tx => {
+    if (!await workScope(actor, tx)) throw deadlineScopeDenied();
+    for (const [engagementId, clientId] of rowScopes)
+      if (!await canWorkOnEngagement(tx, actor, { clientId, engagementId })) throw deadlineScopeDenied();
+    // A freeze committed during paging invalidates the response instead of returning a
+    // partial page. Only possibly frozen engagements need the full receipt lookup.
+    const archives = await tx.engagement.findMany({
+      where: { firmId: actor.firmId, id: { in: [...rowScopes.keys()] }, state: 'ARCHIVED_READ_ONLY' },
+      select: { id: true, clientId: true },
+    });
+    for (const { id: engagementId, clientId } of archives)
+      if (rowScopes.get(engagementId) === clientId && await hasCommittedAuditFreeze(tx, { firmId: actor.firmId, clientId, engagementId }))
+        throw deadlineScopeDenied();
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   return {
     asOfDateUtc: isoDay(today), throughDateUtc: isoDay(through), days: query.days, timing: query.timing, page: query.page,
     hasMore: rows.length > DEADLINE_PAGE_SIZE, items,

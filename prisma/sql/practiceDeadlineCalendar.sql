@@ -1,5 +1,5 @@
 -- One page of the scoped deadline calendar (source PortfolioQuery.DeadlinesAsync): open, unheld workflow task due dates
--- and the current milestone plan's dates for the visible engagements, ordered by date, kind and source.
+-- and the current milestone plan's dates for the visible, unfrozen engagements, ordered by date, kind and source.
 -- @param {String} $1:firmId
 -- @param {Boolean} $2:firmWide Every engagement in the firm is visible.
 -- @param {String} $3:clientIds Comma-separated client ids whose engagements are visible; empty for none.
@@ -13,6 +13,25 @@ WITH visible AS (
   SELECT e.id, e."clientId" FROM "Engagement" e
   WHERE e."firmId" = $1::uuid AND ($2::boolean OR e."clientId" = ANY(string_to_array($3::text, ',')::uuid[]) OR
     e.id = ANY(string_to_array($4::text, ',')::uuid[]))
+  AND CASE WHEN e.state = 'ARCHIVED_READ_ONLY' THEN NOT EXISTS (
+    -- Match the same retained release and lock evidence as the engagement reminder read.
+    -- Limiting the exact transitions must happen before matching their receipts.
+    SELECT 1 FROM LATERAL (
+      SELECT t.id, t.evidence FROM "EngagementTransition" t
+      WHERE t."engagementId" = e.id AND t.command = 'RELEASE_FINAL_PACKAGE'
+        AND t."fromState" = 'DELIVERABLE_RELEASE' AND t."toState" = 'COMPLIANCE_COUNTDOWN'
+      ORDER BY t."createdAt" DESC, t.id DESC LIMIT 1
+    ) AS r JOIN LATERAL (
+      SELECT t.evidence FROM "EngagementTransition" t
+      WHERE t."engagementId" = e.id AND t.command = 'LOCK_ARCHIVE'
+        AND t."fromState" = 'COMPLIANCE_COUNTDOWN' AND t."toState" = 'ARCHIVED_READ_ONLY'
+      ORDER BY t."createdAt" DESC, t.id DESC LIMIT 1
+    ) AS l ON lower(l.evidence->>'finalReleaseTransitionId') = r.id::text
+    JOIN "AuditDeliverableRelease" b ON b."firmId" = e."firmId" AND b."clientId" = e."clientId"
+      AND b."engagementId" = e.id AND b.id::text = lower(r.evidence->>'releaseId')
+      AND b."bundleManifestSha256" = r.evidence->>'bundleManifestSha256'
+      AND to_char(b."portalUploadsFrozenAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') = r.evidence->>'portalUploadsFrozenAt'
+  ) ELSE true END
 ), plans AS (
   SELECT p.* FROM "EngagementMilestonePlan" p JOIN visible v ON v.id = p."engagementId" AND v."clientId" = p."clientId"
   WHERE p."firmId" = $1::uuid AND NOT EXISTS (SELECT 1 FROM "EngagementMilestonePlan" l WHERE l."firmId" = p."firmId" AND
