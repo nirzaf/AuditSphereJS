@@ -12,6 +12,7 @@ import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fa
 import multipart from '@fastify/multipart';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { approveNativePlanningBasisFixture } from './native-planning-basis-fixture.js';
+import { prerequisiteEvidence, questionUpload } from './question-evidence-fixture.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
@@ -49,7 +50,7 @@ const recordPending: Record<string, string> = {
   statements: 'shows the source gate: no approved mapping in a reporting context',
   accounting: 'shows the source gate: the client has no accounting profile',
 };
-type RecordIds = { clientId: string; engagementId: string; proposalId: string; prospectId: string; decisionId: string; libraryEntryId: string; agreementId: string; invoiceId: string; findingId: string; populationId: string; reconciliationId: string; activatedEngagementId: string; periodId: string; datasetId: string };
+type RecordIds = { clientId: string; engagementId: string; proposalId: string; prospectId: string; decisionId: string; libraryEntryId: string; agreementId: string; invoiceId: string; findingId: string; populationId: string; reconciliationId: string; activatedEngagementId: string; nativeClientId: string; periodId: string; datasetId: string };
 const recordRoutes = (ids: RecordIds): ScreenRoute[] => [
   // The source resolves an assessment link to its client's acceptance workspace (AssessmentRoute).
   { path: 'app/assessments/:id', url: `app/assessments/${ids.prospectId}`, redirect: `app/clients/${ids.prospectId}/assessment`, as: 'partner' },
@@ -73,8 +74,8 @@ const recordRoutes = (ids: RecordIds): ScreenRoute[] => [
   { path: 'app/audit/plans/:id', url: `app/audit/plans/${ids.engagementId}`, as: 'partner' },
   { path: 'app/clients/:id/engagements/new', url: `app/clients/${ids.clientId}/engagements/new`, as: 'partner' },
   { path: 'app/clients/:id/contacts/new', url: `app/clients/${ids.clientId}/contacts/new`, as: 'partner' },
-  { path: 'app/accounting/clients/:clientId/operational-opening-balances', url: `app/accounting/clients/${ids.clientId}/operational-opening-balances`, as: 'partner', pending: recordPending['accounting'] },
-  { path: 'app/accounting/clients/:clientId/native-sources/new', url: `app/accounting/clients/${ids.clientId}/native-sources/new`, as: 'partner', pending: recordPending['accounting'] },
+  { path: 'app/accounting/clients/:clientId/operational-opening-balances', url: `app/accounting/clients/${ids.nativeClientId}/operational-opening-balances`, as: 'partner' },
+  { path: 'app/accounting/clients/:clientId/native-sources/new', url: `app/accounting/clients/${ids.nativeClientId}/native-sources/new`, as: 'partner' },
 ];
 
 type Role = 'admin' | 'partner' | 'finance';
@@ -198,7 +199,8 @@ test('ported Angular screens render against a seeded fixture for the role that m
   let disconnect: (() => Promise<void>) | undefined;
   try {
     const uri = container.getConnectionUri();
-    const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'screen-render-token', AUTH_PROVIDER: 'development', WORKFLOW_EXPERIENCE_ENABLED: 'true' };
+    const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'screen-render-token', AUTH_PROVIDER: 'development', WORKFLOW_EXPERIENCE_ENABLED: 'true',
+      AUDITSPHERE_NATIVE_BOOKKEEPING_ENABLED: 'true' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 120_000, stdio: 'pipe' });
     Object.assign(process.env, env);
     const server = await import('@auditsphere/server') as Record<string, unknown> & typeof import('@auditsphere/server');
@@ -376,6 +378,30 @@ test('ported Angular screens render against a seeded fixture for the role that m
     const { value: { populationId } } = await post(`engagements/${prospectEngagement}/audit-plan/populations`, { purpose: 'Revenue cut-off testing',
       assertion: 'Cut-off', sourceReceiptReference: 'Sales ledger export December 2026', extractionParameters: 'Invoices dated 15 to 31 December 2026',
       rowCount: 120, monetaryControlTotal: '480000.000000', currency: 'QAR' }) as { value: { populationId: string } };
+    // A client whose books are kept in AuditSphere: the bookkeeping acceptance is answered and decided through the acceptance
+    // workspace (evidence files beyond the first are stored as the acceptance suite stores them, to stay under the upload
+    // limit), then the Partner sets up its native bookkeeping profile, as the client acceptance suite does.
+    const nativeClient = (await db.client.create({ data: { firmId, name: 'Corniche Retail WLL', legalName: 'Corniche Retail WLL', commercialStatus: 'PROSPECT' } })).id;
+    const nativeSeat = (await db.engagement.create({ data: { firmId, clientId: nativeClient, name: 'Corniche bookkeeping', state: 'PORTAL_ACTIVE_PLANNING' } })).id;
+    await db.membership.create({ data: { firmId, clientId: nativeClient, engagementId: nativeSeat, userId: fixtureUser, role: 'APPROVER' } });
+    const bank = server.acceptanceQuestionBanks.CE;
+    for (const q of bank)
+      await post(`clients/${nativeClient}/acceptance/answers/${q.code}`, { answer: q.answerType === 'TEXT' ? 'Reviewed with the client.' : q.adverseAnswer === 'YES' ? 'No' : 'Yes',
+        evidence: `Reference ${q.code}`, generation: '1', revision: '0' });
+    const firstEvidence = bank.find(q => q.requiresEvidence)!;
+    const uploaded = await questionUpload(origin, nativeClient, partnerCookie, sessions.partner.xsrf)(firstEvidence.code);
+    assert.equal(uploaded.status, 200, await uploaded.clone().text());
+    await db.acceptanceQuestionEvidence.createMany({ data: bank.filter(q => q.requiresEvidence && q.code !== firstEvidence.code)
+      .map(q => prerequisiteEvidence(firmId, nativeClient, fixtureUser, q.code)) });
+    await post(`clients/${nativeClient}/acceptance/decision`, { serviceRoute: 'BOOKKEEPING', decision: 'Accepted', generation: '1',
+      rationale: 'Reviewed the bookkeeping acceptance answers and their evidence.' });
+    const mandate = await db.clientAcceptanceDecision.findFirstOrThrow({ where: { firmId, clientId: nativeClient } });
+    await post(`accounting/clients/${nativeClient}/profile`, { profileId: null, revision: '0', reviewed: true, jurisdiction: 'Qatar', currency: 'QAR',
+      fiscalMonth: 12, fiscalDay: 31, sourceSystem: 'AuditSphere native ledger', sourceIdentifier: 'CORNICHE-BOOKS', sourceMode: 'NATIVE_BOOKKEEPING',
+      acceptanceDecisionId: mandate.id });
+    const nativeProfile = await (await fetch(`${origin}/api/ui/accounting/clients/${nativeClient}`, { headers: { cookie: partnerCookie } })).json() as {
+      nativeBookkeepingSetup: { active: boolean } };
+    assert.equal(nativeProfile.nativeBookkeepingSetup.active, true);
     const libraryEntryId = await server.createLibraryEntry({ userId: fixtureUser, firmId },
       { code: 'ISA-315', title: 'Identifying risks', category: 'ISA', audience: 'ALL_STAFF', body: 'Understand the entity and its environment.', sourceReference: 'ISA 315 (Revised 2019)' });
 
@@ -425,7 +451,7 @@ test('ported Angular screens render against a seeded fixture for the role that m
     }
     if (!existsSync('dist/ui/browser/index.html'))
       execFileSync(process.execPath, ['--bun', 'node_modules/@angular/cli/bin/ng.js', 'build', 'ui'], { stdio: 'inherit', timeout: 600_000 });
-    const failures = await renderScreens(origin, resolve('dist/ui/browser'), sessions, [...routes, ...recordRoutes({ clientId, engagementId, proposalId, prospectId, decisionId, libraryEntryId: String(libraryEntryId), agreementId, invoiceId, findingId, populationId, reconciliationId, activatedEngagementId: prospectEngagement, periodId: String(basis.period), datasetId: String(basis.dataset) })]);
+    const failures = await renderScreens(origin, resolve('dist/ui/browser'), sessions, [...routes, ...recordRoutes({ clientId, engagementId, proposalId, prospectId, decisionId, libraryEntryId: String(libraryEntryId), agreementId, invoiceId, findingId, populationId, reconciliationId, activatedEngagementId: prospectEngagement, nativeClientId: nativeClient, periodId: String(basis.period), datasetId: String(basis.dataset) })]);
     assert.deepEqual(failures, [], 'Screens that did not render cleanly');
   } finally {
     await app?.close();
