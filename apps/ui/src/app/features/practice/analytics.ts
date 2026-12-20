@@ -2,7 +2,7 @@ import { Component, computed, inject, linkedSignal, signal } from '@angular/core
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { Api } from '../../core/api';
-import { arr, bool, date, dec, guid, int, nat, nullable, obj, text } from '../../core/decode';
+import { arr, bool, date, dec, guid, int, nat, nullable, obj, oneOf, text } from '../../core/decode';
 import { SessionService } from '../../core/session';
 import { SHARED } from '../../core/ui';
 import { PracticeForecast } from './practice-forecast';
@@ -22,6 +22,7 @@ const analyticsProjection = obj({ from: date, to: date, engagements: arr(row, 10
   reviewTurnaround: obj({ decisions: nat, reviewed: nat, changesRequired: nat, measured: nat, excluded: nat, averageHours: nullable(dec) }),
   clientWait: obj({ intervals: nat, completed: nat, open: nat, excluded: nat, averageCompletedHours: nullable(dec),
     averageOpenHours: nullable(dec), available: bool, unavailableReason: nullable(text) }),
+  reportingPreviewPolicy: nullable(obj({ mode: oneOf('SHOW_PREVIEW', 'HIDE_PREVIEW'), version: text })),
   definitions: arr(text, 50) });
 
 export function decodeAnalytics(value: unknown, path: string, after: string | null = null) {
@@ -86,6 +87,11 @@ export function hours(minutes: number, places = 1): string {
         <section class="panel" aria-labelledby="econ-heading">
           <h2 id="econ-heading">{{ current().label }}</h2>
           <p class="analytics-basis">{{ current().basis }}</p>
+          @if (selected() === 'contract' && v.reportingPreviewPolicy; as policy) {
+            <p class="analytics-basis">Reporting preference revision {{ policy.version }}.
+              @if (policy.mode === 'HIDE_PREVIEW') { Finance has hidden the to-date preview. }
+            </p>
+          }
           <div class="table-scroll"><table>
             <caption>{{ current().label }}, engagement page
               @if (selected() === 'contract') { · lifetime metrics } @else { · work dates {{ v.from }} to {{ v.to }} }
@@ -95,15 +101,19 @@ export function hours(minutes: number, places = 1): string {
                 <thead><tr><th scope="col">Engagement</th><th scope="col">Contract currency</th><th class="number" scope="col">Agreed contract fee</th>
                   <th class="number" scope="col">Lifetime standard value</th><th class="number" scope="col">Contract contribution</th>
                   <th class="number" scope="col">Contract realization</th>
-                  <th class="number" scope="col">To-date billing realization (preview)</th></tr></thead>
+                  @if (v.reportingPreviewPolicy?.mode !== 'HIDE_PREVIEW') {
+                    <th class="number" scope="col">To-date billing realization (preview)</th>
+                  }</tr></thead>
                 <tbody>@for (r of v.engagements; track r.engagementId) {
                   <tr><th scope="row">{{ r.label }}</th><td>{{ r.contractCurrency ?? 'Unavailable' }}</td>
                     <td class="number">{{ r.contractedFee === null ? 'Unavailable' : (r.contractedFee | money) }}</td>
                     <td class="number">{{ r.lifetimeStandardValue === null ? 'Unavailable' : (r.lifetimeStandardValue | money) }}</td>
                     <td class="number">{{ r.contractedFeeLessStandardValue === null ? 'Unavailable' : (r.contractedFeeLessStandardValue | money) }}</td>
                     <td class="number">{{ pct(r.contractRealizationPercent) }}</td>
-                    <td class="number">{{ pct(r.billingRealizationToDatePreviewPercent) }}</td></tr>
-                } @empty { <tr><td colspan="7">No engagements on this page.</td></tr> }</tbody>
+                    @if (v.reportingPreviewPolicy?.mode !== 'HIDE_PREVIEW') {
+                      <td class="number">{{ pct(r.billingRealizationToDatePreviewPercent) }}</td>
+                    }</tr>
+                } @empty { <tr><td [attr.colspan]="v.reportingPreviewPolicy?.mode === 'HIDE_PREVIEW' ? 6 : 7">No engagements on this page.</td></tr> }</tbody>
               }
               @case ('capacity') {
                 <thead><tr><th scope="col">Engagement</th><th class="number" scope="col">Approved budget h</th><th class="number" scope="col">Actual h</th>

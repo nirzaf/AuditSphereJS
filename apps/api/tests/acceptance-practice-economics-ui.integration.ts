@@ -32,8 +32,8 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
       DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-economics-token', AUTH_PROVIDER: 'development', WEB_ORIGIN: 'http://localhost:4200' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 60_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    const { db, fixtureUser, PracticeAnalyticsUiController, PracticeTimeEntryController, StaffSessionController, StaffSignInController,
-      StaffSessionGuard, InternalGuard, PRACTICE_ANALYTICS_DEFINITIONS } = await import('@auditsphere/server');
+    const { db, fixtureUser, PracticeAnalyticsUiController, PracticePreviewPolicyUiController, PracticeTimeEntryController, StaffSessionController, StaffSignInController,
+      StaffSessionGuard, InternalGuard, PRACTICE_ANALYTICS_DEFINITIONS, createStaffSession, staffXsrfToken } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
     // Pat is a firm-wide Partner who reads practice analytics. Sam records the audit time; Ava sits in a department whose
@@ -77,7 +77,7 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
     } });
 
     class EconomicsModule {}
-    Module({ controllers: [StaffSessionController, StaffSignInController, PracticeAnalyticsUiController, PracticeTimeEntryController],
+    Module({ controllers: [StaffSessionController, StaffSignInController, PracticeAnalyticsUiController, PracticePreviewPolicyUiController, PracticeTimeEntryController],
       providers: [StaffSessionGuard, InternalGuard] })(EconomicsModule);
     app = await NestFactory.create<NestFastifyApplication>(EconomicsModule, createFastifyAdapter(), { logger: false });
     await configureHttpSecurity(app, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
@@ -89,7 +89,8 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
     const signIn = await fetch(`${origin}/auth/sign-in`, { redirect: 'manual' });
     const jar = new Map(signIn.headers.getSetCookie().map(line => line.split(';')[0].split('=') as [string, string]));
     const cookie = `auditsphere_session=${jar.get('auditsphere_session')}; XSRF-TOKEN=${jar.get('XSRF-TOKEN')}`;
-    const unworked = await fetch(`${origin}/api/ui/practice/analytics?from=2026-11-01&to=2026-11-17`, { headers: { cookie } });
+    const analyticsUrl = `${origin}/api/ui/practice/analytics?from=2026-11-01&to=2026-11-17`;
+    const unworked = await fetch(analyticsUrl, { headers: { cookie } });
     assert.equal(unworked.status, 200);
     const beforeTime = (await unworked.json()).engagements[0];
     assert.equal(beforeTime.engagementId, engagementId);
@@ -182,7 +183,7 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
         kind: 'LEAVE', minutesPerDay: 480, recordedAt: now, recordedByUserId: fixtureUser },
     ] });
 
-    const response = await fetch(`${origin}/api/ui/practice/analytics?from=2026-11-01&to=2026-11-17`, { headers: { cookie } });
+    const response = await fetch(analyticsUrl, { headers: { cookie } });
     assert.equal(response.status, 200, await response.clone().text());
     const view = await response.json();
 
@@ -206,6 +207,65 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
     assert.deepEqual([row.actualCost, row.costComplete, row.profit, row.marginPercent], [null, false, null, null]);
     assert.deepEqual([row.billed, row.collected, row.realizationPercent, row.billingRealizationToDatePreviewPercent, row.collectionPercent],
       ['4500.000000', '0.000000', '22.5', '18', '0']);
+    // Admin-only Finance preview visibility: the default holds until a separate reviewer approves the exact proposal.
+    const path = `${origin}/api/ui/administration/practice-reporting`;
+    const otherFirm = randomUUID();
+    await db.firm.create({ data: { id: otherFirm, name: 'Other practice' } });
+    const financeSession = async (email: string, scope: string, capabilities: string[]) => {
+      const id = randomUUID();
+      await db.user.create({ data: { id, email, displayName: 'Synthetic Finance user', role: 'BILLING' } });
+      for (const capability of capabilities) await db.roleGrant.create({ data: {
+        userId: id, firmId: scope, capability, grantedBy: fixtureUser, reason: 'Synthetic Finance assignment',
+      } });
+      const { sessionToken } = await createStaffSession(id);
+      return { cookie: `auditsphere_session=${sessionToken}`, 'x-xsrf-token': staffXsrfToken(sessionToken) };
+    };
+    const maker = await financeSession('maker@economics.test', firmId, ['PRACTICE_MANAGE', 'PRACTICE_POST']);
+    const reviewer = await financeSession('reviewer@economics.test', firmId, ['PRACTICE_POST']);
+    const outside = await financeSession('other@economics.test', otherFirm, ['PRACTICE_POST']);
+    const post = (suffix: string, headers: Record<string, string>, body: object) =>
+      fetch(path + suffix, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const ok = async (result: Response) => {
+      assert.equal(result.status, 200, await result.clone().text());
+      return result.json();
+    };
+    const denied = async (result: Response, status: number, code: string) => {
+      assert.equal(result.status, status, await result.clone().text());
+      assert.equal((await result.json()).code, code);
+    };
+    const proposalInput = { mode: 'HIDE_PREVIEW', expectedEffectiveVersion: '0', reviewed: true, reason: 'Use the existing reporting figures only' };
+    const approvalInput = { expectedProposalVersion: '1', reviewed: true, reason: 'Reviewed the exact visibility setting' };
+    assert.deepEqual(view.reportingPreviewPolicy, { mode: 'SHOW_PREVIEW', version: '0', effectiveAt: null });
+    await denied(await fetch(path, { headers: { cookie } }), 403, 'scope.denied');
+    await denied(await post('/proposals', reviewer, proposalInput), 403, 'scope.denied');
+    await denied(await post('/proposals', maker, { ...proposalInput, mode: 'BYPASS' }), 400, 'request.invalid');
+    const a = await ok(await post('/proposals', maker, proposalInput));
+    const before = await ok(await fetch(path, { headers: reviewer }));
+    assert.equal(before.effective.version, '0');
+    assert.equal(before.proposals[0].canApprove, true);
+    await denied(await post(`/proposals/${a.id}/approve`, outside, approvalInput), 404, 'policy.not-found');
+    await denied(await post(`/proposals/${a.id}/approve`, maker, approvalInput), 403, 'policy.independent-review');
+    await denied(await post(`/proposals/${a.id}/approve`, reviewer, { ...approvalInput, expectedProposalVersion: '2' }), 409, 'revision.stale');
+    assert.deepEqual(await ok(await post(`/proposals/${a.id}/approve`, reviewer, approvalInput)), { version: '1' });
+    const hidden = await ok(await fetch(analyticsUrl, { headers: { cookie } }));
+    assert.equal(hidden.reportingPreviewPolicy.version, '1');
+    assert.equal(hidden.reportingPreviewPolicy.mode, 'HIDE_PREVIEW');
+    assert.deepEqual([hidden.engagements[0].billingRealizationToDatePreviewPercent, hidden.engagements[0].realizationPercent,
+      hidden.engagements[0].collectionPercent, hidden.engagements[0].contractRealizationPercent], [null, '22.5', '0', '80']);
+    await denied(await post('/proposals', maker, proposalInput), 409, 'revision.stale');
+    const b = await ok(await post('/proposals', maker, { ...proposalInput, mode: 'SHOW_PREVIEW', expectedEffectiveVersion: '1' }));
+    const otherReport = await ok(await fetch(path, { headers: outside }));
+    assert.deepEqual(otherReport.effective, { mode: 'SHOW_PREVIEW', version: '0', effectiveAt: null });
+    assert.deepEqual(otherReport.proposals, []);
+    assert.deepEqual(await ok(await post(`/proposals/${b.id}/approve`, reviewer, { ...approvalInput, expectedProposalVersion: '2' })), { version: '2' });
+    const restored = await ok(await fetch(analyticsUrl, { headers: { cookie } }));
+    assert.deepEqual([restored.reportingPreviewPolicy.version, restored.engagements[0].billingRealizationToDatePreviewPercent], ['2', '18']);
+    const history = await ok(await fetch(path, { headers: reviewer }));
+    assert.deepEqual(history.proposals.map((p: { version: string; mode: string; status: string }) => [p.version, p.mode, p.status]),
+      [['2', 'SHOW_PREVIEW', 'APPROVED'], ['1', 'HIDE_PREVIEW', 'APPROVED']]);
+    assert.deepEqual(hidden.reportingPreviewPolicy.version, '1');
+    await assert.rejects(db.practiceReportingPreviewApproval.update({ where: { proposalId: a.id }, data: { mode: 'SHOW_PREVIEW' } }));
+
     // A missing rate before the displayed work dates cannot change period metrics, but makes the lifetime comparison unavailable.
     await db.practiceTimeEntry.create({ data: { ...time('2026-10-22', 60), rateCardId: null,
       hourlyRateSnapshot: null, chargeOutValueSnapshot: null } });

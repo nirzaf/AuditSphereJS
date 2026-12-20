@@ -11328,3 +11328,38 @@ model ClientDuplicateMerge {
   @@unique([firmId, mergeGroupId, revision], map: "client_dup_merge_group_revision_key")
   @@index([firmId, targetClientId, status, createdAt], map: "client_duplicate_merge_target_idx")
 }
+
+/// Presentation only: these modes never change accounting results or source-record permissions.
+enum PracticeReportingPreviewMode {
+  SHOW_PREVIEW
+  HIDE_PREVIEW
+}
+
+/// Append-only proposal; effective version can change only through a separate independent approval.
+model PracticeReportingPreviewProposal {
+  id                  String                       @id @db.Uuid
+  firmId              String                       @db.Uuid
+  version             BigInt
+  baseApprovedVersion BigInt
+  mode                PracticeReportingPreviewMode
+  proposedByUserId    String                       @db.Uuid
+  proposedAt          DateTime                     @db.Timestamptz(6)
+  reason              String                       @db.VarChar(500)
+
+  @@unique([firmId, version], map: "practice_preview_proposal_scope_version")
+  @@unique([firmId, id, version, mode, proposedByUserId], map: "practice_preview_proposal_binding")
+}
+
+/// Immutable approval of the exact proposal. Every new read can name the version it applied.
+model PracticeReportingPreviewApproval {
+  proposalId       String                       @id @db.Uuid
+  firmId           String                       @db.Uuid
+  version          BigInt
+  mode             PracticeReportingPreviewMode
+  proposedByUserId String                       @db.Uuid
+  approvedByUserId String                       @db.Uuid
+  approvedAt       DateTime                     @db.Timestamptz(6)
+  reason           String                       @db.VarChar(500)
+
+  @@unique([firmId, version], map: "practice_preview_approval_version")
+}

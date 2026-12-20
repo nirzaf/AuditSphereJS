@@ -4,6 +4,7 @@ import { db } from '../../platform/db.js';
 import { Decimal6 } from '../../platform/decimal6.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { calculateContractContribution } from './analytics.js';
+import { practicePreviewPolicy } from './practice-preview-policy.js';
 import { BUDGET_APPROVED } from './engagement-budgets.js';
 import { FEE_MILESTONE_SOURCE, INVOICE_POSTED, INVOICE_SENT, financeAuthority, normalizeMoney, refusal } from './billing.js';
 import { dailyCapacityMinutes, dayOf, dayOfWeek, firmAdministrator, firmPlanner } from './resource-planning.js';
@@ -113,6 +114,7 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
   const request = practiceAnalyticsRequest(query);
   if (!await practiceAnalyticsReader(actor)) throw refusal('scope.denied', 'Access denied.');
   const firmId = actor.firmId;
+  const reportingPreviewPolicy = await practicePreviewPolicy(db, firmId);
   const fromDate = new Date(`${request.from}T00:00:00Z`), toDate = new Date(`${request.to}T00:00:00Z`);
   const endExclusive = new Date(toDate.getTime() + DAY_MS);
   const retained = { correctionOriginal: { is: null } } satisfies Prisma.PracticeTimeEntryWhereInput;
@@ -255,7 +257,7 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
     // D07 comparison only: both operands cover the engagement to date. Do not replace the retained reporting basis.
     const lifetimeStandard = contribution === null ? null : new Prisma.Decimal(contribution.lifetimeStandardValue.toFixed(6));
     const billingRealizationToDatePreviewPercent =
-      lifetimeStandard !== null && lifetimeStandard.greaterThan(0) && safeBilled !== null && contract?.currency === currency
+      reportingPreviewPolicy.mode === 'SHOW_PREVIEW' && lifetimeStandard !== null && lifetimeStandard.greaterThan(0) && safeBilled !== null && contract?.currency === currency
         ? percent(safeBilled, lifetimeStandard) : null;
     const actualMinutes = mine.reduce((total, entry) => total + entry.minutes, 0) + nativeMinutes;
     return {
@@ -366,6 +368,7 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
 
   return {
     from: request.from, to: request.to, engagements: rows, departments, milestones, workload, phaseWorkload, reviewTurnaround, clientWait,
+    reportingPreviewPolicy,
     definitions: PRACTICE_ANALYTICS_DEFINITIONS, engagementPageSize: request.pageSize, hasMoreEngagements: hasMore, nextEngagementId,
   };
 }

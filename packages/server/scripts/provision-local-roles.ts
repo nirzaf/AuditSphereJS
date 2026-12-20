@@ -52,6 +52,7 @@ try {
   await client.query('GRANT SELECT (id, "engagementId", "releasedAt") ON "EngagementHold" TO auditsphere_worker');
   await client.query('GRANT SELECT ON "PeriodDataset", "PeriodDatasetRow" TO auditsphere_worker');
   await client.query('GRANT SELECT, INSERT ON "FirmAccount", "FirmPeriod", "FirmJournal", "FirmJournalLine", "FirmPosting", "FirmPostingLine", "LedgerSourceLink", "LedgerPostingReceipt", "PeriodCloseDecision" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "PracticeReportingPreviewProposal", "PracticeReportingPreviewApproval" TO auditsphere_api');
   await client.query('GRANT UPDATE (status, revision, "closedAt") ON "FirmPeriod" TO auditsphere_api');
   await client.query('GRANT UPDATE (status, "approvedByUserId", "approvedAt", "postedAt") ON "FirmJournal" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "FirmExpense" TO auditsphere_api');
