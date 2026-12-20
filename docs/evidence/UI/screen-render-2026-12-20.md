@@ -48,6 +48,30 @@ Limits: this is a render check of the JavaScript build against seeded data, not 
 - `/app/audit/library` needs a published controlled audit programme catalogue in the fixture.
 - `/app/accounting/rollforward` and `/app/accounting/restatements` need an external-source accounting profile with a draft period in the fixture.
 
+## Record screens
+
+Run 50612003029 (commit ae3b27e, integration (browser) job): the fixture adds a qualified lead, its accepted opportunity and a priced, independently reviewed proposal. 12 record screens pass. 5 show the source's own gate for data the fixture does not seed, and are pending.
+
+| Route | Role | Result | Heading | Source component | Problems |
+|---|---|---|---|---|---|
+| `/app/engagements/:id/archive` | partner | Pass | Engagement archive | identical |  |
+| `/app/engagements/:id/pbc` | partner | Pending | Prepared-by-client requests | identical | error state: The current text-only PBC request cannot be changed. |
+| `/app/engagements/:id/completion` | partner | Pass | Engagement completion checklist | differs: completion.ts diff(286) |  |
+| `/app/engagements/:id/confirmations` | partner | Pending | Confirmations | differs: confirmations.ts diff(195) | error state: This register requires a native activated financial statement audit. |
+| `/app/engagements/:id/audit-fieldwork` | partner | Pass | Controlled audit fieldwork | differs: fieldwork.ts diff(69), fieldwork.html diff(32) |  |
+| `/app/engagements/:id/audit-plan` | partner | Pass | Audit plan & strategy | differs: plan.ts diff(409) |  |
+| `/app/engagements/:id/statements` | partner | Pending | Financial statements | differs: statements.ts diff(88), statements.html diff(94) | error state: Select an approved mapping in one reporting context. |
+| `/app/engagements/:id/reconciliation/new` | partner | Pass | Prepare reconciliation | differs: reconciliation-create.html diff(8) |  |
+| `/app/engagements/:id/specialists/new` | partner | Pass | Prepare specialist schedule | differs: specialist-preparation.html diff(12) |  |
+| `/app/practice/proposals/:id` | partner | Pass | Proposal | identical |  |
+| `/app/practice/proposals/:id/client-conversion` | partner | Pass | Convert prospect to client | identical |  |
+| `/app/completion/:id` | partner | Pass | Engagement completion checklist | differs: completion.ts diff(286) |  |
+| `/app/audit/plans/:id` | partner | Pass | Audit plan & strategy | differs: plan.ts diff(409) |  |
+| `/app/clients/:id/engagements/new` | partner | Pass | Create blocked engagement | identical |  |
+| `/app/clients/:id/contacts/new` | partner | Pass | Add client contact | identical |  |
+| `/app/accounting/clients/:clientId/operational-opening-balances` | partner | Pending | Native successor opening | identical | error state: This client has no accounting profile yet. Set it up for native bookkeeping in the accounting workspace before creating native sources or opening balances. |
+| `/app/accounting/clients/:clientId/native-sources/new` | partner | Pending | Native trial balance source | identical | error state: This client has no accounting profile yet. Set it up for native bookkeeping in the accounting workspace before creating native sources or opening balances. |
+
 ## Not yet covered
 
-The 37 routes that open a record (proposals, fee agreements, invoices, assessments, findings, reviews, releases, archives, accounting periods and evidence, engagement completion, confirmations, fieldwork, plan, statements and the portal) need records seeded before they can be opened.
+The remaining 20 record routes need records seeded first: assessments, populations, findings, review points, releases, records archives, fee agreements, firm invoices, native sources and GL imports, reconciliations, accounting evidence, accounting periods, library articles, and the portal's journals and requests.
