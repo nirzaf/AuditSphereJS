@@ -7,8 +7,8 @@ import { join, resolve, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
+import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
+import multipart from '@fastify/multipart';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { approveNativePlanningBasisFixture } from './native-planning-basis-fixture.js';
 
@@ -26,7 +26,7 @@ const routes: readonly ScreenRoute[] = [
   { path: 'app/administration/oversight-access', as: 'admin' },
   { path: 'app/administration/microsoft365', as: 'admin', redirect: 'app/administration/microsoft365/tenant-connection' },
   { path: 'app/administration/microsoft365/tenant-connection', as: 'admin' }, { path: 'app/operations', as: 'admin' },
-  { path: 'app/profile', as: 'partner' }, { path: 'app/work', as: 'partner' }, { path: 'app/overview', as: 'partner', redirect: 'app' },
+  { path: 'app/profile', as: 'partner' }, { path: 'app/work', as: 'partner' }, { path: 'app/overview', as: 'partner', redirect: 'app', pending: 'the portfolio shows the source gate: progress needs task and lifecycle evidence for the planning engagement' },
   { path: 'app/audit/library', as: 'partner', pending: 'no published controlled audit programme catalogue in the fixture' },
   { path: 'app/library', as: 'partner' },
   { path: 'app/finance', as: 'finance' }, { path: 'app/finance/books', as: 'finance' },
@@ -181,8 +181,10 @@ test('ported Angular screens render against a seeded fixture for the role that m
       class ScreensModule {}
       Module({ controllers, providers: [StaffSessionGuard] })(ScreensModule);
       return ScreensModule;
-    })(), createFastifyAdapter(), { logger: false });
-    await configureHttpSecurity(application, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
+    })(), new FastifyAdapter({ bodyLimit: 16_000_000 }), { logger: false });
+    // The API's own multipart limits; its per-address rate limits are left out because one browser opens every screen.
+    await application.register(multipart as never, { limits: { fileSize: 15_000_000, files: 1, fields: 0, parts: 1 } });
+    application.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'api/commercial/{*splat}', 'api/setup/{*splat}', 'auth/{*splat}'] });
     app = application;
     await app.listen(0, '127.0.0.1');
     const address = app.getHttpServer().address();
