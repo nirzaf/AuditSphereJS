@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
+import { currentCorrelationId } from '../../platform/observability/correlation.js';
 import { hasCapability, requireCapability, requireStaffRole, type Scope } from '../../platform/authorization.js';
 import { unresolvedReviewNotes } from '../fieldwork/public.js';
 import { partnerAssignmentAt, planningBasis } from '../governance/public.js';
@@ -278,6 +279,12 @@ export async function recordAuditOpinion(actorId: string, engagementId: string, 
   });
 }
 
+function signingFailure(stage: 'configuration' | 'signing' | 'verification') {
+  // Only emit fixed categories. Provider exceptions can contain credential locations or certificate details.
+  console.error(JSON.stringify({ event: 'report.signing_failed', owner: 'application-operations',
+    stage, correlationId: currentCorrelationId() }));
+}
+
 /**
  * D08 image-signature and firm-seal Partner approval bound to the exact report bytes,
  * active unrevoked signature specimen, and latest firm seal specimen.
@@ -328,7 +335,10 @@ export async function approveReportSignature(actorId: string, engagementId: stri
     // required missing or configured-unusable certificate fails closed rather than falling back to an image.
     const signingSource = reportSigningSourceFromEnv();
     const signing = resolveReportSigning(signingSource, now);
-    if (!signing.ok) throw new ConflictException(`REPORT_SIGNING_CERTIFICATE_INVALID: ${signing.message}`);
+    if (!signing.ok) {
+      signingFailure('configuration');
+      throw new ConflictException(`REPORT_SIGNING_CERTIFICATE_INVALID: ${signing.message}`);
+    }
 
     const [specimen, seal] = await Promise.all([
       tx.signatureSpecimen.findFirst({
@@ -347,19 +357,30 @@ export async function approveReportSignature(actorId: string, engagementId: stri
     }
 
     const certificate = signing.credential ? reportCertificateEvidence(signing.credential.certificate) : null;
-    const signedReportBytes = new Uint8Array(signing.credential
-      ? signPdf(latestOpinion.reportBytes, signing.credential, {
+    let signedReportBytes: Uint8Array<ArrayBuffer>;
+    let signatureVerification: ReturnType<typeof verifyReportSignature> | null = null;
+    if (!signing.credential) {
+      signedReportBytes = new Uint8Array(latestOpinion.reportBytes);
+    } else {
+      let stage: 'signing' | 'verification' = 'signing';
+      try {
+        signedReportBytes = new Uint8Array(signPdf(latestOpinion.reportBytes, signing.credential, {
           signingTime: now,
           signerName: certificate!.subject,
           reason: "Independent auditor's report",
           location: '',
-        })
-      : latestOpinion.reportBytes);
-    const signedReportSha256 = sha256Hex(signedReportBytes);
-    const signatureVerification = signing.credential ? verifyReportSignature(signedReportBytes) : null;
-    if (signing.credential && (signatureVerification?.state !== 'VALID' || signatureVerification.thumbprintSha256 !== certificate!.thumbprintSha256)) {
-      throw new ConflictException('REPORT_SIGNING_VALIDATION_FAILED: The certificate-signed report could not be verified after signing');
+        }));
+        stage = 'verification';
+        signatureVerification = verifyReportSignature(signedReportBytes);
+        if (signatureVerification.state !== 'VALID' || signatureVerification.thumbprintSha256 !== certificate!.thumbprintSha256) {
+          throw new ConflictException('REPORT_SIGNING_VALIDATION_FAILED: The certificate-signed report could not be verified after signing');
+        }
+      } catch (error) {
+        signingFailure(stage);
+        throw error;
+      }
     }
+    const signedReportSha256 = sha256Hex(signedReportBytes);
 
     const approval = await tx.auditReportSignatureApproval.create({
       data: {

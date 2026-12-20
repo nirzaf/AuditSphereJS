@@ -46,7 +46,7 @@ The PostgreSQL 18.6 client archive integration suite covers cross-client exclusi
 - [ ] **OPS-01** Rehearse staged release and recovery.
 - [ ] **OPS-02** Confirm import sizes and repeat the [25 staff and 20 portal session sample](../evidence/C26/ac48-mixed-sessions.md) under sustained staging load. [The interactive CSV profiles refused 100,000 TB and 250,000 GL rows](../evidence/C26/ac48-intake-envelope.md).
 - [ ] **OPS-03** Measure recovery objectives and point-in-time restore in staging.
-- [ ] **OPS-04** [Backup monitor](../runbooks/backup-monitor.md) detected local WAL failure and recovery. [Queue failure events](../runbooks/queue-monitor.md) identify the operational role and report the observed attempt. Verify delivery of production backup and failure alerts.
+- [ ] **OPS-04** [Backup monitor](../runbooks/backup-monitor.md) detected local WAL failure and recovery. [Queue failure events](../runbooks/queue-monitor.md) identify the operational role and report the observed attempt. [Signing failures](../evidence/C26/ac48-signing-failure.md) report the stage and request correlation ID. Verify delivery of production backup and failure alerts.
 
 ## Verified intercompany comparison
 

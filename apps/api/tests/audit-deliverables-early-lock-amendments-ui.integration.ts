@@ -90,6 +90,7 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
       staffXsrfToken,
       STAFF_SESSION_COOKIE,
       STAFF_XSRF_COOKIE,
+      CorrelationContextInterceptor,
       StaffSessionController,
       StaffSignInController,
       StaffSessionGuard,
@@ -267,6 +268,7 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
       return DeliverablesLockModule;
     })(), createFastifyAdapter(), { logger: false });
     await configureHttpSecurity(app, { NODE_ENV: 'test', WEB_ORIGIN: 'http://127.0.0.1:4200' });
+    app.useGlobalInterceptors(new CorrelationContextInterceptor());
     await app.listen(0, '127.0.0.1');
     const address = app.getHttpServer().address();
     assert.ok(address && typeof address === 'object');
@@ -405,7 +407,26 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
     const certifiedOpinion = await recordAuditOpinion(partnerId, engagementId, {
       opinionType: 'UNMODIFIED', basisOfOpinion: 'Certificate-signing acceptance report for the recorded audit opinion.',
     });
-    const missingCertificate = await req(`/api/ui/deliverables/${certifiedOpinion.id}/sign`, partnerHeaders, {});
+    const signWithTelemetry = async (failure: boolean) => {
+      const events: unknown[] = [];
+      const original = console.error;
+      console.error = (...args: unknown[]) => {
+        if (typeof args[0] === 'string' && args[0].includes('report.signing_failed')) events.push(JSON.parse(args[0]));
+        else original(...args);
+      };
+      try {
+        const correlationId = randomUUID();
+        const response = await req(`/api/ui/deliverables/${certifiedOpinion.id}/sign`,
+          { ...partnerHeaders, 'x-correlation-id': correlationId }, {});
+        assert.equal(response.headers.get('x-correlation-id'), correlationId);
+        assert.deepEqual(events, failure ? [{ event: 'report.signing_failed', owner: 'application-operations',
+          stage: 'configuration', correlationId }] : []);
+        return response;
+      } finally {
+        console.error = original;
+      }
+    };
+    const missingCertificate = await signWithTelemetry(true);
     assert.equal(missingCertificate.status, 409, await missingCertificate.clone().text());
     assert.match(await missingCertificate.text(), /REPORT_SIGNING_CERTIFICATE_INVALID: Certificate signing is required/);
     assert.equal(await db.auditReportSignatureApproval.count({ where: { opinionRecordId: certifiedOpinion.id } }), 0);
@@ -413,13 +434,13 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
     process.env.REPORT_SIGNING_REQUIRED = 'false';
     process.env.REPORT_SIGNING_CERTIFICATE_PATH = certificatePath;
     process.env.REPORT_SIGNING_PRIVATE_KEY_PATH = otherKeyPath;
-    const unusableCertificate = await req(`/api/ui/deliverables/${certifiedOpinion.id}/sign`, partnerHeaders, {});
+    const unusableCertificate = await signWithTelemetry(true);
     assert.equal(unusableCertificate.status, 409, await unusableCertificate.clone().text());
     assert.match(await unusableCertificate.text(), /REPORT_SIGNING_CERTIFICATE_INVALID: The configured report-signing certificate could not be loaded/);
     assert.equal(await db.auditReportSignatureApproval.count({ where: { opinionRecordId: certifiedOpinion.id } }), 0);
 
     process.env.REPORT_SIGNING_PRIVATE_KEY_PATH = privateKeyPath;
-    const certifiedSign = await req(`/api/ui/deliverables/${certifiedOpinion.id}/sign`, partnerHeaders, {});
+    const certifiedSign = await signWithTelemetry(false);
     assert.equal(certifiedSign.status, 200, await certifiedSign.clone().text());
     const certifiedCheck = await (await req(`/api/ui/deliverables/${certifiedOpinion.id}/signature`, reviewerHeaders)).json() as {
       signatureKind: string; state: string; subject: string | null; thumbprintSha256: string | null; message: string;
