@@ -1860,16 +1860,17 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
         }
 
         if(process.env['RUN_NATIVE_PORTAL_PBC_BROWSER']==='1'){
-          await new Promise<void>((done,reject)=>{
+          // Isolate the optional browser journey from the communications fixture's IP quota.
+          await withPbcDraftListener(browserOrigin=>new Promise<void>((done,reject)=>{
             const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
-              env:{...process.env,NATIVE_PORTAL_PBC_ORIGIN:pbcOrigin,NATIVE_PORTAL_PBC_ENGAGEMENT_ID:engagementId,
+              env:{...process.env,NATIVE_PORTAL_PBC_ORIGIN:browserOrigin,NATIVE_PORTAL_PBC_ENGAGEMENT_ID:engagementId,
                 NATIVE_PORTAL_PBC_STAFF_COOKIE:pbcAuth.cookie,NATIVE_PORTAL_PBC_REVIEWER_COOKIE:pbcReviewerAuth.cookie,
                 NATIVE_PORTAL_PBC_CLIENT_COOKIE:parkedClient182.cookie,NATIVE_PORTAL_PBC_REVIEWER_ID:pbcReviewerId,
                 NATIVE_PORTAL_PBC_MEMBERSHIP_ID:participantGrant.id,NATIVE_PORTAL_PBC_CLIENT_OWNER_ID:participant.id},stdio:'inherit',
             });
             child.once('error',reject);
             child.once('exit',code=>code===0?done():reject(new Error('Native parked PBC browser verification failed.')));
-          });
+          }));
           assert.equal(await db.outboxEvent.count({where:pbcScope}),outboxBefore182);
         }
       } finally {

@@ -867,10 +867,10 @@ Angular		GET	app/administration/microsoft365	apps/ui/src/app/app.routes.ts	Revie
 Angular	Users & Access	GET	app/administration/users	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as admin only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
 Angular	Oversight access	GET	app/administration/oversight-access	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as admin only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
 Angular	Administration	GET	app/administration	apps/ui/src/app/app.routes.ts	Review apps/api/tests/screen-render-ui.integration.ts	Partial: rendered as admin only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)
-Angular	Journal management response	GET	portal/accounting/journals/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Journal management response	GET	portal/accounting/journals/:id	apps/ui/src/app/app.routes.ts	Review scripts/parity/native-portal-journal.live.ts	Partial: signed-in journal read and retained decision - docs/evidence/UI/portal-links-2026-12-20.md
 Angular	Management review	GET	portal/accounting/packages/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Partial - figures and sealed report decisions - docs/evidence/C10/handoff.md
-Angular	Document request	GET	portal/requests/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Client portal	GET	portal	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Document request	GET	portal/requests/:id	apps/ui/src/app/app.routes.ts	Review scripts/parity/native-portal-text-pbc.live.ts	Partial: saved request link and reviewed text reply - docs/evidence/UI/portal-links-2026-12-20.md
+Angular	Client portal	GET	portal	apps/ui/src/app/app.routes.ts	Review scripts/parity/native-portal-text-pbc.live.ts and scripts/parity/native-portal-journal.live.ts	Partial: signed-in request and journal navigation - docs/evidence/UI/portal-links-2026-12-20.md
 Angular	Group consolidation	GET	app/consolidation	apps/ui/src/app/app.routes.ts	Review rendered workflow	Group membership and scope options panels - docs/evidence/C15/handoff.md
 Angular	Consolidation scope workspace	GET	app/consolidation/scopes/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Readiness, ownership, reviewed translations, mixed matches and retained reports - docs/evidence/C15/handoff.md
 Angular	Advanced consolidation	GET	app/consolidation/advanced/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Asset transfer schedule review and execution - docs/evidence/C15/handoff.md

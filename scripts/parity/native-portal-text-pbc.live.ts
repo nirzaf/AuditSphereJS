@@ -125,6 +125,13 @@ test('independent reviewed portal text publication, held notification, and exact
     await portal.getByRole('link',{name:subject,exact:true}).click();
     await expect(portal.getByText(follow,{exact:true})).toBeVisible();
     await expect(portal.locator('input[type=file]')).toHaveCount(0);
+    const original=await portalContext.newPage();
+    await original.setViewportSize({width:390,height:844});
+    await original.goto(origin+'/ui/portal/requests/'+requestId);
+    await expect(original).toHaveURL(origin+'/ui/portal/text-requests/'+requestId);
+    await expect(original.getByText(follow,{exact:true})).toBeVisible();
+    await expect(original.getByRole('textbox',{name:'Reply text'})).toBeEnabled();
+    await expect(original.locator('input[type=file]')).toHaveCount(0);
     await portal.getByRole('textbox',{name:'Reply text'}).fill(reply);
     await portal.getByRole('button',{name:'Preview your portal reply'}).click();
     await portal.getByRole('checkbox',{name:'I reviewed this exact text and request.'}).check();

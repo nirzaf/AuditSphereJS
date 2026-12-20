@@ -423,6 +423,9 @@ for (const [path, title] of sourceRoutes) {
         'app/accounting/clients/:clientId/statement-layouts', 'app/accounting/currency-configuration', 'app/accounting/remeasurement', 'app/accounting/mappings', 'app/accounting/mappings/:id', 'app/accounting/mappings/:id/edit', 'app/accounting/mappings/:id/approval',
         'app/engagements/:id/tb-intake', 'app/accounting/sources/:id/acceptance',
         'app/accounting/gl-sources/:id/completeness', 'app/engagements/:id/general-ledger', 'app/engagements/:id/general-ledger/upload', 'app/accounting/gl-sources/:id/acceptance'].includes(path) ? 'Review scripts/parity/intake.live.ts'
+      : path === 'portal' ? 'Review scripts/parity/native-portal-text-pbc.live.ts and scripts/parity/native-portal-journal.live.ts'
+      : path === 'portal/requests/:id' ? 'Review scripts/parity/native-portal-text-pbc.live.ts'
+      : path === 'portal/accounting/journals/:id' ? 'Review scripts/parity/native-portal-journal.live.ts'
       : path === 'app/overview' ? 'Review scripts/parity/progress.live.ts'
       : renderedAs ? 'Review apps/api/tests/screen-render-ui.integration.ts'
       : routes.has(path) ? 'Review rendered workflow' : 'No literal path found',
@@ -457,6 +460,9 @@ for (const [path, title] of sourceRoutes) {
       : path === 'app/accounting/remeasurement' ? 'Preparation and approved review panels - docs/evidence/C14/handoff.md'
       : path === 'app/accounting/currency-configuration' ? 'Reviewed set panel only - docs/evidence/C14/handoff.md'
       : path === 'app/accounting/mappings/:id/approval' ? 'Retained approval panel only - docs/evidence/C10/handoff.md'
+      : path === 'portal' ? 'Partial: signed-in request and journal navigation - docs/evidence/UI/portal-links-2026-12-20.md'
+      : path === 'portal/requests/:id' ? 'Partial: saved request link and reviewed text reply - docs/evidence/UI/portal-links-2026-12-20.md'
+      : path === 'portal/accounting/journals/:id' ? 'Partial: signed-in journal read and retained decision - docs/evidence/UI/portal-links-2026-12-20.md'
       : path === 'app/overview' ? 'Partial: redirect, supported progress and withheld figures - docs/evidence/UI/screen-render-2026-12-20.md'
       : renderedAs ? `Partial: rendered as ${renderedAs} only - docs/evidence/UI/screen-render-2026-12-20.md (run 50632424968)`
       : 'Unverified'].join('\t'));

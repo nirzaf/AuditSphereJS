@@ -107,6 +107,14 @@ test('an authorized publisher seals one draft for a specific portal member; only
     await expect.poll(()=>queueObserved).toBe(true);
     await client.locator('a[href$="/portal/published-journals/'+journalId+'"]').click();
     await expect(client.getByText(/Internal staff reasons and supporting evidence are not shared here/)).toBeVisible();
+    // The original client link and the queue link must use the same sealed publication.
+    const original=await portal.newPage();
+    await original.setViewportSize({width:390,height:844});
+    const originalUrl=origin+'/ui/portal/accounting/journals/'+journalId;
+    await original.goto(originalUrl);
+    await expect(original).toHaveURL(originalUrl);
+    await expect(original.getByText(/Internal staff reasons and supporting evidence are not shared here/)).toBeVisible();
+    await expect(original.getByRole('combobox',{name:'Management disposition'})).toBeEnabled();
     await client.getByRole('combobox',{name:'Management disposition'}).selectOption('ACCEPTED');
     await client.getByRole('textbox',{name:'Management response rationale'}).fill('Synthetic in-scope client acceptance of the exact proposed draft.');
     await client.getByRole('textbox',{name:'Management response evidence reference'}).fill('SYNTHETIC-PORTAL-REVIEW');
@@ -120,6 +128,12 @@ test('an authorized publisher seals one draft for a specific portal member; only
     await client.getByRole('button',{name:'Acknowledge retained management receipt'}).click();
     await expect(client.getByRole('heading',{name:'Retained management response'})).toBeVisible();
     expect(decisionRecovered).toBe(true);
+    await original.reload();
+    await expect(original).toHaveURL(originalUrl);
+    await expect(original.getByRole('heading',{name:'Retained management response'})).toBeVisible();
+    await expect(original.getByText(/ACCEPTED · SIGNED_IN · exact revision/)).toBeVisible();
+    await expect(original.getByRole('combobox',{name:'Management disposition'})).toHaveCount(0);
+    expect(await original.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
     expect(provided.get(staff)).toEqual([publication+'/preview',publication]);
     expect(provided.get(portal)).toEqual([detail+'/preview',detail]);
     expect(unexpected).toEqual([]);
