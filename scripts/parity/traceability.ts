@@ -211,12 +211,14 @@ export function scenarioTags(): Map<string, string[]> {
     for (const title of text.matchAll(/(?:test|it|describe)\(\s*['"`]([^'"`]*)['"`]/g)) {
       for (const m of title[1]!.matchAll(/\[(AC-\d\d)\]/g)) {
         const list = tags.get(m[1]!) ?? [];
-        const rel = relative(ROOT, file);
+        const rel = relative(ROOT, file).replaceAll('\\', '/');
         if (!list.includes(rel)) list.push(rel);
         tags.set(m[1]!, list);
       }
     }
   }
+  // Directory enumeration order differs across filesystems and fresh checkouts.
+  for (const files of tags.values()) files.sort();
   return tags;
 }
 

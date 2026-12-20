@@ -91,9 +91,9 @@ All eleven canonical audit states are verified end-to-end by `canonicalStateDeri
 - [x] **COMPLIANCE_COUNTDOWN** Authorized early freeze or due freeze completes successfully. Secondary SharePoint observation is a separate condition (`inferredFromTimer === false`), never inferred from the timer (`LOCK_ARCHIVE` exit gate and overdue timer separation verified; live SharePoint secondary copy externally gated).
 - [x] **ARCHIVED_READ_ONLY** Terminal for the frozen engagement version; authorized read/export remains; manual and scheduled `LOCK_ARCHIVE` atomically freeze reviewed `RecordsArchive` containers; corrections use explicit linked amendments without overwriting the original (`tests/canonical-state-derivation.integration.ts`, `apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts`).
 
-## Decisions requiring owner approval
+## Decisions and outstanding professional acceptance
 
-The owner requested a separate restricted administrator review of active grants. Commercial users must not gain user administration access. Keep D01–D10 pending. Do not replace the interim controls with an assumed policy. See [decision boundaries](traceability/rev23.json).
+The owner requested a separate restricted administrator review of active grants. Commercial users must not gain user administration access. The [owner adoption record](handoff/2026-12-20-owner-decisions-adopted.md) retains the interim controls for D01–D10. The unchecked items below track qualified professional sign-off and external acceptance separately. D08 still requires tenant and staging evidence. See [decision boundaries](traceability/rev23.json).
 
 - [ ] **D01** Package and balance-invoice sequence (Engagement Partner + finance owner + technical owner)
 - [ ] **D02** Assembly clock retention and amendments (Qualified audit/records owner)

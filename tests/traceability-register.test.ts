@@ -7,6 +7,7 @@ import {
   load,
   problems,
   readLifecycle,
+  scenarioTags,
   summary,
 } from '../scripts/parity/traceability.js';
 import {
@@ -52,6 +53,15 @@ describe('Revision 2.3 traceability register', () => {
   test('every identifier has a permitted, evidenced classification', () => {
     expect(problems(rev, status)).toEqual([]);
     expect(summary(rev, status)).toContain('Denominator: 314 identifiers');
+  });
+
+  test('scenario evidence paths are unique and reproducibly ordered across test roots', () => {
+    const tags = scenarioTags();
+    expect(tags.size).toBeGreaterThan(0);
+    for (const files of tags.values()) {
+      expect(files).toEqual([...new Set(files)].sort());
+      expect(files.every(file => !file.includes('\\'))).toBe(true);
+    }
   });
 
   test('crosswalk evidence becomes verified only when it says so explicitly', () => {
