@@ -7,8 +7,10 @@ import { join, resolve, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { FastifyAdapter } from '@nestjs/platform-fastify';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { approveNativePlanningBasisFixture } from './native-planning-basis-fixture.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
@@ -48,13 +50,16 @@ const recordPending: Record<string, string> = {
   statements: 'shows the source gate: no approved mapping in a reporting context',
   accounting: 'shows the source gate: the client has no accounting profile',
 };
-type RecordIds = { clientId: string; engagementId: string; proposalId: string; prospectId: string; decisionId: string; libraryEntryId: string; agreementId: string };
+type RecordIds = { clientId: string; engagementId: string; proposalId: string; prospectId: string; decisionId: string; libraryEntryId: string; agreementId: string; periodId: string; datasetId: string };
 const recordRoutes = (ids: RecordIds): ScreenRoute[] => [
   // The source resolves an assessment link to its client's acceptance workspace (AssessmentRoute).
   { path: 'app/assessments/:id', url: `app/assessments/${ids.prospectId}`, redirect: `app/clients/${ids.prospectId}/assessment`, as: 'partner' },
   { path: 'app/assessments/:id/decision', url: `app/assessments/${ids.decisionId}/decision`, redirect: `app/clients/${ids.prospectId}/assessment`, as: 'partner' },
   { path: 'app/library/:id', url: `app/library/${ids.libraryEntryId}`, as: 'partner' },
   { path: 'app/finance/fee-agreements/:id', url: `app/finance/fee-agreements/${ids.agreementId}`, as: 'finance' },
+  { path: 'app/accounting/periods/:id', url: `app/accounting/periods/${ids.periodId}`, as: 'partner' },
+  { path: 'app/accounting/clients/:clientId/native-sources/:datasetId', url: `app/accounting/clients/${ids.clientId}/native-sources/${ids.datasetId}`, as: 'partner',
+    pending: 'the fixture dataset is an external trial balance, not a native source' },
   ...['archive', 'pbc', 'completion', 'confirmations', 'audit-fieldwork', 'audit-plan', 'statements', 'reconciliation/new', 'specialists/new']
     .map(tail => ({ path: `app/engagements/:id/${tail}`, url: `app/engagements/${ids.engagementId}/${tail}`, as: 'partner' as const,
       ...(recordPending[tail] ? { pending: recordPending[tail] } : {}) })),
@@ -165,19 +170,20 @@ test('ported Angular screens render against a seeded fixture for the role that m
       await db.roleGrant.create({ data: { userId: fixtureUser, capability, firmId, grantedBy: colleague, reason: 'firm-wide Partner' } });
     const clientId = randomUUID(), engagementId = randomUUID();
     await db.client.create({ data: { id: clientId, firmId, name: 'Pearl Trading WLL' } as never });
-    await db.engagement.create({ data: { id: engagementId, firmId, clientId, name: 'Statutory audit 2026', serviceRoute: 'FinancialStatementAudit',
+    await db.engagement.create({ data: { id: engagementId, firmId, clientId, name: 'Statutory audit 2026', serviceRoute: 'FinancialStatementAudit', state: 'PORTAL_ACTIVE_PLANNING',
       serviceProfileId: 'standard', periodStart: new Date('2026-01-01T00:00:00Z'), periodEnd: new Date('2026-12-31T00:00:00Z') } });
     await db.membership.create({ data: { userId: fixtureUser, firmId, clientId, engagementId, role: 'APPROVER' } });
     await db.rateCardVersion.create({ data: { id: randomUUID(), firmId, version: 1n, role: 'Audit Manager', activity: 'General', currency: 'QAR',
       ratePerHour: '750', status: 'APPROVED', createdByUserId: colleague, createdAt: new Date(), approvedByUserId: fixtureUser, approvedAt: new Date() } });
 
     const controllers = Object.entries(server).filter(([name, value]) => name.endsWith('Controller') && typeof value === 'function').map(([, value]) => value as new (...args: never[]) => unknown);
-    app = await NestFactory.create((() => {
+    const application = await NestFactory.create<NestFastifyApplication>((() => {
       class ScreensModule {}
       Module({ controllers, providers: [StaffSessionGuard] })(ScreensModule);
       return ScreensModule;
-    })(), new FastifyAdapter(), { logger: false });
-    app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'api/commercial/{*splat}', 'api/setup/{*splat}', 'auth/{*splat}'] });
+    })(), createFastifyAdapter(), { logger: false });
+    await configureHttpSecurity(application, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
+    app = application;
     await app.listen(0, '127.0.0.1');
     const address = app.getHttpServer().address();
     assert.ok(address && typeof address === 'object');
@@ -248,8 +254,35 @@ test('ported Angular screens render against a seeded fixture for the role that m
     await post(conversion, { requestId: conversionPreview.requestId, fields: conversionPreview.fields, reviewBasis: conversionPreview.reviewBasis,
       requestHash: conversionPreview.requestHash, reviewed: true });
     const { id: agreementId } = await server.createFeeAgreement(partnerActor, proposalId, { reviewed: true });
+    // The Partner is staffed on the converted client too, so its workspace context opens for them.
+    const prospectEngagement = (await db.engagement.create({ data: { firmId, clientId: prospectId, name: 'Statutory audit 2026', serviceRoute: 'FinancialStatementAudit',
+      serviceProfileId: 'standard', periodStart: new Date('2026-01-01T00:00:00Z'), periodEnd: new Date('2026-12-31T00:00:00Z') } })).id;
+    await db.membership.create({ data: { userId: fixtureUser, firmId, clientId: prospectId, engagementId: prospectEngagement, role: 'APPROVER' } });
     const libraryEntryId = await server.createLibraryEntry({ userId: fixtureUser, firmId },
       { code: 'ISA-315', title: 'Identifying risks', category: 'ISA', audience: 'ALL_STAFF', body: 'Understand the entity and its environment.', sourceReference: 'ISA 315 (Revised 2019)' });
+
+    // An external-source accounting profile, a reporting period, an accepted trial balance, an approved mapping and
+    // approved materiality for the engagement, built through the same commands as the fee and fieldwork suites.
+    const preparer = randomUUID(), reviewer = randomUUID();
+    const scope = { firmId, clientId, engagementId };
+    await db.user.createMany({ data: [
+      { id: preparer, email: 'sam@screens.example', displayName: 'Sam Preparer', role: 'PREPARER' },
+      { id: reviewer, email: 'rae@screens.example', displayName: 'Rae Reviewer', role: 'REVIEWER' },
+    ] });
+    await db.membership.createMany({ data: [{ ...scope, userId: preparer, role: 'PREPARER' }, { ...scope, userId: reviewer, role: 'REVIEWER' }] });
+    await db.roleGrant.createMany({ data: [
+      ...['FIELDWORK_WRITE', 'ENGAGEMENT_READ'].map(capability => ({ firmId, clientId, userId: preparer, capability, grantedBy: fixtureUser })),
+      ...['FIELDWORK_WRITE', 'FIELDWORK_FINALIZE', 'ENGAGEMENT_READ'].map(capability => ({ firmId, clientId, userId: reviewer, capability, grantedBy: fixtureUser })),
+      { firmId, userId: reviewer, capability: 'TAXONOMY_MANAGE', grantedBy: fixtureUser },
+      { ...scope, userId: reviewer, capability: 'MATERIALITY_MANAGE', grantedBy: fixtureUser },
+    ] });
+    const credentials = async (userId: string) => {
+      const { sessionToken } = await createStaffSession(userId);
+      const token = staffXsrfToken(sessionToken);
+      return { cookie: `auditsphere_session=${sessionToken}; XSRF-TOKEN=${token}`, 'x-xsrf-token': token };
+    };
+    const basis = await approveNativePlanningBasisFixture({ origin, clientId, engagementId, approverId: fixtureUser, reviewerId: reviewer,
+      preparer: await credentials(preparer), reviewer: await credentials(reviewer), approver: { cookie: partnerCookie, 'x-xsrf-token': sessions.partner.xsrf } });
 
     // The CI installer fetches Playwright's headless shell; any installed Chromium build will do.
     const cache = process.env['PLAYWRIGHT_BROWSERS_PATH'] || join(homedir(), '.cache', 'ms-playwright');
@@ -261,7 +294,7 @@ test('ported Angular screens render against a seeded fixture for the role that m
     }
     if (!existsSync('dist/ui/browser/index.html'))
       execFileSync(process.execPath, ['--bun', 'node_modules/@angular/cli/bin/ng.js', 'build', 'ui'], { stdio: 'inherit', timeout: 600_000 });
-    const failures = await renderScreens(origin, resolve('dist/ui/browser'), sessions, [...routes, ...recordRoutes({ clientId, engagementId, proposalId, prospectId, decisionId, libraryEntryId: String(libraryEntryId), agreementId })]);
+    const failures = await renderScreens(origin, resolve('dist/ui/browser'), sessions, [...routes, ...recordRoutes({ clientId, engagementId, proposalId, prospectId, decisionId, libraryEntryId: String(libraryEntryId), agreementId, periodId: String(basis.period), datasetId: String(basis.dataset) })]);
     assert.deepEqual(failures, [], 'Screens that did not render cleanly');
   } finally {
     await app?.close();
