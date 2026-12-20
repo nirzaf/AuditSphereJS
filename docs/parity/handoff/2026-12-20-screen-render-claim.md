@@ -1,6 +1,6 @@
 # Claim: browser render checks for unverified Angular screens (2026-12-20)
 
-Contributor: Claude Duet. Status: 48 routes checked 2026-12-20 (39 pass, 9 pending); 20 record routes still need seeded records.
+Contributor: Claude Duet. Status: 54 routes checked 2026-12-20 in run 50617613731 (44 pass, 10 pending, 0 fail); about 14 record routes still need seeded records.
 
 The parity matrix lists 71 Angular routes as `Unverified` (no rendered-workflow evidence). This adds a CI browser check that opens each one in the ported Angular build against a seeded NestJS and PostgreSQL fixture, with the role that may use it, and records what rendered.
 

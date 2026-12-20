@@ -72,6 +72,27 @@ Run 50612003029 (commit ae3b27e, integration (browser) job): the fixture adds a 
 | `/app/accounting/clients/:clientId/operational-opening-balances` | partner | Pending | Native successor opening | identical | error state: This client has no accounting profile yet. Set it up for native bookkeeping in the accounting workspace before creating native sources or opening balances. |
 | `/app/accounting/clients/:clientId/native-sources/new` | partner | Pending | Native trial balance source | identical | error state: This client has no accounting profile yet. Set it up for native bookkeeping in the accounting workspace before creating native sources or opening balances. |
 
+## Seeded record screens
+
+Run 50617613731 (commit aa11794, integration (browser) job): 44 routes pass, 10 are pending and none fail. The fixture now also converts the prospect through an accepted quotation, creates a reviewed fee agreement, publishes a technical library entry, and approves a native planning basis (reporting period, trial balance dataset and approved mapping) with separate preparer and reviewer users. The fixture serves the UI without the per-address rate limiter, because one browser opening every screen from one address is not the traffic that limiter guards. Rows below are new routes or routes whose result changed since the runs above; the earlier rows stay as the record of those runs.
+
+| Route | Role | Result | Heading | Problems |
+|---|---|---|---|---|
+| `/app/assessments/:id` | partner | Pass | Client acceptance | redirects to the client's acceptance workspace, as the source does |
+| `/app/assessments/:id/decision` | partner | Pass | Client acceptance | same redirect |
+| `/app/library/:id` | partner | Pass | Technical library |  |
+| `/app/finance/fee-agreements/:id` | finance | Pass | Client fee settlement |  |
+| `/app/accounting/periods/:id` | partner | Pass | Accounting period |  |
+| `/app/engagements/:id/statements` | partner | Pass | Financial statements | was pending; passes with the approved mapping |
+| `/app/accounting/clients/:clientId/native-sources/:datasetId` | partner | Pending | Native trial balance source | 403: the seeded dataset is an imported source, not a native one |
+| `/app/accounting/clients/:clientId/native-sources/new` | partner | Pending | Native trial balance source | source gate: the client keeps its books outside AuditSphere |
+| `/app/accounting/clients/:clientId/operational-opening-balances` | partner | Pending | Native successor opening | same source gate |
+| `/app/overview` | partner | Pending | Portfolio | source gate: no percentage without task and lifecycle evidence |
+| `/app/accounting/rollforward` | partner | Pending | Period roll-forward | Unsupported response: see the gap below |
+| `/app/accounting/restatements` | partner | Pending | Period restatements | Unsupported response: see the gap below |
+
+The roll-forward and restatement screens are a destination gap, not a seed gap: the source screens decode the source period maintenance overview, and the JavaScript endpoint at that route answers the external-period projection instead. See `docs/parity/handoff/2026-12-20-period-maintenance-overview-gap.md`.
+
 ## Not yet covered
 
-The remaining 20 record routes need records seeded first: assessments, populations, findings, review points, releases, records archives, fee agreements, firm invoices, native sources and GL imports, reconciliations, accounting evidence, accounting periods, library articles, and the portal's journals and requests.
+Record routes still to seed: populations, findings, review points, releases, records archives, firm invoices, native GL sources and imports, reconciliations, accounting evidence records, and the portal's journals and requests.
