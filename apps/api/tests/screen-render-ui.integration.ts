@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -85,9 +85,9 @@ test('ported Angular screens render against a seeded fixture for the role that m
       assert.equal(response.status, 200, await response.text());
     }
 
-    const require = createRequire(import.meta.url);
-    const chromium = (() => { try { return (require('playwright-core') as { chromium: { executablePath(): string } }).chromium.executablePath(); } catch { return ''; } })();
-    if (!chromium || !existsSync(chromium)) {
+    // The CI installer fetches Playwright's headless shell; any installed Chromium build will do.
+    const cache = process.env['PLAYWRIGHT_BROWSERS_PATH'] || join(homedir(), '.cache', 'ms-playwright');
+    if (!existsSync(cache) || !readdirSync(cache).some(entry => entry.startsWith('chromium'))) {
       // Only the CI browser shard installs Chromium; it must run there.
       assert.notEqual(process.env['GITHUB_ACTIONS'], 'true', 'Chromium is required for the screen render checks in CI');
       console.log('Screen render checks skipped: no Chromium in this environment.');
