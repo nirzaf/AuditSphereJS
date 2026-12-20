@@ -23,7 +23,9 @@ const NIL = '00000000-0000-0000-0000-000000000000';
 const REVIEW_REQUIRED = 'Recovery actions require a current preview, explicit review assent, and an immutable command receipt.';
 
 /** Kinds whose re-arm and cancellation are proven safe here. Other kinds are re-run from their own workspace. */
-const REARMABLE = new Set<string>([PROVISION_WORKSPACE]);
+/** A queued commercial email (source CommercialMailDeliveryHandler.Kind), addressed by its notification id. */
+export const COMMERCIAL_MAIL_DELIVERY = 'COMMERCIAL_MAIL_DELIVERY';
+const REARMABLE = new Set<string>([PROVISION_WORKSPACE, COMMERCIAL_MAIL_DELIVERY]);
 const CANCELLABLE = new Set<string>([PROVISION_WORKSPACE]);
 const PROVIDER_KINDS = new Set<string>([PROVISION_WORKSPACE]);
 
@@ -108,9 +110,40 @@ async function operationSnapshot(tx: Tx, row: OperationRow, now: Date) {
     hasResultEvidence: row.state === 'COMPLETED' && row.result !== null,
   };
 }
+/** Commercial mail codes the source raises as authorization blocks; the others are refusals of the artifact. */
+const MAIL_AUTHORIZATION_CODES = new Set(['COMMERCIAL_MAIL_RECIPIENT_AUTHORITY_CHANGED', 'COMMERCIAL_MAIL_SCOPE_OR_STATE_CONFLICT']);
+
+/** The operator view of one commercial email: its latest attempt decides the status, and a re-arm reopens it once. */
+async function commercialMailSnapshot(tx: Tx, firmId: string, notificationId: string, lock: boolean, now: Date) {
+  if (lock) await tx.$queryRaw`SELECT id FROM "CommercialNotification" WHERE "firmId" = ${firmId}::uuid AND id = ${notificationId}::uuid FOR UPDATE`;
+  const mail = await tx.commercialNotification.findFirst({ where: { firmId, id: notificationId },
+    select: { id: true, firmId: true, practiceClientId: true, deliveryState: true } });
+  if (!mail) return null;
+  const latest = await tx.commercialMailDeliveryAttempt.findFirst({ where: { firmId, notificationId }, orderBy: { sequence: 'desc' } });
+  const rearms = await tx.commercialMailRearm.findMany({ where: { firmId, notificationId }, select: { afterSequence: true } });
+  const rearmed = !!latest && rearms.some(r => r.afterSequence === latest.sequence);
+  const status = !latest ? (mail.deliveryState === 'QUEUED' ? 'PENDING' : 'DEAD_LETTER')
+    : rearmed ? 'RETRY_WAIT'
+    : latest.state === 'STARTED' ? 'CLAIMED'
+    : latest.state === 'ACCEPTED' ? 'COMPLETED'
+    : latest.state === 'UNKNOWN' ? 'RESULT_UNCERTAIN'
+    : latest.state === 'BLOCKED' && MAIL_AUTHORIZATION_CODES.has(latest.code ?? '') ? 'AUTHORIZATION_BLOCKED' : 'PROVIDER_BLOCKED';
+  const attempts = String(latest?.sequence ?? 0);
+  return {
+    id: mail.id, clientId: mail.practiceClientId, engagementId: null as string | null, targetId: mail.id, correlationId: mail.id,
+    kind: COMMERCIAL_MAIL_DELIVERY, requestDigest: sha256(JSON.stringify([mail.firmId, mail.practiceClientId, null, mail.id, COMMERCIAL_MAIL_DELIVERY])),
+    expectedRevision: String(rearms.length), attemptToken: attempts, attemptCount: attempts,
+    status, isReconciliation: status === 'RESULT_UNCERTAIN',
+    hasLease: latest?.state === 'STARTED' && latest.leaseExpiresAt.getTime() > now.getTime(),
+    errorCode: latest?.code && /^[A-Z0-9_.:-]{1,120}$/.test(latest.code) ? latest.code : null, cancellationDisposition: null as string | null,
+    nextAttemptAt: null as string | null, completedAt: rearmed ? null : instant(latest?.completedAt ?? null),
+    hasResultEvidence: latest?.state === 'ACCEPTED' && !!latest.providerReceipt,
+  };
+}
+
 export type OperationSnapshot = {
   operatingMode: string; deploymentEpoch: string; recoveryEpoch: string; policyGeneration: string;
-  operation: Awaited<ReturnType<typeof operationSnapshot>> | null;
+  operation: (Omit<Awaited<ReturnType<typeof operationSnapshot>>, 'clientId' | 'engagementId'> & { clientId: string | null; engagementId: string | null }) | null;
   recoverySession: { id: string; externalEpoch: string; restorePoint: string; reconciliationScope: string; findings: string;
     createdAt: string; approvedRestartAt: string | null; approvedByUserId: string | null } | null;
 };
@@ -131,15 +164,17 @@ async function snapshot(tx: Tx, actor: Actor, operationId: string | null, lock: 
   const firm = await tx.firmOperationSafety.findUnique({ where: { firmId: actor.firmId } });
   if (!firm) return null;
   let row: OperationRow | null = null;
+  let mail: Awaited<ReturnType<typeof commercialMailSnapshot>> = null;
   if (operationId) {
     if (lock) await tx.$queryRaw`SELECT id FROM background_operations WHERE id = ${operationId}::uuid AND "firmId" = ${actor.firmId}::uuid FOR UPDATE`;
     row = await tx.backgroundOperation.findFirst({ where: { id: operationId, firmId: actor.firmId }, select: operationSelect });
-    if (!row) return null;
+    if (!row) mail = await commercialMailSnapshot(tx, actor.firmId, operationId, lock, now);
+    if (!row && !mail) return null;
   }
   const session = await currentSession(tx, actor.firmId);
   return {
     operatingMode: firm.operatingMode, deploymentEpoch: firm.deploymentEpoch.toString(), recoveryEpoch: firm.recoveryEpoch.toString(),
-    policyGeneration: firm.policyGeneration.toString(), operation: row ? await operationSnapshot(tx, row, now) : null,
+    policyGeneration: firm.policyGeneration.toString(), operation: row ? await operationSnapshot(tx, row, now) : mail,
     recoverySession: session ? { id: session.id, externalEpoch: session.externalEpoch.toString(), restorePoint: session.restorePoint,
       reconciliationScope: session.reconciliationScope, findings: session.findings, createdAt: session.createdAt.toISOString(),
       approvedRestartAt: instant(session.approvedRestartAt), approvedByUserId: session.approvedByUserId } : null,
@@ -158,6 +193,8 @@ export function eligibility(before: OperationSnapshot, action: Action): string[]
         if (before.operatingMode !== 'LOCAL_ONLY') blockers.push('Re-arm requires local-only operating mode.');
         if (!(RETRYABLE_STATES as readonly string[]).includes(op.status)) blockers.push('The current operation is not retryable.');
         else if (!REARMABLE.has(op.kind)) blockers.push('This kind of operation is re-run from its own workspace, not re-armed here.');
+        else if (op.kind === COMMERCIAL_MAIL_DELIVERY && op.status === 'RESULT_UNCERTAIN')
+          blockers.push('An email whose delivery outcome is uncertain is reconciled, never sent again.');
       } else if (!['PENDING', 'RETRY_WAIT'].includes(op.status) || op.isReconciliation) {
         blockers.push('Only queued work without an unknown effect can be cancelled.');
       } else if (!CANCELLABLE.has(op.kind)) blockers.push('This kind of operation is managed from its own workspace, not cancelled here.');
@@ -261,7 +298,7 @@ async function receiptView(tx: Tx, receipt: ReceiptRow) {
   return {
     id: receipt.id, actorId: receipt.actorId, actorEpoch: receipt.actorEpoch.toString(), requestId: receipt.requestId, requestHash: receipt.requestHash,
     action: receipt.action, createdAt: receipt.createdAt.toISOString(), preview: JSON.parse(receipt.previewJson) as Awaited<ReturnType<typeof previewIn>>,
-    commandEvent: { id: event.id, actorId: event.actorId, actorEpoch: event.actorEpoch.toString(), action: event.action, operationEventId: event.operationEventId,
+    commandEvent: { id: event.id, actorId: event.actorId, actorEpoch: event.actorEpoch.toString(), action: event.action, operationEventId: event.operationEventId, commercialMailRearmId: event.commercialMailRearmId,
       createdAt: event.createdAt.toISOString(), before: JSON.parse(event.beforeJson) as OperationSnapshot, after: JSON.parse(event.afterJson) as OperationSnapshot },
   };
 }
@@ -304,6 +341,18 @@ async function retryCore(tx: Tx, actor: Actor, operationId: string, eventId: str
   });
   if (changed.count !== 1) throw refuse('operations.conflict', 'The operation changed while the recovery command ran.');
   await tx.backgroundOperationEvent.create({ data: { id: eventId, firmId: actor.firmId, operationId: op.id, kind: 'operation.recovery-retry.v1', executorUserId: actor.userId, occurredAt: now } });
+}
+
+/** Source RetryCoreAsync over a commercial mail operation: one retained re-arm of the exact refused attempt. */
+async function commercialMailRetryCore(tx: Tx, actor: Actor, notificationId: string, rearmId: string, now: Date) {
+  const safety = await tx.firmOperationSafety.findUniqueOrThrow({ where: { firmId: actor.firmId } });
+  if (safety.operatingMode !== 'LOCAL_ONLY') throw refuse('operations.quarantined', 'Recovery requires the firm to be in the local-only operating mode.');
+  const op = await commercialMailSnapshot(tx, actor.firmId, notificationId, true, now);
+  if (!op) throw denied();
+  if (!['AUTHORIZATION_BLOCKED', 'PROVIDER_BLOCKED'].includes(op.status) || op.hasLease)
+    throw refuse('operations.state', 'Only a refused email can be re-armed; an uncertain outcome is reconciled, never sent again.');
+  await tx.commercialMailRearm.create({ data: { id: rearmId, firmId: actor.firmId, notificationId, afterSequence: Number(op.attemptCount),
+    requestedByUserId: actor.userId, createdAt: now } });
 }
 
 async function cancelCore(tx: Tx, actor: Actor, operationId: string, disposition: string, eventId: string, now: Date) {
@@ -383,8 +432,12 @@ export async function commandExecute(actor: Actor, raw: unknown): Promise<Operat
       // Recompute the canonical state and hash under the source lock; syntax alone is never a review fence.
       if (preview.requestHash !== expected) throw refuse('revision.stale', 'The reviewed operator state changed.');
       const sourceId = input.operationId ? randomUUID() : null;
+      const mailRetry = input.action === 'RETRY' && preview.before.operation?.kind === COMMERCIAL_MAIL_DELIVERY;
       switch (input.action) {
-        case 'RETRY': await retryCore(tx, actor, input.operationId!, sourceId!, now); break;
+        case 'RETRY':
+          if (mailRetry) await commercialMailRetryCore(tx, actor, input.operationId!, sourceId!, now);
+          else await retryCore(tx, actor, input.operationId!, sourceId!, now);
+          break;
         case 'CANCEL': await cancelCore(tx, actor, input.operationId!, input.disposition!, sourceId!, now); break;
         case 'APPROVE_RECOVERY_RESTART': await approveRestartCore(tx, actor, input.recoverySessionId!, input.findings!, now); break;
         case 'LIFT_QUARANTINE': await liftQuarantineCore(tx, actor, now); break;
@@ -395,7 +448,8 @@ export async function commandExecute(actor: Actor, raw: unknown): Promise<Operat
       if (beforeJson.length > MAX_SNAPSHOT || afterJson.length > MAX_SNAPSHOT) throw refuse('operations.invalid', 'The retained snapshot exceeds its bound.');
       const event = await tx.operatorCommandEvent.create({ data: {
         id: randomUUID(), firmId: actor.firmId, actorId: actor.userId, actorEpoch: epoch(actor), requestId, requestHash: preview.requestHash,
-        action: input.action, operationId: input.operationId, operationEventId: sourceId,
+        action: input.action, operationId: mailRetry ? null : input.operationId, operationEventId: mailRetry ? null : sourceId,
+        commercialMailRearmId: mailRetry ? sourceId : null,
         recoverySessionId: input.action === 'APPROVE_RECOVERY_RESTART' ? input.recoverySessionId
           : input.action === 'LIFT_QUARANTINE' ? after.recoverySession?.id ?? null : null,
         beforeJson, afterJson, createdAt: now } });

@@ -12,7 +12,7 @@ import { PostgreSqlContainer } from '@testcontainers/postgresql';
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
 
-test('[AC-32] [AC-44] [AC-45] [AC-50] queued commercial emails are sent once, only to a recipient whose authority still holds, with the exact retained artifact', { timeout: process.platform === 'win32' ? 360_000 : 180_000 }, async () => {
+test('[AC-32] [AC-44] [AC-45] [AC-50] queued commercial emails are sent once, only to a recipient whose authority still holds, with the exact retained artifact, and a refused one again only after a reviewed operator re-arm', { timeout: process.platform === 'win32' ? 360_000 : 180_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_commercial_mail').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -219,6 +219,66 @@ test('[AC-32] [AC-44] [AC-45] [AC-50] queued commercial emails are sent once, on
     assert.deepEqual((await attempts(khor.notification.id)).map(a => [a.state, a.code, a.providerReceipt]), [['UNKNOWN', 'COMMERCIAL_MAIL_OUTCOME_UNKNOWN', null]]);
     const khorMail = await db.commercialNotification.findUniqueOrThrow({ where: { id: khor.notification.id } });
     assert.deepEqual([khorMail.deliveryState, khorMail.deliveredAt], ['UNKNOWN', null]);
+
+    // Source OperationCommandWorkspace Retry: a firm Administrator re-arms a refused email once, through a reviewed
+    // preview and a retained receipt; the worker attempts it again under a fresh authority check.
+    const admin = randomUUID();
+    await db.user.create({ data: { id: admin, email: 'ada@example.test', displayName: 'Ada Admin', role: 'ADMIN' } });
+    await db.roleGrant.create({ data: { userId: admin, capability: 'ENGAGEMENT_READ', firmId, grantedBy: fixtureUser, reason: 'firm administrator' } });
+    const operator = { userId: admin, firmId, generation: '1' };
+    const refusedWith = (code: string) => (error: { getResponse?: () => unknown }) => (error.getResponse?.() as { code?: string } | undefined)?.code === code;
+    const rearm = async (notificationId: string) => {
+      const requestId = randomUUID(), input = { action: 'RETRY', operationId: notificationId };
+      const preview = await server.operatorCommandPreview(operator, { requestId, input });
+      return { preview, execute: () => server.operatorCommandExecute(operator, { requestId, input, reviewBasis: preview.reviewBasis,
+        expectedRequestHash: preview.requestHash, reviewed: true }) };
+    };
+    // Colleagues without administration cannot inspect commercial mail as operations.
+    await assert.rejects(server.operatorCommandPreview({ userId: colleague, firmId, generation: '1' }, { requestId: randomUUID(), input: { action: 'RETRY', operationId: lusail.notification.id } }),
+      refusedWith('scope.denied'));
+    const lusailRetry = await rearm(lusail.notification.id);
+    assert.deepEqual([lusailRetry.preview.canProceed, lusailRetry.preview.before.operation?.kind, lusailRetry.preview.before.operation?.status, lusailRetry.preview.before.operation?.errorCode],
+      [true, server.COMMERCIAL_MAIL_DELIVERY, 'PROVIDER_BLOCKED', 'GRAPH_HTTP_400']);
+    // The preview alone changes nothing.
+    assert.equal((await deliverPendingCommercialMail(accepting)).claimed, 0);
+    const lusailReceipt = await lusailRetry.execute();
+    assert.equal(lusailReceipt.commandEvent.operationEventId, null);
+    const lusailRearm = await db.commercialMailRearm.findUniqueOrThrow({ where: { id: lusailReceipt.commandEvent.commercialMailRearmId! } });
+    assert.deepEqual([lusailRearm.notificationId, lusailRearm.afterSequence, lusailRearm.requestedByUserId], [lusail.notification.id, 1, admin]);
+    assert.equal(lusailReceipt.commandEvent.after.operation?.status, 'RETRY_WAIT');
+    // Repeating the same reviewed request returns the same receipt and records no second re-arm.
+    assert.equal((await lusailRetry.execute()).id, lusailReceipt.id);
+    assert.equal(await db.commercialMailRearm.count({ where: { notificationId: lusail.notification.id } }), 1);
+    const resent = await deliverPendingCommercialMail(accepting);
+    assert.deepEqual([resent.claimed, resent.accepted], [1, 1]);
+    assert.deepEqual((await attempts(lusail.notification.id)).map(a => [a.sequence, a.state, a.code]), [[1, 'REJECTED', 'GRAPH_HTTP_400'], [2, 'ACCEPTED', null]]);
+    assert.equal((await db.commercialNotification.findUniqueOrThrow({ where: { id: lusail.notification.id } })).deliveryState, 'PROVIDER_ACCEPTED');
+    // Two provider requests in all: the refused one and the re-armed one.
+    assert.equal(sent.filter(m => m.recipients[0]!.email === 'ops@lusail.example').length, 2);
+    // An accepted email is never re-armed.
+    assert.deepEqual((await rearm(lusail.notification.id)).preview.canProceed, false);
+
+    // A re-armed email whose recipient authority is still revoked is refused again; the frozen recipient never changes.
+    const dohaRetry = await rearm(routed.id);
+    assert.deepEqual([dohaRetry.preview.canProceed, dohaRetry.preview.before.operation?.status], [true, 'AUTHORIZATION_BLOCKED']);
+    await dohaRetry.execute();
+    const sentBeforeDoha = sent.length;
+    assert.deepEqual([(await deliverPendingCommercialMail(accepting)).blocked, sent.length], [1, sentBeforeDoha]);
+    assert.deepEqual((await attempts(routed.id)).map(a => [a.sequence, a.state, a.code]),
+      [[1, 'BLOCKED', 'COMMERCIAL_MAIL_RECIPIENT_AUTHORITY_CHANGED'], [2, 'BLOCKED', 'COMMERCIAL_MAIL_RECIPIENT_AUTHORITY_CHANGED']]);
+
+    // An uncertain outcome is reconciled, never resent: the re-arm is refused and nothing is recorded.
+    const wakraRetry = await rearm(wakra.notification.id);
+    assert.equal(wakraRetry.preview.canProceed, false);
+    assert.match(wakraRetry.preview.blockers.join(' '), /uncertain/);
+    await assert.rejects(wakraRetry.execute(), refusedWith('operations.state'));
+    assert.equal(await db.commercialMailRearm.count({ where: { notificationId: wakra.notification.id } }), 0);
+    // The database holds the same line: no re-arm of an uncertain attempt, no repeat without a re-arm, no second re-arm.
+    await assert.rejects(db.commercialMailRearm.create({ data: { id: randomUUID(), firmId, notificationId: wakra.notification.id, afterSequence: 1, requestedByUserId: admin, createdAt: new Date() } }), /refused/);
+    await assert.rejects(db.commercialMailDeliveryAttempt.create({ data: { id: randomUUID(), firmId, notificationId: khor.notification.id, sequence: 2,
+      state: 'BLOCKED', code: 'X', startedAt: new Date(), leaseExpiresAt: new Date(Date.now() + 1000), completedAt: new Date() } }), /re-arm/);
+    await assert.rejects(db.commercialMailRearm.create({ data: { id: randomUUID(), firmId, notificationId: lusail.notification.id, afterSequence: 1, requestedByUserId: admin, createdAt: new Date() } }));
+    await assert.rejects(db.commercialMailRearm.deleteMany({ where: { id: lusailRearm.id } }), /retained/);
 
     // Two workers racing the same queued email send it once.
     const dukhan = await queue('Dukhan Energy WLL', 'finance@dukhan.example');

@@ -3082,6 +3082,7 @@ model CommercialNotification {
   recipientRouting        ClientContactRouting? @relation(fields: [recipientRoutingId], references: [id], onDelete: Restrict, map: "CommercialNotification_recipientRouting_fkey")
   responses               ProposalResponseRecord[]
   deliveryAttempts        CommercialMailDeliveryAttempt[]
+  rearms                  CommercialMailRearm[]
 
   @@unique([firmId, id], map: "CommercialNotification_firmId_id_key")
   @@index([firmId, deliveryState, createdAt], map: "CommercialNotification_delivery_idx")
@@ -10201,6 +10202,7 @@ model OperatorCommandEvent {
   operationId       String?  @db.Uuid
   operationEventId  String?  @db.Uuid
   recoverySessionId String?  @db.Uuid
+  commercialMailRearmId String? @db.Uuid
   beforeJson        String
   afterJson         String
   createdAt         DateTime @db.Timestamptz(6)
@@ -11263,6 +11265,20 @@ model CommercialMailDeliveryAttempt {
 
   @@unique([firmId, notificationId, sequence], map: "CommercialMailDeliveryAttempt_sequence_key")
   @@index([state, leaseExpiresAt], map: "CommercialMailDeliveryAttempt_lease_idx")
+}
+
+/// Retained operator re-arm of one refused commercial mail attempt (source OperationCommandWorkspace Retry).
+model CommercialMailRearm {
+  id                String   @id @db.Uuid
+  firmId            String   @db.Uuid
+  notificationId    String   @db.Uuid
+  afterSequence     Int
+  requestedByUserId String   @db.Uuid
+  createdAt         DateTime @db.Timestamptz(6)
+  notification      CommercialNotification @relation(fields: [firmId, notificationId], references: [firmId, id], onDelete: Restrict, onUpdate: Restrict, map: "CommercialMailRearm_notification_fkey")
+
+  @@unique([firmId, notificationId, afterSequence], map: "CommercialMailRearm_attempt_key")
+  @@unique([firmId, id], map: "CommercialMailRearm_firmId_id_key")
 }
 
 /// Append-only disposition record for a client audit adjustment journal (AC-17):

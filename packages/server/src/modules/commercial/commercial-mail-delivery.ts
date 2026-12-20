@@ -151,15 +151,23 @@ type Plan = { attemptId: string; mail: Notification; attachment: MailAttachment 
 
 /**
  * One bounded pass: expire stale attempts, then authorize and send the oldest queued commercial email that has
- * never been attempted. Only one email is claimed per pass so a slow provider cannot outlive the lease of others.
+ * never been attempted or that an operator re-armed. Only one email is claimed per pass so a slow provider cannot outlive the lease of others.
  */
 export async function deliverPendingCommercialMail(provider: CommercialMailProvider | null, options: { now?: () => Date } = {}): Promise<CommercialMailPass> {
   const clock = options.now ?? (() => new Date());
   const pass: CommercialMailPass = { claimed: 0, accepted: 0, rejected: 0, unknown: 0, blocked: 0, deferred: 0, disabled: !provider };
   pass.unknown += await expireStaleCommercialMail(clock());
   if (!provider) return pass;
-  const candidate = await db.commercialNotification.findFirst({ where: { deliveryState: 'QUEUED', deliveryAttempts: { none: {} } },
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, firmId: true } });
+  // A never-attempted queued email, or one whose latest refused attempt an operator re-armed (source
+  // OperationCommandWorkspace Retry); a refused attempt without a re-arm is never repeated by itself.
+  const [candidate] = await db.$queryRaw<{ id: string; firmId: string }[]>`
+    SELECT n.id::text AS id, n."firmId"::text AS "firmId" FROM "CommercialNotification" n
+    WHERE (n."deliveryState" = 'QUEUED' AND NOT EXISTS (SELECT 1 FROM "CommercialMailDeliveryAttempt" a
+             WHERE a."firmId" = n."firmId" AND a."notificationId" = n.id))
+       OR (n."deliveryState" IN ('QUEUED', 'REJECTED') AND EXISTS (SELECT 1 FROM "CommercialMailRearm" r
+             WHERE r."firmId" = n."firmId" AND r."notificationId" = n.id AND r."afterSequence" = (
+               SELECT max(a."sequence") FROM "CommercialMailDeliveryAttempt" a WHERE a."firmId" = n."firmId" AND a."notificationId" = n.id)))
+    ORDER BY n."createdAt", n.id LIMIT 1`;
   if (!candidate) return pass;
   // A local token or authorization failure proves no sendMail request was made: nothing is written, the email
   // stays queued and the next pass tries again.
@@ -168,21 +176,25 @@ export async function deliverPendingCommercialMail(provider: CommercialMailProvi
   const plan = await db.$transaction(async (tx): Promise<Plan | 'blocked' | null> => {
     await tx.$queryRaw`SELECT id FROM "CommercialNotification" WHERE "firmId" = ${candidate.firmId}::uuid AND id = ${candidate.id}::uuid FOR UPDATE`;
     const mail = await tx.commercialNotification.findFirst({ where: { firmId: candidate.firmId, id: candidate.id } });
-    if (!mail || mail.deliveryState !== 'QUEUED' || await tx.commercialMailDeliveryAttempt.count({ where: { firmId: mail.firmId, notificationId: mail.id } })) return null;
+    if (!mail) return null;
+    const latest = await tx.commercialMailDeliveryAttempt.findFirst({ where: { firmId: mail.firmId, notificationId: mail.id }, orderBy: { sequence: 'desc' } });
+    const rearmed = !!latest && !!await tx.commercialMailRearm.findFirst({ where: { firmId: mail.firmId, notificationId: mail.id, afterSequence: latest.sequence } });
+    if (latest ? !rearmed || !['QUEUED', 'REJECTED'].includes(mail.deliveryState) : mail.deliveryState !== 'QUEUED') return null;
+    const sequence = (latest?.sequence ?? 0) + 1;
     const startedAt = clock();
     const decision = await authorize(tx, mail, startedAt);
     if ('refused' in decision) {
       // Source OperationBlockedException before DISPATCHED: the email stays QUEUED and is not attempted again
       // until an operator acts; the attempt records why.
-      await tx.commercialMailDeliveryAttempt.create({ data: { id: randomUUID(), firmId: mail.firmId, notificationId: mail.id, sequence: 1,
+      await tx.commercialMailDeliveryAttempt.create({ data: { id: randomUUID(), firmId: mail.firmId, notificationId: mail.id, sequence,
         state: 'BLOCKED', code: decision.refused, startedAt, leaseExpiresAt: new Date(startedAt.getTime() + 1), completedAt: startedAt } });
       return 'blocked';
     }
-    const changed = await tx.commercialNotification.updateMany({ where: { firmId: mail.firmId, id: mail.id, deliveryState: 'QUEUED' },
+    const changed = await tx.commercialNotification.updateMany({ where: { firmId: mail.firmId, id: mail.id, deliveryState: mail.deliveryState },
       data: { deliveryState: 'DISPATCHED' } });
     if (changed.count !== 1) return null;
     const attemptId = randomUUID();
-    await tx.commercialMailDeliveryAttempt.create({ data: { id: attemptId, firmId: mail.firmId, notificationId: mail.id, sequence: 1,
+    await tx.commercialMailDeliveryAttempt.create({ data: { id: attemptId, firmId: mail.firmId, notificationId: mail.id, sequence,
       state: 'STARTED', startedAt, leaseExpiresAt: new Date(startedAt.getTime() + COMMERCIAL_MAIL_LEASE_MS) } });
     return { attemptId, mail, attachment: decision.attachment };
   });
