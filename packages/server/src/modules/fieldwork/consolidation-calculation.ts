@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { Decimal6 } from '../../platform/decimal6.js';
 import { UiError } from '../../platform/ui-errors.js';
+import { foreignMethod } from './component-translation-evidence.js';
 
-const engineVersion = 'auditsphere.consolidation-engine.v1';
 const emptyId = '00000000-0000-0000-0000-000000000000';
 const zero = '0.000000';
 const ordinal = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
@@ -10,14 +10,20 @@ const blocked = (reason: string) => new UiError(400, 'gate.blocked', reason);
 
 type Basis = { method: string; reportingCurrency: string; openingBasis: string; groupRevision: number };
 export type Balance = { componentId: string; sourceLineId: string; taxonomyCode: string; amount: string; currency: string;
-  packageHash: string; periodBasis: string; taxonomyVersion: string; mappingVersion: string };
+  packageHash: string; periodBasis: string; taxonomyVersion: string; mappingVersion: string;
+  translation?: { digest: string; fromCurrency: string; observationId: string; rateDate: string; rate: string; purpose: string } };
 export type Elimination = { id: string; taxonomyCode: string; amount: string; currency: string; side: 'SELLER' | 'BUYER' | '';
   kind: string; journalId: string | null; intercompanyMatchId: string | null };
 
 export function calculateGroup(scope: Basis, balances: Balance[], eliminations: Elimination[]) {
   const { method, reportingCurrency, openingBasis, groupRevision } = scope;
-  if (method !== 'FULLY_OWNED_SAME_CURRENCY' || !/^[A-Z]{3}$/.test(reportingCurrency) || !openingBasis.trim() || !balances.length)
-    throw blocked('An approved same-currency basis and component balances are required.');
+  const foreign = method === foreignMethod;
+  const engineVersion = foreign ? 'auditsphere.consolidation-engine.fx.v1' : 'auditsphere.consolidation-engine.v1';
+  if (foreign ? openingBasis !== 'INITIAL_CONSOLIDATION' || !balances.some(b => b.translation) :
+    method !== 'FULLY_OWNED_SAME_CURRENCY' || balances.some(b => b.translation))
+    throw blocked('The consolidation method requires compatible reviewed inputs.');
+  if (!/^[A-Z]{3}$/.test(reportingCurrency) || !openingBasis.trim() || !balances.length)
+    throw blocked('An approved reporting currency and component balances are required.');
   if (!Number.isSafeInteger(groupRevision) || groupRevision < 1 || /[|\r\n]/.test(openingBasis))
     throw blocked('Invalid consolidation basis.');
   const amount = (value: string) => {
@@ -33,15 +39,26 @@ export function calculateGroup(scope: Basis, balances: Balance[], eliminations: 
     if (!b.sourceLineId || b.sourceLineId === emptyId || sources.has(key) || b.currency !== reportingCurrency ||
         !/^[a-f0-9]{64}$/.test(b.packageHash) || !b.periodBasis || !b.taxonomyVersion || !b.mappingVersion)
       throw blocked('Each approved component needs unique source lines and current package metadata.');
+    const fx = b.translation;
+    if (foreign && b.taxonomyCode.toUpperCase() === 'CTA_RESERVE' && (!fx || b.sourceLineId !== 'CTA:' + fx.digest))
+      throw blocked('Only a reviewed translation can supply the cumulative translation reserve.');
+    if (fx && (!/^[a-f0-9]{64}$/.test(fx.digest) || !/^[A-Z]{3}$/.test(fx.fromCurrency) ||
+      fx.fromCurrency === reportingCurrency || !fx.observationId || !/^\d{4}-\d{2}-\d{2}$/.test(fx.rateDate) ||
+      !['CLOSING', 'AVERAGE', 'HISTORICAL'].includes(fx.purpose) || !amount(fx.rate).isPositive()))
+      throw blocked('Invalid translation evidence.');
     sources.add(key);
     total = total.add(amount(b.amount));
     rows.push({ code: b.taxonomyCode, component: b.componentId, adjustment: '', source: b.sourceLineId,
       fields: [b.componentId, '', b.taxonomyCode, b.sourceLineId, b.amount, zero, b.currency, '', '', '',
-        b.packageHash, b.periodBasis, b.taxonomyVersion, b.mappingVersion, b.currency, emptyId, emptyId, emptyId, '', '', '', zero] });
+        b.packageHash, b.periodBasis, b.taxonomyVersion, b.mappingVersion,
+        ...(fx ? [fx.fromCurrency, fx.digest, fx.observationId, b.componentId, fx.rateDate, fx.purpose, '', fx.rate]
+          : [b.currency, emptyId, emptyId, emptyId, '', '', '', zero])] });
   }
   const sides = new Set<string>();
   for (const e of eliminations) {
     const key = e.id + '/' + e.side;
+    if (foreign && e.taxonomyCode.toUpperCase() === 'CTA_RESERVE')
+      throw blocked('The cumulative translation reserve cannot be an elimination.');
     if (e.currency !== reportingCurrency || sides.has(key) || (e.journalId
       ? e.kind !== 'GROUP_JOURNAL' || e.side !== ''
       : !e.side || !['RECEIVABLE_PAYABLE', 'REVENUE_EXPENSE', 'DIVIDEND', 'INVESTMENT_EQUITY'].includes(e.kind)))

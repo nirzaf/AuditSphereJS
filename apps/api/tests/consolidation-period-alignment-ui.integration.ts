@@ -1,6 +1,6 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { consolidationFixture } from './consolidation-fixture.js';
 
 test('[AC-36][AC-38] component periods and translated scopes require aligned evidence at pin and run', async () => {
@@ -99,7 +99,10 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
       functionalCurrency: 'QAR', presentationCurrency: 'USD' } });
     const set = await db.currencyConfiguration.create({ data: { ...configuration, kind: 'SET', code: 'BANK', version: 1,
       effectiveFrom: new Date('2025-11-01'), effectiveTo: new Date('2026-06-30'), source: 'Fixture' } });
-    const fx = { groupId, periodId: period.id, openingBasis: 'INITIAL_CONSOLIDATION', expectedGroupRevision: 2,
+    const domestic = await db.client.create({ data: { firmId, name: 'USD parent' } });
+    await maker.ok('/groups/' + groupId + '/members', { ...memberInput, clientId: domestic.id });
+    const fxReview = { reviewed: true, expectedGroupRevision: 3 };
+    const fx = { groupId, periodId: period.id, openingBasis: 'INITIAL_CONSOLIDATION', expectedGroupRevision: 3,
       reportingCurrency: 'USD', method: 'CONTROLLED_FOREIGN_OPERATION_TRANSLATION_V1',
       translationRateDate: '2026-06-30', translationRateType: 'CLOSING', exchangeRateSetVersionId: set.id,
       translationPolicyVersionId: policy.id };
@@ -141,20 +144,33 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
       { ...lines[0]!, taxonomyCode: 'SALES', amount: '-4.000000', sourceLineReference: 'ROW-3' }];
     const fxScope = '/scopes/' + translated;
     const fxPacks = fxScope + '/external-packs';
-    const fxPack = (await maker.ok(fxPacks, { ...pack, periodStart: '2026-01-01', periodEnd: '2026-06-30',
+    const parentEngagement = await db.engagement.create({ data: { firmId, clientId: domestic.id, name: 'Parent',
+      serviceRoute: 'AUDIT', periodStart: period.startDate, periodEnd: period.endDate } });
+    const parentLines = [{ taxonomyCode: 'CASH', amount: '12.000000', currency: 'USD', sourceLineReference: 'ROW-1' },
+      { taxonomyCode: 'CAP', amount: '-12.000000', currency: 'USD', sourceLineReference: 'ROW-2' }];
+    const parentPack = (await maker.ok(fxPacks, { ...pack, ...fxReview, clientId: domestic.id, engagementId: parentEngagement.id,
+      periodStart: '2026-01-01', periodEnd: '2026-06-30', periodBasis: 'H1', taxonomyVersion: taxonomy.id, reportingCurrency: 'USD',
+      lines: parentLines, declaredSignedTotal: '0.000000', rawSourceHash: sha(JSON.stringify(parentLines)),
+      normalizedSourceDigest: sha('CASH|12.000000|USD|ROW-1\nCAP|-12.000000|USD|ROW-2') })).value;
+    await peer.ok(fxPacks + '/' + parentPack + '/reconcile', { ...fxReview, evidenceReference: 'Parent tie out' });
+    await peer.ok(fxPacks + '/' + parentPack + '/approve', fxReview);
+    const parentPin = (await maker.ok(fxScope + '/external-components', { ...fxReview, externalComponentPackId: parentPack,
+      ownershipPercent: '100', controlMethod: 'CONTROLLED' })).value;
+    await peer.ok('/components/' + parentPin + '/approve', {});
+    const fxPack = (await maker.ok(fxPacks, { ...pack, ...fxReview, periodStart: '2026-01-01', periodEnd: '2026-06-30',
       periodBasis: 'H1', taxonomyVersion: taxonomy.id, lines: fxLines, declaredSignedTotal: '0.000000',
       rawSourceHash: sha(JSON.stringify(fxLines)),
       normalizedSourceDigest: sha('CASH|10.000000|QAR|ROW-1\nCAP|-6.000000|QAR|ROW-2\nSALES|-4.000000|QAR|ROW-3') })).value;
     const path = fxPacks + '/' + fxPack;
-    await peer.ok(path + '/reconcile', { ...review, evidenceReference: 'Tie out' });
-    await peer.ok(path + '/approve', review);
-    const component = (await maker.ok(fxScope + '/external-components', { ...review, externalComponentPackId: fxPack,
+    await peer.ok(path + '/reconcile', { ...fxReview, evidenceReference: 'Tie out' });
+    await peer.ok(path + '/approve', fxReview);
+    const component = (await maker.ok(fxScope + '/external-components', { ...fxReview, externalComponentPackId: fxPack,
       ownershipPercent: '100', controlMethod: 'CONTROLLED' })).value;
     const detail = await maker.ok(path);
     const preview = fxScope + '/components/' + component + '/translation/preview';
     const capital = { lineId: detail.lines[1].id, rateDate: '2025-11-01', evidence: 'Share issue date' };
     const income = { lineId: detail.lines[2].id, rateDate: '2026-03-31', evidence: 'Policy permits average for uniform H1 sales' };
-    const input = { expectedGroupRevision: 2, expectedPackDigest: detail.pack.packDigest, selections: [capital, income] };
+    const input = { expectedGroupRevision: 3, expectedPackDigest: detail.pack.packDigest, selections: [capital, income] };
     assert.equal((await maker.request(preview, input)).status, 400);
     await peer.ok('/components/' + component + '/approve', {});
     assert.equal((await foreign.request(preview, input)).status, 403);
@@ -163,7 +179,7 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
     assert.equal((await maker.request(scope + '/components/' + component + '/translation/preview', input)).status, 403);
     assert.equal((await maker.request(preview, input, false)).status, 403);
     assert.equal((await maker.request(preview, { ...input, expectedPackDigest: '0'.repeat(64) })).status, 409);
-    assert.equal((await maker.request(preview, { ...input, expectedGroupRevision: 3 })).status, 409);
+    assert.equal((await maker.request(preview, { ...input, expectedGroupRevision: 4 })).status, 409);
     for (const selections of [[capital], [capital, income, capital], [income, { ...capital, rateDate: income.rateDate }],
       [capital, { ...income, evidence: ' ' }], [capital, { ...income, rate: '1' }],
       [capital, income, { ...capital, lineId: detail.lines[0].id }]])
@@ -222,6 +238,21 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
     await assert.rejects(db.translationReview.create({ data: { ...reviewRow, digest: stale.expectedDigest } }), /Independent review/);
     assert.equal(await db.translationReview.count(), 0);
     assert.equal((await maker.ok(fxScope)).runBlocker, runBlocker);
+    const wrongFramework = await createGroupProfile(maker.actor, { groupId, method: fx.method, currency: 'USD',
+      framework: 'US_GAAP', edition: '2026', periodRule: 'HALF_YEAR', accountingMethod: 'STATUTORY', reviewHierarchy: 'PARTNER',
+      templateFamily: 'GROUP' });
+    await acceptGroupProfile(peer.actor, { profileId: wrongFramework, stage: 'METHOD_OWNER_APPROVAL', evidence: 'Other framework' });
+    assert.match((await peer.ok(fxScope)).scopeApprovalBlocker, /independently accepted group capability/);
+    const fxProfile = await createGroupProfile(maker.actor, { groupId, method: fx.method, currency: 'USD',
+      framework: 'IFRS', edition: '2026', periodRule: 'HALF_YEAR', accountingMethod: 'STATUTORY', reviewHierarchy: 'PARTNER',
+      templateFamily: 'GROUP' });
+    const acceptanceId = await acceptGroupProfile(peer.actor, { profileId: fxProfile, stage: 'METHOD_OWNER_APPROVAL',
+      evidence: 'Initial wholly owned foreign operation fixture only' });
+    assert.equal((await peer.request(fxScope + '/approve', {})).status, 400);
+    assert.equal((await peer.ok(fxScope)).componentReadiness.value
+      .find((r: { clientId: string }) => r.clientId === clientId).currencyCompatible, false);
+    await assert.rejects(db.perimeterApproval.create({ data: { scopeId: translated, acceptanceId, actorId: peer.id } }),
+      /reviewed translations required/);
     const approvals = await Promise.all([peer.request(approve, decision), peer.request(approve, decision)]);
     assert.deepEqual(approvals.map(r => r.status).sort(), [200, 400]);
     const reviewedTranslation = await maker.ok(translation);
@@ -237,16 +268,95 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
     await assert.rejects(db.componentTranslation.update({ where: { componentId: component }, data: { resultJson: '{}' } }));
     await assert.rejects(db.translationReview.delete({ where: { componentId: component } }));
     const reviewedBlocker = (await maker.ok(fxScope)).runBlocker;
-    assert.match(reviewedBlocker, /Translated perimeter and run reconciliation/);
+    assert.match(reviewedBlocker, /approved translated perimeter/);
     const translatedRun = await maker.request('/scopes/' + translated + '/run', {});
     assert.equal(translatedRun.status, 400);
     assert.equal((await translatedRun.json()).message, reviewedBlocker);
     assert.equal(await db.consolidationRun.count({ where: { scopeId: translated } }), 0);
+    const books = async () => {
+      const packs = await db.externalPack.findMany({ where: { scopeId: translated }, orderBy: { id: 'asc' } });
+      return { versions: packs.map(p => p.version), hash: sha(JSON.stringify(packs)) };
+    };
+    const baseline = await books();
+    assert.deepEqual(baseline.versions, [1, 1]);
+    const before = await db.externalPack.findUniqueOrThrow({ where: { id: fxPack } });
+    assert.equal((await maker.request(fxScope + '/approve', {})).status, 400);
+    assert.equal((await foreign.request(fxScope + '/approve', {})).status, 403);
+    const ready = await peer.ok(fxScope);
+    assert.deepEqual(ready.componentReadiness.value.map((r: { currencyCompatible: boolean }) => r.currencyCompatible), [true, true]);
+    assert.equal(ready.canApproveScope, true, ready.scopeApprovalBlocker);
+    await peer.ok(fxScope + '/approve', {});
+    assert.equal((await maker.ok(fxScope)).runBlocker, null);
+    const calculate = () => maker.ok(fxScope + '/run', {});
+    const calculated = await calculate();
+    assert.deepEqual(await calculate(), calculated);
+    const runId = calculated.value;
+    const fxRecord = await db.consolidationRun.findUniqueOrThrow({ where: { id: runId } });
+    assert.equal(fxRecord.runHash, sha(fxRecord.inputManifest));
+    for (const value of [receipt.digest, before.packDigest, historical.id, closing.id, average.id, 'CTA_RESERVE'])
+      assert.ok(fxRecord.inputManifest.includes(value));
+    const substituted = JSON.parse(JSON.stringify(fxRecord.lines).replaceAll(historical.id, closing.id));
+    const changedManifest = fxRecord.inputManifest.replaceAll(historical.id, closing.id);
+    assert.notEqual(changedManifest, fxRecord.inputManifest);
+    await assert.rejects(db.consolidationRun.create({ data: { ...fxRecord, id: randomUUID(), lines: substituted,
+      inputManifest: changedManifest, runHash: sha(changedManifest) } }), /match the reviewed translation/);
+    const reviewRun = '/runs/' + runId + '/approve';
+    assert.deepEqual((await maker.ok(fxScope)).latestReport.value.lines, []);
+    assert.equal((await maker.request(reviewRun, {})).status, 400);
+    assert.equal((await foreign.request(reviewRun, {})).status, 403);
+    await peer.ok(reviewRun, {});
+    const report = (await maker.ok(fxScope)).latestReport.value;
+    assert.equal(report.state, 'CURRENT_APPROVED');
+    assert.equal(report.runHash, fxRecord.runHash);
+    assert.deepEqual(report.lines.map((l: { taxonomyCode: string; consolidatedAmount: string; currency: string }) =>
+      [l.taxonomyCode, l.consolidatedAmount, l.currency]), [['CAP', '-1.500000', 'USD'], ['CASH', '2.747250', 'USD'],
+      ['CTA_RESERVE', '-0.207250', 'USD'], ['SALES', '-1.040000', 'USD'],
+      ['CAP', '-12.000000', 'USD'], ['CASH', '12.000000', 'USD']]);
+    const build = { runId, expectedRunHash: report.runHash, expectedGroupRevision: 3, requestKey: randomUUID() };
+    const artifact = (await maker.ok(fxScope + '/deliverables/build', build)).value;
+    const payload = JSON.parse(artifact.deliverableJson);
+    assert.deepEqual(payload.components.map((c: { currency: string }) => c.currency).sort(), ['QAR', 'USD']);
+    assert.equal(payload.reportingCurrency, 'USD');
+    assert.equal(payload.inputManifest, fxRecord.inputManifest);
+    assert.equal(sha(artifact.deliverableJson), artifact.deliverableSha256);
+    const journal = { journalNumber: 'FX-J1', journalType: 'INTERCOMPANY_ELIMINATION', currency: 'USD',
+      evidenceReference: 'Reviewed group adjustment', lines: [
+        { taxonomyCode: 'CASH', debit: '0.100000', credit: '0', description: 'Group cash' },
+        { taxonomyCode: 'SALES', debit: '0', credit: '0.100000', description: 'Group sales' },
+      ] };
+    const journals = fxScope + '/journals';
+    assert.equal((await maker.request(journals, { ...journal, lines: [{ ...journal.lines[0], taxonomyCode: 'cta_reserve' },
+      journal.lines[1]] })).status, 400);
+    const entry = (await maker.ok(journals, journal)).value;
+    await peer.ok('/journals/' + entry + '/approve', {});
+    assert.equal((await maker.ok(fxScope)).latestReport.value.state, 'STALE');
+    const revised = (await calculate()).value;
+    assert.notEqual(revised, runId);
+    await peer.ok('/runs/' + revised + '/approve', {});
+    const updated = (await maker.ok(fxScope)).latestReport.value;
+    assert.equal(updated.state, 'CURRENT_APPROVED');
+    assert.notEqual(updated.runHash, report.runHash);
+    assert.deepEqual(updated.lines.filter((l: { component: string }) => l.component !== 'Group-only adjustment'), report.lines);
+    assert.deepEqual(updated.lines.filter((l: { component: string }) => l.component === 'Group-only adjustment')
+      .map((l: { eliminationAmount: string }) => l.eliminationAmount), ['0.100000', '-0.100000']);
+    assert.deepEqual(await db.consolidationRun.findUniqueOrThrow({ where: { id: runId } }), fxRecord);
+    assert.deepEqual(await db.externalPack.findUniqueOrThrow({ where: { id: fxPack } }), before);
+    const after = await books();
+    assert.deepEqual(after, baseline);
+    console.info('AC-38 translated packs', JSON.stringify({ baseline, after }));
     const later = await db.client.create({ data: { firmId, name: 'Later member' } });
-    await maker.ok('/groups/' + groupId + '/members', { ...memberInput, clientId: later.id });
+    await maker.ok('/groups/' + groupId + '/members', { ...memberInput, clientId: later.id, economicInterestPercent: '99.999999' });
     assert.equal((await maker.request(translation, submission)).status, 409);
     assert.deepEqual(await maker.ok(translation), reviewedTranslation);
-    assert.match((await maker.ok(fxScope)).runBlocker, /perimeter changed/);
+    const staleWorkspace = await maker.ok(fxScope);
+    assert.match(staleWorkspace.runBlocker, /perimeter changed/);
+    assert.equal(staleWorkspace.latestReport.value.state, 'STALE');
+    assert.deepEqual(staleWorkspace.latestReport.value.lines, []);
+    assert.equal((await maker.request(fxScope + '/run', {})).status, 409);
+    const partial = (await maker.ok('/scopes', { ...fx, expectedGroupRevision: 4 })).value;
+    const partialReview = await peer.request('/scopes/' + partial + '/approve', {});
+    assert.equal(partialReview.status, 400);
+    assert.match((await partialReview.json()).message, /100% ownership and economic interest/);
   } finally {
     await close();
   }

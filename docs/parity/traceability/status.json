@@ -406,8 +406,8 @@
       ]
     },
     "AC-38": {
-      "status": "Partial",
-      "note": "Two populated component trial balances and local adjustments retain their hashes and versions through group-only eliminations, reruns, issuance and archive. Acquisition and ownership schedules exercise NCI. The initial external pack preview reconciles historical equity and average income to closing rates. Independent review replays retained external translations against their approved inputs. Translated perimeter approval and run reconciliation remain open.",
+      "status": "Implemented and verified",
+      "note": "PostgreSQL and Fastify verified unchanged trial balances, local adjustments and pack hashes through approved group runs. The mixed USD/QAR report reconciled a -0.207250 USD reserve to reviewed historical and average inputs. A group-only journal created a distinct run. Separate acquisition and ownership tests compare retained NCI statements with approved schedules. M3-08 remains partial.",
       "evidence": [
         "apps/api/tests/intercompany-ui.integration.ts",
         "apps/api/tests/advanced-consolidation-ui.integration.ts",

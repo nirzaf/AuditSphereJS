@@ -55,7 +55,7 @@ export const buildDeliverable = (a: Actor, scopeId: string, body: unknown) => sc
   if (report.state !== 'CURRENT_APPROVED' || report.runId !== runId || report.runHash !== runHash) throw stale();
   const run = await tx.consolidationRun.findUniqueOrThrow({ where: { id: runId }, select: { inputManifest: true } });
   const pins = await tx.componentPin.findMany({ where: { scopeId }, orderBy: { id: 'asc' },
-    select: { id: true, clientId: true, packageHash: true, pack: { select: { periodBasis: true, taxonomyVersion: true,
+    select: { id: true, clientId: true, packageHash: true, pack: { select: { reportingCurrency: true, periodBasis: true, taxonomyVersion: true,
       mappingVersion: true, engagement: { select: { client: { select: { name: true, firmId: true } } } } } } } });
   const createdAt = new Date();
   const deliverableJson = JSON.stringify({ formatVersion, firmId, groupId, groupRevision, scopeVersionId: scopeId,
@@ -64,7 +64,7 @@ export const buildDeliverable = (a: Actor, scopeId: string, body: unknown) => sc
     components: pins.map(({ id, clientId, packageHash, pack }) => {
       if (!pack || pack.engagement.client.firmId !== firmId) throw denied();
       return { componentId: id, clientId, clientName: pack.engagement.client.name, sourceType: 'EXTERNAL_PACK',
-        packageHash, currency: reportingCurrency, ownershipPercent: decimal('100.000000'), controlMethod: 'CONTROLLED',
+        packageHash, currency: pack.reportingCurrency, ownershipPercent: decimal('100.000000'), controlMethod: 'CONTROLLED',
         periodBasis: pack.periodBasis, taxonomyVersion: pack.taxonomyVersion, mappingVersion: pack.mappingVersion };
     }),
     lines: report.lines.map(l => ({ component: l.component, taxonomyCode: l.taxonomyCode,

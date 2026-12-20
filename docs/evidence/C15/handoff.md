@@ -277,3 +277,50 @@ assertion was unchanged. After correction:
 - `bun --bun run ng test ui --watch=false --include='**/external-packs.spec.ts'` passed 6/6.
 - `bun --bun run verify:affected`, `bun --bun run lint` and `bun --bun run contracts:check` passed again.
 - `RUN_GROUP_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/consolidation-ui.integration.ts` passed with pinned Node 26.15.0 and the local reference build. Automated Chromium exercised the group workflow, including fresh consent before pinning.
+
+## 2026-12-20 · AC-38 · Approved translated runs and component-book invariants
+
+The original period alignment test passed at a3fac5d7. Synced 845306ec
+during implementation. Compared the translation and reserve inputs in
+ConsolidationService.Runs.cs at the reference revision recorded for AC-37.
+The JS foreign engine uses an explicit version and the retained translation
+digest to identify its reserve line. The domestic golden manifest remains
+unchanged. No cross-runtime hash equivalence is claimed for the new engine.
+
+The initial controlled foreign method requires a matching accepted framework,
+full-period control evidence, 100% ownership and economic interest, approved
+aligned external packs and an independent translation review for each foreign
+component. Perimeter approval, calculation, approval and current report reads
+rebuild the translations. The new PostgreSQL guard compares foreign run lines
+against the approved detail including the reserve, rate date, purpose and
+observation. A balanced substitution of a closing observation for a historical
+one was refused. No journal or match can assign the calculated reserve.
+
+In the mixed Fastify/PostgreSQL fixture a USD parent contributed +12 cash
+and -12 capital unchanged. The QAR component contributed USD +2.747250 cash,
+-1.500000 capital and -1.040000 sales. The independently reviewed reserve
+of -0.207250 reconciled the total to zero. The retained artifact preserved
+the QAR and USD source identities and the approved run manifest. A USD
+0.100000 debit and credit in an approved group journal invalidated the first
+report. A second independent run approval retained the same component lines
+and two separate group adjustments. Changing membership hid the stale report.
+Missing translation approval, wrong framework, self-approval, foreign access
+and 99.999999% economic interest were refused.
+
+The ordered external pack snapshot contained versions [1, 1] both before
+and after the two runs. Both SHA-256 readings were
+`b8a6613db1f41c34798ad53aa2a595dfc854a6e839f0bdccdaacac245a80f3b0`.
+See the preceding populated-book fixture for trial balance and adjustment
+versions. The acquisition and ownership tests separately verify the approved
+NCI statements. This evidence covers AC-38 across supported methods. It
+does not certify combined foreign partial ownership, transaction rates,
+carry-forward, internal packages or the translation review UI.
+
+Migration 202612200005_translated_perimeter adds insert validation without
+rewriting history. Roll back the application to close translated calculation
+again and preserve the new records. No live database was used.
+
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/consolidation-period-alignment-ui.integration.ts` passed with PostgreSQL 18.6.
+- `bun scripts/parity/rehearse-upgrade.ts` passed migration 108 to 304, replay, privilege checks and isolated restore. `bun --bun run db:typed-sql:check` passed.
+- `bun --bun run verify:affected` passed boundaries, type checks, production builds and 581 tests. `bun --bun run contracts:check`, `bun --bun run lint`, `bun scripts/verify-ci-workflow.ts` and `bun scripts/parity/traceability.ts --check` passed. After extending the mixed fixture, test TypeScript compilation, lint and traceability checks passed again.
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/{advanced-consolidation,intercompany,consolidation}-ui.integration.ts` with RUN_ADVANCED_BROWSER, RUN_MATCH_BROWSER and RUN_GROUP_BROWSER enabled passed all three PostgreSQL suites and four automated Chromium comparisons with Node 26.15.0. The new foreign run was exercised by HTTP, separate from these existing UI workflows.

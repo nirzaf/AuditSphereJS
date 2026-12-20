@@ -1,0 +1,71 @@
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import type { ComponentTranslation, ConsolidationScope, ExternalPack, Prisma } from '../../generated/prisma/client.js';
+import { UiError } from '../../platform/ui-errors.js';
+import { componentBridge } from './component-bridge.js';
+import { translationObservation } from './consolidation-translation.js';
+import { verify } from './pack-integrity.js';
+
+export const foreignMethod = 'CONTROLLED_FOREIGN_OPERATION_TRANSLATION_V1';
+const blocked = (message: string) => new UiError(400, 'gate.blocked', message);
+type Basis = ConsolidationScope & { period: { startDate: Date; endDate: Date } };
+const day = (date: Date) => date.toISOString().slice(0, 10);
+export const translationInput = z.strictObject({
+  expectedGroupRevision: z.int().positive(),
+  expectedPackDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  selections: z.array(z.strictObject({
+    lineId: z.uuid().toLowerCase(),
+    rateDate: z.iso.date().refine(s => !s.startsWith('0000-')),
+    evidence: z.string().max(2000).trim().min(1),
+  })).max(500),
+});
+
+const saved = z.object({ groupRevision: z.int(), packDigest: z.string(),
+  lines: z.array(z.object({ id: z.uuid(), rateDate: z.iso.date(), evidence: z.string().nullable() })).max(500) });
+
+export async function translatePack(tx: Prisma.TransactionClient, scope: Basis, componentId: string, pack: ExternalPack,
+  body: z.infer<typeof translationInput>) {
+  const scopeId = scope.id;
+  if (scope.method !== foreignMethod || scope.openingBasis !== 'INITIAL_CONSOLIDATION' ||
+    scope.translationRateType !== 'CLOSING' || scope.translationRateDate?.getTime() !== scope.period.endDate.getTime() ||
+    !scope.exchangeRateSetVersionId || !scope.translationPolicyVersionId || pack.reportingCurrency === scope.reportingCurrency)
+    throw blocked('Translation requires initial foreign consolidation with a period-end closing rate.');
+  const basis = await translationObservation(tx, scope);
+  if (basis.blocker || !basis.observationId) throw blocked(basis.blocker ?? 'Missing closing observation.');
+  const source = verify(pack);
+  const taxonomy = z.uuid().safeParse(pack.taxonomyVersion);
+  if (!taxonomy.success) throw blocked('Pin an approved taxonomy version ID in the external pack.');
+  const sections = await tx.taxonomyLine.findMany({ where: { taxonomyVersionId: taxonomy.data,
+    taxonomyVersion: { firmId: scope.firmId, status: 'APPROVED' }, code: { in: source.map(l => l.taxonomyCode) } },
+    select: { code: true, statementSection: true } });
+  const rates = await tx.currencyObservation.findMany({ where: { configurationId: scope.exchangeRateSetVersionId,
+    fromCurrency: pack.reportingCurrency, toCurrency: scope.reportingCurrency,
+    rateDate: { in: [scope.period.endDate, ...body.selections.map(s => new Date(s.rateDate))] } } });
+  const closing = rates.find(r => r.id === basis.observationId);
+  if (!closing) throw blocked('The component currency must match the approved policy.');
+  const result = { version: 'INITIAL_EXTERNAL_TRANSLATION_V1', scopeId, componentId, groupRevision: scope.groupRevision,
+    packId: pack.id, packDigest: pack.packDigest, taxonomyVersion: pack.taxonomyVersion, mappingVersion: pack.mappingVersion,
+    policyId: scope.translationPolicyVersionId, setId: scope.exchangeRateSetVersionId,
+    fromCurrency: pack.reportingCurrency, toCurrency: scope.reportingCurrency, closingObservationId: closing.id,
+    closingRate: closing.rate.toFixed(6), closingDate: day(closing.rateDate),
+    ...componentBridge(source, new Map(sections.map(s => [s.code, s.statementSection])), closing, rates,
+      body.selections, day(scope.period.startDate)) };
+  const resultJson = JSON.stringify(result);
+  return { result, resultJson, digest: createHash('sha256').update(resultJson).digest('hex') };
+}
+
+export async function replayTranslation(tx: Prisma.TransactionClient, scope: Basis, pack: ExternalPack, row: ComponentTranslation) {
+  const stale = () => new UiError(409, 'generation.stale', 'The retained translation does not match the current component.');
+  const stored = saved.safeParse(JSON.parse(row.resultJson));
+  if (!stored.success) throw stale();
+  const input = translationInput.safeParse({
+    expectedGroupRevision: stored.data.groupRevision, expectedPackDigest: stored.data.packDigest,
+    selections: stored.data.lines.flatMap(l => l.evidence === null ? [] :
+      [{ lineId: l.id, rateDate: l.rateDate, evidence: l.evidence }]),
+  });
+  if (!input.success || input.data.expectedGroupRevision !== scope.groupRevision ||
+    input.data.expectedPackDigest !== pack.packDigest || pack.scopeId !== scope.id || pack.firmId !== scope.firmId) throw stale();
+  const rebuilt = await translatePack(tx, scope, row.componentId, pack, input.data);
+  if (rebuilt.digest !== row.digest || rebuilt.resultJson !== row.resultJson) throw stale();
+  return rebuilt.result;
+}

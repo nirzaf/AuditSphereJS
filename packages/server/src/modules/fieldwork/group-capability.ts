@@ -1,3 +1,5 @@
+import { foreignMethod, replayTranslation } from './component-translation-evidence.js';
+import { readComponentPeriodBlocker } from './consolidation-period-alignment.js';
 import { advancedMethods } from './advanced-calculation.js';
 import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -52,10 +54,36 @@ export async function perimeterReadiness(tx: Prisma.TransactionClient, a: Actor,
   if (s.groupRevision !== basis.currentGroupRevision) return { blocker: 'The group perimeter changed; create a new scope version.' };
   if (s._count.ownershipInterests) return { blocker: 'Ownership hierarchy data is recorded but intermediate and nested consolidation is not enabled for this calculation profile.' };
   const record = await tx.groupAcceptance.findFirst({ where: { stage: 'METHOD_OWNER_APPROVAL',
-    profile: { firmId: a.firmId, groupId: s.groupId, method: s.method, currency: s.reportingCurrency } },
+    profile: { firmId: a.firmId, groupId: s.groupId, method: s.method, currency: s.reportingCurrency,
+      ...(s.method === foreignMethod ? { framework: { equals: s.period.basis, mode: 'insensitive' } } : {}) } },
     orderBy: [{ acceptedAt: 'desc' }, { id: 'desc' }], select: { id: true } });
   if (!record) return { blocker: 'An independently accepted group capability profile is required before perimeter approval.' };
   const members = await tx.client.count({ where: { firmId: a.firmId, consolidationMembers: { some: window } } });
+  if (s.method === foreignMethod) {
+    const unsupported = await tx.consolidationMember.findFirst({ where: { ...window, NOT: {
+      controlMethod: 'CONTROLLED', ownershipPercent: 100, economicInterestPercent: 100,
+      effectiveFrom: { lte: s.period.startDate }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: s.period.endDate } }],
+    } }, select: { id: true } });
+    if (unsupported) return { blocker: 'Translated consolidation requires evidenced full control and 100% ownership and economic interest for the entire period.' };
+    const periodBlocker = await readComponentPeriodBlocker(tx, s.id, s.period);
+    if (periodBlocker) return { blocker: periodBlocker };
+    const components = await tx.componentPin.findMany({ where: { scopeId: s.id },
+      include: { pack: true, approval: { include: { translation: { include: { approval: true } } } },
+        client: { select: { consolidationMembers: { where: window, select: { id: true } } } } } });
+    if (!members || components.length !== members || components.some(p => !p.approval || !p.pack ||
+      !p.ownershipPercent.eq(100) || p.client.consolidationMembers.length !== 1))
+      return { blocker: 'Every controlled period member requires one approved external pack.' };
+    const foreign = components.filter(p => p.pack?.reportingCurrency !== s.reportingCurrency);
+    if (!foreign.length) return { blocker: 'A translated perimeter requires a foreign component.' };
+    for (const pin of foreign) {
+      const row = pin.approval?.translation;
+      if (!pin.pack || pin.pack.packDigest !== pin.packageHash || !row?.approval || row.digest !== row.approval.digest ||
+        row.createdByUserId === row.approval.actorId)
+        return { blocker: 'Every foreign component requires an independently reviewed translation.' };
+      await replayTranslation(tx, s, pin.pack, row);
+    }
+    return { blocker: null, acceptanceId: record.id };
+  }
   const pins = await tx.componentPin.count({ where: { scopeId: s.id, approval: { isNot: null },
     pack: { reportingCurrency: s.reportingCurrency, engagement: { client: { consolidationMembers: { some: window } } } } } });
   if (s.method !== 'FULLY_OWNED_SAME_CURRENCY' && !advancedMethods.some(m => m === s.method && m !== 'FOREIGN_CURRENCY_RESERVE_V1')) return { blocker: 'Verified translation inputs and results are required for this profile.' };

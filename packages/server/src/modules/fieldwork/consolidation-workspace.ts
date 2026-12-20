@@ -109,7 +109,8 @@ export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a
   const totalCount = await tx.client.count({ where });
   const clients = await tx.client.findMany({ where, orderBy: { id: 'asc' }, skip: offset(q.readinessPage, 100),
     take: 100, select: { id: true, name: true } });
-  const include = { approval: true, client: { select: { name: true } }, pack: { select: { reportingCurrency: true, periodBasis: true, taxonomyVersion: true,
+  const include = { approval: { include: { translation: { select: { approval: { select: { componentId: true } } } } } },
+    client: { select: { name: true } }, pack: { select: { reportingCurrency: true, periodBasis: true, taxonomyVersion: true,
     mappingVersion: true } } } as const;
   const pins = await tx.componentPin.findMany({ where: { scopeId: id }, include, orderBy: { clientId: 'asc' },
     skip: offset(q.componentsPage, 100), take: 100 });
@@ -151,11 +152,13 @@ export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a
       const pin = byClient.get(c.id);
       const claim = pin ? periodClaims.get(pin.id) : undefined;
       const periodMismatch = pin && claim ? componentPeriodAlignmentReason(s.period, claim) : null;
+      const missingTranslation = pin?.pack && pin.pack.reportingCurrency !== s.reportingCurrency && !pin.approval?.translation?.approval;
       return { clientId: c.id, memberName: c.name, componentState: !pin ? 'NONE' : pin.approval ? 'APPROVED' : 'SUBMITTED',
         componentId: pin?.id ?? null, currency: pin?.pack?.reportingCurrency ?? pin?.currency ?? '', periodBasis: pin?.pack?.periodBasis ?? pin?.periodBasis ?? '',
         taxonomyVersion: pin?.pack?.taxonomyVersion ?? pin?.taxonomyVersion ?? '', mappingVersion: pin?.pack?.mappingVersion ?? pin?.mappingVersion ?? '',
-        currencyCompatible: !!pin?.approval && !periodMismatch, mismatchReason: !pin ? 'No component has been pinned for this required member.'
-          : periodMismatch ?? (pin.approval ? null : 'The pinned component is not independently approved.') };
+        currencyCompatible: !!pin?.approval && !periodMismatch && !missingTranslation, mismatchReason: !pin ? 'No component has been pinned for this required member.'
+          : periodMismatch ?? (!pin.approval ? 'The pinned component is not independently approved.'
+            : missingTranslation ? 'The foreign component requires an independently reviewed translation.' : null) };
     })),
     intercompanyExceptions: available(await exceptions(tx, ctx, 1, 100)) };
 });

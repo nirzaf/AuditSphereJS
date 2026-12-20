@@ -31,3 +31,21 @@ test('blocks ambiguous, duplicate, unbalanced and unsupported inputs', () => {
   expect(() => calculateGroup(scope, [], [])).toThrow();
   expect(() => calculateGroup({ ...scope, method: 'FX' }, [ar, ap], [])).toThrow();
 });
+
+test('[AC-38] translated runs bind approved rate evidence even for a zero reserve', () => {
+  const translated = { ...scope, method: 'CONTROLLED_FOREIGN_OPERATION_TRANSLATION_V1' };
+  const translation = { digest: 'd'.repeat(64), fromCurrency: 'USD', observationId: id(21),
+    rateDate: '2026-06-30', rate: '3.640000', purpose: 'CLOSING' };
+  const rows = [ar, ap].map(row => ({ ...row, translation }));
+  const base = calculateGroup(translated, rows, []);
+  expect(base.signedTotal).toBe('0.000000');
+  expect(calculateGroup(translated, [...rows].reverse(), []).runHash).toBe(base.runHash);
+  for (const patch of [{ observationId: id(22) }, { digest: 'e'.repeat(64) }, { rate: '3.640001' }]) {
+    const changed = rows.map(row => ({ ...row, translation: { ...translation, ...patch } }));
+    expect(calculateGroup(translated, changed, []).runHash).not.toBe(base.runHash);
+  }
+  expect(() => calculateGroup(scope, rows, [])).toThrow();
+  expect(() => calculateGroup(translated, [ar, ap], [])).toThrow();
+  for (const patch of [{ rate: '0.000000' }, { purpose: 'INVERSE' }, { fromCurrency: 'QAR' }, { digest: '' }])
+    expect(() => calculateGroup(translated, [{ ...ar, translation: { ...translation, ...patch } }, ap], [])).toThrow();
+});

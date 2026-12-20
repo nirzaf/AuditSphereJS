@@ -36,7 +36,7 @@ The PostgreSQL 18.6 client archive integration suite covers cross-client exclusi
 - [x] **M2-06** [Materiality approvals and risk thresholds under D04](../evidence/C20/materiality-finance-controls-2026-12-20.md).
 - [ ] **M2-07** Confirm supported routes and planning applicability under D03.
 - [ ] **M3-06** Confirm D05 and external confirmation delivery.
-- [ ] **M3-08** [Direct rate selection](../evidence/C15/handoff.md) is verified. Initial external translations have independent review. Verify translated perimeter approval and run reconciliation. [AC-37](../evidence/C15/ac37-comparison.md) covers source reuse and elimination limits.
+- [ ] **M3-08** [Direct rate selection](../evidence/C15/handoff.md) is verified. Initial foreign runs reconcile reviewed external translations. Verify transaction rates, carry-forward, internal packages and the translation review UI. [AC-37](../evidence/C15/ac37-comparison.md) covers source reuse and elimination limits.
 - [ ] **M4-05** Verify provider signing and seal policy under D06.
 - [ ] **M4-08** Verify secondary archive read-back and retention separately from local freeze.
 - [x] **M5-02** [Contract realization](../evidence/T143/handoff.md), [utilization, contribution and unavailable cost under D07](../evidence/C20/materiality-finance-controls-2026-12-20.md).
@@ -49,15 +49,15 @@ The PostgreSQL 18.6 client archive integration suite covers cross-client exclusi
 - [ ] **OPS-03** Measure recovery objectives and point-in-time restore in staging.
 - [ ] **OPS-04** [Backup monitor](../runbooks/backup-monitor.md) detected local WAL failure and recovery. [Queue failure events](../runbooks/queue-monitor.md) identify the operational role and report the observed attempt. [Signing failures](../evidence/C26/ac48-signing-failure.md) report the stage and request correlation ID. Local fault tests verified rollback and a single approval on successful retry. Verify delivery of production backup and failure alerts.
 
-## Verified intercompany comparison
+## Verified consolidation scenarios
 
 - [x] **AC-37** [Compared source and target exposure, excess rejection, elimination reservations and browser screens](../evidence/C15/ac37-comparison.md).
+- [x] **AC-38** [Component hashes and versions, group-only journals, CTA and NCI statement checks](../evidence/C15/handoff.md) passed across the mixed-currency, intercompany and advanced PostgreSQL fixtures.
 
 ## Acceptance scenarios still open
 
 - [ ] **AC-06** Live Microsoft 365 SharePoint workspace creation and external SMTP delivery remain externally gated.
 - [ ] **AC-34** Local copy plans require a complete, independently reviewed manifest and reject truncation at the 1,000-file boundary. Live SharePoint secondary archive copy verification remains externally gated.
-- [ ] **AC-38** [Component hashes, version counts and group-only reports](../evidence/C15/handoff.md) cover same-currency consolidation. Initial external-pack CTA results are retained and independently reviewed. Verify CTA on the approved run.
 - [ ] **AC-46** Verify live Microsoft 365 tenant acceptance and the D08 scope decision.
 - [ ] **AC-48** [Large PDF, DOCX and XLSX read-back](../evidence/C26/ac48-statement-size.md) passed locally. [Statement exports, candidate promotion and composition sealing](../evidence/C26/ac48-statement-preparation.md) support progress checks and cancellation before confirmation. [Queued publication and downloads](../evidence/C26/ac48-queued-statement.md) passed locally with 305 mapped lines. A 500-line draft exceeded the command size limit. Verify the agreed workload in staging. Production-scale 25/20 concurrent load testing and live backup alerting require staging infrastructure.
 - [ ] **AC-49** [Local physical backup and WAL replay](../evidence/C26/ac49-physical-recovery.md) recovered the frozen release, invoices and journal lines. Full staging RPO/RTO backup and PITR rehearsal requires staging infrastructure.

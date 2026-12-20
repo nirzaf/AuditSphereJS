@@ -30,6 +30,8 @@ export const addMatch = (a: Actor, scopeId: string, body: unknown) => scoped(a, 
   if (!ctx.access.prepare) throw denied();
   const { reviewed, expectedGroupRevision, sellerAmount, buyerAmount, matchedAmount, ...fields } = parse(submission, body);
   current(ctx, expectedGroupRevision);
+  if (ctx.scope.exchangeRateSetVersionId && [fields.sellerTaxonomyCode, fields.buyerTaxonomyCode].includes('CTA_RESERVE'))
+    throw rejected('The cumulative translation reserve cannot be an intercompany match.');
   if (fields.currency !== ctx.scope.reportingCurrency || matchedAmount.minor < 0n ||
       matchedAmount.compare(sellerAmount.abs()) > 0 || matchedAmount.compare(buyerAmount.abs()) > 0)
     throw rejected('The match must fit both signed counterparty balances in the scope currency.');

@@ -1,3 +1,4 @@
+import { foreignMethod, replayTranslation } from './component-translation-evidence.js';
 import { translationObservation } from './consolidation-translation.js';
 import { fitsMatchAmounts, matchSource } from './intercompany-exposure.js';
 import { advancedMethods } from './advanced-calculation.js';
@@ -19,14 +20,14 @@ const value = z.string().regex(/^\d{1,13}\.\d{6}$/);
 const journalLines = z.array(z.object({ id: z.uuid(), taxonomyCode: z.string().min(1), debit: value, credit: value,
   intercompanyMatchId: z.uuid().nullable() })).min(2).max(500);
 
-async function translationRunBlocker(tx: Tx, scope: ConsolidationScope) {
+async function translationRunBlocker(tx: Tx, scope: Scope) {
   const result = await translationObservation(tx, scope);
   if (result.blocker) return result.blocker;
   const foreign = { scopeId: scope.id, pack: { reportingCurrency: { not: scope.reportingCurrency } } };
   const count = await tx.componentPin.count({ where: foreign });
   if (count && count === await tx.componentPin.count({ where: { ...foreign,
     approval: { translation: { approval: { isNot: null } } } } }))
-    return 'Pinned foreign components have reviewed translations. Translated perimeter and run reconciliation are still required.';
+    return scope.method === foreignMethod && scope.approval ? null : 'An approved translated perimeter is required before calculation.';
   return 'The selected direct rate is available. Independently reviewed component translation results are still required.';
 }
 
@@ -34,15 +35,19 @@ export async function buildRun(tx: Tx, scope: Scope) {
   if (!scope.approval && !scope.exchangeRateSetVersionId) throw blocked('An approved perimeter is required before calculation.');
   const { id: scopeId, firmId, groupId } = scope;
   if (1 + await tx.consolidationMember.count({ where: { firmId, groupId } }) !== scope.groupRevision) throw stale();
-  if (scope.exchangeRateSetVersionId) throw blocked(await translationRunBlocker(tx, scope));
+  if (scope.exchangeRateSetVersionId) {
+    const reason = await translationRunBlocker(tx, scope);
+    if (reason) throw blocked(reason);
+  }
   const period = await tx.clientReportingPeriod.findUnique({ where: { id: scope.periodId },
     select: { startDate: true, endDate: true, basis: true } });
-  const periodBlocker = period ? await readComponentPeriodBlocker(tx, scopeId, period) : 'The consolidation reporting period is unavailable.';
+  if (!period) throw stale();
+  const periodBlocker = await readComponentPeriodBlocker(tx, scopeId, period);
   if (periodBlocker) throw blocked(periodBlocker);
   if (await tx.intercompanyMatch.findFirst({ where: { scopeId, matchMode: 'GROUPED', approval: null }, select: { id: true } }))
     throw blocked(GROUPED_MATCH_BLOCKER);
   const pins = await tx.componentPin.findMany({ where: { scopeId }, orderBy: { id: 'asc' },
-    include: { approval: true, pack: { include: { decisions: true, engagement: { select: { client: { select: { name: true } } } } } } } });
+    include: { approval: { include: { translation: { include: { approval: true } } } }, pack: { include: { decisions: true, engagement: { select: { client: { select: { name: true } } } } } } } });
   const balances: Balance[] = [], eliminations: Elimination[] = [];
   const names = new Map<string, string>();
   for (const pin of pins) {
@@ -51,9 +56,25 @@ export async function buildRun(tx: Tx, scope: Scope) {
         p.scopeId !== scopeId || pin.clientId !== p.clientId || p.packDigest !== pin.packageHash ||
         !p.decisions.some(d => d.action === 'APPROVE') || !p.decisions.some(d => d.action === 'RECONCILE')) throw stale();
     names.set(pin.id, p.engagement.client.name);
-    for (const l of verify(p)) balances.push({ componentId: pin.id, sourceLineId: l.id, taxonomyCode: l.taxonomyCode,
-      amount: l.amount, currency: l.currency, packageHash: pin.packageHash, periodBasis: p.periodBasis,
-      taxonomyVersion: p.taxonomyVersion, mappingVersion: p.mappingVersion });
+    const base = { componentId: pin.id, packageHash: pin.packageHash, periodBasis: p.periodBasis,
+      taxonomyVersion: p.taxonomyVersion, mappingVersion: p.mappingVersion, currency: scope.reportingCurrency };
+    if (p.reportingCurrency === scope.reportingCurrency) {
+      for (const l of verify(p)) balances.push({ ...base, sourceLineId: l.id, taxonomyCode: l.taxonomyCode, amount: l.amount });
+      continue;
+    }
+    const row = pin.approval.translation;
+    if (scope.method !== foreignMethod || !row?.approval || row.approval.digest !== row.digest ||
+      row.approval.actorId === row.createdByUserId) throw stale();
+    const result = await replayTranslation(tx, { ...scope, period }, p, row);
+    const evidence = { digest: row.digest, fromCurrency: result.fromCurrency };
+    for (const l of result.lines) balances.push({ ...base, sourceLineId: l.id, taxonomyCode: l.taxonomyCode,
+      amount: l.translated, translation: { ...evidence, observationId: l.observationId,
+        rateDate: l.rateDate, rate: l.rate, purpose: l.purpose } });
+    if (result.closingReserve !== '0.000000') {
+      balances.push({ ...base, sourceLineId: 'CTA:' + row.digest, taxonomyCode: 'CTA_RESERVE',
+        amount: result.closingReserve, translation: { ...evidence, observationId: result.closingObservationId,
+          rateDate: result.closingDate, rate: result.closingRate, purpose: 'CLOSING' } });
+    }
   }
   const matches = await tx.intercompanyMatch.findMany({ where: { scopeId, firmId, groupId, outsidePerimeterReview: false,
     approval: { isNot: null } }, orderBy: { id: 'asc' }, include: { reservation: true } });
@@ -105,11 +126,14 @@ export async function buildRun(tx: Tx, scope: Scope) {
 }
 
 // Read-only run-screen preflight: the same input reasons buildRun enforces, without building the run.
-export async function runInputBlocker(tx: Tx, scope: ConsolidationScope, period: { startDate: Date; endDate: Date; basis: string }): Promise<string | null> {
+export async function runInputBlocker(tx: Tx, scope: Scope, period: { startDate: Date; endDate: Date; basis: string }): Promise<string | null> {
   const currentGroupRevision = 1 + await tx.consolidationMember.count({ where: { firmId: scope.firmId, groupId: scope.groupId } });
   if (scope.groupRevision !== currentGroupRevision)
     return 'The group perimeter changed; create a new scope version before calculating a run.';
-  if (scope.exchangeRateSetVersionId) return translationRunBlocker(tx, scope);
+  if (scope.exchangeRateSetVersionId) {
+    const reason = await translationRunBlocker(tx, scope);
+    if (reason) return reason;
+  }
   const periodBlocker = await readComponentPeriodBlocker(tx, scope.id, period);
   if (periodBlocker) return periodBlocker;
   if (await tx.intercompanyMatch.findFirst({ where: { scopeId: scope.id, matchMode: 'GROUPED', approval: null }, select: { id: true } }))

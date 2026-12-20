@@ -27,6 +27,8 @@ function requireApproved(ctx: Context) {
 }
 
 async function reconcile(tx: Tx, ctx: Context, currency: string, lines: z.infer<typeof line>[]) {
+  if (ctx.scope.exchangeRateSetVersionId && lines.some(l => l.taxonomyCode.toUpperCase() === 'CTA_RESERVE'))
+    throw blocked('Only a reviewed translation can supply the cumulative translation reserve.');
   if (currency !== ctx.scope.reportingCurrency || lines.some(l => (l.debit === '0.000000') === (l.credit === '0.000000')))
     throw blocked('Use the scope currency and exactly one positive side per line.');
   const total = Decimal6.sum(lines.map(l => Decimal6.from(l.debit)));
