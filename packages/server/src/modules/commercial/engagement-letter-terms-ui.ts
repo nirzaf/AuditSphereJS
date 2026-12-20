@@ -145,10 +145,17 @@ async function currentAcceptance(client: Client, firmId: string, letter: Current
 /** Verify the exact current terms without loading dispatch routing or other UI details outside the snapshot. */
 export async function hasCurrentLetterAcceptance(tx: Client, firmId: string, proposalId: string,
   documentId: string, decisionId: string) {
+  return !!await acceptedLetterReference(tx, firmId, proposalId, documentId, decisionId);
+}
+
+async function acceptedLetterReference(tx: Client, firmId: string, proposalId: string, documentId: string, decisionId: string) {
   const letter = await resolveCurrentLetter(tx, firmId, proposalId, documentId, null);
-  if (typeof letter === 'string' || letter.riskDecisionId !== decisionId) return false;
+  if (typeof letter === 'string' || letter.riskDecisionId !== decisionId) return null;
   const dispatches = await dispatchesFor(tx, firmId, letter);
-  return dispatches.length === 1 && !!await currentAcceptance(tx, firmId, letter, dispatches[0]);
+  const acceptance = dispatches.length === 1 ? await currentAcceptance(tx, firmId, letter, dispatches[0]) : null;
+  if (!acceptance) return null;
+  return { proposalId, documentId, decisionId, letterSha256: letter.document.sha256Hex,
+    acceptanceId: acceptance.id, dispatchId: acceptance.dispatchRecordId };
 }
 
 /**
@@ -158,7 +165,7 @@ export async function hasCurrentLetterAcceptance(tx: Client, firmId: string, pro
  */
 export async function engagementLetterTermsState(client: Client, engagement: {
   firmId: string; clientId: string; serviceRoute: string | null; periodStart: Date | null; periodEnd: Date | null;
-}): Promise<'accepted' | 'not-accepted' | 'absent'> {
+}) {
   if (!engagement.serviceRoute || !engagement.periodStart || !engagement.periodEnd) return 'absent';
   const letter = await client.commercialDocument.findFirst({
     where: {
@@ -171,8 +178,8 @@ export async function engagementLetterTermsState(client: Client, engagement: {
   });
   if (!letter) return 'absent';
   if (!letter.proposalId || !letter.acceptanceDecisionId) return 'not-accepted';
-  return await hasCurrentLetterAcceptance(client, engagement.firmId, letter.proposalId, letter.id, letter.acceptanceDecisionId)
-    ? 'accepted' : 'not-accepted';
+  return await acceptedLetterReference(client, engagement.firmId, letter.proposalId, letter.id, letter.acceptanceDecisionId)
+    ?? 'not-accepted';
 }
 
 /** Runs a Partner command: authority, then the firm lock and the current letter, with authority rechecked inside. */

@@ -685,3 +685,7 @@ Passed `bun --bun run verify:affected` (586 tests, both builds), `bun --bun run 
 ### 2026-12-20 · M2-07 recorded planning evidence
 
 [Fieldwork start snapshot and PostgreSQL checks](../T088/handoff.md#2026-12-20--m2-07-fieldwork-start-snapshot). The approved publication, assessment, adoption, risk routing, staffing and saved milestone versions can be traced from the same transition. No classification change. Full plan coverage, impact review, professional decisions D01–D10 and live acceptance remain open.
+
+### 2026-12-20 · M2-07 current engagement terms
+
+[Accepted terms at planning approval](../T088/handoff.md#2026-12-20--m2-07-accepted-terms-at-planning-approval) covers original and amended letter references. No provider or live mail was used. Full planning applicability, impact review and qualified decisions remain open.

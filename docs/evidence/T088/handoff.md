@@ -115,3 +115,13 @@ Bun 1.5.0 and disposable PostgreSQL 18.6. `bun --bun run verify:task -- T088` pa
 M2-07 remains partial. The snapshot records available evidence without treating missing assignments or dates as approval of the team or schedule. It does not establish a complete service mandate and framework, every significant risk response and reviewer, a review-time concurrency token or an impact and reapproval workflow. Normal procedure execution also changes the workprogram digest.
 
 `RUN_NATIVE_ENGAGEMENT_WORKFLOW_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/fee-payments-ui.integration.ts` passed in 138.06s with the pinned Node 26.15.0 Playwright runner. Chromium checked the scoped planning workflow. Database assertions verified the internal snapshot. Node emitted loader and terminal color warnings.
+
+### 2026-12-20 · M2-07 accepted terms at planning approval
+
+Baseline `314eec05`. Governance records the engagement service profile and the commercial module's verified proposal, risk decision, letter ID and SHA-256, dispatch and acceptance references in the fieldwork start snapshot. The same acceptance check supplies the decision and the reference. It does not copy respondent details, correspondence, evidence references or PDF content. An engagement without a commercial basis records a null letter. Existing commercial engagements still require acceptance of the latest terms.
+
+`bun scripts/run-bun-tests.ts --integration apps/api/tests/engagement-letter-terms-ui.integration.ts` passed (35.34s) on Bun 1.5.0 and disposable PostgreSQL 18.6. The fixture checked unrelated scope, pending signed PDF verification, exact verified original, unaccepted amendment and renewed acceptance with distinct evidence. `bun --bun run verify:task -- T088` passed server build, contracts, OpenAPI, materiality (22.66s) and lifecycle (12.31s) including the null-letter start. `bun --bun run lint`, `bun --bun run verify:affected` (586 tests and both Angular builds) and CI workflow validation passed.
+
+The commercial test verified the reference and lifecycle gate. The full committed start used the legacy fixture. A commercial start with every planning prerequisite together, impact review and independent legal or provider acceptance remain open. No new dependency, migration or HTTP schema. Reversion stops recording the additional fields without rewriting historical evidence.
+
+`RUN_NATIVE_ENGAGEMENT_WORKFLOW_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/fee-payments-ui.integration.ts` passed (131.05s). The pinned Node 26.15.0 runner exercised the scoped planning read in Chromium. The amended letter assertions ran in the API integration. Loader and terminal color warnings were present.

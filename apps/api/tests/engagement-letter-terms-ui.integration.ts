@@ -195,6 +195,9 @@ test('[AC-03] a Partner authorizes, dispatches and records the client\'s signed 
     const { id: letterId } = await ok(await generate(gulf.proposalId, input(gulf.quotationId)));
     const letter = await db.commercialDocument.findFirstOrThrow({ where: { id: letterId } });
     const letterSha256 = letter.sha256Hex;
+    const { engagementLetterTermsState } = await import('../../../packages/server/src/modules/commercial/public.js');
+    const planningTerms = () => engagementLetterTermsState(db, current);
+    assert.equal(await engagementLetterTermsState(db, { ...current, clientId: randomUUID() }), 'absent');
     const base = `proposals/${gulf.proposalId}/documents/${letterId}`;
     const terms = async () => (await ok(await get(`proposals/${gulf.proposalId}/documents`))).terms;
 
@@ -303,6 +306,7 @@ test('[AC-03] a Partner authorizes, dispatches and records the client\'s signed 
     await failure(await verify(firstPdf, { reason: 'too short' }), 400, 'request.invalid');
     await failure(await verify(firstPdf, { reviewed: false }), 400, 'request.invalid');
     await failure(await verify(firstPdf, { pdfSha256: sha256(rescanned) }), 409, 'generation.stale');
+    assert.equal(await planningTerms(), 'not-accepted', 'an unverified signed PDF cannot supply planning evidence');
     const { id: verificationId } = await ok(await verify(firstPdf, {}));
     assert.deepEqual(await ok(await verify(firstPdf, {})), { id: verificationId });
     await failure(await verify(secondPdf, { pdfSha256: sha256(rescanned) }), 409, 'idempotency.conflict');
@@ -312,6 +316,8 @@ test('[AC-03] a Partner authorizes, dispatches and records the client\'s signed 
     assert.deepEqual([view.status, view.channel, view.signedPdfEvidence.map((e: { id: string; verifiedByUserId: string }) => [e.id, e.verifiedByUserId])],
       ['ACCEPTED', 'SIGNED_LETTER', [[firstPdf, fixtureUser]]]);
     assert.equal(await server.hasAcceptedTermsForFeeAgreement(db, agreement), true);
+    assert.deepEqual(await planningTerms(), { proposalId: gulf.proposalId, documentId: letterId, decisionId: letter.acceptanceDecisionId,
+      letterSha256, acceptanceId, dispatchId });
     const verified = await readiness();
     assert.deepEqual([verified.engagementLetter.status, verified.advancePayment.status, verified.activation.status],
       ['ISSUED', 'NOT_LINKED', 'BLOCKED']);
@@ -366,6 +372,7 @@ test('[AC-03] a Partner authorizes, dispatches and records the client\'s signed 
     // Protected commencement (START_FIELDWORK) is blocked while the amended terms are unaccepted.
     await db.engagement.update({ where: { id: current.id }, data: { state: 'PORTAL_ACTIVE_PLANNING' } });
     const startFieldworkGate = async () => (await server.lifecycleGates(current.id)).commands.find((c: { command: string }) => c.command === 'START_FIELDWORK');
+    assert.equal(await planningTerms(), 'not-accepted', 'an amended letter cannot borrow the original acceptance');
     const blockedGate = await startFieldworkGate();
     assert.ok(blockedGate?.unmet.some((u: { code: string }) => u.code === 'CLIENT_ACCEPTANCE_STALE'), 'unaccepted amended terms block protected commencement');
 
@@ -386,6 +393,8 @@ test('[AC-03] a Partner authorizes, dispatches and records the client\'s signed 
       evidenceReference: 'Client email agreeing to the amended terms', acceptedAt: amendedAcceptedAt, reviewed: true,
     });
     assert.equal(amendedAcceptance.status, 200, await amendedAcceptance.clone().text());
+    assert.deepEqual(await planningTerms(), { proposalId: gulf.proposalId, documentId: amendedId, decisionId: amendedDocument.acceptanceDecisionId,
+      letterSha256: amendedSha, acceptanceId: (await amendedAcceptance.json()).id, dispatchId: amendedDispatchId });
     assert.equal((await terms()).status, 'ACCEPTED');
     assert.equal((await readiness()).engagementLetter.status, 'ISSUED');
     assert.equal(await server.hasAcceptedTermsForFeeAgreement(db, agreement), true);

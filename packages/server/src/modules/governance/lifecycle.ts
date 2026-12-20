@@ -181,7 +181,7 @@ export async function terminalOutcome(client: LifecycleClient, engagementId: str
 }
 
 /** All transition predicates run against the locked transaction for commands and the same data for gate previews. */
-export async function evaluateEvidence(client: LifecycleClient, engagement: { id: string; firmId: string; clientId: string; serviceRoute: string | null; periodStart?: Date | null; periodEnd?: Date | null }, command: LifecycleCommand, actorId?: string, locked = false): Promise<LifecycleEvidence> {
+export async function evaluateEvidence(client: LifecycleClient, engagement: { id: string; firmId: string; clientId: string; serviceRoute: string | null; serviceProfileId?: string | null; periodStart?: Date | null; periodEnd?: Date | null }, command: LifecycleCommand, actorId?: string, locked = false): Promise<LifecycleEvidence> {
   const values: Record<string, unknown> = {};
   const unmet: LifecycleGateReason[] = [];
   const fail = (code: LifecycleGateCode, message: string) => unmet.push({ code, message });
@@ -366,7 +366,8 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
         // Only the successful locked transition owns this snapshot. A preview is never an approval.
         if (roster && !unmet.length && latestPublication && approved && readiness.adoption) {
           values.planningApproval = {
-            schemaVersion: 1, ...planScope, serviceRoute: engagement.serviceRoute,
+            schemaVersion: 1, ...planScope, serviceRoute: engagement.serviceRoute, serviceProfileId: engagement.serviceProfileId ?? null,
+            acceptedLetter: typeof terms === 'object' ? terms : null,
             periodStart: engagement.periodStart?.toISOString().slice(0, 10) ?? null,
             periodEnd: engagement.periodEnd?.toISOString().slice(0, 10) ?? null,
             source: { publicationId: latestPublication.id, sequence: latestPublication.sequence, importId: latestPublication.importId,

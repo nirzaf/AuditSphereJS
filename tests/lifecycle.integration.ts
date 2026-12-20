@@ -261,6 +261,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       assert.equal(approval.version, 1);
       assert.equal(manifest.schemaVersion, 1);
       assert.equal(manifest.engagementId, engagementId);
+      assert.equal(manifest.acceptedLetter, null);
       assert.equal(manifest.milestones, null);
       assert.deepEqual(manifest.staffing, []);
       assert.deepEqual(manifest.riskRouting, []);
