@@ -132,3 +132,28 @@ On macOS arm64 with Bun 1.4.5, bun scripts/parity/rehearse-upgrade.ts passed 108
 bun scripts/run-bun-tests.ts --integration apps/api/tests/{period-intake,consolidation,advanced-consolidation,intercompany}-ui.integration.ts passed all four. Synthetic 2025 QAR worker package, exact balance 9999999999999.999999. Checked group access, XSRF, validation eligibility, wrong engagement and metadata, ownership, concurrent 200/409, selected digest and independent approval denial via HTTP and SQL. A shared test server hit 429, so the component fixture uses its own application with normal throttling. Restored the external self-review error after a regression test caught an overbroad composition diagnostic.
 
 RUN_INTERNAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts passed after adding the missing portfolio controller to the fixture. Chromium selected and submitted a package and reloaded the persisted row. Components & Intake PNGs matched byte for byte at 390 and 1440 pixels against the reference Angular build on the same synthetic target API. No full-page or cross-backend equivalence claim. Pending work includes current composition and artifact identity, independent management, accounting and partner decisions, foreign translation scenarios and approved internal calculation, release and archival.
+
+## 2026-12-20 · AC-36 / M3-08 · Direct rate evidence
+
+On a7d9567c the existing scope suite passed, but a new HTTP assertion reproduced
+a 200 response for an AVERAGE request against a set containing only CLOSING.
+Approved sets are immutable. The pending scope could never acquire that rate.
+
+The scope service now checks approval in the actor's firm and resolves the exact
+direct observation from the policy's functional currency to the reporting currency,
+with the selected date and rate type. The scope creation event records its ID.
+Migration 202612200003_consolidation_translation_observation guards new inserts.
+Existing scopes are unchanged. The run screen and command report the missing
+observation or outstanding component translation review. The reference QAR
+reporting currency default is retained. No rates are inferred or inverted.
+
+Local verification on Bun 1.5.0 and disposable PostgreSQL 18.6:
+
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/consolidation-period-alignment-ui.integration.ts apps/api/tests/consolidation-ui.integration.ts tests/compliance-archive-deadline.integration.ts` passed. Inverse-only rates, absent dates, missing average and historical observations and a mismatched reserve purpose were rejected. The trigger rejected a direct insert for the wrong purpose. A valid scope retained the exact observation ID in its event. No unreviewed run was created.
+- The first expanded fixture hit HTTP 429. Moving the new rate scenarios into the independent alignment fixture kept both suites within the unchanged limit. The advanced consolidation and intercompany suites passed separately.
+- With RUN_GROUP_BROWSER=1, the retained reference UI build and Node 26.15.0 for Playwright, the consolidation-ui suite passed in 91.97 seconds. Chromium submitted an invalid average request, displayed the pair, date and purpose, corrected it to closing, opened the saved scope and confirmed that calculation remained unavailable.
+- `bun scripts/parity/rehearse-upgrade.ts` passed 108 to 302 migrations, replay, permissions and isolated restore after the worker assertion correction in 5d32a6c9. TypedSQL, contracts, lint, workflow checks, both Angular builds and 572 Bun unit tests passed. Test and tool TypeScript projects were checked again after the fixture split.
+
+M3-08 and step T stay partial. A pinned observation does not establish approved
+component translations or CTA reconciliation. A rollback should retain historical
+events and the insert guard. No production migration was executed.

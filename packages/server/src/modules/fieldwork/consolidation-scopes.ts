@@ -1,3 +1,4 @@
+import { translationObservation } from './consolidation-translation.js';
 import { advancedMethods } from './advanced-calculation.js';
 import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -93,15 +94,15 @@ export const createScope = (a: Actor, body: unknown) => guarded(a, true, async (
     throw blocked('A correction requires an authorized source component from this group and period.');
   if (input.data.priorScopeVersionId || openingBasis !== 'INITIAL_CONSOLIDATION')
     throw blocked('A group roll-forward requires an approved prior consolidation scope and run.');
+  const translation = {
+    exchangeRateSetVersionId: exchangeRateSetVersionId ?? null, translationPolicyVersionId: translationPolicyVersionId ?? null,
+    translationRateDate: translationRateDate ? new Date(translationRateDate) : null, translationRateType: translationRateType ?? '',
+  };
+  let observationId: string | undefined;
   if (method === translated || method === 'FOREIGN_CURRENCY_RESERVE_V1') {
-    if (!exchangeRateSetVersionId || !translationPolicyVersionId || !translationRateDate ||
-      !['CLOSING', 'AVERAGE', 'HISTORICAL'].includes(translationRateType ?? ''))
-      throw blocked('Foreign-currency consolidation requires an approved rate set, policy, date and rate type.');
-    const approved = { firmId, approval: { isNot: null } };
-    const set = await tx.currencyConfiguration.findFirst({ where: { ...approved, id: exchangeRateSetVersionId, kind: 'SET' } });
-    const policy = await tx.currencyConfiguration.findFirst({ where: { ...approved, id: translationPolicyVersionId,
-      kind: 'POLICY', presentationCurrency: reportingCurrency } });
-    if (!set || !policy) throw blocked('The selected approved foreign-currency policy and rate set do not match the reporting currency.');
+    const result = await translationObservation(tx, { firmId, reportingCurrency, ...translation });
+    if (result.blocker !== null) throw blocked(result.blocker);
+    observationId = result.observationId;
   } else if (exchangeRateSetVersionId || translationPolicyVersionId || translationRateDate || translationRateType) {
     throw blocked('A same-currency scope cannot pin translation inputs.');
   }
@@ -110,10 +111,9 @@ export const createScope = (a: Actor, body: unknown) => guarded(a, true, async (
   const version = (last?.version ?? 0) + 1;
   const scope = await tx.consolidationScope.create({ data: { firmId, groupId, periodId, groupRevision, version,
     clientId: period.clientId, createdByUserId: userId, method, reportingCurrency, openingBasis,
-    exchangeRateSetVersionId: exchangeRateSetVersionId ?? null, translationPolicyVersionId: translationPolicyVersionId ?? null,
-    translationRateDate: translationRateDate ? new Date(translationRateDate) : null, translationRateType: translationRateType ?? '' } });
+    ...translation } });
   await tx.securityEvent.create({ data: { actorId: userId, action: 'consolidation.scope.created',
-    detail: { firmId, groupId, periodId, scopeId: scope.id, groupRevision, version } } });
+    detail: { firmId, groupId, periodId, scopeId: scope.id, groupRevision, version, ...(observationId ? { observationId } : {}) } } });
   await requirePreparation(tx, a, role, groupId);
   return { value: scope.id };
 });

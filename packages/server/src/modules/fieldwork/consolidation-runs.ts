@@ -1,3 +1,4 @@
+import { translationObservation } from './consolidation-translation.js';
 import { fitsMatchAmounts, matchSource } from './intercompany-exposure.js';
 import { advancedMethods } from './advanced-calculation.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -18,10 +19,16 @@ const value = z.string().regex(/^\d{1,13}\.\d{6}$/);
 const journalLines = z.array(z.object({ id: z.uuid(), taxonomyCode: z.string().min(1), debit: value, credit: value,
   intercompanyMatchId: z.uuid().nullable() })).min(2).max(500);
 
+async function translationRunBlocker(tx: Tx, scope: ConsolidationScope) {
+  const result = await translationObservation(tx, scope);
+  return result.blocker ?? 'The selected direct rate is available. Independently reviewed component translation results are still required.';
+}
+
 export async function buildRun(tx: Tx, scope: Scope) {
-  if (!scope.approval) throw blocked('An approved perimeter is required before calculation.');
+  if (!scope.approval && !scope.exchangeRateSetVersionId) throw blocked('An approved perimeter is required before calculation.');
   const { id: scopeId, firmId, groupId } = scope;
   if (1 + await tx.consolidationMember.count({ where: { firmId, groupId } }) !== scope.groupRevision) throw stale();
+  if (scope.exchangeRateSetVersionId) throw blocked(await translationRunBlocker(tx, scope));
   const period = await tx.clientReportingPeriod.findUnique({ where: { id: scope.periodId },
     select: { startDate: true, endDate: true, basis: true } });
   const periodBlocker = period ? await readComponentPeriodBlocker(tx, scopeId, period) : 'The consolidation reporting period is unavailable.';
@@ -96,6 +103,7 @@ export async function runInputBlocker(tx: Tx, scope: ConsolidationScope, period:
   const currentGroupRevision = 1 + await tx.consolidationMember.count({ where: { firmId: scope.firmId, groupId: scope.groupId } });
   if (scope.groupRevision !== currentGroupRevision)
     return 'The group perimeter changed; create a new scope version before calculating a run.';
+  if (scope.exchangeRateSetVersionId) return translationRunBlocker(tx, scope);
   const periodBlocker = await readComponentPeriodBlocker(tx, scope.id, period);
   if (periodBlocker) return periodBlocker;
   if (await tx.intercompanyMatch.findFirst({ where: { scopeId: scope.id, matchMode: 'GROUPED', approval: null }, select: { id: true } }))

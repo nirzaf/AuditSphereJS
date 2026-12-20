@@ -1468,7 +1468,25 @@ if (process.env['RUN_GROUP_BROWSER'] === '1') test('Compare consolidation member
       await page.mouse.move(0, 0);
     }
     await compare('Components & Intake', 'pins');
-    expect(errors).toEqual(['409']);
+    await target.goto(url);
+    await target.locator('[name=scopeGroup]').selectOption({ label: 'Controlled entities · TEST-GROUP' });
+    await expect(target.locator('[name=scopePeriod] option')).toHaveCount(3);
+    await target.locator('[name=scopePeriod]').selectOption({ index: 1 });
+    await target.locator('[name=scopeMethod]').selectOption('CONTROLLED_FOREIGN_OPERATION_TRANSLATION_V1');
+    await target.locator('[name=scopeCurrency]').selectOption('USD');
+    await target.locator('[name=scopePolicy]').selectOption({ index: 1 });
+    await target.locator('[name=scopeRateSet]').selectOption({ index: 1 });
+    await target.locator('[name=scopeRateDate]').fill('2026-06-30');
+    await target.locator('[name=scopeRateType]').selectOption('AVERAGE');
+    const submitScope = target.getByRole('button', { name: 'Create scope version' });
+    await submitScope.click();
+    await expect(target.getByText(/direct AVERAGE rate from QAR to USD on 2026-06-30/)).toBeVisible();
+    await target.locator('[name=scopeRateType]').selectOption('CLOSING');
+    await submitScope.click();
+    await expect(target).toHaveURL(/\/consolidation\/scopes\/[a-f0-9-]+$/);
+    await expect(target.locator('#run-blocker')).toContainText('reviewed component translation results');
+    await expect(target.getByRole('button', { name: 'Calculate consolidation run' })).toHaveCount(0);
+    expect(errors).toEqual(['409', '400']);
   } finally { await context.close(); }
 });
 

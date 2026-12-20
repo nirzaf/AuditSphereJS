@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { consolidationFixture } from './consolidation-fixture.js';
 
-test('[AC-36] incompatible component periods are refused at pin and at run with a precise run-screen blocker', async () => {
+test('[AC-36] component periods and translated scopes require aligned evidence at pin and run', async () => {
   const { db, firmId, clientId, maker, peer, close } = await consolidationFixture();
   try {
     const groupId = (await maker.ok('/groups', { code: 'AC36P', name: 'Period alignment group' })).value;
@@ -91,6 +91,42 @@ test('[AC-36] incompatible component periods are refused at pin and at run with 
       externalComponentPackId: basisPackId, ownershipPercent: '100.000000', controlMethod: 'CONTROLLED' });
     assert.equal(basisRefusal.status, 400);
     assert.match((await basisRefusal.json()).message, /accounting basis "US_GAAP" instead of "IFRS"/);
+
+    // A second approved set has only the inverse pair. Neither it nor a different
+    // date or purpose can supply the direct closing observation on the scope.
+    const configuration = { firmId, createdByUserId: maker.id };
+    const policy = await db.currencyConfiguration.create({ data: { ...configuration, kind: 'POLICY', code: 'USD',
+      functionalCurrency: 'QAR', presentationCurrency: 'USD' } });
+    const set = await db.currencyConfiguration.create({ data: { ...configuration, kind: 'SET', code: 'BANK', version: 1, source: 'Fixture' } });
+    const fx = { groupId, periodId: period.id, openingBasis: 'INITIAL_CONSOLIDATION', expectedGroupRevision: 2,
+      reportingCurrency: 'USD', method: 'CONTROLLED_FOREIGN_OPERATION_TRANSLATION_V1',
+      translationRateDate: '2026-06-30', translationRateType: 'CLOSING', exchangeRateSetVersionId: set.id,
+      translationPolicyVersionId: policy.id };
+    const closing = await db.currencyObservation.create({ data: { configurationId: set.id, createdByUserId: maker.id, rateType: 'CLOSING',
+      rateDate: new Date(fx.translationRateDate), rate: '0.274725', fromCurrency: 'QAR', toCurrency: 'USD' } });
+    await db.currencyApproval.createMany({ data: [policy, set].map(c => ({ configurationId: c.id,
+      approvedByUserId: peer.id, revision: 'a'.repeat(64) })) });
+    const inverse = await db.currencyConfiguration.create({ data: { ...configuration, kind: 'SET', code: 'REVERSE',
+      version: 1, source: 'Inverse only' } });
+    await db.currencyObservation.create({ data: { configurationId: inverse.id, createdByUserId: maker.id, rateType: 'CLOSING',
+      rateDate: closing.rateDate, rate: '3.640000', fromCurrency: 'USD', toCurrency: 'QAR' } });
+    await db.currencyApproval.create({ data: { configurationId: inverse.id, approvedByUserId: peer.id, revision: 'b'.repeat(64) } });
+    for (const patch of [{ translationRateType: 'AVERAGE' }, { translationRateType: 'HISTORICAL' },
+      { translationRateDate: '2026-06-29' }, { exchangeRateSetVersionId: inverse.id },
+      { method: 'FOREIGN_CURRENCY_RESERVE_V1', translationRateType: 'AVERAGE' }]) {
+      const missing = await maker.request('/scopes', { ...fx, ...patch });
+      assert.equal(missing.status, 400, JSON.stringify(patch));
+      const error = await missing.json();
+      assert.equal(error.code, 'gate.blocked');
+      assert.ok(error.message.includes(`direct ${patch.translationRateType ?? 'CLOSING'} rate from QAR to USD on ${patch.translationRateDate ?? fx.translationRateDate}`));
+    }
+    const translated = (await maker.ok('/scopes', fx)).value;
+    const { runBlocker } = await maker.ok('/scopes/' + translated);
+    assert.match(runBlocker, /reviewed component translation results/);
+    const translatedRun = await maker.request('/scopes/' + translated + '/run', {});
+    assert.equal(translatedRun.status, 400);
+    assert.equal((await translatedRun.json()).message, runBlocker);
+    assert.equal(await db.consolidationRun.count({ where: { scopeId: translated } }), 0);
   } finally {
     await close();
   }

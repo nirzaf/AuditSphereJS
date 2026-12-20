@@ -82,7 +82,7 @@ test('[AC-36] consolidation grants isolate effective membership history and seri
       translationRateDate: '2026-06-30', translationRateType: 'CLOSING', exchangeRateSetVersionId: set.id,
       translationPolicyVersionId: policy.id };
     assert.equal((await maker.request('/scopes', fx)).status, 400);
-    await db.currencyObservation.create({ data: { configurationId: set.id, createdByUserId: maker.id, rateType: 'CLOSING',
+    const closing = await db.currencyObservation.create({ data: { configurationId: set.id, createdByUserId: maker.id, rateType: 'CLOSING',
       rateDate: new Date(fx.translationRateDate), rate: '0.274725', fromCurrency: 'QAR', toCurrency: 'USD' } });
     await db.currencyApproval.createMany({ data: [policy, set].map(c => ({ configurationId: c.id,
       approvedByUserId: peer.id, revision: 'a'.repeat(64) })) });
@@ -92,6 +92,12 @@ test('[AC-36] consolidation grants isolate effective membership history and seri
     const translated = (await maker.ok('/scopes', fx)).value;
     const saved = await db.consolidationScope.findUniqueOrThrow({ where: { id: translated } });
     assert.equal(saved.version, 4);
+    const event = await db.securityEvent.findFirstOrThrow({ where: { action: 'consolidation.scope.created',
+      detail: { path: ['scopeId'], equals: translated } } });
+    assert.deepEqual(event.detail, { firmId, groupId, periodId: current.id, scopeId: translated, groupRevision: 2,
+      version: 4, observationId: closing.id });
+    await assert.rejects(db.consolidationScope.create({ data: { ...saved, id: randomUUID(), version: 5,
+      translationRateType: 'AVERAGE' } }), /Missing direct consolidation rate/);
     assert.equal(saved.translationRateDate?.toISOString().slice(0, 10), fx.translationRateDate);
     assert.equal(saved.translationPolicyVersionId, policy.id);
     assert.equal(saved.exchangeRateSetVersionId, set.id);

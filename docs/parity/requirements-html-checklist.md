@@ -36,7 +36,7 @@ The PostgreSQL 18.6 client archive integration suite covers cross-client exclusi
 - [x] **M2-06** [Materiality approvals and risk thresholds under D04](../evidence/C20/materiality-finance-controls-2026-12-20.md).
 - [ ] **M2-07** Confirm supported routes and planning applicability under D03.
 - [ ] **M3-06** Confirm D05 and external confirmation delivery.
-- [ ] **M3-08** Verify reviewed translation inputs and results for foreign-currency consolidation. [AC-37](../evidence/C15/ac37-comparison.md) covers source reuse and elimination limits.
+- [ ] **M3-08** [Direct rate selection](../evidence/C15/handoff.md) is verified. Verify independently reviewed component translations and CTA reconciliation. [AC-37](../evidence/C15/ac37-comparison.md) covers source reuse and elimination limits.
 - [ ] **M4-05** Verify provider signing and seal policy under D06.
 - [ ] **M4-08** Verify secondary archive read-back and retention separately from local freeze.
 - [x] **M5-02** [Contract realization](../evidence/T143/handoff.md), [utilization, contribution and unavailable cost under D07](../evidence/C20/materiality-finance-controls-2026-12-20.md).
