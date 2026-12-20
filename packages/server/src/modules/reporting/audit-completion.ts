@@ -14,7 +14,7 @@ import {
 } from '../fieldwork/public.js';
 import { COMPLIANCE_ARCHIVE_LOCK_EVENT, complianceArchiveDeadlineView, partnerAssignmentAt, planningBasis } from '../governance/public.js';
 import { buildAuditBundleZip } from './audit-bundle-archive.js';
-import { currentEqrApplicability, eqrIndependenceConflicts, eqrSigningEvidence, recordEqrApplicability } from './eqr-applicability.js';
+import { canEditEqrApplicability, currentEqrApplicability, eqrIndependenceConflicts, eqrSigningEvidence, recordEqrApplicability } from './eqr-applicability.js';
 import { reportSigningSourceFromEnv, reportSigningStatus, verifyReportSignature } from '../../platform/report-signing.js';
 
 type CompletionClient = typeof db | Prisma.TransactionClient;
@@ -994,7 +994,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
   return db.$transaction(async (tx) => {
     const engagement = await tx.engagement.findUnique({
       where: { id: idParsed.data },
-      select: { id: true, firmId: true, clientId: true, serviceRoute: true, state: true, version: true },
+      select: { id: true, firmId: true, clientId: true, serviceRoute: true, state: true, version: true, client: { select: { status: true } } },
     });
     if (!engagement) throw new UiError(404, 'not.found', 'Engagement not found');
     const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
@@ -1501,6 +1501,9 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
       partnerApproved,
       eqrStatus,
       eqrStatusDetail,
+      canRecordEqrApplicability: await canEditEqrApplicability(tx, scope, actorId, member.role, {
+        state: engagement.state, serviceRoute: engagement.serviceRoute, clientStatus: engagement.client.status, openHolds,
+      }, at),
       releaseCandidateId: latestCandidate?.id ?? null,
       release: releaseObj,
       canPrepareRelease: Boolean(routeSupported && pkg && opinion && signatureApproval && !latestCandidate && srmIsCurrent && workprogramCurrent && partnerApproved),

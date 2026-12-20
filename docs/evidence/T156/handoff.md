@@ -487,3 +487,26 @@ the new report. All 62 scoped Angular tests passed. A separate pinned
 Chromium synthetic API fixture at 390 and 1440 CSS pixels observed the missing,
 not-required and stale states without submitting any request. No provider
 operation, professional applicability decision or deployment was performed.
+
+### 2026-12-20 — D09 Partner applicability from the staff completion workspace
+
+The existing versioned EQR applicability command is now available from the
+completion page to the effective Engagement Partner. The current decision,
+rationale and reviewer are read back from existing scoped records; for a
+required review, the options use the existing active assignment, capability
+and independence checks. An incomplete reviewer list cannot establish a
+required review. No decision is selected by default. The Partner must review
+the exact revision, and after an unconfirmed outcome the current revision
+is read again and only the original request may be retried. Draft content
+and pending requests are isolated to the current engagement and session.
+
+Verified on `be29848b`: `verify:affected` passed 572 backend tests, strict
+TypeScript and both Angular production builds. Lint, contracts, CI inventory
+and 67 scoped Angular tests passed. The existing AC-10 integration fixture
+on disposable PostgreSQL passed with the Partner seeing the independent
+reviewer option and recording revision 1, while the independent reviewer
+sees the retained decision without Partner controls. Pinned Chromium
+against a loopback synthetic API verified keyboard submission, bounds and
+readback at 320, 390 and 1440 CSS pixels; the separate reviewer saw no
+applicability editor. No migration, existing approval bypass, firm-wide
+criteria decision, signing/release change, provider operation or rollout.

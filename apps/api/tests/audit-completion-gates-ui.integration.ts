@@ -870,6 +870,19 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     const ineligibleBody = (await ineligible.json()) as { code: string; message: string };
     assert.equal(ineligibleBody.code, 'EQR_REVIEWER_INELIGIBLE');
     assert.match(ineligibleBody.message, /approved the workprogram as Manager reviewer/);
+    // Existing Partner command is discoverable only in the current completion workspace.
+    const partnerCompletion = await req(base, partnerHeaders);
+    assert.equal(partnerCompletion.status, 200, await partnerCompletion.clone().text());
+    assert.equal((await partnerCompletion.json()).canRecordEqrApplicability, true);
+    const partnerOptions = await req(`${base}/eqr-applicability`, partnerHeaders);
+    assert.equal(partnerOptions.status, 200, await partnerOptions.clone().text());
+    const edit = await partnerOptions.json() as { current: unknown; canRecord: boolean; reviewersAvailable: boolean; reviewers: Array<{ userId: string; name: string }> };
+    assert.deepEqual([edit.current, edit.canRecord, edit.reviewersAvailable], [null, true, true]);
+    assert.ok(edit.reviewers.some((option) => option.userId === eqrId && option.name.trim()));
+    assert.ok(!edit.reviewers.some((option) => (option.userId === managerId || option.userId === partnerId)));
+    const reviewerCompletion = await req(base, eqrHeaders);
+    assert.equal(reviewerCompletion.status, 200, await reviewerCompletion.clone().text());
+    assert.equal((await reviewerCompletion.json()).canRecordEqrApplicability, false);
     const required = await req(`${base}/eqr-applicability`, partnerHeaders, applicabilityBody(eqrId));
     assert.equal(required.status, 200, await required.clone().text());
     assert.equal(((await required.json()) as { version: number }).version, 1);
@@ -878,8 +891,9 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     assert.equal((await staleApplicability.json()).code, 'EQR_APPLICABILITY_STALE');
     const applicabilityView = await req(`${base}/eqr-applicability`, eqrHeaders);
     assert.equal(applicabilityView.status, 200);
-    const view = (await applicabilityView.json()) as { current: { reviewerUserId: string; required: boolean }; signingGate: { ready: boolean; code: string } };
-    assert.deepEqual([view.current.required, view.current.reviewerUserId], [true, eqrId]);
+    const view = (await applicabilityView.json()) as { current: { version: number; reviewerUserId: string; required: boolean }; canRecord: boolean; reviewersAvailable: boolean; reviewers: unknown[]; signingGate: { ready: boolean; code: string } };
+    assert.deepEqual([view.current.version, view.current.required, view.current.reviewerUserId], [1, true, eqrId]);
+    assert.deepEqual([view.canRecord, view.reviewersAvailable, view.reviewers], [false, false, []]);
     assert.deepEqual([view.signingGate.ready, view.signingGate.code], [false, 'EQR_INCOMPLETE']);
     await completionEqrState('REVIEW_PENDING', /has no decision from the assigned reviewer/);
     await assert.rejects(

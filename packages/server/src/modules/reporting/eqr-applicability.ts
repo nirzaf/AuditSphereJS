@@ -24,6 +24,18 @@ export const recordEqrApplicabilitySchema = z.strictObject({
 
 /** States after which the applicability decision is part of the signed record and can no longer change. */
 const FROZEN_STATES = new Set(['DELIVERABLE_RELEASE', 'COMPLIANCE_COUNTDOWN', 'ARCHIVED_READ_ONLY']);
+const reviewerOptionWindow = 40;
+
+type ApplicabilityEditContext = { state: string; serviceRoute: string | null; clientStatus: string; openHolds: number };
+
+/** Display eligibility only. The existing write still locks and rechecks every scope, role and state. */
+export async function canEditEqrApplicability(tx: EqrClient, scope: Scope, actorId: string, memberRole: string,
+  context: ApplicabilityEditContext, at: Date): Promise<boolean> {
+  return memberRole === 'APPROVER' && context.serviceRoute === 'FinancialStatementAudit' &&
+    !FROZEN_STATES.has(context.state) && context.clientStatus !== 'ARCHIVED' && context.openHolds === 0 &&
+    await hasCapability(tx, actorId, 'LIFECYCLE_COMMAND', scope, at) && !!await partnerAssignmentAt(tx, scope, actorId, at);
+}
+
 
 export type EqrGateCode = 'EQR_APPLICABILITY_MISSING' | 'EQR_INCOMPLETE';
 
@@ -213,10 +225,11 @@ export async function getEqrApplicability(actorId: string, engagementId: string)
   const idParsed = uuid.safeParse(engagementId);
   if (!idParsed.success) throw new UiError(400, 'request.invalid', 'Invalid engagement ID');
   return db.$transaction(async (tx) => {
-    const engagement = await tx.engagement.findUnique({ where: { id: idParsed.data }, select: { id: true, firmId: true, clientId: true } });
+    const engagement = await tx.engagement.findUnique({ where: { id: idParsed.data },
+      select: { id: true, firmId: true, clientId: true, state: true, serviceRoute: true, client: { select: { status: true } } } });
     if (!engagement) throw new UiError(404, 'not.found', 'Engagement not found');
     const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
-    const member = await tx.membership.findFirst({ where: { ...scope, userId: actorId, user: { active: true } }, select: { userId: true } });
+    const member = await tx.membership.findFirst({ where: { ...scope, userId: actorId, user: { active: true } }, select: { role: true } });
     if (!member || !await hasCapability(tx, actorId, 'ENGAGEMENT_READ', scope)) {
       throw new UiError(403, 'access.denied', 'Engagement read access is required');
     }
@@ -228,11 +241,34 @@ export async function getEqrApplicability(actorId: string, engagementId: string)
       }),
       tx.auditOpinionRecord.findFirst({ where: scope, orderBy: { version: 'desc' }, select: { reportDigest: true } }),
     ]);
-    const gate = await eqrSigningEvidence(tx, scope, opinion?.reportDigest ?? null);
+    const now = new Date();
+    const gate = await eqrSigningEvidence(tx, scope, opinion?.reportDigest ?? null, now);
     const decisions = history.map((h) => ({ ...h, decidedAt: h.decidedAt.toISOString() }));
+    const openHolds = member.role === 'APPROVER' ? await tx.engagementHold.count({ where: { ...scope, releasedAt: null } }) : 0;
+    const canRecord = await canEditEqrApplicability(tx, scope, actorId, member.role, {
+      state: engagement.state, serviceRoute: engagement.serviceRoute, clientStatus: engagement.client.status, openHolds,
+    }, now);
+    const candidates = canRecord ? await tx.membership.findMany({
+      where: { ...scope, userId: { not: actorId }, role: { in: ['REVIEWER', 'APPROVER'] }, user: { active: true } },
+      orderBy: { userId: 'asc' }, take: reviewerOptionWindow + 1,
+      select: { userId: true, user: { select: { displayName: true } } },
+    }) : [];
+    const reviewersAvailable = canRecord && candidates.length <= reviewerOptionWindow;
+    const reviewers: { userId: string; name: string }[] = [];
+    if (reviewersAvailable) for (const candidate of candidates) {
+      try {
+        await requireEligibleReviewer(tx, scope, candidate.userId, now);
+        reviewers.push({ userId: candidate.userId, name: candidate.user.displayName?.trim().slice(0, 200) || candidate.userId });
+      } catch (error) {
+        if (!(error instanceof UiError) || (error.getResponse() as { code?: string }).code !== 'EQR_REVIEWER_INELIGIBLE') throw error;
+      }
+    }
     return {
       current: decisions[0] ?? null,
       history: decisions,
+      canRecord,
+      reviewersAvailable,
+      reviewers,
       signingGate: gate.unmet ? { ready: false, code: gate.unmet.code, message: gate.unmet.message } : { ready: true, code: null, message: null },
     };
   });

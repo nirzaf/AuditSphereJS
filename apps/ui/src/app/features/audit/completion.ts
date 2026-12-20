@@ -8,6 +8,7 @@ import { arr, bool, dec, decode, guid, instant, int, nat, nullable, obj, oneOf, 
 import { SHARED } from '../../core/ui';
 import { SessionService } from '../../core/session';
 import { EqrDecision } from './eqr-decision';
+import { EqrApplicability } from './eqr-applicability';
 import { GoingConcern } from './going-concern';
 import { SubsequentEvents } from './subsequent-events';
 import { OpeningBalancesPanel } from './opening-balances';
@@ -27,7 +28,7 @@ export const decodeCompletion = obj({ engagementId: guid,
     financialPackageArtifactId: guid, artifactVersion: text, artifactSha256Hex: text, presentationRevisionId: nullable(guid),
     presentationCompositionId: nullable(guid), compositionManifestDigest: nullable(text), stage: text, decision: text, evidenceMode: text,
     evidenceReference: text, decidedByUserId: nullable(guid), decidedAt: instant, sequence: nat }), 1000),
-  partnerApproved: bool, eqrStatus: text, eqrStatusDetail: nullable(text), releaseCandidateId: nullable(guid),
+  partnerApproved: bool, eqrStatus: text, eqrStatusDetail: nullable(text), canRecordEqrApplicability: nullable(bool), releaseCandidateId: nullable(guid),
   release: nullable(obj({ candidateId: guid, candidateStatus: oneOf('READY', 'ISSUED'), targetKind: text, targetRevision: nat, candidateRevision: nat,
     manifestDigest: text, candidateCreatedAt: instant, checkpointId: nullable(guid), checkpointState: oneOf('ABSENT', 'VERIFIED', 'PENDING', 'MISMATCHED', 'EXPIRED'),
     checkpointVerifiedAt: nullable(instant), checkpointMatchesCandidate: bool, checkpointReadBackMatchesManifest: bool, releaseId: nullable(guid),
@@ -123,7 +124,7 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
 
 @Component({
   selector: 'audit-completion',
-  imports: [FormsModule, RouterLink, MatButtonModule, EqrDecision, GoingConcern, SubsequentEvents, OpeningBalancesPanel, ...SHARED],
+  imports: [FormsModule, RouterLink, MatButtonModule, EqrDecision, EqrApplicability, GoingConcern, SubsequentEvents, OpeningBalancesPanel, ...SHARED],
   template: `
     <nav aria-label="Breadcrumb"><a routerLink="/app">Portfolio</a> / <a [routerLink]="['/app/engagements', id()]">Engagement</a> / <span>Completion</span></nav>
     @if (nativeVarianceRoute) {
@@ -548,11 +549,14 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
           <dt>Recorded EQR case status</dt><dd>{{ w.eqrStatus }}</dd></dl>
         @if (w.eqrStatusDetail) { <p role="status" data-eqr-status-detail>{{ w.eqrStatusDetail }}</p> }
       </section>
+      @if (w.serviceRouteAvailability.supported && w.canRecordEqrApplicability === true) {
+        <audit-eqr-applicability [engagementId]="w.engagementId" (decisionRecorded)="ws.reload()" />
+      }
       @if (w.eqrStatus === 'NOT_ASSIGNED' || w.eqrStatus === 'NOT_REQUIRED') {
         <section class="panel" aria-labelledby="eqr-unassigned-heading">
           <h2 id="eqr-unassigned-heading">Independent EQR review</h2>
           @if (w.eqrStatus === 'NOT_ASSIGNED') {
-            <p>No EQR case is assigned. Applicability is not established here, and this page does not create or assign a case.</p>
+            <p>No EQR case is assigned. Applicability is not established here until the assigned Engagement Partner records a decision.</p>
           } @else if (!w.eqrStatusDetail) {
             <p>No independent review action is available from this workspace.</p>
           }
