@@ -2250,6 +2250,31 @@ if (process.env['RUN_TRANSLATION_BROWSER']) test('Translate an approved componen
     });
     await serveBuild(page, resolve('dist/ui/browser'), origin);
     await page.goto(origin + '/ui/app/consolidation/scopes/' + process.env['INTAKE_FIXTURE_ID']);
+    const reviewRunId = process.env['TRANSLATED_RUN_ID'];
+    if (reviewRunId) {
+      const runs = page.locator('#runs');
+      const report = runs.getByRole('table', { name: 'Authoritative consolidated report' });
+      const approve = runs.getByRole('button', { name: 'Approve run' });
+      await expect(approve).toBeVisible();
+      await expect(report).toHaveCount(0);
+      const response = page.waitForResponse(r => r.url().endsWith('/runs/' + reviewRunId + '/approve') && r.request().method() === 'POST');
+      await approve.click();
+      expect((await response).status()).toBe(200);
+      const verifyReport = async (table: Locator) => {
+        await expect(table.getByRole('row').filter({ hasText: 'CTA_RESERVE' })).toContainText('-0.207250');
+        await expect(table.getByRole('row').filter({ hasText: 'Group-only adjustment' })).toHaveCount(2);
+        await expect(table).toContainText('2.747250');
+        await expect(table).toContainText('-0.100000');
+      };
+      await verifyReport(report);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(origin + '/ui/app/consolidation');
+      const summary = page.locator('#group-report table').filter({ hasText: 'CTA_RESERVE' });
+      await verifyReport(summary);
+      await expect(summary.locator('tfoot')).toContainText('0.000000');
+      expect(errors).toEqual([]);
+      return;
+    }
     await page.getByRole('button', { name: 'Open translation' }).click();
     const panel = page.getByRole('region', { name: 'Component translation' });
     const maker = process.env['RUN_TRANSLATION_BROWSER'] === 'maker';

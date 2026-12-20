@@ -277,6 +277,18 @@ describe('Consolidation Scope Workspace Contracts', () => {
     return { fixture, component: fixture.componentInstance };
   }
 
+  it('keeps all six places in the approved foreign report including a one-unit reserve adjustment', () => {
+    const raw = workspacePayload({ latestReport: { scopeVersionId: id1, runId: id3, runHash: hash64,
+      state: 'CURRENT_APPROVED', approvedAt: '2026-10-01T12:00:00Z', lines: [{
+        component: 'Foreign component', taxonomyCode: 'CTA_RESERVE', componentAmount: '-0.000001',
+        alignmentAmount: '0.000000', eliminationAmount: '0.000000', consolidatedAmount: '-0.000001', currency: 'QAR',
+      }] } });
+    const { fixture } = open({ ...raw, scope: { ...raw.scope, method: 'CONTROLLED_FOREIGN_OPERATION_TRANSLATION_V1' } });
+    const report = (fixture.nativeElement as HTMLElement).querySelector('table[aria-label="Authoritative consolidated report"]')!;
+    expect(Array.from(report.querySelectorAll('td.number'), cell => cell.textContent?.trim()))
+      .toEqual(['-0.000001', '0.000000', '0.000000', '-0.000001']);
+  });
+
   it('renders oversight as read-only and never requests action-only match options or dispatches approval', async () => {
     const accessReason = 'Synthetic administrator oversight reason';
     const raw = workspacePayload({ accessMode: 'READ_ONLY', accessReason, canPrepare: false, canReview: false,

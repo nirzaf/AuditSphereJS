@@ -369,3 +369,23 @@ line evidence and independently reviewed. It is not inferred from an invoice.
 
 Carry-forward, internal packages, combined foreign partial ownership and
 qualified acceptance remain open. No production operation.
+
+## 2026-12-20 — lifecycle T, consolidation, elimination and independent review
+
+The source requires reproducible inputs, adjustments, exceptions and
+independent review against the group snapshots. This step is verified for
+the D10 methods exercised by AC-36 through AC-38. Additional methods stay
+open in M3-08. This does not certify delivery, retention or owner sign-off.
+
+At e94a24a7 the new Angular test failed because −0.000001 appeared as
+0.00. Both the approved scope report and the group overview now show six
+places for controlled foreign translations. Using variable precision on
+domestic reports changed the 1440px comparison. Restored their two-place
+format and repeated the intercompany suite. The final 390px and 1440px
+run screenshots matched the AC-37 reference byte for byte. No schema or API
+change. Reverting this UI change restores rounded foreign report displays.
+
+- `bun --bun run ng test ui --watch=false --include='**/consolidation/*.spec.ts' --include='**/audit/plan.spec.ts'` passed 125 tests, including the previously failing reserve display.
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/consolidation-period-alignment-ui.integration.ts` passed with RUN_TRANSLATION_BROWSER set separately to maker and peer. The peer browser approved the revised run after the group-only journal. Before approval no authoritative report appeared. After approval it showed −0.207250 USD CTA, 2.747250 cash and both adjustment rows. The mobile overview reconciled to 0.000000. PostgreSQL confirmed the reviewer identity, unchanged pack hashes and preservation of the previous run.
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/{advanced-consolidation,intercompany,consolidation}-ui.integration.ts` with RUN_ADVANCED_BROWSER, RUN_MATCH_BROWSER and RUN_GROUP_BROWSER enabled passed advanced and membership cases. The intercompany comparison initially failed as described above. The corrected RUN_MATCH_BROWSER=1 rerun passed both browser phases and the PostgreSQL test, including consumption limits and unchanged component books.
+- `bun --bun run verify:affected` passed builds, type checks, boundaries and 582 tests. Contracts, lint, workflow checks, traceability generation and verification passed. `bun test tests/lifecycle-register.test.ts tests/traceability-register.test.ts` passed all eight tests.

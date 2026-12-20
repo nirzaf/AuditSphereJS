@@ -238,10 +238,10 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
     const otherScope = JSON.stringify({ ...receipt.result, scopeId });
     await assert.rejects(db.componentTranslation.create({ data: { ...stored, resultJson: otherScope, digest: sha(otherScope) } }),
       /authorized component/);
-    const runBrowser = () => new Promise<void>((done, reject) => {
+    const runBrowser = (reviewRunId = '') => new Promise<void>((done, reject) => {
       const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
         '--grep', 'Translate an approved component', '--output', 'dist/parity-translation-' + browser], {
-        env: { ...process.env, INTAKE_FIXTURE_ORIGIN: origin, INTAKE_FIXTURE_ID: translated }, stdio: 'inherit',
+        env: { ...process.env, INTAKE_FIXTURE_ORIGIN: origin, INTAKE_FIXTURE_ID: translated, TRANSLATED_RUN_ID: reviewRunId }, stdio: 'inherit',
       });
       child.once('error', reject);
       child.once('exit', code => code === 0 ? done() : reject(new Error('Translation browser verification failed')));
@@ -373,7 +373,9 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
     assert.equal((await maker.ok(fxScope)).latestReport.value.state, 'STALE');
     const revised = (await calculate()).value;
     assert.notEqual(revised, runId);
-    await peer.ok('/runs/' + revised + '/approve', {});
+    if (browser === 'peer') await runBrowser(revised);
+    else await peer.ok('/runs/' + revised + '/approve', {});
+    assert.equal((await db.runApproval.findUniqueOrThrow({ where: { runId: revised } })).actorId, peer.id);
     const updated = (await maker.ok(fxScope)).latestReport.value;
     assert.equal(updated.state, 'CURRENT_APPROVED');
     assert.notEqual(updated.runHash, report.runHash);

@@ -407,7 +407,7 @@
     },
     "AC-38": {
       "status": "Implemented and verified",
-      "note": "PostgreSQL and Fastify verified unchanged trial balances, local adjustments and pack hashes through approved group runs. The mixed USD/QAR report reconciled a -0.207250 USD reserve to reviewed historical and average inputs. A group-only journal created a distinct run. Separate acquisition and ownership tests compare retained NCI statements with approved schedules. M3-08 remains partial.",
+      "note": "PostgreSQL and Fastify verified unchanged trial balances, local adjustments and pack hashes through approved group runs. The mixed USD/QAR report reconciled a -0.207250 USD reserve using the documented average and -0.167250 USD using the transaction rate. Chromium verified independent approval after a group-only journal changed the run, six-place reserve and elimination values, and a zero net total. Separate acquisition and ownership tests compare retained NCI statements with approved schedules. M3-08 remains partial.",
       "evidence": [
         "apps/api/tests/intercompany-ui.integration.ts",
         "apps/api/tests/advanced-consolidation-ui.integration.ts",

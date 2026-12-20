@@ -256,12 +256,13 @@ export function displayUtcInstant(value: string | null): string {
             <h3>{{ s.groupName }} · v{{ s.version }}</h3>
             @if (s.isAdvanced) { <p>Open the method workflow for its separately reviewed statement execution. <a [routerLink]="['/app/consolidation/advanced', s.id]">Open advanced workflow</a></p> }
             @else if (s.report?.state === 'CURRENT_APPROVED') {
+              @let reportPlaces = s.method === 'CONTROLLED_FOREIGN_OPERATION_TRANSLATION_V1' ? 6 : 2;
               <p>Run {{ s.report!.runId }} · approved {{ formatUtcInstant(s.report!.approvedAt) }}</p>
               <div class="table-scroll"><table><caption class="sr-only">Current approved group report for {{ s.groupName }} version {{ s.version }}</caption>
                 <thead><tr><th>Component / adjustment</th><th>Reporting code</th><th class="number">Component</th><th class="number">Alignment</th><th class="number">Elimination</th><th class="number">Consolidated</th><th>Currency</th></tr></thead>
-                <tbody>@for (l of s.report!.lines; track $index) { <tr><td>{{ l.component }}</td><td><code>{{ l.taxonomyCode }}</code></td><td class="number">{{ l.componentAmount | money }}</td><td class="number">{{ l.alignmentAmount | money }}</td>
-                  <td class="number">{{ l.eliminationAmount | money }}</td><td class="number">{{ l.consolidatedAmount | money }}</td><td>{{ l.currency }}</td></tr> }</tbody>
-                <tfoot><tr><th colspan="5">Net total</th><td class="number">{{ net(s.report!.lines) | money }}</td><td>{{ s.currency }}</td></tr></tfoot></table></div>
+                <tbody>@for (l of s.report!.lines; track $index) { <tr><td>{{ l.component }}</td><td><code>{{ l.taxonomyCode }}</code></td><td class="number">{{ l.componentAmount | money:reportPlaces }}</td><td class="number">{{ l.alignmentAmount | money:reportPlaces }}</td>
+                  <td class="number">{{ l.eliminationAmount | money:reportPlaces }}</td><td class="number">{{ l.consolidatedAmount | money:reportPlaces }}</td><td>{{ l.currency }}</td></tr> }</tbody>
+                <tfoot><tr><th colspan="5">Net total</th><td class="number">{{ net(s.report!.lines) | money:reportPlaces }}</td><td>{{ s.currency }}</td></tr></tfoot></table></div>
             } @else if (s.report?.state === 'STALE') { <p role="status">The latest approval is historical: a current component, perimeter, rate, match or group journal no longer matches the run. The result is withheld; rebuild and review the group run.</p> }
             @else { <p>No current approved group report is available. Latest run state: {{ s.runStatus }}.</p> }
           }</section>

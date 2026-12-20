@@ -452,6 +452,7 @@
         @if (!w.latestReport.available) {
           <p class="error-text" role="alert">Latest report unavailable ({{ w.latestReport.errorCode }}): {{ w.latestReport.message }}</p>
         } @else if (w.latestReport.value?.state === 'CURRENT_APPROVED') {
+          @let reportPlaces = w.scope.method === 'CONTROLLED_FOREIGN_OPERATION_TRANSLATION_V1' ? 6 : 2;
           <div class="panel" style="margin-top: 1.5rem;">
             <h3>Authoritative consolidated report</h3>
             <p><small>Run {{ w.latestReport.value!.runId }} · Approved {{ w.latestReport.value!.approvedAt ? w.latestReport.value!.approvedAt!.slice(0, 16).replace('T', ' ') : '' }}</small></p>
@@ -474,10 +475,10 @@
                     <tr>
                       <td>{{ l.component }}</td>
                       <td><code>{{ l.taxonomyCode }}</code></td>
-                      <td class="number">{{ l.componentAmount | money }}</td>
-                      <td class="number">{{ l.alignmentAmount | money }}</td>
-                      <td class="number">{{ l.eliminationAmount | money }}</td>
-                      <td class="number"><strong>{{ l.consolidatedAmount | money }}</strong></td>
+                      <td class="number">{{ l.componentAmount | money:reportPlaces }}</td>
+                      <td class="number">{{ l.alignmentAmount | money:reportPlaces }}</td>
+                      <td class="number">{{ l.eliminationAmount | money:reportPlaces }}</td>
+                      <td class="number"><strong>{{ l.consolidatedAmount | money:reportPlaces }}</strong></td>
                       <td><code>{{ l.currency }}</code></td>
                     </tr>
                   }

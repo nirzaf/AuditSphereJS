@@ -135,9 +135,9 @@
   {
     "step": "T",
     "name": "Consolidate and eliminate",
-    "status": "partial",
+    "status": "verified",
     "evidence": "docs/evidence/C15/handoff.md",
-    "remaining": "D10 adopted. Translated execution still requires verified rate inputs and results. AC-37 comparison recorded in docs/evidence/C15/ac37-comparison.md."
+    "remaining": "Verified for the adopted D10 methods via AC-36 to AC-38, including independent review of translated snapshots and group-only adjustments. Additional consolidation cases remain tracked under M3-08."
   },
   {
     "step": "U",

@@ -70,7 +70,7 @@ The PostgreSQL 18.6 client archive integration suite covers cross-client exclusi
 - [ ] **H · Fieldwork** Live SharePoint provider-backed PBC uploads
 - [ ] **J · Sign and release** Live PAdES/HSM legal signing (D06) and live external SMTP/client delivery
 - [ ] **K · Freeze and archive** Live Purview retention labels and live SharePoint secondary archive upload/read-back
-- [ ] **T · Consolidate and eliminate** Verify translated execution under the adopted D10 boundary.
+- [x] **T · Consolidate and eliminate** [Translated execution and independent review](../evidence/C15/handoff.md) reconcile the approved snapshots, exceptions and group-only adjustments under D10. M3-08 tracks additional methods.
 - [ ] **U · Group approval and delivery** Verify live external delivery under the adopted D10 boundary.
 - [ ] **V · Group retention** Live external custody, Purview retention, and multi-period group archive policy
 - [ ] **W · Offboarding** Complete the outstanding checks in the client offboarding section.
