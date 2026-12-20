@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { consolidationFixture } from './consolidation-fixture.js';
 
-test('a domestic component correction preserves the independently approved original and needs a separately reviewed calculation', async () => {
-  const { db, firmId, clientId, maker, peer, close } = await consolidationFixture();
+test('a domestic component correction requires its own approval and both reviewed versions survive isolated restore', async () => {
+  const { db, firmId, clientId, maker, peer, close, readRestoredCorrection } = await consolidationFixture();
   try {
     const groupId = (await maker.ok('/groups', { code: 'CORRECTION', name: 'Synthetic correction group' })).value;
     const group = '/groups/' + groupId;
@@ -121,5 +121,12 @@ test('a domestic component correction preserves the independently approved origi
     assert.deepEqual(await db.consolidationRun.findUniqueOrThrow({ where: { id: originalReport.runId }, include: { approval: true } }), originalRun);
     assert.deepEqual(await db.consolidationScope.findUniqueOrThrow({ where: { id: originalId },
       include: { componentPins: { include: { approval: true, pack: { include: { decisions: true } } } }, approval: true } }), before);
+    const corrected = await maker.ok(path);
+    const scopedOptions = (await maker.ok(group + '/scope-options')).existingScopes;
+    const afterRestore = await readRestoredCorrection(groupId, originalId, createdId);
+    assert.deepEqual(afterRestore, { original: originalReport, correction: correctedReport,
+      scope: corrected.scope, options: scopedOptions, receipt: { actorId: receipt.actorId,
+        createdAt: receipt.createdAt.toISOString(), detail: receipt.detail } });
+    assert.deepEqual(await report(original), originalReport, 'the source database remains readable and unchanged');
   } finally { await close(); }
 }, 180_000);
