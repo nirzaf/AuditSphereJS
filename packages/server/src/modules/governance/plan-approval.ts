@@ -6,6 +6,7 @@ import { UiError } from '../../platform/ui-errors.js';
 import { runUnitOfWork, type TransactionClient } from '../../platform/unit-of-work.js';
 import { applyLifecycleCommand, evaluateEvidence } from './lifecycle.js';
 import { partnerAssignmentAt } from './partner-authority.js';
+import { planningProposal } from '../commercial/public.js';
 import { lock } from './planning-commands.js';
 
 const input = z.strictObject({
@@ -26,14 +27,17 @@ export async function planApproval(tx: TransactionClient, actor: StaffSessionAct
   if (engagement.state === 'PORTAL_ACTIVE_PLANNING') {
     const review = await evaluateEvidence(tx, engagement, 'START_FIELDWORK', actor.userId);
     if (review.unmet.length || !review.planDigest || !review.initialReview) return null;
-    return { initialApproval: { ...review.initialReview, serviceProfileId: engagement.serviceProfileId, expectedVersion: engagement.version, expectedPlanDigest: review.planDigest } };
+    return { initialApproval: { ...review.initialReview,
+      acceptedProposal: await planningProposal(tx, actor, scope.clientId, review.proposalReference),
+      serviceProfileId: engagement.serviceProfileId, expectedVersion: engagement.version, expectedPlanDigest: review.planDigest } };
   }
   if (engagement.state !== 'FIELDWORK_EXECUTION') return null;
   const review = await evaluateEvidence(tx, engagement, 'REAPPROVE_PLAN', actor.userId);
   if (review.unmet.length || !review.planDigest || !review.changedPlanSections?.length) return null;
   return { renewal: { expectedVersion: engagement.version, expectedPlanDigest: review.planDigest, sections: review.changedPlanSections,
+    acceptedProposal: await planningProposal(tx, actor, scope.clientId, review.proposalReference),
     accountingBasis: review.accountingBasis, previousAccountingBasis: review.previousAccountingBasis,
-    mandate: review.initialReview?.mandate ?? null, signedPdfVerifiedAt: review.initialReview?.signedPdfVerifiedAt ?? null,
+    mandate: review.proposalReference ? 'ACCEPTED_LETTER' : review.initialReview?.mandate ?? null, signedPdfVerifiedAt: review.initialReview?.signedPdfVerifiedAt ?? null,
     receiptedProposalRevision: review.initialReview?.receiptedProposalRevision ?? null,
     serviceProfileId: engagement.serviceProfileId, previousScope: review.previousScope,
     periodStart: engagement.periodStart?.toISOString().slice(0, 10) ?? null,

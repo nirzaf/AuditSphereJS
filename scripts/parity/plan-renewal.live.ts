@@ -31,6 +31,9 @@ test(initial ? 'Partner approves the initial plan and starts fieldwork' : 'Partn
     if (period) {
       await expect(panel).toContainText('Accepted engagement letter');
       await expect(panel).toContainText('Signed PDF reviewed by a Partner');
+      await expect(panel).toContainText('Accepted proposal · Revision 1');
+      await expect(panel.locator('.proposal-terms dd')).toHaveText(['IFRS audit', 'Audit of Gulf Trading WLL.', 'Audit report', 'Fieldwork in February', 'Tax filings']);
+      await expect(panel).toContainText('different service profiles');
       await expect(panel).toContainText('Accepted reporting-period trial balance');
       await expect(panel).toContainText('Mapping version 1');
       await expect(panel).toContainText('Pat Partner');
@@ -50,6 +53,7 @@ test(initial ? 'Partner approves the initial plan and starts fieldwork' : 'Partn
     await expect(panel).toContainText('Previously approved service profile · Not recorded');
     await expect(panel).not.toContainText('Previously approved period');
     await expect(panel).toContainText('Accepted engagement terms');
+    await expect(panel.locator('.proposal-terms')).toHaveCount(0);
     await expect(panel).toContainText('Accepted engagement letter');
     await expect(panel).toContainText('Proposal revision 1');
     await expect(panel).not.toContainText('Signed PDF reviewed by a Partner');

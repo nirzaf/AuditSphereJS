@@ -274,3 +274,17 @@ Base `b6c808fe`. Governance retains the selected reporting period's accounting b
 - `bun --bun run verify:task -- T088` passed the server build, contracts, OpenAPI, materiality and lifecycle tests.
 
 An accounting basis alone does not establish an approved engagement reporting framework or edition. Those remain open with full mandate coverage and qualified D03 acceptance.
+
+### 2026-12-20 · M2-07 accepted proposal review
+
+Base `4a4d65e1`. The commercial facade revalidates the accepted response, dispatch and quotation bytes. The approval records the decimal-string revision and SHA-256 alongside the proposal and letter identifiers. Older letters can use the same immutable acceptance and proposal when comparing terms. Explicit pins are preserved. No new migration or grant. The immutable terms and response constraints are in 202612150008.
+
+An assigned planning Partner with current firm-wide commercial authority sees the accepted proposal's profile, scope, deliverables, timeline, dependencies and exclusions. Different engagement and proposal labels prompt review. The server excludes pricing, contacts and response evidence from that projection. No commercial prose is copied into the planning transition.
+
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/engagement-letter-terms-ui.integration.ts` passed AC-03 in 24.80s, including reissued letters and cross-engagement refusal.
+- `bun --bun run verify:affected` passed boundaries, type checks, both builds and 596 Bun tests. `bun --bun run lint`, test type checking, CI inventory and traceability passed. `bun --bun run test:ui` passed 2,607 tests in 259 files with scrollTo emulator warnings. Component checks cover long revision strings, escaped scope, empty exclusions, malformed terms and profile differences.
+- `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed in 29.93s. HTTP checks distinguish planning, client-only commercial, firm-wide commercial and revoked authority. The digest remains stable across access changes. Chromium checked approval and renewal after revocation. PostgreSQL retained the accepted quotation digest and revision without proposal scope text.
+- `RUN_PERIOD_PLAN_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/fee-payments-ui.integration.ts` passed in 153.34s. Chromium checked the signed response, standard engagement versus IFRS audit proposal, scope, timeline, deliverables, exclusions, profile warning, narrow and desktop layout, confirmation and reload. Browser runs used pinned Node for Playwright and disposable PostgreSQL data.
+- `bun --bun run verify:task -- T088` passed contract, OpenAPI, materiality and lifecycle checks.
+
+Reporting framework, edition, adoption and qualified D03 review remain open. No framework is inferred from the proposal profile.

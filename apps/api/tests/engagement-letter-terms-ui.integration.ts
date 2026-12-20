@@ -318,7 +318,7 @@ test('[AC-03] a Partner authorizes, dispatches and records the client\'s signed 
     assert.equal(await server.hasAcceptedTermsForFeeAgreement(db, agreement), true);
     const signedPdf = { signedPdfId: firstPdf, verificationId, sha256: sha256(signed),
       verifiedAt: (await db.engagementLetterSignedPdfVerification.findUniqueOrThrow({ where: { id: verificationId } })).verifiedAt.toISOString() };
-    assert.deepEqual(await planningTerms(), { proposalId: gulf.proposalId, documentId: letterId, decisionId: letter.acceptanceDecisionId,
+    assert.deepEqual(await planningTerms(), { proposalId: gulf.proposalId, offer: { revision: '1', sha256: offer }, documentId: letterId, decisionId: letter.acceptanceDecisionId,
       letterSha256, acceptanceId, dispatchId, signedPdf });
     // A fee agreement can only be linked once. Roll each case back to preserve the unlinked fixture.
     for (const target of [engagement, current.id]) {
@@ -327,7 +327,7 @@ test('[AC-03] a Partner authorizes, dispatches and records the client\'s signed 
         await tx.engagementFeeAgreement.update({ where: { id: agreement.id }, data: { engagementId: target } });
         const scoped = await engagementLetterTermsState(tx, current);
         if (target !== current.id) assert.equal(scoped, 'not-accepted', 'another engagement owns the agreement');
-        else assert.deepEqual(scoped, { proposalId: gulf.proposalId, documentId: letterId, decisionId: letter.acceptanceDecisionId,
+        else assert.deepEqual(scoped, { proposalId: gulf.proposalId, offer: { revision: '1', sha256: offer }, documentId: letterId, decisionId: letter.acceptanceDecisionId,
           letterSha256, acceptanceId, dispatchId, signedPdf, feeAgreementId: agreement.id, quotationVersionId: agreement.quotationVersionId });
         throw rollback;
       }), error => error === rollback);
@@ -407,7 +407,7 @@ test('[AC-03] a Partner authorizes, dispatches and records the client\'s signed 
       evidenceReference: 'Client email agreeing to the amended terms', acceptedAt: amendedAcceptedAt, reviewed: true,
     });
     assert.equal(amendedAcceptance.status, 200, await amendedAcceptance.clone().text());
-    assert.deepEqual(await planningTerms(), { proposalId: gulf.proposalId, documentId: amendedId, decisionId: amendedDocument.acceptanceDecisionId,
+    assert.deepEqual(await planningTerms(), { proposalId: gulf.proposalId, offer: { revision: '1', sha256: offer }, documentId: amendedId, decisionId: amendedDocument.acceptanceDecisionId,
       letterSha256: amendedSha, acceptanceId: (await amendedAcceptance.json()).id, dispatchId: amendedDispatchId });
     assert.equal((await terms()).status, 'ACCEPTED');
     assert.equal((await readiness()).engagementLetter.status, 'ISSUED');

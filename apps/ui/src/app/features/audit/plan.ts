@@ -30,7 +30,7 @@ function benchmarkRateUnits(value: string): bigint | null {
 
 @Component({
   selector: 'audit-plan',
-  styles: ['.risk-response { white-space: pre-wrap; overflow-wrap: anywhere; }'],
+  styles: ['.risk-response, .proposal-terms dd { white-space: pre-wrap; overflow-wrap: anywhere; }'],
   imports: [FormsModule, RouterLink, MatButtonModule, PlanningCommandReview, NativeSupplementalProcedures, NativeManualResults, ...SHARED],
   template: `
     <nav aria-label="Breadcrumb"><a routerLink="/app">Portfolio</a> / <a [routerLink]="['/app/engagements', id()]">Engagement</a> / <span>Audit plan</span></nav>
@@ -89,6 +89,20 @@ function benchmarkRateUnits(value: string): bigint | null {
           }
           @if (review.mandate === 'ACCEPTED_LETTER') {
             <p>Financial statement audit · Accepted engagement letter</p>
+            @if (review.acceptedProposal; as proposal) {
+              <h3>Accepted proposal · Revision {{ proposal.revision }}</h3>
+              <dl class="proposal-terms">
+                <dt>Proposal service profile</dt><dd><bdi>{{ proposal.serviceProfileId }}</bdi></dd>
+                <dt>Scope of work</dt><dd>{{ proposal.scope }}</dd>
+                <dt>Deliverables</dt><dd>{{ proposal.deliverables }}</dd>
+                @if (proposal.timeline) { <dt>Timeline</dt><dd>{{ proposal.timeline }}</dd> }
+                @if (proposal.dependencies) { <dt>Client responsibilities and dependencies</dt><dd>{{ proposal.dependencies }}</dd> }
+                <dt>Exclusions</dt><dd>{{ proposal.exclusions || 'None recorded' }}</dd>
+              </dl>
+              @if (review.serviceProfileId && review.serviceProfileId !== proposal.serviceProfileId) {
+                <p>The proposal and engagement use different service profiles. Review the scope before approving.</p>
+              }
+            }
             @if (review.signedPdfVerifiedAt) {
               <p>Signed PDF reviewed by a Partner · {{ review.signedPdfVerifiedAt | utcTime }}</p>
             }

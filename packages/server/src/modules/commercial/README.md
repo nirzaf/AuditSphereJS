@@ -25,3 +25,5 @@ The tests in `apps/api/tests/engagement-letter-terms-ui.integration.ts` and `app
 ### Scope of the engagement CRM routes
 
 The directory and contact APIs receive the actor from the internal guard. Staff with engagement read permission see only the assigned client and its contacts. The firm directory, including parent references, requires current firm-wide commercial authority. Creating new clients and editing relationships require that authority too. A scoped commercial manager can edit that client's profile or add a routing contact. Firm leads have no engagement owner and require firm commercial authority in both APIs. See `tests/commercial-crm.integration.ts`.
+
+When planning replays an accepted letter, the commercial reference includes the accepted proposal revision and SHA-256 of its verified quotation. The planning view reads only that firm and client's immutable accepted revision. Proposal profile, scope, deliverables, exclusions, timeline and responsibilities require current firm-wide commercial authority in addition to the assigned planning Partner checks. The projection excludes fees, contacts, response evidence and document bytes.

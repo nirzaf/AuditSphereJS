@@ -192,7 +192,9 @@ type InitialPlanReview = {
   signedPdfVerifiedAt: string | null; receiptedProposalRevision: number | null;
 };
 type ApprovedScope = { serviceProfileId: string | null; periodStart: string | null; periodEnd: string | null };
-type LifecycleEvidence = { accountingBasis?: string | null; previousAccountingBasis?: string | null; previousScope?: ApprovedScope; initialReview?: InitialPlanReview; values: Record<string, unknown>; unmet: LifecycleGateReason[]; planDigest?: string; changedPlanSections?: string[] };
+type LifecycleEvidence = {
+  proposalReference?: { proposalId: string; offer: { revision: string; sha256: string } };
+  accountingBasis?: string | null; previousAccountingBasis?: string | null; previousScope?: ApprovedScope; initialReview?: InitialPlanReview; values: Record<string, unknown>; unmet: LifecycleGateReason[]; planDigest?: string; changedPlanSections?: string[] };
 
 function planningSections(snapshot: Record<string, unknown>) {
   const program = snapshot['workprogram'] as Record<string, unknown> | undefined;
@@ -215,6 +217,7 @@ export async function terminalOutcome(client: LifecycleClient, engagementId: str
 /** All transition predicates run against the locked transaction for commands and the same data for gate previews. */
 export async function evaluateEvidence(client: LifecycleClient, engagement: { id: string; firmId: string; clientId: string; serviceRoute: string | null; serviceProfileId?: string | null; currency?: string; periodStart?: Date | null; periodEnd?: Date | null }, command: LifecycleCommand, actorId?: string, locked = false): Promise<LifecycleEvidence> {
   let initialReview: InitialPlanReview | undefined;
+  let proposalReference: LifecycleEvidence['proposalReference'];
   const values: Record<string, unknown> = {};
   const unmet: LifecycleGateReason[] = [];
   const fail = (code: LifecycleGateCode, message: string) => unmet.push({ code, message });
@@ -380,6 +383,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
       if (command === 'REAPPROVE_PLAN') {
         if (!changedPlanSections.length) fail('PLANNING_UNCHANGED', 'The plan is already approved for these inputs');
         return { values: { ...candidate.values, previousApprovalId: previous.id, changedPlanSections }, unmet, initialReview: candidate.initialReview,
+          proposalReference: candidate.proposalReference,
           accountingBasis: accountingBasis(plan['source']), previousAccountingBasis: accountingBasis(previousSource),
           previousScope: {
             serviceProfileId: typeof prior['serviceProfileId'] === 'string' ? prior['serviceProfileId'] : null,
@@ -525,6 +529,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
               receiptedProposalRevision: receiptedProposal?.revision ?? null,
               filingCutoff: schedule.filingCutoff, mandate: typeof terms === 'object' ? 'ACCEPTED_LETTER' : 'RECEIPTED_PROPOSAL' };
           }
+          if (typeof terms === 'object') proposalReference = { proposalId: terms.proposalId, offer: terms.offer };
           values.planningApproval = {
             schemaVersion: 1, ...planScope, serviceRoute: engagement.serviceRoute, serviceProfileId: engagement.serviceProfileId ?? null,
             activation, receiptedProposal, acceptedLetter: typeof terms === 'object' ? terms : null,
@@ -699,7 +704,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
   }
 
   if (command === 'START_FIELDWORK' && !unmet.length && values.planningApproval) {
-    return { values, unmet, ...(initialReview ? { initialReview } : {}), planDigest: normalizedRequestHash(planningSections(values.planningApproval as Record<string, unknown>)) };
+    return { values, unmet, proposalReference, ...(initialReview ? { initialReview } : {}), planDigest: normalizedRequestHash(planningSections(values.planningApproval as Record<string, unknown>)) };
   }
   return { values, unmet };
 }

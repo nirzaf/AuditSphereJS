@@ -407,6 +407,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
             warnings: [], scheduledByUserId: partnerId, scheduledAt: new Date() } });
         }
         const preview = await readPlan(partner);
+        assert.equal(preview.acceptedProposal, null, 'planning authority alone does not disclose commercial scope');
         if (initial) {
           await assert.rejects(applyLifecycleCommand(engagementId, partnerId, {
             command: 'START_FIELDWORK', expectedVersion: version, idempotencyKey: randomUUID(),
@@ -416,6 +417,17 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
           assert.equal(preview.team.length, 3);
           assert.equal(preview.filingCutoff, '2027-04-30');
         } else {
+          const commercial = { userId: partnerId, capability: 'COMMERCIAL_MANAGE', firmId, grantedBy: reviewerId, grantedAt: past };
+          const limited = await db.roleGrant.create({ data: { ...commercial, clientId } });
+          assert.equal((await readPlan(partner)).acceptedProposal, null, 'client grant is insufficient');
+          await db.roleGrant.update({ where: { id: limited.id }, data: { revokedAt: new Date(), revokedBy: reviewerId } });
+          const full = await db.roleGrant.create({ data: commercial });
+          const permitted = await readPlan(partner);
+          assert.deepEqual(permitted.acceptedProposal, { revision: '1', serviceProfileId: 'standard', scope: 'FY2026 FSA',
+            deliverables: 'Audit report', exclusions: 'None', timeline: '', dependencies: 'TB & GL' });
+          assert.equal(permitted.expectedPlanDigest, preview.expectedPlanDigest, 'authority changes visibility only');
+          await db.roleGrant.update({ where: { id: full.id }, data: { revokedAt: new Date(), revokedBy: reviewerId } });
+          assert.equal((await readPlan(partner)).acceptedProposal, null, 'revocation removes scope from the next read');
           assert.deepEqual(preview.sections, ['scope', 'terms', 'materiality']);
           assert.equal(preview.serviceProfileId, 'Revised annual audit');
           assert.deepEqual(preview.previousScope, { serviceProfileId: null, periodStart: '2026-01-01', periodEnd: '2026-12-31' });
@@ -703,7 +715,9 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     const decision = await db.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'REAPPROVE_PLAN' } });
     assert.deepEqual((decision.evidence as { planningApproval: { activation: unknown } }).planningApproval.activation,
       { id: activationId, acceptanceDecisionId, acceptancePath: 'NEW_CLIENT', reviewBasis: 'e'.repeat(64) });
-    const approvedTerms = (decision.evidence as { planningApproval: { acceptedLetter: { documentId: string; letterSha256: string } } }).planningApproval.acceptedLetter;
+    const approvedTerms = (decision.evidence as { planningApproval: { acceptedLetter: { documentId: string; letterSha256: string; offer: unknown } } }).planningApproval.acceptedLetter;
+    assert.deepEqual(approvedTerms.offer, { revision: '1', sha256: quoteSha });
+    assert.ok(!JSON.stringify(decision.evidence).includes('FY2026 FSA'));
     assert.deepEqual([approvedTerms.documentId, approvedTerms.letterSha256], [letterDocId, letterSha]);
     assert.equal((await reviewGate())?.unmet[0]?.code, 'PLANNING_UNCHANGED');
 

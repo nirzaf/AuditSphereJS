@@ -26,3 +26,14 @@ test('late or undated verification cannot be attributed to an earlier approval',
     expect(priorLetterForComparison(prior, { ...prior, signedPdf: { ...signedPdf, verifiedAt } }, approvedAt)).toBe(prior);
   }
 });
+
+test('a legacy acceptance can recover only its own immutable offer without replacing explicit evidence', () => {
+  const previous = { ...prior, proposalId: 'approved' };
+  const offer = { revision: '1', sha256: 'e'.repeat(64) };
+  const latest = { ...previous, offer, signedPdf };
+  expect(priorLetterForComparison(previous, latest, approvedAt)).toEqual(latest);
+  expect(priorLetterForComparison({ ...previous, signedPdf }, latest, approvedAt)).toEqual(latest);
+  for (const change of [{ offer: null }, { proposalId: 'another' }, { acceptanceId: 'other' },
+    { offer: { ...offer, revision: '2' } }, { offer: { ...offer, sha256: 'f'.repeat(64) } }])
+    expect(priorLetterForComparison({ ...previous, ...change }, latest, approvedAt)).not.toEqual(latest);
+});

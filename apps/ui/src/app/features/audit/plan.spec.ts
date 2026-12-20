@@ -311,6 +311,21 @@ describe('Practical rounding form (STE 3.2)', () => {
       expect(() => decodePlan({ ...planPayload, renewal: { ...replacement, accountingBasis } }, 'plan')).toThrow();
   });
 
+  it('reviews only accepted proposal terms and flags different engagement and proposal profiles', () => {
+    const acceptedProposal = { revision: '9007199254740993', serviceProfileId: 'IFRS audit', scope: 'Audit <em>only</em>',
+      deliverables: 'Audit report', exclusions: '', timeline: '', dependencies: 'Final ledger' };
+    const details = { ...renewal, mandate: 'ACCEPTED_LETTER', acceptedProposal };
+    const panel = render({ ...planPayload, renewal: details }).nativeElement.querySelector('[data-plan-renewal]');
+    expect(panel.textContent).toContain('Accepted proposal · Revision 9007199254740993');
+    expect(panel.textContent).toContain('different service profiles');
+    expect(panel.textContent).toContain('Audit <em>only</em>');
+    expect(panel.textContent).toContain('None recorded');
+    expect(panel.textContent).toContain('Final ledger');
+    for (const bad of [{ mandate: 'RECEIPTED_PROPOSAL' }, { acceptedProposal: { ...acceptedProposal, revision: '0' } },
+      { acceptedProposal: { ...acceptedProposal, scope: ' ' } }])
+      expect(() => decodePlan({ ...planPayload, renewal: { ...details, ...bad } }, 'plan')).toThrow();
+  });
+
   it('shows separate acceptance and advance evidence when renewing a signed mandate', () => {
     const signedPdfVerifiedAt = '2026-10-26T18:08:00.000Z';
     const details = { ...renewal, mandate: 'ACCEPTED_LETTER', signedPdfVerifiedAt, receiptedProposalRevision: 3 };

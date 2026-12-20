@@ -40,5 +40,5 @@ export async function acceptedInvoiceContract(
 export { activationEvidence, activatePortalIntent, commercialOnboardingCleared } from './activation-evidence.js';
 
 export { requireNativePortalTerms } from './native-portal-first-sign-in.js';
-export { engagementLetterTermsState } from './engagement-letter-terms-ui.js';
+export { engagementLetterTermsState, planningProposal } from './engagement-letter-terms-ui.js';
 export { detectDuplicateClients, proposeClientMerge, decideClientMerge, getClientMergeLineage } from './client-merge.js';

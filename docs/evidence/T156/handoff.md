@@ -778,3 +778,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ### 2026-12-20 · M2-07 accounting basis in plan review
 
 [Planning evidence](../T088/handoff.md#2026-12-20--m2-07-reporting-period-basis) distinguishes a period's accounting basis from a published trial balance. The client period may state Accrual or Statutory without establishing the applicable financial reporting standard, edition or adoption policy. Those D03 items and complete service mandate acceptance remain open.
+
+### 2026-12-20 · M2-07 accepted offer and restricted proposal review
+
+[Plan approval and renewal](../T088/handoff.md#2026-12-20--m2-07-accepted-proposal-review) bind the accepted quotation to the mandate. Commercial text requires the existing firm-wide commercial grant and planning approval authority. Different profile labels prompt review. Neither a service label nor an accounting basis establishes a reporting framework, edition or adoption rule. D03 qualified acceptance remains pending.

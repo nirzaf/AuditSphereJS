@@ -155,12 +155,26 @@ async function acceptedLetterReference(tx: Client, firmId: string, proposalId: s
   if (typeof letter === 'string' || letter.riskDecisionId !== decisionId) return null;
   const dispatches = await dispatchesFor(tx, firmId, letter);
   const current = dispatches.length === 1 ? await currentAcceptance(tx, firmId, letter, dispatches[0]) : null;
-  if (!current) return null;
+  if (!current || !letter.proposal.responseOfferSha256) return null;
   const { acceptance, verification } = current;
   return { proposalId, documentId, decisionId, letterSha256: letter.document.sha256Hex,
+    offer: { revision: letter.proposal.revision.toString(), sha256: letter.proposal.responseOfferSha256 },
     ...(verification && { signedPdf: { signedPdfId: verification.signedPdfId, verificationId: verification.id,
       sha256: verification.signedPdfSha256, verifiedAt: verification.verifiedAt.toISOString() } }),
     acceptanceId: acceptance.id, dispatchId: acceptance.dispatchRecordId };
+}
+
+// Planning already checked the assigned Partner and exact accepted letter.
+// Commercial prose requires its own current firm-wide authority, even for that Partner.
+export async function planningProposal(client: Client, actor: StaffSessionActor, clientId: string,
+  reference: { proposalId: string; offer: { revision: string; sha256: string } } | undefined) {
+  if (!reference || !await authorized(actor, client)) return null;
+  const proposal = await client.opportunityProposal.findFirst({
+    where: { firmId: actor.firmId, practiceClientId: clientId, id: reference.proposalId, status: 'ACCEPTED',
+      revision: BigInt(reference.offer.revision), responseOfferSha256: reference.offer.sha256 },
+    select: { serviceProfileId: true, scope: true, deliverables: true, exclusions: true, timeline: true, dependencies: true },
+  });
+  return proposal && { ...proposal, revision: reference.offer.revision };
 }
 
 /**
