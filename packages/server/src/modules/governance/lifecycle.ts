@@ -1,4 +1,5 @@
 import { normalizedRequestHash } from '../../platform/idempotency.js';
+import { accountingBasis, priorSourceForComparison } from './plan-source.js';
 import { priorLetterForComparison } from './plan-mandate.js';
 import { planningBasis } from './planning-basis.js';
 import { lifecycleRiskEvidence } from './lifecycle-risk-evidence.js';
@@ -186,11 +187,12 @@ type LifecycleGateReason = { code: LifecycleGateCode; message: string };
 type InitialPlanReview = {
   periodStart: string; periodEnd: string; publication: number | null; periodMappingVersion: number | null; reviewedProcedures: number;
   team: { name: string; role: string }[]; fieldworkStart: string; draftReport: string; finalReport: string; filingCutoff: string;
+  accountingBasis: string | null;
   mandate: 'ACCEPTED_LETTER' | 'RECEIPTED_PROPOSAL';
   signedPdfVerifiedAt: string | null; receiptedProposalRevision: number | null;
 };
 type ApprovedScope = { serviceProfileId: string | null; periodStart: string | null; periodEnd: string | null };
-type LifecycleEvidence = { previousScope?: ApprovedScope; initialReview?: InitialPlanReview; values: Record<string, unknown>; unmet: LifecycleGateReason[]; planDigest?: string; changedPlanSections?: string[] };
+type LifecycleEvidence = { accountingBasis?: string | null; previousAccountingBasis?: string | null; previousScope?: ApprovedScope; initialReview?: InitialPlanReview; values: Record<string, unknown>; unmet: LifecycleGateReason[]; planDigest?: string; changedPlanSections?: string[] };
 
 function planningSections(snapshot: Record<string, unknown>) {
   const program = snapshot['workprogram'] as Record<string, unknown> | undefined;
@@ -369,7 +371,8 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
       if (candidate.unmet.length) return candidate;
       const plan = candidate.values['planningApproval'] as Record<string, unknown>;
       const current = planningSections(plan);
-      const original = planningSections({ ...prior,
+      const previousSource = priorSourceForComparison(prior['source'], plan['source']);
+      const original = planningSections({ ...prior, source: previousSource,
         acceptedLetter: priorLetterForComparison(prior['acceptedLetter'], plan['acceptedLetter'], previous.createdAt),
       });
       const changedPlanSections = (Object.keys(current) as (keyof typeof current)[]).filter(key =>
@@ -377,6 +380,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
       if (command === 'REAPPROVE_PLAN') {
         if (!changedPlanSections.length) fail('PLANNING_UNCHANGED', 'The plan is already approved for these inputs');
         return { values: { ...candidate.values, previousApprovalId: previous.id, changedPlanSections }, unmet, initialReview: candidate.initialReview,
+          accountingBasis: accountingBasis(plan['source']), previousAccountingBasis: accountingBasis(previousSource),
           previousScope: {
             serviceProfileId: typeof prior['serviceProfileId'] === 'string' ? prior['serviceProfileId'] : null,
             periodStart: typeof prior['periodStart'] === 'string' ? prior['periodStart'] : null,
@@ -437,7 +441,9 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
     else if (!period) fail('FINALIZED_TRIAL_BALANCE_MISSING', 'A finalized trial balance or a verified reporting-period balance is required');
     if (command === 'START_FIELDWORK') {
       const { assessment: approved, publication: latestPublication, independent, current } = plan;
+      const basis = period ? plan.periodSource?.context.basis ?? null : null;
       const source = period ? {
+        basis,
         periodId: period.periodId, bookId: period.bookId, datasetId: period.datasetId, datasetRevision: period.datasetRevision,
         sourceDecisionId: period.sourceDecisionId, sourceDecisionGeneration: period.sourceDecisionGeneration,
         mappingId: period.mappingId, mappingVersion: period.mappingVersion, taxonomyVersionId: period.taxonomyId,
@@ -511,7 +517,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
           }
           if (scheduled && staffed && (receiptedProposal || (activation && typeof terms === 'object')) &&
               partners.some(m => m.userId === actorId)) {
-            initialReview = { periodStart, periodEnd, publication: latestPublication?.sequence ?? null,
+            initialReview = { periodStart, periodEnd, accountingBasis: basis, publication: latestPublication?.sequence ?? null,
               periodMappingVersion: period?.mappingVersion ?? null, reviewedProcedures: planning.satisfiedCount,
               team: roster.team.map(m => ({ name: m.name, role: m.levelLabel })),
               fieldworkStart: schedule.fieldworkStart, draftReport: schedule.draftReport, finalReport: schedule.finalReport,

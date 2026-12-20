@@ -48,6 +48,8 @@ try {
     assert.deepEqual(acceptedLetter.signedPdf, { verificationId: proof.id, signedPdfId: proof.signedPdfId,
       sha256: proof.signedPdfSha256, verifiedAt: proof.verifiedAt.toISOString() });
     const source = (rows[0]!.evidence as { planningApproval: { source: Record<string, unknown> } }).planningApproval.source;
+    const selected = await db.clientReportingPeriod.findFirstOrThrow({ where: { id: period, firmId, clientId }, select: { basis: true } });
+    assert.equal(source.basis, selected.basis);
     assert.deepEqual([source.periodId, source.datasetId, source.mappingId, source.publicationId], [period, dataset, mapping, undefined]);
   } finally { await http.app.close(); }
 } finally { await db.$disconnect(); }

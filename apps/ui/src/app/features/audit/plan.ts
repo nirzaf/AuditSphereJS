@@ -80,6 +80,13 @@ function benchmarkRateUnits(value: string): bigint | null {
             }
           }
           @if (review.periodStart && review.periodEnd) { <p>Reporting period {{ review.periodStart }} to {{ review.periodEnd }}</p> }
+          @if (review.accountingBasis) {
+            <p>Accounting basis · <bdi>{{ review.accountingBasis }}</bdi></p>
+          }
+          @if (review.kind === 'renewal' && review.previousAccountingBasis && review.previousAccountingBasis !== review.accountingBasis) {
+            <p>Previously approved accounting basis · <bdi>{{ review.previousAccountingBasis }}</bdi></p>
+            @if (!review.accountingBasis) { <p>Current source has no recorded accounting basis.</p> }
+          }
           @if (review.mandate === 'ACCEPTED_LETTER') {
             <p>Financial statement audit · Accepted engagement letter</p>
             @if (review.signedPdfVerifiedAt) {

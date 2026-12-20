@@ -24,6 +24,8 @@ test(initial ? 'Partner approves the initial plan and starts fieldwork' : 'Partn
   expect((await page.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
   await page.goto(origin + '/ui/app/engagements/' + id + '/audit-plan');
   const panel = page.locator(initial ? '[data-plan-approval]' : '[data-plan-renewal]');
+  if (period) await expect(panel).toContainText('Accounting basis · Accrual');
+  else await expect(panel).not.toContainText('Accounting basis ·');
   if (initial) {
     await expect(panel).toContainText('Engagement service profile · ' + (period ? 'standard' : 'Not recorded'));
     if (period) {

@@ -144,6 +144,7 @@ export async function verifyPeriodPlanApproval(scope: { firmId: string; clientId
       assert.deepEqual(preview.unmet, []);
       assert.equal(preview.initialReview?.publication, null);
       assert.equal(preview.initialReview?.periodMappingVersion, 1);
+      assert.equal(preview.initialReview?.accountingBasis, 'Accrual');
       assert.equal(preview.initialReview?.mandate, 'ACCEPTED_LETTER');
       const decision = await server.applyLifecycleCommand(engagementId, partnerId, {
         command: 'START_FIELDWORK', expectedVersion: current.version, expectedPlanDigest: preview.planDigest,
@@ -152,10 +153,13 @@ export async function verifyPeriodPlanApproval(scope: { firmId: string; clientId
       assert.deepEqual(decision, { state: 'FIELDWORK_EXECUTION', version: current.version + 1 });
       const row = await tx.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'START_FIELDWORK' } });
       const source = (row.evidence as { planningApproval: { source: Record<string, unknown> } }).planningApproval.source;
+      assert.equal(source.basis, 'Accrual');
       assert.deepEqual([source.periodId, source.datasetId, source.mappingId, source.publicationId],
         [basis.period, basis.dataset, basis.mappingId, undefined]);
       const next = await evaluateEvidence(tx, current, 'REAPPROVE_PLAN', partnerId);
       assert.equal(next.unmet[0]?.code, 'PLANNING_UNCHANGED');
+      assert.equal(next.previousAccountingBasis, 'Accrual');
+      assert.equal(next.accountingBasis, 'Accrual');
       throw discard;
     }, { timeout: 30000 }), error => error === discard);
   } finally {

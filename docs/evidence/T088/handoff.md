@@ -262,3 +262,15 @@ Earlier snapshots without a PDF field compare against the original acceptance's 
 - `bun --bun run verify:task -- T088` passed contracts, OpenAPI, materiality and lifecycle checks. CI inventory and traceability checks passed.
 
 Full service mandate, engagement reporting framework and edition, and qualified D03 review remain open.
+
+### 2026-12-20 · M2-07 reporting period basis
+
+Base `b6c808fe`. Governance retains the selected reporting period's accounting basis in the approval source and digest. The Partner can compare the current and previous basis during renewal. Existing snapshots without the label can match only via their exact period ID, relying on the immutable basis constraint in migration 202612180191. Explicit differences still require impact review. No data rewrite, new migration, change to authority or publication fallback.
+
+- `bun --bun run test:ui --include='**/audit/plan.spec.ts'` passed 47 tests before and 48 after. Component assertions cover changed labels, malformed values and conflicting publication input.
+- `bun --bun run verify:affected` passed boundaries, builds, type checking and 595 Bun tests. Historical source tests retain mapping differences, reject cross-period inference and preserve publication evidence. Lint, test type checking and CI inventory passed. `bun --bun run test:ui` passed 2,606 tests in 259 files.
+- `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed in 38.34s. Chromium checked publication approval and renewal without a reporting-period basis.
+- `RUN_PERIOD_PLAN_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/fee-payments-ui.integration.ts` passed in 160.74s. The PostgreSQL fixture rejects date-only selection between competing periods, checks the selected Accrual mapping and unchanged renewal, and compares the saved browser approval to the scoped period after Partner confirmation. Chromium used pinned Node and narrow and desktop layouts.
+- `bun --bun run verify:task -- T088` passed the server build, contracts, OpenAPI, materiality and lifecycle tests.
+
+An accounting basis alone does not establish an approved engagement reporting framework or edition. Those remain open with full mandate coverage and qualified D03 acceptance.

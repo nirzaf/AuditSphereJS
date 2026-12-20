@@ -293,12 +293,22 @@ describe('Practical rounding form (STE 3.2)', () => {
   });
 
   it('distinguishes an accepted period mapping from a publication and rejects conflicting sources', () => {
-    for (const changes of [{ publication: null }, { periodMappingVersion: 1 }, { publication: null, periodMappingVersion: 0 }])
+    for (const changes of [{ accountingBasis: 'Accrual' }, { publication: null }, { periodMappingVersion: 1 }, { publication: null, periodMappingVersion: 0 }])
       expect(() => decodePlan({ ...planPayload, initialApproval: { ...initialApproval, ...changes } }, 'plan')).toThrow();
-    const f = render({ ...planPayload, initialApproval: { ...initialApproval, publication: null, periodMappingVersion: 3 } });
+    const f = render({ ...planPayload, initialApproval: { ...initialApproval, publication: null, periodMappingVersion: 3, accountingBasis: 'Accrual' } });
     const panel = f.nativeElement.querySelector('[data-plan-approval]');
     expect(panel.textContent).toContain('Mapping version 3');
+    expect(panel.textContent).toContain('Accounting basis · Accrual');
     expect(panel.textContent).not.toContain('Trial balance publication');
+  });
+
+  it('compares the approved and replacement bases on source changes', () => {
+    const replacement = { ...renewal, sections: ['source'], previousAccountingBasis: 'Statutory', accountingBasis: 'Accrual' };
+    const panel = render({ ...planPayload, renewal: replacement }).nativeElement.querySelector('[data-plan-renewal]');
+    expect(panel.textContent).toContain('Accounting basis · Accrual');
+    expect(panel.textContent).toContain('Previously approved accounting basis · Statutory');
+    for (const accountingBasis of ['  ', 'x'.repeat(51), 42])
+      expect(() => decodePlan({ ...planPayload, renewal: { ...replacement, accountingBasis } }, 'plan')).toThrow();
   });
 
   it('shows separate acceptance and advance evidence when renewing a signed mandate', () => {

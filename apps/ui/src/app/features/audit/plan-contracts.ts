@@ -1,4 +1,4 @@
-import { arr, bool, date, dec, guid, instant, int, nat, nullable, obj, oneOf, sha256, text } from '../../core/decode.js';
+import { arr, bool, date, dec, guid, instant, int, nat, nullable, obj, oneOf, sha256, str, text } from '../../core/decode.js';
 
 const materiality = obj({ id: guid, preparedByUserId: guid, benchmarkSource: text, benchmarkVersion: text, rationale: text, benchmarkAmount: dec, rateApplied: dec,
   overallMateriality: dec, performanceMateriality: dec, clearlyTrivialThreshold: dec, qualitativeConsiderations: nullable(text), status: text,
@@ -55,12 +55,19 @@ function checkMandate(review: { mandate: string | null; signedPdfVerifiedAt: str
       (review.mandate !== 'ACCEPTED_LETTER' || !Number.isFinite(Date.parse(review.signedPdfVerifiedAt)))))
     throw new Error('Invalid planning mandate');
 }
+const accountingBasis = nullable((value: unknown, path: string) => {
+  const basis = str(50)(value, path);
+  if (!basis.trim()) throw new Error(path);
+  return basis;
+});
 const renewal = obj({
+  accountingBasis, previousAccountingBasis: accountingBasis,
   mandate: nullable(mandate), ...mandateDetails,
   expectedVersion: nat, expectedPlanDigest: sha256, ...approvalScope, previousScope: obj(approvalScope),
   sections: arr(oneOf('scope', 'terms', 'source', 'materiality', 'staffing', 'milestones', 'risks', 'procedures'), 8),
 });
 const initialApproval = obj({
+  accountingBasis,
   expectedVersion: nat, expectedPlanDigest: sha256, serviceProfileId: nullable(text), periodStart: date, periodEnd: date, publication: nullable(nat),
   periodMappingVersion: (v: unknown, path: string) => v === undefined ? null : nullable(nat)(v, path),
   reviewedProcedures: nat, team: arr(obj({ name: text, role: text }), 500),
@@ -73,7 +80,7 @@ export const decodePlan = obj({
     const review = initialApproval(value, path);
     checkMandate(review);
     if ((review.publication === null) === (review.periodMappingVersion === null) ||
-        review.periodMappingVersion === 0 || !review.expectedVersion || !review.reviewedProcedures || review.periodStart > review.periodEnd ||
+        (review.publication !== null && review.accountingBasis !== null) || review.periodMappingVersion === 0 || !review.expectedVersion || !review.reviewedProcedures || review.periodStart > review.periodEnd ||
         review.team.length < 3 || review.team.some(member => !member.name.trim() || !member.role.trim()))
       throw new Error('Invalid initial plan at ' + path);
     return review;
