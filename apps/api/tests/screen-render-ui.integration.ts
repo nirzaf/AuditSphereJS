@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { execFileSync, spawn } from 'node:child_process';
+import { join, resolve, sep } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
@@ -31,6 +31,74 @@ const routes = [
   { path: 'app/practice/commercial-settings', as: 'partner' }, { path: 'app/practice/pipeline', as: 'partner' },
   { path: 'app/practice/leads', as: 'partner' },
 ] as const;
+
+type Role = 'admin' | 'partner';
+type Sessions = Record<Role, { session: string; xsrf: string }>;
+
+/**
+ * Opens each route in the built apps/ui against the fixture origin, signed in as its role. A screen passes when its
+ * page heading shows, no error state or page error appears, no UI read answers 5xx or 403, it stays on its route and
+ * it fits a 390 px viewport. Screenshots at 1440 and 390 px go to dist/parity-screens.
+ */
+async function renderScreens(origin: string, root: string, sessions: Sessions) {
+  const { chromium } = await import('@playwright/test');
+  const out = resolve('dist/parity-screens');
+  mkdirSync(out, { recursive: true });
+  const browser = await chromium.launch({ headless: true, args: ['--disable-dev-shm-usage'] });
+  const results: { path: string; as: Role; heading: string | null; problems: string[] }[] = [];
+  try {
+    for (const route of routes) {
+      const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US', viewport: { width: 1440, height: 900 } });
+      const { session, xsrf } = sessions[route.as];
+      await context.addCookies([
+        { name: 'auditsphere_session', value: encodeURIComponent(session), url: origin, httpOnly: true, sameSite: 'Lax' },
+        { name: 'XSRF-TOKEN', value: xsrf, url: origin, sameSite: 'Strict' },
+      ]);
+      const page = await context.newPage();
+      const problems: string[] = [];
+      page.on('pageerror', error => problems.push('page error: ' + error.message.slice(0, 160)));
+      page.on('response', response => {
+        const url = new URL(response.url());
+        if (url.pathname.startsWith('/api/ui/') && (response.status() >= 500 || response.status() === 403))
+          problems.push(`${response.request().method()} ${url.pathname} answered ${response.status()}`);
+      });
+      await page.route('**/ui/**', async handled => {
+        const url = new URL(handled.request().url());
+        if (url.origin !== origin) return handled.abort();
+        if (!url.pathname.startsWith('/ui/')) return handled.continue();
+        const file = resolve(root, handled.request().isNavigationRequest() ? 'index.html' : url.pathname.slice(4));
+        if (!file.startsWith(root + sep)) return handled.abort();
+        return handled.fulfill({ path: file });
+      });
+      let heading: string | null = null;
+      try {
+        await page.goto(origin + '/ui/' + route.path, { timeout: 30_000 });
+        const h1 = page.locator('h1').first();
+        await h1.waitFor({ state: 'visible', timeout: 25_000 });
+        heading = (await h1.innerText()).trim();
+      } catch { problems.push('no page heading'); }
+      try { await page.locator('mat-progress-bar').first().waitFor({ state: 'detached', timeout: 15_000 }); }
+      catch { problems.push('still loading after 15 s'); }
+      for (const message of await page.locator('.state-error').allInnerTexts()) problems.push('error state: ' + message.trim().slice(0, 160));
+      const at = new URL(page.url()).pathname;
+      if (at !== '/ui/' + route.path) problems.push('redirected to ' + at);
+      const name = route.path.replace(/[^a-z0-9]+/gi, '-');
+      await page.screenshot({ path: resolve(out, `${name}-1440.png`), fullPage: true }).catch(() => undefined);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForTimeout(250);
+      if (!await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1).catch(() => true)) problems.push('wider than 390 px');
+      await page.screenshot({ path: resolve(out, `${name}-390.png`), fullPage: true }).catch(() => undefined);
+      await context.close();
+      const unique = [...new Set(problems)];
+      results.push({ path: route.path, as: route.as, heading, problems: unique });
+      console.log(`SCREEN ${unique.length ? 'FAIL' : 'PASS'} /${route.path} as ${route.as} | ${heading ?? '-'}${unique.length ? ' | ' + unique.join('; ') : ''}`);
+    }
+  } finally {
+    await browser.close();
+  }
+  writeFileSync(resolve(out, 'summary.json'), JSON.stringify(results, null, 2));
+  return results.filter(r => r.problems.length).map(r => `/${r.path}: ${r.problems.join('; ')}`);
+}
 
 test('ported Angular screens render against a seeded fixture for the role that may use them', { timeout: 900_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_screens').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
@@ -78,7 +146,7 @@ test('ported Angular screens render against a seeded fixture for the role that m
     const sessions = Object.fromEntries(await Promise.all((['admin', 'partner'] as const).map(async role => {
       const { sessionToken } = await createStaffSession(role === 'admin' ? admin : fixtureUser);
       return [role, { session: sessionToken, xsrf: staffXsrfToken(sessionToken) }] as const;
-    })));
+    }))) as Sessions;
     // The fixture itself is sound: both sessions read the session endpoint.
     for (const { session, xsrf } of Object.values(sessions)) {
       const response = await fetch(`${origin}/api/ui/session`, { headers: { cookie: `auditsphere_session=${encodeURIComponent(session)}; XSRF-TOKEN=${xsrf}` } });
@@ -95,12 +163,8 @@ test('ported Angular screens render against a seeded fixture for the role that m
     }
     if (!existsSync('dist/ui/browser/index.html'))
       execFileSync(process.execPath, ['--bun', 'node_modules/@angular/cli/bin/ng.js', 'build', 'ui'], { stdio: 'inherit', timeout: 600_000 });
-    await new Promise<void>((done, reject) => {
-      const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/screens.config.ts'], {
-        env: { ...process.env, SCREEN_FIXTURE: JSON.stringify({ origin, root: resolve('dist/ui/browser'), sessions, routes }) }, stdio: 'inherit' });
-      child.once('error', reject);
-      child.once('exit', code => code === 0 ? done() : reject(new Error('Screen render checks failed')));
-    });
+    const failures = await renderScreens(origin, resolve('dist/ui/browser'), sessions);
+    assert.deepEqual(failures, [], 'Screens that did not render cleanly');
   } finally {
     await app?.close();
     await disconnect?.();
