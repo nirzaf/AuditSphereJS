@@ -1,0 +1,229 @@
+import { NotFoundException } from '@nestjs/common';
+import type { Prisma } from '../../generated/prisma/client.js';
+import { db } from '../../platform/db.js';
+import { COMPLIANCE_ARCHIVE_LOCK_DAYS, COMPLIANCE_ARCHIVE_LOCK_EVENT, complianceArchiveDeadlineView, type ComplianceArchiveDeadlineView } from './compliance-archive-deadline.js';
+import { evaluateEvidence, terminalOutcome, type LifecycleCommand } from './lifecycle.js';
+
+export const CANONICAL_AUDIT_STATES = [
+  'LEAD_INGESTION',
+  'PROPOSAL_GENERATION',
+  'DUAL_KEY_PENDING',
+  'ADVANCE_BILLING',
+  'PORTAL_ACTIVE_PLANNING',
+  'FIELDWORK_EXECUTION',
+  'MANAGERIAL_REVIEW',
+  'PARTNER_APPROVAL',
+  'DELIVERABLE_RELEASE',
+  'COMPLIANCE_COUNTDOWN',
+  'ARCHIVED_READ_ONLY',
+] as const;
+
+export type CanonicalAuditState = (typeof CANONICAL_AUDIT_STATES)[number];
+
+type DerivationClient = typeof db | Prisma.TransactionClient;
+
+const FORWARD_TRANSITIONS: Readonly<
+  Partial<Record<CanonicalAuditState, { readonly command: LifecycleCommand; readonly toState: CanonicalAuditState }>>
+> = Object.freeze({
+  LEAD_INGESTION: { command: 'OPEN_PROPOSAL', toState: 'PROPOSAL_GENERATION' },
+  PROPOSAL_GENERATION: { command: 'DISPATCH_PROPOSAL', toState: 'DUAL_KEY_PENDING' },
+  DUAL_KEY_PENDING: { command: 'ISSUE_ENGAGEMENT_LETTER', toState: 'ADVANCE_BILLING' },
+  ADVANCE_BILLING: { command: 'ACTIVATE_PORTAL', toState: 'PORTAL_ACTIVE_PLANNING' },
+  PORTAL_ACTIVE_PLANNING: { command: 'START_FIELDWORK', toState: 'FIELDWORK_EXECUTION' },
+  FIELDWORK_EXECUTION: { command: 'SUBMIT_FOR_REVIEW', toState: 'MANAGERIAL_REVIEW' },
+  MANAGERIAL_REVIEW: { command: 'APPROVE_MANAGER_REVIEW', toState: 'PARTNER_APPROVAL' },
+  PARTNER_APPROVAL: { command: 'AUTHORIZE_FINAL_REPORT', toState: 'DELIVERABLE_RELEASE' },
+  DELIVERABLE_RELEASE: { command: 'RELEASE_FINAL_PACKAGE', toState: 'COMPLIANCE_COUNTDOWN' },
+  COMPLIANCE_COUNTDOWN: { command: 'LOCK_ARCHIVE', toState: 'ARCHIVED_READ_ONLY' },
+});
+
+export type CanonicalStateEvaluation = {
+  state: CanonicalAuditState;
+  exitCommand: LifecycleCommand | null;
+  targetState: CanonicalAuditState | null;
+  transitionRecorded: boolean;
+  exitSatisfied: boolean;
+  unmet: { code: string; message: string }[];
+};
+
+export type CanonicalStateDerivationResult = {
+  engagementId: string;
+  storedState: string;
+  derivedState: CanonicalAuditState;
+  terminalOutcome: 'PROSPECT_REJECTED' | null;
+  driftDetected: boolean;
+  secondarySharePointObservation: {
+    status: string;
+    inferredFromTimer: false;
+  };
+  archiveLock: {
+    locked: boolean;
+    frozenArchiveCount: number;
+    unfrozenArchiveCount: number;
+    amendmentCount: number;
+    deadline: ComplianceArchiveDeadlineView | null;
+  };
+  states: CanonicalStateEvaluation[];
+};
+
+/**
+ * Evaluates all eleven canonical audit states directly from authoritative database evidence
+ * and committed EngagementTransition records. Never advances derivedState from a bare stored
+ * column, the 60-day timer expiry, or an unobserved secondary SharePoint copy.
+ */
+export async function evaluateCanonicalStateDerivation(
+  client: DerivationClient,
+  engagementId: string,
+  actorId?: string,
+  now = new Date(),
+): Promise<CanonicalStateDerivationResult> {
+  const engagement = await client.engagement.findUnique({
+    where: { id: engagementId },
+    select: {
+      id: true,
+      firmId: true,
+      clientId: true,
+      state: true,
+      serviceRoute: true,
+      periodStart: true,
+      periodEnd: true,
+    },
+  });
+  if (!engagement) throw new NotFoundException('Engagement not found');
+  const scope = {
+    firmId: engagement.firmId,
+    clientId: engagement.clientId,
+    engagementId: engagement.id,
+  };
+
+  const [outcome, transitions, archives, secondaryCopy, amendmentCount, deadline, openHolds] = await Promise.all([
+    terminalOutcome(client, engagement.id),
+    client.engagementTransition.findMany({
+      where: { engagementId: engagement.id },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { id: true, command: true, fromState: true, toState: true, createdAt: true },
+    }),
+    client.recordsArchive.findMany({
+      where: scope,
+      select: { id: true, status: true },
+    }),
+    client.recordsArchiveCopyOperation.findFirst({
+      where: scope,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { operationStatus: true },
+    }),
+    client.auditArchiveAmendment.count({ where: scope }),
+    client.scheduledDeadline.findFirst({
+      where: { ...scope, eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { id: true, state: true, dueAt: true, failedAt: true, completedAt: true },
+    }),
+    client.engagementHold.count({ where: { ...scope, releasedAt: null } }),
+  ]);
+
+  const frozenArchiveCount = archives.filter((a) => a.status === 'FROZEN').length;
+  const unfrozenArchiveCount = archives.length - frozenArchiveCount;
+  const committedLock = transitions.some(
+    (t) => t.command === 'LOCK_ARCHIVE' && t.fromState === 'COMPLIANCE_COUNTDOWN' && t.toState === 'ARCHIVED_READ_ONLY',
+  );
+  const archiveLocked = committedLock && unfrozenArchiveCount === 0;
+  const latestRelease = [...transitions].reverse().find(
+    (t) => t.command === 'RELEASE_FINAL_PACKAGE' && t.fromState === 'DELIVERABLE_RELEASE' && t.toState === 'COMPLIANCE_COUNTDOWN',
+  );
+
+  const states: CanonicalStateEvaluation[] = [];
+  let derivedState: CanonicalAuditState = 'LEAD_INGESTION';
+  let chainOpen = true;
+
+  for (const state of CANONICAL_AUDIT_STATES) {
+    const forward = FORWARD_TRANSITIONS[state];
+    if (!forward) {
+      states.push({
+        state,
+        exitCommand: null,
+        targetState: null,
+        transitionRecorded: false,
+        exitSatisfied: archiveLocked,
+        unmet: archiveLocked ? [] : [{ code: 'ARCHIVE_LOCK_REQUIRED', message: 'Committed archive lock and frozen local archives are required.' }],
+      });
+      continue;
+    }
+
+    const transitionRecorded = transitions.some(
+      (t) => t.command === forward.command && t.fromState === state && t.toState === forward.toState,
+    );
+
+    let unmet: { code: string; message: string }[];
+    let exitSatisfied: boolean;
+    if (state === 'COMPLIANCE_COUNTDOWN') {
+      unmet = [];
+      if (!committedLock) {
+        unmet.push({
+          code: 'ARCHIVE_DEADLINE_OR_PARTNER_LOCK_REQUIRED',
+          message: 'A committed LOCK_ARCHIVE transition is required to enter ARCHIVED_READ_ONLY (never inferred from the 60-day timer or secondary SharePoint observation).',
+        });
+      }
+      if (unfrozenArchiveCount > 0) {
+        unmet.push({
+          code: 'ARCHIVE_UNFROZEN_CONTAINER',
+          message: `${unfrozenArchiveCount} local archive container(s) remain unfrozen.`,
+        });
+      }
+      exitSatisfied = committedLock && unfrozenArchiveCount === 0;
+    } else {
+      // Pass locked = true so APPROVE_MANAGER_REVIEW evaluates native completion predicates accurately.
+      const evaluation = await evaluateEvidence(client, engagement, forward.command, actorId, true);
+      unmet = evaluation.unmet;
+      exitSatisfied = unmet.length === 0;
+    }
+
+    states.push({
+      state,
+      exitCommand: forward.command,
+      targetState: forward.toState,
+      transitionRecorded,
+      exitSatisfied,
+      unmet,
+    });
+
+    if (chainOpen && !outcome && exitSatisfied && transitionRecorded) {
+      derivedState = forward.toState;
+    } else {
+      chainOpen = false;
+    }
+  }
+
+  return {
+    engagementId: engagement.id,
+    storedState: engagement.state,
+    derivedState,
+    terminalOutcome: outcome,
+    driftDetected: engagement.state !== derivedState,
+    secondarySharePointObservation: {
+      status: secondaryCopy?.operationStatus ?? 'NOT_CONFIGURED',
+      inferredFromTimer: false,
+    },
+    archiveLock: {
+      locked: archiveLocked,
+      frozenArchiveCount,
+      unfrozenArchiveCount,
+      amendmentCount,
+      deadline: (latestRelease || deadline)
+        ? complianceArchiveDeadlineView(deadline, {
+            now,
+            frozen: archiveLocked,
+            engagementState: engagement.state,
+            openHolds,
+            fallbackDueAt: latestRelease
+              ? new Date(latestRelease.createdAt.getTime() + COMPLIANCE_ARCHIVE_LOCK_DAYS * 86_400_000)
+              : null,
+          })
+        : null,
+    },
+    states,
+  };
+}
+
+export function canonicalStateDerivation(engagementId: string, actorId?: string, now = new Date()) {
+  return evaluateCanonicalStateDerivation(db, engagementId, actorId, now);
+}

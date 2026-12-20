@@ -174,13 +174,13 @@ type LifecycleGateReason = { code: LifecycleGateCode; message: string };
 type LifecycleEvidence = { values: Record<string, unknown>; unmet: LifecycleGateReason[] };
 type LifecycleClient = typeof db | Prisma.TransactionClient;
 
-async function terminalOutcome(client: LifecycleClient, engagementId: string) {
+export async function terminalOutcome(client: LifecycleClient, engagementId: string) {
   const rejection = await client.engagementTransition.findFirst({ where: { engagementId, command: 'REJECT_PROSPECT' }, select: { id: true } });
   return rejection ? 'PROSPECT_REJECTED' as const : null;
 }
 
 /** All transition predicates run against the locked transaction for commands and the same data for gate previews. */
-async function evaluateEvidence(client: LifecycleClient, engagement: { id: string; firmId: string; clientId: string; serviceRoute: string | null; periodStart?: Date | null; periodEnd?: Date | null }, command: LifecycleCommand, actorId?: string, locked = false): Promise<LifecycleEvidence> {
+export async function evaluateEvidence(client: LifecycleClient, engagement: { id: string; firmId: string; clientId: string; serviceRoute: string | null; periodStart?: Date | null; periodEnd?: Date | null }, command: LifecycleCommand, actorId?: string, locked = false): Promise<LifecycleEvidence> {
   const values: Record<string, unknown> = {};
   const unmet: LifecycleGateReason[] = [];
   const fail = (code: LifecycleGateCode, message: string) => unmet.push({ code, message });
@@ -632,6 +632,13 @@ export async function applyLifecycleCommand(engagementId: string, actorId: strin
           finalReleaseTransitionId: transition.id,
           releasedAt: transition.createdAt.toISOString(),
         },
+      });
+    }
+    if (definition.to === 'ARCHIVED_READ_ONLY' && body.command === 'LOCK_ARCHIVE') {
+      evidence.frozenArchives = await freezeReviewedArchivesForEngagement(tx, {
+        firmId: engagement.firmId,
+        clientId: engagement.clientId,
+        engagementId,
       });
     }
     await tx.auditEvent.create({ data: { engagementId, actorId, action: `LIFECYCLE_${body.command}`, payload: { from: engagement.state, to: definition.to, reason: body.reason ?? null, ...evidence } } });

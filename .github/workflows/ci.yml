@@ -118,6 +118,7 @@ jobs:
             apps/api/tests/renewals-ui.integration.ts
             apps/api/tests/staff-oidc-sign-in.integration.ts
             tests/notifications.integration.ts
+            tests/canonical-state-derivation.integration.ts
             tests/scheduler.integration.ts
             tests/tb-fixtures.integration.ts
             tests/tb-validation.integration.ts

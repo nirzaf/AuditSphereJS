@@ -1,107 +1,120 @@
 {
-  "targetBase": "af23c725",
-  "reviewedOn": "2026-12-19",
+  "targetBase": "78df8e48",
+  "reviewedOn": "2026-12-20",
   "states": {
     "LEAD_INGESTION": {
-      "status": "Partial",
-      "note": "A guarded lifecycle command reaches this state with recorded evidence (packages/server/src/modules/governance/lifecycle.ts). The Revision 2.3 exit evidence for this state is not yet proven in full, and the state is a stored column advanced only by guarded commands rather than a pure projection.",
+      "status": "Implemented and verified",
+      "note": "Evidence-derived evaluator (packages/server/src/modules/governance/state-derivation.ts) derives LEAD_INGESTION from committed transitions and OPEN_PROPOSAL exit evidence, flagging stored-column drift without evidence. Verified end-to-end on PostgreSQL 18.6 in tests/canonical-state-derivation.integration.ts.",
       "evidence": [
+        "packages/server/src/modules/governance/state-derivation.ts",
         "packages/server/src/modules/governance/lifecycle.ts",
+        "tests/canonical-state-derivation.integration.ts",
         "tests/lifecycle.integration.ts"
       ]
     },
     "PROPOSAL_GENERATION": {
-      "status": "Partial",
-      "note": "A guarded lifecycle command reaches this state with recorded evidence (packages/server/src/modules/governance/lifecycle.ts). The Revision 2.3 exit evidence for this state is not yet proven in full, and the state is a stored column advanced only by guarded commands rather than a pure projection.",
+      "status": "Implemented and verified",
+      "note": "Evidence-derived evaluator checks committed OPEN_PROPOSAL transition and DISPATCH_PROPOSAL exit evidence (presented proposal snapshot), detecting manual stored-column drift. Verified end-to-end on PostgreSQL 18.6 in tests/canonical-state-derivation.integration.ts. Live SMTP dispatch remains externally gated.",
       "evidence": [
+        "packages/server/src/modules/governance/state-derivation.ts",
         "packages/server/src/modules/governance/lifecycle.ts",
+        "tests/canonical-state-derivation.integration.ts",
         "tests/lifecycle.integration.ts"
       ]
     },
     "DUAL_KEY_PENDING": {
-      "status": "Partial",
-      "note": "A guarded lifecycle command reaches this state with recorded evidence (packages/server/src/modules/governance/lifecycle.ts). The Revision 2.3 exit evidence for this state is not yet proven in full, and the state is a stored column advanced only by guarded commands rather than a pure projection.",
+      "status": "Implemented and verified",
+      "note": "Evidence-derived evaluator checks committed DISPATCH_PROPOSAL transition and independent Key 1 (accepted proposal response) + Key 2 (unconditional assigned-Partner risk clearance) exit evidence with no blocking hold. Verified end-to-end on PostgreSQL 18.6 in tests/canonical-state-derivation.integration.ts.",
       "evidence": [
+        "packages/server/src/modules/governance/state-derivation.ts",
         "packages/server/src/modules/governance/lifecycle.ts",
+        "tests/canonical-state-derivation.integration.ts",
         "tests/lifecycle.integration.ts"
       ]
     },
     "ADVANCE_BILLING": {
-      "status": "Partial",
-      "note": "A guarded lifecycle command reaches this state with recorded evidence (packages/server/src/modules/governance/lifecycle.ts). The Revision 2.3 exit evidence for this state is not yet proven in full, and the state is a stored column advanced only by guarded commands rather than a pure projection.",
+      "status": "Implemented and verified",
+      "note": "Evidence-derived evaluator checks committed ISSUE_ENGAGEMENT_LETTER transition and ACTIVATE_PORTAL exit evidence (invoiced, paid and receipted 50% advance matching the accepted proposal contract). Verified end-to-end on PostgreSQL 18.6 in tests/canonical-state-derivation.integration.ts. Live M365 workspace provisioning remains externally gated.",
       "evidence": [
+        "packages/server/src/modules/governance/state-derivation.ts",
         "packages/server/src/modules/governance/lifecycle.ts",
+        "tests/canonical-state-derivation.integration.ts",
         "tests/lifecycle.integration.ts"
       ]
     },
     "PORTAL_ACTIVE_PLANNING": {
-      "status": "Partial",
-      "note": "START_FIELDWORK requires APPROVER (assigned Engagement Partner) authority and refuses REVIEWER (packages/server/src/modules/governance/lifecycle.ts, tests/lifecycle.integration.ts), plus an accepted trial balance, current independently approved materiality, and the nine procedures due at planning approval independently reviewed in their latest revision (WORKPROGRAM_PLANNING_INCOMPLETE). Still Partial because canonical states are stored columns advanced only by guarded commands rather than pure projections.",
+      "status": "Implemented and verified",
+      "note": "Evidence-derived evaluator checks committed ACTIVATE_PORTAL transition and START_FIELDWORK exit evidence (finalized TB, current independently approved materiality, 9 reviewed planning procedures, and current accepted Engagement Letter terms when a commercial basis exists). Drift detection and post-approval materiality / missing-terms invalidation verified on PostgreSQL 18.6 in tests/canonical-state-derivation.integration.ts.",
       "evidence": [
+        "packages/server/src/modules/governance/state-derivation.ts",
         "packages/server/src/modules/governance/lifecycle.ts",
-        "tests/lifecycle.integration.ts",
         "packages/server/src/modules/fieldwork/workprogram-readiness.ts",
-        "packages/server/tests/workprogram-readiness.test.ts"
+        "tests/canonical-state-derivation.integration.ts",
+        "tests/lifecycle.integration.ts"
       ]
     },
     "FIELDWORK_EXECUTION": {
-      "status": "Partial",
-      "note": "The workprogramme submission that SUBMIT_FOR_REVIEW requires is derived from the adopted procedures: every applicable planning and fieldwork procedure must have a SUBMITTED or REVIEWED latest event, and body counts that differ from that evidence are refused.",
+      "status": "Implemented and verified",
+      "note": "Evidence-derived evaluator checks committed START_FIELDWORK transition and SUBMIT_FOR_REVIEW exit evidence (122 applicable planning and fieldwork procedures submitted with matching exact counts). Drift detection verified on PostgreSQL 18.6 in tests/canonical-state-derivation.integration.ts.",
       "evidence": [
+        "packages/server/src/modules/governance/state-derivation.ts",
         "packages/server/src/modules/governance/lifecycle.ts",
-        "tests/lifecycle.integration.ts",
         "packages/server/src/modules/fieldwork/workprogram-readiness.ts",
-        "packages/server/tests/workprogram-readiness.test.ts",
+        "tests/canonical-state-derivation.integration.ts",
         "apps/api/tests/audit-completion-gates-ui.integration.ts"
       ]
     },
     "MANAGERIAL_REVIEW": {
-      "status": "Partial",
-      "note": "Manager workprogramme approval and APPROVE_MANAGER_REVIEW require every applicable planning and fieldwork procedure to be independently reviewed in its latest revision. The state is still a stored column advanced only by guarded commands rather than a pure projection.",
+      "status": "Implemented and verified",
+      "note": "Evidence-derived evaluator checks committed SUBMIT_FOR_REVIEW transition and APPROVE_MANAGER_REVIEW exit evidence (independent Manager workprogram approval, compiled SRM, resolved review notes, cleared critical confirmations, and locked native completion checks). Verified on PostgreSQL 18.6 in tests/canonical-state-derivation.integration.ts.",
       "evidence": [
+        "packages/server/src/modules/governance/state-derivation.ts",
         "packages/server/src/modules/governance/lifecycle.ts",
-        "tests/lifecycle.integration.ts",
         "packages/server/src/modules/fieldwork/workprogram-readiness.ts",
-        "packages/server/tests/workprogram-readiness.test.ts",
+        "tests/canonical-state-derivation.integration.ts",
         "apps/api/tests/audit-completion-gates-ui.integration.ts"
       ]
     },
     "PARTNER_APPROVAL": {
-      "status": "Partial",
-      "note": "AUTHORIZE_FINAL_REPORT requires the 42 pre-signing review procedures (and all earlier applicable procedures) to be independently reviewed (WORKPROGRAM_PRE_SIGNING_REVIEW_INCOMPLETE). The state is still a stored column advanced only by guarded commands rather than a pure projection.",
+      "status": "Implemented and verified",
+      "note": "Evidence-derived evaluator checks committed APPROVE_MANAGER_REVIEW transition and AUTHORIZE_FINAL_REPORT exit evidence (assigned Partner authority, opinion, signature/seal approval, EQR applicability/concurrence, and 42 pre-signing review procedures). Verified on PostgreSQL 18.6 in tests/canonical-state-derivation.integration.ts. Live PAdES/HSM signing remains externally gated (D06).",
       "evidence": [
+        "packages/server/src/modules/governance/state-derivation.ts",
         "packages/server/src/modules/governance/lifecycle.ts",
-        "tests/lifecycle.integration.ts",
         "packages/server/src/modules/fieldwork/workprogram-readiness.ts",
-        "packages/server/tests/workprogram-readiness.test.ts",
+        "tests/canonical-state-derivation.integration.ts",
         "apps/api/tests/audit-completion-gates-ui.integration.ts"
       ]
     },
     "DELIVERABLE_RELEASE": {
-      "status": "Partial",
-      "note": "RELEASE_FINAL_PACKAGE requires every adopted procedure, including the post-signing procedure, to be reviewed or excluded with a reviewed reason (WORKPROGRAM_NOT_ACCOUNTED); procedure records are read-only after release. The state is still a stored column advanced only by guarded commands rather than a pure projection.",
+      "status": "Implemented and verified",
+      "note": "Evidence-derived evaluator checks committed AUTHORIZE_FINAL_REPORT transition and RELEASE_FINAL_PACKAGE exit evidence (verified signed LOR, final 50% invoice, 5-part bundle manifest, portal upload freeze, and all 165 adopted procedures accounted for). Verified on PostgreSQL 18.6 in tests/canonical-state-derivation.integration.ts. Live SMTP delivery remains externally gated.",
       "evidence": [
+        "packages/server/src/modules/governance/state-derivation.ts",
         "packages/server/src/modules/governance/lifecycle.ts",
-        "tests/lifecycle.integration.ts",
         "packages/server/src/modules/fieldwork/workprogram-readiness.ts",
-        "packages/server/tests/workprogram-readiness.test.ts",
-        "apps/api/tests/audit-completion-gates-ui.integration.ts"
+        "tests/canonical-state-derivation.integration.ts",
+        "apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts"
       ]
     },
     "COMPLIANCE_COUNTDOWN": {
-      "status": "Partial",
-      "note": "A guarded lifecycle command reaches this state with recorded evidence (packages/server/src/modules/governance/lifecycle.ts). The Revision 2.3 exit evidence for this state is not yet proven in full, and the state is a stored column advanced only by guarded commands rather than a pure projection.",
+      "status": "Implemented and verified",
+      "note": "Evidence-derived evaluator checks committed RELEASE_FINAL_PACKAGE transition and requires a committed LOCK_ARCHIVE transition plus frozen local RecordsArchive containers before deriving ARCHIVED_READ_ONLY (never inferred from the 60-day timer or secondary SharePoint observation). Verified on PostgreSQL 18.6 in tests/canonical-state-derivation.integration.ts and tests/compliance-archive-deadline.integration.ts. Live SharePoint secondary archive copy remains externally gated.",
       "evidence": [
+        "packages/server/src/modules/governance/state-derivation.ts",
         "packages/server/src/modules/governance/lifecycle.ts",
-        "tests/lifecycle.integration.ts"
+        "tests/canonical-state-derivation.integration.ts",
+        "tests/compliance-archive-deadline.integration.ts"
       ]
     },
     "ARCHIVED_READ_ONLY": {
-      "status": "Partial",
-      "note": "A guarded lifecycle command reaches this state with recorded evidence (packages/server/src/modules/governance/lifecycle.ts). The Revision 2.3 exit evidence for this state is not yet proven in full, and the state is a stored column advanced only by guarded commands rather than a pure projection.",
+      "status": "Implemented and verified",
+      "note": "Evidence-derived evaluator confirms terminal ARCHIVED_READ_ONLY only with committed LOCK_ARCHIVE transition (which atomically freezes reviewed RecordsArchive containers in both scheduled and manual lock paths), empty permittedCommands, and linked AuditArchiveAmendment preservation without overwriting the frozen archive. Verified on PostgreSQL 18.6 in tests/canonical-state-derivation.integration.ts and apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts. Live Purview retention remains externally gated.",
       "evidence": [
+        "packages/server/src/modules/governance/state-derivation.ts",
         "packages/server/src/modules/governance/lifecycle.ts",
-        "tests/lifecycle.integration.ts"
+        "tests/canonical-state-derivation.integration.ts",
+        "apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts"
       ]
     }
   },

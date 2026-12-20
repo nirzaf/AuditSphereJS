@@ -1,0 +1,752 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { deflateSync } from 'node:zlib';
+import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { driveWorkprogram } from './integration/workprogram.js';
+import { recordEqrApplicability } from './integration/eqr.js';
+
+const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
+const sha256 = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
+
+function png(width: number, height: number, shade = 0x44): Buffer {
+  const table = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (bytes: Buffer) => {
+    let c = 0xffffffff;
+    for (const b of bytes) c = table[(c ^ b) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, body: Buffer) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(body.length, 0);
+    head.write(type, 4, 'ascii');
+    const sum = Buffer.alloc(4);
+    sum.writeUInt32BE(crc(Buffer.concat([head.subarray(4), body])) >>> 0, 0);
+    return Buffer.concat([head, body, sum]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const raw = Buffer.alloc(height * (1 + width * 4), shade);
+  for (let r = 0; r < height; r++) raw[r * (1 + width * 4)] = 0;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+test('evidence-derived canonical state evaluator verifies all 11 audit states, drift detection, invalidation and terminal archive lock', { timeout: 240_000 }, async () => {
+  const container = await new PostgreSqlContainer('postgres:18.6')
+    .withDatabase('auditsphere_state_derivation')
+    .withUsername('test_owner')
+    .withPassword(randomBytes(24).toString('hex'))
+    .start();
+  let disconnect: (() => Promise<void>) | undefined;
+
+  try {
+    const uri = container.getConnectionUri();
+    const env = {
+      ...process.env,
+      NODE_ENV: 'test',
+      SERVICE_NAME: 'integration',
+      DATABASE_URL: uri,
+      MIGRATION_DATABASE_URL: uri,
+    };
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 60_000, stdio: 'pipe' });
+    Object.assign(process.env, env);
+
+    const server = await import('@auditsphere/server');
+    const {
+      db,
+      Decimal6,
+      CANONICAL_AUDIT_STATES,
+      applyLifecycleCommand,
+      canonicalStateDerivation,
+      permittedCommands,
+      approveFirmPostingPolicy,
+      issueInvoice,
+      recordInvoicePayment,
+      issueInvoiceReceipt,
+      materialityInputHash,
+      materialityPolicyVersion,
+      recordAuditOpinion,
+      approveReportSignature,
+      issueAuditRelease,
+      submitAuditWorkprogram,
+      approveAuditWorkprogram,
+      compileSummaryReviewMemorandum,
+      recordPartnerClearance,
+    } = server;
+    disconnect = () => db.$disconnect();
+
+    const firmId = randomUUID();
+    const clientId = randomUUID();
+    const engagementId = randomUUID();
+    const preparerId = randomUUID();
+    const reviewerId = randomUUID();
+    const partnerId = randomUUID();
+    const billingId = randomUUID();
+    const adminId = randomUUID();
+    const past = new Date(Date.now() - 120_000);
+    const scope = { firmId, clientId, engagementId };
+
+    await db.firm.create({ data: { id: firmId, name: 'State Derivation Firm' } });
+    await db.client.create({ data: { id: clientId, firmId, name: 'State Derivation Client WLL' } });
+    await db.engagement.create({
+      data: {
+        id: engagementId,
+        firmId,
+        clientId,
+        name: 'FY2026 Canonical Derivation Audit',
+        serviceRoute: 'FinancialStatementAudit',
+        state: 'LEAD_INGESTION',
+        periodStart: new Date('2026-01-01'),
+        periodEnd: new Date('2026-12-31'),
+        currency: 'QAR',
+        version: 1,
+      },
+    });
+    await db.user.createMany({
+      data: [
+        { id: preparerId, email: 'prep@derive.test', displayName: 'Preparer User', role: 'PREPARER' },
+        { id: reviewerId, email: 'rev@derive.test', displayName: 'Reviewer User', role: 'REVIEWER' },
+        { id: partnerId, email: 'partner@derive.test', displayName: 'Partner User', role: 'APPROVER' },
+        { id: billingId, email: 'billing@derive.test', displayName: 'Billing User', role: 'BILLING' },
+        { id: adminId, email: 'admin@derive.test', displayName: 'Admin User', role: 'ADMIN' },
+      ],
+    });
+    await db.membership.createMany({
+      data: [
+        { userId: preparerId, ...scope, role: 'PREPARER' },
+        { userId: reviewerId, ...scope, role: 'REVIEWER' },
+        { userId: partnerId, ...scope, role: 'APPROVER' },
+        { userId: billingId, ...scope, role: 'BILLING' },
+      ],
+    });
+    await db.roleGrant.createMany({
+      data: [
+        { userId: preparerId, capability: 'LIFECYCLE_COMMAND', ...scope, grantedBy: partnerId, grantedAt: past, reason: 'lifecycle' },
+        { userId: preparerId, capability: 'ENGAGEMENT_READ', ...scope, grantedBy: partnerId, grantedAt: past, reason: 'read' },
+        { userId: preparerId, capability: 'FIELDWORK_WRITE', ...scope, grantedBy: partnerId, grantedAt: past, reason: 'write' },
+        { userId: reviewerId, capability: 'LIFECYCLE_COMMAND', ...scope, grantedBy: partnerId, grantedAt: past, reason: 'lifecycle' },
+        { userId: reviewerId, capability: 'ENGAGEMENT_READ', ...scope, grantedBy: partnerId, grantedAt: past, reason: 'read' },
+        { userId: reviewerId, capability: 'FIELDWORK_WRITE', ...scope, grantedBy: partnerId, grantedAt: past, reason: 'write' },
+        { userId: reviewerId, capability: 'REVIEW_RESOLVE', ...scope, grantedBy: partnerId, grantedAt: past, reason: 'review' },
+        { userId: partnerId, capability: 'LIFECYCLE_COMMAND', ...scope, grantedBy: reviewerId, grantedAt: past, reason: 'lifecycle' },
+        { userId: partnerId, capability: 'ENGAGEMENT_READ', ...scope, grantedBy: reviewerId, grantedAt: past, reason: 'read' },
+        { userId: partnerId, capability: 'FIELDWORK_WRITE', ...scope, grantedBy: reviewerId, grantedAt: past, reason: 'write' },
+        { userId: partnerId, capability: 'REVIEW_RESOLVE', ...scope, grantedBy: reviewerId, grantedAt: past, reason: 'review' },
+        { userId: partnerId, capability: 'MATERIALITY_APPROVE', ...scope, grantedBy: reviewerId, grantedAt: past, reason: 'materiality' },
+        { userId: partnerId, capability: 'EXTERNAL_COMMUNICATION_SEND', ...scope, grantedBy: reviewerId, grantedAt: past, reason: 'release' },
+        { userId: billingId, capability: 'PRACTICE_MANAGE', firmId, grantedBy: partnerId, grantedAt: past, reason: 'billing' },
+        { userId: billingId, capability: 'PRACTICE_POST', firmId, grantedBy: partnerId, grantedAt: past, reason: 'post' },
+        { userId: billingId, capability: 'LIFECYCLE_COMMAND', ...scope, grantedBy: partnerId, grantedAt: past, reason: 'activate' },
+      ],
+    });
+    const partnerAssignmentId = randomUUID();
+    await db.practiceStaffGradeAssignment.create({
+      data: { firmId, userId: partnerId, grade: 'ENGAGEMENT_PARTNER', effectiveFrom: new Date('2020-01-01'), assignedBy: partnerId },
+    });
+    await db.engagementStaffAssignment.create({
+      data: {
+        id: partnerAssignmentId, ...scope, userId: partnerId, staffingLevel: 'ENGAGEMENT_PARTNER',
+        membershipRole: 'APPROVER', assignedAt: past, assignedByUserId: reviewerId,
+      },
+    });
+    await db.practiceAccount.createMany({
+      data: [
+        { firmId, code: '100', name: 'Cash', kind: 'ASSET' },
+        { firmId, code: '120', name: 'Receivables', kind: 'ASSET' },
+        { firmId, code: '200', name: 'Deferred revenue', kind: 'LIABILITY' },
+      ],
+    });
+    await db.practicePeriod.create({
+      data: { firmId, startsOn: new Date('2000-01-01T00:00:00.000Z'), endsOn: new Date('2100-12-31T00:00:00.000Z') },
+    });
+    await approveFirmPostingPolicy(billingId, engagementId, {
+      policyVersion: 'DERIVE-V1', revenueTreatment: 'DEFERRED_UNTIL_RELEASE', taxTreatment: 'NO_TAX', idempotencyKey: randomUUID(),
+    });
+
+    assert.equal(CANONICAL_AUDIT_STATES.length, 11);
+
+    let version = 1;
+    const assertBlockedAndDrift = async (
+      currentState: (typeof CANONICAL_AUDIT_STATES)[number],
+      nextState: (typeof CANONICAL_AUDIT_STATES)[number],
+      command: string,
+      actorId: string,
+      reason?: string,
+    ) => {
+      const before = await canonicalStateDerivation(engagementId, partnerId);
+      assert.equal(before.storedState, currentState, `stored before ${command}`);
+      assert.equal(before.derivedState, currentState, `derived before ${command}`);
+      assert.equal(before.driftDetected, false, `no drift before ${command}`);
+      assert.equal(before.states.find((s) => s.state === currentState)?.exitSatisfied, false, `exit blocked before ${command}`);
+
+      await assert.rejects(
+        applyLifecycleCommand(engagementId, actorId, {
+          command,
+          expectedVersion: version,
+          idempotencyKey: randomUUID(),
+          ...(reason ? { reason } : {}),
+        }),
+      );
+
+      // Direct DB column manipulation without evidence MUST trigger driftDetected and leave derivedState held back.
+      await db.engagement.update({ where: { id: engagementId }, data: { state: nextState } });
+      try {
+        const drifted = await canonicalStateDerivation(engagementId, partnerId);
+        assert.equal(drifted.storedState, nextState, `drifted stored ${nextState}`);
+        assert.equal(drifted.derivedState, currentState, `derived held at ${currentState} despite stored ${nextState}`);
+        assert.equal(drifted.driftDetected, true, `driftDetected for ${nextState}`);
+      } finally {
+        await db.engagement.update({ where: { id: engagementId }, data: { state: currentState } });
+      }
+    };
+
+    const advanceAndVerify = async (
+      nextState: (typeof CANONICAL_AUDIT_STATES)[number],
+      command: string,
+      actorId: string,
+      reason?: string,
+    ) => {
+      const result = (await applyLifecycleCommand(engagementId, actorId, {
+        command,
+        expectedVersion: version,
+        idempotencyKey: randomUUID(),
+        ...(reason ? { reason } : {}),
+      })) as { state: string; version: number };
+      assert.equal(result.state, nextState, `applied ${command}`);
+      version = result.version;
+      const after = await canonicalStateDerivation(engagementId, partnerId);
+      assert.equal(after.storedState, nextState, `stored after ${command}`);
+      assert.equal(after.derivedState, nextState, `derived after ${command}`);
+      assert.equal(after.driftDetected, false, `no drift after ${command}`);
+      return after;
+    };
+
+    // 1. LEAD_INGESTION -> PROPOSAL_GENERATION (OPEN_PROPOSAL)
+    await assertBlockedAndDrift('LEAD_INGESTION', 'PROPOSAL_GENERATION', 'OPEN_PROPOSAL', partnerId);
+    const proposalId = randomUUID();
+    await db.commercialProposal.create({
+      data: {
+        id: proposalId, ...scope, service: 'FinancialStatementAudit',
+        periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31'),
+        totalAmount: '50000.00', currency: 'QAR', status: 'DRAFT', revision: 1, createdBy: partnerId,
+      },
+    });
+    await advanceAndVerify('PROPOSAL_GENERATION', 'OPEN_PROPOSAL', partnerId);
+
+    // 2. PROPOSAL_GENERATION -> DUAL_KEY_PENDING (DISPATCH_PROPOSAL)
+    await assertBlockedAndDrift('PROPOSAL_GENERATION', 'DUAL_KEY_PENDING', 'DISPATCH_PROPOSAL', partnerId);
+    const presentedSnapshot = { revision: 1, service: 'FinancialStatementAudit', periodStart: '2026-01-01', periodEnd: '2026-12-31', totalAmount: '50000.00', currency: 'QAR' };
+    const termsDigest = sha256(JSON.stringify(presentedSnapshot));
+    await db.commercialProposal.update({
+      where: { id: proposalId },
+      data: { status: 'PRESENTED', presentedSnapshot },
+    });
+    await advanceAndVerify('DUAL_KEY_PENDING', 'DISPATCH_PROPOSAL', partnerId);
+
+    // 3. DUAL_KEY_PENDING -> ADVANCE_BILLING (ISSUE_ENGAGEMENT_LETTER)
+    await assertBlockedAndDrift('DUAL_KEY_PENDING', 'ADVANCE_BILLING', 'ISSUE_ENGAGEMENT_LETTER', partnerId);
+    const portalUserId = randomUUID();
+    const portalMembershipId = randomUUID();
+    const firstSignInId = randomUUID();
+    const portalSessionId = randomUUID();
+    const oldPortalSessionId = randomUUID();
+    const proposalTokenId = randomUUID();
+    await db.$transaction(async (tx) => {
+      await tx.portalUser.create({ data: { id: portalUserId, email: 'client@derive.test', passwordHash: 'synthetic', mustChangePassword: false, active: true } });
+      await tx.portalMembership.create({ data: { id: portalMembershipId, portalUserId, ...scope, version: 1, advanceClearedAt: past } });
+      await tx.portalSession.createMany({
+        data: [
+          { id: oldPortalSessionId, portalUserId, tokenHash: sha256('old-s-drv'), csrfHash: sha256('old-c-drv'), mustChangePassword: true, revokedAt: new Date(), expiresAt: new Date(Date.now() + 3_600_000) },
+          { id: portalSessionId, portalUserId, tokenHash: sha256('new-s-drv'), csrfHash: sha256('new-c-drv'), mustChangePassword: false, expiresAt: new Date(Date.now() + 3_600_000) },
+        ],
+      });
+      await tx.nativePortalPasswordRotation.create({ data: { portalUserId, oldSessionId: oldPortalSessionId, newSessionId: portalSessionId } });
+      await tx.portalFirstSignInReceipt.create({ data: { id: firstSignInId, ...scope, portalUserId, membershipId: portalMembershipId, termsVersion: 'v1' } });
+      await tx.nativePortalTermsConsent.create({ data: { receiptId: firstSignInId, portalUserId, portalSessionId, membershipVersion: 1, termsDigest: '1'.repeat(64) } });
+    });
+    await db.portalCredentialToken.create({
+      data: {
+        id: proposalTokenId, portalUserId, portalMembershipId, tokenHash: sha256('prop-tok-drv'), purpose: 'PROPOSAL_ACCEPTANCE',
+        expiresAt: new Date(Date.now() + 86_400_000), consumedAt: past, proposalId, proposalRevision: 1, termsDigest,
+      },
+    });
+    await db.commercialProposal.update({
+      where: { id: proposalId },
+      data: {
+        status: 'ACCEPTED',
+        clientResponse: { acceptedByPortalUserId: portalUserId, tokenId: proposalTokenId, acceptedAt: past.toISOString(), revision: 1, termsDigest },
+      },
+    });
+    const acceptanceCase = await db.acceptanceCase.create({
+      data: {
+        id: randomUUID(), firmId, clientId, engagementId, track: 'NEW_CLIENT', templateVersion: 'CE-1.1',
+        answers: {}, status: 'CLEARED', reviewVersion: 1, completedBy: reviewerId, completedAt: past,
+        clearedBy: partnerId, clearedAt: new Date(),
+      },
+    });
+    await db.riskClearance.create({
+      data: {
+        id: randomUUID(), ...scope, acceptanceCaseId: acceptanceCase.id, reviewVersion: 1,
+        reason: 'Independent Partner clearance', clearedBy: partnerId, clearedAt: new Date(),
+      },
+    });
+    await advanceAndVerify('ADVANCE_BILLING', 'ISSUE_ENGAGEMENT_LETTER', partnerId);
+
+    // 4. ADVANCE_BILLING -> PORTAL_ACTIVE_PLANNING (ACTIVATE_PORTAL)
+    await assertBlockedAndDrift('ADVANCE_BILLING', 'PORTAL_ACTIVE_PLANNING', 'ACTIVATE_PORTAL', billingId);
+    const advInvoice = (await issueInvoice(billingId, engagementId, { idempotencyKey: randomUUID(), kind: 'ADVANCE_50', dueOn: '2026-12-31' })) as { id: string };
+    await recordInvoicePayment(billingId, engagementId, advInvoice.id, { amount: '25000.00', method: 'WIRE', reference: 'ADV-PAY-1', receivedOn: '2026-12-19', idempotencyKey: randomUUID() });
+    await issueInvoiceReceipt(billingId, engagementId, advInvoice.id, randomUUID());
+    await advanceAndVerify('PORTAL_ACTIVE_PLANNING', 'ACTIVATE_PORTAL', billingId);
+
+    // 5. PORTAL_ACTIVE_PLANNING -> FIELDWORK_EXECUTION (START_FIELDWORK)
+    await assertBlockedAndDrift('PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION', 'START_FIELDWORK', partnerId);
+    const tbDoc = await db.document.create({
+      data: { engagementId, key: 'derive/tb.csv', sha256: 'a'.repeat(64), filename: 'tb.csv' },
+    });
+    const tbImport = await db.tbImport.create({
+      data: { ...scope, documentId: tbDoc.id, sha256: 'a'.repeat(64), status: 'FINALIZED', rowCount: 2 },
+    });
+    const taxonomy = await db.taxonomyVersion.create({
+      data: { firmId, name: 'STE-DERIVE', version: 1, status: 'APPROVED', createdBy: reviewerId, approvedBy: partnerId, approvedAt: past },
+    });
+    const mappingApproval = await db.mappingApproval.create({
+      data: { ...scope, importId: tbImport.id, taxonomyVersionId: taxonomy.id, digest: 'b'.repeat(64), rowCount: 2, approvedBy: reviewerId },
+    });
+    const publication = await db.balancePublication.create({
+      data: {
+        ...scope, importId: tbImport.id, sequence: 1, currency: 'QAR', rowCount: 2,
+        digest: 'b'.repeat(64), publishedBy: reviewerId, mappingApprovalId: mappingApproval.id,
+        rows: {
+          create: [
+            { position: 0, code: '100', name: 'Cash', fsli: 'Cash', current: '2000000', prior: '0' },
+            { position: 1, code: '400', name: 'Revenue', fsli: 'Revenue', current: '-2000000', prior: '0' },
+          ],
+        },
+      },
+    });
+    const approvedMatInputHash = materialityInputHash({
+      mappingVersionId: taxonomy.id, datasetDigest: 'b'.repeat(64), kind: 'REVENUE',
+      benchmarkAmount: Decimal6.from('2000000'), normalization: [], rawPlanningMateriality: Decimal6.from('20000'),
+      planningMateriality: Decimal6.from('20000'), ratePercent: Decimal6.from('1'),
+      performancePercent: Decimal6.from('75'), trivialPercent: Decimal6.from('5'),
+    });
+    await db.materialityAssessment.create({
+      data: {
+        ...scope, publicationId: publication.id, taxonomyVersionId: taxonomy.id, benchmarkKind: 'REVENUE',
+        sourceLineCount: 1, currency: 'QAR', benchmarkAmount: '2000000.000000', planningMateriality: '20000.000000',
+        tolerableError: '15000.000000', sadThreshold: '1000.000000', ratePercent: '1.000000',
+        performancePercent: '75.000000', trivialPercent: '5.000000', calculatedAt: new Date(Date.now() - 10_000),
+        rawPlanningMateriality: '20000', policyVersion: materialityPolicyVersion, inputHash: approvedMatInputHash,
+        status: 'APPROVED', calculatedBy: reviewerId, approvedBy: partnerId, approvedAt: new Date(Date.now() - 5_000),
+      },
+    });
+    await driveWorkprogram(server, { engagementId, preparerId: reviewerId, reviewerId: partnerId, through: 'PLANNING_APPROVAL' });
+    await advanceAndVerify('FIELDWORK_EXECUTION', 'START_FIELDWORK', partnerId);
+
+    // Post-approval invalidation check: an unapproved newer materiality assessment pulls derivedState back!
+    const draftMat = await db.materialityAssessment.create({
+      data: {
+        ...scope, publicationId: publication.id, taxonomyVersionId: taxonomy.id, benchmarkKind: 'REVENUE',
+        sourceLineCount: 1, currency: 'QAR', benchmarkAmount: '2000000.000000', planningMateriality: '20000.000000',
+        tolerableError: '15000.000000', sadThreshold: '1000.000000', ratePercent: '1.000000',
+        performancePercent: '75.000000', trivialPercent: '5.000000', calculatedAt: new Date(),
+        rawPlanningMateriality: '20000', policyVersion: materialityPolicyVersion, inputHash: approvedMatInputHash,
+        status: 'DRAFT', calculatedBy: reviewerId,
+      },
+    });
+    const invalidated = await canonicalStateDerivation(engagementId, partnerId);
+    assert.equal(invalidated.storedState, 'FIELDWORK_EXECUTION');
+    assert.equal(invalidated.derivedState, 'PORTAL_ACTIVE_PLANNING');
+    assert.equal(invalidated.driftDetected, true);
+    await db.materialityAssessment.update({
+      where: { id: draftMat.id },
+      data: { status: 'APPROVED', approvedBy: partnerId, approvedAt: new Date() },
+    });
+    const restoredAfterReapproval = await canonicalStateDerivation(engagementId, partnerId);
+    assert.equal(restoredAfterReapproval.derivedState, 'FIELDWORK_EXECUTION');
+    assert.equal(restoredAfterReapproval.driftDetected, false);
+
+    // 6. FIELDWORK_EXECUTION -> MANAGERIAL_REVIEW (SUBMIT_FOR_REVIEW)
+    await assertBlockedAndDrift('FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW', 'SUBMIT_FOR_REVIEW', preparerId);
+    const fieldworkWp = await driveWorkprogram(server, { engagementId, preparerId: reviewerId, reviewerId: partnerId, through: 'FIELDWORK_SUBMISSION' });
+    await submitAuditWorkprogram(preparerId, engagementId, {
+      programCode: fieldworkWp.catalogCode,
+      programVersion: fieldworkWp.catalogVersion,
+      totalApplicableCount: fieldworkWp.applicableCount,
+      submittedProcedureCount: fieldworkWp.drivenCount,
+    });
+    await advanceAndVerify('MANAGERIAL_REVIEW', 'SUBMIT_FOR_REVIEW', reviewerId);
+
+    // 7. MANAGERIAL_REVIEW -> PARTNER_APPROVAL (APPROVE_MANAGER_REVIEW)
+    await assertBlockedAndDrift('MANAGERIAL_REVIEW', 'PARTNER_APPROVAL', 'APPROVE_MANAGER_REVIEW', reviewerId);
+    await driveWorkprogram(server, { engagementId, preparerId: reviewerId, reviewerId: partnerId, through: 'PRE_SIGNING_REVIEW' });
+    await approveAuditWorkprogram(reviewerId, engagementId, {
+      rationale: 'Independent Manager approval of fieldwork workprogram.',
+    });
+    const srm = await compileSummaryReviewMemorandum(reviewerId, engagementId, {
+      recommendations: 'No unresolved material misstatements noted.',
+    });
+    await recordPartnerClearance(partnerId, engagementId, {
+      srmId: srm.id,
+      keyRiskAreasComment: 'Key risks addressed.',
+      notesComment: 'Ready for Partner sign-off.',
+      criticalConfirmationsCleared: true,
+    });
+    await advanceAndVerify('PARTNER_APPROVAL', 'APPROVE_MANAGER_REVIEW', reviewerId);
+
+    // 8. PARTNER_APPROVAL -> DELIVERABLE_RELEASE (AUTHORIZE_FINAL_REPORT)
+    await assertBlockedAndDrift('PARTNER_APPROVAL', 'DELIVERABLE_RELEASE', 'AUTHORIZE_FINAL_REPORT', partnerId);
+    const specimenPng = new Uint8Array(png(220, 64));
+    const signatureSpecimenId = randomUUID();
+    await db.signatureSpecimen.create({
+      data: {
+        id: signatureSpecimenId, firmId, userId: partnerId, pngContent: specimenPng, sha256: sha256(specimenPng),
+        widthPixels: 220, heightPixels: 64, registeredAt: past,
+      },
+    });
+    const sealPng = new Uint8Array(png(120, 120));
+    const firmSealSpecimenId = randomUUID();
+    await db.firmSealSpecimen.create({
+      data: {
+        id: firmSealSpecimenId, firmId, version: BigInt(1), pngContent: sealPng, sha256: sha256(sealPng),
+        registeredByUserId: partnerId, registeredAt: past,
+      },
+    });
+    const opinion = await recordAuditOpinion(partnerId, engagementId, {
+      opinionType: 'UNMODIFIED',
+      basisOfOpinion: 'Financial statements present fairly under the approved materiality basis.',
+    });
+    await recordEqrApplicability(server, { engagementId, partnerId });
+    const signatureApproval = await approveReportSignature(partnerId, engagementId, {
+      opinionRecordId: opinion.id,
+      expectedReportSha256: opinion.reportDigest,
+      requestKey: randomUUID(),
+    });
+    await advanceAndVerify('DELIVERABLE_RELEASE', 'AUTHORIZE_FINAL_REPORT', partnerId);
+
+    // 9. DELIVERABLE_RELEASE -> COMPLIANCE_COUNTDOWN (RELEASE_FINAL_PACKAGE)
+    await assertBlockedAndDrift('DELIVERABLE_RELEASE', 'COMPLIANCE_COUNTDOWN', 'RELEASE_FINAL_PACKAGE', partnerId);
+    await driveWorkprogram(server, { engagementId, preparerId: reviewerId, reviewerId: partnerId, through: 'POST_SIGNING_BEFORE_RELEASE' });
+    await issueInvoice(billingId, engagementId, { idempotencyKey: randomUUID(), kind: 'FINAL_50', dueOn: '2027-01-15' });
+    const acceptanceDecisionId = randomUUID();
+    const activationId = randomUUID();
+    await db.clientAcceptanceDecision.create({
+      data: {
+        id: acceptanceDecisionId, ...scope, decision: 'Accepted', serviceRoute: 'FinancialStatementAudit',
+        generation: BigInt(1), path: 'NEW_CLIENT', rationale: 'Accepted', evaluationTemplateVersion: 'CE-1.1',
+        evaluationSnapshotDigest: 'c'.repeat(64), decidedByUserId: partnerId, decidedAt: past,
+      },
+    });
+    await db.engagementActivation.create({
+      data: {
+        id: activationId, ...scope, actorId: partnerId, actorGeneration: '1', requestId: randomUUID(),
+        requestHash: 'd'.repeat(64), reviewBasis: 'e'.repeat(64), acceptanceDecisionId, acceptancePath: 'NEW_CLIENT',
+        clientGeneration: BigInt(1), engagementGeneration: 1, resultGeneration: 2, activatedAt: past, evidence: {},
+      },
+    });
+    // Missing accepted commercial engagement letter terms MUST pull derivedState back to PORTAL_ACTIVE_PLANNING.
+    const missingTerms = await canonicalStateDerivation(engagementId, partnerId);
+    assert.equal(missingTerms.storedState, 'DELIVERABLE_RELEASE');
+    assert.equal(missingTerms.derivedState, 'PORTAL_ACTIVE_PLANNING');
+    assert.equal(missingTerms.driftDetected, true);
+    assert.ok(missingTerms.states.find((s) => s.state === 'PORTAL_ACTIVE_PLANNING')?.unmet.some((u) => u.code === 'CLIENT_ACCEPTANCE_STALE'));
+
+    // Seed the genuine commercial Engagement Letter acceptance chain so all 11 states satisfy exit predicates simultaneously.
+    const roundTrip = (at: Date) => `${at.toISOString().slice(0, 23)}0000+00:00`;
+    const mdContactId = randomUUID();
+    const mdRoutingId = randomUUID();
+    const leadId = randomUUID();
+    const opportunityId = randomUUID();
+    const oppProposalId = randomUUID();
+    const quotationId = randomUUID();
+    const quotationDocId = randomUUID();
+    const oppNotificationId = randomUUID();
+    const letterDocId = randomUUID();
+    const letterDispatchId = randomUUID();
+    const t0 = new Date(Date.now() - 60_000);
+    const t1 = new Date(Date.now() - 50_000);
+    const t2 = new Date(Date.now() - 40_000);
+    const t3 = new Date(Date.now() - 30_000);
+    const t4 = new Date(Date.now() - 20_000);
+    const t5 = new Date(Date.now() - 10_000);
+    const quoteBytes = Buffer.from('%PDF-1.7\n% quotation\n%%EOF\n', 'ascii');
+    const quoteSha = sha256(quoteBytes);
+    const letterBytes = Buffer.from('%PDF-1.7\n% engagement letter\n%%EOF\n', 'ascii');
+    const letterSha = sha256(letterBytes);
+
+    await db.clientContact.create({
+      data: {
+        id: mdContactId, firmId, clientId, name: 'Managing Director', email: 'md@derive.test',
+        role: 'MANAGING_DIRECTOR', isPrimary: true, clientPrimary: true, isActive: true, createdBy: partnerId, createdAt: t0,
+      },
+    });
+    await db.clientContactRouting.create({
+      data: {
+        id: mdRoutingId, firmId, clientId, clientContactId: mdContactId, purpose: 'COMMERCIAL',
+        isPrimaryForPurpose: true, createdBy: partnerId, createdAt: t0,
+      },
+    });
+    await db.lead.create({
+      data: { id: leadId, firmId, source: 'EMAIL', legalName: 'State Derivation Client WLL', createdBy: partnerId, createdAt: t0 },
+    });
+    await db.opportunity.create({
+      data: {
+        id: opportunityId, firmId, leadId, practiceClientId: clientId, serviceRoute: 'FinancialStatementAudit',
+        entityScope: 'FY2026 Audit', periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31'),
+        createdAt: t0,
+      },
+    });
+    await db.opportunityProposal.create({
+      data: {
+        id: oppProposalId, firmId, opportunityId, practiceClientId: clientId, revision: BigInt(1),
+        status: 'ACCEPTED', serviceProfileId: 'standard', scope: 'FY2026 FSA', exclusions: 'None',
+        deliverables: 'Audit report', dependencies: 'TB & GL', fee: '50000.00', currency: 'QAR',
+        periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31'), createdAt: t0,
+        sentAt: t1, sentOfferSha256: quoteSha, responseAt: t2, responseOfferSha256: quoteSha,
+        respondentName: 'Managing Director', respondentEmail: 'md@derive.test',
+        responseEvidenceReference: 'EMAIL-ACCEPT-001', responseChannel: 'EMAIL', responseReason: null,
+      },
+    });
+    await db.quotationVersion.create({
+      data: {
+        id: quotationId, firmId, proposalId: oppProposalId, revision: BigInt(1), currency: 'QAR',
+        lines: [{ role: 'Engagement Partner', activity: 'Audit', hours: '10', rate: '5000.00', amount: '50000.00' }],
+        complexityFactor: '1', riskPremiumPercent: '0', discountPercent: '0', nonStandardTerms: false,
+        baseAmount: '50000.00', complexityAmount: '0', riskPremiumAmount: '0', discountAmount: '0',
+        fee: '50000.00', inputHash: '1'.repeat(64), status: 'APPROVED', requiredApprovals: [],
+        createdByUserId: partnerId, createdAt: t0, approvedAt: t0,
+      },
+    });
+    await db.commercialDocument.create({
+      data: {
+        id: quotationDocId, firmId, proposalId: oppProposalId, quotationVersionId: quotationId,
+        kind: 'QUOTATION', templateVersion: 'v1', profileVersion: BigInt(1), fileName: 'quote.pdf',
+        contentType: 'application/pdf', bytes: quoteBytes, sha256Hex: quoteSha, createdByUserId: partnerId, createdAt: t0,
+      },
+    });
+    await db.commercialNotification.create({
+      data: {
+        id: oppNotificationId, firmId, kind: 'PROPOSAL', proposalId: oppProposalId, practiceClientId: clientId,
+        quotationVersionId: quotationId, documentId: quotationDocId, offerSha256: quoteSha,
+        recipientContactId: mdContactId, recipientRoutingId: mdRoutingId, recipientAuthorityBasis: 'CLIENT_COMMERCIAL_ROUTING',
+        recipient: 'md@derive.test', subject: 'Proposal', body: 'Attached proposal', deliveryState: 'DELIVERED',
+        createdAt: t1, deliveredAt: t1,
+      },
+    });
+    await db.proposalResponseRecord.create({
+      data: {
+        id: randomUUID(), firmId, proposalId: oppProposalId, commercialNotificationId: oppNotificationId,
+        decision: 'ACCEPTED', offerSha256: quoteSha, dispatchRecipient: 'md@derive.test',
+        recipientContactId: mdContactId, recipientRoutingId: mdRoutingId, authorityBasis: 'CLIENT_COMMERCIAL_ROUTING',
+        respondentName: 'Managing Director', respondentEmail: 'md@derive.test',
+        evidenceReference: 'EMAIL-ACCEPT-001', channel: 'EMAIL', reason: null,
+        recordedByUserId: partnerId, recordedAt: t2,
+      },
+    });
+    await db.commercialDocument.create({
+      data: {
+        id: letterDocId, firmId, proposalId: oppProposalId, quotationVersionId: quotationId,
+        kind: 'ENGAGEMENT_LETTER', templateVersion: 'v1', profileVersion: BigInt(1), fileName: 'letter.pdf',
+        contentType: 'application/pdf', bytes: letterBytes, sha256Hex: letterSha,
+        createdByUserId: partnerId, createdAt: t2, acceptanceDecisionId, commercialAcceptedAt: t2,
+        signatureSpecimenId, firmSealSpecimenId,
+      },
+    });
+    await db.engagementLetterAuthorization.create({
+      data: {
+        id: randomUUID(), firmId, commercialDocumentId: letterDocId, letterSha256: letterSha,
+        authorizedByUserId: partnerId, authorizedAt: t3,
+        requestHash: sha256(JSON.stringify({ actorId: partnerId, documentId: letterDocId, sha256: letterSha })),
+      },
+    });
+    await db.correspondenceDispatchRecord.create({
+      data: {
+        id: letterDispatchId, firmId, clientId, engagementId, purpose: 'COMMERCIAL',
+        recipientContactId: mdContactId, recipientRoutingId: mdRoutingId, recipientAuthorityBasis: 'CLIENT_COMMERCIAL_ROUTING',
+        recipientName: 'Managing Director', recipientEmail: 'md@derive.test',
+        documentType: 'ENGAGEMENT_LETTER', documentReference: letterDocId, documentRevision: BigInt(1),
+        documentSha256: letterSha, wasOverridden: false, dispatchedByUserId: partnerId, dispatchedAt: t3,
+        dispatchChannel: 'EMAIL', dispatchEvidenceReference: 'DISPATCH-EL-001',
+      },
+    });
+    await db.engagementLetterAcceptance.create({
+      data: {
+        id: randomUUID(), firmId, clientId, commercialDocumentId: letterDocId, dispatchRecordId: letterDispatchId,
+        respondentContactId: mdContactId, letterSha256: letterSha,
+        respondentName: 'Managing Director', respondentEmail: 'md@derive.test',
+        respondentAuthorityBasis: 'CLIENT_COMMERCIAL_ROUTING', evidenceReference: 'ACCEPT-EL-001',
+        channel: 'EMAIL', acceptedAt: t4, recordedByUserId: partnerId, recordedAt: t5,
+        requestHash: sha256(JSON.stringify({
+          actorId: partnerId, dispatchId: letterDispatchId, sha256: letterSha,
+          channel: 'EMAIL', evidenceReference: 'ACCEPT-EL-001', acceptedAt: roundTrip(t4),
+        })),
+      },
+    });
+    const repPolicyId = randomUUID();
+    const mandateId = randomUUID();
+    const draftId = randomUUID();
+    const disclosureId = randomUUID();
+    const ackId = randomUUID();
+    const certId = randomUUID();
+    const certReviewId = randomUUID();
+    const staffChangeId = randomUUID();
+    const scanPolicyId = randomUUID();
+    const scanId = randomUUID();
+    const scanVerificationId = randomUUID();
+    const templateText = 'Management representation letter template for synthetic 11-state canonical derivation verification integration test.';
+    const templateSha256 = sha256(templateText);
+    const draftContent = Buffer.alloc(240, 0x44);
+    const draftSha256 = sha256(draftContent);
+    const scanPdf = Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\nSigned\n%%EOF\n', 'utf8');
+    const scanSha256 = sha256(scanPdf);
+    await db.nativeRepresentationPolicy.create({
+      data: {
+        id: repPolicyId, ...scope, activationId, templateText, templateSha256, templateVersion: 'LOCAL-REPRESENTATION-V1',
+        approvalReference: 'REP-POLICY-001', approvalEvidenceSha256: '2'.repeat(64), authoredByUserId: reviewerId, approvedByUserId: partnerId,
+        validFrom: new Date(Date.now() - 3_600_000), validUntil: new Date(Date.now() + 86_400_000),
+      },
+    });
+    await db.nativeRepresentationMandate.create({
+      data: {
+        id: mandateId, ...scope, policyId: repPolicyId, membershipId: portalMembershipId, membershipVersion: 1,
+        portalUserId, termsReceiptId: firstSignInId, termsDigest: '1'.repeat(64), authorityReference: 'BOARD-DRV-001',
+        authorityEvidenceSha256: '3'.repeat(64), approvedByUserId: partnerId,
+        validFrom: new Date(Date.now() - 3_600_000), validUntil: new Date(Date.now() + 86_400_000),
+      },
+    });
+    await db.nativeRepresentationDraft.create({
+      data: {
+        id: draftId, ...scope, policyId: repPolicyId, activationId, version: 1, artifactDate: new Date('2026-12-18'),
+        templateSha256, sourceDigest: '4'.repeat(64), sourceModel: { synthetic: true }, artifactSha256: draftSha256, content: draftContent,
+        fileName: `representation-letter-${draftId}-v1.docx`, actorUserId: reviewerId, actorSessionId: randomUUID(), actorEpoch: BigInt(1),
+        requestId: draftId, reviewBasis: '5'.repeat(64), requestHash: '6'.repeat(64), receipt: { draftId }, createdAt: past,
+      },
+    });
+    await db.nativeRepresentationDisclosure.create({
+      data: {
+        id: disclosureId, ...scope, draftId, mandateId, membershipId: portalMembershipId, membershipVersion: 1,
+        portalUserId, termsReceiptId: firstSignInId, artifactSha256: draftSha256, sourceDigest: '4'.repeat(64),
+        actorUserId: reviewerId, actorSessionId: randomUUID(), actorEpoch: BigInt(1), requestId: disclosureId,
+        reviewBasis: '7'.repeat(64), requestHash: '8'.repeat(64), receipt: { disclosureId }, createdAt: past,
+      },
+    });
+    await db.nativeRepresentationAcknowledgement.create({
+      data: { id: ackId, ...scope, reviewId: disclosureId, portalUserId, portalSessionId, artifactSha256: draftSha256, reviewed: true, createdAt: past },
+    });
+    await db.staffCertification.create({
+      data: { id: certId, firmId, userId: partnerId, name: 'CPA', issuer: 'QFCRA', recordedAt: past, recordedByUserId: reviewerId },
+    });
+    await db.staffCertificationReview.create({
+      data: {
+        id: certReviewId, firmId, certificationId: certId, revision: BigInt(1), requestId: randomUUID(), requestDigest: '9'.repeat(64),
+        subjectUserId: partnerId, sourceName: 'CPA', sourceIssuer: 'QFCRA', sourceRecordedAt: past, sourceRecordedByUserId: reviewerId,
+        sourceDigest: 'a'.repeat(64), decision: 'VERIFIED', reviewedByUserId: adminId, reviewedAt: past, evidenceReference: 'CERT-DRV', reason: 'Verified',
+      },
+    });
+    await db.engagementStaffingChange.create({
+      data: {
+        id: staffChangeId, firmId, engagementId, assignmentId: partnerAssignmentId, targetUserId: partnerId, actorId: reviewerId,
+        actorGeneration: '1', requestId: randomUUID(), action: 'ASSIGN', requestHash: 'b'.repeat(64), reviewBasis: 'c'.repeat(64), previewJson: '{}', createdAt: past,
+      },
+    });
+    await db.nativeRepresentationScanPolicy.create({
+      data: {
+        id: scanPolicyId, ...scope, representationPolicyId: repPolicyId, mandateId, assignmentId: partnerAssignmentId,
+        assignmentReceiptId: staffChangeId, certificationId: certId, certificationReviewId: certReviewId, certificationSourceDigest: 'a'.repeat(64),
+        authorizedSignatory: 'Authorized Client Signatory', signatoryAuthorityDigest: '3'.repeat(64), approvedByUserId: partnerId,
+        validFrom: new Date(Date.now() - 3_600_000), validUntil: new Date(Date.now() + 86_400_000),
+      },
+    });
+    await db.nativeRepresentationScan.create({
+      data: {
+        id: scanId, ...scope, policyId: scanPolicyId, deliverableId: draftId, reviewId: disclosureId, acknowledgementId: ackId,
+        mandateId, membershipId: portalMembershipId, membershipVersion: 1, consentReceiptId: firstSignInId,
+        actorPortalUserId: portalUserId, actorPortalSessionId: portalSessionId, letterSha256: draftSha256, sourceDigest: '4'.repeat(64),
+        scanSha256, signatory: 'Authorized Client Signatory', content: scanPdf, uploadedAt: past,
+      },
+    });
+    await db.nativeRepresentationScanVerification.create({
+      data: {
+        id: scanVerificationId, ...scope, scanId, policyId: scanPolicyId, assignmentId: partnerAssignmentId, assignmentReceiptId: staffChangeId,
+        certificationId: certId, certificationReviewId: certReviewId, actorUserId: partnerId, actorSessionId: randomUUID(), actorEpoch: BigInt(0),
+        letterSha256: draftSha256, scanSha256, signatoryAuthorityDigest: '3'.repeat(64),
+        reason: 'Partner verified signed management representation scan', reviewed: true,
+        verifiedAt: new Date(), receipt: { verificationId: scanVerificationId },
+      },
+    });
+    const release = await issueAuditRelease(partnerId, engagementId, {
+      signatureApprovalId: signatureApproval.id,
+      expectedSignedReportSha256: signatureApproval.signedReportSha256,
+      requestKey: randomUUID(),
+    });
+    const archiveId = randomUUID();
+    await db.recordsArchive.create({
+      data: {
+        id: archiveId, ...scope, releaseId: release.id, profileId: 'FSA_STATUTORY_ARCHIVE',
+        profileVersion: 1, status: 'REVIEWED', createdByUserId: partnerId, createdAt: new Date(),
+      },
+    });
+    await advanceAndVerify('COMPLIANCE_COUNTDOWN', 'RELEASE_FINAL_PACKAGE', partnerId);
+
+    // 10. COMPLIANCE_COUNTDOWN -> ARCHIVED_READ_ONLY (LOCK_ARCHIVE)
+    // Secondary SharePoint observation stays separate and NEVER inferred from the 60-day timer.
+    const countdownOverdue = await canonicalStateDerivation(engagementId, partnerId, new Date(Date.now() + 90 * 86_400_000));
+    assert.equal(countdownOverdue.derivedState, 'COMPLIANCE_COUNTDOWN');
+    assert.equal(countdownOverdue.secondarySharePointObservation.status, 'NOT_CONFIGURED');
+    assert.equal(countdownOverdue.secondarySharePointObservation.inferredFromTimer, false);
+    assert.equal(countdownOverdue.archiveLock.locked, false);
+    assert.equal(countdownOverdue.archiveLock.deadline?.overdue, true);
+
+    await db.engagement.update({ where: { id: engagementId }, data: { state: 'ARCHIVED_READ_ONLY' } });
+    try {
+      const driftedArchive = await canonicalStateDerivation(engagementId, partnerId);
+      assert.equal(driftedArchive.derivedState, 'COMPLIANCE_COUNTDOWN');
+      assert.equal(driftedArchive.driftDetected, true);
+    } finally {
+      await db.engagement.update({ where: { id: engagementId }, data: { state: 'COMPLIANCE_COUNTDOWN' } });
+    }
+
+    // Commit early archive lock -> ARCHIVED_READ_ONLY
+    await advanceAndVerify('ARCHIVED_READ_ONLY', 'LOCK_ARCHIVE', partnerId, 'Partner early compliance lock after complete file assembly');
+    assert.deepEqual(permittedCommands('ARCHIVED_READ_ONLY'), []);
+    assert.equal((await db.recordsArchive.findUniqueOrThrow({ where: { id: archiveId } })).status, 'FROZEN');
+
+    // 11. Terminal ARCHIVED_READ_ONLY + linked amendment leaves original archive FROZEN
+    await db.auditArchiveAmendment.create({
+      data: { id: randomUUID(), ...scope, requestedByUserId: reviewerId, reason: 'Supplementary regulatory index note' },
+    });
+    const terminal = await canonicalStateDerivation(engagementId, partnerId);
+    assert.equal(terminal.storedState, 'ARCHIVED_READ_ONLY');
+    assert.equal(terminal.derivedState, 'ARCHIVED_READ_ONLY');
+    assert.equal(terminal.driftDetected, false);
+    assert.equal(terminal.archiveLock.locked, true);
+    assert.equal(terminal.archiveLock.frozenArchiveCount, 1);
+    assert.equal(terminal.archiveLock.unfrozenArchiveCount, 0);
+    assert.equal(terminal.archiveLock.amendmentCount, 1);
+    assert.equal(terminal.secondarySharePointObservation.status, 'NOT_CONFIGURED');
+    assert.equal(terminal.secondarySharePointObservation.inferredFromTimer, false);
+    assert.equal(terminal.states.length, 11);
+    for (const s of terminal.states) {
+      assert.equal(s.exitSatisfied, true, `expected ${s.state} exitSatisfied`);
+    }
+  } finally {
+    await disconnect?.();
+    await container.stop();
+  }
+});

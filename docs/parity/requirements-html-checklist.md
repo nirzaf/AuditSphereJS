@@ -76,19 +76,19 @@ The PostgreSQL 18.6 client archive integration suite covers cross-client exclusi
 
 ## State derivation and exit evidence
 
-All eleven states still need full evidence-derived verification. Stored stage and guarded transitions alone cannot prove each exit condition.
+All eleven canonical audit states are verified end-to-end by `canonicalStateDerivation` (`packages/server/src/modules/governance/state-derivation.ts`) and `tests/canonical-state-derivation.integration.ts` on PostgreSQL 18.6, including manual stored-column drift detection, post-approval materiality and missing-terms invalidation, separate non-inferred secondary SharePoint status, atomic archive freezing on both scheduled and manual `LOCK_ARCHIVE`, and linked post-archive amendments. Live external provider steps (Entra/Graph/SharePoint/SMTP/PAdES/Purview) remain externally gated under their own controls and scenarios above.
 
-- [ ] **LEAD_INGESTION** Validated minimum entity/contact details and scoped proposed service.
-- [ ] **PROPOSAL_GENERATION** Approved exact proposal revision and evidenced email dispatch.
-- [ ] **DUAL_KEY_PENDING** Current commercial acceptance and current unconditional assigned-Partner risk clearance; no blocking hold.
-- [ ] **ADVANCE_BILLING** Authorized Engagement Letter/terms evidence, linked fee agreement, full 50% advance paid and allocated, activation command and required onboarding controls.
-- [ ] **PORTAL_ACTIVE_PLANNING** Required provisioning evidenced; staffing, accepted TB/mapping, materiality and risk routing current; assigned Partner planning approval.
-- [ ] **FIELDWORK_EXECUTION** All applicable procedures assigned to fieldwork are submitted against current versions; exclusions/tailoring authorized. Later review/signing/release procedures are due at their own phase gates.
-- [ ] **MANAGERIAL_REVIEW** Independent review complete; all blocking notes resolved with reviewer acceptance; current SRM; required confirmations cleared under current policy.
-- [ ] **PARTNER_APPROVAL** Partner review/clearance and opinion; required quality review; management-approved statements and verified signed representations; final report signed against the approved snapshot.
-- [ ] **DELIVERABLE_RELEASE** Five required items pinned, final fee note valid under the agreed sequence, authorized immutable bundle release and evidenced delivery disposition; portal upload fence committed.
-- [ ] **COMPLIANCE_COUNTDOWN** Authorized early freeze or due freeze completes successfully. Secondary SharePoint observation is a separate condition, not inferred from the timer.
-- [ ] **ARCHIVED_READ_ONLY** Terminal for the frozen engagement version; authorized read/export remains. Corrections use explicit linked amendments/reissues, never overwrite the original.
+- [x] **LEAD_INGESTION** Validated minimum entity/contact details and scoped proposed service (`OPEN_PROPOSAL` exit gate and drift detection verified).
+- [x] **PROPOSAL_GENERATION** Approved exact proposal revision and evidenced dispatch (`DISPATCH_PROPOSAL` exit gate and drift detection verified; live SMTP externally gated).
+- [x] **DUAL_KEY_PENDING** Current commercial acceptance and current unconditional assigned-Partner risk clearance; no blocking hold (`ISSUE_ENGAGEMENT_LETTER` exit gate and drift detection verified).
+- [x] **ADVANCE_BILLING** Authorized Engagement Letter/terms evidence, linked fee agreement, full 50% advance paid and allocated, activation command and required onboarding controls (`ACTIVATE_PORTAL` exit gate and drift detection verified; live M365 provisioning externally gated).
+- [x] **PORTAL_ACTIVE_PLANNING** Required provisioning evidenced; staffing, accepted TB/mapping, materiality and risk routing current; assigned Partner planning approval (`START_FIELDWORK` exit gate, 9 planning procedures, materiality invalidation, missing engagement-letter terms invalidation and drift detection verified).
+- [x] **FIELDWORK_EXECUTION** All applicable procedures assigned to fieldwork are submitted against current versions; exclusions/tailoring authorized (`SUBMIT_FOR_REVIEW` exit gate with exact 122-procedure counts and drift detection verified).
+- [x] **MANAGERIAL_REVIEW** Independent review complete; all blocking notes resolved with reviewer acceptance; current SRM; required confirmations cleared under current policy (`APPROVE_MANAGER_REVIEW` exit gate and drift detection verified).
+- [x] **PARTNER_APPROVAL** Partner review/clearance and opinion; required quality review; management-approved statements and verified signed representations; final report signed against the approved snapshot (`AUTHORIZE_FINAL_REPORT` exit gate and drift detection verified; live PAdES/HSM externally gated under D06).
+- [x] **DELIVERABLE_RELEASE** Five required items pinned, final fee note valid under the agreed sequence, authorized immutable bundle release and evidenced delivery disposition; portal upload fence committed (`RELEASE_FINAL_PACKAGE` exit gate and drift detection verified; live SMTP externally gated).
+- [x] **COMPLIANCE_COUNTDOWN** Authorized early freeze or due freeze completes successfully. Secondary SharePoint observation is a separate condition (`inferredFromTimer === false`), never inferred from the timer (`LOCK_ARCHIVE` exit gate and overdue timer separation verified; live SharePoint secondary copy externally gated).
+- [x] **ARCHIVED_READ_ONLY** Terminal for the frozen engagement version; authorized read/export remains; manual and scheduled `LOCK_ARCHIVE` atomically freeze reviewed `RecordsArchive` containers; corrections use explicit linked amendments without overwriting the original (`tests/canonical-state-derivation.integration.ts`, `apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts`).
 
 ## Decisions requiring owner approval
 
