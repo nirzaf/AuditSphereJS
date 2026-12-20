@@ -197,17 +197,21 @@ describe('Engagement workflow saved milestone display', () => {
     const http = TestBed.inject(HttpTestingController);
     const path = `/api/ui/engagements/${engagementId}/workflow`;
     const native = {
+      auditContext: { clientName: 'Test client', legalName: null, periodStart: '2026-01-01', periodEnd: '2026-12-31', schedule: null },
       evidenceGate: { command: 'START_FIELDWORK', unmet: [] },
       nativeActivePlanningOnly: true, engagementId, clientId: savedPlan.id, serviceRoute: 'FinancialStatementAudit',
       canonicalStage: 'PORTAL_ACTIVE_PLANNING', canonicalIndex: null, currentPhase: 'AUDIT_PLANNING',
       canonicalLabel: 'Active audit planning', phases: null, responsibleRole: null, responsibleUsers: null,
       nextActions: null, blockers: null, archive: null, evaluatedAtUtc: savedPlan.scheduledAt,
-      tasks: [{ id: savedPlan.scheduledByUserId, title: 'Review planning notes', status: 'OPEN', dueDate: '2026-12-20' }],
+      tasks: [{ id: savedPlan.scheduledByUserId, title: 'Review planning notes', staffedOwner: 'Test associate', status: 'OPEN', dueDate: '2026-12-20' }],
     };
     http.expectOne(path).flush(native);
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Review planning notes');
     expect(fixture.nativeElement.textContent).toContain('No missing evidence is visible with your access');
+    expect(fixture.nativeElement.textContent).toContain('Current staffed owner: Test associate');
+    expect(fixture.nativeElement.textContent).toContain('Legal entity: Unavailable');
+    expect(fixture.nativeElement.textContent).toContain('No matching milestone plan');
     expect(fixture.nativeElement.textContent).toContain('0 of 1 complete');
     expect(fixture.nativeElement.querySelectorAll('.phase-step')).toHaveLength(7);
     expect(fixture.nativeElement.querySelector('[aria-current="step"]').textContent).toContain('Audit Planning');

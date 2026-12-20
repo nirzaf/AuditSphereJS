@@ -15,6 +15,25 @@
   @if (nativeWorkflow(); as native) {
     <section class="phase-card" aria-labelledby="active-workflow-heading">
       <h4 id="active-workflow-heading">{{ native.canonicalLabel }}</h4>
+      @if (native.auditContext; as audit) {
+        <p>Client: {{ audit.clientName }} · Legal entity: {{ audit.legalName || 'Unavailable' }}</p>
+        <p>Financial statement audit · <time [attr.datetime]="audit.periodStart">{{ audit.periodStart }}</time>
+          to <time [attr.datetime]="audit.periodEnd">{{ audit.periodEnd }}</time></p>
+        @if (audit.schedule; as plan) {
+          <details>
+            <summary>Planned milestones</summary>
+            <ul>
+              <li>Fieldwork starts {{ plan.fieldworkStart }}</li>
+              <li>Draft report due {{ plan.draftReport }}</li>
+              <li>Final report due {{ plan.finalReport }}</li>
+              <li>Statutory filing cutoff {{ plan.filingCutoff }}</li>
+              <li>Planned archive date {{ plan.plannedArchive }}</li>
+            </ul>
+          </details>
+        } @else {
+          <p>No matching milestone plan for this period.</p>
+        }
+      }
       <ol class="phase-stepper" role="list" aria-label="Seven workflow phases">
         @for (phase of workflowPhases; track phase.code) {
           <li class="phase-step" [class.current]="phase.code === native.currentPhase"
@@ -49,6 +68,7 @@
       <ul aria-label="Engagement tasks">
         @for (task of native.tasks; track task.id) {
           <li>{{ task.title }} · {{ task.status.replace('_', ' ') }}
+            · Current staffed owner: {{ task.staffedOwner || 'Unavailable' }}
             @if (task.dueDate) { · Due <time [attr.datetime]="task.dueDate">{{ task.dueDate }}</time> }
           </li>
         } @empty {

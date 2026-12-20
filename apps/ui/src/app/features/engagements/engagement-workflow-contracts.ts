@@ -155,6 +155,8 @@ const activeStages = {
 
 const nativeActiveWorkflowShape = obj({
   nativeActivePlanningOnly: bool,
+  auditContext: nullable(obj({ clientName: str(500), legalName: nullable(str(500)), periodStart: date, periodEnd: date,
+    schedule: nullable(obj({ fieldworkStart: date, draftReport: date, finalReport: date, filingCutoff: date, plannedArchive: date })) })),
   evidenceGate: nullable(obj({ command: str(100), unmet: arr(str(2000), 100) })),
   engagementId: guid, clientId: guid, serviceRoute: str(200),
   canonicalStage: oneOf('PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW', 'PARTNER_APPROVAL'),
@@ -163,7 +165,7 @@ const nativeActiveWorkflowShape = obj({
   nextActions: absentWorkflowFact, blockers: absentWorkflowFact, archive: absentWorkflowFact,
   evaluatedAtUtc: instant,
   tasks: arr(obj({ id: guid, title: str(300), status: oneOf('OPEN', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'),
-    dueDate: nullable(date) }), 500),
+    staffedOwner: nullable(str(500)), dueDate: nullable(date) }), 500),
 });
 
 export function decodeNativeActiveWorkflow(value: unknown) {
@@ -175,7 +177,10 @@ export function decodeNativeActiveWorkflow(value: unknown) {
       report.currentPhase !== phase || report.canonicalLabel !== label) {
     throw new Error('Inconsistent native workflow phase');
   }
-  if (!report.serviceRoute.trim() || report.tasks.some(task => !task.title.trim()) ||
+  if (report.auditContext && (!report.auditContext.clientName.trim() ||
+      report.auditContext.periodStart > report.auditContext.periodEnd)) throw new Error('Invalid audit context');
+  if (report.serviceRoute !== 'FinancialStatementAudit' || report.tasks.some(task => !task.title.trim() ||
+      (task.staffedOwner !== null && !task.staffedOwner.trim())) ||
       new Set(report.tasks.map(task => task.id.toLowerCase())).size !== report.tasks.length) {
     throw new Error('Invalid native workflow task scope');
   }

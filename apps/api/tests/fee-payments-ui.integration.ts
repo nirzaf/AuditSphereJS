@@ -1092,7 +1092,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
     const pbcPreparerId = randomUUID(), pbcReviewerId = randomUUID();
     const pbcScope = { firmId, clientId, engagementId };
     await db.user.createMany({ data: [
-      { id: pbcPreparerId, email: 'pbc-maker@gulf.example', role: 'PREPARER' },
+      { id: pbcPreparerId, email: 'pbc-maker@gulf.example', displayName: 'Workflow Associate', role: 'PREPARER' },
       { id: pbcReviewerId, email: 'pbc-reviewer@gulf.example', displayName: 'PBC Reviewer', role: 'REVIEWER' },
     ] });
     await db.membership.createMany({ data: [
@@ -5039,7 +5039,15 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
           const activeEngagement=await db.engagement.findUniqueOrThrow({where:{id:engagementId}});
           assert.deepEqual([retainedWork.firmId,retainedWork.clientId,retainedWork.engagementId],[firmId,clientId,engagementId]);
           // The dated item originates in the genuine reviewed plan, not a generated default or a milestone guess.
+          const beforeStaffing = await ok(await workflowGet());
+          assert.equal(beforeStaffing.tasks.find((row:{id:string}) => row.id === retainedTaskId).staffedOwner, null);
+          const workflowAssignment = await db.engagementStaffAssignment.create({ data: {
+            ...pbcScope, id: randomUUID(), userId: pbcPreparerId, staffingLevel: 'STAFF_ASSOCIATE',
+            membershipRole: 'PREPARER', assignedAt: new Date(), assignedByUserId: fixtureUser,
+          } });
           const nativeWorkflow=await ok(await workflowGet());
+          assert.deepEqual([nativeWorkflow.auditContext.periodStart, nativeWorkflow.auditContext.periodEnd,
+            nativeWorkflow.auditContext.schedule.finalReport], ['2026-01-01','2026-12-31',milestone.finalReportDate.toISOString().slice(0,10)]);
           assert.deepEqual([nativeWorkflow.nativeActivePlanningOnly,nativeWorkflow.engagementId,nativeWorkflow.clientId,
             nativeWorkflow.serviceRoute,nativeWorkflow.canonicalStage,nativeWorkflow.canonicalIndex,nativeWorkflow.currentPhase,
             nativeWorkflow.canonicalLabel],[true,engagementId,clientId,activeEngagement.serviceRoute,
@@ -5055,7 +5063,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
           await checkGate(nativeWorkflow, 'START_FIELDWORK');
           assert.match(nativeWorkflow.evaluatedAtUtc,/Z$/);
           const task=nativeWorkflow.tasks.find((row:{id:string})=>row.id===retainedTaskId);
-          assert.deepEqual(task,{id:retainedTaskId,title:retainedWork.title,status:retainedWork.status,
+          assert.deepEqual(task,{id:retainedTaskId,title:retainedWork.title,staffedOwner:'Workflow Associate',status:retainedWork.status,
             dueDate:retainedWork.dueDate?.toISOString().slice(0,10)??null});
           assert.equal(nativeWorkflow.tasks.some((row:object)=>Object.hasOwn(row,'href')||Object.hasOwn(row,'assigneeUserId')),false);
           // Only the stored stage selects the current phase. A task never grants clearance.
@@ -5095,6 +5103,10 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
               child.once('exit',code=>code===0?done():reject(new Error('Native workflow browser verification failed.')));
             });
           }
+          await db.engagementStaffAssignment.update({ where: { id: workflowAssignment.id },
+            data: { revokedAt: new Date(), revokedByUserId: fixtureUser } });
+          const revokedWorkflow = await ok(await workflowGet());
+          assert.equal(revokedWorkflow.tasks.find((row:{id:string}) => row.id === retainedTaskId).staffedOwner, null);
         }
 
         // 114: a separate real retained plan supports review and materialization

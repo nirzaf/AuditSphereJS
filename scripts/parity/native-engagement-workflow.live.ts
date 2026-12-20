@@ -44,6 +44,9 @@ test('Read actual scoped active planning tasks from the engagement workflow', as
     const panel = page.getByRole('region', { name: 'Engagement workflow', exact: true });
     await expect(panel.getByRole('heading', { name: 'Active audit planning' })).toBeVisible();
     await expect(panel.getByRole('list', { name: 'Engagement tasks' }).getByText(title, { exact: false })).toBeVisible();
+    await expect(panel.getByText('Current staffed owner: Workflow Associate', { exact: false }).first()).toBeVisible();
+    await panel.getByText('Planned milestones', { exact: true }).click();
+    await expect(panel.getByText(/Final report due \d{4}-\d{2}-\d{2}/)).toBeVisible();
     await expect(panel.getByRole('list', { name: 'Seven workflow phases' }).getByRole('listitem')).toHaveCount(7);
     await expect(panel.locator('[aria-current="step"]')).toContainText('Audit Planning');
     await expect(panel.getByRole('heading', { name: 'Start fieldwork' })).toBeVisible();
