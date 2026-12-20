@@ -42,15 +42,24 @@ const routes: readonly ScreenRoute[] = [
 ];
 
 /** Matrix routes that open a record, filled with the fixture's own ids. */
-const recordRoutes = (ids: { clientId: string; engagementId: string }): ScreenRoute[] => [
+const recordPending: Record<string, string> = {
+  pbc: 'shows the source gate for a text-only request; the fixture seeds no PBC request',
+  confirmations: 'shows the source gate: the register needs a native activated financial statement audit',
+  statements: 'shows the source gate: no approved mapping in a reporting context',
+  accounting: 'shows the source gate: the client has no accounting profile',
+};
+const recordRoutes = (ids: { clientId: string; engagementId: string; proposalId: string }): ScreenRoute[] => [
   ...['archive', 'pbc', 'completion', 'confirmations', 'audit-fieldwork', 'audit-plan', 'statements', 'reconciliation/new', 'specialists/new']
-    .map(tail => ({ path: `app/engagements/:id/${tail}`, url: `app/engagements/${ids.engagementId}/${tail}`, as: 'partner' as const })),
+    .map(tail => ({ path: `app/engagements/:id/${tail}`, url: `app/engagements/${ids.engagementId}/${tail}`, as: 'partner' as const,
+      ...(recordPending[tail] ? { pending: recordPending[tail] } : {}) })),
+  { path: 'app/practice/proposals/:id', url: `app/practice/proposals/${ids.proposalId}`, as: 'partner' },
+  { path: 'app/practice/proposals/:id/client-conversion', url: `app/practice/proposals/${ids.proposalId}/client-conversion`, as: 'partner' },
   { path: 'app/completion/:id', url: `app/completion/${ids.engagementId}`, as: 'partner' },
   { path: 'app/audit/plans/:id', url: `app/audit/plans/${ids.engagementId}`, as: 'partner' },
   { path: 'app/clients/:id/engagements/new', url: `app/clients/${ids.clientId}/engagements/new`, as: 'partner' },
   { path: 'app/clients/:id/contacts/new', url: `app/clients/${ids.clientId}/contacts/new`, as: 'partner' },
-  { path: 'app/accounting/clients/:clientId/operational-opening-balances', url: `app/accounting/clients/${ids.clientId}/operational-opening-balances`, as: 'partner' },
-  { path: 'app/accounting/clients/:clientId/native-sources/new', url: `app/accounting/clients/${ids.clientId}/native-sources/new`, as: 'partner' },
+  { path: 'app/accounting/clients/:clientId/operational-opening-balances', url: `app/accounting/clients/${ids.clientId}/operational-opening-balances`, as: 'partner', pending: recordPending['accounting'] },
+  { path: 'app/accounting/clients/:clientId/native-sources/new', url: `app/accounting/clients/${ids.clientId}/native-sources/new`, as: 'partner', pending: recordPending['accounting'] },
 ];
 
 type Role = 'admin' | 'partner' | 'finance';
@@ -178,6 +187,46 @@ test('ported Angular screens render against a seeded fixture for the role that m
       assert.equal(response.status, 200, await response.text());
     }
 
+    // A qualified lead, its accepted opportunity and a priced, independently reviewed proposal (as the commercial suites build it).
+    const partnerCookie = `auditsphere_session=${encodeURIComponent(sessions.partner.session)}; XSRF-TOKEN=${sessions.partner.xsrf}`;
+    const post = async (path: string, body?: unknown) => {
+      const response = await fetch(`${origin}/api/ui/${path}`, { method: 'POST', ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        headers: { cookie: partnerCookie, 'x-xsrf-token': sessions.partner.xsrf, ...(body === undefined ? {} : { 'content-type': 'application/json' }) } });
+      assert.ok(response.ok, `${path}: ${response.status} ${await response.clone().text()}`);
+      return response.status === 204 ? null : response.json();
+    };
+    await db.roleGrant.create({ data: { userId: colleague, capability: 'COMMERCIAL_MANAGE', firmId, grantedBy: fixtureUser, reason: 'firm-wide reviewer' } });
+    await db.firmCommercialProfile.create({ data: {
+      id: randomUUID(), firmId, version: 1n, legalName: 'Screens & Partners', address: 'West Bay, Doha', contactEmail: 'office@screens.example', contactPhone: '+974 4000 0000',
+      accentColorHex: '#0F4C81', closingText: 'We look forward to working with you.', firmHistoryAndRegistrations: 'Founded 2001.', industryCredentials: 'Trading sector.',
+      auditMethodology: 'Risk-based.', createdByUserId: fixtureUser, createdAt: new Date(),
+    } });
+    const leadId = randomUUID(), prospectId = randomUUID(), opportunityId = randomUUID();
+    await db.lead.create({ data: { id: leadId, firmId, source: 'EMAIL', legalName: 'Gulf Trading WLL', contactName: 'Noor Salem', contactEmail: 'noor@gulf.example', status: 'QUALIFIED', createdBy: fixtureUser } });
+    await db.client.create({ data: { id: prospectId, firmId, name: 'Gulf Trading WLL', legalName: 'Gulf Trading WLL', commercialStatus: 'PROSPECT' } });
+    await db.opportunity.create({ data: {
+      id: opportunityId, firmId, leadId, acceptanceClientId: prospectId, discoveryIdentitySha256: 'a'.repeat(64), serviceRoute: 'FinancialStatementAudit',
+      entityScope: 'Audit of Gulf Trading WLL.', periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31'), entityScopeConfirmedByUserId: fixtureUser,
+      entityScopeConfirmedAt: new Date(), ownerUserId: fixtureUser, stage: 'DISCOVERY',
+    } });
+    const prospect = await db.client.findUniqueOrThrow({ where: { id: prospectId } });
+    await db.clientAcceptanceDecision.create({ data: {
+      id: randomUUID(), firmId, clientId: prospectId, opportunityId, path: 'NEW_CLIENT', generation: prospect.inputGeneration, serviceRoute: 'FinancialStatementAudit',
+      decision: 'Accepted', decidedByUserId: colleague, decidedAt: new Date(),
+      opportunityBasisSha256: server.opportunityBasisSha256(await db.opportunity.findUniqueOrThrow({ where: { id: opportunityId } }), prospect),
+    } as never });
+    const rateCard = await db.rateCardVersion.findFirstOrThrow({ where: { firmId } });
+    const { id: proposalId } = await post(`opportunities/${opportunityId}/proposals`, {
+      expectedRevision: '0', serviceProfile: 'IFRS audit', scope: 'Audit of Gulf Trading WLL.', exclusions: 'Tax filings', deliverables: 'Audit report', dependencies: '',
+      fee: '15000', currency: 'QAR', periodStart: '2026-01-01', periodEnd: '2026-12-31', timeline: 'Fieldwork in February',
+    }) as { id: string };
+    const { id: quotationId } = await post(`proposals/${proposalId}/quotation`, {
+      proposalRevision: '1', revision: '0', complexity: '1.1', risk: '5', discount: '0', nonStandardTerms: false, note: null,
+      lines: [{ role: 'Audit Manager', activity: 'General', hours: '10.5', rateCardId: rateCard.id }],
+    }) as { id: string };
+    await post(`quotations/${quotationId}/submit`);
+    await server.reviewProposal({ sessionId: randomUUID(), userId: colleague, firmId, generation: '1', staff: true, displayName: null, email: 'casey@screens.example' }, proposalId);
+
     // The CI installer fetches Playwright's headless shell; any installed Chromium build will do.
     const cache = process.env['PLAYWRIGHT_BROWSERS_PATH'] || join(homedir(), '.cache', 'ms-playwright');
     if (!existsSync(cache) || !readdirSync(cache).some(entry => entry.startsWith('chromium'))) {
@@ -188,7 +237,7 @@ test('ported Angular screens render against a seeded fixture for the role that m
     }
     if (!existsSync('dist/ui/browser/index.html'))
       execFileSync(process.execPath, ['--bun', 'node_modules/@angular/cli/bin/ng.js', 'build', 'ui'], { stdio: 'inherit', timeout: 600_000 });
-    const failures = await renderScreens(origin, resolve('dist/ui/browser'), sessions, [...routes, ...recordRoutes({ clientId, engagementId })]);
+    const failures = await renderScreens(origin, resolve('dist/ui/browser'), sessions, [...routes, ...recordRoutes({ clientId, engagementId, proposalId })]);
     assert.deepEqual(failures, [], 'Screens that did not render cleanly');
   } finally {
     await app?.close();
