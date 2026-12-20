@@ -64,6 +64,13 @@ describe('Engagement projection bounds', () => {
     ])
       expect(() => decodeEngagement(v)).toThrow();
   });
+  it('keeps legacy display names separate from explicit audit applicability', () => {
+    expect(decodeEngagement(payload).financialAuditWorkflowApplies).toBeNull();
+    expect(decodeEngagement({ ...payload, financialAuditWorkflowApplies: null }).financialAuditWorkflowApplies).toBeNull();
+    expect(() => decodeEngagement({ ...payload, serviceRoute: 'InternalAudit', financialAuditWorkflowApplies: true })).toThrow();
+    expect(() => decodeEngagement({ ...payload, serviceRoute: 'FinancialStatementAudit', financialAuditWorkflowApplies: false })).toThrow();
+    expect(() => decodeEngagement({ ...payload, financialAuditWorkflowApplies: 'false' })).toThrow();
+  });
   it('accepts only bounded canonical hold page parameters', () => {
     expect(
       engagementLocation(
@@ -171,6 +178,38 @@ describe('Engagement read and command lifetime', () => {
       false,
     );
     expect(confirmation).toHaveBeenCalledTimes(2);
+  });
+  it.each([
+    ['AgreedUponProcedures', 'Agreed Upon Procedures'],
+    ['InternalAudit', 'Internal Audit'],
+  ])('keeps shared work and removes statutory audit links and progress for %s', (serviceRoute, label) => {
+    const f = open();
+    read().flush({ ...payload, serviceRoute, financialAuditWorkflowApplies: false, professionalWorkBlocked: false,
+      holdMetrics: { total: 0, active: 0, released: 0 }, holds: [] });
+    TestBed.tick();
+    const host = f.nativeElement as HTMLElement;
+    const status = host.querySelector('[data-engagement-audit-unavailable]');
+    expect(status?.getAttribute('role')).toBe('status');
+    expect(status?.textContent).toContain(label);
+    expect(host.querySelector('#engagement-summary strong')?.textContent).toBe('Not applicable');
+    expect(host.querySelector('#engagement-progress-section')).toBeNull();
+    const href = [...host.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Engagement workflows"] a')].map(a => a.getAttribute('href'));
+    expect(href).toEqual(expect.arrayContaining([`/app/engagements/${id}/statements`, `/app/engagements/${id}/pbc`, `/app/engagements/${id}/tb-intake`]));
+    expect(href).not.toContain(`/app/engagements/${id}/audit-plan`);
+    expect(href).not.toContain(`/app/engagements/${id}/audit-fieldwork`);
+    expect(href.some(url => url?.includes('/completion'))).toBe(false);
+    TestBed.inject(HttpTestingController).expectNone(request => request.url.endsWith('/progress') || request.method !== 'GET');
+  });
+  it('keeps the statutory audit links, progress and actual hold status for the financial audit route', () => {
+    const f = open();
+    read().flush({ ...payload, serviceRoute: 'FinancialStatementAudit', financialAuditWorkflowApplies: true });
+    TestBed.tick();
+    const host = f.nativeElement as HTMLElement;
+    expect(host.querySelector('[data-engagement-audit-unavailable]')).toBeNull();
+    expect(host.querySelector('#engagement-summary strong')?.textContent).toBe('Blocked');
+    expect(host.querySelector('#engagement-progress-section')).not.toBeNull();
+    expect(host.querySelector('nav[aria-label="Engagement workflows"] a[href$="/audit-plan"]')).not.toBeNull();
+    expect(host.querySelector('nav[aria-label="Engagement workflows"] a[href$="/completion"]')).not.toBeNull();
   });
   it('renders source metadata and complete summary with scoped navigation and paging', () => {
     const f = open();

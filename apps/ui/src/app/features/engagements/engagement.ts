@@ -67,16 +67,20 @@ export class EngagementDetail {
     { id: 'engagement-history', label: 'History' }, { id: 'engagement-lifecycle', label: 'Lifecycle' },
     { id: 'engagement-clearance', label: 'Holds & gates' },
   ];
-  readonly sections = computed(() => this.orderedSections.filter(section =>
-    section.id !== 'engagement-lifecycle' || this.data()?.serviceRoute === 'FinancialStatementAudit'));
+  protected readonly auditWorkflowUnavailable = computed(() => this.data()?.financialAuditWorkflowApplies === false);
+  readonly sections = computed(() => this.orderedSections.filter(section => {
+    if (section.id === 'engagement-progress-section') return !this.auditWorkflowUnavailable();
+    if (section.id === 'engagement-lifecycle') return this.data()?.serviceRoute === 'FinancialStatementAudit';
+    return true;
+  }));
   readonly workflowLink = engagementWorkflowLink;
   readonly workflowAvailable = engagementWorkflowAvailable;
-  readonly workflows: Array<{ path: string; label: string; requiresAccountingPreparation?: boolean }> = [
-    { path: 'audit-plan', label: 'Audit plan' },
-    { path: 'audit-fieldwork', label: 'Fieldwork' },
-    { path: 'completion', label: 'Completion' },
-    { path: 'completion/opening-balances', label: 'Opening-balance verification' },
-    { path: 'completion/subsequent-events', label: 'Subsequent events' },
+  readonly workflows: ReadonlyArray<{ path: string; label: string; requiresFinancialAudit?: boolean; requiresAccountingPreparation?: boolean }> = [
+    { path: 'audit-plan', label: 'Audit plan', requiresFinancialAudit: true },
+    { path: 'audit-fieldwork', label: 'Fieldwork', requiresFinancialAudit: true },
+    { path: 'completion', label: 'Completion', requiresFinancialAudit: true },
+    { path: 'completion/opening-balances', label: 'Opening-balance verification', requiresFinancialAudit: true },
+    { path: 'completion/subsequent-events', label: 'Subsequent events', requiresFinancialAudit: true },
     { path: 'statements', label: 'Statements' },
     { path: 'tb-intake', label: 'Trial balance intake' },
     { path: 'general-ledger', label: 'General ledger' },

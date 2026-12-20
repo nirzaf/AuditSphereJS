@@ -40,12 +40,23 @@
         <a [routerLink]="[]" [queryParams]="location()" fragment="engagement-clearance">Review clearance gates</a>
       </section>
     }
+    @if (auditWorkflowUnavailable()) {
+      <section role="status" aria-labelledby="audit-workflow-unavailable-heading" data-engagement-audit-unavailable>
+        <h2 id="audit-workflow-unavailable-heading">Financial-statement audit workflow is unavailable</h2>
+        <p>{{ engagement.serviceRoute | codeLabel }} does not use these audit tools. Commercial and shared tools remain available according to your access.</p>
+      </section>
+    }
     <audit-section-tabs [sections]="sections()" label="Engagement sections" />
-    <audit-engagement-progress id="engagement-progress-section" [engagementId]="engagement.id" />
+    @if (!auditWorkflowUnavailable()) {
+      <audit-engagement-progress id="engagement-progress-section" [engagementId]="engagement.id" />
+    }
     <section id="engagement-summary" aria-label="Engagement summary" class="engagement-metrics">
       <article>
-        <h3>Professional work</h3>
-        <strong>{{ workBlocked(engagement) ? 'Blocked' : 'Open' }}</strong>
+        @if (auditWorkflowUnavailable()) {
+          <h3>Financial-statement audit</h3><strong>Not applicable</strong>
+        } @else {
+          <h3>Professional work</h3><strong>{{ workBlocked(engagement) ? 'Blocked' : 'Open' }}</strong>
+        }
       </article>
       <article>
         <h3>Active holds</h3>
@@ -82,7 +93,8 @@
     </section>
     <nav aria-label="Engagement workflows" [hidden]="loading() || !data() || planning()?.loading()">
       @for (workflow of workflows; track workflow.path) {
-        @if (workflowAvailable(workflow.requiresAccountingPreparation, engagement.canPrepareAccounting)) {
+        @if (!(workflow.requiresFinancialAudit && auditWorkflowUnavailable()) &&
+          workflowAvailable(workflow.requiresAccountingPreparation, engagement.canPrepareAccounting)) {
           <a matButton [routerLink]="workflowLink(engagement.id, workflow.path)">{{ workflow.label }}</a>
         }
       }

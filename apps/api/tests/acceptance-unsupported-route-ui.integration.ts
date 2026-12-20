@@ -128,6 +128,13 @@ test('[AC-52] unsupported service routes stay unavailable and never reach a stat
     const eligiblePlan = decodeAuditPlanRead(await ok(await get(`engagements/${eligible.id}/audit-plan`)), '');
     assert.equal(eligiblePlan.kind, 'PLAN');
     assert.equal(eligiblePlan.plan.engagementId, eligible.id);
+    const detail = (id: string) => get(`engagements/${id}?holdPage=0&holdPageSize=10`).then(ok);
+    const auditDetail = await detail(eligible.id);
+    assert.deepEqual([auditDetail.serviceRoute, auditDetail.financialAuditWorkflowApplies], ['FinancialStatementAudit', true]);
+    const legacy = await db.engagement.create({ data: { firmId, clientId, name: 'Legacy display name without route' } });
+    await db.membership.create({ data: { firmId, clientId, engagementId: legacy.id, userId: fixtureUser, role: 'APPROVER' } });
+    const legacyDetail = await detail(legacy.id);
+    assert.deepEqual([legacyDetail.serviceRoute, legacyDetail.financialAuditWorkflowApplies], [legacy.name, null]);
 
     // Neither can use a financial-statement audit gate, page or command.
     const auditCommands = ['START_FIELDWORK', 'SUBMIT_FOR_REVIEW', 'APPROVE_MANAGER_REVIEW', 'AUTHORIZE_FINAL_REPORT', 'RELEASE_FINAL_PACKAGE'];
@@ -140,6 +147,8 @@ test('[AC-52] unsupported service routes stay unavailable and never reach a stat
       }
       await assert.rejects(applyLifecycleCommand(id, fixtureUser, { command: 'START_FIELDWORK', expectedVersion: version, idempotencyKey: randomUUID() }),
         /AUDIT_SERVICE_ROUTE_REQUIRED/);
+      const scopedDetail = await detail(id);
+      assert.deepEqual([scopedDetail.serviceRoute, scopedDetail.financialAuditWorkflowApplies], [serviceRoute, false]);
       const unavailable = await ok(await get(`engagements/${id}/audit-plan`));
       assert.deepEqual(unavailable, { engagementId: id, auditPlanningAvailability: 'UNAVAILABLE_FOR_SERVICE', serviceRoute });
       assert.equal(decodeAuditPlanRead(unavailable, '').kind, 'UNAVAILABLE');

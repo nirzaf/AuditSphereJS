@@ -24,6 +24,7 @@ const decoder = obj({
   clientId: guid,
   clientName: str(2000),
   serviceRoute: str(200),
+  financialAuditWorkflowApplies: (value: unknown, path: string) => value === undefined ? null : nullable(bool)(value, path),
   serviceProfileId: str(200),
   status: str(100),
   periodStart: str(100),
@@ -51,6 +52,7 @@ const decoder = obj({
 export function decodeEngagement(value: unknown) {
   const v = decode(decoder, value);
   if (
+    (v.financialAuditWorkflowApplies !== null && v.financialAuditWorkflowApplies !== (v.serviceRoute === 'FinancialStatementAudit')) ||
     !engagementLocation((k) => String(v.paging[k as keyof EngagementLocation])) ||
     v.holdMetrics.total !== v.holdMetrics.active + v.holdMetrics.released ||
     v.holds.length > v.paging.holdPageSize ||

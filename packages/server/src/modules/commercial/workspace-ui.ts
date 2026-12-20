@@ -96,6 +96,8 @@ export async function engagementWorkspace(actor: StaffSessionActor, engagementId
   return {
     id: engagement.id, clientId: engagement.clientId, clientName: engagement.clientName,
     serviceRoute: uiServiceRoute(engagement), serviceProfileId: engagement.serviceProfileId ?? '',
+    // The rendered route can be a legacy display name, which is not evidence of service applicability.
+    financialAuditWorkflowApplies: engagement.serviceRoute === null ? null : engagement.serviceRoute === 'FinancialStatementAudit',
     status: uiEngagementStatus(engagement.state), periodStart: uiDate(engagement.periodStart), periodEnd: uiDate(engagement.periodEnd),
     createdAt: engagement.createdAt.toISOString(), generation: String(row.version),
     professionalWorkBlocked: uiProfessionalWorkBlocked(engagement.state),
