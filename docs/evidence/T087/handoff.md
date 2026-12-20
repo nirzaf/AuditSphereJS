@@ -184,3 +184,15 @@ Verification used Bun 1.5.0, disposable PostgreSQL 18.6, compiled Nest controlle
 - Lint, CI inventory, traceability, `bun --bun run verify:affected` (both builds, type checks and 587 tests), and `bun --bun run test:ui` (2,600 tests across 259 files) passed. The DOM emulator logged scrollTo warnings. The fixture uses the disposable migration owner. Production role rollout and an upgrade rehearsal on retained data remain unverified.
 
 Named review responsibility, mandate and framework/edition acceptance remain separate.
+
+### 2026-12-20 · M2-07 named reviewers
+
+Baseline `bd932041`. CURRENT lines 478–481 assign Red risk review to the Partner. Governance now resolves an independent current Partner for significant financial-statement risks. Plan approval and renewal pin the reviewer and assignment alongside the assessment and execution owner. The plan distinguishes a proposal from the reviewer in the last approved plan. Existing clearances stay intact. An older snapshot without those references needs impact review for a significant risk. No schema, production grants or data changed in this slice.
+
+- `bun --bun run verify:task -- T087` and `bun --bun run verify:task -- T088` passed risk, materiality, lifecycle and contract checks. Revocation retained historical clearance and prevented renewal.
+- `RUN_NATIVE_PROCEDURE_RISK_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts` passed in 84.39s. Chromium checked proposed responsibility with linked procedures.
+- `RUN_PERIOD_PLAN_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/fee-payments-ui.integration.ts` passed in 161.00s. In an isolated PostgreSQL clone, Chromium verified the proposal, Partner sign-off, separate Manager ownership and persisted review assignment after reload. Both runs used pinned Node for Playwright.
+- Follow-up to the native links change at `bd932041`. `bun scripts/parity/rehearse-upgrade.ts` passed on two synthetic firms from 108 to 312 migrations, including replay, restore and role provisioning. The API could select and insert links only. Worker and report roles could not write them. Production rollout and rehearsal on retained customer data remain unverified.
+- `bun --bun run test:ui --include=apps/ui/src/app/features/audit/plan.spec.ts` passed all 45 plan tests. `bun --bun run test:ui` passed 2,601 tests across 259 files with two scrollTo emulator warnings. `bun --bun run verify:affected` passed both builds, type checks, boundaries and 588 tests, including assessor and owner conflicts. Lint, CI inventory and traceability passed.
+
+The group profile fixture for AC-29 does not establish an individual audit's reporting framework or edition. Those choices and full service mandate coverage remain open under the requirements checklist's D03.

@@ -1,3 +1,4 @@
+import { independentReviewer, reviewPartner } from './risk-reviewer.js';
 import { planApproval } from './plan-approval.js';
 import { z } from 'zod';
 import { planningCapability, type Scope } from '../../platform/authorization.js';
@@ -26,12 +27,30 @@ async function peopleAndRisks(tx: Tx, scope: Scope, approvedId?: string) {
     include: { assessments: { orderBy: [{ assessedAt: 'desc' }, { id: 'desc' }], take: 1,
       include: { clearances: true, assignments: { orderBy: [{ assignedAt: 'desc' }, { id: 'desc' }], take: 1 } } } } });
   if (items.length > 2000) throw overflow();
+  const partner = items.some(r => r.significanceDecision === 'SIGNIFICANT' || r.assessments[0]?.significant)
+    ? await reviewPartner(tx, scope, team) : null;
+  const prior = partner ? await tx.engagementTransition.findFirst({
+    where: { engagementId: scope.engagementId, command: { in: ['START_FIELDWORK', 'REAPPROVE_PLAN'] }, toState: 'FIELDWORK_EXECUTION' },
+    orderBy: { version: 'desc' }, select: { evidence: true },
+  }) : null;
+  const pins = z.object({ planningApproval: z.object({ riskRouting: z.array(z.object({
+    riskId: z.string(), assessmentId: z.string(), ownerAssignmentId: z.string().nullable(),
+    reviewerUserId: z.string().optional(), reviewerAssignmentId: z.string().optional(),
+  })) }) }).safeParse(prior?.evidence);
+  const approved = new Map(pins.data?.planningApproval.riskRouting.map(row => [row.riskId, row]));
   const routeFor = async (item: (typeof items)[number]) => {
     const latest = item.assessments[0];
     const current = approvedId && latest?.materialityAssessmentId === approvedId ? latest : null;
     const owner = current ? currentRiskOwner(current.assignments[0], current, team) : null;
     const clearance = current ? await validRiskClearance(tx, scope, current) : null;
-    return { riskId: item.id, area: item.title, response: item.response, assertion: item.assertion ?? '', significanceDecision: item.significanceDecision ?? (current?.significant ? 'SIGNIFICANT' : 'NORMAL'),
+    const significant = item.significanceDecision === 'SIGNIFICANT' || current?.significant;
+    const reviewer = significant && current ? independentReviewer(partner, current.assessedBy, owner?.assignment.ownerUserId) : null;
+    const pin = approved.get(item.id);
+    const responsibleReviewer = reviewer ? { name: reviewer.name, approved: !!pin && pin.assessmentId === current?.id &&
+      pin.ownerAssignmentId === owner?.assignment.id && pin.reviewerUserId === reviewer.userId &&
+      pin.reviewerAssignmentId === reviewer.assignmentId } : null;
+    return { riskId: item.id, area: item.title, response: item.response, assertion: item.assertion ?? '',
+      significanceDecision: significant ? 'SIGNIFICANT' : 'NORMAL', responsibleReviewer,
       assessmentId: current?.id ?? null, assessedByUserId: current?.assessedBy ?? null, band: current?.band ?? null,
       likelihood: current?.likelihood ?? null, magnitude: current?.magnitude ?? null, fraudRisk: current?.fraudRisk ?? false,
       route: current ? riskRoute(current.band) : 'Assessment required.', partnerReviewRequired: current?.band === 'RED',

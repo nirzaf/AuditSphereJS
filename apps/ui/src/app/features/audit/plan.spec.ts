@@ -462,6 +462,21 @@ describe('Practical rounding form (STE 3.2)', () => {
     expect(risk('Cash')).toContain('No applicable procedure is linked to this significant risk');
   });
 
+  it('distinguishes a proposed or approved reviewer from prior clearance and execution', () => {
+    const base = { ...planPayload.routing[0]!, partnerCleared: true, partnerName: 'Prior Partner', ownerName: 'Manager' };
+    const f = render({ ...planPayload, routing: [
+      { ...base, responsibleReviewer: { name: 'New Partner', approved: false } },
+      { ...base, area: 'Cash', riskId: id2, responsibleReviewer: { name: 'Current Partner', approved: true } },
+      { ...base, area: 'Receivables', riskId: id1 },
+    ] });
+    const risk = (area: string) => (f.nativeElement as HTMLElement).querySelector('[data-risk="' + area + '"]')!.textContent;
+    expect(risk('Revenue')).toContain('Proposed reviewer · New Partner');
+    expect(risk('Revenue')).toContain('Partner reviewed (Prior Partner)');
+    expect(risk('Cash')).toContain('Reviewer in the last approved plan · Current Partner');
+    expect(risk('Receivables')).toContain('independent engagement Partner');
+    expect(risk('Receivables')).not.toContain('Proposed reviewer');
+  });
+
   it('shows linked workprogram coverage without offering a retained working paper for it', () => {
     const native = { ...fieldworkPayload.procedures[0]!, sourceProcedureId: 'WF-03-01', riskId: id3 };
     const f = render(planPayload, { ...fieldworkPayload, procedures: [], workprogramProcedures: [native] });

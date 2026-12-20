@@ -257,8 +257,10 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         await tx.procedureRiskLink.create({ data: { procedureId, riskId: risk.id, actorId: reviewerId, revision: 1n } });
         await applyLifecycleCommand(engagementId, approverId, start, work);
         const transition = await tx.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'START_FIELDWORK' } });
+        const reviewerAssignment = await tx.engagementStaffAssignment.findFirstOrThrow({ where: { ...scope, userId: approverId } });
         assert.deepEqual((transition.evidence as { riskRouting: unknown }).riskRouting, [
-          { riskId: risk.id, assessmentId: assessment.assessmentId, ownerAssignmentId: owner.assignmentId, clearanceId: clearance.clearanceId },
+          { riskId: risk.id, assessmentId: assessment.assessmentId, ownerAssignmentId: owner.assignmentId, clearanceId: clearance.clearanceId,
+            reviewerUserId: approverId, reviewerAssignmentId: reviewerAssignment.id },
         ]);
         const snapshot = (transition.evidence as { planningApproval: Record<string, unknown> }).planningApproval;
         assert.deepEqual(snapshot.milestones, { id: milestoneId, revision: '2' });
@@ -296,6 +298,14 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
           commandId: randomUUID(), definitionRevision: 2, title: 'Confirm deposits', previousWording: 'Trace bank confirmation',
           customWording: 'Trace every bank confirmation', rationale: 'Additional deposits identified', actorUserId: reviewerId } });
         assert.notEqual(relinked, await procedurePlanDigest(tx, scope));
+        await tx.roleGrant.updateMany({ where: { ...scope, userId: approverId, capability: 'RISK_PARTNER_CLEAR' },
+          data: { revokedAt: new Date(), revokedBy: reviewerId } });
+        const revoked = await lifecycleRiskEvidence(tx, scope);
+        assert.deepEqual(revoked.clearanceIds, [clearance.clearanceId], 'historical clearance is preserved');
+        assert.deepEqual(revoked.missingReviewerIds, [risk.id]);
+        const blockedReview = await evaluateEvidence(tx, current, 'REAPPROVE_PLAN', approverId);
+        assert.equal(blockedReview.planDigest, undefined);
+        assert.ok(blockedReview.unmet.some(item => item.message.includes('independent of its assessor')));
         throw rollback;
       }), error => error === rollback);
 

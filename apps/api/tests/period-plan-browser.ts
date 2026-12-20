@@ -9,10 +9,21 @@ assert.ok(process.env.NODE_ENV === 'test' && process.env.RUN_PERIOD_PLAN_BROWSER
   ['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname) && target.pathname === '/period_plan_browser');
 const [engagementId, preparer, reviewer, period, dataset, mapping, assigner] = process.argv.slice(2);
 assert.ok(engagementId && preparer && reviewer && period && dataset && mapping && assigner);
-const { db, fixtureUser } = await import('@auditsphere/server');
+const { db, fixtureUser, assessRiskBand, clearRiskBand, assignRiskOwner } = await import('@auditsphere/server');
 try {
   const { firmId, clientId, version } = await db.engagement.findUniqueOrThrow({ where: { id: engagementId } });
   await db.$transaction(tx => assignPeriodTeam(tx, { firmId, clientId, engagementId }, fixtureUser, preparer, reviewer, assigner));
+  const scope = { firmId, clientId, engagementId };
+  for (const [userId, capability] of [[reviewer, 'RISK_MANAGE'], [fixtureUser, 'RISK_MANAGE'], [fixtureUser, 'RISK_PARTNER_CLEAR']] as const)
+    await db.roleGrant.create({ data: { ...scope, userId, capability, grantedBy: assigner } });
+  const risk = await db.riskItem.create({ data: { ...scope, title: 'Cash deposits', assertion: 'Existence',
+    significanceDecision: 'SIGNIFICANT', drivers: 'New bank account', response: 'Inspect independent confirmations',
+    description: 'Unconfirmed deposits', createdBy: preparer } });
+  const assessment = await assessRiskBand(reviewer, engagementId, risk.id, { accountCode: '001', significant: true, fraudRisk: false });
+  await clearRiskBand(fixtureUser, engagementId, assessment.assessmentId, { note: 'Reviewed the bank confirmation procedure' });
+  await assignRiskOwner(fixtureUser, engagementId, risk.id, { ownerUserId: reviewer, ownerStaffingLevel: 'AuditManager' });
+  const procedure = await db.auditWorkprogramProcedure.findFirstOrThrow({ where: { ...scope, procedureCode: 'WF-02-01' } });
+  await db.workprogramRiskLink.create({ data: { procedureId: procedure.id, actorId: preparer, riskId: risk.id, revision: 1n } });
   const milestone = await db.engagementMilestonePlan.findFirstOrThrow({ where: { engagementId }, orderBy: { revision: 'desc' } });
   const http = await createProgressHttpApp(true);
   try {

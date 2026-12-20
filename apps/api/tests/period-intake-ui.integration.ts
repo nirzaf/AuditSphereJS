@@ -1358,7 +1358,7 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
       assert.equal(rounded.result.materiality?.calculationId, assessmentId);
       assert.equal(rounded.result.materiality?.datasetId, sourceId);
       assert.equal(rounded.result.materiality?.rationale, calculate.rationale);
-      await db.user.create({ data: { id: partnerId, role: 'APPROVER', email: 'planning-partner@example.test' } });
+      await db.user.create({ data: { id: partnerId, role: 'APPROVER', displayName: 'Planning Partner', email: 'planning-partner@example.test' } });
       await db.membership.create({ data: { ...assignment, userId: partnerId, engagementId, role: 'APPROVER' } });
       await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: partnerId, grade: 'ENGAGEMENT_PARTNER',
         effectiveFrom: new Date('2020-01-01'), assignedBy: fixtureUser } });
@@ -1456,6 +1456,9 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
       const assignedRisk = await routeRisk({ action: 'ASSIGN_RISK_OWNER', assignRiskOwner: { ...target, ownerUserId: reviewerId } });
       assert.equal(assignedRisk?.ownerUserId, reviewerId);
       assert.equal(assignedRisk?.ownerStaffingLevel, 'AuditManager');
+      const routedPlan = decodePlan(await ok(await read(selectedPlan)), 'assigned reviewer');
+      assert.deepEqual(routedPlan.routing.find(row => row.riskId === identifiedId)?.responsibleReviewer,
+        { name: 'Planning Partner', approved: false });
       if (process.env['RUN_PLANNING_BROWSER'] === '1') {
         const cash = await db.riskItem.findFirstOrThrow({ where: { engagementId, title: 'Cash deposits' } });
         const state = decodePlanningState(await ok(await read(bandStateUrl.replace(identifiedId, cash.id), reviewer)), 'cash');

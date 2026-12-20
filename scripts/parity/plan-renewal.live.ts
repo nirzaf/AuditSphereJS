@@ -30,6 +30,8 @@ test(initial ? 'Partner approves the initial plan and starts fieldwork' : 'Partn
       await expect(panel).toContainText('Accepted reporting-period trial balance');
       await expect(panel).toContainText('Mapping version 1');
       await expect(panel).toContainText('Pat Partner');
+      await expect(panel).toContainText('Cash deposits · Existence — Pat Partner');
+      await expect(page.locator('[data-risk="Cash deposits"]')).toContainText('Proposed reviewer · Pat Partner');
     } else await expect(panel).toContainText('Issued letter and receipted advance');
     await expect(panel).toContainText('9 planning procedures reviewed');
     await expect(panel).toContainText(period ? 'PBC Reviewer' : 'Reviewer User');
@@ -58,5 +60,12 @@ test(initial ? 'Partner approves the initial plan and starts fieldwork' : 'Partn
   expect((await saved).status()).toBe(200);
   await expect(page.getByText(initial ? 'Plan approved. Fieldwork started.' : 'Revised plan approved. Fieldwork continues.')).toBeVisible();
   await expect(panel).toHaveCount(0);
+  if (period) {
+    await page.reload();
+    const risk = page.locator('[data-risk="Cash deposits"]');
+    await expect(risk).toContainText('Reviewer in the last approved plan · Pat Partner');
+    await expect(risk).toContainText('Owner: PBC Reviewer');
+    await expect(risk).toContainText('WF-02-01');
+  }
   expect(errors).toEqual([]);
 });

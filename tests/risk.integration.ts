@@ -202,7 +202,7 @@ test('[AC-08] [AC-09] risk colours follow the published balance against approved
       assert.equal(risks[0].cleared, true);
       assert.equal(risks[0].assessmentCount, 4);
       assert.deepEqual(await routingBlocks(), []);
-      assert.deepEqual(await evidence(), { incompleteResponseIds: [], blockedRiskIds: [], clearanceIds: [clearance.clearanceId], unownedRiskIds: [],
+      assert.deepEqual(await evidence(), { missingReviewerIds: [], incompleteResponseIds: [], blockedRiskIds: [], clearanceIds: [clearance.clearanceId], unownedRiskIds: [],
         routing: [{ riskId: risk.riskId, assessmentId: red.assessmentId, ownerAssignmentId: assignment.assignmentId, clearanceId: clearance.clearanceId }] });
       await db.engagementStaffAssignment.update({ where: { id: ownerStaffing.id }, data: { revokedAt: new Date(), revokedByUserId: managerId } });
       assert.deepEqual((await evidence()).unownedRiskIds, [risk.riskId], 'revoked staffing cannot satisfy handover');

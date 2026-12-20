@@ -233,3 +233,7 @@ The production Angular build and Nest staff controllers used development sign-in
 ### 2026-12-20 · M2-07 native workprogram links
 
 [Native links and impact review](../T087/handoff.md#2026-12-20--m2-07-native-workprogram-links) passed database, HTTP and Chromium checks. Migration 202612200013 and role provisioning are required before use. Named reviewer assignment remains open.
+
+### 2026-12-20 · M2-07 named reviewers
+
+[Significant risk reviewer checks and isolated upgrade evidence](../T087/handoff.md#2026-12-20--m2-07-named-reviewers) cover independent Partner assignment, signed plan read-back and loss of current review authority. Full service mandates, reporting framework and edition, and D03 remain open.

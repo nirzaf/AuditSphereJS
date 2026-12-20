@@ -389,6 +389,8 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
   }
   const planScope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
   const requireResponses = (evidence: Awaited<ReturnType<typeof lifecycleRiskEvidence>>) => {
+    if (evidence.missingReviewerIds.length) fail('RISK_OWNERS_MISSING',
+      'Each significant risk needs a current engagement Partner with review authority independent of its assessor and execution owner.');
     if (evidence.incompleteResponseIds.length) fail('WORKPROGRAM_PLANNING_INCOMPLETE',
       'Each significant risk needs an assertion, a planned response and a link to an applicable procedure.');
   };
@@ -400,7 +402,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
     if (riskEvidence.unownedRiskIds.length) fail('RISK_OWNERS_MISSING',
       'Every Amber and Red risk needs a currently staffed owner at the required grade');
     requireResponses(riskEvidence);
-    if (!riskEvidence.blockedRiskIds.length && !riskEvidence.unownedRiskIds.length && !riskEvidence.incompleteResponseIds.length) {
+    if (!riskEvidence.blockedRiskIds.length && !riskEvidence.unownedRiskIds.length && !riskEvidence.incompleteResponseIds.length && !riskEvidence.missingReviewerIds.length) {
       values.riskClearanceIds = riskEvidence.clearanceIds;
       if (riskEvidence.routing.length) values.riskRouting = riskEvidence.routing;
     }

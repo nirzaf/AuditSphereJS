@@ -1182,6 +1182,7 @@ if (process.env['PLANNING_FIXTURE']) test('Review procedure risk links', async (
       await page.goto(origin + '/ui/app/engagements/' + id + '/audit-plan');
       const significant = page.locator('article[data-risk="النقد"]');
       const cash = page.locator('article[data-risk="Cash deposits"]');
+      await expect(significant).toContainText('Proposed reviewer · Planning Partner');
       await significant.getByText('Planned response for النقد', { exact: true }).click();
       const response = significant.locator('.risk-response');
       await expect(response).toBeVisible();

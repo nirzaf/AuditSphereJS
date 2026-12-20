@@ -88,6 +88,13 @@ function benchmarkRateUnits(value: string): bigint | null {
             <p>Fieldwork submission is blocked until the Engagement Partner reviews the changes.</p>
             <ul>@for (section of review.sections; track section) { <li>{{ sectionLabels[section] }}</li> }</ul>
           }
+          @if (significantRisks().length) {
+            <h3>Significant risk reviewers</h3>
+            <ul>@for (risk of significantRisks(); track risk.riskId) {
+              <li>{{ risk.area }} · {{ risk.assertion }} — {{ risk.responsibleReviewer?.name ?? 'Reviewer required' }}</li>
+            }</ul>
+            <p>Approval records these review responsibilities in the plan.</p>
+          }
           <label>{{ review.kind === 'approval' ? 'Reason for approving the plan' : 'Impact on the audit and reason for approval' }}
             <textarea maxlength="500" rows="3" [disabled]="approvalBusy() || approvalBlocked()"
               [ngModel]="approvalReason()" (ngModelChange)="approvalReason.set($event); approvalReviewed.set(false)"></textarea>
@@ -333,6 +340,13 @@ function benchmarkRateUnits(value: string): bigint | null {
             <p><strong>{{ row.area }}</strong> — {{ row.assertion }} <span class="status-chip" [attr.aria-label]="'Band ' + (row.band ?? 'not assessed')">{{ row.band ?? 'NOT ASSESSED' }}</span>
               @if (row.partnerReviewRequired) { <span [class.error-text]="!row.partnerCleared">{{ row.partnerCleared ? 'Partner reviewed (' + (row.partnerName || 'name unavailable') + ')' : 'Partner review required' }}</span> }</p>
             <p><small>{{ row.route }} {{ row.ownerName ? 'Owner: ' + row.ownerName + ' (' + row.ownerLevel + ').' : '' }}</small></p>
+            @if (row.significanceDecision === 'SIGNIFICANT') {
+              @if (row.responsibleReviewer; as reviewer) {
+                <p>{{ reviewer.approved ? 'Reviewer in the last approved plan' : 'Proposed reviewer' }} · {{ reviewer.name }}</p>
+              } @else {
+                <p class="error-text">Assign the execution owner and an independent engagement Partner with risk review authority.</p>
+              }
+            }
             @if (row.response?.trim()) {
               <details>
                 <summary>Planned response for {{ row.area }}</summary>
@@ -529,6 +543,7 @@ export class AuditPlan {
     materiality: 'Materiality assessment', staffing: 'Team assignments', milestones: 'Milestone schedule',
     risks: 'Risk assessments, ownership or clearance', procedures: 'Procedure definitions, applicability or risk links',
   };
+  protected readonly significantRisks = computed(() => this.plan.data()?.routing.filter(row => row.significanceDecision === 'SIGNIFICANT') ?? []);
   protected readonly approval = computed(() => {
     const plan = this.plan.data();
     if (!plan || plan.professionalWorkBlocked || this.plan.loading() || (plan.initialApproval && plan.renewal)) return null;
