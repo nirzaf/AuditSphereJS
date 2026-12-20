@@ -489,11 +489,12 @@
     },
     "AC-48": {
       "status": "Partial",
-      "note": "tests/acceptance-ops-release-readiness.test.ts and tests/queue-runtime.integration.ts: proves 50,000-row Trial Balance CSV parsing (~70 ms vs 300,000 ms budget), fail-closed required certificate signing diagnostics, retry/backoff failure classification, and BullMQ Redis worker reconnect/failed-job inspection. The proposed 100,000 TB and 250,000 GL row samples were refused by the tested CSV profiles (docs/evidence/C26/ac48-intake-envelope.md). The backup monitor detected a forced PostgreSQL WAL archive failure and cleared after successful retry in a disposable cluster. Three local 25 staff / 20 portal HTTP bursts passed (docs/evidence/C26/ac48-mixed-sessions.md). Production-scale 25/20 concurrent load testing and live backup alerting require staging infrastructure.",
+      "note": "tests/acceptance-ops-release-readiness.test.ts and tests/queue-runtime.integration.ts: proves 50,000-row Trial Balance CSV parsing (~70 ms vs 300,000 ms budget), fail-closed required certificate signing diagnostics, retry/backoff failure classification, and BullMQ Redis worker reconnect/failed-job inspection. The proposed 100,000 TB and 250,000 GL row samples were refused by the tested CSV profiles (docs/evidence/C26/ac48-intake-envelope.md). The backup monitor detected a forced PostgreSQL WAL archive failure and cleared after successful retry in a disposable cluster. Three local 25 staff / 20 portal HTTP bursts passed (docs/evidence/C26/ac48-mixed-sessions.md). Local PDF, Word and Excel read-back preserved 2,500 lines (docs/evidence/C26/ac48-statement-size.md). Queued progress and cancellation remain open. Production-scale 25/20 concurrent load testing and live backup alerting require staging infrastructure.",
       "evidence": [
         "tests/acceptance-ops-release-readiness.test.ts",
         "tests/intake-envelope.test.ts",
         "tests/backup-monitor.test.ts",
+        "packages/server/tests/pdf-renderer.integration.ts",
         "apps/api/tests/client-acceptance-ui.integration.ts",
         "apps/api/tests/audit-release-archive-ui.integration.ts",
         "tests/queue-runtime.integration.ts"

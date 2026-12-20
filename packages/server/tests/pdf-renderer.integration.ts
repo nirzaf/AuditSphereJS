@@ -1,3 +1,7 @@
+import { renderStatementDocx } from '../src/modules/reporting/statement-docx.js';
+import { renderStatementXlsx } from '../src/modules/reporting/statement-xlsx.js';
+import { unzip } from '../src/platform/docx.js';
+import ExcelJS from 'exceljs';
 import { primaryStatements } from '../src/modules/reporting/primary-statements.js';
 import { layoutLines } from '../src/modules/reporting/statement-layout.js';
 import { cashStatement } from '../src/modules/reporting/statement-cash.js';
@@ -89,7 +93,7 @@ test('a failed render cannot publish or mark a document version ready', async ()
   assert.equal(published, false);
 });
 
-test('[AC-28] statement PDF preserves saved values, references, warnings and an unapproved banner on each page', async () => {
+function statementFixture() {
   const id = (i: number) => '00000000-0000-4000-8000-' + String(i).padStart(12, '0');
   const snapshot = Buffer.from(JSON.stringify({
     status: 'UNAPPROVED_DRAFT', canPin: false, displayDecimals: 0,
@@ -105,6 +109,11 @@ test('[AC-28] statement PDF preserves saved values, references, warnings and an 
   const identity = { snapshotHash: createHash('sha256').update(snapshot).digest('hex'), packageId: id(1),
     layoutId: id(2), layoutHash: 'b'.repeat(64), packageCalculationHash: 'a'.repeat(64), sourceHash: 'd'.repeat(64), periodId: id(4), bookId: null, basis: 'Accrual', periodStart: '2025-01-01',
     taxonomyVersion: 'IFRS', templateVersion: 'v1', calculationEngineVersion: 'auditsphere.fs-engine.v1' };
+  return { id, snapshot, identity };
+}
+
+test('[AC-28] statement PDF preserves saved values, references, warnings and an unapproved banner on each page', async () => {
+  const { id, snapshot, identity } = statementFixture();
   await assert.rejects(renderStatementDraftPdf(snapshot, { ...identity, snapshotHash: '0'.repeat(64) }));
   await assert.rejects(renderStatementDraftPdf(snapshot, { ...identity, packageId: id(5) }));
   await assert.rejects(renderStatementDraftPdf(snapshot, { ...identity, layoutHash: '0'.repeat(64) }));
@@ -144,4 +153,55 @@ test('[AC-28] statement PDF preserves saved values, references, warnings and an 
   assert.equal(body.match(/SIGNING CANDIDATE/g)?.length, output.pageCount + 1);
   assert.ok(body.includes('awaiting formal decisions') && body.includes('EQUITY_EVIDENCE_REVIEW: PASS'));
   assert.ok(!body.includes('UNAPPROVED PRESENTATION DRAFT') && !body.includes('APPROVED FINANCIAL STATEMENTS'));
+});
+
+test('[AC-48] large statement exports preserve all rows across PDF, DOCX and XLSX', { timeout: 45000 }, async () => {
+  const { snapshot, identity } = statementFixture();
+  const source: { statements: { code: string; title: string; rows: {
+    kind: string; depth: number; label: string; noteReference: null; current: string; prior: string;
+  }[] }[] } = JSON.parse(snapshot.toString());
+  const labels: string[] = [];
+  source.statements.push({ code: 'SCHEDULE', title: 'Supporting schedule', rows: [] });
+  for (const [index, statement] of source.statements.entries()) {
+    statement.rows = Array.from({ length: 500 }, (_, row) => {
+      const label = 'Ledger' + index + 'R' + String(row).padStart(3, '0');
+      labels.push(label);
+      return { kind: 'LINE', depth: 0, label, noteReference: null, current: '1234.500000', prior: '-1235.500000' };
+    });
+  }
+  assert.equal(labels.length, 2500);
+  const bytes = Buffer.from(JSON.stringify(source));
+  const input = { ...identity, snapshotHash: createHash('sha256').update(bytes).digest('hex') };
+  const start = performance.now();
+  const pdf = await renderStatementDraftPdf(bytes, input);
+  const word = renderStatementDocx(bytes, input);
+  const excel = renderStatementXlsx(bytes, input);
+  console.log('AC-48 statement render', { rows: labels.length, pages: pdf.pageCount, snapshot: bytes.length,
+    pdf: pdf.bytes.length, docx: word.bytes.length, xlsx: excel.bytes.length, elapsedMs: Math.ceil(performance.now() - start) });
+  for (const file of [pdf, word, excel]) {
+    assert.equal(file.sha256, createHash('sha256').update(file.bytes).digest('hex'));
+    assert.ok(file.bytes.length <= 20_000_000);
+  }
+  const text = (await textFromPdf(pdf.bytes)).replace(/\s+/g, ' ');
+  const xml = unzip(word.bytes)?.get('word/document.xml')?.toString();
+  assert.ok(xml);
+  for (const content of [text, xml]) {
+    assert.deepEqual(content.match(/Ledger\dR\d{3}/g), labels);
+    assert.equal(content.match(/1,234/g)?.length, labels.length);
+    assert.equal(content.match(/\(1,236\)/g)?.length, labels.length);
+  }
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(new Uint8Array(excel.bytes).buffer);
+  for (const [i, label] of labels.entries()) {
+    const row = workbook.worksheets[Math.floor(i / 500)].getRow(2 + i % 500);
+    assert.equal(row.getCell(1).value, label);
+    assert.equal(row.getCell(3).value, 1234);
+    assert.equal(row.getCell(4).value, -1236);
+  }
+  source.statements[0].rows.push(source.statements[0].rows[0]);
+  const oversized = Buffer.from(JSON.stringify(source));
+  const invalid = { ...identity, snapshotHash: createHash('sha256').update(oversized).digest('hex') };
+  await assert.rejects(renderStatementDraftPdf(oversized, invalid));
+  assert.throws(() => renderStatementDocx(oversized, invalid));
+  assert.throws(() => renderStatementXlsx(oversized, invalid));
 });
