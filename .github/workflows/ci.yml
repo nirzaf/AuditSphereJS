@@ -102,6 +102,7 @@ jobs:
             tests/foundation.integration.ts
             tests/tb-statement-summary.integration.ts
             tests/xlsx-import.integration.ts
+            apps/api/tests/screen-render-ui.integration.ts
           id: browser
         - files: |
             apps/api/tests/audit-release-archive-ui.integration.ts
