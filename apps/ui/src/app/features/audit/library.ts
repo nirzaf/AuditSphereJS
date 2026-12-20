@@ -67,7 +67,7 @@ export const decodeSectionPage: Decoder<ReturnType<typeof sectionShape>> = (raw,
     @if (blocked()) { <p role="note">The previous library content has been cleared. Refresh the library to check current access and try again.</p> }
     @if (library(); as l) {
       @if (!l.versions.length) {
-        <section class="panel" role="status"><h2>No library version</h2><p>No controlled audit program version exists for this firm yet.</p></section>
+        <section class="panel" role="status"><h2>No library version</h2><p>No controlled audit program version is available for this firm.</p></section>
       } @else {
         <p role="status">{{ l.versions.length }} library versions · {{ l.selectedVersion?.procedureCount ?? 0 }} procedures and {{ l.selectedVersion?.sectionCount ?? 0 }} sections in the selected version</p>
         <section class="panel" aria-labelledby="version-heading">
@@ -133,7 +133,7 @@ export class AuditProgramLibrary {
   private readonly libraryEpoch = signal(-1);
   readonly lib = this.api.resource(() => {
     this.refreshGeneration();
-    return this.active() ? '/api/ui/audit/library' + (this.requested() ? `?version=${encodeURIComponent(this.requested()!.version)}` : '') : null;
+    return this.active() ? '/api/ui/audit/library' + (this.requested() ? `?version=${encodeURIComponent(this.requested()!.version)}` : '?view=library') : null;
   }, (raw, path) => {
     const library = decodeProgramLibrary(raw, path);
     if (this.requested() && library.selectedVersion?.programVersionId !== this.requested()!.id) throw new Error('The requested library version is unavailable.');

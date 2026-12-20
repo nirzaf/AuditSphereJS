@@ -1,4 +1,4 @@
-import { raiseNativeCatalogueError } from './native-catalogue-error.js';
+import { nativeCatalogueSqlState, raiseNativeCatalogueError } from './native-catalogue-error.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
@@ -37,7 +37,9 @@ const bounded=(value:unknown,max:number,empty=false)=>{
 
 export async function readNativeControlledCatalogue(a:Actor,raw:unknown,id?:string,section?:string) {
   const isSection=id!==undefined;
-  const q=only(raw,isSection?['search','page']:['version'],true);
+  const q=only(raw,isSection?['search','page']:['version','view'],true);
+  const overview=!isSection && q.view==='library';
+  if (q.view!==undefined && (!overview || q.version!==undefined)) throw invalid();
   const term=isSection ? q.search===undefined?null:bounded(q.search,200,true)||null
     : q.version===undefined||q.version===''?null:version(q.version);
   const v=id===undefined?null:catalogueId(id);
@@ -52,7 +54,13 @@ export async function readNativeControlledCatalogue(a:Actor,raw:unknown,id?:stri
       ${kind}::text,${v}::uuid,${n}::int,${term}::text) AS value`;
     if (!r?.value) throw new UiError(409,'gate.blocked');
     return r.value;
-  } catch (e) { raiseNativeCatalogueError(e); }
+  } catch (e) {
+    // The database checks the actor before the policy. Only the unversioned overview
+    // can treat a missing policy as empty. The independent catalogue still requires one.
+    if (overview && nativeCatalogueSqlState(e)==='P0002')
+      return { canPrepare:false, canPublish:false, canPublishSelected:false, versions:[], selectedVersion:null, sections:[] };
+    raiseNativeCatalogueError(e);
+  }
 }
 export async function writeNativeControlledCatalogue(a:Actor,raw:unknown,id?:string) {
   const publication=id!==undefined;

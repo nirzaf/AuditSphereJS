@@ -5738,6 +5738,15 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
             await failure(await request236(),404,'not.found');
             const expectNoPolicy236=async()=>failure(await request236('',otherCatalogueOwner),404,'not.found');
             await expectNoPolicy236();
+            const overview236='?view=library';
+            await failure(await request236(overview236,pbcReviewerAuth),403,'scope.denied');
+            await failure(await request236(overview236,scopedOnly),403,'scope.denied');
+            await failure(await request236('?view=unknown'),400,'request.invalid');
+            await failure(await request236(overview236+'&version='+version236),400,'request.invalid');
+            await failure(await request236('?version='+version236),404,'not.found');
+            assert.deepEqual(await ok(await request236(overview236)),{
+              canPrepare:false,canPublish:false,canPublishSelected:false,versions:[],selectedVersion:null,sections:[],
+            });
             const prior236=await db.nativeControlledCataloguePolicy.count({where:{firmId}});
             // Provisioning uses the disposable database owner, not a catalogue route or an application permission.
             await assert.rejects(db.nativeControlledCataloguePolicy.create({data:{...policy236,id:randomUUID(),
@@ -5750,6 +5759,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
             await db.nativeControlledCataloguePolicy.create({data:policy236});
 
             const empty236=await ok(await request236());
+            assert.deepEqual(await ok(await request236(overview236)),empty236);
             assert.deepEqual([empty236.nativeIndependentCatalogueOnly,empty236.policy.id,empty236.policy.programCode,
               empty236.policy.sourceHash,empty236.policy.contentDigest,empty236.canPrepare,empty236.versions],
               [true,policy236.id,policy236.programCode,sourceHash236,contentDigest236,true,[]]);

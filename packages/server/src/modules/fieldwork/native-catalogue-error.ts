@@ -13,11 +13,16 @@ const states = {
 
 const isSqlState = (value: unknown): value is string => typeof value === 'string' && /^[0-9A-Z]{5}$/.test(value);
 
-export function raiseNativeCatalogueError(error: unknown): never {
+export function nativeCatalogueSqlState(error: unknown): string | null {
   const e = error as PgFailure | null | undefined;
   const driver = e?.meta?.driverAdapterError?.cause?.originalCode;
   const state = isSqlState(driver) ? driver : isSqlState(e?.meta?.code) ? e.meta.code : null;
-  if (e?.code === 'P2010' && state !== null && Object.hasOwn(states, state)) {
+  return e?.code === 'P2010' ? state : null;
+}
+
+export function raiseNativeCatalogueError(error: unknown): never {
+  const state = nativeCatalogueSqlState(error);
+  if (state !== null && Object.hasOwn(states, state)) {
     const [status, publicCode] = states[state as keyof typeof states];
     throw new UiError(status, publicCode);
   }

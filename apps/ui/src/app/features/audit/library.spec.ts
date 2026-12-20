@@ -124,7 +124,7 @@ describe('Audit library read lifecycle', () => {
     const finishUnrelatedWork = TestBed.inject(PendingTasks).add();
     try {
       TestBed.tick();
-      http.expectOne('/api/ui/audit/library').flush(library());
+      http.expectOne('/api/ui/audit/library?view=library').flush(library());
       fixture.detectChanges();
     } finally {
       finishUnrelatedWork();
@@ -135,7 +135,7 @@ describe('Audit library read lifecycle', () => {
     const l = library(), draft = { ...summary(), status: 'DRAFT', approvedByUserId: null,
       publicationReviewReference: null, approvedAt: null };
     page.refresh(); TestBed.tick();
-    http.expectOne('/api/ui/audit/library').flush({ ...l, canPrepare: true, canPublish: true,
+    http.expectOne('/api/ui/audit/library?view=library').flush({ ...l, canPrepare: true, canPublish: true,
       versions: [draft], selectedVersion: draft, nativeIndependentCatalogueOnly: true });
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('a[href="/app/audit/independent-catalogue"]')).not.toBeNull();
@@ -145,7 +145,7 @@ describe('Audit library read lifecycle', () => {
     await page.publishSelected(draft.programVersionId, hash64);
     http.expectNone(r => r.method === 'POST');
     page.refresh(); TestBed.tick();
-    http.expectOne('/api/ui/audit/library').flush({ ...l, canPrepare: true, canPublish: true,
+    http.expectOne('/api/ui/audit/library?view=library').flush({ ...l, canPrepare: true, canPublish: true,
       versions: [draft], selectedVersion: draft });
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('a[href="/app/audit/independent-catalogue"]')).toBeNull();
@@ -158,13 +158,13 @@ describe('Audit library read lifecycle', () => {
     expect(fixture.nativeElement.textContent).toContain('Exact source procedure');
     expect(fixture.nativeElement.textContent).toContain(hash64);
     page.refresh(); TestBed.tick();
-    http.expectOne('/api/ui/audit/library').flush({ message: 'Root unavailable.' }, { status: 503, statusText: 'Unavailable' });
+    http.expectOne('/api/ui/audit/library?view=library').flush({ message: 'Root unavailable.' }, { status: 503, statusText: 'Unavailable' });
     fixture.detectChanges();
     expect(page.library()).toBeNull(); expect(page.section()).toBeNull();
     expect(fixture.nativeElement.textContent).not.toContain(hash64);
     expect(fixture.nativeElement.textContent).not.toContain('Exact source procedure');
     expect(fixture.nativeElement.querySelector('select[name="version"]')).toBeNull();
-    page.refresh(); TestBed.tick(); http.expectOne('/api/ui/audit/library').flush(library()); fixture.detectChanges();
+    page.refresh(); TestBed.tick(); http.expectOne('/api/ui/audit/library?view=library').flush(library()); fixture.detectChanges();
     expect(page.library()?.selectedVersion?.programVersionId).toBe(id1);
     expect(fixture.nativeElement.textContent).toContain(hash64);
     const retry = page.open(id1, 1, '');
@@ -179,9 +179,11 @@ describe('Audit library read lifecycle', () => {
     await read; expect(page.appliedSearch()).toBe(term.trim());
   });
   it('shows empty library and empty selected-version sections honestly', () => {
-    page.refresh(); TestBed.tick(); http.expectOne('/api/ui/audit/library').flush({ canPrepare: false, canPublish: false, versions: [], selectedVersion: null, sections: [] }); fixture.detectChanges();
+    page.refresh(); TestBed.tick(); http.expectOne('/api/ui/audit/library?view=library').flush({ canPrepare: false, canPublish: false, versions: [], selectedVersion: null, sections: [] }); fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('No library version');
-    page.refresh(); TestBed.tick(); http.expectOne('/api/ui/audit/library').flush({ ...library(), sections: [] }); fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('form, a[href="/app/audit/independent-catalogue"]')).toBeNull();
+    expect(page.library()?.selectedVersion).toBeNull();
+    page.refresh(); TestBed.tick(); http.expectOne('/api/ui/audit/library?view=library').flush({ ...library(), sections: [] }); fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('No sections in the selected version');
   });
   it('clears source rows during reads, renders no matches and clears the actual search term', async () => {
@@ -223,18 +225,18 @@ describe('Audit library read lifecycle', () => {
     const search = page.open(id1, 1, 'denied'); http.expectOne(r => r.url.includes('/sections/1')).flush({ message: 'Access denied.' }, { status: 403, statusText: 'Forbidden' });
     await search; fixture.detectChanges(); expect(page.library()).toBeNull(); expect(page.section()).toBeNull(); expect(page.blocked()).toBe(true);
     expect(fixture.nativeElement.textContent).not.toContain(hash64); expect(fixture.nativeElement.textContent).toContain('Access denied.');
-    page.refresh(); expect(page.library()).toBeNull(); TestBed.tick(); http.expectOne('/api/ui/audit/library').flush(library()); fixture.detectChanges();
+    page.refresh(); expect(page.library()).toBeNull(); TestBed.tick(); http.expectOne('/api/ui/audit/library?view=library').flush(library()); fixture.detectChanges();
     expect(page.library()).not.toBeNull(); expect(page.sectionError()).toBe(''); expect(page.blocked()).toBe(false);
   });
   it('refresh fences pending reads even when the same version returns', async () => {
     const old = page.open(id1, 1, ''), pending = http.expectOne(r => r.url.endsWith('/sections/1'));
-    page.refresh(); expect(page.section()).toBeNull(); TestBed.tick(); http.expectOne('/api/ui/audit/library').flush(library()); TestBed.tick();
+    page.refresh(); expect(page.section()).toBeNull(); TestBed.tick(); http.expectOne('/api/ui/audit/library?view=library').flush(library()); TestBed.tick();
     pending.flush(procedurePage()); await old; expect(page.section()).toBeNull(); expect(page.search).toBe('');
   });
   it('rejects mismatched section payloads and unavailable-version fallback', async () => {
     const loading = page.open(id1, 1, ''); http.expectOne(r => r.url.endsWith('/sections/1')).flush(procedurePage(2)); await loading;
     expect(page.blocked()).toBe(true); expect(page.section()).toBeNull();
-    page.refresh(); TestBed.tick(); http.expectOne('/api/ui/audit/library').flush(library()); TestBed.tick();
+    page.refresh(); TestBed.tick(); http.expectOne('/api/ui/audit/library?view=library').flush(library()); TestBed.tick();
     page.selectVersion(id2); TestBed.tick(); http.expectOne('/api/ui/audit/library?version=2026.2').flush(library()); fixture.detectChanges();
     expect(page.library()).toBeNull(); expect(page.lib.error()).toContain('Unsupported response');
   });
@@ -243,7 +245,7 @@ describe('Audit library read lifecycle', () => {
     TestBed.inject(SessionService).clear(); TestBed.tick(); pending.flush(procedurePage()); await old;
     expect(page.library()).toBeNull(); expect(page.section()).toBeNull();
     TestBed.inject(SessionService).current.set({ userId: id1, firmId: id1, generation: '1', staff: true }); TestBed.tick();
-    http.expectOne('/api/ui/audit/library').flush(library()); TestBed.tick();
+    http.expectOne('/api/ui/audit/library?view=library').flush(library()); TestBed.tick();
     const later = page.open(id1, 1, ''), lateRequest = http.expectOne(r => r.url.endsWith('/sections/1')); fixture.destroy();
     lateRequest.flush(procedurePage()); await later; expect(page.section()).toBeNull();
   });

@@ -28,7 +28,7 @@ const routes: readonly ScreenRoute[] = [
   { path: 'app/administration/microsoft365', as: 'admin', redirect: 'app/administration/microsoft365/tenant-connection' },
   { path: 'app/administration/microsoft365/tenant-connection', as: 'admin' }, { path: 'app/operations', as: 'admin' },
   { path: 'app/profile', as: 'partner' }, { path: 'app/work', as: 'partner' }, { path: 'app/overview', as: 'partner', redirect: 'app', pending: 'the portfolio shows the source gate: progress needs task and lifecycle evidence for the planning engagement' },
-  { path: 'app/audit/library', as: 'partner', pending: 'gap: no active catalogue policy answers 404 where the source shows an empty library; see docs/parity/handoff/2026-12-20-audit-library-empty-claim.md' },
+  { path: 'app/audit/library', as: 'partner' },
   { path: 'app/library', as: 'partner' },
   { path: 'app/finance', as: 'finance' }, { path: 'app/finance/books', as: 'finance' },
   { path: 'app/finance/fee-agreements', as: 'finance' }, { path: 'app/finance/invoices', as: 'finance' },
@@ -127,6 +127,12 @@ async function renderScreens(origin: string, root: string, sessions: Sessions, s
       await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => undefined);
       try { await page.locator('mat-progress-bar[mode="indeterminate"]').first().waitFor({ state: 'detached', timeout: 15_000 }); }
       catch { problems.push('still loading after 15 s'); }
+      if (route.path === 'app/audit/library') {
+        if (!await page.getByRole('heading', { name: 'No library version', exact: true }).isVisible())
+          problems.push('missing empty library state');
+        if (await page.locator('audit-program-library form, audit-program-library a[href$="/independent-catalogue"]').count())
+          problems.push('catalogue actions visible without an active policy');
+      }
       for (const message of await page.locator('.state-error').allInnerTexts()) problems.push('error state: ' + message.trim().slice(0, 160));
       const at = new URL(page.url()).pathname;
       if (at !== '/ui/' + (route.redirect ?? route.url ?? route.path)) problems.push('ended at ' + at);
