@@ -560,7 +560,7 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     assert.equal(blockedByDraft.status, 409);
     assert.equal((await blockedByDraft.json()).code, 'CRITICAL_CONFIRMATIONS_PENDING');
 
-    // Approve the critical case action, then record NO_RESPONSE -> still blocked.
+    // Internal approval readies the request; it does not establish a returned response.
     const critCtx2 = await caseActionCtx(criticalCase.id, partnerId);
     await db.nativeManualConfirmationAction.create({
       data: {
@@ -571,6 +571,24 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
         critical: null, rationale: null,
       },
     });
+    const approvedWithoutResponse = await req(base, partnerHeaders);
+    assert.equal(approvedWithoutResponse.status, 200, await approvedWithoutResponse.clone().text());
+    const awaitingResponse = await approvedWithoutResponse.json();
+    assert.deepEqual(awaitingResponse.partnerClearanceBasis, {
+      currentSrmId: srm.id, criticalCount: 1, unresolvedCriticalCount: 1, status: 'UNRESOLVED_CRITICAL',
+    });
+    const awaitingCase = awaitingResponse.confirmations.find((item: { caseId: string }) => item.caseId === criticalCase.id);
+    assert.equal(awaitingCase?.status, 'APPROVED');
+    assert.equal(awaitingCase?.monitoring, 'AWAITING_RESPONSE');
+    assert.equal(awaitingCase?.daysSinceDispatch, null);
+    const withoutResponse = await req(`${base}/clearance`, partnerHeaders, {
+      srmId: srm.id, keyRiskAreasComment: 'Prepared clearance', notesComment: 'Awaiting critical response',
+      criticalConfirmationsCleared: true,
+    });
+    assert.equal(withoutResponse.status, 409);
+    assert.equal((await withoutResponse.json()).code, 'CRITICAL_CONFIRMATIONS_PENDING');
+    assert.equal(await db.auditPartnerClearance.count({ where: confirmationScope }), 0);
+
     await recordConfirmationResponseReview(preparerId, null, engagementId, criticalCase.id, {
       outcome: 'NO_RESPONSE', reliable: false, rationale: 'No reply received from Major Customer WLL by cutoff',
     });
@@ -607,6 +625,21 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
       /independent|own/i,
     );
 
+    // Reviewing a discrepancy does not establish reliable third-party evidence on its own.
+    await recordConfirmationResponseReview(preparerId, managerId, engagementId, criticalCase.id, {
+      outcome: 'DIFFERENCE_REVIEWED', reliable: false, confirmedAmount: '110000.000000', differenceAmount: '15000.000000',
+      rationale: 'Reviewer assessed the difference; the correspondence remains independently unverifiable',
+    });
+    const unreliableDifference = await req(base, partnerHeaders);
+    assert.equal(unreliableDifference.status, 200, await unreliableDifference.clone().text());
+    assert.deepEqual((await unreliableDifference.json()).partnerClearanceBasis, {
+      currentSrmId: srm.id, criticalCount: 1, unresolvedCriticalCount: 1, status: 'UNRESOLVED_CRITICAL',
+    });
+    assert.equal((await req(`${base}/clearance`, partnerHeaders, {
+      srmId: srm.id, keyRiskAreasComment: 'Difference reviewed', notesComment: 'Reliable evidence pending',
+      criticalConfirmationsCleared: true,
+    })).status, 409);
+
     // Independently reviewed resolution of critical difference unblocks Partner clearance.
     await recordConfirmationResponseReview(preparerId, managerId, engagementId, criticalCase.id, {
       outcome: 'DIFFERENCE_REVIEWED', reliable: true, confirmedAmount: '125000.000000', differenceAmount: '0.000000',
@@ -623,9 +656,13 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
 
     const projectedCriticalResolved = await req(base, partnerHeaders);
     assert.equal(projectedCriticalResolved.status, 200, await projectedCriticalResolved.clone().text());
-    assert.deepEqual((await projectedCriticalResolved.json()).partnerClearanceBasis, {
+    const readyData = await projectedCriticalResolved.json();
+    assert.deepEqual(readyData.partnerClearanceBasis, {
       currentSrmId: srm.id, criticalCount: 1, unresolvedCriticalCount: 0, status: 'READY_TO_REQUEST',
     });
+    const resolvedCase = readyData.confirmations.find((item: { caseId: string }) => item.caseId === criticalCase.id);
+    assert.equal(resolvedCase?.monitoring, 'CLEARED');
+    assert.equal(resolvedCase?.daysSinceDispatch, null);
 
     const clearanceRes = await req(`${base}/clearance`, partnerHeaders, {
       srmId: srm.id,

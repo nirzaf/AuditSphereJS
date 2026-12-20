@@ -1,6 +1,7 @@
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { Scope } from '../../platform/authorization.js';
 import { nativeBankCompletionEvidence } from './completion-bank-evidence.js';
+import { criticalConfirmation, latestConfirmationEvidence, unresolvedCriticalConfirmation } from './completion-confirmations-evidence.js';
 import { nativeDifferenceCompletionEvidence } from './completion-difference-evidence.js';
 import { unresolvedReviewNotes } from './review-note-evidence.js';
 
@@ -135,6 +136,7 @@ export async function fieldworkCompletionSnapshot(
     currency: string;
     status: string;
     critical: boolean;
+    unresolvedCritical: boolean;
     rationale: string | null;
     createdAt: Date;
   }[]>`
@@ -145,18 +147,12 @@ export async function fieldworkCompletionSnapshot(
       c."bookedAmount"::text AS "bookedAmount",
       c.currency,
       COALESCE(a.snapshot->>'status', 'DRAFT') AS status,
-      COALESCE((a.snapshot->>'critical')::boolean, false) AS critical,
+      ${criticalConfirmation} AS critical,
+      (${unresolvedCriticalConfirmation}) AS "unresolvedCritical",
       COALESCE(a.rationale, a.snapshot->>'criticalityRationale') AS rationale,
       c."createdAt" AS "createdAt"
     FROM "NativeManualConfirmationCase" c
-    LEFT JOIN LATERAL (
-      SELECT h.snapshot, h.rationale
-      FROM "NativeManualConfirmationAction" h
-      WHERE (h."firmId", h."clientId", h."engagementId", h."caseId") =
-            (c."firmId", c."clientId", c."engagementId", c.id)
-      ORDER BY h.revision DESC
-      LIMIT 1
-    ) a ON true
+    ${latestConfirmationEvidence}
     WHERE (c."firmId", c."clientId", c."engagementId") =
           (${firmId}::uuid, ${clientId}::uuid, ${engagementId}::uuid)
     ORDER BY c.ordinal ASC, c.id ASC
@@ -165,7 +161,9 @@ export async function fieldworkCompletionSnapshot(
   const nowMs = Date.now();
   const outstandingConfirmationIds: string[] = [];
   const confirmations: FieldworkCompletionConfirmationItem[] = confirmationRows.map((row) => {
-    const isResolved = row.status === 'APPROVED' || row.status === 'CONFIRMED' || row.status === 'CLEARED';
+    const isResolved = row.critical
+      ? !row.unresolvedCritical
+      : row.status === 'APPROVED' || row.status === 'CONFIRMED' || row.status === 'CLEARED';
     if (!isResolved) outstandingConfirmationIds.push(row.caseId);
     const days = Math.max(0, Math.floor((nowMs - row.createdAt.getTime()) / 86_400_000));
     return {
@@ -176,7 +174,8 @@ export async function fieldworkCompletionSnapshot(
       currency: row.currency,
       status: row.status,
       monitoring: isResolved ? 'CLEARED' : 'AWAITING_RESPONSE',
-      daysSinceDispatch: row.status === 'DRAFT' ? null : days,
+      // Manual critical cases have no authoritative provider dispatch timestamp.
+      daysSinceDispatch: row.critical || row.status === 'DRAFT' ? null : days,
       critical: row.critical,
       criticalityRationale: row.rationale,
     };
