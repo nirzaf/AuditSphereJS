@@ -50,7 +50,7 @@ const recordPending: Record<string, string> = {
   statements: 'shows the source gate: no approved mapping in a reporting context',
   accounting: 'shows the source gate: the client has no accounting profile',
 };
-type RecordIds = { clientId: string; engagementId: string; proposalId: string; prospectId: string; decisionId: string; libraryEntryId: string; agreementId: string; invoiceId: string; findingId: string; populationId: string; reconciliationId: string; activatedEngagementId: string; nativeClientId: string; nativeDatasetId: string; nativeImportBatchId: string; periodId: string; datasetId: string };
+type RecordIds = { clientId: string; engagementId: string; proposalId: string; prospectId: string; decisionId: string; libraryEntryId: string; agreementId: string; invoiceId: string; findingId: string; populationId: string; reconciliationId: string; activatedEngagementId: string; nativeClientId: string; nativeDatasetId: string; nativeImportBatchId: string; reviewPointId: string; periodId: string; datasetId: string };
 const recordRoutes = (ids: RecordIds): ScreenRoute[] => [
   // The source resolves an assessment link to its client's acceptance workspace (AssessmentRoute).
   { path: 'app/assessments/:id', url: `app/assessments/${ids.prospectId}`, redirect: `app/clients/${ids.prospectId}/assessment`, as: 'partner' },
@@ -60,6 +60,7 @@ const recordRoutes = (ids: RecordIds): ScreenRoute[] => [
   { path: 'app/practice/invoices/:id', url: `app/practice/invoices/${ids.invoiceId}`, as: 'finance' },
   { path: 'app/findings/:id', url: `app/findings/${ids.findingId}`, as: 'partner' },
   { path: 'app/audit/populations/:id', url: `app/audit/populations/${ids.populationId}`, as: 'partner' },
+  { path: 'app/reviews/:id', url: `app/reviews/${ids.reviewPointId}`, as: 'partner' },
   { path: 'app/accounting/reconciliations/:id', url: `app/accounting/reconciliations/${ids.reconciliationId}`, as: 'partner' },
   // Valuation preparation and the evidence record open on the retained reconciliation; its blockers show as the source's guidance.
   ...(['ECL', 'INVENTORY'] as const).map(kind => ({ path: 'app/accounting/reconciliations/:id/prepare/:kind',
@@ -496,6 +497,63 @@ test('ported Angular screens render against a seeded fixture for the role that m
     };
     const basis = await approveNativePlanningBasisFixture({ origin, clientId, engagementId, approverId: fixtureUser, reviewerId: reviewer,
       preparer: await credentials(preparer), reviewer: await credentials(reviewer), approver: { cookie: partnerCookie, 'x-xsrf-token': sessions.partner.xsrf } });
+    // A supplemental procedure authored by a preparer and published by the Partner; the preparer submits a signed workpaper,
+    // the Partner reviews it and raises a review point on it, as the fee payment suite does.
+    const auditScope = { firmId, clientId: prospectId, engagementId: prospectEngagement };
+    await db.membership.createMany({ data: [{ ...auditScope, userId: preparer, role: 'PREPARER' }, { ...auditScope, userId: reviewer, role: 'REVIEWER' }] });
+    await db.roleGrant.createMany({ data: [
+      ...['ENGAGEMENT_READ', 'FIELDWORK_WRITE', 'NATIVE_MANUAL_PROCEDURE_AUTHOR', 'NATIVE_MANUAL_RESULT_SUBMIT']
+        .map(capability => ({ firmId, clientId: prospectId, userId: preparer, capability, grantedBy: fixtureUser, reason: 'Supplemental procedure preparer' })),
+      ...['ENGAGEMENT_READ', 'FIELDWORK_WRITE', 'FIELDWORK_FINALIZE']
+        .map(capability => ({ firmId, clientId: prospectId, userId: reviewer, capability, grantedBy: fixtureUser, reason: 'Planning reviewer' })),
+      { ...auditScope, userId: reviewer, capability: 'MATERIALITY_MANAGE', grantedBy: fixtureUser },
+    ] });
+    const preparerAuth = await credentials(preparer);
+    // The activated audit gets its own approved planning basis, which supplemental procedures are bound to.
+    await approveNativePlanningBasisFixture({ origin, clientId: prospectId, engagementId: prospectEngagement, approverId: fixtureUser, reviewerId: reviewer, taxonomyName: 'Synthetic-Planning-Activated',
+      preparer: preparerAuth, reviewer: await credentials(reviewer), approver: { cookie: partnerCookie, 'x-xsrf-token': sessions.partner.xsrf } });
+    const partnerAuth = { cookie: partnerCookie, 'x-xsrf-token': sessions.partner.xsrf };
+    const call = async (auth: Record<string, string>, path: string, body?: unknown) => {
+      const response = await fetch(`${origin}/api/ui/${path}`, { method: body === undefined ? 'GET' : 'POST', ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        headers: { ...auth, ...(body === undefined ? {} : { 'content-type': 'application/json' }) } });
+      assert.ok(response.ok, `${path}: ${response.status} ${await response.clone().text()}`);
+      return response.status === 204 ? null : response.json();
+    };
+    const manual = `engagements/${prospectEngagement}/native-manual-procedures`;
+    const authoring = { requestId: randomUUID(), code: 'MANUAL-CASH-01', title: 'Cash count observation', wording: 'Observe the year-end petty cash count.',
+      rationale: 'Petty cash is not covered by the adopted programme.' };
+    const authoringPreview = await call(preparerAuth, `${manual}/definitions/preview`, authoring) as { reviewBasis: string };
+    const { definitionId } = await call(preparerAuth, `${manual}/definitions`, { ...authoring, reviewed: true, reviewBasis: authoringPreview.reviewBasis }) as { definitionId: string };
+    const decide = async (kind: 'PUBLISH' | 'APPLICABLE', publicationId: string | null) => {
+      const item = { requestId: randomUUID(), definitionId, kind, publicationId, rationale: 'Reviewed the supplemental procedure wording.' };
+      const preview = await call(partnerAuth, `${manual}/decisions/preview`, item) as { reviewBasis: string };
+      return call(partnerAuth, `${manual}/decisions`, { ...item, reviewed: true, reviewBasis: preview.reviewBasis }) as Promise<{ recordId: string }>;
+    };
+    await decide('APPLICABLE', (await decide('PUBLISH', null)).recordId);
+    const procedure = `procedures/${definitionId}/commands`;
+    type Basis = { definitionRevision: number; inputGeneration: number; currentResultRevision: number };
+    const pins = (basis: Basis) => ({ expectedDefinitionRevision: basis.definitionRevision, expectedInputGeneration: basis.inputGeneration,
+      expectedResultRevision: basis.currentResultRevision });
+    const { basis: submitBasis } = await call(preparerAuth, `${procedure}/state`) as { basis: Basis };
+    const submission = { reviewed: false, expectedRequestHash: null, ...pins(submitBasis), action: 'SUBMIT_RESULT', requestId: randomUUID(), resultId: null,
+      workPerformed: 'Attended the petty cash count on 31 December.', conclusion: 'Cash agreed to the float.', structuredResultJson: JSON.stringify({ observation: 'Counted QAR 2,000 against a QAR 2,000 float.' }),
+      evidenceReferences: ['COUNT-SHEET-1'], evidenceSelections: [{ kind: 'MANUAL_REFERENCE', manualReference: 'COUNT-SHEET-1', observation: 'Counted QAR 2,000.' }],
+      decision: null, comment: null };
+    const { value: submitPreview } = await call(preparerAuth, `${procedure}/preview`, submission) as { value: { requestHash: string } };
+    const { value: { resultId } } = await call(preparerAuth, `${procedure}/actions`, { ...submission, reviewed: true, expectedRequestHash: submitPreview.requestHash }) as {
+      value: { resultId: string } };
+    const { basis: reviewBasisState } = await call(partnerAuth, `${procedure}/state`) as { basis: Basis };
+    const resultReview = { reviewed: false, expectedRequestHash: null, ...pins(reviewBasisState), action: 'REVIEW_RESULT', requestId: randomUUID(), resultId,
+      workPerformed: null, conclusion: null, structuredResultJson: null, evidenceReferences: null, evidenceSelections: null,
+      decision: 'REVIEWED', comment: 'Reviewed the signed count workpaper.' };
+    const { value: reviewPreview } = await call(partnerAuth, `${procedure}/preview`, resultReview) as { value: { requestHash: string } };
+    const { value: { workpaperId } } = await call(partnerAuth, `${procedure}/actions`, { ...resultReview, reviewed: true, expectedRequestHash: reviewPreview.requestHash }) as {
+      value: { workpaperId: string } };
+    const points = `audit/native-supplemental-workpapers/${workpaperId}/review-points`;
+    const raise = { requestId: randomUUID(), expectedTargetRevision: '1', fields: { significant: true, comment: 'Attach the signed count sheet.' }, reviewed: false };
+    const { value: raisePreview } = await call(partnerAuth, `${points}/preview`, raise) as { value: { reviewBasis: string; requestHash: string } };
+    const { value: { reviewPoint: { reviewPointId } } } = await call(partnerAuth, points, { ...raise, reviewed: true, reviewBasis: raisePreview.reviewBasis,
+      expectedRequestHash: raisePreview.requestHash }) as { value: { reviewPoint: { reviewPointId: string } } };
     // A retained bank reconciliation on the approved trial balance, stored as the period intake suite stores one
     // (its preparation command needs a separate general ledger source), so the reconciliation evidence screen opens.
     const reportingPeriod = await db.clientReportingPeriod.findUniqueOrThrow({ where: { id: String(basis.period) } });
@@ -520,7 +578,7 @@ test('ported Angular screens render against a seeded fixture for the role that m
     }
     if (!existsSync('dist/ui/browser/index.html'))
       execFileSync(process.execPath, ['--bun', 'node_modules/@angular/cli/bin/ng.js', 'build', 'ui'], { stdio: 'inherit', timeout: 600_000 });
-    const failures = await renderScreens(origin, resolve('dist/ui/browser'), sessions, [...routes, ...recordRoutes({ clientId, engagementId, proposalId, prospectId, decisionId, libraryEntryId: String(libraryEntryId), agreementId, invoiceId, findingId, populationId, reconciliationId, activatedEngagementId: prospectEngagement, nativeClientId: nativeClient, nativeDatasetId, nativeImportBatchId, periodId: String(basis.period), datasetId: String(basis.dataset) })]);
+    const failures = await renderScreens(origin, resolve('dist/ui/browser'), sessions, [...routes, ...recordRoutes({ clientId, engagementId, proposalId, prospectId, decisionId, libraryEntryId: String(libraryEntryId), agreementId, invoiceId, findingId, populationId, reconciliationId, activatedEngagementId: prospectEngagement, nativeClientId: nativeClient, nativeDatasetId, nativeImportBatchId, reviewPointId, periodId: String(basis.period), datasetId: String(basis.dataset) })]);
     assert.deepEqual(failures, [], 'Screens that did not render cleanly');
   } finally {
     await app?.close();

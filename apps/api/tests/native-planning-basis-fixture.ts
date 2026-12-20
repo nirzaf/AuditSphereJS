@@ -5,6 +5,8 @@ type Credentials=Record<string,string>;
 export async function approveNativePlanningBasisFixture(args:{
   origin:string;clientId:string;engagementId:string;approverId:string;reviewerId:string;
   preparer:Credentials;reviewer:Credentials;approver:Credentials;
+  // A second basis in the same firm needs its own taxonomy name, because mapping selects one approved version by name.
+  taxonomyName?:string;
 }) {
   const {approveTaxonomyVersion,createTaxonomyVersion,validatePendingPeriods}=await import('@auditsphere/server');
   const {origin,clientId,engagementId,approverId,reviewerId,preparer,reviewer,approver}=args;
@@ -36,7 +38,7 @@ export async function approveNativePlanningBasisFixture(args:{
   const chartPreview=await json(await request(chartPath+'/publication',reviewer));
   assert.equal(chartPreview.canPublish,true);
   await status(await request(chartPath+'/publish',reviewer,{version:'1',digest:chartPreview.digest,reviewed:true}),204);
-  const taxonomy=await createTaxonomyVersion(reviewerId,engagementId,{name:'Synthetic-Planning-160',lines:[
+  const taxonomy=await createTaxonomyVersion(reviewerId,engagementId,{name:args.taxonomyName??'Synthetic-Planning-160',lines:[
     {code:'CASH',label:'Cash',statementSection:'ASSETS',sortOrder:1},
     {code:'CAP',label:'Capital',statementSection:'EQUITY',sortOrder:2},
   ]});
