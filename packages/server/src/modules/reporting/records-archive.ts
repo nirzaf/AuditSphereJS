@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
-  COMPLIANCE_ARCHIVE_LOCK_DAYS,
   COMPLIANCE_ARCHIVE_LOCK_EVENT,
   complianceArchiveDeadlineView,
 } from '../governance/public.js';
@@ -18,6 +17,8 @@ const APPROVED_RECORDS_PROFILE = { profileId: 'FSA_STATUTORY_ARCHIVE', profileVe
 const uuid = z.uuid().toLowerCase().refine((v) => v !== '00000000-0000-0000-0000-000000000000');
 const sha = z.string().regex(/^[a-f0-9]{64}$/);
 const sha256Hex = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
+const releaseEvidence = z.object({ releaseId: uuid, bundleManifestSha256: sha, portalUploadsFrozenAt: z.iso.datetime() });
+const lockEvidence = z.object({ finalReleaseTransitionId: uuid });
 
 const createArchiveBodySchema = z.strictObject({
   clientId: uuid,
@@ -941,8 +942,8 @@ export async function offboardingArchives(tx: Prisma.TransactionClient, firmId: 
  * Authoritative read-only post-signoff workflow summary for DELIVERABLE_RELEASE,
  * COMPLIANCE_COUNTDOWN and ARCHIVED_READ_ONLY. Returns null if the required
  * underlying evidence for that stage is absent (never infers state from bare column).
- * Secondary SharePoint observation is reported strictly from RecordsArchiveCopyOperation
- * and never inferred from the 60-day timer.
+ * After delivery, the committed transition identifies the release, not the latest
+ * available bundle. Its retained approval, archive, and deadline are distinct evidence.
  */
 export async function nativeWorkflowPostReleaseSummary(
   tx: Prisma.TransactionClient,
@@ -950,52 +951,49 @@ export async function nativeWorkflowPostReleaseSummary(
   stage: string,
   now = new Date(),
 ) {
-  const [signatureApproval, release, releaseTransition, archiveLockTransition, deadline, openHolds, archive, secondaryCopy, amendments] =
+  const delivering = stage === 'DELIVERABLE_RELEASE';
+  const transitionOrder = [{ createdAt: 'desc' }, { id: 'desc' }] as const;
+  const [releaseTransition, archiveLockTransition] = await Promise.all([
+    delivering ? null : tx.engagementTransition.findFirst({
+      where: { engagementId: scope.engagementId, command: 'RELEASE_FINAL_PACKAGE', fromState: 'DELIVERABLE_RELEASE', toState: 'COMPLIANCE_COUNTDOWN' },
+      orderBy: [...transitionOrder],
+      select: { id: true, evidence: true },
+    }),
+    stage === 'ARCHIVED_READ_ONLY' ? tx.engagementTransition.findFirst({
+      where: { engagementId: scope.engagementId, command: 'LOCK_ARCHIVE', fromState: 'COMPLIANCE_COUNTDOWN', toState: 'ARCHIVED_READ_ONLY' },
+      orderBy: [...transitionOrder],
+      select: { evidence: true },
+    }) : null,
+  ]);
+  const releasePin = releaseEvidence.safeParse(releaseTransition?.evidence);
+  if (!delivering && (!releaseTransition || !releasePin.success)) return null;
+  if (stage === 'ARCHIVED_READ_ONLY') {
+    const lockPin = lockEvidence.safeParse(archiveLockTransition?.evidence);
+    if (!lockPin.success || lockPin.data.finalReleaseTransitionId !== releaseTransition?.id) return null;
+  }
+
+  const [latestSignature, release, deadline, openHolds, amendments] =
     await Promise.all([
-      tx.auditReportSignatureApproval.findFirst({
+      delivering ? tx.auditReportSignatureApproval.findFirst({
         where: scope,
         orderBy: [{ approvedAt: 'desc' }, { id: 'desc' }],
-        select: { id: true, signedReportSha256: true, approvedAt: true },
-      }),
+        select: { signedReportSha256: true },
+      }) : null,
       tx.auditDeliverableRelease.findFirst({
-        where: scope,
+        where: { ...scope, ...(releasePin.success ? { id: releasePin.data.releaseId } : {}) },
         orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }],
-        select: { id: true, bundleManifestSha256: true, issuedAt: true, portalUploadsFrozenAt: true },
-      }),
-      tx.engagementTransition.findFirst({
-        where: { engagementId: scope.engagementId, command: 'RELEASE_FINAL_PACKAGE', toState: 'COMPLIANCE_COUNTDOWN' },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        select: { id: true, createdAt: true },
-      }),
-      tx.engagementTransition.findFirst({
-        where: { engagementId: scope.engagementId, command: 'LOCK_ARCHIVE', toState: 'ARCHIVED_READ_ONLY' },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        select: { id: true, createdAt: true },
-      }),
-      tx.scheduledDeadline.findFirst({
-        where: { ...scope, eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        select: { id: true, state: true, dueAt: true, failedAt: true, completedAt: true },
-      }),
-      tx.engagementHold.count({ where: { ...scope, releasedAt: null } }),
-      tx.recordsArchive.findFirst({
-        where: scope,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         select: {
-          id: true,
-          status: true,
-          manifests: {
-            orderBy: { manifestVersion: 'desc' },
-            take: 1,
-            select: { status: true, digest: true },
-          },
+          id: true, bundleManifestSha256: true, portalUploadsFrozenAt: true,
+          signatureApproval: { select: { signedReportSha256: true } },
         },
       }),
-      tx.recordsArchiveCopyOperation.findFirst({
-        where: scope,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        select: { operationStatus: true, createdAt: true },
-      }),
+      releaseTransition ? tx.scheduledDeadline.findFirst({
+        where: { ...scope, eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT, classification: 'ENFORCEMENT',
+          payload: { path: ['finalReleaseTransitionId'], equals: releaseTransition.id } },
+        orderBy: [...transitionOrder],
+        select: { id: true, state: true, dueAt: true, failedAt: true, completedAt: true },
+      }) : null,
+      tx.engagementHold.count({ where: { ...scope, releasedAt: null } }),
       tx.auditArchiveAmendment.findMany({
         where: scope,
         orderBy: [{ requestedAt: 'desc' }, { id: 'desc' }],
@@ -1006,9 +1004,25 @@ export async function nativeWorkflowPostReleaseSummary(
       }),
     ]);
 
-  if (stage === 'DELIVERABLE_RELEASE' && !signatureApproval) return null;
-  if (stage === 'COMPLIANCE_COUNTDOWN' && (!release || !releaseTransition)) return null;
-  if (stage === 'ARCHIVED_READ_ONLY' && !archiveLockTransition) return null;
+  if (delivering && !latestSignature) return null;
+  if (releasePin.success && (!release || release.bundleManifestSha256 !== releasePin.data.bundleManifestSha256 ||
+      release.portalUploadsFrozenAt.toISOString() !== releasePin.data.portalUploadsFrozenAt)) return null;
+
+  const archive = release ? await tx.recordsArchive.findFirst({
+    where: { ...scope, releaseId: release.id },
+    orderBy: [...transitionOrder],
+    select: { id: true, status: true, manifests: {
+      orderBy: { manifestVersion: 'desc' }, take: 1,
+      select: { id: true, manifestVersion: true, digest: true },
+    } },
+  }) : null;
+  const manifest = archive?.manifests[0];
+  const secondaryCopy = release && archive && manifest ? await tx.recordsArchiveCopyOperation.findFirst({
+    where: { ...scope, releaseId: release.id, archiveId: archive.id, manifestId: manifest.id,
+      manifestVersion: manifest.manifestVersion, manifestSha256: manifest.digest },
+    orderBy: [...transitionOrder],
+    select: { operationStatus: true },
+  }) : null;
 
   const latestAmendment = amendments[0];
   const latestAmendmentStatus = !latestAmendment
@@ -1020,23 +1034,20 @@ export async function nativeWorkflowPostReleaseSummary(
         : 'REQUESTED';
 
   return {
-    signedReportSha256: signatureApproval?.signedReportSha256 ?? null,
+    signedReportSha256: (delivering ? latestSignature : release?.signatureApproval)?.signedReportSha256 ?? null,
     releaseId: release?.id ?? null,
     bundleManifestSha256: release?.bundleManifestSha256 ?? null,
     portalUploadsFrozenAt: release?.portalUploadsFrozenAt.toISOString() ?? null,
-    archiveDeadline: (stage === 'COMPLIANCE_COUNTDOWN' || stage === 'ARCHIVED_READ_ONLY')
+    archiveDeadline: !delivering
       ? complianceArchiveDeadlineView(deadline, {
           now,
           frozen: stage === 'ARCHIVED_READ_ONLY',
           engagementState: stage,
           openHolds,
-          fallbackDueAt: releaseTransition
-            ? new Date(releaseTransition.createdAt.getTime() + COMPLIANCE_ARCHIVE_LOCK_DAYS * 86_400_000)
-            : null,
         })
       : null,
     localArchiveStatus: archive?.status ?? null,
-    localManifestSha256: archive?.manifests[0]?.digest ?? null,
+    localManifestSha256: manifest?.digest ?? null,
     secondarySharePointStatus: secondaryCopy?.operationStatus ?? 'NOT_CONFIGURED',
     amendmentCount: amendments.length,
     latestAmendmentStatus,

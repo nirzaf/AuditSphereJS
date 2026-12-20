@@ -725,7 +725,7 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
       evidenceGate: { command: string; unmet: string[] } | null;
       postRelease: {
         signedReportSha256: string | null; releaseId: string | null; bundleManifestSha256: string | null;
-        archiveDeadline: { deadlineState: string | null; overdue: boolean } | null;
+        archiveDeadline: { deadlineId: string | null; deadlineState: string | null; overdue: boolean } | null;
         localArchiveStatus: string | null; localManifestSha256: string | null;
         secondarySharePointStatus: string; amendmentCount: number; latestAmendmentStatus: string | null; readOnly: boolean;
       } | null;
@@ -753,6 +753,7 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
     assert.equal(countdownWorkflow.canonicalLabel, 'Compliance countdown');
     assert.equal(countdownWorkflow.evidenceGate?.command, 'LOCK_ARCHIVE');
     assert.equal(countdownWorkflow.postRelease?.releaseId, release.id);
+    assert.equal(countdownWorkflow.postRelease?.signedReportSha256, certifiedApproval.signedReportSha256);
     assert.ok(countdownWorkflow.postRelease?.bundleManifestSha256);
     assert.equal(countdownWorkflow.postRelease?.archiveDeadline?.deadlineState, 'SCHEDULED');
     assert.equal(countdownWorkflow.postRelease?.secondarySharePointStatus, 'NOT_CONFIGURED');
@@ -838,6 +839,37 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
     // Original archive stays FROZEN
     assert.equal((await db.recordsArchive.findUniqueOrThrow({ where: { id: archiveId } })).status, 'FROZEN');
 
+    // This disposable fixture holds another bundle/records set, but no final-release or
+    // lock transition refers to it. Timestamps alone must never replace the retained evidence.
+    const originalBundle = await db.auditDeliverableRelease.findUniqueOrThrow({ where: { id: release.id } });
+    const otherApproval = await db.auditReportSignatureApproval.findFirstOrThrow({
+      where: { ...scope, opinionRecordId: opinion.id },
+      select: { id: true, signedReportSha256: true },
+    });
+    assert.notEqual(otherApproval.signedReportSha256, certifiedApproval.signedReportSha256);
+    const otherReleaseId = randomUUID();
+    const otherManifest = { fixture: 'not selected by the final-release transition' };
+    const later = new Date(Date.now() + 1_000);
+    await db.auditDeliverableRelease.create({ data: {
+      ...scope, id: otherReleaseId, signatureApprovalId: otherApproval.id,
+      representationScanVerificationId: originalBundle.representationScanVerificationId,
+      finalInvoiceId: originalBundle.finalInvoiceId, bundleManifestJson: otherManifest,
+      bundleManifestSha256: sha256(JSON.stringify(otherManifest)), portalUploadsFrozenAt: later,
+      issuedByUserId: partnerId, issuedAt: later, requestKey: randomUUID(),
+    } });
+    await db.recordsArchive.create({ data: {
+      ...scope, id: randomUUID(), releaseId: otherReleaseId, profileId: 'FSA_STATUTORY_ARCHIVE',
+      profileVersion: 2, status: 'OPEN', createdByUserId: partnerId, createdAt: later,
+    } });
+    const deadlineId = countdownWorkflow.postRelease?.archiveDeadline?.deadlineId;
+    assert.ok(deadlineId);
+    const deadline = await db.scheduledDeadline.findUniqueOrThrow({ where: { id: deadlineId } });
+    await db.scheduledDeadline.create({ data: {
+      ...scope, eventType: deadline.eventType, classification: deadline.classification,
+      idempotencyKey: randomUUID(), dueAt: deadline.dueAt, createdAt: later,
+      correlationId: randomUUID(), payload: { engagementId, finalReleaseTransitionId: randomUUID() },
+    } });
+
     // Native 7-phase workflow check at ARCHIVED_READ_ONLY
     const archivedWorkflowRes = await req(`/api/ui/engagements/${engagementId}/workflow`, partnerHeaders);
     assert.equal(archivedWorkflowRes.status, 200, await archivedWorkflowRes.clone().text());
@@ -847,6 +879,10 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
     assert.equal(archivedWorkflow.canonicalLabel, 'Archived (read-only)');
     assert.equal(archivedWorkflow.evidenceGate, null);
     assert.equal(archivedWorkflow.postRelease?.readOnly, true);
+    assert.equal(archivedWorkflow.postRelease?.signedReportSha256, certifiedApproval.signedReportSha256);
+    assert.equal(archivedWorkflow.postRelease?.releaseId, release.id);
+    assert.equal(archivedWorkflow.postRelease?.bundleManifestSha256, originalBundle.bundleManifestSha256);
+    assert.equal(archivedWorkflow.postRelease?.archiveDeadline?.deadlineId, deadlineId);
     assert.equal(archivedWorkflow.postRelease?.localArchiveStatus, 'FROZEN');
     assert.equal(archivedWorkflow.postRelease?.secondarySharePointStatus, 'NOT_CONFIGURED');
     assert.equal(archivedWorkflow.postRelease?.amendmentCount, 2);
