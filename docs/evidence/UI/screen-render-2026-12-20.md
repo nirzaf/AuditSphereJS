@@ -144,6 +144,16 @@ Run 50631139735 (commit c0c70ec, integration (browser) job): 58 routes, 56 pass,
 
 Still pending: `/app/accounting/clients/:clientId/native-sources/:datasetId`, which needs a captured native trial balance (a native period with posted, independently reviewed journals, as the client acceptance suite builds), and `/app/overview`, where the source itself shows no progress percentage without task and lifecycle evidence.
 
+## Native trial balance source
+
+Run 50632424968 (commit 8dff07f, full CI green): 58 routes, 57 pass, 1 pending, none fail. The native-books client now has a chart published by an independent reviewer, a native period, an independently approved opening and a captured native trial balance, all through their commands.
+
+| Route | Role | Result | Heading | Problems |
+|---|---|---|---|---|
+| `/app/accounting/clients/:clientId/native-sources/:datasetId` | partner | Pass | Native trial balance source | was pending: needed a native source |
+
+The one pending route, `/app/overview`, shows the source's own message that no progress percentage is available without task and lifecycle evidence, which is the source behaviour for this data.
+
 ## Not yet covered
 
 - Review points, release candidates and records archives need a completed audit: a separately reviewed, signed native supplemental workpaper for a review point, and the final deliverable release for a release candidate or archive. Building those in this fixture would repeat the release suites. Their reads are covered at the API level by `apps/api/tests/fee-payments-ui.integration.ts` (supplemental review points) and `apps/api/tests/audit-release-archive-ui.integration.ts` (releases and archives), and they stay unverified in the browser.
