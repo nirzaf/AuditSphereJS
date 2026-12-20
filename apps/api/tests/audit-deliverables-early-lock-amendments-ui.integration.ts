@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { spyOn } from 'bun:test';
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign as cryptoSign, X509Certificate } from 'node:crypto';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -407,7 +408,7 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
     const certifiedOpinion = await recordAuditOpinion(partnerId, engagementId, {
       opinionType: 'UNMODIFIED', basisOfOpinion: 'Certificate-signing acceptance report for the recorded audit opinion.',
     });
-    const signWithTelemetry = async (failure: boolean) => {
+    const signWithTelemetry = async (stage: 'configuration' | 'signing' | 'verification' | null) => {
       const events: unknown[] = [];
       const original = console.error;
       console.error = (...args: unknown[]) => {
@@ -419,28 +420,58 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
         const response = await req(`/api/ui/deliverables/${certifiedOpinion.id}/sign`,
           { ...partnerHeaders, 'x-correlation-id': correlationId }, {});
         assert.equal(response.headers.get('x-correlation-id'), correlationId);
-        assert.deepEqual(events, failure ? [{ event: 'report.signing_failed', owner: 'application-operations',
-          stage: 'configuration', correlationId }] : []);
+        assert.deepEqual(events, stage ? [{ event: 'report.signing_failed', owner: 'application-operations',
+          stage, correlationId }] : []);
+        const expectedApprovals = stage ? 0 : 1;
+        assert.equal(await db.auditReportSignatureApproval.count({ where: { opinionRecordId: certifiedOpinion.id } }), expectedApprovals);
+        assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'AUDIT_REPORT_SIGNATURE_APPROVED',
+          payload: { path: ['opinionRecordId'], equals: certifiedOpinion.id } } }), expectedApprovals);
         return response;
       } finally {
         console.error = original;
       }
     };
-    const missingCertificate = await signWithTelemetry(true);
+    const missingCertificate = await signWithTelemetry('configuration');
     assert.equal(missingCertificate.status, 409, await missingCertificate.clone().text());
     assert.match(await missingCertificate.text(), /REPORT_SIGNING_CERTIFICATE_INVALID: Certificate signing is required/);
-    assert.equal(await db.auditReportSignatureApproval.count({ where: { opinionRecordId: certifiedOpinion.id } }), 0);
 
     process.env.REPORT_SIGNING_REQUIRED = 'false';
     process.env.REPORT_SIGNING_CERTIFICATE_PATH = certificatePath;
     process.env.REPORT_SIGNING_PRIVATE_KEY_PATH = otherKeyPath;
-    const unusableCertificate = await signWithTelemetry(true);
+    const unusableCertificate = await signWithTelemetry('configuration');
     assert.equal(unusableCertificate.status, 409, await unusableCertificate.clone().text());
     assert.match(await unusableCertificate.text(), /REPORT_SIGNING_CERTIFICATE_INVALID: The configured report-signing certificate could not be loaded/);
-    assert.equal(await db.auditReportSignatureApproval.count({ where: { opinionRecordId: certifiedOpinion.id } }), 0);
 
     process.env.REPORT_SIGNING_PRIVATE_KEY_PATH = privateKeyPath;
-    const certifiedSign = await signWithTelemetry(false);
+    // Target the compiled modules loaded by the isolated Nest fixture. Restore each before retrying.
+    const signer = await import('../../../packages/server/dist/platform/pdf-signature-field.js');
+    const verifier = await import('../../../packages/server/dist/platform/report-signing.js');
+    for (const stage of ['signing', 'verification'] as const) {
+      const fault = () => { throw new Error('Synthetic private provider detail'); };
+      const probe = stage === 'signing' ? spyOn(signer, 'signPdf').mockImplementation(fault)
+        : spyOn(verifier, 'verifyReportSignature').mockImplementation(fault);
+      try {
+        const rejected = await signWithTelemetry(stage);
+        assert.equal(probe.mock.calls.length, 1);
+        assert.equal(rejected.status, 500);
+        assert.doesNotMatch(await rejected.text(), /Synthetic private provider detail/);
+      } finally {
+        probe.mockRestore();
+      }
+    }
+    const unreadable = spyOn(verifier, 'verifyReportSignature').mockReturnValue({
+      state: 'UNREADABLE', subject: null, thumbprintSha256: null, message: 'Synthetic private provider detail',
+    });
+    try {
+      const rejected = await signWithTelemetry('verification');
+      assert.equal(rejected.status, 409);
+      const message = await rejected.text();
+      assert.match(message, /REPORT_SIGNING_VALIDATION_FAILED/);
+      assert.doesNotMatch(message, /Synthetic private provider detail/);
+    } finally {
+      unreadable.mockRestore();
+    }
+    const certifiedSign = await signWithTelemetry(null);
     assert.equal(certifiedSign.status, 200, await certifiedSign.clone().text());
     const certifiedCheck = await (await req(`/api/ui/deliverables/${certifiedOpinion.id}/signature`, reviewerHeaders)).json() as {
       signatureKind: string; state: string; subject: string | null; thumbprintSha256: string | null; message: string;
