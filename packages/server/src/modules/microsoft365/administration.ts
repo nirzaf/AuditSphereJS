@@ -26,7 +26,7 @@ export function runtime(firmId: string, env: NodeJS.ProcessEnv = process.env,
 }
 
 export async function access(firmId: string, now = new Date()) {
-  const [users, clients, engagements, clientGroups, revoked] = await db.$transaction([
+  const [users, clients, engagements, clientGroups, revoked, portal] = await db.$transaction([
     db.user.findMany({ where: { OR: [{ grants: { some: { firmId } } }, { firmIdentityBindings: { some: { firmId } } }] },
       orderBy: [{ displayName: 'asc' }, { id: 'asc' }], take: 2001,
       select: { id: true, displayName: true, email: true, active: true, role: true, tenantId: true, entraObjectId: true,
@@ -38,6 +38,9 @@ export async function access(firmId: string, now = new Date()) {
     db.consolidationGroup.findMany({ where: { firmId }, select: { id: true, name: true }, orderBy: { id: 'asc' }, take: 2001 }),
     db.securityEvent.findMany({ where: { action: 'ACCESS_GRANT_REVOKED', detail: { path: ['firmId'], equals: firmId } },
       select: { detail: true }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 4000 }),
+    // A disabled account or archived engagement does not itself revoke a membership.
+    // Aggregate in PostgreSQL so the review never loads portal identities or credentials.
+    db.portalMembership.groupBy({ by: ['clientId'], where: { firmId, revokedAt: null }, _count: true }),
   ], { isolationLevel: 'RepeatableRead' });
   if (users.length > 2000 || users.some(u => u.grants.length > 500) || clients.length > 2000 ||
       engagements.length > 5000 || clientGroups.length > 2000) throw new UiError(409, 'access.limit', 'Access records exceed the review window.');
@@ -74,6 +77,7 @@ export async function access(firmId: string, now = new Date()) {
   // Source UserAccessWorkspaceQuery: every enabled identity is listed; the second view adds disabled, unassigned and revoked.
   // Count grant holders, not sessions or grants. Disabled users can still have
   // unrevoked assignments that need explicit disposition during offboarding.
+  const portalCounts = new Map(portal.map(row => [row.clientId, row._count]));
   const holders = new Map(clients.map(client => [client.id, new Set<string>()]));
   const parents = new Map(engagements.map(e => [e.id, e.clientId]));
   for (const user of users) {
@@ -85,7 +89,8 @@ export async function access(firmId: string, now = new Date()) {
   }
   const shown = rows.map(({ revoked: _revoked, ...row }) => row);
   return { offboarding: { assessedAt: now.toISOString(),
-    clients: clients.map(c => ({ clientId: c.id, holders: holders.get(c.id)!.size })) },
+    clients: clients.map(c => ({ clientId: c.id, holders: holders.get(c.id)!.size,
+      unrevokedPortalMemberships: portalCounts.get(c.id) ?? 0 })) },
     users: shown.filter(u => u.auditSphereStatus !== 'DISABLED'),
     disabledOrRevoked: shown.filter((u, i) => u.auditSphereStatus !== 'ACTIVE' || rows[i]!.revoked), grantHistory,
     clients: clients.map(c => ({ ...c, parentId: null })), clientGroups: clientGroups.map(c => ({ ...c, parentId: null })),

@@ -74,13 +74,28 @@ test('administrator reviews client-scoped grant holders without changing access'
   const admin = await actor(browser, 'ADMIN', 390);
   try {
     const page = await admin.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.name));
+    page.on('response', response => { if (response.status() >= 400) errors.push(response.status() + ' ' + new URL(response.url()).pathname); });
+    page.on('request', request => { if (request.method() !== 'GET') errors.push(request.method()); });
     await page.goto(origin + '/ui/app/administration/users');
     const panel = page.getByRole('region', { name: 'Client offboarding access review' });
     const client = panel.getByRole('combobox', { name: 'Client to review' });
-    await expect(client.getByRole('option')).toHaveCount(2);
-    await client.selectOption({ index: 1 });
+    await expect(client.getByRole('option')).toHaveCount(3);
+    const select = async (name: string) => client.selectOption(await client.getByRole('option', { name }).getAttribute('value') ?? '');
+    await select('Offboarding grant fixture');
     await expect(panel.getByRole('status')).toContainText('1 user holds current client or engagement grants.');
+    await expect(panel.getByRole('status')).toContainText('Unrevoked local portal memberships · 3.');
+    await expect(panel).toContainText('Check Microsoft 365 access separately.');
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 1000 });
+      expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    }
+    await select('Offboarding second fixture');
+    await expect(panel.getByRole('status')).toContainText('Unrevoked local portal memberships · 0.');
+    await expect(panel.getByRole('status')).toContainText('0 users hold current client or engagement grants.');
     await client.selectOption('');
     await expect(panel.getByRole('status')).toBeEmpty();
+    expect(errors).toEqual([]);
   } finally { await admin.close(); }
 });

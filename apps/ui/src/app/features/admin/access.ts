@@ -55,10 +55,17 @@ import { capabilityAvailable, recoverableOperation } from './operations-contract
         <p role="status">
           @if (grantFinding(); as finding) {
             {{ finding.holders }} {{ finding.holders === 1 ? 'user holds' : 'users hold' }} current client or engagement grants.
+            @if (finding.unrevokedPortalMemberships === null) {
+              Portal membership count unavailable.
+            } @else {
+              Unrevoked local portal memberships · {{ finding.unrevokedPortalMemberships }}.
+            }
             Reviewed as of {{ review.assessedAt | utcTime }}.
           } @else if (reviewClient()) { Grant count unavailable. Refresh access. }
         </p>
-        <p>Each user counts once, including disabled accounts with current grants. Firm-wide grants and external Microsoft access are excluded. This review changes no permissions.</p>
+        <p>Each staff member counts once per client, including disabled accounts with current grants. Firm-wide grants are excluded.</p>
+        <p>Portal memberships count separately for each engagement, including archived engagements and disabled accounts. This count does not establish sign-in access.</p>
+        <p>Check Microsoft 365 access separately. This review changes no permissions.</p>
       </section>
     }
     <form [formGroup]="filter" (ngSubmit)="search()"><label for="access-search">Search local users</label><input id="access-search" formControlName="query" maxlength="100" />

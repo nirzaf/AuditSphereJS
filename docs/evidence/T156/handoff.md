@@ -757,3 +757,16 @@ Passed `bun --bun run verify:affected` (586 tests, both builds), `bun --bun run 
 ### 2026-12-20 · AC-48 bounded statement layouts
 
 [500-line statement read-back](../C26/ac48-queued-statement.md#2026-12-20--500-mapped-lines) covers local persistence, replay, browser editing and queued downloads. The original size ceiling remains enforced. Staging load, live alerts and owner workload acceptance are outstanding.
+
+### 2026-12-20 · W local portal membership review
+
+Baseline `bffaa55c`. Firm-wide administrators now see the number of unrevoked local portal memberships separately from distinct staff grant holders. The PostgreSQL aggregate uses the existing firm filter and repeatable-read snapshot. It returns no portal addresses, IDs or session details. No grants, schema, commercial access, closeout authority or live provider permissions changed.
+
+- Before changes, two administration contract tests and the PostgreSQL tenant administration suite with both Chromium journeys passed.
+- `bun --bun run test:ui --include='**/admin/access-contracts.spec.ts'` passed all three tests. Absent data remains unavailable and malformed counts fail decoding.
+- `RUN_ADMIN_PROJECT_PROGRESS_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/m365-tenant-connection.integration.ts` passed in 9.41s with synthetic PostgreSQL data, local identity endpoints and pinned Playwright Node. Three unrevoked memberships across two people included an archived engagement, pending activation and a disabled identity. A second client had only revoked access. The unrelated firm was excluded. A subsequent revocation reduced the first count to two. Preparers and scoped administrators were denied, including after withdrawal of the administrator's firm-wide grant.
+- Chromium verified selection, zero and clearing, the Microsoft 365 caveat and panel fit at 390 and 1280 pixels. The network assertion initially found a missing workspace availability route in the fixture. Registering the production portfolio controller resolved it. The final access review observed only GET requests, no HTTP errors and no uncaught page exceptions.
+
+The count is evidence for a restricted review. It does not prove effective sign-in rights, Microsoft 365 guest or sharing revocation, or a completed client exit. W and X remain open.
+
+`bun --bun run verify:affected` passed both builds, boundaries, type checks and 589 Bun tests. `bun --bun run test:ui` passed 2,604 tests across 259 files with scrollTo emulator warnings. Lint, contracts, OpenAPI, CI inventory and traceability passed. The final fixture and browser edits also passed both test and tools TypeScript checks.

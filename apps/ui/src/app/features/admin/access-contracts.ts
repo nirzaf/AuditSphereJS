@@ -6,7 +6,7 @@ export const accessUser = obj({ userId: guid, displayName: text, microsoftIdenti
   lastAuditSphereAccess: nullable(instant), createdBy: text, createdDate: instant });
 const scope = obj({ id: guid, name: text, parentId: nullable(guid) });
 export const accessGrantEvidence = obj({ grantId: guid, at: instant, action: text, priorRole: text, newRole: text, reason: nullable(text), actor: text, source: text });
-export const grantReview = obj({ assessedAt: instant, clients: arr(obj({ clientId: guid, holders: nat }), 2000) });
+export const grantReview = obj({ assessedAt: instant, clients: arr(obj({ clientId: guid, holders: nat, unrevokedPortalMemberships: nullable(nat) }), 2000) });
 export const accessWorkspace = obj({
   offboarding: (value, path) => value === undefined ? null : grantReview(value, path),
   users: arr(accessUser, 2000), disabledOrRevoked: arr(accessUser, 2000),

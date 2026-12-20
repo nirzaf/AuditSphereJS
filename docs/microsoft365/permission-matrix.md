@@ -29,3 +29,9 @@ Preserve ADR-0006 and record this residual boundary rather than claiming that ap
 In Users & Access, a firm-wide administrator can select a client and review the number of distinct users holding current local client or engagement grants. The server excludes revoked, expired, future and firm-wide grants. A disabled identity may still have assignments requiring disposition. Refresh the snapshot before acting. This read-only review grants no commercial permissions and makes no Graph calls. It cannot establish SharePoint, Entra or guest-access removal.
 
 The local PostgreSQL administration fixture and Chromium mobile selection test verified this separation on 2026-12-19. Live tenant disposition remains pending.
+
+On 2026-12-20 the local review added a separate count of unrevoked portal memberships per client. This counts each engagement membership, even for a disabled account, a pending activation or an archived engagement. One person can therefore account for several memberships. A zero indicates no unrevoked local membership in the snapshot. A missing count means the review is unavailable. Neither establishes the outcome of an external access review.
+
+Only the existing firm-wide administrator can read this aggregate. The count comes from the same local database snapshot as staff grants and excludes all other firms. No portal identity details, credentials or session data are returned by this count. The review grants no authority to revoke access or archive a client. Verify guest, site, folder and sharing access separately in the authorized tenant.
+
+[Local verification on 2026-12-20](../evidence/T156/handoff.md#2026-12-20--w-local-portal-membership-review) covered cross-firm separation, role withdrawal and the read-only browser workflow. Live tenant verification remains pending.

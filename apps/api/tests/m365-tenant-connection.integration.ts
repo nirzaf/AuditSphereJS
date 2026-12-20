@@ -88,7 +88,7 @@ test('[AC-46] Microsoft 365 administration prepares only the configured tenant a
     };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    const { db, StaffSessionController, StaffSignInController, StaffSessionGuard, InstallationSetupController, AdministrationController, TenantAdministrationUiController, TenantConsentCallbackController, readConfiguration } = await import('@auditsphere/server');
+    const { db, StaffSessionController, StaffSignInController, StaffSessionGuard, InstallationSetupController, PortfolioUiController, AdministrationController, TenantAdministrationUiController, TenantConsentCallbackController, readConfiguration } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
     // Consent switched on without a separate Microsoft 365 application fails at start-up, not mid-consent.
@@ -97,7 +97,7 @@ test('[AC-46] Microsoft 365 administration prepares only the configured tenant a
 
     app = await NestFactory.create((() => {
       class TenantModule {}
-      Module({ controllers: [StaffSessionController, StaffSignInController, InstallationSetupController, AdministrationController, TenantAdministrationUiController, TenantConsentCallbackController], providers: [StaffSessionGuard] })(TenantModule);
+      Module({ controllers: [StaffSessionController, StaffSignInController, InstallationSetupController, PortfolioUiController, AdministrationController, TenantAdministrationUiController, TenantConsentCallbackController], providers: [StaffSessionGuard] })(TenantModule);
       return TenantModule;
     })(), new FastifyAdapter(), { logger: false });
     app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'api/ui', 'api/setup/{*splat}', 'auth/{*splat}'] });
@@ -207,11 +207,32 @@ test('[AC-46] Microsoft 365 administration prepares only the configured tenant a
       { ...grant, userId: preparer.id, grantedAt: previous, expiresAt: new Date(Date.now() - 60000) },
       { ...grant, userId: preparer.id, engagementId: reviewEngagement.id, revokedAt: new Date(), revokedBy: preparer.id, grantedAt: previous },
     ] });
+    const outsiderFirm = await db.firm.create({ data: { name: 'Unrelated firm' } });
+    const secondClient = await db.client.create({ data: { firmId, name: 'Offboarding second fixture' } });
+    const outsideClient = await db.client.create({ data: { firmId: outsiderFirm.id, name: 'Outside access fixture' } });
+    const portal = await db.portalUser.create({ data: { email: 'offboarding-portal@example.test' } });
+    const inactive = await db.portalUser.create({ data: { email: 'offboarding-disabled@example.test', active: false } });
+    const membership = async (client: { id: string; firmId: string }, portalUserId: string) => {
+      const engagement = await db.engagement.create({ data: { clientId: client.id, firmId: client.firmId, name: 'Portal review' } });
+      return { firmId: client.firmId, clientId: client.id, engagementId: engagement.id, portalUserId };
+    };
+    const pending = await membership(reviewClient, portal.id);
+    await db.portalMembership.createMany({ data: [
+      pending,
+      { ...await membership(reviewClient, portal.id), advanceClearedAt: previous, releasedAt: previous, archivedAt: previous },
+      await membership(reviewClient, inactive.id),
+      { ...await membership(secondClient, portal.id), revokedAt: previous },
+      await membership(outsideClient, portal.id),
+    ] });
     const reviewResponse = await administration('administration/access');
     assert.equal(reviewResponse.status, 200);
     assert.equal(reviewResponse.headers.get('cache-control'), 'no-store');
     const review = (await reviewResponse.json()).offboarding;
-    assert.deepEqual(review.clients, [{ clientId: reviewClient.id, holders: 1 }]);
+    assert.deepEqual(review.clients, [
+      { clientId: reviewClient.id, holders: 1, unrevokedPortalMemberships: 3 },
+      { clientId: secondClient.id, holders: 0, unrevokedPortalMemberships: 0 },
+    ].sort((a, b) => a.clientId.localeCompare(b.clientId)));
+    assert.equal(JSON.stringify(review).includes(portal.email), false);
     assert.ok(Number.isFinite(Date.parse(review.assessedAt)));
     await refusal(await administration('administration/access', other), 403, 'scope.denied');
     if (process.env['RUN_ADMIN_PROJECT_PROGRESS_BROWSER'] === '1') {
@@ -224,7 +245,10 @@ test('[AC-46] Microsoft 365 administration prepares only the configured tenant a
         child.once('exit',code=>code===0?done():reject(new Error('Admin project progress Chromium check failed.')));
       });
     }
-    const outsiderFirm = await db.firm.create({ data: { name: 'Unrelated firm' } });
+    assert.equal(await db.portalMembership.count({ where: { firmId, clientId: reviewClient.id, revokedAt: null } }), 3);
+    await db.portalMembership.updateMany({ where: pending, data: { revokedAt: new Date() } });
+    const refreshed = (await (await administration('administration/access')).json()).offboarding;
+    assert.equal(refreshed.clients.find((row: { clientId: string }) => row.clientId === reviewClient.id).unrevokedPortalMemberships, 2);
     const seedOperation = async (owner: string, state: string) => {
       const client = await db.client.create({ data: { firmId: owner, name: 'Synthetic operations client' } });
       const engagement = await db.engagement.create({ data: { clientId: client.id, firmId: owner, name: 'Synthetic planning' } });
@@ -254,6 +278,7 @@ test('[AC-46] Microsoft 365 administration prepares only the configured tenant a
       grantedBy: preparer.id, reason: 'Temporary broad tracker fixture' } });
     assert.equal((await administration('administration/project-progress', limited)).status, 200);
     await db.roleGrant.update({ where: { id: promotion.id }, data: { revokedAt: new Date(), revokedBy: preparer.id } });
+    await refusal(await administration('administration/access', limited), 403, 'scope.denied');
     await refusal(await administration('administration/project-progress', limited), 403, 'scope.denied');
 
     for (const path of ['administration/overview', 'administration/runtime', 'administration/access',
