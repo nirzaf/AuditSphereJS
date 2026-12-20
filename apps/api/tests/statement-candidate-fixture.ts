@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { spawn } from 'node:child_process';
 import { exerciseSyntheticRecovery } from './synthetic-statement-recovery.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -25,17 +26,26 @@ export async function exerciseStatementCandidate(f: Fixture) {
   const post = (url: string, data: object, headers = xsrf) => fetch(url, { method: 'POST',
     headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(data) });
   const write = (url: string, data: object, headers = xsrf) => post(url, { reviewed: true, ...data }, headers).then(ok);
+  // Balanced non-cash triples exercise a large layout without changing statement totals.
+  const positions = Array.from({ length: process.env['RUN_LARGE_STATEMENT'] === '1' ? 300 : 0 }, (_, i) => {
+    const code = String(100 + i);
+    return [code, 'POSITION' + code, 'ASSETS', i % 3 === 2 ? '-3' : i % 3 === 1 ? '2' : '1'] as const;
+  });
+  const intakeStarted = performance.now();
   const accounts = [
     ['001', 'CASH', 'ASSETS', '140'], ['002', 'CAP', 'EQUITY', '-100'],
     ['003', 'SALES', 'INCOME', '-40'], ['004', 'RESERVE', 'OCI', '-10'], ['005', 'INVESTMENT', 'ASSETS', '10'],
+    ...positions,
   ] as const;
   const charts = client + '/charts';
   const chart = await write(charts, { latestVersion: '1', sourceScope: 'ERP', effectiveFrom: '2029-01-01' });
   const chartUrl = charts + '/' + chart.id;
-  const added = await post(chartUrl + '/accounts', { reviewed: true, version: '2',
-    accounts: accounts.map(([accountCode, accountName, section]) => ({ stableIdentity: accountName, accountCode,
-      accountName, accountType: section, normalBalance: section === 'ASSETS' ? 'DEBIT' : 'CREDIT', isPosting: true })) });
-  assert.equal(added.status, 204, await added.text());
+  for (let offset = 0; offset < accounts.length; offset += 100) {
+    const added = await post(chartUrl + '/accounts', { reviewed: true, version: '2',
+      accounts: accounts.slice(offset, offset + 100).map(([accountCode, accountName, section]) => ({ stableIdentity: accountName, accountCode,
+        accountName, accountType: section, normalBalance: section === 'ASSETS' ? 'DEBIT' : 'CREDIT', isPosting: true })) });
+    assert.equal(added.status, 204, await added.text());
+  }
   const publication = await get(chartUrl + '/publication', reviewer);
   assert.equal((await post(chartUrl + '/publish', { reviewed: true, version: '2', digest: publication.digest }, reviewer)).status, 204);
   const { createTaxonomyVersion, approveTaxonomyVersion } = await import('@auditsphere/server');
@@ -108,6 +118,9 @@ export async function exerciseStatementCandidate(f: Fixture) {
       ]),
       year + ',HQ,QAR,REVALUE,FV-A,Doc,' + start + ',ERP,Staff,005,10,0,QAR,10,10',
       year + ',HQ,QAR,REVALUE,FV-B,Doc,' + start + ',ERP,Staff,004,0,10,QAR,-10,-10',
+      ...(year === '2029' ? positions : []).map(([code, label, , amount], i) =>
+        [year, 'HQ', 'QAR', 'POSITION' + Math.floor(i / 3), label, 'Doc', start, 'ERP', 'Staff', code,
+          amount.startsWith('-') ? '0' : amount, amount.startsWith('-') ? amount.slice(1) : '0', 'QAR', amount, amount].join(',')),
     ]);
     await accept(api + '/gl-sources/' + ledger.importBatchId + '/acceptance');
     const mappingVersionId = (await write(dataset + '/draft-mapping', { taxonomyVersion, chartId: chart.id,
@@ -120,16 +133,24 @@ export async function exerciseStatementCandidate(f: Fixture) {
       reviewBasis: (await get(plans)).reviewBasis })).value.planId;
     const selected = api + '/accounting/adjustment-plans/' + adjustmentPlanId;
     await write(selected + '/finalization', { ...plan, requestId: randomUUID(), action: 'FINALIZE', reviewBasis: (await get(selected)).reviewBasis });
-    const sources = await get(periodEngagement + '/specialist-preparation/source-lines?periodId=' + period.id + '&mappingVersionId=' + mappingVersionId);
-    assert.equal(sources.batchId, ledger.importBatchId);
+    const sourceUrl = periodEngagement + '/specialist-preparation/source-lines?periodId=' + period.id + '&mappingVersionId=' + mappingVersionId;
+    const lines: { accountCode: string; journal: string; lineId: string }[] = [];
+    for (let page = 1; ; page++) {
+      const sources = await get(sourceUrl + '&page=' + page);
+      assert.equal(sources.batchId, ledger.importBatchId);
+      assert.equal(sources.page, page);
+      lines.push(...sources.lines);
+      if (!sources.hasMore) break;
+    }
+    assert.equal(lines.length, 8 + (year === '2029' ? positions.length : 0));
     const buildRequest = { mappingVersionId, adjustmentPlanId, framework,
       periodStart: start, periodEnd: end, templateVersion: 'candidate-v1',
       supplementaryInformation: { cashBeginning, cashEnding, cashAccountCodes: ['001'],
         openingCashEvidenceReferences: ['opening'], closingCashEvidenceReferences: ['closing'],
         cashFlowLines: cash.map(([section, amount, offset]) => {
-          const counterpart = sources.lines.find((line: { accountCode: string; journal: string }) =>
+          const counterpart = lines.find(line =>
             line.accountCode === offset && line.journal === section);
-          assert.ok(counterpart, Object.keys(sources.lines[0]).join(','));
+          assert.ok(counterpart, 'Missing cash counterpart for ' + section);
           return { section, description: section, amount, movementDate: start, activityCode: section,
             sourceReferences: [section], classificationRationale: 'Reviewed ' + section,
             sourceAllocations: [{ generalLedgerLineId: counterpart.lineId, signedAmount: '-' + amount }] };
@@ -304,6 +325,11 @@ export async function exerciseStatementCandidate(f: Fixture) {
   const approved = await decide('APPROVED', returned.value);
   assert.equal((await prepareCandidate({ renderId: staged.renderId })).status, 409);
   assert.equal((await post(preparation, { renderId: staged.renderId })).status, 409);
+  if (positions.length) {
+    const artifact = (await get(root)).artifact;
+    assert.ok(artifact.renderedText.length > 20_000);
+    console.log('AC-48 canonical text characters', artifact.renderedText.length);
+  }
   const browser = process.env['RUN_PRESENTATION_BROWSER'] === '1' || process.env['RUN_CANDIDATE_BROWSER'] === '1' ? new Promise<void>((resolve, reject) => {
     const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
       'scripts/parity/visual.config.ts', '--grep', 'Promote a complete statement', '--output', 'dist/parity-candidate'],
@@ -379,6 +405,10 @@ export async function exerciseStatementCandidate(f: Fixture) {
     const digest = createHash('sha256').update(bytes).digest('hex');
     assert.equal(sealed.value[key + 'ArtifactId'], receipt.renderId);
     assert.equal(sealed.value[key + 'Sha256Hex'], digest);
+    if (positions.length) {
+      const { assertPositions } = await import('../../../packages/server/tests/statement-download.js');
+      await assertPositions(format, bytes, positions);
+    }
     formats.push({ Format: format, ArtifactId: receipt.renderId, ArtifactSha256Hex: digest });
   }
   const expected = createHash('sha256').update(JSON.stringify({ Version: 'statement-composition.v1',
@@ -958,6 +988,8 @@ export async function exerciseStatementCandidate(f: Fixture) {
   await post(compared + '/render', {}).then(ok);
   f.processPackages(1);
   assert.ok(JSON.stringify((await get(compared)).artifact).includes('Comparative Package: ' + prior.id));
+  // Start comparative publication in a fresh request window after the extra chart and ledger pages.
+  if (positions.length) await delay(Math.max(0, 61_000 - (performance.now() - intakeStarted)));
   const combined = await publishLayout('IFRS');
   const draftComparison = await get(compared + '/presentation?layoutVersionId=' + combined.layoutVersionId);
   assert.equal(draftComparison.header.priorPeriodEnd, prior.periodEnd);

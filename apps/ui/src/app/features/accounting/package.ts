@@ -4,7 +4,7 @@ import { RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { Api, CommandState, routeGuid } from '../../core/api';
 import { guidPattern } from '../../core/contracts';
-import { arr, bool, dec, guid, instant, nat, nullable, obj, oneOf, sha256, text } from '../../core/decode';
+import { arr, bool, dec, guid, instant, nat, nullable, obj, oneOf, sha256, str, text } from '../../core/decode';
 import { SHARED } from '../../core/ui';
 import { StatementPresentation } from './presentation';
 
@@ -17,7 +17,7 @@ export const decodePackage = obj({ id: guid, engagementId: guid, comparativePack
   disclosures: arr(obj({ code: text, response: text, notApplicable: bool, rationale: nullable(text) }), 2000),
   reviews: arr(obj({ stage: text, decision: text, evidenceMode: text, evidenceReference: text, packageHash: text, decidedAt: instant,
     presentationRevisionId: nullable(guid), compositionId: nullable(guid), compositionManifestDigest: nullable(sha256), id: guid }), 500),
-  artifact: nullable(obj({ artifactSha256Hex: text, byteCount: nat, renderedText: text })), canReview: bool, reviewStages: arr(text, 10), reviewDecisions: arr(text, 10) });
+  artifact: nullable(obj({ artifactSha256Hex: text, byteCount: nat, renderedText: str(1_000_000) })), canReview: bool, reviewStages: arr(text, 10), reviewDecisions: arr(text, 10) });
 /** The original request and concurrency fence, kept until the server confirms or refuses it as stale. */
 export interface PendingSourceIntent {
   requestId: string;

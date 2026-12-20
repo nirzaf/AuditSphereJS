@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import test from 'node:test';
-import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { textFromPdf } from './pdf-text.js';
 import { renderAndPublishPdf, renderTrustedPdf, type TrustedPdfTemplate } from '../src/platform/pdf-renderer.js';
 
 const makeTemplate = (id: string, html: string): TrustedPdfTemplate => ({
@@ -23,22 +23,6 @@ const makeTemplate = (id: string, html: string): TrustedPdfTemplate => ({
   html,
   sha256: createHash('sha256').update(html).digest('hex'),
 });
-
-async function textFromPdf(bytes: Uint8Array): Promise<string> {
-  const loading = getDocument({ data: new Uint8Array(bytes), useSystemFonts: true });
-  const document = await loading.promise;
-  try {
-    const pages: string[] = [];
-    for (let number = 1; number <= document.numPages; number++) {
-      const page = await document.getPage(number);
-      const content = await page.getTextContent();
-      pages.push(content.items.map(item => 'str' in item ? item.str : '').join(' '));
-    }
-    return pages.join('\n');
-  } finally {
-    await loading.destroy();
-  }
-}
 
 test('approved quotation and multi-page report templates render with immutable provenance', async () => {
   const quoteTemplate = makeTemplate('quotation-v1', `<!doctype html><html><head><style>body{font-family:Arial,sans-serif}table{width:100%}</style></head><body><h1>Audit quotation</h1><p>Client: {{client}}</p><table><tr><td>Audit fee</td><td>{{fee}}</td></tr><tr><td>Payment terms</td><td>{{terms}}</td></tr></table></body></html>`);

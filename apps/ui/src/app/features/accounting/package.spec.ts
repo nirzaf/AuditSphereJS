@@ -82,6 +82,10 @@ describe('Financial Package and Review Queue Contracts', () => {
     expect(decoded.reviews[0].compositionId).toBe(id2);
     expect(decoded.reviews[0].compositionManifestDigest).toBe(hash64);
     expect(decoded.artifact?.byteCount).toBe(2048);
+    const canonical = (length: number) => ({ ...raw, artifact: { ...raw.artifact, byteCount: length, renderedText: 'a'.repeat(length) } });
+    expect(decodePackage(canonical(1_000_000), 'package').artifact?.renderedText.length).toBe(1_000_000);
+    expect(() => decodePackage(canonical(1_000_001), 'package')).toThrow(/artifact.renderedText/);
+    expect(() => decodePackage({ ...raw, framework: 'x'.repeat(20_001) }, 'package')).toThrow(/framework/);
     expect(decoded.canReview).toBe(true);
   });
 
