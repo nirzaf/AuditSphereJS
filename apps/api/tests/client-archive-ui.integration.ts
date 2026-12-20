@@ -264,6 +264,9 @@ test('client archive state is fenced by revision, reversible and recorded as app
     assert.equal(restoredClient.lifecycleEventCount, 3);
     assert.equal(restoredClient.offboardingRecordCount, 1);
     assert.equal(createHash('sha256').update(readFileSync(join(okDir, 'client-archive-snapshot.json'))).digest('hex'), exportedClient.sha256);
+    assert.deepEqual(verifyAndRestoreClientArchiveSnapshot(exportedClient.bytes, {
+      firmId, clientId: alpha, expectedSha256: exportedClient.sha256,
+    }, okDir), restoredClient);
 
     const badDir = mkdtempSync(join(tmpdir(), 'auditsphere-client-restore-bad-'));
     tempDirs.push(badDir);
@@ -275,8 +278,22 @@ test('client archive state is fenced by revision, reversible and recorded as app
     }, badDir), /SHA-256 verification failed/);
     assert.equal(readdirSync(badDir).length, 0);
 
-    await put(alpha, { isArchived: false, expectedRevision: '3' });
+    assert.equal((await put(alpha, { isArchived: false, expectedRevision: '3' })).status, 200);
     await assert.rejects(exportClientArchiveSnapshot(staffActor, alpha), /archived client is required/i);
+    assert.equal((await put(alpha, { isArchived: true, expectedRevision: '4' })).status, 200);
+    const later = await exportClientArchiveSnapshot(staffActor, alpha);
+    assert.notEqual(later.sha256, exportedClient.sha256);
+    const laterIdentity = { firmId, clientId: alpha, expectedSha256: later.sha256 };
+    assert.throws(() => verifyAndRestoreClientArchiveSnapshot(later.bytes, laterIdentity, okDir), /destination already contains a different snapshot/i);
+    assert.deepEqual(readFileSync(join(okDir, 'client-archive-snapshot.json')), exportedClient.bytes);
+    assert.deepEqual(readdirSync(okDir), ['client-archive-snapshot.json']);
+    const laterDir = mkdtempSync(join(tmpdir(), 'auditsphere-client-restore-later-'));
+    tempDirs.push(laterDir);
+    const laterReceipt = verifyAndRestoreClientArchiveSnapshot(later.bytes, laterIdentity, laterDir);
+    assert.equal(laterReceipt.archiveRevision, '5');
+    assert.equal(laterReceipt.lifecycleEventCount, 5);
+    assert.equal(laterReceipt.offboardingRecordCount, restoredClient.offboardingRecordCount);
+    assert.deepEqual(readFileSync(join(laterDir, 'client-archive-snapshot.json')), later.bytes);
   } finally {
     for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
     await app?.close();

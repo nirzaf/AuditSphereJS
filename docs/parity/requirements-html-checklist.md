@@ -75,7 +75,7 @@ The PostgreSQL 18.6 client archive integration suite covers cross-client exclusi
 - [ ] **U · Group approval and delivery** Verify live external delivery under the adopted D10 boundary.
 - [ ] **V · Group retention** Live external custody, Purview retention, and multi-period group archive policy
 - [ ] **W · Offboarding** Complete the outstanding checks in the client offboarding section.
-- [ ] **X · Client archive and restore** External access revocation and live tenant exit
+- [ ] **X · Client archive and restore** [Isolated client snapshot recovery](../evidence/C04/client-archive-restore-2026-12-18.md#20-december-2026--preserve-each-restored-client-archive) retains separate archive revisions. External access revocation and live tenant exit remain open.
 
 ## State derivation and exit evidence
 

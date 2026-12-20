@@ -16,3 +16,9 @@ This is a bounded synthetic verification of **Step X (Client archive and restore
 
 - Uses synthetic firms, clients, and disposable Testcontainers PostgreSQL 18.6 only.
 - Does **not** verify live external access revocation, full non-finance offboarding checks (which still return `UNKNOWN` where unimplemented), or live tenant offboarding.
+
+## 20 December 2026 · Preserve each restored client archive
+
+On base `e19405af`, the client-archive fixture followed the normal signed-in profile workflow through revision 3, restore, and a new archive at revision 5. Both exports were valid, but placing revision 5 in the same isolated directory replaced the revision 3 file. This is a local restore-verifier gap, not a change to the [pinned .NET client archive state command](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/src/AuditSphereOps.Application/Practice/PracticeCrmService.Relationships.cs) or the `client-archive-snapshot.v1` format.
+
+The verifier now stages the complete snapshot in the destination directory and publishes it with a filesystem operation that cannot replace an existing path. A byte-identical retry returns the same receipt. A different valid revision leaves the prior file intact and must use its own empty destination. The test checks that both revisions retain their original bytes and offboarding receipt count, that no staging files remain, and that digest and client checks still run before output. Choose an isolated filesystem that supports hard links; the verifier fails rather than falling back to an overwrite. This does not establish production recovery, off-host custody, or external access disposition.

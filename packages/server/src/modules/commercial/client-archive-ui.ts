@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -215,7 +215,24 @@ export function verifyAndRestoreClientArchiveSnapshot(
 
   const root = resolve(targetDir);
   mkdirSync(root, { recursive: true });
-  writeFileSync(join(root, 'client-archive-snapshot.json'), exportBytes);
+  const destination = join(root, 'client-archive-snapshot.json');
+  const staging = mkdtempSync(join(root, '.client-archive-'));
+  try {
+    const complete = join(staging, 'snapshot.json');
+    writeFileSync(complete, exportBytes, { flag: 'wx', mode: 0o600, flush: true });
+    // Publish the complete file without replacing an existing restore, even if two operators race.
+    try {
+      linkSync(complete, destination);
+    } catch (error) {
+      if (!(error instanceof Error) || !('code' in error) || error.code !== 'EEXIST') throw error;
+      const retained = lstatSync(destination);
+      if (!retained.isFile() || retained.size !== exportBytes.byteLength || !readFileSync(destination).equals(exportBytes)) {
+        throw new Error('Client archive restore destination already contains a different snapshot. Use a new isolated directory.');
+      }
+    }
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
   return {
     clientId: doc.clientId,
     archiveRevision: doc.archiveRevision,
