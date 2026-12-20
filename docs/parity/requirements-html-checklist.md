@@ -33,15 +33,15 @@ The PostgreSQL 18.6 client archive integration suite covers cross-client exclusi
 - [x] **CTRL-02** Completed across all seven display phases; see workflow section above.
 - [ ] **M1-06** Verify live workspace provisioning, retry recovery and mail delivery.
 - [ ] **M2-05** Verify tenant-backed workspace and template reuse.
-- [ ] **M2-06** Obtain D04 approval for materiality and risk boundaries.
+- [x] **M2-06** [Materiality approvals and risk thresholds under D04](../evidence/C20/materiality-finance-controls-2026-12-20.md).
 - [ ] **M2-07** Confirm supported routes and planning applicability under D03.
 - [ ] **M3-06** Confirm D05 and external confirmation delivery.
 - [ ] **M3-08** Resolve D10 after the AC-37 comparison.
 - [ ] **M4-05** Verify provider signing and seal policy under D06.
 - [ ] **M4-08** Verify secondary archive read-back and retention separately from local freeze.
-- [ ] **M5-02** Confirm actual costs and financial definitions under D07.
-- [ ] **M5-04** Confirm advance, period and ledger policy under D07.
-- [ ] **M5-05** Reconcile management reports against owner-approved D07 definitions.
+- [x] **M5-02** [Utilization, contribution and unavailable cost under D07](../evidence/C20/materiality-finance-controls-2026-12-20.md).
+- [x] **M5-04** [Posting, deferred advances and period locks under D07](../evidence/C20/materiality-finance-controls-2026-12-20.md).
+- [x] **M5-05** [Comparative reports and historical receivables reconciliation under D07](../evidence/C20/materiality-finance-controls-2026-12-20.md).
 - [ ] **SEC-01** Verify external onboarding and identity boundaries.
 - [ ] **SEC-02** [Setup reruns validate saved control sites](../microsoft365/verification-and-troubleshooting.md#control-site-reuse-on-setup-reruns) in simulated tests. Verify tenant consent, selected sites, denied control sites and D08.
 - [ ] **OPS-01** Rehearse staged release and recovery.

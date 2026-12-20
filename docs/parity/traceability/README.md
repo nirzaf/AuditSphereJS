@@ -10,13 +10,13 @@ Each identifier is classified as Implemented and verified, Partial, Missing, Unv
 
 Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 165 procedures, 54 scenarios, 10 decisions). Modules, the 34 functional groups and the 7 phases are subsets of these and are not counted twice.
 
-- Implemented and verified: 278 of 314 applicable (88.5%)
-- Partial: 36 (11.5%)
+- Implemented and verified: 282 of 314 applicable (89.8%)
+- Partial: 32 (10.2%)
 
 | Family | Total | Implemented and verified | Partial | Missing | Unverified | Not applicable |
 |---|---:|---:|---:|---:|---:|---:|
 | Lifecycle steps A–X | 24 | 14 | 10 | 0 | 0 | 0 |
-| Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 31 | 19 | 0 | 0 | 0 |
+| Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 35 | 15 | 0 | 0 | 0 |
 | Canonical audit states | 11 | 11 | 0 | 0 | 0 | 0 |
 | Audit procedures (WF-01 to WF-20) | 165 | 165 | 0 | 0 | 0 | 0 |
 | Acceptance scenarios | 54 | 48 | 6 | 0 | 0 | 0 |
@@ -154,7 +154,7 @@ Status comes from the [requirements crosswalk](../requirements-crosswalk.md).
 | M2-03 | Quality-review applicability | Implemented and verified |
 | M2-04 | Capacity calendar and deadlines | Implemented and verified |
 | M2-05 | Workspace and reusable templates | Partial |
-| M2-06 | Materiality and risk policy | Partial |
+| M2-06 | Materiality and risk policy | Implemented and verified |
 | M2-07 | Planning approval and applicability | Partial |
 | M3-01 | TB and GL intake with accountable mapping | Implemented and verified |
 | M3-02 | Adjustments and the financial close bridge | Implemented and verified |
@@ -173,10 +173,10 @@ Status comes from the [requirements crosswalk](../requirements-crosswalk.md).
 | M4-07 | Release delivery and client freeze | Implemented and verified |
 | M4-08 | Archive assembly retention and corrections | Partial |
 | M5-01 | Time budget and rate history | Implemented and verified |
-| M5-02 | Financial metric definitions | Partial |
+| M5-02 | Financial metric definitions | Implemented and verified |
 | M5-03 | Fee agreements invoice lifecycle and allocations | Implemented and verified |
-| M5-04 | Firm ledger and period control | Partial |
-| M5-05 | Management reports and reconciliation | Partial |
+| M5-04 | Firm ledger and period control | Implemented and verified |
+| M5-05 | Management reports and reconciliation | Implemented and verified |
 | SEC-01 | Session identity and authorization coverage | Partial |
 | SEC-02 | Microsoft 365 and SharePoint boundaries | Partial |
 | SEC-03 | Document privacy and safe handling | Implemented and verified |
