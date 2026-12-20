@@ -159,13 +159,21 @@ export class GraphMailProvider {
   }
   private async accessToken() {
     if (this.token && this.token.expires > Date.now() + 60_000) return this.token.value;
-    const response = await this.request(`https://login.microsoftonline.com/${encodeURIComponent(this.config.tenantId)}/oauth2/v2.0/token`, {
-      method: 'POST', body: new URLSearchParams({ client_id: this.config.clientId, client_secret: this.config.clientSecret, scope: 'https://graph.microsoft.com/.default', grant_type: 'client_credentials' }),
-      redirect: 'error', signal: AbortSignal.timeout(30_000),
-    });
+    // No sendMail request has started. Only this phase can classify transport loss as definitely unsent.
+    let response: Response;
+    try {
+      response = await this.request(`https://login.microsoftonline.com/${encodeURIComponent(this.config.tenantId)}/oauth2/v2.0/token`, {
+        method: 'POST', body: new URLSearchParams({ client_id: this.config.clientId, client_secret: this.config.clientSecret, scope: 'https://graph.microsoft.com/.default', grant_type: 'client_credentials' }),
+        redirect: 'error', signal: AbortSignal.timeout(30_000),
+      });
+    } catch (error) {
+      const code = error instanceof DOMException && error.name === 'TimeoutError' ? 'GRAPH_AUTH_TIMEOUT' : 'GRAPH_AUTH_UNAVAILABLE';
+      throw Object.assign(new Error('Graph authentication unavailable'), { code, definite: true });
+    }
     if (!response.ok) throw Object.assign(new Error('Graph authentication rejected'), { code: `GRAPH_AUTH_${response.status}`, definite: true });
-    const payload = await response.json() as { access_token?: string; expires_in?: number };
-    if (!payload.access_token || !Number.isFinite(payload.expires_in)) throw Object.assign(new Error('Graph authentication response invalid'), { code: 'GRAPH_AUTH_RESPONSE_INVALID', definite: false });
+    const payload = await response.json().catch(() => null) as { access_token?: string; expires_in?: number } | null;
+    if (typeof payload?.access_token !== 'string' || !payload.access_token || !Number.isFinite(payload.expires_in))
+      throw Object.assign(new Error('Graph authentication response invalid'), { code: 'GRAPH_AUTH_RESPONSE_INVALID', definite: true });
     mailTokenGate(payload.access_token, this.config);
     this.token = { value: payload.access_token, expires: Date.now() + Number(payload.expires_in) * 1000 };
     return this.token.value;

@@ -101,3 +101,25 @@ Review the specific client or firm grant in Users & Access, enter the reason and
 In Users & Access, select an existing staff identity and review the displayed capability, scope and expiry. A local assignment does not change Entra roles, Microsoft groups or engagement membership. Directory status remains unverified. The affected staff member must sign in again after assignment or replacement.
 
 A stale review requires a fresh preview. If the client has an independence hold, resolve it in acceptance before granting access. Review any missing or conditional clearance. Use a different administrator for self-changes. Group and engagement scope are unavailable through this command. No live Microsoft directory verification was performed.
+
+## Graph mail retry decisions
+
+For the durable outbound notification queue, check the attempt state and code
+before asking an authorized sender to retry.
+
+| Observed result | Operator action |
+| --- | --- |
+| `FAILED` with `GRAPH_AUTH_TIMEOUT`, `GRAPH_AUTH_UNAVAILABLE` or `GRAPH_AUTH_RESPONSE_INVALID` | Authorization failed before the mail request began. Resolve the provider issue, then record the reason for a manual retry of the existing message. |
+| `UNKNOWN` after a submission timeout, ambiguous provider response or expired sending lease | Check provider evidence and reconcile the existing attempt. Do not create a replacement message or retry blindly. |
+
+The commercial mail worker separately defers a failed preliminary authorization
+check before it starts a delivery attempt. Existing unknown records still
+require reconciliation. The change does not reclassify historical deliveries.
+
+On 2026-12-20, `bun scripts/run-bun-tests.ts --integration tests/notifications.integration.ts`
+reproduced an authorization timeout classified as unknown on base `433975e4`.
+After correction, simulated authorization timeouts, transport errors, malformed
+JSON and incomplete responses made zero mail submissions. Each recorded one
+failed attempt and one successful attempt after explicit retry. A timeout
+during submission stayed unknown and refused manual retry. PostgreSQL was
+disposable and the provider was simulated. No external mail was sent.

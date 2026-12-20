@@ -29,7 +29,7 @@ The PostgreSQL 18.6 client archive integration suite covers cross-client exclusi
 ## Partial controls
 
 - [ ] **ARCH-02** Confirm deployed runtime compatibility with external providers.
-- [ ] **ARCH-06** Exercise retry and idempotency against live Graph and SMTP.
+- [ ] **ARCH-06** [Graph mail retry tests](../microsoft365/verification-and-troubleshooting.md#graph-mail-retry-decisions) distinguish authorization failures from uncertain submissions. Live provider acceptance remains open. The runtime supports Graph mail or disabled delivery. Confirm whether the source's SMTP acceptance also requires a separate transport.
 - [x] **CTRL-02** Completed across all seven display phases; see workflow section above.
 - [ ] **M1-06** Verify live workspace provisioning, retry recovery and mail delivery.
 - [ ] **M2-05** Verify tenant-backed workspace and template reuse.

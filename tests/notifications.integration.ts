@@ -174,6 +174,45 @@ test('[AC-44] [AC-45] role-routed notifications use durable snapshots, explicit 
       assert.equal((await db.outboundMessage.findFirstOrThrow({ where: { eventKey: 'stale:event:001' } })).status, 'UNKNOWN');
       assert.equal((await notificationModule.listOutboundMessages(reviewerId, engagementId)).length, 5);
 
+      // A failure before sendMail cannot have submitted a message. Retain the attempt and require explicit retry.
+      for (const [kind, failureCode] of [
+        ['timeout', 'GRAPH_AUTH_TIMEOUT'], ['network', 'GRAPH_AUTH_UNAVAILABLE'],
+        ['malformed', 'GRAPH_AUTH_RESPONSE_INVALID'], ['incomplete', 'GRAPH_AUTH_RESPONSE_INVALID'],
+      ] as const) {
+        const eventKey = 'pbc:preflight:' + kind;
+        await create(approverId, eventKey, 'PBC_REQUEST');
+        let submissions = 0;
+        const unavailable = new notificationModule.GraphMailProvider(MAIL, async input => {
+          if (!String(input).includes('/oauth2/')) { submissions++; return new Response(null, { status: 202 }); }
+          if (kind === 'timeout') throw new DOMException('Simulated timeout', 'TimeoutError');
+          if (kind === 'network') throw new Error('Private transport detail');
+          return new Response(kind === 'malformed' ? '{' : '{}');
+        });
+        const result = await notificationModule.dispatchPendingNotifications(unavailable);
+        assert.equal(submissions, 0);
+        assert.deepEqual([result.failed, result.unknown], [1, 0], kind);
+        const message = await db.outboundMessage.findFirstOrThrow({ where: { engagementId, eventKey } });
+        assert.deepEqual([message.status, message.failureCode, message.unknownAt], ['FAILED', failureCode, null]);
+        assert.equal((await notificationModule.dispatchPendingNotifications(acceptedProvider)).claimed, 0);
+        await notificationModule.retryFailedOutbound(approverId, engagementId, message.id, message.version, 'Provider available again');
+        assert.equal((await notificationModule.dispatchPendingNotifications(acceptedProvider)).accepted, 1);
+        const attempts = await db.deliveryAttempt.findMany({ where: { outboundMessageId: message.id },
+          orderBy: { sequence: 'asc' }, select: { state: true, failureCode: true } });
+        assert.deepEqual(attempts, [{ state: 'FAILED', failureCode }, { state: 'SENT', failureCode: null }]);
+      }
+
+      await create(approverId, 'pbc:submission:timeout', 'PBC_REQUEST');
+      const interrupted = new notificationModule.GraphMailProvider(MAIL, async input => {
+        if (String(input).includes('/oauth2/')) return Response.json({ access_token: MAIL_TOKEN, expires_in: 3600 });
+        throw new DOMException('Simulated timeout', 'TimeoutError');
+      });
+      assert.equal((await notificationModule.dispatchPendingNotifications(interrupted)).unknown, 1);
+      const uncertain = await db.outboundMessage.findFirstOrThrow({ where: { engagementId, eventKey: 'pbc:submission:timeout' } });
+      assert.deepEqual([uncertain.status, uncertain.failureCode], ['UNKNOWN', 'GRAPH_TIMEOUT_UNKNOWN']);
+      await assert.rejects(notificationModule.retryFailedOutbound(approverId, engagementId, uncertain.id, uncertain.version,
+        'Delivery not confirmed'), /definitively failed/);
+      assert.equal((await notificationModule.dispatchPendingNotifications(acceptedProvider)).claimed, 0);
+
       // AC-44: revoking the routed contact after queueing fails the send definitively, before the provider call.
       await create(approverId, 'recipient:event:001', 'DELIVERABLES');
       await db.clientContact.update({ where: { id: contacts[0]!.id }, data: { isActive: false } });
