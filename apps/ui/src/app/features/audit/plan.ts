@@ -65,26 +65,36 @@ function benchmarkRateUnits(value: string): bigint | null {
         <a routerLink="/app/audit/library">Program library</a>
         <a [routerLink]="['/app/engagements', p.engagementId, 'completion']">Completion checklist</a>
       </p>
-      @if (renewalMessage(); as message) { <p role="status">{{ message }}</p> }
-      @if (renewal(); as review) {
-        <section class="panel" aria-labelledby="impact-heading" data-plan-renewal>
-          <h2 id="impact-heading">Review changes to the approved plan</h2>
-          <p>Fieldwork submission is blocked until the Engagement Partner reviews the changes.</p>
+      @if (approvalMessage(); as message) { <p role="status">{{ message }}</p> }
+      @if (approval(); as review) {
+        <section class="panel" aria-labelledby="impact-heading"
+            [attr.data-plan-renewal]="review.kind === 'renewal' ? '' : null"
+            [attr.data-plan-approval]="review.kind === 'approval' ? '' : null">
+          <h2 id="impact-heading">{{ review.kind === 'approval' ? 'Review the plan before starting fieldwork' : 'Review changes to the approved plan' }}</h2>
           @if (review.periodStart && review.periodEnd) { <p>Reporting period {{ review.periodStart }} to {{ review.periodEnd }}</p> }
-          <ul>
-            @for (section of review.sections; track section) { <li>{{ sectionLabels[section] }}</li> }
-          </ul>
-          <label>Impact on the audit and reason for approval
-            <textarea maxlength="500" rows="3" [disabled]="renewalBusy() || renewalBlocked()"
-              [ngModel]="renewalReason()" (ngModelChange)="renewalReason.set($event); renewalReviewed.set(false)"></textarea>
+          @if (review.kind === 'approval') {
+            <p>Financial statement audit · {{ review.mandate === 'ACCEPTED_LETTER' ? 'Accepted engagement letter' : 'Issued letter and receipted advance' }}</p>
+            <p>Trial balance publication {{ review.publication }} · {{ review.reviewedProcedures }} planning procedures reviewed</p>
+            <h3>Assigned team</h3>
+            <ul>@for (member of review.team; track $index) { <li>{{ member.name }} · {{ member.role }}</li> }</ul>
+            <h3>Milestones</h3>
+            <p>Fieldwork {{ review.fieldworkStart }} · Draft report {{ review.draftReport }} · Final report {{ review.finalReport }} · Filing cutoff {{ review.filingCutoff }}</p>
+          } @else {
+            <p>Fieldwork submission is blocked until the Engagement Partner reviews the changes.</p>
+            <ul>@for (section of review.sections; track section) { <li>{{ sectionLabels[section] }}</li> }</ul>
+          }
+          <label>{{ review.kind === 'approval' ? 'Reason for approving the plan' : 'Impact on the audit and reason for approval' }}
+            <textarea maxlength="500" rows="3" [disabled]="approvalBusy() || approvalBlocked()"
+              [ngModel]="approvalReason()" (ngModelChange)="approvalReason.set($event); approvalReviewed.set(false)"></textarea>
           </label>
-          <label><input type="checkbox" [disabled]="renewalBusy() || renewalBlocked() || !renewalReason().trim()"
-            [ngModel]="renewalReviewed()" (ngModelChange)="renewalReviewed.set($event)" />
-            I reviewed the changed sections and their impact on the planned procedures.
+          <label><input type="checkbox" [disabled]="approvalBusy() || approvalBlocked() || !approvalReason().trim()"
+            [ngModel]="approvalReviewed()" (ngModelChange)="approvalReviewed.set($event)" />
+            {{ review.kind === 'approval' ? 'I reviewed the scope, terms, materiality, risks, procedures, team and milestones. Start fieldwork.'
+              : 'I reviewed the changed sections and their impact on the planned procedures.' }}
           </label>
           <div class="actions">
-            <button type="button" matButton="filled" [disabled]="!canRenew()" (click)="renewPlan()">Approve revised plan</button>
-            <button type="button" matButton="outlined" [disabled]="renewalBusy()" (click)="plan.reload()">Refresh plan</button>
+            <button type="button" matButton="filled" [disabled]="!canApprovePlan()" (click)="approvePlan()">{{ review.kind === 'approval' ? 'Approve plan and start fieldwork' : 'Approve revised plan' }}</button>
+            <button type="button" matButton="outlined" [disabled]="approvalBusy()" (click)="plan.reload()">Refresh plan</button>
           </div>
         </section>
       }
@@ -506,39 +516,41 @@ export class AuditPlan {
     materiality: 'Materiality assessment', staffing: 'Team assignments', milestones: 'Milestone schedule',
     risks: 'Risk assessments, ownership or clearance', procedures: 'Procedure definitions, applicability or risk links',
   };
-  protected readonly renewal = computed(() => {
+  protected readonly approval = computed(() => {
     const plan = this.plan.data();
-    return !plan || plan.professionalWorkBlocked || this.plan.loading() ? null : plan.renewal;
+    if (!plan || plan.professionalWorkBlocked || this.plan.loading() || (plan.initialApproval && plan.renewal)) return null;
+    if (plan.initialApproval) return { ...plan.initialApproval, kind: 'approval' as const };
+    return plan.renewal ? { ...plan.renewal, kind: 'renewal' as const } : null;
   });
-  protected readonly renewalReason = linkedSignal({ source: this.renewal, computation: () => '' });
-  protected readonly renewalReviewed = linkedSignal({ source: this.renewal, computation: () => false });
-  protected readonly renewalBlocked = linkedSignal({ source: this.renewal, computation: () => false });
-  protected readonly renewalBusy = signal(false);
-  protected readonly renewalMessage = linkedSignal({ source: () => [this.id(), this.session.invalidation()], computation: () => '' });
-  protected readonly canRenew = computed(() => !!this.renewal() && !this.renewalBusy() && !this.renewalBlocked() &&
-    this.renewalReviewed() && !!this.renewalReason().trim() && this.renewalReason().length <= 500);
+  protected readonly approvalReason = linkedSignal({ source: this.approval, computation: () => '' });
+  protected readonly approvalReviewed = linkedSignal({ source: this.approval, computation: () => false });
+  protected readonly approvalBlocked = linkedSignal({ source: this.approval, computation: () => false });
+  protected readonly approvalBusy = signal(false);
+  protected readonly approvalMessage = linkedSignal({ source: () => [this.id(), this.session.invalidation()], computation: () => '' });
+  protected readonly canApprovePlan = computed(() => !!this.approval() && !this.approvalBusy() && !this.approvalBlocked() &&
+    this.approvalReviewed() && !!this.approvalReason().trim() && this.approvalReason().length <= 500);
 
-  protected async renewPlan() {
-    const review = this.renewal(), id = this.id();
-    if (!id || !review || !this.canRenew()) return;
-    this.renewalBusy.set(true);
-    this.renewalMessage.set('');
+  protected async approvePlan() {
+    const review = this.approval(), id = this.id();
+    if (!id || !review || !this.canApprovePlan()) return;
+    this.approvalBusy.set(true);
+    this.approvalMessage.set('');
     try {
-      const result = await this.api.command<{ state: string; version: number }>(`/api/ui/engagements/${id}/audit-plan/renewal`, {
+      const result = await this.api.command<{ state: string; version: number }>(`/api/ui/engagements/${id}/audit-plan/${review.kind}`, {
         expectedPlanDigest: review.expectedPlanDigest, expectedVersion: review.expectedVersion, idempotencyKey: crypto.randomUUID(),
-        reason: this.renewalReason().trim(), reviewed: true,
+        reason: this.approvalReason().trim(), reviewed: true,
       });
-      if (this.renewal() !== review || this.id() !== id) return;
-      this.renewalBlocked.set(true);
+      if (this.approval() !== review || this.id() !== id) return;
+      this.approvalBlocked.set(true);
       if (result.ok && result.value?.state === 'FIELDWORK_EXECUTION' && result.value.version === review.expectedVersion + 1) {
-        this.renewalMessage.set('Revised plan approved. Fieldwork continues.');
+        this.approvalMessage.set(review.kind === 'approval' ? 'Plan approved. Fieldwork started.' : 'Revised plan approved. Fieldwork continues.');
         this.plan.reload();
       } else {
-        this.renewalMessage.set(!result.ok && !result.unknown ? 'Approval was refused. Refresh the plan and review the latest changes.'
+        this.approvalMessage.set(!result.ok && !result.unknown ? 'Approval was refused. Refresh the plan and review the latest changes.'
           : 'Approval could not be confirmed. Refresh the plan before taking further action.');
       }
     } finally {
-      this.renewalBusy.set(false);
+      this.approvalBusy.set(false);
     }
   }
 

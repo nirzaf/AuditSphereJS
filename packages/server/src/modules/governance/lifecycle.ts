@@ -181,13 +181,18 @@ export function canApply(command: string, currentState: string, terminalOutcome:
 
 type LifecycleGateCode = typeof import('@auditsphere/contracts').lifecycleGateCodes[number];
 type LifecycleGateReason = { code: LifecycleGateCode; message: string };
-type LifecycleEvidence = { values: Record<string, unknown>; unmet: LifecycleGateReason[]; planDigest?: string; changedPlanSections?: string[] };
+type InitialPlanReview = {
+  periodStart: string; periodEnd: string; publication: number; reviewedProcedures: number;
+  team: { name: string; role: string }[]; fieldworkStart: string; draftReport: string; finalReport: string; filingCutoff: string;
+  mandate: 'ACCEPTED_LETTER' | 'RECEIPTED_PROPOSAL';
+};
+type LifecycleEvidence = { initialReview?: InitialPlanReview; values: Record<string, unknown>; unmet: LifecycleGateReason[]; planDigest?: string; changedPlanSections?: string[] };
 
 function planningSections(snapshot: Record<string, unknown>) {
   const program = snapshot['workprogram'] as Record<string, unknown> | undefined;
   return {
     scope: ['firmId', 'clientId', 'engagementId', 'serviceRoute', 'serviceProfileId', 'periodStart', 'periodEnd'].map(key => snapshot[key] ?? null),
-    terms: [snapshot['acceptedLetter'] ?? null, snapshot['activation'] ?? null],
+    terms: [snapshot['acceptedLetter'] ?? null, snapshot['activation'] ?? null, snapshot['receiptedProposal'] ?? null],
     source: snapshot['source'], materiality: snapshot['materiality'], staffing: snapshot['staffing'],
     milestones: snapshot['milestones'], risks: [snapshot['riskRouting'], snapshot['qualitativeRiskDigest'] ?? null],
     // Ordinary submissions and reviews change the execution digest only.
@@ -203,6 +208,7 @@ export async function terminalOutcome(client: LifecycleClient, engagementId: str
 
 /** All transition predicates run against the locked transaction for commands and the same data for gate previews. */
 export async function evaluateEvidence(client: LifecycleClient, engagement: { id: string; firmId: string; clientId: string; serviceRoute: string | null; serviceProfileId?: string | null; periodStart?: Date | null; periodEnd?: Date | null }, command: LifecycleCommand, actorId?: string, locked = false): Promise<LifecycleEvidence> {
+  let initialReview: InitialPlanReview | undefined;
   const values: Record<string, unknown> = {};
   const unmet: LifecycleGateReason[] = [];
   const fail = (code: LifecycleGateCode, message: string) => unmet.push({ code, message });
@@ -428,14 +434,42 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
         if (commercial) fail('CLIENT_ACCEPTANCE_STALE',
           'The engagement has a commercial basis but no current accepted engagement letter terms; record the current terms before fieldwork can start');
       }
+      // Earlier engagements use an issued letter, independent clearance and a receipted advance.
+      const issued = await client.engagementLetterRecord.findFirst({ where: planScope,
+        select: { id: true, proposal: { select: { id: true, revision: true, periodStart: true, periodEnd: true } } } });
+      let receiptedProposal = null;
+      if (issued && !unmet.length) {
+        const mandate = await evaluateEvidence(client, engagement, 'ACTIVATE_PORTAL', actorId, locked);
+        const { proposal } = issued;
+        if (mandate.unmet.length) unmet.push(...mandate.unmet);
+        else if (proposal.id !== mandate.values.key1ProposalId ||
+            proposal.periodStart.getTime() !== engagement.periodStart?.getTime() ||
+            proposal.periodEnd.getTime() !== engagement.periodEnd?.getTime())
+          fail('CLIENT_ACCEPTANCE_STALE', 'The issued proposal must cover the current engagement period');
+        else receiptedProposal = { letterId: issued.id, proposalId: proposal.id, revision: proposal.revision,
+          clearanceId: mandate.values.key2ClearanceId, invoiceId: mandate.values.advanceInvoiceId, receiptId: mandate.values.advanceReceiptId };
+      }
       if (plan.ready) {
         const roster = !unmet.length ? await planningTeam(client, planScope) : undefined;
         const routing = await requireRiskRouting('starting fieldwork', plan, roster);
         // Previews expose only the digest. Only a locked transition persists the approval.
         if (roster && !unmet.length && latestPublication && approved && readiness.adoption) {
+          const schedule = await milestoneRevision(client, planScope);
+          const periodStart = engagement.periodStart?.toISOString().slice(0, 10);
+          const periodEnd = engagement.periodEnd?.toISOString().slice(0, 10);
+          if (schedule && periodStart && periodEnd && periodStart <= periodEnd && schedule.periodEnd === periodEnd &&
+              (receiptedProposal || (activation && typeof terms === 'object')) &&
+              roster.team.some(m => m.userId === actorId && m.level === 'ENGAGEMENT_PARTNER' && m.authorizationRole === 'APPROVER') &&
+              roster.team.some(m => m.level === 'AUDIT_MANAGER' && m.authorizationRole === 'REVIEWER') &&
+              roster.team.some(m => m.authorizationRole === 'PREPARER')) {
+            initialReview = { periodStart, periodEnd, publication: latestPublication.sequence, reviewedProcedures: planning.satisfiedCount,
+              team: roster.team.map(m => ({ name: m.name, role: m.levelLabel })),
+              fieldworkStart: schedule.fieldworkStart, draftReport: schedule.draftReport, finalReport: schedule.finalReport,
+              filingCutoff: schedule.filingCutoff, mandate: typeof terms === 'object' ? 'ACCEPTED_LETTER' : 'RECEIPTED_PROPOSAL' };
+          }
           values.planningApproval = {
             schemaVersion: 1, ...planScope, serviceRoute: engagement.serviceRoute, serviceProfileId: engagement.serviceProfileId ?? null,
-            activation, acceptedLetter: typeof terms === 'object' ? terms : null,
+            activation, receiptedProposal, acceptedLetter: typeof terms === 'object' ? terms : null,
             periodStart: engagement.periodStart?.toISOString().slice(0, 10) ?? null,
             periodEnd: engagement.periodEnd?.toISOString().slice(0, 10) ?? null,
             source: { publicationId: latestPublication.id, sequence: latestPublication.sequence, importId: latestPublication.importId,
@@ -444,7 +478,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
             workprogram: { ...readiness.adoption, stateDigest: readiness.stateDigest, reviewed: planning.satisfiedCount },
             procedurePlanDigest: await procedurePlanDigest(client, planScope),
             qualitativeRiskDigest: await qualitativeRiskPlanDigest(client, planScope),
-            staffing: roster.staffing, milestones: await milestoneRevision(client, planScope), riskRouting: routing,
+            staffing: roster.staffing, milestones: schedule ? { id: schedule.id, revision: schedule.revision } : null, riskRouting: routing,
           };
         }
       }
@@ -607,7 +641,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
   }
 
   if (command === 'START_FIELDWORK' && !unmet.length && values.planningApproval) {
-    return { values, unmet, planDigest: normalizedRequestHash(planningSections(values.planningApproval as Record<string, unknown>)) };
+    return { values, unmet, ...(initialReview ? { initialReview } : {}), planDigest: normalizedRequestHash(planningSections(values.planningApproval as Record<string, unknown>)) };
   }
   return { values, unmet };
 }
@@ -647,7 +681,8 @@ export async function lifecycleGates(engagementId: string, actorId?: string) {
   return { state: engagement.state, version: engagement.version, terminalOutcome: outcome, commands };
 }
 
-export async function applyLifecycleCommand(engagementId: string, actorId: string, input: unknown, unitOfWork?: UnitOfWork) {
+export async function applyLifecycleCommand(engagementId: string, actorId: string, input: unknown, unitOfWork?: UnitOfWork,
+  options?: { staffPlanApproval: true }) {
   const parsed = lifecycleCommandSchema.safeParse(input);
   if (!parsed.success) throw new BadRequestException(parsed.error.issues);
   const body = parsed.data;
@@ -679,6 +714,8 @@ export async function applyLifecycleCommand(engagementId: string, actorId: strin
     if (definition.requiresReason && !body.reason) throw new BadRequestException('A reason is required for this command');
     const checked = await evaluateEvidence(tx, engagement, body.command, actorId, true);
     if (checked.unmet.length) throw new ConflictException(`${checked.unmet[0].code}: ${checked.unmet[0].message}`);
+    if (options?.staffPlanApproval && body.command === 'START_FIELDWORK' && (!checked.initialReview || !body.expectedPlanDigest))
+      throw new ConflictException('Current terms, an assigned audit team and a matching schedule are required to start fieldwork.');
     if ((body.command === 'REAPPROVE_PLAN' || body.expectedPlanDigest !== undefined) &&
         (!checked.planDigest || checked.planDigest !== body.expectedPlanDigest))
       throw new ConflictException('Planning inputs changed or were not reviewed. Reload the current plan before approving.');

@@ -359,7 +359,99 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
       },
     });
     await driveWorkprogram(server, { engagementId, preparerId: reviewerId, reviewerId: partnerId, through: 'PLANNING_APPROVAL' });
-    await advanceAndVerify('FIELDWORK_EXECUTION', 'START_FIELDWORK', partnerId);
+    const { createProgressHttpApp } = await import('../apps/api/tests/progress-http-fixture.js');
+    const approveThroughWorkspace = async (initial: boolean, staleDigest: string, currentDigest?: string) => {
+      const http = await createProgressHttpApp(true);
+      const action = initial ? 'approval' : 'renewal';
+      try {
+        const planUrl = http.origin + '/api/ui/engagements/' + engagementId + '/audit-plan';
+        const headers = async (user: string) => {
+          const { sessionToken } = await server.createStaffSession(user);
+          const token = server.staffXsrfToken(sessionToken);
+          return { cookie: 'auditsphere_session=' + sessionToken + '; XSRF-TOKEN=' + token, 'x-xsrf-token': token, 'content-type': 'application/json' };
+        };
+        const partner = await headers(partnerId);
+        const reviewer = await headers(reviewerId);
+        const readPlan = async (auth: typeof partner) => {
+          const response = await fetch(planUrl, { headers: auth });
+          assert.equal(response.status, 200);
+          assert.equal(response.headers.get('cache-control'), 'no-store');
+          const payload = await response.json();
+          assert.equal(payload[initial ? 'renewal' : 'initialApproval'], undefined);
+          return payload[initial ? 'initialApproval' : 'renewal'];
+        };
+        assert.equal(await readPlan(reviewer), undefined);
+        if (initial) {
+          assert.equal(await readPlan(partner), undefined, 'missing team and milestones');
+          const gate = (await server.lifecycleGates(engagementId, partnerId)).commands.find(g => g.command === 'START_FIELDWORK');
+          assert.ok(gate?.planDigest);
+          const incomplete = await fetch(planUrl + '/approval', { headers: partner, method: 'POST', body: JSON.stringify({
+            expectedVersion: version, expectedPlanDigest: gate.planDigest, reviewed: true, reason: 'Missing team', idempotencyKey: randomUUID(),
+          }) });
+          assert.equal(incomplete.status, 409);
+          for (const [userId, grade, staffingLevel, membershipRole] of [
+            [reviewerId, 'AUDIT_MANAGER', 'AUDIT_MANAGER', 'REVIEWER'], [preparerId, 'AUDIT_ASSOCIATE', 'STAFF_ASSOCIATE', 'PREPARER'],
+          ] as const) {
+            await db.practiceStaffGradeAssignment.create({ data: { firmId, userId, grade, effectiveFrom: past, assignedBy: partnerId } });
+            await db.engagementStaffAssignment.create({ data: { id: randomUUID(), ...scope, userId, staffingLevel, membershipRole,
+              assignedAt: past, assignedByUserId: partnerId } });
+          }
+          assert.equal(await readPlan(partner), undefined, 'a saved schedule is still required');
+          await db.engagementMilestonePlan.create({ data: { ...scope, id: randomUUID(), revision: 1n, periodEnd: new Date('2026-12-31'),
+            statutoryFilingCutoff: new Date('2027-04-30'), fieldworkStartDate: new Date('2027-01-12'),
+            draftReportDate: new Date('2027-02-10'), finalReportDate: new Date('2027-03-01'), archiveDeadlineDate: new Date('2027-04-30'),
+            warnings: [], scheduledByUserId: partnerId, scheduledAt: new Date() } });
+        }
+        const preview = await readPlan(partner);
+        if (initial) {
+          assert.equal(preview.mandate, 'RECEIPTED_PROPOSAL');
+          assert.equal(preview.reviewedProcedures, 9);
+          assert.equal(preview.team.length, 3);
+          assert.equal(preview.filingCutoff, '2027-04-30');
+        } else {
+          assert.deepEqual(preview.sections, ['terms', 'materiality']);
+          assert.equal(preview.expectedPlanDigest, currentDigest);
+        }
+        const body = { expectedVersion: preview.expectedVersion, expectedPlanDigest: preview.expectedPlanDigest,
+          reason: initial ? 'Reviewed initial assignment and work' : 'Reviewed replacement thresholds and accepted letter for this audit period', reviewed: true, idempotencyKey: randomUUID() };
+        const post = (auth: Record<string, string>, changes = {}) => fetch(planUrl + '/' + action, {
+          headers: auth, method: 'POST', body: JSON.stringify({ ...body, ...changes }),
+        });
+        assert.equal((await post({ cookie: partner.cookie, 'content-type': 'application/json' })).status, 403);
+        assert.equal((await post(reviewer)).status, 403);
+        assert.equal((await post(partner, { reviewed: false })).status, 400);
+        assert.equal((await post(partner, { expectedPlanDigest: staleDigest })).status, 409);
+        if (browser) {
+          await new Promise<void>((done, reject) => {
+            const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
+              env: { ...process.env, PLAN_ACTION: action, PLAN_RENEWAL_ORIGIN: http.origin, PLAN_RENEWAL_ID: engagementId }, stdio: 'inherit',
+            });
+            child.once('error', reject);
+            child.once('exit', code => code === 0 ? done() : reject(new Error('Plan renewal browser verification failed')));
+          });
+        } else {
+          const response = await post(partner);
+          assert.equal(response.status, 200);
+          const renewed = await response.json();
+          assert.deepEqual(renewed, { state: 'FIELDWORK_EXECUTION', version: version + 1 });
+          assert.deepEqual(await (await post(partner)).json(), renewed);
+        }
+        assert.equal(await readPlan(partner), undefined);
+        version += 1;
+      } finally {
+        await http.app.close();
+      }
+    };
+    await approveThroughWorkspace(true, '0'.repeat(64));
+    const started = await canonicalStateDerivation(engagementId, partnerId);
+    assert.equal(started.storedState, 'FIELDWORK_EXECUTION');
+    assert.equal(started.derivedState, 'FIELDWORK_EXECUTION');
+    assert.equal(started.driftDetected, false);
+    const starts = await db.engagementTransition.findMany({ where: { engagementId, command: 'START_FIELDWORK' } });
+    assert.equal(starts.length, 1);
+    const mandate = (starts[0]!.evidence as { planningApproval: { receiptedProposal: { proposalId: string; invoiceId: string } } }).planningApproval.receiptedProposal;
+    assert.equal(mandate.proposalId, proposalId);
+    assert.equal(mandate.invoiceId, advInvoice.id);
 
     // Post-approval invalidation check: an unapproved newer materiality assessment pulls derivedState back!
     const draftMat = await db.materialityAssessment.create({
@@ -566,56 +658,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     assert.deepEqual(termsChange?.changedPlanSections, ['terms', 'materiality']);
     await assert.rejects(applyLifecycleCommand(engagementId, partnerId,
       { ...renewal, expectedPlanDigest: materialityChange.planDigest }), /Planning inputs changed/);
-    const { createProgressHttpApp } = await import('../apps/api/tests/progress-http-fixture.js');
-    const http = await createProgressHttpApp(true);
-    try {
-      const planUrl = http.origin + '/api/ui/engagements/' + engagementId + '/audit-plan';
-      const headers = async (user: string) => {
-        const { sessionToken } = await server.createStaffSession(user);
-        const token = server.staffXsrfToken(sessionToken);
-        return { cookie: 'auditsphere_session=' + sessionToken + '; XSRF-TOKEN=' + token, 'x-xsrf-token': token, 'content-type': 'application/json' };
-      };
-      const partner = await headers(partnerId);
-      const reviewer = await headers(reviewerId);
-      const readPlan = async (auth: typeof partner) => {
-        const response = await fetch(planUrl, { headers: auth });
-        assert.equal(response.status, 200);
-        assert.equal(response.headers.get('cache-control'), 'no-store');
-        return (await response.json()).renewal;
-      };
-      assert.equal(await readPlan(reviewer), undefined);
-      const preview = await readPlan(partner);
-      assert.deepEqual(preview.sections, ['terms', 'materiality']);
-      assert.equal(preview.expectedPlanDigest, termsChange?.planDigest);
-      const body = { expectedVersion: preview.expectedVersion, expectedPlanDigest: preview.expectedPlanDigest,
-        reason: renewal.reason, reviewed: true, idempotencyKey: renewal.idempotencyKey };
-      const post = (auth: Record<string, string>, changes = {}) => fetch(planUrl + '/renewal', {
-        headers: auth, method: 'POST', body: JSON.stringify({ ...body, ...changes }),
-      });
-      assert.equal((await post({ cookie: partner.cookie, 'content-type': 'application/json' })).status, 403);
-      assert.equal((await post(reviewer)).status, 403);
-      assert.equal((await post(partner, { reviewed: false })).status, 400);
-      assert.equal((await post(partner, { expectedPlanDigest: materialityChange.planDigest })).status, 409);
-      if (browser) {
-        await new Promise<void>((done, reject) => {
-          const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
-            env: { ...process.env, PLAN_RENEWAL_ORIGIN: http.origin, PLAN_RENEWAL_ID: engagementId }, stdio: 'inherit',
-          });
-          child.once('error', reject);
-          child.once('exit', code => code === 0 ? done() : reject(new Error('Plan renewal browser verification failed')));
-        });
-      } else {
-        const response = await post(partner);
-        assert.equal(response.status, 200);
-        const renewed = await response.json();
-        assert.deepEqual(renewed, { state: 'FIELDWORK_EXECUTION', version: version + 1 });
-        assert.deepEqual(await (await post(partner)).json(), renewed);
-      }
-      assert.equal(await readPlan(partner), undefined);
-      version += 1;
-    } finally {
-      await http.app.close();
-    }
+    await approveThroughWorkspace(false, materialityChange.planDigest, termsChange?.planDigest);
     const decision = await db.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'REAPPROVE_PLAN' } });
     assert.deepEqual((decision.evidence as { planningApproval: { activation: unknown } }).planningApproval.activation,
       { id: activationId, acceptanceDecisionId, acceptancePath: 'NEW_CLIENT', reviewBasis: 'e'.repeat(64) });

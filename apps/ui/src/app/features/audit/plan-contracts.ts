@@ -49,7 +49,21 @@ const renewal = obj({
   expectedVersion: nat, expectedPlanDigest: sha256, periodStart: nullable(date), periodEnd: nullable(date),
   sections: arr(oneOf('scope', 'terms', 'source', 'materiality', 'staffing', 'milestones', 'risks', 'procedures'), 8),
 });
+const initialApproval = obj({
+  expectedVersion: nat, expectedPlanDigest: sha256, periodStart: date, periodEnd: date, publication: nat,
+  reviewedProcedures: nat, team: arr(obj({ name: text, role: text }), 500),
+  fieldworkStart: date, draftReport: date, finalReport: date, filingCutoff: date,
+  mandate: oneOf('ACCEPTED_LETTER', 'RECEIPTED_PROPOSAL'),
+});
 export const decodePlan = obj({
+  initialApproval: (value: unknown, path: string) => {
+    if (value === undefined) return null;
+    const review = initialApproval(value, path);
+    if (!review.expectedVersion || !review.reviewedProcedures || review.periodStart > review.periodEnd ||
+        review.team.length < 3 || review.team.some(member => !member.name.trim() || !member.role.trim()))
+      throw new Error('Invalid initial plan at ' + path);
+    return review;
+  },
   renewal: (value: unknown, path: string) => {
     if (value === undefined) return null;
     const review = renewal(value, path);

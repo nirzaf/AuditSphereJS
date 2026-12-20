@@ -180,7 +180,10 @@ const currentPlan = (client: Tx | typeof db, firmId: string, scope: EngagementSc
 /** Pin the latest persisted schedule without disclosing adjustment notes or projecting defaults. */
 export async function milestoneRevision(tx: Tx, scope: EngagementScope & { firmId: string }) {
   const plan = await currentPlan(tx, scope.firmId, scope);
-  return plan ? { id: plan.id, revision: plan.revision.toString() } : null;
+  return plan ? { id: plan.id, revision: plan.revision.toString(),
+    periodEnd: plan.periodEnd.toISOString().slice(0, 10), fieldworkStart: plan.fieldworkStartDate.toISOString().slice(0, 10),
+    draftReport: plan.draftReportDate.toISOString().slice(0, 10), finalReport: plan.finalReportDate.toISOString().slice(0, 10),
+    filingCutoff: plan.statutoryFilingCutoff.toISOString().slice(0, 10) } : null;
 }
 
 async function engagementIn(client: Tx | typeof db, actor: EngagementActor, engagementId: string) {

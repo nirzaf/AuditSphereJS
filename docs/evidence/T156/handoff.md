@@ -717,3 +717,7 @@ Passed `bun --bun run verify:affected` (586 tests, both builds), `bun --bun run 
 ### 2026-12-20 · M2-07 qualitative risk changes
 
 [Qualitative risk revisions](../T088/handoff.md#2026-12-20--m2-07-qualitative-risk-changes) join the planning comparison separately from materiality-based risk routing. Significant-risk procedure coverage and named reviewers remain open.
+
+### 2026-12-20 · M2-07 initial staff sign-off
+
+[Initial staff sign-off](../T088/handoff.md#2026-12-20--m2-07-initial-staff-sign-off) covers the assigned Partner's initial fieldwork decision and recorded commercial evidence. Full M2-07 acceptance remains open.

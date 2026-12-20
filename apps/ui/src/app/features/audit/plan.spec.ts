@@ -278,6 +278,45 @@ describe('Practical rounding form (STE 3.2)', () => {
   const renewal = { expectedVersion: 4, expectedPlanDigest: hash64, sections: ['terms', 'materiality'],
     periodStart: '2026-01-01', periodEnd: '2026-12-31' };
 
+  const initialApproval = { expectedVersion: 3, expectedPlanDigest: hash64, periodStart: '2026-01-01', periodEnd: '2026-12-31',
+    publication: 1, reviewedProcedures: 9, mandate: 'ACCEPTED_LETTER', fieldworkStart: '2027-01-12', draftReport: '2027-02-10',
+    finalReport: '2027-03-01', filingCutoff: '2027-04-30', team: [
+      { name: 'Lead', role: 'ENGAGEMENT PARTNER' }, { name: 'Manager', role: 'AUDIT MANAGER' }, { name: 'Preparer', role: 'AUDIT ASSOCIATE' },
+    ] };
+
+  it('refuses incomplete and conflicting initial approvals', () => {
+    for (const changes of [{ team: [] }, { reviewedProcedures: 0 }, { mandate: 'UNKNOWN' }, { periodEnd: '2025-12-31' }])
+      expect(() => decodePlan({ ...planPayload, initialApproval: { ...initialApproval, ...changes } }, 'plan')).toThrow();
+    const f = render({ ...planPayload, initialApproval, renewal });
+    expect(f.nativeElement.querySelector('[data-plan-approval], [data-plan-renewal]')).toBeNull();
+  });
+
+  it('confirms the initial plan separately and refuses an unexpected result version', async () => {
+    const f = render({ ...planPayload, initialApproval });
+    const http = TestBed.inject(HttpTestingController);
+    const panel = (f.nativeElement as HTMLElement).querySelector<HTMLElement>('[data-plan-approval]')!;
+    expect(panel.textContent).toContain('Accepted engagement letter');
+    expect(panel.textContent).toContain('2027-04-30');
+    const button = panel.querySelector('button')!;
+    expect(button.disabled).toBe(true);
+    const reason = panel.querySelector('textarea')!;
+    reason.value = 'Reviewed staffing and milestones.';
+    reason.dispatchEvent(new Event('input'));
+    f.detectChanges();
+    panel.querySelector('input')!.click();
+    f.detectChanges();
+    button.click();
+    button.click();
+    const request = http.expectOne({ method: 'POST', url: `/api/ui/engagements/${id1}/audit-plan/approval` });
+    expect(request.request.body).toMatchObject({ expectedVersion: 3, expectedPlanDigest: hash64, reason: reason.value, reviewed: true });
+    request.flush({ state: 'FIELDWORK_EXECUTION', version: 3 });
+    await f.whenStable();
+    f.detectChanges();
+    expect(button.disabled).toBe(true);
+    expect(f.nativeElement.textContent).toContain('Approval could not be confirmed');
+    http.expectNone(r => r.method === 'POST');
+  });
+
   it('rejects ambiguous renewal previews and hides approval on a blocked plan', () => {
     for (const sections of [[], ['terms', 'terms'], ['unknown']]) {
       expect(() => decodePlan({ ...planPayload, renewal: { ...renewal, sections } }, 'plan')).toThrow();

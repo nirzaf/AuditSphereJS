@@ -13,33 +13,39 @@ const input = z.strictObject({
   idempotencyKey: z.uuid(), reason: z.string().trim().min(1).max(500), reviewed: z.literal(true),
 });
 
-async function canRenew(tx: TransactionClient, actor: StaffSessionActor, scope: Scope) {
+async function canApprove(tx: TransactionClient, actor: StaffSessionActor, scope: Scope) {
   const at = new Date();
   return await planningCapability(tx, actor.userId, 'LIFECYCLE_COMMAND', scope, at) &&
     !!await tx.membership.findFirst({ where: { ...scope, userId: actor.userId, role: 'APPROVER' }, select: { userId: true } }) &&
     !!await partnerAssignmentAt(tx, scope, actor.userId, at);
 }
 
-export async function planRenewal(tx: TransactionClient, actor: StaffSessionActor, scope: Scope) {
-  if (!await canRenew(tx, actor, scope)) return null;
+export async function planApproval(tx: TransactionClient, actor: StaffSessionActor, scope: Scope) {
+  if (!await canApprove(tx, actor, scope)) return null;
   const engagement = await tx.engagement.findFirstOrThrow({ where: { id: scope.engagementId, firmId: scope.firmId, clientId: scope.clientId } });
+  if (engagement.state === 'PORTAL_ACTIVE_PLANNING') {
+    const review = await evaluateEvidence(tx, engagement, 'START_FIELDWORK', actor.userId);
+    if (review.unmet.length || !review.planDigest || !review.initialReview) return null;
+    return { initialApproval: { ...review.initialReview, expectedVersion: engagement.version, expectedPlanDigest: review.planDigest } };
+  }
+  if (engagement.state !== 'FIELDWORK_EXECUTION') return null;
   const review = await evaluateEvidence(tx, engagement, 'REAPPROVE_PLAN', actor.userId);
   if (review.unmet.length || !review.planDigest || !review.changedPlanSections?.length) return null;
-  return { expectedVersion: engagement.version, expectedPlanDigest: review.planDigest, sections: review.changedPlanSections,
+  return { renewal: { expectedVersion: engagement.version, expectedPlanDigest: review.planDigest, sections: review.changedPlanSections,
     periodStart: engagement.periodStart?.toISOString().slice(0, 10) ?? null,
-    periodEnd: engagement.periodEnd?.toISOString().slice(0, 10) ?? null };
+    periodEnd: engagement.periodEnd?.toISOString().slice(0, 10) ?? null } };
 }
 
-export async function renewPlan(actor: StaffSessionActor, engagementId: string, raw: unknown) {
+export async function approvePlan(actor: StaffSessionActor, engagementId: string, raw: unknown, command: 'START_FIELDWORK' | 'REAPPROVE_PLAN') {
   const parsed = input.safeParse(raw);
   if (!parsed.success) throw new UiError(400, 'request.invalid');
   return runUnitOfWork(async work => {
     const { scope } = await lock(work.client, actor, engagementId);
-    if (!await canRenew(work.client, actor, scope)) throw new UiError(403, 'scope.denied');
+    if (!await canApprove(work.client, actor, scope)) throw new UiError(403, 'scope.denied');
     const { expectedVersion, expectedPlanDigest, idempotencyKey, reason } = parsed.data;
     const result = await applyLifecycleCommand(engagementId, actor.userId, {
-      command: 'REAPPROVE_PLAN', expectedVersion, expectedPlanDigest, idempotencyKey, reason,
-    }, work);
+      command, expectedVersion, expectedPlanDigest, idempotencyKey, reason,
+    }, work, { staffPlanApproval: true });
     await requireStaffSession(work.client, actor);
     return result;
   });

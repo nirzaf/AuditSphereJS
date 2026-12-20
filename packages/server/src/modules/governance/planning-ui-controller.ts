@@ -1,4 +1,4 @@
-import { renewPlan } from './plan-renewal.js';
+import { approvePlan } from './plan-approval.js';
 import { workflowEvidenceGate } from './lifecycle.js';
 import { nativeEngagementWorkflow } from '../fieldwork/public.js';
 import { auditPlan } from './audit-plan.js';
@@ -73,11 +73,18 @@ export class PlanningUiController {
     return this.respond(request, reply, () => auditPlan(request.staffActor, id, query));
   }
 
+  @Post('engagements/:id/audit-plan/approval')
+  @HttpCode(200)
+  approval(@Req() request: Request, @Param('id') id: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => approvePlan(request.staffActor, id, body, 'START_FIELDWORK'));
+  }
+
   @Post('engagements/:id/audit-plan/renewal')
   @HttpCode(200)
   renewal(@Req() request: Request, @Param('id') id: string, @Body() body: unknown,
     @Res({ passthrough: true }) reply: Reply) {
-    return this.respond(request, reply, () => renewPlan(request.staffActor, id, body));
+    return this.respond(request, reply, () => approvePlan(request.staffActor, id, body, 'REAPPROVE_PLAN'));
   }
 
   @Get('engagements/:id/audit-plan/commands/state')
