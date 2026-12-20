@@ -562,6 +562,11 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
       </section>
       @if (w.serviceRouteAvailability.supported && w.canRecordEqrApplicability === true) {
         <audit-eqr-applicability [engagementId]="w.engagementId" (decisionRecorded)="ws.reload()" />
+      } @else if (w.serviceRouteAvailability.supported && w.eqrStatus !== 'NOT_ASSIGNED') {
+        <button matButton type="button" [attr.aria-expanded]="applicabilityHistoryOpen(w.engagementId)" (click)="toggleApplicabilityHistory(w.engagementId)">
+          {{ applicabilityHistoryOpen(w.engagementId) ? 'Hide' : 'View' }} recorded applicability decisions
+        </button>
+        @if (applicabilityHistoryOpen(w.engagementId)) { <audit-eqr-applicability [engagementId]="w.engagementId" [readOnly]="true" /> }
       }
       @if (w.eqrStatus === 'NOT_ASSIGNED' || w.eqrStatus === 'NOT_REQUIRED') {
         <section class="panel" aria-labelledby="eqr-unassigned-heading">
@@ -660,6 +665,17 @@ export class EngagementCompletion {
   });
 
   private readonly eqrReceipt = signal<{ context: string; decisionId: string } | null>(null);
+  private readonly applicabilityHistorySession = inject(SessionService);
+  private readonly openApplicabilityHistory = signal<{ staff: string; engagementId: string } | null>(null);
+  protected applicabilityHistoryOpen(engagementId: string): boolean {
+    const open = this.openApplicabilityHistory();
+    return !!open && open.engagementId === engagementId && open.staff === this.applicabilityHistorySession.staffScopeKey();
+  }
+  protected toggleApplicabilityHistory(engagementId: string): void {
+    const staff = this.applicabilityHistorySession.staffScopeKey();
+    this.openApplicabilityHistory.set(!staff || this.applicabilityHistoryOpen(engagementId) ? null : { staff, engagementId });
+  }
+
   private receiptContext: string | null = null;
   readonly confirmedEqrDecision = computed(() => {
     const receipt = this.eqrReceipt();

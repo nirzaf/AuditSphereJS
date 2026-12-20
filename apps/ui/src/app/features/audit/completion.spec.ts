@@ -337,6 +337,36 @@ describe('Early compliance lock panel (STE 4.4.3)', () => {
     expect(host.textContent).toContain('Download exact report');
   });
 
+  it('loads retained applicability on demand in the current scope and offers no Partner command', async () => {
+    const http = setup();
+    const payload = { ...validPayload, eqrStatus: 'NOT_REQUIRED', canRecordEqrApplicability: false };
+    const f = load(http, payload);
+    const host = f.nativeElement as HTMLElement;
+    const url = `/api/ui/engagements/${id1}/completion/eqr-applicability`;
+    http.expectNone(url);
+    const toggle = [...host.querySelectorAll('button')].find(button => button.textContent?.includes('View recorded applicability decisions'))!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    toggle.click();
+    f.detectChanges();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    const current = { id: id3, version: 1, required: false, reviewerUserId: null,
+      decidedAt: '2026-12-20T09:00:00Z', rationale: 'A retained Partner decision for this engagement.' };
+    http.expectOne({ method: 'GET', url }).flush({ current, history: [current], canRecord: false, reviewersAvailable: false, reviewers: [] });
+    await f.whenStable();
+    f.detectChanges();
+    expect(host.querySelector('audit-eqr-applicability')?.textContent).toContain(current.rationale);
+    expect(host.querySelector('audit-eqr-applicability')?.querySelector('select')).toBeNull();
+    http.expectNone({ method: 'POST', url });
+    TestBed.inject(SessionService).current.set({ userId: id3, firmId: id2, generation: '2', staff: true });
+    f.detectChanges();
+    http.expectOne(`/api/ui/engagements/${id1}/completion`).flush(payload);
+    http.expectOne(`/api/ui/engagements/${id1}/fieldwork`).flush(programBasis);
+    f.detectChanges();
+    expect(host.querySelector('audit-eqr-applicability')).toBeNull();
+    http.expectNone(url);
+    f.destroy();
+  });
+
   it('retains the confirmed EQR decision through parent reload and clears it on session replacement', async () => {
     sessionStorage.clear();
     const http = setup();

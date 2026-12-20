@@ -34,7 +34,7 @@ function setup() {
   const get = (id = engagementId) => http.expectOne({ method: 'GET', url: url(id) });
   const post = () => http.expectOne({ method: 'POST', url: url() });
   const btn = (name: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.includes(name))!;
-  const load = async (data: Omit<typeof editors, 'current'> & { current: ReturnType<typeof retained> | null } = editors) => { get().flush(data); await settle(fixture); };
+  const load = async (data: Omit<typeof editors, 'current'> & { current: ReturnType<typeof retained> | null; history?: ReturnType<typeof retained>[] } = editors) => { get().flush(data); await settle(fixture); };
   const select = async (id: string, value: string) => {
     const input = field<HTMLSelectElement>(`#${id}`);
     input.value = value;
@@ -141,6 +141,35 @@ describe('assigned Partner applicability panel', () => {
     await settle(page.fixture);
     await page.load({ ...editors, current: retained(1, false) });
     expect(page.btn('Retry original applicability request')).toBeUndefined();
+  });
+
+  it('shows a dated prior rationale in read-only mode without offering a decision even when the API also grants edit authority', async () => {
+    const page = setup();
+    page.fixture.componentRef.setInput('readOnly', true);
+    page.fixture.detectChanges();
+    const current = retained(2, false);
+    const prior = { ...retained(1, true), id: reviewerId, rationale: 'Earlier rationale belongs to revision one only.' };
+    await page.load({ ...editors, current, history: [current, prior] });
+    expect(page.host.textContent).toContain('Current decision, revision 2: Review not required');
+    const summary = page.field<HTMLElement>('summary');
+    expect(summary.textContent).toContain('Earlier applicability decisions (1)');
+    summary.click();
+    expect(page.field<HTMLDetailsElement>('details').open).toBe(true);
+    expect(page.field('details').textContent).toContain('Revision 1: Review required');
+    expect(page.field('details').textContent).toContain(prior.rationale);
+    expect(page.field('details').textContent).toContain('Independent Reviewer');
+    expect(page.btn('Record applicability decision')).toBeUndefined();
+    page.http.expectNone({ method: 'POST', url: url() });
+  });
+
+  it('keeps the current decision visible if the retained sequence is incomplete without claiming no previous decisions', async () => {
+    const page = setup();
+    const current = retained(3, false);
+    await page.load({ ...editors, current, history: [current, { ...retained(1, true), id: reviewerId }] });
+    expect(page.host.textContent).toContain('Current decision, revision 3: Review not required');
+    expect(page.host.textContent).toContain('Earlier applicability decisions could not be confirmed');
+    expect(page.host.querySelector('details')).toBeNull();
+    expect(page.host.textContent).not.toContain('No earlier applicability decisions are recorded');
   });
 
   it('discards in-flight state when engagement or session changes and starts with a fresh decision', async () => {

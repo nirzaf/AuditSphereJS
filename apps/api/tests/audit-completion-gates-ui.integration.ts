@@ -862,9 +862,10 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     const noApplicability = await req(`${base}/eqr-decision`, eqrHeaders, eqrBody('IN_PROGRESS', false));
     assert.equal(noApplicability.status, 409);
     assert.equal((await noApplicability.json()).code, 'EQR_APPLICABILITY_MISSING');
+    const initialApplicabilityRationale = 'Public-interest entity under firm EQR policy criteria.';
     const applicabilityBody = (reviewerUserId: string | null, expectedVersion = 0) => ({
       required: reviewerUserId !== null,
-      rationale: 'Public-interest entity under firm EQR policy criteria.',
+      rationale: initialApplicabilityRationale,
       reviewerUserId,
       requestKey: randomUUID(),
       expectedVersion,
@@ -901,6 +902,18 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     assert.deepEqual([view.current.version, view.current.required, view.current.reviewerUserId], [1, true, eqrId]);
     assert.deepEqual([view.canRecord, view.reviewersAvailable, view.reviewers], [false, false, []]);
     assert.deepEqual([view.signingGate.ready, view.signingGate.code], [false, 'EQR_INCOMPLETE']);
+    const rereviewRationale = 'Revision two records the same quality review requirement after the Partner reviewed the current policy.';
+    const revised = await req(`${base}/eqr-applicability`, partnerHeaders, { ...applicabilityBody(eqrId, 1), rationale: rereviewRationale });
+    assert.equal(revised.status, 200, await revised.clone().text());
+    const retainedApplicability = await req(`${base}/eqr-applicability`, eqrHeaders);
+    assert.equal(retainedApplicability.status, 200, await retainedApplicability.clone().text());
+    const revisionHistory = await retainedApplicability.json() as { current: { id: string; version: number };
+      history: Array<{ id: string; version: number; rationale: string; reviewerUserId: string }> };
+    assert.deepEqual(revisionHistory.history.map((r) => [r.version, r.rationale, r.reviewerUserId]),
+      [[2, rereviewRationale, eqrId], [1, initialApplicabilityRationale, eqrId]]);
+    assert.equal(revisionHistory.current.id, revisionHistory.history[0]?.id);
+    assert.equal(revisionHistory.current.version, 2);
+    assert.notEqual(revisionHistory.history[0]?.id, revisionHistory.history[1]?.id);
     await completionEqrState('REVIEW_PENDING', /has no decision from the assigned reviewer/);
     await assert.rejects(
       approveReportSignature(partnerId, engagementId, { opinionRecordId: opinion.id, expectedReportSha256: opinion.reportDigest, requestKey: randomUUID() }),

@@ -532,3 +532,23 @@ unsigned, advisory, scheduled-warning and historical states do not write;
 AC-10 on disposable PostgreSQL observes an actual recorded but unsigned
 opinion without a signature clock. No legal report date is inferred from
 an opinion creation timestamp. No activation or deployment.
+
+### 2026-12-20 — D09 retained applicability history
+
+Completion now opens the existing engagement-scoped applicability history
+on request when a staff member has read access but no applicable editing
+command. The assigned Partner sees the same version history in the edit
+panel. The current decision and earlier dated rationales are separate;
+missing, partial or contradictory history is not shown as an empty record.
+The read-only view never offers a command or changes whether a reviewer
+may concur. It does not configure firm criteria or authorize a report.
+
+Verified on `d440de7f`: the ordinary synthetic AC-10 PostgreSQL HTTP
+workflow recorded a second Partner decision and read both immutable
+revisions with their original rationale and named reviewer reference.
+The scoped viewer's existing role could read without an edit control.
+Strict builds and 577 backend tests, lint, contracts, fresh TypedSQL,
+and 73 scoped Angular tests passed. Pinned Chromium at 320 and 1440 CSS
+pixels proved keyboard open/close, distinct current and historic rationale,
+one existing scoped read per open and no writes. No provider activity,
+new access grant, approval command, or rollout.

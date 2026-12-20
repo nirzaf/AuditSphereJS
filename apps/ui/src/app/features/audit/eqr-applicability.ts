@@ -10,8 +10,25 @@ import { SessionService } from '../../core/session';
 const result = { id: guid, version: nat, required: bool, reviewerUserId: nullable(guid) };
 const receipt = obj(result);
 const retained = obj({ ...result, rationale: str(4000), decidedAt: instant });
-const workspace = obj({ current: nullable(retained), canRecord: bool, reviewersAvailable: bool,
+const currentWorkspace = obj({ current: nullable(retained), canRecord: bool, reviewersAvailable: bool,
   reviewers: arr(obj({ userId: guid, name: str(200) }), 40) });
+const historyWorkspace = obj({ history: nullable(arr(retained)) });
+function workspace(value: unknown, path: string) {
+  const state = currentWorkspace(value, path);
+  let prior: ReturnType<typeof retained>[] | null = null;
+  // A partial or inconsistent history is not an empty one; keep the current decision usable.
+  try {
+    const { history } = historyWorkspace(value, path);
+    const current = state.current, head = history?.[0];
+    if (current && head && history?.length === current.version && head.id === current.id && head.required === current.required &&
+        head.reviewerUserId === current.reviewerUserId && head.rationale === current.rationale && head.decidedAt === current.decidedAt &&
+        new Set(history.map(row => row.id)).size === history.length &&
+        history.every((row, index) => row.version === current.version - index && row.required === (row.reviewerUserId !== null))) {
+      prior = history.slice(1);
+    }
+  } catch { /* Current decision can still be displayed; no historical claim is made. */ }
+  return { ...state, prior };
+}
 type Workspace = ReturnType<typeof workspace>;
 type Intent = { requestKey: string; expectedVersion: number; required: boolean; rationale: string; reviewerUserId: string | null };
 
@@ -23,12 +40,20 @@ type Intent = { requestKey: string; expectedVersion: number; required: boolean; 
     .decision-fields > label { display: grid; gap: .25rem; min-width: 0; }
     .decision-fields > .reviewed { display: flex; align-items: flex-start; gap: .5rem; }
     select, textarea { max-width: 100%; }
+    .history { margin: .75rem 0; overflow-wrap: anywhere; }
+    .history ol { padding-inline-start: 1.5rem; }
+    .history li + li { margin-block-start: .75rem; }
+    .history summary { cursor: pointer; }
     .decision-fields > button { justify-self: start; max-width: 100%; }
   `,
   template: `
     <section class="panel" aria-labelledby="eqr-applicability-heading">
       <h2 id="eqr-applicability-heading">Quality review applicability</h2>
-      <p>The assigned Engagement Partner records this decision against the applicable approach, not a default. Recording it does not complete quality review or authorize signing.</p>
+      @if (readOnly()) {
+        <p>Retained decisions for this engagement. The record does not establish current concurrence or authorize signing.</p>
+      } @else {
+        <p>The assigned Engagement Partner records this decision against the applicable approach, not a default. Recording it does not complete quality review or authorize signing.</p>
+      }
       @if (availability.loading()) { <p role="status">Loading current applicability and reviewer options…</p> }
       @if (availability.error()) { <p role="alert">{{ availability.error() }}</p> }
       @if (message()) { <p role="status">{{ message() }}</p> }
@@ -39,8 +64,30 @@ type Intent = { requestKey: string; expectedVersion: number; required: boolean; 
             <time [attr.datetime]="c.decidedAt">{{ c.decidedAt | date:'medium' }}</time></p>
           @if (c.required) { <p>Assigned reviewer: {{ reviewerName(a, c.reviewerUserId) ?? 'not listed among current eligible options' }}.</p> }
           <p>{{ c.rationale }}</p>
+          @if (a.prior; as prior) {
+            @if (prior.length > 0) {
+              <details class="history">
+                <summary>Earlier applicability decisions ({{ prior.length }})</summary>
+                <p>Past decisions are retained for traceability; only revision {{ c.version }} is current.</p>
+                <ol>
+                  @for (entry of prior.slice(0, shownHistory()); track entry.id) {
+                    <li><strong>Revision {{ entry.version }}: {{ entry.required ? 'Review required' : 'Review not required' }}</strong>
+                      <time [attr.datetime]="entry.decidedAt">{{ entry.decidedAt | date:'medium' }}</time>
+                      @if (entry.reviewerUserId; as reviewerId) { <p>Recorded reviewer: {{ reviewerName(a, reviewerId) ?? reviewerId }}.</p> }
+                      <p>{{ entry.rationale }}</p>
+                    </li>
+                  }
+                </ol>
+                @if (shownHistory() < prior.length) {
+                  <p role="status">Showing {{ shownHistory() }} of {{ prior.length }} earlier decisions.</p>
+                  <button matButton type="button" (click)="showMoreHistory()">Show more earlier decisions</button>
+                }
+              </details>
+            } @else { <p>No earlier applicability decisions are recorded.</p> }
+          } @else { <p>Earlier applicability decisions could not be confirmed from this response.</p> }
         } @else { <p>No decision is recorded for this engagement.</p> }
-        @if (!a.canRecord) { <p>This decision cannot be recorded by this account in the current engagement state.</p> }
+        @if (readOnly()) { <p>This is a read-only view.</p> }
+        @else if (!a.canRecord) { <p>This decision cannot be recorded by this account in the current engagement state.</p> }
         @else if (pending()) {
           <p>The outcome of the original reviewed decision is uncertain. Check the current revision, then retry only the original request to confirm its outcome.</p>
           <p>Original request: {{ pending()?.required ? 'Review required' : 'Review not required' }} against revision {{ pending()?.expectedVersion }}.</p>
@@ -75,6 +122,8 @@ type Intent = { requestKey: string; expectedVersion: number; required: boolean; 
 })
 export class EqrApplicability {
   readonly engagementId = input.required<string>();
+  readonly readOnly = input(false);
+  protected readonly shownHistory = signal(10);
   readonly decisionRecorded = output<void>();
   private readonly api = inject(Api);
   private readonly session = inject(SessionService);
@@ -105,6 +154,7 @@ export class EqrApplicability {
         this.busy.set(false);
         this.choose('');
         this.rationale.set('');
+        this.shownHistory.set(10);
         this.problem.set('');
         this.message.set('');
       });
@@ -118,6 +168,7 @@ export class EqrApplicability {
       ? `/api/ui/engagements/${id}/completion/eqr-applicability` : null;
   }
 
+  protected showMoreHistory(): void { this.shownHistory.update(count => count + 10); }
   protected reviewerName(a: Workspace, userId: string | null): string | null {
     return a.reviewers.find((r) => r.userId === userId)?.name ?? null;
   }
@@ -135,7 +186,7 @@ export class EqrApplicability {
     this.availability.reload();
   }
   protected canSubmit(a: Workspace): boolean {
-    return !this.busy() && !this.pending() && !!this.viewScope && this.currentScope() === this.viewScope && this.availability.data() === a && a.canRecord &&
+    return !this.readOnly() && !this.busy() && !this.pending() && !!this.viewScope && this.currentScope() === this.viewScope && this.availability.data() === a && a.canRecord &&
       this.reviewedVersion() === this.revision(a) && this.rationale().trim().length >= 10 && this.rationale().trim().length <= 4000 &&
       (this.choice() === 'notRequired' || this.choice() === 'required' && a.reviewersAvailable && a.reviewers.some(r => r.userId === this.reviewer()));
   }
@@ -143,7 +194,7 @@ export class EqrApplicability {
   protected async submit(a: Workspace): Promise<void> {
     const endpoint = this.endpoint(), scope = this.currentScope();
     const prior = this.pending();
-    if (!endpoint || !scope || scope !== this.viewScope || this.busy() || this.availability.data() !== a || !a.canRecord || (!prior && !this.canSubmit(a))) return;
+    if (this.readOnly() || !endpoint || !scope || scope !== this.viewScope || this.busy() || this.availability.data() !== a || !a.canRecord || (!prior && !this.canSubmit(a))) return;
     const intent = prior ?? { requestKey: crypto.randomUUID(), expectedVersion: this.revision(a),
       required: this.choice() === 'required', rationale: this.rationale().trim(), reviewerUserId: this.choice() === 'required' ? this.reviewer() : null };
     const operation = ++this.operation;
