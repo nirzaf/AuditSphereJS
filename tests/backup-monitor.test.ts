@@ -25,3 +25,13 @@ test('[AC-48] unavailable backup telemetry raises an actionable alert without ex
     expect(JSON.stringify(report)).not.toContain('invalid-monitor-secret');
   }
 });
+
+test('[AC-48] WAL pending checks require an explicit positive integer limit', async () => {
+  expect((await checkBackup(env, now)).issues).toEqual(['WAL_MONITOR_UNCONFIGURED']);
+  for (const limit of ['', '0', '-1', '1.5', '1e2', 'Infinity', '9007199254740992']) {
+    expect((await checkBackup({ ...env, BACKUP_WAL_MAX_PENDING_SECONDS: limit }, now)).issues).toEqual([
+      'INVALID_WAL_PENDING_INTERVAL', 'WAL_MONITOR_UNCONFIGURED',
+    ]);
+  }
+  expect((await checkBackup({ ...env, BACKUP_WAL_MAX_PENDING_SECONDS: '1' }, now)).issues).toEqual(['WAL_MONITOR_UNCONFIGURED']);
+});

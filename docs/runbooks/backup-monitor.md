@@ -5,6 +5,7 @@ Database operations owns investigation. The operations owner must assign an on-c
 - `BACKUP_MONITOR_DATABASE_URL` points to the intended primary using a dedicated login with read access to pg_catalog.pg_stat_archiver. Use verified TLS outside the disposable test. Do not grant business table access or administrative privileges.
 - `BACKUP_VERIFIED_AT` is the timestamp of the last successfully verified backup for this primary, in UTC ISO format with three fractional digits and Z. Refresh from the trusted backup system each run. Never use the monitor start time or the time of an attempted backup.
 - `BACKUP_MAX_AGE_SECONDS` is the approved positive integer age limit. Exactly the limit is allowed.
+- `BACKUP_WAL_MAX_PENDING_SECONDS` is optional. Set it to the separately approved positive integer maximum wait for a completed WAL file to archive. There is no default; omitting it keeps the archive statistics checks but does not check the pending queue. When enabled, give the dedicated login permission to execute only [`pg_catalog.pg_ls_archive_statusdir()`](https://www.postgresql.org/docs/18/functions-admin.html), not broader monitoring or file access. The check returns an alert, not the filenames.
 
 Forward the single JSON result with the scheduler's target identifier. Page database operations on nonzero exit, invalid output or a missed check. Protect scheduler logs. Never forward credentials, backup contents or connection strings.
 
@@ -15,7 +16,13 @@ Forward the single JSON result with the scheduler's target identifier. Page data
 | WAL_MONITOR_UNCONFIGURED, WAL_MONITOR_UNAVAILABLE | Check the target, network, TLS and monitoring login. Treat unknown coverage as an incident. |
 | WAL_ARCHIVE_NOT_ACTIVE_PRIMARY, WAL_ARCHIVE_UNCONFIRMED | Confirm primary selection, archiver settings and successful segment delivery. Statistics resets can erase evidence. |
 | WAL_ARCHIVE_FAILED | Check destination capacity and permissions, repair the transfer path and observe PostgreSQL retry. Preserve the WAL and existing backups. |
+| INVALID_WAL_PENDING_INTERVAL, WAL_BACKLOG_UNAVAILABLE | Check the configured wait limit and the dedicated login's permission to read archive status. Treat unavailable pending coverage as unresolved. |
+| WAL_ARCHIVE_PENDING_OVERDUE | A completed WAL file has remained `.ready` longer than the approved limit, even if PostgreSQL has not counted a failure. Check whether the archive command is still running or waiting and inspect the destination before retrying. |
 
-Recheck after remediation. A later successful segment clears the current failure signal. Before closing an incident, independently reconcile segment continuity and verify a restore across the affected interval. A healthy sample cannot prove continuity, detect every stalled transfer or establish off-host custody. Monitor the backup provider's own delivery lag and failed jobs separately.
+Recheck after remediation. A later successful segment clears the current failure signal. A quiet primary without pending files does not raise a pending alert simply because its last successful archive is old. Before closing an incident, independently reconcile segment continuity and verify a restore across the affected interval. A healthy sample cannot prove continuity, catch lag still inside an open WAL segment, or establish off-host custody. Monitor the backup provider's own delivery lag and failed jobs separately.
 
 The repository does not configure a live scheduler or paging service. Staging acceptance requires an observed notification, acknowledgement, remedy and recovery receipt from the assigned operator.
+
+## Local verification
+
+On base `bffaa55c`, [`backup-monitor.integration.ts`](../../tests/backup-monitor.integration.ts) runs this CLI against disposable PostgreSQL 18.6. The fixture pauses a real archive command, leaves a completed WAL file pending and confirms PostgreSQL's failure counter is still zero. Archive statistics alone stay healthy; the configured one-second fixture limit reports the delay while an unexceeded limit does not. The same restricted login reports unavailable evidence before it receives the fixture-only function grant. An older success on a quiet primary does not trigger a pending alert, and allowing the command to finish clears it. No settings, running scheduler, real notification, or production target were changed. The one-second limit is a test input, not an operating target. OPS-04 remains partial.
