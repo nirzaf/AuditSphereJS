@@ -2340,3 +2340,32 @@ if (process.env['NEXT_PERIOD_ID']) test('Roll forward a reviewed group', async (
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });
+
+test('Review a selected internal package without approving the group component', async ({ browser }) => {
+  const origin = process.env['INTAKE_FIXTURE_ORIGIN'], scope = process.env['INTAKE_FIXTURE_ID'];
+  const session = process.env['INTERNAL_REVIEW_FIXTURE']?.split(';')[0]?.split('=')[1];
+  if (!origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || !scope || !session) throw new Error('Local review fixture required');
+  const context = await browser.newContext({ reducedMotion: 'reduce' });
+  try {
+    await context.addCookies([{ name: 'auditsphere_session', value: session, url: origin, httpOnly: true, sameSite: 'Lax' }]);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.name));
+    page.on('response', response => {
+      if (response.url().startsWith(origin + '/api/ui/') && (!response.ok() || response.request().method() !== 'GET'))
+        errors.push(String(response.status()));
+    });
+    await serveBuild(page, resolve('dist/ui/browser'), origin);
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(origin + '/ui/app/consolidation/scopes/' + scope);
+      const row = page.locator('#components tbody tr');
+      await expect(row).toContainText('Check the current package');
+      await row.getByRole('button', { name: 'Check package reviews' }).click();
+      await expect(row).toContainText(process.env['INTERNAL_RETURNED'] === '1' ? 'approval of the exact package' : 'reviews are current');
+      await expect(row.getByRole('button', { name: 'Approve', exact: true })).toBeDisabled();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    }
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});

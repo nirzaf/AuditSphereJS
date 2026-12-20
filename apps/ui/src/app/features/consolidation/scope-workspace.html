@@ -151,6 +151,11 @@
                   </td>
                   <td>
                     @if (c.status === 'SUBMITTED' && w.canReview && c.submittedByUserId !== w.currentUserId) {
+                      @if (c.sourceType === 'INTERNAL_PACKAGE') {
+                        <button matButton (click)="checkPackageReviews(c.id)" [disabled]="cmd.busy() || cmd.uncertain()">
+                          Check package reviews
+                        </button>
+                      }
                       @if (!c.canApprove) {
                         <small [id]="'component-approval-blocker-' + c.id">
                           Approval unavailable: {{ c.approvalBlocker }}

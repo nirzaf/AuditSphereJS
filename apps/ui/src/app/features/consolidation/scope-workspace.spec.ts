@@ -1699,8 +1699,11 @@ describe('Consolidation Scope Workspace Contracts', () => {
     expect(workspaceUrl()).toContain('eligiblePackagesPage=1&journalsPage=1&runsPage=1');
     expect(pageUrl()).toContain('page=1&pageSize=50');
     expect(fixture.nativeElement.querySelector('[aria-label="Component pages"]')?.textContent).toContain('2 components');
+    component.checkPackageReviews(pinned.id);
+    expect(workspaceUrl()).toContain('&selectedComponentId=' + pinned.id);
     (fixture.nativeElement.querySelector('[aria-label="Component pages"] button:last-child') as HTMLButtonElement).click();
     expect(component.componentsPageNumber()).toBe(2);
+    expect(workspaceUrl()).not.toContain('selectedComponentId=');
     expect(component.readinessPageNumber()).toBe(1);
     (fixture.nativeElement.querySelector('[aria-label="Readiness pages"] button:last-child') as HTMLButtonElement).click();
     expect(component.readinessPageNumber()).toBe(2);

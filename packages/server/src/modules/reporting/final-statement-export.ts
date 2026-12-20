@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { DOCX_CONTENT_TYPE } from '../../platform/docx.js';
+import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { lockPeriodWork, packageContext } from '../fieldwork/public.js';
@@ -24,7 +25,21 @@ const invalid=()=>new UiError(400,'request.invalid','Select an exact PDF, Word, 
 const digest=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex');
 
 async function currentFinal(actor:StaffSessionActor,packageId:string,layoutVersionId?:string|null,format?:Format){
-  return db.$transaction(async tx=>{
+  return db.$transaction(tx=>reviewedComposition(tx,actor,packageId,layoutVersionId,format),{timeout:20_000});
+}
+
+// Reuse the caller's transaction and period locks for a selected group component.
+export async function componentCompositionCurrent(tx:Prisma.TransactionClient,actor:StaffSessionActor,packageId:string){
+  try{
+    await reviewedComposition(tx,actor,packageId);
+    return true;
+  }catch(e){
+    if(e instanceof UiError&&[400,403,409].includes(e.getStatus()))return false;
+    throw e;
+  }
+}
+
+async function reviewedComposition(tx:Prisma.TransactionClient,actor:StaffSessionActor,packageId:string,layoutVersionId?:string|null,format?:Format){
     const {scope}=await packageReviewContext(actor,packageId,tx);
     await lockPeriodWork(tx,actor,scope);
     await requireStaffSession(tx,actor);
@@ -86,7 +101,6 @@ async function currentFinal(actor:StaffSessionActor,packageId:string,layoutVersi
     if(!saved?.bytes?.length||saved.digest!==asset.ArtifactSha256Hex||digest(saved.bytes)!==asset.ArtifactSha256Hex)throw stale();
     await requireStaffSession(tx,actor);
     return {version,bytes:Buffer.from(saved.bytes)};
-  },{timeout:20_000});
 }
 export async function nativeFinalPresentationExportHint(actor:StaffSessionActor,packageId:string,query:unknown){
   const input=z.strictObject({layoutVersionId:guid.optional()}).safeParse(query);

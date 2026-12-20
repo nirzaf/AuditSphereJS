@@ -43,6 +43,7 @@ export class ConsolidationScopeWorkspace {
     const session = this.session.current();
     return [scopeId, this.session.invalidation(), session?.firmId ?? '', session?.userId ?? '', session?.generation ?? ''].join(':');
   });
+  readonly packageReviewId = signal('');
   readonly translationId = signal('');
   readonly componentsPageNumber = signal(1);
   readonly readinessPageNumber = signal(1);
@@ -65,7 +66,7 @@ export class ConsolidationScopeWorkspace {
   readonly Math = Math;
   readonly ws = this.api.resource(
     () => this.id()
-      ? `/api/ui/consolidation/scopes/${this.id()}?eligiblePackagesPage=${this.eligiblePackagesPageNumber()}&journalsPage=${this.journalsPageNumber()}&runsPage=${this.runsPageNumber()}&componentsPage=${this.componentsPageNumber()}&readinessPage=${this.readinessPageNumber()}`
+      ? `/api/ui/consolidation/scopes/${this.id()}?eligiblePackagesPage=${this.eligiblePackagesPageNumber()}&journalsPage=${this.journalsPageNumber()}&runsPage=${this.runsPageNumber()}&componentsPage=${this.componentsPageNumber()}&readinessPage=${this.readinessPageNumber()}${this.packageReviewId() ? '&selectedComponentId=' + this.packageReviewId() : ''}`
       : null,
     (value, path) => {
       const workspace = decodeScopeWorkspace(value, path);
@@ -75,6 +76,8 @@ export class ConsolidationScopeWorkspace {
           workspace.eligiblePackages.page !== this.eligiblePackagesPageNumber() ||
           workspace.journals.page !== this.journalsPageNumber() || workspace.runs.page !== this.runsPageNumber())
         throw new Error('Consolidation history belongs to a different scope or page.');
+      if (this.packageReviewId() && workspace.resolvedComponent?.id !== this.packageReviewId())
+        throw new Error('The selected package component has changed. Refresh the scope.');
       this.workspaceReadOwner = this.ownerKey();
       return workspace;
     },
@@ -113,6 +116,7 @@ export class ConsolidationScopeWorkspace {
     untracked(() => {
       if (owner === this.previousOwnerKey) return;
       this.previousOwnerKey = owner;
+      this.packageReviewId.set('');
       this.componentsPageNumber.set(1);
       this.readinessPageNumber.set(1);
       this.eligiblePackagesPageNumber.set(1);
@@ -264,12 +268,19 @@ export class ConsolidationScopeWorkspace {
   approveIntercompanyMatch(workspace: ScopeWorkspace, item: IntercompanyException, page: IntercompanyExceptionsPage): void { this.intercompany.approve(workspace, item, page); }
   invalidateIntercompanyReview(): void { this.intercompany.invalidateReview(); }
 
+  checkPackageReviews(id: string): void {
+    if (this.packageReviewId() === id) this.ws.reload();
+    else this.packageReviewId.set(id);
+  }
+
   previousComponentsPage(): void {
+    this.packageReviewId.set('');
     this.componentsPageNumber.update(page => Math.max(1, page - 1));
     this.selectedComponentCorrection.set(null);
   }
   nextComponentsPage(page: ScopeWorkspace['componentPaging']): void {
     if (page.page * page.pageSize < page.totalCount) {
+      this.packageReviewId.set('');
       this.componentsPageNumber.set(page.page + 1);
       this.selectedComponentCorrection.set(null);
     }

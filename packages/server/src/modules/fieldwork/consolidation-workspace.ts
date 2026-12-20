@@ -1,4 +1,4 @@
-import { componentPackages } from '../reporting/public.js';
+import { componentCompositionCurrent, componentPackages } from '../reporting/public.js';
 import { advancedMethods } from './advanced-calculation.js';
 import { buildRun, latestReport, runInputBlocker, runPage, verifyRun } from './consolidation-runs.js';
 import { componentPeriodAlignmentReason, componentPeriodClaims } from './consolidation-period-alignment.js';
@@ -119,12 +119,25 @@ export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a
   const byClient = new Map(required.map(pin => [pin.clientId, pin]));
   const periodClaims = new Map((await componentPeriodClaims(tx, id)).map(claim => [claim.componentId, claim]));
   const stale = s.groupRevision !== basis.currentGroupRevision;
+  // Recheck a single requested package. A page of pins must never fan out to 100 presentation builds.
+  let reviewedId: string | undefined;
+  if (!stale && access.manage && selected && selected.packageId && !selected.approval &&
+      selected.submittedByUserId !== a.userId && await componentCompositionCurrent(tx, a, selected.packageId)) {
+    const [header] = (await componentPackages(tx, s, 1, selected.packageId)).items;
+    if (header && header.clientId === selected.clientId && header.calculationHash === selected.packageHash &&
+        header.mappingVersion === selected.mappingVersion && header.taxonomyVersion === selected.taxonomyVersion &&
+        header.currency === selected.currency && header.periodBasis === selected.periodBasis &&
+        !componentPeriodAlignmentReason(s.period, { clientName: header.clientLegalName, startDate: header.periodStart,
+          endDate: header.periodEnd, basis: header.periodBasis })) reviewedId = selected.id;
+  }
   const component = (pin: typeof pins[number]) => {
     const { approval, pack } = pin;
     const approvalBlocker = stale ? 'The group perimeter changed; create a new scope version.'
       : approval ? 'Only a submitted component can be approved.'
       : !access.manage ? 'Current consolidation reviewer authorization is required.'
       : pin.submittedByUserId === a.userId ? 'The component preparer cannot approve the same submission.'
+      : pin.id === reviewedId ? 'Package composition reviews are current. Independent group approval for internal packages is unavailable.'
+      : !pack && pin.id !== q.selectedComponentId ? 'Check the current package composition and reviews.'
       : !pack ? 'Current management, accounting and partner approval of the exact package composition is required.' : null;
     return { id: pin.id, clientId: pin.clientId, clientLegalName: pin.client.name, sourceType: pack ? 'EXTERNAL_PACK' : 'INTERNAL_PACKAGE',
       packageId: pin.packageId, externalComponentPackId: pin.packId, packageHash: pin.packageHash, periodBasis: pack?.periodBasis ?? pin.periodBasis,
@@ -132,8 +145,8 @@ export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a
       ownershipPercent: pin.ownershipPercent.toFixed(6), controlMethod: 'CONTROLLED', status: approval ? 'APPROVED' : 'SUBMITTED',
       submittedByUserId: pin.submittedByUserId, submittedAt: pin.submittedAt, approvedByUserId: approval?.actorId ?? null,
       approvedAt: approval?.approvedAt ?? null, canApprove: !approvalBlocker, approvalBlocker,
-      currentnessState: stale ? 'STALE' : approval ? 'CURRENT' : 'UNAVAILABLE',
-      currentnessBlockerCode: stale ? 'PERIMETER_STALE' : approval ? null : pack ? 'COMPONENT_APPROVAL_REQUIRED' : 'SOURCE_UNAVAILABLE' };
+      currentnessState: stale ? 'STALE' : approval || pin.id === reviewedId ? 'CURRENT' : 'UNAVAILABLE',
+      currentnessBlockerCode: stale ? 'PERIMETER_STALE' : approval || pin.id === reviewedId ? null : pack ? 'COMPONENT_APPROVAL_REQUIRED' : 'SOURCE_UNAVAILABLE' };
   };
   const { blocker: scopeApprovalBlocker } = await perimeterReadiness(tx, a, ctx);
   const runBlocker = await runInputBlocker(tx, s, s.period);

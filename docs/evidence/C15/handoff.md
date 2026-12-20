@@ -411,3 +411,30 @@ rollback. An older server cannot interpret the new opening manifest.
 No live operation. Foreign opening reserves remain blocked pending the
 accounting treatment of a nonzero opening on a complete current balance.
 Internal packages and combined foreign partial ownership remain open.
+
+## 2026-12-20 · M3-08 · Review a selected internal package
+
+An independent group manager can ask for one internal component's source
+status. The existing reporting checks re-evaluate the sealed composition,
+latest ordered management, accounting and partner decisions, current
+generation and retained artifact digests under the caller's transaction.
+The workspace also matches the pin's calculation, versions, client, basis,
+dates and currency. Missing package access and returned reviews both leave
+the source unavailable. No bulk statement generation or approval write occurs.
+
+- Base `6b3b17e0` followed by upstream period maintenance `26b94363`.
+  `bun --bun run verify:affected` passed both production builds, boundaries,
+  type checks and 583 tests. Lint, contracts, workflow and traceability checks passed.
+- `bun --bun run ng test ui --watch=false --include='**/consolidation/*.spec.ts'`
+  passed 93 tests, including clearing the selected component on pagination.
+- `RUN_INTERNAL_REVIEW_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts`
+  passed on isolated PostgreSQL with Chromium and pinned Node 26.15.0.
+  At 1440px and 390px the reviewer checked the sealed package before and
+  after management returned it. Approval stayed disabled. The server fixture
+  required all three renewed decisions, checked unchanged retained counts and
+  refused to show current status to the maker and after source access was revoked.
+  An initial positive test lacked ADJUSTMENT_MANAGE. The fixture now exercises
+  its absence, explicit grant and revocation without changing production permissions.
+
+No migration or new route. Revert the workspace and reporting changes together.
+Independent internal component approval, execution and archival replay remain open.

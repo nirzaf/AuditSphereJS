@@ -503,8 +503,31 @@ export async function exerciseStatementCandidate(f: Fixture) {
     db.statementComposition.count({ where: { pin: { packageId: result.packageId } } }),
     db.packageDecision.count({ where: { packageId: result.packageId } }),
   ]);
+  const group = await db.consolidationGroup.findUniqueOrThrow({ where: { firmId_code: { firmId, code: 'GRP' } } });
+  const consolidation = f.siblingBase + '/consolidation';
+  const scopeId = (await post(consolidation + '/scopes', { groupId: group.id, periodId, method: 'FULLY_OWNED_SAME_CURRENCY',
+    reportingCurrency: 'QAR', openingBasis: 'INITIAL_CONSOLIDATION', expectedGroupRevision: 2 }, reviewer).then(ok)).value;
+  const workspace = consolidation + '/scopes/' + scopeId;
+  const header = (await get(workspace)).eligiblePackages.items.find((row: { packageId: string }) => row.packageId === result.packageId);
+  assert.ok(header);
+  const componentId = (await post(workspace + '/components', { packageId: result.packageId, clientId, engagementId,
+    ownershipPercent: '100', controlMethod: 'CONTROLLED', periodBasis: header.periodBasis,
+    taxonomyVersion: header.taxonomyVersion, mappingVersion: header.mappingVersion }).then(ok)).value;
+  const selection = workspace + '?selectedComponentId=' + componentId;
+  assert.equal((await get(selection)).resolvedComponent.currentnessState, 'UNAVAILABLE');
+  assert.equal((await get(selection, reviewer)).resolvedComponent.currentnessState, 'UNAVAILABLE');
+  const sourceAccess = await db.roleGrant.create({ data: { firmId, clientId, engagementId, userId: reviewerId,
+    capability: 'ADJUSTMENT_MANAGE', grantedBy: fixtureUser, reason: 'Review the current source package' } });
   const assertReviewedExport = async (eligible: boolean) => {
     const before = await retainedInventory();
+    const selected = await get(selection, reviewer);
+    const component = selected.resolvedComponent;
+    assert.deepEqual(component, selected.components[0]);
+    assert.equal(component.currentnessState, eligible ? 'CURRENT' : 'UNAVAILABLE');
+    assert.equal(component.status, 'SUBMITTED');
+    assert.equal(component.canApprove, false);
+    assert.match(component.approvalBlocker, eligible ? /reviews are current/ : /approval of the exact package/);
+    assert.equal(await db.pinApproval.count({ where: { componentId } }), 0);
     const presentation = await get(reviewedPresentation);
     const downloaded = await post(reviewedExport, { format: 'pdf', layoutVersionId: layout.layoutVersionId });
     if (eligible) {
@@ -540,7 +563,19 @@ export async function exerciseStatementCandidate(f: Fixture) {
       child.once('exit', code => code === 0 ? done() : reject(new Error('Native retained presentation browser verification failed.')));
     });
   };
+  const componentBrowser = async (returned: boolean) => {
+    if (process.env['RUN_INTERNAL_REVIEW_BROWSER'] !== '1') return;
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
+        '--grep', 'Review a selected internal package'], { stdio: 'inherit', env: { ...process.env,
+          INTAKE_FIXTURE_ORIGIN: new URL(f.siblingBase).origin, INTAKE_FIXTURE_ID: scopeId,
+          INTERNAL_REVIEW_FIXTURE: reviewer.cookie, INTERNAL_RETURNED: returned ? '1' : '0' } });
+      child.once('error', reject);
+      child.once('exit', code => code === 0 ? resolve() : reject(new Error('Internal package review browser failed')));
+    });
+  };
   await assertReviewedExport(true);
+  await componentBrowser(false);
   const renewalReadiness = f.maintenanceBase + '/accounting/clients/' + clientId + '/periods/' + periodId + '/readiness';
   // The separate queue-overflow fixture deliberately exceeds the reader's bounded package inventory.
   const renewalGrant = process.env['RUN_QUEUE_WINDOW'] === '1' ? null : await db.roleGrant.create({ data: { firmId, clientId, engagementId: null, userId: reviewerId,
@@ -571,6 +606,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
     changes = await send(after({ ...management, decision: 'CHANGES_REQUIRED' }, approvedPartner.value)).then(ok);
     await assertRenewalBlocker(false, true);
     await assertReviewedExport(false);
+    await componentBrowser(true);
     await reviewBrowser(true);
     assert.deepEqual(await item(), { ...initial, managementDecision: 'CHANGES_REQUIRED' });
     renewed = await send(after(management, changes.value)).then(ok);
@@ -603,9 +639,11 @@ export async function exerciseStatementCandidate(f: Fixture) {
     await assertRenewalBlocker(false);
     await assertReviewedExport(true);
   } finally {
+    await db.roleGrant.update({ where: { id: sourceAccess.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     if (renewalGrant) await db.roleGrant.update({ where: { id: renewalGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
   }
   assert.equal(await item(), undefined);
+  assert.equal((await get(selection, reviewer)).resolvedComponent.currentnessState, 'UNAVAILABLE');
   const entries = (await get(root, f.partner)).reviews;
   const sequence = [history[0].id, earlyReturn.value, corrected.value, approvedAccounting.value, approvedPartner.value,
     changes.value, renewed.value, checked.value, last.value];
