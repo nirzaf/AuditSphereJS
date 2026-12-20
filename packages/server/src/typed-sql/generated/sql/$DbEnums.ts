@@ -5,4 +5,5 @@
 // @ts-nocheck 
 export interface $DbEnums {
   PortalFirstSignInIdentityPath: "PROVISIONED_MEMBER" | "EXTERNAL_IDENTITY" | "UNOBSERVED"
+  PracticeReportingPreviewMode: "SHOW_PREVIEW" | "HIDE_PREVIEW"
 }
