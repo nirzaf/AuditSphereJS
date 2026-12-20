@@ -23,7 +23,7 @@ const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules
 type ScreenRoute = { path: string; as: Role; redirect?: string; pending?: string; url?: string };
 const routes: readonly ScreenRoute[] = [
   { path: 'app/administration', as: 'admin' },
-  { path: 'app/administration/users', as: 'admin', pending: 'wider than 390 px; the component is byte-identical to the source, so this is checked as a possible source defect' },
+  { path: 'app/administration/users', as: 'admin', pending: 'wider than 390 px; features/admin/access.ts differs from the source (offboarding review), so the widest elements are logged to trace it' },
   { path: 'app/administration/oversight-access', as: 'admin' },
   { path: 'app/administration/microsoft365', as: 'admin', redirect: 'app/administration/microsoft365/tenant-connection' },
   { path: 'app/administration/microsoft365/tenant-connection', as: 'admin' }, { path: 'app/operations', as: 'admin' },
@@ -134,7 +134,16 @@ async function renderScreens(origin: string, root: string, sessions: Sessions, s
       await page.screenshot({ path: resolve(out, `${name}-1440.png`), fullPage: true }).catch(() => undefined);
       await page.setViewportSize({ width: 390, height: 844 });
       await page.waitForTimeout(250);
-      if (!await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1).catch(() => true)) problems.push('wider than 390 px');
+      if (!await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1).catch(() => true)) {
+        // Name the innermost elements that cross the right edge, so a width problem can be traced to its markup.
+        const culprits = await page.evaluate(() => {
+          const edge = window.innerWidth + 1;
+          const wide = [...document.body.querySelectorAll<HTMLElement>('*')].filter(el => el.getBoundingClientRect().right > edge);
+          return wide.filter(el => !wide.some(other => other !== el && el.contains(other))).slice(0, 4).map(el =>
+            `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${[...el.classList].slice(0, 2).map(c => '.' + c).join('')} ${Math.round(el.getBoundingClientRect().right)}px`);
+        }).catch(() => [] as string[]);
+        problems.push(`wider than 390 px${culprits.length ? ` (${culprits.join(', ')})` : ''}`);
+      }
       await page.screenshot({ path: resolve(out, `${name}-390.png`), fullPage: true }).catch(() => undefined);
       await context.close();
       const unique = [...new Set(problems)];
