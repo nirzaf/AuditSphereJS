@@ -579,3 +579,17 @@ No deployment or change to professional policy.
 The existing scoped audit-plan read answers with an explicit unavailable state for an identified non-financial-audit service instead of loading or displaying financial-audit materiality, risk, workpaper or programme controls. The work area cites the selected service and links back to the engagement. A named financial-statement audit retains the ordinary audited read. Legacy records without a route retain their existing planning read, without a new permission or any change to professional lifecycle requirements. Neither commercial terms nor this read approve a non-audit planning or reporting profile. Existing scoped staff checks, command rules, and review receipts are unchanged.
 
 Evidence on the `1d53e7b9` baseline: `verify:affected` passed module boundaries, strict checks, both Angular production builds and 581 unit tests (39.750s); focused `plan.spec.ts` passed 33 tests. AC-52 passed against a freshly built Fastify API and disposable PostgreSQL 18.6 (25.835s): the two authorized staff views for Agreed-upon Procedures and Internal Audit return applicability only; the Financial Statement Audit view still decodes its normal plan. Pinned Chromium using the built staff UI and a delayed loopback fixture at 320 and 1440 CSS pixels showed the route reason, no fieldwork or command requests, and a keyboard-operable return link (2.371s). The complete staff UI suite passed 2,559 tests across 257 files (79.730s). Lint, contract consistency and workflow validation passed, as did migrated TypedSQL (15.880s) and the offline Linux publisher integrity fixture. No provider, professional acceptance, new mapping, backend rollout or replacement readiness is claimed.
+
+### 2026-12-20 — AC-08 materiality planning fixture after D03
+
+Main runs 50615748456 and 50615944696 failed integration shard 3 when
+the materiality fixture requested a plan for the unrecognized service label
+`statutory-audit`. Reproduced on e94a24a7 at the strict plan decoder.
+Aligned both the fixture engagement and its template with the existing
+`FinancialStatementAudit` route. Production routing, plan decoding and
+authorization are unchanged.
+
+`bun scripts/run-bun-tests.ts --integration tests/materiality-persistence.integration.ts apps/api/tests/acceptance-unsupported-route-ui.integration.ts`
+passed both disposable PostgreSQL suites. The supported route exercised
+rounding, independent approval and staleness. Unsupported services remained
+unavailable for audit planning and could not reach an audit opinion.

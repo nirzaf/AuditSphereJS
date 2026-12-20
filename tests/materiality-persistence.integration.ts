@@ -25,7 +25,7 @@ test('[AC-08] materiality assessments bind a published version, enforce segregat
     try {
       await db.firm.create({ data: { id: firmId, name: 'Materiality firm' } });
       await db.client.create({ data: { id: clientId, firmId, name: 'Materiality client' } });
-      await db.engagement.create({ data: { id: engagementId, firmId, clientId, name: 'Materiality engagement', state: 'FIELDWORK_EXECUTION', serviceRoute: 'statutory-audit' } });
+      await db.engagement.create({ data: { id: engagementId, firmId, clientId, name: 'Materiality engagement', state: 'FIELDWORK_EXECUTION', serviceRoute: 'FinancialStatementAudit' } });
       await db.user.createMany({ data: [{ id: preparerId, email: 'approver-calculator@example.test', role: 'APPROVER' }, { id: partnerId, email: 'independent-partner@example.test', role: 'APPROVER' }] });
       await db.membership.createMany({ data: [
         { userId: preparerId, firmId, clientId, engagementId, role: 'APPROVER' },
@@ -42,7 +42,7 @@ test('[AC-08] materiality assessments bind a published version, enforce segregat
         userId, capability: 'ENGAGEMENT_READ', firmId, grantedBy: partnerId,
       })) });
       const previewRevisionId = await createWorkflowTemplateDraft(preparer, workflowTemplateDraftInput({
-        name: 'Audit planning', serviceRoute: 'statutory-audit', steps: [{
+        name: 'Audit planning', serviceRoute: 'FinancialStatementAudit', steps: [{
           stableKey: 'verify-materiality', phase: 'AUDIT_PLANNING', title: 'Verify current materiality', sortOrder: 1,
           evidenceRequirements: [{ requirementKey: 'approved-thresholds', kind: 'CURRENT_MATERIALITY_APPROVED' }],
         }],
