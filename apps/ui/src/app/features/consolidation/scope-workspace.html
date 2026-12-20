@@ -500,7 +500,9 @@
             </div>
 
             <div class="actions" style="margin-top: 1rem;">
-              @if (w.canPrepare) {
+              @if (w.deliverableBlocker) {
+                <p>{{ w.deliverableBlocker }}</p>
+              } @else if (w.canPrepare) {
                 <button matButton="filled" type="button" (click)="buildDeliverable(w)" [disabled]="cmd.busy() || cmd.uncertain()">
                   Build group deliverable
                 </button>

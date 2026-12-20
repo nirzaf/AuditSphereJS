@@ -297,6 +297,7 @@ export const decodeIntercompanyMatchOptions = (value: unknown, path: string) => 
 const decodePaging = obj({ totalCount: nat, page: int, pageSize: int });
 
 const decodeScopeWorkspaceShape = obj({
+  deliverableBlocker: nullable(text),
   accessMode: nullable(oneOf('READ_ONLY', 'OPERATIONAL')),
   accessReason: nullable(text),
   scope: decodeScopeSummary,

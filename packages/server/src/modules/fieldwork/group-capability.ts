@@ -1,3 +1,4 @@
+import { componentReviewDecision } from '../reporting/public.js';
 import { foreignMethod, replayTranslation } from './component-translation-evidence.js';
 import { readComponentPeriodBlocker } from './consolidation-period-alignment.js';
 import { advancedMethods } from './advanced-calculation.js';
@@ -83,6 +84,19 @@ export async function perimeterReadiness(tx: Prisma.TransactionClient, a: Actor,
       await replayTranslation(tx, s, pin.pack, row);
     }
     return { blocker: null, acceptanceId: record.id };
+  }
+  const internal = await tx.componentPin.findMany({ where: { scopeId: s.id, packageId: { not: null } },
+    orderBy: { clientId: 'asc' }, select: { packageId: true, approval: { select: { partnerDecisionId: true } } } });
+  if (internal.length) {
+    const unavailable = { blocker: 'Every internal component requires current package access, aligned membership and an independently reviewed composition.' };
+    if (s.method !== 'FULLY_OWNED_SAME_CURRENCY' || !members ||
+        members !== await tx.componentPin.count({ where: { scopeId: s.id } })) return unavailable;
+    for (const pin of internal) {
+      if (!pin.packageId || !pin.approval?.partnerDecisionId ||
+          await componentReviewDecision(tx, a, pin.packageId) !== pin.approval.partnerDecisionId) return unavailable;
+    }
+    const [row] = await tx.$queryRaw<{ valid: boolean }[]>`SELECT internal_perimeter_current(${s.id}::uuid, ${record.id}::uuid) AS valid`;
+    return row?.valid ? { blocker: null, acceptanceId: record.id } : unavailable;
   }
   const pins = await tx.componentPin.count({ where: { scopeId: s.id, approval: { isNot: null },
     pack: { reportingCurrency: s.reportingCurrency, engagement: { client: { consolidationMembers: { some: window } } } } } });

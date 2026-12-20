@@ -2364,6 +2364,20 @@ test('Review a selected internal package and enforce independent component appro
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(origin + '/ui/app/consolidation/scopes/' + scope);
+      const report = process.env['INTERNAL_REPORT'];
+      if (report) {
+        const table = page.getByRole('table', { name: 'Authoritative consolidated report' });
+        if (report === 'current') {
+          await expect(table.getByRole('row').filter({ hasText: 'CASH' })).toContainText('140.00');
+          await expect(table.getByRole('row').filter({ hasText: 'SALES' })).toContainText('-40.00');
+          await expect(page.getByText('Internal package delivery requires retained group archive evidence.')).toBeVisible();
+        } else {
+          await expect(page.getByText(/Report evidence is stale/)).toBeVisible();
+          await expect(table).toHaveCount(0);
+        }
+        await expect(page.getByRole('button', { name: 'Build group deliverable' })).toHaveCount(0);
+        continue;
+      }
       const row = page.locator('#components tbody tr');
       await expect(row).toContainText('Check the current package');
       await row.getByRole('button', { name: 'Check package reviews' }).click();

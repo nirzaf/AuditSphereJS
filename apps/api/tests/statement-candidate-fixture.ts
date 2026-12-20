@@ -9,7 +9,7 @@ import type { db as database } from '@auditsphere/server';
 type Headers = { cookie: string; 'x-xsrf-token': string };
 type Fixture = {
   db: typeof database; firmId: string; clientId: string; engagementId: string; fixtureUser: string; reviewerId: string; secondReviewer: string;
-  preparationOrigin: string; base: string; maintenanceBase: string; exportBase: string; comparisonBase: string; siblingBase: string; xsrf: Headers; reviewer: Headers; partner: Headers; validatePendingPeriods: () => Promise<number>;
+  preparationOrigin: string; base: string; maintenanceBase: string; exportBase: string; comparisonBase: string; siblingBase: string; groupReviewBase: string; xsrf: Headers; reviewer: Headers; partner: Headers; validatePendingPeriods: () => Promise<number>;
   processPackages: (count: number) => void; render: () => void;
 };
 
@@ -504,9 +504,9 @@ export async function exerciseStatementCandidate(f: Fixture) {
     db.packageDecision.count({ where: { packageId: result.packageId } }),
   ]);
   const group = await db.consolidationGroup.findUniqueOrThrow({ where: { firmId_code: { firmId, code: 'GRP' } } });
-  const consolidation = f.siblingBase + '/consolidation';
+  const consolidation = f.groupReviewBase + '/consolidation';
   const scopeId = (await post(consolidation + '/scopes', { groupId: group.id, periodId, method: 'FULLY_OWNED_SAME_CURRENCY',
-    reportingCurrency: 'QAR', openingBasis: 'INITIAL_CONSOLIDATION', expectedGroupRevision: 2 }, reviewer).then(ok)).value;
+    reportingCurrency: 'QAR', openingBasis: 'INITIAL_CONSOLIDATION', expectedGroupRevision: 2 }, xsrf).then(ok)).value;
   const workspace = consolidation + '/scopes/' + scopeId;
   const header = (await get(workspace)).eligiblePackages.items.find((row: { packageId: string }) => row.packageId === result.packageId);
   assert.ok(header);
@@ -572,13 +572,13 @@ export async function exerciseStatementCandidate(f: Fixture) {
   const approvalUrl = consolidation + '/components/' + componentId + '/approve';
   const approve = (expectedPartnerDecisionId: string, headers = reviewer) =>
     post(approvalUrl, { expectedPartnerDecisionId }, headers);
-  const componentBrowser = async (returned: boolean, approveNow = false) => {
+  const componentBrowser = async (returned: boolean, approveNow = false, report = '') => {
     if (process.env['RUN_INTERNAL_REVIEW_BROWSER'] !== '1') return;
     await new Promise<void>((resolve, reject) => {
       const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
         '--grep', 'Review a selected internal package'], { stdio: 'inherit', env: { ...process.env,
-          INTAKE_FIXTURE_ORIGIN: new URL(f.siblingBase).origin, INTAKE_FIXTURE_ID: scopeId,
-          INTERNAL_APPROVE: approveNow ? '1' : '0', INTERNAL_REVIEW_FIXTURE: reviewer.cookie, INTERNAL_RETURNED: returned ? '1' : '0' } });
+          INTAKE_FIXTURE_ORIGIN: new URL(f.groupReviewBase).origin, INTAKE_FIXTURE_ID: scopeId,
+          INTERNAL_REPORT: report, INTERNAL_APPROVE: approveNow ? '1' : '0', INTERNAL_REVIEW_FIXTURE: reviewer.cookie, INTERNAL_RETURNED: returned ? '1' : '0' } });
       child.once('error', reject);
       child.once('exit', code => code === 0 ? resolve() : reject(new Error('Internal package review browser failed')));
     });
@@ -673,12 +673,58 @@ export async function exerciseStatementCandidate(f: Fixture) {
     assert.equal(approvedWorkspace.resolvedComponent.currentnessState, 'CURRENT');
     assert.equal(approvedWorkspace.canApproveScope, false);
     assert.equal(await db.consolidationRun.count({ where: { scopeId } }), 0);
+    const { createGroupProfile, acceptGroupProfile, createStaffSession, resolveStaffSession } = await import('@auditsphere/server');
+    const profileOwner = await resolveStaffSession((await createStaffSession(f.secondReviewer)).sessionToken);
+    const groupReviewer = await resolveStaffSession((await createStaffSession(reviewerId)).sessionToken);
+    assert.ok(profileOwner && groupReviewer);
+    await db.consolidationGrant.create({ data: { groupId: group.id, firmId, userId: f.secondReviewer, role: 'MANAGE', grantedByUserId: reviewerId } });
+    const profileId = await createGroupProfile(profileOwner, { groupId: group.id, method: 'FULLY_OWNED_SAME_CURRENCY',
+      currency: 'QAR', framework, edition: '2029', periodRule: 'YEAR', accountingMethod: 'STATUTORY',
+      reviewHierarchy: 'PARTNER', templateFamily: 'GROUP' });
+    await acceptGroupProfile(profileOwner, { profileId, stage: 'LOCAL_CONSTRUCTION', evidence: 'Synthetic construction' });
+    await acceptGroupProfile(groupReviewer, { profileId, stage: 'METHOD_OWNER_APPROVAL', evidence: 'Independent acceptance' });
+    assert.equal((await get(selection, reviewer)).canApproveScope, true);
+    const retained = await db.financialPackage.findUniqueOrThrow({ where: { id: result.packageId } });
+    await post(workspace + '/approve', {}, reviewer).then(ok);
+    const runId = (await post(workspace + '/run', {}).then(ok)).value;
+    assert.equal((await post(workspace + '/run', {}).then(ok)).value, runId);
+    const pending = await get(workspace, reviewer);
+    assert.equal(pending.latestReport.value.state, 'REVIEW_REQUIRED');
+    assert.deepEqual(pending.latestReport.value.lines, []);
+    const run = await db.consolidationRun.findUniqueOrThrow({ where: { id: runId } });
+    assert.ok(run.signedTotal.isZero());
+    assert.ok(run.inputManifest.includes('PACKAGE:' + result.packageId + ':' + last.value + ':1'));
+    // Changing the allocation label leaves the signed total at zero and must still fail at the database boundary.
+    const changed = run.inputManifest.replace('|CASH|', '|OTHER|');
+    assert.notEqual(changed, run.inputManifest);
+    await assert.rejects(db.$executeRaw`INSERT INTO "ConsolidationRun"
+      (id, "scopeId", "engineVersion", "inputManifest", "runHash", lines, "signedTotal", "createdByUserId")
+      SELECT gen_random_uuid(), "scopeId", "engineVersion", ${changed}, ${createHash('sha256').update(changed).digest('hex')},
+        (SELECT jsonb_agg(CASE WHEN l->>'taxonomyCode' = 'CASH' THEN l || '{"taxonomyCode":"OTHER"}'::jsonb ELSE l END)
+         FROM jsonb_array_elements(lines) l), "signedTotal", "createdByUserId" FROM "ConsolidationRun" WHERE id = ${runId}::uuid`,
+      /reviewed internal package lines/);
+    const reviewRun = consolidation + '/runs/' + runId + '/approve';
+    assert.equal((await post(reviewRun, {})).status, 403);
+    await post(reviewRun, {}, reviewer).then(ok);
+    const currentReport = (await get(workspace)).latestReport.value;
+    assert.equal(currentReport.state, 'CURRENT_APPROVED');
+    assert.equal(currentReport.runHash, run.runHash);
+    await componentBrowser(false, false, 'current');
+    assert.deepEqual(Object.fromEntries(currentReport.lines.map((line: { taxonomyCode: string; consolidatedAmount: string }) =>
+      [line.taxonomyCode, line.consolidatedAmount])), { CASH: '140.000000', CAP: '-100.000000', SALES: '-40.000000',
+      RESERVE: '-10.000000', INVESTMENT: '10.000000', ...Object.fromEntries(positions.map(([, code,, amount]) => [code, amount + '.000000'])) });
+    assert.deepEqual(await db.financialPackage.findUniqueOrThrow({ where: { id: result.packageId } }), retained);
   } finally {
     await db.roleGrant.update({ where: { id: sourceAccess.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     if (renewalGrant) await db.roleGrant.update({ where: { id: renewalGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
   }
   assert.equal(await item(), undefined);
   assert.equal((await get(selection, reviewer)).resolvedComponent.currentnessState, 'UNAVAILABLE');
+  const hidden = (await get(workspace, reviewer)).latestReport.value;
+  assert.equal(hidden.state, 'STALE');
+  assert.deepEqual(hidden.lines, []);
+  assert.equal(hidden.runHash, null);
+  await componentBrowser(false, false, 'revoked');
   const entries = (await get(root, f.partner)).reviews;
   const sequence = [history[0].id, earlyReturn.value, corrected.value, approvedAccounting.value, approvedPartner.value,
     changes.value, renewed.value, checked.value, last.value];

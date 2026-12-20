@@ -579,7 +579,7 @@ export class ConsolidationScopeWorkspace {
   buildDeliverable(workspace: ScopeWorkspace): void {
     const report = workspace.latestReport.value;
     const current = this.currentWorkspace();
-    if (workspace.scope.id.toLowerCase() !== this.id()?.toLowerCase() || !report ||
+    if (workspace.deliverableBlocker || current?.deliverableBlocker || workspace.scope.id.toLowerCase() !== this.id()?.toLowerCase() || !report ||
         report.state !== 'CURRENT_APPROVED' || !report.runId || !report.runHash ||
         current?.scope.id.toLowerCase() !== workspace.scope.id.toLowerCase()) return;
     const scopeId = workspace.scope.id;

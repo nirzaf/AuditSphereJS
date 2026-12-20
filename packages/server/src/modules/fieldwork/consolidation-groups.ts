@@ -94,7 +94,7 @@ export const consolidationOverview = (a: Actor) => guarded(a, false, async (tx, 
     approval: { isNot: null } }, _count: { id: true } })).map(r => [r.scopeId, r._count.id]));
   const reports = new Map<string, Awaited<ReturnType<typeof latestReport>>>();
   for (const group of groups) for (const s of group.consolidationScopes)
-    if (s.runs[0]?.approval) reports.set(s.id, await latestReport(tx, s));
+    if (s.runs[0]?.approval) reports.set(s.id, await latestReport(tx, s, a));
   const stillVisible = await tx.consolidationGroup.count({ where: { firmId: a.firmId,
     id: { in: groups.map(g => g.id) }, grants: { some: active(a) } } });
   if (stillVisible !== groups.length) throw denied();

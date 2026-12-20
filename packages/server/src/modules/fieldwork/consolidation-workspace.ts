@@ -158,6 +158,7 @@ export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a
       currentnessBlockerCode: stale ? 'PERIMETER_STALE' : (approval && pack) || pin.id === reviewedId ? null : pack ? 'COMPONENT_APPROVAL_REQUIRED' : 'SOURCE_UNAVAILABLE' };
   };
   const { blocker: scopeApprovalBlocker } = await perimeterReadiness(tx, a, ctx);
+  const hasInternal = !!await tx.componentPin.findFirst({ where: { scopeId: id, packageId: { not: null } }, select: { id: true } });
   const runBlocker = await runInputBlocker(tx, s, s.period);
   return { accessMode: 'OPERATIONAL', accessReason: null, currentUserId: a.userId, runBlocker,
     scope: { id, groupId: s.groupId, groupName: s.group.name, groupCode: s.group.code, version: s.version,
@@ -165,11 +166,12 @@ export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a
       priorScopeVersionId: s.priorScopeVersionId, openingRunHash: s.openingRunHash,
       status: s.approval ? 'APPROVED' : 'DRAFT', openingBasis: s.openingBasis, isAdvanced: advancedMethods.some(m => m === s.method), supersedesScopeVersionId: null, supersedesComponentId: null },
     canPrepare: access.prepare, canReview: access.manage, canApproveScope: !scopeApprovalBlocker, scopeApprovalBlocker,
-    canIssueDeliverable: ctx.canRelease, canArchiveDeliverable: ctx.canRelease, components: pins.map(component), resolvedComponent: selected ? component(selected) : null,
+    deliverableBlocker: hasInternal ? 'Internal package delivery requires retained group archive evidence.' : null,
+    canIssueDeliverable: ctx.canRelease && !hasInternal, canArchiveDeliverable: ctx.canRelease && !hasInternal, components: pins.map(component), resolvedComponent: selected ? component(selected) : null,
     componentPaging: { page: q.componentsPage, pageSize: 100, totalCount: await tx.componentPin.count({ where: { scopeId: id } }) }, eligiblePackages: access.prepare && !s.approval
       ? await componentPackages(tx, s, q.eligiblePackagesPage) : empty(q.eligiblePackagesPage),
     journals: await journalPage(tx, id, q.journalsPage), runs: await runPage(tx, id, q.runsPage),
-    latestReport: available(await latestReport(tx, s)),
+    latestReport: available(await latestReport(tx, s, a)),
     readinessPaging: { page: q.readinessPage, pageSize: 100, totalCount },
     componentReadiness: available(clients.map(c => {
       const pin = byClient.get(c.id);
@@ -179,9 +181,9 @@ export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a
       return { clientId: c.id, memberName: c.name, componentState: !pin ? 'NONE' : pin.approval ? 'APPROVED' : 'SUBMITTED',
         componentId: pin?.id ?? null, currency: pin?.pack?.reportingCurrency ?? pin?.currency ?? '', periodBasis: pin?.pack?.periodBasis ?? pin?.periodBasis ?? '',
         taxonomyVersion: pin?.pack?.taxonomyVersion ?? pin?.taxonomyVersion ?? '', mappingVersion: pin?.pack?.mappingVersion ?? pin?.mappingVersion ?? '',
-        currencyCompatible: !!pin?.approval && !!pin.pack && !periodMismatch && !missingTranslation, mismatchReason: !pin ? 'No component has been pinned for this required member.'
+        currencyCompatible: !!pin?.approval && (!!pin.pack || reviewedId === pin.id) && !periodMismatch && !missingTranslation, mismatchReason: !pin ? 'No component has been pinned for this required member.'
           : periodMismatch ?? (!pin.approval ? 'The pinned component is not independently approved.'
-            : !pin.pack ? 'Internal package execution is unavailable.'
+            : !pin.pack && reviewedId !== pin.id ? 'Check the current package reviews.'
             : missingTranslation ? 'The foreign component requires an independently reviewed translation.' : null) };
     })),
     intercompanyExceptions: available(await exceptions(tx, ctx, 1, 100)) };
@@ -306,10 +308,10 @@ export const approvePerimeter = (a: Actor, id: string) => scoped(a, id, true, as
 
 export const calculateRun = (a: Actor, scopeId: string) => scoped(a, scopeId, true, async (tx, ctx) => {
   if (!ctx.access.prepare) throw denied();
-  const { calculation } = await buildRun(tx, ctx.scope);
+  const { calculation } = await buildRun(tx, ctx.scope, a);
   const prior = await tx.consolidationRun.findUnique({ where: { scopeId_runHash: { scopeId, runHash: calculation.runHash } } });
   if (prior) {
-    await verifyRun(tx, ctx.scope, prior);
+    await verifyRun(tx, ctx.scope, prior, a);
     return { value: prior.id };
   }
   const run = await tx.consolidationRun.create({ data: { ...calculation, scopeId, createdByUserId: a.userId }, select: { id: true } });
@@ -328,7 +330,7 @@ export const approveRun = (a: Actor, runId: string) => scoped(a, async tx => {
   if (!run) throw denied();
   if (run.approval || run.createdByUserId === a.userId)
     throw new UiError(400, 'mapping.invalid', 'Only a separate reviewer can approve a submitted balanced run.');
-  await verifyRun(tx, ctx.scope, run);
+  await verifyRun(tx, ctx.scope, run, a);
   await tx.runApproval.create({ data: { runId, actorId: a.userId } });
   await tx.securityEvent.create({ data: { actorId: a.userId, action: 'consolidation.run.approved',
     detail: { firmId: a.firmId, scopeId: run.scopeId, runId, runHash: run.runHash } } });

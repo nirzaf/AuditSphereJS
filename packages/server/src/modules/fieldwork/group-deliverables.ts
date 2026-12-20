@@ -51,12 +51,13 @@ export const buildDeliverable = (a: Actor, scopeId: string, body: unknown) => sc
     if (prior.createdByUserId !== a.userId || prior.runId !== runId || prior.runHash !== runHash) throw conflict();
     return { value: receipt({ ...prior, actions: [] }, groupId, 1) };
   }
-  const report = await latestReport(tx, ctx.scope);
+  const report = await latestReport(tx, ctx.scope, a);
   if (report.state !== 'CURRENT_APPROVED' || report.runId !== runId || report.runHash !== runHash) throw stale();
   const run = await tx.consolidationRun.findUniqueOrThrow({ where: { id: runId }, select: { inputManifest: true } });
   const pins = await tx.componentPin.findMany({ where: { scopeId }, orderBy: { id: 'asc' },
     select: { id: true, clientId: true, packageHash: true, pack: { select: { reportingCurrency: true, periodBasis: true, taxonomyVersion: true,
       mappingVersion: true, engagement: { select: { client: { select: { name: true, firmId: true } } } } } } } });
+  if (pins.some(pin => !pin.pack)) throw new UiError(400, 'gate.blocked', 'Internal package delivery requires retained group archive evidence.');
   const createdAt = new Date();
   const deliverableJson = JSON.stringify({ formatVersion, firmId, groupId, groupRevision, scopeVersionId: scopeId,
     runId, runHash, inputManifest: run.inputManifest, reportingCurrency, method, openingBasis,
@@ -100,7 +101,7 @@ export const decideDelivery = (a: Actor, scopeId: string, deliverableId: string,
     if (current.revision !== expected) throw new UiError(400, 'gate.blocked');
     if (kind === 'ISSUE') {
       if (a.userId === row.run.createdByUserId) throw new UiError(400, 'mapping.invalid', 'Independent issuance required.');
-      const report = await latestReport(tx, ctx.scope);
+      const report = await latestReport(tx, ctx.scope, a);
       if (report.state !== 'CURRENT_APPROVED' || report.runId !== row.runId || report.runHash !== row.runHash) throw stale();
     }
     const saved = await tx.groupDeliveryAction.create({ data: { deliverableId, scopeId, action: kind,

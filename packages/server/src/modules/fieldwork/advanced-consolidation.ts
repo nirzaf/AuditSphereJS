@@ -143,7 +143,7 @@ async function bind(tx: Tx, ctx: Context, a: Actor, schedule: AdvancedSchedule) 
       const source = await tx.consolidationScope.findFirst({ where: { id: ref.scopeVersionId, firmId: a.firmId, reportingCurrency }, include: { approval: true } });
       if (!source?.approval) throw mismatch();
       await groupAccess(tx, a, ctx.role, source.groupId);
-      const report = await latestReport(tx, source);
+      const report = await latestReport(tx, source, a);
       if (report.state !== 'CURRENT_APPROVED' || report.runId !== ref.runId || report.runHash !== ref.runHash) throw mismatch();
     }
   } else throw mismatch();

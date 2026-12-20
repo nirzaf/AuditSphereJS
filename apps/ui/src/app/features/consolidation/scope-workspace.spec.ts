@@ -289,6 +289,16 @@ describe('Consolidation Scope Workspace Contracts', () => {
       .toEqual(['-0.000001', '0.000000', '0.000000', '-0.000001']);
   });
 
+  it('keeps a reviewed internal report visible while retained delivery is unavailable', () => {
+    const deliverableBlocker = 'Internal package delivery requires retained group archive evidence.';
+    const { fixture, component } = open(workspacePayload({ deliverableBlocker, latestReport: { scopeVersionId: id1, runId: id3,
+      runHash: hash64, state: 'CURRENT_APPROVED', approvedAt: '2026-10-01T12:00:00Z', lines: [] } }));
+    expect(fixture.nativeElement.textContent).toContain(deliverableBlocker);
+    expect(fixture.nativeElement.textContent).not.toContain('Build group deliverable');
+    component.buildDeliverable(workspaceData()!);
+    expect(api.command).not.toHaveBeenCalled();
+  });
+
   it('renders oversight as read-only and never requests action-only match options or dispatches approval', async () => {
     const accessReason = 'Synthetic administrator oversight reason';
     const raw = workspacePayload({ accessMode: 'READ_ONLY', accessReason, canPrepare: false, canReview: false,

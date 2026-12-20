@@ -26,3 +26,4 @@ export { auditManagerReviewEvidence, auditWorkprogramSubmissionEvidence } from '
 export { freezeReviewedArchivesForEngagement, offboardingArchives, nativeWorkflowPostReleaseSummary } from './records-archive.js';
 export { eqrSigningEvidence } from './eqr-applicability.js';
 export { componentReviewDecision } from './final-statement-export.js';
+export { reviewedPackageLines } from './component-balances.js';

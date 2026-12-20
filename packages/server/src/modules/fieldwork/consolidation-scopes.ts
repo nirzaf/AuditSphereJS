@@ -120,7 +120,7 @@ export const createScope = (a: Actor, body: unknown) => guarded(a, true, async (
     const run = prior?.runs[0];
     if (!prior || !run?.approval || run.runHash !== openingRunHash)
       throw new UiError(409, 'generation.stale', 'Refresh and select the approved run from the immediately preceding period.');
-    await verifyRun(tx, prior, run);
+    await verifyRun(tx, prior, run, a);
   } else if (openingBasis !== 'INITIAL_CONSOLIDATION' || priorScopeVersionId || openingRunHash)
     throw blocked('A group roll-forward requires an approved prior consolidation scope and run.');
   const translation = {

@@ -1,3 +1,5 @@
+import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
+import { reviewedPackageLines } from '../reporting/public.js';
 import { foreignMethod, replayTranslation } from './component-translation-evidence.js';
 import { translationObservation } from './consolidation-translation.js';
 import { fitsMatchAmounts, matchSource } from './intercompany-exposure.js';
@@ -31,7 +33,7 @@ async function translationRunBlocker(tx: Tx, scope: Scope) {
   return 'The selected direct rate is available. Independently reviewed component translation results are still required.';
 }
 
-export async function buildRun(tx: Tx, scope: Scope) {
+export async function buildRun(tx: Tx, scope: Scope, actor: Actor) {
   if (!scope.approval && !scope.exchangeRateSetVersionId) throw blocked('An approved perimeter is required before calculation.');
   const { id: scopeId, firmId, groupId } = scope;
   if (1 + await tx.consolidationMember.count({ where: { firmId, groupId } }) !== scope.groupRevision) throw stale();
@@ -47,10 +49,27 @@ export async function buildRun(tx: Tx, scope: Scope) {
   if (await tx.intercompanyMatch.findFirst({ where: { scopeId, matchMode: 'GROUPED', approval: null }, select: { id: true } }))
     throw blocked(GROUPED_MATCH_BLOCKER);
   const pins = await tx.componentPin.findMany({ where: { scopeId }, orderBy: { id: 'asc' },
-    include: { approval: { include: { translation: { include: { approval: true } } } }, pack: { include: { decisions: true, engagement: { select: { client: { select: { name: true } } } } } } } });
+    include: { client: { select: { name: true } }, approval: { include: { translation: { include: { approval: true } } } }, pack: { include: { decisions: true, engagement: { select: { client: { select: { name: true } } } } } } } });
+  if (pins.some(pin => pin.packageId)) {
+    const [row] = await tx.$queryRaw<{ valid: boolean }[]>`
+      SELECT internal_perimeter_current("scopeId", "acceptanceId") AS valid FROM "PerimeterApproval" WHERE "scopeId" = ${scopeId}::uuid`;
+    if (!row?.valid) throw stale();
+  }
   const balances: Balance[] = [], eliminations: Elimination[] = [];
   const names = new Map<string, string>();
   for (const pin of pins) {
+    if (pin.packageId) {
+      if (scope.method !== 'FULLY_OWNED_SAME_CURRENCY' || actor.firmId !== firmId || pin.packId ||
+          !pin.approval?.partnerDecisionId || pin.approval.actorId === pin.submittedByUserId ||
+          !pin.ownershipPercent.eq(100) || !pin.periodBasis || !pin.mappingVersion || !pin.taxonomyVersion ||
+          pin.currency !== scope.reportingCurrency) throw stale();
+      const lines = await reviewedPackageLines(tx, actor, pin.clientId, pin.packageId, pin.approval.partnerDecisionId, pin.packageHash);
+      if (!lines) throw stale();
+      names.set(pin.id, pin.client.name);
+      for (const line of lines) balances.push({ ...line, componentId: pin.id, packageHash: pin.packageHash,
+        periodBasis: pin.periodBasis, taxonomyVersion: pin.taxonomyVersion, mappingVersion: pin.mappingVersion });
+      continue;
+    }
     const p = pin.pack;
     if (!p || !pin.approval || pin.approval.actorId === pin.submittedByUserId || p.firmId !== firmId || p.groupId !== groupId ||
         p.scopeId !== scopeId || pin.clientId !== p.clientId || p.packDigest !== pin.packageHash ||
@@ -141,8 +160,8 @@ export async function runInputBlocker(tx: Tx, scope: Scope, period: { startDate:
   return null;
 }
 
-export async function verifyRun(tx: Tx, scope: Scope, run: ConsolidationRun) {
-  const { calculation, report } = await buildRun(tx, scope);
+export async function verifyRun(tx: Tx, scope: Scope, run: ConsolidationRun, actor: Actor) {
+  const { calculation, report } = await buildRun(tx, scope, actor);
   if (run.scopeId !== scope.id || run.runHash !== calculation.runHash || run.inputManifest !== calculation.inputManifest ||
       run.engineVersion !== calculation.engineVersion || !run.signedTotal.isZero() || !isDeepStrictEqual(run.lines, calculation.lines))
     throw stale();
@@ -150,14 +169,14 @@ export async function verifyRun(tx: Tx, scope: Scope, run: ConsolidationRun) {
 }
 
 const newest = [{ createdAt: 'desc' }, { id: 'desc' }] as const;
-export async function latestReport(tx: Tx, scope: Scope) {
+export async function latestReport(tx: Tx, scope: Scope, actor: Actor) {
   const run = await tx.consolidationRun.findFirst({ where: { scopeId: scope.id }, orderBy: [...newest], include: { approval: true } });
   const info = { scopeVersionId: scope.id, runId: run?.id ?? null, runHash: null, approvedAt: run?.approval?.approvedAt ?? null, lines: [] };
   if (advancedMethods.some(m => m === scope.method)) return { ...info, state: 'ADVANCED_PROFILE' };
   if (!run) return { ...info, state: 'NO_RUN' };
   if (!run.approval || !scope.approval) return { ...info, state: 'REVIEW_REQUIRED' };
   try {
-    const lines = await verifyRun(tx, scope, run);
+    const lines = await verifyRun(tx, scope, run, actor);
     return { ...info, state: 'CURRENT_APPROVED', runHash: run.runHash, lines };
   } catch (error) {
     if (error instanceof UiError && [400, 409].includes(error.getStatus())) return { ...info, state: 'STALE' };

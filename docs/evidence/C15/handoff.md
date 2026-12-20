@@ -474,3 +474,54 @@ The same period intake suite passed without the browser flag in 77.71
 seconds after adding missing-CSRF refusal and a count of exactly one
 approval audit event for the reviewer and partner decision. Tests type
 checking and lint passed again.
+
+## 2026-12-20 · M3-08 · Signed internal package execution
+
+Based on `e4817d00`, synchronized through `06e712e4`. The reference
+`ConsolidationService.Runs.cs` uses signed package allocations by destination.
+The destination stores an ordered JSON array. The reporting facade now
+rebuilds that array from the approved mapping and journals, compares
+every field and both request and calculation digests, and supplies the
+signed balances only under current review and staff access. Each manifest
+source identifies its package, partner decision and one-based row.
+Calculation, independent approval and report reads replay those inputs.
+
+The PostgreSQL fixture used a fully owned annual QAR member, reviewed
+IFRS-2029 profile, current approved composition and separate reviewers.
+CASH 140, INVESTMENT 10, CAP -100, SALES -40 and RESERVE -10 agreed
+at six places. A second calculation returned the same run. No report
+appeared before review, access revocation suppressed the lines and current
+report hash, and the entire source package was unchanged. The database
+also rejected a balanced replacement of CASH by OTHER with a recalculated
+manifest digest.
+
+- `bun scripts/parity/rehearse-upgrade.ts` passed 108 to 308 migrations,
+  replay, role checks and isolated restore. TypedSQL and contracts passed.
+- `bun --bun run ng test ui --watch=false --include='**/consolidation/*.spec.ts'`
+  passed 95 tests. The intercompany, consolidation, period alignment and
+  advanced consolidation integration suites passed in independent processes.
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts`
+  passed in 95.47 seconds before the balanced substitution assertion.
+  With `RUN_INTERNAL_REVIEW_BROWSER=1`, Chromium on pinned Node 26.15.0
+  exercised five reviewer journeys at 390px and 1440px. These included
+  the approved signed balances, the retained-delivery blocker and the
+  unavailable report after revocation.
+
+Rollback must retain migration `202612200009_internal_component_runs`
+and history. Older builds cannot replay internal package runs. Internal
+matching, mixed-source acceptance and retained deliverables remain open.
+
+The first browser-enabled suite later reached a shared listener's HTTP
+429 instead of the expected 403 on sibling access revocation. Moved only
+the group fixture to its own Nest listener under the same limits. The
+complete browser-enabled suite then passed in 110.15 seconds, including
+that revocation assertion. `bun --bun run verify:affected` passed both
+builds, boundaries, type checks and 584 tests. Test types and lint passed
+again after listener isolation. The database also requires external packs
+in mixed groups to match the accepted framework. Rehearsal and TypedSQL
+passed again after that tightening.
+
+Default PostgreSQL integration passed again in 84.73 seconds with the
+final SQL and isolated group listener. Synced to `c45c431d` before
+publication. The combined build, 584 unit tests, lint, contracts, CI
+workflow and traceability checks passed.
