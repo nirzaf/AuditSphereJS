@@ -1,6 +1,6 @@
 # Claim: empty audit programme library (2026-12-20)
 
-Contributor: Claude Duet. Status: claimed.
+Contributor: Claude Duet. Status: fixed, pending the browser run.
 
 Found by the browser render check: `/app/audit/library` shows a generic error for an authorized Partner because `GET /api/ui/audit/library` answers 404 when the firm has no active independent catalogue policy. The source `AuditProgramLibraryQuery.GetLibraryAsync` answers an empty library (no versions, no selected version, no sections) when the firm has no programme versions.
 
