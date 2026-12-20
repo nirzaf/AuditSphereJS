@@ -1,6 +1,6 @@
 # Claim: browser render checks for unverified Angular screens (2026-12-20)
 
-Contributor: Claude Duet. Status: in progress.
+Contributor: Claude Duet. Status: first 31 routes done 2026-12-20; the 37 record routes are next.
 
 The parity matrix lists 71 Angular routes as `Unverified` (no rendered-workflow evidence). This adds a CI browser check that opens each one in the ported Angular build against a seeded NestJS and PostgreSQL fixture, with the role that may use it, and records what rendered.
 
@@ -12,3 +12,7 @@ Files (new unless noted):
 A screen passes when its page heading shows, no error state or page error appears, no UI read answers 5xx or 403 for the authorized role, and it fits a 390 px width. Screenshots at 1440 and 390 px are kept as CI artifacts. This is a destination render check against real seeded data, not a side-by-side comparison with the .NET build, which CI cannot build.
 
 Not touched: `scripts/parity/matrix.ts` (Codex). Matrix evidence for these routes needs a line there once the checks pass.
+
+## Result so far
+
+[Evidence](../../evidence/UI/screen-render-2026-12-20.md): 27 of the 31 routes without a record id pass in CI, 4 are pending seed data or a width check. For the crosswalk and matrix owner: `scripts/parity/matrix.ts` still reports these routes as `Unverified`; the 27 passing routes can point at the evidence file.
