@@ -2342,6 +2342,10 @@ if (process.env['RUN_TRANSLATION_BROWSER']) test('Translate an approved componen
       for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: 900 });
         await expect(panel.getByText('Approved prior run', { exact: false })).toContainText(opening);
+        const source = process.env['TRANSLATION_SOURCE'];
+        if (!source) throw new Error('Missing prior translation digest in fixture.');
+        await expect(panel.getByText('Prior translation digest', { exact: false })).toContainText(source);
+        await expect(panel.getByText('Prior component', { exact: false })).toContainText('Closing reserve 0.000000 USD');
         await expect(panel).toContainText('Opening reserve 0.000000');
         await expect(panel).toContainText('Closing reserve 0.000000 USD');
         await expect(panel.getByRole('table')).toContainText('0.275000');

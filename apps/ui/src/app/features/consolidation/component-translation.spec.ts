@@ -29,7 +29,7 @@ function setup(raw: unknown, openingRunHash: string | null = null) {
   };
   TestBed.configureTestingModule({ imports: [ComponentTranslation], providers: [{ provide: Api, useValue: { resource, command } }] });
   const fixture = TestBed.createComponent(ComponentTranslation);
-  fixture.componentRef.setInput('scope', { id: scopeId, reportingCurrency: 'USD', groupRevision: 3, openingRunHash });
+  fixture.componentRef.setInput('scope', { id: scopeId, reportingCurrency: 'USD', groupRevision: 3, openingRunHash, priorScopeVersionId: openingRunHash ? id : null });
   fixture.componentRef.setInput('pin', { id: componentId, packageHash: basis.packDigest, currency: 'QAR' });
   fixture.componentRef.setInput('blocked', false);
   fixture.componentRef.setInput('canPrepare', true);
@@ -46,6 +46,13 @@ describe('component translation', () => {
     for (const invalid of [result, { ...carried, openingRunHash: 'b'.repeat(64) },
       { ...carried, openingReserve: '0.000001' }, { ...carried, version: result.version }])
       expect(() => decode({ ...submitted, result: invalid }, 'workspace')).toThrow();
+  });
+  it('checks the prior scope, component and closing reserve before review', () => {
+    const source = { scopeId: id, componentId: id, digest, closingReserve: zero };
+    const carried = { ...result, version: 'ZERO_OPENING_TRANSLATION_V1', openingRunHash: digest, openingSource: source };
+    const { decode } = setup({ ...submitted, result: carried }, digest);
+    for (const patch of [{ scopeId }, { componentId }, { closingReserve: '0.000001' }, { digest: 'incomplete' }])
+      expect(() => decode({ ...submitted, result: { ...carried, openingSource: { ...source, ...patch } } }, 'workspace')).toThrow();
   });
   it('rejects unrelated, duplicated and inconsistent retained evidence', () => {
     const { decode } = setup(draft);

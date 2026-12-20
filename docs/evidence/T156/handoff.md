@@ -790,3 +790,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ### 2026-12-20 · M3-08 translated component corrections
 
 [Foreign component corrections](../C15/handoff.md#2026-12-20--m3-08-translated-scope-corrections) retain approved translation settings and require new independent reviews. Migration 202612200016 is required. Scope remains limited to supported fully controlled external packs. Nonzero reserve carry-forward and combined foreign partial ownership still require qualified D10 treatment.
+
+### 2026-12-20 · M3-08 component opening evidence
+
+[Fieldwork roll-forward evidence](../C15/handoff.md#2026-12-20--m3-08-component-opening-evidence) binds the exact reviewed prior component and digest. PostgreSQL rejected altered evidence and both Chromium roles verified the approved source at desktop and mobile widths. Six integration suites, both builds, lint, contracts, 596 backend and 2,610 Angular tests passed. Nonzero reserves and combined foreign partial ownership remain open under D10.

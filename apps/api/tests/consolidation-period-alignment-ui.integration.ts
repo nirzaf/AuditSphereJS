@@ -248,10 +248,12 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
     const otherScope = JSON.stringify({ ...receipt.result, scopeId });
     await assert.rejects(db.componentTranslation.create({ data: { ...stored, resultJson: otherScope, digest: sha(otherScope) } }),
       /authorized component/);
+    let predecessor: { scopeId: string; componentId: string; digest: string; closingReserve: string } | undefined;
     const runBrowser = (reviewRunId = '', target = translated, opening = '') => new Promise<void>((done, reject) => {
       const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
         '--grep', 'Translate an approved component', '--output', 'dist/parity-translation-' + browser], {
-        env: { ...process.env, INTAKE_FIXTURE_ORIGIN: origin, INTAKE_FIXTURE_ID: target, TRANSLATION_OPENING: opening, TRANSLATED_RUN_ID: reviewRunId }, stdio: 'inherit',
+        env: { ...process.env, INTAKE_FIXTURE_ORIGIN: origin, INTAKE_FIXTURE_ID: target, TRANSLATION_OPENING: opening,
+          TRANSLATION_SOURCE: opening ? predecessor?.digest : '', TRANSLATED_RUN_ID: reviewRunId }, stdio: 'inherit',
       });
       child.once('error', reject);
       child.once('exit', code => code === 0 ? done() : reject(new Error('Translation browser verification failed')));
@@ -450,6 +452,23 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
         const body = { expectedGroupRevision: 3, expectedPackDigest: (await maker.ok(item)).pack.packDigest, selections: [] };
         const previewed = await maker.ok(route + '/preview', body);
         assert.equal(previewed.result.openingRunHash, priorHash);
+        if (second) {
+          assert.ok(predecessor);
+          assert.deepEqual(previewed.result.openingSource, predecessor);
+          assert.equal(previewed.result.openingReserve, predecessor.closingReserve);
+          for (const openingSource of [undefined, { ...predecessor, componentId: pin },
+            { ...predecessor, digest: receipt.digest }, { ...predecessor, closingReserve: '0.000001' }]) {
+            const resultJson = JSON.stringify({ ...previewed.result, openingSource });
+            await assert.rejects(db.componentTranslation.create({ data: { componentId: pin, createdByUserId: maker.id,
+              resultJson, digest: sha(resultJson) } }), /Approved component opening source required/);
+          }
+        } else {
+          assert.equal(previewed.result.openingSource, undefined);
+          predecessor = { scopeId: id, componentId: pin, digest: previewed.digest, closingReserve: previewed.result.closingReserve };
+          const resultJson = JSON.stringify({ ...previewed.result, openingSource: predecessor });
+          await assert.rejects(db.componentTranslation.create({ data: { componentId: pin, createdByUserId: maker.id,
+            resultJson, digest: sha(resultJson) } }), /Initial translations cannot carry/);
+        }
         assert.equal(previewed.result.closingReserve, '0.000000');
         assert.equal(previewed.result.closingRate, second ? '0.275000' : '0.274725');
         const consent = { expectedDigest: previewed.digest, reviewed: true };

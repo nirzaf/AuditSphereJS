@@ -62,6 +62,12 @@
     <p>Equity difference {{ r.equityDifference }} · Profit difference {{ r.profitDifference }}</p>
     @if (r.openingRunHash) {
       <p>Approved prior run <code>{{ r.openingRunHash }}</code></p>
+      @if (r.openingSource; as source) {
+        <p>Prior component <code>{{ source.componentId }}</code> · Closing reserve {{ source.closingReserve }} {{ r.toCurrency }}</p>
+        <p>Prior translation digest <code>{{ source.digest }}</code></p>
+      } @else {
+        <p>This earlier record retains only the prior run reference.</p>
+      }
     }
     <p>Opening reserve {{ r.openingReserve }} · Movement {{ r.reserveMovement }} · Closing reserve {{ r.closingReserve }} {{ r.toCurrency }}</p>
     <p>Signed totals including reserve · {{ r.functionalTotal }} {{ r.fromCurrency }} · {{ r.translatedTotal }} {{ r.toCurrency }}</p>

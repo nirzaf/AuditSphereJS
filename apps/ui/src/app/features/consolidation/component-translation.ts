@@ -9,7 +9,9 @@ const basis = { scopeId: guid, componentId: guid, groupRevision: nat, packDigest
 const source = { id: guid, taxonomyCode: str(100), amount: dec, sourceLineReference: str(200), purpose };
 const rate = { purpose: oneOf('CLOSING', 'HISTORICAL', 'AVERAGE', 'TRANSACTION'), rateDate: date, rate: dec };
 const draft = obj({ ...basis, status: oneOf('DRAFT'), lines: arr(obj(source), 500), rates: arr(obj(rate), 1000) });
+const openingSource = obj({ scopeId: guid, componentId: guid, digest: sha256, closingReserve: dec });
 const result = obj({ ...basis, version: oneOf('INITIAL_EXTERNAL_TRANSLATION_V1', 'ZERO_OPENING_TRANSLATION_V1'), closingRate: dec, closingDate: date,
+  openingSource: (v: unknown, path: string) => v === undefined ? null : openingSource(v, path),
   openingRunHash: (v: unknown, path: string) => v === undefined ? null : sha256(v, path),
   policyId: guid, setId: guid, equityDifference: dec, profitDifference: dec, openingReserve: dec, reserveMovement: dec,
   closingReserve: dec, translatedTotal: dec, functionalTotal: dec,
@@ -85,6 +87,8 @@ export class ComponentTranslation {
   private check(data: Draft | ReturnType<typeof result>) {
     if ('version' in data && (data.openingReserve !== '0.000000' ||
         data.openingRunHash !== (this.scope().openingRunHash ?? null) ||
+        (data.openingSource && (!data.openingRunHash || data.openingSource.scopeId !== this.scope().priorScopeVersionId ||
+          data.openingSource.componentId === data.componentId || data.openingSource.closingReserve !== data.openingReserve)) ||
         (data.version === 'ZERO_OPENING_TRANSLATION_V1') !== !!data.openingRunHash))
       throw new Error('Translation opening mismatch.');
     if (data.scopeId !== this.scope().id || data.componentId !== this.pin().id ||
@@ -116,6 +120,7 @@ export class ComponentTranslation {
       try {
         const response = preview(raw, 'preview');
         this.check(response.result);
+        if (response.result.openingRunHash && !response.result.openingSource) throw new Error('Missing opening source.');
         const lines = response.result.lines;
         if (lines.length !== data.lines.length || data.lines.some((line, i) => {
           const actual = lines[i], choice = choices[line.id];

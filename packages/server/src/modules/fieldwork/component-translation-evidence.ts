@@ -57,6 +57,24 @@ export async function translationChoices(tx: Prisma.TransactionClient, scope: Ba
     rates: observations.map(r => ({ purpose: r.rateType, rateDate: day(r.rateDate), rate: r.rate.toFixed(6) })) };
 }
 
+const openingSource = z.strictObject({ scopeId: z.uuid(), componentId: z.uuid(),
+  digest: z.string().regex(/^[a-f0-9]{64}$/), closingReserve: z.literal('0.000000') });
+
+async function openingEvidence(tx: Prisma.TransactionClient, scope: Basis, componentId: string) {
+  if (!scope.openingRunHash) return { version: 'INITIAL_EXTERNAL_TRANSLATION_V1' };
+  const opening = { version: 'ZERO_OPENING_TRANSLATION_V1', openingRunHash: scope.openingRunHash };
+  const [row] = await tx.$queryRaw<{ legacy: boolean; source: unknown }[]>`
+    SELECT EXISTS (SELECT FROM "ComponentTranslation" WHERE "componentId" = ${componentId}::uuid
+      AND NOT ("resultJson"::jsonb ? 'openingSource')) AS legacy,
+      component_opening_source(${componentId}::uuid) AS source`;
+  // Only an immutable pre-migration submission can take the original byte-for-byte replay path.
+  if (row?.legacy) return opening;
+  const source = openingSource.safeParse(row?.source);
+  if (!source.success || source.data.scopeId !== scope.priorScopeVersionId)
+    throw blocked('A matching approved prior translation with a zero closing reserve is required for this component.');
+  return { ...opening, openingSource: source.data };
+}
+
 export async function translatePack(tx: Prisma.TransactionClient, scope: Basis, componentId: string, pack: ExternalPack,
   body: z.infer<typeof translationInput>) {
   const scopeId = scope.id;
@@ -66,9 +84,7 @@ export async function translatePack(tx: Prisma.TransactionClient, scope: Basis, 
     rateDate: { in: [scope.period.endDate, ...body.selections.map(s => new Date(s.rateDate))] } } });
   const closing = rates.find(r => r.id === closingId);
   if (!closing) throw blocked('The component currency must match the approved policy.');
-  const result = { ...(scope.openingRunHash
-    ? { version: 'ZERO_OPENING_TRANSLATION_V1', openingRunHash: scope.openingRunHash }
-    : { version: 'INITIAL_EXTERNAL_TRANSLATION_V1' }), scopeId, componentId, groupRevision: scope.groupRevision,
+  const result = { ...await openingEvidence(tx, scope, componentId), scopeId, componentId, groupRevision: scope.groupRevision,
     packId: pack.id, packDigest: pack.packDigest, taxonomyVersion: pack.taxonomyVersion, mappingVersion: pack.mappingVersion,
     policyId: scope.translationPolicyVersionId, setId: scope.exchangeRateSetVersionId,
     fromCurrency: pack.reportingCurrency, toCurrency: scope.reportingCurrency, closingObservationId: closing.id,
