@@ -109,11 +109,17 @@ test('client archive state is fenced by revision, reversible and recorded as app
     assert.deepEqual(initial.sections[0].items.slice(1).map((i: { count: number }) => i.count), [2, 1]);
     assert.doesNotMatch(JSON.stringify(initial), /Internal request|Internal task|Client-only internal item/);
     await db.workTask.update({ where: { id: openTask }, data: { status: 'IN_PROGRESS' } });
+    const beforePhase = await (await readiness(alpha)).json();
+    assert.notEqual(beforePhase.readinessDigest, initial.readinessDigest);
+    // Both stages are shown as Draft. A prior closeout must still be reviewed again.
+    await db.engagement.update({ where: { id: alpha2025 }, data: { state: 'PROPOSAL_GENERATION', version: { increment: 1 } } });
     const response = await readiness(alpha);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('cache-control'), 'no-store');
     const view = await response.json();
-    assert.notEqual(view.readinessDigest, initial.readinessDigest);
+    assert.deepEqual(view.sections, beforePhase.sections);
+    assert.doesNotMatch(JSON.stringify(view), /PROPOSAL_GENERATION/);
+    assert.notEqual(view.readinessDigest, beforePhase.readinessDigest);
     assert.equal(view.archiveRevision, '0');
     assert.equal(view.overallState, 'ACTION_REQUIRED');
     assert.match(view.readinessDigest, /^[a-f0-9]{64}$/);
@@ -133,6 +139,9 @@ test('client archive state is fenced by revision, reversible and recorded as app
     assert.equal((await post(endpoint(beta), request)).status, 403);
     assert.equal((await post(endpoint(foreign), request)).status, 403);
     assert.equal((await recover(request)).status, 409, 'absence alone is not proof');
+    const stalePhase = await review({ ...request, expectedReadinessDigest: beforePhase.readinessDigest });
+    assert.equal(stalePhase.status, 409);
+    assert.equal((await stalePhase.json()).code, 'generation.stale');
     assert.equal((await review({ ...request, archiveClientOnCloseout: true })).status, 409);
     assert.equal((await review({ ...request, expectedReadinessDigest: '0'.repeat(64) })).status, 409);
     for (const patch of [{ dispositionNotes: '  ' }, { requestKey: 'no' }, { acknowledgedActionItems: ['UNRELEASED_LEGAL_HOLDS'] },
@@ -148,6 +157,10 @@ test('client archive state is fenced by revision, reversible and recorded as app
     assert.equal(receipt.dispositionNotes, 'Needs finance review.');
     assert.equal(receipt.decidedByUserId, fixtureUser);
     assert.equal(receipt.readinessDigest, view.readinessDigest);
+    await db.engagement.update({ where: { id: alpha2025 }, data: { state: 'DUAL_KEY_PENDING', version: { increment: 1 } } });
+    assert.equal((await review({ ...request, requestKey: randomUUID() })).status, 409);
+    assert.deepEqual(await (await review(request)).json(), receipt);
+    assert.deepEqual((await (await recover(request)).json()).receipt, receipt);
     assert.equal(await db.clientOffboardingRecord.count(), 1);
     assert.equal(await db.clientLifecycleEvent.count(), 0);
     assert.deepEqual(await page(alpha), before);

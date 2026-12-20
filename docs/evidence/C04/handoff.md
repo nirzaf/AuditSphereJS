@@ -53,3 +53,23 @@ verification of those tiles. No schema change, external release or deployment.
 The [pinned .NET renewal query](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/src/AuditSphereOps.Application/Practice/PortfolioQuery.Renewals.cs#L39-L52) separates engagement-preparation authority from firm-wide commercial fee access. Its [fee lookup](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/src/AuditSphereOps.Application/Practice/PortfolioQuery.Renewals.cs#L149-L159) requires one retained agreement for the exact firm, client and prior engagement. The TypeScript route now uses that retained agreement rather than a legacy accepted proposal and preserves all six amount decimals. Missing, unrelated or ambiguous records yield no amount. The schedule and fees are read in one repeatable snapshot, then the consulted client scopes and any used fee authority are checked again before returning it.
 
 On target base `1634992`, the unchanged strict project-reference build passed in **15.53 s** using the pinned Bun compiler with its lower-memory runtime option. The [actual scoped HTTP suite](../../../apps/api/tests/renewals-ui.integration.ts) passed **1/1** against isolated PostgreSQL 18.6 (**7.94 s** test, **11.65 s** wall), using a local database launcher in place of Docker. It distinguishes the retained six-decimal fee from a different proposal and a different period’s agreement; it keeps renewal preparation visible after removing firm-wide fee access. The [portfolio UI suite](../../../apps/ui/src/app/features/portfolio/portfolio-workspace.spec.ts) passed **24/24** (**10.49 s** wall), including retaining renewal preparation without a fee column. The remaining affected gates passed both strict TypeScript projects, both Angular production builds and **523/523** Bun unit tests. No route, schema, consent or activation changed.
+
+## Offboarding review across engagement phases
+
+On base `6d4801c7`, the existing client archive test passed, then the new
+regression reproduced the same readiness digest before and after a synthetic
+engagement changed from lead ingestion to proposal generation. Both display
+as Draft. The server now includes the authorized engagement IDs and exact
+phases in stable order in the digest input. The response still contains only
+the summary. Incomplete engagement coverage still yields an unknown finding.
+
+`bun scripts/run-bun-tests.ts --integration apps/api/tests/client-archive-ui.integration.ts`
+passed against disposable PostgreSQL after the fix (7.41 s). The old review
+returned HTTP 409 with `generation.stale`. A fresh review succeeded. Moving to
+dual-key pending rejected a new request using the prior digest, while replay
+and recovery returned the original receipt. There was one offboarding record
+and no lifecycle event at that point.
+
+Refresh readiness after upgrading before submitting any new review. Existing
+receipts remain immutable. No schema change, authority expansion or automatic
+archival. External access disposition still requires provider evidence.

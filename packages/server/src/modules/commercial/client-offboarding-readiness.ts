@@ -188,8 +188,12 @@ export async function assessOffboarding(tx: Tx, actor: StaffSessionActor, client
   const sections = [work, finance, milestones, access, retention];
   const payload = { clientId, isArchived: client.status === 'ARCHIVED', archiveRevision: revision.toString(),
     overallState: aggregate(sections), sections, coverageNotes };
-  // Source hashing excludes assessment time and binds the exact underlying milestones, even when display totals match.
-  const encoded = JSON.stringify({ ...payload, feeReadinessFacts, tasks, requests, legal, archives, timeFacts: balances?.time.facts }).replace(/"(?:[^"\\]|\\.)*"/g, literal => jsonText(JSON.parse(literal) as string));
+  // The display groups several lifecycle phases together. Bind the reviewed set without exposing
+  // engagement identities or raw phases, and keep the digest stable across membership query order.
+  const engagementFacts = engagements?.map(({ id, state }) => ({ id, state }))
+    .sort((a, b) => a.id.localeCompare(b.id)) ?? null;
+  const encoded = JSON.stringify({ ...payload, engagementFacts, feeReadinessFacts, tasks, requests, legal, archives,
+    timeFacts: balances?.time.facts }).replace(/"(?:[^"\\]|\\.)*"/g, literal => jsonText(JSON.parse(literal) as string));
   const readinessDigest = createHash('sha256').update(encoded).digest('hex');
   return { ...payload, assessedAt: at.toISOString(), readinessDigest };
 }
