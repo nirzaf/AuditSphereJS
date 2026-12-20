@@ -123,3 +123,10 @@ JSON and incomplete responses made zero mail submissions. Each recorded one
 failed attempt and one successful attempt after explicit retry. A timeout
 during submission stayed unknown and refused manual retry. PostgreSQL was
 disposable and the provider was simulated. No external mail was sent.
+
+A worker can lose the database write after the provider accepts a message.
+Allow the original sending lease to expire and reconcile the resulting
+`UNKNOWN` attempt against provider evidence. A missing local receipt alone
+cannot justify a resend. On 2026-12-20 the [T037 recovery test](../evidence/T037/handoff.md)
+confirmed a single simulated submission across a forced receipt write failure,
+lease expiry and reconciliation. This did not exercise a live mailbox.

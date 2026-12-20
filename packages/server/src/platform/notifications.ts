@@ -249,7 +249,7 @@ export async function dispatchPendingNotifications(provider: GraphMailProvider |
   if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 100) throw new TypeError('Notification batch size must be 1..100');
   const staleUnknown = await expireStaleNotifications(now, batchSize);
   if (!provider) return { claimed: 0, accepted: 0, failed: 0, unknown: staleUnknown, disabled: true };
-  const messages = await claimMessages(now); let accepted = 0; let failed = 0; let unknown = 0;
+  const messages = await claimMessages(now); let accepted = 0; let failed = 0; let unknown = staleUnknown;
   for (const message of messages) {
     let outcome: 'SENT' | 'FAILED' | 'UNKNOWN'; let status: number | null = null; let receipt: string | null = null; let failureCode: string | null = null;
     try {
@@ -267,14 +267,24 @@ export async function dispatchPendingNotifications(provider: GraphMailProvider |
       const classified = errorClassification(error); outcome = classified.definite ? 'FAILED' : 'UNKNOWN'; failureCode = classified.code;
     }
     const completedAt = new Date();
-    const updated = await db.outboundMessage.updateMany({
-      where: { id: message.id, status: 'SENDING', claimToken: message.claimToken, version: message.version },
-      data: { status: outcome, providerReceipt: outcome === 'SENT' ? receipt : null, failureCode, unknownAt: outcome === 'UNKNOWN' ? completedAt : null, deliveredAt: outcome === 'SENT' ? completedAt : null, claimToken: null, claimExpiresAt: null, version: { increment: 1 } },
+    // Keep provider I/O outside the transaction. If the attempt cannot be finalized, roll back
+    // the message update too so the original lease can expire into UNKNOWN without a resend.
+    const recorded = await db.$transaction(async tx => {
+      const updated = await tx.outboundMessage.updateMany({
+        where: { id: message.id, status: 'SENDING', claimToken: message.claimToken, version: message.version },
+        data: { status: outcome, providerReceipt: outcome === 'SENT' ? receipt : null, failureCode,
+          unknownAt: outcome === 'UNKNOWN' ? completedAt : null, deliveredAt: outcome === 'SENT' ? completedAt : null,
+          claimToken: null, claimExpiresAt: null, version: { increment: 1 } },
+      });
+      if (!updated.count) return false;
+      await tx.deliveryAttempt.update({
+        where: { outboundMessageId_sequence: { outboundMessageId: message.id, sequence: message.attemptCount }, state: 'STARTED' },
+        data: { state: outcome, providerStatus: status, providerReceipt: receipt, failureCode, completedAt },
+      });
+      return true;
     });
-    if (updated.count) {
-      await db.deliveryAttempt.updateMany({ where: { outboundMessageId: message.id, sequence: message.attemptCount, state: 'STARTED' }, data: { state: outcome, providerStatus: status, providerReceipt: receipt, failureCode, completedAt } });
-      if (outcome === 'SENT') accepted++; else if (outcome === 'FAILED') failed++; else unknown++;
-    }
+    if (!recorded) continue;
+    if (outcome === 'SENT') accepted++; else if (outcome === 'FAILED') failed++; else unknown++;
   }
   return { claimed: messages.length, accepted, failed, unknown, disabled: false };
 }

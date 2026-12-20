@@ -70,3 +70,28 @@ Reviewer: Codex implementation review
 Review result: T037 AC1–AC3 and the failure/recovery criteria pass. Graph provider coverage uses mocked HTTP; live Microsoft 365 mail permission and tenant acceptance remain a separate global gate.
 Open blockers: no T037 blockers. Live Graph mail permission/acceptance remains open in the tenant integration scope.
 Next dependency: T053 contact roles and routing preferences.
+
+## 2026-12-20 · Notification outcome recovery after a database write failure
+
+On base `d10e3a71` both existing notification tests passed. A new fault case
+in `tests/notifications.integration.ts` reproduced an inconsistent outcome.
+The simulated provider accepted a PBC notification with HTTP 202, then a
+fixture-only PostgreSQL constraint rejected the attempt receipt update.
+The message had already committed as SENT while its attempt remained STARTED.
+
+`packages/server/src/platform/notifications.ts` now commits the fenced message
+update and the matching STARTED attempt together. Sending remains outside the
+transaction. An expired lease contributes to the unknown count even when the
+worker has a configured provider. The existing single-send claim and bounded
+lease expiry sweep remain unchanged.
+
+`bun --bun run verify:task -- T037` passed the compiled server build, schema
+and OpenAPI comparison and both tests against disposable PostgreSQL 18.6.
+The injected failure retained SENDING and STARTED with no committed receipt.
+At lease expiry both records became UNKNOWN. A scoped operator reconciled
+them to RECONCILED_SENT with evidence. No second provider submission occurred.
+The fixture removes its constraint in a finally block. No production migration,
+provider call, retrospective data repair or API contract change is involved.
+
+Historical inconsistent rows need independent provider evidence. Live mail
+acceptance remains open. Reverting this change restores the prior two writes.

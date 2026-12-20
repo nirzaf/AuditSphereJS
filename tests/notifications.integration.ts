@@ -174,6 +174,40 @@ test('[AC-44] [AC-45] role-routed notifications use durable snapshots, explicit 
       assert.equal((await db.outboundMessage.findFirstOrThrow({ where: { eventKey: 'stale:event:001' } })).status, 'UNKNOWN');
       assert.equal((await notificationModule.listOutboundMessages(reviewerId, engagementId)).length, 5);
 
+      // Simulate losing the attempt write after Graph accepts. The disposable database must retain
+      // the original claim for lease recovery, never a SENT message with a STARTED attempt.
+      const interruptedKey = 'pbc:receipt:interrupted';
+      await create(approverId, interruptedKey, 'PBC_REQUEST');
+      let submissionsBeforeRecovery = 0;
+      const interruptedReceipt = new notificationModule.GraphMailProvider(MAIL, async input => {
+        if (String(input).includes('/oauth2/')) return Response.json({ access_token: MAIL_TOKEN, expires_in: 3600 });
+        submissionsBeforeRecovery++;
+        return new Response(null, { status: 202, headers: { 'request-id': 'synthetic-interrupted-receipt' } });
+      });
+      await db.$executeRaw`ALTER TABLE "DeliveryAttempt" ADD CONSTRAINT "fixture_receipt_fault"
+        CHECK ("providerReceipt" IS DISTINCT FROM 'synthetic-interrupted-receipt') NOT VALID`;
+      try {
+        await assert.rejects(notificationModule.dispatchPendingNotifications(interruptedReceipt), /fixture_receipt_fault/);
+      } finally {
+        await db.$executeRaw`ALTER TABLE "DeliveryAttempt" DROP CONSTRAINT "fixture_receipt_fault"`;
+      }
+      const readInterrupted = () => db.outboundMessage.findFirstOrThrow({
+        where: { engagementId, eventKey: interruptedKey }, include: { attempts: true },
+      });
+      const pending = await readInterrupted();
+      assert.deepEqual([pending.status, pending.providerReceipt, pending.deliveredAt, pending.attempts.map(a => a.state)],
+        ['SENDING', null, null, ['STARTED']]);
+      assert.ok(pending.claimExpiresAt);
+      const expired = await notificationModule.dispatchPendingNotifications(interruptedReceipt, { now: pending.claimExpiresAt });
+      assert.deepEqual(expired, { claimed: 0, accepted: 0, failed: 0, unknown: 1, disabled: false });
+      const lost = await readInterrupted();
+      assert.deepEqual([lost.status, lost.attempts.map(a => a.state)], ['UNKNOWN', ['UNKNOWN']]);
+      await notificationModule.reconcileUnknownOutbound(approverId, engagementId, lost.id, lost.version, 'SENT', 'ticket:receipt-confirmed', 'Provider confirmed the synthetic receipt');
+      const recovered = await readInterrupted();
+      assert.deepEqual([recovered.status, recovered.attempts.map(a => a.state)], ['RECONCILED_SENT', ['RECONCILED_SENT']]);
+      assert.equal((await notificationModule.dispatchPendingNotifications(interruptedReceipt)).claimed, 0);
+      assert.equal(submissionsBeforeRecovery, 1);
+
       // A failure before sendMail cannot have submitted a message. Retain the attempt and require explicit retry.
       for (const [kind, failureCode] of [
         ['timeout', 'GRAPH_AUTH_TIMEOUT'], ['network', 'GRAPH_AUTH_UNAVAILABLE'],
