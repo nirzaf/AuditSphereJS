@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -10,7 +10,7 @@ import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
-import { backupReviewedArchive, recoverFrozenArchive, verifyArchiveAlert } from './archive-pitr.js';
+import { archiveReadbackDatabase, backupReviewedArchive, recoverFrozenArchive, verifyArchiveAlert } from './archive-pitr.js';
 import { driveWorkprogram } from '../../../tests/integration/workprogram.js';
 import { recordEqrApplicability } from '../../../tests/integration/eqr.js';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
@@ -1039,7 +1039,34 @@ test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, rel
     assert.equal(recovered.release, release.bundleManifestSha256);
     const recoveredDir = mkdtempSync(join(tmpdir(), 'auditsphere-pitr-'));
     tempDirs.push(recoveredDir);
-    const recoveredFiles = verifyAndRestoreArchiveExport(exportBytes, { firmId, archiveId }, recoveredDir);
+    const readbackDir = mkdtempSync(join(tmpdir(), 'auditsphere-restored-archive-api-'));
+    tempDirs.push(readbackDir);
+    const roleSetupDir = mkdtempSync(join(readbackDir, 'roles-'));
+    writeFileSync(join(roleSetupDir, '.env'), '', { mode: 0o600, flag: 'wx' });
+    const restoreOwner = new URL(uri);
+    restoreOwner.pathname = '/' + archiveReadbackDatabase;
+    assert.ok(['localhost', '127.0.0.1'].includes(restoreOwner.hostname));
+    const restoreApi = new URL(restoreOwner);
+    restoreApi.username = 'auditsphere_api';
+    restoreApi.password = randomBytes(32).toString('hex');
+    const readbackEnv = {
+      PATH: process.env.PATH ?? '',
+      NODE_ENV: 'test',
+      SERVICE_NAME: 'archive-recovery-integration',
+      AUDITSPHERE_RESTORED_ARCHIVE: '1',
+      DATABASE_URL: restoreApi.href,
+    };
+    execFileSync(process.execPath, [resolve('packages/server/scripts/provision-local-roles.ts')], {
+      cwd: roleSetupDir, env: { ...readbackEnv, MIGRATION_DATABASE_URL: restoreOwner.href },
+      timeout: 45_000, stdio: 'pipe',
+    });
+    execFileSync(process.execPath, [resolve('apps/api/tests/restored-archive-readback.ts'), partnerId,
+      archiveId, built.manifestId, recovered.manifest], {
+      cwd: readbackDir, env: readbackEnv, timeout: 45_000, stdio: ['ignore', 'inherit', 'inherit'],
+    });
+    const recoveredExport = readFileSync(join(readbackDir, 'restored-archive.json'));
+    assert.deepEqual(recoveredExport, Buffer.from(exportBytes), 'fresh API returned the exact primary archive bytes');
+    const recoveredFiles = verifyAndRestoreArchiveExport(recoveredExport, { firmId, archiveId }, recoveredDir);
     assert.equal(recoveredFiles.manifestDigest, recovered.manifest);
     assert.deepEqual(recoveredFiles.restoredFiles, restored.restoredFiles);
 

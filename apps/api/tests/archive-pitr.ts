@@ -9,7 +9,9 @@ async function run(container: StartedPostgreSqlContainer, script: string) {
   return result.output.trim();
 }
 
-const sql = 'psql -XqAt -v ON_ERROR_STOP=1 -U test_owner -d auditsphere_release_archive';
+const sourceDatabase = 'auditsphere_release_archive';
+export const archiveReadbackDatabase = 'auditsphere';
+const sql = 'psql -XqAt -v ON_ERROR_STOP=1 -U test_owner -d ' + sourceDatabase;
 
 export async function backupReviewedArchive(container: StartedPostgreSqlContainer) {
   await run(container, `
@@ -71,11 +73,16 @@ CONFIG
     [ "$ready" = t ] || { tail recovery.log; exit 1; }
     ${sql} -h /tmp/dr -c '${snapshot}'
     ${sql} -h /tmp/dr -c "SELECT NOT pg_is_in_recovery(), to_regclass('public.after_target') IS NULL"
+    # Keep physical recovery socket-only. Copy recovered rows to a separate
+    # database on the fixture's existing mapped endpoint for the API read-back.
+    pg_dump -h /tmp/dr -U test_owner -Fc -f readback.dump ${sourceDatabase}
+    createdb -U test_owner ${archiveReadbackDatabase}
+    pg_restore -U test_owner --exit-on-error --no-owner --no-acl -d ${archiveReadbackDatabase} readback.dump
   `);
   assert.equal(actual, expected + '\nt|t');
   const [, , manifest, release, invoices, amount, lines, debit, credit] = expected.split('|');
   assert.equal(debit, credit);
-  console.log('AC-49 physical recovery', { point, elapsedMs: Math.round(performance.now() - start), invoices, amount, lines, debit, credit });
+  console.log('AC-49 physical recovery and isolated read-back copy', { point, elapsedMs: Math.round(performance.now() - start), invoices, amount, lines, debit, credit });
   return { manifest, release };
 }
 
