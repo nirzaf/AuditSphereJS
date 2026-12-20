@@ -3,6 +3,7 @@ import { planningBasis } from './planning-basis.js';
 import { lifecycleRiskEvidence } from './lifecycle-risk-evidence.js';
 import { partnerAssignmentAt } from './partner-authority.js';
 import {
+  acceptedPeriodBalance, supplementalPlanning,
   describeGate,
   evaluateWorkprogramGate,
   loadWorkprogramReadiness, procedurePlanDigest, qualitativeRiskPlanDigest,
@@ -182,7 +183,7 @@ export function canApply(command: string, currentState: string, terminalOutcome:
 type LifecycleGateCode = typeof import('@auditsphere/contracts').lifecycleGateCodes[number];
 type LifecycleGateReason = { code: LifecycleGateCode; message: string };
 type InitialPlanReview = {
-  periodStart: string; periodEnd: string; publication: number; reviewedProcedures: number;
+  periodStart: string; periodEnd: string; publication: number | null; periodMappingVersion: number | null; reviewedProcedures: number;
   team: { name: string; role: string }[]; fieldworkStart: string; draftReport: string; finalReport: string; filingCutoff: string;
   mandate: 'ACCEPTED_LETTER' | 'RECEIPTED_PROPOSAL';
 };
@@ -207,7 +208,7 @@ export async function terminalOutcome(client: LifecycleClient, engagementId: str
 }
 
 /** All transition predicates run against the locked transaction for commands and the same data for gate previews. */
-export async function evaluateEvidence(client: LifecycleClient, engagement: { id: string; firmId: string; clientId: string; serviceRoute: string | null; serviceProfileId?: string | null; periodStart?: Date | null; periodEnd?: Date | null }, command: LifecycleCommand, actorId?: string, locked = false): Promise<LifecycleEvidence> {
+export async function evaluateEvidence(client: LifecycleClient, engagement: { id: string; firmId: string; clientId: string; serviceRoute: string | null; serviceProfileId?: string | null; currency?: string; periodStart?: Date | null; periodEnd?: Date | null }, command: LifecycleCommand, actorId?: string, locked = false): Promise<LifecycleEvidence> {
   let initialReview: InitialPlanReview | undefined;
   const values: Record<string, unknown> = {};
   const unmet: LifecycleGateReason[] = [];
@@ -376,7 +377,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
         'Partner impact review is required for changes to ' + changedPlanSections.join(', '));
       else values.planningApprovalId = previous.id;
       // Reuse the exact basis just compared, including the staffing and risk checks.
-      for (const key of ['finalizedImports', 'approvedMaterialityAssessmentId', 'riskRouting', 'riskClearanceIds']) {
+      for (const key of ['finalizedImports', 'acceptedPeriodDatasetId', 'materialityPeriodMappingId', 'approvedMaterialityAssessmentId', 'riskRouting', 'riskClearanceIds']) {
         if (candidate.values[key] !== undefined) values[key] = candidate.values[key];
       }
       await requireSubmission();
@@ -402,16 +403,39 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
   };
   if (command === 'START_FIELDWORK' || command === 'SUBMIT_FOR_REVIEW') {
     const finalized = await client.tbImport.count({ where: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id, status: 'FINALIZED' } });
-    if (!finalized) fail('FINALIZED_TRIAL_BALANCE_MISSING', 'A finalized trial balance is required for this command');
-    else values.finalizedImports = finalized;
     const plan = await planningBasis(client, engagement.id);
+    // A period approval alone is insufficient. Require a current, independently
+    // accepted worker result and the same accounting proof as manual audit work.
+    const period = command === 'START_FIELDWORK' && !finalized && plan.ready && plan.periodSource &&
+      engagement.periodStart && engagement.periodEnd && engagement.currency &&
+      await acceptedPeriodBalance(client, planScope, engagement.periodStart, engagement.periodEnd, {
+        datasetId: plan.periodSource.context.datasetId,
+        ...(plan.assessment?.explicitContext ? { periodId: plan.periodSource.context.periodId } : {}),
+      })
+      ? await supplementalPlanning(client, { scope: planScope, currency: engagement.currency,
+        periodStart: engagement.periodStart.toISOString().slice(0, 10), periodEnd: engagement.periodEnd.toISOString().slice(0, 10) }, plan)
+      : null;
+    if (finalized) values.finalizedImports = finalized;
+    else if (!period) fail('FINALIZED_TRIAL_BALANCE_MISSING', 'A finalized trial balance or a verified reporting-period balance is required');
     if (command === 'START_FIELDWORK') {
       const { assessment: approved, publication: latestPublication, independent, current } = plan;
+      const source = period ? {
+        periodId: period.periodId, bookId: period.bookId, datasetId: period.datasetId, datasetRevision: period.datasetRevision,
+        sourceDecisionId: period.sourceDecisionId, sourceDecisionGeneration: period.sourceDecisionGeneration,
+        mappingId: period.mappingId, mappingVersion: period.mappingVersion, taxonomyVersionId: period.taxonomyId,
+        digest: period.datasetDigest, currency: period.currency,
+      } : latestPublication && approved ? {
+        publicationId: latestPublication.id, sequence: latestPublication.sequence, importId: latestPublication.importId,
+        mappingApprovalId: latestPublication.mappingApprovalId, taxonomyVersionId: approved.taxonomyVersionId, digest: latestPublication.digest,
+      } : null;
       if (!approved || !independent) fail('APPROVED_MATERIALITY_MISSING', 'An independently approved materiality assessment is required for the latest calculation before fieldwork can start');
-      else if (!latestPublication || !current) fail('MATERIALITY_STALE', 'The approved materiality assessment is stale; recalculate and approve it before fieldwork can start');
+      else if (!source || !current) fail('MATERIALITY_STALE', 'The approved materiality assessment is stale; recalculate and approve it before fieldwork can start');
       else {
         values.approvedMaterialityAssessmentId = approved.id;
-        values.publicationId = latestPublication.id;
+        if (period) {
+          values.acceptedPeriodDatasetId = period.datasetId;
+          values.materialityPeriodMappingId = period.mappingId;
+        } else if (latestPublication) values.publicationId = latestPublication.id;
       }
       // Revision 2.3: procedures due at planning approval are reviewed before assigned testing starts.
       const readiness = await loadWorkprogramReadiness(client, { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id });
@@ -426,7 +450,9 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
         id: engagement.id, firmId: engagement.firmId, clientId: engagement.clientId, serviceRoute: engagement.serviceRoute,
         periodStart: engagement.periodStart ?? null, periodEnd: engagement.periodEnd ?? null,
       });
-      if (terms === 'not-accepted') fail('CLIENT_ACCEPTANCE_STALE',
+      if (period && (!activation || typeof terms !== 'object' || !('feeAgreementId' in terms)))
+        fail('CLIENT_ACCEPTANCE_STALE', 'A period-based audit requires activation and the current linked agreement and accepted letter');
+      else if (terms === 'not-accepted') fail('CLIENT_ACCEPTANCE_STALE',
         'The current engagement letter terms are not accepted; record the client\'s agreement to the exact current Partner-authorized letter before fieldwork can start');
       else if (terms === 'absent') {
         const commercial = activation !== null
@@ -453,7 +479,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
         const roster = !unmet.length ? await planningTeam(client, planScope) : undefined;
         const routing = await requireRiskRouting('starting fieldwork', plan, roster);
         // Previews expose only the digest. Only a locked transition persists the approval.
-        if (roster && !unmet.length && latestPublication && approved && readiness.adoption) {
+        if (roster && !unmet.length && source && approved && readiness.adoption) {
           const schedule = await milestoneRevision(client, planScope);
           const periodStart = engagement.periodStart?.toISOString().slice(0, 10);
           const periodEnd = engagement.periodEnd?.toISOString().slice(0, 10);
@@ -467,7 +493,8 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
           }
           if (scheduled && staffed && (receiptedProposal || (activation && typeof terms === 'object')) &&
               partners.some(m => m.userId === actorId)) {
-            initialReview = { periodStart, periodEnd, publication: latestPublication.sequence, reviewedProcedures: planning.satisfiedCount,
+            initialReview = { periodStart, periodEnd, publication: latestPublication?.sequence ?? null,
+              periodMappingVersion: period?.mappingVersion ?? null, reviewedProcedures: planning.satisfiedCount,
               team: roster.team.map(m => ({ name: m.name, role: m.levelLabel })),
               fieldworkStart: schedule.fieldworkStart, draftReport: schedule.draftReport, finalReport: schedule.finalReport,
               filingCutoff: schedule.filingCutoff, mandate: typeof terms === 'object' ? 'ACCEPTED_LETTER' : 'RECEIPTED_PROPOSAL' };
@@ -477,8 +504,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
             activation, receiptedProposal, acceptedLetter: typeof terms === 'object' ? terms : null,
             periodStart: engagement.periodStart?.toISOString().slice(0, 10) ?? null,
             periodEnd: engagement.periodEnd?.toISOString().slice(0, 10) ?? null,
-            source: { publicationId: latestPublication.id, sequence: latestPublication.sequence, importId: latestPublication.importId,
-              mappingApprovalId: latestPublication.mappingApprovalId, taxonomyVersionId: approved.taxonomyVersionId, digest: latestPublication.digest },
+            source,
             materiality: { assessmentId: approved.id, inputHash: approved.inputHash, policyVersion: approved.policyVersion },
             workprogram: { ...readiness.adoption, stateDigest: readiness.stateDigest, reviewed: planning.satisfiedCount },
             procedurePlanDigest: await procedurePlanDigest(client, planScope),
@@ -658,7 +684,7 @@ export async function workflowEvidenceGate(tx: Prisma.TransactionClient, scope: 
 }, actorId: string) {
   const engagement = await tx.engagement.findFirstOrThrow({
     where: { id: scope.engagementId, firmId: scope.firmId, clientId: scope.clientId },
-    select: { id: true, firmId: true, clientId: true, state: true, serviceRoute: true, serviceProfileId: true, periodStart: true, periodEnd: true },
+    select: { id: true, firmId: true, clientId: true, state: true, serviceRoute: true, serviceProfileId: true, currency: true, periodStart: true, periodEnd: true },
   });
   const command = permittedCommands(engagement.state, await terminalOutcome(tx, engagement.id))
     .find(candidate => [
@@ -675,7 +701,7 @@ export async function workflowEvidenceGate(tx: Prisma.TransactionClient, scope: 
 }
 
 export async function lifecycleGates(engagementId: string, actorId?: string) {
-  const engagement = await db.engagement.findUnique({ where: { id: engagementId }, select: { id: true, firmId: true, clientId: true, serviceRoute: true, serviceProfileId: true, state: true, version: true, periodStart: true, periodEnd: true } });
+  const engagement = await db.engagement.findUnique({ where: { id: engagementId }, select: { id: true, firmId: true, clientId: true, serviceRoute: true, serviceProfileId: true, currency: true, state: true, version: true, periodStart: true, periodEnd: true } });
   if (!engagement) throw new NotFoundException('Engagement not found');
   const outcome = await terminalOutcome(db, engagementId);
   const commands = await Promise.all(permittedCommands(engagement.state, outcome).map(async (command) => {

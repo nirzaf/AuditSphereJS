@@ -725,3 +725,7 @@ Passed `bun --bun run verify:affected` (586 tests, both builds), `bun --bun run 
 ### 2026-12-20 · M2-07 shared team and schedule checks
 
 [Team and schedule checks](../T088/handoff.md#2026-12-20--m2-07-shared-team-and-schedule-checks) apply to staff and internal starts with an issued letter or activation. This evidence does not cover framework selection, all service mandates or independent significant-risk reviewer assignment.
+
+### 2026-12-20 · M2-07 reporting-period approval
+
+[Reporting-period approval](../T088/handoff.md#2026-12-20--m2-07-reporting-period-approval) exercises an activated engagement with an independently accepted trial balance, approved mapping, reviewed workprogram and assigned Partner. The period and publication evidence paths remain distinct.

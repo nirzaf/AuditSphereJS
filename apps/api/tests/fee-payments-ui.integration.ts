@@ -1,6 +1,6 @@
 import { RequestMethod } from '@nestjs/common';
 import { test } from 'node:test';
-import { approveNativePlanningBasisFixture } from './native-planning-basis-fixture.js';
+import { approveNativePlanningBasisFixture, verifyPeriodPlanApproval } from './native-planning-basis-fixture.js';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -3178,6 +3178,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
             const basis160=await approveNativePlanningBasisFixture({origin:pbcOrigin,clientId,engagementId,
               approverId:planManagerId,reviewerId:pbcReviewerId,preparer:pbcAuth,reviewer:pbcReviewerAuth,approver:planAuth});
             planningBasis160PeriodId=basis160.period;
+            await verifyPeriodPlanApproval(pbcScope, basis160, pbcPreparerId, pbcReviewerId, fixtureUser);
             const panel=await ok(await resultCall());
             assert.deepEqual([panel.nativeManualResultsOnly,panel.engagementId,panel.canSubmit,panel.canReview,panel.planningReady,
               panel.unavailablePriorResults],[true,engagementId,true,false,true,0]);

@@ -3,7 +3,8 @@ export { packageContext, packageStatement, packageLedger, selectedPackageLedger 
 export { periodHandoffs, periodRecordScope } from './period-evidence.js';
 export { planningSources } from './planning-source.js';
 export { planningPapers } from './workpaper-record.js';
-export { accountingGeneration, lifecycleTrialBalanceAccepted } from './period-acceptance.js';
+export { supplementalPlanning } from './manual-result-planning.js';
+export { accountingGeneration, lifecycleTrialBalanceAccepted, acceptedPeriodBalance } from './period-acceptance.js';
 export { procedureRiskState, appendProcedureRisk } from './procedure-workpaper.js';
 export { observeWorkflowProcedures, retainedWorkflowRequests, unresolvedClientRequests } from './workflow-evidence.js';
 

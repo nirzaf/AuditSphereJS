@@ -131,8 +131,14 @@ async function review(tx: Tx, actor: StaffSessionActor, scope: Scope, datasetId:
 /** Existing no-book trial-balance selection, not a planning or period-state transition. */
 export async function lifecycleTrialBalanceAccepted(tx: Tx, actor: StaffSessionActor, scope: Scope, startDate: Date, endDate: Date) {
   await readable(tx, actor, scope);
+  return acceptedPeriodBalance(tx, scope, startDate, endDate);
+}
+
+/** Domain evidence for an already scoped caller. An explicit dataset must still be the current decision. */
+export async function acceptedPeriodBalance(tx: Tx, scope: Scope, startDate: Date, endDate: Date,
+  reviewed?: { datasetId: string; periodId?: string }) {
   const [period, duplicate] = await tx.clientReportingPeriod.findMany({
-    where: { firmId: scope.firmId, clientId: scope.clientId, startDate, endDate },
+    where: { firmId: scope.firmId, clientId: scope.clientId, startDate, endDate, ...(reviewed?.periodId ? { id: reviewed.periodId } : {}) },
     select: { id: true, currency: true, status: true }, take: 2,
   });
   if (!period || duplicate || !['DRAFT', 'ACTIVE'].includes(period.status)) return false;
@@ -161,7 +167,7 @@ export async function lifecycleTrialBalanceAccepted(tx: Tx, actor: StaffSessionA
         revision: true, rowCount: true, importedByUserId: true, normalizedDatasetDigest: true,
         operation: { select: { type: true, state: true, result: true } } } } },
   });
-  if (!selected) return false;
+  if (!selected || (reviewed && selected.datasetId !== reviewed.datasetId)) return false;
   const d = selected.dataset;
   if (d.firmId !== scope.firmId || d.clientId !== scope.clientId || d.engagementId !== scope.engagementId || d.periodId !== period.id ||
       d.currency !== period.currency || d.importState !== 'SEALED' || d.rowCount < 1 || d.revision < 1n ||

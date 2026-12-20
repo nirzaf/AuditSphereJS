@@ -291,6 +291,15 @@ describe('Practical rounding form (STE 3.2)', () => {
     expect(f.nativeElement.querySelector('[data-plan-approval], [data-plan-renewal]')).toBeNull();
   });
 
+  it('distinguishes an accepted period mapping from a publication and rejects conflicting sources', () => {
+    for (const changes of [{ publication: null }, { periodMappingVersion: 1 }, { publication: null, periodMappingVersion: 0 }])
+      expect(() => decodePlan({ ...planPayload, initialApproval: { ...initialApproval, ...changes } }, 'plan')).toThrow();
+    const f = render({ ...planPayload, initialApproval: { ...initialApproval, publication: null, periodMappingVersion: 3 } });
+    const panel = f.nativeElement.querySelector('[data-plan-approval]');
+    expect(panel.textContent).toContain('Mapping version 3');
+    expect(panel.textContent).not.toContain('Trial balance publication');
+  });
+
   it('confirms the initial plan separately and refuses an unexpected result version', async () => {
     const f = render({ ...planPayload, initialApproval });
     const http = TestBed.inject(HttpTestingController);

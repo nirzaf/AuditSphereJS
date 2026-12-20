@@ -74,7 +74,11 @@ function benchmarkRateUnits(value: string): bigint | null {
           @if (review.periodStart && review.periodEnd) { <p>Reporting period {{ review.periodStart }} to {{ review.periodEnd }}</p> }
           @if (review.kind === 'approval') {
             <p>Financial statement audit · {{ review.mandate === 'ACCEPTED_LETTER' ? 'Accepted engagement letter' : 'Issued letter and receipted advance' }}</p>
-            <p>Trial balance publication {{ review.publication }} · {{ review.reviewedProcedures }} planning procedures reviewed</p>
+            <p>
+              @if (review.periodMappingVersion !== null) { Accepted reporting-period trial balance · Mapping version {{ review.periodMappingVersion }} }
+              @else { Trial balance publication {{ review.publication }} }
+              · {{ review.reviewedProcedures }} planning procedures reviewed
+            </p>
             <h3>Assigned team</h3>
             <ul>@for (member of review.team; track $index) { <li>{{ member.name }} · {{ member.role }}</li> }</ul>
             <h3>Milestones</h3>

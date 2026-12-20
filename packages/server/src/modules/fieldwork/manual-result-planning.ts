@@ -15,7 +15,8 @@ const planning = z.object({
   accountingGeneration:z.string(),
 }).passthrough();
 
-export async function supplementalPlanning(tx:Tx,ctx:Pick<Context,'scope'|'periodStart'|'periodEnd'|'currency'>) {
+export async function supplementalPlanning(tx:Tx,ctx:Pick<Context,'scope'|'periodStart'|'periodEnd'|'currency'>,
+  basis?: Awaited<ReturnType<typeof planningBasis>>) {
   const {firmId, clientId, engagementId}=ctx.scope;
   const [row]=await tx.$queryRaw<{snapshot:unknown}[]>`
     SELECT native_manual_result_planning_basis(${firmId}::uuid,${clientId}::uuid,${engagementId}::uuid) AS snapshot
@@ -24,7 +25,7 @@ export async function supplementalPlanning(tx:Tx,ctx:Pick<Context,'scope'|'perio
   const stored=planning.safeParse(row.snapshot);
   if (!stored.success) throw blocked('The retained accounting basis is incomplete.');
   const p=stored.data;
-  const state=await planningBasis(tx, engagementId);
+  const state=basis ?? await planningBasis(tx, engagementId);
   const a=state.assessment;
   const m=state.periodSource?.context;
   if (!state.ready || !a || !m || a.firmId!==firmId || a.clientId!==clientId ||

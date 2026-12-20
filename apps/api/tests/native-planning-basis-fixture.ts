@@ -97,3 +97,76 @@ export async function approveNativePlanningBasisFixture(args:{
   assert.equal(assessed.result.materiality.state,'APPROVED');
   return {period,dataset,mappingId,approvedSource,approvedMap,assessed};
 }
+
+
+/** Exercise the actual accepted source and reviewed procedures, then discard the
+ * start so the remaining planning scenarios can use the same disposable audit. */
+export async function verifyPeriodPlanApproval(scope: { firmId: string; clientId: string; engagementId: string },
+  basis: Awaited<ReturnType<typeof approveNativePlanningBasisFixture>>, preparerId: string, reviewerId: string, grantedBy: string) {
+  const { firmId, engagementId } = scope;
+  const server = await import('@auditsphere/server');
+  const { db } = server;
+  const { driveWorkprogram } = await import('../../../tests/integration/workprogram.js');
+  const { acceptedPeriodBalance } = await import('../../../packages/server/src/modules/fieldwork/public.js');
+  const { evaluateEvidence } = await import('../../../packages/server/src/modules/governance/lifecycle.js');
+  const planningEngagement = await db.engagement.findUniqueOrThrow({ where: { id: engagementId } });
+  const { periodStart, periodEnd } = planningEngagement;
+  assert.ok(periodStart && periodEnd);
+  assert.equal(await acceptedPeriodBalance(db, scope, periodStart, periodEnd), false, 'two bases cannot be selected by date alone');
+  assert.equal(await acceptedPeriodBalance(db, scope, periodStart, periodEnd, { periodId: basis.period, datasetId: randomUUID() }), false);
+  assert.equal(await acceptedPeriodBalance(db, scope, periodStart, periodEnd, { periodId: basis.period, datasetId: basis.dataset }), true);
+  const startPlan = await evaluateEvidence(db, planningEngagement, 'START_FIELDWORK', reviewerId);
+  assert.equal(startPlan.values.materialityPeriodMappingId, basis.mappingId, JSON.stringify(startPlan.unmet));
+  assert.equal(startPlan.values.acceptedPeriodDatasetId, basis.dataset);
+  assert.equal(startPlan.values.publicationId, undefined);
+  assert.equal(startPlan.values.finalizedImports, undefined);
+  assert.ok(startPlan.unmet.some(item => item.code === 'WORKPROGRAM_PLANNING_INCOMPLETE'));
+  assert.equal(startPlan.planDigest, undefined);
+  const changedPeriod = await evaluateEvidence(db, { ...planningEngagement, periodStart: new Date('2026-01-02') },
+    'START_FIELDWORK', reviewerId);
+  assert.ok(changedPeriod.unmet.some(item => item.code === 'MATERIALITY_STALE'));
+  assert.equal(changedPeriod.values.acceptedPeriodDatasetId, undefined);
+
+  const grants = await Promise.all([preparerId, reviewerId].map(userId => db.roleGrant.create({
+    data: { ...scope, userId, capability: 'LIFECYCLE_COMMAND', grantedBy },
+  })));
+  try {
+    await driveWorkprogram(server, { engagementId, preparerId, reviewerId, through: 'PLANNING_APPROVAL' });
+    const discard = new Error('discard period planning approval');
+    await assert.rejects(db.$transaction(async tx => {
+      const partnerId = randomUUID();
+      await tx.user.create({ data: { id: partnerId, email: 'period-partner@example.test', role: 'APPROVER' } });
+      await tx.membership.create({ data: { ...scope, userId: partnerId, role: 'APPROVER' } });
+      for (const capability of ['ENGAGEMENT_READ', 'LIFECYCLE_COMMAND'] as const)
+        await tx.roleGrant.create({ data: { ...scope, userId: partnerId, capability, grantedBy } });
+      const from = new Date('2025-01-01');
+      for (const [userId, grade] of [[partnerId, 'ENGAGEMENT_PARTNER'], [reviewerId, 'AUDIT_MANAGER']] as const)
+        await tx.practiceStaffGradeAssignment.create({ data: { firmId, userId, grade, effectiveFrom: from, assignedBy: grantedBy } });
+      for (const [userId, staffingLevel, membershipRole] of [
+        [partnerId, 'ENGAGEMENT_PARTNER', 'APPROVER'], [reviewerId, 'AUDIT_MANAGER', 'REVIEWER'], [preparerId, 'STAFF_ASSOCIATE', 'PREPARER'],
+      ] as const) await tx.engagementStaffAssignment.create({ data: {
+        id: randomUUID(), ...scope, userId, staffingLevel, membershipRole, assignedAt: from, assignedByUserId: grantedBy,
+      } });
+      const current = await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } });
+      const preview = await evaluateEvidence(tx, current, 'START_FIELDWORK', partnerId);
+      assert.deepEqual(preview.unmet, []);
+      assert.equal(preview.initialReview?.publication, null);
+      assert.equal(preview.initialReview?.periodMappingVersion, 1);
+      assert.equal(preview.initialReview?.mandate, 'ACCEPTED_LETTER');
+      const decision = await server.applyLifecycleCommand(engagementId, partnerId, {
+        command: 'START_FIELDWORK', expectedVersion: current.version, expectedPlanDigest: preview.planDigest,
+        idempotencyKey: randomUUID(), reason: 'Reviewed the selected accounting period and team',
+      }, new server.UnitOfWork(tx));
+      assert.deepEqual(decision, { state: 'FIELDWORK_EXECUTION', version: current.version + 1 });
+      const row = await tx.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'START_FIELDWORK' } });
+      const source = (row.evidence as { planningApproval: { source: Record<string, unknown> } }).planningApproval.source;
+      assert.deepEqual([source.periodId, source.datasetId, source.mappingId, source.publicationId],
+        [basis.period, basis.dataset, basis.mappingId, undefined]);
+      const next = await evaluateEvidence(tx, current, 'REAPPROVE_PLAN', partnerId);
+      assert.equal(next.unmet[0]?.code, 'PLANNING_UNCHANGED');
+      throw discard;
+    }, { timeout: 30000 }), error => error === discard);
+  } finally {
+    await db.roleGrant.updateMany({ where: { id: { in: grants.map(g => g.id) } }, data: { revokedAt: new Date(), revokedBy: grantedBy } });
+  }
+}
