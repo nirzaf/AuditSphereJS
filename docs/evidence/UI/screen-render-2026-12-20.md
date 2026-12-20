@@ -114,4 +114,5 @@ Run 50622629807 (commit 8408b96, which includes df45878; integration (browser) j
 
 ## Not yet covered
 
-Record routes still to seed: review points, releases, records archives, native GL sources and imports, reconciliations, accounting evidence records, and the portal's journals and requests. The fixture now has an activated audit, so the release and archive routes can be seeded on it next.
+- Review points, release candidates and records archives need a completed audit: a separately reviewed, signed native supplemental workpaper for a review point, and the final deliverable release for a release candidate or archive. Building those in this fixture would repeat the release suites. Their reads are covered at the API level by `apps/api/tests/fee-payments-ui.integration.ts` (supplemental review points) and `apps/api/tests/audit-release-archive-ui.integration.ts` (releases and archives), and they stay unverified in the browser.
+- Native GL sources and imports, reconciliations, accounting evidence records and the portal's journals and requests are not yet seeded.
