@@ -89,6 +89,9 @@ test('[AC-37] intercompany matches preserve signed differences, gross exposure a
     assert.equal(page.items.length, 1);
     assert.equal(page.totalUnmatchedDifference, '0.000000');
     assert.equal(page.totalGrossUnmatchedExposure, '0.246912');
+    // Opposite signed differences must not clear the remaining exposure on either row.
+    assert.deepEqual([page.items[0].transactionReference, page.items[0].difference, page.items[0].unmatchedResidual],
+      ['IC-3', '-0.123456', '0.123456']);
     await peer.ok(approve(second), review);
     const overview = (await maker.ok('')).groups[0].scopes[0];
     assert.deepEqual([overview.groupedMatches, overview.outsideReviews, overview.openMatchCount], [2, 1, 1]);

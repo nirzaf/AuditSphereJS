@@ -137,7 +137,7 @@
     "name": "Consolidate and eliminate",
     "status": "partial",
     "evidence": "docs/evidence/C15/handoff.md",
-    "remaining": "Side-by-side .NET run comparison (AC-37) and owner decision D10"
+    "remaining": "Owner decision D10. AC-37 comparison recorded in docs/evidence/C15/ac37-comparison.md."
   },
   {
     "step": "U",

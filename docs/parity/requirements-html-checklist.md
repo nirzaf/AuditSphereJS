@@ -35,7 +35,7 @@ The PostgreSQL 18.6 client archive integration suite covers cross-client exclusi
 - [ ] **M2-06** Obtain D04 approval for materiality and risk boundaries.
 - [ ] **M2-07** Confirm supported routes and planning applicability under D03.
 - [ ] **M3-06** Confirm D05 and external confirmation delivery.
-- [ ] **M3-08** Compare intercompany reconciliation on identical source data and resolve D10.
+- [ ] **M3-08** Resolve D10 after the AC-37 comparison.
 - [ ] **M4-05** Verify provider signing and seal policy under D06.
 - [ ] **M4-08** Verify secondary archive read-back and retention separately from local freeze.
 - [ ] **M5-02** Confirm actual costs and financial definitions under D07.
@@ -48,11 +48,14 @@ The PostgreSQL 18.6 client archive integration suite covers cross-client exclusi
 - [ ] **OPS-03** Measure recovery objectives and point-in-time restore in staging.
 - [ ] **OPS-04** Verify delivery of production backup and failure alerts.
 
+## Verified intercompany comparison
+
+- [x] **AC-37** [Compared source and target exposure, excess rejection, elimination reservations and browser screens](../evidence/C15/ac37-comparison.md).
+
 ## Acceptance scenarios still open
 
 - [ ] **AC-06** Live Microsoft 365 SharePoint workspace creation and external SMTP delivery remain externally gated.
 - [ ] **AC-34** Live SharePoint secondary archive copy verification remains externally gated.
-- [ ] **AC-37** Compare the screen and the .NET implementation on identical intercompany data.
 - [ ] **AC-46** Verify live Microsoft 365 tenant acceptance and the D08 scope decision.
 - [ ] **AC-48** Production-scale 25/20 concurrent load testing and live backup alerting require staging infrastructure.
 - [ ] **AC-49** Full staging RPO/RTO backup and PITR rehearsal requires staging infrastructure.
@@ -65,7 +68,7 @@ The PostgreSQL 18.6 client archive integration suite covers cross-client exclusi
 - [ ] **H · Fieldwork** Live SharePoint provider-backed PBC uploads
 - [ ] **J · Sign and release** Live PAdES/HSM legal signing (D06) and live external SMTP/client delivery
 - [ ] **K · Freeze and archive** Live Purview retention labels and live SharePoint secondary archive upload/read-back
-- [ ] **T · Consolidate and eliminate** Side-by-side .NET run comparison (AC-37) and owner decision D10
+- [ ] **T · Consolidate and eliminate** Owner decision D10
 - [ ] **U · Group approval and delivery** Live external delivery and owner decision D10
 - [ ] **V · Group retention** Live external custody, Purview retention, and multi-period group archive policy
 - [ ] **W · Offboarding** Complete the outstanding checks in the client offboarding section.

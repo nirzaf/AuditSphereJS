@@ -386,8 +386,8 @@
       ]
     },
     "AC-37": {
-      "status": "Partial",
-      "note": "On the server, an intercompany match whose matched amount exceeds either side is refused; a partial match keeps its signed difference and the remaining gross unmatched exposure in the unresolved list; a match needs an independent reviewer and cannot be deleted; two elimination journals that would consume the same approved match race to one approval and one reservation, and a journal that would reuse an already reserved match is refused; approved elimination journals balance. Still open: the screen against the source and a side-by-side comparison with the .NET run on the same data.",
+      "status": "Implemented and verified",
+      "note": "2026-12-20, base f0a78895. PostgreSQL and Chromium verified residuals, excess refusal, balanced eliminations and exclusive reservation. The pinned .NET query and API tests matched the financial inputs, and both Angular builds matched at 390 and 1440 px. See docs/evidence/C15/ac37-comparison.md. D10 remains open.",
       "evidence": [
         "apps/api/tests/intercompany-ui.integration.ts"
       ]
