@@ -174,9 +174,17 @@ Run 50665728916 (commit ebc216b, which includes a41e7b5; full CI green): 64 rout
 | `/app/accounting/evidence/:kind/:id` | partner | Pass | Analysis evidence | new |
 | `/app/accounting/evidence/:kind/:id/actions` | partner | Pass | Link and review accounting evidence | new |
 
+## Review point
+
+Run 50668736511 (commit 6d54544, integration (browser) job): 65 routes, 64 pass, 1 pending, none fail. The activated audit has its own approved planning basis; a preparer submits a supplemental procedure's signed workpaper, the Partner reviews it and raises a review point on it, all through their commands.
+
+| Route | Role | Result | Heading | Problems |
+|---|---|---|---|---|
+| `/app/reviews/:id` | partner | Pass | Review point | new |
+
 ## Not yet covered
 
-- Review points, release candidates and records archives need a completed audit: a separately reviewed, signed native supplemental workpaper for a review point, and the final deliverable release for a release candidate or archive. Building those in this fixture would repeat the release suites. Their reads are covered at the API level by `apps/api/tests/fee-payments-ui.integration.ts` (supplemental review points) and `apps/api/tests/audit-release-archive-ui.integration.ts` (releases and archives), and they stay unverified in the browser.
+- Release candidates and records archives need the final deliverable release of a completed audit. Building those in this fixture would repeat the release suites. Their reads are covered at the API level by `apps/api/tests/fee-payments-ui.integration.ts` (supplemental review points) and `apps/api/tests/audit-release-archive-ui.integration.ts` (releases and archives), and they stay unverified in the browser.
 - The portal's journal and request screens are covered by their own browser witnesses (see the parity matrix).
 
 ## Matrix reconciliation and overview comparison
