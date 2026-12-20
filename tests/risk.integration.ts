@@ -26,7 +26,7 @@ test('[AC-08] [AC-09] risk colours follow the published balance against approved
     try {
       await db.firm.create({ data: { id: firmId, name: 'Risk firm' } });
       await db.client.create({ data: { id: clientId, firmId, name: 'Risk client' } });
-      await db.engagement.create({ data: { id: engagementId, firmId, clientId, name: 'Risk engagement', state: 'FIELDWORK_EXECUTION' } });
+      await db.engagement.create({ data: { id: engagementId, firmId, clientId, name: 'Risk engagement', serviceRoute: 'FinancialStatementAudit', state: 'FIELDWORK_EXECUTION' } });
       await db.user.createMany({ data: [
         { id: managerId, email: 'manager@example.test', role: 'REVIEWER' },
         { id: partnerId, email: 'partner@example.test', role: 'APPROVER' },
@@ -97,6 +97,18 @@ test('[AC-08] [AC-09] risk colours follow the published balance against approved
       assert.equal(calculated.tolerableError, '15000.000000');
       await approveMaterialityAssessment(partnerId, engagementId, calculated.assessmentId, { idempotencyKey: randomUUID() });
 
+      const { lifecycleGates, engagementIdentity } = await import('@auditsphere/server');
+      const routingBlocks = async () => {
+        const gate = (await lifecycleGates(engagementId)).commands.find(item => item.command === 'SUBMIT_FOR_REVIEW');
+        assert.ok(gate);
+        const blocks = gate.unmet.map(item => item.code).filter(code => code === 'RISK_OWNERS_MISSING' || code === 'RED_RISK_CLEARANCE_MISSING');
+        const { planning } = (await engagementIdentity(engagementId)).readiness;
+        assert.equal(planning.approvedMateriality, true);
+        assert.equal(planning.ready, blocks.length === 0);
+        return blocks;
+      };
+      assert.deepEqual(await routingBlocks(), ['RED_RISK_CLEARANCE_MISSING'], 'unassessed risk needs review');
+
       // The colour is validated before anything is stored, and the account must exist in the published balances.
       await assert.rejects(assessRiskBand(managerId, engagementId, risk.riskId, { accountCode: '', significant: false, fraudRisk: false }));
       await assert.rejects(assessRiskBand(managerId, engagementId, risk.riskId, { accountCode: '1000', significant: false }));
@@ -105,6 +117,7 @@ test('[AC-08] [AC-09] risk colours follow the published balance against approved
       // CURRENT section 4 on the absolute balance: GREEN below TE, AMBER from TE, RED from PM (D05 boundaries).
       const green = await assessRiskBand(managerId, engagementId, risk.riskId, { accountCode: '1000', significant: false, fraudRisk: false }) as { assessmentId: string; band: string; absoluteBalance: string; tolerableError: string; planningMateriality: string; ruleVersion: string; requiresPartnerClearance: boolean };
       assert.equal(green.band, 'GREEN');
+      assert.deepEqual(await routingBlocks(), []);
       assert.equal(green.absoluteBalance, '14999.999999');
       assert.equal(green.tolerableError, '15000.000000');
       assert.equal(green.planningMateriality, '20000.000000');
@@ -112,12 +125,14 @@ test('[AC-08] [AC-09] risk colours follow the published balance against approved
       assert.equal(green.requiresPartnerClearance, false);
       const amber = await assessRiskBand(managerId, engagementId, risk.riskId, { accountCode: '2000', significant: false, fraudRisk: false }) as { band: string; absoluteBalance: string };
       assert.equal(amber.band, 'AMBER', 'a credit balance equal to TE is amber');
+      assert.deepEqual(await routingBlocks(), ['RISK_OWNERS_MISSING']);
       assert.equal(amber.absoluteBalance, '15000.000000', 'the sign is ignored');
       const significant = await assessRiskBand(managerId, engagementId, risk.riskId, { accountCode: '1000', significant: true, fraudRisk: false }) as { band: string };
       assert.equal(significant.band, 'RED', 'a significant estimate is red regardless of amount');
       const red = await assessRiskBand(managerId, engagementId, risk.riskId, { accountCode: '5100', significant: false, fraudRisk: false }) as { assessmentId: string; band: string; requiresPartnerClearance: boolean };
       assert.equal(red.band, 'RED', 'a balance equal to PM is red');
       assert.equal(red.requiresPartnerClearance, true);
+      assert.deepEqual(await routingBlocks(), ['RED_RISK_CLEARANCE_MISSING', 'RISK_OWNERS_MISSING']);
 
       // The database independently rejects a band that does not follow from the stored balances, and a row without its inputs.
       await assert.rejects(db.$executeRaw`INSERT INTO "RiskBandAssessment" (id,"riskId","accountCode","absoluteBalance","tolerableError","planningMateriality","materialityAssessmentId",significant,"fraudRisk",band,"ruleVersion","assessedBy") VALUES (gen_random_uuid(), ${risk.riskId}::uuid, '1000', '14999.999999'::numeric, '15000.000000'::numeric, '20000.000000'::numeric, ${calculated.assessmentId}::uuid, false, false, 'RED', 'STE-RISK-BAND-2026.2', ${managerId}::uuid)`, /risk_band_derivation_check/);
@@ -134,6 +149,7 @@ test('[AC-08] [AC-09] risk colours follow the published balance against approved
       await assert.rejects(clearRiskBand(partnerId, engagementId, green.assessmentId, { note: 'Reviewed' }), /only to a red band/);
       const clearance = await clearRiskBand(partnerId, engagementId, red.assessmentId, { note: 'Reviewed with the engagement partner' }) as { clearanceId: string };
       assert.ok(clearance.clearanceId);
+      assert.deepEqual(await routingBlocks(), ['RISK_OWNERS_MISSING']);
       await assert.rejects(clearRiskBand(partnerId, engagementId, red.assessmentId, { note: 'Again' }), /already cleared/);
 
       const { lifecycleRiskEvidence } = await import('../packages/server/src/modules/governance/lifecycle-risk-evidence.js');
@@ -184,9 +200,12 @@ test('[AC-08] [AC-09] risk colours follow the published balance against approved
       assert.equal(risks[0].currentBand, 'RED');
       assert.equal(risks[0].cleared, true);
       assert.equal(risks[0].assessmentCount, 4);
-      assert.deepEqual(await evidence(), { blockedRiskIds: [], clearanceIds: [clearance.clearanceId], unownedRiskIds: [] });
+      assert.deepEqual(await routingBlocks(), []);
+      assert.deepEqual(await evidence(), { blockedRiskIds: [], clearanceIds: [clearance.clearanceId], unownedRiskIds: [],
+        routing: [{ riskId: risk.riskId, assessmentId: red.assessmentId, ownerAssignmentId: assignment.assignmentId, clearanceId: clearance.clearanceId }] });
       await db.engagementStaffAssignment.update({ where: { id: ownerStaffing.id }, data: { revokedAt: new Date(), revokedByUserId: managerId } });
       assert.deepEqual((await evidence()).unownedRiskIds, [risk.riskId], 'revoked staffing cannot satisfy handover');
+      assert.deepEqual(await routingBlocks(), ['RISK_OWNERS_MISSING']);
       assert.equal((await routing())?.ownerName, null, 'revoked staffing is not displayed as a current owner');
       // A grant which begins after the clearance cannot authorize it retrospectively.
       const grant = await db.roleGrant.findFirstOrThrow({ where: { userId: partnerId, capability: 'RISK_PARTNER_CLEAR', engagementId } });

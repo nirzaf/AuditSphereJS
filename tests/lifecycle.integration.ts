@@ -193,6 +193,52 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: randomUUID(),
       }), /AUDIT_SERVICE_ROUTE_REQUIRED/);
 
+      // The plan is otherwise ready. A risk added since the last read must block the locked command too.
+      const { UnitOfWork, assessRiskBand, clearRiskBand, assignRiskOwner } = server;
+      const { workflowEvidenceGate } = await import('../packages/server/src/modules/governance/public.js');
+      const rollback = new Error('Discard synthetic planning risk');
+      await assert.rejects(db.$transaction(async tx => {
+        const scope = { firmId, clientId, engagementId };
+        const work = new UnitOfWork(tx);
+        const risk = await tx.riskItem.create({ data: { ...scope, title: 'New risk before sign-off', createdBy: reviewerId } });
+        const preview = await workflowEvidenceGate(tx, scope, approverId);
+        assert.equal(preview?.command, 'START_FIELDWORK');
+        assert.ok(preview?.unmet.some(message => message.includes('risk assessments')));
+        const idempotencyKey = randomUUID();
+        await assert.rejects(applyLifecycleCommand(engagementId, approverId, {
+          command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey,
+        }, work), /RED_RISK_CLEARANCE_MISSING/);
+        assert.equal(await tx.commandReceipt.count({ where: { key: idempotencyKey } }), 0);
+        assert.equal(await tx.engagementTransition.count({ where: { engagementId } }), 0);
+        assert.equal((await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } })).state, 'PORTAL_ACTIVE_PLANNING');
+        const ownerId = randomUUID();
+        await tx.user.create({ data: { id: ownerId, email: 'planning-owner@example.test', role: 'REVIEWER' } });
+        await tx.membership.create({ data: { ...scope, userId: ownerId, role: 'REVIEWER' } });
+        for (const [userId, grade, membershipRole] of [
+          [ownerId, 'AUDIT_MANAGER', 'REVIEWER'], [approverId, 'ENGAGEMENT_PARTNER', 'APPROVER'],
+        ] as const) {
+          await tx.practiceStaffGradeAssignment.create({ data: { firmId, userId, grade, effectiveFrom: new Date('2020-01-01'), assignedBy: reviewerId } });
+          await tx.engagementStaffAssignment.create({ data: { ...scope, id: randomUUID(), userId, staffingLevel: grade,
+            membershipRole, assignedAt: new Date('2020-01-01'), assignedByUserId: reviewerId } });
+        }
+        for (const [userId, capability] of [
+          [reviewerId, 'RISK_MANAGE'], [approverId, 'RISK_PARTNER_CLEAR'], [approverId, 'ENGAGEMENT_READ'], [ownerId, 'ENGAGEMENT_READ'],
+        ] as const) {
+          await tx.roleGrant.create({ data: { ...scope, userId, capability, grantedBy: reviewerId } });
+        }
+        const assessment = await assessRiskBand(reviewerId, engagementId, risk.id, { accountCode: '100', significant: false, fraudRisk: false }, work);
+        const clearance = await clearRiskBand(approverId, engagementId, assessment.assessmentId, { note: 'Reviewed cash exposure' }, work);
+        const start = { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey };
+        await assert.rejects(applyLifecycleCommand(engagementId, approverId, start, work), /RISK_OWNERS_MISSING/);
+        const owner = await assignRiskOwner(reviewerId, engagementId, risk.id, { ownerUserId: ownerId, ownerStaffingLevel: 'AuditManager' }, work);
+        await applyLifecycleCommand(engagementId, approverId, start, work);
+        const transition = await tx.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'START_FIELDWORK' } });
+        assert.deepEqual((transition.evidence as { riskRouting: unknown }).riskRouting, [
+          { riskId: risk.id, assessmentId: assessment.assessmentId, ownerAssignmentId: owner.assignmentId, clearanceId: clearance.clearanceId },
+        ]);
+        throw rollback;
+      }), error => error === rollback);
+
       const started = await applyLifecycleCommand(engagementId, approverId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') });
       assert.deepEqual(started, { state: 'FIELDWORK_EXECUTION', version: 2 });
 

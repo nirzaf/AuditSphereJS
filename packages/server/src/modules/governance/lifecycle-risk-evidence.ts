@@ -8,12 +8,13 @@ import { validRiskClearance } from './risk-clearance-evidence.js';
 type Tx = Prisma.TransactionClient;
 
 /** Recheck the latest band and its exact independent clearance, never an older decision. */
-export async function lifecycleRiskEvidence(tx: Tx, scope: Scope) {
+export async function lifecycleRiskEvidence(tx: Tx, scope: Scope, basis?: Awaited<ReturnType<typeof planningBasis>>) {
+  const routing: { riskId: string; assessmentId: string; ownerAssignmentId: string | null; clearanceId: string | null }[] = [];
   const risks = await tx.riskItem.findMany({ where: scope, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     include: { assessments: { orderBy: [{ assessedAt: 'desc' }, { id: 'desc' }], take: 1,
       include: { clearances: true, assignments: { orderBy: [{ assignedAt: 'desc' }, { id: 'desc' }], take: 1 } } } } });
-  if (!risks.length) return { blockedRiskIds: [], clearanceIds: [], unownedRiskIds: [] };
-  const plan = await planningBasis(tx, scope.engagementId);
+  if (!risks.length) return { blockedRiskIds: [], clearanceIds: [], unownedRiskIds: [], routing };
+  const plan = basis ?? await planningBasis(tx, scope.engagementId);
   const { team } = await planningTeam(tx, scope);
   const blockedRiskIds: string[] = [];
   const unownedRiskIds: string[] = [];
@@ -24,14 +25,21 @@ export async function lifecycleRiskEvidence(tx: Tx, scope: Scope) {
       blockedRiskIds.push(risk.id);
       continue;
     }
-    if (assessment.band !== 'GREEN') {
-      const assignment = assessment.assignments[0];
-      if (!currentRiskOwner(assignment, assessment, team)) unownedRiskIds.push(risk.id);
-    }
-    if (assessment.band !== 'RED') continue;
-    const clearance = await validRiskClearance(tx, scope, assessment);
-    if (!clearance) blockedRiskIds.push(risk.id);
-    else clearanceIds.push(clearance.id);
+    const owner = currentRiskOwner(assessment.assignments[0], assessment, team);
+    if (assessment.band !== 'GREEN' && !owner) unownedRiskIds.push(risk.id);
+    const clearance = assessment.band === 'RED' ? await validRiskClearance(tx, scope, assessment) : null;
+    if (assessment.band === 'RED' && !clearance) blockedRiskIds.push(risk.id);
+    if (clearance) clearanceIds.push(clearance.id);
+    routing.push({ riskId: risk.id, assessmentId: assessment.id,
+      ownerAssignmentId: owner?.assignment.id ?? null, clearanceId: clearance?.id ?? null });
   }
-  return { blockedRiskIds, clearanceIds, unownedRiskIds };
+  return { blockedRiskIds, clearanceIds, unownedRiskIds, routing };
+}
+
+/** Keep materiality approval distinct from planning readiness in the engagement overview. */
+export async function planningReadiness(tx: Tx, scope: Scope) {
+  const plan = await planningBasis(tx, scope.engagementId);
+  if (!plan.ready) return { plan, routingReady: false };
+  const evidence = await lifecycleRiskEvidence(tx, scope, plan);
+  return { plan, routingReady: !evidence.blockedRiskIds.length && !evidence.unownedRiskIds.length };
 }

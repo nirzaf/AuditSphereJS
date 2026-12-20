@@ -313,12 +313,26 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
       }
     }
   }
+  const requireRiskRouting = async (stage: string, basis?: Awaited<ReturnType<typeof planningBasis>>) => {
+    const riskEvidence = await lifecycleRiskEvidence(client, {
+      firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id,
+    }, basis);
+    if (riskEvidence.blockedRiskIds.length) fail('RED_RISK_CLEARANCE_MISSING',
+      'Current risk assessments and independently authorized Red risk clearances are required before ' + stage);
+    if (riskEvidence.unownedRiskIds.length) fail('RISK_OWNERS_MISSING',
+      'Every Amber and Red risk needs a currently staffed owner at the required grade');
+    if (!riskEvidence.blockedRiskIds.length && !riskEvidence.unownedRiskIds.length) {
+      values.riskClearanceIds = riskEvidence.clearanceIds;
+      if (riskEvidence.routing.length) values.riskRouting = riskEvidence.routing;
+    }
+  };
   if (command === 'START_FIELDWORK' || command === 'SUBMIT_FOR_REVIEW') {
     const finalized = await client.tbImport.count({ where: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id, status: 'FINALIZED' } });
     if (!finalized) fail('FINALIZED_TRIAL_BALANCE_MISSING', 'A finalized trial balance is required for this command');
     else values.finalizedImports = finalized;
+    const plan = await planningBasis(client, engagement.id);
     if (command === 'START_FIELDWORK') {
-      const { assessment: approved, publication: latestPublication, independent, current } = await planningBasis(client, engagement.id);
+      const { assessment: approved, publication: latestPublication, independent, current } = plan;
       if (!approved || !independent) fail('APPROVED_MATERIALITY_MISSING', 'An independently approved materiality assessment is required for the latest calculation before fieldwork can start');
       else if (!latestPublication || !current) fail('MATERIALITY_STALE', 'The approved materiality assessment is stale; recalculate and approve it before fieldwork can start');
       else {
@@ -346,7 +360,6 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
       }
     } else {
       if (finalized) {
-        const plan = await planningBasis(client, engagement.id);
         if (!plan.independent) fail('APPROVED_MATERIALITY_MISSING', 'Current independently approved materiality is required before submitting fieldwork');
         else if (!plan.current) fail('MATERIALITY_STALE', 'The approved planning basis is stale; refresh it before submitting fieldwork');
         else values.approvedMaterialityAssessmentId = plan.assessment?.id;
@@ -362,6 +375,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
         values.workprogramSubmissionId = wpEv.submission.id;
       }
     }
+    if (plan.ready) await requireRiskRouting(command === 'START_FIELDWORK' ? 'starting fieldwork' : 'submitting fieldwork', plan);
   }
   if (command === 'APPROVE_MANAGER_REVIEW') {
     const outstandingNotes = await unresolvedReviewNotes(client, {
@@ -369,15 +383,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
     });
     if (outstandingNotes.length) fail('OPEN_REVIEW_NOTES', 'Resolve all review notes independently with authorized evidence before managerial approval');
     else values.openReviewNotes = 0;
-    const riskEvidence = await lifecycleRiskEvidence(client, {
-      firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id,
-    });
-    if (riskEvidence.blockedRiskIds.length) fail('RED_RISK_CLEARANCE_MISSING',
-      'Current risk assessments and independently authorized Red risk clearances are required for managerial review');
-    if (riskEvidence.unownedRiskIds.length) fail('RISK_OWNERS_MISSING',
-      'Every Amber and Red risk needs a currently staffed owner at the required grade');
-    if (!riskEvidence.blockedRiskIds.length && !riskEvidence.unownedRiskIds.length)
-      values.riskClearanceIds = riskEvidence.clearanceIds;
+    await requireRiskRouting('managerial review');
     await requireCurrentCompletionMateriality();
     const scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
     // An ordinary scoped lifecycle read must not disclose professional review readiness.

@@ -1,4 +1,4 @@
-import { planningBasis } from '../governance/public.js';
+import { planningReadiness } from '../governance/public.js';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import type { z } from 'zod';
 import { db } from '../../platform/db.js';
@@ -43,16 +43,16 @@ export async function createEngagement(actorId: string, actingEngagementId: stri
 export async function engagementIdentity(engagementId: string) {
   const engagement = await db.engagement.findUnique({ where: { id: engagementId }, include: { client: { select: { name: true, legalName: true, status: true } } } });
   if (!engagement) throw new NotFoundException('Engagement not found');
-  const [letter, invoices, finalized, plan] = await Promise.all([
+  const [letter, invoices, finalized, { plan, routingReady }] = await Promise.all([
     db.engagementLetterRecord.findUnique({ where: { engagementId } }),
     db.engagementInvoice.findFirst({ where: { engagementId, status: { in: ['ISSUED', 'PAID'] } } }),
     db.tbImport.count({ where: { engagementId, status: 'FINALIZED' } }),
-    planningBasis(db, engagementId),
+    planningReadiness(db, { firmId: engagement.firmId, clientId: engagement.clientId, engagementId }),
   ]);
   const dualKey = await dualKeyStatus(engagementId);
   const commercialReady = dualKey.key1Status === 'RECORDED' && dualKey.key2Status === 'RECORDED' && dualKey.letterIssued;
   const activePublication = plan.publication?.sourceImport.status === 'FINALIZED';
-  const planningReady = finalized > 0 && plan.ready;
+  const planningReady = finalized > 0 && plan.ready && routingReady;
   return {
     engagement: { id: engagement.id, name: engagement.name, state: engagement.state, version: engagement.version, service: (engagement as unknown as { service?: string }).service ?? null },
     client: { id: engagement.clientId, name: engagement.client.name, legalName: engagement.client.legalName, status: engagement.client.status },

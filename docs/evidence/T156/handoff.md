@@ -675,3 +675,9 @@ Passed `bun --bun run verify:affected` (both Angular builds and 586 tests), `bun
 [Reproduction and limits](../UI/plan-risk-links-2026-12-20.md) cover risk-specific retained procedures, engagement mismatch rejection, unavailable access, review navigation, attach, transfer and removal. On b5988948 plus this change, the browser-enabled PostgreSQL intake integration and T087 recipe passed. No migration or contract change.
 
 Passed `bun --bun run verify:affected` (586 Bun tests and both production builds), `bun --bun run test:ui` (2,592 tests, 259 files, two scrollTo environment warnings), `bun --bun run lint`, `bun --bun run contracts:check`, `bun scripts/verify-ci-workflow.ts`, `bun test tests/parity-matrix.test.ts` (8) and `bun scripts/parity/traceability.ts --check`. Full versioned planning approval, named reviewer coverage, impact review and D03 professional scope remain open.
+
+### 2026-12-20 · M2-07 risk routing at planning and submission
+
+On 9528031f plus the [T088 change](../T088/handoff.md), the task recipes T055, T087 and T088 passed, along with the browser-enabled fee and engagement workflow integration. The server checks current risk assessments, owners and Partner clearances and retains their identifiers. The engagement read uses the same routing rules. No schema or API shape changes.
+
+Passed `bun --bun run verify:affected` (586 tests, both builds), `bun --bun run lint`, `bun --bun run contracts:check`, `bun scripts/verify-ci-workflow.ts`, `bun scripts/parity/matrix.ts --check` and `bun scripts/parity/traceability.ts --check`. Complete planning approval and impact review, significant risk procedure and reviewer coverage, and non-audit professional scope remain open.

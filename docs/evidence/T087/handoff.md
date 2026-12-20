@@ -145,3 +145,7 @@ On macOS arm64, Bun 1.4.5, synthetic PostgreSQL fixtures and the pinned Playwrig
 ### 2026-12-20 · Retained procedure risk routing
 
 [Plan readback evidence](../UI/plan-risk-links-2026-12-20.md) covers the review path and the limits of the retained register. On b5988948 plus the UI change, `bun --bun run verify:task -- T087` passed the server build, contracts and AC-08/09 risk integration (24.95 seconds). No server policy, schema or contract change. M2-07 remains partial.
+
+### 2026-12-20 · Current risk routing on entry and submission
+
+On 9528031f plus the [T088 changes](../T088/handoff.md), `bun --bun run verify:task -- T087` passed the build, contracts and PostgreSQL 18.6 risk integration (16.21 seconds). The gate and engagement read agreed on unassessed, Green, Amber, Red, assigned and revoked-owner cases. The approved materiality flag remained true throughout the routing changes.
