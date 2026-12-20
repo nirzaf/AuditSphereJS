@@ -20,9 +20,39 @@ describe('Initial administrator proof handling', () => {
     request.flush({}, { status: 503, statusText: 'Unavailable' });
     await completed;
     expect(component.uncertain()).toBe(true);
+    expect(component.form.disabled).toBe(true);
     component.form.setValue({ proof: 'synthetic-new-proof', reviewed: true });
     await component.complete(); http.expectNone('/api/setup/bootstrap');
     fixture.destroy(); expect(component.form.controls.proof.value).toBe('');
+  });
+
+  it('clears the review and disables input until a definite refusal', async () => {
+    const fixture = TestBed.createComponent(InstallationBootstrap), http = TestBed.inject(HttpTestingController);
+    const component = fixture.componentInstance;
+    http.expectOne('/api/setup/session').flush({ bound: false, canBootstrap: true });
+    await fixture.whenStable();
+    component.form.setValue({ proof: 'synthetic', reviewed: true });
+    const pending = component.complete();
+    const request = http.expectOne('/api/setup/bootstrap');
+    const locked = component.form.disabled;
+    request.flush({}, { status: 400, statusText: 'Refused' });
+    await pending;
+    expect(locked).toBe(true);
+    expect(component.form.enabled).toBe(true);
+    expect(component.form.getRawValue()).toEqual({ proof: '', reviewed: false });
+    component.form.controls.proof.setValue('replacement');
+    await component.complete();
+    http.expectNone('/api/setup/bootstrap');
+  });
+
+  it('does not offer installation when the server reports both bound and eligible', async () => {
+    const fixture = TestBed.createComponent(InstallationBootstrap), http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/setup/session').flush({ bound: true, canBootstrap: true });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.status()).toBeNull();
+    expect(fixture.componentInstance.error()).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('#installation-proof')).toBeNull();
   });
 
   it('never permits a bootstrap write when setup is closed', async () => {

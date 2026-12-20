@@ -10,6 +10,8 @@ import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 
+import { withReadOnlyUi } from './read-only-ui.js';
+
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
 /** A minimal RS256 signer, so the test does not depend on the server's JOSE library. */
@@ -162,6 +164,36 @@ test('Initial installation setup binds only the deployment-approved Microsoft id
     const xsrf = cookies(status).get('XSRF-TOKEN')!.value;
     assert.match(xsrf, /^[0-9a-f]{64}$/);
 
+    const inspectSetup = async (bound: boolean) => {
+      if (process.env.RUN_SETUP_BROWSER !== '1') return;
+      await withReadOnlyUi(api, [{ name: 'auditsphere_setup', value: ticket.value, url: api, httpOnly: true }], async (page, expect) => {
+        const paths: string[] = [];
+        page.on('request', request => {
+          const path = new URL(request.url()).pathname;
+          if (path.startsWith('/api/')) paths.push(path);
+        });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.goto(api + '/ui/setup/microsoft365');
+        const input = page.getByLabel('Installation proof', { exact: true });
+        if (bound) {
+          await expect(page.getByText(/Initial setup is already closed/)).toBeVisible();
+          await expect(input).toHaveCount(0);
+          await expect(page.getByRole('link', { name: 'Sign in with Microsoft' })).toHaveAttribute('href', /tenant-connection$/);
+        } else {
+          await expect(input).toHaveAttribute('type', 'password');
+          const submit = page.getByRole('button', { name: 'Bind initial administrator' });
+          await expect(submit).toBeDisabled();
+          await page.getByRole('checkbox').check();
+          await expect(submit).toBeDisabled();
+          await expect(page.getByRole('link', { name: 'Sign in with Microsoft' })).toHaveAttribute('href', /setup%2Fmicrosoft365$/);
+        }
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        assert.deepEqual(paths, ['/api/setup/session']);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'setup overflows');
+      });
+    };
+    await inspectSetup(false);
+
     // 4. The command needs the anti-forgery token, the review and the right proof; refusals change nothing.
     await refusal(await bootstrap(setupCookie, undefined, { proof, reviewed: true }), 403, 'csrf.invalid');
     await refusal(await bootstrap(setupCookie, xsrf, { proof, reviewed: false }), 400, 'm365.bootstrap.invalid');
@@ -194,6 +226,7 @@ test('Initial installation setup binds only the deployment-approved Microsoft id
     // 6. Setup is now closed, and the evidence cannot be rewritten.
     await refusal(await bootstrap(setupCookie, xsrf, { proof, reviewed: true }), 400, 'protected-state.denied');
     assert.deepEqual(await (await read(setupCookie)).json(), { bound: true, canBootstrap: false });
+    await inspectSetup(true);
     await assert.rejects(db.m365AdministratorBootstrap.update({ where: { id: record.id }, data: { recordedAt: new Date() } }), /retained unchanged/);
     await assert.rejects(db.m365SetupSession.delete({ where: { id: session.id } }), /retained/);
     await assert.rejects(db.m365SetupSession.update({ where: { id: session.id }, data: { claimedByUserId: null, consumedAt: null } }), /retained unchanged/);

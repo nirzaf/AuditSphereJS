@@ -3,10 +3,15 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { firstValueFrom, timeout } from 'rxjs';
-import { bool, decode, obj } from '../../core/decode';
+import { bool, decode, DecodeError, obj } from '../../core/decode';
 import { SHARED } from '../../core/ui';
 
-export const bootstrapStatus = obj({ bound: bool, canBootstrap: bool });
+const statusFields = obj({ bound: bool, canBootstrap: bool });
+export function bootstrapStatus(value: unknown, path: string) {
+  const status = statusFields(value, path);
+  if (status.bound && status.canBootstrap) throw new DecodeError('Conflicting installation status');
+  return status;
+}
 export const bootstrapReceipt = obj({ completed: bool, requiresFreshSignIn: bool });
 export const ADMINISTRATOR_SIGN_IN = '/auth/sign-in?returnUrl=%2Fui%2Fapp%2Fadministration%2Fmicrosoft365%2Ftenant-connection';
 
@@ -19,7 +24,7 @@ export const ADMINISTRATOR_SIGN_IN = '/auth/sign-in?returnUrl=%2Fui%2Fapp%2Fadmi
         <form [formGroup]="form" (ngSubmit)="complete()">
           <label for="installation-proof">Installation proof</label><input id="installation-proof" type="password" formControlName="proof" autocomplete="off" maxlength="4096" />
           <label><input type="checkbox" formControlName="reviewed" /> I reviewed this initial firm-wide AuditSphere administrator assignment.</label>
-          <button matButton="filled" [disabled]="form.invalid || busy() || uncertain()">Bind initial administrator</button>
+          <button matButton="filled" [disabled]="!form.valid || busy() || uncertain()">Bind initial administrator</button>
         </form>
       </section>
     } @else { <p role="status">Initial setup is already closed. Sign in again to check your current application access, or contact an existing administrator.</p> }
@@ -45,8 +50,11 @@ export class InstallationBootstrap {
     } finally { if (!this.disposed) this.loading.set(false); }
   }
   async complete(): Promise<void> {
-    if (this.form.invalid || !this.status()?.canBootstrap || this.busy() || this.uncertain() || this.disposed) return;
-    const request = this.form.getRawValue(); this.form.controls.proof.reset(); this.busy.set(true); this.message.set('');
+    if (!this.form.valid || !this.status()?.canBootstrap || this.busy() || this.uncertain() || this.disposed) return;
+    const request = this.form.getRawValue();
+    this.form.reset();
+    this.form.disable();
+    this.busy.set(true); this.message.set('');
     try {
       const value = await firstValueFrom(this.http.post<unknown>('/api/setup/bootstrap', request).pipe(timeout(30000)));
       if (this.disposed) return;
@@ -57,6 +65,7 @@ export class InstallationBootstrap {
       if (this.disposed) return;
       this.failed.set(true);
       if (error instanceof HttpErrorResponse && error.status >= 400 && error.status < 500) {
+        this.form.enable();
         this.message.set('Setup was not accepted. Check the approved identity and installation proof, or sign in again to review current access.');
       } else {
         this.uncertain.set(true); this.message.set('Setup could not be confirmed. Sign in again to check the recorded access before repeating the operation.');

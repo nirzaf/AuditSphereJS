@@ -47,3 +47,7 @@ The exact task command now wraps the enabled storage acceptance subset: with `M3
 ## Exact-version streaming adapter recheck — 2026-10-04 Riyadh time
 
 The T156 live harness now exercises the Graph adapter's verified-to-file path in addition to its bounded byte-returning API. `M365_ACCEPTANCE_ENV_FILE=.env.m365.acceptance pnpm verify:task -- T156` passed 2 tests, 0 failures and 0 skips at 2026-10-03 21:00 UTC, against only the designated synthetic SharePoint and OneDrive folders. For both providers, the accepted version streamed to a private temporary file with exact bytes, size and SHA-256; the same-size external edit did not substitute current bytes; root write returned 403; and only the test-created fixture was deleted before fail-closed read verification. See [redacted run evidence](live-storage-2026-10-04-streaming.json). No tenant permission, credential, app registration or non-test file was changed. This validates the provider adapter, not a live authenticated download through the API. Token expiry, consent revocation/recovery, throttling, retention, unknown outcomes and broader workflow acceptance remain open.
+
+## 2026-12-20 · Initial setup session isolation
+
+The [local setup verification](../UI/initial-setup-2026-12-20.md) exercised the setup-only identity and the closed form following administrator binding. The API driver used a disposable installation and simulated identity. These observations do not renew any previous tenant or storage acceptance.

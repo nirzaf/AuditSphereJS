@@ -1,3 +1,4 @@
+import { Location } from '@angular/common';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
@@ -6,6 +7,30 @@ import { App } from './app';
 
 describe('protected shell', () => {
   afterEach(() => TestBed.resetTestingModule());
+  it('keeps setup polling separate and resumes workspace checks on focus outside setup', () => {
+    TestBed.configureTestingModule({
+      imports: [App],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    });
+    const path = vi.spyOn(TestBed.inject(Location), 'path').mockReturnValue('/setup/microsoft365?from=installation');
+    const http = TestBed.inject(HttpTestingController);
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const fixture = TestBed.createComponent(App);
+      window.dispatchEvent(new Event('focus'));
+      vi.advanceTimersByTime(10_000);
+      http.expectNone('/api/ui/session');
+      path.mockReturnValue('/app');
+      window.dispatchEvent(new Event('focus'));
+      http.expectOne('/api/ui/session').flush({}, { status: 401, statusText: 'Unauthorized' });
+      fixture.destroy();
+      http.verify();
+    } finally {
+      vi.useRealTimers();
+      path.mockRestore();
+    }
+  });
+
   it('shows no workspace when the session is unavailable', async () => {
     TestBed.configureTestingModule({
       imports: [App],

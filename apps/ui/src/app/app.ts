@@ -1,3 +1,4 @@
+import { Location } from '@angular/common';
 import { Component, DestroyRef, Injector, computed, effect, inject, signal } from '@angular/core';
 import { NavigationEnd, NavigationSkipped, NavigationSkippedCode, Router, RouterOutlet } from '@angular/router';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
@@ -15,6 +16,10 @@ import { WorkspaceNavigation } from './core/workspace-navigation';
 import { WorkspaceNavigationIcon } from './core/workspace-navigation-icon';
 import type { WorkspaceNavigationDialog } from './core/workspace-navigation-dialog';
 import { WorkspaceContext } from './core/workspace-context';
+
+function isSetupRoute(url: string): boolean {
+  return url.split(/[?#]/)[0] === '/setup/microsoft365';
+}
 
 const sidebarDensityKey = 'auditsphere.sidebar-density.v1';
 
@@ -35,7 +40,7 @@ export class App {
   private readonly injector = inject(Injector);
   readonly compact = toSignal(inject(BreakpointObserver).observe('(max-width: 700px)').pipe(map(x => x.matches)), { initialValue: false });
   private readonly currentRoute = toSignal(this.router.events.pipe(map(() => this.router.url)), { initialValue: this.router.url });
-  readonly publicSetup = computed(() => this.currentRoute().split(/[?#]/)[0] === '/setup/microsoft365');
+  readonly publicSetup = computed(() => isSetupRoute(this.currentRoute()));
   readonly session = inject(SessionService);
   private readonly drafts = inject(Drafts);
   private readonly tabDrafts = inject(TabDrafts);
@@ -128,9 +133,13 @@ export class App {
         this.navigationDialog()?.close('navigated');
       }
     });
-    void this.session.refresh();
-    const timer = setInterval(() => void this.session.refresh(), 5000);
-    const focus = () => void this.session.refresh();
+    // The setup ticket has its own session endpoint. Before initial navigation the router still reports '/'.
+    const location = inject(Location);
+    const focus = () => {
+      if (!isSetupRoute(this.router.navigated ? this.router.url : location.path())) void this.session.refresh();
+    };
+    focus();
+    const timer = setInterval(focus, 5000);
     window.addEventListener('focus', focus);
     const visible = () => {
       if (document.visibilityState === 'visible') focus();

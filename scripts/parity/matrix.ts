@@ -76,6 +76,9 @@ const maintenanceReads = new Set([maintenance, maintenance + '/clients/{id}', ma
 const maintenanceWrites = new Set([maintenance + '/clients/{clientId}/preview', maintenance + '/clients/{clientId}/actions']);
 const maintenanceState = maintenance + '/clients/{clientId}/state';
 
+const installationSetup = new Set(['GET /api/setup/session', 'POST /api/setup/bootstrap']);
+const installationTest = 'Review apps/api/tests/m365-installation-bootstrap.integration.ts';
+const installationEvidence = 'Partial: synthetic identity and local initial setup - docs/evidence/UI/initial-setup-2026-12-20.md';
 const releaseCandidate = new Set([
   'POST /api/ui/engagements/{id}/completion/release-candidate',
   'GET /api/ui/releases/{id}',
@@ -237,6 +240,7 @@ function suite(path: string, method?: string) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
+  if (installationSetup.has(method + ' ' + path)) return installationEvidence;
   if (releaseCandidate.has(method + ' ' + path)) return 'Partial: local release workflow - docs/evidence/UI/release-checkpoint-2026-12-20.md';
   if (archiveRelease.has(method + ' ' + path)) return 'Partial: local review and export - docs/evidence/UI/archive-copy-2026-12-20.md';
   if (archiveCopy.has(method + ' ' + path)) return 'Partial: local copy controls, live provider pending - docs/evidence/UI/archive-copy-2026-12-20.md';
@@ -429,6 +433,7 @@ for (const [method, path, area] of operations) {
   const test = suite(path, method);
   const verification = !handler ? 'No literal handler found' : ['/', '/auth/landing', '/auth/sign-out'].includes(path)
     ? 'Review apps/api/tests/staff-ui-session.integration.ts' : portalBranding(path) ? 'Review apps/api/tests/portal-auth.integration.ts'
+    : installationSetup.has(method + ' ' + path) ? installationTest
     : path === '/api/ui/administration/project-progress' ? 'Review apps/api/tests/m365-tenant-connection.integration.ts'
     : test ? `Review apps/api/tests/${test}-ui.integration.ts` : 'Review behavior';
   matrix.push(['HTTP', area, method, path, handler ?? '', verification, evidence(path, method)].join('\t'));
@@ -455,6 +460,7 @@ for (const [path, title] of sourceRoutes) {
       : path === 'portal' ? 'Review scripts/parity/native-portal-text-pbc.live.ts and scripts/parity/native-portal-journal.live.ts'
       : path === 'portal/requests/:id' ? 'Review scripts/parity/native-portal-text-pbc.live.ts'
       : path === 'portal/accounting/journals/:id' ? 'Review scripts/parity/native-portal-journal.live.ts'
+      : path === 'setup/microsoft365' ? installationTest
       : path === 'app/releases/:id' ? 'Review apps/api/tests/audit-completion-releases-bundles-ui.integration.ts'
       : path === 'app/records/archives/:id' ? 'Review apps/api/tests/admin-m365-pbc-records-copies-ui.integration.ts'
       : path === 'app/overview' ? 'Review scripts/parity/progress.live.ts'
@@ -494,6 +500,7 @@ for (const [path, title] of sourceRoutes) {
       : path === 'portal' ? 'Partial: signed-in request and journal navigation - docs/evidence/UI/portal-links-2026-12-20.md'
       : path === 'portal/requests/:id' ? 'Partial: saved request link and reviewed text reply - docs/evidence/UI/portal-links-2026-12-20.md'
       : path === 'portal/accounting/journals/:id' ? 'Partial: signed-in journal read and retained decision - docs/evidence/UI/portal-links-2026-12-20.md'
+      : path === 'setup/microsoft365' ? installationEvidence
       : path === 'app/releases/:id' ? 'Partial: exact manifest and issue controls - docs/evidence/UI/release-checkpoint-2026-12-20.md'
       : path === 'app/records/archives/:id' ? 'Partial: historical copy plan and blocked provider state - docs/evidence/UI/archive-copy-2026-12-20.md'
       : path === 'app/overview' ? 'Partial: redirect, supported progress and withheld figures - docs/evidence/UI/screen-render-2026-12-20.md'

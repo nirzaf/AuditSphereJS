@@ -43,7 +43,7 @@ The PostgreSQL 18.6 client archive integration suite covers cross-client exclusi
 - [x] **M5-04** [Posting, deferred advances and period locks under D07](../evidence/C20/materiality-finance-controls-2026-12-20.md).
 - [x] **M5-05** [Comparative reports and historical receivables reconciliation under D07](../evidence/C20/materiality-finance-controls-2026-12-20.md).
 - [ ] **SEC-01** Verify external onboarding and identity boundaries.
-- [ ] **SEC-02** [Setup reruns validate saved control sites](../microsoft365/verification-and-troubleshooting.md#control-site-reuse-on-setup-reruns) in simulated tests. Verify tenant consent, selected sites, denied control sites and D08.
+- [ ] **SEC-02** [Initial setup](../evidence/UI/initial-setup-2026-12-20.md) handles setup-only sessions and uncertain writes locally. [Setup reruns validate saved control sites](../microsoft365/verification-and-troubleshooting.md#control-site-reuse-on-setup-reruns) in simulated tests. Verify tenant consent, selected sites, denied control sites and D08.
 - [ ] **OPS-01** Rehearse staged release and recovery.
 - [ ] **OPS-02** Confirm import sizes and repeat the [25 staff and 20 portal session sample](../evidence/C26/ac48-mixed-sessions.md) under sustained staging load. [The interactive CSV profiles refused 100,000 TB and 250,000 GL rows](../evidence/C26/ac48-intake-envelope.md).
 - [ ] **OPS-03** Measure recovery objectives and point-in-time restore in staging.

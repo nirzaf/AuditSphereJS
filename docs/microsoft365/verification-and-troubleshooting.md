@@ -134,3 +134,9 @@ lease expiry and reconciliation. This did not exercise a live mailbox.
 ### 2026-12-20 · Historical archive copies
 
 A copy can reference an earlier reviewed manifest. Compare its verification plan with the operation's manifest and target revision. A mismatch prevents display. The [local reviewer test](../evidence/UI/archive-copy-2026-12-20.md) exercised the blocked state and historical plan. Live permission readback and retention verification remain outstanding.
+
+### 2026-12-20 · Initial administrator binding
+
+The initial setup page checks its own setup session. A staff workspace session is unnecessary at this stage. If submission is interrupted, sign in again to check the recorded binding before retrying. A definite refusal clears the review and proof. Enter the proof only in the designated setup form.
+
+[Local Chromium and PostgreSQL checks](../evidence/UI/initial-setup-2026-12-20.md) covered the open and closed screens with a simulated identity. Live tenant acceptance remains pending.
