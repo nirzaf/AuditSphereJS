@@ -684,8 +684,11 @@ try {
       has_table_privilege('auditsphere_worker','"PeriodDataset"','SELECT') AS source,
       has_table_privilege('auditsphere_worker','"PeriodDatasetRow"','SELECT') AS rows,
       has_table_privilege('auditsphere_worker','background_operations','UPDATE') AS validate,
-      has_table_privilege('auditsphere_worker','"AuditEvent"','INSERT') AS audit`);
-    assert.deepEqual(scope.rows[0], { seal: true, edit: false, source: true, rows: true, validate: true, audit: false });
+      -- The compliance deadline worker appends a transition and audit event at freeze.
+      has_table_privilege('auditsphere_worker','"AuditEvent"','INSERT') AS audit,
+      has_table_privilege('auditsphere_worker','"AuditEvent"','UPDATE,DELETE,TRUNCATE') OR
+        has_any_column_privilege('auditsphere_worker','"AuditEvent"','UPDATE') AS rewrite`);
+    assert.deepEqual(scope.rows[0], { seal: true, edit: false, source: true, rows: true, validate: true, audit: true, rewrite: false });
   });
   const reminder = await connect(url, reminderFixture);
   const retainedReminder = await connect(url, client => reminderAclAndRecovery(client, reminder, true));

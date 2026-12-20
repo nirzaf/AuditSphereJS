@@ -67,3 +67,16 @@ An implementation review found that the first redaction helper returned unvisite
 ## Test harness environment follow-up — 2026-10-03
 
 The complete `pnpm test:integration` run exposed that the audit-read API test inherited `AUTH_PROVIDER=entra` from a developer `.env` loaded by the server package, so its intended local development bearer was treated as an Entra token and received 401. The test fixture now sets `AUTH_PROVIDER=development` explicitly, matching its `DEV_AUTH_TOKEN` fixture and avoiding dependence on workstation configuration. `pnpm verify:task -- T025` now passes both audit-write and live Fastify audit-read PostgreSQL suites (2/2).
+
+## 2026-12-20 · Worker audit privileges during upgrade
+
+The upgrade rehearsal still expected worker audit inserts to be denied.
+Commit 1be4973a granted insert for the scheduled compliance freeze, which
+writes LIFECYCLE_LOCK_ARCHIVE_SCHEDULED in governance/lifecycle.ts.
+The rehearsal now requires that grant and refuses table or column updates,
+deletion and truncation. No role grants or application behavior changed.
+
+On a7d9567c with the pending consolidation observation migration,
+`bun scripts/parity/rehearse-upgrade.ts` passed 108 to 302 migrations, replay,
+role provisioning and isolated two-firm restore. The Bun integration runner
+also passed tests/compliance-archive-deadline.integration.ts on PostgreSQL 18.6.
