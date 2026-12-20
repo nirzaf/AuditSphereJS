@@ -259,9 +259,9 @@ function isHash(value: string): boolean { return /^[0-9a-f]{64}$/.test(value); }
                 <section class="panel" aria-labelledby="external-pack-pin-heading">
                   <h4 id="external-pack-pin-heading">Pin approved source as a component</h4>
                   <p>The existing consolidation service requires 100 ownership percentage points and CONTROLLED for this pin action. Confirm both values explicitly.</p>
-                  <label>Ownership percentage points * <input name="pinOwnership" inputmode="decimal" [ngModel]="pinOwnershipPercent()" (ngModelChange)="pinOwnershipPercent.set($event); pinReviewed.set(false)" maxlength="10" /></label>
-                  <label>Control method * <select name="pinControl" [ngModel]="pinControlMethod()" (ngModelChange)="pinControlMethod.set($event); pinReviewed.set(false)"><option value="">Choose the evidenced control method</option><option value="CONTROLLED">CONTROLLED</option></select></label>
-                  <label><input type="checkbox" name="pinReviewed" [ngModel]="pinReviewed()" (ngModelChange)="pinReviewed.set($event)" /> I reviewed this approved pack, exact ownership and control values at group revision {{ w.currentGroupRevision }}.</label>
+                  <label>Ownership percentage points * <input name="pinOwnership" inputmode="decimal" [ngModel]="pinOwnershipPercent()" (ngModelChange)="pinOwnershipPercent.set($event); pinConsent.reset(false)" maxlength="10" /></label>
+                  <label>Control method * <select name="pinControl" [ngModel]="pinControlMethod()" (ngModelChange)="pinControlMethod.set($event); pinConsent.reset(false)"><option value="">Choose the evidenced control method</option><option value="CONTROLLED">CONTROLLED</option></select></label>
+                  <label><input type="checkbox" name="pinReviewed" #pinConsent="ngModel" [ngModel]="pinReviewed()" (ngModelChange)="pinReviewed.set($event)" /> I reviewed this approved pack, exact ownership and control values at group revision {{ w.currentGroupRevision }}.</label>
                   <button type="button" (click)="pinPack(d.pack)" [disabled]="mutationBlocked() || cmd().busy() || cmd().uncertain() || !d.pack.canPin || !pinReviewed() || !validPinValues()">Submit external component</button>
                 </section>
               }

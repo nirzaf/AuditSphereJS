@@ -407,7 +407,7 @@
     },
     "AC-38": {
       "status": "Partial",
-      "note": "Two populated component trial balances and local adjustments retain their hashes and versions through group-only eliminations, reruns, issuance and archive. Acquisition and ownership schedules exercise NCI. The initial external pack preview reconciles historical equity and average income to closing rates. Independent review, retained translations and integration into runs remain open.",
+      "note": "Two populated component trial balances and local adjustments retain their hashes and versions through group-only eliminations, reruns, issuance and archive. Acquisition and ownership schedules exercise NCI. The initial external pack preview reconciles historical equity and average income to closing rates. Independent review replays retained external translations against their approved inputs. Translated perimeter approval and run reconciliation remain open.",
       "evidence": [
         "apps/api/tests/intercompany-ui.integration.ts",
         "apps/api/tests/advanced-consolidation-ui.integration.ts",

@@ -249,6 +249,31 @@ describe('External consolidation component packs', () => {
     ]);
   });
 
+  it('clears visible consent even when the pin inputs change before the next render', async () => {
+    await mount();
+    workspaceData.set(decodeExternalPackPage(pagePayload({ items: [] }), 'root'));
+    component.selectPack(id4);
+    detailData.set(decodeExternalPackDetail(detailPayload({ pack: pack({
+      status: 'APPROVED', reconciliationStatus: 'RECONCILED', canPin: true,
+    }) }), 'root'));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const consent = fixture.nativeElement.querySelector('[name=pinReviewed]') as HTMLInputElement;
+    const ownership = fixture.nativeElement.querySelector('[name=pinOwnership]') as HTMLInputElement;
+    const control = fixture.nativeElement.querySelector('[name=pinControl]') as HTMLSelectElement;
+    for (const field of [ownership, control]) {
+      consent.click();
+      expect(component.pinReviewed()).toBe(true);
+      field.value = field === ownership ? '100' : 'CONTROLLED';
+      field.dispatchEvent(new Event(field === ownership ? 'input' : 'change', { bubbles: true }));
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(component.pinReviewed()).toBe(false);
+      expect(consent.checked).toBe(false);
+    }
+    expect(api.command).not.toHaveBeenCalled();
+  });
+
   it('blocks stale scopes and invalid typed amounts before sending a command', async () => {
     await mount();
     for (const name of ['clientSearch', 'engagementSearch']) {

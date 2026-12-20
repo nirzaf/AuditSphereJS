@@ -231,3 +231,49 @@ Local checks on Bun 1.5.0, PostgreSQL 18.6 and pinned Playwright Node 26.15.0:
 - `bun scripts/run-bun-tests.ts --integration apps/api/tests/consolidation-period-alignment-ui.integration.ts` passed against disposable PostgreSQL.
 - `RUN_GROUP_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/consolidation-ui.integration.ts` passed with the pinned reference build. Automated Chromium verified the existing group workflow. The new preview was exercised by HTTP only.
 - `bun --bun run contracts:check`, `bun --bun run lint`, `bun scripts/verify-ci-workflow.ts`, `bun scripts/parity/traceability.ts --check` and `git diff --check` passed.
+
+## 2026-12-20 · M3-08 / AC-38 · Retained translation and independent approval
+
+Base b315269e. The original period-alignment integration suite passed before
+the change. Compared the single-result and independent-review behavior with
+CurrencyTranslationService.cs at the AC-37 reference revision. The staff
+component URL ending in `/translation` now accepts a reviewed preview digest
+and the original selections via POST. GET returns the retained result,
+digest and review status. POST to `/translation/approve` requires a different
+manager and an explicit acknowledgement of the exact digest. Approval
+recomputes the result from current approved inputs and requires byte equality.
+
+Migration 202612200004_component_translation_review adds ComponentTranslation
+and TranslationReview linked to the approved pin. Application roles must be
+reprovisioned after migration. The prior application can be restored with the
+append-only records in place. No earlier migration or business data changed.
+
+The first test edit reused a local variable name. After renaming it,
+`bun scripts/run-bun-tests.ts --integration apps/api/tests/consolidation-period-alignment-ui.integration.ts`
+passed on disposable PostgreSQL 18.6. Two identical submissions retained one
+record. Concurrent approvals returned 200 and 400 with one review. Exactly
+one event per action was recorded. The test rejects cross-firm and unassigned
+access, wrong digest, changed evidence, missing CSRF, self-review and
+prepare-only approval. Direct writes with a forged scope or digest failed.
+Updates and deletion failed. A later membership revision blocked replay
+while preserving history. The API and run screen still block calculation
+pending translated perimeter and report reconciliation.
+
+Bun 1.5.0 checks passed with 580 unit tests, both Angular builds and the
+server build via `bun --bun run verify:affected`. Also passed
+`bun --bun run contracts:check`, `bun --bun run lint`,
+`bun scripts/verify-ci-workflow.ts`, `bun scripts/parity/traceability.ts --check`
+and `git diff --check`. The new API is covered by HTTP and database assertions.
+Staff review screens, transaction rates, carry-forward, internal packages
+and execution of translated group runs remain open.
+
+The first group browser run found the pin review checkbox still visibly
+checked after changing ownership from 99.999999 to 100. A same-render
+Angular regression test reproduced the discrepancy between the cleared
+signal and the visible checkbox. Resetting the NgModel control on either
+ownership or control changes fixes both states. The existing Playwright
+assertion was unchanged. After correction:
+
+- `bun --bun run ng test ui --watch=false --include='**/external-packs.spec.ts'` passed 6/6.
+- `bun --bun run verify:affected`, `bun --bun run lint` and `bun --bun run contracts:check` passed again.
+- `RUN_GROUP_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/consolidation-ui.integration.ts` passed with pinned Node 26.15.0 and the local reference build. Automated Chromium exercised the group workflow, including fresh consent before pinning.

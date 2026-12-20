@@ -21,7 +21,13 @@ const journalLines = z.array(z.object({ id: z.uuid(), taxonomyCode: z.string().m
 
 async function translationRunBlocker(tx: Tx, scope: ConsolidationScope) {
   const result = await translationObservation(tx, scope);
-  return result.blocker ?? 'The selected direct rate is available. Independently reviewed component translation results are still required.';
+  if (result.blocker) return result.blocker;
+  const foreign = { scopeId: scope.id, pack: { reportingCurrency: { not: scope.reportingCurrency } } };
+  const count = await tx.componentPin.count({ where: foreign });
+  if (count && count === await tx.componentPin.count({ where: { ...foreign,
+    approval: { translation: { approval: { isNot: null } } } } }))
+    return 'Pinned foreign components have reviewed translations. Translated perimeter and run reconciliation are still required.';
+  return 'The selected direct rate is available. Independently reviewed component translation results are still required.';
 }
 
 export async function buildRun(tx: Tx, scope: Scope) {

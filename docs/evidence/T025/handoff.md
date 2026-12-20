@@ -80,3 +80,14 @@ On a7d9567c with the pending consolidation observation migration,
 `bun scripts/parity/rehearse-upgrade.ts` passed 108 to 302 migrations, replay,
 role provisioning and isolated two-firm restore. The Bun integration runner
 also passed tests/compliance-archive-deadline.integration.ts on PostgreSQL 18.6.
+
+## 2026-12-20 · C15 translation approval records
+
+On base b315269e with migration 202612200004_component_translation_review,
+`bun scripts/parity/rehearse-upgrade.ts` passed 108 to 303 migrations, replay,
+role provisioning and isolated restore. Both translation tables were checked
+for API read/insert without update, delete or truncate, and no worker or report
+writes. `bun --bun run db:typed-sql:check` matched the migrated schema and
+`bun --bun run verify:task -- T025` passed both PostgreSQL audit suites.
+The C15 integration test verified one submission and one approval security
+event after concurrent requests. No production operations were performed.

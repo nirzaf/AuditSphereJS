@@ -508,6 +508,8 @@ model User {
   reviewedMatches MatchApproval[]
   componentPins ComponentPin[]
   pinApprovals PinApproval[]
+  componentTranslations ComponentTranslation[]
+  translationReviews TranslationReview[]
   externalPacks ExternalPack[]
   externalPackDecisions ExternalPackDecision[]
   ownershipInterests ConsolidationOwnership[]
@@ -6022,7 +6024,28 @@ model ComponentPin {
   @@unique([scopeId, clientId])
 }
 
+model ComponentTranslation {
+  componentId String @id @db.Uuid
+  resultJson String
+  digest String @db.Char(64)
+  createdByUserId String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  pinApproval PinApproval @relation(fields: [componentId], references: [componentId], onUpdate: NoAction)
+  creator User @relation(fields: [createdByUserId], references: [id])
+  approval TranslationReview?
+}
+
+model TranslationReview {
+  componentId String @id @db.Uuid
+  digest String @db.Char(64)
+  actorId String @db.Uuid
+  approvedAt DateTime @default(now()) @db.Timestamptz(3)
+  translation ComponentTranslation @relation(fields: [componentId], references: [componentId], onUpdate: NoAction)
+  actor User @relation(fields: [actorId], references: [id])
+}
+
 model PinApproval {
+  translation ComponentTranslation?
   componentId String @id @db.Uuid
   actorId String @db.Uuid
   approvedAt DateTime @default(now()) @db.Timestamptz(3)

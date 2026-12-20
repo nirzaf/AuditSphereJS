@@ -1,4 +1,4 @@
-import { previewComponentTranslation } from './component-translation.js';
+import { previewComponentTranslation, submitComponentTranslation, readComponentTranslation, approveComponentTranslation } from './component-translation.js';
 import { saveDimensionDraft, reviewDimensionDraft, publishDimensionDraft, resolveDimensionRevision } from './client-dimension-schema.js';
 import { advancedWorkspace, submitSchedule, reviewSchedule, runAdvanced, reviewExecution } from './advanced-consolidation.js';
 import { buildDeliverable, decideDelivery, readDelivery } from './group-deliverables.js';
@@ -251,6 +251,26 @@ export class PeriodIntakeController {
   previewComponentTranslation(@Req() request: Request, @Param('scopeId') scope: string, @Param('id') id: string,
     @Body() input: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => previewComponentTranslation(request.staffActor, guid(scope), guid(id), input));
+  }
+
+  @Post('consolidation/scopes/:scopeId/components/:id/translation')
+  @HttpCode(200)
+  submitComponentTranslation(@Req() request: Request, @Param('scopeId') scope: string, @Param('id') id: string,
+    @Body() input: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => submitComponentTranslation(request.staffActor, guid(scope), guid(id), input));
+  }
+
+  @Get('consolidation/scopes/:scopeId/components/:id/translation')
+  readComponentTranslation(@Req() request: Request, @Param('scopeId') scope: string, @Param('id') id: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => readComponentTranslation(request.staffActor, guid(scope), guid(id)));
+  }
+
+  @Post('consolidation/scopes/:scopeId/components/:id/translation/approve')
+  @HttpCode(200)
+  approveComponentTranslation(@Req() request: Request, @Param('scopeId') scope: string, @Param('id') id: string,
+    @Body() input: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => approveComponentTranslation(request.staffActor, guid(scope), guid(id), input));
   }
 
   @Post('consolidation/components/:id/approve')
