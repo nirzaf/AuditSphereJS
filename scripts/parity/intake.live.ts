@@ -2395,12 +2395,18 @@ if (process.env['NEXT_PERIOD_ID']) test('Roll forward a reviewed group', async (
       if (r.url().startsWith(origin + '/api/ui/') && r.status() >= 400) errors.push(String(r.status()));
     });
     await serveBuild(page, resolve('dist/ui/browser'), origin);
-    await page.goto(origin + '/ui/app/consolidation');
-    await page.locator('[name=scopeGroup]').selectOption(process.env['INTAKE_FIXTURE_ID']!);
+    const correction = process.env['CORRECTION_SOURCE_ID'];
+    const groupId = process.env['INTAKE_FIXTURE_ID']!;
+    const query = correction ? '?' + new URLSearchParams({ correctionScopeId: correction,
+      correctionGroupId: groupId, correctionComponentId: process.env['CORRECTION_PIN_ID']! }) : '';
+    await page.goto(origin + '/ui/app/consolidation' + query);
+    if (correction) await expect(page.getByText(/Keep the original opening run/)).toBeVisible();
+    else await page.locator('[name=scopeGroup]').selectOption(groupId);
     await page.locator('[name=scopePeriod]').selectOption(process.env['NEXT_PERIOD_ID']!);
     await page.locator('[name=scopeMethod]').selectOption('FULLY_OWNED_SAME_CURRENCY');
     await page.locator('[name=scopeCurrency]').selectOption('QAR');
     await page.locator('[name=scopeOpeningBasis]').selectOption('PRIOR');
+    if (correction) await expect(page.locator('[name=priorScope] option:not([value=""])')).toHaveCount(1);
     await page.locator('[name=priorScope]').selectOption(process.env['PRIOR_SCOPE_ID']!);
     const hash = process.env['OPENING_HASH']!;
     await expect(page.getByText(hash, { exact: true })).toBeVisible();

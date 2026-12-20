@@ -152,6 +152,9 @@ export function displayUtcInstant(value: string | null): string {
             @if (!options.canCreateScope) { <p role="alert">This identity can read this group but cannot create a consolidation scope.</p> }
             @else {
               <p role="status">Group revision {{ options.groupRevision }} · {{ options.guidance }}</p>
+              @if (correctionSource(options)?.openingBasis === 'APPROVED_PRIOR_SCOPE') {
+                <p>Keep the original opening run. Select the same reporting period and roll forward from the matching approved scope.</p>
+              }
               <form (ngSubmit)="createScope()">
                 <label>Reporting period * <select name="scopePeriod" [(ngModel)]="scopePeriodId" required>
                   <option value="">Choose an authorized member reporting period</option>
@@ -349,9 +352,18 @@ export class ConsolidationOverview {
       .map(x => x.presentationCurrency).filter((value, index, all) => all.indexOf(value) === index);
   }
 
+  correctionSource(options: ScopeOptions) {
+    const correction = this.correctionContext();
+    return correction.state === 'valid'
+      ? options.existingScopes.find(x => x.id.toLowerCase() === correction.scope.id.toLowerCase())
+      : undefined;
+  }
+
   priorOptions(options: ScopeOptions) {
+    const source = this.correctionSource(options);
     return options.approvedPriorScopes.filter(p => p.nextPeriodId === this.scopePeriodId &&
-      p.method === this.scopeMethod && p.currency === this.scopeCurrency);
+      p.method === this.scopeMethod && p.currency === this.scopeCurrency &&
+      (!source || (p.id === source.priorScopeVersionId && p.approvedRun === source.openingRunHash)));
   }
 
   selectedPrior(options: ScopeOptions) {
@@ -384,9 +396,18 @@ export class ConsolidationOverview {
     }
     const period = options.periods.find(x => x.id === this.scopePeriodId);
     if (correction.state === 'valid') {
-      const source = options.existingScopes.find(x => x.id.toLowerCase() === correction.scope.id.toLowerCase());
+      const source = this.correctionSource(options);
       if (!source || source.periodId !== this.scopePeriodId) {
         this.scopeValidation.set('A component correction must retain the original reporting period. Load the current source scope and select that same period before creating its new version.');
+        return;
+      }
+      if (source.openingBasis !== (this.scopeBasis === 'PRIOR' ? 'APPROVED_PRIOR_SCOPE' : 'INITIAL_CONSOLIDATION') ||
+          source.method !== this.scopeMethod || source.reportingCurrency !== this.scopeCurrency) {
+        this.scopeValidation.set('Keep the original method, currency and opening basis for this correction.');
+        return;
+      }
+      if (this.scopeBasis === 'PRIOR' && !this.selectedPrior(options)) {
+        this.scopeValidation.set('Select the original approved opening run. If it is unavailable, refresh and review the source scope.');
         return;
       }
     }

@@ -110,16 +110,18 @@ export const createScope = (a: Actor, body: unknown) => guarded(a, true, async (
     'The accounting group perimeter changed after these options were loaded. Refresh and review the current group basis before creating a scope.');
   const [period] = await eligible(tx, firmId, groupId, periodId);
   if (!period) throw blocked('The selected reporting period is not eligible for the current group perimeter.');
+  const { priorScopeVersionId, expectedOpeningRunHash: openingRunHash } = input.data;
   const supersedesScopeVersionId = input.data.supersedesScopeVersionId?.toLowerCase() ?? null;
   const supersedesComponentId = input.data.supersedesComponentId?.toLowerCase() ?? null;
   if ((supersedesScopeVersionId === null) !== (supersedesComponentId === null))
     throw blocked('A correction requires both its source scope and source component.');
   if (supersedesScopeVersionId && supersedesComponentId) {
-    if (method !== domestic || openingBasis !== 'INITIAL_CONSOLIDATION')
-      throw blocked('Component correction drafts currently support only the fully owned domestic initial basis.');
+    if (method !== domestic || !['INITIAL_CONSOLIDATION', 'APPROVED_PRIOR_SCOPE'].includes(openingBasis))
+      throw blocked('Component correction drafts currently support only fully owned domestic scopes.');
     const source = await tx.consolidationScope.findFirst({
       where: { id: supersedesScopeVersionId, firmId, groupId, groupRevision, periodId, clientId: period.clientId,
-        method, reportingCurrency, openingBasis },
+        method, reportingCurrency, openingBasis, priorScopeVersionId: priorScopeVersionId ?? null,
+        openingRunHash: openingRunHash ?? null },
       select: { id: true, firmId: true, groupId: true, approval: { select: { acceptanceId: true } },
         period: { select: { startDate: true, endDate: true, basis: true } },
         componentPins: { where: { id: supersedesComponentId, ownershipPercent: 100 },
@@ -137,7 +139,6 @@ export const createScope = (a: Actor, body: unknown) => guarded(a, true, async (
       if (!basis?.current) throw unavailable();
     }
   }
-  const { priorScopeVersionId, expectedOpeningRunHash: openingRunHash } = input.data;
   if (openingBasis === 'APPROVED_PRIOR_SCOPE') {
     if (!priorScopeVersionId || !openingRunHash || (method !== translated && (method !== domestic || reportingCurrency !== period.currency)))
       throw blocked('Select a compatible fully owned predecessor and its approved run.');

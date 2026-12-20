@@ -1,10 +1,12 @@
+import { spawn } from 'node:child_process';
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { consolidationFixture } from './consolidation-fixture.js';
 
 test('a domestic component correction requires its own approval and both reviewed versions survive isolated restore', async () => {
-  const { db, firmId, clientId, maker, peer, close, readRestoredCorrection } = await consolidationFixture();
+  const browser = process.env.RUN_OPENING_CORRECTION_BROWSER === '1';
+  const { db, firmId, clientId, maker, peer, close, origin, readRestoredCorrection } = await consolidationFixture(browser ? 'maker' : undefined);
   try {
     const groupId = (await maker.ok('/groups', { code: 'CORRECTION', name: 'Synthetic correction group' })).value;
     const group = '/groups/' + groupId;
@@ -26,13 +28,13 @@ test('a domestic component correction requires its own approval and both reviewe
       serviceRoute: 'AUDIT', periodStart: originalPeriod.startDate, periodEnd: originalPeriod.endDate } });
     const sha = (value: string) => createHash('sha256').update(value).digest('hex');
     const review = { reviewed: true, expectedGroupRevision: 2 };
-    const submission = async (scope: string, amount: string, sourceReference: string): Promise<string> => {
+    const submission = async (scope: string, amount: string, sourceReference: string, second?: typeof engagement): Promise<string> => {
       const lines = [
         { taxonomyCode: 'ASSETS', amount, currency: 'QAR', sourceLineReference: 'ROW-1' },
         { taxonomyCode: 'EQUITY', amount: '-' + amount, currency: 'QAR', sourceLineReference: 'ROW-2' },
       ];
-      return (await maker.ok(scope + '/external-packs', { ...review, clientId, engagementId: engagement.id, lines,
-        periodStart: '2026-01-01', periodEnd: '2026-06-30', periodBasis: 'H1', framework: 'IFRS', reportingCurrency: 'QAR',
+      return (await maker.ok(scope + '/external-packs', { ...review, clientId, engagementId: (second ?? engagement).id, lines,
+        periodStart: second ? '2026-07-01' : '2026-01-01', periodEnd: second ? '2026-12-31' : '2026-06-30', periodBasis: second ? 'H2' : 'H1', framework: 'IFRS', reportingCurrency: 'QAR',
         taxonomyVersion: 'T1', mappingVersion: 'M1', sourceReference, rawSourceHash: sha(JSON.stringify(lines)),
         declaredSignedTotal: '0.000000',
         normalizedSourceDigest: sha(lines.map(l => [l.taxonomyCode, l.amount, l.currency, l.sourceLineReference].join('|')).join('\n')) })).value;
@@ -121,10 +123,63 @@ test('a domestic component correction requires its own approval and both reviewe
     assert.deepEqual(await db.consolidationRun.findUniqueOrThrow({ where: { id: originalReport.runId }, include: { approval: true } }), originalRun);
     assert.deepEqual(await db.consolidationScope.findUniqueOrThrow({ where: { id: originalId },
       include: { componentPins: { include: { approval: true, pack: { include: { decisions: true } } } }, approval: true } }), before);
+    // Two approved H1 runs are eligible for H2. A correction cannot exchange them.
+    const second = await db.engagement.create({ data: { firmId, clientId, name: 'Synthetic second half',
+      serviceRoute: 'AUDIT', periodStart: otherPeriod.startDate, periodEnd: otherPeriod.endDate } });
+    const successor = { ...base, periodId: otherPeriod.id, openingBasis: 'APPROVED_PRIOR_SCOPE',
+      priorScopeVersionId: createdId, expectedOpeningRunHash: correctedReport.runHash };
+    const successorId = (await maker.ok('/scopes', successor)).value;
+    const secondPath = '/scopes/' + successorId;
+    const secondPin = await reviewAndPin(secondPath, await submission(secondPath, '15.000000', 'Second half pack', second));
+    await peer.ok('/components/' + secondPin + '/approve', {});
+    await peer.ok(secondPath + '/approve', {});
+    const secondReport = await approveCalculation(secondPath);
+    const amend = { ...successor, supersedesScopeVersionId: successorId, supersedesComponentId: secondPin };
+    const alternate = { priorScopeVersionId: originalId, expectedOpeningRunHash: originalReport.runHash };
+    for (const patch of [alternate, { expectedOpeningRunHash: originalReport.runHash },
+      { openingBasis: 'INITIAL_CONSOLIDATION', priorScopeVersionId: null, expectedOpeningRunHash: null }])
+      assert.equal((await maker.request('/scopes', { ...amend, ...patch })).status, 400);
+    const saved = await db.consolidationScope.findUniqueOrThrow({ where: { id: successorId } });
+    await assert.rejects(db.consolidationScope.create({ data: { ...saved, id: randomUUID(), version: 2,
+      supersedesScopeVersionId: successorId, supersedesComponentId: secondPin,
+      priorScopeVersionId: originalId, openingRunHash: originalReport.runHash } }), /Invalid consolidation correction source/);
+    if (browser) {
+      await new Promise<void>((done, reject) => {
+        const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
+          '--grep', 'Roll forward a reviewed group', '--output', 'dist/parity-opening-correction'], {
+          env: { ...process.env, INTAKE_FIXTURE_ORIGIN: origin, INTAKE_FIXTURE_ID: groupId,
+            NEXT_PERIOD_ID: otherPeriod.id, OPENING_HASH: correctedReport.runHash, PRIOR_SCOPE_ID: createdId,
+            CORRECTION_SOURCE_ID: successorId, CORRECTION_PIN_ID: secondPin }, stdio: 'inherit', timeout: 60000 });
+        child.once('error', reject);
+        child.once('exit', code => code === 0 ? done() : reject(new Error('Correction browser verification failed')));
+      });
+    } else await maker.ok('/scopes', amend);
+    const amended = await db.consolidationScope.findFirstOrThrow({ where: { supersedesScopeVersionId: successorId },
+      include: { componentPins: true, approval: true, journals: true } });
+    assert.deepEqual([amended.supersedesComponentId, amended.priorScopeVersionId, amended.openingRunHash,
+      amended.componentPins, amended.approval, amended.journals], [secondPin, createdId, correctedReport.runHash, [], null, []]);
+    const revisedPath = '/scopes/' + amended.id;
+    const revisedPin = await reviewAndPin(revisedPath, await submission(revisedPath, '14.999999', 'Second half correction', second));
+    assert.equal((await peer.request(revisedPath + '/approve', {})).status, 400);
+    await peer.ok('/components/' + revisedPin + '/approve', {});
+    await peer.ok(revisedPath + '/approve', {});
+    const revised = await approveCalculation(revisedPath);
+    assert.deepEqual(amounts(revised.lines), [['ASSETS', '14.999999'], ['EQUITY', '-14.999999']]);
+    const run = await db.consolidationRun.findUniqueOrThrow({ where: { id: revised.runId } });
+    assert.equal(run.inputManifest.split('\n')[5], 'PRIOR|' + createdId + '|' + correctedReport.runHash);
+    assert.deepEqual(await report(secondPath), secondReport);
+    assert.deepEqual(await report(path), correctedReport);
     const corrected = await maker.ok(path);
     const scopedOptions = (await maker.ok(group + '/scope-options')).existingScopes;
     const afterRestore = await readRestoredCorrection(groupId, originalId, createdId);
+    const opening = { firmId, groupId, periodId: otherPeriod.id, groupRevision: 2,
+      priorScopeVersionId: createdId, openingRunHash: correctedReport.runHash };
     assert.deepEqual(afterRestore, { original: originalReport, correction: correctedReport,
+      successors: [
+        { report: revised, event: { actorId: maker.id, detail: { ...opening, scopeId: amended.id, version: 2,
+          supersedesScopeVersionId: successorId, supersedesComponentId: secondPin } } },
+        { report: secondReport, event: { actorId: maker.id, detail: { ...opening, scopeId: successorId, version: 1 } } },
+      ],
       scope: corrected.scope, options: scopedOptions, receipt: { actorId: receipt.actorId,
         createdAt: receipt.createdAt.toISOString(), detail: receipt.detail } });
     assert.deepEqual(await report(original), originalReport, 'the source database remains readable and unchanged');

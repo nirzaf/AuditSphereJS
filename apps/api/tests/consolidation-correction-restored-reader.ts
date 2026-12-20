@@ -30,10 +30,18 @@ try {
   const original = await read('/scopes/' + originalId);
   const correction = await read('/scopes/' + correctionId);
   const { existingScopes } = await read('/groups/' + groupId + '/scope-options');
+  const successors = [];
+  for (const scope of existingScopes) {
+    if (scope.priorScopeVersionId !== correctionId) continue;
+    const workspace = await read('/scopes/' + scope.id);
+    const event = await db.securityEvent.findFirstOrThrow({ where: { action: 'consolidation.scope.created',
+      detail: { path: ['scopeId'], equals: scope.id } }, select: { actorId: true, detail: true } });
+    successors.push({ report: workspace.latestReport.value, event });
+  }
   const receipt = await db.securityEvent.findFirstOrThrow({ where: { action: 'consolidation.scope.created',
     detail: { path: ['scopeId'], equals: correctionId } }, select: { actorId: true, createdAt: true, detail: true } });
   console.log('C15_RESTORED_CORRECTION ' + JSON.stringify({ original: original.latestReport.value,
-    correction: correction.latestReport.value, scope: correction.scope, options: existingScopes, receipt }));
+    correction: correction.latestReport.value, scope: correction.scope, options: existingScopes, receipt, successors }));
 } finally {
   try { await app.close(); } finally { await db.$disconnect(); }
 }

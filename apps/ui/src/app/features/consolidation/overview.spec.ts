@@ -340,6 +340,32 @@ describe('consolidation correction handoff context', () => {
     expect(navigate).toHaveBeenCalledWith(['/app/consolidation/scopes', '12121212-1212-4212-8212-121212121212']);
   });
 
+  it('offers only the exact approved opening for a correction and refuses a reset to initial', async () => {
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl(
+      `/app/consolidation?correctionScopeId=${scopeId}&correctionGroupId=${groupId}&correctionComponentId=${componentId}`, ConsolidationOverview);
+    http.expectOne(groupsUrl).flush(overview([{ ...createdGroup, scopes: [correctionScope] }]));
+    harness.fixture.detectChanges();
+    const prior = { id: actorId, periodId: groupId, periodCode: 'FY2025', nextPeriodId: scopeOptions.periods[0].id,
+      currency: 'QAR', method: correctionScope.method, version: 1, approvedRun: 'a'.repeat(64) };
+    http.expectOne(optionsUrl).flush({ ...scopeOptions,
+      approvedPriorScopes: [prior, { ...prior, id: otherGroupId }, { ...prior, approvedRun: 'b'.repeat(64) }],
+      existingScopes: [{ ...correctionSourceOption, openingBasis: 'APPROVED_PRIOR_SCOPE',
+        priorScopeVersionId: actorId, openingRunHash: prior.approvedRun }] });
+    harness.fixture.detectChanges();
+    component.scopePeriodId = prior.nextPeriodId;
+    component.scopeMethod = prior.method;
+    component.scopeCurrency = 'QAR';
+    expect(component.priorOptions(component.scopeOptions.data()!)).toEqual([prior]);
+    await component.createScope();
+    expect(component.scopeValidation()).toContain('original method, currency and opening basis');
+    component.scopeBasis = 'PRIOR';
+    component.scopePriorId = otherGroupId;
+    await component.createScope();
+    expect(component.scopeValidation()).toContain('original approved opening run');
+    http.expectNone(request => request.method === 'POST');
+  });
+
   it('rejects a stale, unknown, malformed or wrong-group correction source', () => {
     const authorized = [{ ...createdGroup, scopes: [correctionScope] },
       { id: otherGroupId, code: 'OTHER', name: 'Other Group', scopes: [] }];
