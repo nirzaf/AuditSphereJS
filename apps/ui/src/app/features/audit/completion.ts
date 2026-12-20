@@ -27,7 +27,7 @@ export const decodeCompletion = obj({ engagementId: guid,
     financialPackageArtifactId: guid, artifactVersion: text, artifactSha256Hex: text, presentationRevisionId: nullable(guid),
     presentationCompositionId: nullable(guid), compositionManifestDigest: nullable(text), stage: text, decision: text, evidenceMode: text,
     evidenceReference: text, decidedByUserId: nullable(guid), decidedAt: instant, sequence: nat }), 1000),
-  partnerApproved: bool, eqrStatus: text, releaseCandidateId: nullable(guid),
+  partnerApproved: bool, eqrStatus: text, eqrStatusDetail: nullable(text), releaseCandidateId: nullable(guid),
   release: nullable(obj({ candidateId: guid, candidateStatus: oneOf('READY', 'ISSUED'), targetKind: text, targetRevision: nat, candidateRevision: nat,
     manifestDigest: text, candidateCreatedAt: instant, checkpointId: nullable(guid), checkpointState: oneOf('ABSENT', 'VERIFIED', 'PENDING', 'MISMATCHED', 'EXPIRED'),
     checkpointVerifiedAt: nullable(instant), checkpointMatchesCandidate: bool, checkpointReadBackMatchesManifest: bool, releaseId: nullable(guid),
@@ -546,13 +546,18 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
         <dl class="facts"><dt>Package ID</dt><dd>{{ w.packageId ?? 'None' }}</dd><dt>Package status</dt><dd>{{ w.packageStatus }}</dd>
           <dt>Partner approval</dt><dd>{{ w.partnerApproved ? 'Current approval' : 'Current approval not established' }}</dd>
           <dt>Recorded EQR case status</dt><dd>{{ w.eqrStatus }}</dd></dl>
+        @if (w.eqrStatusDetail) { <p role="status" data-eqr-status-detail>{{ w.eqrStatusDetail }}</p> }
       </section>
-      @if (w.eqrStatus === 'NOT_ASSIGNED') {
+      @if (w.eqrStatus === 'NOT_ASSIGNED' || w.eqrStatus === 'NOT_REQUIRED') {
         <section class="panel" aria-labelledby="eqr-unassigned-heading">
           <h2 id="eqr-unassigned-heading">Independent EQR review</h2>
-          <p>No EQR case is assigned. Applicability is not established here, and this page does not create or assign a case.</p>
+          @if (w.eqrStatus === 'NOT_ASSIGNED') {
+            <p>No EQR case is assigned. Applicability is not established here, and this page does not create or assign a case.</p>
+          } @else if (!w.eqrStatusDetail) {
+            <p>No independent review action is available from this workspace.</p>
+          }
         </section>
-      } @else {
+      } @else if (w.serviceRouteAvailability.supported) {
         <audit-eqr-decision [engagementId]="w.engagementId" [caseStatus]="w.eqrStatus" (decisionRecorded)="refreshCompletion($event)" />
       }
       @if (w.freeze; as fz) {

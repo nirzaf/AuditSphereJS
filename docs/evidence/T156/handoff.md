@@ -466,3 +466,24 @@ Scoped verification: `bun --bun run test:ui
 verify:task -- T085` uses only disposable PostgreSQL. The browser witness
 renders the built Planning route with a synthetic API and did not exercise
 Partner approval.
+
+### 2026-12-20 — D09 current EQR readback
+
+The staff completion workspace now separates an unrecorded applicability
+decision, an explicit Partner finding that quality review is not required,
+an outstanding or returned review, and a concurrence that actually covers
+the current report. After a report is reissued, the previous concurrence
+remains in the record and the screen describes it as not current. The
+review basis remains at its existing scoped read endpoint. The completion
+read neither configures firm criteria nor changes reviewer assignment,
+report approval, signing, or release checks.
+
+Verified on base `50a33030`: 572 backend tests, strict types and both
+Angular production builds, lint/contracts and a freshly migrated PostgreSQL
+TypedSQL check. The existing AC-10 PostgreSQL HTTP fixture observed missing
+applicability, a required review, requested changes, concurrence for the
+first report, the stale display after reissue, and a fresh concurrence for
+the new report. All 62 scoped Angular tests passed. A separate pinned
+Chromium synthetic API fixture at 390 and 1440 CSS pixels observed the missing,
+not-required and stale states without submitting any request. No provider
+operation, professional applicability decision or deployment was performed.

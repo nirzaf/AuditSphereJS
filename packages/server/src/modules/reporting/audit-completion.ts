@@ -14,7 +14,7 @@ import {
 } from '../fieldwork/public.js';
 import { COMPLIANCE_ARCHIVE_LOCK_EVENT, complianceArchiveDeadlineView, partnerAssignmentAt, planningBasis } from '../governance/public.js';
 import { buildAuditBundleZip } from './audit-bundle-archive.js';
-import { currentEqrApplicability, eqrIndependenceConflicts, recordEqrApplicability } from './eqr-applicability.js';
+import { currentEqrApplicability, eqrIndependenceConflicts, eqrSigningEvidence, recordEqrApplicability } from './eqr-applicability.js';
 import { reportSigningSourceFromEnv, reportSigningStatus, verifyReportSignature } from '../../platform/report-signing.js';
 
 type CompletionClient = typeof db | Prisma.TransactionClient;
@@ -1056,7 +1056,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
       tx.auditEqrDecision.findFirst({
         where: scope,
         orderBy: [{ caseRevision: 'desc' }, { id: 'desc' }],
-        select: { status: true, reviewerUserId: true, decidedAt: true },
+        select: { id: true, status: true, reviewerUserId: true, decidedAt: true },
       }),
       tx.auditOpinionRecord.findFirst({
         where: scope,
@@ -1190,6 +1190,21 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
     ]);
 
     const routeSupported = engagement.serviceRoute === 'FinancialStatementAudit';
+    // A retained case decision is not evidence for a different or unreviewed current report.
+    // Use the existing EQR gate as a read only; no report authorization or release changes here.
+    const eqrEvidence = routeSupported ? await eqrSigningEvidence(tx, scope, opinion?.reportDigest ?? null, at) : null;
+    const currentConcurrence = eqrEvidence !== null && eqrEvidence.required === true && eqrEvidence.unmet === null &&
+      eqr?.status === 'CONCURRED' && eqr.id === eqrEvidence.decisionId;
+    const eqrStatus = !routeSupported ? 'UNAVAILABLE' : eqrEvidence?.required === false ? 'NOT_REQUIRED'
+      : eqrEvidence?.required !== true ? 'NOT_ASSIGNED' : currentConcurrence ? 'CONCURRED'
+      : eqr?.status === 'CONCURRED' ? 'RECORDED_CONCURRENCE_NOT_CURRENT' : 'REVIEW_PENDING';
+    const eqrStatusDetail = currentConcurrence
+      ? 'The recorded concurrence covers the current report. Other approval gates still apply.'
+      : eqrEvidence?.required === false
+        ? 'The current Partner applicability decision records that an independent review is not required.'
+        : eqrEvidence?.unmet?.message ?? (eqrStatus === 'REVIEW_PENDING' || eqrStatus === 'RECORDED_CONCURRENCE_NOT_CURRENT'
+          ? 'Current concurrence is not established. Refresh and review the exact report basis.' : null);
+
     const serviceRouteAvailability = routeSupported
       ? {
           serviceRoute: engagement.serviceRoute,
@@ -1251,11 +1266,11 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
           },
           {
             name: 'Engagement Quality Review',
-            status: eqr?.status ?? 'NOT_STARTED',
-            tone: eqr?.status === 'CONCURRED' ? 'positive' : eqr?.status === 'CHANGES_REQUESTED' ? 'warning' : 'neutral',
-            authority: eqr?.reviewerUserId ?? null,
-            date: eqr?.decidedAt.toISOString() ?? null,
-            detail: null,
+            status: eqrStatus,
+            tone: currentConcurrence ? 'positive' : eqrEvidence?.unmet ? 'warning' : 'neutral',
+            authority: eqrEvidence?.reviewerUserId ?? null,
+            date: currentConcurrence ? eqr?.decidedAt.toISOString() ?? null : null,
+            detail: eqrStatusDetail,
           },
         ]
       : [
@@ -1484,7 +1499,8 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
         : null,
       packageReviews,
       partnerApproved,
-      eqrStatus: eqr?.status ?? 'NOT_REQUIRED',
+      eqrStatus,
+      eqrStatusDetail,
       releaseCandidateId: latestCandidate?.id ?? null,
       release: releaseObj,
       canPrepareRelease: Boolean(routeSupported && pkg && opinion && signatureApproval && !latestCandidate && srmIsCurrent && workprogramCurrent && partnerApproved),

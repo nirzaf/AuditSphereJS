@@ -827,6 +827,21 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     assert.equal(mgrEqr.status, 409);
     assert.equal((await mgrEqr.json()).code, 'EQR_INDEPENDENCE_REQUIRED');
 
+    const completionEqrState = async (state: string, detail: RegExp) => {
+      const response = await req(base, eqrHeaders);
+      assert.equal(response.status, 200, await response.clone().text());
+      const completion = (await response.json()) as { eqrStatus: string; eqrStatusDetail: string;
+        gates: Array<{ name: string; status: string; detail: string | null; tone: string; date: string | null }> };
+      const gate = completion.gates.find(item => item.name === 'Engagement Quality Review');
+      assert.equal(completion.eqrStatus, state);
+      assert.equal(gate?.status, state);
+      assert.match(completion.eqrStatusDetail, detail);
+      assert.equal(gate?.detail, completion.eqrStatusDetail);
+      assert.equal(gate?.tone === 'positive', state === 'CONCURRED');
+      assert.equal(Boolean(gate?.date), state === 'CONCURRED');
+    };
+    await completionEqrState('NOT_ASSIGNED', /Record whether an engagement quality review is required/);
+
     // AC-10: an EQR decision needs the Partner's applicability decision naming an eligible reviewer.
     const eqrBody = (status: string, findingsDiscussed: boolean) => ({
       status,
@@ -866,6 +881,7 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     const view = (await applicabilityView.json()) as { current: { reviewerUserId: string; required: boolean }; signingGate: { ready: boolean; code: string } };
     assert.deepEqual([view.current.required, view.current.reviewerUserId], [true, eqrId]);
     assert.deepEqual([view.signingGate.ready, view.signingGate.code], [false, 'EQR_INCOMPLETE']);
+    await completionEqrState('REVIEW_PENDING', /has no decision from the assigned reviewer/);
     await assert.rejects(
       approveReportSignature(partnerId, engagementId, { opinionRecordId: opinion.id, expectedReportSha256: opinion.reportDigest, requestKey: randomUUID() }),
       /EQR_INCOMPLETE: The required engagement quality review has no decision from the assigned reviewer/,
@@ -887,6 +903,7 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     // AC-10: requested changes keep signing blocked.
     const changes = await req(`${base}/eqr-decision`, eqrHeaders, { ...eqrBody('CHANGES_REQUESTED', true), notes: 'Expand the going concern disclosure.' });
     assert.equal(changes.status, 200, await changes.clone().text());
+    await completionEqrState('REVIEW_PENDING', /CHANGES_REQUESTED/);
     await assert.rejects(
       approveReportSignature(partnerId, engagementId, { opinionRecordId: opinion.id, expectedReportSha256: opinion.reportDigest, requestKey: randomUUID() }),
       /EQR_INCOMPLETE: The required engagement quality review is CHANGES_REQUESTED/,
@@ -908,6 +925,7 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     assert.equal(eqrRes.status, 200, await eqrRes.clone().text());
     const eqrDecisionId = ((await eqrRes.json()) as { value: string }).value;
     assert.match(eqrDecisionId, /^[0-9a-f-]{36}$/);
+    await completionEqrState('CONCURRED', /concurrence covers the current report/);
 
     // Exact replay is idempotent
     const eqrReplay = await req(`${base}/eqr-decision`, eqrHeaders, {
@@ -958,6 +976,7 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     const reissued = (await reissuedRes.json()) as { id: string; reportDigest: string };
     assert.notEqual(reissued.reportDigest, opinion.reportDigest);
     opinion = reissued;
+    await completionEqrState('RECORDED_CONCURRENCE_NOT_CURRENT', /different report version/);
     await assert.rejects(
       approveReportSignature(partnerId, engagementId, { opinionRecordId: opinion.id, expectedReportSha256: opinion.reportDigest, requestKey: randomUUID() }),
       /EQR_INCOMPLETE: The quality reviewer concurred with a different report version/,
@@ -975,6 +994,7 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
       expectedReportSha256: reissuedBasis.reportSha256,
     });
     assert.equal(reconcur.status, 200, await reconcur.clone().text());
+    await completionEqrState('CONCURRED', /concurrence covers the current report/);
 
     const signatureApproval = await approveReportSignature(partnerId, engagementId, {
       opinionRecordId: opinion.id,

@@ -281,6 +281,17 @@ describe('Early compliance lock panel (STE 4.4.3)', () => {
     http.expectNone(`/api/ui/engagements/${id1}/completion/eqr-review-basis`);
   });
 
+  it('distinguishes explicit Partner EQR not-required evidence and does not load an unneeded reviewer form', () => {
+    const http = setup();
+    const f = load(http, { ...validPayload, eqrStatus: 'NOT_REQUIRED',
+      eqrStatusDetail: 'The current Partner applicability decision records that an independent review is not required.' });
+    const host = f.nativeElement as HTMLElement;
+    expect(host.querySelector('[data-eqr-status-detail]')?.getAttribute('role')).toBe('status');
+    expect(host.querySelector('[data-eqr-status-detail]')?.textContent).toContain('current Partner applicability decision');
+    expect(host.querySelector('audit-eqr-decision')).toBeNull();
+    http.expectNone(`/api/ui/engagements/${id1}/completion/eqr-review-basis`);
+  });
+
   it('states that an issued release is awaiting an authorized delivery method and has no recipient receipt', () => {
     const http = setup();
     const f = load(http, validPayload);
@@ -306,6 +317,7 @@ describe('Early compliance lock panel (STE 4.4.3)', () => {
     f.detectChanges();
     http.expectOne(`/api/ui/engagements/${id1}/completion`).flush({ ...validPayload,
       eqrStatus: 'RECORDED_CONCURRENCE_NOT_CURRENT',
+      eqrStatusDetail: 'The quality reviewer concurred with a different report version; the current report needs a new concurrence',
       gates: [...validPayload.gates, { name: 'EQR completed', status: 'RECORDED_CONCURRENCE_NOT_CURRENT', tone: 'pending', authority: null, date: null }] });
     http.expectOne(`/api/ui/engagements/${id1}/fieldwork`).flush(programBasis);
     await f.whenStable();
@@ -321,6 +333,7 @@ describe('Early compliance lock panel (STE 4.4.3)', () => {
     const gateRow = Array.from(host.querySelectorAll('tbody tr')).find(row => row.textContent?.includes('EQR completed'));
     expect(gateRow?.querySelector('audit-status .status-chip')?.getAttribute('data-status')).toBe('RECORDED_CONCURRENCE_NOT_CURRENT');
     expect(gateRow?.textContent).toContain('recorded concurrence not current');
+    expect(host.querySelector('[data-eqr-status-detail]')?.textContent).toContain('different report version');
     expect(host.textContent).toContain('Download exact report');
   });
 
