@@ -667,3 +667,31 @@ M3-08 remains partial. Nonzero reserves and foreign partial ownership
 require qualified treatment. Preserve prior evidence on rollback. Older
 servers cannot read the new translation or opening engine versions.
 No deployment, live provider test or professional sign-off.
+
+### 2026-12-20 · Period intake worker reuse
+
+The browser shard in [run 50624941009](https://github.com/nirzaf/AuditSphereJS/actions/runs/50624941009)
+reached the 180 s period intake limit. The same fixture passed in 125.80 s
+in job 156214061361 at 850fbe7a. To reduce startup variance, the test now
+forks one Bun worker per disposable PostgreSQL 18.6 fixture. It awaits each
+package count or render result over IPC, retains separate worker credentials
+and disconnects on teardown. Proof processing stays separate. No change to
+application code, migrations, test deadlines or expected results.
+
+Local Bun 1.5.0, one sample per profile, wall time from the Bun runner.
+The earlier bb228b83 fixture sources were unchanged through 850fbe7a.
+These measurements include fixture setup and are indicative only.
+
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts`
+  passed in 61.99 s with reuse, previously 96.30 s.
+- With `RUN_INTERNAL_REVIEW_BROWSER=1` and pinned Node 26.15.0 for Playwright,
+  all seven Chromium checks passed in a 65.18 s suite, previously 99.89 s.
+- With `RUN_LARGE_STATEMENT=1 RUN_CANDIDATE_BROWSER=1` and the local reference
+  build, the 104.57 s suite passed. Both Chromium checks passed, including
+  retained PDF reopening. PDF, DOCX and XLSX each contained 300 positions.
+- `bun --bun run verify:affected` passed including 584 unit tests.
+  `bun --bun run build`, `bun --bun run lint`, `bun scripts/verify-ci-workflow.ts`
+  and `bun scripts/parity/traceability.ts --check` passed.
+
+Rollback restores the two fixture callers and removes period-intake-worker.ts.
+This change supplies no additional live or professional acceptance.

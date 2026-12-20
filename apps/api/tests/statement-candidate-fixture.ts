@@ -13,7 +13,7 @@ type Headers = { cookie: string; 'x-xsrf-token': string };
 type Fixture = {
   db: typeof database; firmId: string; clientId: string; engagementId: string; fixtureUser: string; reviewerId: string; secondReviewer: string; partnerId: string;
   preparationOrigin: string; base: string; maintenanceBase: string; exportBase: string; comparisonBase: string; siblingBase: string; groupReviewBase: string; mixedBase: string; xsrf: Headers; reviewer: Headers; partner: Headers; validatePendingPeriods: () => Promise<number>;
-  processPackages: (count: number) => void; render: () => void;
+  processPackages: (count: number) => Promise<void>; render: () => Promise<void>;
 };
 
 // A separate reporting period supplies all three cash sections and explicit profit and OCI balances.
@@ -168,7 +168,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
   };
   const { buildRequest, periodId } = await prepareYear(base, '2029');
   const operation = await post(packages + '/builds', buildRequest).then(ok);
-  f.processPackages(1);
+  await f.processPackages(1);
   const result = await get(engagement + '/financial-package-builds/' + operation.value);
   assert.equal(result.status, 'COMPLETED');
   const root = packages + '/' + result.packageId;
@@ -205,7 +205,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
     const started = Date.now();
     for (let i = 0; i < 100; i += 5) {
       for (let j = 0; j < 5; j++) await post(packages + '/builds', { ...buildRequest, templateVersion: 'window-' + (i + j) }).then(ok);
-      f.processPackages(5);
+      await f.processPackages(5);
     }
     const empty = await get(page, reviewer);
     assert.deepEqual(empty.items, []);
@@ -254,7 +254,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
     assert.equal('artifact' in before || 'renderedText' in before, false);
     assert.equal((await acknowledge(acknowledgement)).status, 400);
     const job = await post(root + '/render', {}).then(ok);
-    f.processPackages(1);
+    await f.processPackages(1);
     assert.equal((await acknowledge({ ...acknowledgement, presentationRevisionId: randomUUID() })).status, 409);
     if (process.env['RUN_PORTAL_PACKAGE_BROWSER'] === '1') {
       await acknowledgeInBrowser(result.packageId);
@@ -302,7 +302,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
   };
   const draftFile = post(saved + '/artifacts', { format: 'pdf' });
   assert.equal((await queued()).pinId, draft.revisionId);
-  f.render();
+  await f.render();
   const retained = await draftFile;
   assert.equal(retained.status, 200);
   const draftPdf = Buffer.from(await retained.arrayBuffer());
@@ -323,7 +323,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
   assert.equal((await fetch(pins + '/' + abandoned.pinId, { headers: xsrf })).status, 403);
   assert.equal((await post(pins + '/' + abandoned.pinId + '/artifacts', { format: 'pdf' })).status, 403);
   const returned = await decide('RETURNED', first.value);
-  f.render();
+  await f.render();
   assert.equal((await interrupted).status, 400);
   assert.equal(await db.statementArtifact.count({ where: { pinId: abandoned.pinId } }), 0);
   assert.equal((await get(pins)).length, 1);
@@ -346,7 +346,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
   const concurrent = browser ? null : Promise.all([promote(), promote()]);
   const active = browser ? await Promise.race([queued(), browser.then(() => { throw new Error('Browser ended before dispatch'); })]) : await queued();
   assert.notEqual(active.pinId, abandoned.pinId);
-  f.render();
+  await f.render();
   if (browser) {
     for (let attempt = 0; attempt < 300 && !await db.statementArtifact.count({ where: { promotedFrom: draft.revisionId } }); attempt++)
       await new Promise(resolve => setTimeout(resolve, 50));
@@ -388,13 +388,13 @@ export async function exerciseStatementCandidate(f: Fixture) {
   const seals = browser ? null : Promise.all([compose(), compose()]);
   assert.equal((await queued()).format, 'docx');
   if (browser) assert.equal(await db.statementArtifact.count({ where: { pinId: candidate.revisionId } }), 1);
-  f.render();
+  await f.render();
   assert.equal((await queued()).format, 'xlsx');
   assert.equal((await get(pins))[0].compositionId, null);
   const pinId = candidate.revisionId;
   await assert.rejects(db.statementComposition.create({ data: { id: randomUUID(), pinId,
     actorId: fixtureUser, manifestDigest: '0'.repeat(64) } }));
-  f.render();
+  await f.render();
   await browser;
   const [sealed, repeat] = await (seals ?? Promise.all([compose(), compose()]));
   assert.deepEqual(repeat, sealed);
@@ -1261,7 +1261,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
   assert.equal((await compare(prior.id, framework)).status, 400);
   assert.equal((await compare(result.packageId, framework)).status, 400);
   const comparisonJob = await compare(prior.id).then(ok);
-  f.processPackages(1);
+  await f.processPackages(1);
   const completed = await get(comparisonEngagement + '/financial-package-builds/' + comparisonJob.value);
   assert.equal(completed.status, 'COMPLETED');
   const compared = comparisonPackages + '/' + completed.packageId;
@@ -1269,7 +1269,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
   assert.equal(comparisonDetail.status, 'VALIDATED');
   assert.equal(comparisonDetail.comparativePackageId, prior.id);
   await post(compared + '/render', {}).then(ok);
-  f.processPackages(1);
+  await f.processPackages(1);
   assert.ok(JSON.stringify((await get(compared)).artifact).includes('Comparative Package: ' + prior.id));
   // Start comparative publication in a fresh request window after the extra chart and ledger pages.
   if (positions.length) await delay(Math.max(0, 61_000 - (performance.now() - intakeStarted)));
@@ -1358,7 +1358,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
   const workbook = () => post(savedBoth + '/artifacts', { format: 'xlsx' });
   const pendingWorkbook = workbook();
   assert.equal((await queued(completed.packageId)).pinId, pinnedBoth.revisionId);
-  f.render();
+  await f.render();
   const exported = await pendingWorkbook;
   assert.equal(exported.status, 200);
   const originalBytes = Buffer.from(await exported.arrayBuffer());
@@ -1388,7 +1388,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
     supplementaryInformation: { ...nextYear.buildRequest.supplementaryInformation,
       comparative: { packageId: result.packageId, basis: 'AS_REPORTED', evidenceReference: 'Prior complete statements' } },
   }).then(ok);
-  f.processPackages(1);
+  await f.processPackages(1);
   const built = await get(comparisonEngagement + '/financial-package-builds/' + twoYears.value);
   assert.equal(built.status, 'COMPLETED');
   const both = comparisonPackages + '/' + built.packageId;
@@ -1408,7 +1408,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
         if (job instanceof Response) throw new Error('Expected queued ' + format + ', got ' + job.status + ' ' +
           (await job.text()).slice(0, 180));
         assert.equal(job.format, format);
-        f.render();
+        await f.render();
       }
       return response;
     };
@@ -1509,14 +1509,14 @@ export async function exerciseStatementCandidate(f: Fixture) {
   assert.ok(await optionsForSibling());
   assert.equal((await enqueue(result.packageId, 'unlinked')).status, 400);
   const crossJob = await enqueue(built.packageId, 'linked').then(ok);
-  f.processPackages(1);
+  await f.processPackages(1);
   const cross = await status(crossJob.value);
   assert.equal(cross.status, 'COMPLETED');
   const url = siblingPackages + '/' + cross.packageId;
   assert.equal((await get(url)).comparativePackageId, built.packageId);
   await decideCash(url, 'APPROVED');
   const controlJob = await post(siblingPackages + '/builds', third.buildRequest).then(ok);
-  f.processPackages(1);
+  await f.processPackages(1);
   const control = await status(controlJob.value);
   assert.equal(control.status, 'COMPLETED');
   const controlUrl = siblingPackages + '/' + control.packageId;
@@ -1526,7 +1526,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
   const savedPdf = () => post(paired.bothCandidate + '/artifacts', { format: 'pdf' });
   assert.equal((await savedPdf()).status, 200);
   await post(url + '/render', {}).then(ok);
-  f.processPackages(1);
+  await f.processPackages(1);
   const textFile = () => post(url + '/artifact', { artifactVersion: 'financial-package-text.v1' });
   assert.equal((await textFile()).status, 200);
 
@@ -1583,7 +1583,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
   const recall = { revokedAt: new Date(), revokedBy: fixtureUser };
   await db.roleGrant.updateMany({ where: { firmId, clientId, engagementId, userId: fixtureUser,
     capability: 'ADJUSTMENT_MANAGE', revokedAt: null }, data: recall });
-  f.processPackages(1);
+  await f.processPackages(1);
   const stopped = await status(pending.value);
   assert.equal(stopped.status, 'AUTHORIZATION_BLOCKED');
   assert.equal(stopped.packageId, null);

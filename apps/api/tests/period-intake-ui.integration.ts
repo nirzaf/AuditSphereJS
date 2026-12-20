@@ -5,7 +5,8 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { execFileSync, fork, spawn } from 'node:child_process';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -23,6 +24,7 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
   let accountingApp: NestFastifyApplication | undefined;
   let planningApp: NestFastifyApplication | undefined;
   let ac13App: NestFastifyApplication | undefined;
+  let closeWorker: (() => Promise<void>) | undefined;
   let disconnect: (() => Promise<void>) | undefined;
   try {
     const uri = container.getConnectionUri();
@@ -52,18 +54,28 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
       'finally { await db.$disconnect(); }',
     ].join(' ')], { timeout: 60000, stdio: 'pipe', env: { ...env, SERVICE_NAME: 'auditsphere-worker',
       DATABASE_URL: workerUrl.href, WORKER_DATABASE_URL: workerUrl.href, MIGRATION_DATABASE_URL: '' } });
-    const render = () => execFileSync(process.execPath, ['-e', [
-      "import { db, renderPendingStatement } from '@auditsphere/server';",
-      'try { if (!await renderPendingStatement()) throw new Error("Missing render request"); }',
-      'finally { await db.$disconnect(); }',
-    ].join(' ')], { timeout: 55000, stdio: 'pipe', env: { ...env, SERVICE_NAME: 'auditsphere-worker',
-      DATABASE_URL: workerUrl.href, WORKER_DATABASE_URL: workerUrl.href, MIGRATION_DATABASE_URL: '' } });
-    const processPackages = (count: number) => execFileSync(process.execPath, ['-e', [
-      "import { db, calculatePendingPackages } from '@auditsphere/server';",
-      'try { if (await calculatePendingPackages() !== ' + count + ') throw new Error("Unexpected queued package count"); }',
-      'finally { await db.$disconnect(); }',
-    ].join(' ')], { timeout: 60000, stdio: 'pipe', env: { ...env, SERVICE_NAME: 'auditsphere-worker',
-      DATABASE_URL: workerUrl.href, WORKER_DATABASE_URL: workerUrl.href, MIGRATION_DATABASE_URL: '' } });
+    // Each command finishes before the next starts. Keep the worker role out of the HTTP process.
+    const intakeWorker = fork(resolve('apps/api/tests/period-intake-worker.ts'), [], { execPath: process.execPath,
+      execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], env: { ...env, SERVICE_NAME: 'auditsphere-worker',
+        DATABASE_URL: workerUrl.href, WORKER_DATABASE_URL: workerUrl.href, MIGRATION_DATABASE_URL: '' } });
+    const exited = once(intakeWorker, 'exit');
+    closeWorker = async () => {
+      if (intakeWorker.connected) intakeWorker.send('close');
+      const timer = setTimeout(() => intakeWorker.kill(), 5000);
+      try {
+        const [code] = await exited;
+        assert.equal(code, 0, 'Intake worker exited abnormally');
+      } finally { clearTimeout(timer); }
+    };
+    const work = async (command: 'render' | 'packages', expected: number | true) => {
+      const signal = AbortSignal.timeout(command === 'render' ? 55000 : 60000);
+      const reply = once(intakeWorker, 'message', { signal });
+      intakeWorker.send(command);
+      const [actual] = await Promise.race([reply, exited.then(() => { throw new Error('Intake worker stopped before reply'); })]);
+      assert.equal(actual, expected, 'Unexpected result for ' + command);
+    };
+    const render = () => work('render', true);
+    const processPackages = (count: number) => work('packages', count);
     Object.assign(process.env, env);
     const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController, PortfolioUiController, NativeInvestigationUiController, PeriodIntakeController, PlanningUiController, StatementLayoutController, FinancialPackageController, PortalPackageController, PortalFinanceController, issuePortalInvitation, redeemPortalInvitation, completePortalFirstLogin, NativePortalJournalPublicationController, NativePortalJournalController, PortalAuthController,
       createStaffSession, staffXsrfToken, validatePendingPeriods, calculatePendingProofs } = await import('@auditsphere/server');
@@ -2603,8 +2615,8 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
         assert.deepEqual(waiting, { operationId: op, status: 'PENDING', attemptCount: 0, createdAt: waiting.createdAt, completedAt: null, packageId: null });
         await assert.rejects(db.financialPackageBuild.update({ where: { operationId: op }, data: { request: {} } }));
         await assert.rejects(db.backgroundOperation.update({ where: { id: op }, data: { state: 'COMPLETED', completedAt: new Date() } }));
-        processPackages(1);
-        processPackages(0);
+        await processPackages(1);
+        await processPackages(0);
         const built = await ok(await read(poll));
         assert.equal(built.status, 'COMPLETED');
         assert.equal(built.attemptCount, 1);
@@ -2624,7 +2636,7 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
           const temporary = await db.roleGrant.create({ data: { ...grant, engagementId, userId: reviewerId, capability: 'ADJUSTMENT_MANAGE' } });
           const revokedJob = await ok(await postText('render', reviewer));
           await db.roleGrant.update({ where: { id: temporary.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
-          processPackages(1);
+          await processPackages(1);
           const failed = await db.packageTextRender.findUniqueOrThrow({ where: { id: revokedJob.value } });
           assert.equal(failed.state, 'FAILED');
           assert.equal(failed.bytes, null);
@@ -2635,8 +2647,8 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
           assert.equal((await db.packageTextRender.findUniqueOrThrow({ where })).state, 'QUEUED');
           await assert.rejects(db.packageTextRender.update({ where, data: { state: 'COMPLETED', finishedAt: new Date(),
             bytes: Buffer.from('invalid'), digest: '0'.repeat(64) } }));
-          processPackages(1);
-          processPackages(0);
+          await processPackages(1);
+          await processPackages(0);
           const retained = await db.packageTextRender.findUniqueOrThrow({ where });
           assert.equal(retained.state, 'COMPLETED');
           const artifact = (await ok(await read(root, reviewer))).artifact;
@@ -2672,7 +2684,7 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
           const wrong = Buffer.from('not a PDF');
           await assert.rejects(db.packageTextRender.update({ where: { id: pdfJob.id }, data: { state: 'COMPLETED',
             bytes: wrong, digest: createHash('sha256').update(wrong).digest('hex'), finishedAt: new Date() } }), /package_export_signature/);
-          for (let i = 0; i < exports.length; i++) processPackages(1);
+          for (let i = 0; i < exports.length; i++) await processPackages(1);
           const hashes: Record<string, string> = {};
           for (const [i, kind] of exports.entries()) {
             const response = await requests[i]!;
@@ -3453,7 +3465,7 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
             { currencyPair: 'EUR/QAR', amount: '-0.2', evidenceReference: 'FX+2' }],
           fxCashAssessment: { state: 'EFFECTS_RECORDED', evidenceReference: 'FX+3', rationale: 'Two currency pairs' },
         } }))).value;
-        processPackages(5);
+        await processPackages(5);
         const fxStatus = await ok(await read(poll.replace(op, fxOp)));
         assert.equal(fxStatus.status, 'COMPLETED');
         const fxReview = await ok(await read(reviewPath(fxStatus.packageId), reviewer));
@@ -3489,7 +3501,7 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
             supplementaryInformation: { ...linked.supplementaryInformation, equityLines: [{ lineCode: 'CAP',
               description: 'Capital', openingAmount: raw.debits, profitOrLossAmount: '0', ociAmount: '0',
               capitalMovementAmount: '0', dividendsAmount: '0', closingAmount: raw.debits, evidenceReference: 'Capital' }] } }) }))).value;
-          processPackages(1);
+          await processPackages(1);
           const pkg = await ok(await read(poll.replace(op, validatedOp).replace(packageServer.origin, componentServer.origin)));
           assert.equal(pkg.status, 'COMPLETED');
           const retained = await db.financialPackage.findUniqueOrThrow({ where: { id: pkg.packageId },
@@ -3673,7 +3685,7 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
             for (let count = 0; count < 100 && !await db.statementRender.count(); count++)
               await new Promise(resolve => setTimeout(resolve, 50));
             assert.equal(await db.statementRender.count({ where: { state: 'QUEUED' } }), 1);
-            render();
+            await render();
             const files = await downloads;
             const readFile = async (file: Response) => {
               assert.equal(file.status, 200, file.status === 200 ? '' : await file.text());
@@ -3699,7 +3711,7 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
               if (format === 'xlsx') await exerciseExport(pin.revisionId, 'queued');
               for (let count = 0; count < 100 && !await db.statementRender.count({ where: { format } }); count++)
                 await new Promise(resolve => setTimeout(resolve, 50));
-              render();
+              await render();
               if (format === 'xlsx') await exerciseExport(pin.revisionId, 'ready');
               const check = { format, renderId: queuedOffice.renderId };
               assert.deepEqual(await ok(await prepare(check)), { ...queuedOffice, state: 'READY' });
@@ -3767,7 +3779,7 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
                   await new Promise(resolve => setTimeout(resolve, 50));
                 assert.equal(await db.statementRender.count({ where: queued }), 1);
                 await nextReview('RETURNED', refreshed.value);
-                render();
+                await render();
                 assert.equal((await pendingFile).status, 409);
                 assert.equal(await db.statementArtifact.count({ where: { pinId: fresh.revisionId } }), 0);
               } finally {
@@ -3889,7 +3901,7 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
           const prepare = await db.roleGrant.create({ data: { ...grant, engagementId, userId: reviewerId, capability: 'ADJUSTMENT_MANAGE' } });
           try {
             const operation = await ok(await queuePackage(link(counterpart.lineId), reviewer));
-            processPackages(1);
+            await processPackages(1);
             const separate = await ok(await read(poll.replace(op, operation.value), reviewer));
             assert.equal(separate.status, 'COMPLETED');
             assert.notEqual(separate.packageId, reviewedPackageId);
@@ -4452,7 +4464,7 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
       await db.roleGrant.updateMany({ where: { id: { in: [manage.id, post.id] } }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
       assert.equal((await read(ownersUrl)).status, 403);
       assert.equal((await read(ownersUrl, reviewer)).status, 403);
-      processPackages(1);
+      await processPackages(1);
       const deniedBuild = await db.backgroundOperation.findUniqueOrThrow({ where: { id: pendingPackage } });
       assert.equal(deniedBuild.errorCode, 'package.authority-changed');
       assert.equal(deniedBuild.result, null);
@@ -4628,8 +4640,12 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
     assert.equal((await source()).status, 401);
     assert.equal((await download()).status, 401);
   } finally {
-    await Promise.all([planningApp?.close(), accountingApp?.close(), ac13App?.close(), app?.close()]);
-    await disconnect?.();
-    await container.stop();
+    try {
+      await closeWorker?.();
+    } finally {
+      await Promise.all([planningApp?.close(), accountingApp?.close(), ac13App?.close(), app?.close()]);
+      await disconnect?.();
+      await container.stop();
+    }
   }
 });
