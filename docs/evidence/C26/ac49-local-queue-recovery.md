@@ -1,0 +1,7 @@
+# AC-49 · Resume local imports after a logical restore
+
+On base `4a4d65e1`, [`tests/outbox.integration.ts`](../../../tests/outbox.integration.ts) took a logical dump of disposable PostgreSQL 18.6 with one committed trial-balance import and another pending local import. It restored the dump to a separate database, reapplied the ordinary local database roles, then started [the recovery fixture](../../../tests/integration/restored-local-import.ts) in a separate process as `auditsphere_worker`. Redis started with an empty queue in an isolated logical database, not a copy of the primary queue.
+
+The normal PostgreSQL relay republished only the pending job. The actual worker read only the synthetic pending file and committed `75.123456` and `-75.123456` once. Redelivery of both jobs left both persisted results, row identities and original completion records unchanged. The recovered import remained recorded as completed after a second relay scan returned no work. The primary's pending operation stayed queued with no Redis job and no rows. The completed primary rows were unchanged and matched the restored rows by exact ID and value.
+
+Run `bun scripts/run-bun-tests.ts --integration tests/outbox.integration.ts`. This is local logical restore and local-worker evidence. It does not establish point-in-time recovery for this queue, provider re-entry, an operational staging RPO/RTO, or live data custody. [Physical recovery](ac49-physical-recovery.md) is separate evidence. Keep AC-49 and OPS-03 partial.

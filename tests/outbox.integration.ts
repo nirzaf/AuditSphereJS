@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { currentCorrelationId, runWithCorrelationId } from '../packages/server/src/platform/observability/correlation.js';
 import { Queue, Worker } from '../packages/server/tests/bullmq-test-adapter.js';
@@ -265,6 +266,55 @@ test('[AC-49] durable outbox survives enqueue gaps and worker loss using Postgre
     assert.equal(unknown.state, 'UNKNOWN');
     assert.equal(unknown.unknownCode, 'OPERATION_LEASE_EXPIRED');
     assert.ok((await outbox.listUnknownBackgroundOperations(10)).some(item => item.id === unknownOperationId));
+
+    // Start the recovered worker with a fresh Redis namespace, not a copy of the primary queue.
+    // The isolated logical backup contains one committed result and one durable, unpublished import.
+    const pendingCsv = 'code,name,current,prior\n3000,Other assets,75.123456,70.00\n4000,Other payables,-75.123456,-70.00\n';
+    const pendingDocument = randomUUID(), pendingImport = randomUUID();
+    const pendingDigest = createHash('sha256').update(pendingCsv).digest('hex');
+    const pendingOperation = await db.$transaction(async tx => {
+      await tx.document.create({ data: { id: pendingDocument, engagementId, key: `acceptance:${randomUUID()}`,
+        sha256: pendingDigest, filename: 'pending-trial-balance.csv' } });
+      await tx.tbImport.create({ data: { id: pendingImport, ...scope, documentId: pendingDocument, sha256: pendingDigest, status: 'QUEUED' } });
+      return outbox.createTrialBalanceImportOutbox(tx, { ...scope, importId: pendingImport });
+    });
+    const originalRows = await db.tbRow.findMany({ where: { importId }, orderBy: { id: 'asc' },
+      select: { id: true, code: true, current: true, prior: true } });
+    const restoredDatabase = 'auditsphere';
+    const dump = '/tmp/auditsphere-local-import.dump';
+    for (const command of [
+      ['pg_dump', '-U', 'owner', '--format=custom', '--file=' + dump, 'outbox'],
+      ['createdb', '-U', 'owner', restoredDatabase],
+      ['pg_restore', '-U', 'owner', '--exit-on-error', '--no-owner', '--no-acl', '--dbname=' + restoredDatabase, dump],
+    ]) {
+      const result = await postgres.exec(command);
+      assert.equal(result.exitCode, 0, command[0] + ': ' + result.output);
+    }
+    const directory = mkdtempSync(join(tmpdir(), 'auditsphere-outbox-restore-'));
+    try {
+      writeFileSync(join(directory, '.env'), '', { mode: 0o600 });
+      writeFileSync(join(directory, 'completed.json'), JSON.stringify(originalRows), { mode: 0o600 });
+      const evidence = join(directory, 'pending.csv');
+      writeFileSync(evidence, pendingCsv, { mode: 0o600 });
+      const restoreOwner = new URL(databaseUrl);
+      restoreOwner.pathname = '/' + restoredDatabase;
+      const restoreWorker = new URL(restoreOwner);
+      restoreWorker.username = 'auditsphere_worker';
+      restoreWorker.password = randomBytes(32).toString('hex');
+      const isolatedEnv = { PATH: process.env.PATH ?? '', NODE_ENV: 'test', SERVICE_NAME: 'outbox-restore-integration',
+        DATABASE_URL: restoreWorker.href, REDIS_URL: redisUrl + '/1', AUDITSPHERE_RESTORED_LOCAL_IMPORT: '1' };
+      execFileSync(process.execPath, [resolve('packages/server/scripts/provision-local-roles.ts')], { cwd: directory,
+        env: { ...isolatedEnv, WORKER_DATABASE_URL: restoreWorker.href, MIGRATION_DATABASE_URL: restoreOwner.href }, timeout: 45_000, stdio: 'pipe' });
+      const observed = execFileSync(process.execPath, [resolve('tests/integration/restored-local-import.ts'), event.operationId,
+        pendingOperation, evidence], { cwd: directory, env: isolatedEnv, encoding: 'utf8', timeout: 45_000 });
+      assert.match(observed, /AC-49 restored local queue completed once; retained import and retries unchanged/);
+      assert.equal((await db.backgroundOperation.findUniqueOrThrow({ where: { id: pendingOperation } })).state, 'QUEUED');
+      assert.equal((await db.outboxEvent.findUniqueOrThrow({ where: { operationId: pendingOperation } })).publishedAt, null);
+      assert.equal(await queue.getJob(pendingOperation), undefined);
+      assert.equal(await db.tbRow.count({ where: { importId: pendingImport } }), 0);
+      assert.deepEqual(await db.tbRow.findMany({ where: { importId }, orderBy: { id: 'asc' },
+        select: { id: true, code: true, current: true, prior: true } }), originalRows);
+    } finally { rmSync(directory, { recursive: true, force: true }); }
   } finally {
     await crashedWorker?.close(true).catch(() => undefined);
     await worker?.close(true).catch(() => undefined);
