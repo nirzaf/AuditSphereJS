@@ -21,7 +21,7 @@ const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules
  * is the source's own redirect (AuditSphereOps.Ui app.routes.ts). `pending` names what the fixture does not seed
  * yet: those routes are opened and reported but do not fail the test, and they stay unverified in the register.
  */
-type ScreenRoute = { path: string; as: Role; redirect?: string; pending?: string; url?: string };
+type ScreenRoute = { path: string; as: Role; redirect?: string; pending?: string; url?: string; label?: string };
 const routes: readonly ScreenRoute[] = [
   { path: 'app/administration', as: 'admin' },
   { path: 'app/administration/users', as: 'admin' },
@@ -61,6 +61,11 @@ const recordRoutes = (ids: RecordIds): ScreenRoute[] => [
   { path: 'app/findings/:id', url: `app/findings/${ids.findingId}`, as: 'partner' },
   { path: 'app/audit/populations/:id', url: `app/audit/populations/${ids.populationId}`, as: 'partner' },
   { path: 'app/accounting/reconciliations/:id', url: `app/accounting/reconciliations/${ids.reconciliationId}`, as: 'partner' },
+  // Valuation preparation and the evidence record open on the retained reconciliation; its blockers show as the source's guidance.
+  ...(['ECL', 'INVENTORY'] as const).map(kind => ({ path: 'app/accounting/reconciliations/:id/prepare/:kind',
+    url: `app/accounting/reconciliations/${ids.reconciliationId}/prepare/${kind}`, label: kind, as: 'partner' as const })),
+  { path: 'app/accounting/evidence/:kind/:id', url: `app/accounting/evidence/RECONCILIATION/${ids.reconciliationId}`, as: 'partner' },
+  { path: 'app/accounting/evidence/:kind/:id/actions', url: `app/accounting/evidence/RECONCILIATION/${ids.reconciliationId}/actions`, as: 'partner' },
   { path: 'app/accounting/periods/:id', url: `app/accounting/periods/${ids.periodId}`, as: 'partner' },
   { path: 'app/accounting/clients/:clientId/native-sources/:datasetId', url: `app/accounting/clients/${ids.nativeClientId}/native-sources/${ids.nativeDatasetId}`, as: 'partner' },
   { path: 'app/accounting/clients/:clientId/native-sources/:datasetId/general-ledger', url: `app/accounting/clients/${ids.nativeClientId}/native-sources/${ids.nativeDatasetId}/general-ledger`, as: 'partner' },
@@ -138,7 +143,7 @@ async function renderScreens(origin: string, root: string, sessions: Sessions, s
       for (const message of await page.locator('.state-error').allInnerTexts()) problems.push('error state: ' + message.trim().slice(0, 160));
       const at = new URL(page.url()).pathname;
       if (at !== '/ui/' + (route.redirect ?? route.url ?? route.path)) problems.push('ended at ' + at);
-      const name = route.path.replace(/[^a-z0-9]+/gi, '-');
+      const name = (route.url ?? route.path).replace(/[^a-z0-9]+/gi, '-');
       await page.screenshot({ path: resolve(out, `${name}-1440.png`), fullPage: true }).catch(() => undefined);
       await page.setViewportSize({ width: 390, height: 844 });
       await page.waitForTimeout(250);
@@ -156,7 +161,7 @@ async function renderScreens(origin: string, root: string, sessions: Sessions, s
       await context.close();
       const unique = [...new Set(problems)];
       results.push({ path: route.path, as: route.as, heading, problems: unique, pending: route.pending ?? null });
-      console.log(`SCREEN ${unique.length ? (route.pending ? 'PENDING' : 'FAIL') : 'PASS'} /${route.path} as ${route.as} | ${heading ?? '-'}${unique.length ? ' | ' + unique.join('; ') : ''}`);
+      console.log(`SCREEN ${unique.length ? (route.pending ? 'PENDING' : 'FAIL') : 'PASS'} /${route.path}${route.label ? ` (${route.label})` : ''} as ${route.as} | ${heading ?? '-'}${unique.length ? ' | ' + unique.join('; ') : ''}`);
     }
   } finally {
     await browser.close();
