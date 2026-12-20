@@ -62,6 +62,7 @@ type Row = {
   invoiceType: string; invoiceNumber: string; dueDate: string | null; originalAmount: Prisma.Decimal; appliedReceipts: Prisma.Decimal;
   reversedReceipts: Prisma.Decimal; appliedCredits: Prisma.Decimal; outstanding: Prisma.Decimal; daysOverdue: number | null;
   bucket: string; currency: string; paymentTermsStatus: string; financeRecipients: string[];
+  effectivePaymentTermsRevision: string | null;
 };
 
 type Subtotal = {
@@ -115,14 +116,18 @@ export async function agingForSnapshot(tx: Prisma.TransactionClient, actor: Staf
   });
   if (terms.length > MAX_TERMS_REVISIONS)
     throw refusal('finance.report-limit', 'This report has too much retained payment-terms history to calculate safely. Contact a firm administrator.');
-  const termsByInvoice = new Map<string, { dueDate: string | null; status: string }>();
+  const termsByInvoice = new Map<string, { dueDate: string | null; approvedRevision: string | null; status: string }>();
   // SQL orders revisions ascending. Replace the status at every revision but keep
   // the last effective approved due date through a later rejection or pending review.
   for (const term of terms) {
     const effective = term.reviewedAt !== null && term.reviewedAt < cutoff;
-    const dueDate = effective && term.status === 'APPROVED'
-      ? day(term.dueDate) : (termsByInvoice.get(term.invoiceId)?.dueDate ?? null);
-    termsByInvoice.set(term.invoiceId, { dueDate, status: effective ? term.status : 'PENDING_REVIEW' });
+    const approved = effective && term.status === 'APPROVED';
+    const previous = termsByInvoice.get(term.invoiceId);
+    termsByInvoice.set(term.invoiceId, {
+      dueDate: approved ? day(term.dueDate) : (previous?.dueDate ?? null),
+      approvedRevision: approved ? term.revision.toString() : (previous?.approvedRevision ?? null),
+      status: effective ? term.status : 'PENDING_REVIEW',
+    });
   }
 
   const allocations = invoiceIds.length === 0 ? [] : await tx.billingReceiptAllocation.findMany({
@@ -232,6 +237,7 @@ export async function agingForSnapshot(tx: Prisma.TransactionClient, actor: Staf
       originalAmount: invoice.total, appliedReceipts: receiptsApplied, reversedReceipts: receiptsReversed, appliedCredits: creditsApplied, outstanding,
       daysOverdue: daysOverdue(dueDate, asOfDate), bucket: agingBucket(dueDate, asOfDate, outstanding), currency: invoice.currency || account.currency,
       paymentTermsStatus: term?.status ?? 'NOT_CONFIGURED', financeRecipients: recipients.get(account.clientId) ?? [],
+      effectivePaymentTermsRevision: term?.approvedRevision ?? null,
     };
   });
 
@@ -265,7 +271,8 @@ export async function agingForSnapshot(tx: Prisma.TransactionClient, actor: Staf
   return { asOfDate, dateBasis: DATE_BASIS, bucketPolicy: BUCKET_POLICY, rows, clientCurrencySubtotals, engagementCurrencySubtotals, currencySubtotals };
 }
 
-const rowJson = (row: Row) => ({
+// The approval revision is private snapshot evidence, not a finance view field.
+const rowJson = ({ effectivePaymentTermsRevision: _effectiveRevision, ...row }: Row) => ({
   ...row, originalAmount: money(row.originalAmount), appliedReceipts: money(row.appliedReceipts), reversedReceipts: money(row.reversedReceipts),
   appliedCredits: money(row.appliedCredits), outstanding: money(row.outstanding),
 });

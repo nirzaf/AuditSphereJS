@@ -457,12 +457,16 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     await failure(await post(`finance/invoices/${randomUUID()}/payment-terms`, termsBody()), 403, 'scope.denied');
     await assert.rejects(server.submitInvoicePaymentTerms(actor(checker), invoiceId, termsBody()), refused('scope.denied'));
     await failure(await post(terms, termsBody({ expectedRevision: 1 })), 409, 'revision.stale');
+    const beforeCollectionTerms = await ok(await get(offboardingPath));
+    assert.equal(beforeCollectionTerms.sections[1].items[0].count, 1);
     const { value: firstTerms } = await ok(await post(terms, termsBody()));
     assert.deepEqual(await ok(await post(terms, termsBody())), { value: firstTerms });
     await failure(await post(terms, termsBody({ dueDate: '2027-02-28' })), 400, 'gate.blocked');
     const pendingTerms = await db.billingInvoicePaymentTermsRevision.findUniqueOrThrow({ where: { id: firstTerms } });
     assert.deepEqual([pendingTerms.revision, pendingTerms.dueDate.toISOString().slice(0, 10), pendingTerms.basis, pendingTerms.termsDescription, pendingTerms.status],
       [1n, '2027-01-31', 'CONTRACTUAL_DUE_DATE', 'Net 30 from invoice date', 'PENDING_REVIEW']);
+    assert.equal((await ok(await get(offboardingPath))).readinessDigest, beforeCollectionTerms.readinessDigest);
+
 
     const termsReview = (id: string) => `finance/invoice-payment-terms/${id}/review`;
     const termsDecision = { approve: true, reason: 'Matches the signed letter', reviewed: true };
@@ -477,11 +481,27 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     await assert.rejects(server.reviewInvoicePaymentTerms(actor(checker), firstTerms, { ...termsDecision, reason: 'Changed my mind' }), refused('gate.blocked'));
     const approvedTerms = await db.billingInvoicePaymentTermsRevision.findUniqueOrThrow({ where: { id: firstTerms } });
     assert.deepEqual([approvedTerms.status, approvedTerms.reviewedByUserId, approvedTerms.reviewReason], ['APPROVED', checker, 'Matches the signed letter']);
+    const afterCollectionTerms = await ok(await get(offboardingPath));
+    assert.deepEqual(afterCollectionTerms.sections, beforeCollectionTerms.sections);
+    assert.notEqual(afterCollectionTerms.readinessDigest, beforeCollectionTerms.readinessDigest);
+    assert.doesNotMatch(JSON.stringify(afterCollectionTerms), /2027-01-31|Engagement letter clause 7\.2/);
+    const collectionReview = {
+      requestKey: randomUUID(), expectedRevision: afterCollectionTerms.archiveRevision,
+      expectedReadinessDigest: afterCollectionTerms.readinessDigest, dispositionNotes: 'Finance must collect the posted balance.',
+      acknowledgedActionItems: ['OUTSTANDING_INVOICES'], archiveClientOnCloseout: false,
+    };
+    await failure(await post(closeoutPath, { ...collectionReview, requestKey: randomUUID(),
+      expectedReadinessDigest: beforeCollectionTerms.readinessDigest }), 409, 'generation.stale');
+    const collectionReceipt = await ok(await post(closeoutPath, collectionReview));
+    assert.equal(collectionReceipt.status, 'BLOCKED_DECISION');
+
     // The next proposal names revision 1; a rejected proposal leaves the approved terms in force.
     await failure(await post(terms, termsBody({ dueDate: '2027-02-28' })), 409, 'revision.stale');
     const { value: secondTerms } = await ok(await post(terms, termsBody({ dueDate: '2027-02-28', basis: 'REVIEWED_TERMS_SNAPSHOT', expectedRevision: 1 })));
     await server.reviewInvoicePaymentTerms(actor(checker), secondTerms, { approve: false, reason: 'No signed variation', reviewed: true });
     assert.equal((await db.billingInvoicePaymentTermsRevision.findUniqueOrThrow({ where: { id: secondTerms } })).status, 'REJECTED');
+    assert.equal((await ok(await get(offboardingPath))).readinessDigest, afterCollectionTerms.readinessDigest);
+
     await assert.rejects(db.billingInvoicePaymentTermsRevision.update({ where: { id: firstTerms }, data: { dueDate: new Date('2027-03-01') } }));
     await assert.rejects(db.billingInvoicePaymentTermsRevision.deleteMany({ where: { id: secondTerms } }));
 
@@ -739,6 +759,18 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     assert.equal(await db.billingReceiptAllocation.count({ where: { firmId, receiptId: checkerReceipt } }), 1);
     assert.equal(await db.billingCommandReceipt.count({ where: { firmId, requestId: { in: again.map(item => item.requestId) } } }), 0);
     assert.equal(await db.billingReceiptAllocationReversal.count({ where: { firmId, receiptAllocationId: success.value.allocationId } }), 1);
+
+    // A separately approved terms revision still changes review evidence when its due date is unchanged.
+    const beforeSameDueRevision = await ok(await get(offboardingPath));
+    const sameDue = (await ok(await post(terms, termsBody({ dueDate: '2027-03-31', expectedRevision: 3,
+      evidenceReference: 'Reviewed successor for the same due date' })))).value;
+    assert.equal((await ok(await get(offboardingPath))).readinessDigest, beforeSameDueRevision.readinessDigest);
+    await server.reviewInvoicePaymentTerms(actor(checker), sameDue, { approve: true, reason: 'Current contract evidence confirmed', reviewed: true });
+    const afterSameDueRevision = await ok(await get(offboardingPath));
+    assert.deepEqual(afterSameDueRevision.sections, beforeSameDueRevision.sections);
+    assert.notEqual(afterSameDueRevision.readinessDigest, beforeSameDueRevision.readinessDigest);
+    assert.deepEqual(await ok(await post(closeoutPath, collectionReview)), collectionReceipt);
+    assert.equal(await db.clientOffboardingRecord.count({ where: { clientId } }), 2);
 
     // The assessment refuses a partial invoice population instead of certifying a truncated count.
     // These drafts exercise the query boundary only; no business commands or provider actions are needed.

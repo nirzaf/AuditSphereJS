@@ -101,6 +101,8 @@ export async function offboardingFinance(tx: Tx, actor: StaffSessionActor, clien
     : { count: unpostedInvoiceFacts.length, detail: null };
   const receipts = await unapplied(tx, firmId, new Map(accounts.map(a => [a.id, a.currency.toUpperCase()])));
   let invoices: Observation;
+  let postedReceivableFacts: { id: string; currency: string; outstanding: string;
+    dueDate: string | null; effectiveTermsRevision: string | null }[] | null = null;
   try {
     const report = await agingForSnapshot(tx, actor, asOf, clientId);
     const owed = report.rows.filter(row => row.clientId === clientId && row.outstanding.gt(0));
@@ -108,6 +110,10 @@ export async function offboardingFinance(tx: Tx, actor: StaffSessionActor, clien
     for (const row of owed) add(totals, row.currency, row.outstanding);
     const detail = [...totals.keys()].sort().map(currency => `${currency} ${totals.get(currency)!.total.toFixed()}`).join('; ');
     invoices = { count: owed.length, detail: detail || null };
+    postedReceivableFacts = owed.map(row => ({
+      id: row.invoiceId, currency: row.currency, outstanding: row.outstanding.toFixed(6),
+      dueDate: row.dueDate, effectiveTermsRevision: row.effectivePaymentTermsRevision,
+    })).sort((a, b) => a.id.localeCompare(b.id));
   } catch (error) {
     if (!(error instanceof BillingRefusal)) throw error;
     if (error.code === 'scope.denied') return null;
@@ -117,5 +123,5 @@ export async function offboardingFinance(tx: Tx, actor: StaffSessionActor, clien
     if (!(error instanceof BillingRefusal) || error.code === 'scope.denied') throw error;
     return { ...unknown('Approved-time billing links could not be fully classified.'), facts: null };
   });
-  return { invoices, unposted, unpostedInvoiceFacts, receipts, time };
+  return { invoices, postedReceivableFacts, unposted, unpostedInvoiceFacts, receipts, time };
 }
