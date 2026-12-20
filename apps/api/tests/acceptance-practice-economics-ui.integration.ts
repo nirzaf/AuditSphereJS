@@ -233,6 +233,11 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
       assert.equal(result.status, status, await result.clone().text());
       assert.equal((await result.json()).code, code);
     };
+    const revision = (version: string, headers = reviewer) => fetch(path + '/revisions/' + version, { headers });
+    assert.deepEqual(await ok(await revision('0')), { version: '0', mode: 'SHOW_PREVIEW', currentlyEffective: true,
+      effectiveAt: null, decision: null });
+    await denied(await revision('01'), 400, 'policy.version-invalid');
+    await denied(await revision('9223372036854775808'), 400, 'policy.version-invalid');
     const proposalInput = { mode: 'HIDE_PREVIEW', expectedEffectiveVersion: '0', reviewed: true, reason: 'Use the existing reporting figures only' };
     const approvalInput = { expectedProposalVersion: '1', reviewed: true, reason: 'Reviewed the exact visibility setting' };
     assert.deepEqual(view.reportingPreviewPolicy, { mode: 'SHOW_PREVIEW', version: '0', effectiveAt: null });
@@ -243,6 +248,7 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
     const before = await ok(await fetch(path, { headers: reviewer }));
     assert.equal(before.effective.version, '0');
     assert.equal(before.proposals[0].canApprove, true);
+    await denied(await revision('1'), 404, 'policy.not-found');
     await denied(await post(`/proposals/${a.id}/approve`, outside, approvalInput), 404, 'policy.not-found');
     await denied(await post(`/proposals/${a.id}/approve`, maker, approvalInput), 403, 'policy.independent-review');
     await denied(await post(`/proposals/${a.id}/approve`, reviewer, { ...approvalInput, expectedProposalVersion: '2' }), 409, 'revision.stale');
@@ -265,6 +271,30 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
       [['2', 'SHOW_PREVIEW', 'APPROVED'], ['1', 'HIDE_PREVIEW', 'APPROVED']]);
     assert.deepEqual(hidden.reportingPreviewPolicy.version, '1');
     await assert.rejects(db.practiceReportingPreviewApproval.update({ where: { proposalId: a.id }, data: { mode: 'SHOW_PREVIEW' } }));
+
+    // The independently approved revision remains interpretable after it leaves the recent proposal window.
+    const proposal = await db.practiceReportingPreviewProposal.findUniqueOrThrow({ where: { id: a.id } });
+    const approval = await db.practiceReportingPreviewApproval.findUniqueOrThrow({ where: { proposalId: a.id } });
+    await db.practiceReportingPreviewProposal.createMany({ data: Array.from({ length: 50 }, (_, i) => ({
+      id: randomUUID(), firmId, version: BigInt(i + 3), baseApprovedVersion: 2n, mode: 'HIDE_PREVIEW',
+      proposedByUserId: proposal.proposedByUserId, proposedAt: new Date(), reason: 'Synthetic later presentation proposal ' + (i + 3),
+    })) });
+    const recent = await ok(await fetch(path, { headers: reviewer }));
+    assert.equal(recent.proposals.length, 50);
+    assert.ok(recent.proposals.every((row: { version: string }) => row.version !== '1'));
+    const exactResponse = await revision(hidden.reportingPreviewPolicy.version);
+    assert.equal(exactResponse.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await ok(exactResponse), { version: '1', mode: 'HIDE_PREVIEW', currentlyEffective: false,
+      effectiveAt: hidden.reportingPreviewPolicy.effectiveAt, decision: { proposalId: a.id, proposedByUserId: proposal.proposedByUserId,
+        proposedAt: proposal.proposedAt.toISOString(), proposalReason: proposalInput.reason, approvedByUserId: approval.approvedByUserId,
+        approvalReason: approvalInput.reason } });
+    const currentProof = await ok(await revision(restored.reportingPreviewPolicy.version, maker));
+    assert.deepEqual([currentProof.version, currentProof.currentlyEffective, currentProof.mode], ['2', true, 'SHOW_PREVIEW']);
+    assert.deepEqual(await ok(await revision('0')), { version: '0', mode: 'SHOW_PREVIEW', currentlyEffective: false,
+      effectiveAt: null, decision: null });
+    await denied(await revision('52'), 404, 'policy.not-found');
+    await denied(await revision('1', outside), 404, 'policy.not-found');
+    assert.equal(await db.practiceReportingPreviewApproval.count({ where: { firmId } }), 2, 'looking up historical proof must not record a decision');
 
     // A missing rate before the displayed work dates cannot change period metrics, but makes the lifetime comparison unavailable.
     await db.practiceTimeEntry.create({ data: { ...time('2026-10-22', 60), rateCardId: null,

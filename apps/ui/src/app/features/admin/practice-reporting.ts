@@ -1,7 +1,7 @@
-import { Component, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { Api } from '../../core/api';
-import { arr, bool, guid, instant, nullable, obj, oneOf, text } from '../../core/decode';
+import { arr, bool, guid, instant, nullable, obj, oneOf, str, text } from '../../core/decode';
 import { SessionService } from '../../core/session';
 import { SHARED } from '../../core/ui';
 
@@ -17,6 +17,10 @@ const workspace = obj({
 });
 const PATH = '/api/ui/administration/practice-reporting';
 const meaningful = (reason: string) => reason.trim().length >= 10 && reason.trim().length <= 500;
+const validVersion = (value: string) => /^(0|[1-9]\d{0,18})$/.test(value) && BigInt(value) <= 9223372036854775807n;
+const approvedRevision = obj({ version: str(19), mode: previewMode, currentlyEffective: bool,
+  effectiveAt: nullable(instant), decision: nullable(obj({ proposalId: guid, proposedByUserId: guid, proposedAt: instant,
+    proposalReason: str(500), approvedByUserId: guid, approvalReason: str(500) })) });
 
 @Component({
   selector: 'audit-practice-reporting-policy',
@@ -66,8 +70,41 @@ const meaningful = (reason: string) => reason.trim().length >= 10 && reason.trim
           </form>
         </section>
       }
+      <section class="panel" aria-labelledby="lookup-reporting">
+        <h2 id="lookup-reporting">Look up an approved preview revision</h2>
+        <form (submit)="lookupRevision($event)">
+          <label>Policy version from the report
+            <input type="text" inputmode="numeric" maxlength="19" [value]="revisionInput()"
+              aria-describedby="lookup-reporting-help" (input)="revisionInput.set(value($event))" />
+          </label>
+          <p id="lookup-reporting-help">Look up an exact approved version, or use 0 for the built-in default. This does not change the effective setting.</p>
+          <button matButton type="submit" [disabled]="!canLookUp()">Look up revision</button>
+        </form>
+        @if (revisionVersion() !== null) {
+          <audit-state [loading]="policyRevision.loading()" [error]="policyRevision.error()" label="preview policy revision" />
+        }
+        @if (policyRevision.data(); as proof) {
+          <div data-preview-policy-revision>
+            <h3>Version {{ proof.version }} · {{ modeLabel(proof.mode) }}</h3>
+            <p>{{ proof.currentlyEffective ? 'Effective at lookup' : 'Historical setting' }}</p>
+            @if (proof.decision; as decision) {
+              <p>Approved <time [attr.datetime]="proof.effectiveAt">{{ proof.effectiveAt }}</time> · {{ decision.approvalReason }}</p>
+              <details>
+                <summary>Independent approval references</summary>
+                <p>Proposal <code>{{ decision.proposalId }}</code></p>
+                <p>Proposed <time [attr.datetime]="decision.proposedAt">{{ decision.proposedAt }}</time> · {{ decision.proposalReason }}</p>
+                <p>Proposed by <code>{{ decision.proposedByUserId }}</code></p>
+                <p>Approved by <code>{{ decision.approvedByUserId }}</code></p>
+              </details>
+            } @else {
+              <p>Built-in default. No approval was recorded for this version.</p>
+            }
+          </div>
+        }
+      </section>
       <section class="panel" aria-labelledby="history-reporting">
-        <h2 id="history-reporting">Proposal and approval history</h2>
+        <h2 id="history-reporting">Recent proposals and approvals</h2>
+        <p>Shows up to 50 recent proposals. Use the exact-version lookup for an older approval.</p>
         @for (row of w.proposals; track row.id) {
           <article>
             <h3>Version {{ row.version }} · {{ modeLabel(row.mode) }}</h3>
@@ -89,6 +126,22 @@ export class PracticeReportingPolicy {
   private readonly api = inject(Api);
   private readonly session = inject(SessionService);
   readonly ws = this.api.resource(() => PATH, workspace, 'Firm-wide Finance authority is required.');
+  protected readonly revisionInput = signal('');
+  protected readonly revisionVersion = signal<string | null>(null);
+  protected readonly policyRevision = this.api.resource(() => {
+    const version = this.revisionVersion();
+    return version === null ? null : PATH + '/revisions/' + version;
+  }, (raw, path) => {
+    const proof = approvedRevision(raw, path);
+    if (proof.version !== this.revisionVersion() || (proof.version === '0'
+      ? proof.mode !== 'SHOW_PREVIEW' || proof.decision !== null || proof.effectiveAt !== null
+      : !proof.decision || proof.effectiveAt === null ||
+        proof.decision.proposedByUserId === proof.decision.approvedByUserId ||
+        !meaningful(proof.decision.proposalReason) || !meaningful(proof.decision.approvalReason)))
+      throw new Error('Inconsistent approved preview policy revision.');
+    return proof;
+  }, 'No approved preview policy with that version is available in your firm.', 'Firm-wide Finance authority is required.');
+  protected readonly canLookUp = computed(() => !!this.ws.data() && validVersion(this.revisionInput().trim()) && !this.busy());
   readonly message = signal('');
   readonly desired = signal<PreviewMode>('SHOW_PREVIEW');
   readonly proposalReason = signal('');
@@ -106,6 +159,8 @@ export class PracticeReportingPolicy {
       this.proposalReason.set('');
       this.proposalReviewed.set(false);
       this.message.set('');
+      this.revisionInput.set('');
+      this.revisionVersion.set(null);
       this.chooseReview(null);
     });
   }
@@ -131,6 +186,14 @@ export class PracticeReportingPolicy {
     this.selected.set(row);
     this.approvalReason.set('');
     this.approvalReviewed.set(false);
+  }
+
+  protected lookupRevision(event: Event) {
+    event.preventDefault();
+    if (!this.canLookUp() || !this.session.staffScopeKey()) return;
+    const version = this.revisionInput().trim();
+    if (this.revisionVersion() === version) this.policyRevision.reload();
+    else this.revisionVersion.set(version);
   }
 
   async submitProposal(event: Event) {
@@ -163,6 +226,7 @@ export class PracticeReportingPolicy {
         reviewed: true, reason: this.approvalReason().trim() });
       if (scope !== this.session.staffScopeKey()) return;
       this.chooseReview(null);
+      if (outcome.ok) this.revisionVersion.set(null);
       this.message.set(outcome.ok ? 'Approved. The new preview setting applies to new analytics reads.' : outcome.message);
       this.ws.reload();
     } finally { this.busy.set(false); }

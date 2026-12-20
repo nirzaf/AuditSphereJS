@@ -27,6 +27,55 @@ describe('Practice reporting preview settings', () => {
     return { fixture, instance: fixture.componentInstance, root: fixture.nativeElement as HTMLElement };
   }
 
+  function lookup(root: HTMLElement, value: string) {
+    const input = root.querySelector<HTMLInputElement>('input[aria-describedby="lookup-reporting-help"]')!;
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+    input.form!.dispatchEvent(new Event('submit', { cancelable: true }));
+    TestBed.tick();
+  }
+
+  const historical = { version: '1', mode: 'HIDE_PREVIEW', currentlyEffective: false, effectiveAt: at, decision: {
+    proposalId: id, proposedAt: at, proposedByUserId: id, proposalReason: 'Use only the existing financial figures',
+    approvedByUserId: '22222222-2222-4222-8222-222222222222', approvalReason: 'Independently reviewed exact policy',
+  } };
+
+  it('reads the report version separately from recent proposals or the effective setting', () => {
+    const { fixture, root } = create({ ...defaultView, effective: { mode: 'SHOW_PREVIEW', version: '64', effectiveAt: at } });
+    lookup(root, '1');
+    const req = http.expectOne(path + '/revisions/1');
+    expect(req.request.method).toBe('GET');
+    req.flush(historical);
+    fixture.detectChanges();
+    const proof = root.querySelector('[data-preview-policy-revision]')!;
+    expect(proof.textContent).toContain('Version 1 · Hide the to-date preview');
+    expect(proof.textContent).toContain('Historical setting');
+    expect(proof.textContent).toContain(historical.decision.approvalReason);
+    expect(proof.textContent).toContain(historical.decision.approvedByUserId);
+    expect(root.textContent).toContain('Show the to-date preview · Version 64');
+    http.expectNone(request => request.method !== 'GET');
+  });
+
+  it('labels version zero as the built-in default and refuses confused version evidence', () => {
+    const { fixture, root } = create(defaultView);
+    lookup(root, '0');
+    http.expectOne(path + '/revisions/0').flush({ version: '0', mode: 'SHOW_PREVIEW', currentlyEffective: true,
+      effectiveAt: null, decision: null });
+    fixture.detectChanges();
+    expect(root.querySelector('[data-preview-policy-revision]')?.textContent).toContain('Built-in default. No approval was recorded');
+    lookup(root, '2');
+    http.expectOne(path + '/revisions/2').flush(historical);
+    fixture.detectChanges();
+    expect(root.querySelector('[data-preview-policy-revision]')).toBeNull();
+    expect(root.textContent).toContain('Unsupported response');
+  });
+
+  it('rejects noncanonical or out-of-range values before a lookup', () => {
+    const { root } = create(defaultView);
+    for (const value of ['2.0', '01', '-1', '9223372036854775808']) lookup(root, value);
+    http.expectNone(req => req.url.includes('/revisions/'));
+  });
+
   it('submits a reviewed draft against the observed effective version without activating it', async () => {
     const { fixture, instance, root } = create(defaultView);
     expect(root.textContent).toContain('Default (no approved change)');

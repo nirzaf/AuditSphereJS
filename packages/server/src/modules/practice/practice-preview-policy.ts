@@ -29,10 +29,10 @@ function reviewed(input: Record<string, unknown>) {
   return reason;
 }
 
-function revision(value: unknown) {
-  if (typeof value !== 'string' || !/^(0|[1-9]\d{0,18})$/.test(value)) throw invalid();
+function revision(value: unknown, refuse = invalid) {
+  if (typeof value !== 'string' || !/^(0|[1-9]\d{0,18})$/.test(value)) throw refuse();
   const numeric = BigInt(value);
-  if (numeric > MAX_VERSION) throw invalid();
+  if (numeric > MAX_VERSION) throw refuse();
   return numeric;
 }
 
@@ -51,12 +51,44 @@ export async function practicePreviewPolicy(client: Client, firmId: string) {
   return { mode: current?.mode ?? DEFAULT_MODE, version: (current?.version ?? 0n).toString(), effectiveAt: current?.approvedAt.toISOString() ?? null };
 }
 
+async function previewPolicyAuthority(tx: Prisma.TransactionClient, actor: StaffSessionActor) {
+  const [canPropose, canApprove] = await Promise.all([
+    financeAuthority(actor, 'MANAGER', null, tx), financeAuthority(actor, 'REVIEWER', null, tx),
+  ]);
+  if (!canPropose && !canApprove) throw refuseScope();
+  return { canPropose, canApprove };
+}
+
+/** Resolve the exact policy applied by a report, independently of the proposal list's recent-history window. */
+export async function approvedPreviewPolicyRevision(actor: StaffSessionActor, rawVersion: string) {
+  return db.$transaction(async tx => {
+    await previewPolicyAuthority(tx, actor);
+    const version = revision(rawVersion, () => new UiError(400, 'policy.version-invalid', 'Enter an exact policy version from the report.'));
+    const current = await readCurrent(tx, actor.firmId);
+    if (version === 0n) return { version: '0', mode: DEFAULT_MODE, currentlyEffective: current === null,
+      effectiveAt: null, decision: null };
+
+    const scope = { firmId: actor.firmId, version };
+    const approval = await tx.practiceReportingPreviewApproval.findFirst({ where: scope,
+      select: { proposalId: true, mode: true, proposedByUserId: true, approvedByUserId: true, approvedAt: true, reason: true } });
+    if (!approval) throw new UiError(404, 'policy.not-found', 'No approved preview policy with that version is available in this firm.');
+    const proposal = await tx.practiceReportingPreviewProposal.findFirst({
+      where: { ...scope, id: approval.proposalId, mode: approval.mode, proposedByUserId: approval.proposedByUserId },
+      select: { proposedAt: true, reason: true },
+    });
+    if (!proposal || approval.proposedByUserId === approval.approvedByUserId)
+      throw new UiError(409, 'policy.evidence-unavailable', 'Independent approval evidence could not be verified for this version.');
+    return { version: version.toString(), mode: approval.mode, currentlyEffective: current?.version === version,
+      effectiveAt: approval.approvedAt.toISOString(),
+      decision: { proposalId: approval.proposalId, proposedByUserId: approval.proposedByUserId,
+        proposedAt: proposal.proposedAt.toISOString(), proposalReason: proposal.reason,
+        approvedByUserId: approval.approvedByUserId, approvalReason: approval.reason } };
+  }, { isolationLevel: 'RepeatableRead' });
+}
+
 export async function previewPolicyWorkspace(actor: StaffSessionActor) {
   return db.$transaction(async tx => {
-    const [canPropose, canApprove] = await Promise.all([
-      financeAuthority(actor, 'MANAGER', null, tx), financeAuthority(actor, 'REVIEWER', null, tx),
-    ]);
-    if (!canPropose && !canApprove) throw refuseScope();
+    const { canPropose, canApprove } = await previewPolicyAuthority(tx, actor);
     const [effective, proposals] = await Promise.all([
       practicePreviewPolicy(tx, actor.firmId),
       tx.practiceReportingPreviewProposal.findMany({ where: { firmId: actor.firmId }, orderBy: { version: 'desc' }, take: 50 }),
