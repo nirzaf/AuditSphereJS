@@ -6,7 +6,7 @@ const methodNames = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'O
 export type QueueName = 'tb-import' | 'scheduled-deadlines';
 export type ProviderName = 'graph' | 'local-s3' | 'clamav' | 'redis' | 'postgres';
 export type DependencyState = 'up' | 'down' | 'unknown';
-export type QueueSnapshot = { waiting: number; active: number; delayed: number; failed: number; oldestWaitingAgeSeconds: number };
+export type QueueSnapshot = { sampledAtMs: number; waiting: number; active: number; delayed: number; failed: number; oldestWaitingAgeSeconds: number };
 export type PoolSnapshot = { total: number; idle: number; waiting: number; max: number };
 
 type HttpSeries = { method: string; route: string; status: number; count: number };
@@ -95,7 +95,10 @@ export class OperationalMetrics {
   }
 
   setQueueSnapshot(queue: QueueName, snapshot: QueueSnapshot): void {
+    // A delayed Redis response must not replace a newer observation.
+    if (!Number.isSafeInteger(snapshot.sampledAtMs) || snapshot.sampledAtMs <= (this.queueSnapshots.get(queue)?.sampledAtMs ?? 0)) return;
     this.queueSnapshots.set(queue, {
+      sampledAtMs: snapshot.sampledAtMs,
       waiting: this.count(snapshot.waiting), active: this.count(snapshot.active), delayed: this.count(snapshot.delayed),
       failed: this.count(snapshot.failed), oldestWaitingAgeSeconds: this.gauge(snapshot.oldestWaitingAgeSeconds),
     });
@@ -126,6 +129,8 @@ export class OperationalMetrics {
     }
     lines.push('# HELP auditsphere_queue_jobs_total Worker job outcomes.', '# TYPE auditsphere_queue_jobs_total counter');
     for (const item of this.queueJobs.values()) lines.push(`auditsphere_queue_jobs_total${labels({ queue: item.queue, outcome: item.outcome })} ${item.count}`);
+    lines.push('# HELP auditsphere_queue_snapshot_timestamp_seconds Unix start time of the last successful queue sample.', '# TYPE auditsphere_queue_snapshot_timestamp_seconds gauge');
+    for (const [queue, snapshot] of this.queueSnapshots) lines.push(`auditsphere_queue_snapshot_timestamp_seconds${labels({ queue })} ${snapshot.sampledAtMs / 1_000}`);
     lines.push('# HELP auditsphere_queue_jobs Queue snapshot by state.', '# TYPE auditsphere_queue_jobs gauge');
     for (const [queue, snapshot] of this.queueSnapshots) {
       for (const state of ['waiting', 'active', 'delayed', 'failed'] as const) lines.push(`auditsphere_queue_jobs${labels({ queue, state })} ${snapshot[state]}`);

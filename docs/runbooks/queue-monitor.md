@@ -22,8 +22,21 @@ BullMQ transition at emission, not the current queue state, the durable business
 outcome, or the effect of an external operation. The existing failed-attempt
 counter is unchanged.
 
+Before interpreting backlog counts, check the worker's sample age with
+`time() - auditsphere_queue_snapshot_timestamp_seconds` for each expected worker
+and queue. The worker starts a refresh every 15 seconds. The timestamp records
+when the newest successful sample began, so a slow read counts toward its age.
+An unsuccessful read leaves the last counts and timestamp intact. A queue has
+no series before its first successful sample.
+
+Treat a missing series, a future timestamp or an age above the approved limit as
+unknown queue health. Check the worker scrape, clock synchronization and Redis
+connectivity. Escalate to application operations and confirm a fresh sample for
+both queues after recovery. A successful scrape alone cannot establish that the
+queues are empty.
+
 Use `auditsphere_queue_jobs_total` for outcome trends,
-`auditsphere_queue_jobs` for the current failed and waiting counts and
+`auditsphere_queue_jobs` for the sampled failed and waiting counts and
 `auditsphere_queue_oldest_waiting_age_seconds` for backlog age. A failed
 attempt can later succeed. Preserve the retained job and audit evidence.
 Do not purge queues or recreate operations as a recovery shortcut.

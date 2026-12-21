@@ -910,3 +910,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ## 2026-12-21 — OPS-04 filesystem monitoring
 
 [Local C26 verification](../C26/handoff.md#2026-12-21--ops-04-filesystem-growth-and-capacity) passed isolated filesystem and WAL monitoring, lint, builds and 608 Bun tests. This adds no provider permission or tenant configuration. Live capacity monitoring and alert delivery remain unverified.
+
+## 2026-12-21 — OPS-04 queue freshness
+
+[Worker samples](../C26/handoff.md#2026-12-21--ops-04-queue-sample-freshness) now expose when each successful Redis observation began. Local regression and queue runtime tests passed. This leaves live operator acceptance open.

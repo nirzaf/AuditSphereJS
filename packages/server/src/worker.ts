@@ -122,10 +122,12 @@ export async function runWorker() {
     const entries = [[queue, 'tb-import'], [deadlineQueue, 'scheduled-deadlines']] as const;
     for (const [target, name] of entries) {
       try {
+        const sampledAtMs = Date.now();
         const counts = await target.getJobCounts('waiting', 'active', 'delayed', 'failed');
         const waiting = await target.getWaiting(0, 99);
         const oldestTimestamp = waiting.reduce((oldest, job) => Math.min(oldest, job.timestamp), Number.POSITIVE_INFINITY);
         metrics.setQueueSnapshot(name, {
+          sampledAtMs,
           waiting: counts.waiting ?? 0,
           active: counts.active ?? 0,
           delayed: counts.delayed ?? 0,

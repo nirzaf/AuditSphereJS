@@ -28,7 +28,7 @@ describe('operational observability', () => {
       metrics.recordHttp('get', `/api/v1/engagements/${privateId}/imports`, 200, 23);
       metrics.recordHttp('GET', '/api/v1/system/version?email=private@example.test', 200, 4);
       metrics.recordQueueOutcome('tb-import', 'failed');
-      metrics.setQueueSnapshot('tb-import', { waiting: 1, active: 2, delayed: 0, failed: 3, oldestWaitingAgeSeconds: 12 });
+      metrics.setQueueSnapshot('tb-import', { sampledAtMs: Date.now(), waiting: 1, active: 2, delayed: 0, failed: 3, oldestWaitingAgeSeconds: 12 });
       metrics.recordProvider('graph', 'download', false);
       const rendered = metrics.render({ total: 5, idle: 2, waiting: 1, max: 10 });
       expect(rendered).toContain('route="/api/v1/engagements/:id/imports"');
@@ -39,6 +39,30 @@ describe('operational observability', () => {
       expect(rendered).toContain('auditsphere_database_pool_connections{state="waiting"} 1');
       expect(rendered).not.toContain(privateId);
       expect(rendered).not.toContain('private@example.test');
+    } finally {
+      metrics.close();
+    }
+  });
+
+  it('keeps queue samples dated through failures and late responses until a newer sample succeeds', () => {
+    const metrics = new OperationalMetrics(false);
+    try {
+      const sample = { sampledAtMs: 12_345, waiting: 4, active: 1, delayed: 0, failed: 0, oldestWaitingAgeSeconds: 3 };
+      const timestamp = 'auditsphere_queue_snapshot_timestamp_seconds{queue="tb-import"}';
+      expect(metrics.render()).not.toContain(timestamp);
+      metrics.setQueueSnapshot('tb-import', sample);
+      metrics.recordQueueOutcome('tb-import', 'error');
+      metrics.setQueueSnapshot('scheduled-deadlines', { ...sample, sampledAtMs: 24_000 });
+      for (const sampledAtMs of [10_000, Number.NaN, Number.POSITIVE_INFINITY]) {
+        metrics.setQueueSnapshot('tb-import', { ...sample, sampledAtMs, waiting: 0 });
+      }
+      const stale = metrics.render();
+      expect(stale).toContain(`${timestamp} 12.345\n`);
+      expect(stale).toContain('auditsphere_queue_jobs{queue="tb-import",state="waiting"} 4');
+      expect(stale).toContain('auditsphere_queue_snapshot_timestamp_seconds{queue="scheduled-deadlines"} 24');
+      metrics.setQueueSnapshot('tb-import', { ...sample, sampledAtMs: 30_000, waiting: 0 });
+      expect(metrics.render()).toContain(`${timestamp} 30\n`);
+      expect(metrics.render()).toContain('auditsphere_queue_jobs{queue="tb-import",state="waiting"} 0');
     } finally {
       metrics.close();
     }

@@ -33,3 +33,7 @@ Base fb1fd60a, synced through bae3879c. The existing backup and queue checks had
 - `bun --bun run lint`, `bun --bun run verify:affected`, `bun scripts/verify-ci-workflow.ts` and `bun scripts/parity/traceability.ts --check` passed with both production builds and 608 Bun tests. The new suite is in the package inventory and shard 2, the shortest integration job in [run 50752904963](https://github.com/nirzaf/AuditSphereJS/actions/runs/50752904963). No UI, runtime configuration, contracts or migrations changed.
 
 Rollback removes the command and its test registration together. No scheduler was configured. Filesystem capacity cannot establish provider quota or backup integrity. Production thresholds, independent collection and actual on-call delivery remain open.
+
+## 2026-12-21 — OPS-04 queue sample freshness
+
+[Storage CI](https://github.com/nirzaf/AuditSphereJS/actions/runs/50755054931) passed 15 jobs at 91aea7a5. The following worker change adds a separate timestamp for the newest successful sample of each queue. [T041 evidence](../T041/handoff.md#2026-12-21--queue-sample-freshness) covers the metric and Redis checks. `bun --bun run verify:affected` passed 609 tests in 124 files, type checks and production builds. `bun --bun run lint`, `bun scripts/verify-ci-workflow.ts` and `bun scripts/parity/traceability.ts --check` passed. No UI changed. Rollback removes the timestamp and its consumer guidance together. Operations must still approve the alert limit and verify delivery.
