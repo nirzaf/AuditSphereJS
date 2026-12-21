@@ -122,6 +122,17 @@ test('manual identity binding and reviewed access with invitation keep exact ide
     assert.equal(events.length, 2);
     assert.deepEqual(events[0]!.detail, { firmId, invitationId: assigned.invitationId, grantId: grant.id, targetUserId: sam });
 
+    // A later invitation with a future grant cannot displace the current invitation.
+    const starts = new Date(Date.now() + 3_600_000);
+    const scheduled = await db.roleGrant.create({ data: { firmId, userId: sam, clientId, capability: 'FIELDWORK_WRITE',
+      grantedAt: starts, grantedBy: fixtureUser } });
+    const future = await db.userAccessInvitation.create({ data: { id: randomUUID(), firmId, roleGrantId: scheduled.id,
+      userId: sam, recipientEmail: stored.recipientEmail, destinationPath: stored.destinationPath, deliveryState: 'NOT_SENT',
+      createdAt: new Date(stored.createdAt.getTime() + 1), updatedAt: new Date(stored.createdAt.getTime() + 1) } });
+    await failure(await get(`access/invitations/${future.id}`), 403, 'scope.denied');
+    await failure(await post(`access/invitations/${future.id}/copied`), 403, 'scope.denied');
+    assert.equal(await db.securityEvent.count({ where: { action: 'ROLE_INVITATION_COPIED' } }), 2);
+
     // Sam's first signed-in request accepts the invitation once; later requests leave the stamp alone.
     const { sessionToken } = await createStaffSession(sam);
     const resolved = await resolveStaffSession(sessionToken);
@@ -130,6 +141,15 @@ test('manual identity binding and reviewed access with invitation keep exact ide
     assert.ok(accepted.firstAccessAt);
     await resolveStaffSession(sessionToken);
     assert.equal((await db.userAccessInvitation.findUniqueOrThrow({ where: { id: assigned.invitationId } })).firstAccessAt?.getTime(), accepted.firstAccessAt.getTime());
+    workspace = await ok(await get('access'));
+    row = workspace.users.find((u: { userId: string }) => u.userId === sam);
+    assert.deepEqual([row.auditSphereStatus, row.invitationId, row.invitationStatus], ['ACTIVE', null, 'SCHEDULED']);
+    const scheduledState = () => db.userAccessInvitation.findUniqueOrThrow({ where: { id: future.id } });
+    await resolveStaffSession(sessionToken, new Date(starts.getTime() - 1));
+    assert.equal((await scheduledState()).firstAccessAt, null);
+    assert.equal((await scheduledState()).attemptCount, 0);
+    await resolveStaffSession(sessionToken, starts);
+    assert.equal((await scheduledState()).firstAccessAt?.getTime(), starts.getTime());
     workspace = await ok(await get('access'));
     row = workspace.users.find((u: { userId: string }) => u.userId === sam);
     assert.deepEqual([row.invitationId, row.invitationStatus], [null, 'ACCEPTED']);

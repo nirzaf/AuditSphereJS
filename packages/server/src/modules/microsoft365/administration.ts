@@ -55,10 +55,14 @@ export async function access(firmId: string, now = new Date()) {
       grantId: g.id, role: user.role + ' · ' + g.capability, scopeKind: g.engagementId ? 'ENGAGEMENT' : g.clientId ? 'CLIENT' : 'FIRM_WIDE',
       clientId: g.clientId, engagementId: g.engagementId, groupId: null, grantedAt: g.grantedAt, expiresAt: g.expiresAt, groupGrant: false,
     }));
+    // Scheduled grants remain visible for history and revocation, but confer no current access.
+    const current = access.filter(g => g.grantedAt <= now);
+    const invitation = invitations.get(user.id);
+    const scheduled = access.some(g => g.grantId === invitation?.roleGrantId && g.grantedAt > now);
     return { userId: user.id, displayName: user.displayName || user.email, microsoftIdentity: user.email,
       tenantId: user.tenantId ?? 'Unbound', objectId: user.entraObjectId ?? 'Unbound', accountType: 'Staff (' + user.role + ')',
-      directoryStatus: 'NOT_VERIFIED', auditSphereStatus: !user.active ? 'DISABLED' : access.length ? 'ACTIVE' : 'NO_ACCESS',
-      access, ...invitationState(invitations.get(user.id), access.map(a => a.grantId)), lastMicrosoftVerification: null, lastAuditSphereAccess: null,
+      directoryStatus: 'NOT_VERIFIED', auditSphereStatus: !user.active ? 'DISABLED' : current.length ? 'ACTIVE' : 'NO_ACCESS',
+      access, ...invitationState(invitation, current.map(a => a.grantId), scheduled), lastMicrosoftVerification: null, lastAuditSphereAccess: null,
       createdBy: name(first.by), createdDate: first.at, revoked: user.grants.some(g => g.revokedAt) };
   });
   const revocationReasons = new Map<string, string>();

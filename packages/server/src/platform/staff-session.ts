@@ -89,6 +89,7 @@ export async function resolveStaffSession(sessionToken: string | null, now = new
   await db.$executeRaw`UPDATE "UserAccessInvitation" i SET "firstAccessAt" = ${now}, "updatedAt" = GREATEST(i."updatedAt", ${now})
     WHERE i."firstAccessAt" IS NULL AND i.id = (SELECT x.id FROM "UserAccessInvitation" x
       JOIN "RoleGrant" g ON g.id = x."roleGrantId" AND g."firmId" = x."firmId" AND g."revokedAt" IS NULL
+        AND g."userId" = x."userId" AND g."grantedAt" <= ${now}
         AND (g."expiresAt" IS NULL OR g."expiresAt" > ${now})
       WHERE x."firmId" = ${grant.firmId}::uuid AND x."userId" = ${session.user.id}::uuid
       ORDER BY x."createdAt" DESC, x.id DESC LIMIT 1)`;

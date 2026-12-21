@@ -48,7 +48,7 @@ async function activeInvitation(tx: Prisma.TransactionClient, firmId: string, id
   const invitation = await tx.userAccessInvitation.findFirst({ where: { id, firmId } });
   if (!invitation) return null;
   const grant = await tx.roleGrant.findFirst({ where: { id: invitation.roleGrantId, firmId, userId: invitation.userId,
-    revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] }, select: { id: true } });
+    grantedAt: { lte: now }, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] }, select: { id: true } });
   return grant ? invitation : null;
 }
 

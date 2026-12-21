@@ -914,3 +914,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ## 2026-12-21 — OPS-04 queue freshness
 
 [Worker samples](../C26/handoff.md#2026-12-21--ops-04-queue-sample-freshness) now expose when each successful Redis observation began. Local regression and queue runtime tests passed. This leaves live operator acceptance open.
+
+## 2026-12-21 — W scheduled staff assignments
+
+[Local evidence](../T019/handoff.md#2026-12-21--w-scheduled-grants-and-invitation-timing) verifies the grant start boundary for administrator review, copyable invitations and signed-in first access. The two PostgreSQL suites and two automated Chromium checks passed. External tenant access disposition remains open.

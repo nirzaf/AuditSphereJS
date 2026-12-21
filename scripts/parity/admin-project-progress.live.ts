@@ -79,6 +79,10 @@ test('administrator reviews client-scoped grant holders without changing access'
     page.on('response', response => { if (response.status() >= 400) errors.push(response.status() + ' ' + new URL(response.url()).pathname); });
     page.on('request', request => { if (request.method() !== 'GET') errors.push(request.method()); });
     await page.goto(origin + '/ui/app/administration/users');
+    const scheduled = page.locator('.user-card').filter({ hasText: 'Scheduled staff' });
+    await expect(scheduled).toContainText(/no access/i);
+    await expect(scheduled).toContainText('Scheduled to start');
+    await expect(scheduled.getByRole('button', { name: /^Revoke / })).toBeVisible();
     const panel = page.getByRole('region', { name: 'Client offboarding access review' });
     const client = panel.getByRole('combobox', { name: 'Client to review' });
     await expect(client.getByRole('option')).toHaveCount(3);

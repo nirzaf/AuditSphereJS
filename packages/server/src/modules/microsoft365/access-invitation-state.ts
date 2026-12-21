@@ -16,11 +16,11 @@ export async function latestInvitations(firmId: string, userIds: string[]): Prom
 }
 
 /** Source UserAccessWorkspaceQuery: a copyable id only while unaccepted and its grant is active. */
-export function invitationState(invitation: InvitationSummary | undefined, activeGrantIds: readonly string[]) {
+export function invitationState(invitation: InvitationSummary | undefined, activeGrantIds: readonly string[], scheduled: boolean) {
   if (!invitation) return { invitationId: null, invitationStatus: 'NONE' };
   const grantActive = activeGrantIds.includes(invitation.roleGrantId);
   return {
     invitationId: invitation.firstAccessAt || !grantActive ? null : invitation.id,
-    invitationStatus: invitation.firstAccessAt ? 'ACCEPTED' : grantActive ? invitation.deliveryState : 'REVOKED',
+    invitationStatus: invitation.firstAccessAt ? 'ACCEPTED' : grantActive ? invitation.deliveryState : scheduled ? 'SCHEDULED' : 'REVOKED',
   };
 }

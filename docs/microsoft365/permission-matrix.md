@@ -35,3 +35,11 @@ On 2026-12-20 the local review added a separate count of unrevoked portal member
 Only the existing firm-wide administrator can read this aggregate. The count comes from the same local database snapshot as staff grants and excludes all other firms. No portal identity details, credentials or session data are returned by this count. The review grants no authority to revoke access or archive a client. Verify guest, site, folder and sharing access separately in the authorized tenant.
 
 [Local verification on 2026-12-20](../evidence/T156/handoff.md#2026-12-20--w-local-portal-membership-review) covered cross-firm separation, role withdrawal and the read-only browser workflow. Live tenant verification remains pending.
+
+### Scheduled grants during offboarding
+
+The Users & Access review uses the server assessment time for current grant counts and account status. A future assignment stays visible with its start time, history and revocation action. A user whose only grant starts later has no current access. Review scheduled assignments separately even if the current holder count is zero.
+
+A scheduled invitation has no copy action until the grant starts. An existing staff session can acknowledge an earlier current invitation without acknowledging the scheduled one. These checks concern local grants only. They do not change Microsoft permissions, verify external access removal or create a scheduling feature.
+
+Local PostgreSQL and automated Chromium verification passed on 2026-12-21. See [the timing checks and limits](../evidence/T019/handoff.md#2026-12-21--w-scheduled-grants-and-invitation-timing).

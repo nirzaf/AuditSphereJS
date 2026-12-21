@@ -94,6 +94,9 @@ import { capabilityAvailable, recoverableOperation } from './operations-contract
           @for (g of u.access; track g.grantId) {
             <li class="grant">
               <div class="grant-text"><strong>{{ g.role | codeLabel }}</strong>
+                @if (w.offboarding && scheduled(g.grantedAt, w.offboarding.assessedAt)) {
+                  <span>Scheduled to start {{ g.grantedAt | utcTime }}</span>
+                }
                 <span>{{ scopeLabel(g, w) }} · {{ g.expiresAt ? 'Expires ' + (g.expiresAt | utcTime) : 'No expiry' }}</span></div>
               <div class="grant-actions">
                 <button matButton (click)="toggleHistory(g.grantId)" [attr.aria-expanded]="expandedGrant() === g.grantId" [attr.aria-label]="'View history for ' + g.role + ' for ' + u.displayName">History</button>
@@ -167,6 +170,7 @@ export class UserAccess {
     (u.displayName + ' ' + u.microsoftIdentity + ' ' + u.objectId).toLowerCase().includes(f.query.toLowerCase())) ?? []; });
   readonly visible = computed(() => this.filtered().slice(this.page() * 25, this.page() * 25 + 25));
   constructor() { effect(() => { if (!this.ws.data()) { this.reviewClient.set(''); this.filter.reset(); this.applied.set({ query: '', disabled: false }); this.page.set(0); } }); }
+  scheduled(grantedAt: string, assessedAt: string): boolean { return Date.parse(grantedAt) > Date.parse(assessedAt); }
   search(): void { this.applied.set(this.filter.getRawValue()); this.page.set(0); }
   assign(user: ReturnType<typeof accessUser>): void { const workspace = this.ws.data(); if (!workspace) return;
     this.dialog.open(RoleAssignmentDialog, { data: { user, workspace }, width: '48rem', maxWidth: '96vw', autoFocus: 'first-heading' }).afterClosed().subscribe(changed => { if(changed) this.ws.reload(); }); }

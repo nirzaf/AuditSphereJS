@@ -200,8 +200,10 @@ test('[AC-46] Microsoft 365 administration prepares only the configured tenant a
     const reviewEngagement = await db.engagement.create({ data: { firmId, clientId: reviewClient.id, name: 'Grant review' } });
     const disabled = await db.user.create({ data: { email: 'disabled-review@example.test', active: false, role: 'PREPARER' } });
     const grant = { firmId, clientId: reviewClient.id, capability: 'ENGAGEMENT_READ', grantedBy: preparer.id };
+    const scheduledUser = await db.user.create({ data: { displayName: 'Scheduled staff', email: 'scheduled@example.test', role: 'PREPARER' } });
     const previous = new Date(Date.now() - 120000);
     await db.roleGrant.createMany({ data: [
+      { ...grant, userId: scheduledUser.id, grantedAt: new Date(Date.now() + 3_600_000) },
       { ...grant, userId: disabled.id },
       { ...grant, userId: disabled.id, engagementId: reviewEngagement.id },
       { ...grant, userId: preparer.id, grantedAt: previous, expiresAt: new Date(Date.now() - 60000) },
@@ -227,7 +229,11 @@ test('[AC-46] Microsoft 365 administration prepares only the configured tenant a
     const reviewResponse = await administration('administration/access');
     assert.equal(reviewResponse.status, 200);
     assert.equal(reviewResponse.headers.get('cache-control'), 'no-store');
-    const review = (await reviewResponse.json()).offboarding;
+    const accessReview = await reviewResponse.json();
+    const scheduledRow = accessReview.users.find((u: { userId: string }) => u.userId === scheduledUser.id);
+    assert.equal(scheduledRow.auditSphereStatus, 'NO_ACCESS');
+    assert.equal(scheduledRow.access.length, 1);
+    const review = accessReview.offboarding;
     assert.deepEqual(review.clients, [
       { clientId: reviewClient.id, holders: 1, unrevokedPortalMemberships: 3 },
       { clientId: secondClient.id, holders: 0, unrevokedPortalMemberships: 0 },
