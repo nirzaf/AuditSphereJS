@@ -277,3 +277,19 @@ For `archive.copy-plan-invalid`, compare the original reviewed manifest,
 profile version, release, artifact and checkpoint references and client
 workspace. If the primary workspace changed, request a new plan after review.
 No live secondary library or retention label was exercised.
+
+## 2026-12-22 · Selected-site binding observations
+
+The worker's protected metrics now show recorded access failures, local
+target drift, future test dates and the oldest currently verified test.
+Follow the [binding runbook](../runbooks/queue-monitor.md#selected-site-repository-bindings)
+to distinguish stale telemetry from stale verification evidence. Sampling
+uses existing worker read permissions. It makes no Microsoft request and
+does not refresh, revoke or grant access.
+
+In local PostgreSQL with simulated Graph, one failed upload probe remained
+visible when a newer draft was added. A replacement active connection caused
+both older bindings to be reported as drifted. Rolling back the simulated
+replacement cleared drift and retained the upload failure. Live tenant
+verification, the retest interval and production notification delivery remain
+open under D08.

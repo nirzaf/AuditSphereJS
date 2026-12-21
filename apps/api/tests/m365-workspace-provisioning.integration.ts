@@ -11,6 +11,8 @@ import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { OperationalMetrics } from '../../../packages/server/src/platform/observability/metrics.js';
+import { sampleRepositoryBindings } from '../../../packages/server/src/platform/observability/repository-bindings.js';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
@@ -239,6 +241,25 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
     assert.equal(binding.engagementFolderId, yearFolder.id);
     assert.equal(binding.healthStatus, 'VERIFIED');
     assert.equal(binding.observedAccess, 'read-write');
+    const checkBindings = async (client: Parameters<typeof sampleRepositoryBindings>[0], total: number, failed: number, drifted: number) => {
+      const registry = new OperationalMetrics(false);
+      const requests = graph.wireRequests;
+      try {
+        await sampleRepositoryBindings(client, registry);
+        const text = registry.render();
+        assert.equal(graph.wireRequests, requests);
+        for (const value of [tenantId, firmId, driveId, siteId, audit, binding.id, pbcFolder.id, 'probe-upload-500'])
+          assert.ok(!text.includes(value), 'Metrics must not expose repository or provider identifiers');
+        assert.deepEqual(text.split('\n').filter(line => line.startsWith('auditsphere_repository_bindings{')), [
+          `auditsphere_repository_bindings{condition="total"} ${total}`,
+          `auditsphere_repository_bindings{condition="failed"} ${failed}`,
+          `auditsphere_repository_bindings{condition="drifted"} ${drifted}`,
+          'auditsphere_repository_bindings{condition="future_test"} 0',
+        ]);
+        assert.ok(text.includes(`auditsphere_binding_oldest_verified_timestamp_seconds ${binding.testedAt.getTime() / 1000}\n`));
+      } finally { registry.close(); }
+    };
+    await checkBindings(db, 1, 0, 0);
     const permissions = binding.testedPermissions as { operations: string[]; diagnostic: string; bindingSha256: string };
     assert.deepEqual(permissions.operations, ['PBC_UPLOAD', 'PBC_READBACK']);
     assert.equal(permissions.diagnostic, 'upload-readback-delete-succeeded');
@@ -263,6 +284,18 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
     assert.equal(items.size, folderCount + 6, 'the client folder is reused and only the new engagement tree is created');
     const taxBinding = await db.m365RepositoryBinding.findFirstOrThrow({ where: { firmId, engagementId: tax } });
     assert.equal(taxBinding.healthStatus, 'FAILED');
+    await checkBindings(db, 2, 1, 0);
+    // Only the current active revision counts. Roll back the synthetic rotation.
+    const rollback = new Error('End binding observation');
+    await assert.rejects(db.$transaction(async tx => {
+      const original = await tx.m365ConnectionRevision.findUniqueOrThrow({ where: { id: connectionId } });
+      await tx.m365ConnectionRevision.create({ data: { ...original, id: randomUUID(), revision: 2n, state: 'DRAFT' } });
+      await checkBindings(tx, 2, 1, 0);
+      await tx.m365ConnectionRevision.create({ data: { ...original, id: randomUUID(), revision: 3n } });
+      await checkBindings(tx, 2, 1, 2);
+      throw rollback;
+    }), error => error === rollback);
+    await checkBindings(db, 2, 1, 0);
     assert.equal(taxBinding.observedAccess, 'none');
     assert.deepEqual((taxBinding.testedPermissions as { operations: string[] }).operations, []);
     assert.equal((taxBinding.testedPermissions as { diagnostic: string }).diagnostic, 'probe-upload-500');

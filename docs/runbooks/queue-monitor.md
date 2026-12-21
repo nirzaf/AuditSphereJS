@@ -91,6 +91,42 @@ message reads. Validate equivalent access separately before deployment.
 Check query latency at the target volume and check that the worker emits
 fresh samples. A role check does not establish mail-sending authority.
 
+## Selected-site repository bindings
+
+Application operations owns scrape health. The Microsoft 365 administrator
+owns investigation of binding failures and configuration changes. The worker
+reads local PostgreSQL evidence at startup and every 60 seconds, independently
+of the uncertain-outcome query. A slow sample prevents overlapping reads of
+the same signal. All replicas see the same database. Do not sum them.
+
+1. Check `time() - auditsphere_binding_snapshot_timestamp_seconds` on each
+   expected worker. Treat missing, future or overdue samples as unknown
+   coverage. Use the approved scrape tolerance. On
+   `repository_bindings.sample_failed`, check worker health, database access
+   and latency. The old timestamp and values remain visible until recovery.
+2. Read `auditsphere_repository_bindings` by `condition`. The `total` series
+   counts recorded working selected-site bindings. Zero says nothing about
+   workspaces that have never published a binding. Investigate any `failed`
+   test or access mismatch, `future_test` clock anomaly or `drifted` target.
+   A single record can meet multiple conditions. Drift means the binding
+   no longer matches the firm's highest active consented revision and
+   app-mediated site and drive, or the client workspace is no longer ready
+   with its recorded tenant, drive and a remote folder.
+3. Compare `time() - auditsphere_binding_oldest_verified_timestamp_seconds`
+   with the approved retest interval. The series is absent when no binding
+   currently records a successful test. A fresh scrape does not refresh
+   permission evidence. No retest interval is assumed by the application.
+4. In the authorized workspace administration view, reconcile the client,
+   engagement, approved connection, site, drive and recorded folder. Review
+   the latest probe evidence and any tenant-side grant changes. Follow the
+   authorized verification action for the same target. Preserve incident
+   evidence and check the next sample. Never retarget a binding, widen
+   permissions or retry an uncertain write based on a metric.
+
+These signals cannot establish live grant validity, detect every remote
+change or prove that a replacement connection invalidated a previous grant.
+No identifiers or failure details appear in metric labels.
+
 ## Rehearse worker sampling and recovery
 
 Run `bun --bun run monitor:rehearse` from the repository root with Docker
@@ -107,8 +143,10 @@ commercial delivery-state read permission and adds a second unresolved
 operation. It checks the failure event for an owner and runbook, and
 checks that the previous count and sample time stay unchanged. After
 restoring the permission, it expects the next scheduled scrape to show
-two outstanding operations. It then requests SIGTERM and requires a clean
-exit.
+two outstanding operations. While each query loses its own read permission
+in successive intervals, the other must publish a new sample. Restoring the
+binding read permission must advance its timestamp on the next tick. The
+rehearsal then requests SIGTERM and requires a clean exit.
 
 This check exercises the worker and its metrics listener. Independently
 verify the external scraper, missed-sample rule, on-call delivery and

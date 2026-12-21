@@ -146,3 +146,25 @@ or runtime change. The rehearsal covers metrics and shutdown only. It does
 not qualify unrelated worker jobs, production query cost, independent
 scrape scheduling, alert delivery or acknowledgement. See the
 [runbook](../../runbooks/queue-monitor.md#rehearse-worker-sampling-and-recovery).
+
+## 2026-12-22 · OPS-04 selected-site binding observations
+
+Base `5fe924f1`. The worker now samples the current recorded repository
+bindings once a minute through platform observability. Sampling is read-only
+and independent of the existing uncertainty query. The protected registry
+retains the last completed sample, reports only fixed conditions, and omits
+the oldest verified timestamp if no recorded test is currently successful.
+The [runbook](../../runbooks/queue-monitor.md#selected-site-repository-bindings)
+covers interpretation, owner actions and the limits of database observations.
+
+Bun 1.5.0 and isolated PostgreSQL 18.6 with simulated Graph. The baseline
+passed eight observability tests and the workspace fixture. No new migration,
+permission, Graph call or API contract. Revert worker and metrics changes
+together and remove dependent scrape rules on rollback.
+
+- `bun test packages/server/tests/observability.test.ts` passed 9 tests, including rejected invalid or older observations, absence of private error text and removal of the last verified timestamp.
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/m365-workspace-provisioning.integration.ts` passed in 29.65s. One successful binding, a failed probe, a newer draft and a temporary active connection replacement yielded drift counts of 0, 0, 0 and 2. Rolling back the replacement restored zero drift and retained one failure. Sampling made no simulated provider requests.
+- `bun --bun run verify:task -- T041`, `bun --bun run lint`, `bun --bun run verify:affected` (623 tests, type checks, server and both Angular builds), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
+- `bun --bun run build:server` and `bun scripts/parity/rehearse-worker-monitor.ts` passed with the compiled worker, restricted login, PostgreSQL, Redis and RustFS. Missing or incorrect scrape credentials received empty 401 responses. Consecutive one-minute permission failures affected each query separately. The uncertainty sample recovered at 120.00 seconds. The binding sample retained its original observation during its own failure and advanced again at the next scheduled check. SIGTERM exited cleanly.
+
+No tenant or production action. Monitoring cannot certify a current remote grant. D08 operations thresholds, live tenant checks, independent scraping and production alert acknowledgement remain open.

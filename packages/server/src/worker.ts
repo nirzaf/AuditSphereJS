@@ -28,6 +28,7 @@ import { RuntimeModule, Readiness, OPERATIONAL_METRICS } from './platform/runtim
 import { CLOCK } from './platform/clock.js';
 import { readConfiguration } from './platform/config.js';
 import { runWithCorrelationId } from './platform/observability/correlation.js';
+import { sampleRepositoryBindings } from './platform/observability/repository-bindings.js';
 import { sampleUncertainOutcomes } from './platform/observability/uncertain-outcomes.js';
 import { safeOperationalCode } from './platform/observability/logging.js';
 import { createMetricsServer, listenMetricsServer } from './platform/observability/metrics-http.js';
@@ -153,9 +154,19 @@ export async function runWorker() {
       console.error(JSON.stringify({ event: 'uncertain_outcomes.sample_failed', owner: queueOwner,
         action: 'Check PostgreSQL and sample freshness before interpreting counts. See docs/runbooks/queue-monitor.md.' }));
     }).finally(() => { uncertaintyInFlight = undefined; });
-  const uncertaintyTimer = setInterval(() => { void refreshUncertainty(); }, 60_000);
-  uncertaintyTimer.unref();
-  void refreshUncertainty();
+  let bindingsInFlight: Promise<void> | undefined;
+  const refreshBindings = () => bindingsInFlight ??= sampleRepositoryBindings(db, metrics)
+    .catch(() => {
+      console.error(JSON.stringify({ event: 'repository_bindings.sample_failed', owner: queueOwner,
+        action: 'Check PostgreSQL access and repository binding sample freshness. See docs/runbooks/queue-monitor.md.' }));
+    }).finally(() => { bindingsInFlight = undefined; });
+  const refreshObservations = () => {
+    void refreshUncertainty();
+    void refreshBindings();
+  };
+  const observationTimer = setInterval(refreshObservations, 60_000);
+  observationTimer.unref();
+  refreshObservations();
 
   let relayInFlight: Promise<void> | undefined;
   let sweepInFlight: Promise<void> | undefined;
@@ -310,7 +321,7 @@ export async function runWorker() {
   const shutdown = onceAsync(async () => {
     clearInterval(timer);
     clearInterval(queueMetricsTimer);
-    clearInterval(uncertaintyTimer);
+    clearInterval(observationTimer);
     clearInterval(deadlineTimer);
     clearInterval(sweepTimer);
     clearInterval(validationTimer);
@@ -319,7 +330,7 @@ export async function runWorker() {
     clearInterval(commercialMailTimer);
     if (feeDraftTimer) clearInterval(feeDraftTimer);
     if (workspaceTimer) clearInterval(workspaceTimer);
-    await Promise.allSettled([uncertaintyInFlight, relayInFlight, renderInFlight, validationInFlight, sweepInFlight, notificationInFlight, commercialMailInFlight, deadlineScanInFlight, feeDraftInFlight, workspaceInFlight].filter((job): job is Promise<void> => !!job));
+    await Promise.allSettled([uncertaintyInFlight, bindingsInFlight, relayInFlight, renderInFlight, validationInFlight, sweepInFlight, notificationInFlight, commercialMailInFlight, deadlineScanInFlight, feeDraftInFlight, workspaceInFlight].filter((job): job is Promise<void> => !!job));
     // close() stops new claims and waits for the current import to reach its transaction boundary.
     await Promise.all([worker.close(), deadlineWorker.close()]);
     await Promise.all([queue.close(), deadlineQueue.close()]);

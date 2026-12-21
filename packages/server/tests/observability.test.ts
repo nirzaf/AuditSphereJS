@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, mock } from 'bun:test';
 import { currentCorrelationId, createCorrelationId, runWithCorrelationId, validCorrelationId } from '../src/platform/observability/correlation.js';
+import { sampleRepositoryBindings } from '../src/platform/observability/repository-bindings.js';
 import { sampleUncertainOutcomes } from '../src/platform/observability/uncertain-outcomes.js';
 import { OperationalMetrics } from '../src/platform/observability/metrics.js';
 import { metricsAuthorized } from '../src/platform/observability/metrics-http.js';
@@ -9,6 +10,28 @@ import { db } from '../src/platform/db.js';
 
 describe('operational observability', () => {
   afterEach(() => mock.restore());
+
+  it('publishes only complete binding observations and removes absent verification timestamps', async () => {
+    const metrics = new OperationalMetrics(false);
+    const sample = { total: 4n, failed: 1n, drifted: 2n, future: 1n, oldestVerified: 8.25 };
+    try {
+      expect(metrics.render()).not.toContain('auditsphere_binding_snapshot');
+      metrics.setBindingSnapshot(10_000, sample);
+      metrics.setBindingSnapshot(9_000, { ...sample, drifted: 0n });
+      for (const patch of [{ drifted: 5n }, { failed: -1n }, { oldestVerified: null }, { oldestVerified: NaN }])
+        expect(() => metrics.setBindingSnapshot(11_000, { ...sample, ...patch })).toThrow();
+      const query = mock().mockRejectedValue(new Error('private provider detail'));
+      await expect(sampleRepositoryBindings({ $queryRaw: query } as unknown as typeof db, metrics)).rejects.toThrow();
+      const rendered = metrics.render();
+      expect(rendered).not.toContain('private provider detail');
+      expect(rendered).toContain('auditsphere_binding_snapshot_timestamp_seconds 10\n');
+      expect(rendered).toContain('auditsphere_binding_oldest_verified_timestamp_seconds 8.25\n');
+      expect(rendered).toContain('auditsphere_repository_bindings{condition="drifted"} 2\n');
+      expect(rendered).toContain('auditsphere_repository_bindings{condition="future_test"} 1\n');
+      metrics.setBindingSnapshot(12_000, { total: 1n, failed: 1n, drifted: 1n, future: 0n, oldestVerified: null });
+      expect(metrics.render()).not.toContain('auditsphere_binding_oldest_verified');
+    } finally { metrics.close(); }
+  });
 
   it('reports only the latest complete durable uncertainty sample without arbitrary labels', () => {
     const metrics = new OperationalMetrics(false);

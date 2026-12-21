@@ -88,20 +88,22 @@ async function rehearse() {
       },
     });
     const exited = once(worker, 'exit');
-    let ready = false, failed = false, mailFailed = false;
+    let ready = false, failed = false, bindingFailed = false, mailFailed = false;
     // Parse complete lines without forwarding process output or connection details.
     createInterface({ input: worker.stdout }).on('line', line => {
       if (line.includes('metrics.listener_ready')) ready = true;
     });
     createInterface({ input: worker.stderr }).on('line', line => {
       if (line.includes('Commercial mail delivery pass failed')) mailFailed = true;
-      if (!line.includes('uncertain_outcomes.sample_failed')) return;
+      if (!line.includes('.sample_failed')) return;
       try {
         const event = JSON.parse(line);
-        failed = event.event === 'uncertain_outcomes.sample_failed' && event.owner === 'application-operations'
+        const safe = event.owner === 'application-operations'
           && typeof event.action === 'string' && event.action.includes('docs/runbooks/queue-monitor.md')
           && ![token, key, role.password, firm, client, engagement].some(value => line.includes(value));
-      } catch { failed = false; }
+        if (event.event === 'uncertain_outcomes.sample_failed') failed = safe;
+        if (event.event === 'repository_bindings.sample_failed') bindingFailed = safe;
+      } catch { failed = false; bindingFailed = false; }
     });
     const scrape = (auth?: string) => fetch(`http://${host}:${port}/metrics`, {
       headers: auth ? { authorization: 'Bearer ' + auth } : {}, signal: AbortSignal.timeout(3000), redirect: 'error',
@@ -114,7 +116,9 @@ async function rehearse() {
       for (const value of [token, role.password, key, firm, client, engagement]) assert.ok(!text.includes(value), 'Sensitive value in metrics');
       const time = Number(/^auditsphere_uncertain_snapshot_timestamp_seconds (\S+)$/m.exec(text)?.[1]);
       const count = Number(/^auditsphere_uncertain_outcomes\{source="background_operation"\} (\d+)$/m.exec(text)?.[1]);
-      return { time, count };
+      const bindingTime = Number(/^auditsphere_binding_snapshot_timestamp_seconds (\S+)$/m.exec(text)?.[1]);
+      const bindings = Number(/^auditsphere_repository_bindings\{condition="total"\} (\d+)$/m.exec(text)?.[1]);
+      return { time, count, bindingTime, bindings };
     };
     try {
       await until(async () => {
@@ -126,7 +130,10 @@ async function rehearse() {
         assert.equal(denied.status, 401);
         assert.equal(await denied.text(), '');
       }
-      await until(async () => (await sample()).count === 1, 'first successful sample', 15_000);
+      await until(async () => {
+        const initial = await sample();
+        return initial.count === 1 && initial.bindings === 0 && Number.isFinite(initial.bindingTime);
+      }, 'first successful sample', 15_000);
       const first = await sample();
       const started = performance.now();
       assert.ok(Number.isFinite(first.time));
@@ -136,15 +143,25 @@ async function rehearse() {
       await until(async () => failed, 'worker sample failure event');
       const failureAfter = performance.now() - started;
       assert.ok(failureAfter >= 55_000, 'Failure must come from the next scheduled observation');
-      assert.deepEqual(await sample(), first);
+      await until(async () => (await sample()).bindingTime > first.bindingTime, 'independent binding sample', 10_000);
+      const second = await sample();
+      assert.deepEqual(second, { ...first, bindingTime: second.bindingTime });
+      await db.query('REVOKE SELECT ON "M365RepositoryBinding" FROM auditsphere_worker');
       console.log('Failed sample retained its count and timestamp. Waiting for recovery.');
       await db.query('GRANT SELECT ("deliveryState") ON "CommercialNotification" TO auditsphere_worker');
       await until(async () => (await sample()).count === 2, 'new sample after recovery');
+      await until(async () => bindingFailed, 'binding sample failure event', 10_000);
       const recovered = await sample();
+      assert.equal(recovered.bindingTime, second.bindingTime);
+      assert.equal(recovered.bindings, 0);
+      await db.query('GRANT SELECT ON "M365RepositoryBinding" TO auditsphere_worker');
       const interval = recovered.time - first.time;
       assert.ok(interval >= 119 && interval <= 150, 'Recovery must occur on the second minute tick');
       assert.ok(performance.now() - started - failureAfter >= 55_000, 'Recovery must wait for another interval');
       console.log(`Recovered from one to two unresolved operations in ${interval.toFixed(2)} seconds.`);
+      await until(async () => (await sample()).bindingTime > recovered.bindingTime, 'binding sample recovery');
+      assert.equal((await sample()).bindings, 0);
+      console.log('Binding metrics retained the last observation during access loss and recovered independently.');
       worker.kill('SIGTERM');
       await until(async () => worker.exitCode !== null || worker.signalCode !== null, 'graceful shutdown', 20_000);
       assert.equal(worker.exitCode, 0);

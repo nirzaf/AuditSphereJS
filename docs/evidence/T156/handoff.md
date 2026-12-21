@@ -1142,3 +1142,10 @@ workflows. M3-08 remains partial pending D10.
 covers independent rate set and policy pages, exact original settings for
 correction and domestic and translated Chromium regression journeys.
 M3-08 remains open for nonzero opening reserves and foreign partial ownership.
+
+## 2026-12-22 · OPS-04 selected-site binding observations
+
+[T041 evidence](../T041/handoff.md#2026-12-22--ops-04-selected-site-binding-observations)
+covers local configuration drift, probe failures and the age of recorded
+verification evidence. Live permission drift, external alert delivery and
+operator acknowledgement remain unverified. No browser surface changed.

@@ -6,6 +6,7 @@ const methodNames = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'O
 export type QueueName = 'tb-import' | 'scheduled-deadlines';
 export type ProviderName = 'graph' | 'local-s3' | 'clamav' | 'redis' | 'postgres';
 export type DependencyState = 'up' | 'down' | 'unknown';
+export type BindingCounts = { total: bigint; failed: bigint; drifted: bigint; future: bigint; oldestVerified: number | null };
 export type UncertainCounts = { operations: bigint; engagement: bigint; commercial: bigint };
 export type QueueSnapshot = { sampledAtMs: number; waiting: number; active: number; delayed: number; failed: number; oldestWaitingAgeSeconds: number };
 export type PoolSnapshot = { total: number; idle: number; waiting: number; max: number };
@@ -36,6 +37,7 @@ export class OperationalMetrics {
   private readonly httpDurations = new Map<string, DurationSeries>();
   private readonly providerRequests = new Map<string, ProviderSeries>();
   private readonly queueJobs = new Map<string, QueueSeries>();
+  private bindings?: BindingCounts & { sampledAtMs: number };
   private uncertain?: UncertainCounts & { sampledAtMs: number };
   private readonly queueSnapshots = new Map<QueueName, QueueSnapshot>();
   private readonly dependencies = new Map<ProviderName, DependencyState>();
@@ -96,6 +98,14 @@ export class OperationalMetrics {
     this.queueJobs.set(key, series);
   }
 
+  setBindingSnapshot(sampledAtMs: number, { total, failed, drifted, future, oldestVerified }: BindingCounts): void {
+    if (!Number.isSafeInteger(sampledAtMs) || sampledAtMs <= (this.bindings?.sampledAtMs ?? 0)) return;
+    if ([total, failed, drifted, future].some(count => typeof count !== 'bigint' || count < 0n || count > total) ||
+        (oldestVerified === null ? total !== failed : total === failed || !Number.isFinite(oldestVerified)))
+      throw new Error('Invalid repository binding sample');
+    this.bindings = { sampledAtMs, total, failed, drifted, future, oldestVerified };
+  }
+
   setUncertainSnapshot(sampledAtMs: number, { operations, engagement, commercial }: UncertainCounts): void {
     if (!Number.isSafeInteger(sampledAtMs) || sampledAtMs <= (this.uncertain?.sampledAtMs ?? 0)) return;
     if ([operations, engagement, commercial].some(count => typeof count !== 'bigint' || count < 0n))
@@ -146,6 +156,22 @@ export class OperationalMetrics {
     }
     lines.push('# HELP auditsphere_queue_oldest_waiting_age_seconds Oldest sampled BullMQ waiting job age.', '# TYPE auditsphere_queue_oldest_waiting_age_seconds gauge');
     for (const [queue, snapshot] of this.queueSnapshots) lines.push(`auditsphere_queue_oldest_waiting_age_seconds${labels({ queue })} ${snapshot.oldestWaitingAgeSeconds}`);
+    if (this.bindings) {
+      const { sampledAtMs, total, failed, drifted, future, oldestVerified } = this.bindings;
+      lines.push('# HELP auditsphere_binding_snapshot_timestamp_seconds Unix start time of the last successful repository binding sample.',
+        '# TYPE auditsphere_binding_snapshot_timestamp_seconds gauge',
+        `auditsphere_binding_snapshot_timestamp_seconds ${sampledAtMs / 1_000}`,
+        '# HELP auditsphere_repository_bindings Recorded selected-site bindings. Conditions can overlap.',
+        '# TYPE auditsphere_repository_bindings gauge',
+        `auditsphere_repository_bindings{condition="total"} ${total}`,
+        `auditsphere_repository_bindings{condition="failed"} ${failed}`,
+        `auditsphere_repository_bindings{condition="drifted"} ${drifted}`,
+        `auditsphere_repository_bindings{condition="future_test"} ${future}`);
+      if (oldestVerified !== null) lines.push(
+        '# HELP auditsphere_binding_oldest_verified_timestamp_seconds Unix time of the oldest test among currently verified bindings.',
+        '# TYPE auditsphere_binding_oldest_verified_timestamp_seconds gauge',
+        `auditsphere_binding_oldest_verified_timestamp_seconds ${oldestVerified}`);
+    }
     if (this.uncertain) {
       const { sampledAtMs, operations, engagement, commercial } = this.uncertain;
       lines.push('# HELP auditsphere_uncertain_snapshot_timestamp_seconds Unix start time of the last successful uncertainty sample.',
