@@ -231,6 +231,37 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
         const filter = '&engagementFilterId=' + engagementId;
         const availability = async (auth: string) => ok(await fetch(
           `http://127.0.0.1:${address.port}/api/ui/workspace-availability`, { headers: { cookie: auth } }));
+        // Seeding an engagement is not a prerequisite for using a currently authorized work queue.
+        const unstartedFirm = randomUUID(), unstartedClient = randomUUID();
+        const newFirmStaff = randomUUID(), newClientStaff = randomUUID(), unstartedOtherClient = randomUUID();
+        await db.firm.create({ data: { id: unstartedFirm, name: 'Unstarted practice' } });
+        await db.client.createMany({ data: [
+          { id: unstartedClient, firmId, name: 'Unstarted engagement client' },
+          { id: unstartedOtherClient, firmId: unstartedFirm, name: 'Separate client' },
+        ] });
+        await db.user.createMany({ data: [
+          { id: newFirmStaff, email: 'start-firm@example.test', role: 'PREPARER' },
+          { id: newClientStaff, email: 'start-client@example.test', role: 'PREPARER' },
+        ] });
+        await grant(newFirmStaff, 'FIELDWORK_WRITE', {}, unstartedFirm);
+        await grant(newClientStaff, 'FIELDWORK_WRITE', { clientId: unstartedClient });
+        const firmStarterCookie = await token(newFirmStaff), clientStarterCookie = await token(newClientStaff);
+        const emptyTeam = { view: 'TEAM', tasks: [], hasMore: false, nextCursor: null, summary: null };
+        assert.deepEqual(await ok(await q('view=TEAM&includeSummary=true', firmStarterCookie)), emptyTeam);
+        assert.deepEqual(await ok(await q('view=TEAM', clientStarterCookie)), emptyTeam);
+        assert.deepEqual(await ok(await q('view=TEAM&clientFilterId=' + unstartedClient, clientStarterCookie)), emptyTeam);
+        assert.deepEqual(await ok(await q('view=TEAM&clientFilterId=' + unstartedClient, cookie)), emptyTeam);
+        assert.deepEqual(await ok(await q('view=TEAM&clientFilterId=' + unstartedOtherClient, firmStarterCookie)), emptyTeam);
+        for (const session of [firmStarterCookie, clientStarterCookie]) {
+          const hint = await availability(session);
+          assert.equal(hint.nativeTasks, 'available');
+          assert.ok(hint.destinations.includes('my-work'));
+          assert.equal(hint.tasks, 'not_enabled');
+          await failure(await q('view=WAITING_FOR_CLIENT', session), 409, 'workflow.queue-evidence-unsupported');
+        }
+        await failure(await q('view=TEAM&clientFilterId=' + clientId, clientStarterCookie), 403, 'scope.denied');
+        await failure(await q('view=TEAM&clientFilterId=' + unstartedClient, firmStarterCookie), 403, 'scope.denied');
+        await failure(await q('view=TEAM&engagementFilterId=' + engagementId, clientStarterCookie), 403, 'scope.denied');
         const hinted = await availability(staffCookie);
         assert.equal(hinted.nativeTasks, 'available');
         assert.ok(hinted.destinations.includes('my-work'));
@@ -298,7 +329,8 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
           await new Promise<void>((done, reject) => {
             const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
               'scripts/parity/visual.config.ts'], { env: { ...process.env, NATIVE_QUEUE_ORIGIN: `http://127.0.0.1:${address.port}`,
-              NATIVE_QUEUE_STAFF: staffCookie, NATIVE_QUEUE_OTHER_STAFF: otherCookie, NATIVE_QUEUE_ENGAGEMENT: engagementId,
+              NATIVE_QUEUE_STAFF: staffCookie, NATIVE_QUEUE_OTHER_STAFF: otherCookie, NATIVE_QUEUE_UNSTARTED_STAFF: firmStarterCookie,
+              NATIVE_QUEUE_ENGAGEMENT: engagementId,
               NATIVE_QUEUE_ASSIGNED: assigned, NATIVE_QUEUE_HELD: hidden }, stdio: 'inherit' });
             child.once('error', reject);
             child.once('exit', code => code === 0 ? done() : reject(new Error('Operational task browser verification failed')));

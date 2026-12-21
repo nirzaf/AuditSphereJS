@@ -31,6 +31,7 @@ test('Operational work lists preserve staff visibility, holds and exact task lin
   const options = { locale: 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce', serviceWorkers: 'block' } as const;
   const first = await browser.newContext(options);
   const second = await browser.newContext({ ...options, viewport: { width: 375, height: 810 } });
+  const unstarted = await browser.newContext({ ...options, viewport: { width: 390, height: 900 } });
   try {
     const page = await open(first, process.env['NATIVE_QUEUE_STAFF']);
     const writes: string[] = [];
@@ -74,8 +75,27 @@ test('Operational work lists preserve staff visibility, holds and exact task lin
     await expect(queue).not.toContainText('Client one');
     await expect(queue).not.toContainText('Count petty cash');
     expect(await queue.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+
+    const empty = await open(unstarted, process.env['NATIVE_QUEUE_UNSTARTED_STAFF']);
+    const emptyWrites: string[] = [];
+    empty.on('request', request => {
+      if (request.method() !== 'GET' && new URL(request.url()).pathname.startsWith('/api/ui/'))
+        emptyWrites.push(request.method());
+    });
+    await empty.goto(origin + '/ui/app/work');
+    const emptyBrowse = empty.getByRole('link', { name: 'Browse operational tasks', exact: true });
+    await expect(emptyBrowse).toBeVisible();
+    await emptyBrowse.click();
+    const emptyQueue = empty.getByRole('region', { name: 'Operational tasks', exact: true });
+    await expect(emptyQueue.getByText('No operational tasks match this view.', { exact: true })).toBeVisible();
+    await emptyQueue.getByRole('button', { name: 'Team', exact: true }).click();
+    await expect(emptyQueue.getByRole('button', { name: 'Team', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(emptyQueue.getByText('No operational tasks match this view.', { exact: true })).toBeVisible();
+    await expect(emptyQueue).not.toContainText('Client one');
+    expect(emptyWrites).toEqual([]);
   } finally {
     await first.close();
     await second.close();
+    await unstarted.close();
   }
 });

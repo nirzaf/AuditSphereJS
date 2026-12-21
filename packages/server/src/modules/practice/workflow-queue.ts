@@ -19,15 +19,19 @@ const denied = () => new UiError(403, 'scope.denied', 'Access denied.');
 const unsupported = () => new UiError(409, 'workflow.queue-evidence-unsupported',
   'The full authorized task population cannot be verified in this workspace. No partial page or counts were returned.');
 
+// Work grants to an existing firm or client do not depend on starting an engagement.
+const hasBroadTaskScope = (a: Authority, clientId: string | null) => a.work.some(g =>
+  g.engagementId === null && (clientId === null || g.clientId === null || g.clientId === clientId));
+
 export async function nativeTaskAvailability(actor: StaffSessionActor, at: Date) {
   if (process.env.WORKFLOW_EXPERIENCE_ENABLED !== 'true') return null;
   const unavailable = { nativeTasks: 'not_authorized' as const, expiresAt: Infinity };
   try {
     return await db.$transaction(async tx => {
       const a = await workAuthority(tx, actor, at, unsupported);
-      if (!a || !await tx.engagement.findFirst({
+      if (!a || (!hasBroadTaskScope(a, null) && !await tx.engagement.findFirst({
         where: { firmId: actor.firmId, ...engagementScope(a.work) }, select: { id: true },
-      })) return unavailable;
+      }))) return unavailable;
       return { nativeTasks: 'available' as const, expiresAt: a.expiresAt };
     }, { isolationLevel: 'RepeatableRead' });
   } catch (error) {
@@ -43,7 +47,13 @@ async function authorizedCandidates(tx: Tx, firmId: string, request: WorkflowQue
   const filters = { ...(request.clientFilterId ? { clientId: request.clientFilterId } : {}),
     ...(request.engagementFilterId ? { id: request.engagementFilterId } : {}) };
   const where = { firmId, ...engagementScope(a.work), ...filters };
-  if (!await tx.engagement.findFirst({ where, select: { id: true } })) throw denied();
+  if (!await tx.engagement.findFirst({ where, select: { id: true } })) {
+    const clientId = request.clientFilterId;
+    // An exact selected engagement still requires a matching scoped engagement. A broad grant
+    // can report an empty queue only for its own firm or an existing, in-scope selected client.
+    if (request.engagementFilterId || !hasBroadTaskScope(a, clientId) ||
+        (clientId && !await tx.client.findFirst({ where: { firmId, id: clientId }, select: { id: true } }))) throw denied();
+  }
   const firmWide = a.work.some(g => !g.clientId && !g.engagementId);
   const clients = a.work.flatMap(g => g.clientId && !g.engagementId ? [g.clientId] : []);
   const pairs = a.work.flatMap(g => g.clientId && g.engagementId ? [{ clientId: g.clientId, engagementId: g.engagementId }] : []);
