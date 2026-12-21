@@ -396,3 +396,11 @@ Reverting the lifecycle comparison reopens the stale approval path. Retain all h
 ## 2026-12-21 — M2-07 staff fieldwork submission
 
 [Fieldwork submission](../T028/handoff.md#2026-12-21--m2-07-staff-fieldwork-submission) retained the return reason through renewal and rejected a superseded workprogram confirmation. `bun --bun run verify:task -- T088` passed contracts, materiality persistence and lifecycle checks. Later-stage recovery remains open.
+
+## 2026-12-21 — M2-07 period workprogram submission
+
+At baseline 48af1438, a period approval could start fieldwork but reporting still required a finalized legacy import. The reporting command now asks governance to replay the locked approval comparison for engagements without such an import. It requires the unchanged versioned decision, accepted dataset, materiality mapping and assessment. The existing import path, authorization, count checks, submission digest, schema and API contracts remain intact.
+
+- Bun 1.5.0, disposable PostgreSQL 18.6, pinned Node 26.15.0 for Playwright. After `bun --bun run build:server`, `RUN_PERIOD_PLAN_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/fee-payments-ui.integration.ts` passed before (142.49s) and with expanded coverage (170.46s). Four Chromium journeys exercised approval, scope and deliverables amendments and Partner renewal. Node emitted module loader and colour warnings.
+- The ordinary native planning fixture checked absent approval, matching assessment and changed period. The disposable browser database also exercised real procedure events and service submission. No finalized import existed. Amended terms blocked the write, stale catalog version failed after renewal, and version 1 matched the subsequent review gate's submission, assessment, dataset, mapping and approval. These submission checks ran through services, not browser clicks.
+- `bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed the eleven-state import flow (23.08s). `bun --bun run verify:affected` passed boundaries, types, web and UI production builds and 598 Bun tests. `bun --bun run lint` and `bun --bun run verify:task -- T028` and `-- T088` passed including contracts. Revert the scoped code change for rollback. Later-stage recovery, professional scope and external acceptance remain open.

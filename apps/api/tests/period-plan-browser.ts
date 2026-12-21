@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { driveWorkprogram } from '../../../tests/integration/workprogram.js';
 import { assignPeriodTeam } from './native-planning-basis-fixture.js';
 import { createProgressHttpApp } from './progress-http-fixture.js';
 
@@ -75,6 +76,15 @@ try {
       await post(documentId, 'acceptance', { letterSha256, reviewed: true, dispatchRecordId, channel: 'EMAIL',
         evidenceReference: 'Synthetic response', acceptedAt: new Date().toISOString() });
     }
+    const server = await import('@auditsphere/server');
+    assert.equal(await db.tbImport.count({ where: { ...scope, status: 'FINALIZED' } }), 0);
+    for (const userId of [preparer, reviewer])
+      await db.roleGrant.create({ data: { ...scope, userId, capability: 'LIFECYCLE_COMMAND', grantedBy: assigner } });
+    const work = await driveWorkprogram(server, { engagementId, preparerId: preparer, reviewerId: reviewer, through: 'FIELDWORK_SUBMISSION' });
+    const body = { programCode: work.catalogCode, programVersion: work.catalogVersion,
+      totalApplicableCount: work.applicableCount, submittedProcedureCount: work.drivenCount };
+    await assert.rejects(server.submitAuditWorkprogram(preparer, engagementId, body), /verified reporting-period balance/);
+    assert.equal(await db.auditWorkprogramSubmission.count({ where: scope }), 0);
     await review('amendment');
     const renewed = await db.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'REAPPROVE_PLAN' },
       orderBy: { createdAt: 'desc' } });
@@ -82,5 +92,18 @@ try {
     assert.equal(current.documentId, documentId);
     assert.equal(current.letterSha256, letterSha256);
     assert.notEqual(current.documentId, acceptedLetter.documentId);
+    await assert.rejects(server.submitAuditWorkprogram(preparer, engagementId, { ...body, programVersion: work.catalogVersion + 1 }),
+      /current adopted workprogram/);
+    const submission = await server.submitAuditWorkprogram(preparer, engagementId, body);
+    assert.equal(submission.version, 1);
+    const { evaluateEvidence } = await import('../../../packages/server/src/modules/governance/lifecycle.js');
+    const fieldwork = await db.engagement.findUniqueOrThrow({ where: { id: engagementId } });
+    const gate = await evaluateEvidence(db, fieldwork, 'SUBMIT_FOR_REVIEW', preparer);
+    assert.deepEqual(gate.unmet, []);
+    assert.equal(gate.values.workprogramSubmissionId, submission.id);
+    assert.equal(gate.values.approvedMaterialityAssessmentId, submission.materialityAssessmentId);
+    assert.equal(gate.values.acceptedPeriodDatasetId, dataset);
+    assert.equal(gate.values.materialityPeriodMappingId, mapping);
+    assert.equal(gate.values.planningApprovalId, renewed.id);
   } finally { await http.app.close(); }
 } finally { await db.$disconnect(); }

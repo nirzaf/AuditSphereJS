@@ -112,3 +112,7 @@ Base `0d1b2c6c`. Governance's plan projection and planning controller now expose
 - `bun --bun run verify:affected` passed boundaries, type checks, Angular builds and 598 Bun tests. `bun --bun run test:ui` passed 2,630 tests in 260 files with two DOM emulator scroll warnings. Lint, CI inventory, traceability and `bun --bun run verify:task -- T028` passed.
 
 The staff transition requires an existing eligible workprogram submission and versioned approval. Later-stage amendment recovery and professional decisions remain open. No live provider activity.
+
+## 2026-12-21 — M2-07 period workprogram submission
+
+[Period and import verification](../T088/handoff.md#2026-12-21--m2-07-period-workprogram-submission) covers the locked governance comparison, reporting submission, expired approval and subsequent review evidence. No contract or migration changes. M2-07 remains partial.

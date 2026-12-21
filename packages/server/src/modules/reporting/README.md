@@ -124,3 +124,7 @@ Migration `202612180190_audit_release_records_archive` adds append-only `AuditOp
 ### Layout receipt size and replay
 
 The API and Angular editor measure the same reviewed SAVE command using the contracts package's `layout-receipt` export. Keep the original JSON byte-for-byte whenever it fits. When it exceeds 120,000 characters, omit only null optional line fields that `layoutLines` restores to null. Parse receipt lines through that schema before comparing them to stored lines. Hash the actual retained command for replay and continue hashing the full normalized lines for review and publication. Reject any command still over the limit. The 500-line and receipt limits apply independently.
+
+## Period-based workprogram submission
+
+For a financial-statement audit without a finalized legacy import, submission requires an unchanged versioned Partner approval. Governance rechecks the accepted worker dataset, mapping, approved materiality, terms, team, risks and procedure plan inside the locked transaction. Reporting binds the submission to that assessment and checks the adopted catalog and current procedure counts. The separate fieldwork transition revalidates the approval and submission before managerial review.

@@ -110,7 +110,7 @@ export async function verifyPeriodPlanApproval(scope: { firmId: string; clientId
   const { db } = server;
   const { driveWorkprogram } = await import('../../../tests/integration/workprogram.js');
   const { acceptedPeriodBalance } = await import('../../../packages/server/src/modules/fieldwork/public.js');
-  const { evaluateEvidence } = await import('../../../packages/server/src/modules/governance/lifecycle.js');
+  const { evaluateEvidence, approvedPeriodWorkprogramBasis } = await import('../../../packages/server/src/modules/governance/lifecycle.js');
   const planningEngagement = await db.engagement.findUniqueOrThrow({ where: { id: engagementId } });
   const { periodStart, periodEnd } = planningEngagement;
   assert.ok(periodStart && periodEnd);
@@ -146,6 +146,7 @@ export async function verifyPeriodPlanApproval(scope: { firmId: string; clientId
       assert.equal(preview.initialReview?.periodMappingVersion, 1);
       assert.equal(preview.initialReview?.accountingBasis, 'Accrual');
       assert.equal(preview.initialReview?.mandate, 'ACCEPTED_LETTER');
+      assert.equal(await approvedPeriodWorkprogramBasis(tx, current, preparerId), null);
       const decision = await server.applyLifecycleCommand(engagementId, partnerId, {
         command: 'START_FIELDWORK', expectedVersion: current.version, expectedPlanDigest: preview.planDigest,
         idempotencyKey: randomUUID(), reason: 'Reviewed the selected accounting period and team',
@@ -158,6 +159,11 @@ export async function verifyPeriodPlanApproval(scope: { firmId: string; clientId
         [basis.period, basis.dataset, basis.mappingId, undefined]);
       const next = await evaluateEvidence(tx, current, 'REAPPROVE_PLAN', partnerId);
       assert.equal(next.unmet[0]?.code, 'PLANNING_UNCHANGED');
+      const started = await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } });
+      const proof = await approvedPeriodWorkprogramBasis(tx, started, preparerId);
+      assert.ok(proof);
+      assert.equal(proof.id, preview.values.approvedMaterialityAssessmentId);
+      assert.equal(await approvedPeriodWorkprogramBasis(tx, { ...started, periodStart: new Date('2026-01-02') }, preparerId), null);
       assert.equal(next.previousAccountingBasis, 'Accrual');
       assert.equal(next.accountingBasis, 'Accrual');
       throw discard;

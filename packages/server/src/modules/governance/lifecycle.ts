@@ -250,6 +250,17 @@ export async function reportingBasis(client: LifecycleClient, scope: Scope) {
   return { engagement, source: { activationId: null, issuedLetterId: issued.id } };
 }
 
+/** Reuse the locked Partner comparison, including the worker result, mapping,
+ * commercial terms and procedure plan. A missing decision is never current. */
+export async function approvedPeriodWorkprogramBasis(tx: Prisma.TransactionClient,
+  engagement: Parameters<typeof evaluateEvidence>[1], actorId: string) {
+  const { values, unmet, changedPlanSections } = await evaluateEvidence(tx, engagement, 'REAPPROVE_PLAN', actorId, true);
+  if (changedPlanSections?.length !== 0 || unmet.length !== 1 || unmet[0]?.code !== 'PLANNING_UNCHANGED' ||
+      typeof values.previousApprovalId !== 'string' || typeof values.acceptedPeriodDatasetId !== 'string' ||
+      typeof values.materialityPeriodMappingId !== 'string' || typeof values.approvedMaterialityAssessmentId !== 'string') return null;
+  return { id: values.approvedMaterialityAssessmentId };
+}
+
 /** All transition predicates run against the locked transaction for commands and the same data for gate previews. */
 export async function evaluateEvidence(client: LifecycleClient, engagement: { id: string; firmId: string; clientId: string; serviceRoute: string | null; serviceProfileId?: string | null; currency?: string; periodStart?: Date | null; periodEnd?: Date | null }, command: LifecycleCommand, actorId?: string, locked = false): Promise<LifecycleEvidence> {
   let initialReview: InitialPlanReview | undefined;

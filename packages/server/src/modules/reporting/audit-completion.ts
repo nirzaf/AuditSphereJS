@@ -12,7 +12,7 @@ import {
   loadWorkprogramReadiness,
   unresolvedReviewNotes,
 } from '../fieldwork/public.js';
-import { COMPLIANCE_ARCHIVE_LOCK_EVENT, partnerAssignmentAt, planningBasis } from '../governance/public.js';
+import { COMPLIANCE_ARCHIVE_LOCK_EVENT, approvedPeriodWorkprogramBasis, partnerAssignmentAt, planningBasis } from '../governance/public.js';
 import { archiveAssemblyClock } from './archive-assembly-clock.js';
 import { buildAuditBundleZip } from './audit-bundle-archive.js';
 import { canEditEqrApplicability, currentEqrApplicability, eqrIndependenceConflicts, eqrSigningEvidence, recordEqrApplicability } from './eqr-applicability.js';
@@ -73,6 +73,7 @@ async function lockAuditCompletionEngagement(tx: Prisma.TransactionClient, engag
     where: { id: idParsed.data },
     select: {
       id: true, firmId: true, clientId: true, serviceRoute: true, state: true, version: true,
+      serviceProfileId: true, currency: true, periodStart: true, periodEnd: true,
       client: { select: { status: true } },
     },
   });
@@ -137,10 +138,12 @@ export async function submitAuditWorkprogram(actorId: string, engagementId: stri
     const finalizedTb = await tx.tbImport.count({
       where: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id, status: 'FINALIZED' },
     });
-    if (!finalizedTb) {
-      throw new UiError(409, 'FINALIZED_TRIAL_BALANCE_MISSING', 'A finalized trial balance is required before workprogram submission');
+    const assessment = finalizedTb ? await requireCurrentApprovedPlan(tx, engagement.id)
+      : await approvedPeriodWorkprogramBasis(tx, engagement, actorId);
+    if (!assessment) {
+      throw new UiError(409, 'FINALIZED_TRIAL_BALANCE_MISSING',
+        'A finalized trial balance or a verified reporting-period balance under a current approved plan is required before workprogram submission');
     }
-    const assessment = await requireCurrentApprovedPlan(tx, engagement.id);
 
     // Counts come from the adopted procedures' latest events, never from the request body.
     const readiness = await loadWorkprogramReadiness(tx, scope);

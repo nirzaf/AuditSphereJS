@@ -846,3 +846,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ## 2026-12-21 — M2-07 staff fieldwork submission
 
 [Staff submission evidence](../T028/handoff.md#2026-12-21--m2-07-staff-fieldwork-submission) covers the preparer HTTP action, Partner Chromium confirmation, current evidence and scoped replay. No external acceptance claimed.
+
+## 2026-12-21 — M2-07 period workprogram submission
+
+[Period and import verification](../T088/handoff.md#2026-12-21--m2-07-period-workprogram-submission) covers the locked governance comparison, reporting submission, expired approval and subsequent review evidence. No contract or migration changes. M2-07 remains partial.
