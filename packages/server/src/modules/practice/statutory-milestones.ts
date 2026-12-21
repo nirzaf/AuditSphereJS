@@ -390,16 +390,16 @@ export async function engagementDeadlineReminders(actor: EngagementActor, engage
     return noReminders;
   }
   const window = Math.min(today + REMINDER_WINDOW_DAYS, MAX_DAY);
-  const bindings = await db.workflowTaskBinding.findMany({
-    where: { firmId: actor.firmId, clientId: engagement.clientId, engagementId, heldAt: null }, select: { workTaskId: true },
-  });
-  const tasks = await db.workTask.findMany({
-    where: {
-      firmId: actor.firmId, clientId: engagement.clientId, engagementId, id: { in: bindings.map(binding => binding.workTaskId) },
-      status: { in: ['OPEN', 'IN_PROGRESS'] }, dueDate: { not: null, lte: dateOfDay(window) },
-    },
-    select: { id: true, title: true, dueDate: true }, orderBy: [{ dueDate: 'asc' }, { id: 'asc' }], take: REMINDER_LIMIT + 1,
-  });
+  // Source ScheduledTasks limits the exact joined records in PostgreSQL, not the full list of binding IDs.
+  const tasks = await db.$queryRaw<{ id: string; title: string; dueDate: string }[]>`
+    SELECT t.id, t.title, to_char(t."dueDate", 'YYYY-MM-DD') AS "dueDate"
+    FROM "WorkflowTaskBinding" b
+    JOIN "WorkTask" t ON (t."firmId", t."clientId", t."engagementId", t.id) =
+      (b."firmId", b."clientId", b."engagementId", b."workTaskId")
+    WHERE b."firmId" = ${actor.firmId}::uuid AND b."clientId" = ${engagement.clientId}::uuid
+      AND b."engagementId" = ${engagementId}::uuid AND b."heldAt" IS NULL
+      AND t.status IN ('OPEN', 'IN_PROGRESS') AND t."dueDate" <= ${isoDay(window)}::date
+    ORDER BY t."dueDate", t.id LIMIT ${REMINDER_LIMIT + 1}`;
   let plan: MilestonePlanView | null;
   try {
     plan = await engagementMilestones(actor, engagementId);
@@ -408,9 +408,8 @@ export async function engagementDeadlineReminders(actor: EngagementActor, engage
     throw error;
   }
   const reminders: Reminder[] = tasks.map(task => {
-    const due = dayOf(task.dueDate!);
-    const [tone, message] = taskTone(due, today);
-    return { sourceId: task.id, kind: 'TASK_DUE', title: task.title, dueDate: isoDay(due), tone, message,
+    const [tone, message] = taskTone(dayOf(new Date(`${task.dueDate}T00:00:00Z`)), today);
+    return { sourceId: task.id, kind: 'TASK_DUE', title: task.title, dueDate: task.dueDate, tone, message,
       sourceHref: `/app/work?engagementId=${engagementId}&taskId=${task.id}` };
   });
   if (plan) {

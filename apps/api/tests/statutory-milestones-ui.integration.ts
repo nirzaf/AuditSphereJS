@@ -26,7 +26,7 @@ test('[AC-11] statutory milestones are calculated, saved as retained revisions a
     const server = await import('@auditsphere/server');
     const {
       db, fixtureUser, StatutoryMilestonesUiController, StaffSessionController, StaffSignInController, StaffSessionGuard,
-      createWorkflowTask, holdWorkflowTask, engagementMilestones, saveMilestones, previewMilestones, deadlineCalendar,
+      createWorkflowTask, completeWorkflowTask, holdWorkflowTask, engagementMilestones, saveMilestones, previewMilestones, deadlineCalendar,
       engagementDeadlineReminders, calendarNotes,
     } = server;
     disconnect = () => db.$disconnect();
@@ -270,6 +270,30 @@ test('[AC-11] statutory milestones are calculated, saved as retained revisions a
     const denied = 'The deadline calendar is unavailable in your current engagement scope.';
     await assert.rejects(deadlineCalendar(actor(readOnly), { days: 7, timing: 'all', page: 0 }), refused('scope.denied', denied));
     await assert.rejects(deadlineCalendar(actor(admin), { days: 7, timing: 'all', page: 0 }), refused('scope.denied', denied));
+
+    // Keep ancient unresolved work ahead of recent tasks, with a deterministic date/ID tie at the display limit.
+    const oldest = await task('Oldest unresolved task', -400);
+    const boundary: string[] = [];
+    for (let index = 0; index < 53; index++) boundary.push(await task(`Same-day queue ${index}`, -40));
+    const completed = await task('Completed overdue task', -410);
+    await completeWorkflowTask(actor(fixtureUser), completed, 1);
+    const olderHeld = await task('Held historic task', -420);
+    await holdWorkflowTask(actor(fixtureUser), olderHeld, true, 'Waiting on an agreed follow-up', 1);
+    await task('Different engagement historic task', -430, null, otherEngagement);
+    const unbound = randomUUID();
+    await db.workTask.create({ data: { id: unbound, firmId, clientId, engagementId, title: 'Unscheduled workflow source',
+      status: 'OPEN', dueDate: date(-440), createdAt: now } });
+    const bounded = await ok(await get(`engagements/${engagementId}/deadline-reminders`));
+    const expected = [oldest, ...boundary.sort().slice(0, 49)];
+    assert.equal(bounded.truncated, true);
+    assert.deepEqual(bounded.items.map((item: { sourceId: string }) => item.sourceId), expected);
+    assert.ok(bounded.items.every((item: { tone: string; kind: string }) => item.tone === 'OVERDUE' && item.kind === 'TASK_DUE'));
+    assert.equal(bounded.items[0].dueDate, iso(-400));
+    assert.equal(bounded.items[49].dueDate, iso(-40));
+    const retained = await db.workTask.findMany({ where: { id: { in: [oldest, olderHeld, completed, unbound] } }, select: { id: true, status: true } });
+    assert.equal(retained.length, 4);
+    assert.deepEqual(Object.fromEntries(retained.map(entry => [entry.id, entry.status])),
+      { [oldest]: 'OPEN', [olderHeld]: 'OPEN', [completed]: 'COMPLETED', [unbound]: 'OPEN' });
   } finally {
     await app?.close();
     await disconnect?.();

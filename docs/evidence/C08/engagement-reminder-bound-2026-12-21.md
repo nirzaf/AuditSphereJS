@@ -1,0 +1,9 @@
+# AC-11 · Bound the overdue engagement reminders read
+
+The pinned [.NET reminder query](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/src/AuditSphereOps.Application/Practice/EngagementDeadlineReminderQuery.cs#L37-L55) gets the first 51 scheduled tasks by due date then task ID in PostgreSQL. It does not drop long-overdue work. The JS read now gets those same scoped task rows directly with a four-part task/binding join, instead of transferring every eligible binding ID before looking up tasks. Held, closed, undated, outside-window, unbound and other-engagement tasks do not consume the task limit. The single extra row detects truncation after merging the same saved milestone dates. The response remains up to 50 items.
+
+The signed-in PostgreSQL scenario has an open task overdue by 400 days and 53 tasks on the same later overdue date. It expects the oldest task and the first 49 tied IDs, with `truncated: true`. Older held, completed, other-engagement and unbound tasks do not displace them. The original scenario still verifies existing milestones and the configured workflow/access boundary. The early-lock regression verifies there are no reminders after the exact committed freeze. The read does not change task status, trigger notifications, infer posted client requests from drafts, or mark a milestone complete.
+
+Verification on Bun 1.5.0 and disposable PostgreSQL 18.6: the signed-in milestone/reminder, workflow-task and early compliance lock suites passed (36.89 s total). The migrated TypedSQL check passed (16.03 s).
+
+This bounds task rows transferred to the API, not database search cost or measured staging latency. It adds local evidence to existing AC-11 and does not change checklist status. No live provider, tenant verification or deployment was performed.
