@@ -1120,6 +1120,50 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
       assert.equal(rejected.status, 409);
       assert.equal(rejected.json.code, 'archive.copy-permissions-stale');
     }
+    // AC-34: local status text or a digest alone cannot prove secondary file and permission read-back.
+    const current = await db.recordsArchiveCopyOperation.findUniqueOrThrow({ where: { id: implicit.json.value.operationId } });
+    assert.ok(Array.isArray(current.filesJson));
+    const { nativeWorkflowPostReleaseSummary } = await import('../../../packages/server/src/modules/reporting/public.js');
+    const unproven = await db.recordsArchiveCopyOperation.create({ data: {
+      ...current, id: randomUUID(), filesJson: current.filesJson, createdAt: new Date(Date.now() + 1000),
+      operationStatus: 'OBSERVED', operationResultDigest: sha256('unverified observation'),
+    } });
+    const detail = await req(revSession, 'GET', `/api/ui/records/archives/${archiveId}`);
+    assert.equal(detail.json.secondarySharePointCopy.operationId, unproven.id);
+    const summary = await db.$transaction(tx => nativeWorkflowPostReleaseSummary(tx, scope, 'DELIVERABLE_RELEASE'));
+    const evidence = await req(revSession, 'GET', `/api/ui/records/archive-copies/${unproven.id}/evidence`);
+    const invalidPlan = await readPlan(unproven.id);
+    assert.deepEqual([detail.json.secondarySharePointCopy.state, summary?.secondarySharePointStatus,
+      evidence.status, evidence.json.code, invalidPlan.status, invalidPlan.json.code],
+      ['BLOCKED_EXTERNAL', 'BLOCKED_EXTERNAL', 409, 'archive.copy-result-unverified', 409, 'archive.copy-result-unverified']);
+    assert.equal((await db.recordsArchiveCopyOperation.findUniqueOrThrow({ where: { id: unproven.id } })).operationStatus, 'OBSERVED');
+
+    if (process.env.RUN_ARCHIVE_COPY_BROWSER === '1') {
+      await withReadOnlyUi(origin, [
+        { name: STAFF_SESSION_COOKIE, value: revSession.sessionToken, url: origin, httpOnly: true },
+        { name: STAFF_XSRF_COOKIE, value: staffXsrfToken(revSession.sessionToken), url: origin },
+      ], async (page, expect) => {
+        await page.goto(origin + '/ui/app/records/archives/' + archiveId);
+        const copy = page.getByRole('region', { name: 'SharePoint secondary access copy', exact: true });
+        await expect(copy).toContainText(unproven.id);
+        await expect(copy).toContainText('BLOCKED_EXTERNAL');
+        await expect(copy).toContainText('lacks verified file and permission receipts');
+        await expect(copy).not.toContainText('OBSERVED');
+      });
+    }
+    for (const changed of [{ operationStatus: 'OBSERVED' }, { operationResultDigest: sha256('digest alone') }]) {
+      const unsupported: { id: string } = await db.recordsArchiveCopyOperation.create({ data: {
+        ...current, filesJson: current.filesJson, ...changed, id: randomUUID(),
+      } });
+      assert.equal((await readPlan(unsupported.id)).json.code, 'archive.copy-result-unverified');
+    }
+
+    for (const changed of [{ recordsProfileId: randomUUID() }, { recordsProfileVersion: original.recordsProfileVersion + 1 },
+      { releasedArtifactId: randomUUID() }, { checkpointId: randomUUID() }, { clientSharePointSiteId: randomUUID() }]) {
+      const altered = await db.recordsArchiveCopyOperation.create({ data: { ...original, filesJson: original.filesJson, ...changed, id: randomUUID() } });
+      const rejected = await readPlan(altered.id);
+      assert.deepEqual([rejected.status, rejected.json.code], [409, 'archive.copy-plan-invalid']);
+    }
     const truncated = await db.recordsArchiveCopyOperation.create({
       data: { ...original, id: randomUUID(), filesJson: [] },
     });
@@ -1206,7 +1250,14 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     const distinctPlan = await req(revSession, 'GET', `/api/ui/records/archive-copies/${distinctCopy.json.value.operationId}/verification-plan`);
     assert.equal(distinctPlan.status, 200);
     assert.equal(distinctPlan.json.destinationDriveId, 'b!drive-distinct-archive');
+    assert.equal(distinctPlan.json.clientSharePointSiteId, activeWorkspace.id);
     const distinctId = distinctCopy.json.value.operationId;
+    const bound = await db.recordsArchiveCopyOperation.findUniqueOrThrow({ where: { id: distinctId } });
+    assert.ok(Array.isArray(bound.filesJson));
+    const missingWorkspace = await db.recordsArchiveCopyOperation.create({ data: {
+      ...bound, filesJson: bound.filesJson, id: randomUUID(), clientSharePointSiteId: null,
+    } });
+    assert.equal((await readPlan(missingWorkspace.id)).json.code, 'archive.copy-plan-invalid');
     const partnerGrant = { ...scope, userId: partnerId, capability: 'ENGAGEMENT_READ', grantedBy: adminId };
     await db.roleGrant.createMany({ data: [
       { ...partnerGrant, grantedAt: new Date(Date.now() + 3_600_000) },

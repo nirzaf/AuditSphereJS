@@ -263,3 +263,17 @@ response remained UNKNOWN and the API refused a retry.
 Check [database permissions](permission-matrix.md#commercial-dispatch-and-operator-review)
 and the migration before diagnosing a Graph outage. Leave uncertain messages
 for reconciliation. This exercise did not use a real mailbox, tenant or consent.
+
+### Secondary copy result checks
+
+On 2026-12-21 the disposable archive fixture reproduced an unsupported
+`OBSERVED` state on archive and workflow reads. Both summaries now report
+`BLOCKED_EXTERNAL` when the result has no verifiable receipt support.
+An exact read returning `archive.copy-result-unverified` requires investigation.
+Keep the operation and obtain independent file and permission evidence.
+Do not edit the status to clear the warning.
+
+For `archive.copy-plan-invalid`, compare the original reviewed manifest,
+profile version, release, artifact and checkpoint references and client
+workspace. If the primary workspace changed, request a new plan after review.
+No live secondary library or retention label was exercised.

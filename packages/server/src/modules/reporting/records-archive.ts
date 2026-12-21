@@ -13,6 +13,13 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
 
+// Only local requests are persisted. A status or digest without independently
+// verified file and permission receipts cannot establish a provider outcome.
+export function localArchiveCopyStatus(copy: { operationStatus: string; operationResultDigest: string | null }) {
+  if (copy.operationResultDigest !== null) return null;
+  return copy.operationStatus === 'REQUESTED' || copy.operationStatus === 'BLOCKED_EXTERNAL' ? copy.operationStatus : null;
+}
+
 const APPROVED_RECORDS_PROFILE = { profileId: 'FSA_STATUTORY_ARCHIVE', profileVersion: 1 } as const;
 const uuid = z.uuid().toLowerCase().refine((v) => v !== '00000000-0000-0000-0000-000000000000');
 const sha = z.string().regex(/^[a-f0-9]{64}$/);
@@ -366,18 +373,16 @@ export async function getRecordsArchive(actor: StaffSessionActor, archiveId: str
       externalReference: null,
       secondarySharePointCopy: latestCopy
         ? {
-          state: latestCopy.operationStatus === 'OBSERVED'
-            ? 'OBSERVED'
-            : latestCopy.operationStatus === 'REQUESTED'
-              ? 'REQUESTED'
-              : 'BLOCKED_EXTERNAL',
+          state: localArchiveCopyStatus(latestCopy) ?? 'BLOCKED_EXTERNAL',
           operationId: latestCopy.id,
           targetRevision: latestCopy.targetRevision,
           manifestVersion: latestCopy.manifestVersion,
           manifestSha256: latestCopy.manifestSha256,
           latestFileReadBackAt: null,
           permissionReadBackAt: null,
-          note: 'Secondary SharePoint archive copy verification plan recorded; external Graph upload/read-back awaits configured SharePoint credentials.',
+          note: localArchiveCopyStatus(latestCopy)
+            ? 'Secondary SharePoint archive copy verification plan recorded; external Graph upload/read-back awaits configured SharePoint credentials.'
+            : 'The stored copy result lacks verified file and permission receipts. Review the operation before relying on this copy.',
         }
         : null,
     };
@@ -1048,7 +1053,7 @@ export async function nativeWorkflowPostReleaseSummary(
     where: { ...scope, releaseId: release.id, archiveId: archive.id, manifestId: manifest.id,
       manifestVersion: manifest.manifestVersion, manifestSha256: manifest.digest },
     orderBy: [...latestRecordsOrder],
-    select: { operationStatus: true },
+    select: { operationStatus: true, operationResultDigest: true },
   }) : null;
 
   const latestAmendment = amendments[0];
@@ -1075,7 +1080,7 @@ export async function nativeWorkflowPostReleaseSummary(
       : null,
     localArchiveStatus: archive?.status ?? null,
     localManifestSha256: manifest?.digest ?? null,
-    secondarySharePointStatus: secondaryCopy?.operationStatus ?? 'NOT_CONFIGURED',
+    secondarySharePointStatus: secondaryCopy ? localArchiveCopyStatus(secondaryCopy) ?? 'BLOCKED_EXTERNAL' : 'NOT_CONFIGURED',
     amendmentCount: amendments.length,
     latestAmendmentStatus,
     readOnly: stage === 'ARCHIVED_READ_ONLY',

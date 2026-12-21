@@ -8,7 +8,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { verifiedArchiveResource } from '../microsoft365/public.js';
-import { archiveReviewSelect, hasVerifiedArchiveReview } from './records-archive.js';
+import { archiveReviewSelect, hasVerifiedArchiveReview, localArchiveCopyStatus } from './records-archive.js';
 
 const NIL = '00000000-0000-0000-0000-000000000000';
 const uuid = z.string().trim().pipe(z.guid()).transform((v) => v.toLowerCase()).refine((v) => v !== NIL, 'Non-nil UUID required.');
@@ -271,6 +271,29 @@ async function reviewedCopyPlan(tx: Prisma.TransactionClient, archive: RecordsAr
   return { manifest: latestManifest, files };
 }
 
+async function sourceReferences(tx: Prisma.TransactionClient, archive: RecordsArchive, manifestId: string) {
+  const workspace = await tx.clientWorkspace.findUnique({
+    where: { firmId_clientId_purpose: { firmId: archive.firmId, clientId: archive.clientId, purpose: 'PRIMARY' } },
+    select: { id: true },
+  });
+  // The archive has a composite FK to this exact release. These identifiers are
+  // deterministic local references, never remote artifact or read-back evidence.
+  return {
+    recordsProfileId: deterministicUuid(archive.profileId),
+    recordsProfileVersion: archive.profileVersion,
+    releaseId: archive.releaseId,
+    releasedArtifactId: deterministicUuid(`released-artifact:${archive.releaseId}`),
+    checkpointId: deterministicUuid(`checkpoint:${archive.id}:${manifestId}`),
+    clientSharePointSiteId: workspace?.id ?? null,
+  };
+}
+
+function requireLocalCopy(op: { operationStatus: string; operationResultDigest: string | null }) {
+  if (!localArchiveCopyStatus(op)) {
+    throw new UiError(409, 'archive.copy-result-unverified', 'The stored copy result lacks verified file and permission receipts.');
+  }
+}
+
 /**
  * Request an immutable secondary SharePoint archive copy operation and build its deterministic
  * verification plan (`POST /api/ui/records/archive-copies`).
@@ -295,21 +318,8 @@ export async function createArchiveCopyOperation(actor: StaffSessionActor, body:
 
     const target = await currentTarget(tx, archive, input.targetRevisionId);
     const { authorizedStaffSha256, expectedPermissionsSha256 } = await copyPermissions(tx, archive, target);
-    const [latestReleaseDoc, workspace] = await Promise.all([
-      tx.auditDeliverableRelease.findUnique({
-        where: { id: archive.releaseId },
-        select: { id: true },
-      }),
-      tx.clientWorkspace.findFirst({
-        where: { firmId: archive.firmId, clientId: archive.clientId, purpose: 'PRIMARY' },
-        select: { id: true },
-      }),
-    ]);
-
+    const source = await sourceReferences(tx, archive, latestManifest.id);
     const operationId = randomUUID();
-    const recordsProfileId = deterministicUuid(archive.profileId);
-    const releasedArtifactId = deterministicUuid(`released-artifact:${latestReleaseDoc?.id ?? archive.releaseId}`);
-    const checkpointId = deterministicUuid(`checkpoint:${archive.id}:${latestManifest.id}`);
     const operationStatus = 'BLOCKED_EXTERNAL';
     const now = new Date();
 
@@ -323,12 +333,7 @@ export async function createArchiveCopyOperation(actor: StaffSessionActor, body:
         manifestId: latestManifest.id,
         manifestVersion: latestManifest.manifestVersion,
         manifestSha256: latestManifest.digest,
-        recordsProfileId,
-        recordsProfileVersion: archive.profileVersion,
-        releaseId: archive.releaseId,
-        releasedArtifactId,
-        checkpointId,
-        clientSharePointSiteId: workspace?.id ?? null,
+        ...source,
         targetRevisionId: target.id,
         targetRevision: target.targetRevision,
         targetConfigurationSha256: target.targetConfigurationSha256,
@@ -396,6 +401,7 @@ export async function getArchiveCopyEvidence(actor: StaffSessionActor, operation
       throw new UiError(404, 'archive-copy.not-found', 'Archive copy operation not found in your current scope.');
     }
     await authorizeArchiveRead(tx, actor, op.archiveId);
+    requireLocalCopy(op);
 
     return {
       operationId: op.id,
@@ -428,6 +434,7 @@ export async function getArchiveCopyVerificationPlan(actor: StaffSessionActor, o
       throw new UiError(404, 'archive-copy.not-found', 'Archive copy operation not found in your current scope.');
     }
     const { archive } = await authorizeArchiveRead(tx, actor, op.archiveId);
+    requireLocalCopy(op);
     const target = await currentTarget(tx, archive, op.targetRevisionId);
     const permissions = await copyPermissions(tx, archive, target);
     if (op.targetRevision !== target.targetRevision || op.targetConfigurationSha256 !== target.targetConfigurationSha256 ||
@@ -438,7 +445,11 @@ export async function getArchiveCopyVerificationPlan(actor: StaffSessionActor, o
       throw new UiError(409, 'archive.copy-permissions-stale', 'The destination or staff permissions differ from the retained copy plan.');
     }
     const { manifest, files } = await reviewedCopyPlan(tx, archive, op.manifestId);
-    if (op.clientId !== archive.clientId || op.engagementId !== archive.engagementId || op.releaseId !== archive.releaseId ||
+    const source = await sourceReferences(tx, archive, manifest.id);
+    if (op.clientId !== archive.clientId || op.engagementId !== archive.engagementId ||
+        op.recordsProfileId !== source.recordsProfileId || op.recordsProfileVersion !== source.recordsProfileVersion ||
+        op.releaseId !== source.releaseId || op.releasedArtifactId !== source.releasedArtifactId ||
+        op.checkpointId !== source.checkpointId || op.clientSharePointSiteId !== source.clientSharePointSiteId ||
         op.manifestVersion !== manifest.manifestVersion || op.manifestSha256 !== manifest.digest ||
         !isDeepStrictEqual(op.filesJson, files)) {
       throw new UiError(409, 'archive.copy-plan-invalid', 'The stored copy plan does not match the reviewed archive.');

@@ -1098,3 +1098,14 @@ replay, both restores and separation of discovery, review and dispatch.
 Bun 1.5.0 lint, verify:affected (622 passed), contracts:check, traceability,
 CI inventory and task recipes T037, T062 and T072 passed. No UI changes,
 interactive browser session, live provider operations or release qualification.
+
+## 2026-12-21 — AC-34 secondary copy readback
+
+From `5226c8da`, [archive copy evidence](../C17/archive-copy-readback-2026-12-21.md)
+records the false observation, corrected reviewer experience and rollback.
+Bun 1.5.0 lint, verify:affected (622 passed, both Angular builds), contracts:check,
+traceability and CI inventory passed. The UI records and archive-record specs
+passed 69 tests. The archive copy, audit-release-archive, early-lock-amendments
+and compliance-archive-deadline integrations passed, including the existing
+signing fault injections, isolated restore and Partner re-arm. Automated
+Chromium exercised the reviewer readbacks. No live secondary copy was performed.
