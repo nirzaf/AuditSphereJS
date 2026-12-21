@@ -902,3 +902,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ## 2026-12-21 — M2-07 currency at plan approval
 
 [Planning evidence](../T088/handoff.md#2026-12-21--m2-07-currency-at-plan-approval) records currency drift, a stale Partner confirmation, a successful isolated renewal and the desktop and mobile comparison. Local lint, production builds, T088, 601 Bun tests, 2,650 Angular tests and 18 Chromium journeys passed. Historical plans without a currency pin, D03 and later-stage recovery remain separate limitations.
+
+## 2026-12-21 — Group report restore reconciliation
+
+[Local C15 evidence](../C15/handoff.md#2026-12-21--group-report-restore-reconciliation) covers exact signed amounts, retained report replay and preservation of earlier restores. PostgreSQL, build, contract, lint, unit and automated browser checks passed. No live Microsoft 365, Purview, backup storage or production data was accessed. External custody and retention remain unverified.

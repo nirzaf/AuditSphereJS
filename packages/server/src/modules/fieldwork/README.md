@@ -165,3 +165,9 @@ Before adoption, eligible staff can inspect all standard procedures grouped by a
 A reviewer adding an engagement-specific procedure can reference a published row from the independently controlled firm library. The engagement still needs its own instruction, assertion, area, phase and reason. A link requires explicit review, current library access, the current adoption and procedure count, and existing tailoring authority. The transaction validates the version, digest and exact row on the selected page. The insert trigger locks the firm and relevant grants before checking current policy and publication. No additional catalogue table grants are required.
 
 Keep the 165 adopted procedures intact. Save the reference in the immutable addition and audit record. Read wording on demand through the authorized firm library endpoint. Revocation can make the original wording unavailable without changing the engagement instruction. An individual reference does not authorize bulk reuse or replace risk assessment and plan approval.
+
+### Restoring retained group reports
+
+Use `verifyAndRestoreGroupDeliverable` with the trusted archived digest, firm, group and scope, in an isolated directory. It reads the original six-place numeric tokens, validates component evidence against the manifest, and replays the consolidation engine and report grouping before writing. No component ledger, provider or live package is consulted. This cannot establish independent approval or custody from the bytes alone. Always obtain the expected digest from separate trusted evidence.
+
+The restore publishes complete files without replacing prior evidence. A retry accepts identical bytes and can write a missing receipt. Use another isolated directory for each different restore. If a historical report merged identically named components and fails reconciliation, preserve the original and escalate for records review. Never regenerate a replacement under the old digest.

@@ -767,10 +767,17 @@ export async function exerciseStatementCandidate(f: Fixture) {
     const dir = mkdtempSync(join(tmpdir(), 'internal-group-'));
     try {
       const identity = { firmId, groupId: group.id, scopeVersionId: scopeId, expectedSha256: built.deliverableSha256 };
-      for (const components of [[{ ...source, partnerDecisionId: randomUUID() }], [{ ...source, sourceType: 'EXTERNAL_PACK' }], [source, source]]) {
-        const altered = Buffer.from(JSON.stringify({ ...payload, components }));
+      // Change only the source evidence. Re-stringifying the amounts loses their original numeric scale.
+      const json = bytes.toString();
+      const componentJson = json.slice(json.indexOf('"components":[') + '"components":['.length, json.lastIndexOf('],"lines":'));
+      for (const [replacement, refusal] of [
+        [componentJson.replace(source.partnerDecisionId, randomUUID()), /internal package evidence/],
+        [componentJson.replace('INTERNAL_PACKAGE', 'EXTERNAL_PACK'), /external pack evidence/],
+        [componentJson + ',' + componentJson, /Duplicate group component evidence/],
+      ] as const) {
+        const altered = Buffer.from(json.replace(componentJson, () => replacement));
         assert.throws(() => verifyAndRestoreGroupDeliverable(altered, { ...identity,
-          expectedSha256: createHash('sha256').update(altered).digest('hex') }, dir), /evidence/);
+          expectedSha256: createHash('sha256').update(altered).digest('hex') }, dir), refusal);
       }
       assert.deepEqual(readdirSync(dir), []);
       const restored = verifyAndRestoreGroupDeliverable(bytes, identity, dir);

@@ -1,5 +1,8 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { RATE_LIMIT_WINDOW_MS } from '../src/security-controls.js';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
@@ -380,6 +383,18 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
     assert.equal(payload.inputManifest, fxRecord.inputManifest);
     assert.equal(sha(artifact.deliverableJson), artifact.deliverableSha256);
     assert.deepEqual(payload.lines.map((line: Line) => line.component), report.lines.map((line: Line) => line.component));
+    const { verifyAndRestoreGroupDeliverable } = await import('@auditsphere/server');
+    const restoreDir = mkdtempSync(join(tmpdir(), 'translated-group-'));
+    try {
+      const restored = verifyAndRestoreGroupDeliverable(Buffer.from(artifact.deliverableJson), {
+        firmId, groupId, scopeVersionId: translated, expectedSha256: artifact.deliverableSha256,
+      }, restoreDir);
+      assert.equal(restored.lineCount, report.lines.length);
+      assert.equal(restored.componentCount, 2);
+      assert.equal(restored.runHash, report.runHash);
+    } finally {
+      rmSync(restoreDir, { recursive: true, force: true });
+    }
     const journal = { journalNumber: 'FX-J1', journalType: 'INTERCOMPANY_ELIMINATION', currency: 'USD',
       evidenceReference: 'Reviewed group adjustment', lines: [
         { taxonomyCode: 'CASH', debit: '0.100000', credit: '0', description: 'Group cash' },

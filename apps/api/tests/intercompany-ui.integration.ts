@@ -441,6 +441,22 @@ test('[AC-37][AC-38] intercompany matches preserve signed differences, gross exp
     assert.throws(() => verifyAndRestoreGroupDeliverable(Buffer.from(built.deliverableJson + ' '), {
       firmId, groupId, scopeVersionId: scopeId, expectedSha256: built.deliverableSha256,
     }, badGroupDir), /SHA-256 verification failed/);
+    // A matching file digest cannot establish agreement with the approved run by itself.
+    const altered = [
+      built.deliverableJson.replace('"componentAmount":1200.000000', '"componentAmount":1200.000001'),
+      built.deliverableJson.replace(payload.components[0].packageHash + '","currency"', '0'.repeat(64) + '","currency"'),
+      built.deliverableJson.replace('"groupRevision":4', '"groupRevision":5'),
+      built.deliverableJson.slice(0, built.deliverableJson.lastIndexOf('"lines":')) + '"lines":[]}',
+    ];
+    for (const json of altered) {
+      assert.notEqual(json, built.deliverableJson);
+      assert.throws(() => verifyAndRestoreGroupDeliverable(Buffer.from(json), {
+        firmId, groupId, scopeVersionId: scopeId, expectedSha256: createHash('sha256').update(json).digest('hex'),
+      }, badGroupDir), /evidence|manifest|report/);
+    }
+    assert.deepEqual(verifyAndRestoreGroupDeliverable(archivedBytes, {
+      firmId, groupId, scopeVersionId: scopeId, expectedSha256: built.deliverableSha256,
+    }, restoreDir), restoredGroup);
     assert.equal(readdirSync(badGroupDir).length, 0);
     assert.equal((await approveEntry(both)).status, 409);
     assert.equal((await maker.request(journals, { ...journal, journalNumber: 'STALE' })).status, 409);

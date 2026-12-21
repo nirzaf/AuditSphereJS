@@ -1,7 +1,5 @@
 import { canReadGroupDelivery } from './group-delivery-access.js';
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import type { GroupDeliverable, GroupDeliveryAction } from '../../generated/prisma/client.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
@@ -135,89 +133,4 @@ export const readDelivery = (a: Actor, scopeId: string, id: string | null) => sc
   return receipt(row, ctx.scope.groupId);
 });
 
-const groupDeliverablePayloadSchema = z.object({
-  formatVersion: z.literal(formatVersion),
-  firmId: uuid,
-  groupId: uuid,
-  scopeVersionId: uuid,
-  runId: uuid,
-  runHash: digest,
-  inputManifest: z.string(),
-  components: z.array(z.discriminatedUnion('sourceType', [
-    z.object({ sourceType: z.literal('EXTERNAL_PACK'), componentId: uuid }),
-    z.object({ sourceType: z.literal('INTERNAL_PACKAGE'), componentId: uuid, packageId: uuid, packageHash: digest,
-      partnerDecisionId: uuid, compositionId: uuid, compositionManifestDigest: digest }),
-  ])).min(1),
-  lines: z.array(z.unknown()),
-});
-
-/**
- * Isolated retention restore verifier for an archived group deliverable payload.
- * Verifies SHA-256, formatVersion, firmId, groupId, and scopeVersionId BEFORE writing
- * any file to `targetDir`.
- */
-export function verifyAndRestoreGroupDeliverable(
-  deliverableBytes: Uint8Array,
-  expected: { firmId: string; groupId: string; scopeVersionId: string; expectedSha256: string },
-  targetDir: string,
-) {
-  const actualSha = createHash('sha256').update(deliverableBytes).digest('hex');
-  if (actualSha !== expected.expectedSha256.toLowerCase()) {
-    throw new Error('Group deliverable SHA-256 verification failed');
-  }
-  let parsedJson: unknown;
-  try {
-    parsedJson = JSON.parse(Buffer.from(deliverableBytes).toString('utf8'));
-  } catch {
-    throw new Error('Group deliverable payload is not valid UTF-8 JSON');
-  }
-  const parsed = groupDeliverablePayloadSchema.safeParse(parsedJson);
-  if (!parsed.success) {
-    throw new Error('Group deliverable schema validation failed');
-  }
-  const doc = parsed.data;
-  if (doc.firmId !== expected.firmId.toLowerCase() || doc.groupId !== expected.groupId.toLowerCase() || doc.scopeVersionId !== expected.scopeVersionId.toLowerCase()) {
-    throw new Error('Group deliverable firm, group, or scope identity mismatch');
-  }
-
-  if (sha(doc.inputManifest) !== doc.runHash) throw new Error('Group run manifest mismatch');
-  const internal = new Map(doc.components.flatMap(c => c.sourceType === 'INTERNAL_PACKAGE' ? [[c.componentId, c] as const] : []));
-  if (new Set(doc.components.map(c => c.componentId)).size !== doc.components.length ||
-      new Set([...internal.values()].map(c => c.packageId)).size !== internal.size)
-    throw new Error('Duplicate group component evidence');
-  const matched = new Map<string, Set<string>>();
-  for (const row of doc.inputManifest.split('\n').slice(5)) {
-    const fields = row.split('|');
-    const component = internal.get(fields[0]);
-    if (!component && !fields[3]?.startsWith('PACKAGE:')) continue;
-    const ordinal = fields[3]?.split(':')[3];
-    if (!component || fields.length !== 22 || !ordinal || !/^[1-9]\d*$/.test(ordinal) ||
-        fields[3] !== `PACKAGE:${component.packageId}:${component.partnerDecisionId}:${ordinal}` ||
-        fields[10] !== component.packageHash) throw new Error('Group internal package evidence mismatch');
-    const seen = matched.get(component.componentId) ?? new Set<string>();
-    if (seen.has(ordinal)) throw new Error('Duplicate group internal allocation');
-    seen.add(ordinal);
-    matched.set(component.componentId, seen);
-  }
-  if (matched.size !== internal.size || [...matched.values()].some(set => [...set].some(n => Number(n) > set.size)))
-    throw new Error('Group internal package allocation missing');
-  const root = resolve(targetDir);
-  mkdirSync(root, { recursive: true });
-  writeFileSync(join(root, 'group-deliverable.json'), deliverableBytes);
-  const manifest = {
-    schemaVersion: 'group-retention-manifest.v1',
-    firmId: doc.firmId,
-    groupId: doc.groupId,
-    scopeVersionId: doc.scopeVersionId,
-    runId: doc.runId,
-    runHash: doc.runHash,
-    deliverableSha256: actualSha,
-    componentCount: doc.components.length,
-    lineCount: doc.lines.length,
-  };
-  writeFileSync(join(root, 'retention-manifest.json'), JSON.stringify(manifest, null, 2), 'utf8');
-  return {
-    ...manifest,
-    restoredFiles: ['group-deliverable.json', 'retention-manifest.json'] as const,
-  };
-}
+export { verifyAndRestoreGroupDeliverable } from './group-restore.js';

@@ -15,7 +15,15 @@ export type Balance = { componentId: string; sourceLineId: string; taxonomyCode:
 export type Elimination = { id: string; taxonomyCode: string; amount: string; currency: string; side: 'SELLER' | 'BUYER' | '';
   kind: string; journalId: string | null; intercompanyMatchId: string | null };
 
+// The v1 manifest records the adjustment kind and line ID, not the parent journal ID.
+export type ManifestAdjustment = Omit<Elimination, 'journalId' | 'intercompanyMatchId'> & { journal: boolean };
+
 export function calculateGroup(scope: Basis, balances: Balance[], eliminations: Elimination[]) {
+  const manifest = calculateManifest(scope, balances, eliminations.map(e => ({ ...e, journal: !!e.journalId })));
+  return { ...manifest, lines: [...balances, ...eliminations] };
+}
+
+export function calculateManifest(scope: Basis, balances: Balance[], eliminations: ManifestAdjustment[]) {
   const { method, reportingCurrency, openingBasis, groupRevision } = scope;
   const foreign = method === foreignMethod;
   const prior = openingBasis === 'APPROVED_PRIOR_SCOPE';
@@ -66,7 +74,7 @@ export function calculateGroup(scope: Basis, balances: Balance[], eliminations: 
     const key = e.id + '/' + e.side;
     if (foreign && e.taxonomyCode.toUpperCase() === 'CTA_RESERVE')
       throw blocked('The cumulative translation reserve cannot be an elimination.');
-    if (e.currency !== reportingCurrency || sides.has(key) || (e.journalId
+    if (e.currency !== reportingCurrency || sides.has(key) || (e.journal
       ? e.kind !== 'GROUP_JOURNAL' || e.side !== ''
       : !e.side || !['RECEIVABLE_PAYABLE', 'REVENUE_EXPENSE', 'DIVIDEND', 'INVESTMENT_EQUITY'].includes(e.kind)))
       throw blocked('Invalid or duplicate elimination.');
@@ -85,14 +93,14 @@ export function calculateGroup(scope: Basis, balances: Balance[], eliminations: 
     return r.fields.join('|');
   })].join('\n');
   return { engineVersion, inputManifest: manifest, runHash: createHash('sha256').update(manifest).digest('hex'),
-    signedTotal: total.toString(), lines: [...balances, ...eliminations] };
+    signedTotal: total.toString() };
 }
 
 export function consolidationClientName(client: { legalName: string | null; name: string }): string {
   return client.legalName?.trim() || client.name;
 }
 
-export function reportLines(lines: (Balance | Elimination)[], names: Map<string, string>) {
+export function reportLines(lines: (Balance | Elimination | ManifestAdjustment)[], names: Map<string, string>) {
   const adjustmentLabel = 'Group-only adjustment';
   const nameCounts = new Map<string, number>();
   for (const name of names.values()) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
