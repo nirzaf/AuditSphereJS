@@ -103,3 +103,29 @@ No interactive UI or provider test. Existing transaction timeouts still apply.
 Document requests, archive evidence and finance retain separate population
 limits. Reverting this change restores unknown results for oversized task
 and hold sets. Refresh readiness before a new submission after rollback.
+
+## 2026-12-21 — Large archive reviews
+
+Starting at 5f69a52b, the reporting facade reads 500 archives per page with
+the latest manifest, ordered entries and review. Commercial readiness checks
+engagement coverage for every row and counts only archives without a verified
+local review. The digest includes both verified and outstanding archive facts.
+Task and legal hold reads now use the same page size. The original ordered
+arrays remain the digest input through 10,000 rows in each category.
+
+The initial local archive suite timed out at 240 seconds before the new
+assertions. With the same timeout and a fresh server build, the extended
+PostgreSQL 18.6 suite passed. After freeze and isolated restore it evaluated
+one independently verified archive plus 10,001 synthetic unresolved archives.
+A repeated assessment returned the same digest. Changing the last archive
+from OPEN to BUILT changed the digest and left 10,001 outstanding.
+
+Local Bun 1.5.0 checks passed:
+
+- `bun --bun run build:server` followed by `bun scripts/run-bun-tests.ts --integration apps/api/tests/audit-release-archive-ui.integration.ts apps/api/tests/client-archive-ui.integration.ts` (both passed).
+- `bun --bun run lint`, `bun --bun run verify:affected` (both Angular builds, type checks and 611 tests), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts`.
+
+No schema, contract, archival command, UI or provider change. No interactive
+browser test. Existing transaction timeouts and individual manifest sizes
+still constrain workloads. Reverting restores the prior archive limit.
+External custody and access disposition require separate evidence.

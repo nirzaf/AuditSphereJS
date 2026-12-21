@@ -1003,3 +1003,7 @@ Base `7147e771`, AC-34. Reporting binds each new target and its digest to an exa
 ## 2026-12-21 — Large offboarding reviews
 
 [Local PostgreSQL and component checks](../C04/handoff.md#2026-12-21--large-task-and-legal-hold-reviews) cover later-page changes to tasks and legal holds at unchanged counts. External access disposition, other population limits and production workload acceptance remain open.
+
+## 2026-12-21 — Large archive reviews
+
+[Local integration evidence](../C04/handoff.md#2026-12-21--large-archive-reviews) covers 10,002 archives, frozen review evidence, and later-page changes with no change to the outstanding count. Production volume and external custody remain unverified.

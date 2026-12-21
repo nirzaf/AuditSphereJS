@@ -904,15 +904,18 @@ test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, rel
       { userId: partnerId, capability: 'COMMERCIAL_MANAGE', firmId, clientId, grantedBy: partnerId, reason: 'assess exit' },
       { userId: partnerId, capability: 'ENGAGEMENT_READ', firmId, grantedBy: partnerId, reason: 'management' },
     ] });
-    const archiveFinding = async () => {
+    const archiveFinding = async (count: number, message: string) => {
       const result = await req(`/api/ui/clients/${clientId}/offboarding-readiness`, partnerHeaders);
       assert.equal(result.status, 200);
-      const finding = (await result.json()).sections[4].items[0];
+      const view = await result.json();
+      const finding = view.sections[4].items[0];
       assert.equal(finding.key, 'UNVERIFIED_ARCHIVES');
       assert.doesNotMatch(JSON.stringify(finding), new RegExp(archiveId));
-      return finding.count;
+      assert.equal(finding.count, count, message);
+      assert.match(view.readinessDigest, /^[0-9a-f]{64}$/);
+      return view.readinessDigest;
     };
-    assert.equal(await archiveFinding(), 1, 'an empty archive is not verified');
+    await archiveFinding(1, 'an empty archive is not verified');
     const bundleList = await req(`/api/ui/records/archives/${archiveId}/commercial-bundles?page=0`, partnerHeaders);
     assert.equal(bundleList.status, 200);
     assert.deepEqual(await bundleList.json(), { archiveId, engagementId, page: 0, hasMore: false, bundles: [] });
@@ -964,7 +967,7 @@ test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, rel
     assert.equal(selfReview.status, 409);
 
     // Independent reviewer sees canReview: true and completes review
-    assert.equal(await archiveFinding(), 1, 'a build alone does not prove independent review');
+    await archiveFinding(1, 'a build alone does not prove independent review');
     const reviewerDetail = await (await req(`/api/ui/records/archives/${archiveId}`, reviewerHeaders)).json();
     assert.equal(reviewerDetail.status, 'MANIFEST_BUILT');
     assert.equal(reviewerDetail.canReview, true);
@@ -991,7 +994,7 @@ test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, rel
     assert.deepEqual((await reviewReplay.json()).value, reviewed);
 
     // Export and isolated restore verification
-    assert.equal(await archiveFinding(), 0, 'the independent review matches the latest complete manifest');
+    await archiveFinding(0, 'the independent review matches the latest complete manifest');
     const exportRes = await req(`/api/ui/records/archives/${archiveId}/export`, partnerHeaders);
     assert.equal(exportRes.status, 200);
     const exportBytes = new Uint8Array(await exportRes.arrayBuffer());
@@ -1188,6 +1191,20 @@ test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, rel
     assert.equal(supplement.originalArtifactSha256, release.bundleManifestSha256);
     assert.equal((await db.recordsArchive.findUniqueOrThrow({ where: { id: archiveId } })).status, 'FROZEN');
     assert.equal((await db.auditDeliverableRelease.findUniqueOrThrow({ where: { id: release.id } })).bundleManifestSha256, release.bundleManifestSha256);
+
+    // Isolated historical import fixture after the release, freeze and restore checks.
+    // The reviewed frozen archive stays verified alongside 10,001 unresolved archives.
+    const lastArchive = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
+    await db.$executeRaw`INSERT INTO "RecordsArchive"
+      (id, "firmId", "clientId", "engagementId", "releaseId", "profileId", "profileVersion", status, "createdByUserId")
+      SELECT CASE WHEN n = 10001 THEN ${lastArchive}::uuid ELSE gen_random_uuid() END,
+        ${firmId}::uuid, ${clientId}::uuid, ${engagementId}::uuid, ${release.id}::uuid, 'historical', n, 'OPEN', ${partnerId}::uuid
+      FROM generate_series(1, 10001) n`;
+    const largeReview = () => archiveFinding(10001, 'exclude only the independently verified archive');
+    const reviewedDigest = await largeReview();
+    assert.equal(await largeReview(), reviewedDigest);
+    await db.recordsArchive.update({ where: { id: lastArchive }, data: { status: 'BUILT' } });
+    assert.notEqual(await largeReview(), reviewedDigest, 'a later-page build changes evidence without verifying the archive');
   } finally {
     for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
     await app?.close();

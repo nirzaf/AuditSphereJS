@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
 import { activeGrants } from '../../platform/authorization.js';
-import { offboardingArchives } from '../reporting/public.js';
+import { offboardingArchivePage } from '../reporting/public.js';
 import { db } from '../../platform/db.js';
 import { jsonText } from '../../platform/dotnet-json.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -142,18 +142,28 @@ async function clientTaskAccess(tx: Tx, actor: StaffSessionActor, clientId: stri
 // hash each ordered fact once, independent of page boundaries, in the same snapshot.
 async function reviewFindings<T extends { id: string; engagementId: string | null }>(
   engagements: ReadonlySet<string>, readPage: (after: string | undefined, take: number) => Promise<T[]>,
+  outstanding: (row: T) => boolean = () => true,
 ) {
-  const pageSize = 10001;
-  const hash = createHash('sha256');
+  const pageSize = 500;
+  const inlineLimit = 10000;
+  const inline: T[] = [];
+  let hash: ReturnType<typeof createHash> | undefined;
   let after: string | undefined;
   let count = 0;
   for (;;) {
     const rows = await readPage(after, pageSize);
-    if (rows.some(row => row.engagementId !== null && !engagements.has(row.engagementId))) return null;
-    if (!after && rows.length < pageSize) return { count: rows.length, facts: rows };
-    for (const row of rows) hash.update(JSON.stringify(row)).update('\n');
-    count += rows.length;
-    if (rows.length < pageSize) return { count, facts: { count, sha256: hash.digest('hex') } };
+    for (const row of rows) {
+      if (row.engagementId !== null && !engagements.has(row.engagementId)) return null;
+      if (outstanding(row)) count++;
+      if (!hash && inline.length === inlineLimit) {
+        hash = createHash('sha256');
+        for (const fact of inline) hash.update(JSON.stringify(fact)).update('\n');
+        inline.length = 0;
+      }
+      if (hash) hash.update(JSON.stringify(row)).update('\n');
+      else inline.push(row);
+    }
+    if (rows.length < pageSize) return { count, facts: hash ? { count, sha256: hash.digest('hex') } : inline };
     after = rows[rows.length - 1]!.id;
   }
 }
@@ -200,10 +210,11 @@ export async function assessOffboarding(tx: Tx, actor: StaffSessionActor, client
     where: { firmId, clientId, kind: 'LEGAL', releasedAt: null, ...(after && { id: { gt: after } }) },
     select: { id: true, engagementId: true }, orderBy: { id: 'asc' }, take,
   })) : null;
-  const archives = canReviewRetention ? await offboardingArchives(tx, firmId, clientId, ids) : null;
+  const archives = canReviewRetention ? await reviewFindings(ids,
+    (after, take) => offboardingArchivePage(tx, firmId, clientId, after, take), row => !row.verified) : null;
   const retention = section('RETENTION', 'Retention', null,
     item('UNVERIFIED_ARCHIVES', 'Engagement archives not yet verified',
-      archives ? counted(archives.filter(row => !row.verified).length,
+      archives ? counted(archives.count,
         'Local independent manifest review only. External storage and retention require separate verification.') : unavailable('Archive verification evidence is unavailable.')),
     item('UNRELEASED_LEGAL_HOLDS', 'Legal holds not released', legal ? counted(legal.count) : unavailable('Legal hold history is unavailable.')));
   const sections = [work, finance, milestones, access, retention];
@@ -214,7 +225,7 @@ export async function assessOffboarding(tx: Tx, actor: StaffSessionActor, client
   const engagementFacts = engagements?.map(({ id, state }) => ({ id, state }))
     .sort((a, b) => a.id.localeCompare(b.id)) ?? null;
   const encoded = JSON.stringify({ ...payload, engagementFacts, feeReadinessFacts,
-    tasks: tasks?.facts ?? null, requests, legal: legal?.facts ?? null, archives,
+    tasks: tasks?.facts ?? null, requests, legal: legal?.facts ?? null, archives: archives?.facts ?? null,
     postedReceivableFacts: balances?.postedReceivableFacts, unpostedInvoiceFacts: balances?.unpostedInvoiceFacts,
     unappliedReceiptFacts: balances?.receipts.facts?.length ? balances.receipts.facts : undefined,
     timeFacts: balances?.time.facts }).replace(/"(?:[^"\\]|\\.)*"/g, literal => jsonText(JSON.parse(literal) as string));

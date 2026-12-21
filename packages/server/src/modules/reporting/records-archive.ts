@@ -921,15 +921,14 @@ export function hasVerifiedArchiveReview(
 
 /** Evaluate local review receipts for an already authorized full-client assessment.
  * This is not provider attestation or export-time payload verification. */
-export async function offboardingArchives(tx: Prisma.TransactionClient, firmId: string, clientId: string,
-  engagements: ReadonlySet<string>) {
+export async function offboardingArchivePage(tx: Prisma.TransactionClient, firmId: string, clientId: string,
+  after: string | undefined, take: number) {
   const rows = await tx.recordsArchive.findMany({
-    where: { firmId, clientId }, orderBy: { id: 'asc' }, take: 10001,
+    where: { firmId, clientId, ...(after && { id: { gt: after } }) }, orderBy: { id: 'asc' }, take,
     select: { id: true, engagementId: true, releaseId: true, status: true,
       manifests: { orderBy: { manifestVersion: 'desc' }, take: 1, select: archiveReviewSelect },
     },
   });
-  if (rows.length > 10000 || rows.some(row => !engagements.has(row.engagementId))) return null;
   return rows.map(({ id, engagementId, releaseId, status, manifests }) => {
     const latest = manifests[0];
     const review = latest?.reviews[0];
