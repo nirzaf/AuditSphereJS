@@ -2,12 +2,13 @@ import { staffRoles } from '@auditsphere/contracts';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { Decimal6 } from '../../platform/decimal6.js';
+import { practiceAnalyticsPage, practiceAnalyticsPageBilling } from '../../typed-sql/generated/sql.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { workprogramReviewTiming } from '../fieldwork/public.js';
 import { calculateContractContribution } from './analytics.js';
 import { practicePreviewPolicy } from './practice-preview-policy.js';
 import { BUDGET_APPROVED } from './engagement-budgets.js';
-import { FEE_MILESTONE_SOURCE, INVOICE_POSTED, INVOICE_SENT, financeAuthority, normalizeMoney, refusal } from './billing.js';
+import { financeAuthority, normalizeMoney, refusal } from './billing.js';
 import { dailyCapacityMinutes, dayOf, dayOfWeek, firmAdministrator, firmPlanner } from './resource-planning.js';
 import { WORKFLOW_TASK_PHASES } from './workflow-tasks.js';
 
@@ -31,7 +32,6 @@ import { WORKFLOW_TASK_PHASES } from './workflow-tasks.js';
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
 const DAY_MS = 86_400_000;
-const POSTED = [INVOICE_POSTED, INVOICE_SENT];
 const TASK_COMPLETED = 'COMPLETED', TASK_CANCELLED = 'CANCELLED';
 const UNASSIGNED_PHASE = 'UNASSIGNED_PHASE';
 const STAFF_ROLES: readonly string[] = staffRoles;
@@ -119,9 +119,8 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
   const fromDate = new Date(`${request.from}T00:00:00Z`), toDate = new Date(`${request.to}T00:00:00Z`);
   const endExclusive = new Date(toDate.getTime() + DAY_MS);
   const retained = { correctionOriginal: { is: null } } satisfies Prisma.PracticeTimeEntryWhereInput;
-  const postedInvoice = { firmId, status: { in: POSTED }, postedAt: { not: null } } satisfies Prisma.BillingInvoiceWhereInput;
 
-  // Source SelectEconomicsPageAsync: approved period time ∪ fee agreements ∪ time-billed ∪ milestone-billed engagements.
+  // Department utilization still needs the firm-wide approved work for the selected period.
   const time = await db.practiceTimeEntry.findMany({
     where: { firmId, workDate: { gte: fromDate, lte: toDate }, ...retained },
     select: { engagementId: true, staffUserId: true, minutes: true, currency: true, hourlyRateSnapshot: true },
@@ -133,46 +132,19 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
     where: { firmId, status: 'APPROVED', workDate: { gte: fromDate, lte: toDate } },
     select: { engagementId: true, durationMinutes: true },
   });
-  const allAgreements = await db.engagementFeeAgreement.findMany({ where: { firmId, engagementId: { not: null } }, select: { engagementId: true } });
-  const postedInvoiceIds = (await db.billingInvoice.findMany({ where: postedInvoice, select: { id: true } })).map(invoice => invoice.id);
-  const sourceLines = postedInvoiceIds.length === 0 ? [] : await db.billingInvoiceLine.findMany({
-    where: { firmId, invoiceId: { in: postedInvoiceIds }, sourceKind: { in: ['TIME', FEE_MILESTONE_SOURCE] }, sourceId: { not: null } },
-    select: { invoiceId: true, sourceKind: true, sourceId: true },
-  });
-  const timeSourceIds = [...new Set(sourceLines.filter(line => line.sourceKind === 'TIME').map(line => line.sourceId!))];
-  const milestoneSourceIds = [...new Set(sourceLines.filter(line => line.sourceKind === FEE_MILESTONE_SOURCE).map(line => line.sourceId!))];
-  const timeEngagement = new Map((timeSourceIds.length === 0 ? [] : await db.practiceTimeEntry.findMany({
-    where: { firmId, id: { in: timeSourceIds } }, select: { id: true, engagementId: true },
-  })).map(entry => [entry.id, entry.engagementId]));
-  const milestoneEngagement = new Map<string, string>();
-  if (milestoneSourceIds.length > 0)
-    for (const milestone of await db.feeMilestone.findMany({ where: { firmId, id: { in: milestoneSourceIds } }, select: { id: true, agreement: { select: { firmId: true, engagementId: true } } } }))
-      if (milestone.agreement.firmId === firmId && milestone.agreement.engagementId) milestoneEngagement.set(milestone.id, milestone.agreement.engagementId);
-  const lineEngagement = (line: { sourceKind: string; sourceId: string | null }) => line.sourceId === null ? undefined
-    : line.sourceKind === 'TIME' ? timeEngagement.get(line.sourceId) : line.sourceKind === FEE_MILESTONE_SOURCE ? milestoneEngagement.get(line.sourceId) : undefined;
-  const candidates = new Set<string>([...time.map(entry => entry.engagementId), ...nativeTime.map(entry => entry.engagementId),
-    ...allAgreements.map(agreement => agreement.engagementId!)]);
-  for (const line of sourceLines) { const engagement = lineEngagement(line); if (engagement) candidates.add(engagement); }
-  const page = candidates.size === 0 ? [] : await db.engagement.findMany({
-    where: { firmId, id: { in: [...candidates], ...(request.afterEngagementId ? { gt: request.afterEngagementId } : {}) } },
-    orderBy: { id: 'asc' }, take: request.pageSize + 1, select: { id: true },
-  });
+  // Keep the life-to-date billing eligibility separate from the period-wide work measures.
+  // The database pages matching engagement identities before financial rows cross into Bun.
+  const page = await db.$queryRawTyped(practiceAnalyticsPage(firmId, request.from, request.to,
+    request.afterEngagementId ?? '', request.pageSize + 1));
   const hasMore = page.length > request.pageSize;
   const engagementIds = page.slice(0, request.pageSize).map(engagement => engagement.id);
-  const selected = new Set(engagementIds);
   const nextEngagementId = hasMore ? engagementIds[engagementIds.length - 1] : null;
 
-  // Source SelectEconomicsInvoiceIdsAsync and the joined invoice lines of those invoices.
-  const selectedInvoiceIds = [...new Set(sourceLines.filter(line => { const engagement = lineEngagement(line); return engagement !== undefined && selected.has(engagement); })
-    .map(line => line.invoiceId))];
-  const invoices = new Map((selectedInvoiceIds.length === 0 ? [] : await db.billingInvoice.findMany({
-    where: { ...postedInvoice, id: { in: selectedInvoiceIds } }, select: { id: true, total: true, currency: true, billingAccountId: true },
-  })).map(invoice => [invoice.id, invoice]));
-  const lines = invoices.size === 0 ? [] : await db.billingInvoiceLine.findMany({
-    where: { firmId, invoiceId: { in: [...invoices.keys()] } }, select: { invoiceId: true, sourceKind: true, sourceId: true, lineTotal: true },
-  });
-  const billedLines = lines.map(line => ({ line, invoice: invoices.get(line.invoiceId)!, engagement: lineEngagement(line) }))
-    .filter(row => row.engagement !== undefined && selected.has(row.engagement));
+  const pageBilling = engagementIds.length ? await db.$queryRawTyped(practiceAnalyticsPageBilling(firmId, engagementIds.join(','))) : [];
+  const billedLines = pageBilling.map(row => ({
+    engagement: row.engagementId, line: { lineTotal: row.lineTotal },
+    invoice: { id: row.invoiceId, billingAccountId: row.billingAccountId, currency: row.currency, total: row.total },
+  }));
   const invoiceIds = [...new Set(billedLines.map(row => row.invoice.id))];
   const billingAccountIds = [...new Set(billedLines.map(row => row.invoice.billingAccountId))];
   const [agreements, lifetimeTime, accounts, allocations, reversals, credits, engagements, budgets] = engagementIds.length === 0

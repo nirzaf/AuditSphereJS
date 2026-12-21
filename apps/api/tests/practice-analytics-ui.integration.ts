@@ -9,6 +9,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
+import { practiceAnalyticsPageBilling } from '../../../packages/server/src/typed-sql/generated/sql.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
@@ -234,12 +235,57 @@ test('practice analytics pages engagement economics and reports utilization, tas
     assert.deepEqual([mixed.currency, mixed.actualMinutes, mixed.standardValue, mixed.billed, mixed.collected, mixed.realizationPercent, mixed.costComplete],
       ['MIXED', 60, null, null, null, null, false]);
 
+    // A second month's work ledger is not the boundary for previously posted billing. Keep a billing-only
+    // engagement on the page, but don't fetch its 128 lines to answer an unrelated engagement's page.
+    const historic = await engagement('2024-12-31');
+    await db.membership.create({ data: { userId: fixtureUser, firmId, clientId, engagementId: historic, role: 'APPROVER' } });
+    const historicSourceIds = Array.from({ length: 128 }, () => randomUUID());
+    await db.practiceTimeEntry.createMany({ data: historicSourceIds.map(id => ({
+      id, firmId, clientId, engagementId: historic, staffUserId: fixtureUser, gradeAssignmentId: gradeAssignment,
+      rateCardId: rateCard, workDate: new Date('2026-05-10T00:00:00Z'), minutes: 1, grade: 'AUDIT_SENIOR', currency: 'QAR',
+      hourlyRateSnapshot: '300', chargeOutValueSnapshot: '5',
+    })) });
+    const historicInvoice = randomUUID(), draftInvoice = randomUUID();
+    await db.billingInvoice.createMany({ data: [
+      { id: historicInvoice, firmId, billingAccountId: account, invoiceNumber: 'HISTORIC-POSTED', currency: 'QAR',
+        subtotal: '640', tax: '0', total: '640', status: 'POSTED', createdByUserId: fixtureUser, createdAt: new Date(),
+        approvedByUserId: sam, approvedAt: new Date(), postedAt: new Date() },
+      { id: draftInvoice, firmId, billingAccountId: account, invoiceNumber: 'HISTORIC-DRAFT', currency: 'QAR',
+        subtotal: '5', tax: '0', total: '5', status: 'DRAFT', createdByUserId: fixtureUser, createdAt: new Date() },
+    ] });
+    await db.billingInvoiceLine.createMany({ data: [...historicSourceIds.map(sourceId => ({
+      id: randomUUID(), firmId, invoiceId: historicInvoice, description: 'Historical period audit time', quantity: '1', unitPrice: '5', lineTotal: '5',
+      sourceKind: 'TIME', sourceId, sourceRevision: 1n,
+    })), { id: randomUUID(), firmId, invoiceId: draftInvoice, description: 'Unposted fee proposal', quantity: '1', unitPrice: '5',
+      lineTotal: '5', sourceKind: 'TIME', sourceId: historicSourceIds[0], sourceRevision: 1n }] });
+
+    const eligibility = [first, second, historic].sort();
+    const month = 'from=2026-06-01&to=2026-06-30&engagementPageSize=1';
+    let cursor: string | null = null;
+    const orderedPages = [];
+    for (const expected of eligibility) {
+      const result = await ok(await get(month + (cursor === null ? '' : `&afterEngagementId=${cursor}`)));
+      assert.deepEqual(result.engagements.map((row: { engagementId: string }) => row.engagementId), [expected]);
+      cursor = result.nextEngagementId as string | null;
+      orderedPages.push(result);
+    }
+    assert.equal(cursor, null);
+    const historicRow = orderedPages[eligibility.indexOf(historic)].engagements[0];
+    assert.deepEqual([historicRow.actualMinutes, historicRow.standardValue, historicRow.currency, historicRow.billed, historicRow.collected],
+      [0, '0.000000', 'QAR', '640.000000', '0.000000']);
+    for (const p of orderedPages) assert.deepEqual(p.departments, orderedPages[0].departments);
+    const unrelatedBilling = await db.$queryRawTyped(practiceAnalyticsPageBilling(firmId, first));
+    const historicBilling = await db.$queryRawTyped(practiceAnalyticsPageBilling(firmId, historic));
+    assert.deepEqual(unrelatedBilling.map(r => r.invoiceId), [invoice]);
+    assert.equal(historicBilling.length, 128);
+    assert.ok(historicBilling.every(r => r.invoiceId === historicInvoice));
+
     // A client-scoped preparer is refused; a firm-wide finance manager may read.
     await assert.rejects(practiceAnalytics({ userId: sam, firmId } as never, { from: '2026-11-01', to: '2026-11-30' }),
       (error: { code?: string }) => error.code === 'scope.denied');
     await db.user.update({ where: { id: sam }, data: { role: 'BILLING' } });
     await db.roleGrant.create({ data: { userId: sam, capability: 'PRACTICE_MANAGE', firmId, grantedBy: fixtureUser, reason: 'finance manager' } });
-    assert.equal((await practiceAnalytics({ userId: sam, firmId } as never, { from: '2026-11-01', to: '2026-11-30' })).engagements.length, 2);
+    assert.equal((await practiceAnalytics({ userId: sam, firmId } as never, { from: '2026-11-01', to: '2026-11-30' })).engagements.length, 3);
     await db.user.update({ where: { id: fixtureUser }, data: { active: false } });
     assert.notEqual((await get('from=2026-11-01&to=2026-11-30')).status, 200);
   } finally {
