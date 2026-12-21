@@ -1060,6 +1060,38 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
       await failure(await get(`finance/invoices/${pagedInvoice}?${invalidCursor}`, evidenceFixture.origin), 400, 'billing.invalid');
     }
 
+    // The subtotal covers the complete retained cohort even when only one page is returned; missing rate stays unknown.
+    const workloadDate = '2026-12-02';
+    const priced = 4000;
+    const timeBulk = await db.$executeRaw`
+      INSERT INTO "PracticeTimeEntry" (id, "firmId", "clientId", "engagementId", "staffUserId", "gradeAssignmentId", "rateCardId",
+        "workDate", minutes, grade, currency, "hourlyRateSnapshot", "chargeOutValueSnapshot")
+      SELECT gen_random_uuid(), ${firmId}::uuid, ${clientId}::uuid, ${engagement}::uuid, ${fixtureUser}::uuid,
+        ${gradeAssignment}::uuid, ${rateCard}::uuid, ${workloadDate}::date, 15, 'AUDIT_SENIOR', 'QAR', 300, 75
+      FROM generate_series(1, ${priced}::integer)`;
+    assert.equal(timeBulk, priced);
+    await db.practiceTimeEntry.create({ data: {
+      firmId, clientId, engagementId: engagement, staffUserId: fixtureUser, gradeAssignmentId: gradeAssignment,
+      workDate: new Date(`${workloadDate}T00:00:00Z`), minutes: 10, grade: 'AUDIT_SENIOR', currency: 'QAR',
+    } });
+    const [workloadTotals] = await db.$queryRaw<{ total: bigint; priced: bigint; minutes: bigint; amount: string }[]>`
+      SELECT COUNT(*) AS total, COUNT("hourlyRateSnapshot") AS priced, SUM(minutes) AS minutes,
+        SUM("chargeOutValueSnapshot")::text AS amount FROM "PracticeTimeEntry"
+      WHERE "firmId" = ${firmId}::uuid AND "engagementId" = ${engagement}::uuid AND "workDate" = ${workloadDate}::date`;
+    assert.deepEqual(workloadTotals, { total: 4001n, priced: 4000n, minutes: 60010n, amount: '300000.000000' });
+    const cohort = `finance/unbilled-time?from=${workloadDate}&to=${workloadDate}&engagementId=${engagement}&pageSize=10`;
+    const started = performance.now();
+    const cohortFirst = await ok(await get(cohort, evidenceFixture.origin));
+    const cohortLast = await ok(await get(`${cohort}&page=400`, evidenceFixture.origin));
+    console.log('Synthetic approved-time paging sample', { rows: Number(workloadTotals.total), twoPagesMs: Math.round(performance.now() - started) });
+    assert.deepEqual([cohortFirst.totalEntries, cohortFirst.rows.length, cohortFirst.hasMore,
+      cohortLast.totalEntries, cohortLast.rows.length, cohortLast.hasMore], ['4001', 10, true, '4001', 1, false]);
+    assert.deepEqual(cohortFirst.subtotals, [
+      { currency: 'QAR', bucket: 'REVIEW_REQUIRED', feeBasis: basis, entryCount: '1', minutes: '10', standardValue: null, unavailableValueCount: '1' },
+      { currency: 'QAR', bucket: 'UNALLOCATED', feeBasis: basis, entryCount: '4000', minutes: '60000', standardValue: '300000.000000', unavailableValueCount: '0' },
+    ]);
+    assert.deepEqual(cohortLast.subtotals, cohortFirst.subtotals);
+
     // A revoked finance grant ends finance authority at once.
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: { in: ['PRACTICE_MANAGE', 'PRACTICE_POST'] } }, data: { revokedAt: new Date(), revokedBy: colleague } });
     assert.equal(await assessUsd(), null);

@@ -73,6 +73,10 @@ type Row = {
   invoiceId: string | null; invoiceNumber: string | null; reason: string | null;
 };
 
+type Subtotal = Pick<Row, 'currency' | 'bucket' | 'feeBasis'> & {
+  entryCount: number; minutes: number; standardValue: Prisma.Decimal | null; unavailableValueCount: number;
+};
+
 /** Source StandardValue: minutes at the captured hourly rate, or null when the rate or currency cannot be trusted. */
 function standardValue(entry: { minutes: number; currency: string; hourlyRateSnapshot: Prisma.Decimal | null }): Prisma.Decimal | null {
   const rate = entry.hourlyRateSnapshot;
@@ -229,23 +233,32 @@ export async function unbilledTime(actor: StaffSessionActor, query: UnbilledTime
 
   if (!await financeAuthority(actor, 'BILLING', null)) throw unavailable();
 
-  const groups = new Map<string, Row[]>();
+  // A report subtotal covers the entire selected cohort. Keep one accumulator per bucket rather than
+  // repeatedly copying previously observed rows into a larger array for each new time entry.
+  const groups = new Map<string, Subtotal>();
   for (const row of rows) {
     const key = `${row.currency ?? ''}\u0000${row.bucket}\u0000${row.feeBasis}`;
-    groups.set(key, [...(groups.get(key) ?? []), row]);
+    let group = groups.get(key);
+    if (!group) {
+      group = { currency: row.currency, bucket: row.bucket, feeBasis: row.feeBasis,
+        entryCount: 0, minutes: 0, standardValue: new Prisma.Decimal(0), unavailableValueCount: 0 };
+      groups.set(key, group);
+    }
+    group.entryCount++;
+    group.minutes += row.durationMinutes;
+    if (row.standardValue === null) {
+      group.unavailableValueCount++;
+      group.standardValue = null;
+    } else if (group.standardValue !== null) group.standardValue = group.standardValue.plus(row.standardValue);
   }
   const subtotals = [...groups.values()]
-    .sort((a, b) => Number(a[0].currency === null) - Number(b[0].currency === null) || ordinal(a[0].currency ?? '', b[0].currency ?? '')
-      || ordinal(a[0].bucket, b[0].bucket) || ordinal(a[0].feeBasis, b[0].feeBasis))
-    .map(group => {
-      const unavailableCount = group.filter(row => row.standardValue === null).length;
-      return {
-        currency: group[0].currency, bucket: group[0].bucket, feeBasis: group[0].feeBasis, entryCount: String(group.length),
-        minutes: String(group.reduce((total, row) => total + row.durationMinutes, 0)),
-        standardValue: unavailableCount > 0 ? null : group.reduce((total, row) => total.plus(row.standardValue!), new Prisma.Decimal(0)).toFixed(6),
-        unavailableValueCount: String(unavailableCount),
-      };
-    });
+    .sort((a, b) => Number(a.currency === null) - Number(b.currency === null) || ordinal(a.currency ?? '', b.currency ?? '')
+      || ordinal(a.bucket, b.bucket) || ordinal(a.feeBasis, b.feeBasis))
+    .map(group => ({
+      currency: group.currency, bucket: group.bucket, feeBasis: group.feeBasis, entryCount: String(group.entryCount),
+      minutes: String(group.minutes), standardValue: group.standardValue?.toFixed(6) ?? null,
+      unavailableValueCount: String(group.unavailableValueCount),
+    }));
   const skip = request.page * request.pageSize;
   const pageRows = rows.slice(skip, skip + request.pageSize);
   return {
