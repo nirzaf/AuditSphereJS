@@ -178,17 +178,18 @@ function benchmarkRateUnits(value: string): bigint | null {
               @if (review.receiptedProposalRevision) { · Proposal revision {{ review.receiptedProposalRevision }} }
             </p>
           }
-          @if (review.kind === 'approval') {
+          @if (review.kind === 'approval' ? review : review.currentPlan; as details) {
             <p>
-              @if (review.periodMappingVersion !== null) { Accepted reporting-period trial balance · Mapping version {{ review.periodMappingVersion }} }
-              @else { Trial balance publication {{ review.publication }} }
-              · {{ review.reviewedProcedures }} planning procedures reviewed
+              @if (details.periodMappingVersion !== null) { Accepted reporting-period trial balance · Mapping version {{ details.periodMappingVersion }} }
+              @else { Trial balance publication {{ details.publication }} }
+              · {{ details.reviewedProcedures }} planning procedures reviewed
             </p>
             <h3>Assigned team</h3>
-            <ul>@for (member of review.team; track $index) { <li>{{ member.name }} · {{ member.role }}</li> }</ul>
+            <ul>@for (member of details.team; track $index) { <li>{{ member.name }} · {{ member.role }}</li> }</ul>
             <h3>Milestones</h3>
-            <p>Fieldwork {{ review.fieldworkStart }} · Draft report {{ review.draftReport }} · Final report {{ review.finalReport }} · Filing cutoff {{ review.filingCutoff }}</p>
-          } @else {
+            <p>Fieldwork {{ details.fieldworkStart }} · Draft report {{ details.draftReport }} · Final report {{ details.finalReport }} · Filing cutoff {{ details.filingCutoff }}</p>
+          }
+          @if (review.kind === 'renewal') {
             <p>Fieldwork submission is blocked until the Engagement Partner reviews the changes.</p>
             <ul>@for (section of review.sections; track section) { <li>{{ sectionLabels[section] }}</li> }</ul>
           }

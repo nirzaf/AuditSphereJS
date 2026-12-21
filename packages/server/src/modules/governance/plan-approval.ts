@@ -36,7 +36,12 @@ export async function planApproval(tx: TransactionClient, actor: StaffSessionAct
   const review = await evaluateEvidence(tx, engagement, 'REAPPROVE_PLAN', actor.userId);
   if (review.reportingBlocker) return { reportingBlocker: review.reportingBlocker };
   if (review.unmet.length || !review.planDigest || !review.changedPlanSections?.length) return null;
-  return { renewal: { expectedVersion: engagement.version, expectedPlanDigest: review.planDigest, sections: review.changedPlanSections,
+  const details = review.initialReview;
+  return { renewal: { currentPlan: details ? {
+    publication: details.publication, periodMappingVersion: details.periodMappingVersion,
+    reviewedProcedures: details.reviewedProcedures, team: details.team, fieldworkStart: details.fieldworkStart,
+    draftReport: details.draftReport, finalReport: details.finalReport, filingCutoff: details.filingCutoff,
+  } : null, expectedVersion: engagement.version, expectedPlanDigest: review.planDigest, sections: review.changedPlanSections,
     acceptedProposal: await planningProposal(tx, actor, scope.clientId, review.proposalReference),
     reportingProfile: review.reportingProfile, previousReportingProfile: review.previousReportingProfile,
     accountingBasis: review.accountingBasis, previousAccountingBasis: review.previousAccountingBasis,

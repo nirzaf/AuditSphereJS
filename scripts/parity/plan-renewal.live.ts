@@ -117,6 +117,12 @@ test(edit === 'profile-create' ? 'Partner prepares an audit reporting revision'
     expect(errors).toEqual([]);
     return;
   }
+  await expect(panel).toContainText('9 planning procedures reviewed');
+  await expect(panel).toContainText(period || amendment ? 'PBC Reviewer' : 'Reviewer User');
+  await expect(panel).toContainText(period || amendment ? 'Workflow Associate' : 'Preparer User');
+  await expect(panel).toContainText(period || amendment ? 'Filing cutoff ' + process.env['PLAN_CUTOFF'] : 'Filing cutoff 2027-04-30');
+  if (period || amendment) await expect(panel).toContainText('Mapping version 1');
+  else await expect(panel).toContainText('Trial balance publication');
   if (period || amendment) await expect(panel).toContainText('Accounting basis · Accrual');
   else await expect(panel).not.toContainText('Accounting basis ·');
   if (amendment) {
@@ -138,7 +144,6 @@ test(edit === 'profile-create' ? 'Partner prepares an audit reporting revision'
       await expect(panel.locator('.proposal-terms dd')).toHaveText(['IFRS audit', 'Audit of Gulf Trading WLL.', 'Audit report', 'Fieldwork in February', 'Tax filings']);
       await expect(panel).toContainText('different service profiles');
       await expect(panel).toContainText('Accepted reporting-period trial balance');
-      await expect(panel).toContainText('Mapping version 1');
       await expect(panel).toContainText('Pat Partner');
       await expect(panel).toContainText('Cash deposits · Existence — Pat Partner');
       await expect(page.locator('[data-risk="Cash deposits"]')).toContainText('Proposed reviewer · Pat Partner');
@@ -154,10 +159,6 @@ test(edit === 'profile-create' ? 'Partner prepares an audit reporting revision'
       await expect(panel).toContainText('Proposal revision 1');
       await expect(panel).not.toContainText('Signed PDF reviewed by a Partner');
     }
-    await expect(panel).toContainText('9 planning procedures reviewed');
-    await expect(panel).toContainText(period ? 'PBC Reviewer' : 'Reviewer User');
-    await expect(panel).toContainText(period ? 'Workflow Associate' : 'Preparer User');
-    await expect(panel).toContainText(period ? 'Filing cutoff ' + process.env['PLAN_CUTOFF'] : 'Filing cutoff 2027-04-30');
   } else if (edit === 'profile-change') {
     await expect(panel).toContainText('Compared with revision 3 from the last approved plan.');
     await expect(panel.locator('[data-previous-reporting]')).toHaveText([

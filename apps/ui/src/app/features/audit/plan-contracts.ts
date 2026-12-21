@@ -108,7 +108,21 @@ const reportingProfile = nullable((value: unknown, path: string) => {
   if (!profile.revision || !/^[A-Z]{3}$/.test(profile.currency)) throw new Error('Invalid reporting profile at ' + path);
   return profile;
 });
+const planDetails = {
+  publication: nullable(nat),
+  periodMappingVersion: (v: unknown, path: string) => v === undefined ? null : nullable(nat)(v, path),
+  reviewedProcedures: nat, team: arr(obj({ name: text, role: text }), 500),
+  fieldworkStart: date, draftReport: date, finalReport: date, filingCutoff: date,
+};
+const decodeDetails = obj(planDetails);
+function checkDetails(details: ReturnType<typeof decodeDetails>, basis: string | null, path: string) {
+  if ((details.publication === null) === (details.periodMappingVersion === null) ||
+    (details.publication !== null && basis !== null) || details.periodMappingVersion === 0 || !details.reviewedProcedures ||
+    details.team.length < 3 || details.team.some(member => !member.name.trim() || !member.role.trim()))
+    throw new Error('Invalid plan details at ' + path);
+}
 const renewal = obj({
+  currentPlan: nullable(decodeDetails),
   reportingProfile, previousReportingProfile: reportingProfile,
   accountingBasis, previousAccountingBasis: accountingBasis,
   mandate: nullable(mandate), ...mandateDetails,
@@ -118,10 +132,7 @@ const renewal = obj({
 const initialApproval = obj({
   reportingProfile,
   accountingBasis,
-  expectedVersion: nat, expectedPlanDigest: sha256, serviceProfileId: nullable(text), periodStart: date, periodEnd: date, publication: nullable(nat),
-  periodMappingVersion: (v: unknown, path: string) => v === undefined ? null : nullable(nat)(v, path),
-  reviewedProcedures: nat, team: arr(obj({ name: text, role: text }), 500),
-  fieldworkStart: date, draftReport: date, finalReport: date, filingCutoff: date,
+  expectedVersion: nat, expectedPlanDigest: sha256, serviceProfileId: nullable(text), periodStart: date, periodEnd: date, ...planDetails,
   mandate, ...mandateDetails,
 });
 export const decodePlan = obj({
@@ -138,9 +149,8 @@ export const decodePlan = obj({
     if (value === undefined) return null;
     const review = initialApproval(value, path);
     checkMandate(review);
-    if ((review.publication === null) === (review.periodMappingVersion === null) ||
-        (review.publication !== null && review.accountingBasis !== null) || review.periodMappingVersion === 0 || !review.expectedVersion || !review.reviewedProcedures || review.periodStart > review.periodEnd ||
-        review.team.length < 3 || review.team.some(member => !member.name.trim() || !member.role.trim()))
+    checkDetails(review, review.accountingBasis, path);
+    if (!review.expectedVersion || review.periodStart > review.periodEnd)
       throw new Error('Invalid initial plan at ' + path);
     return review;
   },
@@ -148,6 +158,7 @@ export const decodePlan = obj({
     if (value === undefined) return null;
     const review = renewal(value, path);
     checkMandate(review);
+    if (review.currentPlan) checkDetails(review.currentPlan, review.accountingBasis, path);
     if (review.previousReportingProfile && (!review.sections.includes('reporting') || !review.reportingProfile ||
       review.previousReportingProfile.revision >= review.reportingProfile.revision ||
       review.previousReportingProfile.id === review.reportingProfile.id ||

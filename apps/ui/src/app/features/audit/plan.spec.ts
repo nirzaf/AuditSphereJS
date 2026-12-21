@@ -285,6 +285,16 @@ describe('Practical rounding form (STE 3.2)', () => {
       { name: 'Lead', role: 'ENGAGEMENT PARTNER' }, { name: 'Manager', role: 'AUDIT MANAGER' }, { name: 'Preparer', role: 'AUDIT ASSOCIATE' },
     ] };
 
+  it('shows the current source, team and schedule beside renewal changes and rejects incomplete details', () => {
+    const changed = { ...renewal, currentPlan: initialApproval, sections: ['staffing', 'milestones'] };
+    const panel = render({ ...planPayload, renewal: changed }).nativeElement.querySelector('[data-plan-renewal]');
+    for (const value of ['Trial balance publication 1', '9 planning procedures reviewed', 'Manager · AUDIT MANAGER',
+      'Fieldwork 2027-01-12', 'Draft report 2027-02-10', 'Final report 2027-03-01', 'Filing cutoff 2027-04-30'])
+      expect(panel.textContent).toContain(value);
+    for (const patch of [{ team: [] }, { reviewedProcedures: 0 }, { periodMappingVersion: 2 }, { filingCutoff: 'bad' }])
+      expect(() => decodePlan({ ...planPayload, renewal: { ...changed, currentPlan: { ...initialApproval, ...patch } } }, 'plan')).toThrow();
+  });
+
   it('refuses incomplete and conflicting initial approvals', () => {
     for (const changes of [{ team: [] }, { reviewedProcedures: 0 }, { mandate: 'UNKNOWN' }, { periodEnd: '2025-12-31' }])
       expect(() => decodePlan({ ...planPayload, initialApproval: { ...initialApproval, ...changes } }, 'plan')).toThrow();

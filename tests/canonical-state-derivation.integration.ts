@@ -439,6 +439,9 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
           assert.equal((await fetch(download, { headers: partner })).status, 403, 'a copied link cannot outlive authority');
           assert.deepEqual(preview.sections, ['scope', 'reporting', 'terms', 'materiality']);
           assert.equal(preview.serviceProfileId, 'Revised annual audit');
+          assert.equal(preview.currentPlan.team.length, 3);
+          assert.equal(preview.currentPlan.reviewedProcedures, 9);
+          assert.equal(preview.currentPlan.filingCutoff, '2027-04-30');
           assert.equal(preview.reportingProfile.id, nextProfile);
           assert.equal(preview.reportingProfile.edition, '2026 revised');
           assert.ok(!JSON.stringify(preview).includes('Synthetic review reference'));

@@ -830,3 +830,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ## 2026-12-21 — M2-07 earlier audit profiles
 
 [Earlier audit evidence](../T088/handoff.md#2026-12-21--m2-07-earlier-audit-profiles) covers the issued-letter link, portal evidence recheck, independent approval, newer activation invalidation, six automated Chromium scenarios and isolated migration replay and recovery. No external verification or professional adoption is claimed.
+
+## 2026-12-21 — M2-07 current plan at renewal
+
+[Partner renewal details](../T088/handoff.md#2026-12-21--m2-07-current-plan-at-renewal) passed local builds, automated tests and both PostgreSQL and Chromium planning fixtures. Current team, source and schedule are visible on eligible renewals. Professional decisions and external acceptance remain separate.
