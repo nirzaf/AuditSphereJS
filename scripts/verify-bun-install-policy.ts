@@ -10,6 +10,7 @@ interface Manifest {
   packageManager: string;
   engines: { bun?: string; node?: string };
   dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
   peerDependenciesMeta?: Record<string, { optional?: boolean }>;
@@ -21,8 +22,22 @@ assert.equal(project.packageManager, `bun@${process.versions.bun}`);
 const config = readFileSync('bunfig.toml', 'utf8');
 assert.match(config, /^linker = "isolated"$/m);
 assert.match(config, /^minimumReleaseAge = 86400$/m);
-const lock = Bun.JSON5.parse(readFileSync('bun.lock', 'utf8')) as { packages: Record<string, unknown> };
+const lock = Bun.JSON5.parse(readFileSync('bun.lock', 'utf8')) as { packages: Record<string, unknown>; workspaces: Record<string, Manifest> };
 assert.ok(Object.keys(lock.packages).length > 800, 'Expected the complete workspace lockfile');
+
+// Only local workspace references may omit a stable, exact package version.
+const workspaceNames = new Set(Object.values(lock.workspaces).map(workspace => workspace.name));
+function verifyPin(name: string, version: string) {
+  if (version === 'workspace:*' && workspaceNames.has(name)) return;
+  assert.match(version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/, `${name} requires an exact stable version`);
+}
+for (const path of Object.keys(lock.workspaces)) {
+  const manifest = read(join(path, 'package.json'));
+  for (const group of [manifest.dependencies, manifest.devDependencies, manifest.optionalDependencies])
+    for (const [name, version] of Object.entries(group ?? {})) verifyPin(name, version);
+}
+for (const denied of ['latest', '^1.2.3', '1.2.3-rc.1', 'workspace:*'])
+  assert.throws(() => verifyPin('synthetic-external-package', denied), /exact stable version/);
 
 // Inspect resolved peers and published engine ranges without importing dependencies.
 const inspected = new Set();

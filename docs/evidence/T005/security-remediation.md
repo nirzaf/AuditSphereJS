@@ -22,3 +22,24 @@ Verification completed on 2026-10-08:
 - `pnpm verify:affected`: exit 0; 33 files / 176 tests passed.
 
 The package is a tightly scoped transitive override; no direct dependency or runtime code changed. The hosted run before this override correctly failed at `pnpm audit`; hosted verification of the corrected lockfile is pending the next push.
+
+## 2026-12-21 transitive advisories
+
+[CI run 50901736926](https://github.com/nirzaf/AuditSphereJS/actions/runs/50901736926)
+at `216e524f` failed the moderate audit on two high advisories. Local Bun
+reported none on the same original lockfile, so that local result alone
+cannot establish remediation. Both affected versions were present.
+
+- [GHSA-f763-mv98-7rv9](https://github.com/advisories/GHSA-f763-mv98-7rv9)
+  gives 3.25.0 as the patched mysql2 release. Replace the 3.24.5 override
+  under Prisma CLI 7.10.0. This updates sql-escaper and removes named-placeholders.
+- [GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84)
+  gives 8.1.1 as the patched parse5 release. Override the exact 8.0.1 requested
+  by jsdom and the Angular CDK range to converge with the existing stream parsers.
+
+`bun install --frozen-lockfile --ignore-scripts` passed. `bun why mysql2`
+and `bun why parse5` each showed only the patched version. Prisma and
+jsdom require an override of a published exact dependency. No advisory
+exclusions, runtime changes or relaxed install policy. Revert the manifest
+and lockfile together only with a replacement fix, keeping publication
+blocked if the advisory gate fails.

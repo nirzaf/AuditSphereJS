@@ -1109,3 +1109,10 @@ passed 69 tests. The archive copy, audit-release-archive, early-lock-amendments
 and compliance-archive-deadline integrations passed, including the existing
 signing fault injections, isolated restore and Partner re-arm. Automated
 Chromium exercised the reviewer readbacks. No live secondary copy was performed.
+
+## 2026-12-21 — CI advisory correction
+
+The first AC-34 commit's hosted audit failed. [T005](../T005/handoff.md)
+records the patched transitive pins, clean install, new task recipe, initial
+local timeouts and unchanged passing reruns. Hosted verification is required
+on the new revision. No live provider actions.

@@ -7,6 +7,7 @@ const tasks: Record<string, string[]> = {
   T002: ['business-decisions'],
   T003: ['methodology'],
   T004: ['records-policy'],
+  T005: ['install-policy', 'audit'],
   T006: ['build:server', 'config'],
   T007: ['lint', 'build:server', 'test:integration'],
   T008: ['build:server', 'test:integration'],

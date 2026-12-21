@@ -66,3 +66,10 @@ The generation environment could not perform npm registry installation or run th
 **Test runner runtime change (2026-12-14):** The Angular Vitest unit tests now run under Bun 1.4.5 (`bun --bun run test:web`). The T016 failure, where Zod exports were lost under Bun, came from the test bundle resolving `zod` separately from the contracts package; `apps/web/vitest.config.mts` now aliases `zod` to the copy that `@auditsphere/contracts` resolves, and all 17 files / 97 tests pass under Bun. The Playwright CLI stays on Node 26.15.0 LTS: Playwright 1.58.2 loads every TypeScript config and spec in this ESM package through `import(<file>.esm.preflight)`, which only resolves with its Node `module.register` loader hook, so under Bun it fails with `Cannot find module 'playwright.config.ts.esm.preflight'` (`PW_DISABLE_TS_ESM` does not help). Revisit when Playwright supports Bun's loader.
 
 **Runtime baseline upgrade (2026-12-19):** Bun 1.5.0 (release 2026-12-18) is now pinned by `packageManager`/`engines`, the Docker image digest and all six CI setup steps. Its rewritten DEFLATE codec changes compressed bytes, so the three deterministic TB XLSX fixtures and their manifest were regenerated while their decompressed workbook parts stayed byte-identical. `bun-types@1.5.0` is an explicit `minimumReleaseAge` exception because it was published inside the 24-hour floor together with the runtime. Local `bun --bun run verify:affected` (566 tests), `test:unit` (566 Bun + 97 web tests), fixture and CI-policy checks, and `bun audit` passed; see [the upgrade evidence](../evidence/T017/bun-1.5-upgrade-2026-12-19.md). The Playwright CLI stays on Node 26.15.0.
+
+**2026-12-21 dependency audit.** Bun 1.5.0 resolves Prisma CLI 7.10.0's
+`mysql2` to 3.25.0 and jsdom 30.1.1 and Angular CDK 22.3.3 to
+`parse5` 8.1.1. Both are MIT. Keep the PostgreSQL adapter and existing
+Angular tooling. Remove each override when a clean frozen install without
+it resolves a patched version and the advisory audit, builds, migration,
+restore and Angular tests pass. See the [review](../evidence/T005/security-remediation.md#2026-12-21-transitive-advisories).

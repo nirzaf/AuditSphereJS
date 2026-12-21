@@ -72,3 +72,9 @@ Use the Angular-generated builder dependencies rather than forcing an arbitrary 
 **Post-freeze security correction (2026-10-08):** CI's full advisory audit found `shell-quote@1.9.0` through `concurrently@10.0.5` (GHSA-pqg4-j6r4-53mv). The scoped override to 1.12.0 is recorded in `pnpm-workspace.yaml`; exact npm integrity and audit results are in [T005 security remediation evidence](../evidence/T005/security-remediation.md).
 
 **L06 current pin (2026-12-14):** Fastify 5.12.6 is used by the API and by the Nest Fastify adapter 12.1.2 through a version-scoped Bun override. Review that override when upgrading Nest. Existing API-contract and multipart tests check adapter compatibility.
+
+**2026-12-21 transitive security updates.** Prisma CLI resolves `mysql2`
+3.25.0 (MIT) with `sql-escaper` 1.10.5 (MIT). AuditSphere continues to use
+PostgreSQL. The browser tooling and jsdom use a single `parse5` 8.1.1
+(MIT). No new direct dependency. Review the parent overrides when upgrading
+Prisma, Angular or jsdom. See [compatibility](02-compatibility-matrix.md).
