@@ -700,6 +700,51 @@ describe('Practical rounding form (STE 3.2)', () => {
     expect(risk('Receivables')).not.toContain('Proposed reviewer');
   });
 
+  it('keeps protected procedure edits and never requests fieldwork after a denied plan refresh', () => {
+    const f = render(planPayload);
+    const http = TestBed.inject(HttpTestingController);
+    const button = Array.from((f.nativeElement as HTMLElement).querySelectorAll('button'))
+      .find(b => b.textContent?.trim() === 'Refresh plan')!;
+    vi.spyOn(f.componentInstance, 'confirmNavigation').mockReturnValueOnce(false);
+    button.click();
+    f.detectChanges();
+    http.expectNone(`/api/ui/engagements/${id1}/audit-plan`);
+    expect(f.componentInstance.fieldwork.data()?.procedures).toHaveLength(1);
+    button.click();
+    f.detectChanges();
+    http.expectOne(`/api/ui/engagements/${id1}/audit-plan`).flush({}, { status: 403, statusText: 'Forbidden' });
+    f.detectChanges();
+    http.expectNone(`/api/ui/engagements/${id1}/fieldwork`);
+    expect(f.componentInstance.fieldwork.data()).toBeNull();
+  });
+
+  it('replaces old risk links on explicit refresh and clears coverage if access changes', () => {
+    const linked = { ...fieldworkPayload.procedures[0]!, riskId: id3 };
+    const f = render(planPayload, { ...fieldworkPayload, procedures: [linked] });
+    const http = TestBed.inject(HttpTestingController);
+    const host = f.nativeElement as HTMLElement;
+    const risk = () => host.querySelector('[data-risk="Revenue"]')?.textContent;
+    const refresh = () => {
+      Array.from(host.querySelectorAll('button')).find(b => b.textContent?.trim() === 'Refresh plan')!.click();
+      f.detectChanges();
+      http.expectNone(`/api/ui/engagements/${id1}/fieldwork`);
+      http.expectOne(`/api/ui/engagements/${id1}/audit-plan`).flush(planPayload);
+      f.detectChanges();
+      expect(risk()).not.toContain('AWP-01-01');
+      expect(risk()).not.toContain('WF-03-01');
+      return http.expectOne(`/api/ui/engagements/${id1}/fieldwork`);
+    };
+    expect(risk()).toContain('AWP-01-01');
+    refresh().flush({ ...fieldworkPayload, procedures: [], workprogramProcedures: [{ ...linked, sourceProcedureId: 'WF-03-01' }] });
+    f.detectChanges();
+    expect(risk()).toContain('WF-03-01');
+    refresh().flush({}, { status: 403, statusText: 'Forbidden' });
+    f.detectChanges();
+    expect(host.textContent).toContain('Procedure links are unavailable');
+    expect(risk()).not.toContain('No applicable procedure is linked');
+    expect(risk()).not.toContain('WF-03-01');
+  });
+
   it('shows linked workprogram coverage without offering a retained working paper for it', () => {
     const native = { ...fieldworkPayload.procedures[0]!, sourceProcedureId: 'WF-03-01', riskId: id3 };
     const f = render(planPayload, { ...fieldworkPayload, procedures: [], workprogramProcedures: [native] });

@@ -189,12 +189,19 @@ test(procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partn
       await expect(confirm).toBeDisabled();
       const text = exclude ? 'Covered by the group strategy memorandum' : 'Separate strategy required by the revised scope';
       await reason.fill(text);
+      await page.getByRole('button', { name: 'Refresh plan', exact: true }).last().click();
+      await expect(editor).toContainText('You stayed on the audit plan');
+      await expect(reason).toHaveValue(text);
       const saved = page.waitForResponse(r => r.url() === origin + target);
       await confirm.click();
       expect((await saved).status()).toBe(200);
       await expect(editor).toContainText(exclude ? 'Not applicable · Revision 1' : 'Open · Revision 2');
       await expect(editor).toContainText(text);
       await expect(editor.getByLabel(/Work performed/)).toHaveCount(exclude ? 0 : 1);
+      const refreshed = page.waitForResponse(r => r.url() === origin + '/api/ui/engagements/' + id + '/fieldwork');
+      await editor.getByRole('button', { name: 'Close and refresh plan' }).click();
+      expect((await refreshed).status()).toBe(200);
+      await expect(page.getByRole('button', { name: 'Open audit workprogram' })).toBeVisible();
     } else {
       await editor.getByRole('searchbox').fill(code);
       await editor.getByRole('combobox').selectOption(code);

@@ -69,7 +69,7 @@ function benchmarkRateUnits(value: string): bigint | null {
         <a [routerLink]="['/app/engagements', p.engagementId, 'completion']">Completion checklist</a>
       </p>
       @if (!p.professionalWorkBlocked) {
-        <audit-workprogram-editor [engagementId]="p.engagementId" (closed)="plan.reload()" />
+        <audit-workprogram-editor [engagementId]="p.engagementId" (closed)="refreshPlan()" />
       }
       @if (approvalMessage(); as message) { <p role="status">{{ message }}</p> }
       @if (p.fieldwork?.returnReason; as reason) {
@@ -95,7 +95,7 @@ function benchmarkRateUnits(value: string): bigint | null {
           </label>
           <div class="actions">
             <button type="button" matButton="filled" [disabled]="!canSubmitReview()" (click)="submitReview()">Submit for review</button>
-            <button type="button" matButton="outlined" [disabled]="approvalBusy()" (click)="plan.reload()">Refresh plan</button>
+            <button type="button" matButton="outlined" [disabled]="approvalBusy()" (click)="refreshPlan()">Refresh plan</button>
           </div>
         </section>
       }
@@ -120,13 +120,13 @@ function benchmarkRateUnits(value: string): bigint | null {
           </label>
           <div class="actions">
             <button type="button" matButton="filled" [disabled]="!canSubmitReview()" (click)="submitReview()">Return for rework</button>
-            <button type="button" matButton="outlined" [disabled]="approvalBusy()" (click)="plan.reload()">Refresh plan</button>
+            <button type="button" matButton="outlined" [disabled]="approvalBusy()" (click)="refreshPlan()">Refresh plan</button>
           </div>
         </section>
       }
       @if (p.reportingProfileAvailable && !p.professionalWorkBlocked) {
         @if (profileOpen()) {
-          <audit-reporting-profile [engagementId]="p.engagementId" (saved)="profileSaved($event)" (closed)="plan.reload()" />
+          <audit-reporting-profile [engagementId]="p.engagementId" (saved)="profileSaved($event)" (closed)="refreshPlan()" />
         } @else {
           <button type="button" matButton="outlined" [disabled]="approvalBusy()" (click)="approvalMessage.set(''); profileOpen.set(true)">Manage audit reporting profile</button>
         }
@@ -279,7 +279,7 @@ function benchmarkRateUnits(value: string): bigint | null {
           </label>
           <div class="actions">
             <button type="button" matButton="filled" [disabled]="!canSubmitReview()" (click)="submitReview()">{{ review.kind === 'approval' ? 'Approve plan and start fieldwork' : 'Approve revised plan' }}</button>
-            <button type="button" matButton="outlined" [disabled]="approvalBusy()" (click)="plan.reload()">Refresh plan</button>
+            <button type="button" matButton="outlined" [disabled]="approvalBusy()" (click)="refreshPlan()">Refresh plan</button>
           </div>
         </section>
       }
@@ -289,7 +289,7 @@ function benchmarkRateUnits(value: string): bigint | null {
       <p role="status">{{ p.risks.length }} identified risks · {{ p.populations.length }} populations · {{ p.findings.length }} findings · {{ p.workpapers.length }} workpapers</p>
       }
       @if (p.professionalWorkBlocked) { <p role="alert">Planning edits are unavailable at this stage or while a hold is active.</p> }
-      <button matButton="outlined" (click)="plan.reload()">Refresh plan</button>
+      <button matButton="outlined" (click)="refreshPlan()">Refresh plan</button>
       @if (p.nativeManualResults && !p.professionalWorkBlocked) {
         <audit-native-manual-results [engagementId]="p.engagementId" />
       }
@@ -778,6 +778,13 @@ export class AuditPlan {
     } finally {
       this.approvalBusy.set(false);
     }
+  }
+
+  protected refreshPlan() {
+    if (!this.confirmNavigation()) return;
+    // Clear the previous links and wait for a readable plan before fetching procedures again.
+    this.fieldworkEngagement.set(null);
+    this.plan.reload();
   }
 
   private readonly fieldworkEngagement = linkedSignal({

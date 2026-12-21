@@ -1302,6 +1302,15 @@ if (process.env['PLANNING_FIXTURE']) test('Review procedure risk links', async (
       }
     }
     await page.getByRole('link', { name: 'Fieldwork control center', exact: true }).click();
+    const planTab = await context.newPage();
+    planTab.on('pageerror', e => errors.push(e.name));
+    planTab.on('response', r => {
+      if (r.url().startsWith(origin + '/api/ui/engagements/' + id + '/') && r.status() >= 400) errors.push(String(r.status()));
+    });
+    await serveBuild(planTab, resolve('dist/ui/browser'), origin);
+    await planTab.goto(origin + '/ui/app/engagements/' + id + '/audit-plan');
+    const coverage = planTab.locator('article[data-risk="النقد"]');
+    await expect(coverage).toContainText('No applicable procedure is linked');
     const nativeRow = page.getByRole('row').filter({ hasText: 'WF-02-01' });
     const nativeSelect = nativeRow.getByLabel('Financial-statement risk');
     const nativeRisk = await nativeSelect.locator('option').filter({ hasText: 'النقد' }).getAttribute('value');
@@ -1313,6 +1322,12 @@ if (process.env['PLANNING_FIXTURE']) test('Review procedure risk links', async (
     await nativeReview.getByRole('checkbox').check();
     await nativeReview.getByRole('button', { name: 'Confirm reviewed planning action' }).click();
     await expect(page.getByRole('region', { name: 'Verified planning receipt' })).toContainText('LINK_PROCEDURE_RISK');
+    await expect(coverage).not.toContainText('WF-02-01');
+    const refreshed = planTab.waitForResponse(r => r.url() === origin + '/api/ui/engagements/' + id + '/fieldwork');
+    await planTab.getByRole('button', { name: 'Refresh plan', exact: true }).last().click();
+    expect((await refreshed).status()).toBe(200);
+    await expect(coverage).toContainText('WF-02-01');
+    await expect(coverage).not.toContainText('No applicable procedure is linked');
     await page.reload();
     await expect(nativeSelect).toHaveValue(nativeRisk);
     await expect(select).toHaveValue('');

@@ -196,3 +196,11 @@ Baseline `bd932041`. CURRENT lines 478–481 assign Red risk review to the Partn
 - `bun --bun run test:ui --include=apps/ui/src/app/features/audit/plan.spec.ts` passed all 45 plan tests. `bun --bun run test:ui` passed 2,601 tests across 259 files with two scrollTo emulator warnings. `bun --bun run verify:affected` passed both builds, type checks, boundaries and 588 tests, including assessor and owner conflicts. Lint, CI inventory and traceability passed.
 
 The group profile fixture for AC-29 does not establish an individual audit's reporting framework or edition. Those choices and full service mandate coverage remain open under the requirements checklist's D03.
+
+## 2026-12-21 — M2-07 refreshed procedure coverage
+
+Base 4e26b45d. [Plan refresh and two-tab regression](../UI/plan-risk-links-2026-12-20.md#2026-12-21--refreshing-the-current-procedure-links). Changed the audit plan component, its spec and the intake and plan renewal browser journeys. No server, contract, database, approval or provider changes. Reverting the UI change can restore stale coverage and lose unsaved edits on manual refresh.
+
+- Bun 1.5.0, disposable PostgreSQL 18.6 and Node 26.15.0 for Playwright via AUDITSPHERE_NODE_BIN. `bun --bun run test:ui --include=apps/ui/src/app/features/audit/plan.spec.ts` passed 63 baseline tests, reproduced stale coverage with the first added test and passed 65 after the fix. `bun --bun run test:ui` passed 2,663 tests across 262 files with two DOM scrollTo warnings.
+- `bun --bun run verify:task -- T087`, `bun --bun run verify:task -- T092`, `bun --bun run lint`, `bun --bun run verify:affected` (611 Bun tests, type checks and both production builds), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
+- `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed in 67.68s with 19 Chromium journeys and 11 lifecycle states. `RUN_NATIVE_PROCEDURE_RISK_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts` passed in 82.06s with one additional Chromium journey. D03 and recovery after managerial approval remain open.

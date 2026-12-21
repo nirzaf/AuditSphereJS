@@ -78,3 +78,7 @@ Final verification on Bun 1.5.0 with the Node 26.15.0 Playwright fallback and sy
 - `bun --bun run verify:task -- T092` passed server compilation, contracts, OpenAPI and three PostgreSQL suites (19.45s, 15.98s and 17.35s).
 - `bun --bun run lint` and `bun --bun run verify:affected` passed including types, both Angular builds and 611 tests across 124 files. `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
 - `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed all 11 states and 18 automated Chromium journeys in 68.01s, including standard adoption, a referenced addition and staff review. The inconsistent copy was tested through the services and database, not an interactive browser.
+
+## 2026-12-21 — M2-07 retaining edits on plan refresh
+
+The parent plan uses the existing procedure editor guard on explicit refresh. Both exclusion and restoration preserve unfinished reasons. Closing the editor after a save refreshes the authorized procedure list. [Regression, task and browser results](../T087/handoff.md#2026-12-21--m2-07-refreshed-procedure-coverage).

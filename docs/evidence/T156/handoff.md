@@ -991,3 +991,7 @@ Base `7147e771`, AC-34. Reporting binds each new target and its digest to an exa
 ## 2026-12-21 — Trial balance partial rejection
 
 [Local task checks and five automated browser journeys](../T044/handoff.md#2026-12-21--partial-rejection-recovery) include a real duplicate refusal with an earlier sealed period. No new staging, workload approval, professional decision or provider evidence. AC-48 and OPS-02 remain open.
+
+## 2026-12-21 — M2-07 refreshed procedure coverage
+
+[Local checks](../T087/handoff.md#2026-12-21--m2-07-refreshed-procedure-coverage) include a two-tab risk link update and protected applicability edits. No change to approval policy or external acceptance status.

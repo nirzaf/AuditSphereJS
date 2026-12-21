@@ -24,3 +24,11 @@ These are current retained procedure links. They do not establish complete cover
 ## Browser and integration results
 
 The final PostgreSQL period intake integration passed in 100.49 seconds. Chromium passed the reviewed procedure journey (3.0 seconds). The test attached BANK-71 to Cash deposits, moved it to the significant risk النقد and detached it. Each plan read displayed the link only under its current risk. The significant risk warning returned after removal. At 390 pixels the review link fit and opened the correct engagement's fieldwork register. The browser also exercised the retained fieldwork controls at 1440 pixels. Playwright emitted Node loader deprecation and terminal color warnings.
+
+## 2026-12-21 — Refreshing the current procedure links
+
+At AuditSphereJS 4e26b45d (source 1f452b1068fc9efd1fe51c02a2d6eb97b07c2941), a plan refresh could display the earlier AWP-01-01 procedure after rereading the same engagement. The new regression failed while the other 63 plan tests passed. The existing mapping selector deliberately shares engagement-wide procedure data. An explicit refresh now clears that data, waits for a readable plan and then fetches the authorized procedure view again. A denied plan cannot start another fieldwork request. A denied fieldwork request leaves coverage unavailable. Switching mappings alone retains the original behavior.
+
+In the automated Chromium risk-link journey a second tab opens a plan with no applicable procedure linked to the significant risk. The first tab previews and confirms a link to WF-02-01 on the isolated server. The second tab still has the old view until the reviewer clicks **Refresh plan**. A fresh fieldwork read returns HTTP 200 and the plan displays WF-02-01 in place of the warning. A separate page reload checks persistence. No automatic cross-tab updates are claimed.
+
+In the canonical lifecycle journey the reviewer tries to refresh while entering each applicability reason for WF-01-09. The workprogram stays open and retains the reason. After saving, **Close and refresh plan** loads current fieldwork data on both exclusion and restoration. The existing guard handles unfinished edits. No permission or approval rule changed.
