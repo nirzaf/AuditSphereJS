@@ -177,3 +177,11 @@ The restore publishes complete files without replacing prior evidence. A retry a
 A retry of adoption and any new custom addition recheck the copied standard rows against the adoption count and digest. Each stored template must retain all Revision 2.3 codes in their required areas and phases. Engagement additions are separate from the template and participate in readiness according to their own phases. The five lifecycle gates require an intact copy even when every row has been reviewed. On a mismatch, preserve the adoption and review history for investigation. The catalogue remains readable and does not advertise readiness or new additions.
 
 The digest uses the existing area definitions and ordered procedure fields (code, areaCode, ordinal, title, duePhase). Keep the historical area definitions and serialization available when introducing another catalogue format. Never recompute a stored pin from a replacement library.
+
+### Complete firm templates
+
+During planning, a scoped reviewer or approver with current library access can apply a complete published firm version to the adopted standard programme. Use the staff workprogram's **Apply firm template** action. Supply an engagement instruction, assertion, area and due phase per row, then record the common reason and confirm review. The form keeps entries in memory while open. Discarding or reloading loses unsubmitted text.
+
+The existing staff adoption command accepts a separate `firmTemplate` request. It locks the engagement, checks the adoption ID, procedure count and standard digest, and reopens the selected publication and all its pages with the requesting staff session. A draft, changed digest, incomplete or reordered set, or version already referenced in this adoption cannot be applied. The command appends each step with an immutable version, row, digest, section and page reference and writes one audit event in the same transaction. Custom codes already in use are skipped. A lost response requires reloading and checking the programme before continuing.
+
+The standard 165 procedures remain mandatory. Added steps enter the existing plan digest, risk linking, applicability, independent review and completion checks. Access to library wording is checked separately on demand. No new table grants, migration or transfer of rights is implied.

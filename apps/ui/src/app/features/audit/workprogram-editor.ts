@@ -5,6 +5,7 @@ import { Api, UNKNOWN_OUTCOME } from '../../core/api';
 import { arr, bool, decode, guid, nat, nullable, obj, oneOf, sha256, str, text } from '../../core/decode';
 
 import { FirmProcedure, firmReference } from './firm-procedure';
+import { FirmTemplate } from './firm-template';
 import { CustomProcedure } from './custom-procedure';
 
 const status = oneOf('OPEN', 'SUBMITTED', 'RETURNED', 'REVIEWED', 'NOT_APPLICABLE');
@@ -13,7 +14,7 @@ const adoptionReceipt = obj({ adoptionId: guid, ...identity });
 const catalog = obj({
   preview: nullable(obj({ ...identity, procedures: arr(obj({ code: text, title: text, areaCode: text, ordinal: nat,
     duePhase: oneOf('PLANNING_APPROVAL', 'FIELDWORK_SUBMISSION', 'PRE_SIGNING_REVIEW', 'POST_SIGNING_BEFORE_RELEASE') })) })),
-  canAddProcedure: nullable(bool), areas: nullable(arr(obj({ code: text, title: text }))),
+  canApplyFirmTemplate: nullable(bool), canAddProcedure: nullable(bool), areas: nullable(arr(obj({ code: text, title: text }))),
   canAdopt: bool, adoption: nullable(obj({ id: guid, catalogCode: text, catalogVersion: nat, catalogSha256: nullable(sha256) })),
   procedures: arr(obj({ id: guid, procedureCode: text, title: text, duePhase: text, status })),
 });
@@ -30,7 +31,7 @@ const receipt = obj({ procedureCode: text, revision: nat, status });
 @Component({
   selector: 'audit-workprogram-editor',
   host: { '(window:beforeunload)': 'beforeUnload($event)' },
-  imports: [FormsModule, MatButtonModule, CustomProcedure, FirmProcedure],
+  imports: [FormsModule, MatButtonModule, CustomProcedure, FirmProcedure, FirmTemplate],
   styles: [`
     :host { display: block; min-width: 0; overflow-wrap: anywhere; }
     label { display: grid; gap: .35rem; margin-block: .75rem; }
@@ -57,11 +58,18 @@ const receipt = obj({ procedureCode: text, revision: nat, status });
             <p>{{ adopted.catalogCode }} · Version {{ adopted.catalogVersion }} · {{ data.procedures.length }} procedures</p>
             @if (adopted.catalogSha256) { <details><summary>Adopted catalogue digest</summary><code>{{ adopted.catalogSha256 }}</code></details> }
             @if (data.canAddProcedure && data.areas?.length) {
-              @if (adding()) {
+              @if (applyingTemplate()) {
+                <audit-firm-template [engagementId]="engagementId()" [adoptionId]="adopted.id" [procedureCount]="data.procedures.length"
+                  [areas]="data.areas!" (finished)="finishAddition($event)" />
+              } @else if (adding()) {
                 <audit-custom-procedure [engagementId]="engagementId()" [adoptionId]="adopted.id" [procedureCount]="data.procedures.length"
                   [areas]="data.areas!" (finished)="finishAddition($event)" />
               } @else {
                 <button type="button" matButton="outlined" [disabled]="protectedEdits() || blocked()" (click)="choose(''); adding.set(true)">Add custom procedure</button>
+                @if (data.canApplyFirmTemplate) {
+                  <button type="button" matButton="outlined" [disabled]="protectedEdits() || blocked()"
+                    (click)="choose(''); applyingTemplate.set(true)">Apply firm template</button>
+                }
               }
             }
             <label>Find a procedure
@@ -240,8 +248,9 @@ export class WorkprogramEditor {
   protected readonly tailoring = linkedSignal(() => { this.selected(); return false; });
   protected readonly reason = linkedSignal(() => { this.selected(); return ''; });
   protected readonly reasonValid = computed(() => this.reason().trim().length >= 10 && this.reason().trim().length <= 2000);
+  protected readonly applyingTemplate = linkedSignal(() => { this.engagementId(); return false; });
   protected readonly adding = linkedSignal(() => { this.engagementId(); return false; });
-  protected readonly protectedEdits = computed(() => this.adding() || this.tailoring() || this.busy() || this.saving() || this.dirty());
+  protected readonly protectedEdits = computed(() => this.applyingTemplate() || this.adding() || this.tailoring() || this.busy() || this.saving() || this.dirty());
   protected readonly navigationAttempted = linkedSignal(() => { this.selected(); return false; });
 
   confirmNavigation() {
@@ -313,11 +322,13 @@ export class WorkprogramEditor {
   protected close() { this.open.set(false); this.choose(''); this.closed.emit(); }
 
   protected finishAddition(code: string) {
+    const template = this.applyingTemplate();
+    this.applyingTemplate.set(false);
     this.adding.set(false);
     this.query.set('');
     this.choose(code);
     this.program.reload();
-    if (code) this.message.set('Added ' + code + '. Review the plan and risk links.');
+    if (code) this.message.set((template ? 'Applied the complete firm template.' : 'Added ' + code + '.') + ' Review the plan and risk links.');
   }
 
   protected cancelTailoring() {

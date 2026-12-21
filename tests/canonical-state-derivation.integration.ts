@@ -388,7 +388,10 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
             ({ firmId, userId, capability, grantedAt: past, grantedBy: partnerId, reason: 'Synthetic library fixture' }))) });
         const sourceWording = 'Compare the fictional permit reference to the register.';
         const manifestText = JSON.stringify([{ sectionNumber: 1, sectionTitle: 'Local regulation', ordinal: 1,
-          sourceProcedureId: 'LOCAL-PERMIT', sourceWording }]);
+          sourceProcedureId: 'LOCAL-PERMIT', sourceWording }, ...Array.from({ length: browser ? 1 : 101 }, (_, index) => ({
+          sectionNumber: 2, sectionTitle: 'Local filings', ordinal: index + 1,
+          sourceProcedureId: 'LOCAL-FILING-' + (index + 1), sourceWording: 'Inspect the fictional filing register.',
+        }))]);
         const [{ digest }] = await db.$queryRaw<{ digest: string }[]>`SELECT public.native_ctl_catalogue_digest(${manifestText}::jsonb) AS digest`;
         const sourceHash = sha256(manifestText);
         await db.nativeControlledCataloguePolicy.create({ data: { id: randomUUID(), firmId,
@@ -438,12 +441,68 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
         const audit = await db.auditEvent.findFirstOrThrow({ where: { engagementId, action: 'AUDIT_WORKPROGRAM_ADHOC_ADDED' } });
         assert.deepEqual((audit.payload as { libraryReference: unknown }).libraryReference, source);
         assert.ok(!JSON.stringify(audit.payload).includes(sourceWording));
+        // A whole published revision is supplementary. All rows must be reviewed
+        // in programme order with separate engagement instructions.
+        const second = await send(library + '/versions/prepare', maker, {
+          sourceHash, version: 'permits-2', reviewed: true, commandId: randomUUID(),
+        });
+        assert.equal(second.status, 200);
+        const secondId = (await second.json()).value.programVersionId;
+        // Exercise a page boundary in PostgreSQL and a short two-section journey in Chromium.
+        const templateRows: { rowId: string; title: string; areaCode: string; assertion: string; duePhase: string }[] = [];
+        for (const [sectionNumber, page] of (browser ? [[1, 1], [2, 1]] : [[1, 1], [2, 1], [2, 2]])) {
+          const response = await send(library + '/' + secondId + '/sections/' + sectionNumber + '?page=' + page, partnerId);
+          assert.equal(response.status, 200);
+          for (const item of (await response.json()).items as { procedureId: string }[]) {
+            templateRows.push({ rowId: item.procedureId, title: 'Check local filing ' + (templateRows.length + 1),
+              areaCode: 'WF-20', assertion: 'Completeness', duePhase: 'POST_SIGNING_BEFORE_RELEASE' });
+          }
+        }
+        assert.equal(templateRows.length, browser ? 2 : 102);
+        const total = 166 + templateRows.length;
+        const template = { version: 'permits-2', versionId: secondId, digest, rows: templateRows, reason: 'Local filing requirements apply.' };
+        const apply = (user: string, patch = {}, count = 166, reviewed = true) => send(work + '/adopt', user, {
+          adoptionId: adopted.id, procedureCount: count, reviewed, firmTemplate: { ...template, ...patch },
+        });
+        assert.equal((await apply(partnerId)).status, 409, 'a draft cannot be applied');
+        assert.equal((await send(library + '/versions/' + secondId + '/publish', partnerId, {
+          expectedContentDigest: digest, publicationReviewReference: 'Review second edition', reviewed: true, commandId: randomUUID(),
+        })).status, 200);
+        assert.equal((await apply(preparerId)).status, 403);
+        assert.equal((await apply(reviewerId)).status, 403);
+        assert.equal((await apply(partnerId, {}, 166, false)).status, 400);
+        assert.equal((await apply(partnerId, {}, 165)).status, 409);
+        for (const patch of [{ rows: templateRows.slice(1) }, { rows: [...templateRows].reverse() },
+          { rows: [...templateRows.slice(0, -1), templateRows[0]] }, { versionId }, { digest: 'b'.repeat(64) }])
+          assert.equal((await apply(partnerId, patch)).status, 409);
+        assert.equal(await db.auditWorkprogramProcedure.count({ where: scope }), 166);
+        const { procedurePlanDigest } = await import('../packages/server/src/modules/fieldwork/public.js');
+        const beforeTemplate = await procedurePlanDigest(db, scope);
+        if (browser) await runBrowser('procedure-template', http.origin);
+        else {
+          const concurrent = await Promise.all([apply(partnerId), apply(partnerId)]);
+          assert.deepEqual(concurrent.map(r => r.status).sort(), [200, 409]);
+        }
+        assert.notEqual(await procedurePlanDigest(db, scope), beforeTemplate);
+        assert.equal((await apply(partnerId, {}, total)).status, 409, 'repeat application cannot duplicate the template');
+        const added = await db.auditWorkprogramProcedure.findMany({ where: { ...scope, libraryVersionId: secondId }, orderBy: { ordinal: 'asc' } });
+        assert.deepEqual(added.map(p => [p.libraryRowId, p.librarySection, p.libraryPage, p.libraryDigest, p.title, p.additionReason]),
+          templateRows.map((r, i) => [r.rowId, i === 0 ? 1 : 2, i > 100 ? 2 : 1, digest, r.title, template.reason]));
+        const receipts = await db.auditEvent.findMany({ where: { engagementId, action: 'AUDIT_WORKPROGRAM_FIRM_TEMPLATE_ADDED' } });
+        assert.equal(receipts.length, 1);
+        assert.ok(!JSON.stringify([added, receipts]).includes(sourceWording));
         await db.roleGrant.updateMany({ where: { firmId, userId: partnerId, capability: 'NATIVE_CONTROLLED_LIBRARY_READ' },
           data: { revokedAt: new Date(), revokedBy: maker } });
         await assert.rejects(directInsert(1), /Current published template required/);
-        assert.equal(await db.auditWorkprogramProcedure.count({ where: scope }), 166);
-        assert.equal((await link(partnerId, {}, 166)).status, 403);
+        assert.equal(await db.auditWorkprogramProcedure.count({ where: scope }), total);
+        assert.equal((await link(partnerId, {}, total)).status, 403);
         assert.equal((await send(sectionPath, partnerId)).status, 403);
+        assert.equal((await apply(partnerId, {}, total)).status, 403);
+        const savedStep = await send(work + '/procedures/' + added.at(-1)!.procedureCode, partnerId);
+        assert.equal(savedStep.status, 200);
+        const linked = await savedStep.json();
+        assert.equal(linked.libraryReference.rowId, templateRows.at(-1)!.rowId);
+        assert.ok(!JSON.stringify(linked).includes('Inspect the fictional filing register.'));
         const retained = await send(work + '/procedures/ADHOC-LICENCE-01', partnerId);
         assert.equal(retained.status, 200);
         const detail = await retained.json();

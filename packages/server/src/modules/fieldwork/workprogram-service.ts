@@ -191,7 +191,88 @@ const adoptionReview = z.strictObject({
   catalogSha256: z.string().regex(/^[a-f0-9]{64}$/), procedureCount: z.number().int().positive(), reviewed: z.literal(true),
 });
 
-export function adoptFromEditor(actor: StaffSessionActor, engagementId: string, input: unknown) {
+const firmTemplateReview = z.strictObject({
+  adoptionId: uuid, procedureCount: z.number().int().positive(), reviewed: z.literal(true),
+  firmTemplate: z.strictObject({
+    versionId: uuid, version: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/),
+    digest: z.string().regex(/^[a-f0-9]{64}$/), reason: z.string().trim().min(10).max(2000),
+    rows: z.array(z.strictObject({
+      rowId: uuid, areaCode: addAdHocProcedureSchema.shape.areaCode, duePhase: addAdHocProcedureSchema.shape.duePhase,
+      title: addAdHocProcedureSchema.shape.title, assertion: z.string().trim().min(1).max(250),
+    })).min(1).max(500),
+  }),
+});
+
+// Never copy protected wording into engagement titles, events or responses. Resolve
+// every page on the authorized connection and derive the exact row pins server-side.
+async function applyFirmTemplate(actor: StaffSessionActor, engagementId: string, input: unknown) {
+  const { adoptionId, procedureCount, firmTemplate: template } = parseOrThrow(firmTemplateReview, input);
+  const stale = () => new UiError(409, 'revision.stale', 'Review the complete published template and current workprogram before applying.');
+  return db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Firm" WHERE id = ${actor.firmId}::uuid FOR SHARE`;
+    await lockStaffSession(tx, actor);
+    const engagement = await workprogramEngagement(tx, engagementId, 'write');
+    const scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
+    if (!actor.staff || scope.firmId !== actor.firmId || !await hasCapability(tx, actor.userId, 'ENGAGEMENT_READ', scope))
+      throw new UiError(403, 'access.denied');
+    await requireScopedWorkprogramAuthority(tx, scope, actor.userId, ['REVIEWER', 'APPROVER'], 'ADOPT_WORKPROGRAM');
+    if (engagement.state !== 'PORTAL_ACTIVE_PLANNING') throw stale();
+    const adoption = await tx.auditWorkprogramAdoption.findFirst({ where: scope, orderBy: { version: 'desc' } });
+    if (!adoption || adoption.id !== adoptionId) throw stale();
+    const library = await readNativeControlledCatalogue(actor, { version: template.version }, undefined, undefined, tx);
+    const selected = z.object({
+      selectedVersion: z.object({ programVersionId: uuid, version: z.string(), contentDigest: z.string(),
+        status: z.literal('PUBLISHED'), procedureCount: z.number() }),
+      sections: z.array(z.object({ sectionNumber: z.number().int(), procedureCount: z.number().int().positive() })).max(20),
+    }).safeParse(library);
+    if (!selected.success) throw stale();
+    const version = selected.data.selectedVersion;
+    if (version.programVersionId !== template.versionId || version.version !== template.version ||
+        version.contentDigest !== template.digest || version.procedureCount !== template.rows.length ||
+        procedureCount + template.rows.length > 5000) throw stale();
+    const current = await tx.auditWorkprogramProcedure.findMany({
+      where: { ...scope, adoptionId }, orderBy: { ordinal: 'asc' },
+      select: { procedureCode: true, ordinal: true, areaCode: true, title: true, isAdHoc: true, duePhase: true, libraryVersionId: true },
+    });
+    if (current.length !== procedureCount || !matchesWorkprogramCopy(adoption, current) ||
+        current.some(p => p.libraryVersionId === template.versionId)) throw stale();
+    const codes = new Set(current.map(p => p.procedureCode));
+    const additions: Prisma.AuditWorkprogramProcedureCreateManyInput[] = [];
+    let ordinal = current.at(-1)!.ordinal;
+    let codeNumber = ordinal;
+    for (const group of selected.data.sections) {
+      for (let offset = 0; offset < group.procedureCount; offset += 100) {
+        const page = 1 + offset / 100;
+        const section = await readNativeControlledCatalogue(actor, { page: String(page) }, template.versionId, String(group.sectionNumber), tx);
+        const items = z.array(z.object({ procedureId: uuid })).parse(section.items);
+        if (items.length !== Math.min(100, group.procedureCount - offset)) throw stale();
+        for (const item of items) {
+          const row = template.rows[additions.length];
+          if (row?.rowId !== item.procedureId) throw stale();
+          ordinal++;
+          while (codes.has('ADHOC-FT-' + (codeNumber + 1))) codeNumber++;
+          const procedureCode = 'ADHOC-FT-' + (++codeNumber);
+          additions.push({ ...scope, adoptionId, id: randomUUID(), createdByUserId: actor.userId, ordinal,
+            procedureCode, isAdHoc: true, title: row.title, assertion: row.assertion, areaCode: row.areaCode,
+            duePhase: row.duePhase, additionReason: template.reason, libraryVersionId: template.versionId,
+            libraryDigest: template.digest, libraryRowId: item.procedureId, librarySection: group.sectionNumber, libraryPage: page });
+        }
+      }
+    }
+    if (additions.length !== template.rows.length) throw stale();
+    await tx.auditWorkprogramProcedure.createMany({ data: additions });
+    const receipt = { adoptionId, versionId: template.versionId, digest: template.digest, addedCount: additions.length,
+      firstCode: additions[0]!.procedureCode };
+    await tx.auditEvent.create({ data: { engagementId: scope.engagementId, actorId: actor.userId,
+      action: 'AUDIT_WORKPROGRAM_FIRM_TEMPLATE_ADDED', payload: { ...receipt, reviewed: true,
+        procedures: additions.map(p => ({ id: p.id, code: p.procedureCode, rowId: p.libraryRowId })) } } });
+    await requireStaffSession(tx, actor);
+    return receipt;
+  });
+}
+
+export async function adoptFromEditor(actor: StaffSessionActor, engagementId: string, input: unknown) {
+  if (input && typeof input === 'object' && Object.hasOwn(input, 'firmTemplate')) return applyFirmTemplate(actor, engagementId, input);
   // Older staff clients send an empty command. Never accept procedure definitions from the browser.
   if (input === undefined || z.strictObject({}).safeParse(input).success)
     return adoptAuditWorkprogram(actor.userId, engagementId);
@@ -413,13 +494,16 @@ export async function getEngagementWorkprogram(actorId: string, engagementId: st
       matchesCatalogue,
     );
 
-    return {
-      canAdopt: false,
-      canAddProcedure: matchesCatalogue && engagement.serviceRoute === 'FinancialStatementAudit' && engagement.client.status !== 'ARCHIVED' &&
+    const canAddProcedure = matchesCatalogue && engagement.serviceRoute === 'FinancialStatementAudit' && engagement.client.status !== 'ARCHIVED' &&
         ['PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION'].includes(engagement.state) && member.user.role !== 'ADMIN' &&
         ['PREPARER', 'REVIEWER', 'APPROVER'].includes(member.role) && items.length < 5000 &&
         await hasCapability(tx, actorId, 'LIFECYCLE_COMMAND', scope) &&
-        !(await tx.engagementHold.count({ where: { ...scope, releasedAt: null } })),
+        !(await tx.engagementHold.count({ where: { ...scope, releasedAt: null } }));
+    return {
+      canAdopt: false,
+      canAddProcedure,
+      canApplyFirmTemplate: canAddProcedure && engagement.state === 'PORTAL_ACTIVE_PLANNING' &&
+        ['REVIEWER', 'APPROVER'].includes(member.role),
       adoption: {
         id: adoption.id,
         version: adoption.version,

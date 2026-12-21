@@ -212,3 +212,7 @@ Progress is appended to `docs/parity/progress.md`.
 ## A–X lifecycle register
 
 [The lifecycle register](lifecycle.json) maps each step in [the primary workflow](../../PRACTICE_MANAGEMENT_LIFECYCLE.md) to bounded evidence and remaining proof. Run `bun scripts/parity/lifecycle-register.ts` to check coverage and evidence links. The register's partial and unverified statuses are distinct from route coverage. Its validator checks structure and links, and cannot certify a business journey. Promote a step only with current end-to-end evidence covering its handoff and exceptions.
+
+### Published firm templates
+
+[Whole-template planning review](../evidence/T093/handoff.md#2026-12-21--m2-05-complete-firm-templates) supplements the adopted standard programme with independently reviewed firm-library references. Industry applicability and tenant-backed acceptance remain open under M2-05.

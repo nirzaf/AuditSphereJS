@@ -855,3 +855,7 @@ Microsoft directory search and binding, tenant user creation, guest invitation, 
 - `f9a4252f` binds approved zero closing reserves to adjacent foreign openings. [Run 50624941009](https://github.com/nirzaf/AuditSphereJS/actions/runs/50624941009) contains all three changes. See the [C15 evidence](../evidence/C15/handoff.md) for local PostgreSQL, browser, migration and regression results.
 
 M3-08 stays partial. The qualified group-reporting owner must confirm how to account for a nonzero opening against complete current balances and how to allocate translated amounts under partial ownership. Preserve the current refusals. D01–D10 interim boundaries remain in force. Live delivery, retention and custody still need their own acceptance records. The 42 route candidates do not change the 283/314 verified count.
+
+## 2026-12-21 — M2-05
+
+- From `292f82f1` with upstream `68150d41`, [complete published firm templates](../evidence/T093/handoff.md#2026-12-21--m2-05-complete-firm-templates) supplement the mandatory programme. Verified on synthetic data with PostgreSQL and Chromium. Industry variations and live workspace checks remain open.

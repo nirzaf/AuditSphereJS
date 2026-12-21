@@ -29,7 +29,7 @@ test(procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partn
   const proposal = process.env['PLAN_PROPOSAL'];
   const program = '/api/ui/engagements/' + id + '/workprogram';
   const code = tailoring ? 'WF-01-09' : reviewing ? 'WF-01-02' : 'WF-01-01';
-  const programTarget = edit === 'procedure-add' ? program + '/procedures/ad-hoc' : edit === 'procedure-adopt' ? program + '/adopt' :
+  const programTarget = edit === 'procedure-add' ? program + '/procedures/ad-hoc' : (edit === 'procedure-adopt' || edit === 'procedure-template') ? program + '/adopt' :
     program + '/procedures/' + code + (tailoring ? '/applicability' : reviewing ? '/review' : '/submit');
   const target = procedure ? programTarget : firstSubmission || edit === 'submission' ? endpoint + '/submission' : edit === 'rework' ? endpoint + '/rework' : profileCommand ? endpoint + '/reporting-profile' : editing ? '/api/ui/proposals/' + proposal + '/documents/' + process.env['PLAN_LETTER'] + '/amendment' : endpoint + (initial ? '/approval' : '/renewal');
   const errors: string[] = [];
@@ -105,6 +105,40 @@ test(procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partn
       await editor.getByText('Adopted catalogue digest', { exact: true }).click();
       await expect(editor.locator('code')).toHaveText(digest);
       await expect(editor).toContainText('165 procedures');
+    } else if (edit === 'procedure-template') {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await editor.getByRole('button', { name: 'Apply firm template' }).click();
+      const form = editor.locator('audit-firm-template');
+      await form.getByLabel('Firm template version').selectOption('permits-2');
+      for (const n of [1, 2]) {
+        await expect(form).toContainText('Procedure ' + n + ' of 2');
+        await expect(form).toContainText(n === 1 ? 'LOCAL-PERMIT' : 'LOCAL-FILING');
+        await form.getByLabel('Audit area').selectOption('WF-20');
+        await form.getByLabel('Due phase').selectOption('POST_SIGNING_BEFORE_RELEASE');
+        await form.getByLabel('Assertion').fill('Completeness');
+        await form.getByLabel(/Engagement instruction/).fill('Check local filing ' + n);
+        if (n === 1) await form.getByRole('button', { name: 'Next procedure' }).click();
+      }
+      await form.getByRole('button', { name: 'Previous procedure' }).click();
+      await expect(form.getByLabel(/Engagement instruction/)).toHaveValue('Check local filing 1');
+      await form.getByRole('button', { name: 'Next procedure' }).click();
+      await form.getByLabel(/Reason for adding/).fill('Local filing requirements apply.');
+      const apply = form.getByRole('button', { name: 'Apply complete template' });
+      await expect(apply).toBeDisabled();
+      await form.getByRole('checkbox').check();
+      expect(await form.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      const response = page.waitForResponse(r => r.url() === origin + target);
+      await apply.click();
+      expect((await response).status()).toBe(200);
+      await expect(editor).toContainText('168 procedures');
+      await expect(editor).toContainText('Applied the complete firm template.');
+      await page.reload();
+      await page.getByRole('button', { name: 'Open audit workprogram' }).click();
+      await editor.getByRole('combobox').selectOption('ADHOC-FT-168');
+      await expect(editor.getByRole('heading', { level: 3 })).toContainText('Check local filing 2');
+      await expect(editor).not.toContainText('Inspect the fictional filing register.');
+      await editor.getByRole('button', { name: 'Read linked firm procedure' }).click();
+      await expect(editor).toContainText('Inspect the fictional filing register.');
     } else if (edit === 'procedure-add') {
       await editor.getByRole('button', { name: 'Add custom procedure' }).click();
       const form = editor.locator('audit-custom-procedure');
