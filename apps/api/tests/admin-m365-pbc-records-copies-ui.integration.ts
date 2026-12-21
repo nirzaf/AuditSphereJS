@@ -55,6 +55,7 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
       StaffSignInController,
       StaffSessionGuard,
       AdminDirectoryGroupsM365UiController,
+      SelectedResourcesUiController,
       RecordsArchiveUiController,
       RecordsArchiveCopiesUiController,
       computeMailAttestationDigest,
@@ -68,6 +69,7 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
         WorkspaceUiController,
         StaffSignInController,
         AdminDirectoryGroupsM365UiController,
+        SelectedResourcesUiController,
         RecordsArchiveUiController,
         RecordsArchiveCopiesUiController,
       ],
@@ -166,6 +168,7 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     const setupSessionId = randomUUID();
     const draftId = randomUUID();
     const capVerifId = randomUUID();
+    const consentTime = new Date(past.getTime() - 26 * 3_600_000);
     await db.m365SetupSession.create({
       data: {
         id: setupSessionId,
@@ -225,7 +228,7 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
         state: 'VERIFIED',
         diagnosticCode: 'exact-resource-and-control-denial',
         observedByUserId: adminId,
-        observedAt: past,
+        observedAt: consentTime,
       },
     });
 
@@ -828,19 +831,70 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     });
     assert.equal(staleActivate.status, 409);
 
-    const activateRes = await req(adminSession, 'POST', '/api/ui/administration/microsoft365/resources/activate-archive', {
-      draftId,
-      expectedRevision: '3',
-      connectionRevisionId: connRevId,
-      capabilityVerificationId: capVerifId,
-      tenantId,
-      siteId: 'contoso.sharepoint.com,site-1,web-1',
-      driveId: 'b!drive-archive-1',
-      rootFolderId: '01ARCHIVEFOLDERROOT',
-      displayUrl: 'https://contoso.sharepoint.com/sites/auditsphere-archive',
-      accessProfile: 'APP_MEDIATED',
-      reviewed: true,
-    });
+    const activate = (capabilityVerificationId: string) => req(adminSession, 'POST',
+      '/api/ui/administration/microsoft365/resources/activate-archive', {
+        draftId, expectedRevision: '3', connectionRevisionId: connRevId, capabilityVerificationId, tenantId,
+        siteId: 'contoso.sharepoint.com,site-1,web-1', driveId: 'b!drive-archive-1', rootFolderId: '01ARCHIVEFOLDERROOT',
+        displayUrl: 'https://contoso.sharepoint.com/sites/auditsphere-archive', accessProfile: 'APP_MEDIATED', reviewed: true,
+      });
+    const refusedProof = async (id: string) => {
+      const response = await activate(id);
+      assert.equal(response.status, 409);
+      assert.equal(response.json.code, 'verification.required');
+    };
+    await refusedProof(capVerifId);
+    const consentId = randomUUID();
+    const consentActor = randomUUID();
+    const expires = new Date(consentTime.getTime() + 60_000);
+    await db.m365TenantConsentAttempt.create({ data: {
+      id: consentId, firmId, setupDraftId: draftId, initiatedByUserId: adminId, initiatingSessionGeneration: '0',
+      initiatorObjectId: consentActor, expectedTenantId: tenantId, applicationClientId: randomUUID(), stateHash: sha256('consent'),
+      state: 'CONSENT_VERIFIED', createdAt: new Date(consentTime.getTime() - 1000), expiresAt: expires, identityStateHash: sha256('identity'),
+      nonceHash: sha256('nonce'), identityExpiresAt: expires, consentingTenantId: tenantId, consentingObjectId: consentActor,
+      consentVerifiedAt: consentTime,
+    } });
+    const evidenceBase = { firmId, setupDraftId: draftId, connectionRevisionId: connRevId, result: 'PASS', evidenceReference: 'synthetic' };
+    await db.m365IntegrationVerificationEvidence.create({ data: {
+      ...evidenceBase, id: randomUUID(), resourceKind: 'TENANT', resourceId: tenantId, operation: 'CONSENT',
+      identityReference: consentActor, observedAt: consentTime,
+    } });
+    const recordProof = async (offset: number, fault?: 'identity' | 'root' | 'permission' | 'failed') => {
+      const observedAt = new Date(past.getTime() + offset);
+      const id = randomUUID();
+      await db.m365TenantCapabilityVerification.create({ data: {
+        id, firmId, connectionRevisionId: connRevId, tenantId, consentAttemptId: consentId, capability: 'SELECTED_SITE',
+        permission: fault === 'permission' ? 'Other' : 'Sites.Selected', state: 'VERIFIED',
+        diagnosticCode: 'exact-resource-and-control-denial', observedByUserId: adminId, observedAt,
+      } });
+      await db.m365IntegrationVerificationEvidence.createMany({ data: Object.entries({
+        SITE: 'contoso.sharepoint.com,site-1,web-1', DRIVE: 'b!drive-archive-1', ROOT: fault === 'root' ? 'other' : '01ARCHIVEFOLDERROOT',
+      }).map(([resourceKind, resourceId]) => ({
+        ...evidenceBase, id: randomUUID(), resourceKind, resourceId, operation: 'GRAPH_BOUNDARY_READ', observedAt,
+        identityReference: fault === 'identity' ? 'other' : 'env:ENTRA_CLIENT_SECRET',
+        result: fault === 'failed' && resourceKind === 'SITE' ? 'FAIL' : 'PASS',
+      })) });
+      return id;
+    };
+    await refusedProof(await recordProof(-25 * 3_600_000));
+    await refusedProof(await recordProof(1, 'identity'));
+    await refusedProof(await recordProof(2, 'root'));
+    await refusedProof(await recordProof(3, 'permission'));
+    const previousProof = await recordProof(4);
+    // An otherwise identical read from another instant must not be combined with this proof.
+    await db.$executeRaw`INSERT INTO "M365IntegrationVerificationEvidence"
+      (id, "firmId", "setupDraftId", "connectionRevisionId", "resourceKind", "resourceId", operation,
+       "identityReference", result, "evidenceReference", "observedAt")
+      SELECT ${randomUUID()}::uuid, "firmId", "setupDraftId", "connectionRevisionId", "resourceKind", "resourceId", operation,
+       "identityReference", result, "evidenceReference", "observedAt" + interval '1 microsecond'
+      FROM "M365IntegrationVerificationEvidence" WHERE "setupDraftId" = ${draftId}::uuid AND "resourceKind" = 'ROOT'
+      ORDER BY "observedAt" DESC LIMIT 1`;
+    await refusedProof(previousProof);
+    await refusedProof(await recordProof(5, 'failed'));
+    await refusedProof(previousProof);
+    assert.equal(await db.m365SecondaryArchiveResource.count({ where: { firmId } }), 0);
+    assert.equal(await db.m365AdministrationEvent.count({ where: { firmId, operation: 'SECONDARY_ARCHIVE_RESOURCE_ACTIVATED' } }), 0);
+    const verifiedProof = await recordProof(6);
+    const activateRes = await activate(verifiedProof);
     assert.equal(activateRes.status, 200);
     assert.equal(activateRes.json.value.draftId, draftId);
 
@@ -1075,10 +1129,18 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     await db.m365FolderTemplateVersion.create({ data: { id: clientTemplateId, firmId, purpose: 'CLIENT_WORKSPACE',
       version: 1n, manifestJson: template, manifestDigest: sha256(template), createdByUserId: adminId, createdAt: past,
       approvedByUserId: reviewerId, approvedAt: past } });
+    const workingActivation = await req(adminSession, 'POST', '/api/ui/administration/microsoft365/resources/activate', {
+      draftId, expectedRevision: '3', templateId: clientTemplateId, reviewed: true,
+    });
+    assert.equal(workingActivation.status, 400);
+    assert.equal(workingActivation.json.code, 'gate.blocked');
+    assert.equal(await db.m365FirmWorkspaceConfiguration.count({ where: { firmId } }), 0);
     await db.m365FirmWorkspaceConfiguration.create({ data: { id: randomUUID(), firmId, connectionRevisionId: connRevId,
       tenantId, siteId: workingSiteId, driveId: configuredDriveId, rootFolderId: '01WORKINGFIRM',
       displayUrl: 'https://contoso.sharepoint.com/sites/working', accessProfile: 'APP_MEDIATED', folderTemplateVersionId: clientTemplateId,
       defaultForFutureClients: true, createdAt: past } });
+    assert.equal((await activate(verifiedProof)).json.code, 'archive.copy-target-working-library');
+    assert.equal(await db.m365SecondaryArchiveResource.count({ where: { firmId } }), 1);
     const activeWorkspace = await db.clientWorkspace.create({ data: { id: randomUUID(), firmId, clientId, acceptanceDecisionId,
       purpose: 'PRIMARY', logicalKey: 'synthetic-working-client', state: 'READY', connectionRevisionId: connRevId,
       folderTemplateVersionId: clientTemplateId, tenantId, siteId: workingSiteId, driveId: clientWorkingDriveId,
@@ -1175,6 +1237,9 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     await db.roleGrant.create({ data: { ...partnerGrant, userId: staff[199]!.id, grantedAt: past } });
     assert.equal((await currentRequest()).json.code, 'archive.copy-staff-unverified');
     assert.equal((await readPlan(atLimit.json.value.operationId)).json.code, 'archive.copy-staff-unverified');
+
+    await refusedProof(await recordProof(3_600_000));
+    assert.equal(await db.m365SecondaryArchiveResource.count({ where: { firmId } }), 1);
 
     // Scoped access and a future firm grant cannot register a new destination.
     await db.roleGrant.updateMany({ where: { userId: adminId, firmId, clientId: null, engagementId: null, revokedAt: null },

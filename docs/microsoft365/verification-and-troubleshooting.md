@@ -152,3 +152,11 @@ If a verification plan becomes unavailable, keep the original operation as histo
 After applying `202612210007_client_archive_target`, include the client's UUID as `clientId` in `POST /api/ui/records/archive-copy-targets`. A missing client returns 400. The administrator must have current firm-wide authority and the client must belong to that firm. Each client has its own revision sequence. Use the returned target ID for that client only.
 
 Older firm-wide destinations have no proven client. Their operation history remains available, but a firm administrator must review the destination and register a new client-specific revision before another local copy request. Do not infer ownership from a previous copy or rewrite a retained revision. The [local verification](../evidence/C17/archive-client-target-2026-12-21.md) does not establish a verified SharePoint namespace or permission to upload.
+
+### Secondary archive activation evidence
+
+For `resources/activate-archive`, review the exact draft revision and its verified connection. The submitted capability ID must be the newest selected-site observation for this firm and tenant. A pending, failed, future or more than 24 hours old check cannot authorize activation. Confirm that the consent attempt and consent record match the draft, connection, tenant, administrator identity and consent time. The selected site, drive and root each need a successful Graph boundary read from the same observation time and runtime identity. A newer mismatched observation supersedes an earlier pass.
+
+If verification is refused, resolve the mismatch and repeat the authorized selected-site check. Do not reuse an older capability ID. An activated archive drive cannot become a working library, and an existing working library cannot be activated for the secondary archive.
+
+Activation records a local binding. It does not upload archive bytes, change Microsoft permissions or establish retention. [Local checks on 2026-12-21](../evidence/T156/handoff.md#2026-12-21--secondary-archive-activation-evidence) used synthetic identities and a simulated provider.

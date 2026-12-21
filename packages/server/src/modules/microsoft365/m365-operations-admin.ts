@@ -2,6 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { lockStaffSession } from '../../platform/staff-session-lock.js';
+import { lockConnection, lockDraft, selectedResourceProof } from './selected-resources.js';
 import { UiError } from '../../platform/ui-errors.js';
 import {
   addEvent,
@@ -405,20 +407,10 @@ export async function activateSecondaryArchiveResource(actor: StaffSessionActor,
   }
 
   return db.$transaction(async (tx) => {
-    const draft = await tx.m365SetupDraft.findFirst({
-      where: { firmId: actor.firmId, id: input.draftId },
-      select: {
-        id: true,
-        revision: true,
-        expectedTenantId: true,
-        connectionRevisionId: true,
-        siteId: true,
-        driveId: true,
-        rootFolderId: true,
-        siteUrl: true,
-        accessProfile: true,
-      },
-    });
+    await tx.$queryRaw`SELECT id FROM "Firm" WHERE id = ${actor.firmId}::uuid FOR UPDATE`;
+    await lockStaffSession(tx, actor);
+    if (!await currentAdministrator(actor, tx)) throw new UiError(403, 'scope.denied');
+    const draft = await lockDraft(tx, actor.firmId, input.draftId);
     if (!draft) throw new UiError(404, 'draft.not-found', 'The selected setup draft was not found in this firm.');
     if (draft.revision !== expectedRevision) {
       throw new UiError(409, 'revision.stale', 'The setup draft revision changed. Refresh and review again.');
@@ -435,20 +427,17 @@ export async function activateSecondaryArchiveResource(actor: StaffSessionActor,
       throw new UiError(409, 'revision.stale', 'Submitted archive resource parameters do not match the current verified draft.');
     }
 
-    const verification = await tx.m365TenantCapabilityVerification.findFirst({
-      where: {
-        firmId: actor.firmId,
-        id: input.capabilityVerificationId,
-        connectionRevisionId: input.connectionRevisionId,
-        state: 'VERIFIED',
-      },
-      select: { id: true, diagnosticCode: true },
-    });
-    if (!verification) {
+    const connection = await lockConnection(tx, actor.firmId, input.connectionRevisionId);
+    const now = new Date();
+    if (!connection || await selectedResourceProof(tx, actor.firmId, draft, connection, now) !== input.capabilityVerificationId) {
       throw new UiError(409, 'verification.required', 'A current verified selected-resource capability check is required before activating the secondary archive resource.');
     }
-
-    const now = new Date();
+    const where = { firmId: actor.firmId, driveId: input.driveId };
+    const select = { id: true };
+    if (await tx.m365FirmWorkspaceConfiguration.findFirst({ where, select }) ||
+        await tx.clientWorkspace.findFirst({ where, select }) || await tx.m365RepositoryBinding.findFirst({ where, select })) {
+      throw new UiError(409, 'archive.copy-target-working-library', 'Choose an archive library separate from working libraries.');
+    }
     const id = randomUUID();
     await tx.m365SecondaryArchiveResource.create({
       data: {
@@ -457,7 +446,7 @@ export async function activateSecondaryArchiveResource(actor: StaffSessionActor,
         draftId: draft.id,
         draftRevision: draft.revision,
         connectionRevisionId: input.connectionRevisionId,
-        capabilityVerificationId: verification.id,
+        capabilityVerificationId: input.capabilityVerificationId,
         tenantId: input.tenantId,
         siteId: input.siteId,
         driveId: input.driveId,
@@ -482,7 +471,7 @@ export async function activateSecondaryArchiveResource(actor: StaffSessionActor,
       draftId: draft.id,
       draftRevision: draft.revision.toString(),
       connectionRevisionId: input.connectionRevisionId,
-      capabilityVerificationId: verification.id,
+      capabilityVerificationId: input.capabilityVerificationId,
       tenantId: input.tenantId,
       siteId: input.siteId,
       driveId: input.driveId,

@@ -35,6 +35,7 @@ async function administrator(actor: TenantActor, client: Client = db) {
 
 /** Source IsActivatedArchiveDriveAsync: a library already activated as the secondary archive never becomes a working library. */
 async function activatedArchiveDrive(client: Client, firmId: string, driveId: string): Promise<boolean> {
+  if (await client.m365SecondaryArchiveResource.findFirst({ where: { firmId, driveId }, select: { id: true } })) return true;
   const rows = await client.$queryRaw<{ found: number }[]>`
     SELECT 1 AS "found" FROM "M365SetupDraft" d JOIN "M365ConnectionRevision" c ON c."id" = d."connectionRevisionId"
     WHERE d."firmId" = ${firmId}::uuid AND c."firmId" = ${firmId}::uuid AND d."driveId" = ${driveId}
@@ -182,7 +183,7 @@ export async function approveFolderTemplate(actor: TenantActor, templateId: stri
 
 // ---- Boundary check (source SelectedSiteBoundaryVerificationService.VerifyDraftAsync) ----
 
-type DraftLock = { id: string; revision: bigint; state: string; expectedTenantId: string | null; connectionRevisionId: string | null;
+type DraftLock = { accessProfile: string; id: string; revision: bigint; state: string; expectedTenantId: string | null; connectionRevisionId: string | null;
   siteUrl: string | null; siteId: string | null; driveId: string | null; rootFolderId: string | null };
 type ConnectionLock = { id: string; tenantId: string; state: string; consentState: string; runtimeCredentialReference: string };
 
@@ -191,12 +192,51 @@ async function lockFirmShared(tx: Prisma.TransactionClient, actor: TenantActor) 
   if (firm.length !== 1) throw new SelectedSiteBlocked('selected-resource-firm-unavailable');
   await administrator(actor, tx);
 }
-const lockDraft = async (tx: Prisma.TransactionClient, firmId: string, draftId: string) => (await tx.$queryRaw<DraftLock[]>`
-  SELECT "id", "revision", "state", "expectedTenantId", "connectionRevisionId", "siteUrl", "siteId", "driveId", "rootFolderId"
+export const lockDraft = async (tx: Prisma.TransactionClient, firmId: string, draftId: string) => (await tx.$queryRaw<DraftLock[]>`
+  SELECT "id", "revision", "state", "expectedTenantId", "connectionRevisionId", "accessProfile", "siteUrl", "siteId", "driveId", "rootFolderId"
   FROM "M365SetupDraft" WHERE "firmId" = ${firmId}::uuid AND "id" = ${draftId}::uuid FOR UPDATE`)[0];
-const lockConnection = async (tx: Prisma.TransactionClient, firmId: string, connectionId: string) => (await tx.$queryRaw<ConnectionLock[]>`
+export const lockConnection = async (tx: Prisma.TransactionClient, firmId: string, connectionId: string) => (await tx.$queryRaw<ConnectionLock[]>`
   SELECT "id", "tenantId", "state", "consentState", "runtimeCredentialReference"
   FROM "M365ConnectionRevision" WHERE "firmId" = ${firmId}::uuid AND "id" = ${connectionId}::uuid FOR UPDATE`)[0];
+
+/** Both activation paths lock the draft and connection first. Select the newest
+ * observations before checking the result, so a later refusal supersedes a pass.
+ * Compare timestamps in PostgreSQL to retain sub-millisecond precision. */
+export async function selectedResourceProof(tx: Prisma.TransactionClient, firmId: string,
+  draft: DraftLock, connection: ConnectionLock, now: Date): Promise<string | null> {
+  if (draft.state !== 'VERIFIED' || connection.state !== 'VERIFIED' || connection.consentState !== 'VERIFIED' ||
+      draft.connectionRevisionId !== connection.id || draft.expectedTenantId !== connection.tenantId ||
+      !draft.siteId || !draft.driveId || !draft.rootFolderId || !draft.siteUrl || !sharePointSiteUrl(draft.siteUrl) ||
+      !ACCESS_PROFILES.includes(draft.accessProfile)) return null;
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    WITH latest AS (
+      SELECT * FROM "M365TenantCapabilityVerification"
+      WHERE "firmId" = ${firmId}::uuid AND "tenantId" = ${connection.tenantId}::uuid AND capability = 'SELECTED_SITE'
+      ORDER BY "observedAt" DESC, id DESC LIMIT 1
+    ), evidence AS (
+      SELECT DISTINCT ON ("resourceKind") * FROM "M365IntegrationVerificationEvidence"
+      WHERE "firmId" = ${firmId}::uuid AND "setupDraftId" = ${draft.id}::uuid
+        AND "resourceKind" IN ('SITE', 'DRIVE', 'ROOT')
+      ORDER BY "resourceKind", "observedAt" DESC, id DESC
+    )
+    SELECT v.id FROM latest v
+    JOIN "M365TenantConsentAttempt" c ON c.id = v."consentAttemptId" AND c."firmId" = v."firmId"
+      AND c."setupDraftId" = ${draft.id}::uuid AND c."expectedTenantId" = v."tenantId"
+      AND c.state = 'CONSENT_VERIFIED' AND c."consentVerifiedAt" <= v."observedAt"
+    WHERE v."connectionRevisionId" = ${connection.id}::uuid AND v.permission = 'Sites.Selected'
+      AND v.state = 'VERIFIED' AND v."diagnosticCode" = ${BOUNDARY_PROOF}
+      AND v."observedAt" BETWEEN ${new Date(now.getTime() - PROOF_MAX_AGE_MS)} AND ${now}
+      AND EXISTS (SELECT 1 FROM "M365IntegrationVerificationEvidence" t
+        WHERE t."firmId" = v."firmId" AND t."setupDraftId" = c."setupDraftId" AND t."connectionRevisionId" = v."connectionRevisionId"
+          AND t."resourceKind" = 'TENANT' AND t."resourceId" = v."tenantId"::text AND t.operation = 'CONSENT' AND t.result = 'PASS'
+          AND t."observedAt" = c."consentVerifiedAt" AND t."identityReference" = c."consentingObjectId"::text)
+      AND (SELECT count(*) FROM evidence e WHERE e."connectionRevisionId" = v."connectionRevisionId"
+        AND e."observedAt" = v."observedAt" AND e.operation = 'GRAPH_BOUNDARY_READ' AND e.result = 'PASS'
+        AND e."identityReference" = ${connection.runtimeCredentialReference}
+        AND e."resourceId" = CASE e."resourceKind" WHEN 'SITE' THEN ${draft.siteId}
+          WHEN 'DRIVE' THEN ${draft.driveId} WHEN 'ROOT' THEN ${draft.rootFolderId} END) = 3`;
+  return rows[0]?.id ?? null;
+}
 
 /**
  * Records exact-revision selected-site evidence only after the positive resource read and the unrelated-site denial both
@@ -294,7 +334,7 @@ export async function verifySelectedResource(actor: TenantActor, draftId: string
  * Activates the verified working site with an approved client template as the default for future client workspaces. It
  * creates the local binding only; folders are created when engagements are provisioned (C03 step 4).
  */
-export async function activateSelectedResource(actor: TenantActor, draftId: string, expectedRevision: bigint, templateId: string, now = new Date()): Promise<string> {
+export async function activateSelectedResource(actor: TenantActor, draftId: string, expectedRevision: bigint, templateId: string): Promise<string> {
   await administrator(actor);
   const draft = await db.m365SetupDraft.findFirst({ where: { firmId: actor.firmId, id: draftId } });
   if (!draft) throw denied();
@@ -321,25 +361,8 @@ export async function activateSelectedResource(actor: TenantActor, draftId: stri
       throw stale('The activation binding does not match the verified draft.');
     if (await activatedArchiveDrive(tx, actor.firmId, request.driveId)) throw blocked('An activated secondary archive library cannot become a working library.');
 
-    const required: Record<string, string> = { TENANT: connection.tenantId, SITE: request.siteId, DRIVE: request.driveId, ROOT: request.rootFolderId };
-    const evidence = await tx.m365IntegrationVerificationEvidence.findMany({
-      where: { firmId: actor.firmId, setupDraftId: locked.id, connectionRevisionId: connection.id, result: 'PASS' },
-      select: { resourceKind: true, resourceId: true, operation: true, observedAt: true },
-    });
-    if (!Object.entries(required).every(([kind, id]) => evidence.some(row => row.resourceKind === kind && row.resourceId === id))
-      || !evidence.some(row => row.resourceKind === 'TENANT' && row.operation === 'CONSENT'))
-      throw blocked('The exact tenant, site, library, root and consent evidence is incomplete.');
-
-    const latest = await tx.m365TenantCapabilityVerification.findFirst({
-      where: { firmId: actor.firmId, tenantId: connection.tenantId, capability: 'SELECTED_SITE' }, orderBy: [{ observedAt: 'desc' }, { id: 'desc' }],
-    });
-    const consentOk = latest?.consentAttemptId ? await tx.m365TenantConsentAttempt.count({ where: {
-      id: latest.consentAttemptId, firmId: actor.firmId, setupDraftId: locked.id, expectedTenantId: connection.tenantId, state: 'CONSENT_VERIFIED',
-    } }) > 0 : false;
-    if (!latest || latest.connectionRevisionId !== connection.id || latest.state !== 'VERIFIED' || latest.diagnosticCode !== BOUNDARY_PROOF
-      || latest.observedAt.getTime() < now.getTime() - PROOF_MAX_AGE_MS || !consentOk
-      || !(['SITE', 'DRIVE', 'ROOT'] as const).every(kind => evidence.some(row => row.resourceKind === kind && row.resourceId === required[kind]
-        && row.operation === 'GRAPH_BOUNDARY_READ' && row.observedAt.getTime() === latest.observedAt.getTime())))
+    const now = new Date();
+    if (!await selectedResourceProof(tx, actor.firmId, locked, connection, now))
       throw blocked('A current provider-verified selected-site boundary is required before activation.');
 
     const existing = await tx.m365FirmWorkspaceConfiguration.findFirst({ where: { firmId: actor.firmId, connectionRevisionId: connection.id }, select: { id: true } });

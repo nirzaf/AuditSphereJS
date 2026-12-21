@@ -936,3 +936,14 @@ An older server without the new count leaves the staff breakdown unavailable. Ro
 ## 2026-12-21 — AC-34 client-bound archive destinations
 
 [Local migration, PostgreSQL and browser evidence](../C17/archive-client-target-2026-12-21.md) covers per-client revisions and historical unbound targets. Registration callers must include the client ID. No live provider or tenant acceptance was attempted.
+
+## 2026-12-21 — Secondary archive activation evidence
+
+Base 87d41295. The [reference proof check](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/src/AuditSphereOps.Application/Records/ArchiveCopyService.cs#L444-L507) uses the latest selected-site check and latest observation of each resource. The secondary archive route had checked only a supplied verified capability and connection ID. Both local activation paths now require matching consent and exact current evidence. PostgreSQL compares the observation instants without truncation. The archive path locks the firm, session, draft and connection and rechecks administrator authority. Working and archive activations check for conflicting library use.
+
+Bun 1.5.0, disposable PostgreSQL 18.6, synthetic staff and simulated Microsoft responses. The archive and selected-resource suites passed at baseline. With the pinned Node 26.15.0 tooling fallback configured, the final checks passed.
+
+- `RUN_ARCHIVE_COPY_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/admin-m365-pbc-records-copies-ui.integration.ts apps/api/tests/m365-selected-resources.integration.ts apps/api/tests/m365-tenant-connection.integration.ts` passed in separate processes (38.20s, 8.66s and 7.31s). Signed-in HTTP activation refused incomplete evidence, a 25-hour-old observation, incorrect identity, root and permission, a one-microsecond discrepancy, failed or superseded reads and future evidence. Refusals before success created no archive binding or activation event. A valid set passed and the same drive was refused for working activation. A seeded working binding then prevented another archive activation. The automated archive browser check covered local historical read-back, not administration form entry.
+- `bun --bun run build:server`, `bun --bun run lint`, `bun --bun run verify:affected` (609 tests, type checks and both Angular builds), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
+
+No migration, wire format or live tenant change. Older incomplete observations require a fresh authorized verification. If rollback is needed, suspend activation until the checks are restored. This verifies local activation only. Linking each copy target to an exact activation, observing live group permissions, reading back provider bytes and verifying retention remain separate. No live T156 storage recipe or provider action was run.

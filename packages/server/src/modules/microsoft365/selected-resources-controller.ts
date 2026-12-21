@@ -45,7 +45,7 @@ async function administrator(actor: StaffSessionActor) {
 /**
  * Selected SharePoint resources, folder templates and workspace provisioning (source UiEndpoints.SelectedResources and
  * UiEndpoints.WorkspaceProvisioning, docs/parity C03, D-P57 and D-P58).
- * The secondary archive activation route is not served yet (D-P57): it needs the archive copy store.
+ * AdminDirectoryGroupsM365UiController serves secondary archive activation using the same resource proof.
  */
 @ApiExcludeController()
 @UseFilters(UiErrorFilter)
