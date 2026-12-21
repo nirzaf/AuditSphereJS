@@ -938,12 +938,13 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     // 6. FIELDWORK_EXECUTION -> MANAGERIAL_REVIEW (SUBMIT_FOR_REVIEW)
     await assertBlockedAndDrift('FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW', 'SUBMIT_FOR_REVIEW', preparerId);
     const fieldworkWp = await driveWorkprogram(server, { engagementId, preparerId: reviewerId, reviewerId: partnerId, through: 'FIELDWORK_SUBMISSION' });
-    await submitAuditWorkprogram(preparerId, engagementId, {
+    const program = {
       programCode: fieldworkWp.catalogCode,
       programVersion: fieldworkWp.catalogVersion,
       totalApplicableCount: fieldworkWp.applicableCount,
       submittedProcedureCount: fieldworkWp.drivenCount,
-    });
+    };
+    await submitAuditWorkprogram(preparerId, engagementId, program);
     await advanceAndVerify('MANAGERIAL_REVIEW', 'SUBMIT_FOR_REVIEW', reviewerId);
 
     // A real post-submission schedule change requires rework and a fresh Partner decision.
@@ -998,19 +999,65 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
       assert.equal(returns[0]!.reason, body.reason);
       const result = await read(partner);
       assert.equal(result.rework, null);
+      assert.deepEqual((await read(preparer)).fieldwork, { returnReason: body.reason, renewed: false, submission: null });
       assert.deepEqual(result.renewal.sections, ['milestones']);
       assert.equal(result.renewal.currentPlan.draftReport, '2027-02-12');
       assert.equal((await post(reviewer, { expectedVersion: version, idempotencyKey: randomUUID() })).status, 409);
       await applyLifecycleCommand(engagementId, partnerId, { command: 'REAPPROVE_PLAN', expectedVersion: version,
         expectedPlanDigest: result.renewal.expectedPlanDigest, reason: 'Reviewed revised schedule', idempotencyKey: randomUUID() });
       version++;
+      const ready = (await read(preparer)).fieldwork;
+      assert.equal(ready.returnReason, body.reason);
+      assert.equal(ready.renewed, true);
+      assert.equal(ready.submission.submittedProcedures, fieldworkWp.drivenCount);
+      const key = randomUUID();
+      const submit = (auth: Record<string, string>, digest: string, patch = {}) => fetch(url + '/submission', {
+        method: 'POST', headers: auth, body: JSON.stringify({ expectedVersion: version, idempotencyKey: key,
+          expectedPlanDigest: digest, reviewed: true, ...patch }),
+      });
+      const stale = ready.submission.expectedPlanDigest;
+      assert.equal((await submit({ cookie: preparer.cookie, 'content-type': 'application/json' }, stale)).status, 403);
+      assert.equal((await submit(await headers(billingId), stale)).status, 403);
+      assert.equal((await submit(reviewer, stale)).status, 409);
+      assert.equal((await submit(preparer, stale, { reviewed: false })).status, 400);
+      assert.equal((await submit(preparer, stale, { command: 'APPROVE_MANAGER_REVIEW' })).status, 400);
+      assert.equal((await submit(preparer, stale, { expectedVersion: version - 1 })).status, 409);
+      await submitAuditWorkprogram(preparerId, engagementId, program);
+      assert.equal((await submit(preparer, stale)).status, 409);
+      assert.equal(await db.commandReceipt.count({ where: { key } }), 0);
+      const current = (await read(preparer)).fieldwork.submission;
+      assert.equal(current.expectedVersion, version);
+      assert.notEqual(current.expectedPlanDigest, stale);
+      assert.equal(current.submissionVersion, ready.submission.submissionVersion + 1);
+      if (browser) await runBrowser('submission', http.origin);
+      else {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const response = await submit(preparer, current.expectedPlanDigest);
+          assert.equal(response.status, 200);
+          assert.deepEqual(await response.json(), { state: 'MANAGERIAL_REVIEW', version: version + 1 });
+        }
+        assert.equal((await submit(preparer, stale)).status, 409);
+      }
+      version++;
+      assert.equal((await read(preparer)).fieldwork, null);
+      const history = await db.engagementTransition.findMany({ where: { engagementId, command: 'SUBMIT_FOR_REVIEW' }, orderBy: { version: 'asc' } });
+      assert.equal(history.length, 2);
+      assert.equal(history[1]!.actorId, browser ? partnerId : preparerId);
+      const evidence = history[1]!.evidence as { submissionReviewDigest: string; workprogramSubmissionId: string };
+      assert.match(evidence.submissionReviewDigest, /^[a-f0-9]{64}$/);
+      assert.equal(evidence.workprogramSubmissionId, (await db.auditWorkprogramSubmission.findFirstOrThrow({
+        where: { ...scope, version: current.submissionVersion },
+      })).id);
     } finally {
       await http.app.close();
     }
     const scheduleApproval = await db.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'REAPPROVE_PLAN' },
       orderBy: { version: 'desc' } });
     assert.equal((scheduleApproval.evidence as { previousApprovalId: string }).previousApprovalId, decisions[1]!.id);
-    await advanceAndVerify('MANAGERIAL_REVIEW', 'SUBMIT_FOR_REVIEW', reviewerId);
+    const resubmitted = await canonicalStateDerivation(engagementId, partnerId);
+    assert.equal(resubmitted.storedState, 'MANAGERIAL_REVIEW');
+    assert.equal(resubmitted.derivedState, 'MANAGERIAL_REVIEW');
+    assert.equal(resubmitted.driftDetected, false);
 
     // 7. MANAGERIAL_REVIEW -> PARTNER_APPROVAL (APPROVE_MANAGER_REVIEW)
     await assertBlockedAndDrift('MANAGERIAL_REVIEW', 'PARTNER_APPROVAL', 'APPROVE_MANAGER_REVIEW', reviewerId);

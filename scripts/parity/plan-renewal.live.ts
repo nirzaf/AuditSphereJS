@@ -9,7 +9,8 @@ const initial = period || process.env['PLAN_ACTION'] === 'approval';
 const edit = process.env['PLAN_ACTION'];
 const editing = edit === 'scope' || edit === 'deliverables';
 const profileCommand = edit === 'profile-create' || edit === 'profile-accept';
-test(edit === 'rework' ? 'Partner returns a changed schedule for rework'
+test(edit === 'submission' ? 'Assigned Partner sends corrected fieldwork for manager review'
+  : edit === 'rework' ? 'Partner returns a changed schedule for rework'
   : edit === 'profile-create' ? 'Partner prepares an audit reporting revision'
   : edit === 'profile-accept' ? 'Partner records the independent decision on the manager revision'
   : edit === 'profile-pending' ? 'Partner sees the reporting profile blocker without approval controls'
@@ -20,7 +21,7 @@ test(edit === 'rework' ? 'Partner returns a changed schedule for rework'
   const root = resolve('dist/ui/browser');
   const endpoint = '/api/ui/engagements/' + id + '/audit-plan';
   const proposal = process.env['PLAN_PROPOSAL'];
-  const target = edit === 'rework' ? endpoint + '/rework' : profileCommand ? endpoint + '/reporting-profile' : editing ? '/api/ui/proposals/' + proposal + '/documents/' + process.env['PLAN_LETTER'] + '/amendment' : endpoint + (initial ? '/approval' : '/renewal');
+  const target = edit === 'submission' ? endpoint + '/submission' : edit === 'rework' ? endpoint + '/rework' : profileCommand ? endpoint + '/reporting-profile' : editing ? '/api/ui/proposals/' + proposal + '/documents/' + process.env['PLAN_LETTER'] + '/amendment' : endpoint + (initial ? '/approval' : '/renewal');
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.name));
   page.on('console', message => { if (message.type() === 'error') errors.push('console error'); });
@@ -76,6 +77,30 @@ test(edit === 'rework' ? 'Partner returns a changed schedule for rework'
   }
   await page.goto(origin + '/ui/app/engagements/' + id + '/audit-plan');
   const panel = page.locator(initial ? '[data-plan-approval]' : '[data-plan-renewal]');
+  if (edit === 'submission') {
+    const form = page.locator('[data-fieldwork-submission]');
+    await expect(page.locator('[data-return-reason]')).toHaveText('Check the revised draft date');
+    await expect(page.getByText('The Partner renewed the plan after this return.')).toBeVisible();
+    await expect(form).toContainText('Workprogram submission 2');
+    await expect(panel).toHaveCount(0);
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 850 });
+      await expect(form).toBeVisible();
+      expect(await form.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    }
+    const submit = form.getByRole('button', { name: 'Submit for review' });
+    await expect(submit).toBeDisabled();
+    await form.getByRole('checkbox').check();
+    const saved = page.waitForResponse(r => r.url() === origin + target);
+    await submit.click();
+    expect((await saved).status()).toBe(200);
+    await expect(page.getByText('Fieldwork submitted for manager review.')).toBeVisible();
+    await expect(page.locator('[data-plan-rework]')).toBeVisible();
+    await expect(form).toHaveCount(0);
+    await expect(page.locator('[data-return-reason]')).toHaveCount(0);
+    expect(errors).toEqual([]);
+    return;
+  }
   if (edit === 'rework') {
     const rework = page.locator('[data-plan-rework]');
     await expect(rework).toContainText('Milestone schedule');
@@ -100,6 +125,8 @@ test(edit === 'rework' ? 'Partner returns a changed schedule for rework'
     await expect(page.getByText('Returned to fieldwork for corrections.')).toBeVisible();
     await expect(rework).toHaveCount(0);
     await expect(panel).toContainText('Draft report 2027-02-12');
+    await expect(page.locator('[data-return-reason]')).toHaveText('Check the revised draft date');
+    await expect(page.locator('[data-fieldwork-submission]')).toHaveCount(0);
     expect(errors).toEqual([]);
     return;
   }

@@ -7,6 +7,7 @@ import { runUnitOfWork, type TransactionClient } from '../../platform/unit-of-wo
 import { applyLifecycleCommand, evaluateEvidence } from './lifecycle.js';
 import { isPlanningReviewer, partnerAssignmentAt } from './partner-authority.js';
 import { planningProposal } from '../commercial/public.js';
+import { planningTeam } from './planning-team.js';
 import { lock } from './planning-commands.js';
 
 const input = z.strictObject({
@@ -94,6 +95,49 @@ export async function returnPlanForRework(actor: StaffSessionActor, engagementId
       command: 'RETURN_FOR_REWORK', expectedVersion, idempotencyKey, reason,
     }, work);
     if (!await isPlanningReviewer(tx, scope, actor.userId)) throw new UiError(403, 'scope.denied');
+    await requireStaffSession(tx, actor);
+    return result;
+  });
+}
+
+type Team = Awaited<ReturnType<typeof planningTeam>>['team'];
+async function canSubmit(tx: TransactionClient, scope: Scope, userId: string, team: Team) {
+  return team.some(member => member.userId === userId && ['PREPARER', 'REVIEWER', 'APPROVER'].includes(member.authorizationRole)) &&
+    await planningCapability(tx, userId, 'LIFECYCLE_COMMAND', scope);
+}
+
+export async function fieldworkReview(tx: TransactionClient, actor: StaffSessionActor, scope: Scope, team: Team) {
+  if (!await canSubmit(tx, scope, actor.userId, team)) return null;
+  const engagement = await tx.engagement.findFirstOrThrow({ where: { id: scope.engagementId, firmId: scope.firmId, clientId: scope.clientId } });
+  const entry = await tx.engagementTransition.findFirst({ where: { engagementId: engagement.id,
+    command: { in: ['START_FIELDWORK', 'RETURN_FOR_REWORK', 'SUBMIT_FOR_REVIEW'] } },
+    orderBy: { version: 'desc' }, select: { command: true, version: true, reason: true } });
+  const returned = entry?.command === 'RETURN_FOR_REWORK' ? entry : null;
+  const check = await evaluateEvidence(tx, engagement, 'SUBMIT_FOR_REVIEW', actor.userId);
+  const submission = check.submissionReview ? { ...check.submissionReview, expectedVersion: engagement.version } : null;
+  if (!returned && !submission) return null;
+  const renewed = returned && await tx.engagementTransition.findFirst({ where: { engagementId: engagement.id,
+    command: 'REAPPROVE_PLAN', version: { gt: returned.version } }, select: { id: true } });
+  return { returnReason: returned?.reason ?? null, renewed: !!renewed, submission };
+}
+
+const submitInput = input.omit({ reason: true });
+export async function submitFieldwork(actor: StaffSessionActor, engagementId: string, raw: unknown) {
+  const parsed = submitInput.safeParse(raw);
+  if (!parsed.success) throw new UiError(400, 'request.invalid');
+  return runUnitOfWork(async work => {
+    const tx = work.client;
+    const { scope } = await lock(tx, actor, engagementId);
+    const check = async () => {
+      if (!await canSubmit(tx, scope, actor.userId, (await planningTeam(tx, scope)).team))
+        throw new UiError(403, 'scope.denied');
+    };
+    await check();
+    const { expectedVersion, expectedPlanDigest, idempotencyKey } = parsed.data;
+    const result = await applyLifecycleCommand(engagementId, actor.userId, {
+      command: 'SUBMIT_FOR_REVIEW', expectedVersion, expectedPlanDigest, idempotencyKey,
+    }, work);
+    await check();
     await requireStaffSession(tx, actor);
     return result;
   });

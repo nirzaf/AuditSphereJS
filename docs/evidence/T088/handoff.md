@@ -392,3 +392,7 @@ Reverting the lifecycle comparison reopens the stale approval path. Retain all h
 ## 2026-12-21 — M2-07 staff return for rework
 
 [Managerial rework evidence](../T028/handoff.md#2026-12-21--m2-07-staff-return-for-rework) covers the audit plan action, authenticated refusals and replay, retained hold and revised schedule through renewal and resubmission. Lint, tool and test type checks, CI inventory, traceability and `bun --bun run verify:task -- T088` passed. Later-stage recovery remains open.
+
+## 2026-12-21 — M2-07 staff fieldwork submission
+
+[Fieldwork submission](../T028/handoff.md#2026-12-21--m2-07-staff-fieldwork-submission) retained the return reason through renewal and rejected a superseded workprogram confirmation. `bun --bun run verify:task -- T088` passed contracts, materiality persistence and lifecycle checks. Later-stage recovery remains open.

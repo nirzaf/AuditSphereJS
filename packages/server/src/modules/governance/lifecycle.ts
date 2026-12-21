@@ -195,6 +195,7 @@ type InitialPlanReview = {
 };
 type ApprovedScope = { serviceProfileId: string | null; periodStart: string | null; periodEnd: string | null };
 type LifecycleEvidence = {
+  submissionReview?: { expectedPlanDigest: string; submissionVersion: number; submittedProcedures: number };
   reportingProfile?: PlanReportingProfile; previousReportingProfile?: PlanReportingProfile; reportingBlocker?: ReportingBlocker;
   proposalReference?: { proposalId: string; documentId: string; letterSha256: string; acceptanceId: string; dispatchId: string; offer: { revision: string; sha256: string } };
   accountingBasis?: string | null; previousAccountingBasis?: string | null; previousScope?: ApprovedScope; initialReview?: InitialPlanReview; values: Record<string, unknown>; unmet: LifecycleGateReason[]; planDigest?: string; changedPlanSections?: string[] };
@@ -395,6 +396,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
       fail('WORKPROGRAM_SUBMISSIONS_MISSING', 'Every assigned workprogram procedure must be submitted before manager review can begin');
     } else {
       values.workprogramSubmissionId = wpEv.submission.id;
+      return wpEv.submission;
     }
   };
   const currentTerms = () => engagementLetterTermsState(client, {
@@ -451,8 +453,14 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
         for (const key of ['finalizedImports', 'acceptedPeriodDatasetId', 'materialityPeriodMappingId', 'approvedMaterialityAssessmentId', 'riskRouting', 'riskClearanceIds']) {
           if (candidate.values[key] !== undefined) values[key] = candidate.values[key];
         }
-        await requireSubmission();
-        return { values, unmet };
+        const submission = await requireSubmission();
+        if (!submission || unmet.length || !actorId) return { values, unmet };
+        // Only a current versioned plan and a complete submission can be confirmed
+        // through the staff workspace. Bind execution changes as well as plan changes.
+        const expectedPlanDigest = normalizedRequestHash({ actorId, approvalId: previous.id,
+          plan, submissionId: submission.id, submissionVersion: submission.version });
+        return { values, unmet, submissionReview: { expectedPlanDigest, submissionVersion: submission.version,
+          submittedProcedures: submission.submittedProcedureCount } };
       }
       comparedManagerPlan = true;
       values.riskClearanceIds = candidate.values.riskClearanceIds;
@@ -854,12 +862,14 @@ export async function applyLifecycleCommand(engagementId: string, actorId: strin
     if (checked.unmet.length) throw new ConflictException(`${checked.unmet[0].code}: ${checked.unmet[0].message}`);
     if ((commercialStart || options?.staffPlanApproval) && body.command === 'START_FIELDWORK' && !checked.initialReview)
       throw new ConflictException('Current terms, an assigned audit team and a matching schedule are required to start fieldwork.');
+    const reviewedDigest = body.command === 'SUBMIT_FOR_REVIEW' ? checked.submissionReview?.expectedPlanDigest : checked.planDigest;
     if ((requiresPartner || body.expectedPlanDigest !== undefined) &&
-        (!checked.planDigest || checked.planDigest !== body.expectedPlanDigest))
+        (!reviewedDigest || reviewedDigest !== body.expectedPlanDigest))
       throw new ConflictException('Planning inputs changed or were not reviewed. Reload the current plan before approving.');
     const evidence = checked.values;
     if (assignment) evidence[commercialStart ? 'partnerStaffAssignmentId' : 'renewalAssignmentId'] = assignment.id;
     if (checked.planDigest) evidence.planDigest = checked.planDigest;
+    if (body.command === 'SUBMIT_FOR_REVIEW' && body.expectedPlanDigest) evidence.submissionReviewDigest = body.expectedPlanDigest;
     const changed = await tx.engagement.updateMany({
       where: { id: engagementId, state: engagement.state, version: body.expectedVersion },
       data: { state: definition.to, version: { increment: 1 } },

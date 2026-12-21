@@ -842,3 +842,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ## 2026-12-21 — M2-07 staff return for rework
 
 [Staff rework](../T028/handoff.md#2026-12-21--m2-07-staff-return-for-rework) passed the isolated PostgreSQL workflow and seven automated Chromium journeys, including the reasoned Partner return and schedule revision. No live or post-managerial authority is claimed.
+
+## 2026-12-21 — M2-07 staff fieldwork submission
+
+[Staff submission evidence](../T028/handoff.md#2026-12-21--m2-07-staff-fieldwork-submission) covers the preparer HTTP action, Partner Chromium confirmation, current evidence and scoped replay. No external acceptance claimed.

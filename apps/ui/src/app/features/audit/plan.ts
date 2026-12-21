@@ -31,7 +31,7 @@ function benchmarkRateUnits(value: string): bigint | null {
 
 @Component({
   selector: 'audit-plan',
-  styles: ['.risk-response, .proposal-terms dd, .letter-history dd, [data-reporting-profile] dd { white-space: pre-wrap; overflow-wrap: anywhere; }'],
+  styles: ['[data-return-reason], .risk-response, .proposal-terms dd, .letter-history dd, [data-reporting-profile] dd { white-space: pre-wrap; overflow-wrap: anywhere; }'],
   imports: [FormsModule, RouterLink, MatButtonModule, ReportingProfile, PlanningCommandReview, NativeSupplementalProcedures, NativeManualResults, ...SHARED],
   template: `
     <nav aria-label="Breadcrumb"><a routerLink="/app">Portfolio</a> / <a [routerLink]="['/app/engagements', id()]">Engagement</a> / <span>Audit plan</span></nav>
@@ -68,6 +68,28 @@ function benchmarkRateUnits(value: string): bigint | null {
         <a [routerLink]="['/app/engagements', p.engagementId, 'completion']">Completion checklist</a>
       </p>
       @if (approvalMessage(); as message) { <p role="status">{{ message }}</p> }
+      @if (p.fieldwork?.returnReason; as reason) {
+        <section class="panel" aria-labelledby="corrections-heading">
+          <h2 id="corrections-heading">Returned for corrections</h2>
+          <p data-return-reason><bdi>{{ reason }}</bdi></p>
+          @if (p.fieldwork?.renewed) { <p>The Partner renewed the plan after this return.</p> }
+          @if (!submission()) { <p>Check the latest plan and workprogram before resubmitting fieldwork.</p> }
+        </section>
+      }
+      @if (submission(); as review) {
+        <section class="panel" data-fieldwork-submission aria-labelledby="submission-heading">
+          <h2 id="submission-heading">Send fieldwork for manager review</h2>
+          <p>Workprogram submission {{ review.submissionVersion }} · {{ review.submittedProcedures }} procedures submitted</p>
+          <label><input type="checkbox" [disabled]="approvalBusy() || approvalBlocked()"
+            [ngModel]="approvalReviewed()" (ngModelChange)="approvalReviewed.set($event)" />
+            I checked the current workprogram against the approved plan and addressed any returned work.
+          </label>
+          <div class="actions">
+            <button type="button" matButton="filled" [disabled]="!canSubmitReview()" (click)="submitReview()">Submit for review</button>
+            <button type="button" matButton="outlined" [disabled]="approvalBusy()" (click)="plan.reload()">Refresh plan</button>
+          </div>
+        </section>
+      }
       @if (rework(); as review) {
         <section class="panel" data-plan-rework aria-labelledby="rework-heading">
           <h2 id="rework-heading">Return to fieldwork</h2>
@@ -691,14 +713,20 @@ export class AuditPlan {
     return plan?.rework && plan.professionalWorkBlocked && !plan.initialApproval && !plan.renewal &&
       !this.plan.loading() ? { ...plan.rework, kind: 'rework' as const } : null;
   });
-  private readonly reviewAction = computed(() => this.approval() ?? this.rework());
+  protected readonly submission = computed(() => {
+    const plan = this.plan.data();
+    return plan?.fieldwork?.submission && !plan.professionalWorkBlocked && !plan.reportingBlocker && !plan.rework &&
+      !plan.initialApproval && !plan.renewal && !this.profileOpen() && !this.plan.loading()
+      ? { ...plan.fieldwork.submission, kind: 'submission' as const } : null;
+  });
+  private readonly reviewAction = computed(() => this.approval() ?? this.rework() ?? this.submission());
   protected readonly approvalReason = linkedSignal({ source: this.reviewAction, computation: () => '' });
   protected readonly approvalReviewed = linkedSignal({ source: this.reviewAction, computation: () => false });
   protected readonly approvalBlocked = linkedSignal({ source: this.reviewAction, computation: () => false });
   protected readonly approvalBusy = signal(false);
   protected readonly approvalMessage = linkedSignal({ source: () => [this.id(), this.session.invalidation()], computation: () => '' });
   protected readonly canSubmitReview = computed(() => !!this.reviewAction() && !this.approvalBusy() && !this.approvalBlocked() &&
-    this.approvalReviewed() && !!this.approvalReason().trim() && this.approvalReason().length <= 500);
+    this.approvalReviewed() && (!!this.submission() || (!!this.approvalReason().trim() && this.approvalReason().length <= 500)));
 
   protected async submitReview() {
     const review = this.reviewAction(), id = this.id();
@@ -708,16 +736,18 @@ export class AuditPlan {
     try {
       const result = await this.api.command<{ state: string; version: number }>(`/api/ui/engagements/${id}/audit-plan/${review.kind}`, {
         ...(review.kind === 'rework' ? {} : { expectedPlanDigest: review.expectedPlanDigest }), expectedVersion: review.expectedVersion, idempotencyKey: crypto.randomUUID(),
-        reason: this.approvalReason().trim(), reviewed: true,
+        ...(review.kind === 'submission' ? {} : { reason: this.approvalReason().trim() }), reviewed: true,
       });
       if (this.reviewAction() !== review || this.id() !== id) return;
       this.approvalBlocked.set(true);
-      if (result.ok && result.value?.state === 'FIELDWORK_EXECUTION' && result.value.version === review.expectedVersion + 1) {
-        this.approvalMessage.set(review.kind === 'rework' ? 'Returned to fieldwork for corrections.'
+      const expectedState = review.kind === 'submission' ? 'MANAGERIAL_REVIEW' : 'FIELDWORK_EXECUTION';
+      if (result.ok && result.value?.state === expectedState && result.value.version === review.expectedVersion + 1) {
+        this.approvalMessage.set(review.kind === 'submission' ? 'Fieldwork submitted for manager review.'
+          : review.kind === 'rework' ? 'Returned to fieldwork for corrections.'
           : review.kind === 'approval' ? 'Plan approved. Fieldwork started.' : 'Revised plan approved. Fieldwork continues.');
         this.plan.reload();
       } else {
-        const action = review.kind === 'rework' ? 'Return to fieldwork' : 'Approval';
+        const action = review.kind === 'submission' ? 'Submission' : review.kind === 'rework' ? 'Return to fieldwork' : 'Approval';
         this.approvalMessage.set(!result.ok && !result.unknown ? action + ' was refused. Refresh the plan and review the latest changes.'
           : action + ' could not be confirmed. Refresh the plan before taking further action.');
       }

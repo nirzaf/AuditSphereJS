@@ -463,6 +463,40 @@ describe('Practical rounding form (STE 3.2)', () => {
     expect(() => decodePlan({ ...planPayload, renewal: { ...payload, previousScope: null } }, 'plan')).toThrow();
   });
 
+  const submission = { expectedVersion: 7, expectedPlanDigest: hash64, submissionVersion: 2, submittedProcedures: 122 };
+  const fieldwork = { returnReason: 'Correct the schedule', renewed: true, submission };
+
+  it('suppresses submission during renewal and rejects malformed review evidence', () => {
+    const f = render({ ...planPayload, fieldwork, renewal });
+    expect(f.nativeElement.querySelector('[data-fieldwork-submission]')).toBeNull();
+    expect(f.nativeElement.querySelector('[data-return-reason]').textContent).toContain(fieldwork.returnReason);
+    for (const patch of [{ expectedVersion: 0 }, { submittedProcedures: 0 }, { submissionVersion: 0 }, { expectedPlanDigest: 'invalid' }])
+      expect(() => decodePlan({ ...planPayload, fieldwork: { ...fieldwork, submission: { ...submission, ...patch } } }, 'plan')).toThrow();
+    expect(() => decodePlan({ ...planPayload, fieldwork: { ...fieldwork, returnReason: null } }, 'plan')).toThrow();
+  });
+
+  it('confirms the exact fieldwork submission once and rejects a receipt for the wrong state', async () => {
+    const f = render({ ...planPayload, fieldwork: { ...fieldwork, returnReason: null, renewed: false } });
+    const http = TestBed.inject(HttpTestingController);
+    const host = f.nativeElement as HTMLElement;
+    const panel = host.querySelector<HTMLElement>('[data-fieldwork-submission]')!;
+    expect(panel.textContent).toContain('122 procedures submitted');
+    const button = panel.querySelector('button')!;
+    expect(button.disabled).toBe(true);
+    panel.querySelector('input')!.click();
+    f.detectChanges();
+    button.click();
+    button.click();
+    const request = http.expectOne({ method: 'POST', url: `/api/ui/engagements/${id1}/audit-plan/submission` });
+    expect(request.request.body).toEqual({ expectedVersion: 7, expectedPlanDigest: hash64, reviewed: true, idempotencyKey: expect.any(String) });
+    request.flush({ state: 'FIELDWORK_EXECUTION', version: 8 });
+    await f.whenStable();
+    f.detectChanges();
+    expect(host.textContent).toContain('Submission could not be confirmed');
+    expect(button.disabled).toBe(true);
+    http.expectNone(r => r.method === 'POST');
+  });
+
   it('limits return to managerial review and distinguishes unavailable comparisons', () => {
     const rework = { expectedVersion: 5, sections: null };
     const active = render({ ...planPayload, rework, professionalWorkBlocked: false });

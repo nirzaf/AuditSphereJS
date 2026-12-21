@@ -137,7 +137,19 @@ const initialApproval = obj({
   expectedVersion: nat, expectedPlanDigest: sha256, serviceProfileId: nullable(text), periodStart: date, periodEnd: date, ...planDetails,
   mandate, ...mandateDetails,
 });
+const fieldwork = obj({ returnReason: nullable(text), renewed: bool, submission: nullable(obj({
+  expectedVersion: nat, expectedPlanDigest: sha256, submissionVersion: nat, submittedProcedures: nat,
+})) });
 export const decodePlan = obj({
+  fieldwork: nullable((value: unknown, path: string) => {
+    const result = fieldwork(value, path);
+    const { returnReason, renewed, submission } = result;
+    if ((returnReason !== null && (!returnReason.trim() || returnReason.length > 500)) ||
+      (!returnReason && (renewed || !submission)) ||
+      (submission && (!submission.expectedVersion || !submission.submissionVersion || !submission.submittedProcedures)))
+      throw new Error('Invalid fieldwork review at ' + path);
+    return result;
+  }),
   rework: nullable((value: unknown, path: string) => {
     const review = rework(value, path);
     if (!review.expectedVersion || (review.sections && new Set(review.sections).size !== review.sections.length))
