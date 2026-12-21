@@ -280,6 +280,51 @@ test('practice analytics pages engagement economics and reports utilization, tas
     assert.equal(historicBilling.length, 128);
     assert.ok(historicBilling.every(r => r.invoiceId === historicInvoice));
 
+    // A shared invoice is apportioned by posted line share even when the two engagements are on different pages.
+    const sharedInvoice = randomUUID();
+    const [firstShared, historicShared] = [await timeEntry(first, '2026-05-12', 90), await timeEntry(historic, '2026-05-13', 30)];
+    const postedAt = new Date('2026-08-01T08:00:00Z'); // work-date filter stays June, even as billing continues later
+    await db.billingInvoice.create({ data: { id: sharedInvoice, firmId, billingAccountId: account, invoiceNumber: 'SHARED-SETTLEMENT',
+      currency: 'QAR', subtotal: '600', tax: '0', total: '600', status: 'POSTED', createdByUserId: fixtureUser, createdAt: postedAt,
+      approvedByUserId: sam, approvedAt: postedAt, postedAt } });
+    await db.billingInvoiceLine.createMany({ data: [
+      { id: randomUUID(), firmId, invoiceId: sharedInvoice, description: 'First engagement time', quantity: '1.5', unitPrice: '300',
+        lineTotal: '450', sourceKind: 'TIME', sourceId: firstShared, sourceRevision: 1n },
+      { id: randomUUID(), firmId, invoiceId: sharedInvoice, description: 'Historic engagement time', quantity: '0.5', unitPrice: '300',
+        lineTotal: '150', sourceKind: 'TIME', sourceId: historicShared, sourceRevision: 1n },
+    ] });
+    const movementAt = new Date('2026-08-02T08:00:00Z');
+    const receive = async (invoiceId: string, amount: string) => {
+      const receiptId = randomUUID(), allocationId = randomUUID();
+      await db.billingReceipt.create({ data: { id: receiptId, firmId, billingAccountId: account,
+        amount, currency: 'QAR', reference: 'Synthetic payment', recordedByUserId: fixtureUser, receivedAt: movementAt } });
+      await db.billingReceiptAllocation.create({ data: { id: allocationId, firmId, receiptId, invoiceId, amount, createdAt: movementAt } });
+      return allocationId;
+    };
+    const adjustedReceipt = await receive(sharedInvoice, '10.000007');
+    await receive(sharedInvoice, '6.000005');
+    await receive(historicInvoice, '4.000000');
+    await db.billingReceiptAllocationReversal.createMany({ data: ['1.000001', '2.000003', '0.100000'].map((amount, index) => ({
+      id: randomUUID(), firmId, receiptAllocationId: adjustedReceipt, revision: BigInt(index + 1), amount,
+      reference: 'Synthetic return', reason: 'Part of payment returned', submittedByUserId: fixtureUser, submittedAt: movementAt,
+      ...(index < 2 ? { status: 'APPROVED', reviewedByUserId: sam, reviewedAt: new Date('2026-08-03T08:00:00Z'), reviewReason: 'Independently reviewed' }
+        : { status: 'PENDING_REVIEW' }),
+    })) });
+    await db.billingCreditNote.create({ data: { id: randomUUID(), firmId, billingAccountId: account, invoiceId: sharedInvoice,
+      noteNumber: 'SHARED-CREDIT', currency: 'QAR', amount: '8.000008', reason: 'Synthetic fee adjustment', createdByUserId: fixtureUser, createdAt: movementAt } });
+    const moneyFor = (row: { actualMinutes: number; billed: string | null; collected: string | null }) => [row.actualMinutes, row.billed, row.collected];
+    const whole = await ok(await get('from=2026-06-01&to=2026-06-30'));
+    const firstMoney = [0, '893.999994', '9.750006'];
+    const historicMoney = [0, '787.999998', '7.250002'];
+    assert.deepEqual(moneyFor(whole.engagements.find((item: { engagementId: string }) => item.engagementId === first)), firstMoney);
+    assert.deepEqual(moneyFor(whole.engagements.find((item: { engagementId: string }) => item.engagementId === historic)), historicMoney);
+    for (const [target, expected] of [[first, firstMoney], [historic, historicMoney]] as const) {
+      const predecessor = eligibility[eligibility.indexOf(target) - 1];
+      const result = await ok(await get(month + (predecessor === undefined ? '' : `&afterEngagementId=${predecessor}`)));
+      assert.deepEqual(result.engagements.map((item: { engagementId: string }) => item.engagementId), [target]);
+      assert.deepEqual(moneyFor(result.engagements[0]), expected);
+    }
+
     // A client-scoped preparer is refused; a firm-wide finance manager may read.
     await assert.rejects(practiceAnalytics({ userId: sam, firmId } as never, { from: '2026-11-01', to: '2026-11-30' }),
       (error: { code?: string }) => error.code === 'scope.denied');

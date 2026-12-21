@@ -147,31 +147,40 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
   }));
   const invoiceIds = [...new Set(billedLines.map(row => row.invoice.id))];
   const billingAccountIds = [...new Set(billedLines.map(row => row.invoice.billingAccountId))];
-  const [agreements, lifetimeTime, accounts, allocations, reversals, credits, engagements, budgets] = engagementIds.length === 0
-    ? [[], [], [], [], [], [], [], []] as const
+  const [agreements, lifetimeTime, accounts, settlements, engagements, budgets] = engagementIds.length === 0
+    ? [[], [], [], [], [], []] as const
     : await Promise.all([
       db.engagementFeeAgreement.findMany({ where: { firmId, engagementId: { in: engagementIds } }, select: { engagementId: true, agreedFee: true, currency: true } }),
       db.practiceTimeEntry.findMany({ where: { firmId, engagementId: { in: engagementIds }, ...retained }, select: { engagementId: true, minutes: true, hourlyRateSnapshot: true, currency: true } }),
       billingAccountIds.length === 0 ? [] : db.billingAccount.findMany({ where: { id: { in: billingAccountIds } }, select: { id: true, currency: true } }),
-      invoiceIds.length === 0 ? [] : db.billingReceiptAllocation.findMany({ where: { firmId, invoiceId: { in: invoiceIds } }, select: { id: true, invoiceId: true, amount: true } }),
-      invoiceIds.length === 0 ? [] : db.billingReceiptAllocationReversal.findMany({ where: { firmId, status: 'APPROVED' }, select: { receiptAllocationId: true, amount: true } }),
-      invoiceIds.length === 0 ? [] : db.billingCreditNote.findMany({ where: { firmId, invoiceId: { in: invoiceIds } }, select: { invoiceId: true, amount: true } }),
+      // Source groups lifetime movements only for selected invoices, not for every invoice in the firm or within the work dates.
+      // Separately aggregating allocations and reversals keeps an allocation from being counted twice when it has two reviews.
+      invoiceIds.length === 0 ? [] : db.$queryRaw<{
+        invoiceId: string; allocated: Prisma.Decimal; reversed: Prisma.Decimal; credited: Prisma.Decimal;
+      }[]>`
+        WITH selected AS (SELECT unnest(ARRAY[${Prisma.join(invoiceIds)}]::uuid[]) AS id), allocations AS (
+          SELECT a.id, a."firmId", a."invoiceId", a.amount FROM selected s
+          JOIN "BillingReceiptAllocation" a ON a."invoiceId" = s.id AND a."firmId" = ${firmId}::uuid
+        ), movements AS (
+          SELECT "invoiceId", SUM(amount) AS allocated, 0::numeric AS reversed, 0::numeric AS credited
+          FROM allocations GROUP BY "invoiceId"
+          UNION ALL
+          SELECT a."invoiceId", 0::numeric, SUM(v.amount), 0::numeric FROM allocations a
+          JOIN "BillingReceiptAllocationReversal" v ON (v."firmId", v."receiptAllocationId") = (a."firmId", a.id)
+          WHERE v.status = 'APPROVED' GROUP BY a."invoiceId"
+          UNION ALL
+          SELECT c."invoiceId", 0::numeric, 0::numeric, SUM(c.amount) FROM selected s
+          JOIN "BillingCreditNote" c ON c."invoiceId" = s.id AND c."firmId" = ${firmId}::uuid
+          GROUP BY c."invoiceId"
+        )
+        SELECT "invoiceId", SUM(allocated) AS allocated, SUM(reversed) AS reversed, SUM(credited) AS credited
+        FROM movements GROUP BY "invoiceId"`,
       db.engagement.findMany({ where: { firmId, id: { in: engagementIds } },
         select: { id: true, serviceRoute: true, periodEnd: true, client: { select: { name: true, legalName: true, commercialName: true } } } }),
       db.engagementBudget.findMany({ where: { firmId, engagementId: { in: engagementIds }, status: BUDGET_APPROVED }, select: { id: true, engagementId: true, version: true, currency: true } }),
     ]);
   const billingCurrencies = new Map(accounts.map(account => [account.id, account.currency]));
-  const allocationInvoice = new Map(allocations.map(allocation => [allocation.id, allocation.invoiceId]));
-  const byInvoice = (rows: readonly { invoiceId: string; amount: Prisma.Decimal }[]) => {
-    const totals = new Map<string, Prisma.Decimal>();
-    for (const row of rows) totals.set(row.invoiceId, (totals.get(row.invoiceId) ?? new Prisma.Decimal(0)).plus(row.amount));
-    return totals;
-  };
-  const allocated = byInvoice(allocations), credited = byInvoice(credits);
-  const reversed = byInvoice(reversals.flatMap(reversal => {
-    const invoiceId = allocationInvoice.get(reversal.receiptAllocationId);
-    return invoiceId ? [{ invoiceId, amount: reversal.amount }] : [];
-  }));
+  const settlementByInvoice = new Map(settlements.map(row => [row.invoiceId, row]));
   const labels = new Map(engagements.map(engagement => {
     const client = engagement.client.commercialName ?? engagement.client.legalName ?? engagement.client.name;
     return [engagement.id, engagement.serviceRoute !== null && engagement.periodEnd
@@ -205,8 +214,9 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
     for (const [invoiceId, invoice] of engagementInvoices) {
       const share = sum(billedLines.filter(row => row.engagement === id && row.invoice.id === invoiceId).map(row => row.line.lineTotal));
       const ratio = invoice.total.isZero() ? zero : share.div(invoice.total);
-      billed = billed.plus(share.minus((credited.get(invoiceId) ?? zero).mul(ratio)));
-      collected = collected.plus(Prisma.Decimal.max(zero, (allocated.get(invoiceId) ?? zero).minus(reversed.get(invoiceId) ?? zero)).mul(ratio));
+      const settlement = settlementByInvoice.get(invoiceId);
+      billed = billed.plus(share.minus((settlement?.credited ?? zero).mul(ratio)));
+      collected = collected.plus(Prisma.Decimal.max(zero, (settlement?.allocated ?? zero).minus(settlement?.reversed ?? zero)).mul(ratio));
     }
     // A billable entry without a captured charge-out rate makes the standard value unavailable rather than zero.
     const standard = currencyIsSafe && valued.every(entry => entry.hourlyRateSnapshot !== null)
