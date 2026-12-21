@@ -12,12 +12,16 @@ describe('Acceptance Slice D — Operations, Recovery & Release Readiness', () =
   test('[AC-48] deadline failure telemetry omits untrusted payloads and unavailable attempt counts', () => {
     const error = Object.assign(new Error('private source content'), { code: 'private document name' });
     const expected = { event: 'queue.delivery_failed', owner: 'application-operations',
-      queue: 'scheduled-deadlines', errorCode: 'QUEUE_JOB_FAILED' };
-    const malformed = { id: 'private job name', attemptsMade: 3,
+      queue: 'scheduled-deadlines', errorCode: 'QUEUE_JOB_FAILED', disposition: 'UNKNOWN',
+      runbook: 'docs/runbooks/queue-monitor.md' };
+    const malformed = { id: 'private job name', attemptsMade: 3, opts: { attempts: 5 },
       data: { operationId: 'private operation', correlationId: 'private correlation' } };
     expect(JSON.parse(JSON.stringify(queueDeliveryFailure('scheduled-deadlines', malformed, error))))
       .toEqual({ ...expected, attempt: 3 });
     expect(JSON.parse(JSON.stringify(queueDeliveryFailure('scheduled-deadlines', undefined, error)))).toEqual(expected);
+    const noFinishEvidence = { id: '36ed40d6-a65a-43a3-aea6-e6baa5ebc105', attemptsMade: 5, opts: { attempts: 5 },
+      data: { operationId: 'a5fa91ab-b7e2-4dc6-90c7-e8ac51482df0' } };
+    expect(queueDeliveryFailure('scheduled-deadlines', noFinishEvidence, error).disposition).toBe('UNKNOWN');
   });
 
   test('[AC-48] local 50,000-row TB workload meets parse budget, signing failure fails closed, and retry telemetry classifies failures', () => {

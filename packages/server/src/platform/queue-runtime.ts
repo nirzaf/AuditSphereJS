@@ -60,15 +60,31 @@ export function safeQueueErrorCode(error: unknown): string {
 export const queueOwner = 'application-operations';
 
 const deliveryId = z.uuid();
-type Delivery = Pick<Job<{ operationId: string; correlationId?: string }>, 'id' | 'data' | 'attemptsMade'>;
+type Delivery = Pick<Job<{ operationId: string; correlationId?: string }>, 'id' | 'data' | 'attemptsMade' | 'opts' | 'finishedOn'>;
+
+function failureDisposition(job: Delivery | undefined, jobId: string | undefined, attempt: number | undefined) {
+  if (!job || !jobId || attempt === undefined) return 'UNKNOWN';
+  // The pinned BullMQ worker emits failed after the state move. A terminal move sets finishedOn
+  // even for an unrecoverable first attempt; automatic postponement/retry does not set it.
+  const finished = job.finishedOn;
+  if (typeof finished === 'number' && Number.isSafeInteger(finished) && finished > 0) return 'TERMINAL';
+  const configuredAttempts = job.opts.attempts;
+  return finished === undefined && typeof configuredAttempts === 'number' &&
+    Number.isSafeInteger(configuredAttempts) && configuredAttempts > attempt
+    ? 'RETRY_SCHEDULED' : 'UNKNOWN';
+}
 
 export function queueDeliveryFailure(queue: QueueName, job: Delivery | undefined, error: unknown) {
-  // BullMQ emits failed after incrementing attemptsMade. Inside a processor the count is still the prior value.
+  // Inside a processor the attempt count is still the prior value; this builder is for the failed event.
+  const jobId = deliveryId.safeParse(job?.id).data;
+  const count = job?.attemptsMade;
+  const attempt = typeof count === 'number' && Number.isSafeInteger(count) && count > 0 ? count : undefined;
   return {
     event: 'queue.delivery_failed', owner: queueOwner, queue,
-    jobId: deliveryId.safeParse(job?.id).data, operationId: deliveryId.safeParse(job?.data?.operationId).data,
+    jobId, operationId: deliveryId.safeParse(job?.data?.operationId).data,
     correlationId: validCorrelationId(job?.data?.correlationId) ? job.data.correlationId : undefined,
-    attempt: job?.attemptsMade, errorCode: safeQueueErrorCode(error),
+    attempt, errorCode: safeQueueErrorCode(error),
+    disposition: failureDisposition(job, jobId, attempt), runbook: 'docs/runbooks/queue-monitor.md',
   };
 }
 

@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import { Queue, Redis, Worker } from '../packages/server/tests/bullmq-test-adapter.js';
+import { Queue, Redis, UnrecoverableError, Worker } from '../packages/server/tests/bullmq-test-adapter.js';
 import { GenericContainer, Wait } from 'testcontainers';
 import {
   durableQueueJobOptions,
@@ -62,6 +62,9 @@ test('[AC-48] BullMQ producers fail fast, workers reconnect, failed jobs stay in
         failures.push(String(job.data.operationId));
         throw Object.assign(new Error('private source content must not be placed in operational logs'), { code: 'SYNTHETIC_FAILURE' });
       }
+      if (job.name === 'terminal') {
+        throw Object.assign(new UnrecoverableError('private source content must not be placed in operational logs'), { code: 'SYNTHETIC_TERMINAL' });
+      }
       completed.push(String(job.data.operationId));
     }, {
       connection: redisConnectionOptions(redisUrl, 'worker'),
@@ -86,6 +89,7 @@ test('[AC-48] BullMQ producers fail fast, workers reconnect, failed jobs stay in
     assert.deepEqual(events, [1, 2].map(attempt => ({
       event: 'queue.delivery_failed', owner: 'application-operations', queue: 'tb-import',
       jobId: failedId, operationId: failedId, correlationId, attempt, errorCode: 'SYNTHETIC_FAILURE',
+      disposition: attempt === 1 ? 'RETRY_SCHEDULED' : 'TERMINAL', runbook: 'docs/runbooks/queue-monitor.md',
     })));
     const retained = await queue.getJob(failedId);
     assert.ok(retained, 'failed jobs remain available for bounded operations review');
@@ -93,6 +97,19 @@ test('[AC-48] BullMQ producers fail fast, workers reconnect, failed jobs stay in
     assert.equal((await retained.getState()), 'failed');
     assert.equal((await queue.add('fail', { operationId: failedId }, { jobId: failedId })).id, failedId);
     assert.equal(await queue.getJobCounts('waiting', 'failed').then(counts => counts.waiting), 0, 'safe repeated enqueue does not create another job');
+
+    // An expressly terminal failure is not necessarily the last configured attempt.
+    const terminalId = randomUUID();
+    const permanent = await queue.add('terminal', { operationId: terminalId }, { jobId: terminalId, attempts: 5 });
+    const terminalDeadline = Date.now() + 8_000;
+    while (Date.now() < terminalDeadline && (events.length < 3 || await permanent.getState() !== 'failed')) await sleep(25);
+    assert.equal(await permanent.getState(), 'failed');
+    assert.deepEqual(events.slice(2).map(event => JSON.parse(JSON.stringify(event))), [{
+      event: 'queue.delivery_failed', owner: 'application-operations', queue: 'tb-import', jobId: terminalId,
+      operationId: terminalId, attempt: 1, errorCode: 'SYNTHETIC_TERMINAL', disposition: 'TERMINAL',
+      runbook: 'docs/runbooks/queue-monitor.md',
+    }]);
+    assert.equal((await queue.getJob(terminalId))?.attemptsMade, 1);
 
     // Drop every existing Redis client except the issuing control connection. BullMQ's worker
     // and producer reconnect policies must recover without process restart.
