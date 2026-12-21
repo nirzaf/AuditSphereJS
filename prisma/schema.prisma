@@ -49,6 +49,7 @@ model Firm {
 /// records can carry a composite (firmId, clientId) reference and the database itself
 /// rejects cross-firm relationships.
 model Client {
+  recordsArchiveCopyTargets RecordsArchiveCopyTarget[]
   accountingProfileModeClaim AccountingProfileModeClaim?
   componentPins ComponentPin[]
   matchSales IntercompanyMatch[] @relation("MatchSeller")
@@ -11261,6 +11262,9 @@ model PbcStorageCommandReceipt {
 
 /// Append-only versioned secondary SharePoint archive copy destination configuration.
 model RecordsArchiveCopyTarget {
+  /// Null only for historical firm-wide revisions with no verified client binding.
+  clientId                  String?  @db.Uuid
+  client                    Client?  @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict, onUpdate: NoAction, map: "rec_arch_copy_tgt_client_fk")
   id                        String   @id @db.Uuid
   firmId                    String   @db.Uuid
   targetRevision            Int
@@ -11276,7 +11280,7 @@ model RecordsArchiveCopyTarget {
   operations                RecordsArchiveCopyOperation[]
 
   @@unique([firmId, id], map: "rec_arch_copy_tgt_scope_key")
-  @@unique([firmId, targetRevision], map: "rec_arch_copy_tgt_rev_key")
+  @@unique([firmId, clientId, targetRevision], map: "rec_arch_copy_tgt_client_rev_key")
 }
 
 /// Append-only secondary archive copy operation and immutable verification plan.

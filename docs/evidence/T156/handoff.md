@@ -932,3 +932,7 @@ An older server without the new count leaves the staff breakdown unavailable. Ro
 ## 2026-12-21 — AC-34 local staff and destination verification
 
 [Local archive checks](../C17/archive-target-recheck-2026-12-21.md) verified changed assignments, target revisions and identity bounds. Both PostgreSQL suites, automated Chromium review and 69 focused Angular tests passed. No provider activity or live storage acceptance occurred.
+
+## 2026-12-21 — AC-34 client-bound archive destinations
+
+[Local migration, PostgreSQL and browser evidence](../C17/archive-client-target-2026-12-21.md) covers per-client revisions and historical unbound targets. Registration callers must include the client ID. No live provider or tenant acceptance was attempted.

@@ -15,6 +15,7 @@ const trimmed = (min: number, max: number) => z.string().trim().min(min).max(max
 const sha256Hex = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');
 
 const createTargetSchema = z.strictObject({
+  clientId: uuid,
   tenantId: trimmed(1, 128),
   siteId: trimmed(1, 500),
   driveId: trimmed(1, 500),
@@ -92,15 +93,16 @@ function destination({ tenantId, siteId, driveId, libraryRootItemId, staffGroupI
   return { tenantId, siteId, driveId, libraryRootItemId, staffGroupId };
 }
 
-function configurationDigest(firmId: string, targetRevision: number, target: Destination) {
-  return sha256Hex(JSON.stringify({ firmId, targetRevision, ...destination(target) }));
+function configurationDigest(firmId: string, clientId: string, targetRevision: number, target: Destination) {
+  return sha256Hex(JSON.stringify({ firmId, clientId, targetRevision, ...destination(target) }));
 }
 
-async function currentTarget(tx: Prisma.TransactionClient, firmId: string, revisionId?: string) {
-  const target = await tx.recordsArchiveCopyTarget.findFirst({ where: { firmId }, orderBy: { targetRevision: 'desc' } });
+async function currentTarget(tx: Prisma.TransactionClient, { firmId, clientId }: RecordsArchive, revisionId?: string) {
+  await tx.$queryRaw`SELECT id FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${firmId}::uuid FOR SHARE`;
+  const target = await tx.recordsArchiveCopyTarget.findFirst({ where: { firmId, clientId }, orderBy: { targetRevision: 'desc' } });
   if (!target) throw new UiError(409, 'archive.copy-target-missing', 'Register an approved archive copy target before requesting a secondary SharePoint copy.');
   if ((revisionId && revisionId !== target.id) ||
-      configurationDigest(firmId, target.targetRevision, target) !== target.targetConfigurationSha256) {
+      configurationDigest(firmId, clientId, target.targetRevision, target) !== target.targetConfigurationSha256) {
     throw new UiError(409, 'archive.copy-target-stale', 'Review the current secondary archive destination before requesting a new copy.');
   }
   await rejectKnownWorkingDrive(tx, firmId, target.driveId);
@@ -160,7 +162,7 @@ async function authorizeArchiveRead(tx: Prisma.TransactionClient, actor: StaffSe
 export async function createArchiveCopyTarget(actor: StaffSessionActor, body: unknown) {
   const parsed = createTargetSchema.safeParse(body);
   if (!parsed.success) {
-    throw new UiError(400, 'request.invalid', 'Provide valid tenantId, siteId, driveId, libraryRootItemId, and staffGroupId.');
+    throw new UiError(400, 'request.invalid', 'Provide valid clientId, tenantId, siteId, driveId, libraryRootItemId, and staffGroupId.');
   }
   const input = parsed.data;
 
@@ -170,15 +172,18 @@ export async function createArchiveCopyTarget(actor: StaffSessionActor, body: un
       throw new UiError(403, 'scope.denied', 'Current firm-wide Administrator access is required to register archive copy targets.');
     }
 
-    await tx.$queryRaw`SELECT id FROM "Firm" WHERE id = ${actor.firmId}::uuid FOR UPDATE`;
+    const { clientId } = input;
+    const clients = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Client"
+      WHERE id = ${clientId}::uuid AND "firmId" = ${actor.firmId}::uuid FOR UPDATE`;
+    if (!clients.length) throw new UiError(403, 'scope.denied', 'The client is unavailable for archive configuration.');
     await rejectKnownWorkingDrive(tx, actor.firmId, input.driveId);
     const latest = await tx.recordsArchiveCopyTarget.findFirst({
-      where: { firmId: actor.firmId },
+      where: { firmId: actor.firmId, clientId },
       orderBy: { targetRevision: 'desc' },
       select: { targetRevision: true },
     });
     const targetRevision = (latest?.targetRevision ?? 0) + 1;
-    const targetConfigurationSha256 = configurationDigest(actor.firmId, targetRevision, input);
+    const targetConfigurationSha256 = configurationDigest(actor.firmId, clientId, targetRevision, input);
 
     const now = new Date();
     const id = randomUUID();
@@ -186,6 +191,7 @@ export async function createArchiveCopyTarget(actor: StaffSessionActor, body: un
       data: {
         id,
         firmId: actor.firmId,
+        clientId,
         targetRevision,
         tenantId: input.tenantId,
         siteId: input.siteId,
@@ -202,6 +208,7 @@ export async function createArchiveCopyTarget(actor: StaffSessionActor, body: un
       value: {
         targetRevisionId: id,
         firmId: actor.firmId,
+        clientId,
         targetRevision,
         tenantId: input.tenantId,
         siteId: input.siteId,
@@ -269,7 +276,7 @@ export async function createArchiveCopyOperation(actor: StaffSessionActor, body:
 
     const { manifest: latestManifest, files } = await reviewedCopyPlan(tx, archive);
 
-    const target = await currentTarget(tx, archive.firmId, input.targetRevisionId);
+    const target = await currentTarget(tx, archive, input.targetRevisionId);
     const { authorizedStaffSha256, expectedPermissionsSha256 } = await copyPermissions(tx, archive, target);
     const [latestReleaseDoc, workspace] = await Promise.all([
       tx.auditDeliverableRelease.findUnique({
@@ -403,7 +410,7 @@ export async function getArchiveCopyVerificationPlan(actor: StaffSessionActor, o
       throw new UiError(404, 'archive-copy.not-found', 'Archive copy operation not found in your current scope.');
     }
     const { archive } = await authorizeArchiveRead(tx, actor, op.archiveId);
-    const target = await currentTarget(tx, archive.firmId, op.targetRevisionId);
+    const target = await currentTarget(tx, archive, op.targetRevisionId);
     const permissions = await copyPermissions(tx, archive, target);
     if (op.targetRevision !== target.targetRevision || op.targetConfigurationSha256 !== target.targetConfigurationSha256 ||
         op.destinationTenantId !== target.tenantId || op.destinationSiteId !== target.siteId ||

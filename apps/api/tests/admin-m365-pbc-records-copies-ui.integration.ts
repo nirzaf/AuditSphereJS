@@ -906,7 +906,7 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
 
     // 24–27. Records Archive Copy routes (targets, copies, evidence, verification-plan)
     const deniedTarget = await req(revSession, 'POST', '/api/ui/records/archive-copy-targets', {
-      tenantId,
+      clientId, tenantId,
       siteId: 'contoso.sharepoint.com,site-1,web-1',
       driveId: 'b!drive-archive-1',
       libraryRootItemId: '01ARCHIVEFOLDERROOT',
@@ -915,16 +915,27 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     });
     assert.equal(deniedTarget.status, 403);
 
-    const targetRes = await req(adminSession, 'POST', '/api/ui/records/archive-copy-targets', {
-      tenantId,
-      siteId: 'contoso.sharepoint.com,site-1,web-1',
-      driveId: 'b!drive-archive-1',
-      libraryRootItemId: '01ARCHIVEFOLDERROOT',
-      staffGroupId: groupObjId,
-      reviewed: true,
-    });
+    const destination = {
+      tenantId, siteId: 'contoso.sharepoint.com,site-1,web-1', driveId: 'b!drive-archive-1',
+      libraryRootItemId: '01ARCHIVEFOLDERROOT', staffGroupId: groupObjId, reviewed: true,
+    };
+    const registerFor = (id: string, driveId = destination.driveId) =>
+      req(adminSession, 'POST', '/api/ui/records/archive-copy-targets', { ...destination, driveId, clientId: id });
+    const anotherClient = await db.client.create({ data: { firmId, name: 'Other archive client' } });
+    const outsideFirm = await db.firm.create({ data: { name: 'Other archive firm' } });
+    const outsideClient = await db.client.create({ data: { firmId: outsideFirm.id, name: 'Unrelated archive client' } });
+    assert.equal((await req(adminSession, 'POST', '/api/ui/records/archive-copy-targets', destination)).status, 400);
+    assert.equal((await registerFor(outsideClient.id)).status, 403);
+    const targetRes = await registerFor(clientId);
     assert.equal(targetRes.status, 200);
+    assert.equal(targetRes.json.value.clientId, clientId);
     assert.equal(targetRes.json.value.targetRevision, 1);
+    const secondTarget = await registerFor(anotherClient.id);
+    assert.equal(secondTarget.status, 200);
+    assert.equal(secondTarget.json.value.targetRevision, 1);
+    assert.notEqual(secondTarget.json.value.targetConfigurationSha256, targetRes.json.value.targetConfigurationSha256);
+    const concurrent = await Promise.all(['two', 'three'].map(name => registerFor(anotherClient.id, 'b!other-' + name)));
+    assert.deepEqual(concurrent.map(r => r.json.value.targetRevision).sort(), [2, 3]);
 
     const requestCopy = () => req(revSession, 'POST', '/api/ui/records/archive-copies', {
       archiveId,
@@ -943,6 +954,12 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     assert.equal((await requestCopy()).status, 409, 'never truncate an oversized plan');
     assert.equal(await db.recordsArchiveCopyOperation.count({ where: { archiveId } }), 0);
     const manifestDigest = await seedManifest(++version);
+    const wrongTarget = await req(revSession, 'POST', '/api/ui/records/archive-copies', {
+      archiveId, targetRevisionId: secondTarget.json.value.targetRevisionId, reviewed: true,
+    });
+    assert.equal(wrongTarget.status, 409);
+    assert.equal(wrongTarget.json.code, 'archive.copy-target-stale');
+    assert.equal(await db.recordsArchiveCopyOperation.count({ where: { archiveId } }), 0);
     const copyRes = await requestCopy();
     assert.equal(copyRes.status, 200);
     assert.equal(copyRes.json.value.operationStatus, 'BLOCKED_EXTERNAL');
@@ -1010,6 +1027,22 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
       staffIdentities: [reviewer.entraObjectId] })), 'membership without a current engagement grant is insufficient');
     const readPlan = (id: string) => req(revSession, 'GET', `/api/ui/records/archive-copies/${id}/verification-plan`);
     assert.ok(Array.isArray(original.filesJson));
+    const firstTarget = await db.recordsArchiveCopyTarget.findUniqueOrThrow({ where: { id: original.targetRevisionId } });
+    const legacy = await db.recordsArchiveCopyTarget.create({ data: {
+      ...firstTarget, id: randomUUID(), clientId: null, targetRevision: 99,
+    } });
+    await assert.rejects(db.recordsArchiveCopyTarget.create({ data: {
+      ...firstTarget, id: randomUUID(), clientId: outsideClient.id,
+    } }), /foreign key/i);
+    for (const targetRevisionId of [legacy.id, secondTarget.json.value.targetRevisionId]) {
+      await assert.rejects(db.recordsArchiveCopyOperation.create({ data: {
+        ...original, id: randomUUID(), filesJson: original.filesJson, targetRevisionId,
+      } }), /foreign key|archive copy target must belong/i);
+    }
+    const implicit = await req(revSession, 'POST', '/api/ui/records/archive-copies', { archiveId, reviewed: true });
+    assert.equal(implicit.status, 200);
+    assert.equal(implicit.json.value.targetRevisionId, firstTarget.id);
+    assert.equal((await readPlan(copyOpId)).status, 200);
     for (const changed of [{ destinationDriveId: 'another-drive' }, { staffGroupId: randomUUID() },
       { expectedPermissionsSha256: 'a'.repeat(64) }, { targetConfigurationSha256: 'b'.repeat(64) },
       { targetRevision: original.targetRevision + 1 }]) {
@@ -1055,7 +1088,7 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
       engagementFolderId: '01WORKINGENGAGEMENT', classification: 'working', desiredAccess: 'read-write', observedAccess: 'none',
       capabilityProfile: 'selected-site', healthStatus: 'FAILED', testedAt: past, testedPermissions: {}, createdAt: past } });
     const registerTarget = (driveId: string) => req(adminSession, 'POST', '/api/ui/records/archive-copy-targets', {
-      tenantId, siteId: workingSiteId, driveId, libraryRootItemId: '01SEPARATEARCHIVEROOT', staffGroupId: groupObjId, reviewed: true,
+      clientId, tenantId, siteId: workingSiteId, driveId, libraryRootItemId: '01SEPARATEARCHIVEROOT', staffGroupId: groupObjId, reviewed: true,
     });
     const targetCount = await db.recordsArchiveCopyTarget.count({ where: { firmId } });
     for (const driveId of [configuredDriveId, clientWorkingDriveId, retainedIntakeDriveId]) {
