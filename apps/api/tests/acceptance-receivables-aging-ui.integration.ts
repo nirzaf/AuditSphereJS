@@ -366,6 +366,44 @@ test('[AC-41] firm receivables age every invoice type at a prior date before lat
     const decisions = await db.billingInvoicePaymentTermsRevision.findMany({ where: { firmId, invoiceId: decisionInvoice }, orderBy: { revision: 'asc' } });
     assert.deepEqual(decisions.map(row => [row.status, row.reviewedByUserId, row.reviewReason]),
       [['APPROVED', reviewer, 'Matches the contract'], ['REJECTED', reviewer, 'No signed variation']]);
+
+    // Each amount fits invoice storage. The report must preserve their exact subtotal before and after a micro-unit settlement.
+    const precisionClient = (await db.client.create({ data: { firmId, name: 'Synthetic precision client' } })).id;
+    const precisionAccount = (await db.billingAccount.create({ data: { id: randomUUID(), firmId, clientId: precisionClient, currency: 'EUR', createdAt: setUp } })).id;
+    const amount = '9000000000000.000001';
+    const precisionInvoices: string[] = [];
+    for (let index = 0; index < 12; index++)
+      precisionInvoices.push(await invoice(`PRECISE-${index + 1}`, precisionAccount, 'EUR', amount, '2026-08-01T09:00:00Z'));
+    const [stored] = await db.$queryRaw<{ total: string }[]>`SELECT SUM("total")::text AS total FROM "BillingInvoice"
+      WHERE "firmId" = ${firmId}::uuid AND "billingAccountId" = ${precisionAccount}::uuid`;
+    assert.equal(stored?.total, '108000000000000.000012');
+    const exactReceipt = (await db.billingReceipt.create({ data: { id: randomUUID(), firmId, billingAccountId: precisionAccount, amount: '0.000001', currency: 'EUR',
+      reference: 'Synthetic exact settlement', recordedByUserId: finance, receivedAt: at('2026-08-02T00:00:00Z') } })).id;
+    await db.billingReceiptAllocation.create({ data: { id: randomUUID(), firmId, receiptId: exactReceipt, invoiceId: precisionInvoices[0]!,
+      amount: '0.000001', createdAt: at('2026-08-02T00:00:00Z') } });
+    const headers = { cookie: `auditsphere_session=${jar.get('auditsphere_session')}; XSRF-TOKEN=${jar.get('XSRF-TOKEN')}`, 'x-xsrf-token': jar.get('XSRF-TOKEN')! };
+    const snapshotOverHttp = async (date: string) => {
+      const report = await fetch(`${origin}/api/ui/finance/receivables-aging?asOf=${date}`, { headers });
+      assert.equal(report.status, 200, await report.clone().text());
+      return report.json();
+    };
+    type ExactSubtotal = { currency: string; clientId: string | null; engagementId: string | null; invoiceCount: number;
+      originalAmount: string; appliedReceipts: string; outstanding: string };
+    const snapshotTotals = (report: { clientCurrencySubtotals: ExactSubtotal[]; currencySubtotals: ExactSubtotal[] }) => [
+      report.clientCurrencySubtotals.find(s => s.clientId === precisionClient && s.currency === 'EUR'),
+      report.currencySubtotals.find(s => s.currency === 'EUR'),
+    ].map(s => [s?.invoiceCount, s?.originalAmount, s?.appliedReceipts, s?.outstanding]);
+    const beforeReceipt = await snapshotOverHttp('2026-08-01');
+    const afterReceipt = await snapshotOverHttp('2026-08-02');
+    const csvResponse = await fetch(`${origin}/api/ui/finance/receivables-aging/export`, { method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ asOfDate: '2026-08-02' }) });
+    assert.equal(csvResponse.status, 200, await csvResponse.clone().text());
+    const csvSubtotals = (await csvResponse.text()).split('\r\n').filter(line => line.includes('CURRENCY TOTAL') && line.includes('"EUR"'));
+    assert.deepEqual(snapshotTotals(beforeReceipt), Array(2).fill([12, stored.total, '0.000000', stored.total]));
+    assert.deepEqual(snapshotTotals(afterReceipt), Array(2).fill([12, stored.total, '0.000001', '108000000000000.000011']));
+    assert.deepEqual(beforeReceipt.engagementCurrencySubtotals, afterReceipt.engagementCurrencySubtotals);
+    assert.deepEqual(csvSubtotals.map(line => line.split(',').slice(9, 14)),
+      Array(2).fill([stored.total, '0.000001', '0.000000', '0.000000', '108000000000000.000011']));
   } finally {
     await app?.close();
     await disconnect?.();

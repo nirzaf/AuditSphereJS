@@ -29,6 +29,10 @@ const DATE_BASIS = 'UTC invoice posting, receipt received/allocated, approved al
 const BUCKET_POLICY = 'Due on or after the as-of date is Current / Not Yet Due; overdue day 1–30, 31–60, 61–90, and >90. Zero balance is Settled. Invoices without approved terms are undated; a pending or rejected change does not replace the last approved due date. There is no separate billing-dispute state; an outstanding balance remains aged until a credit or allocation reversal is approved. Unallocated cash is excluded. Currency totals are never combined.';
 
 const zero = () => new Prisma.Decimal(0);
+// Totalling individually valid invoices can exceed 20 significant digits. Keep the extra precision
+// in the report's subtotals, without changing lookups, per-invoice amounts or other reports.
+const SubtotalDecimal = Prisma.Decimal.clone({ precision: 40 });
+const zeroSubtotal = () => new SubtotalDecimal(0);
 const money = (value: Prisma.Decimal) => value.toFixed(6);
 const day = (value: Date) => value.toISOString().slice(0, 10);
 const dayNumber = (value: string) => Date.parse(`${value}T00:00:00Z`) / MS_PER_DAY;
@@ -254,11 +258,11 @@ export async function agingForSnapshot(tx: Prisma.TransactionClient, actor: Staf
 
   const subtotal = (key: Omit<Subtotal, 'invoiceCount' | 'originalAmount' | 'appliedReceipts' | 'reversedReceipts' | 'appliedCredits' | 'outstanding'>, group: Row[]): Subtotal => ({
     ...key, invoiceCount: group.length,
-    originalAmount: group.reduce((total, row) => total.plus(row.originalAmount), zero()),
-    appliedReceipts: group.reduce((total, row) => total.plus(row.appliedReceipts), zero()),
-    reversedReceipts: group.reduce((total, row) => total.plus(row.reversedReceipts), zero()),
-    appliedCredits: group.reduce((total, row) => total.plus(row.appliedCredits), zero()),
-    outstanding: group.reduce((total, row) => total.plus(row.outstanding), zero()),
+    originalAmount: group.reduce((total, row) => total.plus(row.originalAmount), zeroSubtotal()),
+    appliedReceipts: group.reduce((total, row) => total.plus(row.appliedReceipts), zeroSubtotal()),
+    reversedReceipts: group.reduce((total, row) => total.plus(row.reversedReceipts), zeroSubtotal()),
+    appliedCredits: group.reduce((total, row) => total.plus(row.appliedCredits), zeroSubtotal()),
+    outstanding: group.reduce((total, row) => total.plus(row.outstanding), zeroSubtotal()),
   });
   const groupBy = (source: Row[], key: (row: Row) => string) => {
     const groups = new Map<string, Row[]>();
