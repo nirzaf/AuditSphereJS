@@ -1067,3 +1067,7 @@ Base `7147e771`, AC-34. Reporting binds each new target and its digest to an exa
 ## 2026-12-21 — Uncertain outcome monitoring
 
 [T041 evidence](../T041/handoff.md#ops-04--uncertain-outcomes--2026-12-21) covers current PostgreSQL counts, redaction, stale samples and worker role checks. OPS-04 still requires independent delivery evidence.
+
+## 2026-12-21 — Compiled worker monitoring
+
+[T041](../T041/handoff.md#worker-metrics-rehearsal) verified two scheduled observations through the protected listener and clean shutdown. Independent paging and live operations acceptance remain open.

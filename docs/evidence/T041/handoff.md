@@ -116,3 +116,33 @@ Baseline `d37fa348`, Bun 1.5.0, synthetic PostgreSQL 18.6 and disposable Redis a
 No schema, message dispatch or API contract changes. Reverting the worker loses the new metrics. Review the local column grant separately before removing it. The [runbook](../../runbooks/queue-monitor.md#uncertain-external-outcomes) covers sampling gaps, triage and deployment checks. These fixtures exercised the query and rendering directly. Worker timer cadence, external collection, production-scale query latency, pager receipt and live Graph effects remain unverified.
 
 Final local checks passed with the role change. `bun --bun run lint`, `bun --bun run verify:affected` (622 tests in 127 files, both Angular production builds and TypeScript checks), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` exited successfully. No interactive UI changes.
+
+## Worker metrics rehearsal
+
+2026-12-21 · OPS-04 · baseline `4bc62cef` · Bun 1.5.0, PostgreSQL 18.6,
+Redis 8.10 and RustFS in disposable containers. The direct registry tests
+did not establish whether the compiled worker actually scraped and
+recovered on schedule.
+
+`bun --bun run monitor:rehearse` built the server and launched
+`apps/worker/dist/main.js` with the locally provisioned worker role,
+isolated settings, local S3 and disabled mail. The listener rejected missing
+and incorrect bearer values with empty 401 responses. The authorized
+no-store response showed one synthetic unresolved operation. Removing
+delivery-state read access in the fixture produced the expected application
+operations event and runbook reference. The first scheduled failure kept
+the previous count and timestamp. After restoring access, the sample
+reported two unresolved operations **120.00 seconds** after the initial
+reading. SIGTERM exited with status zero. The preliminary run also measured
+120.00 seconds. No administrative database access was supplied to the worker.
+
+`bun --bun run verify:task -- T041`, `bun --bun run lint`,
+`bun --bun run verify:affected` (622 tests, 127 files, both Angular builds),
+`bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check`
+and `bun scripts/verify-ci-workflow.ts` passed.
+
+The new script and package command can be removed without a migration
+or runtime change. The rehearsal covers metrics and shutdown only. It does
+not qualify unrelated worker jobs, production query cost, independent
+scrape scheduling, alert delivery or acknowledgement. See the
+[runbook](../../runbooks/queue-monitor.md#rehearse-worker-sampling-and-recovery).

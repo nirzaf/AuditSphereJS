@@ -90,3 +90,28 @@ environment. The monitoring query needs read access to commercial
 message reads. Validate equivalent access separately before deployment.
 Check query latency at the target volume and check that the worker emits
 fresh samples. A role check does not establish mail-sending authority.
+
+## Rehearse worker sampling and recovery
+
+Run `bun --bun run monitor:rehearse` from the repository root with Docker
+available. Allow time for the server build, temporary service startup and
+two full one-minute worker intervals. The command launches the compiled
+worker on loopback, provisions disposable PostgreSQL, Redis and RustFS
+instances and disables mail delivery. It requires no deployed database
+or tenant settings.
+
+The first authenticated scrape must show one unresolved operation.
+Missing and incorrect credentials must return an empty 401 response.
+Inside the disposable database only, the rehearsal removes the worker's
+commercial delivery-state read permission and adds a second unresolved
+operation. It checks the failure event for an owner and runbook, and
+checks that the previous count and sample time stay unchanged. After
+restoring the permission, it expects the next scheduled scrape to show
+two outstanding operations. It then requests SIGTERM and requires a clean
+exit.
+
+This check exercises the worker and its metrics listener. Independently
+verify the external scraper, missed-sample rule, on-call delivery and
+acknowledgement before accepting production monitoring. The per-minute
+schedule is real, so this command runs separately from the fast unit
+tests and normal integration shards.

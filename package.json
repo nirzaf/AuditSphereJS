@@ -49,6 +49,7 @@
     "verify:task": "bun scripts/verify-task.ts",
     "verify:all": "bun --bun run lint && bun --bun run typecheck && bun --bun run test:unit && bun --bun run test:integration && bun --bun run test:e2e",
     "dependencies:check": "bun scripts/dependency-evidence.ts",
+    "monitor:rehearse": "bun --bun run build:server && bun --no-env-file scripts/parity/rehearse-worker-monitor.ts",
     "migration:rehearse": "bun scripts/parity/rehearse-upgrade.ts",
     "migration:inventory": "bun scripts/migration/inventory.ts && bun scripts/migration/capability-map.ts",
     "migration:parity": "bun scripts/migration/parity.ts",
