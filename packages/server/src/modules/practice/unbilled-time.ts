@@ -1,5 +1,6 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
+import { Decimal6 } from '../../platform/decimal6.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { financeAuthority, normalizeMoney, refusal } from './billing.js';
 
@@ -74,7 +75,7 @@ type Row = {
 };
 
 type Subtotal = Pick<Row, 'currency' | 'bucket' | 'feeBasis'> & {
-  entryCount: number; minutes: number; standardValue: Prisma.Decimal | null; unavailableValueCount: number;
+  entryCount: number; minutes: number; standardValue: Decimal6 | null; unavailableValueCount: number;
 };
 
 /** Source StandardValue: minutes at the captured hourly rate, or null when the rate or currency cannot be trusted. */
@@ -233,15 +234,15 @@ export async function unbilledTime(actor: StaffSessionActor, query: UnbilledTime
 
   if (!await financeAuthority(actor, 'BILLING', null)) throw unavailable();
 
-  // A report subtotal covers the entire selected cohort. Keep one accumulator per bucket rather than
-  // repeatedly copying previously observed rows into a larger array for each new time entry.
+  // A report subtotal covers the entire selected cohort. Add each already-rounded value in micro-units:
+  // Prisma's default significant-digit limit can drop the tail of a large accumulated subtotal.
   const groups = new Map<string, Subtotal>();
   for (const row of rows) {
     const key = `${row.currency ?? ''}\u0000${row.bucket}\u0000${row.feeBasis}`;
     let group = groups.get(key);
     if (!group) {
       group = { currency: row.currency, bucket: row.bucket, feeBasis: row.feeBasis,
-        entryCount: 0, minutes: 0, standardValue: new Prisma.Decimal(0), unavailableValueCount: 0 };
+        entryCount: 0, minutes: 0, standardValue: Decimal6.zero(), unavailableValueCount: 0 };
       groups.set(key, group);
     }
     group.entryCount++;
@@ -249,7 +250,9 @@ export async function unbilledTime(actor: StaffSessionActor, query: UnbilledTime
     if (row.standardValue === null) {
       group.unavailableValueCount++;
       group.standardValue = null;
-    } else if (group.standardValue !== null) group.standardValue = group.standardValue.plus(row.standardValue);
+    } else if (group.standardValue !== null) {
+      group.standardValue = group.standardValue.add(Decimal6.from(row.standardValue.toFixed(6)));
+    }
   }
   const subtotals = [...groups.values()]
     .sort((a, b) => Number(a.currency === null) - Number(b.currency === null) || ordinal(a.currency ?? '', b.currency ?? '')

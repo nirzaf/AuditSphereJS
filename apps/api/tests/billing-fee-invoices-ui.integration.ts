@@ -1092,6 +1092,42 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     ]);
     assert.deepEqual(cohortLast.subtotals, cohortFirst.subtotals);
 
+    // Retained six-place rates remain exact in the report's full-cohort subtotal, including across pages.
+    const precisionDate = '2026-12-03';
+    const precisionRate = '900000000000.000001';
+    const precisionStaff = (await db.user.create({ data: { email: 'unbilled-precision-staff@example.test', role: 'PREPARER' } })).id;
+    await db.membership.create({ data: { userId: precisionStaff, firmId, clientId, engagementId: engagement, role: 'PREPARER' } });
+    const precisionGrade = (await db.practiceStaffGradeAssignment.create({ data: {
+      firmId, userId: precisionStaff, grade: 'AUDIT_ASSOCIATE',
+      effectiveFrom: new Date(`${precisionDate}T00:00:00Z`), assignedBy: colleague,
+    } })).id;
+    const precisionCard = (await db.practiceRateCard.create({ data: {
+      firmId, grade: 'AUDIT_ASSOCIATE', currency: 'QAR', hourlyRate: precisionRate,
+      effectiveFrom: new Date(`${precisionDate}T00:00:00Z`), createdBy: fixtureUser,
+    } })).id;
+    const seededPrecision = await db.$executeRaw`
+      INSERT INTO "PracticeTimeEntry" (id, "firmId", "clientId", "engagementId", "staffUserId", "gradeAssignmentId", "rateCardId",
+        "workDate", minutes, grade, currency, "hourlyRateSnapshot", "chargeOutValueSnapshot")
+      SELECT gen_random_uuid(), ${firmId}::uuid, ${clientId}::uuid, ${engagement}::uuid, ${precisionStaff}::uuid,
+        ${precisionGrade}::uuid, ${precisionCard}::uuid, ${precisionDate}::date, 60, 'AUDIT_ASSOCIATE', 'QAR',
+        ${precisionRate}::numeric, ${precisionRate}::numeric FROM generate_series(1, 120)`;
+    assert.equal(seededPrecision, 120);
+    const [precisionTotals] = await db.$queryRaw<{ amount: string }[]>`
+      SELECT SUM("chargeOutValueSnapshot")::text AS amount FROM "PracticeTimeEntry"
+      WHERE "firmId" = ${firmId}::uuid AND "engagementId" = ${engagement}::uuid AND "workDate" = ${precisionDate}::date`;
+    assert.equal(precisionTotals.amount, '108000000000000.000120');
+    const precise = `finance/unbilled-time?from=${precisionDate}&to=${precisionDate}&engagementId=${engagement}&pageSize=10`;
+    const preciseFirst = await ok(await get(precise, evidenceFixture.origin));
+    const preciseLast = await ok(await get(`${precise}&page=11`, evidenceFixture.origin));
+    assert.deepEqual([preciseFirst.totalEntries, preciseFirst.rows.length, preciseFirst.hasMore,
+      preciseLast.totalEntries, preciseLast.rows.length, preciseLast.hasMore], ['120', 10, true, '120', 10, false]);
+    assert.ok([...preciseFirst.rows, ...preciseLast.rows].every(row => row.standardValue === precisionRate));
+    assert.deepEqual(preciseFirst.subtotals, [{
+      currency: 'QAR', bucket: 'UNALLOCATED', feeBasis: basis, entryCount: '120', minutes: '7200',
+      standardValue: precisionTotals.amount, unavailableValueCount: '0',
+    }]);
+    assert.deepEqual(preciseLast.subtotals, preciseFirst.subtotals);
+
     // A revoked finance grant ends finance authority at once.
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: { in: ['PRACTICE_MANAGE', 'PRACTICE_POST'] } }, data: { revokedAt: new Date(), revokedBy: colleague } });
     assert.equal(await assessUsd(), null);
