@@ -104,3 +104,15 @@ Base cfc64f32, synchronized through 8352dded. The fieldwork period controller ob
 Rollback can revert controller and service signal handling together without changing sealed source history. A rollback would restore the risk of continuing a disconnected import.
 
 With RUN_INTERNAL_REVIEW_BROWSER=1 the dedicated reviewer fixture exercised all seven independent component review cases in Chromium and the suite passed in 76.72s. `bun --bun run lint`, `bun --bun run verify:affected` (611 tests, type checks and both builds), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
+
+## 2026-12-21 — Staff import cancellation
+
+Started at 9a6c51e7 and synchronized through 55980b54. Angular trial balance and GL uploads pass an optional abort signal through the existing Api command path. Cancelling unsubscribes from HttpClient and keeps the outcome unconfirmed. The form resets earlier receipt checks and assent before each write. Pending trial balance checkpoints cannot be discarded during import. No automatic resubmission, new API, migration, admission change or provider operation.
+
+[Partial recovery evidence](../C26/ac48-intake-envelope.md#2026-12-21-staff-cancellation-and-partial-recovery) uses an isolated PostgreSQL row lock on the second reporting period. The full-size suite ran separately with RUN_LARGE_PERIOD_INTAKE=1. Test data was synthetic. Roll back the optional client signal and the two controls together if needed. Preserve the server disconnect safeguards and any previously committed receipts.
+
+The browser test holds the initial write before delivery, cancels with the visible button, checks the disabled submit action and requires a new server receipt read, acknowledgement and fresh assent. Subsequent imports reach the live local API. The separate PostgreSQL test disconnects a real HTTP request during persistence. Browser checks do not establish production proxy behavior.
+
+- `bun --bun run test:ui` passed 2,658 tests across 262 files with two scrollTo environment warnings. The two upload suites passed 15 baseline tests and 17 after adding cancellation coverage. The browser harness initially used Promise.withResolvers, unsupported by the TypeScript target. It now uses an ordinary promise.
+- `bun --bun run verify:task -- T044` passed with disposable RustFS and PostgreSQL. `bun --bun run lint`, `bun --bun run verify:affected` (611 tests, type checks and both production builds), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
+- `RUN_INTAKE_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts` with AUDITSPHERE_NODE_BIN pointing to Node 26.15.0 and AUDITSPHERE_REFERENCE_BUILD to the local AC-37 Angular build passed in 142.04s, including five automated Chromium journeys and the partial recovery regression.

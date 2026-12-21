@@ -97,6 +97,7 @@ export class GeneralLedgerUpload implements NavigationProtected {
   );
   readonly review = signal<GlUploadReview | null>(null);
   readonly busy = signal(false);
+  readonly activeImport = signal<AbortController | null>(null);
   readonly uncertain = signal(false);
   readonly reconciled = signal(false);
   readonly availableDraft = signal(false);
@@ -133,6 +134,7 @@ export class GeneralLedgerUpload implements NavigationProtected {
     });
     inject(DestroyRef).onDestroy(() => {
       this.destroyed = true;
+      this.activeImport()?.abort();
       this.request++;
       this.file = null;
     });
@@ -185,6 +187,8 @@ export class GeneralLedgerUpload implements NavigationProtected {
   }
   private clear() {
     this.request++;
+    this.activeImport()?.abort();
+    this.activeImport.set(null);
     this.file = null;
     this.review.set(null);
     this.fields.reviewed().reset(false);
@@ -349,6 +353,9 @@ export class GeneralLedgerUpload implements NavigationProtected {
       return;
     const n = ++this.request,
       g = this.session.invalidation();
+    const cancel = new AbortController();
+    this.activeImport.set(cancel);
+    this.reconciled.set(false);
     this.busy.set(true);
     this.fields.reviewed().reset(false);
     this.assentRevision = '';
@@ -358,8 +365,9 @@ export class GeneralLedgerUpload implements NavigationProtected {
     body.set('fileSha256', p.fileSha256);
     body.set('revision', p.revision);
     body.set('reviewed', 'true');
-    const result = await this.api.upload(`${this.base()}/import`, body);
+    const result = await this.api.upload(`${this.base()}/import`, body, cancel.signal);
     if (!this.current(n, g)) return;
+    this.activeImport.set(null);
     this.busy.set(false);
     if (!result.ok) {
       this.uncertain.set(result.unknown);
@@ -371,7 +379,7 @@ export class GeneralLedgerUpload implements NavigationProtected {
         this.availableDraft.set(false);
         this.review.set(null);
       }
-      this.message.set(result.message);
+      this.message.set(cancel.signal.aborted ? 'Cancellation requested. Check what was saved before continuing.' : result.message);
       return;
     }
     try {

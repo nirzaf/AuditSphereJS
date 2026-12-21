@@ -138,7 +138,7 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
     };
     // Disconnect under contention both before writes and during an actual row insert.
     const cancelImport = async (kind: 'tb-intake' | 'general-ledger', file: string,
-      review: { revision: string; fileSha256: string }, stage: 'lock' | 'insert') => {
+      review: { revision: string; fileSha256: string }, stage: 'lock' | 'insert' | { periodId: string }) => {
       const isolated = await listen();
       const cancel = new AbortController();
       try {
@@ -148,7 +148,10 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
         form.set('revision', review.revision);
         form.set('fileSha256', review.fileSha256);
         const waiting = await db.$transaction(async tx => {
-          if (stage === 'lock') await tx.$queryRaw`SELECT id FROM "Client" WHERE id = ${clientId}::uuid FOR UPDATE`;
+          // A foreign-key check on this period waits only after earlier periods have committed.
+          if (typeof stage === 'object') await tx.$queryRaw`SELECT id FROM "ClientReportingPeriod"
+            WHERE id = ${stage.periodId}::uuid AND "clientId" = ${clientId}::uuid FOR UPDATE`;
+          else if (stage === 'lock') await tx.$queryRaw`SELECT id FROM "Client" WHERE id = ${clientId}::uuid FOR UPDATE`;
           else if (kind === 'tb-intake') await tx.$executeRaw`LOCK TABLE "PeriodDatasetRow" IN SHARE MODE`;
           else await tx.$executeRaw`LOCK TABLE "ClientLedgerLine" IN SHARE MODE`;
           const closed = new Promise<void>(resolve => {
@@ -4724,6 +4727,31 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
       await assert.rejects(db.periodSourceDecision.delete({ where: { id: firstDecision } }));
       assert.equal(await validatePendingPeriods(), 0);
       await exerciseMultiPeriodLoad(firmId, clientId, engagementId, ac14Form);
+      // Interrupt the second of three periods, then reconcile after the first validation advances.
+      const partialFile = [header, ...group('2041', '21.000001'), ...group('2042', '22.000002'),
+        ...group('2043', '23.000003')].join('\n');
+      const preview = (await ok(await ac14Form('preview', partialFile))).value;
+      assert.equal(preview.canImport, true);
+      await cancelImport('tb-intake', partialFile, preview, { periodId: preview.periods[1].periodId });
+      const partialScope = { firmId, clientId, engagementId, sourceFileSha256: preview.fileSha256 };
+      assert.equal(await db.periodDataset.count({ where: partialScope }), 1);
+      const retained = await db.periodDataset.findFirstOrThrow({ where: partialScope });
+      assert.equal(retained.periodId, preview.periods[0].periodId);
+      assert.equal(retained.importState, 'SEALED');
+      assert.equal(await validatePendingPeriods(), 1);
+      const receipts = (await ok(await ac14Form('reconcile', partialFile))).value;
+      assert.equal(receipts.revision, preview.revision);
+      assert.deepEqual(receipts.periods.map((r: { datasetId: string | null }) => r.datasetId), [retained.id, null, null]);
+      assert.equal(receipts.periods[0].validationStatus, 'Accepted');
+      assert.equal((await ac14Form('import', partialFile + '\n', receipts)).status, 409);
+      assert.equal(await db.periodDataset.count({ where: partialScope }), 1);
+      const resumed = (await ok(await ac14Form('import', partialFile, receipts))).value;
+      assert.equal(resumed.periods[0].datasetId, retained.id);
+      assert.equal(resumed.periods[0].operationId, retained.operationId);
+      assert.equal(await validatePendingPeriods(), 2);
+      assert.equal(await db.periodDataset.count({ where: partialScope }), 3);
+      assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PERIOD_DATASET_SEALED', resourceId: retained.id } }), 1);
+      assert.equal(await db.periodDatasetRow.count({ where: { dataset: partialScope } }), 6);
     } finally {
       await ac14Server.application.close();
       await db.roleGrant.updateMany({ where: { id: { in: [ac14WriteGrant.id, ac14ReadGrant.id, ac14FinalizeGrant.id] } },

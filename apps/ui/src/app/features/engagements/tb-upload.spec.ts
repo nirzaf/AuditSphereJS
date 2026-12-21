@@ -80,6 +80,48 @@ describe('Native reviewed trial-balance upload', () => {
     c.assent({ target: { checked: true } } as unknown as Event);
     c.model.set({ reviewed: true });
   }
+  it('cancels an in-flight import and requires a new receipt check even after an earlier refresh', async () => {
+    const { f, c, http } = open();
+    const next = { ...review.periods[0], periodId: other, periodCode: 'FY27' };
+    const both = { ...review, periods: [...review.periods, next] };
+    await pick(c, http, both);
+    expect(c.saveCheckpoint()).toBe(true);
+    const refresh = c.reconcile();
+    http.expectOne(root + '/reconcile').flush({ value: both });
+    await refresh;
+    expect(c.availableDraft()).toBe(true);
+    assent(c);
+    const task = c.importFile();
+    const request = http.expectOne(root + '/import');
+    expect(c.availableDraft()).toBe(false);
+    c.discardCheckpoint();
+    expect(sessionStorage.length).toBeGreaterThan(0);
+    f.detectChanges();
+    const buttons = Array.from<HTMLButtonElement>(f.nativeElement.querySelectorAll('button'));
+    const cancel = buttons.find(button => button.textContent?.trim() === 'Cancel import');
+    expect(cancel).toBeDefined();
+    cancel!.click();
+    await task;
+    expect(request.cancelled).toBe(true);
+    expect(c.uncertain()).toBe(true);
+    expect(c.reconciled()).toBe(false);
+    expect(c.message()).toContain('Cancellation requested');
+    c.acknowledge();
+    expect(c.uncertain()).toBe(true);
+    await c.importFile();
+    http.expectNone(root + '/import');
+    const read = c.reconcile();
+    http.expectOne(root + '/reconcile').flush({ value: { ...both, periods: [...persisted.periods, next] } });
+    await read;
+    c.acknowledge();
+    expect(c.uncertain()).toBe(false);
+    expect(c.review()?.periods.map(row => row.datasetId)).toEqual([id, null]);
+    expect(c.canImport()).toBe(true);
+    await c.importFile();
+    expect(c.model().reviewed).toBe(false);
+    http.expectNone(root + '/import');
+    f.destroy();
+  });
   it('bounds metadata recovery and never persists file bytes, rows or assent', () => {
     const metadata = { fileName: 'synthetic.csv', byteCount: 16, fileSha256: 'f'.repeat(64) };
     expect(uploadCheckpoint(metadata)).toEqual(metadata);

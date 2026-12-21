@@ -65,7 +65,10 @@
     @if (fileName()) {
       <p>Selected file: {{ fileName() }}</p>
     }
-    @if (busy()) {
+    @if (activeImport(); as request) {
+      <p role="status">Importing the general ledger. A completed import stays saved.</p>
+      <button type="button" matButton (click)="request.abort()">Cancel import</button>
+    } @else if (busy()) {
       <p role="status">Reading the exact GL file state…</p>
     }
     @if (message()) {

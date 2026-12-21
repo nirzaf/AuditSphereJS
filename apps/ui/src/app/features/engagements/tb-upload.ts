@@ -52,7 +52,10 @@ import {
       @if (fileName()) {
         <p class="identity">Selected file: {{ fileName() }}</p>
       }
-      @if (busy()) {
+      @if (activeImport(); as request) {
+        <p role="status">Importing trial balances. Earlier periods may already be saved.</p>
+        <button type="button" matButton (click)="request.abort()">Cancel import</button>
+      } @else if (busy()) {
         <p role="status">Loading the current upload state…</p>
       }
       @if (message()) {
@@ -211,6 +214,7 @@ export class TrialBalanceUpload {
   private readonly dialog = inject(MatDialog);
   readonly review = signal<UploadReview | null>(null);
   readonly busy = signal(false);
+  readonly activeImport = signal<AbortController | null>(null);
   readonly uncertain = signal(false);
   readonly reconciled = signal(false);
   readonly availableDraft = signal(false);
@@ -245,6 +249,7 @@ export class TrialBalanceUpload {
     });
     inject(DestroyRef).onDestroy(() => {
       this.destroyed = true;
+      this.activeImport()?.abort();
       this.request++;
       this.file = null;
     });
@@ -266,6 +271,8 @@ export class TrialBalanceUpload {
   }
   private clear() {
     this.request++;
+    this.activeImport()?.abort();
+    this.activeImport.set(null);
     this.file = null;
     this.hasFile.set(false);
     this.fileName.set('');
@@ -417,6 +424,7 @@ export class TrialBalanceUpload {
     );
   }
   discardCheckpoint() {
+    if (this.busy()) return;
     if (this.uncertain()) {
       this.message.set(
         'Read and acknowledge persisted receipts before discarding an unconfirmed submission.',
@@ -447,18 +455,25 @@ export class TrialBalanceUpload {
     this.pendingMetadata = metadata;
     const seq = ++this.request,
       epoch = this.session.invalidation();
+    const cancel = new AbortController();
+    this.activeImport.set(cancel);
+    this.availableDraft.set(false);
+    this.reconciled.set(false);
     this.busy.set(true);
     this.fields.reviewed().reset(false);
+    this.assentRevision = '';
     this.message.set('');
     const result = await this.api.upload(
       `/api/ui/engagements/${this.engagementId()}/tb-intake/import`,
       body,
+      cancel.signal,
     );
     if (seq !== this.request || epoch !== this.session.invalidation() || this.destroyed) return;
+    this.activeImport.set(null);
     this.busy.set(false);
     if (!result.ok) {
       this.uncertain.set(result.unknown);
-      this.message.set(result.message);
+      this.message.set(cancel.signal.aborted ? 'Cancellation requested. Check what was saved before continuing.' : result.message);
       // A definitive rejection can still follow earlier per-period publication. Reconcile explicitly.
       if (!result.unknown) {
         this.drafts.save(this.scope(), metadata, uploadCheckpoint, false);

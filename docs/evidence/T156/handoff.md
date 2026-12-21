@@ -983,3 +983,7 @@ Base `7147e771`, AC-34. Reporting binds each new target and its digest to an exa
 ## 2026-12-21 — AC-48 accounting cancellation
 
 [HTTP and PostgreSQL regression checks](../T044/handoff.md#2026-12-21--accounting-upload-disconnects) verified rollback of uncommitted trial balance and ledger imports on observed disconnects during lock waits and row insertion. This does not undo a previously committed period. Staging proxy behavior, the operating envelope and D08 remain open.
+
+## 2026-12-21 — AC-48 staff import cancellation
+
+[Staff upload verification](../T044/handoff.md#2026-12-21--staff-import-cancellation) covers both Cancel import controls, fresh receipt checks, and a three-period HTTP import interrupted during its second transaction. Retry preserved the first validated source. Operating targets and staging acceptance remain open.

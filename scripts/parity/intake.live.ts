@@ -2,6 +2,39 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { resolve, sep } from 'node:path';
 
+// Hold the first POST before delivery so Chromium can exercise cancellation deterministically.
+// Receipt reads and the subsequent explicitly reviewed import reach the real isolated service.
+async function cancelReviewedImport(page: Page, panel: Locator, endpoint: string, ledger: boolean) {
+  const submit = panel.getByRole('button', { name: ledger ? 'Import reviewed GL file' : 'Import reviewed periods' });
+  const check = panel.getByRole('checkbox', ledger ? { name: /reviewed this exact GL file/ } : {});
+  const acknowledge = panel.getByRole('button', { name: ledger ? 'I reviewed the persisted GL source' : 'I reviewed the persisted receipts' });
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  await page.route(endpoint + '/import', async route => {
+    await hold;
+    await route.abort('aborted');
+  }, { times: 1 });
+  try {
+    await check.check();
+    const sent = page.waitForRequest(r => r.url() === endpoint + '/import' && r.method() === 'POST');
+    await submit.click();
+    await sent;
+    await panel.getByRole('button', { name: 'Cancel import', exact: true }).click();
+    await expect(panel.getByText(/Cancellation requested/)).toBeVisible();
+    await expect(submit).toBeDisabled();
+    await expect(acknowledge).toHaveCount(0);
+  } finally {
+    release();
+  }
+  const receipt = page.waitForResponse(r => r.url() === endpoint + '/reconcile');
+  await panel.getByRole('button', { name: ledger ? 'Read persisted GL source' : 'Read persisted upload receipts' }).click();
+  expect((await receipt).status()).toBe(200);
+  await acknowledge.click();
+  await expect(check).not.toBeChecked();
+  await expect(check).toBeEnabled();
+  await expect(submit).toBeDisabled();
+}
+
 // Run only from the period-intake integration fixture. Both Angular builds use the same
 // isolated NestJS + PostgreSQL service. Only static Angular files are served from disk.
 test('Compare intake and recover a reviewed import in both Angular builds', async ({ browser }, info) => {
@@ -51,6 +84,7 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
     expect(images[1].equals(images[0])).toBe(true);
   }
   const [reference, target] = pages;
+  await cancelReviewedImport(target.page, target.panel, endpoint, false);
   const imported = target.page.waitForResponse(r => r.url() === endpoint + '/import');
   await target.panel.getByRole('checkbox').check();
   await target.panel.getByRole('button', { name: 'Import reviewed periods' }).click();
@@ -127,6 +161,7 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
   }
   const compareLedger = compareRegions(pages, info);
   await compareLedger('Exact source preview and receipt', 'gl-preview');
+  await cancelReviewedImport(target.page, target.page.locator('body'), api, true);
   let retainedId = '';
   for (const { page } of [target, reference]) {
     const submitted = page.waitForResponse(r => r.url() === api + '/import');

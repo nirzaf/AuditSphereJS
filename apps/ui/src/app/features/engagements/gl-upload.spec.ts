@@ -109,6 +109,39 @@ describe('Native exact GL upload', () => {
     c.model.set({ reviewed: true });
     c.assent({ target: { checked: true } } as unknown as Event);
   }
+  it('cancels an in-flight import and requires a new receipt check even after an earlier refresh', async () => {
+    const { f, c, http } = await open();
+    await pick(c, http);
+    const refresh = c.reconcile();
+    http.expectOne(root + '/reconcile').flush({ value: review });
+    await refresh;
+    assent(c);
+    const task = c.importFile();
+    const request = http.expectOne(root + '/import');
+    f.detectChanges();
+    const buttons = Array.from<HTMLButtonElement>(f.nativeElement.querySelectorAll('button'));
+    const cancel = buttons.find(button => button.textContent?.trim() === 'Cancel import');
+    expect(cancel).toBeDefined();
+    cancel!.click();
+    await task;
+    expect(request.cancelled).toBe(true);
+    expect(c.uncertain()).toBe(true);
+    expect(c.reconciled()).toBe(false);
+    expect(c.message()).toContain('Cancellation requested');
+    c.acknowledge();
+    expect(c.uncertain()).toBe(true);
+    await c.importFile();
+    http.expectNone(root + '/import');
+    const read = c.reconcile();
+    http.expectOne(root + '/reconcile').flush({ value: persisted });
+    await read;
+    c.acknowledge();
+    expect(c.uncertain()).toBe(false);
+    expect(c.canImport()).toBe(false);
+    expect(c.model().reviewed).toBe(false);
+    http.expectNone(root + '/import');
+    f.destroy();
+  });
   it('requires fresh review, sends once, retains the exact receipt and excludes files and assent from storage', async () => {
     const { f, c, http } = await open();
     await pick(c, http);

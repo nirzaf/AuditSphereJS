@@ -2,7 +2,7 @@ import { DestroyRef, Injectable, Signal, effect, inject, signal, untracked } fro
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Subscription, firstValueFrom, map, timeout } from 'rxjs';
+import { Subscription, firstValueFrom, fromEvent, map, takeUntil, timeout } from 'rxjs';
 import { guidPattern } from './contracts';
 import { SessionService } from './session';
 import { DecodeRefusal, Decoder, decode } from './decode';
@@ -94,10 +94,13 @@ export class Api {
     try { return decode(decoder, value); } catch (e) { throw new Error(e instanceof DecodeRefusal ? e.message : 'Unsupported response.'); }
   }
 
-  async command<T = unknown>(url: string, body: unknown = {}, method: 'POST' | 'PUT' | 'DELETE' = 'POST'): Promise<CommandOutcome<T>> {
+  async command<T = unknown>(url: string, body: unknown = {}, method: 'POST' | 'PUT' | 'DELETE' = 'POST', cancel?: AbortSignal): Promise<CommandOutcome<T>> {
     const generation = this.session.invalidation();
     try {
-      const result = await firstValueFrom(this.http.request<{ value?: T }>(method, url, { body }).pipe(timeout(30000)));
+      cancel?.throwIfAborted();
+      const request = this.http.request<{ value?: T }>(method, url, { body }).pipe(timeout(30000));
+      // Unsubscribing stops HttpClient. An empty completion is an unknown outcome, as a commit can win the race.
+      const result = await firstValueFrom(cancel ? request.pipe(takeUntil(fromEvent(cancel, 'abort'))) : request);
       if (generation !== this.session.invalidation()) return { ok: false, unknown: true, code: 'outcome.unknown', message: UNKNOWN_OUTCOME, status: 0 };
       return { ok: true, value: (result?.value ?? (result as T)) as T };
     } catch (e) {
@@ -156,8 +159,8 @@ export class Api {
   }
 
   /** Multipart upload; sent once, same outcome semantics as command. */
-  upload<T = unknown>(url: string, form: FormData): Promise<CommandOutcome<T>> {
-    return this.command<T>(url, form);
+  upload<T = unknown>(url: string, form: FormData, cancel?: AbortSignal): Promise<CommandOutcome<T>> {
+    return this.command<T>(url, form, 'POST', cancel);
   }
 
   static message(e: unknown, fallback: string): string {
