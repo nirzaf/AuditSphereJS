@@ -829,3 +829,24 @@ behavior. No migration, posting or approval change. D10 remains open for
 nonzero opening reserves and combined foreign partial ownership.
 
 `RUN_TRANSLATION_BROWSER=maker bun scripts/run-bun-tests.ts --integration apps/api/tests/consolidation-period-alignment-ui.integration.ts` also passed AC-36 and AC-38 in 73.21 seconds, including the translated maker browser journey.
+
+## 2026-12-21 · M3-08 scope creation recovery
+
+Base `d6545c71`. An uncertain POST previously resolved against any one scope
+with identical inputs, including a pre-existing version. A new Angular assertion
+reproduced that false success after the original 15 tests passed. The form now
+retains a per-submission UUID and checks the creator-scoped result and pinned
+inputs. PostgreSQL enforces one version per firm, group, creator and key.
+Recovery filters before the 500-row limit. Ordinary lists retain their limits.
+
+Local Bun 1.5.0, disposable PostgreSQL, pinned Node 26.15.0 for Playwright.
+
+- `bun --bun run test:ui --include=apps/ui/src/app/features/consolidation/overview.spec.ts` passed 15 tests including an unbound lookalike, mismatched currency and exact recovery without resending.
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/consolidation-ui.integration.ts` passed at baseline and after the change (20.14s), including revoked access. Adding all recovery checks here initially hit HTTP 429 on the final approval refusal. Moved the extra cases to the separate correction fixture and retained the rate limits and approval assertion.
+- `RUN_OPENING_CORRECTION_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/consolidation-scope-correction-ui.integration.ts` passed in 33.86s. Identical drafts, another actor, unknown and invalid keys, duplicate submission (409) and a direct duplicate insert (P2002) covered. Chromium at 390 px lost the committed response, recovered the exact ID after one POST and reloaded the approved opening hash. Both reviewed versions survived isolated restore.
+- `bun --bun run lint`, `bun --bun run verify:affected` (type checks, both Angular builds and 622 tests), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
+
+Apply migration `202612210014_scope_creation_key` before the API, then update
+the UI. Roll back UI before API and retain the nullable column and unique
+index. No historical backfill. Recovery requires the original open form.
+No production change or D10 policy decision.

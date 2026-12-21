@@ -22,7 +22,21 @@ test('a domestic component correction requires its own approval and both reviewe
     const base = { groupId, periodId: originalPeriod.id, method: 'FULLY_OWNED_SAME_CURRENCY', reportingCurrency: 'QAR',
       openingBasis: 'INITIAL_CONSOLIDATION', expectedGroupRevision: 2 };
     const originalId = (await maker.ok('/scopes', base)).value;
-    const otherId = (await maker.ok('/scopes', base)).value;
+    const requestKey = randomUUID();
+    const otherId = (await maker.ok('/scopes', { ...base, requestKey })).value;
+    const scopeUrl = group + '/scope-options';
+    const keyed = await db.consolidationScope.findUniqueOrThrow({ where: { id: otherId } });
+    await assert.rejects(db.consolidationScope.create({ data: { ...keyed, id: randomUUID(), version: 3 } }),
+      { code: 'P2002' });
+    const recovery = scopeUrl + '?requestKey=' + requestKey;
+    const recovered = await maker.ok(recovery);
+    assert.equal(recovered.recoveredScopeId, otherId);
+    assert.deepEqual(recovered.existingScopes.map((row: { id: string }) => row.id), [otherId]);
+    assert.equal((await peer.ok(recovery)).recoveredScopeId, null);
+    assert.deepEqual((await maker.ok(scopeUrl + '?requestKey=' + randomUUID())).existingScopes, []);
+    assert.equal((await maker.request(scopeUrl + '?requestKey=invalid')).status, 400);
+    assert.equal((await maker.request('/scopes', { ...base, requestKey })).status, 409);
+    assert.equal((await maker.request('/scopes', { ...base, requestKey: 'invalid' })).status, 400);
     const original = '/scopes/' + originalId;
     const engagement = await db.engagement.create({ data: { firmId, clientId, name: 'Synthetic source component',
       serviceRoute: 'AUDIT', periodStart: originalPeriod.startDate, periodEnd: originalPeriod.endDate } });

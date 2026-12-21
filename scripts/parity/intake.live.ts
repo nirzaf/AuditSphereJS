@@ -2573,7 +2573,25 @@ if (process.env['NEXT_PERIOD_ID']) test('Roll forward a reviewed group', async (
     const hash = process.env['OPENING_HASH']!;
     await expect(page.getByText(hash, { exact: true })).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
+    let submitted = 0;
+    let committedId = '';
+    if (correction) {
+      await page.route(origin + '/api/ui/consolidation/scopes', async route => {
+        submitted++;
+        const response = await route.fetch();
+        if (response.status() === 200) committedId = (await response.json()).value;
+        await route.abort('connectionreset');
+      });
+    }
     await page.getByRole('button', { name: 'Create scope version' }).click();
+    if (correction) {
+      const check = page.getByRole('button', { name: /Re-read this group’s saved scope versions/ });
+      await expect(check).toBeVisible();
+      expect(committedId).toBeTruthy();
+      await check.click();
+      await expect(page).toHaveURL(new RegExp('/consolidation/scopes/' + committedId + '$'));
+      expect(submitted).toBe(1);
+    }
     const link = page.getByRole('link', { name: 'Prior scope', exact: true });
     await expect(link).toHaveAttribute('href', new RegExp('/consolidation/scopes/' + process.env['PRIOR_SCOPE_ID'] + '$'));
     await page.reload();

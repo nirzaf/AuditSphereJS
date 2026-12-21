@@ -132,6 +132,12 @@ Component translation reads a current, approved external pin on an initial contr
 
 A fully owned same-currency component correction preserves both the component's source scope in the current period and the approved opening scope and run hash from the preceding period. An initial scope remains initial. Even a different approved opening for the same dates is ineligible. Migration 202612200015 checks this alongside the existing approval, access, adjacency and current-run checks. The replacement starts empty and needs fresh component, perimeter and calculation reviews. No prior approval or elimination is copied.
 
+### Recovering scope creation
+
+The staff form generates one UUID `requestKey` for each scope creation and retains it in memory during an uncertain response. A second submission with that key cannot insert another version for the same firm, group and creator. Older callers can omit the key. Existing records remain unkeyed.
+
+For recovery, `scope-options?requestKey=<uuid>` rechecks preparation access and filters saved versions by the current firm, group, creator and key before applying the list limit. Only that lookup returns `recoveredScopeId`. The form requires that ID and the submitted inputs to agree before opening the saved scope. A similarly configured version cannot confirm the request. Recovery never repeats the POST. After leaving the form, review the authorized records before attempting a new creation.
+
 ### Corrections to approved translated scopes
 
 Scope options accept a one-based `priorPage` (default 1). Each page returns up to 100 approved run and successor period pairs in period-end and version descending order, then scope and successor IDs ascending. `hasMorePriorScopes` indicates another page. A page without a matching pair does not establish that the group has no eligible opening. Each request checks preparation access. Scope creation still validates the selected run and approval.

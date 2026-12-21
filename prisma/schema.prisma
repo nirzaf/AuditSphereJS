@@ -5905,6 +5905,7 @@ model ConsolidationMember {
 }
 
 model ConsolidationScope {
+  requestKey String? @db.Uuid
   componentPins ComponentPin[]
   schedules AdvancedSchedule[]
   executions AdvancedExecution[]
@@ -5944,6 +5945,7 @@ model ConsolidationScope {
   rateSet CurrencyApproval? @relation("ScopeSet", fields: [exchangeRateSetVersionId], references: [configurationId], onDelete: Restrict)
   policy CurrencyApproval? @relation("ScopePolicy", fields: [translationPolicyVersionId], references: [configurationId], onDelete: Restrict)
   @@unique([groupId, periodId, version])
+  @@unique([firmId, groupId, createdByUserId, requestKey], map: "consolidation_scope_creation_key")
   @@unique([firmId, groupId, id])
 }
 

@@ -13,6 +13,7 @@ const translated = 'CONTROLLED_FOREIGN_OPERATION_TRANSLATION_V1';
 const blocked = (message: string) => new UiError(400, 'gate.blocked', message);
 const date = (d: Date) => d.toISOString().slice(0, 10);
 const scopeInput = z.strictObject({
+  requestKey: z.uuid().optional(),
   groupId: z.uuid(), periodId: z.uuid(), expectedGroupRevision: z.int().positive(),
   reportingCurrency: z.string().trim().toUpperCase().nullish().transform(v => v || 'QAR').pipe(z.string().regex(/^[A-Z]{3}$/)),
   method: z.string().trim().toUpperCase().pipe(z.enum([domestic, translated, ...advancedMethods])),
@@ -42,6 +43,7 @@ function eligible(tx: Prisma.TransactionClient, firmId: string, groupId: string,
 
 const priorPageSize = 100;
 const optionsQuery = z.strictObject({
+  requestKey: z.uuid().optional(),
   priorPage: z.string().regex(/^[1-9]\d*$/).transform(Number)
     .pipe(z.int().max(Math.floor(2147483647 / priorPageSize) + 1)).default(1),
 });
@@ -49,8 +51,8 @@ const optionsQuery = z.strictObject({
 export const scopeOptions = (a: Actor, groupId: string, query: unknown = {}) => guarded(a, false, async (tx, role) => {
   await requirePreparation(tx, a, role, groupId);
   const parsed = optionsQuery.safeParse(query);
-  if (!parsed.success) throw new UiError(400, 'request.invalid', 'Choose a valid approved opening page.');
-  const { priorPage } = parsed.data;
+  if (!parsed.success) throw new UiError(400, 'request.invalid', 'Review the approved opening page or scope request key.');
+  const { priorPage, requestKey } = parsed.data;
   const { firmId } = a;
   const group = await tx.consolidationGroup.findUniqueOrThrow({ where: { firmId_id: { firmId, id: groupId } },
     include: { _count: { select: { members: true } } } });
@@ -82,7 +84,8 @@ export const scopeOptions = (a: Actor, groupId: string, query: unknown = {}) => 
       AND s."groupRevision" = ${1 + group._count.members} AND n.id = ANY(${periods.map(p => p.id)}::uuid[])
     ORDER BY p."endDate" DESC, s.version DESC, s.id, n.id
     LIMIT ${priorPageSize + 1} OFFSET ${(priorPage - 1) * priorPageSize}`;
-  const scopes = await tx.consolidationScope.findMany({ where: { firmId, groupId }, include: { approval: true },
+  const scopes = await tx.consolidationScope.findMany({
+    where: { firmId, groupId, ...(requestKey && { createdByUserId: a.userId, requestKey }) }, include: { approval: true },
     orderBy: [{ version: 'desc' }, { id: 'asc' }], take: 500 });
   await requirePreparation(tx, a, role, groupId);
   return { groupId, groupCode: group.code, groupName: group.name, groupRevision: 1 + group._count.members,
@@ -96,6 +99,7 @@ export const scopeOptions = (a: Actor, groupId: string, query: unknown = {}) => 
       effectiveFrom: s.effectiveFrom && date(s.effectiveFrom), effectiveTo: s.effectiveTo && date(s.effectiveTo) })),
     approvedTranslationPolicies: policies.map(p => ({ id: p.id, code: p.code, functionalCurrency: p.functionalCurrency,
       presentationCurrency: p.presentationCurrency, closingRateType: 'CLOSING', averageRateType: 'AVERAGE', historicalRateType: 'HISTORICAL' })),
+    ...(requestKey && { recoveredScopeId: scopes[0]?.id ?? null }),
     priorPage, hasMorePriorScopes: approvedPriorScopes.length > priorPageSize,
     approvedPriorScopes: approvedPriorScopes.slice(0, priorPageSize),
     existingScopes: scopes.map(s => ({ id: s.id, periodId: s.periodId, reportingCurrency: s.reportingCurrency,
@@ -113,7 +117,7 @@ export const createScope = (a: Actor, body: unknown) => guarded(a, true, async (
   const input = scopeInput.safeParse(body);
   if (!input.success) throw new UiError(400, 'request.invalid', 'Review the group revision and scope inputs.');
   const { firmId, userId } = a;
-  const { groupId, periodId, method, reportingCurrency, openingBasis, expectedGroupRevision,
+  const { requestKey, groupId, periodId, method, reportingCurrency, openingBasis, expectedGroupRevision,
     exchangeRateSetVersionId, translationPolicyVersionId, translationRateDate, translationRateType } = input.data;
   await requirePreparation(tx, a, role, groupId);
   const groupRevision = 1 + await tx.consolidationMember.count({ where: { firmId, groupId } });
@@ -185,10 +189,14 @@ export const createScope = (a: Actor, body: unknown) => guarded(a, true, async (
   } else if (exchangeRateSetVersionId || translationPolicyVersionId || translationRateDate || translationRateType) {
     throw blocked('A same-currency scope cannot pin translation inputs.');
   }
+  // guarded holds the firm write lock until the scope and audit event commit.
+  if (requestKey && await tx.consolidationScope.findFirst({
+    where: { firmId, groupId, createdByUserId: userId, requestKey }, select: { id: true },
+  })) throw new UiError(409, 'idempotency.conflict', 'This scope request has already been recorded.');
   const last = await tx.consolidationScope.findFirst({ where: { firmId, groupId, periodId },
     orderBy: { version: 'desc' }, select: { version: true } });
   const version = (last?.version ?? 0) + 1;
-  const scope = await tx.consolidationScope.create({ data: { firmId, groupId, periodId, groupRevision, version,
+  const scope = await tx.consolidationScope.create({ data: { requestKey, firmId, groupId, periodId, groupRevision, version,
     clientId: period.clientId, createdByUserId: userId, method, reportingCurrency, openingBasis,
     priorScopeVersionId: priorScopeVersionId ?? null, openingRunHash: openingRunHash ?? null,
     supersedesScopeVersionId, supersedesComponentId, ...translation } });

@@ -1122,3 +1122,9 @@ on the new revision. No live provider actions.
 [Local C15 evidence](../C15/handoff.md#2026-12-21--m3-08-approved-opening-pages)
 covers three pages of approved run and period pairs and a Chromium correction
 with its original approved hash. M3-08 remains partial under D10.
+
+## 2026-12-21 · Scope creation recovery
+
+[C15 recovery evidence](../C15/handoff.md#2026-12-21--m3-08-scope-creation-recovery)
+covers a dropped response after commit, actor-specific recovery and revocation.
+The open form can confirm its own saved version. D10 remains pending.

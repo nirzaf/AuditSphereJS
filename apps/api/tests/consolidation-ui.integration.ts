@@ -67,13 +67,16 @@ test('[AC-36] consolidation grants isolate effective membership history and seri
     const prepare = await db.consolidationGrant.create({ data: { firmId, groupId, role: 'PREPARE',
       userId: preparer.id, grantedByUserId: maker.id } });
     assert.equal((await preparer.request(path, input)).status, 403);
-    const firstScope = (await preparer.ok('/scopes', draft)).value;
+    const requestKey = randomUUID();
+    const recovery = options + '?requestKey=' + requestKey;
+    const firstScope = (await preparer.ok('/scopes', { ...draft, requestKey })).value;
     const concurrent = await Promise.all([maker.ok('/scopes', draft), preparer.ok('/scopes', draft)]);
     assert.notEqual(concurrent[0].value, concurrent[1].value);
     assert.deepEqual((await maker.ok('')).groups[0].scopes.map((s: { version: number }) => s.version), [3, 2, 1]);
     assert.equal((await maker.ok(options)).existingScopes[2].id, firstScope);
     await db.consolidationRevocation.create({ data: { grantId: prepare.id, revokedByUserId: maker.id } });
     assert.equal((await preparer.request('/scopes', draft)).status, 403);
+    assert.equal((await preparer.request(recovery)).status, 403);
     const configuration = { firmId, createdByUserId: maker.id };
     const policy = await db.currencyConfiguration.create({ data: { ...configuration, kind: 'POLICY', code: 'USD',
       functionalCurrency: 'QAR', presentationCurrency: 'USD' } });

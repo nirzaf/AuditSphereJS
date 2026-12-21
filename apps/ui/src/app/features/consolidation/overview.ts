@@ -25,13 +25,13 @@ const existingScopeOption = obj({ id: guid, periodId: guid, reportingCurrency: t
   exchangeRateSetVersionId: nullable(guid), translationPolicyVersionId: nullable(guid), translationRateDate: nullable(text),
   translationRateType: text, priorScopeVersionId: nullable(guid), openingRunHash: nullable(sha256), groupRevision: nat, status: text,
   supersedesScopeVersionId: nullable(guid), supersedesComponentId: nullable(guid) });
-const decodeScopeOptions = obj({ groupId: guid, groupCode: text, groupName: text, groupRevision: nat, canCreateScope: bool,
+const decodeScopeOptions = obj({ recoveredScopeId: nullable(guid), groupId: guid, groupCode: text, groupName: text, groupRevision: nat, canCreateScope: bool,
   periods: arr(periodOption, 500), currencies: arr(text, 100), methods: arr(methodOption, 20),
   approvedRateSets: arr(rateSetOption, 200), approvedTranslationPolicies: arr(policyOption, 200),
   priorPage: nullable(nat), hasMorePriorScopes: nullable(bool),
   approvedPriorScopes: arr(priorScopeOption, 100), existingScopes: arr(existingScopeOption, 500), guidance: text });
 type ScopeOptions = ReturnType<typeof decodeScopeOptions>;
-type ScopeIntent = { groupId: string; groupRevision: number; periodId: string; reportingCurrency: string; method: string;
+type ScopeIntent = { requestKey: string; groupId: string; groupRevision: number; periodId: string; reportingCurrency: string; method: string;
   openingBasis: string; exchangeRateSetVersionId: string | null; translationPolicyVersionId: string | null;
   translationRateDate: string | null; translationRateType: string | null; priorScopeVersionId: string | null; openingRunHash: string | null;
   supersedesScopeVersionId: string | null; supersedesComponentId: string | null };
@@ -498,7 +498,7 @@ export class ConsolidationOverview {
       return;
     }
     const intent: ScopeIntent = {
-      groupId: options.groupId, groupRevision: options.groupRevision, periodId: period.id,
+      requestKey: crypto.randomUUID(), groupId: options.groupId, groupRevision: options.groupRevision, periodId: period.id,
       reportingCurrency: this.scopeCurrency, method: this.scopeMethod,
       openingBasis: priorId ? 'APPROVED_PRIOR_SCOPE' : 'INITIAL_CONSOLIDATION',
       exchangeRateSetVersionId: isForeign ? this.scopeRateSetId : null,
@@ -511,7 +511,7 @@ export class ConsolidationOverview {
     };
     this.pendingScope.set(intent);
     const accepted = await this.scopeCommand.run<string>('/api/ui/consolidation/scopes', {
-      groupId: intent.groupId, periodId: intent.periodId, reportingCurrency: intent.reportingCurrency,
+      requestKey: intent.requestKey, groupId: intent.groupId, periodId: intent.periodId, reportingCurrency: intent.reportingCurrency,
       method: intent.method, openingBasis: intent.openingBasis,
       exchangeRateSetVersionId: intent.exchangeRateSetVersionId,
       translationPolicyVersionId: intent.translationPolicyVersionId,
@@ -539,9 +539,9 @@ export class ConsolidationOverview {
     this.checkingScopeRecovery.set(true);
     this.scopeRecoveryError.set('');
     try {
-      const saved = await this.api.get(`/api/ui/consolidation/groups/${intent.groupId}/scope-options`, decodeScopeOptions);
+      const saved = await this.api.get(`/api/ui/consolidation/groups/${intent.groupId}/scope-options?requestKey=${intent.requestKey}`, decodeScopeOptions);
       const matches = saved.existingScopes.filter(x => x.periodId === intent.periodId);
-      const exact = saved.existingScopes.filter(x => x.periodId === intent.periodId &&
+      const exact = matches.filter(x => saved.groupId === intent.groupId && x.id === saved.recoveredScopeId &&
         x.reportingCurrency === intent.reportingCurrency && x.method === intent.method &&
         x.openingBasis === intent.openingBasis && x.exchangeRateSetVersionId === intent.exchangeRateSetVersionId &&
         x.translationPolicyVersionId === intent.translationPolicyVersionId && x.translationRateDate === intent.translationRateDate &&
@@ -557,7 +557,7 @@ export class ConsolidationOverview {
         this.pendingScope.set(null);
         await this.router.navigate(['/app/consolidation/scopes', exact[0].id]);
       } else {
-        const summary = matches.length ? 'A scope with this period is visible, but its pinned inputs do not match the saved request.' : 'No matching scope is visible yet.';
+        const summary = saved.recoveredScopeId ? 'The recorded scope does not match the submitted inputs.' : 'No scope has been confirmed for this request yet.';
         this.scopeRecoveryError.set(`${summary} The outcome remains unknown; do not resubmit. Refresh the authorized group options and resolve the result before starting another scope.`);
       }
     } catch (error) {

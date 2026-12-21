@@ -278,7 +278,7 @@ describe('accounting group creation', () => {
     const post = http.expectOne(groupsUrl + '/scopes');
     expect(post.request.method).toBe('POST');
     expect(post.request.body).toEqual({
-      groupId, periodId, reportingCurrency: 'QAR', method: 'FULLY_OWNED_SAME_CURRENCY',
+      requestKey: expect.any(String), groupId, periodId, reportingCurrency: 'QAR', method: 'FULLY_OWNED_SAME_CURRENCY',
       openingBasis: 'INITIAL_CONSOLIDATION', exchangeRateSetVersionId: null,
       translationPolicyVersionId: null, translationRateDate: null, translationRateType: null,
       priorScopeVersionId: null, expectedGroupRevision: 7,
@@ -302,17 +302,31 @@ describe('accounting group creation', () => {
     component.scopeCurrency = 'QAR';
 
     const creating = component.createScope();
-    http.expectOne(groupsUrl + '/scopes').flush({}, { status: 503, statusText: 'Unavailable' });
+    const post = http.expectOne(groupsUrl + '/scopes');
+    const recoveryUrl = optionsUrl + '?requestKey=' + post.request.body.requestKey;
+    post.flush({}, { status: 503, statusText: 'Unavailable' });
     await creating;
     expect(component.scopeCommand.uncertain()).toBe(true);
-    const recovering = component.recoverScope();
-    http.expectOne(optionsUrl).flush({ ...scopeOptions, existingScopes: [{
+    const matchingScope = {
       id: scopeId, periodId: scopeOptions.periods[0].id, reportingCurrency: 'QAR',
       method: 'FULLY_OWNED_SAME_CURRENCY', openingBasis: 'INITIAL_CONSOLIDATION',
       exchangeRateSetVersionId: null, translationPolicyVersionId: null, translationRateDate: null,
       translationRateType: '', priorScopeVersionId: null, groupRevision: 7, status: 'DRAFT',
       supersedesScopeVersionId: null, supersedesComponentId: null,
-    }] });
+    };
+    const unbound = component.recoverScope();
+    http.expectOne(recoveryUrl).flush({ ...scopeOptions, existingScopes: [matchingScope] });
+    await unbound;
+    expect(component.scopeCommand.uncertain()).toBe(true);
+    expect(navigate).not.toHaveBeenCalled();
+    const mismatch = component.recoverScope();
+    http.expectOne(recoveryUrl).flush({ ...scopeOptions, recoveredScopeId: scopeId,
+      existingScopes: [{ ...matchingScope, reportingCurrency: 'USD' }] });
+    await mismatch;
+    expect(component.scopeCommand.uncertain()).toBe(true);
+    expect(navigate).not.toHaveBeenCalled();
+    const recovering = component.recoverScope();
+    http.expectOne(recoveryUrl).flush({ ...scopeOptions, recoveredScopeId: scopeId, existingScopes: [matchingScope] });
     await recovering;
     expect(component.scopeCommand.uncertain()).toBe(false);
     expect(navigate).toHaveBeenCalledWith(['/app/consolidation/scopes', scopeId]);
