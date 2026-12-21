@@ -30,7 +30,7 @@ function benchmarkRateUnits(value: string): bigint | null {
 
 @Component({
   selector: 'audit-plan',
-  styles: ['.risk-response, .proposal-terms dd, .letter-history dd { white-space: pre-wrap; overflow-wrap: anywhere; }'],
+  styles: ['.risk-response, .proposal-terms dd, .letter-history dd, [data-reporting-profile] dd { white-space: pre-wrap; overflow-wrap: anywhere; }'],
   imports: [FormsModule, RouterLink, MatButtonModule, PlanningCommandReview, NativeSupplementalProcedures, NativeManualResults, ...SHARED],
   template: `
     <nav aria-label="Breadcrumb"><a routerLink="/app">Portfolio</a> / <a [routerLink]="['/app/engagements', id()]">Engagement</a> / <span>Audit plan</span></nav>
@@ -80,6 +80,18 @@ function benchmarkRateUnits(value: string): bigint | null {
             }
           }
           @if (review.periodStart && review.periodEnd) { <p>Reporting period {{ review.periodStart }} to {{ review.periodEnd }}</p> }
+          @if (review.reportingProfile; as profile) {
+            <h3>Audit reporting profile · Revision {{ profile.revision }}</h3>
+            <dl data-reporting-profile>
+              <dt>Framework</dt><dd><bdi>{{ profile.framework }}</bdi></dd>
+              <dt>Edition</dt><dd><bdi>{{ profile.edition }}</bdi></dd>
+              <dt>Period rule</dt><dd><bdi>{{ profile.periodRule }}</bdi></dd>
+              <dt>Currency</dt><dd>{{ profile.currency }}</dd>
+              <dt>Accounting method</dt><dd><bdi>{{ profile.accountingMethod }}</bdi></dd>
+              <dt>Review hierarchy</dt><dd><bdi>{{ profile.reviewHierarchy }}</bdi></dd>
+              <dt>Template family</dt><dd><bdi>{{ profile.templateFamily }}</bdi></dd>
+            </dl>
+          }
           @if (review.accountingBasis) {
             <p>Accounting basis · <bdi>{{ review.accountingBasis }}</bdi></p>
           }
@@ -602,7 +614,7 @@ export class AuditPlan {
     return result?.kind === 'PLAN' && result.plan.engagementId === this.id() ? result.plan : null;
   }) };
   protected readonly sectionLabels = {
-    scope: 'Engagement scope or reporting period', terms: 'Accepted engagement terms', source: 'Trial balance or mapping',
+    scope: 'Engagement scope or reporting period', reporting: 'Audit reporting profile', terms: 'Accepted engagement terms', source: 'Trial balance or mapping',
     materiality: 'Materiality assessment', staffing: 'Team assignments', milestones: 'Milestone schedule',
     risks: 'Risk assessments, ownership or clearance', procedures: 'Procedure definitions, applicability or risk links',
   };

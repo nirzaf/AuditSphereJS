@@ -106,6 +106,8 @@ test(editing ? 'Partner amends the accepted ' + edit : initial ? 'Partner approv
     await expect(panel).toContainText(period ? 'Filing cutoff ' + process.env['PLAN_CUTOFF'] : 'Filing cutoff 2027-04-30');
   } else {
     await expect(panel).toContainText('Engagement service profile · Revised annual audit');
+    await expect(panel.locator('[data-reporting-profile] dd')).toHaveText(['Synthetic audit framework', '2026 revised',
+      'Annual 2026', 'QAR', 'Accrual', 'Manager then Partner', 'Synthetic annual audit']);
     await expect(panel).toContainText('Previously approved service profile · Not recorded');
     await expect(panel).not.toContainText('Previously approved period');
     await expect(panel).toContainText('Accepted engagement terms');

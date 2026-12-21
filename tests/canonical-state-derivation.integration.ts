@@ -412,6 +412,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
           await assert.rejects(applyLifecycleCommand(engagementId, partnerId, {
             command: 'START_FIELDWORK', expectedVersion: version, idempotencyKey: randomUUID(),
           }), /Planning inputs changed/);
+          assert.equal(preview.reportingProfile, null);
           assert.equal(preview.mandate, 'RECEIPTED_PROPOSAL');
           assert.equal(preview.reviewedProcedures, 9);
           assert.equal(preview.team.length, 3);
@@ -436,8 +437,11 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
           await db.roleGrant.update({ where: { id: full.id }, data: { revokedAt: new Date(), revokedBy: reviewerId } });
           assert.equal((await readPlan(partner)).acceptedProposal, null, 'revocation removes scope from the next read');
           assert.equal((await fetch(download, { headers: partner })).status, 403, 'a copied link cannot outlive authority');
-          assert.deepEqual(preview.sections, ['scope', 'terms', 'materiality']);
+          assert.deepEqual(preview.sections, ['scope', 'reporting', 'terms', 'materiality']);
           assert.equal(preview.serviceProfileId, 'Revised annual audit');
+          assert.equal(preview.reportingProfile.id, nextProfile);
+          assert.equal(preview.reportingProfile.edition, '2026 revised');
+          assert.ok(!JSON.stringify(preview).includes('Synthetic review reference'));
           assert.deepEqual(preview.previousScope, { serviceProfileId: null, periodStart: '2026-01-01', periodEnd: '2026-12-31' });
           assert.equal(preview.expectedPlanDigest, currentDigest);
         }
@@ -596,9 +600,6 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     } }), { code: 'P2003' });
     await assert.rejects(db.auditReportingProfile.update({ where: { id: profileId }, data: { edition: 'changed' } }), /append-only/);
     await assert.rejects(db.auditReportingDecision.delete({ where: { id: saved.decisions[0]!.id } }), /append-only/);
-    const nextProfile = await record(manager, engagementId, { ...profile, expectedRevision: 1, edition: '2026 revised' });
-    await assert.rejects(record(partnerActor, engagementId, { ...approval, stage: 'RELEASED' }), status(409));
-    assert.equal(await record(partnerActor, engagementId, { ...approval, profileId: nextProfile }), nextProfile);
     // Missing accepted commercial engagement letter terms MUST pull derivedState back to PORTAL_ACTIVE_PLANNING.
     const missingTerms = await canonicalStateDerivation(engagementId, partnerId);
     assert.equal(missingTerms.storedState, 'FIELDWORK_EXECUTION');
@@ -753,19 +754,34 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
         })),
       },
     });
+    const firstProfileReview = await reviewGate();
+    assert.ok(firstProfileReview?.planDigest);
+    const nextProfile = await record(manager, engagementId, { ...profile, expectedRevision: 1, edition: '2026 revised' });
+    await assert.rejects(record(partnerActor, engagementId, { ...approval, stage: 'RELEASED' }), status(409));
+    assert.equal((await reviewGate())?.unmet[0]?.code, 'PLANNING_APPROVAL_MISSING');
+    await assert.rejects(applyLifecycleCommand(engagementId, partnerId,
+      { ...renewal, expectedPlanDigest: firstProfileReview.planDigest }), /PLANNING_APPROVAL_MISSING/);
+    assert.equal(await record(partnerActor, engagementId, { ...approval, profileId: nextProfile }), nextProfile);
     const termsChange = await reviewGate();
-    assert.deepEqual(termsChange?.changedPlanSections, ['terms', 'materiality']);
+    assert.ok(termsChange?.planDigest);
+    assert.notEqual(termsChange.planDigest, firstProfileReview.planDigest);
+    await assert.rejects(applyLifecycleCommand(engagementId, partnerId,
+      { ...renewal, expectedPlanDigest: firstProfileReview.planDigest }), /Planning inputs changed/);
+    assert.deepEqual(termsChange?.changedPlanSections, ['reporting', 'terms', 'materiality']);
     await assert.rejects(applyLifecycleCommand(engagementId, partnerId,
       { ...renewal, expectedPlanDigest: materialityChange.planDigest }), /Planning inputs changed/);
     await db.engagement.update({ where: { id: engagementId }, data: { serviceProfileId: 'Revised annual audit' } });
     const scopeChange = await reviewGate();
-    assert.deepEqual(scopeChange?.changedPlanSections, ['scope', 'terms', 'materiality']);
+    assert.deepEqual(scopeChange?.changedPlanSections, ['scope', 'reporting', 'terms', 'materiality']);
     assert.ok(termsChange?.planDigest);
     assert.notEqual(scopeChange?.planDigest, termsChange.planDigest);
     await approveThroughWorkspace(false, termsChange.planDigest, scopeChange?.planDigest);
     const decision = await db.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'REAPPROVE_PLAN' } });
     assert.deepEqual((decision.evidence as { planningApproval: { activation: unknown } }).planningApproval.activation,
       { id: activationId, acceptanceDecisionId, acceptancePath: 'NEW_CLIENT', reviewBasis: 'e'.repeat(64) });
+    const approvedProfile = (decision.evidence as { planningApproval: { reportingProfile: { id: string; approvalId: string } } }).planningApproval.reportingProfile;
+    assert.equal(approvedProfile.id, nextProfile);
+    assert.equal(approvedProfile.approvalId, (await db.auditReportingDecision.findFirstOrThrow({ where: { profileId: nextProfile } })).id);
     const approvedTerms = (decision.evidence as { planningApproval: { acceptedLetter: { documentId: string; letterSha256: string; offer: unknown } } }).planningApproval.acceptedLetter;
     assert.deepEqual(approvedTerms.offer, { revision: '1', sha256: quoteSha });
     assert.ok(!JSON.stringify(decision.evidence).includes('FY2026 FSA'));

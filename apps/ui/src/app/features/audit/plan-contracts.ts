@@ -82,13 +82,30 @@ const accountingBasis = nullable((value: unknown, path: string) => {
   if (!basis.trim()) throw new Error(path);
   return basis;
 });
+const profileText = (limit: number) => (value: unknown, path: string) => {
+  const item = str(limit)(value, path);
+  if (!item.trim()) throw new Error(path);
+  return item;
+};
+const profileFields = obj({
+  id: guid, approvalId: guid, revision: nat, currency: str(3),
+  framework: profileText(100), edition: profileText(100), periodRule: profileText(200),
+  accountingMethod: profileText(200), reviewHierarchy: profileText(200), templateFamily: profileText(200),
+});
+const reportingProfile = nullable((value: unknown, path: string) => {
+  const profile = profileFields(value, path);
+  if (!profile.revision || !/^[A-Z]{3}$/.test(profile.currency)) throw new Error('Invalid reporting profile at ' + path);
+  return profile;
+});
 const renewal = obj({
+  reportingProfile,
   accountingBasis, previousAccountingBasis: accountingBasis,
   mandate: nullable(mandate), ...mandateDetails,
   expectedVersion: nat, expectedPlanDigest: sha256, ...approvalScope, previousScope: obj(approvalScope),
-  sections: arr(oneOf('scope', 'terms', 'source', 'materiality', 'staffing', 'milestones', 'risks', 'procedures'), 8),
+  sections: arr(oneOf('scope', 'reporting', 'terms', 'source', 'materiality', 'staffing', 'milestones', 'risks', 'procedures'), 9),
 });
 const initialApproval = obj({
+  reportingProfile,
   accountingBasis,
   expectedVersion: nat, expectedPlanDigest: sha256, serviceProfileId: nullable(text), periodStart: date, periodEnd: date, publication: nullable(nat),
   periodMappingVersion: (v: unknown, path: string) => v === undefined ? null : nullable(nat)(v, path),
@@ -111,6 +128,7 @@ export const decodePlan = obj({
     if (value === undefined) return null;
     const review = renewal(value, path);
     checkMandate(review);
+    if (review.sections.includes('reporting') && !review.reportingProfile) throw new Error('Missing reporting profile at ' + path);
     if (!review.expectedVersion || !review.sections.length || new Set(review.sections).size !== review.sections.length)
       throw new Error('Invalid plan changes at ' + path);
     return review;

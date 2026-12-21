@@ -36,7 +36,7 @@ export async function planApproval(tx: TransactionClient, actor: StaffSessionAct
   if (review.unmet.length || !review.planDigest || !review.changedPlanSections?.length) return null;
   return { renewal: { expectedVersion: engagement.version, expectedPlanDigest: review.planDigest, sections: review.changedPlanSections,
     acceptedProposal: await planningProposal(tx, actor, scope.clientId, review.proposalReference),
-    accountingBasis: review.accountingBasis, previousAccountingBasis: review.previousAccountingBasis,
+    reportingProfile: review.reportingProfile, accountingBasis: review.accountingBasis, previousAccountingBasis: review.previousAccountingBasis,
     mandate: review.proposalReference ? 'ACCEPTED_LETTER' : review.initialReview?.mandate ?? null, signedPdfVerifiedAt: review.initialReview?.signedPdfVerifiedAt ?? null,
     receiptedProposalRevision: review.initialReview?.receiptedProposalRevision ?? null,
     serviceProfileId: engagement.serviceProfileId, previousScope: review.previousScope,

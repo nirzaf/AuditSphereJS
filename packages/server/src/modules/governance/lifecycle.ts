@@ -1,5 +1,6 @@
 import { normalizedRequestHash } from '../../platform/idempotency.js';
 import { accountingBasis, priorSourceForComparison } from './plan-source.js';
+import { planReportingProfile, type PlanReportingProfile } from './plan-reporting.js';
 import { priorLetterForComparison } from './plan-mandate.js';
 import { planningBasis } from './planning-basis.js';
 import { lifecycleRiskEvidence } from './lifecycle-risk-evidence.js';
@@ -187,12 +188,14 @@ type LifecycleGateReason = { code: LifecycleGateCode; message: string };
 type InitialPlanReview = {
   periodStart: string; periodEnd: string; publication: number | null; periodMappingVersion: number | null; reviewedProcedures: number;
   team: { name: string; role: string }[]; fieldworkStart: string; draftReport: string; finalReport: string; filingCutoff: string;
+  reportingProfile: PlanReportingProfile;
   accountingBasis: string | null;
   mandate: 'ACCEPTED_LETTER' | 'RECEIPTED_PROPOSAL';
   signedPdfVerifiedAt: string | null; receiptedProposalRevision: number | null;
 };
 type ApprovedScope = { serviceProfileId: string | null; periodStart: string | null; periodEnd: string | null };
 type LifecycleEvidence = {
+  reportingProfile?: PlanReportingProfile;
   proposalReference?: { proposalId: string; documentId: string; letterSha256: string; acceptanceId: string; dispatchId: string; offer: { revision: string; sha256: string } };
   accountingBasis?: string | null; previousAccountingBasis?: string | null; previousScope?: ApprovedScope; initialReview?: InitialPlanReview; values: Record<string, unknown>; unmet: LifecycleGateReason[]; planDigest?: string; changedPlanSections?: string[] };
 
@@ -200,6 +203,7 @@ function planningSections(snapshot: Record<string, unknown>) {
   const program = snapshot['workprogram'] as Record<string, unknown> | undefined;
   return {
     scope: ['firmId', 'clientId', 'engagementId', 'serviceRoute', 'serviceProfileId', 'periodStart', 'periodEnd'].map(key => snapshot[key] ?? null),
+    ...(snapshot['reportingProfile'] ? { reporting: snapshot['reportingProfile'] } : {}),
     terms: [snapshot['acceptedLetter'] ?? null, snapshot['activation'] ?? null, snapshot['receiptedProposal'] ?? null],
     source: snapshot['source'], materiality: snapshot['materiality'], staffing: snapshot['staffing'],
     milestones: snapshot['milestones'], risks: [snapshot['riskRouting'], snapshot['qualitativeRiskDigest'] ?? null],
@@ -392,7 +396,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
       if (command === 'REAPPROVE_PLAN') {
         if (!changedPlanSections.length) fail('PLANNING_UNCHANGED', 'The plan is already approved for these inputs');
         return { values: { ...candidate.values, previousApprovalId: previous.id, changedPlanSections }, unmet, initialReview: candidate.initialReview,
-          proposalReference: candidate.proposalReference,
+          proposalReference: candidate.proposalReference, reportingProfile: candidate.reportingProfile,
           accountingBasis: accountingBasis(plan['source']), previousAccountingBasis: accountingBasis(previousSource),
           previousScope: {
             serviceProfileId: typeof prior['serviceProfileId'] === 'string' ? prior['serviceProfileId'] : null,
@@ -416,6 +420,13 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
     }
   }
   const planScope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
+  let reportingProfile: PlanReportingProfile = null;
+  if (command === 'START_FIELDWORK' || command === 'APPROVE_MANAGER_REVIEW') {
+    const profile = await planReportingProfile(client, planScope, engagement);
+    if (profile === 'blocked') fail('PLANNING_APPROVAL_MISSING',
+      'Record independent method-owner approval for the latest audit reporting profile matching the current period and currency.');
+    else reportingProfile = profile;
+  }
   const requireResponses = (evidence: Awaited<ReturnType<typeof lifecycleRiskEvidence>>) => {
     if (evidence.missingReviewerIds.length) fail('RISK_OWNERS_MISSING',
       'Each significant risk needs a current engagement Partner with review authority independent of its assessor and execution owner.');
@@ -527,7 +538,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
           }
           if (scheduled && staffed && (receiptedProposal || (activation && typeof terms === 'object')) &&
               partners.some(m => m.userId === actorId)) {
-            initialReview = { periodStart, periodEnd, accountingBasis: basis, publication: latestPublication?.sequence ?? null,
+            initialReview = { reportingProfile, periodStart, periodEnd, accountingBasis: basis, publication: latestPublication?.sequence ?? null,
               periodMappingVersion: period?.mappingVersion ?? null, reviewedProcedures: planning.satisfiedCount,
               team: roster.team.map(m => ({ name: m.name, role: m.levelLabel })),
               fieldworkStart: schedule.fieldworkStart, draftReport: schedule.draftReport, finalReport: schedule.finalReport,
@@ -541,6 +552,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
           }
           values.planningApproval = {
             schemaVersion: 1, ...planScope, serviceRoute: engagement.serviceRoute, serviceProfileId: engagement.serviceProfileId ?? null,
+            ...(reportingProfile && { reportingProfile }),
             activation, receiptedProposal, acceptedLetter: typeof terms === 'object' ? terms : null,
             periodStart: engagement.periodStart?.toISOString().slice(0, 10) ?? null,
             periodEnd: engagement.periodEnd?.toISOString().slice(0, 10) ?? null,
@@ -569,6 +581,8 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
     const approval = await latestApproval();
     if (approval) {
       const terms = await currentTerms();
+      if (normalizedRequestHash(approval.prior['reportingProfile'] ?? null) !== normalizedRequestHash(reportingProfile))
+        fail('PLANNING_IMPACT_REVIEW_REQUIRED', 'Return to fieldwork for Partner review of the changed audit reporting profile.');
       const prior = approval.prior['acceptedLetter'] ?? null;
       if (terms === 'not-accepted' || (terms === 'absent' && prior !== null)) {
         fail('CLIENT_ACCEPTANCE_STALE', 'Return to fieldwork and obtain acceptance of the current engagement letter before managerial approval.');
@@ -726,7 +740,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
   }
 
   if (command === 'START_FIELDWORK' && !unmet.length && values.planningApproval) {
-    return { values, unmet, proposalReference, ...(initialReview ? { initialReview } : {}), planDigest: normalizedRequestHash(planningSections(values.planningApproval as Record<string, unknown>)) };
+    return { values, unmet, proposalReference, reportingProfile, ...(initialReview ? { initialReview } : {}), planDigest: normalizedRequestHash(planningSections(values.planningApproval as Record<string, unknown>)) };
   }
   return { values, unmet };
 }

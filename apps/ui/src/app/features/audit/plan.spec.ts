@@ -302,6 +302,26 @@ describe('Practical rounding form (STE 3.2)', () => {
     expect(panel.textContent).not.toContain('Trial balance publication');
   });
 
+  const reportingProfile = { id: id1, approvalId: id2, revision: 2, currency: 'QAR', framework: 'Synthetic framework',
+    edition: '2026', periodRule: 'Calendar year', accountingMethod: 'Accrual', reviewHierarchy: 'Independent review', templateFamily: 'Annual' };
+
+  it.each(['initialApproval', 'renewal'])('shows the exact reporting profile at %s', stage => {
+    const data = stage === 'renewal' ? { ...renewal, sections: ['reporting'] } : initialApproval;
+    const panel = render({ ...planPayload, [stage]: { ...data, reportingProfile } }).nativeElement.querySelector('[data-reporting-profile]');
+    expect(panel.textContent).toContain('Synthetic framework');
+    expect(panel.textContent).toContain('2026');
+    expect(panel.textContent).toContain('Independent review');
+  });
+
+  it('rejects incomplete reporting profile revisions', () => {
+    const changed = { ...renewal, sections: ['reporting'] };
+    const panel = render({ ...planPayload, renewal: changed }, null).nativeElement.querySelector('[data-plan-renewal]');
+    expect(panel).toBeNull();
+    for (const invalid of [null, ...[{ revision: 0 }, { edition: ' ' }, { currency: 'qr' }, { approvalId: null }]
+      .map(change => ({ ...reportingProfile, ...change }))])
+      expect(() => decodePlan({ ...planPayload, renewal: { ...changed, reportingProfile: invalid } }, 'plan')).toThrow();
+  });
+
   it('compares the approved and replacement bases on source changes', () => {
     const replacement = { ...renewal, sections: ['source'], previousAccountingBasis: 'Statutory', accountingBasis: 'Accrual' };
     const panel = render({ ...planPayload, renewal: replacement }).nativeElement.querySelector('[data-plan-renewal]');

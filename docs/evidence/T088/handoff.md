@@ -329,3 +329,13 @@ Compared main `781251f1` and read-only AuditSphere master `1f452b10` (ClientAcco
 - `bun --bun run verify:affected`, `bun --bun run lint`, `bun --bun run verify:task -- T088` passed with Bun 1.5.0, both Angular builds, 598 backend tests, schema/OpenAPI, materiality and lifecycle checks.
 
 The internal evidence record alone cannot approve a plan or constitute live professional adoption. Bind the selected profile to review and renewal and confirm D03 applicability separately.
+
+## 2026-12-21 — M2-07 reporting profile in the plan
+
+Base `26d3b142`. Initial approval, renewal, submission and managerial review now use the latest immutable audit profile with matching period, currency and independent method-owner decision. A pending replacement blocks sign-off. The framework, edition, currency, period rule, accounting method, review hierarchy, template family, revision and exact decision are bound to the reviewed plan. Private evidence references stay out of the response. No profile preserves the earlier path and digest without asserting adoption.
+
+- `bun --bun run verify:affected`, `bun --bun run lint` and `bun --bun run verify:task -- T088` passed including 598 backend tests, type checks, both Angular production builds, contracts, OpenAPI, materiality persistence and lifecycle.
+- `bun --bun run test:ui` initially exposed a reused TestBed. Separate renders and an explicit refusal fixture cover malformed profiles without fetching fieldwork. Focused plan tests passed 53/53 and the full rerun passed 2,615 tests in 259 files. Two emulator scrollTo warnings remained.
+- `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` initially caught a reused commercial history selector. The profile now has a separate selector. The unchanged privacy assertion and both Chromium workflows passed with pinned Node 26.15.0, Bun 1.5.0 and disposable PostgreSQL (35.81s). Checked 390/1280 px, initial approval without a profile, renewal showing all seven fields, no commercial download, pending replacement refusal, earlier digest rejection, exact stored revision and decision, and progression through all eleven states.
+
+No migration in this change. Retain the preceding profile tables on rollback. Reverting enforcement requires review of any profile-backed approvals. D03 professional adoption, profile coverage and recovery after managerial approval remain open.
