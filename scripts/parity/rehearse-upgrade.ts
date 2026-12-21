@@ -593,6 +593,16 @@ try {
       has_function_privilege('auditsphere_api','workflow_task_evidence_cross_store_key()', 'EXECUTE') OR
       has_any_column_privilege('auditsphere_api','"WorkflowTaskDependencyRevision"','UPDATE') AS rewrite`);
     assert.deepEqual(tasks.rows[0], { advance: true, relink: false, complete: true, move: false, rewrite: false });
+    const paperAccess = await client.query(`SELECT
+      has_table_privilege('auditsphere_api','"AuditProcedureDraft"','SELECT') AS readable,
+      has_table_privilege('auditsphere_api','"AuditProcedureDraft"','INSERT') AS writable,
+      has_table_privilege('auditsphere_api','"AuditProcedureDraft"','UPDATE,DELETE,TRUNCATE') AS unrestricted,
+      has_column_privilege('auditsphere_api','"AuditProcedureDraft"','version','UPDATE') AS advance,
+      has_column_privilege('auditsphere_api','"AuditProcedureDraft"','ownerUserId','UPDATE') AS reassign,
+      has_table_privilege('auditsphere_worker','"AuditProcedureDraft"','SELECT,INSERT,UPDATE,DELETE') AS worker,
+      has_table_privilege('auditsphere_report','"AuditProcedureDraft"','SELECT,INSERT,UPDATE,DELETE') AS report`);
+    assert.deepEqual(paperAccess.rows[0], { readable: true, writable: true, unrestricted: false, advance: true,
+      reassign: false, worker: false, report: false });
     const commandTables = ['NativePracticeTimeCurrent', 'NativePracticeTimeChangeReceipt', 'NativePbcDraft', 'NativePbcDraftCommunication', 'WorkflowTaskPlanPbcDraftLink'];
     for (const t of commandTables) {
       const controls = await client.query(`SELECT has_table_privilege('auditsphere_api',$1,'SELECT') AS readable,

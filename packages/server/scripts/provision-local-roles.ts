@@ -435,6 +435,7 @@ try {
   await client.query('GRANT UPDATE (state, version) ON "Engagement" TO auditsphere_worker');
   await client.query('GRANT INSERT ON "EngagementTransition", "AuditEvent" TO auditsphere_worker');
   await client.query('GRANT SELECT ("firmId", "clientId", "engagementId", status), UPDATE (status) ON "RecordsArchive" TO auditsphere_worker');
+  await client.query('GRANT SELECT, INSERT, UPDATE (version, "workPerformed", "referenceText", conclusion, notes) ON "AuditProcedureDraft" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "AuditWorkprogramAdoption", "AuditWorkprogramProcedure", "AuditWorkprogramProcedureEvent" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "AuditArchiveAmendment", "AuditArchiveAmendmentEvent" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "AuditHoldingLetter", "AuditReleaseCheckpoint", "PortalBundleAcknowledgment" TO auditsphere_api');

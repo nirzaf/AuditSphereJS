@@ -37,7 +37,7 @@ test(procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partn
   await page.route('**/*', route => {
     const request = route.request(), url = new URL(request.url());
     if (url.origin !== origin) return route.abort();
-    if (request.method() !== 'GET' && !(request.method() === 'POST' && url.pathname === target)) return route.abort();
+    if (request.method() !== 'GET' && !(request.method() === 'POST' && (url.pathname === target || (procedure && url.pathname === program + '/drafts')))) return route.abort();
     if (!url.pathname.startsWith('/ui/')) return route.continue();
     const file = resolve(root, request.isNavigationRequest() ? 'index.html' : url.pathname.slice(4));
     return file.startsWith(root + sep) ? route.fulfill({ path: file }) : route.abort();
@@ -115,6 +115,20 @@ test(procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partn
         await editor.getByLabel(/Conclusion/).fill('Documents agree to source');
       }
       await expect(editor).toContainText('Unsaved changes');
+      await expect(editor).toContainText('Private draft saved · Version 1');
+      if (edit === 'procedure-correct' || edit === 'procedure-return') {
+        await page.reload();
+        await page.getByRole('button', { name: 'Open audit workprogram' }).click();
+        await editor.getByRole('combobox').selectOption(code);
+        await expect(editor).toContainText('Private draft saved · Version 1');
+        await expect(editor).not.toContainText('Unsaved changes');
+        if (reviewing) await expect(editor.getByLabel(/Review comments/)).toHaveValue('Please check source');
+        else {
+          await expect(editor.getByLabel(/Work performed/)).toHaveValue('Inspected register and documents');
+          await expect(editor.getByLabel(/Evidence references/)).toHaveValue('WP-101\nFile X-1, Box 3');
+          await expect(editor.getByLabel(/Conclusion/)).toHaveValue('Documents agree to source');
+        }
+      }
       const saved = page.waitForResponse(r => r.url() === origin + target);
       await save.click();
       expect((await saved).status()).toBe(200);
@@ -122,6 +136,8 @@ test(procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partn
       await expect(editor).toContainText(reviewing ? (corrected ? 'Reviewed · Revision 4' : 'Returned · Revision 2') :
         (corrected ? 'Submitted · Revision 3' : 'Submitted · Revision 1'));
       await expect(editor.getByRole('button', { name: 'Accept procedure' })).toHaveCount(0);
+      await expect(editor).not.toContainText('Private draft saved');
+      await expect(editor).not.toContainText('Unsaved changes');
     }
     expect(errors).toEqual([]);
     return;

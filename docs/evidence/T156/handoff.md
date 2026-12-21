@@ -866,3 +866,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ## 2026-12-21 — M2-07 staff procedure editor
 
 [Staff workprogram adoption and review](../T092/handoff.md) covers the standard catalog, scoped paper detail, revision conflict, independent return, correction, acceptance and browser evidence. T092 remains partial for durable draft and batch work. No external acceptance.
+
+## 2026-12-21 — M2-07 private procedure drafts
+
+[Local verification and rollout requirements](../T092/handoff.md#2026-12-21--m2-07-private-procedure-drafts) cover private reload, concurrent saves, batch rollback and review isolation. Post-managerial recovery and external acceptance remain open.

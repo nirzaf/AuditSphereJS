@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { Api, UNKNOWN_OUTCOME } from '../../core/api';
@@ -9,7 +9,9 @@ const catalog = obj({
   canAdopt: bool, adoption: nullable(obj({ id: guid, catalogCode: text, catalogVersion: nat })),
   procedures: arr(obj({ id: guid, procedureCode: text, title: text, duePhase: text, status })),
 });
+const draftReceipt = obj({ saved: arr(obj({ procedureId: guid, revision: nat, version: nat }), 1) });
 const paper = obj({
+  draft: nullable(obj({ version: nat, workPerformed: str(8000), referenceText: str(14000), conclusion: str(4000), notes: str(4000) })),
   procedureId: guid, procedureCode: text, title: text, revision: nat, status, canSubmit: bool, canReview: bool,
   workPerformed: str(8000), evidenceReferences: arr(str(255), 50), conclusion: str(4000), rationale: str(4000),
 });
@@ -40,11 +42,11 @@ const receipt = obj({ procedureCode: text, revision: nat, status });
           @if (data.adoption; as adopted) {
             <p>{{ adopted.catalogCode }} · Version {{ adopted.catalogVersion }} · {{ data.procedures.length }} procedures</p>
             <label>Find a procedure
-              <input type="search" placeholder="Code, title, phase or status" [disabled]="busy() || dirty()"
+              <input type="search" placeholder="Code, title, phase or status" [disabled]="busy() || saving() || dirty()"
                 [ngModel]="query()" (ngModelChange)="filter($event)" />
             </label>
             <label>Procedure
-              <select [disabled]="busy() || dirty()" [ngModel]="code()" (ngModelChange)="choose($event)">
+              <select [disabled]="busy() || saving() || dirty()" [ngModel]="code()" (ngModelChange)="choose($event)">
                 <option value="">Choose a procedure ({{ matches().length }})</option>
                 @for (item of matches(); track item.id) {
                   <option [value]="item.procedureCode">{{ item.procedureCode }} · {{ item.title }} · {{ label(item.status) }}</option>
@@ -68,12 +70,12 @@ const receipt = obj({ procedureCode: text, revision: nat, status });
               <textarea rows="4" maxlength="8000" [disabled]="busy()" [ngModel]="work()" (ngModelChange)="work.set($event)"></textarea>
             </label>
             <label>Evidence references (one document or physical file index per line, up to 50)
-              <textarea rows="3" [disabled]="busy()" [ngModel]="references()" (ngModelChange)="references.set($event)"></textarea>
+              <textarea rows="3" maxlength="14000" [disabled]="busy()" [ngModel]="references()" (ngModelChange)="references.set($event)"></textarea>
             </label>
             <label>Conclusion (at least 5 characters)
               <textarea rows="3" maxlength="4000" [disabled]="busy()" [ngModel]="conclusion()" (ngModelChange)="conclusion.set($event)"></textarea>
             </label>
-            <button type="button" matButton="filled" [disabled]="!valid() || busy() || blocked()" (click)="save('submit')">Submit procedure for review</button>
+            <button type="button" matButton="filled" [disabled]="!valid() || busy() || saving() || blocked()" (click)="save('submit')">Submit procedure for review</button>
           } @else {
             <dl>
               <dt>Work performed</dt><dd>{{ item.workPerformed || 'None recorded' }}</dd>
@@ -85,19 +87,29 @@ const receipt = obj({ procedureCode: text, revision: nat, status });
                 <textarea rows="3" maxlength="4000" [disabled]="busy()" [ngModel]="notes()" (ngModelChange)="notes.set($event)"></textarea>
               </label>
               <div class="actions">
-                <button type="button" matButton="filled" [disabled]="!valid() || busy() || blocked()" (click)="save('ACCEPT')">Accept procedure</button>
-                <button type="button" matButton="outlined" [disabled]="!valid() || busy() || blocked()" (click)="save('RETURN')">Return with comments</button>
+                <button type="button" matButton="filled" [disabled]="!valid() || busy() || saving() || blocked()" (click)="save('ACCEPT')">Accept procedure</button>
+                <button type="button" matButton="outlined" [disabled]="!valid() || busy() || saving() || blocked()" (click)="save('RETURN')">Return with comments</button>
               </div>
             }
           }
         }
-        @if (dirty()) { <p role="status">Unsaved changes. Keep this page open until you confirm the saved revision.</p> }
+        @if (saving()) {
+          <p role="status">Saving private draft…</p>
+        } @else if (dirty()) {
+          <p role="status">Unsaved changes. Keep this page open until your draft is saved.</p>
+          @if (draftError() && !blocked()) {
+            <button type="button" matButton [disabled]="busy()" (click)="saveDraft()">Retry draft save</button>
+          }
+        } @else if (baseline().version) {
+          <p role="status">Private draft saved · Version {{ baseline().version }}. This draft has not been submitted.</p>
+        }
+        @if (draftError()) { <p role="alert">{{ draftError() }}</p> }
         @if (message()) { <p role="status">{{ message() }}</p> }
         <div class="actions">
           @if (dirty() || blocked()) {
-            <button type="button" matButton="outlined" [disabled]="busy()" (click)="refresh()">Discard local changes and reload</button>
+            <button type="button" matButton="outlined" [disabled]="busy() || saving()" (click)="refresh()">Discard local changes and reload</button>
           }
-          <button type="button" matButton="outlined" [disabled]="busy() || dirty()" (click)="close()">Close and refresh plan</button>
+          <button type="button" matButton="outlined" [disabled]="busy() || saving() || dirty()" (click)="close()">Close and refresh plan</button>
         </div>
       </section>
     }
@@ -121,15 +133,67 @@ export class WorkprogramEditor {
     const item = this.detail.data();
     return item && this.open() && item.procedureCode === this.code() ? item : null;
   });
-  protected readonly work = linkedSignal(() => this.selected()?.workPerformed ?? '');
-  protected readonly references = linkedSignal(() => this.selected()?.evidenceReferences.join('\n') ?? '');
-  protected readonly conclusion = linkedSignal(() => this.selected()?.conclusion ?? '');
-  protected readonly notes = linkedSignal(() => { this.selected(); return ''; });
-  protected readonly dirty = computed(() => {
+  protected readonly saving = signal(false);
+  protected readonly draftError = linkedSignal(() => { this.selected(); return ''; });
+  private readonly initial = computed(() => {
     const item = this.selected();
-    return !!item && (this.work() !== item.workPerformed || this.references() !== item.evidenceReferences.join('\\n') ||
-      this.conclusion() !== item.conclusion || !!this.notes());
+    const draft = item?.draft;
+    return { version: draft?.version ?? 0, workPerformed: draft?.workPerformed ?? item?.workPerformed ?? '',
+      referenceText: draft?.referenceText ?? item?.evidenceReferences.join('\n') ?? '',
+      conclusion: draft?.conclusion ?? item?.conclusion ?? '', notes: draft?.notes ?? '' };
   });
+  protected readonly baseline = linkedSignal(() => this.initial());
+  protected readonly work = linkedSignal(() => this.initial().workPerformed);
+  protected readonly references = linkedSignal(() => this.initial().referenceText);
+  protected readonly conclusion = linkedSignal(() => this.initial().conclusion);
+  protected readonly notes = linkedSignal(() => this.initial().notes);
+  private readonly contents = computed(() => ({ workPerformed: this.work(), referenceText: this.references(),
+    conclusion: this.conclusion(), notes: this.notes() }));
+  protected readonly dirty = computed(() => {
+    const base = this.baseline(), current = this.contents();
+    return !!this.selected() && (current.workPerformed !== base.workPerformed || current.referenceText !== base.referenceText ||
+      current.conclusion !== base.conclusion || current.notes !== base.notes);
+  });
+
+  constructor() {
+    effect(cleanup => {
+      if (!this.dirty() || this.busy() || this.saving() || this.blocked() || this.draftError()) return;
+      const changes = this.contents();
+      const timer = setTimeout(() => {
+        if (changes === this.contents()) void this.saveDraft();
+      }, 1000);
+      cleanup(() => clearTimeout(timer));
+    });
+  }
+
+  protected async saveDraft() {
+    const item = this.selected();
+    if (!item || (!item.canReview && !item.canSubmit) || !this.dirty() || this.saving() || this.busy() || this.blocked()) return;
+    const snapshot = this.contents();
+    const expected = { procedureId: item.procedureId, revision: item.revision, draftVersion: this.baseline().version };
+    const content = item.canReview ? { kind: 'review', notes: snapshot.notes } :
+      { kind: 'work', workPerformed: snapshot.workPerformed, referenceText: snapshot.referenceText, conclusion: snapshot.conclusion };
+    this.saving.set(true);
+    this.draftError.set('');
+    const result = await this.api.command(this.base() + '/drafts', { drafts: [{ procedureCode: item.procedureCode, expected, content }] });
+    this.saving.set(false);
+    if (this.selected() !== item) return;
+    if (!result.ok) {
+      this.blocked.set(result.status === 409);
+      this.draftError.set(result.status === 409 ? 'The paper or your draft changed. Copy your edits before reloading.'
+        : 'Draft save could not be confirmed. Your edits are still on this page.');
+      return;
+    }
+    try {
+      const saved = decode(draftReceipt, result.value).saved[0];
+      if (saved?.procedureId === expected.procedureId && saved.revision === expected.revision && saved.version === expected.draftVersion + 1) {
+        this.baseline.set({ ...snapshot, version: saved.version });
+        return;
+      }
+    } catch { /* Keep the unsaved draft on screen. */ }
+    this.draftError.set(UNKNOWN_OUTCOME);
+  }
+
   private readonly evidence = computed(() => this.references().split('\n').map(line => line.trim()).filter(Boolean));
   protected readonly valid = computed(() => {
     const item = this.selected();
@@ -161,8 +225,8 @@ export class WorkprogramEditor {
 
   protected async save(action: 'submit' | 'ACCEPT' | 'RETURN') {
     const item = this.selected();
-    if (!item || this.busy() || this.blocked() || !this.valid() || !(action === 'submit' ? item.canSubmit : item.canReview)) return;
-    const expected = { procedureId: item.procedureId, revision: item.revision };
+    if (!item || this.busy() || this.saving() || this.blocked() || !this.valid() || !(action === 'submit' ? item.canSubmit : item.canReview)) return;
+    const expected = { procedureId: item.procedureId, revision: item.revision, draftVersion: this.baseline().version };
     const body = action === 'submit' ? { expected, workPerformed: this.work().trim(), evidenceReferences: this.evidence(),
       conclusion: this.conclusion().trim() } : { expected, decision: action, rationale: this.notes().trim() };
     this.busy.set(true);

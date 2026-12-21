@@ -9,6 +9,7 @@ import {
   getEngagementWorkprogram,
   listWorkprogramOptions,
   procedurePaper,
+  saveProcedureDrafts,
   reviewProcedureWork,
   setProcedureApplicability,
   submitProcedureWork,
@@ -44,6 +45,13 @@ export class WorkprogramUiController {
   paper(@Req() request: StaffRequest, @Param('id') engagementId: string, @Param('code') code: string) {
     const actor = actorOf(request);
     return runWithSessionCheck(request, actor, procedurePaper(actor.userId, engagementId, code));
+  }
+
+  @Post('drafts')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  drafts(@Req() request: StaffRequest, @Param('id') engagementId: string, @Body() body: unknown) {
+    return saveProcedureDrafts(actorOf(request), engagementId, body);
   }
 
   @Post('adopt')

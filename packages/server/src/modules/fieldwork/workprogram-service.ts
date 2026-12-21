@@ -3,6 +3,8 @@ import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { hasCapability, requireCapability, requireStaffRole, type Scope } from '../../platform/authorization.js';
+import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
 import {
   WORKPROGRAM_AREAS,
@@ -25,7 +27,18 @@ export const setProcedureApplicabilitySchema = z.strictObject({
   rationale: z.string().trim().min(10).max(2000),
 });
 
-const procedureSnapshot = z.strictObject({ procedureId: uuid, revision: z.number().int().nonnegative() });
+const procedureSnapshot = z.strictObject({ procedureId: uuid, revision: z.number().int().nonnegative(),
+  draftVersion: z.number().int().nonnegative().default(0) });
+const draftBatch = z.strictObject({
+  drafts: z.array(z.strictObject({
+    procedureCode: z.string().min(1).max(32), expected: procedureSnapshot,
+    content: z.discriminatedUnion('kind', [
+      z.strictObject({ kind: z.literal('work'), workPerformed: z.string().max(8000),
+        referenceText: z.string().max(14000), conclusion: z.string().max(4000) }),
+      z.strictObject({ kind: z.literal('review'), notes: z.string().max(4000) }),
+    ]),
+  })).min(1).max(10).refine(rows => new Set(rows.map(r => r.expected.procedureId)).size === rows.length),
+});
 
 export const submitProcedureWorkSchema = z.strictObject({
   expected: procedureSnapshot.optional(),
@@ -371,12 +384,17 @@ export async function procedurePaper(actorId: string, engagementId: string, code
     const latest = proc.events[0];
     const status = latest?.status ?? 'OPEN';
     const available = phaseAvailable(engagement.state, proc.duePhase);
+    const canSubmit = available && await mayCorrect(tx, proc, actorId);
+    const canReview = available && status === 'SUBMITTED' && latest?.actorUserId !== actorId && ['REVIEWER', 'APPROVER'].includes(member.role);
+    const draft = canSubmit || canReview ? await tx.auditProcedureDraft.findFirst({
+      where: { ...scope, procedureId: proc.id, ownerUserId: actorId, baseRevision: latest?.revision ?? 0 },
+      select: { version: true, workPerformed: true, referenceText: true, conclusion: true, notes: true },
+    }) : null;
     return {
       procedureId: proc.id, procedureCode: proc.procedureCode, title: proc.title, revision: latest?.revision ?? 0, status,
       workPerformed: latest?.workPerformed ?? '', evidenceReferences: latest?.evidenceReferences ?? [],
       conclusion: latest?.conclusion ?? '', rationale: latest?.rationale ?? '',
-      canSubmit: available && await mayCorrect(tx, proc, actorId),
-      canReview: available && status === 'SUBMITTED' && latest?.actorUserId !== actorId && ['REVIEWER', 'APPROVER'].includes(member.role),
+      canSubmit, canReview, draft,
     };
   });
 }
@@ -390,6 +408,47 @@ async function checkSnapshot(tx: Prisma.TransactionClient, scope: Scope, actorId
     throw new UiError(409, 'state.conflict', 'This procedure is unavailable in the current audit phase.');
   if (expected.procedureId !== proc.id || expected.revision !== (proc.events[0]?.revision ?? 0))
     throw new UiError(409, 'WORKPROGRAM_PROCEDURE_STALE', 'The procedure changed. Reload the latest revision before continuing.');
+  const draft = await tx.auditProcedureDraft.findFirst({
+    where: { ...scope, procedureId: proc.id, ownerUserId: actorId, baseRevision: expected.revision }, select: { version: true },
+  });
+  if ((draft?.version ?? 0) !== expected.draftVersion)
+    throw new UiError(409, 'WORKPROGRAM_DRAFT_STALE', 'Your draft changed in another session. Review it before continuing.');
+}
+
+export async function saveProcedureDrafts(actor: StaffSessionActor, engagementId: string, input: unknown) {
+  const { drafts } = parseOrThrow(draftBatch, input);
+  if (!actor.staff) throw new UiError(403, 'access.denied');
+  return db.$transaction(async tx => {
+    await lockStaffSession(tx, actor);
+    const engagement = await workprogramEngagement(tx, engagementId, 'write');
+    if (engagement.firmId !== actor.firmId) throw new UiError(403, 'access.denied');
+    const scope = { firmId: actor.firmId, clientId: engagement.clientId, engagementId: engagement.id };
+    const saved = [];
+    for (const { procedureCode, expected, content } of drafts) {
+      await requireScopedWorkprogramAuthority(tx, scope, actor.userId, content.kind === 'review'
+        ? ['REVIEWER', 'APPROVER'] : ['PREPARER', 'REVIEWER', 'APPROVER'], 'SAVE_PROCEDURE_DRAFT');
+      const proc = await resolveAdoptedProcedure(tx, scope.engagementId, procedureCode);
+      await checkSnapshot(tx, scope, actor.userId, engagement.state, proc, expected);
+      const latest = proc.events[0];
+      if (content.kind === 'review' ? latest?.status !== 'SUBMITTED' || latest.actorUserId === actor.userId
+        : !await mayCorrect(tx, proc, actor.userId)) throw new UiError(409, 'state.conflict', 'This paper is not editable.');
+      const key = { ...scope, procedureId: proc.id, ownerUserId: actor.userId, baseRevision: expected.revision };
+      const version = expected.draftVersion + 1;
+      const data = content.kind === 'review'
+        ? { version, workPerformed: '', referenceText: '', conclusion: '', notes: content.notes }
+        : { version, workPerformed: content.workPerformed, referenceText: content.referenceText, conclusion: content.conclusion, notes: '' };
+      if (!expected.draftVersion) await tx.auditProcedureDraft.create({ data: { ...key, ...data } });
+      else {
+        const updated = await tx.auditProcedureDraft.updateMany({ where: { ...key, version: expected.draftVersion }, data });
+        if (updated.count !== 1) throw new UiError(409, 'WORKPROGRAM_DRAFT_STALE');
+      }
+      saved.push({ procedureId: proc.id, revision: expected.revision, version });
+    }
+    await tx.auditEvent.create({ data: { engagementId: scope.engagementId, actorId: actor.userId,
+      action: 'AUDIT_PROCEDURE_DRAFT_SAVED', payload: { saved } } });
+    await requireStaffSession(tx, actor);
+    return { saved };
+  });
 }
 
 async function resolveAdoptedProcedure(

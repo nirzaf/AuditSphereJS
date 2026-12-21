@@ -414,6 +414,7 @@ model Engagement {
 }
 
 model User {
+  procedureDrafts AuditProcedureDraft[]
   auditReportingProfiles AuditReportingProfile[]
   auditReportingDecisions AuditReportingDecision[]
   nativeCataloguePoliciesAuthorized NativeControlledCataloguePolicy[] @relation("NativeCataloguePolicyAuthorizer")
@@ -10638,6 +10639,7 @@ model WorkprogramRiskLink {
 
 /// Append-only engagement procedure entry (canonical WF-01-01..WF-20-10 or ad-hoc ADHOC-*).
 model AuditWorkprogramProcedure {
+  drafts AuditProcedureDraft[]
   riskLinks WorkprogramRiskLink[]
   id              String   @id @db.Uuid
   firmId          String   @db.Uuid
@@ -11459,4 +11461,23 @@ model AuditReportingDecision {
   profile AuditReportingProfile @relation(fields: [profileId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   @@unique([profileId, stage])
+}
+
+/// Private, mutable editor state. Never counts toward procedure readiness.
+model AuditProcedureDraft {
+  firmId        String @db.Uuid
+  clientId      String @db.Uuid
+  engagementId  String @db.Uuid
+  procedureId   String @db.Uuid
+  ownerUserId   String @db.Uuid
+  baseRevision  Int
+  version       Int
+  workPerformed String @db.VarChar(8000)
+  referenceText String @db.VarChar(14000)
+  conclusion    String @db.VarChar(4000)
+  notes         String @db.VarChar(4000)
+  owner         User @relation(fields: [ownerUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  procedure     AuditWorkprogramProcedure @relation(fields: [firmId, clientId, engagementId, procedureId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, onUpdate: NoAction, map: "procedure_draft_scope_fk")
+
+  @@id([procedureId, ownerUserId, baseRevision])
 }

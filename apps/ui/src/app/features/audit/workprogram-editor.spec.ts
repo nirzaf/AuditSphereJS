@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SessionService } from '../../core/session';
 import { WorkprogramEditor } from './workprogram-editor';
 
@@ -43,6 +43,64 @@ async function openPaper() {
 }
 
 describe('workprogram editor', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('debounces typing and keeps newer edits dirty while the previous draft saves', async () => {
+    const { f, http, host, conclusion } = await openPaper();
+    vi.useFakeTimers();
+    const edit = (value: string) => {
+      conclusion.value = value;
+      conclusion.dispatchEvent(new Event('input'));
+      f.detectChanges();
+    };
+    edit('First change');
+    await vi.advanceTimersByTimeAsync(750);
+    edit('Second change');
+    await vi.advanceTimersByTimeAsync(999);
+    http.expectNone(base + '/drafts');
+    await vi.advanceTimersByTimeAsync(1);
+    const first = http.expectOne(base + '/drafts');
+    expect(first.request.body.drafts[0].content.conclusion).toBe('Second change');
+    edit('Third change');
+    first.flush({ saved: [{ procedureId, revision: 2, version: 1 }] });
+    await vi.advanceTimersByTimeAsync(0);
+    f.detectChanges();
+    expect(host.textContent).toContain('Unsaved changes');
+    expect(conclusion.value).toBe('Third change');
+    await vi.advanceTimersByTimeAsync(1000);
+    const second = http.expectOne(base + '/drafts');
+    expect(second.request.body.drafts[0].expected.draftVersion).toBe(1);
+    second.flush({ saved: [{ procedureId, revision: 2, version: 2 }] });
+    await vi.advanceTimersByTimeAsync(0);
+    f.detectChanges();
+    expect(host.textContent).toContain('Private draft saved · Version 2');
+    expect(host.textContent).not.toContain('Unsaved changes');
+    http.verify();
+  });
+
+  it('keeps offline edits and requires a deliberate retry, then blocks on a concurrent draft', async () => {
+    const { f, http, host, conclusion } = await openPaper();
+    vi.useFakeTimers();
+    conclusion.value = 'Retain my offline change';
+    conclusion.dispatchEvent(new Event('input'));
+    f.detectChanges();
+    await vi.advanceTimersByTimeAsync(1000);
+    http.expectOne(base + '/drafts').error(new ProgressEvent('error'));
+    await vi.advanceTimersByTimeAsync(5000);
+    f.detectChanges();
+    http.expectNone(base + '/drafts');
+    expect(host.textContent).toContain('Draft save could not be confirmed');
+    Array.from(host.querySelectorAll('button')).find(b => b.textContent.includes('Retry draft save'))!.click();
+    http.expectOne(base + '/drafts').flush({}, { status: 409, statusText: 'Conflict' });
+    await vi.advanceTimersByTimeAsync(0);
+    f.detectChanges();
+    expect(host.textContent).toContain('Copy your edits');
+    expect(host.textContent).toContain('Unsaved changes');
+    expect(conclusion.value).toBe('Retain my offline change');
+    expect(host.querySelector('button')!.disabled).toBe(true);
+    http.verify();
+  });
+
   for (const failure of ['conflict', 'offline', 'wrong receipt']) {
     it('retains the draft and blocks repeat writes after ' + failure, async () => {
       const { f, http, host, conclusion, select } = await openPaper();
@@ -51,7 +109,7 @@ describe('workprogram editor', () => {
       button.click();
       button.click();
       const save = http.expectOne(path + '/submit');
-      expect(save.request.body.expected).toEqual({ procedureId, revision: 2 });
+      expect(save.request.body.expected).toEqual({ procedureId, revision: 2, draftVersion: 0 });
       expect(save.request.body.conclusion).toBe('Confirmed register entry');
       if (failure === 'conflict') save.flush({}, { status: 409, statusText: 'Conflict' });
       else if (failure === 'offline') save.error(new ProgressEvent('error'));
