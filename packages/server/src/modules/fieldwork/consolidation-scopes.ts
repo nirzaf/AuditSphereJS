@@ -40,8 +40,17 @@ function eligible(tx: Prisma.TransactionClient, firmId: string, groupId: string,
     ORDER BY p."endDate" DESC, c.name, p."periodCode", p.id LIMIT 500`;
 }
 
-export const scopeOptions = (a: Actor, groupId: string) => guarded(a, false, async (tx, role) => {
+const priorPageSize = 100;
+const optionsQuery = z.strictObject({
+  priorPage: z.string().regex(/^[1-9]\d*$/).transform(Number)
+    .pipe(z.int().max(Math.floor(2147483647 / priorPageSize) + 1)).default(1),
+});
+
+export const scopeOptions = (a: Actor, groupId: string, query: unknown = {}) => guarded(a, false, async (tx, role) => {
   await requirePreparation(tx, a, role, groupId);
+  const parsed = optionsQuery.safeParse(query);
+  if (!parsed.success) throw new UiError(400, 'request.invalid', 'Choose a valid approved opening page.');
+  const { priorPage } = parsed.data;
   const { firmId } = a;
   const group = await tx.consolidationGroup.findUniqueOrThrow({ where: { firmId_id: { firmId, id: groupId } },
     include: { _count: { select: { members: true } } } });
@@ -71,7 +80,8 @@ export const scopeOptions = (a: Actor, groupId: string) => guarded(a, false, asy
       (s.method = ${domestic} AND s."reportingCurrency" = n.currency) OR
       (s.method = ${translated} AND n.currency = p.currency AND zero_translation_opening(s.id)))
       AND s."groupRevision" = ${1 + group._count.members} AND n.id = ANY(${periods.map(p => p.id)}::uuid[])
-    ORDER BY p."endDate" DESC, s.version DESC, s.id, n.id LIMIT 100`;
+    ORDER BY p."endDate" DESC, s.version DESC, s.id, n.id
+    LIMIT ${priorPageSize + 1} OFFSET ${(priorPage - 1) * priorPageSize}`;
   const scopes = await tx.consolidationScope.findMany({ where: { firmId, groupId }, include: { approval: true },
     orderBy: [{ version: 'desc' }, { id: 'asc' }], take: 500 });
   await requirePreparation(tx, a, role, groupId);
@@ -86,7 +96,8 @@ export const scopeOptions = (a: Actor, groupId: string) => guarded(a, false, asy
       effectiveFrom: s.effectiveFrom && date(s.effectiveFrom), effectiveTo: s.effectiveTo && date(s.effectiveTo) })),
     approvedTranslationPolicies: policies.map(p => ({ id: p.id, code: p.code, functionalCurrency: p.functionalCurrency,
       presentationCurrency: p.presentationCurrency, closingRateType: 'CLOSING', averageRateType: 'AVERAGE', historicalRateType: 'HISTORICAL' })),
-    approvedPriorScopes,
+    priorPage, hasMorePriorScopes: approvedPriorScopes.length > priorPageSize,
+    approvedPriorScopes: approvedPriorScopes.slice(0, priorPageSize),
     existingScopes: scopes.map(s => ({ id: s.id, periodId: s.periodId, reportingCurrency: s.reportingCurrency,
       method: s.method, openingBasis: s.openingBasis, exchangeRateSetVersionId: s.exchangeRateSetVersionId,
       translationPolicyVersionId: s.translationPolicyVersionId, translationRateDate: s.translationRateDate && date(s.translationRateDate),

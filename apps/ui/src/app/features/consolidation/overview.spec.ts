@@ -182,6 +182,43 @@ describe('accounting group creation', () => {
     await creating;
   });
 
+  it('clears stale openings across pages, retries the same page and resets paging on group change', async () => {
+    const { fixture, component } = open(overview([createdGroup]));
+    component.selectScopeGroup(groupId);
+    fixture.detectChanges();
+    const periodId = scopeOptions.periods[0].id;
+    const prior = { id: scopeId, nextPeriodId: periodId, periodId: groupId, periodCode: 'FY2025', version: 1,
+      method: 'FULLY_OWNED_SAME_CURRENCY', currency: 'QAR', approvedRun: 'a'.repeat(64) };
+    http.expectOne(optionsUrl).flush({ ...scopeOptions, approvedPriorScopes: [prior], priorPage: 1, hasMorePriorScopes: true });
+    component.scopePeriodId = periodId;
+    component.scopeMethod = prior.method;
+    component.scopeCurrency = prior.currency;
+    component.scopeBasis = 'PRIOR';
+    component.scopePriorId = prior.id;
+    component.changePriorPage(2);
+    expect(component.scopePriorId).toBe('');
+    expect(component.currentOptions()).toBeNull();
+    fixture.detectChanges();
+    http.expectOne(optionsUrl + '?priorPage=2').flush({}, { status: 503, statusText: 'Unavailable' });
+    fixture.detectChanges();
+    expect(component.scopeOptions.error()).toBeTruthy();
+    component.scopeOptions.reload();
+    http.expectOne(optionsUrl + '?priorPage=2').flush({ ...scopeOptions, priorPage: 2, hasMorePriorScopes: false });
+    fixture.detectChanges();
+    expect(component.currentOptions()?.priorPage).toBe(2);
+    expect(component.scopeBasis).toBe('PRIOR');
+    component.scopePriorId = prior.id;
+    await component.createScope();
+    http.expectNone(groupsUrl + '/scopes');
+    component.selectScopeGroup('');
+    fixture.detectChanges();
+    expect(component.priorPage()).toBe(1);
+    component.selectScopeGroup(groupId);
+    fixture.detectChanges();
+    http.expectOne(optionsUrl).flush(scopeOptions);
+    expect(component.currentOptions()?.groupId).toBe(groupId);
+  });
+
   it('matches a translated opening by approved policy identity even for the same currency pair', async () => {
     const { fixture, component } = open(overview([createdGroup]));
     component.selectScopeGroup(groupId);

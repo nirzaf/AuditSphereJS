@@ -1116,3 +1116,9 @@ The first AC-34 commit's hosted audit failed. [T005](../T005/handoff.md)
 records the patched transitive pins, clean install, new task recipe, initial
 local timeouts and unchanged passing reruns. Hosted verification is required
 on the new revision. No live provider actions.
+
+## 2026-12-21 · Approved opening pages
+
+[Local C15 evidence](../C15/handoff.md#2026-12-21--m3-08-approved-opening-pages)
+covers three pages of approved run and period pairs and a Chromium correction
+with its original approved hash. M3-08 remains partial under D10.

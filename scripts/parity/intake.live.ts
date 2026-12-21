@@ -2557,6 +2557,16 @@ if (process.env['NEXT_PERIOD_ID']) test('Roll forward a reviewed group', async (
     await page.locator('[name=scopePeriod]').selectOption(process.env['NEXT_PERIOD_ID']!);
     await page.locator('[name=scopeMethod]').selectOption('FULLY_OWNED_SAME_CURRENCY');
     await page.locator('[name=scopeCurrency]').selectOption('QAR');
+    if (correction) {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(page.getByText(/No matching opening on this page/)).toBeVisible();
+      await expect(page.locator('[name=scopeOpeningBasis] option[value=PRIOR]')).toHaveJSProperty('disabled', true);
+      await page.getByRole('button', { name: 'Next opening page' }).click();
+      await expect(page.getByText('Approved openings · page 2', { exact: true })).toBeVisible();
+      await expect(page.locator('[name=scopePeriod]')).toHaveValue(process.env['NEXT_PERIOD_ID']!);
+      await expect(page.locator('[name=scopeCurrency]')).toHaveValue('QAR');
+      await expect(page.locator('[name=scopeMethod]')).toHaveValue('FULLY_OWNED_SAME_CURRENCY');
+    }
     await page.locator('[name=scopeOpeningBasis]').selectOption('PRIOR');
     if (correction) await expect(page.locator('[name=priorScope] option:not([value=""])')).toHaveCount(1);
     await page.locator('[name=priorScope]').selectOption(process.env['PRIOR_SCOPE_ID']!);

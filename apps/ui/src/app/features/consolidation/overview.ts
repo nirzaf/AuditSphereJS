@@ -28,6 +28,7 @@ const existingScopeOption = obj({ id: guid, periodId: guid, reportingCurrency: t
 const decodeScopeOptions = obj({ groupId: guid, groupCode: text, groupName: text, groupRevision: nat, canCreateScope: bool,
   periods: arr(periodOption, 500), currencies: arr(text, 100), methods: arr(methodOption, 20),
   approvedRateSets: arr(rateSetOption, 200), approvedTranslationPolicies: arr(policyOption, 200),
+  priorPage: nullable(nat), hasMorePriorScopes: nullable(bool),
   approvedPriorScopes: arr(priorScopeOption, 100), existingScopes: arr(existingScopeOption, 500), guidance: text });
 type ScopeOptions = ReturnType<typeof decodeScopeOptions>;
 type ScopeIntent = { groupId: string; groupRevision: number; periodId: string; reportingCurrency: string; method: string;
@@ -147,8 +148,14 @@ export function displayUtcInstant(value: string | null): string {
             @for (grp of operationalGroups(); track grp.id) { <option [value]="grp.id">{{ grp.name }} · {{ grp.code }}</option> }
           </select></label>
           @if (scopeOptions.loading()) { <p role="status">Loading permitted scope options…</p> }
-          @if (scopeOptions.error()) { <p role="alert">{{ scopeOptions.error() }}</p> }
-          @if (scopeOptions.data(); as options) {
+          @if (scopeOptions.error()) {
+            <p role="alert">{{ scopeOptions.error() }}</p>
+            <button type="button" matButton="outlined" (click)="scopeOptions.reload()">Retry scope options</button>
+            @if (priorPage() > 1) {
+              <button type="button" matButton="outlined" (click)="changePriorPage(1)">First opening page</button>
+            }
+          }
+          @if (currentOptions(); as options) {
             @if (!options.canCreateScope) { <p role="alert">This identity can read this group but cannot create a consolidation scope.</p> }
             @else {
               <p role="status">Group revision {{ options.groupRevision }} · {{ options.guidance }}</p>
@@ -187,9 +194,19 @@ export function displayUtcInstant(value: string | null): string {
                     <option value="">Choose an approved policy for the reporting currency</option>
                     @for (policy of policiesFor(options); track policy.id) { <option [value]="policy.id">{{ policy.code }} · {{ policy.functionalCurrency }} → {{ policy.presentationCurrency }}</option> }
                   </select></label>
-                  @if (scopePeriodId && scopePolicyId && !priorOptions(options).length) {
+                  @if (scopePeriodId && scopePolicyId && priorPage() === 1 && !options.hasMorePriorScopes && !priorOptions(options).length) {
                     <p role="status">No eligible opening run is available for this period and translation policy.</p>
                   }
+                }
+                @if (priorPage() > 1 || options.hasMorePriorScopes) {
+                  <p role="status">Approved openings · page {{ priorPage() }}</p>
+                  @if (scopePeriodId && scopeCurrency && !priorOptions(options).length) {
+                    <p>No matching opening on this page. Check another page of approved runs.</p>
+                  }
+                  <button type="button" matButton="outlined" (click)="changePriorPage(priorPage() - 1)"
+                    [disabled]="priorPage() === 1 || scopeCommand.busy() || scopeCommand.uncertain()">Previous opening page</button>
+                  <button type="button" matButton="outlined" (click)="changePriorPage(priorPage() + 1)"
+                    [disabled]="!options.hasMorePriorScopes || scopeCommand.busy() || scopeCommand.uncertain()">Next opening page</button>
                 }
                 <label>Opening basis * <select name="scopeOpeningBasis" [(ngModel)]="scopeBasis" required>
                   <option value="INITIAL">Initial consolidation</option>
@@ -315,8 +332,13 @@ export class ConsolidationOverview {
     const correction = this.correctionContext();
     return correction.state === 'valid' ? correction.group.id : this.chosenScopeGroupId();
   });
-  readonly scopeOptions = this.api.resource(() => this.scopeGroupId() ? `/api/ui/consolidation/groups/${this.scopeGroupId()}/scope-options` : null,
+  readonly priorPage = signal(1);
+  readonly scopeOptions = this.api.resource(() => this.scopeGroupId() ? `/api/ui/consolidation/groups/${this.scopeGroupId()}/scope-options${this.priorPage() === 1 ? '' : '?priorPage=' + this.priorPage()}` : null,
     decodeScopeOptions, 'Scope options are unavailable for this group.');
+  readonly currentOptions = computed(() => {
+    const options = this.scopeOptions.data();
+    return (options?.priorPage ?? 1) === this.priorPage() ? options : null;
+  });
   readonly checkingCreateRecovery = signal(false);
   readonly checkingScopeRecovery = signal(false);
   readonly createRecoveryError = signal('');
@@ -343,7 +365,14 @@ export class ConsolidationOverview {
   formatUtcInstant(value: string | null): string { return displayUtcInstant(value); }
   net(lines: { consolidatedAmount: string }[]): string { return sumDecimals(lines.map((l) => l.consolidatedAmount)); }
 
+  changePriorPage(page: number): void {
+    this.scopePriorId = '';
+    this.scopeValidation.set('');
+    this.priorPage.set(page);
+  }
+
   selectScopeGroup(groupId: string): void {
+    this.priorPage.set(1);
     this.chosenScopeGroupId.set(groupId);
     this.scopePeriodId = '';
     this.scopeMethod = '';
@@ -414,7 +443,7 @@ export class ConsolidationOverview {
 
   async createScope(): Promise<void> {
     this.scopeValidation.set('');
-    const options = this.scopeOptions.data();
+    const options = this.currentOptions();
     if (!options || !options.canCreateScope || this.scopeCommand.busy() || this.scopeCommand.uncertain()) return;
     const correction = this.correctionContext();
     if (correction.state !== 'none' && correction.state !== 'valid') {

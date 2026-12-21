@@ -13,12 +13,12 @@ test('a domestic component correction requires its own approval and both reviewe
     await maker.ok(group + '/members', { clientId, effectiveFrom: '2026-01-01', controlMethod: 'CONTROLLED',
       ownershipPercent: '100', economicInterestPercent: '100', evidenceReference: 'Synthetic control agreement' });
     await db.consolidationGrant.create({ data: { firmId, groupId, userId: peer.id, role: 'MANAGE', grantedByUserId: maker.id } });
-    const period = async (periodCode: string, start: string, end: string) => db.clientReportingPeriod.create({
-      data: { firmId, clientId, periodCode, basis: 'IFRS', currency: 'QAR', startDate: new Date(start), endDate: new Date(end),
+    const period = async (periodCode: string, start: string, end: string, id = randomUUID()) => db.clientReportingPeriod.create({
+      data: { id, firmId, clientId, periodCode, basis: 'IFRS', currency: 'QAR', startDate: new Date(start), endDate: new Date(end),
         createdByUserId: maker.id, createdAt: new Date() },
     });
     const originalPeriod = await period('H1-CORRECTION', '2026-01-01', '2026-06-30');
-    const otherPeriod = await period('H2-CORRECTION', '2026-07-01', '2026-12-31');
+    const otherPeriod = await period('H2-CORRECTION', '2026-07-01', '2026-12-31', 'ffffffff-ffff-4fff-8fff-ffffffffffff');
     const base = { groupId, periodId: originalPeriod.id, method: 'FULLY_OWNED_SAME_CURRENCY', reportingCurrency: 'QAR',
       openingBasis: 'INITIAL_CONSOLIDATION', expectedGroupRevision: 2 };
     const originalId = (await maker.ok('/scopes', base)).value;
@@ -143,6 +143,23 @@ test('a domestic component correction requires its own approval and both reviewe
     await assert.rejects(db.consolidationScope.create({ data: { ...saved, id: randomUUID(), version: 2,
       supersedesScopeVersionId: successorId, supersedesComponentId: secondPin,
       priorScopeVersionId: originalId, openingRunHash: originalReport.runHash } }), /Invalid consolidation correction source/);
+    // Sort the actual successor behind a full page of other eligible periods.
+    await db.clientReportingPeriod.createMany({ data: Array.from({ length: 100 }, (_, i) => ({
+      id: '00000000-0000-4000-8000-' + String(i + 1).padStart(12, '0'), firmId, clientId,
+      periodCode: 'NEXT-' + i, basis: 'IFRS', currency: 'QAR', startDate: otherPeriod.startDate,
+      endDate: otherPeriod.endDate, createdAt: new Date(), createdByUserId: maker.id,
+    })) });
+    const url = group + '/scope-options';
+    const pages = [await maker.ok(url), await maker.ok(url + '?priorPage=2'), await maker.ok(url + '?priorPage=3')];
+    assert.equal(pages[1].approvedPriorScopes[0].nextPeriodId, otherPeriod.id);
+    assert.equal(pages[1].approvedPriorScopes[0].approvedRun, correctedReport.runHash);
+    assert.deepEqual(pages.map(p => [p.priorPage, p.hasMorePriorScopes, p.approvedPriorScopes.length]),
+      [[1, true, 100], [2, true, 100], [3, false, 2]]);
+    const pairs = pages.flatMap(p => p.approvedPriorScopes.map((row: { id: string; nextPeriodId: string }) =>
+      row.id + ':' + row.nextPeriodId));
+    assert.equal(new Set(pairs).size, 202);
+    for (const invalid of ['0', '-1', '1.5', '1&priorPage=2', '21474838'])
+      assert.equal((await maker.request(url + '?priorPage=' + invalid)).status, 400);
     if (browser) {
       await new Promise<void>((done, reject) => {
         const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',

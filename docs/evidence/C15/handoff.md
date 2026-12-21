@@ -807,3 +807,25 @@ Two independently approved QAR to USD policies shared the currency pair. In the 
 - `bun scripts/run-bun-tests.ts --integration apps/api/tests/{intercompany-ui,consolidation-ui,advanced-consolidation-ui}.integration.ts` passed all three suites, including access, competing submissions, gross exposure, signed differences and independent method reviews.
 
 No database migration, command, calculation or approval policy changes. For rollout, update the API first so translated openings have policy identity. Revert the UI and additive read field together for rollback. Nonzero opening reserve treatment and combined foreign partial ownership still require qualified D10 direction. No live provider or production operations.
+
+## 2026-12-21 · M3-08 approved opening pages
+
+Base `53d015ca`, Bun 1.5.0, isolated PostgreSQL fixture, Angular production build
+and Chromium through the pinned Node 26.15.0 Playwright runner. The original
+overview and correction tests passed. With two approved runs and 101 eligible
+successor periods, page two incorrectly repeated the first successor before
+the fix. The fieldwork controller and scope query now page approved pairs.
+The overview clears the prior selection while preserving the preparation inputs.
+
+- `bun --bun run test:ui --include=apps/ui/src/app/features/consolidation/overview.spec.ts` passed 15 tests including failed fetch, retry, stale selection and group reset.
+- `bun --bun run build:server` and `bun scripts/run-bun-tests.ts --integration apps/api/tests/consolidation-scope-correction-ui.integration.ts` passed. Verified 100, 100 and 2 distinct pairs across three pages, five invalid queries, substitution refusal and isolated restore.
+- With `RUN_OPENING_CORRECTION_BROWSER=1` the first browser assertion misread a disabled option. Checking its native disabled property passed. Chromium at 390 px reached the second page, retained period, currency and method, submitted the only matching correction and reloaded the approved run hash.
+- `bun --bun run lint`, `bun --bun run verify:affected` (622 Bun tests, type checks and both Angular builds), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
+
+The list is live. Concurrent approvals can move rows between pages. Creation
+still validates the exact opening. The separate 500-period and 500-scope
+limits remain. Revert the UI and additive query together to restore first-page
+behavior. No migration, posting or approval change. D10 remains open for
+nonzero opening reserves and combined foreign partial ownership.
+
+`RUN_TRANSLATION_BROWSER=maker bun scripts/run-bun-tests.ts --integration apps/api/tests/consolidation-period-alignment-ui.integration.ts` also passed AC-36 and AC-38 in 73.21 seconds, including the translated maker browser journey.

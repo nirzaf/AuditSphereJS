@@ -432,8 +432,9 @@ export class PeriodIntakeController {
   }
 
   @Get('consolidation/groups/:groupId/scope-options')
-  scopeOptions(@Req() request: Request, @Param('groupId') groupId: string, @Res({ passthrough: true }) reply: Reply) {
-    return this.respond(request, reply, () => scopeOptions(request.staffActor, guid(groupId)));
+  scopeOptions(@Req() request: Request, @Param('groupId') groupId: string,
+    @Query() input: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => scopeOptions(request.staffActor, guid(groupId), input));
   }
 
   @Post('consolidation/scopes')
