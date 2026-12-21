@@ -99,11 +99,9 @@ export { searchLibrary } from './technical-library.js';
 
 /** Only for a caller with client-wide read and work grants and complete engagement coverage.
  * Never treat a client-only task as covered by an engagement grant. */
-export async function offboardingTasks(tx: Prisma.TransactionClient, firmId: string, clientId: string, engagementIds: string[]) {
-  const tasks = await tx.workTask.findMany({
-    where: { firmId, clientId, status: { in: ['OPEN', 'IN_PROGRESS'] } },
-    select: { id: true, engagementId: true, status: true }, orderBy: { id: 'asc' }, take: 10001,
+export function offboardingTaskPage(tx: Prisma.TransactionClient, firmId: string, clientId: string, after: string | undefined, take: number) {
+  return tx.workTask.findMany({
+    where: { firmId, clientId, status: { in: ['OPEN', 'IN_PROGRESS'] }, ...(after && { id: { gt: after } }) },
+    select: { id: true, engagementId: true, status: true }, orderBy: { id: 'asc' }, take,
   });
-  const covered = new Set(engagementIds);
-  return tasks.length > 10000 || tasks.some(task => task.engagementId !== null && !covered.has(task.engagementId)) ? null : tasks;
 }

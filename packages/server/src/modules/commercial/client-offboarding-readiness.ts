@@ -8,7 +8,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { clientPreparationScope, readableUiScope, uiEngagementStatus } from '../../platform/ui-scope.js';
 import { unresolvedClientRequests } from '../fieldwork/public.js';
-import { issuedNativeRequests, financeAuthority, offboardingFinance, offboardingTasks } from '../practice/public.js';
+import { issuedNativeRequests, financeAuthority, offboardingFinance, offboardingTaskPage } from '../practice/public.js';
 import { canViewDetails } from './engagement-lifecycle-ui.js';
 import { clientArchiveHistory } from './client-archive-ui.js';
 import { feeSettlementSnapshot } from './fee-settlements-ui.js';
@@ -138,6 +138,26 @@ async function clientTaskAccess(tx: Tx, actor: StaffSessionActor, clientId: stri
   return !!await readableWork(tx, actor, clientId, 'FIELDWORK_WRITE');
 }
 
+// Keep the original digest input for previously reviewable sets. For larger sets
+// hash each ordered fact once, independent of page boundaries, in the same snapshot.
+async function reviewFindings<T extends { id: string; engagementId: string | null }>(
+  engagements: ReadonlySet<string>, readPage: (after: string | undefined, take: number) => Promise<T[]>,
+) {
+  const pageSize = 10001;
+  const hash = createHash('sha256');
+  let after: string | undefined;
+  let count = 0;
+  for (;;) {
+    const rows = await readPage(after, pageSize);
+    if (rows.some(row => row.engagementId !== null && !engagements.has(row.engagementId))) return null;
+    if (!after && rows.length < pageSize) return { count: rows.length, facts: rows };
+    for (const row of rows) hash.update(JSON.stringify(row)).update('\n');
+    count += rows.length;
+    if (rows.length < pageSize) return { count, facts: { count, sha256: hash.digest('hex') } };
+    after = rows[rows.length - 1]!.id;
+  }
+}
+
 export async function assessOffboarding(tx: Tx, actor: StaffSessionActor, clientId: string) {
   await requirePreparation(tx, actor, clientId);
   const { firmId } = actor;
@@ -151,7 +171,7 @@ export async function assessOffboarding(tx: Tx, actor: StaffSessionActor, client
   const noWork = unavailable('Your access does not include engagement work for this client.');
   const ids = new Set(engagements?.map(e => e.id));
   const tasks = engagements && await clientTaskAccess(tx, actor, clientId)
-    ? await offboardingTasks(tx, firmId, clientId, [...ids]) : null;
+    ? await reviewFindings(ids, (after, take) => offboardingTaskPage(tx, firmId, clientId, after, take)) : null;
   const retained = engagements ? await unresolvedClientRequests(tx, firmId, clientId) : null;
   const native = retained ? await issuedNativeRequests(tx, actor, clientId) : null;
   const combined = retained && native ? [...retained, ...native] : null;
@@ -159,7 +179,7 @@ export async function assessOffboarding(tx: Tx, actor: StaffSessionActor, client
     new Set(combined.map(row => row.id)).size === combined.length ? combined : null;
   const work = section('WORK', 'Open work', null,
     item('OPEN_ENGAGEMENTS', 'Engagements not closed', open ? counted(open.length, detail || null) : noWork),
-    item('OPEN_TASKS', 'Open or in-progress tasks', tasks ? counted(tasks.length) : open ? unavailable('Complete task coverage is unavailable.') : noWork),
+    item('OPEN_TASKS', 'Open or in-progress tasks', tasks ? counted(tasks.count) : open ? unavailable('Complete task coverage is unavailable.') : noWork),
     item('OPEN_PBC_REQUESTS', 'Unresolved client document requests', requests ? counted(requests.length, 'Issued requests only. Private drafts and unpublished proposals are excluded.') : open ? unavailable('Document request history is unavailable.') : noWork));
 
   const balances = await offboardingFinance(tx, actor, clientId, at.toISOString().slice(0, 10));
@@ -175,16 +195,17 @@ export async function assessOffboarding(tx: Tx, actor: StaffSessionActor, client
   const access = section('ACCESS', 'Access', null,
     item('ACTIVE_GRANTS', 'Active grants scoped to this client', unavailable('Your access does not include user administration.')),
     item('EXTERNAL_ACCESS', 'External (Microsoft 365) access', unavailable('Microsoft 365, SharePoint and Entra access is not verified by this assessment.')));
-  const holds = engagements && await canViewDetails(tx, actor, at)
-    ? await tx.engagementHold.findMany({ where: { firmId, clientId, kind: 'LEGAL', releasedAt: null },
-      select: { id: true, engagementId: true }, orderBy: { id: 'asc' }, take: 10001 }) : null;
-  const legal = holds && holds.length <= 10000 && holds.every(row => ids.has(row.engagementId)) ? holds : null;
-  const archives = holds ? await offboardingArchives(tx, firmId, clientId, ids) : null;
+  const canReviewRetention = engagements && await canViewDetails(tx, actor, at);
+  const legal = canReviewRetention ? await reviewFindings(ids, (after, take) => tx.engagementHold.findMany({
+    where: { firmId, clientId, kind: 'LEGAL', releasedAt: null, ...(after && { id: { gt: after } }) },
+    select: { id: true, engagementId: true }, orderBy: { id: 'asc' }, take,
+  })) : null;
+  const archives = canReviewRetention ? await offboardingArchives(tx, firmId, clientId, ids) : null;
   const retention = section('RETENTION', 'Retention', null,
     item('UNVERIFIED_ARCHIVES', 'Engagement archives not yet verified',
       archives ? counted(archives.filter(row => !row.verified).length,
         'Local independent manifest review only. External storage and retention require separate verification.') : unavailable('Archive verification evidence is unavailable.')),
-    item('UNRELEASED_LEGAL_HOLDS', 'Legal holds not released', legal ? counted(legal.length) : unavailable('Legal hold history is unavailable.')));
+    item('UNRELEASED_LEGAL_HOLDS', 'Legal holds not released', legal ? counted(legal.count) : unavailable('Legal hold history is unavailable.')));
   const sections = [work, finance, milestones, access, retention];
   const payload = { clientId, isArchived: client.status === 'ARCHIVED', archiveRevision: revision.toString(),
     overallState: aggregate(sections), sections, coverageNotes };
@@ -192,7 +213,8 @@ export async function assessOffboarding(tx: Tx, actor: StaffSessionActor, client
   // engagement identities or raw phases, and keep the digest stable across membership query order.
   const engagementFacts = engagements?.map(({ id, state }) => ({ id, state }))
     .sort((a, b) => a.id.localeCompare(b.id)) ?? null;
-  const encoded = JSON.stringify({ ...payload, engagementFacts, feeReadinessFacts, tasks, requests, legal, archives,
+  const encoded = JSON.stringify({ ...payload, engagementFacts, feeReadinessFacts,
+    tasks: tasks?.facts ?? null, requests, legal: legal?.facts ?? null, archives,
     postedReceivableFacts: balances?.postedReceivableFacts, unpostedInvoiceFacts: balances?.unpostedInvoiceFacts,
     unappliedReceiptFacts: balances?.receipts.facts?.length ? balances.receipts.facts : undefined,
     timeFacts: balances?.time.facts }).replace(/"(?:[^"\\]|\\.)*"/g, literal => jsonText(JSON.parse(literal) as string));

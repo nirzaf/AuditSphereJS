@@ -168,6 +168,26 @@ test('client archive state is fenced by revision, reversible and recorded as app
     assert.equal((await recover({ ...request, acknowledgedActionItems: [] })).status, 409);
     await assert.rejects(db.clientOffboardingRecord.update({ where: { id: receipt.recordId }, data: { dispositionNotes: 'Edited' } }));
     await assert.rejects(db.clientOffboardingRecord.delete({ where: { id: receipt.recordId } }));
+    const rejectStale = async (expectedReadinessDigest: string) => {
+      const result = await review({ ...request, requestKey: randomUUID(), expectedReadinessDigest });
+      assert.equal(result.status, 409);
+      assert.equal((await result.json()).code, 'generation.stale');
+    };
+    await db.$executeRaw`INSERT INTO "WorkTask" (id, "firmId", "clientId", "engagementId", title, status, "createdAt")
+      SELECT gen_random_uuid(), ${firmId}::uuid, ${alpha}::uuid, ${alpha2025}::uuid, 'Private bulk task', 'OPEN', now()
+      FROM generate_series(1, 9998)`;
+    assert.equal((await workItems())[1].count, 10000);
+    await db.workTask.createMany({ data: [randomUUID(), randomUUID()].map(id => ({ ...task, id, status: 'OPEN' })) });
+    const manyTasks = await (await readiness(alpha)).json();
+    assert.equal(manyTasks.sections[0].items[1].count, 10002);
+    assert.equal((await (await readiness(alpha)).json()).readinessDigest, manyTasks.readinessDigest);
+    const lastTask = await db.workTask.findFirstOrThrow({ where: { firmId, clientId: alpha, status: { in: ['OPEN', 'IN_PROGRESS'] } },
+      orderBy: { id: 'desc' } });
+    assert.ok(!JSON.stringify(manyTasks).includes(lastTask.id));
+    assert.doesNotMatch(JSON.stringify(manyTasks), /Private bulk task/);
+    await db.workTask.update({ where: { id: lastTask.id }, data: { status: lastTask.status === 'OPEN' ? 'IN_PROGRESS' : 'OPEN' } });
+    await rejectStale(manyTasks.readinessDigest);
+    assert.equal((await workItems())[1].count, 10002);
     await db.roleGrant.update({ where: { id: taskGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     assert.equal((await workItems())[1].count, null);
     const fullRead = await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'ENGAGEMENT_READ',
@@ -181,6 +201,20 @@ test('client archive state is fenced by revision, reversible and recorded as app
     const legalView = await (await readiness(alpha)).json();
     assert.equal(legalView.sections[4].items[1].count, 1);
     assert.doesNotMatch(JSON.stringify(legalView), /Confidential legal reason/);
+    await db.$executeRaw`INSERT INTO "EngagementHold" (id, "firmId", "clientId", "engagementId", kind, reason, "createdAt")
+      SELECT gen_random_uuid(), ${firmId}::uuid, ${alpha}::uuid, ${alpha2025}::uuid, 'LEGAL', 'Private bulk reason', now()
+      FROM generate_series(1, 10001)`;
+    const manyHolds = await (await readiness(alpha)).json();
+    assert.equal(manyHolds.sections[4].items[1].count, 10002);
+    const lastHold = await db.engagementHold.findFirstOrThrow({ where: { firmId, clientId: alpha, kind: 'LEGAL', releasedAt: null },
+      orderBy: { id: 'desc' } });
+    assert.ok(!JSON.stringify(manyHolds).includes(lastHold.id));
+    assert.doesNotMatch(JSON.stringify(manyHolds), /Private bulk reason/);
+    await db.engagementHold.update({ where: { id: lastHold.id }, data: { releasedAt: new Date() } });
+    // Keep the replacement beyond the first page so the earlier facts are unchanged.
+    await db.engagementHold.create({ data: { ...hold, id: 'ffffffff-ffff-ffff-ffff-ffffffffffff', kind: 'LEGAL' } });
+    await rejectStale(manyHolds.readinessDigest);
+    assert.equal((await (await readiness(alpha)).json()).sections[4].items[1].count, 10002);
     await db.roleGrant.update({ where: { id: fullRead.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     assert.equal((await (await readiness(alpha)).json()).sections[4].items[1].count, null);
     const obsolete = { ...request, requestKey: randomUUID() };

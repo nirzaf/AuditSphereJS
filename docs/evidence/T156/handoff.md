@@ -999,3 +999,7 @@ Base `7147e771`, AC-34. Reporting binds each new target and its digest to an exa
 ## 2026-12-21 — M3-08 policy-bound opening selection
 
 [Consolidation verification](../C15/handoff.md#2026-12-21--m3-08-translation-policy-at-roll-forward) covers same-pair policy substitution, zero-reserve rollover and domestic correction. The selected policy is required by the existing translated opening command. D10 professional acceptance remains open.
+
+## 2026-12-21 — Large offboarding reviews
+
+[Local PostgreSQL and component checks](../C04/handoff.md#2026-12-21--large-task-and-legal-hold-reviews) cover later-page changes to tasks and legal holds at unchanged counts. External access disposition, other population limits and production workload acceptance remain open.

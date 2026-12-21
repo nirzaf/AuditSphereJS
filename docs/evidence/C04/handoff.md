@@ -73,3 +73,33 @@ and no lifecycle event at that point.
 Refresh readiness after upgrading before submitting any new review. Existing
 receipts remain immutable. No schema change, authority expansion or automatic
 archival. External access disposition still requires provider evidence.
+
+## 2026-12-21 — Large task and legal hold reviews
+
+Starting from ee49a570, the existing client archive integration passed. The
+extended PostgreSQL 18.6 fixture returned 10,000 tasks and then reproduced
+a null count at 10,002 on the original build.
+
+Commercial readiness now reads narrow, ordered pages from the practice task
+facade and the legal hold query inside the assessment transaction. It checks
+engagement coverage on every page. Previously supported sets retain the
+ordered array in the digest input. Larger sets contribute their count and
+SHA-256 over newline-delimited JSON facts. No titles or reasons are selected.
+No schema, HTTP contract, grant, receipt or archival rule changed.
+
+The disposable fixture covers 10,002 active tasks and 10,002 unreleased
+legal holds, a repeated assessment, an open/in-progress change and a hold
+replacement on the final page. Both stale submissions returned 409
+`generation.stale`. Revocation withheld the corresponding counts. The
+original receipt remained recoverable after archival.
+
+Local Bun 1.5.0 checks passed:
+
+- `bun --bun run build:server` and `bun scripts/run-bun-tests.ts --integration apps/api/tests/client-archive-ui.integration.ts` (1 passed).
+- `bun --bun run test:ui --include=apps/ui/src/app/features/clients/client-offboarding-readiness.spec.ts` (29 passed).
+- `bun --bun run lint`, `bun --bun run verify:affected` (both Angular builds, type checks and 611 tests), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts`.
+
+No interactive UI or provider test. Existing transaction timeouts still apply.
+Document requests, archive evidence and finance retain separate population
+limits. Reverting this change restores unknown results for oversized task
+and hold sets. Refresh readiness before a new submission after rollback.
