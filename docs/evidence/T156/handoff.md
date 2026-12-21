@@ -1135,3 +1135,10 @@ The open form can confirm its own saved version. D10 remains pending.
 covers 602 eligible periods, corrections beyond 500 versions, refused
 cross-firm and wrong-group reads and domestic and translated Chromium
 workflows. M3-08 remains partial pending D10.
+
+## 2026-12-22 · Approved translation settings
+
+[C15 evidence](../C15/handoff.md#2026-12-22--m3-08-translation-settings)
+covers independent rate set and policy pages, exact original settings for
+correction and domestic and translated Chromium regression journeys.
+M3-08 remains open for nonzero opening reserves and foreign partial ownership.

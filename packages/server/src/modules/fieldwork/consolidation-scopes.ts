@@ -44,6 +44,7 @@ function eligible(tx: Prisma.TransactionClient, firmId: string, groupId: string,
 }
 
 const priorPageSize = 100;
+const configurationPageSize = 200;
 const pageNumber = (size: number) => z.string().regex(/^[1-9]\d*$/).transform(Number)
   .pipe(z.int().max(Math.floor(2147483647 / size) + 1)).default(1);
 const optionsQuery = z.strictObject({
@@ -51,13 +52,16 @@ const optionsQuery = z.strictObject({
   correctionScopeId: z.uuid().optional(),
   periodPage: pageNumber(periodPageSize),
   priorPage: pageNumber(priorPageSize),
-}).refine(q => !q.correctionScopeId || (!q.requestKey && q.periodPage === 1 && q.priorPage === 1));
+  policyPage: pageNumber(configurationPageSize),
+  rateSetPage: pageNumber(configurationPageSize),
+}).refine(q => !q.correctionScopeId || (!q.requestKey && q.periodPage === 1 && q.priorPage === 1 &&
+  q.policyPage === 1 && q.rateSetPage === 1));
 
 export const scopeOptions = (a: Actor, groupId: string, query: unknown = {}) => guarded(a, false, async (tx, role) => {
   await requirePreparation(tx, a, role, groupId);
   const parsed = optionsQuery.safeParse(query);
   if (!parsed.success) throw new UiError(400, 'request.invalid', 'Review the scope selection and page numbers.');
-  const { periodPage, priorPage, requestKey, correctionScopeId } = parsed.data;
+  const { periodPage, priorPage, policyPage, rateSetPage, requestKey, correctionScopeId } = parsed.data;
   const { firmId } = a;
   const group = await tx.consolidationGroup.findUniqueOrThrow({ where: { firmId_id: { firmId, id: groupId } },
     include: { _count: { select: { members: true } } } });
@@ -73,10 +77,18 @@ export const scopeOptions = (a: Actor, groupId: string, query: unknown = {}) => 
   }));
   const currencies = [...new Set(periods.map(p => p.currency.trim().toUpperCase()).filter(s => s.length === 3))].sort();
   if (currencies.length > 100) throw new UiError(400, 'scope.limit');
-  const sets = await tx.currencyConfiguration.findMany({ where: { firmId, kind: 'SET', approval: { isNot: null } },
-    orderBy: [{ code: 'asc' }, { version: 'asc' }], take: 200 });
-  const policies = await tx.currencyConfiguration.findMany({ where: { firmId, kind: 'POLICY', approval: { isNot: null } },
-    orderBy: [{ presentationCurrency: 'asc' }, { code: 'asc' }], take: 200 });
+  // Corrections must retain the approved settings even when newer lists have displaced them.
+  const pinned = (id: string | null | undefined) => source ? { id: { in: id ? [id] : [] } } : {};
+  const sets = await tx.currencyConfiguration.findMany({
+    where: { firmId, kind: 'SET', approval: { isNot: null },
+      ...pinned(source?.exchangeRateSetVersionId) },
+    orderBy: [{ code: 'asc' }, { version: 'asc' }, { id: 'asc' }],
+    skip: (rateSetPage - 1) * configurationPageSize, take: configurationPageSize + 1 });
+  const policies = await tx.currencyConfiguration.findMany({
+    where: { firmId, kind: 'POLICY', approval: { isNot: null },
+      ...pinned(source?.translationPolicyVersionId) },
+    orderBy: [{ presentationCurrency: 'asc' }, { code: 'asc' }, { id: 'asc' }],
+    skip: (policyPage - 1) * configurationPageSize, take: configurationPageSize + 1 });
   const enabled = sets.length > 0 && policies.length > 0;
   const approvedPriorScopes = await tx.$queryRaw<{ id: string; periodId: string; version: number; method: string;
     currency: string; translationPolicyVersionId: string | null; approvedRun: string; nextPeriodId: string; periodCode: string }[]>`
@@ -104,9 +116,11 @@ export const scopeOptions = (a: Actor, groupId: string, query: unknown = {}) => 
     { code: translated, label: 'Controlled foreign operation translation', enabled, guidance: enabled
       ? 'Use an approved matching rate set and policy. Roll-forward requires the same policy and a zero closing reserve on every translated component.'
       : 'Unavailable until an approved exchange-rate set and translation policy exist.' }],
-    approvedRateSets: sets.map(s => ({ id: s.id, code: s.code, version: s.version,
+    rateSetPage, hasMoreRateSets: sets.length > configurationPageSize,
+    policyPage, hasMorePolicies: policies.length > configurationPageSize,
+    approvedRateSets: sets.slice(0, configurationPageSize).map(s => ({ id: s.id, code: s.code, version: s.version,
       effectiveFrom: s.effectiveFrom && date(s.effectiveFrom), effectiveTo: s.effectiveTo && date(s.effectiveTo) })),
-    approvedTranslationPolicies: policies.map(p => ({ id: p.id, code: p.code, functionalCurrency: p.functionalCurrency,
+    approvedTranslationPolicies: policies.slice(0, configurationPageSize).map(p => ({ id: p.id, code: p.code, functionalCurrency: p.functionalCurrency,
       presentationCurrency: p.presentationCurrency, closingRateType: 'CLOSING', averageRateType: 'AVERAGE', historicalRateType: 'HISTORICAL' })),
     ...(requestKey && { recoveredScopeId: scopes[0]?.id ?? null }),
     priorPage, hasMorePriorScopes: approvedPriorScopes.length > priorPageSize,

@@ -248,6 +248,43 @@ describe('accounting group creation', () => {
     expect(component.periodPage()).toBe(1);
   });
 
+  it('pages policies and rate sets independently and rejects stale translation selections', async () => {
+    const { fixture, component } = open(overview([createdGroup]));
+    component.selectScopeGroup(groupId);
+    fixture.detectChanges();
+    const first = { ...scopeOptions, policyPage: 1, rateSetPage: 1, hasMorePolicies: true, hasMoreRateSets: true };
+    http.expectOne(optionsUrl).flush(first);
+    component.scopePeriodId = scopeOptions.periods[0].id;
+    component.scopeMethod = component.foreignMethod;
+    component.scopeCurrency = 'USD';
+    component.scopePolicyId = actorId;
+    component.scopeRateSetId = firmId;
+    component.scopeRateType = 'CLOSING';
+    component.scopeBasis = 'PRIOR';
+    component.scopePriorId = scopeId;
+    component.changeRateSetPage(2);
+    expect(component.currentOptions()).toBeNull();
+    expect(component.scopeRateSetId).toBe('');
+    expect([component.scopePolicyId, component.scopePriorId]).toEqual([actorId, scopeId]);
+    fixture.detectChanges();
+    http.expectOne(optionsUrl + '?rateSetPage=2').flush({ ...first, rateSetPage: 2, hasMoreRateSets: false });
+    component.scopeRateSetId = otherGroupId;
+    component.changePolicyPage(2);
+    expect(component.currentOptions()).toBeNull();
+    expect([component.scopePolicyId, component.scopePriorId, component.scopeCurrency, component.scopeRateType])
+      .toEqual(['', '', '', '']);
+    expect(component.scopeRateSetId).toBe(otherGroupId);
+    expect(component.scopeBasis).toBe('PRIOR');
+    expect(component.scopePeriodId).toBe(scopeOptions.periods[0].id);
+    fixture.detectChanges();
+    http.expectOne(optionsUrl + '?policyPage=2&rateSetPage=2').flush(first);
+    expect(component.currentOptions()).toBeNull();
+    await component.createScope();
+    http.expectNone(groupsUrl + '/scopes');
+    component.selectScopeGroup('');
+    expect([component.rateSetPage(), component.policyPage()]).toEqual([1, 1]);
+  });
+
   it('matches a translated opening by approved policy identity even for the same currency pair', async () => {
     const { fixture, component } = open(overview([createdGroup]));
     component.selectScopeGroup(groupId);

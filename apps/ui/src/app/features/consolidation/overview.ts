@@ -28,6 +28,8 @@ const existingScopeOption = obj({ id: guid, periodId: guid, reportingCurrency: t
 const decodeScopeOptions = obj({ recoveredScopeId: nullable(guid), groupId: guid, groupCode: text, groupName: text, groupRevision: nat, canCreateScope: bool,
   periods: arr(periodOption, 500), currencies: arr(text, 100), methods: arr(methodOption, 20),
   approvedRateSets: arr(rateSetOption, 200), approvedTranslationPolicies: arr(policyOption, 200),
+  policyPage: nullable(nat), hasMorePolicies: nullable(bool),
+  rateSetPage: nullable(nat), hasMoreRateSets: nullable(bool),
   periodPage: nullable(nat), hasMorePeriods: nullable(bool),
   priorPage: nullable(nat), hasMorePriorScopes: nullable(bool),
   approvedPriorScopes: arr(priorScopeOption, 100), existingScopes: arr(existingScopeOption, 500), guidance: text });
@@ -152,6 +154,9 @@ export function displayUtcInstant(value: string | null): string {
           @if (scopeOptions.error()) {
             <p role="alert">{{ scopeOptions.error() }}</p>
             <button type="button" matButton="outlined" (click)="scopeOptions.reload()">Retry scope options</button>
+            @if (policyPage() > 1 || rateSetPage() > 1) {
+              <button type="button" matButton="outlined" (click)="changePolicyPage(1); changeRateSetPage(1)">First translation pages</button>
+            }
             @if (periodPage() > 1) {
               <button type="button" matButton="outlined" (click)="changePeriodPage(1)">First period page</button>
             }
@@ -196,6 +201,13 @@ export function displayUtcInstant(value: string | null): string {
                   @for (method of options.methods; track method.code) { <option [value]="method.code" [disabled]="!method.enabled">{{ method.label }}{{ method.enabled ? '' : ' · unavailable' }}</option> }
                 </select></label>
                 @if (selectedMethod(options); as selected) { <p><small>{{ selected.guidance }}</small></p> }
+                @if (scopeMethod === foreignMethod && (policyPage() > 1 || options.hasMorePolicies)) {
+                  <p role="status">Translation policies · page {{ policyPage() }}. Reporting currencies come from this page.</p>
+                  <button type="button" matButton="outlined" (click)="changePolicyPage(policyPage() - 1)"
+                    [disabled]="policyPage() === 1 || scopeCommand.busy() || scopeCommand.uncertain()">Previous policy page</button>
+                  <button type="button" matButton="outlined" (click)="changePolicyPage(policyPage() + 1)"
+                    [disabled]="!options.hasMorePolicies || scopeCommand.busy() || scopeCommand.uncertain()">Next policy page</button>
+                }
                 <label>Reporting currency * <select name="scopeCurrency" [(ngModel)]="scopeCurrency" required>
                   <option value="">Choose a currency</option>
                   @for (currency of currenciesFor(options); track currency) { <option [value]="currency">{{ currency }}</option> }
@@ -234,6 +246,13 @@ export function displayUtcInstant(value: string | null): string {
                   }
                 }
                 @if (scopeMethod === foreignMethod) {
+                  @if (rateSetPage() > 1 || options.hasMoreRateSets) {
+                    <p role="status">Exchange-rate sets · page {{ rateSetPage() }}</p>
+                    <button type="button" matButton="outlined" (click)="changeRateSetPage(rateSetPage() - 1)"
+                      [disabled]="rateSetPage() === 1 || scopeCommand.busy() || scopeCommand.uncertain()">Previous rate set page</button>
+                    <button type="button" matButton="outlined" (click)="changeRateSetPage(rateSetPage() + 1)"
+                      [disabled]="!options.hasMoreRateSets || scopeCommand.busy() || scopeCommand.uncertain()">Next rate set page</button>
+                  }
                   <label>Approved exchange-rate set * <select name="scopeRateSet" [(ngModel)]="scopeRateSetId" required>
                     <option value="">Choose an approved rate set</option>
                     @for (rateSet of options.approvedRateSets; track rateSet.id) { <option [value]="rateSet.id">{{ rateSet.code }} v{{ rateSet.version }} · {{ rateSet.effectiveFrom ?? 'any start' }} – {{ rateSet.effectiveTo ?? 'open' }}</option> }
@@ -343,6 +362,8 @@ export class ConsolidationOverview {
     const correction = this.correctionContext();
     return correction.state === 'valid' ? correction.group.id : this.chosenScopeGroupId();
   });
+  readonly policyPage = signal(1);
+  readonly rateSetPage = signal(1);
   readonly periodPage = signal(1);
   readonly priorPage = signal(1);
   readonly scopeOptions = this.api.resource(() => {
@@ -352,6 +373,8 @@ export class ConsolidationOverview {
     const query = new URLSearchParams();
     if (correction.state === 'valid') query.set('correctionScopeId', correction.scope.id);
     else {
+      if (this.policyPage() > 1) query.set('policyPage', String(this.policyPage()));
+      if (this.rateSetPage() > 1) query.set('rateSetPage', String(this.rateSetPage()));
       if (this.periodPage() > 1) query.set('periodPage', String(this.periodPage()));
       if (this.priorPage() > 1) query.set('priorPage', String(this.priorPage()));
     }
@@ -360,7 +383,8 @@ export class ConsolidationOverview {
   readonly currentOptions = computed(() => {
     const options = this.scopeOptions.data();
     if (this.correctionContext().state === 'valid') return options;
-    return (options?.periodPage ?? 1) === this.periodPage() && (options?.priorPage ?? 1) === this.priorPage() ? options : null;
+    return (options?.policyPage ?? 1) === this.policyPage() && (options?.rateSetPage ?? 1) === this.rateSetPage() &&
+      (options?.periodPage ?? 1) === this.periodPage() && (options?.priorPage ?? 1) === this.priorPage() ? options : null;
   });
   readonly checkingCreateRecovery = signal(false);
   readonly checkingScopeRecovery = signal(false);
@@ -396,9 +420,26 @@ export class ConsolidationOverview {
 
   selectScopeGroup(groupId: string): void {
     this.chosenScopeGroupId.set(groupId);
+    this.policyPage.set(1);
+    this.rateSetPage.set(1);
     this.changePeriodPage(1);
     this.scopeMethod = '';
     this.scopeBasis = 'INITIAL';
+  }
+
+  changePolicyPage(page: number): void {
+    this.policyPage.set(page);
+    this.scopeCurrency = '';
+    this.scopePolicyId = '';
+    this.scopePriorId = '';
+    this.scopeRateType = '';
+    this.scopeValidation.set('');
+  }
+
+  changeRateSetPage(page: number): void {
+    this.rateSetPage.set(page);
+    this.scopeRateSetId = '';
+    this.scopeValidation.set('');
   }
 
   changePeriodPage(page: number): void {

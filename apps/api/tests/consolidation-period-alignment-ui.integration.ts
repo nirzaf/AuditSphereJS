@@ -256,7 +256,8 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
       const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
         '--grep', 'Translate an approved component', '--output', 'dist/parity-translation-' + browser], {
         env: { ...process.env, INTAKE_FIXTURE_ORIGIN: origin, INTAKE_FIXTURE_ID: target, TRANSLATION_OPENING: opening,
-          TRANSLATION_SOURCE: opening ? predecessor?.digest : '', TRANSLATED_RUN_ID: reviewRunId }, stdio: 'inherit',
+          TRANSLATION_SOURCE: opening ? predecessor?.digest : '', TRANSLATED_RUN_ID: reviewRunId,
+          TRANSLATION_GROUP_ID: groupId, TRANSLATION_POLICY_ID: policy.id, TRANSLATION_SET_ID: nextSet.id }, stdio: 'inherit',
       });
       child.once('error', reject);
       child.once('exit', code => code === 0 ? done() : reject(new Error('Translation browser verification failed')));
@@ -529,6 +530,37 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
     await assert.rejects(db.consolidationScope.create({ data: { ...pinned, id: randomUUID(), version: pinned.version + 1,
       priorScopeVersionId: translated, openingRunHash: updated.runHash } }), /approved adjacent opening/);
     const nextRun = await complete(nextId, true, zeroRun.runHash);
+    // Displace the approved inputs from both default lists without changing the reviewed scope.
+    const extraSets = Array.from({ length: 200 }, (_, i) => ({ ...configuration, id: randomUUID(),
+      kind: 'SET', code: 'A-SET-' + i, version: 1, source: 'Pagination fixture' }));
+    const extraPolicies = Array.from({ length: 200 }, (_, i) => ({ ...configuration, id: randomUUID(),
+      kind: 'POLICY', code: 'A-POLICY-' + i, functionalCurrency: 'QAR', presentationCurrency: 'EUR' }));
+    await db.currencyConfiguration.createMany({ data: [...extraSets, ...extraPolicies] });
+    await db.currencyObservation.createMany({ data: extraSets.map(c => ({ ...rateBasis, configurationId: c.id,
+      rateType: 'CLOSING', rateDate: closing.rateDate, rate: '0.275000' })) });
+    await db.currencyApproval.createMany({ data: [...extraSets, ...extraPolicies].map(c => ({
+      configurationId: c.id, approvedByUserId: peer.id, revision: sha(c.id) })) });
+    const ids = (rows: { id: string }[]) => rows.map(row => row.id);
+    const first = await maker.ok(options);
+    assert.ok(!ids(first.approvedRateSets).includes(nextSet.id));
+    assert.ok(!ids(first.approvedTranslationPolicies).includes(policy.id));
+    const correctionOptions = options + '?correctionScopeId=' + nextId;
+    const original = await maker.ok(correctionOptions);
+    assert.deepEqual(ids(original.approvedRateSets), [nextSet.id]);
+    assert.deepEqual(ids(original.approvedTranslationPolicies), [policy.id]);
+    assert.deepEqual([original.hasMoreRateSets, original.hasMorePolicies], [false, false]);
+    assert.deepEqual([first.rateSetPage, first.policyPage, first.hasMoreRateSets, first.hasMorePolicies], [1, 1, true, true]);
+    const policyPage = await maker.ok(options + '?policyPage=2');
+    assert.deepEqual(ids(policyPage.approvedRateSets), ids(first.approvedRateSets));
+    assert.deepEqual(ids(policyPage.approvedTranslationPolicies), [policy.id, alternatePolicy.id]);
+    const both = await maker.ok(options + '?policyPage=2&rateSetPage=2');
+    assert.deepEqual([both.rateSetPage, both.policyPage, both.hasMoreRateSets, both.hasMorePolicies], [2, 2, false, false]);
+    assert.deepEqual(ids(both.approvedRateSets), [set.id, inverse.id, nextSet.id]);
+    assert.equal(new Set(ids([...first.approvedRateSets, ...both.approvedRateSets])).size, 203);
+    assert.equal(new Set(ids([...first.approvedTranslationPolicies, ...both.approvedTranslationPolicies])).size, 202);
+    for (const invalid of ['policyPage=0', 'rateSetPage=1.5', 'rateSetPage=10737420', 'policyPage=1&policyPage=2'])
+      assert.equal((await maker.request(options + '?' + invalid)).status, 400);
+    assert.equal((await maker.request(correctionOptions + '&rateSetPage=2')).status, 400);
     if (browser) await runBrowser('', nextId, zeroRun.runHash);
     assert.equal(nextRun.engineVersion, 'auditsphere.consolidation-engine.fx.opening.v1');
     assert.equal(nextRun.inputManifest.split('\n')[5], 'PRIOR|' + zeroId + '|' + zeroRun.runHash);

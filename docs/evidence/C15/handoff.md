@@ -881,3 +881,26 @@ remains pending.
 checks, server and both Angular builds), `bun --bun run contracts:check`,
 `bun scripts/parity/traceability.ts --check` and
 `bun scripts/verify-ci-workflow.ts` passed.
+
+## 2026-12-22 · M3-08 translation settings
+
+Base `28318680`. The original 16 Angular tests and PostgreSQL period alignment
+suite passed. After adding 200 approved rate sets and 200 approved policies
+ahead of the originals, the old correction lookup omitted the required rate
+set and policy. The first regression assertion failed at the rate set list.
+
+The staff scope query pages the two approved lists independently. A correction
+selects the original approved IDs in the authorized firm before applying the
+limits. The overview clears only dependent selections when changing pages.
+No financial calculation, approval rule, database migration or D10 decision
+changed. Roll out API before UI and revert UI first. Lists are live, so
+concurrent approvals can change page boundaries.
+
+Local Bun 1.5.0 and disposable PostgreSQL 18.6, production Angular UI and
+Chromium via the pinned Node 26.15.0 Playwright runner.
+
+- `bun --bun run test:ui --include=apps/ui/src/app/features/consolidation/overview.spec.ts` passed 17 tests, including out-of-date responses, dependent input resets and group changes.
+- `bun --bun run build:server` and `bun scripts/run-bun-tests.ts --integration apps/api/tests/consolidation-period-alignment-ui.integration.ts` passed. The fixture verified 203 distinct approved rate sets and 202 distinct approved policies, invalid pages, exact correction inputs and independent selection (88.91s).
+- With `RUN_TRANSLATION_BROWSER=maker` the same suite passed in 81.39s. At 390 px Chromium selected USD on the second policy page, retained the approved opening across rate set pages, rejected the alternative policy for that opening, restored the original correction settings and verified the new scope after reload. The API also refused altered settings.
+- `RUN_OPENING_CORRECTION_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/consolidation-scope-correction-ui.integration.ts` passed domestic correction, response recovery and isolated restore in 27.75s.
+- `bun --bun run lint`, `bun --bun run verify:affected` (622 Bun tests, type checks, server and both Angular builds), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
