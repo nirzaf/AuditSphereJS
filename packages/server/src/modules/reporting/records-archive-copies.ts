@@ -7,6 +7,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
+import { verifiedArchiveResource } from '../microsoft365/public.js';
 import { archiveReviewSelect, hasVerifiedArchiveReview } from './records-archive.js';
 
 const NIL = '00000000-0000-0000-0000-000000000000';
@@ -16,7 +17,7 @@ const sha256Hex = (value: string) => createHash('sha256').update(value, 'utf8').
 
 const createTargetSchema = z.strictObject({
   clientId: uuid,
-  tenantId: trimmed(1, 128),
+  tenantId: uuid,
   siteId: trimmed(1, 500),
   driveId: trimmed(1, 500),
   libraryRootItemId: trimmed(1, 500),
@@ -93,19 +94,31 @@ function destination({ tenantId, siteId, driveId, libraryRootItemId, staffGroupI
   return { tenantId, siteId, driveId, libraryRootItemId, staffGroupId };
 }
 
-function configurationDigest(firmId: string, clientId: string, targetRevision: number, target: Destination) {
-  return sha256Hex(JSON.stringify({ firmId, clientId, targetRevision, ...destination(target) }));
+async function lockArchiveFirm(tx: Prisma.TransactionClient, firmId: string) {
+  await tx.$queryRaw`SELECT id FROM "Firm" WHERE id = ${firmId}::uuid FOR SHARE`;
+}
+
+async function requireActivation(tx: Prisma.TransactionClient, firmId: string, target: Destination, id?: string) {
+  const activation = await verifiedArchiveResource(tx, firmId, target, id);
+  if (!activation) throw new UiError(409, 'archive.copy-resource-unverified',
+    'Verify and activate the exact secondary archive library, then register a new target revision.');
+  return activation;
+}
+
+function configurationDigest(firmId: string, clientId: string, targetRevision: number, target: Destination, archiveResourceId: string) {
+  return sha256Hex(JSON.stringify({ firmId, clientId, targetRevision, archiveResourceId, ...destination(target) }));
 }
 
 async function currentTarget(tx: Prisma.TransactionClient, { firmId, clientId }: RecordsArchive, revisionId?: string) {
   await tx.$queryRaw`SELECT id FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${firmId}::uuid FOR SHARE`;
   const target = await tx.recordsArchiveCopyTarget.findFirst({ where: { firmId, clientId }, orderBy: { targetRevision: 'desc' } });
   if (!target) throw new UiError(409, 'archive.copy-target-missing', 'Register an approved archive copy target before requesting a secondary SharePoint copy.');
-  if ((revisionId && revisionId !== target.id) ||
-      configurationDigest(firmId, clientId, target.targetRevision, target) !== target.targetConfigurationSha256) {
+  if (!target.archiveResourceId || (revisionId && revisionId !== target.id) ||
+      configurationDigest(firmId, clientId, target.targetRevision, target, target.archiveResourceId) !== target.targetConfigurationSha256) {
     throw new UiError(409, 'archive.copy-target-stale', 'Review the current secondary archive destination before requesting a new copy.');
   }
   await rejectKnownWorkingDrive(tx, firmId, target.driveId);
+  await requireActivation(tx, firmId, target, target.archiveResourceId);
   return target;
 }
 
@@ -167,6 +180,7 @@ export async function createArchiveCopyTarget(actor: StaffSessionActor, body: un
   const input = parsed.data;
 
   return db.$transaction(async (tx) => {
+    await lockArchiveFirm(tx, actor.firmId);
     await lockStaffSession(tx, actor);
     if (!(await isFirmAdmin(tx, actor))) {
       throw new UiError(403, 'scope.denied', 'Current firm-wide Administrator access is required to register archive copy targets.');
@@ -177,13 +191,14 @@ export async function createArchiveCopyTarget(actor: StaffSessionActor, body: un
       WHERE id = ${clientId}::uuid AND "firmId" = ${actor.firmId}::uuid FOR UPDATE`;
     if (!clients.length) throw new UiError(403, 'scope.denied', 'The client is unavailable for archive configuration.');
     await rejectKnownWorkingDrive(tx, actor.firmId, input.driveId);
+    const archiveResourceId = await requireActivation(tx, actor.firmId, input);
     const latest = await tx.recordsArchiveCopyTarget.findFirst({
       where: { firmId: actor.firmId, clientId },
       orderBy: { targetRevision: 'desc' },
       select: { targetRevision: true },
     });
     const targetRevision = (latest?.targetRevision ?? 0) + 1;
-    const targetConfigurationSha256 = configurationDigest(actor.firmId, clientId, targetRevision, input);
+    const targetConfigurationSha256 = configurationDigest(actor.firmId, clientId, targetRevision, input, archiveResourceId);
 
     const now = new Date();
     const id = randomUUID();
@@ -192,6 +207,7 @@ export async function createArchiveCopyTarget(actor: StaffSessionActor, body: un
         id,
         firmId: actor.firmId,
         clientId,
+        archiveResourceId,
         targetRevision,
         tenantId: input.tenantId,
         siteId: input.siteId,
@@ -267,6 +283,7 @@ export async function createArchiveCopyOperation(actor: StaffSessionActor, body:
   const input = parsed.data;
 
   return db.$transaction(async (tx) => {
+    await lockArchiveFirm(tx, actor.firmId);
     await lockStaffSession(tx, actor);
     const { archive, canManage } = await authorizeArchiveRead(tx, actor, input.archiveId);
     const admin = await isFirmAdmin(tx, actor);
@@ -404,6 +421,7 @@ export async function getArchiveCopyVerificationPlan(actor: StaffSessionActor, o
   if (!parsedId.success) throw new UiError(400, 'request.invalid', 'Valid operationId is required.');
 
   return db.$transaction(async (tx) => {
+    await lockArchiveFirm(tx, actor.firmId);
     await requireStaffSession(tx, actor);
     const op = await tx.recordsArchiveCopyOperation.findUnique({ where: { id: parsedId.data } });
     if (!op || op.firmId !== actor.firmId) {

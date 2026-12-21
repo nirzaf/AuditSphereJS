@@ -160,3 +160,11 @@ For `resources/activate-archive`, review the exact draft revision and its verifi
 If verification is refused, resolve the mismatch and repeat the authorized selected-site check. Do not reuse an older capability ID. An activated archive drive cannot become a working library, and an existing working library cannot be activated for the secondary archive.
 
 Activation records a local binding. It does not upload archive bytes, change Microsoft permissions or establish retention. [Local checks on 2026-12-21](../evidence/T156/handoff.md#2026-12-21--secondary-archive-activation-evidence) used synthetic identities and a simulated provider.
+
+### Copy target activation binding
+
+2026-12-21 · Apply migration `202612210008_archive_resource_binding` before enabling the updated API. Keep copy requests suspended during a mixed-version rollout or application rollback. Retain the migration and historical records.
+
+A firm administrator must activate the exact secondary tenant, site, drive and root, then register the destination for each client. Supply the tenant UUID. Existing targets without an activation link require a new revision. Never backfill by matching names or paths. A new verification observation supersedes the previous proof, even for the same library. If a plan reports `archive.copy-resource-unverified`, check consent, the connection and draft revisions, and the latest selected-resource observations within 24 hours. After successful verification, activate again and register a new target revision before requesting a new plan. Prior evidence remains available to authorized readers.
+
+These are local eligibility checks. They establish neither provider access nor successful copying, external permissions or retention.

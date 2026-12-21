@@ -831,10 +831,12 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     });
     assert.equal(staleActivate.status, 409);
 
+    let archiveDrive = 'b!drive-archive-1';
+    let archiveRevision = '3';
     const activate = (capabilityVerificationId: string) => req(adminSession, 'POST',
       '/api/ui/administration/microsoft365/resources/activate-archive', {
-        draftId, expectedRevision: '3', connectionRevisionId: connRevId, capabilityVerificationId, tenantId,
-        siteId: 'contoso.sharepoint.com,site-1,web-1', driveId: 'b!drive-archive-1', rootFolderId: '01ARCHIVEFOLDERROOT',
+        draftId, expectedRevision: archiveRevision, connectionRevisionId: connRevId, capabilityVerificationId, tenantId,
+        siteId: 'contoso.sharepoint.com,site-1,web-1', driveId: archiveDrive, rootFolderId: '01ARCHIVEFOLDERROOT',
         displayUrl: 'https://contoso.sharepoint.com/sites/auditsphere-archive', accessProfile: 'APP_MEDIATED', reviewed: true,
       });
     const refusedProof = async (id: string) => {
@@ -867,7 +869,7 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
         diagnosticCode: 'exact-resource-and-control-denial', observedByUserId: adminId, observedAt,
       } });
       await db.m365IntegrationVerificationEvidence.createMany({ data: Object.entries({
-        SITE: 'contoso.sharepoint.com,site-1,web-1', DRIVE: 'b!drive-archive-1', ROOT: fault === 'root' ? 'other' : '01ARCHIVEFOLDERROOT',
+        SITE: 'contoso.sharepoint.com,site-1,web-1', DRIVE: archiveDrive, ROOT: fault === 'root' ? 'other' : '01ARCHIVEFOLDERROOT',
       }).map(([resourceKind, resourceId]) => ({
         ...evidenceBase, id: randomUUID(), resourceKind, resourceId, operation: 'GRAPH_BOUNDARY_READ', observedAt,
         identityReference: fault === 'identity' ? 'other' : 'env:ENTRA_CLIENT_SECRET',
@@ -980,6 +982,12 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     const outsideClient = await db.client.create({ data: { firmId: outsideFirm.id, name: 'Unrelated archive client' } });
     assert.equal((await req(adminSession, 'POST', '/api/ui/records/archive-copy-targets', destination)).status, 400);
     assert.equal((await registerFor(outsideClient.id)).status, 403);
+    for (const mismatch of [{ tenantId: randomUUID() }, { siteId: 'other-site' }, { driveId: 'other-drive' },
+      { libraryRootItemId: 'other-root' }]) {
+      const rejected = await req(adminSession, 'POST', '/api/ui/records/archive-copy-targets', { ...destination, clientId, ...mismatch });
+      assert.equal(rejected.status, 409);
+      assert.equal(rejected.json.code, 'archive.copy-resource-unverified');
+    }
     const targetRes = await registerFor(clientId);
     assert.equal(targetRes.status, 200);
     assert.equal(targetRes.json.value.clientId, clientId);
@@ -988,7 +996,7 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     assert.equal(secondTarget.status, 200);
     assert.equal(secondTarget.json.value.targetRevision, 1);
     assert.notEqual(secondTarget.json.value.targetConfigurationSha256, targetRes.json.value.targetConfigurationSha256);
-    const concurrent = await Promise.all(['two', 'three'].map(name => registerFor(anotherClient.id, 'b!other-' + name)));
+    const concurrent = await Promise.all([registerFor(anotherClient.id), registerFor(anotherClient.id)]);
     assert.deepEqual(concurrent.map(r => r.json.value.targetRevision).sort(), [2, 3]);
 
     const requestCopy = () => req(revSession, 'POST', '/api/ui/records/archive-copies', {
@@ -1082,8 +1090,15 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     const readPlan = (id: string) => req(revSession, 'GET', `/api/ui/records/archive-copies/${id}/verification-plan`);
     assert.ok(Array.isArray(original.filesJson));
     const firstTarget = await db.recordsArchiveCopyTarget.findUniqueOrThrow({ where: { id: original.targetRevisionId } });
+    assert.equal(firstTarget.archiveResourceId, activateRes.json.value.id);
+    const unbound = await db.recordsArchiveCopyTarget.create({ data: {
+      ...firstTarget, id: randomUUID(), archiveResourceId: null, clientId: anotherClient.id, targetRevision: 4,
+    } });
+    await assert.rejects(db.recordsArchiveCopyOperation.create({ data: {
+      ...original, id: randomUUID(), targetRevisionId: unbound.id, filesJson: original.filesJson,
+    } }), /foreign key|archive copy target must belong/i);
     const legacy = await db.recordsArchiveCopyTarget.create({ data: {
-      ...firstTarget, id: randomUUID(), clientId: null, targetRevision: 99,
+      ...firstTarget, id: randomUUID(), clientId: null, archiveResourceId: null, targetRevision: 99,
     } });
     await assert.rejects(db.recordsArchiveCopyTarget.create({ data: {
       ...firstTarget, id: randomUUID(), clientId: outsideClient.id,
@@ -1174,7 +1189,13 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     assert.deepEqual(historical.json, evidenceRes.json);
 
     // A genuinely different library can still record a local plan, never a provider success.
-    const distinct = await registerTarget('b!drive-distinct-archive');
+    archiveDrive = 'b!drive-distinct-archive';
+    archiveRevision = '4';
+    await db.m365SetupDraft.update({ where: { id: draftId },
+      data: { driveId: archiveDrive, revision: { increment: 1 }, updatedAt: new Date() } });
+    assert.equal((await registerFor(clientId, archiveDrive)).json.code, 'archive.copy-resource-unverified');
+    assert.equal((await activate(await recordProof(7))).status, 200);
+    const distinct = await registerFor(clientId, archiveDrive);
     assert.equal(distinct.status, 200);
     await seedManifest(++version);
     const distinctCopy = await req(revSession, 'POST', '/api/ui/records/archive-copies', {
@@ -1213,7 +1234,14 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     await db.roleGrant.update({ where: { id: additional.id }, data: { revokedAt: new Date(), revokedBy: adminId } });
     assert.equal((await readPlan(updated.json.value.operationId)).status, 409);
     assert.equal((await readPlan(distinctId)).status, 200);
-    assert.equal((await registerTarget('b!drive-next-archive')).status, 200);
+    const refreshedProof = await recordProof(8);
+    assert.equal((await freshRequest()).json.code, 'archive.copy-resource-unverified');
+    assert.equal((await readPlan(distinctId)).json.code, 'archive.copy-resource-unverified');
+    assert.equal((await registerFor(clientId, archiveDrive)).json.code, 'archive.copy-resource-unverified');
+    assert.equal((await activate(refreshedProof)).status, 200);
+    // A replacement activation cannot silently reauthorize a pinned revision.
+    assert.equal((await readPlan(distinctId)).json.code, 'archive.copy-resource-unverified');
+    assert.equal((await registerFor(clientId, archiveDrive)).status, 200);
     assert.equal((await freshRequest()).json.code, 'archive.copy-target-stale');
     assert.equal((await readPlan(distinctId)).json.code, 'archive.copy-target-stale');
     assert.equal(await db.recordsArchiveCopyOperation.count({ where: { archiveId } }), beforeRefusal);
@@ -1239,7 +1267,7 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     assert.equal((await readPlan(atLimit.json.value.operationId)).json.code, 'archive.copy-staff-unverified');
 
     await refusedProof(await recordProof(3_600_000));
-    assert.equal(await db.m365SecondaryArchiveResource.count({ where: { firmId } }), 1);
+    assert.equal(await db.m365SecondaryArchiveResource.count({ where: { firmId } }), 3);
 
     // Scoped access and a future firm grant cannot register a new destination.
     await db.roleGrant.updateMany({ where: { userId: adminId, firmId, clientId: null, engagementId: null, revokedAt: null },

@@ -384,3 +384,24 @@ export async function activateSelectedResource(actor: TenantActor, draftId: stri
     return workspace.id;
   });
 }
+
+/** Caller holds a shared firm lock. Resolve once at registration, then recheck
+ * the pinned activation without substituting a newer observation or resource. */
+export async function verifiedArchiveResource(tx: Prisma.TransactionClient, firmId: string,
+  target: { tenantId: string; siteId: string; driveId: string; libraryRootItemId: string }, id?: string) {
+  const resource = await tx.m365SecondaryArchiveResource.findFirst({
+    where: { firmId, ...(id ? { id } : {}), tenantId: target.tenantId, siteId: target.siteId,
+      driveId: target.driveId, rootFolderId: target.libraryRootItemId },
+    orderBy: [{ activatedAt: 'desc' }, { id: 'desc' }],
+  });
+  if (!resource) return null;
+  const draft = await lockDraft(tx, firmId, resource.draftId);
+  if (!draft || draft.revision !== resource.draftRevision || draft.expectedTenantId !== resource.tenantId ||
+      draft.connectionRevisionId !== resource.connectionRevisionId || draft.siteId !== resource.siteId ||
+      draft.driveId !== resource.driveId || draft.rootFolderId !== resource.rootFolderId ||
+      draft.siteUrl !== resource.displayUrl || draft.accessProfile !== resource.accessProfile) return null;
+  const connection = await lockConnection(tx, firmId, resource.connectionRevisionId);
+  if (!connection || await selectedResourceProof(tx, firmId, draft, connection, new Date()) !== resource.capabilityVerificationId)
+    return null;
+  return resource.id;
+}

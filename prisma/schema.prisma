@@ -11237,6 +11237,9 @@ model M365SecondaryArchiveResource {
   activatedAt              DateTime @default(now()) @db.Timestamptz(6)
   firm                     Firm     @relation(fields: [firmId], references: [id], onDelete: Restrict, map: "m365_sec_arch_firm_fk")
 
+  copyTargets              RecordsArchiveCopyTarget[]
+
+  @@unique([firmId, id], map: "m365_sec_arch_scope_key")
   @@index([firmId, activatedAt], map: "m365_sec_arch_firm_idx")
 }
 
@@ -11262,6 +11265,9 @@ model PbcStorageCommandReceipt {
 
 /// Append-only versioned secondary SharePoint archive copy destination configuration.
 model RecordsArchiveCopyTarget {
+  /// Null for retained revisions created before activation binding.
+  archiveResourceId         String?  @db.Uuid
+  archiveResource           M365SecondaryArchiveResource? @relation(fields: [firmId, archiveResourceId], references: [firmId, id], onDelete: Restrict, onUpdate: NoAction, map: "rec_arch_copy_tgt_resource_fk")
   /// Null only for historical firm-wide revisions with no verified client binding.
   clientId                  String?  @db.Uuid
   client                    Client?  @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict, onUpdate: NoAction, map: "rec_arch_copy_tgt_client_fk")
