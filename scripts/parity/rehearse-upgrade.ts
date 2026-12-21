@@ -24,17 +24,26 @@ async function connect<T>(url: string, work: (client: import('pg').Client) => Pr
   await client.connect();
   try { return await work(client); } finally { await client.end(); }
 }
+type TenantSnapshotRow = {
+  firmId: string; id: string; client: string; engagement: string; state: string;
+  document: string; key: string; sha256: string; filename: string; batch: string;
+  status: string; batchSha256: string; rowId: string; code: string; current: string; prior: string;
+};
 async function snapshot(client: import('pg').Client) {
-  return (await client.query(`SELECT c."firmId", c.id, e.id AS engagement, e.state, d.key, d.sha256,
-    i.status, r.code, r.current::text, r.prior::text FROM "Client" c
+  return (await client.query<TenantSnapshotRow>(`SELECT c."firmId", c.id, c.name AS client, e.id AS engagement, e.state,
+    d.id AS document, d.key, d.sha256, d.filename, i.id AS batch, i.status, i.sha256 AS "batchSha256",
+    r.id AS "rowId", r.code, r.current::text, r.prior::text FROM "Client" c
     JOIN "Engagement" e ON (e."firmId", e."clientId") = (c."firmId", c.id)
     JOIN "Document" d ON d."engagementId" = e.id
-    JOIN "TbImport" i ON (i."engagementId", i."documentId") = (e.id, d.id)
+    JOIN "TbImport" i ON (i."firmId", i."clientId", i."engagementId", i."documentId") = (c."firmId", c.id, e.id, d.id)
     JOIN "TbRow" r ON r."importId" = i.id ORDER BY c.id, r.code`)).rows;
 }
 async function history(client: import('pg').Client) {
-  return (await client.query(`SELECT migration_name, checksum FROM _prisma_migrations
+  return (await client.query<{ migration_name: string; checksum: string }>(`SELECT migration_name, checksum FROM _prisma_migrations
     WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name`)).rows;
+}
+async function checkpoint(client: import('pg').Client) {
+  return { rows: await snapshot(client), migrations: await history(client) };
 }
 async function seed(client: import('pg').Client) {
   for (const [current, prior] of [['9007199254740993.123456', '-0.000001'], ['-1234.560001', '0.000001']]) {
@@ -471,18 +480,21 @@ try {
   const env = { ...process.env, NODE_ENV: 'test', DATABASE_URL: url, MIGRATION_DATABASE_URL: url,
     WORKER_DATABASE_URL: '', REPORT_DATABASE_URL: '', DOTENV_CONFIG_PATH: join(work, '.env') };
   const run = (label: string, ...args: string[]) => {
+    const started = performance.now();
     const result = spawnSync(process.execPath, args, { cwd: work, env, timeout: 240_000, encoding: 'utf8' });
     if (result.status !== 0) {
       const diagnostic = (result.stderr || result.stdout || (result.error as NodeJS.ErrnoException | undefined)?.code || 'unknown error')
         .replace(/postgres(ql)?:\/\/\S+/gi, '[database]').slice(-600);
       throw new Error(label + ' failed: ' + diagnostic);
     }
-    console.log(label + ' passed');
+    console.log(`${label} passed (${Math.round(performance.now() - started)} ms)`);
   };
   const pg = async (...args: string[]) => {
     assert.ok(postgres);
+    const started = performance.now();
     const result = await postgres.exec(args);
     assert.equal(result.exitCode, 0, args[0] + ' failed: ' + result.output.slice(-400));
+    return Math.round(performance.now() - started);
   };
   writeFileSync(join(work, '.env'), '', { mode: 0o600 });
   for (const file of ['prisma.config.ts', 'prisma/schema.prisma', 'prisma/migrations/migration_lock.toml'])
@@ -492,12 +504,16 @@ try {
   run('Pre-upgrade schema', prisma, 'migrate', 'deploy');
   const before = await connect(url, async client => {
     await seed(client);
-    return { rows: await snapshot(client), migrations: await history(client) };
+    return checkpoint(client);
   });
   assert.equal(before.rows.length, 2);
   assert.deepEqual(before.migrations.map(m => m.migration_name), ids.slice(0, split));
-  assert.ok(before.rows.some(row => row.current === '9007199254740993.123456' && row.prior === '-0.000001'));
-  await pg('pg_dump', '-U', user, '-Fc', '-f', '/tmp/before.dump', 'auditsphere');
+  assert.equal(new Set(before.rows.map(row => row.firmId)).size, 2);
+  assert.ok(before.rows.every(row => row.client === 'Same name'));
+  assert.deepEqual(before.rows.map(row => [row.current, row.prior]).sort(), [
+    ['-1234.560001', '0.000001'], ['9007199254740993.123456', '-0.000001'],
+  ]);
+  const beforeDumpMs = await pg('pg_dump', '-U', user, '-Fc', '-f', '/tmp/before.dump', 'auditsphere');
   ids.slice(split).forEach(copy);
   run('Forward migration', prisma, 'migrate', 'deploy');
   run('Replay', prisma, 'migrate', 'deploy');
@@ -696,28 +712,33 @@ try {
   const retainedCatalogue = await connect(url, client => catalogueAdmission(client, catalogue, true));
   const firstTaskDue = await connect(url, firstTaskDueFixture);
   const retainedFirstTaskDue = await connect(url, client => firstTaskDueAdmission(client, firstTaskDue));
-  await pg('pg_dump', '-U', user, '-Fc', '-f', '/tmp/after-reminders.dump', 'auditsphere');
+  const after = await connect(url, checkpoint);
+  assert.deepEqual(after.rows, before.rows, 'qualifying the upgraded fixture did not change either seeded tenant');
+  assert.deepEqual(after.migrations.map(m => m.migration_name), ids);
+  const forwardDumpMs = await pg('pg_dump', '-U', user, '-Fc', '-f', '/tmp/forward.dump', 'auditsphere');
   await pg('createdb', '-U', user, 'rehearsal_forward_restore');
-  await pg('pg_restore', '-U', user, '--exit-on-error', '-d', 'rehearsal_forward_restore', '/tmp/after-reminders.dump');
+  const forwardRestoreMs = await pg('pg_restore', '-U', user, '--exit-on-error', '-d', 'rehearsal_forward_restore', '/tmp/forward.dump');
   const forwardRestore = new URL(url);
   forwardRestore.pathname = '/rehearsal_forward_restore';
   await connect(forwardRestore.href, async client => {
+    assert.deepEqual(await checkpoint(client), after, 'forward restore must retain both tenant records and all upgraded migration checksums');
     assert.deepEqual(await reminderAclAndRecovery(client, reminder, false), retainedReminder);
     assert.deepEqual(await firstTaskDueAdmission(client, firstTaskDue, retainedFirstTaskDue.evidence), retainedFirstTaskDue);
     // Reuse the forward dump in a fresh database. No new admission occurs during recovery.
     assert.deepEqual(await catalogueAdmission(client, catalogue, false), retainedCatalogue);
   });
   await pg('createdb', '-U', user, 'rehearsal_restore');
-  await pg('pg_restore', '-U', user, '--exit-on-error', '-d', 'rehearsal_restore', '/tmp/before.dump');
+  const beforeRestoreMs = await pg('pg_restore', '-U', user, '--exit-on-error', '-d', 'rehearsal_restore', '/tmp/before.dump');
   const restored = new URL(url);
   restored.pathname = '/rehearsal_restore';
   await connect(restored.href, async client => {
-    assert.deepEqual(await snapshot(client), before.rows);
-    assert.deepEqual(await history(client), before.migrations);
+    assert.deepEqual(await checkpoint(client), before, 'pre-upgrade restore must retain the old tenant records and migration checksums');
     assert.equal((await client.query(`SELECT to_regclass('public."NativeControlledCatalogueCommand"') AS receipt`)).rows[0].receipt,null);
     assert.equal((await client.query(`SELECT to_regclass('"NativeTaskReminderRun"') AS receipt`)).rows[0].receipt, null);
     assert.equal((await client.query(`SELECT to_regclass('"EngagementDirectory"') AS receipt`)).rows[0].receipt, null);
   });
+  assert.deepEqual(await connect(url, checkpoint), after, 'neither restore may change the upgraded source database');
+  console.log(`Pre-upgrade dump/restore: ${beforeDumpMs}/${beforeRestoreMs} ms; forward dump/restore: ${forwardDumpMs}/${forwardRestoreMs} ms.`);
   console.log(`Verified ${split} -> ${ids.length} migrations, replay, dimension revision and member privileges, ledger, retained evidence and validator privileges and isolated restore of two synthetic firms.`);
 } finally {
   if (dirname(realpathSync(work)) === parent && basename(work).startsWith('upgrade-'))

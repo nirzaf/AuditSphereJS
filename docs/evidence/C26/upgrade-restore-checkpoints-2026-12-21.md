@@ -1,0 +1,5 @@
+# OPS-01 and OPS-03 · Compare both logical restore points
+
+The [upgrade rehearsal](../../runbooks/local-services.md#isolated-schema-upgrade-rehearsal) seeds two firms with different IDs and identical client names. It then applies the remaining migrations. Each logical backup restores into its own database, separate from the upgraded source. Both restored copies must retain the exact firm, client, engagement, source document, import batch and row identities; their positive and negative six-place decimal balances; and the migration names and checksums appropriate to the backup. The forward restore also checks existing reminder and catalogue receipts. The final comparison confirms that neither restore modified the upgraded source’s checked records or migration history.
+
+This is local PostgreSQL evidence, not a .NET import, production backup or deployment rehearsal. Stage timings measure the commands against the synthetic fixture on one machine, not recovery targets, point-in-time recovery, provider custody or recovery of intervening writes. OPS-01, OPS-03 and AC-49 still require their matching staging evidence and approvals.
