@@ -185,19 +185,20 @@ export async function agingForSnapshot(tx: Prisma.TransactionClient, actor: Staf
     milestoneByInvoice.set(link.invoiceId, link);
   }
 
-  // A time invoice belongs to an engagement only when all of its time is for that one engagement.
-  const timeLines = invoiceIds.length === 0 ? [] : await tx.billingInvoiceLine.findMany({
-    where: { firmId, invoiceId: { in: invoiceIds }, sourceKind: 'TIME', sourceId: { not: null } }, select: { invoiceId: true, sourceId: true },
-  });
-  const timeEntries = new Map((timeLines.length === 0 ? [] : await tx.practiceTimeEntry.findMany({
-    where: { firmId, id: { in: [...new Set(timeLines.map(line => line.sourceId!))] } }, select: { id: true, engagementId: true },
-  })).map(entry => [entry.id, entry.engagementId]));
-  const timeEngagementByInvoice = new Map<string, string | null>();
-  for (const invoiceId of new Set(timeLines.map(line => line.invoiceId))) {
-    const engagements = [...new Set(timeLines.filter(line => line.invoiceId === invoiceId)
-      .flatMap(line => { const engagementId = timeEntries.get(line.sourceId!); return engagementId ? [engagementId] : []; }))];
-    if (engagements.length > 0) timeEngagementByInvoice.set(invoiceId, engagements.length === 1 ? engagements[0] : null);
-  }
+  // The source groups distinct retained (invoice, engagement) links. An invoice with several
+  // engagements is still TIME, but has no single engagement subtotal. Transfer at most one row per invoice.
+  const timeAttributions = invoiceIds.length === 0 ? [] : await tx.$queryRaw<{
+    invoiceId: string; engagementId: string | null;
+  }[]>`
+    SELECT l."invoiceId", CASE WHEN COUNT(DISTINCT t."engagementId") = 1
+      THEN MIN(t."engagementId"::text) END AS "engagementId"
+    FROM "BillingInvoiceLine" l
+    JOIN "PracticeTimeEntry" t ON (t."firmId", t.id) = (l."firmId", l."sourceId")
+    WHERE l."firmId" = ${firmId}::uuid
+      AND l."invoiceId" = ANY(ARRAY[${Prisma.join(invoiceIds)}]::uuid[])
+      AND l."sourceKind" = 'TIME'
+    GROUP BY l."invoiceId"`;
+  const timeEngagementByInvoice = new Map(timeAttributions.map(link => [link.invoiceId, link.engagementId]));
 
   const engagementIds = [...new Set([...milestoneLinks.flatMap(link => link.engagementId ? [link.engagementId] : []),
     ...[...timeEngagementByInvoice.values()].flatMap(id => id ? [id] : [])])];

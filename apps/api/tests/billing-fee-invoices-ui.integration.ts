@@ -96,8 +96,8 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     const signIn = await fetch(`${origin}/auth/sign-in`, { redirect: 'manual' });
     const jar = new Map(signIn.headers.getSetCookie().map(line => line.split(';')[0].split('=') as [string, string]));
     const cookie = `auditsphere_session=${jar.get('auditsphere_session')}; XSRF-TOKEN=${jar.get('XSRF-TOKEN')}`;
-    const get = (path: string) => fetch(`${origin}/api/ui/${path}`, { headers: { cookie } });
-    const post = (path: string, body?: unknown, xsrf = true) => fetch(`${origin}/api/ui/${path}`, {
+    const get = (path: string, base = origin) => fetch(`${base}/api/ui/${path}`, { headers: { cookie } });
+    const post = (path: string, body?: unknown, xsrf = true, base = origin) => fetch(`${base}/api/ui/${path}`, {
       method: 'POST', ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       headers: { cookie, ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(xsrf ? { 'x-xsrf-token': jar.get('XSRF-TOKEN')! } : {}) },
     });
@@ -660,8 +660,8 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     // Unbilled time observes retained time and its billing-source reservations for firm-wide finance users.
     const rateCard = (await db.practiceRateCard.create({ data: { firmId, grade: 'AUDIT_SENIOR', currency: 'QAR', hourlyRate: '300', effectiveFrom: new Date('2026-01-01T00:00:00Z'), createdBy: fixtureUser } })).id;
     const gradeAssignment = (await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: fixtureUser, grade: 'AUDIT_SENIOR', effectiveFrom: new Date('2026-01-01T00:00:00Z'), assignedBy: colleague } })).id;
-    const timeEntry = async (workDate: string, minutes: number) => (await db.practiceTimeEntry.create({ data: {
-      firmId, clientId, engagementId: engagement, staffUserId: fixtureUser, gradeAssignmentId: gradeAssignment, rateCardId: rateCard, workDate: new Date(`${workDate}T00:00:00Z`),
+    const timeEntry = async (workDate: string, minutes: number, engagementId = engagement) => (await db.practiceTimeEntry.create({ data: {
+      firmId, clientId, engagementId, staffUserId: fixtureUser, gradeAssignmentId: gradeAssignment, rateCardId: rateCard, workDate: new Date(`${workDate}T00:00:00Z`),
       minutes, grade: 'AUDIT_SENIOR', currency: 'QAR', hourlyRateSnapshot: '300', chargeOutValueSnapshot: String(minutes * 5),
     } })).id;
     const offboardingTime = async () => (await ok(await get(`clients/${clientId}/offboarding-readiness`))).sections[1].items[3];
@@ -829,6 +829,61 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     const excessiveUnposted = unposted(await ok(await get(offboardingPath)));
     assert.deepEqual([excessiveUnposted.state, excessiveUnposted.count], ['UNKNOWN', null]);
     assert.match(excessiveUnposted.detail, /exceeds the supported assessment limit/);
+
+    // A retained time invoice can legitimately contain work from two engagements of one client.
+    // AC-41: prove both variants through the separate signed-in evidence reader. Both listeners
+    // keep their normal rate limits; the original listener continues the billing command journey.
+    const timePostedAt = new Date('2026-12-12T00:00:00Z');
+    const priorDate = '2026-12-11', timeAsOfDate = '2026-12-12';
+    const readAging = async (asOf: string): Promise<Awaited<ReturnType<typeof server.receivablesAgingView>>> =>
+      ok(await get(`finance/receivables-aging?asOf=${asOf}`, evidenceFixture.origin));
+    const priorToTimePosting = await readAging(priorDate);
+    const beforeTimeInvoices = await readAging(timeAsOfDate);
+    const otherEngagement = (await db.engagement.create({ data: {
+      firmId, clientId, name: 'Second audit period', serviceRoute: 'FinancialStatementAudit', serviceProfileId: 'standard',
+      periodStart: new Date('2026-01-01T00:00:00Z'), periodEnd: new Date('2026-12-31T00:00:00Z'),
+    } })).id;
+    await db.membership.create({ data: { userId: fixtureUser, firmId, clientId, engagementId: otherEngagement, role: 'PREPARER' } });
+    const seedPostedTime = async (number: string, sources: readonly { sourceId: string; amount: string; quantity: string }[], amount: string) => {
+      const id = randomUUID();
+      await db.billingInvoice.create({ data: { id, firmId, billingAccountId: account.id, invoiceNumber: number, currency: 'QAR', status: 'POSTED',
+        subtotal: amount, tax: '0', total: amount, createdByUserId: fixtureUser, createdAt: timePostedAt, approvedByUserId: checker,
+        approvedAt: timePostedAt, postedAt: timePostedAt } });
+      await db.billingInvoiceLine.createMany({ data: sources.map(source => ({ id: randomUUID(), firmId, invoiceId: id, description: 'Retained time',
+        quantity: source.quantity, unitPrice: '300', lineTotal: source.amount, sourceKind: 'TIME', sourceId: source.sourceId, sourceRevision: 1n })) });
+      return id;
+    };
+    const singleEngagementInvoice = await seedPostedTime('SYN-AR-TIME-SINGLE', [
+      { sourceId: await timeEntry('2026-12-07', 30), amount: '150', quantity: '0.5' },
+      { sourceId: await timeEntry('2026-12-08', 60), amount: '300', quantity: '1' },
+    ], '450');
+    const multiEngagementInvoice = await seedPostedTime('SYN-AR-TIME-MULTI', [
+      { sourceId: await timeEntry('2026-12-09', 15), amount: '75', quantity: '0.25' },
+      { sourceId: await timeEntry('2026-12-10', 45, otherEngagement), amount: '225', quantity: '0.75' },
+    ], '300');
+    assert.deepEqual(await readAging(priorDate), priorToTimePosting);
+    const timed = await readAging(timeAsOfDate);
+    const attributes = (id: string) => timed.rows.filter(row => row.invoiceId === id)
+      .map(row => [row.invoiceType, row.clientId, row.engagementId, row.engagementName, row.currency, row.outstanding]);
+    assert.deepEqual(attributes(singleEngagementInvoice), [['TIME', clientId, engagement, label, 'QAR', '450.000000']]);
+    assert.deepEqual(attributes(multiEngagementInvoice), [['TIME', clientId, null, null, 'QAR', '300.000000']]);
+    const microBalance = (subtotal: { outstanding: string } | undefined) => BigInt((subtotal?.outstanding ?? '0').replace('.', ''));
+    const delta = (before: { outstanding: string } | undefined, after: { outstanding: string } | undefined) => microBalance(after) - microBalance(before);
+    type Aging = typeof timed;
+    const forClient = (snapshot: Aging) => snapshot.clientCurrencySubtotals.find(row => row.clientId === clientId && row.currency === 'QAR');
+    const forCurrency = (snapshot: Aging) => snapshot.currencySubtotals.find(row => row.currency === 'QAR');
+    const forEngagement = (snapshot: Aging) => snapshot.engagementCurrencySubtotals.find(row => row.engagementId === engagement && row.currency === 'QAR');
+    assert.equal(delta(forClient(beforeTimeInvoices), forClient(timed)), 750_000_000n);
+    assert.equal(delta(forCurrency(beforeTimeInvoices), forCurrency(timed)), 750_000_000n);
+    assert.equal(delta(forEngagement(beforeTimeInvoices), forEngagement(timed)), 450_000_000n);
+    assert.equal(timed.engagementCurrencySubtotals.some(row => row.engagementId === otherEngagement), false);
+    const timeCsvResponse = await post('finance/receivables-aging/export', { asOfDate: timeAsOfDate }, true, evidenceFixture.origin);
+    assert.equal(timeCsvResponse.status, 200, await timeCsvResponse.clone().text());
+    const timeCsv = (await timeCsvResponse.text()).split('\r\n');
+    assert.ok(timeCsv.some(line => line.startsWith(`"${timeAsOfDate}","${singleEngagementInvoice}","${legalName}","${clientId}","${label}","${engagement}","TIME",`)));
+    assert.ok(timeCsv.some(line => line.startsWith(`"${timeAsOfDate}","${multiEngagementInvoice}","${legalName}","${clientId}","","","TIME",`)));
+    assert.ok(timeCsv.some(line => line.startsWith(`"${timeAsOfDate}","ENGAGEMENT CURRENCY TOTAL","${legalName}","${clientId}","${label}","${engagement}",`)));
+    assert.ok(!timeCsv.some(line => line.includes(`"${otherEngagement}"`)));
 
     // A revoked finance grant ends finance authority at once.
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: { in: ['PRACTICE_MANAGE', 'PRACTICE_POST'] } }, data: { revokedAt: new Date(), revokedBy: colleague } });
