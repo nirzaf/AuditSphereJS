@@ -47,7 +47,12 @@ function paperRevision(value: unknown, path: string) {
 export const decodeNativeFindingCreation = obj({ findingId: guid, findingType: text,
   corrected: (v: unknown, path: string) => { if (v !== false) throw new Error(path); return false; },
   status: (v: unknown, path: string) => { if (v !== 'OPEN') throw new Error(path); return 'OPEN'; } });
-const approvalScope = { serviceProfileId: nullable(text), periodStart: nullable(date), periodEnd: nullable(date) };
+const currency = nullable((value: unknown, path: string) => {
+  const code = text(value, path);
+  if (!/^[A-Z]{3}$/.test(code)) throw new Error('Invalid currency at ' + path);
+  return code;
+});
+const approvalScope = { currency, serviceProfileId: nullable(text), periodStart: nullable(date), periodEnd: nullable(date) };
 const mandate = oneOf('ACCEPTED_LETTER', 'RECEIPTED_PROPOSAL');
 const letterChannel = oneOf('EMAIL', 'SIGNED_LETTER', 'IN_PERSON', 'PHONE');
 const acceptedProposal = obj({
@@ -125,18 +130,23 @@ const planSections = arr(oneOf('scope', 'reporting', 'terms', 'source', 'materia
 const rework = obj({ expectedVersion: nat, sections: nullable(planSections) });
 const renewal = obj({
   currentPlan: nullable(decodeDetails),
-  reportingProfile, previousReportingProfile: reportingProfile,
+  balanceCurrency: currency, reportingProfile, previousReportingProfile: reportingProfile,
   accountingBasis, previousAccountingBasis: accountingBasis,
   mandate: nullable(mandate), ...mandateDetails,
   expectedVersion: nat, expectedPlanDigest: sha256, ...approvalScope, previousScope: obj(approvalScope),
   sections: planSections,
 });
 const initialApproval = obj({
-  reportingProfile,
+  currency, balanceCurrency: currency, reportingProfile,
   accountingBasis,
   expectedVersion: nat, expectedPlanDigest: sha256, serviceProfileId: nullable(text), periodStart: date, periodEnd: date, ...planDetails,
   mandate, ...mandateDetails,
 });
+function checkCurrencies(review: ReturnType<typeof initialApproval> | ReturnType<typeof renewal>, path: string) {
+  if (!!review.currency !== !!review.balanceCurrency ||
+      (review.currency && review.reportingProfile && review.reportingProfile.currency !== review.currency))
+    throw new Error('Inconsistent plan currencies at ' + path);
+}
 const fieldwork = obj({ returnReason: nullable(text), renewed: bool, submission: nullable(obj({
   expectedVersion: nat, expectedPlanDigest: sha256, submissionVersion: nat, submittedProcedures: nat,
   pendingProgram: nullable(obj({ programCode: text, programVersion: nat })),
@@ -172,6 +182,7 @@ export const decodePlan = obj({
     if (value === undefined) return null;
     const review = initialApproval(value, path);
     checkMandate(review);
+    checkCurrencies(review, path);
     checkDetails(review, review.accountingBasis, path);
     if (!review.expectedVersion || review.periodStart > review.periodEnd)
       throw new Error('Invalid initial plan at ' + path);
@@ -181,6 +192,9 @@ export const decodePlan = obj({
     if (value === undefined) return null;
     const review = renewal(value, path);
     checkMandate(review);
+    checkCurrencies(review, path);
+    if (review.previousScope.currency && review.previousScope.currency !== review.currency && !review.sections.includes('scope'))
+      throw new Error('Missing currency impact at ' + path);
     if (review.currentPlan) checkDetails(review.currentPlan, review.accountingBasis, path);
     if (review.previousReportingProfile && (!review.sections.includes('reporting') || !review.reportingProfile ||
       review.previousReportingProfile.revision >= review.reportingProfile.revision ||

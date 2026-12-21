@@ -534,6 +534,8 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
             warnings: [], scheduledByUserId: partnerId, scheduledAt: new Date() } });
         }
         const preview = await readPlan(partner);
+        assert.equal(preview.currency, 'QAR');
+        assert.equal(preview.balanceCurrency, 'QAR');
         assert.equal(preview.acceptedProposal, null, 'planning authority alone does not disclose commercial scope');
         if (initial) {
           await assert.rejects(applyLifecycleCommand(engagementId, partnerId, {
@@ -572,7 +574,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
           assert.equal(preview.reportingProfile.id, nextProfile);
           assert.equal(preview.reportingProfile.edition, '2026 revised');
           assert.ok(!JSON.stringify(preview).includes('Synthetic review reference'));
-          assert.deepEqual(preview.previousScope, { serviceProfileId: null, periodStart: '2026-01-01', periodEnd: '2026-12-31' });
+          assert.deepEqual(preview.previousScope, { currency: 'QAR', serviceProfileId: null, periodStart: '2026-01-01', periodEnd: '2026-12-31' });
           assert.equal(preview.expectedPlanDigest, currentDigest);
         }
         const body = { expectedVersion: preview.expectedVersion, expectedPlanDigest: preview.expectedPlanDigest,
@@ -627,6 +629,32 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
             accountingMethod: 'Accrual', reviewHierarchy: 'Manager and Partner', templateFamily: 'Annual report' };
           await db.engagement.update({ where: { id: engagementId }, data: { currency: 'USD' } });
           try {
+            const gates = (await server.lifecycleGates(engagementId, partnerId)).commands;
+            const impact = gates.find(g => g.command === 'REAPPROVE_PLAN');
+            assert.deepEqual(impact?.changedPlanSections, ['scope'], 'currency change requires scope review');
+            const changed = await (await fetch(planUrl, { headers: partner })).json();
+            assert.equal(changed.renewal.previousScope.currency, 'QAR');
+            assert.equal(changed.renewal.currency, 'USD');
+            assert.equal(changed.renewal.balanceCurrency, 'QAR');
+            const discardRenewal = new Error('discard temporary currency renewal');
+            await assert.rejects(db.$transaction(async tx => {
+              const request = { command: 'REAPPROVE_PLAN' as const, expectedVersion: changed.renewal.expectedVersion,
+                expectedPlanDigest: changed.renewal.expectedPlanDigest, reason: 'Reviewed trial balance and currency change',
+                idempotencyKey: randomUUID() };
+              const unit = new server.UnitOfWork(tx);
+              await tx.engagement.update({ where: { id: engagementId }, data: { currency: 'EUR' } });
+              await assert.rejects(applyLifecycleCommand(engagementId, partnerId, request, unit), /Planning inputs changed/);
+              await tx.engagement.update({ where: { id: engagementId }, data: { currency: 'USD' } });
+              await applyLifecycleCommand(engagementId, partnerId, request, unit);
+              const transition = await tx.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'REAPPROVE_PLAN' } });
+              assert.equal((transition.evidence as { planningApproval: { currency: string } }).planningApproval.currency, 'USD');
+              throw discardRenewal;
+            }, { timeout: 20000 }), error => error === discardRenewal);
+            if (browser) await runBrowser('currency', http.origin);
+            const { evaluateEvidence } = await import('../packages/server/src/modules/governance/lifecycle.js');
+            const current = await db.engagement.findUniqueOrThrow({ where: { id: engagementId } });
+            const submission = await evaluateEvidence(db, current, 'SUBMIT_FOR_REVIEW', preparerId);
+            assert.equal(submission.unmet[0]?.code, 'PLANNING_IMPACT_REVIEW_REQUIRED');
             assert.equal((await save(reviewer, first.expectedDigest, draft)).status, 409);
           } finally {
             await db.engagement.update({ where: { id: engagementId }, data: { currency: 'QAR' } });
@@ -729,6 +757,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     const starts = await db.engagementTransition.findMany({ where: { engagementId, command: 'START_FIELDWORK' } });
     assert.equal(starts.length, 1);
     assert.equal((starts[0]!.evidence as { partnerStaffAssignmentId: string }).partnerStaffAssignmentId, partnerAssignmentId);
+    assert.equal((starts[0]!.evidence as { planningApproval: { currency: string } }).planningApproval.currency, 'QAR');
     const mandate = (starts[0]!.evidence as { planningApproval: { receiptedProposal: { proposalId: string; invoiceId: string } } }).planningApproval.receiptedProposal;
     assert.equal(mandate.proposalId, proposalId);
     assert.equal(mandate.invoiceId, advInvoice.id);

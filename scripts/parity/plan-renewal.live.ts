@@ -14,6 +14,7 @@ const procedure = edit?.startsWith('procedure-');
 const tailoring = edit === 'procedure-exclude' || edit === 'procedure-restore';
 const reviewing = edit === 'procedure-return' || edit === 'procedure-accept';
 test(procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partner records completed procedures and sends fieldwork for review'
+  : edit === 'currency' ? 'Partner compares engagement currency with the approved scope and trial balance'
   : edit === 'submission' ? 'Assigned Partner sends corrected fieldwork for manager review'
   : edit === 'rework' ? 'Partner returns a changed schedule for rework'
   : edit === 'profile-create' ? 'Partner prepares an audit reporting revision'
@@ -220,6 +221,19 @@ test(procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partn
     return;
   }
   const panel = page.locator(initial ? '[data-plan-approval]' : '[data-plan-renewal]');
+  if (edit === 'currency') {
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 850 });
+      await expect(panel).toContainText('Engagement currency · USD');
+      await expect(panel).toContainText('Previously approved engagement currency · QAR');
+      await expect(panel).toContainText('Trial balance currency · QAR');
+      await expect(panel).toContainText('No approved reporting framework or edition is attached to this plan.');
+      await expect(page.locator('[data-fieldwork-submission]')).toHaveCount(0);
+      expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    }
+    expect(errors).toEqual([]);
+    return;
+  }
   if (firstSubmission || edit === 'submission') {
     const form = page.locator('[data-fieldwork-submission]');
     if (firstSubmission) {
@@ -337,6 +351,10 @@ test(procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partn
       'Fieldwork in February', 'None recorded', 'None recorded']);
     await expect(panel).not.toContainText('Signed PDF reviewed by a Partner');
   } else if (initial) {
+    if (!period) {
+      await expect(panel).toContainText('Engagement currency · QAR');
+      await expect(panel).toContainText('Trial balance currency · QAR');
+    }
     await expect(panel).toContainText('Engagement service profile · ' + (period ? 'standard' : 'Not recorded'));
     if (period) {
       await expect(panel).toContainText('Accepted engagement letter');

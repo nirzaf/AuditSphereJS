@@ -315,6 +315,20 @@ describe('Practical rounding form (STE 3.2)', () => {
   const reportingProfile = { id: id1, approvalId: id2, revision: 2, currency: 'QAR', framework: 'Synthetic framework',
     edition: '2026', periodRule: 'Calendar year', accountingMethod: 'Accrual', reviewHierarchy: 'Independent review', templateFamily: 'Annual' };
 
+  it('distinguishes the engagement and balance currencies and refuses inconsistent review data', () => {
+    const changed = { ...renewal, previousScope: { ...renewal.previousScope, currency: 'QAR' },
+      currency: 'USD', balanceCurrency: 'QAR', sections: ['scope'] };
+    const panel = render({ ...planPayload, renewal: changed }).nativeElement.querySelector('[data-plan-renewal]');
+    expect(panel.textContent).toContain('Previously approved engagement currency · QAR');
+    expect(panel.textContent).toContain('Engagement currency · USD');
+    expect(panel.textContent).toContain('Trial balance currency · QAR');
+    expect(panel.textContent).toContain('No conversion');
+    expect(panel.textContent).toContain('No approved reporting framework');
+    for (const patch of [{ currency: 'usd' }, { balanceCurrency: null }, { sections: ['terms'] }, { reportingProfile }])
+      expect(() => decodePlan({ ...planPayload, renewal: { ...changed, ...patch } }, 'plan')).toThrow();
+    expect(() => decodePlan({ ...planPayload, initialApproval: { ...initialApproval, currency: 'QAR' } }, 'plan')).toThrow();
+  });
+
   it.each(['initialApproval', 'renewal'])('shows the exact reporting profile at %s', stage => {
     const data = stage === 'renewal' ? { ...renewal, sections: ['reporting'] } : initialApproval;
     const panel = render({ ...planPayload, [stage]: { ...data, reportingProfile } }).nativeElement.querySelector('[data-reporting-profile]');

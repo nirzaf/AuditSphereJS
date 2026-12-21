@@ -29,7 +29,7 @@ export async function planApproval(tx: TransactionClient, actor: StaffSessionAct
     const review = await evaluateEvidence(tx, engagement, 'START_FIELDWORK', actor.userId);
     if (review.reportingBlocker) return { reportingBlocker: review.reportingBlocker };
     if (review.unmet.length || !review.planDigest || !review.initialReview) return null;
-    return { initialApproval: { ...review.initialReview,
+    return { initialApproval: { ...review.initialReview, currency: engagement.currency,
       acceptedProposal: await planningProposal(tx, actor, scope.clientId, review.proposalReference),
       serviceProfileId: engagement.serviceProfileId, expectedVersion: engagement.version, expectedPlanDigest: review.planDigest } };
   }
@@ -44,6 +44,7 @@ export async function planApproval(tx: TransactionClient, actor: StaffSessionAct
     draftReport: details.draftReport, finalReport: details.finalReport, filingCutoff: details.filingCutoff,
   } : null, expectedVersion: engagement.version, expectedPlanDigest: review.planDigest, sections: review.changedPlanSections,
     acceptedProposal: await planningProposal(tx, actor, scope.clientId, review.proposalReference),
+    currency: engagement.currency, balanceCurrency: review.balanceCurrency,
     reportingProfile: review.reportingProfile, previousReportingProfile: review.previousReportingProfile,
     accountingBasis: review.accountingBasis, previousAccountingBasis: review.previousAccountingBasis,
     mandate: review.proposalReference ? 'ACCEPTED_LETTER' : review.initialReview?.mandate ?? null, signedPdfVerifiedAt: review.initialReview?.signedPdfVerifiedAt ?? null,

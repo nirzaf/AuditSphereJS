@@ -1,5 +1,5 @@
 import { normalizedRequestHash } from '../../platform/idempotency.js';
-import { accountingBasis, priorSourceForComparison } from './plan-source.js';
+import { accountingBasis, planningScope, priorSourceForComparison } from './plan-source.js';
 import { planReportingProfile, previousReportingProfile, type PlanReportingProfile, type ReportingBlocker } from './plan-reporting.js';
 import { priorLetterForComparison } from './plan-mandate.js';
 import { planningBasis } from './planning-basis.js';
@@ -188,23 +188,24 @@ type LifecycleGateReason = { code: LifecycleGateCode; message: string };
 type InitialPlanReview = {
   periodStart: string; periodEnd: string; publication: number | null; periodMappingVersion: number | null; reviewedProcedures: number;
   team: { name: string; role: string }[]; fieldworkStart: string; draftReport: string; finalReport: string; filingCutoff: string;
+  balanceCurrency: string;
   reportingProfile: PlanReportingProfile;
   accountingBasis: string | null;
   mandate: 'ACCEPTED_LETTER' | 'RECEIPTED_PROPOSAL';
   signedPdfVerifiedAt: string | null; receiptedProposalRevision: number | null;
 };
-type ApprovedScope = { serviceProfileId: string | null; periodStart: string | null; periodEnd: string | null };
+type ApprovedScope = { currency: string | null; serviceProfileId: string | null; periodStart: string | null; periodEnd: string | null };
 type LifecycleEvidence = {
   submissionReview?: { expectedPlanDigest: string; submissionVersion: number; submittedProcedures: number;
     pendingProgram?: { programCode: string; programVersion: number } };
   reportingProfile?: PlanReportingProfile; previousReportingProfile?: PlanReportingProfile; reportingBlocker?: ReportingBlocker;
   proposalReference?: { proposalId: string; documentId: string; letterSha256: string; acceptanceId: string; dispatchId: string; offer: { revision: string; sha256: string } };
-  accountingBasis?: string | null; previousAccountingBasis?: string | null; previousScope?: ApprovedScope; initialReview?: InitialPlanReview; values: Record<string, unknown>; unmet: LifecycleGateReason[]; planDigest?: string; changedPlanSections?: string[] };
+  balanceCurrency?: string; accountingBasis?: string | null; previousAccountingBasis?: string | null; previousScope?: ApprovedScope; initialReview?: InitialPlanReview; values: Record<string, unknown>; unmet: LifecycleGateReason[]; planDigest?: string; changedPlanSections?: string[] };
 
 function planningSections(snapshot: Record<string, unknown>) {
   const program = snapshot['workprogram'] as Record<string, unknown> | undefined;
   return {
-    scope: ['firmId', 'clientId', 'engagementId', 'serviceRoute', 'serviceProfileId', 'periodStart', 'periodEnd'].map(key => snapshot[key] ?? null),
+    scope: planningScope(snapshot),
     ...(snapshot['reportingProfile'] ? { reporting: snapshot['reportingProfile'] } : {}),
     terms: [snapshot['acceptedLetter'] ?? null, snapshot['activation'] ?? null, snapshot['receiptedProposal'] ?? null],
     source: snapshot['source'], materiality: snapshot['materiality'], staffing: snapshot['staffing'],
@@ -264,6 +265,7 @@ export async function approvedPeriodWorkprogramBasis(tx: Prisma.TransactionClien
 
 /** All transition predicates run against the locked transaction for commands and the same data for gate previews. */
 export async function evaluateEvidence(client: LifecycleClient, engagement: { id: string; firmId: string; clientId: string; serviceRoute: string | null; serviceProfileId?: string | null; currency?: string; periodStart?: Date | null; periodEnd?: Date | null }, command: LifecycleCommand, actorId?: string, locked = false, prepareSubmission = false): Promise<LifecycleEvidence> {
+  let balanceCurrency: string | undefined;
   let initialReview: InitialPlanReview | undefined;
   let proposalReference: LifecycleEvidence['proposalReference'];
   const values: Record<string, unknown> = {};
@@ -440,16 +442,18 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
       const original = planningSections({ ...prior, source: previousSource,
         acceptedLetter: priorLetterForComparison(prior['acceptedLetter'], plan['acceptedLetter'], previous.createdAt),
       });
+      const comparable = { ...current, scope: planningScope(plan, prior) };
       const changedPlanSections = (Object.keys(current) as (keyof typeof current)[]).filter(key =>
-        normalizedRequestHash(current[key]) !== normalizedRequestHash(original[key] ?? null));
+        normalizedRequestHash(comparable[key]) !== normalizedRequestHash(original[key] ?? null));
       if (command === 'REAPPROVE_PLAN') {
         if (!changedPlanSections.length) fail('PLANNING_UNCHANGED', 'The plan is already approved for these inputs');
         return { values: { ...candidate.values, previousApprovalId: previous.id, changedPlanSections }, unmet, initialReview: candidate.initialReview,
           proposalReference: candidate.proposalReference, reportingProfile: candidate.reportingProfile,
           previousReportingProfile: changedPlanSections.includes('reporting')
             ? previousReportingProfile.parse(prior['reportingProfile']) ?? null : null,
-          accountingBasis: accountingBasis(plan['source']), previousAccountingBasis: accountingBasis(previousSource),
+          balanceCurrency: candidate.balanceCurrency, accountingBasis: accountingBasis(plan['source']), previousAccountingBasis: accountingBasis(previousSource),
           previousScope: {
+            currency: typeof prior['currency'] === 'string' ? prior['currency'] : null,
             serviceProfileId: typeof prior['serviceProfileId'] === 'string' ? prior['serviceProfileId'] : null,
             periodStart: typeof prior['periodStart'] === 'string' ? prior['periodStart'] : null,
             periodEnd: typeof prior['periodEnd'] === 'string' ? prior['periodEnd'] : null,
@@ -604,6 +608,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
         const routing = await requireRiskRouting('starting fieldwork', plan, roster);
         // Previews expose only the digest. Only a locked transition persists the approval.
         if (roster && !unmet.length && source && approved && readiness.adoption) {
+          balanceCurrency = approved.currency;
           const schedule = await milestoneRevision(client, planScope);
           const periodStart = engagement.periodStart?.toISOString().slice(0, 10);
           const periodEnd = engagement.periodEnd?.toISOString().slice(0, 10);
@@ -617,7 +622,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
           }
           if (scheduled && staffed && (receiptedProposal || (activation && typeof terms === 'object')) &&
               partners.some(m => m.userId === actorId)) {
-            initialReview = { reportingProfile, periodStart, periodEnd, accountingBasis: basis, publication: latestPublication?.sequence ?? null,
+            initialReview = { balanceCurrency, reportingProfile, periodStart, periodEnd, accountingBasis: basis, publication: latestPublication?.sequence ?? null,
               periodMappingVersion: period?.mappingVersion ?? null, reviewedProcedures: planning.satisfiedCount,
               team: roster.team.map(m => ({ name: m.name, role: m.levelLabel })),
               fieldworkStart: schedule.fieldworkStart, draftReport: schedule.draftReport, finalReport: schedule.finalReport,
@@ -630,7 +635,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
             proposalReference = { proposalId, documentId, letterSha256, acceptanceId, dispatchId, offer };
           }
           values.planningApproval = {
-            schemaVersion: 1, ...planScope, serviceRoute: engagement.serviceRoute, serviceProfileId: engagement.serviceProfileId ?? null,
+            schemaVersion: 1, ...planScope, currency: engagement.currency ?? null, serviceRoute: engagement.serviceRoute, serviceProfileId: engagement.serviceProfileId ?? null,
             ...(reportingProfile && { reportingProfile }),
             activation, receiptedProposal, acceptedLetter: typeof terms === 'object' ? terms : null,
             periodStart: engagement.periodStart?.toISOString().slice(0, 10) ?? null,
@@ -804,7 +809,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
   }
 
   if (command === 'START_FIELDWORK' && !unmet.length && values.planningApproval) {
-    return { values, unmet, proposalReference, reportingProfile, ...(initialReview ? { initialReview } : {}), planDigest: normalizedRequestHash(planningSections(values.planningApproval as Record<string, unknown>)) };
+    return { values, unmet, proposalReference, balanceCurrency, reportingProfile, ...(initialReview ? { initialReview } : {}), planDigest: normalizedRequestHash(planningSections(values.planningApproval as Record<string, unknown>)) };
   }
   return { values, unmet, ...(reportingBlocker && { reportingBlocker }) };
 }

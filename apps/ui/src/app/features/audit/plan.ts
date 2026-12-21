@@ -154,6 +154,16 @@ function benchmarkRateUnits(value: string): bigint | null {
             }
           }
           @if (review.periodStart && review.periodEnd) { <p>Reporting period {{ review.periodStart }} to {{ review.periodEnd }}</p> }
+          @if (review.currency && review.balanceCurrency) {
+            <p>Engagement currency · {{ review.currency }}</p>
+            @if (review.kind === 'renewal' && review.previousScope.currency && review.previousScope.currency !== review.currency) {
+              <p>Previously approved engagement currency · {{ review.previousScope.currency }}</p>
+            }
+            <p>Trial balance currency · {{ review.balanceCurrency }}</p>
+            @if (review.currency !== review.balanceCurrency) {
+              <p>Review the different currencies before approving the plan. No conversion is applied here.</p>
+            }
+          }
           @if (review.reportingProfile; as profile) {
             <h3>Audit reporting profile · Revision {{ profile.revision }}</h3>
             <dl data-reporting-profile>
@@ -176,6 +186,8 @@ function benchmarkRateUnits(value: string): bigint | null {
                 <p>The last approved plan did not include a reporting profile.</p>
               }
             }
+          } @else {
+            <p>No approved reporting framework or edition is attached to this plan.</p>
           }
           @if (review.accountingBasis) {
             <p>Accounting basis · <bdi>{{ review.accountingBasis }}</bdi></p>
@@ -709,7 +721,7 @@ export class AuditPlan {
     this.plan.reload();
   }
   protected readonly sectionLabels = {
-    scope: 'Engagement scope or reporting period', reporting: 'Audit reporting profile', terms: 'Accepted engagement terms', source: 'Trial balance or mapping',
+    scope: 'Engagement scope, currency or reporting period', reporting: 'Audit reporting profile', terms: 'Accepted engagement terms', source: 'Trial balance or mapping',
     materiality: 'Materiality assessment', staffing: 'Team assignments', milestones: 'Milestone schedule',
     risks: 'Risk assessments, ownership or clearance', procedures: 'Procedure definitions, applicability or risk links',
   };

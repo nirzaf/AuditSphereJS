@@ -130,3 +130,9 @@ The audit plan offers **Manage audit reporting profile** to assigned audit manag
 Earlier financial-statement audits can record the same profile against the scoped issued engagement letter. The latest portal activation must identify the same client-approved proposal, independent Partner clearance, invoice and receipt as the current lifecycle checks. Proposal dates and currency must still match. PostgreSQL requires exactly one source per revision. An EngagementActivation takes precedence, even when ineligible. A profile tied to the earlier letter then needs a fresh revision and independent decision. No activation or commercial record is synthesized.
 
 Where a renewed plan has a complete staff review, its currentPlan shows the trial balance publication or mapping version, reviewed procedure count, team names and roles, fieldwork and reporting dates and filing cutoff from the same evaluation as the renewal digest. These are current values. The changed sections still identify the impact since the last approval. No staff assignment identifiers or evidence links are added. Earlier responses without this projection remain readable.
+
+### Currency in plan review
+
+New Partner approvals pin the engagement currency in the scope and review digest, even when an approved reporting profile is absent. A later currency change requires impact review. Existing reporting-profile and verified period checks can also require replacement evidence. Compare pre-change approvals only on the dimensions recorded at approval. Never fill a missing historical currency from the current engagement.
+
+The Partner sees the engagement currency and the currency of the approved materiality source separately. Planning performs no conversion. No reporting profile means that the plan does not establish a framework or edition. Existing commercial, materiality, source, profile and authorization gates continue to apply.

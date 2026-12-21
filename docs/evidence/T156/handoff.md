@@ -898,3 +898,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ## 2026-12-21 — M2-05 published firm procedure links
 
 [Fieldwork evidence](../T093/handoff.md#2026-12-21--m2-05-published-firm-procedure-links) records an independently published procedure linked to an engagement-specific step. Local migration rehearsal, lint, both builds, 599 Bun tests, 2,649 UI tests, three task suites and the 11-state lifecycle with 17 automated Chromium journeys passed. Verify broader template reuse and live tenant acceptance separately.
+
+## 2026-12-21 — M2-07 currency at plan approval
+
+[Planning evidence](../T088/handoff.md#2026-12-21--m2-07-currency-at-plan-approval) records currency drift, a stale Partner confirmation, a successful isolated renewal and the desktop and mobile comparison. Local lint, production builds, T088, 601 Bun tests, 2,650 Angular tests and 18 Chromium journeys passed. Historical plans without a currency pin, D03 and later-stage recovery remain separate limitations.

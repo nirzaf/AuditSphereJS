@@ -14,3 +14,11 @@ export function priorSourceForComparison(prior: unknown, current: unknown) {
   const basis = accountingBasis(current);
   return basis ? { ...prior, basis } : prior;
 }
+
+// Historical plans have no engagement currency. Compare only what the prior
+// approval recorded. Omit the second argument when hashing a new review.
+export function planningScope(snapshot: Record<string, unknown>, approved: Record<string, unknown> = snapshot) {
+  const keys = ['firmId', 'clientId', 'engagementId', 'serviceRoute', 'serviceProfileId', 'periodStart', 'periodEnd'];
+  if (Object.hasOwn(approved, 'currency')) keys.push('currency');
+  return keys.map(key => snapshot[key] ?? null);
+}
