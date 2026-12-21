@@ -502,8 +502,10 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       assert.ok((await managerReasons()).includes('APPROVED_MATERIALITY_MISSING'), 'A newer draft cannot borrow the earlier approval at manager review');
       await assert.rejects(applyLifecycleCommand(engagementId, reviewerId, approveManager), /APPROVED_MATERIALITY_MISSING/);
       await seedAssessment(publication2.id, 'd');
-      assert.deepEqual(await managerReasons(), ['WORKPROGRAM_SUBMISSIONS_MISSING', 'SRM_NOT_COMPILED', 'CRITICAL_CONFIRMATIONS_PENDING']);
-      await assert.rejects(applyLifecycleCommand(engagementId, reviewerId, approveManager), /WORKPROGRAM_SUBMISSIONS_MISSING/);
+      // The replacement is independently approved, but the Partner approved the previous assessment.
+      assert.deepEqual(await managerReasons(), ['PLANNING_IMPACT_REVIEW_REQUIRED', 'WORKPROGRAM_SUBMISSIONS_MISSING',
+        'SRM_NOT_COMPILED', 'CRITICAL_CONFIRMATIONS_PENDING']);
+      await assert.rejects(applyLifecycleCommand(engagementId, reviewerId, approveManager), /PLANNING_IMPACT_REVIEW_REQUIRED.*materiality/);
 
       // Replace the fixture's one finalized import atomically. Leave the historical
       // approval in place so the gate must detect stale provenance, not only invalidation.

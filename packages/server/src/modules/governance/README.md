@@ -111,6 +111,8 @@ A plan backed by an accepted letter pins the accepted offer revision and digest.
 
 During plan approval and renewal the commercial projection distinguishes an accepted amended letter from the original proposal. The assigned Partner needs current firm-wide commercial authority for authorization, dispatch and acceptance dates, channels and the accepted document link. The existing download route rechecks authority. These display details do not change the plan digest. Approval continues to bind the exact document and response through the accepted letter reference.
 
+For engagements with a versioned planning approval, managerial approval compares the current planning inputs with the latest Partner decision using the same section comparison as fieldwork submission. The manager can return changed work to fieldwork for rework and Partner renewal. A new assessment with unchanged amounts still changes the approved assessment identity. Ordinary execution and review progress do not change the procedure plan. The separate completion checks still apply. This adds no transition after managerial approval.
+
 ### Audit reporting profiles
 
 `recordAuditReportingProfile` is an internal service for activated financial-statement audits in planning or fieldwork. It records a new immutable revision against the current activation, client, period and currency. The author supplies framework, edition, period rule, accounting method, review hierarchy and template family. The engagement version and last profile revision must both match. An active scoped audit manager or assigned Partner can record evidence. Method-owner approval and release evidence require a different actor from the creator. Each stage can be recorded once per revision.

@@ -961,12 +961,17 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
       notesComment: 'Ready for Partner sign-off.',
       criticalConfirmationsCleared: true,
     });
-    // A new letter or a newly linked agreement after submission must not ride
-    // on the prior Partner approval. Exercise both branches without changing history.
-    for (const amendment of [true, false]) {
-      const discard = new Error('discard late mandate change');
+    // Each late change is isolated from the subsequent successful approval.
+    for (const change of ['milestones', 'scope', 'amendment', 'agreement'] as const) {
+      const discard = new Error('discard late ' + change);
       await assert.rejects(db.$transaction(async tx => {
-        if (amendment) {
+        if (change === 'milestones') {
+          const schedule = await tx.engagementMilestonePlan.findFirstOrThrow({ where: scope });
+          await tx.engagementMilestonePlan.create({ data: { ...schedule, id: randomUUID(), warnings: [],
+            revision: schedule.revision + 1n, draftReportDate: new Date('2027-02-11'), scheduledAt: new Date() } });
+        } else if (change === 'scope') {
+          await tx.engagement.update({ where: { id: engagementId }, data: { serviceProfileId: 'Revised audit scope' } });
+        } else if (change === 'amendment') {
           const original = await tx.commercialDocument.findUniqueOrThrow({ where: { id: letterDocId } });
           const bytes = Buffer.from('%PDF-1.7\n% amended terms\n%%EOF\n', 'ascii');
           await tx.commercialDocument.create({ data: {
@@ -976,17 +981,31 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
         } else {
           await tx.engagementFeeAgreement.create({ data: feeLink });
         }
+        const before = await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } });
+        const preview = await evaluateEvidence(tx, before, 'APPROVE_MANAGER_REVIEW', reviewerId);
+        assert.equal(preview.unmet[0]?.code, change === 'amendment' ? 'CLIENT_ACCEPTANCE_STALE' : 'PLANNING_IMPACT_REVIEW_REQUIRED');
+        assert.equal(preview.values.planningApprovalId, undefined);
         const unit = new server.UnitOfWork(tx);
         const idempotencyKey = randomUUID();
         await assert.rejects(applyLifecycleCommand(engagementId, reviewerId, {
           command: 'APPROVE_MANAGER_REVIEW', expectedVersion: version, idempotencyKey,
-        }, unit), amendment ? /CLIENT_ACCEPTANCE_STALE/ : /PLANNING_IMPACT_REVIEW_REQUIRED/);
+        }, unit), change === 'amendment' ? /CLIENT_ACCEPTANCE_STALE/ : /PLANNING_IMPACT_REVIEW_REQUIRED/);
         assert.equal(await tx.commandReceipt.count({ where: { key: idempotencyKey } }), 0);
         await applyLifecycleCommand(engagementId, reviewerId, {
           command: 'RETURN_FOR_REWORK', expectedVersion: version, idempotencyKey: randomUUID(),
-          reason: 'Review new mandate with the engagement Partner',
+          reason: 'Review changed plan with the engagement Partner',
         }, unit);
-        assert.equal((await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } })).state, 'FIELDWORK_EXECUTION');
+        const returned = await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } });
+        assert.equal(returned.state, 'FIELDWORK_EXECUTION');
+        if (change === 'milestones' || change === 'scope') {
+          const impact = await evaluateEvidence(tx, returned, 'REAPPROVE_PLAN', partnerId);
+          assert.deepEqual(impact.changedPlanSections, [change]);
+          assert.ok(impact.planDigest);
+          await applyLifecycleCommand(engagementId, partnerId, { command: 'REAPPROVE_PLAN', expectedVersion: returned.version,
+            expectedPlanDigest: impact.planDigest, reason: 'Reviewed changed ' + change, idempotencyKey: randomUUID() }, unit);
+          const renewed = await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } });
+          assert.equal((await evaluateEvidence(tx, renewed, 'REAPPROVE_PLAN', partnerId)).unmet[0]?.code, 'PLANNING_UNCHANGED');
+        }
         throw discard;
       }, { timeout: 20000 }), error => error === discard);
     }

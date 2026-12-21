@@ -410,12 +410,16 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
     const prior = evidence && typeof evidence === 'object' && !Array.isArray(evidence) ? evidence['planningApproval'] : null;
     return previous && prior && typeof prior === 'object' && !Array.isArray(prior) ? { previous, prior } : null;
   };
-  if (command === 'REAPPROVE_PLAN' || command === 'SUBMIT_FOR_REVIEW') {
+  // Managerial approval is the last ordinary return to fieldwork. Recheck
+  // the same Partner-approved inputs even after a successful submission.
+  let comparedManagerPlan = false;
+  if (command === 'REAPPROVE_PLAN' || command === 'SUBMIT_FOR_REVIEW' || command === 'APPROVE_MANAGER_REVIEW') {
     const approval = await latestApproval();
     if (approval) {
       const { previous, prior } = approval;
       const candidate = await evaluateEvidence(client, engagement, 'START_FIELDWORK', actorId, locked);
-      if (candidate.unmet.length) return candidate;
+      if (candidate.unmet.length) return command === 'APPROVE_MANAGER_REVIEW'
+        ? { values, unmet: candidate.unmet } : candidate;
       const plan = candidate.values['planningApproval'] as Record<string, unknown>;
       const current = planningSections(plan);
       const previousSource = priorSourceForComparison(prior['source'], plan['source']);
@@ -439,14 +443,20 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
           planDigest: normalizedRequestHash([previous.id, current]), changedPlanSections };
       }
       if (changedPlanSections.length) fail('PLANNING_IMPACT_REVIEW_REQUIRED',
-        'Partner impact review is required for changes to ' + changedPlanSections.join(', '));
+        (command === 'APPROVE_MANAGER_REVIEW' ? 'Return to fieldwork for Partner review of changes to ' :
+          'Partner impact review is required for changes to ') + changedPlanSections.join(', '));
       else values.planningApprovalId = previous.id;
-      // Reuse the exact basis just compared, including the staffing and risk checks.
-      for (const key of ['finalizedImports', 'acceptedPeriodDatasetId', 'materialityPeriodMappingId', 'approvedMaterialityAssessmentId', 'riskRouting', 'riskClearanceIds']) {
-        if (candidate.values[key] !== undefined) values[key] = candidate.values[key];
+      if (command === 'SUBMIT_FOR_REVIEW') {
+        // Reuse the exact basis just compared, including the staffing and risk checks.
+        for (const key of ['finalizedImports', 'acceptedPeriodDatasetId', 'materialityPeriodMappingId', 'approvedMaterialityAssessmentId', 'riskRouting', 'riskClearanceIds']) {
+          if (candidate.values[key] !== undefined) values[key] = candidate.values[key];
+        }
+        await requireSubmission();
+        return { values, unmet };
       }
-      await requireSubmission();
-      return { values, unmet };
+      comparedManagerPlan = true;
+      values.riskClearanceIds = candidate.values.riskClearanceIds;
+      if (candidate.values.riskRouting) values.riskRouting = candidate.values.riskRouting;
     } else if (command === 'REAPPROVE_PLAN') {
       fail('PLANNING_APPROVAL_MISSING', 'A recorded versioned fieldwork start is required before approving changes');
       return { values, unmet };
@@ -455,7 +465,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
   const planScope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
   let reportingProfile: PlanReportingProfile = null;
   let reportingBlocker: ReportingBlocker | undefined;
-  if (command === 'START_FIELDWORK' || command === 'APPROVE_MANAGER_REVIEW') {
+  if (command === 'START_FIELDWORK' || (command === 'APPROVE_MANAGER_REVIEW' && !comparedManagerPlan)) {
     const profile = await planReportingProfile(client, planScope, engagement, () => reportingBasis(client, planScope));
     if (profile?.reason) {
       fail('PLANNING_APPROVAL_MISSING', profile.reason === 'SCOPE_MISMATCH'
@@ -613,27 +623,12 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
     if (command === 'SUBMIT_FOR_REVIEW' && plan.ready) await requireRiskRouting('submitting fieldwork', plan);
   }
   if (command === 'APPROVE_MANAGER_REVIEW') {
-    // Managerial review is the last ordinary return to fieldwork. Compare the
-    // live mandate with the Partner's approval even after a valid submission.
-    const approval = await latestApproval();
-    if (approval) {
-      const terms = await currentTerms();
-      if (normalizedRequestHash(approval.prior['reportingProfile'] ?? null) !== normalizedRequestHash(reportingProfile))
-        fail('PLANNING_IMPACT_REVIEW_REQUIRED', 'Return to fieldwork for Partner review of the changed audit reporting profile.');
-      const prior = approval.prior['acceptedLetter'] ?? null;
-      if (terms === 'not-accepted' || (terms === 'absent' && prior !== null)) {
-        fail('CLIENT_ACCEPTANCE_STALE', 'Return to fieldwork and obtain acceptance of the current engagement letter before managerial approval.');
-      } else if (normalizedRequestHash(priorLetterForComparison(prior, terms, approval.previous.createdAt)) !==
-          normalizedRequestHash(terms === 'absent' ? null : terms)) {
-        fail('PLANNING_IMPACT_REVIEW_REQUIRED', 'Return to fieldwork for Partner review of changed engagement terms before managerial approval.');
-      } else values.planningApprovalId = approval.previous.id;
-    }
     const outstandingNotes = await unresolvedReviewNotes(client, {
       firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id,
     });
     if (outstandingNotes.length) fail('OPEN_REVIEW_NOTES', 'Resolve all review notes independently with authorized evidence before managerial approval');
     else values.openReviewNotes = 0;
-    await requireRiskRouting('managerial review');
+    if (!comparedManagerPlan) await requireRiskRouting('managerial review');
     await requireCurrentCompletionMateriality();
     const scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
     // An ordinary scoped lifecycle read must not disclose professional review readiness.

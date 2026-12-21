@@ -834,3 +834,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ## 2026-12-21 — M2-07 current plan at renewal
 
 [Partner renewal details](../T088/handoff.md#2026-12-21--m2-07-current-plan-at-renewal) passed local builds, automated tests and both PostgreSQL and Chromium planning fixtures. Current team, source and schedule are visible on eligible renewals. Professional decisions and external acceptance remain separate.
+
+## 2026-12-21 — M2-07 managerial plan comparison
+
+[Managerial review after submission](../T088/handoff.md#2026-12-21--m2-07-managerial-plan-comparison) rejected changed planning evidence and permitted ordinary return for Partner renewal in isolated PostgreSQL. Six automated planning journeys and the completion and release suites passed. No change to post-managerial authority.
