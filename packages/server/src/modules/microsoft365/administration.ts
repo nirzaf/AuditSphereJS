@@ -82,18 +82,18 @@ export async function access(firmId: string, now = new Date()) {
   // Count grant holders, not sessions or grants. Disabled users can still have
   // unrevoked assignments that need explicit disposition during offboarding.
   const portalCounts = new Map(portal.map(row => [row.clientId, row._count]));
-  const holders = new Map(clients.map(client => [client.id, new Set<string>()]));
+  const holders = new Map(clients.map(client => [client.id, { current: new Set<string>(), scheduled: new Set<string>() }]));
   const parents = new Map(engagements.map(e => [e.id, e.clientId]));
   for (const user of users) {
     for (const grant of user.grants) {
-      if (grant.revokedAt || grant.grantedAt > now || (grant.expiresAt && grant.expiresAt <= now)) continue;
+      if (grant.revokedAt || (grant.expiresAt && grant.expiresAt <= now)) continue;
       const clientId = grant.engagementId ? parents.get(grant.engagementId) : grant.clientId;
-      if (clientId) holders.get(clientId)?.add(user.id);
+      if (clientId) holders.get(clientId)?.[grant.grantedAt > now ? 'scheduled' : 'current'].add(user.id);
     }
   }
   const shown = rows.map(({ revoked: _revoked, ...row }) => row);
   return { offboarding: { assessedAt: now.toISOString(),
-    clients: clients.map(c => ({ clientId: c.id, holders: holders.get(c.id)!.size,
+    clients: clients.map(c => ({ clientId: c.id, holders: holders.get(c.id)!.current.size, scheduledHolders: holders.get(c.id)!.scheduled.size,
       unrevokedPortalMemberships: portalCounts.get(c.id) ?? 0 })) },
     users: shown.filter(u => u.auditSphereStatus !== 'DISABLED'),
     disabledOrRevoked: shown.filter((u, i) => u.auditSphereStatus !== 'ACTIVE' || rows[i]!.revoked), grantHistory,

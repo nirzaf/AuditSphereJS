@@ -27,6 +27,7 @@ After normalizing punctuation, spacing and case, the HTML contains all 50 contro
 - [x] Give firm-wide administrators a separate client grant-holder count in Users & Access. The PostgreSQL fixture verifies disabled identities, duplicate holders, expired and revoked grants and denial for preparers and scoped administrators. Chromium verifies client selection and clearing at 390 pixels.
 - [x] [Review unrevoked local portal memberships separately from staff grants](../microsoft365/permission-matrix.md#offboarding-grant-review). Count each client engagement membership, including disabled accounts and archived engagements. Keep the count restricted to firm-wide administrators.
 - [x] [Distinguish scheduled grants from current access](../microsoft365/permission-matrix.md#scheduled-grants-during-offboarding) during restricted review. Preserve history and revocation access and defer invitation copying and acknowledgement until the grant starts.
+- [x] [Review current and scheduled holders for the selected client](../microsoft365/permission-matrix.md#client-assignment-review), including disabled staff and future assignments when no grants are current.
 - [ ] Verify external access disposition. Populations over 10,000 findings in a category remain unknown. A review cannot authorize automatic client archival.
 
 The PostgreSQL 18.6 client archive integration suite covers cross-client exclusions, revoked grants, non-actionable and duplicate acknowledgments, stale digest rejection, restricted legal findings and append-only closeout recovery.

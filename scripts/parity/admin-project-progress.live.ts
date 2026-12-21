@@ -82,23 +82,42 @@ test('administrator reviews client-scoped grant holders without changing access'
     const scheduled = page.locator('.user-card').filter({ hasText: 'Scheduled staff' });
     await expect(scheduled).toContainText(/no access/i);
     await expect(scheduled).toContainText('Scheduled to start');
-    await expect(scheduled.getByRole('button', { name: /^Revoke / })).toBeVisible();
+    await expect(scheduled.getByRole('button', { name: /^Revoke / })).toHaveCount(2);
+    await expect(scheduled.getByRole('button', { name: /^Revoke / }).first()).toBeVisible();
     const panel = page.getByRole('region', { name: 'Client offboarding access review' });
     const client = panel.getByRole('combobox', { name: 'Client to review' });
-    await expect(client.getByRole('option')).toHaveCount(3);
+    await expect(client.getByRole('option')).toHaveCount(4);
     const select = async (name: string) => client.selectOption(await client.getByRole('option', { name }).getAttribute('value') ?? '');
     await select('Offboarding grant fixture');
     await expect(panel.getByRole('status')).toContainText('1 user holds current client or engagement grants.');
     await expect(panel.getByRole('status')).toContainText('Unrevoked local portal memberships · 3.');
     await expect(panel).toContainText('Check Microsoft 365 access separately.');
+    await expect(panel.getByRole('status')).toContainText('Staff with scheduled grants · 2.');
+    await panel.getByText('Review staff assignments (2)').click();
+    const assignments = panel.getByRole('listitem');
+    await expect(assignments).toHaveCount(2);
+    await expect(assignments.filter({ hasText: 'Scheduled staff' })).toContainText('Current grants 0 · Scheduled grants 2');
+    await expect(assignments.filter({ hasText: 'Disabled account' })).toContainText('Current grants 2 · Scheduled grants 1');
     for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 1000 });
       expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     }
     await select('Offboarding second fixture');
+    await expect(panel.getByRole('status')).toContainText('Staff with scheduled grants · 0.');
+    await expect(panel.locator('details')).toHaveCount(0);
     await expect(panel.getByRole('status')).toContainText('Unrevoked local portal memberships · 0.');
     await expect(panel.getByRole('status')).toContainText('0 users hold current client or engagement grants.');
+    await select('Offboarding future only');
+    await expect(panel.getByRole('status')).toContainText('0 users hold current client or engagement grants.');
+    await expect(panel.getByRole('status')).toContainText('Staff with scheduled grants · 26.');
+    await panel.getByText('Review staff assignments (26)').click();
+    await expect(assignments).toHaveCount(25);
+    await panel.getByRole('button', { name: 'Show more staff' }).click();
+    await expect(assignments).toHaveCount(26);
+    expect(new Set(await assignments.allTextContents()).size).toBe(26);
+    await expect(panel.getByRole('button', { name: 'Show more staff' })).toHaveCount(0);
     await client.selectOption('');
+    await expect(assignments).toHaveCount(0);
     await expect(panel.getByRole('status')).toBeEmpty();
     expect(errors).toEqual([]);
   } finally { await admin.close(); }

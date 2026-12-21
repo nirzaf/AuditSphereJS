@@ -26,6 +26,7 @@ import { capabilityAvailable, recoverableOperation } from './operations-contract
   .user-facts dd { min-width: 0; overflow-wrap: anywhere; }
   .user-card h3 { margin: .25rem 0 0; }
   #grant-client { display: block; width: 100%; max-width: 42rem; min-width: 0; }
+  .review-staff { overflow-wrap: anywhere; }
   .grant-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--as-line, #dfe6ee); }
   .grant { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .25rem 1rem; padding: .5rem 0;
     border-bottom: 1px solid var(--as-line, #dfe6ee); }
@@ -46,7 +47,7 @@ import { capabilityAvailable, recoverableOperation } from './operations-contract
       <section class="panel" aria-labelledby="offboarding-grants">
         <h2 id="offboarding-grants">Client offboarding access review</h2>
         <label for="grant-client">Client to review</label>
-        <select id="grant-client" #client [value]="reviewClient()" (change)="reviewClient.set(client.value)">
+        <select id="grant-client" #client [value]="reviewClient()" (change)="reviewClient.set(client.value); reviewLimit.set(25)">
           <option value="">Choose a client</option>
           @for (c of w.clients; track c.id) {
             <option [value]="c.id">{{ c.name }} · {{ c.id }}</option>
@@ -55,6 +56,11 @@ import { capabilityAvailable, recoverableOperation } from './operations-contract
         <p role="status">
           @if (grantFinding(); as finding) {
             {{ finding.holders }} {{ finding.holders === 1 ? 'user holds' : 'users hold' }} current client or engagement grants.
+            @if (finding.scheduledHolders === null) {
+              Scheduled grant count unavailable.
+            } @else {
+              Staff with scheduled grants · {{ finding.scheduledHolders }}.
+            }
             @if (finding.unrevokedPortalMemberships === null) {
               Portal membership count unavailable.
             } @else {
@@ -63,7 +69,29 @@ import { capabilityAvailable, recoverableOperation } from './operations-contract
             Reviewed as of {{ review.assessedAt | utcTime }}.
           } @else if (reviewClient()) { Grant count unavailable. Refresh access. }
         </p>
-        <p>Each staff member counts once per client, including disabled accounts with current grants. Firm-wide grants are excluded.</p>
+        @if (grantFinding()) {
+          @if (reviewStaff(); as staff) {
+            @if (staff.length) {
+              <details class="review-staff">
+                <summary>Review staff assignments ({{ staff.length }})</summary>
+                <ul>
+                  @for (person of staff.slice(0, reviewLimit()); track person.userId) {
+                    <li><strong>{{ person.displayName }}</strong> · {{ person.microsoftIdentity }}
+                      @if (person.disabled) { · Disabled account }
+                      · Current grants {{ person.current }} · Scheduled grants {{ person.scheduled }}
+                    </li>
+                  }
+                </ul>
+                @if (staff.length > reviewLimit()) {
+                  <button matButton type="button" (click)="reviewLimit.set(reviewLimit() + 25)">Show more staff</button>
+                }
+              </details>
+            }
+          } @else {
+            <p>Staff assignments unavailable. Refresh access.</p>
+          }
+        }
+        <p>Each staff member counts once per category, including disabled accounts. A person can hold both current and scheduled grants. Firm-wide grants are excluded.</p>
         <p>Portal memberships count separately for each engagement, including archived engagements and disabled accounts. This count does not establish sign-in access.</p>
         <p>Check Microsoft 365 access separately. This review changes no permissions.</p>
       </section>
@@ -161,6 +189,31 @@ export class UserAccess {
     if (!selected || !w?.clients.some(c => c.id === selected)) return null;
     const matches = w.offboarding?.clients.filter(c => c.clientId === selected);
     return matches?.length === 1 ? matches[0] : null;
+  });
+  readonly reviewLimit = signal(25);
+  readonly reviewStaff = computed(() => {
+    const w = this.ws.data();
+    const finding = this.grantFinding();
+    if (!w?.offboarding || !finding || finding.scheduledHolders === null) return null;
+    const at = w.offboarding.assessedAt;
+    const engagements = new Set(w.engagements.filter(e => e.parentId === finding.clientId).map(e => e.id));
+    const people = new Map([...w.users, ...w.disabledOrRevoked].map(u => [u.userId, u]));
+    const staff = [];
+    for (const person of people.values()) {
+      let current = 0, scheduled = 0;
+      for (const grant of person.access) {
+        const clientGrant = grant.scopeKind === 'CLIENT' && grant.clientId === finding.clientId;
+        const engagementGrant = grant.scopeKind === 'ENGAGEMENT' && grant.engagementId && engagements.has(grant.engagementId);
+        if (!clientGrant && !engagementGrant) continue;
+        if (this.scheduled(grant.grantedAt, at)) scheduled++;
+        else current++;
+      }
+      if (current || scheduled) staff.push({ userId: person.userId, displayName: person.displayName,
+        microsoftIdentity: person.microsoftIdentity, disabled: person.auditSphereStatus === 'DISABLED', current, scheduled });
+    }
+    if (staff.filter(p => p.current).length !== finding.holders ||
+        staff.filter(p => p.scheduled).length !== finding.scheduledHolders) return null;
+    return staff;
   });
   readonly settings = this.api.resource(() => '/api/ui/administration/microsoft365', tenantWorkspace);
   readonly recoverable = recoverableOperation;

@@ -918,3 +918,13 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ## 2026-12-21 — W scheduled staff assignments
 
 [Local evidence](../T019/handoff.md#2026-12-21--w-scheduled-grants-and-invitation-timing) verifies the grant start boundary for administrator review, copyable invitations and signed-in first access. The two PostgreSQL suites and two automated Chromium checks passed. External tenant access disposition remains open.
+
+## 2026-12-21 — W client assignment review
+
+Base 4e37c455. The restricted administrator access response adds a distinct scheduled holder count for each client. The Angular panel reconciles the two holder counts with the existing roster before displaying the read-only staff breakdown. Account status, assignment history, revocation, expiry, firm-wide authority and portal membership rules are unchanged. No migration or external API change.
+
+- Bun 1.5.0, PostgreSQL 18.6, local synthetic identity provider, pinned Node 26.15.0 for Playwright. With AUDITSPHERE_NODE_BIN configured, `RUN_ADMIN_PROJECT_PROGRESS_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/m365-tenant-connection.integration.ts` passed before (25.81s) and after (26.51s), including two automated Chromium journeys. One current holder and two scheduled holders mapped to two distinct people. The disabled account appeared in both categories. Revoking the second person's two future assignments reduced the scheduled count to one. Existing preparer and scoped administrator denials passed.
+- Chromium checked the expanded list at 390 and 1280 pixels, an empty second client and 26 scheduled-only staff on a third client. Show more revealed the final person exactly once. Clearing the client removed the list. The review made no writes.
+- `bun --bun run test:ui` passed 2651 tests including missing, zero and invalid scheduled totals. The DOM emulator warned about scrollTo. `bun --bun run verify:affected` passed both builds, type checks and 609 tests. `bun --bun run lint`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
+
+An older server without the new count leaves the staff breakdown unavailable. Roll back the panel and projection together. The T156 live storage recipe was outside this local access review and was not run. No live tenant actions or provider revocations were authorized or performed. External access disposition remains open.

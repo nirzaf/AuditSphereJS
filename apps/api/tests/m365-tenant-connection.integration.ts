@@ -201,9 +201,12 @@ test('[AC-46] Microsoft 365 administration prepares only the configured tenant a
     const disabled = await db.user.create({ data: { email: 'disabled-review@example.test', active: false, role: 'PREPARER' } });
     const grant = { firmId, clientId: reviewClient.id, capability: 'ENGAGEMENT_READ', grantedBy: preparer.id };
     const scheduledUser = await db.user.create({ data: { displayName: 'Scheduled staff', email: 'scheduled@example.test', role: 'PREPARER' } });
+    const future = new Date(Date.now() + 3_600_000);
     const previous = new Date(Date.now() - 120000);
     await db.roleGrant.createMany({ data: [
-      { ...grant, userId: scheduledUser.id, grantedAt: new Date(Date.now() + 3_600_000) },
+      { ...grant, userId: scheduledUser.id, grantedAt: future },
+      { ...grant, userId: scheduledUser.id, engagementId: reviewEngagement.id, grantedAt: future },
+      { ...grant, userId: disabled.id, engagementId: reviewEngagement.id, capability: 'FIELDWORK_WRITE', grantedAt: future },
       { ...grant, userId: disabled.id },
       { ...grant, userId: disabled.id, engagementId: reviewEngagement.id },
       { ...grant, userId: preparer.id, grantedAt: previous, expiresAt: new Date(Date.now() - 60000) },
@@ -211,6 +214,14 @@ test('[AC-46] Microsoft 365 administration prepares only the configured tenant a
     ] });
     const outsiderFirm = await db.firm.create({ data: { name: 'Unrelated firm' } });
     const secondClient = await db.client.create({ data: { firmId, name: 'Offboarding second fixture' } });
+    const futureClient = await db.client.create({ data: { firmId, name: 'Offboarding future only' } });
+    const futureStaff = Array.from({ length: 26 }, (_, i) => ({
+      id: randomUUID(), displayName: 'Upcoming ' + i, email: 'upcoming-' + i + '@example.test', role: 'PREPARER' as const,
+    }));
+    await db.user.createMany({ data: futureStaff });
+    await db.roleGrant.createMany({ data: futureStaff.map(user => ({
+      ...grant, clientId: futureClient.id, userId: user.id, grantedAt: future,
+    })) });
     const outsideClient = await db.client.create({ data: { firmId: outsiderFirm.id, name: 'Outside access fixture' } });
     const portal = await db.portalUser.create({ data: { email: 'offboarding-portal@example.test' } });
     const inactive = await db.portalUser.create({ data: { email: 'offboarding-disabled@example.test', active: false } });
@@ -232,11 +243,12 @@ test('[AC-46] Microsoft 365 administration prepares only the configured tenant a
     const accessReview = await reviewResponse.json();
     const scheduledRow = accessReview.users.find((u: { userId: string }) => u.userId === scheduledUser.id);
     assert.equal(scheduledRow.auditSphereStatus, 'NO_ACCESS');
-    assert.equal(scheduledRow.access.length, 1);
+    assert.equal(scheduledRow.access.length, 2);
     const review = accessReview.offboarding;
     assert.deepEqual(review.clients, [
-      { clientId: reviewClient.id, holders: 1, unrevokedPortalMemberships: 3 },
-      { clientId: secondClient.id, holders: 0, unrevokedPortalMemberships: 0 },
+      { clientId: reviewClient.id, holders: 1, scheduledHolders: 2, unrevokedPortalMemberships: 3 },
+      { clientId: secondClient.id, holders: 0, scheduledHolders: 0, unrevokedPortalMemberships: 0 },
+      { clientId: futureClient.id, holders: 0, scheduledHolders: 26, unrevokedPortalMemberships: 0 },
     ].sort((a, b) => a.clientId.localeCompare(b.clientId)));
     assert.equal(JSON.stringify(review).includes(portal.email), false);
     assert.ok(Number.isFinite(Date.parse(review.assessedAt)));
@@ -253,7 +265,10 @@ test('[AC-46] Microsoft 365 administration prepares only the configured tenant a
     }
     assert.equal(await db.portalMembership.count({ where: { firmId, clientId: reviewClient.id, revokedAt: null } }), 3);
     await db.portalMembership.updateMany({ where: pending, data: { revokedAt: new Date() } });
+    await db.roleGrant.updateMany({ where: { firmId, clientId: reviewClient.id, userId: scheduledUser.id },
+      data: { revokedAt: new Date(), revokedBy: preparer.id } });
     const refreshed = (await (await administration('administration/access')).json()).offboarding;
+    assert.equal(refreshed.clients.find((row: { clientId: string }) => row.clientId === reviewClient.id).scheduledHolders, 1);
     assert.equal(refreshed.clients.find((row: { clientId: string }) => row.clientId === reviewClient.id).unrevokedPortalMemberships, 2);
     const seedOperation = async (owner: string, state: string) => {
       const client = await db.client.create({ data: { firmId: owner, name: 'Synthetic operations client' } });

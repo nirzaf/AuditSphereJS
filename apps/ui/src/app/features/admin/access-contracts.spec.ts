@@ -19,6 +19,16 @@ describe('administration contracts', () => {
     expect(review({ unrevokedPortalMemberships: 0 })).toBe(0);
     for (const invalid of [-1, 0.5, '0']) expect(() => review({ unrevokedPortalMemberships: invalid })).toThrow();
   });
+  it('keeps missing scheduled counts separate from a confirmed zero', () => {
+    const client = { clientId: crypto.randomUUID(), holders: 0 };
+    const read = (fields: object) => decode(grantReview, {
+      assessedAt: '2026-12-21T10:00:00Z', clients: [{ ...client, ...fields }],
+    }).clients[0].scheduledHolders;
+    expect(read({})).toBeNull();
+    expect(read({ scheduledHolders: 0 })).toBe(0);
+    expect(read({ scheduledHolders: 2 })).toBe(2);
+    for (const scheduledHolders of [-1, 0.5, '0']) expect(() => read({ scheduledHolders })).toThrow();
+  });
   it('does not turn a connection badge into a complete capability dashboard', () => {
     expect(() => decode(adminOverview, { state: 'VERIFIED', cards: [], progress: [] })).toThrow();
   });

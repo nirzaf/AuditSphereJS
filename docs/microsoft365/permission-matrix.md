@@ -43,3 +43,11 @@ The Users & Access review uses the server assessment time for current grant coun
 A scheduled invitation has no copy action until the grant starts. An existing staff session can acknowledge an earlier current invitation without acknowledging the scheduled one. These checks concern local grants only. They do not change Microsoft permissions, verify external access removal or create a scheduling feature.
 
 Local PostgreSQL and automated Chromium verification passed on 2026-12-21. See [the timing checks and limits](../evidence/T019/handoff.md#2026-12-21--w-scheduled-grants-and-invitation-timing).
+
+### Client assignment review
+
+In Users & Access, choose a client and expand **Review staff assignments**. The summary counts distinct staff in each category. The list shows each person once with their current and scheduled assignment counts, including disabled accounts. A person with both kinds of assignment contributes to both totals. Review all pages with **Show more staff**. A client with no current holders may still have scheduled assignments.
+
+The server uses the same firm snapshot for both counts. The list uses the administrator's existing roster, independent of local search and its page. Missing scheduled counts or a mismatch with the roster make the list unavailable. Refresh access before acting. No additional directory permissions or commercial access are granted.
+
+[Local verification on 2026-12-21](../evidence/T156/handoff.md#2026-12-21--w-client-assignment-review) covered scheduled-only access and mixed client and engagement assignments. External provider access and revocation remain separate checks.
