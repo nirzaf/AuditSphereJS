@@ -152,6 +152,14 @@ test('firm books record expenses with their source document, review them indepen
     await failure(await post('finance/books/expenses', { amount: '1' }), 400, 'request.invalid', 'Send the expense as a form with its source document.');
     await failure(await postExpense({ ...formFields(fields, goodHash), expenseDate: '2026-02-30' }, lease), 400, 'request.invalid',
       'Date, amount, both accounts and the exact expense request reference are required.');
+    const invalidYear = { ...fields, requestId: randomUUID(), expenseDate: '0000-02-29' };
+    const refusedYear = await postExpense(formFields(invalidYear, browserHash(fixtureUser, invalidYear, lease)), lease);
+    const retainedYear = await db.firmExpense.findFirst({ where: { firmId, createRequestId: invalidYear.requestId } });
+    assert.equal(refusedYear.status, 400, `Expense response: ${await refusedYear.clone().text()}; retained: ${retainedYear?.expenseDate.toISOString() ?? 'none'}`);
+    assert.equal((await refusedYear.json()).code, 'request.invalid');
+    assert.equal(retainedYear, null);
+    const earlyLeapDay = { ...fields, requestId: randomUUID(), expenseDate: '0004-02-29' };
+    assert.equal((await readExpenseForm(formOf(formFields(earlyLeapDay, browserHash(fixtureUser, earlyLeapDay, lease)), lease))).expenseDate, earlyLeapDay.expenseDate);
     await failure(await postExpense(formFields(fields, goodHash)), 400, 'request.invalid', 'Attach a source document up to 5 MB.');
     await failure(await postExpense({ ...formFields(fields, goodHash), surprise: 'x' }, lease), 400, 'request.invalid', 'Send the expense as a form with its source document.');
     await failure(await postExpense(formFields(fields, 'a'.repeat(64)), lease), 400, 'request.invalid',
@@ -175,6 +183,9 @@ test('firm books record expenses with their source document, review them indepen
       return recordDirect(formFields(f, browserHash(userId, f, evidence)), evidence, userId);
     };
     const invalid = 'Category, payee, description, a positive amount, currency and a source document (up to 5 MB) are required.';
+    const validInput = await readExpenseForm(formOf(formFields(fields, goodHash), lease));
+    await assert.rejects(recordFirmExpense(manager, { ...validInput, expenseDate: '0000-02-29', requestId: randomUUID() }),
+      refused('expense.invalid', invalid));
     for (const change of [{ category: 'TRAVEL' }, { amount: '0' }, { amount: '-5' }, { amount: '1.005' }, { amount: '10000000000000000' },
       { payee: ' ' }, { description: '' }, { currency: 'QA' }, { currency: 'Q1R' }] as Partial<Fields>[])
       await assert.rejects(attempt(change), refused('expense.invalid', invalid), JSON.stringify(change));

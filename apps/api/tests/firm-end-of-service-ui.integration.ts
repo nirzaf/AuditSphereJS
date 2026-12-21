@@ -198,6 +198,12 @@ test('[AC-42] end-of-service accruals post only under a Partner-confirmed treatm
     await failure(await postAccrual(fields, undefined, false), 400, 'request.invalid', 'Send the accrual and any supporting document as a multipart form.');
     await failure(await postAccrual({ ...fields, reviewed: 'false' }), 400, 'request.invalid',
       'Period, amount, calculation date, request reference and the reviewed confirmation are required.');
+    const invalidYear = { ...fields, requestId: randomUUID(), calculationDate: '0000-02-29' };
+    const invalidResponse = await postAccrual(invalidYear);
+    const retained = await db.firmJournal.findFirst({ where: { firmId, sourceKey: `END-OF-SERVICE:${invalidYear.requestId}` } });
+    assert.equal(invalidResponse.status, 400, `Accrual response: ${await invalidResponse.clone().text()}; retained journal: ${retained !== null}`);
+    assert.equal((await invalidResponse.json()).code, 'request.invalid');
+    assert.equal(retained, null);
     await failure(await postAccrual(fields, { ...schedule, bytes: Buffer.alloc(0) }), 400, 'request.invalid', 'The supporting document must be between 1 byte and 5 MB.');
     const journal = await value(await postAccrual(fields, schedule));
     assert.equal(await value(await postAccrual(fields, schedule)), journal, 'the same request replays its draft');
@@ -210,6 +216,10 @@ test('[AC-42] end-of-service accruals post only under a Partner-confirmed treatm
       refused('ledger.invalid', 'An accrual request identity is required.'));
     await assert.rejects(createEndOfServiceAccrualDraft(manager, await accrual(randomUUID(), { calculationDate: '2099-01-01' })),
       refused('ledger.invalid', 'Record the date the calculation was performed; it cannot be in the future.'));
+    const impossibleDate = await accrual(randomUUID());
+    await assert.rejects(createEndOfServiceAccrualDraft(manager, { ...impossibleDate, calculationDate: '2026-02-30' }),
+      refused('ledger.invalid', 'Record the date the calculation was performed; it cannot be in the future.'));
+    assert.equal(await db.firmJournal.count({ where: { firmId, sourceKey: `END-OF-SERVICE:${impossibleDate.requestId}` } }), 0);
     await assert.rejects(createEndOfServiceAccrualDraft(manager, await accrual(randomUUID(), { method: 'abc' })),
       refused('ledger.invalid', 'Describe the calculation method in 5 to 2000 characters.'));
     await assert.rejects(createEndOfServiceAccrualDraft(manager, await accrual(randomUUID(), { periodId: randomUUID() })), refused('scope.denied'));

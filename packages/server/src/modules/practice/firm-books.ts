@@ -6,6 +6,7 @@ import { denied, financeAuthority, isUniqueViolation, lockFirm, refusal } from '
 import {
   PERIOD_OPEN, approveExpenseJournalIn, cancelExpenseJournalIn, createFirmJournalDraftIn, postExpenseJournalIn, submitExpenseJournalIn, uuidv7,
 } from './firm-ledger.js';
+import { isLedgerCalendarDate } from './ledger-calendar-date.js';
 
 /**
  * Firm expenses (source FirmExpenseService and FirmBooksWorkspaceQuery, docs/parity D-P25): the firm's own operating
@@ -62,9 +63,6 @@ export function firmExpenseCreationHash(actor: Actor, request: FirmExpenseReques
   ].map(part).join(''));
 }
 
-const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) &&
-  new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
-
 /** Source RecordAsync: a DRAFT expense with its source document, replayable by the preparer's creation reference. */
 export async function recordFirmExpense(actor: Actor, request: FirmExpenseRequest): Promise<string> {
   const category = request.category.trim().toUpperCase();
@@ -74,7 +72,7 @@ export async function recordFirmExpense(actor: Actor, request: FirmExpenseReques
   const fileName = request.evidenceFileName.trim();
   const amount = request.amount;
   if (!(FIRM_EXPENSE_CATEGORIES as readonly string[]).includes(category) || amount.lte(0) || !amount.toDecimalPlaces(2).equals(amount) ||
-      amount.gte(AMOUNT_LIMIT) || !payee || !description || !/^[A-Z]{3}$/.test(currency) || !validDate(request.expenseDate) ||
+      amount.gte(AMOUNT_LIMIT) || !payee || !description || !/^[A-Z]{3}$/.test(currency) || !isLedgerCalendarDate(request.expenseDate) ||
       request.evidenceContent.length < 1 || request.evidenceContent.length > MAX_EXPENSE_EVIDENCE_BYTES || !fileName)
     throw refusal('expense.invalid', 'Category, payee, description, a positive amount, currency and a source document (up to 5 MB) are required.');
   if (`${payee}: ${description}`.length > MAX_JOURNAL_LINE_DESCRIPTION)

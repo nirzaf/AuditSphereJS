@@ -1,9 +1,9 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { BillingRefusal, refusal } from './billing.js';
-import { isCalendarDate } from './firm-books-input.js';
 import type { EndOfServiceAccrualRequest, EndOfServiceTreatmentRequest } from './firm-end-of-service.js';
 import type { JournalUploadRequest } from './firm-ledger-input.js';
 import { MAX_JOURNAL_EVIDENCE_BYTES } from './firm-ledger.js';
+import { isLedgerCalendarDate } from './ledger-calendar-date.js';
 
 /**
  * Request decoding for the end-of-service routes (source UiEndpoints.EndOfService). JSON field names match
@@ -107,7 +107,7 @@ export async function readAccrualForm(request: JournalUploadRequest): Promise<En
   }
   const value = (name: (typeof ACCRUAL_FIELDS)[number]) => fields.get(name) ?? '';
   if (!GUID.test(value('periodId')) || !GUID.test(value('requestId')) || !DECIMAL.test(value('amount')) ||
-      !isCalendarDate(value('calculationDate')) || value('reviewed') !== 'true')
+      !isLedgerCalendarDate(value('calculationDate')) || value('reviewed') !== 'true')
     throw fieldsInvalid();
   if (evidenceSent && !evidence) throw evidenceInvalid();
   return {

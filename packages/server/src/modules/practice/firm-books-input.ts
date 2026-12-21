@@ -2,6 +2,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { BillingRefusal, refusal } from './billing.js';
 import { MAX_EXPENSE_EVIDENCE_BYTES, type FirmExpenseRequest } from './firm-books.js';
 import type { JournalUploadRequest } from './firm-ledger-input.js';
+import { isLedgerCalendarDate } from './ledger-calendar-date.js';
 
 /**
  * Request decoding for the firm books routes (source UiEndpoints.FirmBooks). The expense form carries its ten named
@@ -14,13 +15,6 @@ const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)$/;
 const EXPENSE_FIELDS = ['expenseDate', 'amount', 'expenseAccountId', 'paymentAccountId', 'requestId', 'requestHash', 'category', 'payee', 'description', 'currency'] as const;
 /** Each text field is far below this; a longer value is refused rather than truncated. */
 const MAX_EXPENSE_FIELD_BYTES = 64 * 1024;
-
-/** Source TryDate: exactly yyyy-MM-dd and a real calendar day. */
-export function isCalendarDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const parsed = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
-}
 
 const formInvalid = () => refusal('request.invalid', 'Send the expense as a form with its source document.');
 const referenceInvalid = () => refusal('request.invalid', 'Date, amount, both accounts and the exact expense request reference are required.');
@@ -62,7 +56,7 @@ export async function readExpenseForm(request: JournalUploadRequest): Promise<Fi
   }
   const value = (name: (typeof EXPENSE_FIELDS)[number]) => fields.get(name) ?? '';
   const amount = value('amount');
-  if (!isCalendarDate(value('expenseDate')) || !DECIMAL.test(amount) || !GUID.test(value('expenseAccountId')) ||
+  if (!isLedgerCalendarDate(value('expenseDate')) || !DECIMAL.test(amount) || !GUID.test(value('expenseAccountId')) ||
       !GUID.test(value('paymentAccountId')) || !GUID.test(value('requestId')) || !value('requestHash').trim())
     throw referenceInvalid();
   if (!evidence) throw evidenceInvalid();

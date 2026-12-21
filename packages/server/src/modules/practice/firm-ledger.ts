@@ -3,6 +3,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { denied, exactMoney, financeAuthority, isUniqueViolation, lockFirm, normalizeMoney, refusal } from './billing.js';
+import { isLedgerCalendarDate } from './ledger-calendar-date.js';
 
 /**
  * The firm ledger (source LedgerService and FirmFinanceQuery, docs/parity D-P24): the firm's chart of accounts, monthly
@@ -190,7 +191,7 @@ function endOfServiceBasisError(request: JournalDraftRequest, purpose: string, m
   if (!within(basis.inputs, 5, 4000)) return 'Record the calculation inputs in 5 to 4000 characters.';
   if (!within(basis.reason, 5, 1000)) return 'Record the reason for the accrual in 5 to 1000 characters.';
   const latest = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(basis.calculationDate) || basis.calculationDate === '0001-01-01' || basis.calculationDate > latest)
+  if (!isLedgerCalendarDate(basis.calculationDate) || basis.calculationDate === '0001-01-01' || basis.calculationDate > latest)
     return 'Record the date the calculation was performed; it cannot be in the future.';
   return null;
 }
