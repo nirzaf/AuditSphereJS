@@ -12,7 +12,7 @@ const versionSummary = obj({ programVersionId: guid, programCode: text, version:
   publicationReviewReference: nullable(text), createdAt: instant, approvedAt: nullable(instant) });
 const libraryShape = obj({ canPrepare: bool, canPublish: bool, versions: arr(versionSummary, 500), selectedVersion: nullable(versionSummary),
   sections: arr(obj({ sectionNumber: int, sectionTitle: text, procedureCount: nat, assertions: arr(text, 100) }), 200) });
-const sectionShape = obj({ sectionNumber: int, sectionTitle: text, totalCount: nat, page: nat, pageSize: nat,
+const sectionShape = obj({ programVersionId: nullable(guid), sectionNumber: int, sectionTitle: text, totalCount: nat, page: nat, pageSize: nat,
   items: arr(obj({ procedureId: guid, sourceProcedureId: text, sectionNumber: int, sectionTitle: text, ordinal: int, sourceWording: text,
     applicabilityCondition: nullable(text), expectedEvidence: nullable(text) }), 1000) });
 
@@ -112,8 +112,14 @@ export const decodeSectionPage: Decoder<ReturnType<typeof sectionShape>> = (raw,
                   @if (x.applicabilityCondition) { <p>Applicability: {{ x.applicabilityCondition }}</p> }
                   @if (x.expectedEvidence) { <p>Expected evidence: {{ x.expectedEvidence }}</p> }</td></tr> }
                 @empty { <tr><td colspan="2">No procedures in this section match the search term.</td></tr> }</tbody></table></div>
-              <p><small>Showing {{ p.items.length }} of {{ p.totalCount }} procedures.</small></p>
-              @if (p.items.length < p.totalCount) { <p role="note">More procedures match than are shown. Refine your search to narrow results.</p> }
+              <p role="status">Showing {{ p.items.length }} of {{ p.totalCount }} procedures.</p>
+              @if (p.totalCount > p.pageSize) {
+                <nav class="actions" aria-label="Procedure pages">
+                  <button type="button" matButton="outlined" [disabled]="busy() || p.page === 1" (click)="move(-1)">Previous page</button>
+                  <span aria-live="polite">Page {{ p.page }} of {{ pageCount() }}</span>
+                  <button type="button" matButton="outlined" [disabled]="busy() || p.page === pageCount()" (click)="move(1)">Next page</button>
+                </nav>
+              }
             } @else if (!busy()) { <p role="status">Submit the search to load procedures for the current term.</p> }
           </section>
         }
@@ -222,18 +228,34 @@ export class AuditProgramLibrary {
   async clearSearch(): Promise<void> {
     this.search = ''; await this.searchSection();
   }
-  async open(versionId: string, sectionNumber: number, term: string): Promise<void> {
+  readonly pageCount = computed(() => {
+    const current = this.section();
+    return current ? Math.ceil(current.totalCount / current.pageSize) : 0;
+  });
+  async move(direction: -1 | 1): Promise<void> {
+    const current = this.section(), version = this.library()?.selectedVersion;
+    if (!current || !version || this.busy()) return;
+    const next = current.page + direction;
+    if (next < 1 || next > this.pageCount()) return;
+    await this.open(version.programVersionId, current.sectionNumber, this.appliedSearch(), next, current.totalCount);
+  }
+  async open(versionId: string, sectionNumber: number, term: string, pageNumber = 1, expectedTotal?: number): Promise<void> {
     const library = this.library(), selected = library?.selectedVersion, summary = library?.sections.find(s => s.sectionNumber === sectionNumber);
-    if (this.destroyed || !selected || selected.programVersionId !== versionId || !summary) return;
+    if (this.destroyed || !library || !selected || selected.programVersionId !== versionId || !summary) return;
     this.invalidateRead(false); this.activeSection.set(summary); this.searchValue.set(term); this.busy.set(true);
     const request = this.request, actor = this.session.current(), epoch = this.session.invalidation(), search = term.trim();
     const valid = () => !this.destroyed && request === this.request && actor === this.session.current() && epoch === this.session.invalidation() &&
       this.library() === library && this.activeSection() === summary && this.search.trim() === search;
     try {
-      const page = await this.api.get(`/api/ui/audit/library/${versionId}/sections/${sectionNumber}` + (search ? `?search=${encodeURIComponent(search)}` : ''), decodeSectionPage);
+      const query = [search && 'search=' + encodeURIComponent(search), pageNumber > 1 && 'page=' + pageNumber].filter(Boolean).join('&');
+      const page = await this.api.get(`/api/ui/audit/library/${versionId}/sections/${sectionNumber}` + (query ? '?' + query : ''), decodeSectionPage);
       if (!valid()) return;
-      if (page.sectionNumber !== sectionNumber || page.sectionTitle !== summary.sectionTitle || page.page !== 1 || page.pageSize !== 100 ||
-        page.items.length !== Math.min(page.totalCount, page.pageSize) || page.totalCount > summary.procedureCount ||
+      const offset = (pageNumber - 1) * page.pageSize;
+      if ((library.nativeIndependentCatalogueOnly || page.programVersionId !== null) && page.programVersionId !== versionId ||
+        page.sectionNumber !== sectionNumber || page.sectionTitle !== summary.sectionTitle || page.page !== pageNumber || page.pageSize !== 100 ||
+        (expectedTotal !== undefined && page.totalCount !== expectedTotal) || (pageNumber > 1 && offset >= page.totalCount) ||
+        page.items.length !== Math.min(page.totalCount - offset, page.pageSize) || page.totalCount > summary.procedureCount ||
+        (library.nativeIndependentCatalogueOnly && ((!search && page.totalCount !== summary.procedureCount) || page.totalCount > 500)) ||
         page.items.some(x => x.sectionNumber !== sectionNumber || x.sectionTitle !== summary.sectionTitle)) throw new Error('The section response did not match the selected library source.');
       this.section.set(page); this.appliedSearch.set(search);
     } catch (error) {

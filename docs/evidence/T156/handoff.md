@@ -890,3 +890,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ## 2026-12-21 — M2-05 standard catalogue preview
 
 [Catalogue review checks](../T092/handoff.md#2026-12-21--m2-05-standard-catalogue-preview) verified version selection, concurrent confirmation and protection against silent replacement. Tenant provisioning and independent template adoption remain separate.
+
+## 2026-12-21 — M2-05 library section navigation
+
+[Main library PostgreSQL and Chromium verification](../C17/independent-catalogue-2026-12-17.md#2026-12-21--main-library-section-navigation) covered the 100-row page boundary, literal search and published version selection. Independent engagement adoption and live tenant access remain open.

@@ -131,6 +131,64 @@ describe('Audit library read lifecycle', () => {
     }
   });
   afterEach(() => { http.verify({ ignoreCancelled: true }); TestBed.resetTestingModule(); });
+  const sectionUrl = '/api/ui/audit/library/' + id1 + '/sections/1';
+  const largePage = (number: number) => {
+    const sample = procedurePage();
+    const items = Array.from({ length: number === 1 ? 100 : 1 }, (_, i) => {
+      const ordinal = (number - 1) * 100 + i + 1;
+      return { ...sample.items[0]!, procedureId: id2.slice(0, -3) + String(ordinal).padStart(3, '0'),
+        ordinal, sourceProcedureId: 'TEST-' + ordinal };
+    });
+    return { ...sample, programVersionId: id1, totalCount: 101, page: number, items };
+  };
+  async function browseLargeSection() {
+    page.refresh(); TestBed.tick();
+    const source = library();
+    source.sections[0]!.procedureCount = 101;
+    source.versions[0]!.procedureCount = 102;
+    source.selectedVersion.procedureCount = 102;
+    http.expectOne('/api/ui/audit/library?view=library').flush({ ...source, nativeIndependentCatalogueOnly: true });
+    fixture.detectChanges();
+    const browse = page.open(id1, 1, ' TEST- ');
+    http.expectOne(sectionUrl + '?search=TEST-').flush(largePage(1));
+    await browse; fixture.detectChanges();
+  }
+  it('keeps the applied search across pages and restarts at one after a search edit', async () => {
+    await browseLargeSection();
+    expect(fixture.nativeElement.textContent).toContain('Page 1 of 2');
+    await page.move(-1);
+    const next = page.move(1);
+    expect(page.section()).toBeNull();
+    await page.move(1);
+    http.expectOne(sectionUrl + '?search=TEST-&page=2').flush(largePage(2));
+    await next; fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Page 2 of 2');
+    expect(page.section()?.items.map(x => x.sourceProcedureId)).toEqual(['TEST-101']);
+    await page.move(1);
+    const back = page.move(-1);
+    http.expectOne(sectionUrl + '?search=TEST-').flush(largePage(1));
+    await back;
+    const pending = page.move(1);
+    const late = http.expectOne(sectionUrl + '?search=TEST-&page=2');
+    page.search = 'missing';
+    const search = page.searchSection();
+    http.expectOne(sectionUrl + '?search=missing').flush({ ...procedurePage(1, '', 0), programVersionId: id1 });
+    await search;
+    late.flush(largePage(2)); await pending;
+    expect(page.section()?.items).toEqual([]);
+    expect(page.appliedSearch()).toBe('missing');
+  });
+  for (const patch of [{ programVersionId: id2 }, { page: 1 }, { totalCount: 100 }, { items: [] }]) {
+    it('hides inconsistent second page with changed ' + Object.keys(patch)[0], async () => {
+      await browseLargeSection();
+      const next = page.move(1);
+      http.expectOne(sectionUrl + '?search=TEST-&page=2').flush({ ...largePage(2), ...patch });
+      await next;
+      expect(page.blocked()).toBe(true);
+      expect(page.section()).toBeNull();
+      expect(page.library()).toBeNull();
+    });
+  }
   it('routes independent catalogue writes to the reviewed workspace without sending a legacy command', async () => {
     const l = library(), draft = { ...summary(), status: 'DRAFT', approvedByUserId: null,
       publicationReviewReference: null, approvedAt: null };

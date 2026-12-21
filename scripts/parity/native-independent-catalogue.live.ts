@@ -151,6 +151,24 @@ test('prepares and independently publishes the real synthetic catalogue pin, rea
     expect([...first?.rows??[],...next?.rows??[]]).toEqual(Array.from({length:101},(_,i)=>'LOCAL-236-'+String(i+1).padStart(2,'0')));
     expect(observedPages.find(p=>p.search==='%_')).toEqual({page:1,search:'%_',rows:['LOCAL-236-101']});
     expect(sectionFetched).toBe(true);
+    await r.goto(origin+'/ui/app/audit/library');
+    const library=r.locator('audit-program-library');
+    await library.getByRole('row').filter({hasText:title}).getByRole('button',{name:'Browse'}).click();
+    const navigation=library.getByRole('navigation',{name:'Procedure pages'});
+    await expect(navigation).toContainText('Page 1 of 2');
+    await expect(library.getByText('LOCAL-236-100',{exact:true})).toBeVisible();
+    await navigation.getByRole('button',{name:'Next page'}).click();
+    await expect(navigation).toContainText('Page 2 of 2');
+    await expect(navigation.getByRole('button',{name:'Next page'})).toBeDisabled();
+    await expect(library.getByText('LOCAL-236-101',{exact:true})).toBeVisible();
+    await expect(library.getByText('LOCAL-236-100',{exact:true})).toHaveCount(0);
+    await navigation.getByRole('button',{name:'Previous page'}).click();
+    await expect(navigation).toContainText('Page 1 of 2');
+    await library.getByLabel('Search procedures').fill('%_');
+    await library.getByRole('button',{name:'Search',exact:true}).click();
+    await expect(library.getByText('LOCAL-236-101',{exact:true})).toBeVisible();
+    await expect(navigation).toHaveCount(0);
+    expect(observedPages.slice(-4).map(p=>[p.page,p.search])).toEqual([[1,''],[2,''],[1,''],[1,'%_']]);
     expect(makerId).toMatch(uuid);expect(publisherId).toMatch(uuid);expect(makerId).not.toBe(publisherId);
     expect(posts).toEqual([root+'/versions/prepare',root+'/versions/'+versionId+'/publish']);
   }finally{await Promise.all([maker.close(),reviewer.close()]);}
