@@ -2,6 +2,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { creditedOnInvoice, denied, FEE_MILESTONE_SOURCE, financeAuthority, netAppliedToInvoice, normalizeMoney, refusal } from './billing.js';
+import { isLedgerCalendarDate } from './ledger-calendar-date.js';
 
 /**
  * GET /finance/invoices/{id} (source BillingInvoiceWorkspaceQuery with BillingService.GetInvoiceDetailAsync and the
@@ -17,7 +18,7 @@ const MAX_INVOICE_REVERSALS = 10_000;
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
 /** ISO 8601 instants as the source's DateTimeOffset query binder reads them from this UI: a date, a time and an offset. */
-const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,7})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+const INSTANT = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.(\d{1,7}))?)?(?:Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00))$/;
 
 const money = (value: Prisma.Decimal) => value.toFixed(6);
 const zero = () => new Prisma.Decimal(0);
@@ -28,15 +29,26 @@ const day = (value: Date) => value.toISOString().slice(0, 10);
 
 export type InvoiceWorkspaceQuery = { receiptBefore?: unknown; receiptBeforeId?: unknown; creditBefore?: unknown; creditBeforeId?: unknown };
 
-type Cursor = { at: Date; id: string } | null;
+type Cursor = { at: string; id: string } | null;
+type ReceiptHistoryRow = { id: string; reference: string; currency: string; amount: Prisma.Decimal; receivedAt: string };
+type CreditHistoryRow = { id: string; noteNumber: string; currency: string; amount: Prisma.Decimal; reason: string; createdAt: string };
+
+// Preserve the established three-place representation when no finer stored value needs to be carried forward.
+const historyInstant = (utc: string) => utc.replace(/(\.\d{3})000Z$/, '$1Z');
 
 /** A history cursor is both values or neither; the id is a non-empty guid and the time an ISO instant. */
 function cursorOf(before: unknown, beforeId: unknown): Cursor | undefined {
   const blank = (value: unknown) => value === undefined || value === '';
   if (blank(before) && blank(beforeId)) return null;
-  if (typeof before !== 'string' || typeof beforeId !== 'string' || !INSTANT.test(before) || !GUID.test(beforeId) || beforeId === EMPTY_GUID) return undefined;
+  if (typeof before !== 'string' || typeof beforeId !== 'string' || !GUID.test(beforeId) || beforeId === EMPTY_GUID) return undefined;
+  const match = INSTANT.exec(before);
+  if (!match || !isLedgerCalendarDate(before.slice(0, 10))) return undefined;
+  const fraction = match[1] ?? '';
+  if (/[1-9]/.test(fraction.slice(6))) return undefined; // The stored PostgreSQL boundary is exact to six places.
   const at = new Date(before);
-  return Number.isNaN(at.getTime()) ? undefined : { at, id: beforeId.toLowerCase() };
+  if (Number.isNaN(at.getTime()) || at.getUTCFullYear() < 1 || at.getUTCFullYear() > 9999) return undefined;
+  // Date resolves the offset but truncates fractional milliseconds. Keep the original microseconds in the UTC key.
+  return { at: `${at.toISOString().slice(0, 20)}${fraction.slice(0, 6).padEnd(6, '0')}Z`, id: beforeId.toLowerCase() };
 }
 
 /** Source ResolveInvoiceForReadAsync: the invoice and its account, for a finance manager or reviewer of its client. */
@@ -110,14 +122,13 @@ export async function invoiceWorkspace(actor: StaffSessionActor, invoiceId: stri
   if (!await resolveForRead(actor, invoiceId)) throw denied();
 
   // Receipts of the billing account, newest first, with what each still has to apply.
-  const receiptRows = await db.billingReceipt.findMany({
-    where: {
-      firmId: actor.firmId, billingAccountId: account.id, status: 'RECORDED',
-      ...(receiptCursor ? { OR: [{ receivedAt: { lt: receiptCursor.at } }, { receivedAt: receiptCursor.at, id: { lt: receiptCursor.id } }] } : {}),
-    },
-    orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }], take: PAGE_LIMIT + 1,
-    select: { id: true, reference: true, currency: true, amount: true, receivedAt: true },
-  });
+  const receiptBoundary = receiptCursor ? Prisma.sql` AND (r."receivedAt", r.id) < (${receiptCursor.at}::timestamptz, ${receiptCursor.id}::uuid)` : Prisma.empty;
+  const receiptRows = await db.$queryRaw<ReceiptHistoryRow[]>`
+    SELECT r.id, r.reference, r.currency, r.amount,
+      to_char(r."receivedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') || 'Z' AS "receivedAt"
+    FROM "BillingReceipt" r WHERE r."firmId" = ${actor.firmId}::uuid AND r."billingAccountId" = ${account.id}::uuid
+      AND r.status = 'RECORDED' ${receiptBoundary}
+    ORDER BY r."receivedAt" DESC, r.id DESC LIMIT ${PAGE_LIMIT + 1}`;
   const visibleReceipts = receiptRows.slice(0, PAGE_LIMIT);
   const receiptIds = visibleReceipts.map(receipt => receipt.id);
   const receiptAllocations = receiptIds.length === 0 ? [] : await db.billingReceiptAllocation.findMany({
@@ -133,7 +144,7 @@ export async function invoiceWorkspace(actor: StaffSessionActor, invoiceId: stri
     const reversed = sum(receiptReversals.filter(item => receiptOf.get(item.receiptAllocationId) === receipt.id).map(item => item.amount));
     const allocatedFromReceipt = max0(applied.minus(reversed));
     return { id: receipt.id, reference: receipt.reference, currency: receipt.currency, amount: money(receipt.amount),
-      allocated: money(allocatedFromReceipt), remaining: money(normalizeMoney(receipt.amount.minus(allocatedFromReceipt))), receivedAt: receipt.receivedAt.toISOString() };
+      allocated: money(allocatedFromReceipt), remaining: money(normalizeMoney(receipt.amount.minus(allocatedFromReceipt))), receivedAt: historyInstant(receipt.receivedAt) };
   });
 
   // The invoice's allocations with their reversal history.
@@ -157,13 +168,13 @@ export async function invoiceWorkspace(actor: StaffSessionActor, invoiceId: stri
   });
 
   // Credit notes, newest first, and the latest payment-terms revisions.
-  const creditRows = await db.billingCreditNote.findMany({
-    where: {
-      firmId: actor.firmId, invoiceId, status: 'ISSUED',
-      ...(creditCursor ? { OR: [{ createdAt: { lt: creditCursor.at } }, { createdAt: creditCursor.at, id: { lt: creditCursor.id } }] } : {}),
-    },
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: PAGE_LIMIT + 1,
-  });
+  const creditBoundary = creditCursor ? Prisma.sql` AND (c."createdAt", c.id) < (${creditCursor.at}::timestamptz, ${creditCursor.id}::uuid)` : Prisma.empty;
+  const creditRows = await db.$queryRaw<CreditHistoryRow[]>`
+    SELECT c.id, c."noteNumber", c.currency, c.amount, c.reason,
+      to_char(c."createdAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') || 'Z' AS "createdAt"
+    FROM "BillingCreditNote" c WHERE c."firmId" = ${actor.firmId}::uuid AND c."invoiceId" = ${invoiceId}::uuid
+      AND c.status = 'ISSUED' ${creditBoundary}
+    ORDER BY c."createdAt" DESC, c.id DESC LIMIT ${PAGE_LIMIT + 1}`;
   const termsRows = await db.billingInvoicePaymentTermsRevision.findMany({
     where: { firmId: actor.firmId, invoiceId }, orderBy: { revision: 'desc' }, take: PAYMENT_TERMS_HISTORY_LIMIT + 1,
   });
@@ -210,7 +221,7 @@ export async function invoiceWorkspace(actor: StaffSessionActor, invoiceId: stri
     receipts,
     receiptsHaveMore: receiptRows.length > PAGE_LIMIT,
     creditNotes: creditRows.slice(0, PAGE_LIMIT).map(note => ({
-      id: note.id, noteNumber: note.noteNumber, currency: note.currency, amount: money(note.amount), reason: note.reason, createdAt: note.createdAt.toISOString(),
+      id: note.id, noteNumber: note.noteNumber, currency: note.currency, amount: money(note.amount), reason: note.reason, createdAt: historyInstant(note.createdAt),
     })),
     creditNotesHaveMore: creditRows.length > PAGE_LIMIT,
     paymentTerms: visibleTerms.map(row => ({

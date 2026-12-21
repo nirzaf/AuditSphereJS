@@ -1016,6 +1016,50 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     assert.equal(excessReceipts.receipts.facts, null);
     assert.equal(excessReceipts.unposted.count, 1);
 
+    // Imported history can have several valid receipts and credits within one millisecond. Both page tails must use
+    // exact stored time with the ID tie-breaker; at the nominal boundary, three records share the same microsecond.
+    const pagedClient = (await db.client.create({ data: { firmId, name: 'History paging fixture' } })).id;
+    const pagedAccount = (await db.billingAccount.create({ data: { id: randomUUID(), firmId, clientId: pagedClient, currency: 'QAR', createdAt: timePostedAt } })).id;
+    const pagedInvoice = (await db.billingInvoice.create({ data: {
+      ...workbenchDraft('PAGING-EXACT-TIME', pagedAccount, '1000'), status: 'POSTED',
+      approvedByUserId: checker, approvedAt: timePostedAt, postedAt: timePostedAt,
+    } })).id;
+    const receiptsSeed = await db.$executeRaw`
+      INSERT INTO "BillingReceipt" (id, "firmId", "billingAccountId", amount, currency, reference, "recordedByUserId", "receivedAt")
+      SELECT gen_random_uuid(), ${firmId}::uuid, ${pagedAccount}::uuid, 1, 'QAR', 'PAGING-RECEIPT-' || n, ${fixtureUser}::uuid,
+        TIMESTAMPTZ '2026-12-14T09:30:00.123Z' + GREATEST(n, 3) * INTERVAL '1 microsecond'
+      FROM generate_series(1, 102) n`;
+    const creditsSeed = await db.$executeRaw`
+      INSERT INTO "BillingCreditNote" (id, "firmId", "billingAccountId", "invoiceId", "noteNumber", currency, amount, reason,
+        "createdByUserId", "createdAt")
+      SELECT gen_random_uuid(), ${firmId}::uuid, ${pagedAccount}::uuid, ${pagedInvoice}::uuid, 'PAGING-CREDIT-' || n, 'QAR',
+        1, 'Synthetic imported credit', ${fixtureUser}::uuid, TIMESTAMPTZ '2026-12-14T09:30:00.123Z' + GREATEST(n, 3) * INTERVAL '1 microsecond'
+      FROM generate_series(1, 102) n`;
+    assert.deepEqual([receiptsSeed, creditsSeed], [102, 102]);
+    const readHistory = async (query = new URLSearchParams()) => ok(await get(`finance/invoices/${pagedInvoice}?${query}`, evidenceFixture.origin));
+    const startPage = await readHistory();
+    assert.deepEqual([startPage.receipts.length, startPage.creditNotes.length, startPage.receiptsHaveMore, startPage.creditNotesHaveMore], [100, 100, true, true]);
+    const lastReceipt = startPage.receipts.at(-1), lastCredit = startPage.creditNotes.at(-1);
+    const nextPage = await readHistory(new URLSearchParams({ receiptBefore: lastReceipt.receivedAt, receiptBeforeId: lastReceipt.id,
+      creditBefore: lastCredit.createdAt, creditBeforeId: lastCredit.id }));
+    const expectedReceiptIds = await db.$queryRaw<{ id: string }[]>`SELECT id FROM "BillingReceipt"
+      WHERE "firmId" = ${firmId}::uuid AND "billingAccountId" = ${pagedAccount}::uuid ORDER BY "receivedAt" DESC, id DESC`;
+    const expectedCreditIds = await db.$queryRaw<{ id: string }[]>`SELECT id FROM "BillingCreditNote"
+      WHERE "firmId" = ${firmId}::uuid AND "invoiceId" = ${pagedInvoice}::uuid ORDER BY "createdAt" DESC, id DESC`;
+    const readIds = (a: { id: string }[], b: { id: string }[]) => [...a, ...b].map(r => r.id);
+    assert.deepEqual([nextPage.receipts.length, nextPage.creditNotes.length, lastReceipt.receivedAt, lastCredit.createdAt],
+      [2, 2, '2026-12-14T09:30:00.123003Z', '2026-12-14T09:30:00.123003Z']);
+    assert.deepEqual(readIds(startPage.receipts, nextPage.receipts), expectedReceiptIds.map(row => row.id));
+    assert.deepEqual(readIds(startPage.creditNotes, nextPage.creditNotes), expectedCreditIds.map(row => row.id));
+    assert.deepEqual([nextPage.receiptsHaveMore, nextPage.creditNotesHaveMore, nextPage.credited, nextPage.outstanding], [false, false, '102.000000', '898.000000']);
+    const offsetPage = await readHistory(new URLSearchParams({ receiptBefore: '2026-12-14T12:30:00.1230030+03:00', receiptBeforeId: lastReceipt.id,
+      creditBefore: '2026-12-14T12:30:00.1230030+03:00', creditBeforeId: lastCredit.id }));
+    assert.deepEqual([offsetPage.receipts, offsetPage.creditNotes], [nextPage.receipts, nextPage.creditNotes]);
+    for (const invalidTime of ['2026-02-30T09:30:00.123Z', '2026-12-14T09:30:00.1230031Z']) {
+      const invalidCursor = new URLSearchParams({ receiptBefore: invalidTime, receiptBeforeId: lastReceipt.id });
+      await failure(await get(`finance/invoices/${pagedInvoice}?${invalidCursor}`, evidenceFixture.origin), 400, 'billing.invalid');
+    }
+
     // A revoked finance grant ends finance authority at once.
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: { in: ['PRACTICE_MANAGE', 'PRACTICE_POST'] } }, data: { revokedAt: new Date(), revokedBy: colleague } });
     assert.equal(await assessUsd(), null);
