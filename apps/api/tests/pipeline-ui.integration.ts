@@ -182,6 +182,33 @@ test('the opportunity pipeline counts, totals and pages each stage from one filt
     assert.equal(won.stage, 'WON');
     assert.equal(negotiation.stage, 'NEGOTIATION');
 
+    // Imported timestamps retain PostgreSQL's six digits. Two opportunities tie exactly at the page boundary.
+    const preciseLead = await lead('Precise timestamp pipeline');
+    const preciseClient = (await db.client.create({ data: { firmId, name: 'Precise timestamp company' } })).id;
+    const fractions = ['123999', '123998', '123997', '123996', '123995', '123994', '123993', '123992', '123991', '123456', '123456', '123111'];
+    const precise = [];
+    for (const fraction of fractions) {
+      const id = randomUUID();
+      const instant = `2026-12-03T08:00:00.${fraction}Z`;
+      await db.$executeRaw`
+        INSERT INTO "Opportunity" (id, "firmId", "leadId", "acceptanceClientId", "serviceRoute", "entityScope", "periodStart", "periodEnd", "createdAt")
+        VALUES (${id}::uuid, ${firmId}::uuid, ${preciseLead}::uuid, ${preciseClient}::uuid, 'FinancialStatementAudit',
+          'One synthetic entity', DATE '2026-01-01', DATE '2026-12-31', ${instant}::timestamptz)`;
+      precise.push({ id, createdAt: instant });
+    }
+    precise.sort((a, b) => a.createdAt === b.createdAt ? (a.id < b.id ? -1 : 1) : (a.createdAt > b.createdAt ? -1 : 1));
+    const firstPrecise = (await board(`clientId=${preciseClient}`)).stages[0];
+    const anchor = firstPrecise.items[9];
+    const preciseNext = (await board(`clientId=${preciseClient}&stage=DISCOVERY&beforeCreatedAt=${encodeURIComponent(anchor.createdAt)}&beforeId=${anchor.id}`)).stages[0];
+    const keys = (rows: { id: string; createdAt: string }[]) => rows.map(({ id, createdAt }) => ({ id, createdAt }));
+    assert.deepEqual(keys(firstPrecise.items), precise.slice(0, 10));
+    assert.deepEqual(keys(preciseNext.items), precise.slice(10));
+    assert.deepEqual([firstPrecise.hasMore, preciseNext.count, preciseNext.hasMore], [true, 12, false]);
+    const offsetAnchor = anchor.createdAt.replace('T08:', 'T11:').replace('Z', '+03:00');
+    const offsetNext = (await board(`clientId=${preciseClient}&stage=DISCOVERY&beforeCreatedAt=${encodeURIComponent(offsetAnchor)}&beforeId=${anchor.id}`)).stages[0];
+    assert.deepEqual(keys(offsetNext.items), precise.slice(10), 'the same instant with an offset keeps all digits');
+    await failure(await get(`clientId=${preciseClient}&stage=DISCOVERY&beforeCreatedAt=${encodeURIComponent(anchor.createdAt.replace('123456', '123455'))}&beforeId=${anchor.id}`), 400, 'request.invalid');
+
     // A revoked grant closes the board again.
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: 'COMMERCIAL_MANAGE' }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     await failure(await get(), 403, 'scope.denied');
