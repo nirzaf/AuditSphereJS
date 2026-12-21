@@ -1,3 +1,4 @@
+import { assertUncertainOutcomes } from '../../../packages/server/tests/uncertain-outcomes.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -197,11 +198,13 @@ test('[AC-32] [AC-44] [AC-45] [AC-50] queued commercial emails are sent once, on
     const lusail = await queue('Lusail Marine WLL', 'ops@lusail.example');
     const rejecting = provider(async () => { throw Object.assign(new Error('refused'), { code: 'GRAPH_HTTP_400', definite: true }); });
     assert.equal((await deliverPendingCommercialMail(rejecting)).rejected, 1);
+    await assertUncertainOutcomes(db, { operations: 0, engagement: 0, commercial: 0 });
     assert.equal((await db.commercialNotification.findUniqueOrThrow({ where: { id: lusail.notification.id } })).deliveryState, 'REJECTED');
     assert.deepEqual((await attempts(lusail.notification.id)).map(a => [a.state, a.code]), [['REJECTED', 'GRAPH_HTTP_400']]);
     const wakra = await queue('Wakra Supplies WLL', 'accounts@wakra.example');
     const ambiguous = provider(async () => { throw Object.assign(new Error('gateway'), { code: 'GRAPH_HTTP_503', definite: false }); });
     assert.equal((await deliverPendingCommercialMail(ambiguous)).unknown, 1);
+    await assertUncertainOutcomes(db, { operations: 0, engagement: 0, commercial: 1 });
     assert.equal((await db.commercialNotification.findUniqueOrThrow({ where: { id: wakra.notification.id } })).deliveryState, 'UNKNOWN');
     assert.deepEqual((await attempts(wakra.notification.id)).map(a => [a.state, a.code]), [['UNKNOWN', 'GRAPH_HTTP_503']]);
     const before = sent.length;
@@ -219,6 +222,7 @@ test('[AC-32] [AC-44] [AC-45] [AC-50] queued commercial emails are sent once, on
     assert.deepEqual((await attempts(khor.notification.id)).map(a => [a.state, a.code, a.providerReceipt]), [['UNKNOWN', 'COMMERCIAL_MAIL_OUTCOME_UNKNOWN', null]]);
     const khorMail = await db.commercialNotification.findUniqueOrThrow({ where: { id: khor.notification.id } });
     assert.deepEqual([khorMail.deliveryState, khorMail.deliveredAt], ['UNKNOWN', null]);
+    await assertUncertainOutcomes(db, { operations: 0, engagement: 0, commercial: 2 });
 
     // Source OperationCommandWorkspace Retry: a firm Administrator re-arms a refused email once, through a reviewed
     // preview and a retained receipt; the worker attempts it again under a fresh authority check.

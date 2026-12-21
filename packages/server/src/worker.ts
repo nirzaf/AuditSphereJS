@@ -28,6 +28,7 @@ import { RuntimeModule, Readiness, OPERATIONAL_METRICS } from './platform/runtim
 import { CLOCK } from './platform/clock.js';
 import { readConfiguration } from './platform/config.js';
 import { runWithCorrelationId } from './platform/observability/correlation.js';
+import { sampleUncertainOutcomes } from './platform/observability/uncertain-outcomes.js';
 import { safeOperationalCode } from './platform/observability/logging.js';
 import { createMetricsServer, listenMetricsServer } from './platform/observability/metrics-http.js';
 import { databasePool } from './platform/db.js';
@@ -144,6 +145,17 @@ export async function runWorker() {
   const queueMetricsTimer = setInterval(() => { void refreshQueueMetrics(); }, 15_000);
   queueMetricsTimer.unref();
   void refreshQueueMetrics();
+
+  // Keep reconciliation monitoring independent of Redis and outbound delivery configuration.
+  let uncertaintyInFlight: Promise<void> | undefined;
+  const refreshUncertainty = () => uncertaintyInFlight ??= sampleUncertainOutcomes(db, metrics)
+    .catch(() => {
+      console.error(JSON.stringify({ event: 'uncertain_outcomes.sample_failed', owner: queueOwner,
+        action: 'Check PostgreSQL and sample freshness before interpreting counts. See docs/runbooks/queue-monitor.md.' }));
+    }).finally(() => { uncertaintyInFlight = undefined; });
+  const uncertaintyTimer = setInterval(() => { void refreshUncertainty(); }, 60_000);
+  uncertaintyTimer.unref();
+  void refreshUncertainty();
 
   let relayInFlight: Promise<void> | undefined;
   let sweepInFlight: Promise<void> | undefined;
@@ -298,6 +310,7 @@ export async function runWorker() {
   const shutdown = onceAsync(async () => {
     clearInterval(timer);
     clearInterval(queueMetricsTimer);
+    clearInterval(uncertaintyTimer);
     clearInterval(deadlineTimer);
     clearInterval(sweepTimer);
     clearInterval(validationTimer);
@@ -306,7 +319,7 @@ export async function runWorker() {
     clearInterval(commercialMailTimer);
     if (feeDraftTimer) clearInterval(feeDraftTimer);
     if (workspaceTimer) clearInterval(workspaceTimer);
-    await Promise.allSettled([relayInFlight, renderInFlight, validationInFlight, sweepInFlight, notificationInFlight, commercialMailInFlight, deadlineScanInFlight, feeDraftInFlight, workspaceInFlight].filter((job): job is Promise<void> => !!job));
+    await Promise.allSettled([uncertaintyInFlight, relayInFlight, renderInFlight, validationInFlight, sweepInFlight, notificationInFlight, commercialMailInFlight, deadlineScanInFlight, feeDraftInFlight, workspaceInFlight].filter((job): job is Promise<void> => !!job));
     // close() stops new claims and waits for the current import to reach its transaction boundary.
     await Promise.all([worker.close(), deadlineWorker.close()]);
     await Promise.all([queue.close(), deadlineQueue.close()]);

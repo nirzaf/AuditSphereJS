@@ -521,6 +521,16 @@ try {
   run('Replay', prisma, 'migrate', 'deploy');
   run('Role provisioning', resolve('packages/server/scripts/provision-local-roles.ts'));
   await connect(url, async client => {
+    await asReminderRole(client, 'auditsphere_worker', async () => {
+      const counts = await client.query(`
+        SELECT (SELECT count(*) FROM background_operations WHERE state = 'UNKNOWN') AS operations,
+               (SELECT count(*) FROM "OutboundMessage" WHERE status = 'UNKNOWN') AS engagement,
+               (SELECT count(*) FROM "CommercialNotification" WHERE "deliveryState" = 'UNKNOWN') AS commercial`);
+      assert.deepEqual(counts.rows, [{ operations: '0', engagement: '0', commercial: '0' }]);
+      for (const field of ['recipient', 'subject', 'body'])
+        await expectReminderSqlDenied(client, `SELECT ${field} FROM "CommercialNotification" LIMIT 0`);
+      await expectReminderSqlDenied(client, 'UPDATE "CommercialNotification" SET "deliveryState" = \'UNKNOWN\' WHERE false');
+    });
     const migrated = await history(client);
     assert.deepEqual(migrated.slice(0, split), before.migrations);
     assert.deepEqual(migrated.map(m => m.migration_name), ids);

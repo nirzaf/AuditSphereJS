@@ -220,3 +220,11 @@ Requests already in flight cannot be recalled.
 Apply `202612210011_manual_workspace_retry` before updating the API or
 worker. Drain old instances first. On rollback retain the nullable column
 and keep both provisioning paths paused until outstanding deadlines expire.
+
+### Monitoring uncertain deliveries
+
+On 2026-12-21, the local engagement mail fixture showed one unresolved
+submission after a simulated provider failure and zero after evidence-backed
+reconciliation. The [worker gauges](../runbooks/queue-monitor.md#uncertain-external-outcomes)
+separate engagement and commercial mail. Verify the sample time before
+interpreting either count. Live mailbox checks and paging remain open.

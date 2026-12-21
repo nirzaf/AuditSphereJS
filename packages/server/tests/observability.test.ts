@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, mock } from 'bun:test';
 import { currentCorrelationId, createCorrelationId, runWithCorrelationId, validCorrelationId } from '../src/platform/observability/correlation.js';
+import { sampleUncertainOutcomes } from '../src/platform/observability/uncertain-outcomes.js';
 import { OperationalMetrics } from '../src/platform/observability/metrics.js';
 import { metricsAuthorized } from '../src/platform/observability/metrics-http.js';
 import { safeLogFields } from '../src/platform/observability/logging.js';
@@ -8,6 +9,40 @@ import { db } from '../src/platform/db.js';
 
 describe('operational observability', () => {
   afterEach(() => mock.restore());
+
+  it('reports only the latest complete durable uncertainty sample without arbitrary labels', () => {
+    const metrics = new OperationalMetrics(false);
+    try {
+      const sample = { operations: 1n, engagement: 2n, commercial: 3n, privateValue: 'private@example.test' };
+      const timestamp = 'auditsphere_uncertain_snapshot_timestamp_seconds';
+      expect(metrics.render()).not.toContain(timestamp);
+      metrics.setUncertainSnapshot(10_000, sample);
+      metrics.setUncertainSnapshot(9_000, { ...sample, operations: 0n });
+      expect(() => metrics.setUncertainSnapshot(11_000, { ...sample, engagement: -1n })).toThrow();
+      const rendered = metrics.render();
+      expect(rendered).toContain(`${timestamp} 10\n`);
+      expect(rendered).toContain('auditsphere_uncertain_outcomes{source="background_operation"} 1\n');
+      expect(rendered).toContain('auditsphere_uncertain_outcomes{source="engagement_mail"} 2\n');
+      expect(rendered).toContain('auditsphere_uncertain_outcomes{source="commercial_mail"} 3\n');
+      expect(rendered).not.toContain('private');
+      metrics.setUncertainSnapshot(12_000, { operations: 0n, engagement: 0n, commercial: 0n });
+      expect(metrics.render()).toContain('auditsphere_uncertain_outcomes{source="commercial_mail"} 0\n');
+    } finally { metrics.close(); }
+  });
+
+  it('leaves the last uncertainty count and timestamp intact when PostgreSQL cannot be sampled', async () => {
+    const metrics = new OperationalMetrics(false);
+    const query = mock().mockRejectedValue(new Error('private connection detail'));
+    const database = { $queryRaw: query } as unknown as typeof db;
+    try {
+      metrics.setUncertainSnapshot(10_000, { operations: 1n, engagement: 0n, commercial: 0n });
+      await expect(sampleUncertainOutcomes(database, metrics)).rejects.toThrow();
+      const rendered = metrics.render();
+      expect(rendered).toContain('auditsphere_uncertain_snapshot_timestamp_seconds 10\n');
+      expect(rendered).toContain('auditsphere_uncertain_outcomes{source="background_operation"} 1\n');
+      expect(rendered).not.toContain('private connection detail');
+    } finally { metrics.close(); }
+  });
 
   it('keeps correlation IDs validated and available through asynchronous work', async () => {
     expect(validCorrelationId('request_123')).toBe(true);

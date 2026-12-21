@@ -1,3 +1,4 @@
+import { assertUncertainOutcomes } from '../packages/server/tests/uncertain-outcomes.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -141,9 +142,11 @@ test('[AC-44] [AC-45] role-routed notifications use durable snapshots, explicit 
       assert.deepEqual(await notificationModule.dispatchPendingNotifications(ambiguousProvider), { claimed: 1, accepted: 0, failed: 0, unknown: 1, disabled: false });
       const unknown = await db.outboundMessage.findFirstOrThrow({ where: { eventKey: 'deliverable:event:001' } });
       assert.equal(unknown.status, 'UNKNOWN');
+      await assertUncertainOutcomes(db, { operations: 0, engagement: 1, commercial: 0 });
       assert.equal((await notificationModule.dispatchPendingNotifications(acceptedProvider)).claimed, 0, 'unknown provider outcomes are never automatically replayed');
       const reconciled = await notificationModule.reconcileUnknownOutbound(approverId, engagementId, unknown.id, unknown.version, 'SENT', 'ticket:synthetic-mail-trace-001', 'Provider trace confirms acceptance');
       assert.equal(reconciled.status, 'RECONCILED_SENT');
+      await assertUncertainOutcomes(db, { operations: 0, engagement: 0, commercial: 0 });
       assert.equal((await db.deliveryAttempt.findFirstOrThrow({ where: { outboundMessageId: unknown.id } })).state, 'RECONCILED_SENT');
       assert.equal(await db.outboundMessageAction.count({ where: { outboundMessageId: failedMessage.id, action: 'MANUAL_RETRY', actorId: billingId, reason: 'Confirmed provider rejection' } }), 1, 'manual retry decision and reason are retained append-only');
       assert.equal(await db.outboundMessageAction.count({ where: { outboundMessageId: unknown.id, action: 'RECONCILE', actorId: approverId, evidenceReference: 'ticket:synthetic-mail-trace-001' } }), 1, 'reconciliation actor and evidence are retained append-only');

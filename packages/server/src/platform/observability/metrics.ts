@@ -6,6 +6,7 @@ const methodNames = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'O
 export type QueueName = 'tb-import' | 'scheduled-deadlines';
 export type ProviderName = 'graph' | 'local-s3' | 'clamav' | 'redis' | 'postgres';
 export type DependencyState = 'up' | 'down' | 'unknown';
+export type UncertainCounts = { operations: bigint; engagement: bigint; commercial: bigint };
 export type QueueSnapshot = { sampledAtMs: number; waiting: number; active: number; delayed: number; failed: number; oldestWaitingAgeSeconds: number };
 export type PoolSnapshot = { total: number; idle: number; waiting: number; max: number };
 
@@ -35,6 +36,7 @@ export class OperationalMetrics {
   private readonly httpDurations = new Map<string, DurationSeries>();
   private readonly providerRequests = new Map<string, ProviderSeries>();
   private readonly queueJobs = new Map<string, QueueSeries>();
+  private uncertain?: UncertainCounts & { sampledAtMs: number };
   private readonly queueSnapshots = new Map<QueueName, QueueSnapshot>();
   private readonly dependencies = new Map<ProviderName, DependencyState>();
   private readonly eventLoop: IntervalHistogram;
@@ -94,6 +96,13 @@ export class OperationalMetrics {
     this.queueJobs.set(key, series);
   }
 
+  setUncertainSnapshot(sampledAtMs: number, { operations, engagement, commercial }: UncertainCounts): void {
+    if (!Number.isSafeInteger(sampledAtMs) || sampledAtMs <= (this.uncertain?.sampledAtMs ?? 0)) return;
+    if ([operations, engagement, commercial].some(count => typeof count !== 'bigint' || count < 0n))
+      throw new Error('Invalid uncertainty sample');
+    this.uncertain = { sampledAtMs, operations, engagement, commercial };
+  }
+
   setQueueSnapshot(queue: QueueName, snapshot: QueueSnapshot): void {
     // A delayed Redis response must not replace a newer observation.
     if (!Number.isSafeInteger(snapshot.sampledAtMs) || snapshot.sampledAtMs <= (this.queueSnapshots.get(queue)?.sampledAtMs ?? 0)) return;
@@ -137,6 +146,17 @@ export class OperationalMetrics {
     }
     lines.push('# HELP auditsphere_queue_oldest_waiting_age_seconds Oldest sampled BullMQ waiting job age.', '# TYPE auditsphere_queue_oldest_waiting_age_seconds gauge');
     for (const [queue, snapshot] of this.queueSnapshots) lines.push(`auditsphere_queue_oldest_waiting_age_seconds${labels({ queue })} ${snapshot.oldestWaitingAgeSeconds}`);
+    if (this.uncertain) {
+      const { sampledAtMs, operations, engagement, commercial } = this.uncertain;
+      lines.push('# HELP auditsphere_uncertain_snapshot_timestamp_seconds Unix start time of the last successful uncertainty sample.',
+        '# TYPE auditsphere_uncertain_snapshot_timestamp_seconds gauge',
+        `auditsphere_uncertain_snapshot_timestamp_seconds ${sampledAtMs / 1_000}`,
+        '# HELP auditsphere_uncertain_outcomes Durable records awaiting outcome reconciliation.',
+        '# TYPE auditsphere_uncertain_outcomes gauge',
+        `auditsphere_uncertain_outcomes{source="background_operation"} ${operations}`,
+        `auditsphere_uncertain_outcomes{source="engagement_mail"} ${engagement}`,
+        `auditsphere_uncertain_outcomes{source="commercial_mail"} ${commercial}`);
+    }
     lines.push('# HELP auditsphere_provider_requests_total Provider call outcomes.', '# TYPE auditsphere_provider_requests_total counter');
     for (const item of this.providerRequests.values()) lines.push(`auditsphere_provider_requests_total${labels({ provider: item.provider, operation: item.operation, outcome: item.outcome })} ${item.count}`);
     lines.push('# HELP auditsphere_dependency_up Last observed dependency state (1=up, 0=down, -1=unknown).', '# TYPE auditsphere_dependency_up gauge');

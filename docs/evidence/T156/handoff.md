@@ -1063,3 +1063,7 @@ Base `7147e771`, AC-34. Reporting binds each new target and its digest to an exa
 ## 2026-12-21 — Effective workspace deadlines
 
 [T064](../T064/handoff.md#operator-workspace-deadlines) records the operator overview, discovery, preview and receipt checks. A displayed deadline does not prove provider recovery. Live acceptance remains open.
+
+## 2026-12-21 — Uncertain outcome monitoring
+
+[T041 evidence](../T041/handoff.md#ops-04--uncertain-outcomes--2026-12-21) covers current PostgreSQL counts, redaction, stale samples and worker role checks. OPS-04 still requires independent delivery evidence.

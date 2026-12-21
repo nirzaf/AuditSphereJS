@@ -49,3 +49,44 @@ then verifies a different job which BullMQ terminates on its first attempt despi
 a budget of five. It also covers retained job inspection, duplicate enqueue and
 reconnection. It checks the event payload
 before log transport. It cannot verify an external pager or recipient.
+
+## Uncertain external outcomes
+
+Application operations owns triage. Scrape the worker's protected metrics
+endpoint. At startup and every 60 seconds the worker reads the three current
+PostgreSQL states in a single statement. An unfinished read prevents another
+read from starting. No provider or Redis request is needed to collect the
+counts.
+
+1. Check `time() - auditsphere_uncertain_snapshot_timestamp_seconds` for
+   each expected worker. Missing, future or stale samples mean coverage is
+   unknown. Use the approved freshness threshold, allowing for the interval
+   and scrape delay. Investigate `uncertain_outcomes.sample_failed`, worker
+   health, clocks, PostgreSQL access and query latency. A failed sample leaves
+   the previous counts and timestamp intact.
+2. Route `auditsphere_uncertain_outcomes > 0` to application operations with
+   the source and deployment. Every worker observes the same database.
+   Do not sum replicas or infer unique incidents across sources. The gauge
+   counts current UNKNOWN records across firms. It excludes resolved history
+   and definite failures. No firm or recipient identifier is a metric label.
+3. Use the authorized review for the affected firm. Preserve the operation
+   ID, correlation ID, artifact version and provider receipt where available
+   in restricted incident evidence. Never infer permission to resend from
+   a metric or a missing receipt.
+
+| Source | Review and recovery |
+| --- | --- |
+| `background_operation` | Inspect Result uncertain in Operations. Establish the external effect before a reviewed recovery action. Escalate unsupported kinds to their owning workspace. |
+| `engagement_mail` | Check the outbound message and provider trace. An authorized reviewer records the reconciliation outcome and evidence against the current version. |
+| `commercial_mail` | Check the original notification and delivery attempt with the commercial owner. Uncertain delivery cannot be rearmed. Escalate unresolved cases without creating another message. |
+
+Verify recovery with a fresh reading and the retained reconciliation evidence.
+The gauge is a periodic observation. Keep existing audit history for outcomes
+that change between samples. Independently test paging and acknowledgement.
+
+For a local upgrade, rerun the local role provisioner in the development
+environment. The monitoring query needs read access to commercial
+`deliveryState` only, alongside existing background operation and outbound
+message reads. Validate equivalent access separately before deployment.
+Check query latency at the target volume and check that the worker emits
+fresh samples. A role check does not establish mail-sending authority.

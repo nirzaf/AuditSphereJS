@@ -1,3 +1,4 @@
+import { assertUncertainOutcomes } from '../packages/server/tests/uncertain-outcomes.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -264,6 +265,7 @@ test('[AC-49] durable outbox survives enqueue gaps and worker loss using Postgre
     assert.deepEqual(unknownScan, { claimed: 0, published: 0, failed: 0 });
     const unknown = await db.backgroundOperation.findUniqueOrThrow({ where: { id: unknownOperationId } });
     assert.equal(unknown.state, 'UNKNOWN');
+    await assertUncertainOutcomes(db, { operations: 1, engagement: 0, commercial: 0 });
     assert.equal(unknown.unknownCode, 'OPERATION_LEASE_EXPIRED');
     assert.ok((await outbox.listUnknownBackgroundOperations(10)).some(item => item.id === unknownOperationId));
 
