@@ -605,6 +605,22 @@ describe('Practical rounding form (STE 3.2)', () => {
     expect((view.nativeElement as HTMLElement).textContent).toContain('Preview materiality calculation');
   });
 
+  it('shows distinct audit areas, exact thresholds and the Partner route without an unavailable warning', () => {
+    const row = { destinationCode: 'CASH', statementSection: 'ASSETS', balance: '-100.000000', absoluteBalance: '100.000000',
+      currency: 'QAR', tolerableError: '50.000000', planningMateriality: '100.000000', band: 'RED', criticalEstimate: false,
+      highInherentRisk: false, significantRisk: false, fraudRisk: false, performerRole: 'Audit Manager or above',
+      reviewerRole: 'Engagement Partner', explanation: 'Absolute balance meets or exceeds planning materiality.' };
+    const view = render({ ...planPayload, limitedPlanning: true,
+      fsliStratification: ['Bank', 'Cash in hand'].map(auditArea => ({ ...row, auditArea })) });
+    const root = view.nativeElement as HTMLElement;
+    const panel = root.querySelector('[aria-labelledby="fsli-stratification-heading"]')!;
+    expect(panel.querySelectorAll('tbody tr').length).toBe(2);
+    expect(panel.textContent).toContain('100.000000 QAR');
+    expect(panel.textContent).toContain('Engagement Partner');
+    expect(root.textContent).not.toMatch(/line-item stratification (is|are) unavailable/i);
+    expect(root.textContent).toContain('Populations are unavailable');
+  });
+
   it('distinguishes unavailable registers from empty records and keeps exact paper revisions', () => {
     const view = render({ ...planPayload, limitedPlanning: true, workpapers: [{ ...planPayload.workpapers[0], revision: '9007199254740993' }] });
     const content = (view.nativeElement as HTMLElement).textContent;

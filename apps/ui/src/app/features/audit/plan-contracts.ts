@@ -231,7 +231,7 @@ export const decodePlan = obj({
   rateRanges: arr(obj({ kind: text, minRatePercent: dec, maxRatePercent: dec }), 50), performanceMin: dec, performanceMax: dec, trivialMin: dec, trivialMax: dec,
   riskRuleVersion: text, routing: arr(routing, 2000),
   team: arr(obj({ assignmentId: guid, userId: guid, name: text, level: text, levelLabel: text, authorizationRole: text, certified: bool }), 500),
-  canAssignOwners: bool, isPartner: bool, fsliStratification: arr(fsliRow, 500),
+  canAssignOwners: bool, isPartner: bool, fsliStratification: arr(fsliRow, 5000),
   milestonePlan: nullable(milestonePlan), canApplyPracticalRounding: bool });
 
 const unavailablePlan = obj({ engagementId: guid, auditPlanningAvailability: oneOf('UNAVAILABLE_FOR_SERVICE'),

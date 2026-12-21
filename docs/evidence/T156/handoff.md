@@ -1023,3 +1023,7 @@ Base `7147e771`, AC-34. Reporting binds each new target and its digest to an exa
 ## 2026-12-21 — Audit plan statutory schedule
 
 [Local API and Chromium checks](../T088/handoff.md#2026-12-21--current-statutory-schedule-in-the-audit-plan) cover schedule revision changes through managerial rework. No change to professional decisions or provider acceptance.
+
+## 2026-12-21 — Audit plan line-item risk
+
+[Local T087 evidence](../T087/handoff.md#2026-12-21--mapped-line-item-risk-in-the-audit-plan) covers signed allocation balances, thresholds and qualitative escalation on the selected current mapping. M2-07 and the outstanding professional decisions remain open.

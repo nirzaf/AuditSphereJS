@@ -1395,6 +1395,9 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
       assert.equal(current.latestCalculation?.mappingVersionNumber, 1);
       assert.equal(current.latestCalculation?.assessmentId, assessmentId);
       assert.equal(current.latestCalculation?.state, 'DRAFT');
+      assert.deepEqual(current.fsliStratification.map(row => [row.destinationCode, row.balance, row.band]), [
+        ['CASH', '9999999999999.999999', 'RED'], ['CAP', '-9999999999999.999999', 'RED'],
+      ]);
       assert.equal((await write(actions, { ...action, requestId: randomUUID() })).status, 409);
       await db.roleGrant.create({ data: { ...grant, userId: reviewerId, engagementId, capability: 'MATERIALITY_MANAGE' } });
       const beforeStaffChange = decodePlanningState(await ok(await read(exactUrl)), 'before grade');
@@ -1442,7 +1445,7 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
       await db.membership.create({ data: { ...assignment, userId: partnerId, engagementId, role: 'APPROVER' } });
       await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: partnerId, grade: 'ENGAGEMENT_PARTNER',
         effectiveFrom: new Date('2020-01-01'), assignedBy: fixtureUser } });
-      await db.engagementStaffAssignment.create({ data: { id: randomUUID(), firmId, clientId, engagementId,
+      const partnerAssignment = await db.engagementStaffAssignment.create({ data: { id: randomUUID(), firmId, clientId, engagementId,
         userId: partnerId, staffingLevel: 'ENGAGEMENT_PARTNER', membershipRole: 'APPROVER',
         assignedAt: new Date(), assignedByUserId: fixtureUser } });
       for (const capability of ['ENGAGEMENT_READ','MATERIALITY_APPROVE']) {
@@ -1548,10 +1551,32 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
         await ok(await write(actions, { ...reassess, reviewed: true, expectedRequestHash: preview.requestHash }, reviewer));
         await db.membership.update({ where: calculatorMember, data: { role: 'APPROVER' } });
         const temporary = [];
+        const browserAssignment = randomUUID();
         try {
           for (const capability of ['RISK_MANAGE', 'RISK_PARTNER_CLEAR'] as const)
             temporary.push((await db.roleGrant.create({ data: { ...grant, engagementId, capability } })).id);
-          await planningBrowser('routing');
+          assert.equal(decodePlan(await ok(await read(selectedPlan)), 'unassigned approver').canClearRisk, false);
+          await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: fixtureUser, grade: 'ENGAGEMENT_PARTNER',
+            effectiveFrom: new Date('2020-01-01'), assignedBy: partnerId } });
+          // Only one Partner may serve at a time. Preserve both appointments for historical clearance checks.
+          const handover = new Date();
+          await db.$transaction([
+            db.engagementStaffAssignment.update({ where: { id: partnerAssignment.id },
+              data: { revokedAt: handover, revokedByUserId: partnerId } }),
+            db.engagementStaffAssignment.create({ data: { ...assignment, id: browserAssignment, engagementId,
+              staffingLevel: 'ENGAGEMENT_PARTNER', membershipRole: 'APPROVER', assignedAt: handover, assignedByUserId: partnerId } }),
+          ]);
+          try {
+            assert.equal(decodePlan(await ok(await read(selectedPlan)), 'assigned partner').canClearRisk, true);
+            await planningBrowser('routing');
+          } finally {
+            const restore = new Date();
+            await db.$transaction([
+              db.engagementStaffAssignment.update({ where: { id: browserAssignment },
+                data: { revokedAt: restore, revokedByUserId: partnerId } }),
+              db.engagementStaffAssignment.create({ data: { ...partnerAssignment, id: randomUUID(), assignedAt: restore } }),
+            ]);
+          }
         } finally {
           await db.roleGrant.updateMany({ where: { id: { in: temporary } }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
           await db.membership.update({ where: calculatorMember, data: { role: 'REVIEWER' } });
@@ -1655,6 +1680,9 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
       const reviewed = decodePlan(await ok(await read(selectedPlan)), 'reviewed');
       assert.equal(reviewed.routing.find(r => r.riskId === risk.riskId)?.band, 'RED');
       assert.equal(reviewed.latestCalculation?.state, 'APPROVED');
+      assert.equal(reviewed.fsliStratification.find(row => row.destinationCode === 'CASH')?.criticalEstimate, true);
+      assert.equal(reviewed.fsliStratification.find(row => row.destinationCode === 'CAP')?.criticalEstimate, false);
+      assert.equal(reviewed.fsliStratification[0]?.planningMateriality, '101000000000.000000');
       assert.equal(reviewed.latestCalculation?.rounding?.adjustedPlanningMateriality, '101000000000.000000');
 
       // Exercise the compatibility route independently, after the reviewed command and
@@ -4623,6 +4651,7 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
       assert.equal((await read(selectedPlan)).status, 409);
       const remapped = decodePlan(await ok(await read(auditPlanUrl)), 'remapped');
       assert.equal(remapped.latestCalculation?.state, 'STALE');
+      assert.deepEqual(remapped.fsliStratification, []);
       assert.equal(remapped.materialitySource?.mappingVersion, revised.version);
       assert.equal(remapped.routing.find(r => r.area === 'Cash recovery')?.band, null);
       assert.equal(remapped.routing.find(r => r.area === 'النقد')?.band, null);

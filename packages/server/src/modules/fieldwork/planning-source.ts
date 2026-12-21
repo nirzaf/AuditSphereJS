@@ -52,10 +52,13 @@ async function mapped(tx: Tx, scope: Scope, userId: string, m: Awaited<ReturnTyp
   const destinations = await tx.taxonomyLine.findMany({ where: { taxonomyVersionId: m.taxonomyId }, take: 5001 });
   if (destinations.length > 5000) return null;
   try {
-    return packageLines({ firmId: scope.firmId, userId, baseMappingId: m.id, revision: m.review.reviewRevision, blocker: null,
+    const lines = packageLines({ firmId: scope.firmId, userId, baseMappingId: m.id, revision: m.review.reviewRevision, blocker: null,
       accounts: rows.map(r => ({ ...r, amount: r.amount.toFixed(6) })),
       allocations: allocations.map(a => ({ ...a, fraction: a.fraction.toFixed(6) })),
       destinations: destinations.map(t => ({ code: t.code, name: t.label, statementSection: t.statementSection })) });
+    const areas = new Map(allocations.map(a => [JSON.stringify([a.sourceAccountCode, a.destinationCode]), a.auditArea]));
+    return lines.map(line => ({ ...line,
+      auditArea: areas.get(JSON.stringify([line.sourceAccountCode, line.destinationCode])) ?? null }));
   } catch (error) {
     if (error instanceof UiError && error.getStatus() === 400) return null;
     throw error;

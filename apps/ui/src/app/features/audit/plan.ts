@@ -578,13 +578,17 @@ function benchmarkRateUnits(value: string): bigint | null {
         } @empty { <p>No risks are recorded yet.</p> }
       </section>
 
-      @if (p.fsliStratification.length) {
+      @if (p.fsliStratification[0]; as firstLine) {
         <section class="panel" aria-labelledby="fsli-stratification-heading">
           <h2 id="fsli-stratification-heading">FSLI Risk Stratification</h2>
-          <p><small>Financial statement line items classified against Tolerable Error (TE) and Planning Materiality (PM) under STE 2.1 §4.2.4. Green: balance &lt; TE; Amber: TE &le; balance &le; PM; Red: balance &gt; PM or qualitative triggers (critical estimates, high inherent risk, fraud risk).</small></p>
+          <p><small>Risk uses the absolute balance before display rounding. Green is below tolerable error.
+            Amber starts at tolerable error and ends below planning materiality. Red starts at planning materiality.
+            Significant risk, fraud risk, critical estimates or high inherent risk also require red review.</small></p>
+          <p>Tolerable error {{ firstLine.tolerableError }} {{ firstLine.currency }} ·
+            Planning materiality {{ firstLine.planningMateriality }} {{ firstLine.currency }}</p>
           <div class="table-scroll"><table>
             <thead><tr><th scope="col">Code</th><th scope="col">Section</th><th scope="col">Area</th><th scope="col" class="number">Balance</th><th scope="col">Band</th><th scope="col">Execution</th><th scope="col">Review</th><th scope="col">Explanation</th></tr></thead>
-            <tbody>@for (row of p.fsliStratification; track row.destinationCode + row.statementSection) {
+            <tbody>@for (row of p.fsliStratification; track row) {
               <tr>
                 <td><code>{{ row.destinationCode }}</code></td>
                 <td>{{ row.statementSection }}</td>
@@ -601,7 +605,10 @@ function benchmarkRateUnits(value: string): bigint | null {
       }
 
       @if (p.limitedPlanning) {
-        @if (!p.nativeDeclaredOnly && !p.nativeManualFindings) {
+        @if (p.fsliStratification.length) {
+          @if (!p.nativeDeclaredOnly) { <p role="status">Populations are unavailable here.</p> }
+          @if (!p.nativeManualFindings) { <p role="status">Findings are unavailable here.</p> }
+        } @else if (!p.nativeDeclaredOnly && !p.nativeManualFindings) {
           <p role="status">Populations, findings and line-item stratification are unavailable in this workspace.</p>
         } @else {
           <p role="status">Line-item stratification is unavailable in this workspace. @if (!p.nativeDeclaredOnly) { Populations are unavailable here. } @if (!p.nativeManualFindings) { Findings are unavailable here. }</p>

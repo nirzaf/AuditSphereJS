@@ -487,7 +487,7 @@ function compareRegions(pages: { page: Page }[], info: TestInfo) {
           await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
         });
         const path = info.outputPath(`${kind}-${index ? 'target' : 'reference'}-${width}.png`);
-        images.push(kind.startsWith('journal-') ? await alignedCapture(page, region, path)
+        images.push((kind.startsWith('journal-') || kind === 'identified-risk') ? await alignedCapture(page, region, path)
           : await region.screenshot({ animations: 'disabled', path }));
       }
       expect(images[1].equals(images[0])).toBe(true);
@@ -1207,6 +1207,17 @@ if (process.env['PLANNING_FIXTURE']) test('Review red risk routing', async ({ br
       await expect(page.getByRole('region', { name: 'Verified planning receipt' })).toContainText(action);
       await page.reload();
     };
+    const bands = page.getByRole('region', { name: 'FSLI Risk Stratification' });
+    await expect(bands.locator('tbody tr')).toHaveCount(2);
+    await expect(bands.getByLabel('Band RED')).toHaveCount(2);
+    await expect(bands).toContainText('Engagement Partner');
+    await expect(bands.locator('tbody')).toContainText('critical estimate');
+    await expect(page.getByText(/line-item stratification (is|are) unavailable/i)).toHaveCount(0);
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 850 });
+      await expect(bands).toBeVisible();
+      expect(await bands.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    }
     await expect(row).toContainText('Partner review required');
     const owner = row.getByLabel('Owner for Cash deposits', { exact: true });
     await expect(owner).toHaveCount(0);

@@ -13,6 +13,7 @@ import { milestonesInScope, nativeSharedPbcHint } from '../practice/public.js';
 import { planningTeam } from './planning-team.js';
 import { evaluatePracticalRounding, planningPolicy, reviewedRiskRuleVersion, riskRoute } from './materiality.js';
 import { sourceView } from './period-materiality.js';
+import { planFsli } from './plan-fsli.js';
 import { planningBasis } from './planning-basis.js';
 import { validRiskClearance } from './risk-clearance-evidence.js';
 import { currentRiskOwner } from './risk-owner-level.js';
@@ -65,7 +66,13 @@ async function peopleAndRisks(tx: Tx, scope: Scope, approvedId?: string) {
   const risks = items.map((item, i) => ({ id: item.id, accountArea: item.title, description: item.description ?? '',
     assertion: routing[i]!.assertion, severity: item.significanceDecision ? (item.significanceDecision === 'SIGNIFICANT' ? 'Significant' : 'Normal') : routing[i]!.band ?? 'UNASSESSED',
     status: routing[i]!.partnerCleared ? 'CLEARED' : item.significanceDecision ? 'IDENTIFIED' : 'OPEN' }));
-  return { team, risks, routing };
+  const indicators = routing.map((row, i) => ({
+    area: row.area, accountCode: row.accountCode, significantRisk: row.significanceDecision === 'SIGNIFICANT',
+    criticalEstimate: row.criticalEstimate || [items[i]!.description, items[i]!.drivers].some(value =>
+      value && /\b(?:critical|key)\s+(?:accounting\s+)?estimates?\b/i.test(value)),
+    fraudRisk: row.fraudRisk, highInherentRisk: row.likelihood === 3 && (row.magnitude ?? 0) >= 2,
+  }));
+  return { team, risks, routing, indicators };
 }
 
 function calculation(m: NonNullable<Awaited<ReturnType<typeof detail>>>, row: NonNullable<Awaited<ReturnType<typeof planningBasis>>['assessment']>) {
@@ -115,7 +122,7 @@ export function auditPlan(actor: StaffSessionActor, id: string, raw: unknown) {
       overallMateriality: m.planningMateriality, performanceMateriality: m.tolerableError, clearlyTrivialThreshold: m.sadThreshold,
       qualitativeConsiderations: m.qualitativeConsiderations, status: m.state === 'STALE' ? 'RECALCULATION_REQUIRED' : m.state,
       approvedByUserId: basis.ready ? m.approvedByUserId : null, approvedAt: basis.ready ? m.approvedAt : null } : null;
-    const register = await peopleAndRisks(tx, scope, basis.ready ? m?.assessmentId : undefined);
+    const { indicators, ...register } = await peopleAndRisks(tx, scope, basis.ready ? m?.assessmentId : undefined);
     const milestonePlan = await milestonesInScope(tx, actor, { clientId: scope.clientId, engagementId: id }) ?? null;
     const workpapers = await planningPapers(tx, actor, id);
     const findings = await planningFindings(tx, actor, scope);
@@ -134,6 +141,8 @@ export function auditPlan(actor: StaffSessionActor, id: string, raw: unknown) {
     const isPartner = await authorized(tx, actor, scope, 'CLEAR_RISK');
     const materialityApprover = await authorized(tx, actor, scope, 'APPROVE_MATERIALITY');
     const matching = basis.assessment?.periodMappingId ? selected?.context.mappingId === basis.assessment.periodMappingId : !contexts.length;
+    const fsliStratification = matching && basis.current && basis.periodSource && m && (m.state === 'DRAFT' || m.state === 'APPROVED')
+      ? planFsli(basis.periodSource.lines, m, indicators) : [];
     const editable = !professionalWorkBlocked && m?.state === 'DRAFT' && matching;
     const manageRisks = !professionalWorkBlocked && await authorized(tx, actor, scope, 'CREATE_RISK');
     const canCreateRisk = manageRisks && register.risks.length < 2000;
@@ -156,6 +165,6 @@ export function auditPlan(actor: StaffSessionActor, id: string, raw: unknown) {
       ...register, workpapers, materialitySource, materialityContexts: contexts, latestCalculation,
       materialitySourceMessage: selected ? null : 'Select one approved mapping over a sealed balanced trial balance.',
       ...planningPolicy(), riskRuleVersion: reviewedRiskRuleVersion, canAssignOwners, isPartner,
-      ...findings, ...populations, nativeQualitativeRisk, nativeInvestigations, nativeSharedPbcAvailable, nativePhysicalCustody, nativeSupplementalProcedures, nativeVarianceInvestigations, nativeGoingConcern, nativeManualResults, milestonePlan, fsliStratification: [] };
+      ...findings, ...populations, nativeQualitativeRisk, nativeInvestigations, nativeSharedPbcAvailable, nativePhysicalCustody, nativeSupplementalProcedures, nativeVarianceInvestigations, nativeGoingConcern, nativeManualResults, milestonePlan, fsliStratification };
   });
 }
