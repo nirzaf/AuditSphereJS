@@ -136,3 +136,9 @@ From migration `202612210003_workprogram_membership`, new submissions store a se
 ## Staff submission from the audit plan
 
 When all applicable procedures are ready and the approved plan is current, assigned staff can confirm the next workprogram submission and the handoff to managerial review together. The server derives the catalog, version and counts from procedure evidence. The plan digest covers the actor, Partner approval, procedure state and proposed submission. The reporting write, lifecycle recheck, transition, audit events and replay receipt share the engagement lock and transaction. A current submission is reused. Generic lifecycle commands still require an existing submission.
+
+### Secondary archive permission plans
+
+`records-archive-copies.ts` registers firm-level target revisions. New local requests and verification-plan reads require the latest target and recompute its configuration digest. The staff digest covers active preparer, reviewer and approver memberships on the archived engagement with current engagement-specific read grants and distinct Entra object IDs in the target tenant. A wider read grant alone is insufficient evidence of an explicit assignment for a secondary copy. A plan needs 1–200 eligible identities. Do not substitute local user IDs for missing directory identities.
+
+The stored operation must match the destination fields, revision, authorized staff and expected permissions. A stale operation retains its historical evidence. This check makes no provider calls. The operation stays `BLOCKED_EXTERNAL` pending external verification. Never use a prior local plan as authority for provider writes.

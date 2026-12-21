@@ -140,3 +140,9 @@ A copy can reference an earlier reviewed manifest. Compare its verification plan
 The initial setup page checks its own setup session. A staff workspace session is unnecessary at this stage. If submission is interrupted, sign in again to check the recorded binding before retrying. A definite refusal clears the review and proof. Enter the proof only in the designated setup form.
 
 [Local Chromium and PostgreSQL checks](../evidence/UI/initial-setup-2026-12-20.md) covered the open and closed screens with a simulated identity. Live tenant acceptance remains pending.
+
+### Secondary archive target and staff changes
+
+If a verification plan becomes unavailable, keep the original operation as historical evidence. Compare the current firm target revision and its separate library with the destination originally requested. Check current engagement assignments, read grant dates and Entra bindings for the target tenant. The plan requires between 1 and 200 distinct eligible staff identities. Do not expand access just to obtain a plan. After an authorized change, request a new local plan against the current target.
+
+[Local checks on 2026-12-21](../evidence/C17/archive-target-recheck-2026-12-21.md) covered target replacement, changed staff and mismatched permissions. Local identity bindings cannot confirm actual group membership, SharePoint permissions, file delivery or retention.

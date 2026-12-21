@@ -1005,6 +1005,19 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     }
 
     const original = await db.recordsArchiveCopyOperation.findUniqueOrThrow({ where: { id: copyOpId } });
+    const reviewer = await db.user.findUniqueOrThrow({ where: { id: reviewerId } });
+    assert.equal(original.authorizedStaffSha256, sha256(JSON.stringify({ firmId, engagementId,
+      staffIdentities: [reviewer.entraObjectId] })), 'membership without a current engagement grant is insufficient');
+    const readPlan = (id: string) => req(revSession, 'GET', `/api/ui/records/archive-copies/${id}/verification-plan`);
+    assert.ok(Array.isArray(original.filesJson));
+    for (const changed of [{ destinationDriveId: 'another-drive' }, { staffGroupId: randomUUID() },
+      { expectedPermissionsSha256: 'a'.repeat(64) }, { targetConfigurationSha256: 'b'.repeat(64) },
+      { targetRevision: original.targetRevision + 1 }]) {
+      const different = await db.recordsArchiveCopyOperation.create({ data: { ...original, filesJson: original.filesJson, ...changed, id: randomUUID() } });
+      const rejected = await readPlan(different.id);
+      assert.equal(rejected.status, 409);
+      assert.equal(rejected.json.code, 'archive.copy-permissions-stale');
+    }
     const truncated = await db.recordsArchiveCopyOperation.create({
       data: { ...original, id: randomUUID(), filesJson: [] },
     });
@@ -1077,6 +1090,65 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     const distinctPlan = await req(revSession, 'GET', `/api/ui/records/archive-copies/${distinctCopy.json.value.operationId}/verification-plan`);
     assert.equal(distinctPlan.status, 200);
     assert.equal(distinctPlan.json.destinationDriveId, 'b!drive-distinct-archive');
+    const distinctId = distinctCopy.json.value.operationId;
+    const partnerGrant = { ...scope, userId: partnerId, capability: 'ENGAGEMENT_READ', grantedBy: adminId };
+    await db.roleGrant.createMany({ data: [
+      { ...partnerGrant, grantedAt: new Date(Date.now() + 3_600_000) },
+      { ...partnerGrant, grantedAt: past, expiresAt: new Date() },
+    ] });
+    assert.equal((await readPlan(distinctId)).status, 200);
+    const additional = await db.roleGrant.create({ data: { ...partnerGrant, grantedAt: past } });
+    assert.equal((await readPlan(distinctId)).json.code, 'archive.copy-permissions-stale');
+    const freshRequest = () => req(revSession, 'POST', '/api/ui/records/archive-copies', {
+      archiveId, targetRevisionId: distinct.json.value.targetRevisionId, reviewed: true,
+    });
+    const updated = await freshRequest();
+    assert.equal(updated.status, 200);
+    const changedPlan = await readPlan(updated.json.value.operationId);
+    assert.equal(changedPlan.status, 200);
+    assert.notEqual(changedPlan.json.expectedPermissionsSha256, distinctPlan.json.expectedPermissionsSha256);
+    const partner = await db.user.findUniqueOrThrow({ where: { id: partnerId } });
+    const beforeRefusal = await db.recordsArchiveCopyOperation.count({ where: { archiveId } });
+    for (const identity of [{ tenantId: randomUUID() }, { tenantId: null, entraObjectId: null }]) {
+      await db.user.update({ where: { id: partnerId }, data: identity });
+      assert.equal((await freshRequest()).json.code, 'archive.copy-staff-unverified');
+      assert.equal((await readPlan(updated.json.value.operationId)).json.code, 'archive.copy-staff-unverified');
+    }
+    await db.user.update({ where: { id: partnerId }, data: { tenantId, entraObjectId: partner.entraObjectId } });
+    await db.roleGrant.update({ where: { id: additional.id }, data: { revokedAt: new Date(), revokedBy: adminId } });
+    assert.equal((await readPlan(updated.json.value.operationId)).status, 409);
+    assert.equal((await readPlan(distinctId)).status, 200);
+    assert.equal((await registerTarget('b!drive-next-archive')).status, 200);
+    assert.equal((await freshRequest()).json.code, 'archive.copy-target-stale');
+    assert.equal((await readPlan(distinctId)).json.code, 'archive.copy-target-stale');
+    assert.equal(await db.recordsArchiveCopyOperation.count({ where: { archiveId } }), beforeRefusal);
+    const retained = await req(revSession, 'GET', `/api/ui/records/archive-copies/${distinctId}/evidence`);
+    assert.equal(retained.status, 200);
+    assert.equal(retained.json.operationStatus, 'BLOCKED_EXTERNAL');
+    assert.deepEqual(retained.json.permissionObservations, []);
+
+    // The existing reviewer plus 199 staff is exactly the source limit.
+    const staff = Array.from({ length: 200 }, (_, index) => ({
+      id: randomUUID(), tenantId, entraObjectId: randomUUID(), email: `copy-staff-${index}@example.test`,
+      active: true, role: 'PREPARER' as const,
+    }));
+    await db.user.createMany({ data: staff });
+    await db.membership.createMany({ data: staff.map(user => ({ ...scope, role: 'PREPARER', userId: user.id })) });
+    await db.roleGrant.createMany({ data: staff.slice(0, 199).map(user => ({ ...partnerGrant, userId: user.id, grantedAt: past })) });
+    const currentRequest = () => req(revSession, 'POST', '/api/ui/records/archive-copies', { archiveId, reviewed: true });
+    const atLimit = await currentRequest();
+    assert.equal(atLimit.status, 200);
+    assert.equal((await readPlan(atLimit.json.value.operationId)).status, 200);
+    await db.roleGrant.create({ data: { ...partnerGrant, userId: staff[199]!.id, grantedAt: past } });
+    assert.equal((await currentRequest()).json.code, 'archive.copy-staff-unverified');
+    assert.equal((await readPlan(atLimit.json.value.operationId)).json.code, 'archive.copy-staff-unverified');
+
+    // Scoped access and a future firm grant cannot register a new destination.
+    await db.roleGrant.updateMany({ where: { userId: adminId, firmId, clientId: null, engagementId: null, revokedAt: null },
+      data: { revokedAt: new Date(), revokedBy: adminId } });
+    await db.roleGrant.create({ data: { firmId, userId: adminId, capability: 'PRACTICE_READ',
+      grantedBy: adminId, grantedAt: new Date(Date.now() + 3_600_000) } });
+    assert.equal((await registerTarget('b!drive-future-admin')).status, 403);
   } finally {
     if (app) await app.close();
     if (disconnect) await disconnect();

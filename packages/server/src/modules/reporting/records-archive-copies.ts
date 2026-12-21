@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { Prisma, type RecordsArchive } from '../../generated/prisma/client.js';
-import { hasCapability, type Scope } from '../../platform/authorization.js';
+import { Prisma, type RecordsArchive, type RecordsArchiveCopyTarget } from '../../generated/prisma/client.js';
+import { hasCapability, roleCapabilityAllowed, type Scope } from '../../platform/authorization.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
@@ -63,6 +63,7 @@ async function isFirmAdmin(tx: Prisma.TransactionClient, actor: StaffSessionActo
         userId: actor.userId,
         clientId: null,
         engagementId: null,
+        grantedAt: { lte: now },
         revokedAt: null,
         OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
       },
@@ -83,6 +84,52 @@ async function rejectKnownWorkingDrive(tx: Prisma.TransactionClient, firmId: str
     throw new UiError(409, 'archive.copy-target-working-library',
       'Choose a secondary archive library separate from the known working libraries.');
   }
+}
+
+type Destination = Pick<RecordsArchiveCopyTarget, 'tenantId' | 'siteId' | 'driveId' | 'libraryRootItemId' | 'staffGroupId'>;
+
+function destination({ tenantId, siteId, driveId, libraryRootItemId, staffGroupId }: Destination) {
+  return { tenantId, siteId, driveId, libraryRootItemId, staffGroupId };
+}
+
+function configurationDigest(firmId: string, targetRevision: number, target: Destination) {
+  return sha256Hex(JSON.stringify({ firmId, targetRevision, ...destination(target) }));
+}
+
+async function currentTarget(tx: Prisma.TransactionClient, firmId: string, revisionId?: string) {
+  const target = await tx.recordsArchiveCopyTarget.findFirst({ where: { firmId }, orderBy: { targetRevision: 'desc' } });
+  if (!target) throw new UiError(409, 'archive.copy-target-missing', 'Register an approved archive copy target before requesting a secondary SharePoint copy.');
+  if ((revisionId && revisionId !== target.id) ||
+      configurationDigest(firmId, target.targetRevision, target) !== target.targetConfigurationSha256) {
+    throw new UiError(409, 'archive.copy-target-stale', 'Review the current secondary archive destination before requesting a new copy.');
+  }
+  await rejectKnownWorkingDrive(tx, firmId, target.driveId);
+  return target;
+}
+
+// A local membership alone cannot establish an Entra identity for an archive permission plan.
+async function copyPermissions(tx: Prisma.TransactionClient, archive: RecordsArchive, target: Destination) {
+  const { firmId, clientId, engagementId } = archive;
+  const now = new Date();
+  const memberships = await tx.membership.findMany({
+    where: { firmId, clientId, engagementId, role: { in: ['PREPARER', 'REVIEWER', 'APPROVER'] },
+      user: { active: true, grants: { some: { firmId, clientId, engagementId, capability: 'ENGAGEMENT_READ',
+        grantedAt: { lte: now }, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] } } } },
+    select: { role: true, user: { select: { role: true, tenantId: true, entraObjectId: true } } },
+    take: 201,
+  });
+  const staffIdentities: string[] = [];
+  const unavailable = () => new UiError(409, 'archive.copy-staff-unverified', 'Review the assigned staff and their tenant identities before requesting a secondary copy.');
+  if (!memberships.length || memberships.length > 200) throw unavailable();
+  for (const { role, user } of memberships) {
+    if (!roleCapabilityAllowed(role, 'ENGAGEMENT_READ', user.role) || user.tenantId !== target.tenantId.toLowerCase() ||
+        !user.entraObjectId || user.entraObjectId === NIL) throw unavailable();
+    staffIdentities.push(user.entraObjectId.toLowerCase());
+  }
+  if (new Set(staffIdentities).size !== staffIdentities.length) throw unavailable();
+  const authorizedStaffSha256 = sha256Hex(JSON.stringify({ firmId, engagementId, staffIdentities: staffIdentities.sort() }));
+  const expectedPermissionsSha256 = sha256Hex(JSON.stringify({ ...destination(target), authorizedStaffSha256, uniquePermissionScope: true }));
+  return { authorizedStaffSha256, expectedPermissionsSha256 };
 }
 
 async function authorizeArchiveRead(tx: Prisma.TransactionClient, actor: StaffSessionActor, archiveId: string) {
@@ -131,17 +178,7 @@ export async function createArchiveCopyTarget(actor: StaffSessionActor, body: un
       select: { targetRevision: true },
     });
     const targetRevision = (latest?.targetRevision ?? 0) + 1;
-    const targetConfigurationSha256 = sha256Hex(
-      JSON.stringify({
-        firmId: actor.firmId,
-        targetRevision,
-        tenantId: input.tenantId,
-        siteId: input.siteId,
-        driveId: input.driveId,
-        libraryRootItemId: input.libraryRootItemId,
-        staffGroupId: input.staffGroupId,
-      }),
-    );
+    const targetConfigurationSha256 = configurationDigest(actor.firmId, targetRevision, input);
 
     const now = new Date();
     const id = randomUUID();
@@ -232,24 +269,9 @@ export async function createArchiveCopyOperation(actor: StaffSessionActor, body:
 
     const { manifest: latestManifest, files } = await reviewedCopyPlan(tx, archive);
 
-    const target = input.targetRevisionId
-      ? await tx.recordsArchiveCopyTarget.findFirst({
-        where: { firmId: actor.firmId, id: input.targetRevisionId },
-      })
-      : await tx.recordsArchiveCopyTarget.findFirst({
-        where: { firmId: actor.firmId },
-        orderBy: { targetRevision: 'desc' },
-      });
-    if (!target) {
-      throw new UiError(409, 'archive.copy-target-missing', 'Register an approved archive copy target before requesting a secondary SharePoint copy.');
-    }
-    await rejectKnownWorkingDrive(tx, archive.firmId, target.driveId);
-
-    const [memberships, latestReleaseDoc, workspace] = await Promise.all([
-      tx.membership.findMany({
-        where: { firmId: archive.firmId, engagementId: archive.engagementId, role: { in: ['PREPARER', 'REVIEWER', 'APPROVER'] } },
-        select: { userId: true, user: { select: { entraObjectId: true, active: true } } },
-      }),
+    const target = await currentTarget(tx, archive.firmId, input.targetRevisionId);
+    const { authorizedStaffSha256, expectedPermissionsSha256 } = await copyPermissions(tx, archive, target);
+    const [latestReleaseDoc, workspace] = await Promise.all([
       tx.auditDeliverableRelease.findUnique({
         where: { id: archive.releaseId },
         select: { id: true },
@@ -259,23 +281,6 @@ export async function createArchiveCopyOperation(actor: StaffSessionActor, body:
         select: { id: true },
       }),
     ]);
-
-    const staffIdentities = memberships
-      .filter((m) => m.user.active)
-      .map((m) => (m.user.entraObjectId ?? m.userId).toLowerCase())
-      .sort();
-    const authorizedStaffSha256 = sha256Hex(JSON.stringify({ firmId: archive.firmId, engagementId: archive.engagementId, staffIdentities }));
-    const expectedPermissionsSha256 = sha256Hex(
-      JSON.stringify({
-        tenantId: target.tenantId,
-        siteId: target.siteId,
-        driveId: target.driveId,
-        libraryRootItemId: target.libraryRootItemId,
-        staffGroupId: target.staffGroupId,
-        authorizedStaffSha256,
-        uniquePermissionScope: true,
-      }),
-    );
 
     const operationId = randomUUID();
     const recordsProfileId = deterministicUuid(archive.profileId);
@@ -398,7 +403,15 @@ export async function getArchiveCopyVerificationPlan(actor: StaffSessionActor, o
       throw new UiError(404, 'archive-copy.not-found', 'Archive copy operation not found in your current scope.');
     }
     const { archive } = await authorizeArchiveRead(tx, actor, op.archiveId);
-    await rejectKnownWorkingDrive(tx, archive.firmId, op.destinationDriveId);
+    const target = await currentTarget(tx, archive.firmId, op.targetRevisionId);
+    const permissions = await copyPermissions(tx, archive, target);
+    if (op.targetRevision !== target.targetRevision || op.targetConfigurationSha256 !== target.targetConfigurationSha256 ||
+        op.destinationTenantId !== target.tenantId || op.destinationSiteId !== target.siteId ||
+        op.destinationDriveId !== target.driveId || op.destinationLibraryRootItemId !== target.libraryRootItemId ||
+        op.staffGroupId !== target.staffGroupId || op.authorizedStaffSha256 !== permissions.authorizedStaffSha256 ||
+        op.expectedPermissionsSha256 !== permissions.expectedPermissionsSha256) {
+      throw new UiError(409, 'archive.copy-permissions-stale', 'The destination or staff permissions differ from the retained copy plan.');
+    }
     const { manifest, files } = await reviewedCopyPlan(tx, archive, op.manifestId);
     if (op.clientId !== archive.clientId || op.engagementId !== archive.engagementId || op.releaseId !== archive.releaseId ||
         op.manifestVersion !== manifest.manifestVersion || op.manifestSha256 !== manifest.digest ||

@@ -928,3 +928,7 @@ Base 4e37c455. The restricted administrator access response adds a distinct sche
 - `bun --bun run test:ui` passed 2651 tests including missing, zero and invalid scheduled totals. The DOM emulator warned about scrollTo. `bun --bun run verify:affected` passed both builds, type checks and 609 tests. `bun --bun run lint`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
 
 An older server without the new count leaves the staff breakdown unavailable. Roll back the panel and projection together. The T156 live storage recipe was outside this local access review and was not run. No live tenant actions or provider revocations were authorized or performed. External access disposition remains open.
+
+## 2026-12-21 — AC-34 local staff and destination verification
+
+[Local archive checks](../C17/archive-target-recheck-2026-12-21.md) verified changed assignments, target revisions and identity bounds. Both PostgreSQL suites, automated Chromium review and 69 focused Angular tests passed. No provider activity or live storage acceptance occurred.
