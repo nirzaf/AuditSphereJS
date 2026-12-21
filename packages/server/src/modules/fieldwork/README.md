@@ -155,3 +155,7 @@ An active preparer, reviewer or approver with the required engagement capabiliti
 A new step changes the procedure plan digest. Risk links are assigned separately through the reviewed fieldwork workflow. The staff editor can change the entry before confirmation. Published instructions and provenance are immutable. Use a reasoned exclusion and a replacement step for an open procedure that needs correction.
 
 The existing fieldwork API also accepts a future post-signing release checklist step during Partner approval. That exception does not reopen planning, fieldwork or pre-signing work. The staff creation panel remains limited to planning and fieldwork execution.
+
+### Standard catalogue review
+
+Before adoption, eligible staff can inspect all standard procedures grouped by area with their due phases. The editor sends the reviewed catalogue code, version, SHA-256 digest and procedure count. The server verifies those values against its own catalogue under the session and engagement locks. The adoption event records explicit review confirmation only for a newly created adoption with that confirmation. Identical retries reuse the same adoption. Old empty commands remain compatible and cannot replace a different pinned catalogue. An explicit internal replacement must advance the version of the same catalogue. The separate independent library does not supply content to this flow.

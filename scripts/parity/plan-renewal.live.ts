@@ -89,7 +89,20 @@ test(procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partn
     await page.getByRole('button', { name: 'Open audit workprogram' }).click();
     const editor = page.getByRole('region', { name: 'Audit workprogram' });
     if (edit === 'procedure-adopt') {
-      await editor.getByRole('button', { name: 'Adopt standard audit workprogram' }).click();
+      const adopt = editor.getByRole('button', { name: 'Adopt standard audit workprogram' });
+      await expect(adopt).toBeDisabled();
+      await expect(editor).toContainText('20 areas · 165 procedures');
+      const sections = editor.locator('details').filter({ has: page.locator('li') });
+      await expect(sections).toHaveCount(20);
+      await expect(sections.locator('li')).toHaveCount(165);
+      await sections.last().locator('summary').click();
+      await expect(sections.last().getByText(/Finalize the auditor's report/)).toBeVisible();
+      await editor.getByText('Catalogue digest', { exact: true }).click();
+      const digest = await editor.locator('code').innerText();
+      await editor.getByRole('checkbox', { name: /I reviewed this version/ }).check();
+      await adopt.click();
+      await editor.getByText('Adopted catalogue digest', { exact: true }).click();
+      await expect(editor.locator('code')).toHaveText(digest);
       await expect(editor).toContainText('165 procedures');
     } else if (edit === 'procedure-add') {
       await editor.getByRole('button', { name: 'Add custom procedure' }).click();

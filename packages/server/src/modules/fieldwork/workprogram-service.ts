@@ -155,6 +155,19 @@ export async function listWorkprogramOptions(actorId: string, engagementId: stri
   });
 }
 
+const adoptionReview = z.strictObject({
+  catalogCode: z.string().min(1).max(64), catalogVersion: z.number().int().positive(),
+  catalogSha256: z.string().regex(/^[a-f0-9]{64}$/), procedureCount: z.number().int().positive(), reviewed: z.literal(true),
+});
+
+export function adoptFromEditor(actor: StaffSessionActor, engagementId: string, input: unknown) {
+  // Older staff clients send an empty command. Never accept procedure definitions from the browser.
+  if (input === undefined || z.strictObject({}).safeParse(input).success)
+    return adoptAuditWorkprogram(actor.userId, engagementId);
+  const expected = parseOrThrow(adoptionReview, input);
+  return adoptAuditWorkprogram(actor.userId, engagementId, undefined, { actor, expected });
+}
+
 /**
  * Adopts the complete Revision 2.3 20-area / 165-procedure audit programme onto an audit
  * engagement, pinning its SHA-256 catalog digest. Re-calling on the current version is idempotent.
@@ -163,6 +176,7 @@ export async function adoptAuditWorkprogram(
   actorId: string,
   engagementId: string,
   catalog?: WorkprogramCatalogSpec,
+  review?: { actor: StaffSessionActor; expected: z.infer<typeof adoptionReview> },
 ) {
   const spec: WorkprogramCatalogSpec = catalog ?? {
     code: WORKPROGRAM_CATALOG_CODE,
@@ -172,9 +186,19 @@ export async function adoptAuditWorkprogram(
   const catalogSha256 = workprogramCatalogDigest(catalog);
 
   return db.$transaction(async (tx) => {
+    if (review) await lockStaffSession(tx, review.actor);
     const engagement = await workprogramEngagement(tx, engagementId, 'write');
     const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
     await requireScopedWorkprogramAuthority(tx, scope, actorId, ['REVIEWER', 'APPROVER'], 'ADOPT_WORKPROGRAM');
+
+    if (review) {
+      const { actor, expected } = review;
+      if (!actor.staff || actor.userId !== actorId || actor.firmId !== scope.firmId || !await hasCapability(tx, actorId, 'ENGAGEMENT_READ', scope))
+        throw new UiError(403, 'access.denied');
+      if (engagement.state !== 'PORTAL_ACTIVE_PLANNING' || expected.catalogCode !== spec.code ||
+          expected.catalogVersion !== spec.version || expected.catalogSha256 !== catalogSha256 || expected.procedureCount !== spec.procedures.length)
+        throw new UiError(409, 'state.conflict', 'The catalogue or engagement changed. Review the current version before adopting.');
+    }
 
     const latest = await tx.auditWorkprogramAdoption.findFirst({
       where: { engagementId: engagement.id },
@@ -195,6 +219,9 @@ export async function adoptAuditWorkprogram(
         procedureCount: latest.procedureCount,
       };
     }
+
+    if (latest && (!catalog || latest.catalogCode !== spec.code || latest.catalogVersion >= spec.version))
+      throw new UiError(409, 'state.conflict', 'A different catalogue is already pinned to this engagement.');
 
     const version = (latest?.version ?? 0) + 1;
     const adoptionId = randomUUID();
@@ -236,6 +263,7 @@ export async function adoptAuditWorkprogram(
         actorId,
         action: 'AUDIT_WORKPROGRAM_ADOPTED',
         payload: {
+          ...(review ? { catalogueReviewConfirmed: true } : {}),
           adoptionId,
           version,
           catalogCode: spec.code,
@@ -246,6 +274,7 @@ export async function adoptAuditWorkprogram(
       },
     });
 
+    if (review) await requireStaffSession(tx, review.actor);
     return {
       adoptionId: adoption.id,
       version: adoption.version,
@@ -285,11 +314,17 @@ export async function getEngagementWorkprogram(actorId: string, engagementId: st
       orderBy: { version: 'desc' },
     });
     if (!adoption) {
-      return {
-        canAdopt: engagement.serviceRoute === 'FinancialStatementAudit' && engagement.client.status !== 'ARCHIVED' &&
+      const canAdopt = engagement.serviceRoute === 'FinancialStatementAudit' && engagement.client.status !== 'ARCHIVED' &&
           engagement.state === 'PORTAL_ACTIVE_PLANNING' && member.user.role !== 'ADMIN' &&
           ['REVIEWER', 'APPROVER'].includes(member.role) && await hasCapability(tx, actorId, 'LIFECYCLE_COMMAND', scope) &&
-          !await tx.engagementHold.count({ where: { ...scope, releasedAt: null } }),
+          !await tx.engagementHold.count({ where: { ...scope, releasedAt: null } });
+      return {
+        canAdopt,
+        preview: canAdopt ? {
+          catalogCode: WORKPROGRAM_CATALOG_CODE, catalogVersion: WORKPROGRAM_CATALOG_VERSION,
+          catalogSha256: workprogramCatalogDigest(), procedureCount: WORKPROGRAM_PROCEDURES.length,
+          procedures: WORKPROGRAM_PROCEDURES,
+        } : null,
         adoption: null,
         areas: WORKPROGRAM_AREAS,
         procedures: [],

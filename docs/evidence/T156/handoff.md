@@ -886,3 +886,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ## 2026-12-21 — Release checklist compatibility
 
 [AC-30/35 regression and rerun](../T093/handoff.md#2026-12-21--partner-approval-release-checklist) preserve a future release step during Partner approval. Earlier phases still require rework. Local verification includes three PostgreSQL suites and 17 Chromium journeys.
+
+## 2026-12-21 — M2-05 standard catalogue preview
+
+[Catalogue review checks](../T092/handoff.md#2026-12-21--m2-05-standard-catalogue-preview) verified version selection, concurrent confirmation and protection against silent replacement. Tenant provisioning and independent template adoption remain separate.

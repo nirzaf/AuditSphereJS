@@ -205,6 +205,11 @@ test('[AC-12] [AC-22] workprogramme adoption keeps every source procedure and re
     assert.equal(v2Adoption.catalogSha256, workprogramCatalogDigest(v2Catalog));
     assert.notEqual(v2Adoption.catalogSha256, adoption.catalogSha256);
 
+    // A default retry, downgrade or changed content under the same version must never supersede v2.
+    for (const attempted of [undefined, { ...v2Catalog, version: 1 }, { ...v2Catalog, procedures: WORKPROGRAM_PROCEDURES }])
+      await assert.rejects(adoptAuditWorkprogram(managerId, otherEngagementId, attempted), /already pinned/);
+    assert.equal(await db.auditWorkprogramAdoption.count({ where: { engagementId: otherEngagementId } }), 1);
+    assert.equal((await adoptAuditWorkprogram(managerId, otherEngagementId, v2Catalog)).adoptionId, v2Adoption.adoptionId);
     const engAAdoption = await db.auditWorkprogramAdoption.findUniqueOrThrow({ where: { id: adoption.adoptionId } });
     assert.equal(engAAdoption.catalogVersion, 1);
     assert.equal(engAAdoption.catalogSha256, workprogramCatalogDigest());

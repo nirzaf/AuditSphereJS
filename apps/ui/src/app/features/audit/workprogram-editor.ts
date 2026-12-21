@@ -2,14 +2,18 @@ import { Component, computed, effect, inject, input, linkedSignal, output, signa
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { Api, UNKNOWN_OUTCOME } from '../../core/api';
-import { arr, bool, decode, guid, nat, nullable, obj, oneOf, str, text } from '../../core/decode';
+import { arr, bool, decode, guid, nat, nullable, obj, oneOf, sha256, str, text } from '../../core/decode';
 
 import { CustomProcedure } from './custom-procedure';
 
 const status = oneOf('OPEN', 'SUBMITTED', 'RETURNED', 'REVIEWED', 'NOT_APPLICABLE');
+const identity = { catalogCode: text, catalogVersion: nat, catalogSha256: sha256, procedureCount: nat };
+const adoptionReceipt = obj({ adoptionId: guid, ...identity });
 const catalog = obj({
+  preview: nullable(obj({ ...identity, procedures: arr(obj({ code: text, title: text, areaCode: text, ordinal: nat,
+    duePhase: oneOf('PLANNING_APPROVAL', 'FIELDWORK_SUBMISSION', 'PRE_SIGNING_REVIEW', 'POST_SIGNING_BEFORE_RELEASE') })) })),
   canAddProcedure: nullable(bool), areas: nullable(arr(obj({ code: text, title: text }))),
-  canAdopt: bool, adoption: nullable(obj({ id: guid, catalogCode: text, catalogVersion: nat })),
+  canAdopt: bool, adoption: nullable(obj({ id: guid, catalogCode: text, catalogVersion: nat, catalogSha256: nullable(sha256) })),
   procedures: arr(obj({ id: guid, procedureCode: text, title: text, duePhase: text, status })),
 });
 const draftReceipt = obj({ saved: arr(obj({ procedureId: guid, revision: nat, version: nat }), 1) });
@@ -32,6 +36,9 @@ const receipt = obj({ procedureCode: text, revision: nat, status });
     textarea, input, select { box-sizing: border-box; min-width: 0; width: 100%; max-width: 100%; }
     dd { white-space: pre-wrap; margin-inline-start: 0; margin-block-end: .75rem; }
     .actions { flex-wrap: wrap; }
+    summary { cursor: pointer; padding-block: .5rem; }
+    .review { display: flex; align-items: flex-start; gap: .5rem; }
+    .review input { width: auto; }
   `],
   template: `
     @if (!open()) {
@@ -47,6 +54,7 @@ const receipt = obj({ procedureCode: text, revision: nat, status });
         @if (program.data(); as data) {
           @if (data.adoption; as adopted) {
             <p>{{ adopted.catalogCode }} · Version {{ adopted.catalogVersion }} · {{ data.procedures.length }} procedures</p>
+            @if (adopted.catalogSha256) { <details><summary>Adopted catalogue digest</summary><code>{{ adopted.catalogSha256 }}</code></details> }
             @if (data.canAddProcedure && data.areas?.length) {
               @if (adding()) {
                 <audit-custom-procedure [engagementId]="engagementId()" [adoptionId]="adopted.id" [procedureCount]="data.procedures.length"
@@ -71,7 +79,28 @@ const receipt = obj({ procedureCode: text, revision: nat, status });
           } @else {
             <p>No audit workprogram has been adopted.</p>
             @if (data.canAdopt) {
-              <button type="button" matButton="filled" [disabled]="busy() || blocked()" (click)="adopt()">Adopt standard audit workprogram</button>
+              @if (preview(); as plan) {
+                <h3>Review the standard audit workprogram</h3>
+                <p>{{ plan.catalogCode }} · Version {{ plan.catalogVersion }} · {{ plan.sections.length }} areas · {{ plan.procedureCount }} procedures</p>
+                <p>Adoption keeps this version with the engagement. Review each area's procedures and due phases before confirming.</p>
+                @for (section of plan.sections; track section.code) {
+                  <details>
+                    <summary>{{ section.code }} · {{ section.title }} ({{ section.rows.length }})</summary>
+                    <ul>
+                      @for (row of section.rows; track row.code) {
+                        <li><strong>{{ row.code }}</strong> · {{ label(row.duePhase) }} — {{ row.title }}</li>
+                      }
+                    </ul>
+                  </details>
+                }
+                <details><summary>Catalogue digest</summary><code>{{ plan.catalogSha256 }}</code></details>
+                <label class="review"><input type="checkbox" [disabled]="busy() || blocked()" [ngModel]="reviewed()"
+                  (ngModelChange)="reviewed.set($event)" /> I reviewed this version and its procedures for the engagement.</label>
+                <button type="button" matButton="filled" [disabled]="!reviewed() || busy() || blocked()" (click)="adopt()">Adopt standard audit workprogram</button>
+              } @else {
+                <p role="alert">The catalogue preview is incomplete. Reload before adopting.</p>
+                <button type="button" matButton (click)="refresh()">Reload catalogue</button>
+              }
             }
           }
         }
@@ -145,7 +174,7 @@ const receipt = obj({ procedureCode: text, revision: nat, status });
         @if (message()) { <p role="status">{{ message() }}</p> }
         <div class="actions">
           @if (dirty() || blocked()) {
-            <button type="button" matButton="outlined" [disabled]="busy() || saving()" (click)="refresh()">Discard local changes and reload</button>
+            <button type="button" matButton="outlined" [disabled]="busy() || saving()" (click)="refresh()">{{ selected() ? 'Discard local changes and reload' : 'Reload catalogue' }}</button>
           }
           <button type="button" matButton="outlined" [disabled]="protectedEdits()" (click)="close()">Close and refresh plan</button>
         </div>
@@ -165,6 +194,19 @@ export class WorkprogramEditor {
   protected readonly message = signal('');
   protected readonly blocked = signal(false);
   protected readonly program = this.api.resource(() => this.open() ? this.base() : null, catalog);
+  protected readonly preview = computed(() => {
+    const data = this.program.data(), plan = data?.preview;
+    if (!data?.canAdopt || data.adoption || !data.areas?.length || !plan || !plan.catalogCode.trim() || !plan.catalogVersion ||
+        !plan.procedureCount || plan.procedures.length !== plan.procedureCount ||
+        new Set(plan.procedures.map(row => row.code)).size !== plan.procedureCount ||
+        new Set(data.areas.map(area => area.code)).size !== data.areas.length ||
+        plan.procedures.some((row, i) => row.ordinal !== i + 1 || !row.title.trim() || !row.code.trim())) return null;
+    const sections = data.areas.map(area => ({ ...area, rows: plan.procedures.filter(row => row.areaCode === area.code) }));
+    if (sections.some(section => !section.rows.length || !section.title.trim()) ||
+        sections.reduce((sum, section) => sum + section.rows.length, 0) !== plan.procedureCount) return null;
+    return { ...plan, sections };
+  });
+  protected readonly reviewed = linkedSignal(() => { this.preview(); return false; });
   private readonly path = computed(() => this.base() + '/procedures/' + encodeURIComponent(this.code()));
   protected readonly detail = this.api.resource(() => this.open() && this.code() ? this.path() : null, paper);
   protected readonly selected = computed(() => {
@@ -313,14 +355,28 @@ export class WorkprogramEditor {
   }
 
   protected async adopt() {
-    if (!this.program.data()?.canAdopt || this.busy() || this.blocked()) return;
-    const base = this.base();
+    const plan = this.preview();
+    if (!plan || !this.reviewed() || this.busy() || this.blocked()) return;
+    const { catalogCode, catalogVersion, catalogSha256, procedureCount } = plan;
     this.busy.set(true);
-    const result = await this.api.command(base + '/adopt');
+    const result = await this.api.command(this.base() + '/adopt', { catalogCode, catalogVersion, catalogSha256, procedureCount, reviewed: true });
     this.busy.set(false);
-    if (base !== this.base()) return;
-    if (result.ok) this.refresh();
-    else { this.message.set(result.message); this.blocked.set(result.unknown || result.status === 409); }
+    if (plan !== this.preview()) return;
+    if (!result.ok) {
+      this.message.set(result.status === 409 ? 'The engagement or catalogue changed. Reload and review the current version.' : result.message);
+      this.blocked.set(result.unknown || result.status === 409);
+      return;
+    }
+    try {
+      const saved = decode(adoptionReceipt, result.value);
+      if (saved.catalogCode === catalogCode && saved.catalogVersion === catalogVersion &&
+          saved.catalogSha256 === catalogSha256 && saved.procedureCount === procedureCount) {
+        this.refresh();
+        return;
+      }
+    } catch { /* Require a fresh read before retrying an unconfirmed adoption. */ }
+    this.blocked.set(true);
+    this.message.set(UNKNOWN_OUTCOME);
   }
 
   protected async save(action: 'submit' | 'ACCEPT' | 'RETURN') {

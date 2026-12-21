@@ -144,12 +144,29 @@ test('Revision 2.3 20-area / 165-procedure audit workprogram adoption, tailoring
     // 2. Preparer cannot adopt workprogram; Manager can adopt 20 areas / 165 procedures idempotently
     assert.equal((await req(`${base}/adopt`, preparerHeaders, {})).status, 403);
     assert.equal((await (await req(base, preparerHeaders)).json()).canAdopt, false);
-    assert.equal((await (await req(base, managerHeaders)).json()).canAdopt, true);
-    const adoptRes = await req(`${base}/adopt`, managerHeaders, {});
+    assert.equal((await (await req(base, preparerHeaders)).json()).preview, null);
+    const { canAdopt, preview } = await (await req(base, managerHeaders)).json();
+    assert.equal(canAdopt, true);
+    const { procedures, ...identity } = preview;
+    assert.equal(procedures.length, 165);
+    const reviewed = { ...identity, reviewed: true };
+    const apply = (patch: Record<string, unknown>) => req(base + '/adopt', managerHeaders, { ...reviewed, ...patch });
+    for (const patch of [{ catalogVersion: 2 }, { catalogCode: 'WRONG' }, { catalogSha256: 'f'.repeat(64) }, { procedureCount: 164 }])
+      assert.equal((await apply(patch)).status, 409);
+    assert.equal((await apply({ procedures })).status, 400);
+    assert.equal((await apply({ reviewed: false })).status, 400);
+    assert.equal((await req(base + '/adopt', preparerHeaders, reviewed)).status, 403);
+    assert.equal(await db.auditWorkprogramAdoption.count({ where: { engagementId } }), 0);
+    const [adoptRes, concurrentAdoption] = await Promise.all([apply({}), apply({})]);
+    assert.equal(concurrentAdoption.status, 200);
     assert.equal(adoptRes.status, 200, await adoptRes.clone().text());
     const adopted = (await adoptRes.json()) as {
       adoptionId: string; version: number; catalogCode: string; procedureCount: number; catalogSha256: string;
     };
+    assert.equal((await concurrentAdoption.json()).adoptionId, adopted.adoptionId);
+    assert.equal(adopted.catalogSha256, identity.catalogSha256);
+    const adoptionEvents = await db.auditEvent.findMany({ where: { engagementId, action: 'AUDIT_WORKPROGRAM_ADOPTED' } });
+    assert.deepEqual(adoptionEvents.map(e => e.payload), [{ ...identity, adoptionId: adopted.adoptionId, version: 1, catalogueReviewConfirmed: true }]);
     assert.equal(adopted.catalogCode, 'REV23-STD-AUDIT');
     assert.equal(adopted.procedureCount, 165);
     assert.equal(adopted.version, 1);

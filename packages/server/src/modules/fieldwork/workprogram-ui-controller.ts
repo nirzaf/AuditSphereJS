@@ -6,6 +6,7 @@ import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import {
   addAdHocProcedure,
   adoptAuditWorkprogram,
+  adoptFromEditor,
   getEngagementWorkprogram,
   listWorkprogramOptions,
   procedurePaper,
@@ -57,9 +58,9 @@ export class WorkprogramUiController {
   @Post('adopt')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  adopt(@Req() request: StaffRequest, @Param('id') engagementId: string) {
+  adopt(@Req() request: StaffRequest, @Param('id') engagementId: string, @Body() body: unknown) {
     const actor = actorOf(request);
-    return runWithSessionCheck(request, actor, adoptAuditWorkprogram(actor.userId, engagementId));
+    return runWithSessionCheck(request, actor, adoptFromEditor(actor, engagementId, body));
   }
 
   @Post('procedures/ad-hoc')

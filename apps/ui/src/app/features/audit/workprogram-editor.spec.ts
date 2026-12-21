@@ -12,7 +12,7 @@ const procedureId = '22222222-2222-4222-8222-222222222222';
 const base = '/api/ui/engagements/' + id + '/workprogram';
 const path = base + '/procedures/WF-01-01';
 
-async function openPaper(tailor = false) {
+function openProgram() {
   TestBed.configureTestingModule({ imports: [WorkprogramEditor],
     providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])] });
   TestBed.inject(SessionService).current.set({ userId: id, firmId: procedureId, generation: '1', staff: true });
@@ -24,6 +24,11 @@ async function openPaper(tailor = false) {
   http.expectNone(base);
   host.querySelector('button')!.click();
   f.detectChanges();
+  return { f, http, host };
+}
+
+async function openPaper(tailor = false) {
+  const { f, http, host } = openProgram();
   const row = { id: procedureId, procedureCode: 'WF-01-01', title: 'Inspect documents', status: 'RETURNED', duePhase: 'PLANNING_APPROVAL' };
   http.expectOne(base).flush({ canAdopt: false, adoption: { id, catalogCode: 'REV23-STD-AUDIT', catalogVersion: 1 }, procedures: [row] });
   f.detectChanges();
@@ -46,6 +51,58 @@ async function openPaper(tailor = false) {
 
 describe('workprogram editor', () => {
   afterEach(() => { vi.useRealTimers(); });
+
+  const identity = { catalogCode: 'REV23-STD-AUDIT', catalogVersion: 1, catalogSha256: 'a'.repeat(64), procedureCount: 1 };
+  const row = { code: 'WF-01-01', areaCode: 'WF-01', title: 'Inspect documents', ordinal: 1, duePhase: 'PLANNING_APPROVAL' };
+  const available = { canAdopt: true, adoption: null, areas: [{ code: 'WF-01', title: 'Planning' }], procedures: [],
+    preview: { ...identity, procedures: [row] } };
+
+  it('refuses to adopt an incomplete or ungrouped catalogue', async () => {
+    const { f, http, host } = openProgram();
+    for (const preview of [{ ...available.preview, procedureCount: 2 }, { ...identity, procedures: [{ ...row, areaCode: 'WF-02' }] }]) {
+      http.expectOne(base).flush({ ...available, preview });
+      await f.whenStable();
+      f.detectChanges();
+      expect(host.textContent).toContain('preview is incomplete');
+      expect(host.querySelector('input[type=checkbox]')).toBeNull();
+      if (preview.procedureCount === 2) {
+        host.querySelector('button')!.click();
+        f.detectChanges();
+      }
+    }
+    http.verify();
+  });
+
+  for (const failure of ['stale', 'mismatched receipt']) {
+    it('requires fresh review after ' + failure, async () => {
+      const { f, http, host } = openProgram();
+      http.expectOne(base).flush(available);
+      await f.whenStable();
+      f.detectChanges();
+      const button = host.querySelector('button')!;
+      expect(button.disabled).toBe(true);
+      host.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
+      f.detectChanges();
+      button.click();
+      button.click();
+      const request = http.expectOne(base + '/adopt');
+      expect(request.request.body).toEqual({ ...identity, reviewed: true });
+      if (failure === 'stale') request.flush({}, { status: 409, statusText: 'Conflict' });
+      else request.flush({ ...identity, adoptionId: id, catalogSha256: 'b'.repeat(64) });
+      await f.whenStable();
+      f.detectChanges();
+      expect(button.disabled).toBe(true);
+      Array.from(host.querySelectorAll('button')).find(b => b.textContent.includes('Reload catalogue'))!.click();
+      f.detectChanges();
+      http.expectOne(base).flush({ ...available, preview: { ...available.preview, catalogVersion: 2 } });
+      await f.whenStable();
+      f.detectChanges();
+      expect(host.textContent).toContain('Version 2');
+      expect(host.querySelector<HTMLInputElement>('input[type=checkbox]')!.checked).toBe(false);
+      expect(host.querySelector('button')!.disabled).toBe(true);
+      http.verify();
+    });
+  }
 
   it('preserves an unconfirmed addition and prevents a second post with a mismatched receipt', async () => {
     TestBed.configureTestingModule({ imports: [CustomProcedure],

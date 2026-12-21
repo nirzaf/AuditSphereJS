@@ -52,3 +52,15 @@ Based on 6478c72e. The staff editor supports reasoned exclusion and reinstatemen
 This verifies editor applicability changes. Risk routing, custom additions, late review recovery and professional acceptance remain separate.
 
 The initial Angular test observed the selector before ngModel settled. After waiting for fixture stability the eight focused editor tests passed, including retention of the reason after a 409. `bun --bun run test:ui` then passed 2,639 tests in 261 files with two DOM scrollTo warnings. `bun --bun run lint` passed.
+
+## 2026-12-21 — M2-05 standard catalogue preview
+
+Base 84a34e51 on main. The Angular workprogram editor previews the built-in catalogue and verifies its adoption receipt. The fieldwork service and UI controller accept a reviewed identity on the adoption route. Only the server supplies procedure content. Published definitions and the existing hash format are unchanged. No migration or dependency changes. Roll back the editor before the API.
+
+Bun 1.5.0, isolated PostgreSQL 18.6 and production Angular builds. The original T093 baseline passed. The initial changed API suite failed to load because the new concurrent adoption variable duplicated a later test variable. Renaming it allowed all suites to execute.
+
+- `bun --bun run test:ui` passed 2,643 tests in 261 files, including refusal of incomplete or ungrouped previews and fresh review after a conflict or mismatched receipt. The focused editor suite passed 12 tests. Two DOM scrollTo warnings.
+- `bun --bun run lint` passed. The older empty adoption command remains supported without a review attestation. No external tenant or independent catalogue content was adopted.
+- `bun --bun run verify:task -- T093` passed server compilation, contracts and three PostgreSQL suites. Two simultaneous confirmations produced the same adoption and one audit event with the reviewed version and digest. The API refused a different code, version, digest or count, caller-supplied procedures, false review and a preparer. Service tests rejected a default replacement, downgrade and changed content under the same version. A higher explicit version still worked.
+- `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed 17 automated Chromium journeys and 11 states in 60.86s with Node 26.15.0. The Partner saw 20 areas and 165 entries, inspected the last procedure and confirmed the version. Adoption stayed disabled until confirmation. The displayed digest matched after adoption. Playwright emitted its loader and colour warnings.
+- After syncing ead561f4, `bun --bun run verify:affected` passed production builds, types, boundaries and 599 Bun tests. Lint and the three T093 integration files passed again. The same automated browser command passed 17 journeys and 11 states in 59.18s.
