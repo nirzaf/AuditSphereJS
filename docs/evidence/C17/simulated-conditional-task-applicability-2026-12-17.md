@@ -11,3 +11,5 @@ The full team queue is tested again after policy withdrawal. The linked task rem
 **Not a task exemption.** Every response identifies the limited simulation and `affectsTaskProgress: false`. Neither a decision nor its revocation completes or skips the task or sends another request. This is not verified provider storage or general workflow clearance.
 
 This is bounded HTTP coverage on synthetic data. It does not certify a full replacement, enable a provider or deploy the API.
+
+The [native engagement progress witness](conditional-task-progress-2026-12-21.md) shows the original template condition and independently verifies that the simulation does not remove the task from required work.

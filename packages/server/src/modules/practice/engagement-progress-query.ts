@@ -55,7 +55,8 @@ export async function nativeWorkflowFacts(tx: Tx, scope: Scope) {
   const origins = new Map(creation.map(c => [c.workflowTaskBindingId, c]));
   const nativeTemplateSteps = new Map<string, {
     id: string; templateRevisionId: string; stableKey: string; sortOrder: number; phase: string; title: string;
-    requiredTask: boolean; taskGroupName: string | null; dueDateOffsetDays: number | null; estimatedEffortMinutes: number | null; suggestedStaffingLevel: string | null;
+    requiredTask: boolean; taskGroupName: string | null; dueDateOffsetDays: number | null; estimatedEffortMinutes: number | null;
+    suggestedStaffingLevel: string | null; applicabilityCondition: string | null;
   }>();
   if (revisionIds.length) {
     const revisionScope = { firmId, templateRevisionId: { in: revisionIds } };
@@ -172,12 +173,16 @@ export async function nativeEngagementProgress(tx: Tx, scope: Scope, gateOpen: b
   const facts: ProgressFact[] = [];
   for (const task of tasks) {
     const b = bound.get(task.id);
+    const item = b && graph.byBinding.get(b.id);
+    // The immutable template condition describes the task, not a professional N/A decision.
+    const applicabilityCondition = (item && graph.nativeTemplateSteps.get(item.templateStepId)?.applicabilityCondition) ?? null;
     facts.push({
       taskId: task.id, title: task.title, phase: b?.phase ?? task.phase, ordinal: b?.ordinal ?? ++unboundOrdinal,
-      requirement: b?.requiredTask === false ? 'OPTIONAL' : 'MANDATORY', taskStatus: task.status,
+      requirement: b?.requiredTask === false ? 'OPTIONAL' : applicabilityCondition !== null ? 'CONDITIONAL' : 'MANDATORY',
+      taskStatus: task.status,
       notApplicableRecorded: false, unmetDependencies: b ? unmet.get(b.id) ?? 0 : 0, unmetEvidence: b ? evidenceCounts.get(b.id) ?? 0 : 0,
       waitingForClient: false, rework: false, assigneeUserId: task.assigneeUserId, dueDate: task.dueDate ? day(task.dueDate) : null,
-      applicabilityCondition: null, unmetNotApplicableApprovals: 0, onHold: b?.heldAt != null,
+      applicabilityCondition, unmetNotApplicableApprovals: 0, onHold: b?.heldAt != null,
     });
   }
   const figures = calculateEngagementProgress({ kind: 'VERIFIED', facts, gateOpen });

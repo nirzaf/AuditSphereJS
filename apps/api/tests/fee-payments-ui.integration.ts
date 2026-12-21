@@ -1730,6 +1730,19 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
                 const applicability264='/engagements/'+engagementId+'/workflow/tasks/'+taskId264+'/applicability';
                 const picked264=applicability264+'?sourceRequestId='+publishedId182;
                 const reveal264=async(auth=proposer264,resource=picked264)=>ok(await pbcWire182(resource,auth));
+                const readConditionalProgress264 = async () => {
+                  const path = '/engagements/' + engagementId + '/progress';
+                  const progress = await ok(await pbcWire182(path, assignee264));
+                  const step = progress.steps.find((row: {taskId:string}) => row.taskId === taskId264);
+                  assert.ok(step, 'The retained conditional step must stay visible to its assigned staff member');
+                  assert.deepEqual([step.requirement, step.applicabilityCondition, step.state],
+                    ['CONDITIONAL', sourceCondition264, 'PENDING']);
+                  assert.equal(progress.notApplicable, 0);
+                  assert.equal(progress.gateOpen, true);
+                  return [progress.applicableRequired, progress.pendingRequired, progress.completedRequired,
+                    progress.blockedRequired, progress.percentComplete];
+                };
+                const progressBefore264 = await readConditionalProgress264();
                 const read264=await reveal264();
                 assert.deepEqual([read264.nativeSimulatedTaskApplicabilityOnly,read264.affectsTaskProgress,read264.engagementId,
                   read264.taskId,read264.taskRevision,read264.canPropose,read264.preview.sourceReceiptId],
@@ -1785,6 +1798,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
                 const approved264=(await ok(await pbcWire182(decisions264,confirmer264,decide264))).value;
                 assert.deepEqual(await reveal264(confirmer264,applicability264+'/receipts/'+decide264.idempotencyKey),approved264);
                 assert.equal((await reveal264(confirmer264)).proposal.decision.kind,'APPROVE');
+                assert.deepEqual(await readConditionalProgress264(), progressBefore264);
                 const afterApproval264=await db.workTask.findUniqueOrThrow({where:{id:taskId264}});
                 assert.deepEqual([afterApproval264.status,afterApproval264.completedAt],[taskBefore264.status,null]);
                 assert.equal((await db.workflowTaskBinding.findUniqueOrThrow({where:{id:binding264.id}})).revision,1n);
@@ -1814,6 +1828,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
                   assert.equal(blocked.preview.basisHash,null);
                   const history=await reveal264(confirmer264,applicability264+'/history');
                   assert.ok(history.items.some((x:{id:string})=>x.id===revoked264.decisionId));
+                  assert.deepEqual(await readConditionalProgress264(), progressBefore264);
                 };
               }
 

@@ -90,6 +90,30 @@ test('private lost proposal recovery and genuine separate Manager approval and r
   await a.getByLabel('I reviewed this exact scoped task, source basis and decision.').check();
   await a.getByRole('button',{name:'Record independent applicability approval'}).click();
   await expect(a.getByText('Exact recorded applicability event verified: APPROVE. Task progress was not changed.')).toBeVisible();
+  const progressPath='/api/ui/engagements/'+engagementId+'/progress';
+  const progressMutations:string[]=[];
+  const progressContext=await open(browser,'REVIEWER',async (route,url)=>{
+    if(route.request().method()!=='GET'){
+      progressMutations.push(url.pathname);
+      return route.abort();
+    }
+    return route.continue();
+  });
+  try {
+    const progressPage=await progressContext.newPage();
+    await progressPage.setViewportSize({width:390,height:900});
+    const progressResponse=progressPage.waitForResponse(response=>response.url()===origin+progressPath);
+    await progressPage.goto(origin+'/ui/app/engagements/'+engagementId);
+    expect((await progressResponse).ok()).toBe(true);
+    const tracker=progressPage.getByRole('region',{name:'Engagement progress',exact:true});
+    await tracker.locator('summary').click();
+    const row=tracker.getByRole('row').filter({hasText:'Synthetic scope applicability'});
+    await expect(row).toContainText('A separately specified synthetic scope applies to this period.');
+    await expect(row.getByRole('cell',{name:'Conditional',exact:true})).toBeVisible();
+    await expect(row).toContainText(/pending/i);
+    await expect(tracker.getByRole('note')).toBeVisible();
+    expect(progressMutations).toEqual([]);
+  } finally { await progressContext.close(); }
   await a.getByLabel('Reason for the applicability review').fill('Synthetic independent revocation of the exact approval.');
   await a.getByRole('button',{name:'Review revocation of approval'}).click();
   await a.getByLabel('I reviewed this exact scoped task, source basis and decision.').check();
