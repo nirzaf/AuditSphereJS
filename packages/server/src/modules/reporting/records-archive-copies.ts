@@ -72,6 +72,19 @@ async function isFirmAdmin(tx: Prisma.TransactionClient, actor: StaffSessionActo
   return Boolean(identity?.active && identity.role === 'ADMIN' && grant);
 }
 
+/** Source ArchiveCopyService.UsesKnownWorkingDrive: this is a local refusal,
+ * not proof that an unrecognized drive is approved for independent custody. */
+async function rejectKnownWorkingDrive(tx: Prisma.TransactionClient, firmId: string, driveId: string) {
+  const where = { firmId, driveId };
+  const select = { id: true };
+  if (await tx.clientWorkspace.findFirst({ where, select }) ||
+      await tx.m365FirmWorkspaceConfiguration.findFirst({ where, select }) ||
+      await tx.m365RepositoryBinding.findFirst({ where, select })) {
+    throw new UiError(409, 'archive.copy-target-working-library',
+      'Choose a secondary archive library separate from the known working libraries.');
+  }
+}
+
 async function authorizeArchiveRead(tx: Prisma.TransactionClient, actor: StaffSessionActor, archiveId: string) {
   const archive = await tx.recordsArchive.findUnique({ where: { id: archiveId } });
   if (!archive || archive.firmId !== actor.firmId) {
@@ -111,6 +124,7 @@ export async function createArchiveCopyTarget(actor: StaffSessionActor, body: un
     }
 
     await tx.$queryRaw`SELECT id FROM "Firm" WHERE id = ${actor.firmId}::uuid FOR UPDATE`;
+    await rejectKnownWorkingDrive(tx, actor.firmId, input.driveId);
     const latest = await tx.recordsArchiveCopyTarget.findFirst({
       where: { firmId: actor.firmId },
       orderBy: { targetRevision: 'desc' },
@@ -229,6 +243,7 @@ export async function createArchiveCopyOperation(actor: StaffSessionActor, body:
     if (!target) {
       throw new UiError(409, 'archive.copy-target-missing', 'Register an approved archive copy target before requesting a secondary SharePoint copy.');
     }
+    await rejectKnownWorkingDrive(tx, archive.firmId, target.driveId);
 
     const [memberships, latestReleaseDoc, workspace] = await Promise.all([
       tx.membership.findMany({
@@ -383,6 +398,7 @@ export async function getArchiveCopyVerificationPlan(actor: StaffSessionActor, o
       throw new UiError(404, 'archive-copy.not-found', 'Archive copy operation not found in your current scope.');
     }
     const { archive } = await authorizeArchiveRead(tx, actor, op.archiveId);
+    await rejectKnownWorkingDrive(tx, archive.firmId, op.destinationDriveId);
     const { manifest, files } = await reviewedCopyPlan(tx, archive, op.manifestId);
     if (op.clientId !== archive.clientId || op.engagementId !== archive.engagementId || op.releaseId !== archive.releaseId ||
         op.manifestVersion !== manifest.manifestVersion || op.manifestSha256 !== manifest.digest ||

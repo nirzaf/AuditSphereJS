@@ -1,0 +1,7 @@
+# AC-34 / K · A secondary copy needs a separate library
+
+The pinned [.NET archive service](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/src/AuditSphereOps.Application/Records/ArchiveCopyService.cs#L168-L223) refuses a target drive already used as a working library. It [rechecks that restriction](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/src/AuditSphereOps.Application/Records/ArchiveCopyService.cs#L795-L807) when building from retained sources.
+
+The JavaScript API now uses the existing firm-scoped working configuration, client workspaces and retained engagement bindings to refuse an already-known working drive. It does not register a new target or create a new copy request for that drive. If a previously registered target later becomes known as a working drive, the existing operation remains readable as historical evidence but its verification plan is withheld. A different library can still create an explicitly `BLOCKED_EXTERNAL` local plan. The checks don't read or change provider permissions or show another client's records.
+
+The signed-in synthetic PostgreSQL fixture verifies the three kinds of working bindings, a reserved target that becomes ineligible, no new operation or audit event for its refused request, historical evidence replay, and a valid separate two-file plan. This is not live SharePoint upload or independent permission readback, Purview retention, or a completed secondary copy. AC-34 remains partial.

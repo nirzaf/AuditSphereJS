@@ -1017,6 +1017,66 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     const fullPlan = await req(revSession, 'GET', `/api/ui/records/archive-copies/${full.json.value.operationId}/verification-plan`);
     assert.equal(fullPlan.status, 200);
     assert.equal(fullPlan.json.files.length, 1000);
+
+    // Record working destinations in the disposable fixture. The first target was
+    // recorded earlier and becomes ineligible when the same drive is known to be working.
+    const workingSiteId = 'contoso.sharepoint.com,working-site,web-1';
+    const configuredDriveId = 'b!drive-archive-1';
+    const clientWorkingDriveId = 'b!drive-working-client';
+    const retainedIntakeDriveId = 'b!drive-working-intake';
+    const clientTemplateId = randomUUID();
+    const template = '{"nodes":[]}';
+    await db.m365FolderTemplateVersion.create({ data: { id: clientTemplateId, firmId, purpose: 'CLIENT_WORKSPACE',
+      version: 1n, manifestJson: template, manifestDigest: sha256(template), createdByUserId: adminId, createdAt: past,
+      approvedByUserId: reviewerId, approvedAt: past } });
+    await db.m365FirmWorkspaceConfiguration.create({ data: { id: randomUUID(), firmId, connectionRevisionId: connRevId,
+      tenantId, siteId: workingSiteId, driveId: configuredDriveId, rootFolderId: '01WORKINGFIRM',
+      displayUrl: 'https://contoso.sharepoint.com/sites/working', accessProfile: 'APP_MEDIATED', folderTemplateVersionId: clientTemplateId,
+      defaultForFutureClients: true, createdAt: past } });
+    const activeWorkspace = await db.clientWorkspace.create({ data: { id: randomUUID(), firmId, clientId, acceptanceDecisionId,
+      purpose: 'PRIMARY', logicalKey: 'synthetic-working-client', state: 'READY', connectionRevisionId: connRevId,
+      folderTemplateVersionId: clientTemplateId, tenantId, siteId: workingSiteId, driveId: clientWorkingDriveId,
+      rootFolderId: '01WORKINGCLIENTROOT', remoteItemId: '01WORKINGCLIENT', lastVerifiedAt: past, createdAt: past } });
+    await db.m365RepositoryBinding.create({ data: { ...scope, id: randomUUID(), clientWorkspaceId: activeWorkspace.id,
+      connectionRevisionId: connRevId, tenantId, siteId: workingSiteId, driveId: retainedIntakeDriveId, rootFolderId: '01WORKINGINTAKEROOT',
+      engagementFolderId: '01WORKINGENGAGEMENT', classification: 'working', desiredAccess: 'read-write', observedAccess: 'none',
+      capabilityProfile: 'selected-site', healthStatus: 'FAILED', testedAt: past, testedPermissions: {}, createdAt: past } });
+    const registerTarget = (driveId: string) => req(adminSession, 'POST', '/api/ui/records/archive-copy-targets', {
+      tenantId, siteId: workingSiteId, driveId, libraryRootItemId: '01SEPARATEARCHIVEROOT', staffGroupId: groupObjId, reviewed: true,
+    });
+    const targetCount = await db.recordsArchiveCopyTarget.count({ where: { firmId } });
+    for (const driveId of [configuredDriveId, clientWorkingDriveId, retainedIntakeDriveId]) {
+      const blocked = await registerTarget(driveId);
+      assert.equal(blocked.status, 409, 'a configured or retained working drive is not a secondary archive destination');
+      assert.equal(blocked.json.code, 'archive.copy-target-working-library');
+    }
+    assert.equal(await db.recordsArchiveCopyTarget.count({ where: { firmId } }), targetCount);
+    const operations = await db.recordsArchiveCopyOperation.count({ where: { archiveId } });
+    const auditCount = await db.auditEvent.count({ where: { engagementId, action: 'RECORDS_ARCHIVE_COPY_REQUESTED' } });
+    const blockedRequest = await requestCopy();
+    assert.equal(blockedRequest.status, 409);
+    assert.equal(blockedRequest.json.code, 'archive.copy-target-working-library');
+    assert.equal(await db.recordsArchiveCopyOperation.count({ where: { archiveId } }), operations);
+    assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'RECORDS_ARCHIVE_COPY_REQUESTED' } }), auditCount);
+    const blockedPlan = await req(revSession, 'GET', `/api/ui/records/archive-copies/${copyOpId}/verification-plan`);
+    assert.equal(blockedPlan.status, 409);
+    assert.equal(blockedPlan.json.code, 'archive.copy-target-working-library');
+    const historical = await req(revSession, 'GET', `/api/ui/records/archive-copies/${copyOpId}/evidence`);
+    assert.equal(historical.status, 200);
+    assert.deepEqual(historical.json, evidenceRes.json);
+
+    // A genuinely different library can still record a local plan, never a provider success.
+    const distinct = await registerTarget('b!drive-distinct-archive');
+    assert.equal(distinct.status, 200);
+    await seedManifest(++version);
+    const distinctCopy = await req(revSession, 'POST', '/api/ui/records/archive-copies', {
+      archiveId, targetRevisionId: distinct.json.value.targetRevisionId, reviewed: true,
+    });
+    assert.equal(distinctCopy.status, 200);
+    assert.equal(distinctCopy.json.value.operationStatus, 'BLOCKED_EXTERNAL');
+    const distinctPlan = await req(revSession, 'GET', `/api/ui/records/archive-copies/${distinctCopy.json.value.operationId}/verification-plan`);
+    assert.equal(distinctPlan.status, 200);
+    assert.equal(distinctPlan.json.destinationDriveId, 'b!drive-distinct-archive');
   } finally {
     if (app) await app.close();
     if (disconnect) await disconnect();

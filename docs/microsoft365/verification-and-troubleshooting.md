@@ -133,7 +133,7 @@ lease expiry and reconciliation. This did not exercise a live mailbox.
 
 ### 2026-12-20 · Historical archive copies
 
-A copy can reference an earlier reviewed manifest. Compare its verification plan with the operation's manifest and target revision. A mismatch prevents display. The [local reviewer test](../evidence/UI/archive-copy-2026-12-20.md) exercised the blocked state and historical plan. Live permission readback and retention verification remain outstanding.
+A copy can reference an earlier reviewed manifest. Compare its verification plan with the operation's manifest and target revision. A mismatch prevents display. The [local reviewer test](../evidence/UI/archive-copy-2026-12-20.md) exercised the blocked state and historical plan. If the destination drive is now known as a working library, use a different secondary archive target: the API refuses new requests and withholds the plan but retains historical operation evidence. The [local drive check](../evidence/C17/archive-working-library-2026-12-21.md) is not provider verification. Live permission readback and retention verification remain outstanding.
 
 ### 2026-12-20 · Initial administrator binding
 
