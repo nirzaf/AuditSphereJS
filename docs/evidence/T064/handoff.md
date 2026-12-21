@@ -57,3 +57,16 @@ A new test first failed because a freshly reviewed workspace was eligible immedi
 - `bun --bun run lint`, `bun --bun run verify:affected` (619 tests, server and both Angular production builds), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed. No request or response fields changed.
 - `bun scripts/parity/rehearse-upgrade.ts` passed migrations 108 to 327, replay and both isolated restore checks. [Deployment and rollback](../../microsoft365/verification-and-troubleshooting.md#administrator-requests) require the nullable column to remain available.
 - `bun --bun run verify:task -- T064` passed the acceptance questionnaire, fee payments and workspace integration suites.
+
+## Operator workspace deadlines
+
+2026-12-21 · ARCH-06 and M1-06 · Bun 1.5.0 and synthetic PostgreSQL 18.6.
+
+Starting at `65b5a78a`, the new operator API case returned PENDING and no next attempt during a manual workspace wait. Synced the unrelated firm expense work through `598510a0`. Overview, exact lookup and operator review now use the later applicable deadline. A single firm-scoped query reads active primary workspace waits for the queued provisioning clients on the page. No workspace details are added to the overview. No migration or transport change is required. Reverting the read change would restore the display discrepancy while leaving worker enforcement intact.
+
+- `bun --bun run build:server` and `bun test packages/server/tests/administration.test.ts packages/server/tests/operation-commands.test.ts` passed 12 tests. Covered the lease floor, unrelated clients, other operation kinds and terminal states.
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/operator-commands-ui.integration.ts` passed. A new wait applied to a never-started operation and a rearmed one. All three authenticated reads agreed. A stale cancellation preview was rejected, the original receipt stayed unchanged, the later provider deadline won and the expired manual wait disappeared.
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/m365-tenant-connection.integration.ts` passed including scoped discovery.
+- `bun --bun run test:ui '--include=apps/ui/src/app/features/admin/operations*.spec.ts'` passed 46 tests in five files. No interactive session or external Microsoft tenant was used.
+- `bun --bun run lint`, `bun --bun run verify:affected` (620 tests and both Angular production builds), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
+- `bun --bun run verify:task -- T064` passed the questionnaire, fee payments and workspace provisioning integration suites.

@@ -143,6 +143,37 @@ test('operator commands re-arm, cancel, lift quarantine and approve restart only
     // A re-armed operation is no longer retryable; queued work that never reached the provider can be cancelled with a disposition.
     const after = await ok(await get(`operations/commands/state?operationId=${blocked}`));
     assert.deepEqual([after.canRetry, after.before.operation.status], [false, 'RETRY_WAIT']);
+
+    // A manual wait can begin after discovery or re-arm. All operator views
+    // must agree with the worker without rewriting an existing receipt.
+    const prior = await ok(await get(`operations/commands/state?operationId=${queued}`));
+    const decisionId = randomUUID(), workspaceId = randomUUID();
+    const manualRetryAt = new Date(providerRetryAt.getTime() + 300_000);
+    await db.clientAcceptanceDecision.create({ data: { id: decisionId, firmId, clientId, decision: 'Accepted', serviceRoute: 'Statutory audit',
+      generation: 1n, path: 'NEW_CLIENT', decidedByUserId: other, decidedAt: failedAt } });
+    await db.clientWorkspace.create({ data: { id: workspaceId, firmId, clientId, acceptanceDecisionId: decisionId, purpose: 'PRIMARY',
+      logicalKey: `client-workspace/${firmId}/${clientId}`, createdAt: failedAt, manualRetryAt } });
+    const heldOverview = await ok(await get('operations'));
+    for (const id of [queued, blocked]) {
+      const listed = heldOverview.operations.find((o: { id: string }) => o.id === id);
+      const exact = (await ok(await get(`operations/discovery?operationId=${id}`))).operations[0];
+      const snapshot = (await ok(await get(`operations/commands/state?operationId=${id}`))).before.operation;
+      for (const view of [listed, exact, snapshot])
+        assert.deepEqual([view.status, view.nextAttemptAt], ['RETRY_WAIT', manualRetryAt.toISOString()]);
+      assert.equal(snapshot.hasLease, false);
+      assert.equal(Object.hasOwn(listed, 'clientId'), false);
+    }
+    assert.deepEqual((await ok(await get(`operations/commands/receipts/${requestId}?requestHash=${preview.requestHash}`))).receipt, receipt);
+    const staleCancel = { action: 'CANCEL', operationId: queued, recoverySessionId: null, disposition: 'Cancel queued provisioning' };
+    await failure(await post('operations/commands/preview', { requestId: randomUUID(), input: staleCancel,
+      reviewBasis: prior.reviewBasis, reviewed: false }), 409, 'revision.stale');
+    await db.clientWorkspace.update({ where: { id: workspaceId }, data: { manualRetryAt: new Date(providerRetryAt.getTime() - 300_000) } });
+    const laterProvider = await ok(await get(`operations/commands/state?operationId=${blocked}`));
+    assert.equal(laterProvider.before.operation.nextAttemptAt, providerRetryAt.toISOString());
+    await db.clientWorkspace.update({ where: { id: workspaceId }, data: { manualRetryAt: failedAt } });
+    const expired = (await ok(await get(`operations/discovery?operationId=${queued}`))).operations[0];
+    assert.deepEqual([expired.status, expired.nextAttemptAt], ['PENDING', null]);
+
     await db.backgroundOperation.update({ where: { id: queued }, data: { rearmedAt: failedAt, providerRetryAt } });
     const cancelState = await ok(await get(`operations/commands/state?operationId=${queued}`));
     assert.equal(cancelState.canCancel, true);

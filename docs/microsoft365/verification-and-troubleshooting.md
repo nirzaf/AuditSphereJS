@@ -200,9 +200,16 @@ immediate retry after such a refusal. Reopen the target review to see the
 earliest retry time in UTC. The wait applies to the client's primary
 workspace and its engagement folders, including new worker claims. Another
 client can still proceed. A wait alone leaves the previous repository
-verification intact. Check the workspace review even when the operation
-list has no scheduled attempt. The operator list shows the operation's
-own deadline.
+verification intact. Before an operation exists, check the workspace
+review for its deadline.
+
+For queued provisioning, the operations list, exact lookup and command
+review show the latest applicable time among the active workspace wait,
+the operation's provider deadline and the worker lease. A manual wait
+alone shows `RETRY_WAIT` without creating a lease. This is the earliest
+time a new claim is possible. Quarantine and authorization checks still
+apply. Refresh an outdated preview if the displayed deadline changes.
+A saved command receipt continues to show the state at execution.
 
 The service records the administrator, target, reason and UTC deadline
 under `WORKSPACE_PROVISION_DEFERRED`. It never schedules a replay of the

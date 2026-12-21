@@ -1,6 +1,6 @@
 import { test, expect } from 'bun:test';
 import { randomUUID } from 'node:crypto';
-import { canonicalInput, eligibility, nextAttemptAt, operationStatus, type OperationSnapshot } from '../src/modules/microsoft365/operation-commands.js';
+import { canonicalInput, eligibility, nextAttemptAt, operationSchedule, operationStatus, type OperationSnapshot } from '../src/modules/microsoft365/operation-commands.js';
 import { runtime } from '../src/modules/microsoft365/administration.js';
 import { PROVISION_WORKSPACE } from '../src/modules/microsoft365/workspace-provisioning.js';
 import { SelectedSiteThrottled } from '../src/modules/microsoft365/selected-site-probe.js';
@@ -93,4 +93,17 @@ test('workspace retry accepts only bounded integer seconds or an exact HTTP date
   expect(nextAttemptAt(rearmed)?.toISOString()).toBe('2026-12-16T09:15:00.000Z');
   expect(nextAttemptAt({ ...rearmed, state: 'FAILED' })).toBeNull();
   expect(nextAttemptAt({ ...rearmed, attemptCount: 2, providerRetryAt: null })).toEqual(deadline(null));
+});
+
+test('manual waits are scoped to queued provisioning and cannot shorten an active claim', () => {
+  const updatedAt = new Date('2026-12-21T09:00:00Z');
+  const row = { clientId: randomUUID(), type: PROVISION_WORKSPACE, state: 'QUEUED', updatedAt,
+    rearmedAt: null, providerRetryAt: null, errorCode: null, attemptCount: 0 };
+  const until = new Date('2026-12-21T09:02:00Z');
+  const waits = new Map([[row.clientId, until]]);
+  expect(operationSchedule(row, waits)).toEqual({ status: 'RETRY_WAIT', nextAttemptAt: until });
+  expect(operationSchedule({ ...row, attemptCount: 1 }, waits).nextAttemptAt?.toISOString()).toBe('2026-12-21T09:05:00.000Z');
+  expect(operationSchedule({ ...row, clientId: randomUUID() }, waits)).toEqual({ status: 'PENDING', nextAttemptAt: null });
+  expect(operationSchedule({ ...row, type: 'ValidateTrialBalance.v1' }, waits)).toEqual({ status: 'PENDING', nextAttemptAt: null });
+  expect(operationSchedule({ ...row, state: 'COMPLETED' }, waits)).toEqual({ status: 'COMPLETED', nextAttemptAt: null });
 });

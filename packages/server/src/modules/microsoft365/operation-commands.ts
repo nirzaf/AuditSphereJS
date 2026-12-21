@@ -93,11 +93,36 @@ export function nextAttemptAt(row: { state: string; type: string; attemptCount: 
   return new Date(Math.max(row.updatedAt.getTime() + RETRY_AFTER_MS, row.providerRetryAt?.getTime() ?? 0));
 }
 
+type ScheduledOperation = Pick<OperationRow, 'clientId' | 'type' | 'state' | 'updatedAt' | 'providerRetryAt' | 'attemptCount' | 'rearmedAt' | 'errorCode'>;
+
+/** Read a page's active workspace waits in one firm-scoped query. */
+export async function workspaceWaits(tx: Tx, firmId: string, rows: ScheduledOperation[], now: Date) {
+  const clients = new Set(rows.filter(row => row.type === PROVISION_WORKSPACE && row.state === 'QUEUED').map(row => row.clientId));
+  const waits = new Map<string, Date>();
+  if (!clients.size) return waits;
+  const workspaces = await tx.clientWorkspace.findMany({
+    where: { firmId, purpose: 'PRIMARY', clientId: { in: [...clients] }, manualRetryAt: { gt: now } },
+    select: { clientId: true, manualRetryAt: true },
+  });
+  for (const workspace of workspaces) if (workspace.manualRetryAt) waits.set(workspace.clientId, workspace.manualRetryAt);
+  return waits;
+}
+
+export function operationSchedule(row: ScheduledOperation, waits?: ReadonlyMap<string, Date>) {
+  const manual = row.type === PROVISION_WORKSPACE && row.state === 'QUEUED' ? waits?.get(row.clientId) : null;
+  const attempt = nextAttemptAt(row);
+  return {
+    status: manual ? 'RETRY_WAIT' : operationStatus(row),
+    nextAttemptAt: manual && (!attempt || manual > attempt) ? manual : attempt,
+  };
+}
+
 const instant = (value: Date | null) => value ? value.toISOString() : null;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function operationSnapshot(tx: Tx, row: OperationRow, now: Date) {
   const claim = await tx.outboxEvent.findFirst({ where: { operationId: row.id, completedAt: null, failedAt: null, dispatchClaimExpiresAt: { gt: now } }, select: { id: true } });
+  const schedule = operationSchedule(row, await workspaceWaits(tx, row.firmId, [row], now));
   const providerAttempt = PROVIDER_KINDS.has(row.type) && row.attemptCount > 0 && (row.state === 'QUEUED' || row.state === 'RUNNING');
   const code = row.state === 'UNKNOWN' ? row.unknownCode : row.errorCode;
   return {
@@ -105,10 +130,10 @@ async function operationSnapshot(tx: Tx, row: OperationRow, now: Date) {
     correlationId: row.correlationId && uuidPattern.test(row.correlationId) ? row.correlationId.toLowerCase() : row.id,
     kind: row.type, requestDigest: sha256(JSON.stringify([row.firmId, row.clientId, row.engagementId, row.id, row.type])),
     expectedRevision: row.operatorRevision.toString(), attemptToken: String(row.attemptCount), attemptCount: String(row.attemptCount),
-    status: operationStatus(row), isReconciliation: providerAttempt,
+    status: schedule.status, isReconciliation: providerAttempt,
     hasLease: row.state === 'RUNNING' || !!claim || providerAttempt && !row.providerRetryAt && row.updatedAt.getTime() > now.getTime() - RETRY_AFTER_MS,
     errorCode: code && /^[A-Z0-9_.:-]{1,120}$/.test(code) ? code : null, cancellationDisposition: row.cancellationDisposition,
-    nextAttemptAt: instant(nextAttemptAt(row)), completedAt: instant(row.completedAt ?? row.failedAt ?? row.cancelledAt),
+    nextAttemptAt: instant(schedule.nextAttemptAt), completedAt: instant(row.completedAt ?? row.failedAt ?? row.cancelledAt),
     hasResultEvidence: row.state === 'COMPLETED' && row.result !== null,
   };
 }
