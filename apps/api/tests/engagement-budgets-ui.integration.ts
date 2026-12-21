@@ -252,6 +252,37 @@ test('engagement budgets are priced from approved rates, prepared and independen
     const replaced = await timeEntry(600, 'FIELDWORK');
     const replacement = await timeEntry(1, 'PLANNING');
     await db.practiceTimeEntryCorrection.create({ data: { firmId, engagementId, staffUserId: fixtureUser, originalEntryId: replaced, replacementEntryId: replacement, reason: 'Wrong duration', correctedBy: fixtureUser } });
+    // The newer ledger carries no-charge effort; only an independently approved current entry counts.
+    const noChargeTaskCreatedAt = new Date('2026-11-01T07:00:00Z');
+    const noChargeTask = await db.workTask.create({ data: {
+      id: randomUUID(), firmId, clientId, engagementId, title: 'Non-chargeable engagement work', status: 'IN_PROGRESS',
+      assigneeUserId: staff, phase: 'UNASSIGNED', createdAt: noChargeTaskCreatedAt,
+    } });
+    await db.nativePracticeTimeTask.create({ data: { workTaskId: noChargeTask.id, firmId, clientId, engagementId, createdByUserId: staff, createdAt: noChargeTaskCreatedAt } });
+    const noCharge = (durationMinutes: number, startMinute: number, approved: boolean) => db.$transaction(async tx => {
+      const entry = await tx.nativePracticeTimeEntry.create({ data: {
+        id: randomUUID(), firmId, clientId, engagementId, nativeTimeTaskId: noChargeTask.id, workTaskId: noChargeTask.id,
+        workflowTaskBindingId: null, ownerUserId: staff, assigneeUserIdSnapshot: staff,
+        workDate: new Date('2026-11-03T00:00:00Z'), startMinute, durationMinutes, role: 'Audit Senior',
+        activity: 'Internal review', phase: 'UNASSIGNED', narrative: 'Synthetic planning evidence', narrativeVisibility: 'INTERNAL', billable: false,
+      } });
+      await tx.nativePracticeTimeEvent.create({ data: { id: randomUUID(), firmId, entryId: entry.id, sequence: 1, submissionRound: 0,
+        action: 'DRAFT_CREATED', actorUserId: staff } });
+      if (approved) {
+        await tx.nativePracticeTimeEvent.create({ data: { id: randomUUID(), firmId, entryId: entry.id, sequence: 2,
+          submissionRound: 1, action: 'SUBMITTED', actorUserId: staff } });
+        await tx.nativePracticeTimeEvent.create({ data: { id: randomUUID(), firmId, entryId: entry.id, sequence: 3,
+          submissionRound: 1, action: 'APPROVED', actorUserId: fixtureUser } });
+      }
+      return entry.id;
+    });
+    const approvedNoCharge = await noCharge(45, 480, true);
+    const draftNoCharge = await noCharge(60, 600, false);
+    const nativeStatuses = new Map((await db.nativePracticeTimeCurrent.findMany({
+      where: { entryId: { in: [approvedNoCharge, draftNoCharge] } }, select: { entryId: true, status: true },
+    })).map(entry => [entry.entryId, entry.status]));
+    assert.equal(nativeStatuses.get(approvedNoCharge), 'APPROVED');
+    assert.equal(nativeStatuses.get(draftNoCharge), 'DRAFT');
     const planning = await ok(await get('/planning'));
     assert.deepEqual(planning.team, [
       { assignmentId: miaGrade.id, userId: fixtureUser, name: 'Mia Manager', levelLabel: 'Audit Manager', authorizationRole: 'REVIEWER', certified: false },
@@ -259,11 +290,11 @@ test('engagement budgets are priced from approved rates, prepared and independen
     ]);
     assert.equal(planning.budgetState, 'APPROVED');
     assert.deepEqual(planning.budget, {
-      id: ritaDraft.id, version: '3', currency: 'QAR', forecastMinutes: 60, forecastCost: '800.000000', actualMinutes: 121, actualCost: '605.000000',
+      id: ritaDraft.id, version: '3', currency: 'QAR', forecastMinutes: 60, forecastCost: '800.000000', actualMinutes: 166, actualCost: '605.000000',
       rows: [
         { phase: 'PLANNING', riskArea: '—', forecastMinutes: 0, forecastCost: '0', actualMinutes: 1, actualCost: '5.000000' },
         { phase: 'FIELDWORK', riskArea: '—', forecastMinutes: 0, forecastCost: '0', actualMinutes: 90, actualCost: '450.000000' },
-        { phase: 'UNASSIGNED', riskArea: '—', forecastMinutes: 60, forecastCost: '800.000000', actualMinutes: 30, actualCost: '150.000000' },
+        { phase: 'UNASSIGNED', riskArea: '—', forecastMinutes: 60, forecastCost: '800.000000', actualMinutes: 75, actualCost: '150.000000' },
       ],
     });
     assert.equal(planning.latestBudgetVersion, '4');
@@ -281,6 +312,7 @@ test('engagement budgets are priced from approved rates, prepared and independen
     assert.equal(ritaView.draft?.canApprove, false);
     const staffView = await engagementPlanning(actor(staff), engagementId);
     assert.deepEqual([staffView.canManageStaffing, staffView.canPrepareBudget, staffView.draft, staffView.candidates], [false, false, null, []]);
+    assert.equal(staffView.budget?.actualMinutes, 166);
     assert.equal(staffView.budget?.actualCost, '605.000000');
     await assert.rejects(engagementPlanning(actor(admin), engagementId), refused('scope.denied', 'Planning unavailable.'));
     assert.deepEqual(await failure(await get('/planning', `engagements/${otherEngagement}`), 403, 'scope.denied'), { code: 'scope.denied' });

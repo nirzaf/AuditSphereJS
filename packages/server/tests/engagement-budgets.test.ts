@@ -92,4 +92,21 @@ describe('budget actuals (source CalculateBudgetActuals over retained time, D-P2
     expect(mixed.cost).toBeNull();
     expect(budgetActuals('QAR', []).cost).toBe(0n);
   });
+
+  test('approved no-charge effort keeps its phase and risk without masking unknown billable cost', async () => {
+    const { budgetActuals } = await import('../src/modules/practice/engagement-planning.js');
+    const noCharge = [
+      { phase: 'FIELDWORK', riskArea: ' Revenue ', minutes: 45 },
+      { phase: 'FIELDWORK', riskArea: '  ', minutes: 15 },
+    ];
+    const approved = budgetActuals('QAR', [], noCharge);
+    expect(approved.minutes).toBe(60);
+    expect(approved.rows.get('FIELDWORK\nRevenue')).toMatchObject({ minutes: 45, cost: 0n });
+    expect(approved.rows.get('FIELDWORK\n—')).toMatchObject({ minutes: 15, cost: 0n });
+    expect(approved.cost).toBe(0n);
+    const incomplete = budgetActuals('QAR', [{ ...entry(30, 'FIELDWORK'), hourlyRateSnapshot: null }], noCharge);
+    expect(incomplete.minutes).toBe(90);
+    expect(incomplete.rows.get('FIELDWORK\n—')).toMatchObject({ minutes: 45, cost: null });
+    expect(incomplete.cost).toBeNull();
+  });
 });

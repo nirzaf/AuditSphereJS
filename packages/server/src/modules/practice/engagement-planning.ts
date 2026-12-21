@@ -15,7 +15,7 @@ import { ACTIVE_GRANT } from './resource-planning.js';
  * The engagement planning workspace (source EngagementPlanningQuery.GetAsync, StaffingService.ListAsync and
  * CandidatesAsync, PracticeTimeService.GetBudgetBreakdownAsync; docs/parity D-P51). Staffed means a Membership on the
  * engagement (D-P30): the team is its active members who hold one current staff grade, which is their staffing level.
- * Actual time follows D-P23: every retained entry not replaced by a correction counts as approved billable time.
+ * Actual time includes retained priced snapshots (D-P23) and current approved native no-charge time.
  */
 type Actor = Pick<StaffSessionActor, 'userId' | 'firmId' | 'generation'>;
 type Client = Prisma.TransactionClient | typeof db;
@@ -79,20 +79,25 @@ async function candidates(client: Client, actor: Actor, take: number) {
 }
 
 type ActualRow = { minutes: number; costMinor: bigint; complete: boolean };
+type NoChargeActual = { phase: string; riskArea: string | null; minutes: number };
 
-/** Source CalculateBudgetActuals over retained, uncorrected time: a row's cost is complete only in the budget currency. */
-export function budgetActuals(currency: string, entries: { phase: string | null; minutes: number; currency: string; hourlyRateSnapshot: Prisma.Decimal | null }[]) {
+/** Source CalculateBudgetActuals: no-charge time contributes minutes without a rate; missing billable prices still leave cost incomplete. */
+export function budgetActuals(currency: string, entries: { phase: string | null; minutes: number; currency: string; hourlyRateSnapshot: Prisma.Decimal | null }[], noCharge: readonly NoChargeActual[] = []) {
   const rows = new Map<string, ActualRow & { phase: string; riskArea: string }>();
+  const addMinutes = (phase: string, riskArea: string, minutes: number) => {
+    const key = `${phase}\n${riskArea}`;
+    const row = rows.get(key) ?? { phase, riskArea, minutes: 0, costMinor: 0n, complete: true };
+    row.minutes += minutes;
+    rows.set(key, row);
+    return row;
+  };
   for (const entry of entries) {
-    const phase = entry.phase ?? BUDGET_UNASSIGNED;
-    const key = `${phase}\n${NO_RISK_AREA}`;
-    const row = rows.get(key) ?? { phase, riskArea: NO_RISK_AREA, minutes: 0, costMinor: 0n, complete: true };
-    row.minutes += entry.minutes;
+    const row = addMinutes(entry.phase ?? BUDGET_UNASSIGNED, NO_RISK_AREA, entry.minutes);
     if (entry.hourlyRateSnapshot === null) row.complete = false;
     else if (entry.currency.trim().toUpperCase() === currency.trim().toUpperCase()) row.costMinor += BigInt(entry.minutes) * minorOf(entry.hourlyRateSnapshot);
     else row.complete = false;
-    rows.set(key, row);
   }
+  for (const entry of noCharge) addMinutes(entry.phase, riskAreaOf(entry.riskArea), entry.minutes);
   const rounded = new Map([...rows].map(([key, row]) => [key, { ...row, cost: row.complete ? roundHalfEvenDiv(row.costMinor, 60n) : null }]));
   const all = [...rounded.values()];
   const cost = all.every(r => r.cost !== null) ? all.reduce((total, r) => total + r.cost!, 0n) : null;
@@ -102,19 +107,26 @@ export function budgetActuals(currency: string, entries: { phase: string | null;
 const actualText = (minor: bigint | null, computed: boolean) => (minor === null ? null : computed ? totalText([minor]) : '0');
 
 /** Source GetBudgetBreakdownAsync for the latest approved budget, or null when none is approved (gate.blocked in the source). */
-async function budgetBreakdown(client: Client, actor: Actor, engagementId: string) {
+async function budgetBreakdown(client: Client, scope: { firmId: string; clientId: string; engagementId: string }) {
   const budget = await client.engagementBudget.findFirst({
-    where: { firmId: actor.firmId, engagementId, status: BUDGET_APPROVED }, orderBy: { version: 'desc' },
+    where: { ...scope, status: BUDGET_APPROVED }, orderBy: { version: 'desc' },
   });
   if (!budget) return null;
-  const [lines, entries] = await Promise.all([
-    client.budgetLine.findMany({ where: { firmId: actor.firmId, budgetId: budget.id } }),
+  const [lines, entries, noCharge] = await Promise.all([
+    client.budgetLine.findMany({ where: { firmId: scope.firmId, budgetId: budget.id } }),
     client.practiceTimeEntry.findMany({
-      where: { firmId: actor.firmId, engagementId, correctionOriginal: { is: null } },
+      where: { ...scope, correctionOriginal: { is: null } },
       select: { phase: true, minutes: true, currency: true, hourlyRateSnapshot: true },
     }),
+    client.$queryRaw<NoChargeActual[]>`
+      SELECT e.phase, e."riskArea", c."durationMinutes" AS minutes
+      FROM "NativePracticeTimeEntry" e
+      JOIN "NativePracticeTimeCurrent" c ON (c."firmId", c."clientId", c."engagementId", c."entryId", c."ownerUserId")
+        = (e."firmId", e."clientId", e."engagementId", e.id, e."ownerUserId")
+      WHERE (e."firmId", e."clientId", e."engagementId") = (${scope.firmId}::uuid, ${scope.clientId}::uuid, ${scope.engagementId}::uuid)
+        AND c.status = 'APPROVED' AND NOT e.billable`,
   ]);
-  const actuals = budgetActuals(budget.currency, entries);
+  const actuals = budgetActuals(budget.currency, entries, noCharge);
   const keys = new Map<string, { phase: string; riskArea: string }>();
   for (const line of lines) keys.set(`${line.phase}\n${riskAreaOf(line.riskArea)}`, { phase: line.phase, riskArea: riskAreaOf(line.riskArea) });
   for (const [key, row] of actuals.rows) keys.set(key, { phase: row.phase, riskArea: row.riskArea });
@@ -145,7 +157,7 @@ export async function engagementPlanning(actor: Actor, engagementId: string) {
   const team = await planningTeamRows(db, actor.firmId, engagementId);
   // The budget breakdown needs work authority, as the source's GetBudgetActualAsync does.
   if (!(await canWorkOnEngagement(db, actor, scope))) throw unavailable('scope.denied');
-  const budget = await budgetBreakdown(db, actor, engagementId);
+  const budget = await budgetBreakdown(db, { ...scope, firmId: actor.firmId });
   if (!(await canReadEngagement(db, actor, scope))) throw unavailable('scope.denied');
   let canManage = await canManageEngagement(db, actor, scope);
   const teamIds = new Set(team.map(t => t.userId));
