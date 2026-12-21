@@ -116,13 +116,33 @@ test('[AC-42] the firm trial balance reads opening, movement and closing balance
           file: Object.assign((async function* () { yield scan; })(), { truncated: false }) };
       },
     });
-    const posted = async (periodId: string, postingPurpose: string, lines: [string, string, string, string][], withEvidence = false) => {
+    const posted = async (periodId: string, postingPurpose: string, lines: [string, string, string, string][], withEvidence = false, retainedAt?: string) => {
       sequence += 1;
       const json = JSON.stringify({ periodId, journalNumber: `JV-${String(sequence).padStart(4, '0')}`, sourceKey: `tb-${sequence}`, postingPurpose, currency: 'QAR',
         lines: lines.map(([firmAccountId, debit, credit, description]) => ({ firmAccountId, debit, credit, description })) });
       const journal = await createFirmJournalDraft(manager, await readJournalForm(formOf(json, withEvidence)));
       await submitFirmJournal(manager, journal);
       await approveFirmJournal(actor(checker), journal);
+      if (retainedAt) {
+        // Model a pre-existing source posting whose clock was finer than JavaScript Date.
+        // Insert it once; don't rewrite immutable history or disable the balance constraint.
+        const id = randomUUID();
+        await db.$transaction(async tx => {
+          const { sourceKind, sourceKey, sourceRevision } = await tx.firmJournal.findUniqueOrThrow({ where: { id: journal } });
+          const reviewed = await tx.firmJournalLine.findMany({ where: { firmId, journalId: journal } });
+          await tx.$executeRaw`INSERT INTO "FirmPosting" ("id", "firmId", "periodId", "journalId", "currency", "postedByUserId", "postedAt")
+            VALUES (${id}::uuid, ${firmId}::uuid, ${periodId}::uuid, ${journal}::uuid, 'QAR', ${fixtureUser}::uuid, ${retainedAt}::timestamptz)`;
+          await tx.firmPostingLine.createMany({ data: reviewed.map(l => ({
+            id: randomUUID(), firmId, postingId: id, firmAccountId: l.firmAccountId, lineNumber: l.lineNumber, debit: l.debit, credit: l.credit,
+          })) });
+          const createdAt = new Date(retainedAt);
+          const requestKey = `${sourceKind}:${sourceKey}:${sourceRevision}:${postingPurpose}`;
+          await tx.ledgerSourceLink.create({ data: { id: randomUUID(), firmId, postingId: id, sourceKind, sourceKey, sourceRevision, postingPurpose, createdAt } });
+          await tx.ledgerPostingReceipt.create({ data: { id: randomUUID(), firmId, postingId: id, requestKey, requestDigest: sha256(Buffer.from(requestKey)), createdAt } });
+          await tx.firmJournal.update({ where: { id: journal, status: 'APPROVED' }, data: { status: 'POSTED', postedAt: createdAt } });
+        });
+        return id;
+      }
       return postFirmJournal(manager, journal);
     };
     await posted(priorDecember, 'MONTHLY_REVENUE', [[cash, '1000', '0', 'December 2025 fees'], [fees, '0', '1000', 'December 2025 fees']]);
@@ -221,6 +241,30 @@ test('[AC-42] the firm trial balance reads opening, movement and closing balance
       'The monthly report exceeds 1200 months. Choose a narrower period range.'));
     assert.equal((await firmBooksTrialBalance(manager, '1926-12', '2026-11')).monthlyProfitLoss.length, 1200);
     await assert.rejects(exportFirmBooksTrialBalance(manager, '2026-11', '2026-12', null), refused('generation.stale'));
+
+    const precisionPeriod = await createFirmPeriod(manager, '2027-01');
+    await posted(precisionPeriod, 'MANUAL', [
+      [cash, '99', '0', 'Baseline control'],
+      ...Array.from({ length: 99 }, (): [string, string, string, string] => [fees, '0', '1', 'Baseline activity']),
+    ], false, '2027-01-08T07:00:00.000000Z');
+    // Insert the later instant first, so the journal number tie-breaker disagrees with chronological order.
+    const later = await posted(precisionPeriod, 'MANUAL', [[cash, '2', '0', 'Later cash'], [fees, '0', '2', 'Later activity']],
+      false, '2027-01-08T07:00:00.123900Z');
+    const earlier = await posted(precisionPeriod, 'MANUAL', [[cash, '3', '0', 'Earlier cash'], [fees, '0', '3', 'Earlier activity']],
+      false, '2027-01-08T07:00:00.123100Z');
+    const range = 'finance/books/trial-balance?from=2027-01&to=2027-01';
+    const first = await ok(await get(range));
+    const continuation = await ok(await get(`${range}&activityPage=2&reportIdentity=${first.reportIdentity}`));
+    assert.deepEqual([first.totalActivityCount, first.hasMoreActivity, first.profitLossActivity.length,
+      first.profitLossActivity.at(-1)?.postingId, continuation.profitLossActivity.map((x: { postingId: string }) => x.postingId),
+      continuation.hasMoreActivity, continuation.reportIdentity, first.revenue, first.balanced],
+    [101, true, 100, earlier, [later], false, first.reportIdentity, '104.000000', true]);
+    const chronologicalCsv = await post('finance/books/trial-balance/export',
+      { fromPeriod: '2027-01', toPeriod: '2027-01', reportIdentity: first.reportIdentity });
+    assert.equal(chronologicalCsv.status, 200, await chronologicalCsv.clone().text());
+    const tail = (await chronologicalCsv.text()).split('\r\n').filter(l => l.startsWith('"PROFIT_LOSS_ACTIVITY"')).slice(-2);
+    assert.match(tail[0]!, /"Earlier activity"/);
+    assert.match(tail[1]!, /"Later activity"/);
   } finally {
     await app?.close();
     await disconnect?.();

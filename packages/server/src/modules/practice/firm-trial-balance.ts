@@ -89,8 +89,16 @@ async function snapshot(tx: Prisma.TransactionClient, actor: StaffSessionActor, 
   const periodIds = periods.map(p => p.id);
   const periodCodes = new Map(periods.map(p => [p.id, p.periodCode]));
 
-  const postings = periodIds.length === 0 ? [] : await tx.firmPosting.findMany({ where: { firmId, periodId: { in: periodIds } },
-    select: { id: true, periodId: true, journalId: true, currency: true, reversalOfPostingId: true, postedAt: true } });
+  // Prisma's Date is sufficient for the existing presentation, but drops persisted fractional
+  // milliseconds. Keep the database's exact instant for activity order and the snapshot identity.
+  const postings = periodIds.length === 0 ? [] : await tx.$queryRaw<{
+    id: string; periodId: string; journalId: string; currency: string; reversalOfPostingId: string | null;
+    postedAt: Date; postedAtMicros: bigint;
+  }[]>`
+    SELECT "id", "periodId", "journalId", "currency", "reversalOfPostingId", "postedAt",
+      (EXTRACT(EPOCH FROM "postedAt") * 1000000)::bigint AS "postedAtMicros"
+    FROM "FirmPosting" WHERE "firmId" = ${firmId}::uuid
+      AND "periodId" IN (${Prisma.join(periodIds.map(id => Prisma.sql`${id}::uuid`))})`;
   const postingIds = postings.map(p => p.id);
   const journalIds = [...new Set(postings.map(p => p.journalId))];
   const [postingLines, journals, journalLines, accounts] = await Promise.all([
@@ -111,7 +119,8 @@ async function snapshot(tx: Prisma.TransactionClient, actor: StaffSessionActor, 
     const journal = journalById.get(posting.journalId)!;
     return { lineId: line.id, firmAccountId: line.firmAccountId, debit: line.debit, credit: line.credit, postingId: posting.id,
       reversalOfPostingId: posting.reversalOfPostingId, periodId: posting.periodId, currency: posting.currency, journalId: journal.id,
-      postedAt: posting.postedAt, journalNumber: journal.journalNumber, postingPurpose: journal.postingPurpose };
+      postedAt: posting.postedAt, postedAtMicros: posting.postedAtMicros,
+      journalNumber: journal.journalNumber, postingPurpose: journal.postingPurpose };
   });
 
   const currencyValues = [...new Set(lines.map(x => x.currency))]
@@ -179,7 +188,8 @@ async function snapshot(tx: Prisma.TransactionClient, actor: StaffSessionActor, 
       x.postingPurpose !== 'OPENING_BALANCE' && !(x.reversalOfPostingId !== null && closingPostingIds.has(x.reversalOfPostingId)) &&
       (revenueIds.has(x.firmAccountId) || expenseIds.has(x.firmAccountId)))
     .map(x => ({ ...x, periodCode: periodCodes.get(x.periodId)! }))
-    .sort((a, b) => ordinal(a.periodCode, b.periodCode) || a.postedAt.getTime() - b.postedAt.getTime() ||
+    .sort((a, b) => ordinal(a.periodCode, b.periodCode) ||
+      (a.postedAtMicros < b.postedAtMicros ? -1 : a.postedAtMicros > b.postedAtMicros ? 1 : 0) ||
       ordinal(a.journalNumber, b.journalNumber) || ordinal(a.firmAccountId, b.firmAccountId) || ordinal(a.lineId, b.lineId));
   const totalActivityCount = activity.length;
   if (includeAllActivities && totalActivityCount > MAX_TRIAL_BALANCE_EXPORT_ACTIVITY_ROWS)
@@ -202,12 +212,12 @@ async function snapshot(tx: Prisma.TransactionClient, actor: StaffSessionActor, 
 
   // The identity covers the whole snapshot and not the requested page, so every page and the export compare one population.
   const reportIdentity = createHash('sha256').update(JSON.stringify({
-    firmId, identityVersion: 'firm-trial-balance/v1', fromPeriod, toPeriod, currency,
+    firmId, identityVersion: 'firm-trial-balance/v2', fromPeriod, toPeriod, currency,
     periods: [...periods].sort((a, b) => ordinal(a.periodCode, b.periodCode) || ordinal(a.id, b.id)).map(p => [p.id, p.periodCode]),
     accounts: accounts.map(a => [a.id, a.code, a.name, a.accountType, a.normalSide, a.postingAllowed]),
     postedLines: [...lines].sort((a, b) => ordinal(a.periodId, b.periodId) || ordinal(a.postingId, b.postingId) || ordinal(a.lineId, b.lineId))
       .map(x => [x.lineId, x.firmAccountId, money(x.debit), money(x.credit), x.postingId, x.reversalOfPostingId, x.periodId, x.currency,
-        x.journalId, x.postedAt.toISOString(), x.journalNumber, x.postingPurpose]),
+        x.journalId, x.postedAtMicros.toString(), x.journalNumber, x.postingPurpose]),
     journalLines: journalLines.map(x => [x.id, x.journalId, x.firmAccountId, money(x.debit), money(x.credit), x.description]),
   })).digest('hex');
 
