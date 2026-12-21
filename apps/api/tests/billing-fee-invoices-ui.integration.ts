@@ -885,6 +885,50 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     assert.ok(timeCsv.some(line => line.startsWith(`"${timeAsOfDate}","ENGAGEMENT CURRENCY TOTAL","${legalName}","${clientId}","${label}","${engagement}",`)));
     assert.ok(!timeCsv.some(line => line.includes(`"${otherEngagement}"`)));
 
+    // Workbench totals describe the whole filtered cohort, even when an invoice with settlements is on another page.
+    const workbenchPrefix = number.slice(0, 4);
+    const literal = `${workbenchPrefix}-SYN_WBENCH`;
+    const lookalike = `${workbenchPrefix}-SYNXWBENCH`;
+    const otherBillingClient = await db.client.create({ data: { firmId, name: 'Workbench USD client' } });
+    const usdAccount = await db.billingAccount.create({ data: { id: randomUUID(), firmId, clientId: otherBillingClient.id, currency: 'USD', createdAt: timePostedAt } });
+    const original = await db.billingInvoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { createdAt: true } });
+    const newer = new Date(original.createdAt.getTime() + 1_000);
+    const workbenchDraft = (invoiceNumber: string, billingAccountId: string, amount: string, currency = 'QAR') =>
+      ({ id: randomUUID(), firmId, invoiceNumber, billingAccountId, currency, subtotal: amount, tax: '0', total: amount,
+        createdAt: newer, createdByUserId: fixtureUser });
+    await db.billingInvoice.createMany({ data: [
+      ...Array.from({ length: 25 }, (_, i) => ({
+        ...workbenchDraft(`${literal}-${i + 1}`, account.id, '1.000001'), status: 'POSTED',
+        approvedByUserId: checker, approvedAt: newer, postedAt: newer,
+      })),
+      workbenchDraft(`${literal}-DRAFT`, account.id, '2.000002'),
+      workbenchDraft(`${lookalike}-DRAFT`, account.id, '9.000000'),
+      workbenchDraft(`${literal}-USD`, usdAccount.id, '3.000003', 'USD'),
+    ] });
+    const workbenchRead = async (value: URLSearchParams) => ok(await get(`finance/invoices?${value}`, evidenceFixture.origin));
+    const literalPage = await workbenchRead(new URLSearchParams({ number: literal.toLowerCase(), clientId }));
+    assert.deepEqual([literalPage.total, literalPage.items.length, literalPage.totals], [26, 25, [
+      { currency: 'QAR', basis: 'POSTED', count: 25, total: '25.000025', credited: '0.000000', allocated: '0.000000', outstanding: '25.000025' },
+      { currency: 'QAR', basis: 'UNPOSTED', count: 1, total: '2.000002', credited: null, allocated: null, outstanding: null },
+    ]]);
+    const filtered = new URLSearchParams({ number: workbenchPrefix.toLowerCase(), currency: 'qar' });
+    const workbenchFirst = await workbenchRead(filtered);
+    filtered.set('page', '1');
+    const workbenchSecond = await workbenchRead(filtered);
+    assert.deepEqual([workbenchFirst.total, workbenchFirst.items.length, workbenchSecond.items.length, workbenchSecond.totals],
+      [28, 25, 3, workbenchFirst.totals]);
+    assert.ok(!workbenchFirst.items.some((row: { id: string }) => row.id === invoiceId));
+    assert.ok(workbenchSecond.items.some((row: { id: string }) => row.id === invoiceId));
+    assert.deepEqual(workbenchFirst.totals, [
+      { currency: 'QAR', basis: 'POSTED', count: 26, total: total.plus('25.000025').toFixed(6), credited: '10.000000',
+        allocated: '25.000000', outstanding: total.plus('25.000025').minus(35).toFixed(6) },
+      { currency: 'QAR', basis: 'UNPOSTED', count: 2, total: '11.000002', credited: null, allocated: null, outstanding: null },
+    ]);
+    const usdOnly = await workbenchRead(new URLSearchParams({ number: literal.toLowerCase(), currency: 'USD', status: 'DRAFT' }));
+    assert.deepEqual([usdOnly.total, usdOnly.items[0]?.clientId, usdOnly.totals], [1, otherBillingClient.id, [
+      { currency: 'USD', basis: 'UNPOSTED', count: 1, total: '3.000003', credited: null, allocated: null, outstanding: null },
+    ]]);
+
     // A revoked finance grant ends finance authority at once.
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: { in: ['PRACTICE_MANAGE', 'PRACTICE_POST'] } }, data: { revokedAt: new Date(), revokedBy: colleague } });
     await failure(await get('finance/profile'), 403, 'scope.denied');

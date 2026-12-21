@@ -236,7 +236,63 @@ export type InvoiceWorkbenchQuery = { clientId?: unknown; status?: unknown; curr
 
 const WORKBENCH_STATUSES = ['DRAFT', 'REVIEW_REQUIRED', 'APPROVED', 'POSTED', 'SENT', 'CANCELLED'];
 const WORKBENCH_PAGE_SIZE = 25;
-const POSTED_STATES = ['POSTED', 'SENT'];
+type WorkbenchAmounts = {
+  currency: string; basis: 'POSTED' | 'CANCELLED' | 'UNPOSTED'; count: number; total: Prisma.Decimal;
+  credited: Prisma.Decimal; allocated: Prisma.Decimal;
+};
+type WorkbenchInvoice = {
+  id: string; clientId: string; invoiceNumber: string; currency: string; status: string; revision: bigint;
+  total: Prisma.Decimal; createdAt: Date; postedAt: Date | null; sentAt: Date | null;
+};
+
+/** Source PageAsync: the summary selects the same cohort as the detail page, with literal number matching. */
+function invoiceWorkbenchCohort(firmId: string, clientId: string | null, status: string | null, currency: string | null, number: string | null) {
+  return Prisma.sql`
+    SELECT i.id, i."firmId", a."clientId", i."invoiceNumber", i.currency, i.status, i.revision,
+           i.total, i."createdAt", i."postedAt", i."sentAt"
+    FROM "BillingInvoice" i
+    JOIN "BillingAccount" a ON a."firmId" = i."firmId" AND a.id = i."billingAccountId"
+    WHERE i."firmId" = ${firmId}::uuid
+      ${clientId === null ? Prisma.empty : Prisma.sql`AND a."clientId" = ${clientId}::uuid`}
+      ${status === null ? Prisma.empty : Prisma.sql`AND i.status = ${status}`}
+      ${currency === null ? Prisma.empty : Prisma.sql`AND i.currency = ${currency}`}
+      ${number === null ? Prisma.empty : Prisma.sql`AND strpos(lower(i."invoiceNumber"), ${number}) > 0`}`;
+}
+
+async function invoiceWorkbenchSums(tx: Prisma.TransactionClient, cohort: Prisma.Sql) {
+  // Sum each movement independently; joining all the legs together would multiply repeated allocations or credits.
+  return tx.$queryRaw<WorkbenchAmounts[]>`
+    WITH cohort AS (${cohort}),
+    posted AS (SELECT id, "firmId", currency FROM cohort WHERE status IN ('POSTED', 'SENT')),
+    grouped AS (
+      SELECT currency, CASE WHEN status IN ('POSTED', 'SENT') THEN 'POSTED'
+        WHEN status = 'CANCELLED' THEN 'CANCELLED' ELSE 'UNPOSTED' END AS basis,
+        COUNT(*)::integer AS count, SUM(total) AS total
+      FROM cohort GROUP BY currency, basis
+    ),
+    credits AS (
+      SELECT p.currency, SUM(c.amount) AS total FROM posted p
+      JOIN "BillingCreditNote" c ON c."firmId" = p."firmId" AND c."invoiceId" = p.id
+      WHERE c.status = 'ISSUED' GROUP BY p.currency
+    ),
+    allocations AS (
+      SELECT p.currency, SUM(a.amount) AS total FROM posted p
+      JOIN "BillingReceiptAllocation" a ON a."firmId" = p."firmId" AND a."invoiceId" = p.id
+      GROUP BY p.currency
+    ),
+    reversals AS (
+      SELECT p.currency, SUM(r.amount) AS total FROM posted p
+      JOIN "BillingReceiptAllocation" a ON a."firmId" = p."firmId" AND a."invoiceId" = p.id
+      JOIN "BillingReceiptAllocationReversal" r ON r."firmId" = a."firmId" AND r."receiptAllocationId" = a.id
+      WHERE r.status = 'APPROVED' GROUP BY p.currency
+    )
+    SELECT g.currency, g.basis, g.count, g.total, COALESCE(c.total, 0) AS credited,
+      COALESCE(a.total, 0) - COALESCE(r.total, 0) AS allocated
+    FROM grouped g
+    LEFT JOIN credits c ON c.currency = g.currency
+    LEFT JOIN allocations a ON a.currency = g.currency
+    LEFT JOIN reversals r ON r.currency = g.currency`;
+}
 
 /** A blank or absent query value binds as null, as the source's Blank helper does. */
 const queryText = (value: unknown): string | null | undefined =>
@@ -268,56 +324,26 @@ export async function invoiceWorkbench(actor: StaffSessionActor, query: InvoiceW
   if (!await financeAuthority(actor, 'BILLING', null)) throw unavailable();
 
   const firmId = actor.firmId;
-  const where: Prisma.BillingInvoiceWhereInput = {
-    firmId,
-    ...(clientId ? { billingAccountId: { in: (await db.billingAccount.findMany({ where: { firmId, clientId }, select: { id: true } })).map(account => account.id) } } : {}),
-    ...(status ? { status } : {}),
-    ...(currency ? { currency } : {}),
-    ...(number ? { invoiceNumber: { contains: number, mode: 'insensitive' } } : {}),
-  };
+  const cohort = invoiceWorkbenchCohort(firmId, clientId, status, currency, number);
 
   // Rows and every total come from one observation, so a summary never describes a different cohort.
   const view = await db.$transaction(async tx => {
-    const cohort = await tx.billingInvoice.findMany({ where, select: { id: true, currency: true, status: true, total: true } });
-    const postedIds = cohort.filter(invoice => POSTED_STATES.includes(invoice.status)).map(invoice => invoice.id);
-    const currencyOf = new Map(cohort.map(invoice => [invoice.id, invoice.currency]));
-    const postedCredits = postedIds.length === 0 ? [] : await tx.billingCreditNote.findMany({ where: { firmId, invoiceId: { in: postedIds }, status: 'ISSUED' }, select: { invoiceId: true, amount: true } });
-    const postedAllocations = postedIds.length === 0 ? [] : await tx.billingReceiptAllocation.findMany({ where: { firmId, invoiceId: { in: postedIds } }, select: { id: true, invoiceId: true, amount: true } });
-    const postedReversals = postedAllocations.length === 0 ? [] : await tx.billingReceiptAllocationReversal.findMany({
-      where: { firmId, status: 'APPROVED', receiptAllocationId: { in: postedAllocations.map(item => item.id) } }, select: { receiptAllocationId: true, amount: true },
-    });
-    const allocationInvoice = new Map(postedAllocations.map(item => [item.id, item.invoiceId]));
-    const byCurrency = <T>(rows: T[], invoiceOf: (row: T) => string | undefined, amount: (row: T) => Prisma.Decimal, code: string) =>
-      sum(rows.filter(row => { const invoiceId = invoiceOf(row); return invoiceId !== undefined && currencyOf.get(invoiceId) === code; }).map(amount));
-
-    const groups = new Map<string, { currency: string; basis: string; count: number; total: Prisma.Decimal }>();
-    for (const invoice of cohort) {
-      const basis = POSTED_STATES.includes(invoice.status) ? 'POSTED' : invoice.status === 'CANCELLED' ? 'CANCELLED' : 'UNPOSTED';
-      const key = `${invoice.currency}\u0000${basis}`;
-      const group = groups.get(key) ?? { currency: invoice.currency, basis, count: 0, total: zero() };
-      group.count += 1;
-      group.total = group.total.plus(invoice.total);
-      groups.set(key, group);
-    }
+    const groups = await invoiceWorkbenchSums(tx, cohort);
     const ordinal = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
-    const totals = [...groups.values()].sort((a, b) => ordinal(a.currency, b.currency) || ordinal(a.basis, b.basis)).map(group => {
+    const totals = groups.sort((a, b) => ordinal(a.currency, b.currency) || ordinal(a.basis, b.basis)).map(group => {
       const total = normalizeMoney(group.total);
       if (group.basis !== 'POSTED') return { currency: group.currency, basis: group.basis, count: group.count, total: money(total), credited: null, allocated: null, outstanding: null };
-      const credit = normalizeMoney(byCurrency(postedCredits, row => row.invoiceId, row => row.amount, group.currency));
-      const applied = normalizeMoney(byCurrency(postedAllocations, row => row.invoiceId, row => row.amount, group.currency)
-        .minus(byCurrency(postedReversals, row => allocationInvoice.get(row.receiptAllocationId), row => row.amount, group.currency)));
+      const credit = normalizeMoney(group.credited);
+      const applied = normalizeMoney(group.allocated);
       return { currency: group.currency, basis: 'POSTED', count: group.count, total: money(total), credited: money(credit), allocated: money(applied),
         outstanding: money(normalizeMoney(total.minus(credit).minus(applied))) };
     });
 
-    const pageRows = await tx.billingInvoice.findMany({
-      where, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: page * WORKBENCH_PAGE_SIZE, take: WORKBENCH_PAGE_SIZE,
-    });
+    const pageRows = await tx.$queryRaw<WorkbenchInvoice[]>`
+      SELECT * FROM (${cohort}) AS page_rows
+      ORDER BY "createdAt" DESC, id ASC LIMIT ${WORKBENCH_PAGE_SIZE} OFFSET ${page * WORKBENCH_PAGE_SIZE}`;
     const ids = pageRows.map(invoice => invoice.id);
-    const accounts = new Map((pageRows.length === 0 ? [] : await tx.billingAccount.findMany({
-      where: { firmId, id: { in: [...new Set(pageRows.map(invoice => invoice.billingAccountId))] } }, select: { id: true, clientId: true },
-    })).map(account => [account.id, account.clientId]));
-    const clientIds = [...new Set(accounts.values())];
+    const clientIds = [...new Set(pageRows.map(invoice => invoice.clientId))];
     const clients = new Map((clientIds.length === 0 ? [] : await tx.client.findMany({ where: { firmId, id: { in: clientIds } }, select: { id: true, legalName: true, name: true } }))
       .map(client => [client.id, client.legalName ?? client.name]));
     const rowCredits = ids.length === 0 ? [] : await tx.billingCreditNote.findMany({ where: { firmId, invoiceId: { in: ids }, status: 'ISSUED' }, select: { invoiceId: true, amount: true } });
@@ -349,7 +375,7 @@ export async function invoiceWorkbench(actor: StaffSessionActor, query: InvoiceW
       engagement.serviceRoute !== null && engagement.periodStart && engagement.periodEnd ? `${engagement.serviceRoute} · ${day(engagement.periodStart)}–${day(engagement.periodEnd)}` : null]));
 
     const items = pageRows.map(invoice => {
-      const invoiceClient = accounts.get(invoice.billingAccountId)!;
+      const invoiceClient = invoice.clientId;
       const bound = sourceLines.filter(line => line.invoiceId === invoice.id && line.sourceKind === FEE_MILESTONE_SOURCE)
         .flatMap(line => { const milestone = milestones.get(line.sourceId!); return milestone ? [milestone] : []; });
       const timeEngagements = [...new Set(sourceLines.filter(line => line.invoiceId === invoice.id && line.sourceKind === 'TIME')
@@ -376,7 +402,7 @@ export async function invoiceWorkbench(actor: StaffSessionActor, query: InvoiceW
         paymentTermsPending: terms.some(row => row.invoiceId === invoice.id && row.status === 'PENDING_REVIEW'),
       };
     });
-    return { items, total: cohort.length, page, pageSize: WORKBENCH_PAGE_SIZE, totals };
+    return { items, total: groups.reduce((count, group) => count + group.count, 0), page, pageSize: WORKBENCH_PAGE_SIZE, totals };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 
   if (!await financeAuthority(actor, 'BILLING', null)) throw unavailable();
