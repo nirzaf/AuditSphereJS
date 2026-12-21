@@ -200,6 +200,11 @@ test('[AC-12] [AC-22] workprogramme adoption keeps every source procedure and re
       p.code === 'WF-02-01' ? { ...p, title: `${p.title} (Library v2 updated guidance)` } : p,
     );
     const v2Catalog = { code: WORKPROGRAM_CATALOG_CODE, version: 2, procedures: v2Procedures };
+    // Even a self-consistent new digest cannot move required work out of planning.
+    const deferred = v2Procedures.map(p => p.code === 'WF-01-01' ? { ...p, duePhase: 'FIELDWORK_SUBMISSION' as const } : p);
+    await assert.rejects(adoptAuditWorkprogram(managerId, otherEngagementId, { ...v2Catalog, procedures: deferred }), /copied procedures/);
+    assert.equal(await db.auditWorkprogramAdoption.count({ where: { engagementId: otherEngagementId } }), 0);
+    assert.equal(await db.auditWorkprogramProcedure.count({ where: { engagementId: otherEngagementId } }), 0);
     const v2Adoption = await adoptAuditWorkprogram(managerId, otherEngagementId, v2Catalog);
     assert.equal(v2Adoption.catalogVersion, 2);
     assert.equal(v2Adoption.catalogSha256, workprogramCatalogDigest(v2Catalog));
@@ -374,6 +379,36 @@ test('[AC-12] [AC-22] workprogramme adoption keeps every source procedure and re
     gate = evaluateWorkprogramGate(readiness, 'FINAL_RELEASE');
     assert.equal(gate.ready, true);
     assert.equal(gate.outstanding.length, 0);
+
+    // Simulate an inconsistent retained copy by appending an unrelated standard row.
+    // All original reviews still exist and even the extra row is reviewed.
+    const unexpected = await db.auditWorkprogramProcedure.create({ data: {
+      ...gateScope, id: randomUUID(), adoptionId: gateAdoption.adoptionId, procedureCode: 'WF-20-11',
+      ordinal: 166, areaCode: 'WF-20', title: 'Unexpected template procedure', duePhase: 'POST_SIGNING_BEFORE_RELEASE',
+      createdByUserId: managerId, isAdHoc: false,
+    } });
+    await db.auditWorkprogramProcedureEvent.createMany({ data: [
+      bulkEvent(unexpected.id, 1, 'SUBMIT_WORK', 'SUBMITTED', preparerId),
+      bulkEvent(unexpected.id, 2, 'REVIEW_ACCEPT', 'REVIEWED', managerId),
+    ] });
+    await assert.rejects(adoptAuditWorkprogram(managerId, gateEngagementId), /copied procedures/);
+    await assert.rejects(addAdHocProcedure(preparerId, gateEngagementId, {
+      areaCode: 'WF-01', procedureCode: 'ADHOC-X', title: 'Inspect the changed baseline', duePhase: 'FIELDWORK_SUBMISSION',
+    }), /copied procedures/);
+    readiness = await loadWorkprogramReadiness(db, gateScope);
+    for (const stage of ['PLANNING_APPROVAL', 'FIELDWORK_SUBMISSION', 'MANAGER_REVIEW', 'REPORT_SIGNING', 'FINAL_RELEASE'] as const) {
+      const result = evaluateWorkprogramGate(readiness, stage);
+      assert.equal(result.outstanding.length, 0);
+      assert.equal(result.ready, false);
+      assert.equal(result.catalogueMismatch, true);
+    }
+    const retained = await getEngagementWorkprogram(managerId, gateEngagementId);
+    assert.equal(retained.canAddProcedure, false);
+    assert.equal(retained.procedures.length, 166);
+    assert.equal(retained.phaseReadiness.releaseReady, false);
+    assert.equal(retained.phaseReadiness.phases.PLANNING_APPROVAL.reviewReady, false);
+    assert.equal(await db.auditWorkprogramAdoption.count({ where: gateScope }), 1);
+    assert.equal(await db.auditEvent.count({ where: { engagementId: gateEngagementId, action: 'AUDIT_WORKPROGRAM_ADOPTED' } }), 1);
   } finally {
     await disconnect?.();
     await container.stop();

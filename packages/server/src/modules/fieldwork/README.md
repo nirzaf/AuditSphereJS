@@ -171,3 +171,9 @@ Keep the 165 adopted procedures intact. Save the reference in the immutable addi
 Use `verifyAndRestoreGroupDeliverable` with the trusted archived digest, firm, group and scope, in an isolated directory. It reads the original six-place numeric tokens, validates component evidence against the manifest, and replays the consolidation engine and report grouping before writing. No component ledger, provider or live package is consulted. This cannot establish independent approval or custody from the bytes alone. Always obtain the expected digest from separate trusted evidence.
 
 The restore publishes complete files without replacing prior evidence. A retry accepts identical bytes and can write a missing receipt. Use another isolated directory for each different restore. If a historical report merged identically named components and fails reconciliation, preserve the original and escalate for records review. Never regenerate a replacement under the old digest.
+
+### Copied procedure integrity
+
+A retry of adoption and any new custom addition recheck the copied standard rows against the adoption count and digest. Each stored template must retain all Revision 2.3 codes in their required areas and phases. Engagement additions are separate from the template and participate in readiness according to their own phases. The five lifecycle gates require an intact copy even when every row has been reviewed. On a mismatch, preserve the adoption and review history for investigation. The catalogue remains readable and does not advertise readiness or new additions.
+
+The digest uses the existing area definitions and ordered procedure fields (code, areaCode, ordinal, title, duePhase). Keep the historical area definitions and serialization available when introducing another catalogue format. Never recompute a stored pin from a replacement library.

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 import {
   WORKPROGRAM_PROCEDURES,
+  matchesWorkprogramCopy,
   type WorkprogramApplicability,
   type WorkprogramDuePhase,
   type WorkprogramProcedureStatus,
@@ -43,6 +44,7 @@ export interface WorkprogramProcedureState {
 }
 
 export interface WorkprogramReadiness {
+  readonly catalogueMismatch?: true;
   readonly adoption: { readonly id: string; readonly version: number; readonly catalogCode: string; readonly catalogVersion: number } | null;
   readonly procedures: readonly WorkprogramProcedureState[];
   /** SHA-256 over every procedure's code, latest revision, applicability and status. */
@@ -50,6 +52,7 @@ export interface WorkprogramReadiness {
 }
 
 export interface GateResult {
+  readonly catalogueMismatch?: true;
   readonly ready: boolean;
   readonly applicableCount: number;
   readonly satisfiedCount: number;
@@ -63,17 +66,18 @@ const satisfies = (status: WorkprogramProcedureStatus, requires: 'SUBMITTED' | '
   requires === 'REVIEWED' ? status === 'REVIEWED' : status === 'SUBMITTED' || status === 'REVIEWED';
 
 /** Pure gate evaluation over the latest procedure states. */
-export function evaluateWorkprogramGate(readiness: Pick<WorkprogramReadiness, 'adoption' | 'procedures'>, gate: WorkprogramGate): GateResult {
+export function evaluateWorkprogramGate(readiness: Pick<WorkprogramReadiness, 'adoption' | 'procedures' | 'catalogueMismatch'>, gate: WorkprogramGate): GateResult {
   const { phases, requires } = WORKPROGRAM_GATES[gate];
   const inScope = readiness.procedures.filter((p) => (phases as readonly string[]).includes(p.duePhase));
   const applicable = inScope.filter((p) => p.applicability === 'APPLICABLE');
   const outstanding = applicable.filter((p) => !satisfies(p.status, requires)).map((p) => p.code);
-  const adopted = new Set(readiness.procedures.map((p) => p.code));
+  const adopted = new Map(readiness.procedures.filter(p => !p.isAdHoc).map(p => [p.code, p.duePhase]));
   const missingFromAdoption = WORKPROGRAM_PROCEDURES
-    .filter((p) => (phases as readonly string[]).includes(p.duePhase) && !adopted.has(p.code))
+    .filter((p) => (phases as readonly string[]).includes(p.duePhase) && adopted.get(p.code) !== p.duePhase)
     .map((p) => p.code);
   return {
-    ready: readiness.adoption !== null && outstanding.length === 0 && missingFromAdoption.length === 0,
+    ...(readiness.catalogueMismatch ? { catalogueMismatch: true } : {}),
+    ready: !readiness.catalogueMismatch && readiness.adoption !== null && outstanding.length === 0 && missingFromAdoption.length === 0,
     applicableCount: applicable.length,
     satisfiedCount: applicable.length - outstanding.length,
     outstanding,
@@ -138,7 +142,7 @@ export async function loadWorkprogramReadiness(client: Client, scope: Workprogra
   const adoption = await client.auditWorkprogramAdoption.findFirst({
     where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId },
     orderBy: { version: 'desc' },
-    select: { id: true, version: true, catalogCode: true, catalogVersion: true },
+    select: { id: true, version: true, catalogCode: true, catalogVersion: true, catalogSha256: true, procedureCount: true },
   });
   if (!adoption) return { adoption: null, procedures: [], stateDigest: workprogramStateDigest([]) };
 
@@ -146,7 +150,7 @@ export async function loadWorkprogramReadiness(client: Client, scope: Workprogra
     where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId, adoptionId: adoption.id },
     orderBy: { ordinal: 'asc' },
     select: {
-      procedureCode: true,
+      procedureCode: true, areaCode: true, title: true, ordinal: true,
       duePhase: true,
       isAdHoc: true,
       events: { orderBy: { revision: 'desc' }, take: 1, select: { revision: true, applicability: true, status: true } },
@@ -167,11 +171,14 @@ export async function loadWorkprogramReadiness(client: Client, scope: Workprogra
       isAdHoc: row.isAdHoc,
     };
   });
-  return { adoption, procedures, stateDigest: workprogramStateDigest(procedures) };
+  const { id, version, catalogCode, catalogVersion } = adoption;
+  return { adoption: { id, version, catalogCode, catalogVersion }, procedures, stateDigest: workprogramStateDigest(procedures),
+    ...(matchesWorkprogramCopy(adoption, rows) ? {} : { catalogueMismatch: true }) };
 }
 
 /** Human-readable reason for an unmet gate, naming at most five blocking procedures. */
 export function describeGate(gate: WorkprogramGate, result: GateResult): string {
+  if (result.catalogueMismatch) return 'The copied procedures do not match the adopted catalogue. Review the adoption before continuing.';
   if (result.missingFromAdoption.length) {
     return `Adopt the current workprogram catalogue; ${result.missingFromAdoption.length} required procedures are not adopted`;
   }

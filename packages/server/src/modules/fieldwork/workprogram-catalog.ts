@@ -318,6 +318,30 @@ export function workprogramCatalogDigest(catalog?: WorkprogramCatalogSpec): stri
     .digest('hex');
 }
 
+const standardDigest = workprogramCatalogDigest();
+
+/** Rebuild the pinned digest in catalogue order, excluding separately reviewed
+ * engagement additions. Storage rows must be ordered by ordinal. */
+export function matchesWorkprogramCopy(
+  adoption: { catalogCode: string; catalogVersion: number; catalogSha256: string; procedureCount: number },
+  rows: readonly { procedureCode: string; areaCode: string; ordinal: number; title: string; duePhase: string; isAdHoc: boolean }[],
+): boolean {
+  const baseline = rows.filter(row => !row.isAdHoc);
+  if (baseline.length !== adoption.procedureCount || baseline.length < WORKPROGRAM_PROCEDURES.length) return false;
+  if (adoption.catalogCode === WORKPROGRAM_CATALOG_CODE && adoption.catalogVersion === WORKPROGRAM_CATALOG_VERSION &&
+      adoption.catalogSha256 !== standardDigest) return false;
+  const byCode = new Map(baseline.map(row => [row.procedureCode, row]));
+  if (WORKPROGRAM_PROCEDURES.some(required => {
+    const row = byCode.get(required.code);
+    return !row || row.areaCode !== required.areaCode || row.duePhase !== required.duePhase;
+  })) return false;
+  const procedures = baseline.map(row => ({
+    code: row.procedureCode, areaCode: row.areaCode, ordinal: row.ordinal, title: row.title,
+    duePhase: row.duePhase as WorkprogramDuePhase,
+  }));
+  return workprogramCatalogDigest({ code: adoption.catalogCode, version: adoption.catalogVersion, procedures }) === adoption.catalogSha256;
+}
+
 export interface EvaluatedProcedureState {
   readonly code: string;
   readonly duePhase: WorkprogramDuePhase;
@@ -342,7 +366,7 @@ export interface PhaseReadinessSummary {
  * Evaluates pure Revision 2.3 phase readiness across Planning (9), Fieldwork (113),
  * Pre-Signing (42), and Post-Signing/Pre-Release (1) procedures without touching I/O or DB.
  */
-export function evaluatePhaseReadiness(procedures: readonly EvaluatedProcedureState[]) {
+export function evaluatePhaseReadiness(procedures: readonly EvaluatedProcedureState[], matchesCatalogue = true) {
   const byPhase = {} as Record<WorkprogramDuePhase, PhaseReadinessSummary>;
   for (const phase of WORKPROGRAM_DUE_PHASES) {
     const items = procedures.filter((p) => p.duePhase === phase);
@@ -361,8 +385,8 @@ export function evaluatePhaseReadiness(procedures: readonly EvaluatedProcedureSt
       reviewedCount,
       openCount,
       returnedCount,
-      submissionReady: submittedOrReviewedCount === applicable.length,
-      reviewReady: reviewedCount === applicable.length,
+      submissionReady: matchesCatalogue && submittedOrReviewedCount === applicable.length,
+      reviewReady: matchesCatalogue && reviewedCount === applicable.length,
     };
   }
   const totalCount = procedures.length;
@@ -370,7 +394,7 @@ export function evaluatePhaseReadiness(procedures: readonly EvaluatedProcedureSt
   return {
     totalCount,
     releaseAccountedCount,
-    releaseReady: totalCount > 0 && releaseAccountedCount === totalCount,
+    releaseReady: matchesCatalogue && totalCount > 0 && releaseAccountedCount === totalCount,
     phases: byPhase,
   };
 }

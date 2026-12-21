@@ -14,6 +14,7 @@ import {
   WORKPROGRAM_DUE_PHASES,
   WORKPROGRAM_PROCEDURES,
   evaluatePhaseReadiness,
+  matchesWorkprogramCopy,
   workprogramCatalogDigest,
   type WorkprogramApplicability,
   type WorkprogramCatalogSpec,
@@ -174,6 +175,17 @@ export async function listWorkprogramOptions(actorId: string, engagementId: stri
   });
 }
 
+async function requireWorkprogramCopy(tx: Prisma.TransactionClient, scope: Scope,
+  adoption: { id: string; catalogCode: string; catalogVersion: number; catalogSha256: string; procedureCount: number }) {
+  const baseline = await tx.auditWorkprogramProcedure.findMany({
+    where: { ...scope, adoptionId: adoption.id, isAdHoc: false },
+    orderBy: { ordinal: 'asc' },
+    select: { procedureCode: true, areaCode: true, ordinal: true, title: true, duePhase: true, isAdHoc: true },
+  });
+  if (!matchesWorkprogramCopy(adoption, baseline))
+    throw new UiError(409, 'state.conflict', 'The copied procedures do not match the adopted catalogue. Review the adoption before continuing.');
+}
+
 const adoptionReview = z.strictObject({
   catalogCode: z.string().min(1).max(64), catalogVersion: z.number().int().positive(),
   catalogSha256: z.string().regex(/^[a-f0-9]{64}$/), procedureCount: z.number().int().positive(), reviewed: z.literal(true),
@@ -229,6 +241,7 @@ export async function adoptAuditWorkprogram(
       latest.catalogVersion === spec.version &&
       latest.catalogSha256 === catalogSha256
     ) {
+      await requireWorkprogramCopy(tx, scope, latest);
       return {
         adoptionId: latest.id,
         version: latest.version,
@@ -275,6 +288,9 @@ export async function adoptAuditWorkprogram(
         createdByUserId: actorId,
       })),
     });
+
+    // A supplied library revision must preserve the required template before it can replace an adoption.
+    if (catalog) await requireWorkprogramCopy(tx, scope, adoption);
 
     await tx.auditEvent.create({
       data: {
@@ -386,6 +402,7 @@ export async function getEngagementWorkprogram(actorId: string, engagementId: st
       };
     });
 
+    const matchesCatalogue = matchesWorkprogramCopy(adoption, procedures);
     const phaseReadiness = evaluatePhaseReadiness(
       items.map((i) => ({
         code: i.procedureCode,
@@ -393,11 +410,12 @@ export async function getEngagementWorkprogram(actorId: string, engagementId: st
         applicability: i.applicability,
         status: i.status,
       })),
+      matchesCatalogue,
     );
 
     return {
       canAdopt: false,
-      canAddProcedure: engagement.serviceRoute === 'FinancialStatementAudit' && engagement.client.status !== 'ARCHIVED' &&
+      canAddProcedure: matchesCatalogue && engagement.serviceRoute === 'FinancialStatementAudit' && engagement.client.status !== 'ARCHIVED' &&
         ['PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION'].includes(engagement.state) && member.user.role !== 'ADMIN' &&
         ['PREPARER', 'REVIEWER', 'APPROVER'].includes(member.role) && items.length < 5000 &&
         await hasCapability(tx, actorId, 'LIFECYCLE_COMMAND', scope) &&
@@ -758,7 +776,7 @@ export async function addAdHocProcedure(actorId: string, engagementId: string, i
     const adoption = await tx.auditWorkprogramAdoption.findFirst({
       where: { engagementId: engagement.id },
       orderBy: { version: 'desc' },
-      select: { id: true },
+      select: { id: true, catalogCode: true, catalogVersion: true, catalogSha256: true, procedureCount: true },
     });
     if (!adoption) {
       throw new UiError(409, 'WORKPROGRAM_NOT_ADOPTED', 'Adopt the engagement audit workprogram before inserting ad-hoc procedures');
@@ -775,6 +793,7 @@ export async function addAdHocProcedure(actorId: string, engagementId: string, i
         throw new UiError(409, 'state.conflict', 'Review the current catalogue before adding a procedure.');
     }
 
+    await requireWorkprogramCopy(tx, scope, adoption);
     if (source && actor) {
       if (actor.firmId !== scope.firmId) throw new UiError(403, 'access.denied');
       await verifyLibraryReference(tx, actor, source);

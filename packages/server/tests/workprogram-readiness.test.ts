@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { WORKPROGRAM_PROCEDURES, type WorkprogramDuePhase, type WorkprogramProcedureStatus } from '../src/modules/fieldwork/workprogram-catalog.js';
+import { WORKPROGRAM_PROCEDURES, matchesWorkprogramCopy, workprogramCatalogDigest, type WorkprogramDuePhase, type WorkprogramProcedureStatus } from '../src/modules/fieldwork/workprogram-catalog.js';
 import {
   describeGate,
   evaluateWorkprogramGate,
@@ -95,6 +95,26 @@ describe('workprogram gates derived from procedure evidence', () => {
     const result = evaluateWorkprogramGate({ adoption, procedures }, 'MANAGER_REVIEW');
     expect(result).toMatchObject({ ready: false, missingFromAdoption: ['WF-11-04'] });
     expect(describeGate('MANAGER_REVIEW', result)).toContain('1 required procedures are not adopted');
+  });
+
+  test('an addition or a later phase cannot substitute for a required planning procedure', () => {
+    for (const replacement of [{ isAdHoc: true }, { duePhase: 'FIELDWORK_SUBMISSION' as const }]) {
+      const procedures = program(() => 'REVIEWED');
+      procedures[0] = { ...procedures[0]!, ...replacement };
+      expect(evaluateWorkprogramGate({ adoption, procedures }, 'PLANNING_APPROVAL'))
+        .toMatchObject({ ready: false, missingFromAdoption: ['WF-01-01'] });
+    }
+  });
+
+  test('the stored catalogue digest covers the complete ordered template independently of additions', () => {
+    const pin = { ...adoption, procedureCount: 165, catalogSha256: workprogramCatalogDigest() };
+    const rows = WORKPROGRAM_PROCEDURES.map(({ code, ...rest }) => ({ ...rest, procedureCode: code, isAdHoc: false }));
+    expect(matchesWorkprogramCopy(pin, [...rows, { ...rows[0]!, procedureCode: 'ADHOC-X', isAdHoc: true }])).toBe(true);
+    expect(matchesWorkprogramCopy(pin, rows.slice(1))).toBe(false);
+    expect(matchesWorkprogramCopy({ ...pin, procedureCount: 166 }, rows)).toBe(false);
+    for (const change of [{ title: 'Changed' }, { areaCode: 'WF-02' }, { ordinal: 2 }, { isAdHoc: true },
+      { duePhase: 'FIELDWORK_SUBMISSION' }, { procedureCode: 'WF-01-99' }])
+      expect(matchesWorkprogramCopy(pin, [{ ...rows[0]!, ...change }, ...rows.slice(1)])).toBe(false);
   });
 
   test('the state digest changes with any revision or status', () => {
