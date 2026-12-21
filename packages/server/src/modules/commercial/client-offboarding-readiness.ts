@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
+import { collectReviewFacts, type ReviewPage } from '../../platform/review-facts.js';
 import { activeGrants } from '../../platform/authorization.js';
 import { offboardingArchivePage } from '../reporting/public.js';
 import { db } from '../../platform/db.js';
@@ -138,38 +139,10 @@ async function clientTaskAccess(tx: Tx, actor: StaffSessionActor, clientId: stri
   return !!await readableWork(tx, actor, clientId, 'FIELDWORK_WRITE');
 }
 
-// Keep the original digest input for previously reviewable sets. For larger sets
-// hash each ordered fact once, independent of page boundaries, in the same snapshot.
-async function reviewFindings<T extends { id: string; engagementId: string | null }>(
-  engagements: ReadonlySet<string>, readers: Array<(after: string | undefined, take: number) => Promise<T[] | null>>,
-  outstanding: (row: T) => boolean = () => true,
+function reviewFindings<T extends { id: string; engagementId: string | null }>(
+  engagements: ReadonlySet<string>, readers: ReviewPage<T>[], outstanding?: (row: T) => boolean,
 ) {
-  const pageSize = 500;
-  const inlineLimit = 10000;
-  const inline: T[] = [];
-  let hash: ReturnType<typeof createHash> | undefined;
-  let count = 0;
-  for (const readPage of readers) {
-    let after: string | undefined;
-    for (;;) {
-      const rows = await readPage(after, pageSize);
-      if (!rows) return null;
-      for (const row of rows) {
-        if (row.engagementId !== null && !engagements.has(row.engagementId)) return null;
-        if (outstanding(row)) count++;
-        if (!hash && inline.length === inlineLimit) {
-          hash = createHash('sha256');
-          for (const fact of inline) hash.update(JSON.stringify(fact)).update('\n');
-          inline.length = 0;
-        }
-        if (hash) hash.update(JSON.stringify(row)).update('\n');
-        else inline.push(row);
-      }
-      if (rows.length < pageSize) break;
-      after = rows[rows.length - 1]!.id;
-    }
-  }
-  return { count, facts: hash ? { count, sha256: hash.digest('hex') } : inline };
+  return collectReviewFacts(readers, row => row.engagementId === null || engagements.has(row.engagementId), outstanding);
 }
 
 // Preserve retained-then-native ordering. A shared ID is ambiguous even

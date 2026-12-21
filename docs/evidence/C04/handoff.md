@@ -162,3 +162,36 @@ Local Bun 1.5.0 and disposable PostgreSQL 18.6 checks passed:
 
 No schema or HTTP contract changes. Existing transaction timeouts apply.
 Rollback restores the prior limit. Refresh before submitting a new review.
+
+## 2026-12-21 — Large unposted invoice reviews
+
+At 65091cf9 the original billing integration passed. The expanded fixture
+reproduced UNKNOWN at 10,001 invoices. Reference
+`PracticeCrmService.OffboardingReadiness.cs` lines 47–48 and 197–204 count
+all draft, review-required and approved invoices for the firm's client
+accounts. This supersedes the earlier 10,001-row expectation in
+[the December 20 evidence](offboarding-invoice-review-2026-12-20.md).
+
+Practice retains the firm-wide billing check, scoped account selection and
+status filter. The shared review helper reads 500 rows per page and retains
+the previous ordered facts through 10,000. Larger sets hash each ID,
+revision string and status. No monetary calculation changes. Commercial
+reviews still check engagement coverage for every task, request, hold and
+archive. No database, HTTP contract or external provider changes.
+
+The disposable billing fixture counted 10,000 and 10,001 invoices and
+omitted invoice IDs from the assessment. Submitting the last synthetic draft
+for review changed the digest while the sections stayed identical. A fresh
+request with the old digest returned 409 and the earlier committed receipt
+remained recoverable. Unit tests check the exact inline boundary, identical
+hashes across different source splits, and rejection of incomplete coverage.
+
+Local Bun 1.5.0 and PostgreSQL 18.6 checks passed:
+
+- `bun test packages/server/tests/review-facts.test.ts` (three passed).
+- `bun --bun run build:server` then `bun scripts/run-bun-tests.ts --integration apps/api/tests/billing-fee-invoices-ui.integration.ts apps/api/tests/client-archive-ui.integration.ts apps/api/tests/audit-release-archive-ui.integration.ts apps/api/tests/fee-payments-ui.integration.ts` (four passed).
+- `bun --bun run lint`, `bun --bun run verify:affected` (both Angular builds, type checks and 614 tests), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts`.
+
+No interactive browser or production volume testing. Transaction timeouts,
+posted receivables, receipt reconciliation and approved-time limits remain.
+Rollback restores the earlier unposted threshold. Refresh before a new review.

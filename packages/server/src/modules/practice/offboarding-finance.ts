@@ -1,4 +1,5 @@
 import { Prisma } from '../../generated/prisma/client.js';
+import { collectReviewFacts } from '../../platform/review-facts.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { BillingRefusal, financeAuthority, INVOICE_APPROVED, INVOICE_DRAFT, INVOICE_REVIEW_REQUIRED } from './billing.js';
 import { offboardingTime } from './unbilled-time.js';
@@ -12,7 +13,6 @@ type UnappliedReceiptFact = { id: string; billingAccountId: string; currency: st
   remaining: string; allocations: AllocationFact[] };
 type ReceiptObservation = Observation & { facts: UnappliedReceiptFact[] | null };
 const unknown = (detail: string): Observation => ({ count: null, detail });
-const MAX_UNPOSTED_INVOICE_FACTS = 10_000;
 // At most 20,000 retained decimal(19,6) amounts. Keep all digits when accumulating.
 const Sum = Prisma.Decimal.clone({ precision: 30 });
 const amounts = () => new Map<string, { count: number; total: Prisma.Decimal }>();
@@ -103,21 +103,18 @@ export async function offboardingFinance(tx: Tx, actor: StaffSessionActor, clien
   if (!await financeAuthority(actor, 'BILLING', null, tx)) return null;
   const firmId = actor.firmId;
   const accounts = await tx.billingAccount.findMany({ where: { firmId, clientId }, select: { id: true, currency: true } });
-  // A stable count does not mean the same invoices were reviewed. Read the count
-  // and exact permitted invoice facts from one bounded, deterministic population.
-  const pending = await tx.billingInvoice.findMany({
-    where: {
-      firmId, billingAccountId: { in: accounts.map(a => a.id) }, status: { in: [INVOICE_DRAFT, INVOICE_REVIEW_REQUIRED, INVOICE_APPROVED] },
-    },
-    orderBy: { id: 'asc' },
-    take: MAX_UNPOSTED_INVOICE_FACTS + 1,
-    select: { id: true, revision: true, status: true },
-  });
-  const unpostedInvoiceFacts = pending.length > MAX_UNPOSTED_INVOICE_FACTS ? null
-    : pending.map(row => ({ id: row.id, revision: row.revision.toString(), status: row.status }));
-  const unposted = unpostedInvoiceFacts === null
-    ? unknown('The unposted-invoice population exceeds the supported assessment limit.')
-    : { count: unpostedInvoiceFacts.length, detail: null };
+  // Count and bind the same invoice revisions, without loading monetary data.
+  const accountIds = accounts.map(account => account.id);
+  const pending = await collectReviewFacts([async (after, take) => {
+    const rows = await tx.billingInvoice.findMany({
+      where: { firmId, billingAccountId: { in: accountIds }, ...(after && { id: { gt: after } }),
+        status: { in: [INVOICE_DRAFT, INVOICE_REVIEW_REQUIRED, INVOICE_APPROVED] } },
+      orderBy: { id: 'asc' }, take, select: { id: true, revision: true, status: true },
+    });
+    return rows.map(row => ({ id: row.id, revision: row.revision.toString(), status: row.status }));
+  }]);
+  const unpostedInvoiceFacts = pending?.facts ?? null;
+  const unposted = pending ? { count: pending.count, detail: null } : unknown('The unposted-invoice population could not be verified.');
   const receipts = await unapplied(tx, firmId, new Map(accounts.map(a => [a.id, a.currency.toUpperCase()])));
   let invoices: Observation;
   let postedReceivableFacts: { id: string; currency: string; outstanding: string;

@@ -809,8 +809,7 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     assert.deepEqual(await ok(await post(closeoutPath, collectionReview)), collectionReceipt);
     assert.equal(await db.clientOffboardingRecord.count({ where: { clientId } }), 3);
 
-    // The assessment refuses a partial invoice population instead of certifying a truncated count.
-    // These drafts exercise the query boundary only; no business commands or provider actions are needed.
+    // Count all permitted drafts and retain the last page in the review digest.
     const seedUnposted = (first: number, last: number) => db.$executeRaw`
       INSERT INTO "BillingInvoice" (id, "firmId", "billingAccountId", "invoiceNumber", currency,
         subtotal, tax, total, "createdByUserId", "createdAt")
@@ -825,10 +824,21 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     assert.equal(await seedUnposted(1, remaining), remaining);
     const supportedUnposted = unposted(await ok(await get(offboardingPath)));
     assert.deepEqual([supportedUnposted.state, supportedUnposted.count], ['ACTION_REQUIRED', 10_000]);
-    assert.equal(await seedUnposted(remaining + 1, remaining + 1), 1);
-    const excessiveUnposted = unposted(await ok(await get(offboardingPath)));
-    assert.deepEqual([excessiveUnposted.state, excessiveUnposted.count], ['UNKNOWN', null]);
-    assert.match(excessiveUnposted.detail, /exceeds the supported assessment limit/);
+    const lastDraft = 'ffffffff-ffff-4fff-bfff-ffffffffffff';
+    await db.billingInvoice.create({ data: { id: lastDraft, firmId, billingAccountId: account.id,
+      invoiceNumber: 'SYN-OFFBOARDING-LAST', currency: 'QAR', subtotal: '1', tax: '0', total: '1',
+      createdByUserId: fixtureUser, createdAt: new Date() } });
+    const largeReview = await ok(await get(offboardingPath));
+    assert.deepEqual([unposted(largeReview).state, unposted(largeReview).count], ['ACTION_REQUIRED', 10_001]);
+    assert.ok(!JSON.stringify(largeReview).includes(lastDraft));
+    assert.equal((await ok(await readReceiptEvidence())).readinessDigest, largeReview.readinessDigest);
+    await ok(await post(invoicePath('submit', lastDraft), undefined, true, evidenceFixture.origin));
+    const submittedLast = await ok(await readReceiptEvidence());
+    assert.deepEqual(submittedLast.sections, largeReview.sections);
+    assert.notEqual(submittedLast.readinessDigest, largeReview.readinessDigest);
+    await failure(await reviewReceiptEvidence({ ...reviewedInvoiceStage, requestKey: randomUUID(),
+      expectedRevision: largeReview.archiveRevision, expectedReadinessDigest: largeReview.readinessDigest }), 409, 'generation.stale');
+    assert.deepEqual(await ok(await reviewReceiptEvidence(reviewedInvoiceStage)), offboardingReceipt);
 
     // A retained time invoice can legitimately contain work from two engagements of one client.
     // AC-41: prove both variants through the separate signed-in evidence reader. Both listeners
