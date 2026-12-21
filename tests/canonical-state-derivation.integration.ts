@@ -731,13 +731,14 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
 
     // Linking the same accepted offer later still changes the mandate under review.
     const { evaluateEvidence } = await import('../packages/server/src/modules/governance/lifecycle.js');
+    const feeLink = {
+      id: randomUUID(), firmId, practiceClientId: clientId, engagementId, proposalId: oppProposalId,
+      quotationVersionId: quotationId, currency: 'QAR', agreedFee: '50000.00', advancePercent: '50',
+      createdByUserId: partnerId, createdAt: t5,
+    };
     const discardLink = new Error('discard fee link');
     await assert.rejects(db.$transaction(async tx => {
-      const agreement = await tx.engagementFeeAgreement.create({ data: {
-        id: randomUUID(), firmId, practiceClientId: clientId, engagementId, proposalId: oppProposalId,
-        quotationVersionId: quotationId, currency: 'QAR', agreedFee: '50000.00', advancePercent: '50',
-        createdByUserId: partnerId, createdAt: t5,
-      } });
+      const agreement = await tx.engagementFeeAgreement.create({ data: feeLink });
       const current = await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } });
       const change = await evaluateEvidence(tx, current, 'REAPPROVE_PLAN', partnerId);
       assert.deepEqual(change.changedPlanSections, ['terms']);
@@ -774,7 +775,39 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
       notesComment: 'Ready for Partner sign-off.',
       criticalConfirmationsCleared: true,
     });
+    // A new letter or a newly linked agreement after submission must not ride
+    // on the prior Partner approval. Exercise both branches without changing history.
+    for (const amendment of [true, false]) {
+      const discard = new Error('discard late mandate change');
+      await assert.rejects(db.$transaction(async tx => {
+        if (amendment) {
+          const original = await tx.commercialDocument.findUniqueOrThrow({ where: { id: letterDocId } });
+          const bytes = Buffer.from('%PDF-1.7\n% amended terms\n%%EOF\n', 'ascii');
+          await tx.commercialDocument.create({ data: {
+            ...original, id: randomUUID(), bytes, sha256Hex: sha256(bytes), createdAt: new Date(t5.getTime() + 1000),
+            supersedesDocumentId: original.id, amendmentReason: 'Revised scope during managerial review',
+          } });
+        } else {
+          await tx.engagementFeeAgreement.create({ data: feeLink });
+        }
+        const unit = new server.UnitOfWork(tx);
+        const idempotencyKey = randomUUID();
+        await assert.rejects(applyLifecycleCommand(engagementId, reviewerId, {
+          command: 'APPROVE_MANAGER_REVIEW', expectedVersion: version, idempotencyKey,
+        }, unit), amendment ? /CLIENT_ACCEPTANCE_STALE/ : /PLANNING_IMPACT_REVIEW_REQUIRED/);
+        assert.equal(await tx.commandReceipt.count({ where: { key: idempotencyKey } }), 0);
+        await applyLifecycleCommand(engagementId, reviewerId, {
+          command: 'RETURN_FOR_REWORK', expectedVersion: version, idempotencyKey: randomUUID(),
+          reason: 'Review new mandate with the engagement Partner',
+        }, unit);
+        assert.equal((await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } })).state, 'FIELDWORK_EXECUTION');
+        throw discard;
+      }, { timeout: 20000 }), error => error === discard);
+    }
     await advanceAndVerify('PARTNER_APPROVAL', 'APPROVE_MANAGER_REVIEW', reviewerId);
+
+    const managerDecision = await db.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'APPROVE_MANAGER_REVIEW' } });
+    assert.equal((managerDecision.evidence as { planningApprovalId: string }).planningApprovalId, decision.id);
 
     // 8. PARTNER_APPROVAL -> DELIVERABLE_RELEASE (AUTHORIZE_FINAL_REPORT)
     await assertBlockedAndDrift('PARTNER_APPROVAL', 'DELIVERABLE_RELEASE', 'AUTHORIZE_FINAL_REPORT', partnerId);

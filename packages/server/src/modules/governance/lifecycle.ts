@@ -362,14 +362,23 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
       values.workprogramSubmissionId = wpEv.submission.id;
     }
   };
-  if (command === 'REAPPROVE_PLAN' || command === 'SUBMIT_FOR_REVIEW') {
+  const currentTerms = () => engagementLetterTermsState(client, {
+    id: engagement.id, firmId: engagement.firmId, clientId: engagement.clientId, serviceRoute: engagement.serviceRoute,
+    periodStart: engagement.periodStart ?? null, periodEnd: engagement.periodEnd ?? null,
+  });
+  const latestApproval = async () => {
     const previous = await client.engagementTransition.findFirst({
       where: { engagementId: engagement.id, command: { in: ['START_FIELDWORK', 'REAPPROVE_PLAN'] }, toState: 'FIELDWORK_EXECUTION' },
       orderBy: { version: 'desc' }, select: { id: true, evidence: true, createdAt: true },
     });
     const evidence = previous?.evidence;
     const prior = evidence && typeof evidence === 'object' && !Array.isArray(evidence) ? evidence['planningApproval'] : null;
-    if (previous && prior && typeof prior === 'object' && !Array.isArray(prior)) {
+    return previous && prior && typeof prior === 'object' && !Array.isArray(prior) ? { previous, prior } : null;
+  };
+  if (command === 'REAPPROVE_PLAN' || command === 'SUBMIT_FOR_REVIEW') {
+    const approval = await latestApproval();
+    if (approval) {
+      const { previous, prior } = approval;
       const candidate = await evaluateEvidence(client, engagement, 'START_FIELDWORK', actorId, locked);
       if (candidate.unmet.length) return candidate;
       const plan = candidate.values['planningApproval'] as Record<string, unknown>;
@@ -474,10 +483,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
       // A legacy engagement with no commercial basis at all is left to its legacy planning preconditions.
       const activation = await client.engagementActivation.findFirst({ where: planScope,
         select: { id: true, acceptanceDecisionId: true, acceptancePath: true, reviewBasis: true } });
-      const terms = await engagementLetterTermsState(client, {
-        id: engagement.id, firmId: engagement.firmId, clientId: engagement.clientId, serviceRoute: engagement.serviceRoute,
-        periodStart: engagement.periodStart ?? null, periodEnd: engagement.periodEnd ?? null,
-      });
+      const terms = await currentTerms();
       if (period && (!activation || typeof terms !== 'object' || !('feeAgreementId' in terms)))
         fail('CLIENT_ACCEPTANCE_STALE', 'A period-based audit requires activation and the current linked agreement and accepted letter');
       else if (terms === 'not-accepted') fail('CLIENT_ACCEPTANCE_STALE',
@@ -558,6 +564,19 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
     if (command === 'SUBMIT_FOR_REVIEW' && plan.ready) await requireRiskRouting('submitting fieldwork', plan);
   }
   if (command === 'APPROVE_MANAGER_REVIEW') {
+    // Managerial review is the last ordinary return to fieldwork. Compare the
+    // live mandate with the Partner's approval even after a valid submission.
+    const approval = await latestApproval();
+    if (approval) {
+      const terms = await currentTerms();
+      const prior = approval.prior['acceptedLetter'] ?? null;
+      if (terms === 'not-accepted' || (terms === 'absent' && prior !== null)) {
+        fail('CLIENT_ACCEPTANCE_STALE', 'Return to fieldwork and obtain acceptance of the current engagement letter before managerial approval.');
+      } else if (normalizedRequestHash(priorLetterForComparison(prior, terms, approval.previous.createdAt)) !==
+          normalizedRequestHash(terms === 'absent' ? null : terms)) {
+        fail('PLANNING_IMPACT_REVIEW_REQUIRED', 'Return to fieldwork for Partner review of changed engagement terms before managerial approval.');
+      } else values.planningApprovalId = approval.previous.id;
+    }
     const outstandingNotes = await unresolvedReviewNotes(client, {
       firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id,
     });

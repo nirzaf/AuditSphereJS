@@ -309,3 +309,13 @@ Base `3b7565ce`. [T065](../T065/handoff.md#2026-12-20--ac-03-successive-amendmen
 - `bun --bun run verify:affected`, `bun --bun run lint`, `bun --bun run verify:task -- T088` and `bun --bun run test:ui` passed with both Angular builds, 598 backend tests, 2,611 Angular tests in 259 files, contracts, OpenAPI, materiality and lifecycle. Angular reported two scrollTo emulator warnings.
 
 D03 professional review, framework, edition and adoption remain outstanding. No live correspondence was sent.
+
+## 2026-12-21 — M2-07 mandate at managerial review
+
+Base `b6b236b2`. In `packages/server/src/modules/governance/lifecycle.ts`, managerial approval compares the current accepted letter and linked fee agreement against the latest versioned Partner approval. A superseding letter without acceptance requires client agreement. A changed accepted reference requires Partner impact review. The successful transition references the approval it checked. Historical engagements without a planning manifest retain their existing gates.
+
+- `bun --bun run build:server` and `bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed the baseline (29.11s). The added test then failed against the old command with “Missing expected rejection” for a superseding letter.
+- `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed (37.33s, disposable PostgreSQL, Bun 1.5.0, pinned Node 26.15.0 for Playwright). Chromium approved the initial plan and reviewed changed inputs. Direct managerial commands in isolated transactions rejected the new letter and a newly linked fee agreement without a receipt. Both allowed a reasoned return to fieldwork at the unchanged version. The unchanged mandate referenced the renewed approval and completed all eleven states.
+- `bun --bun run verify:affected` passed type checks, boundaries, both Angular builds and 598 tests. `bun --bun run lint` and `bun --bun run verify:task -- T088` passed, including schema and OpenAPI checks, materiality persistence and lifecycle.
+
+No migration, contract or provider change. Roll back by reverting this change while retaining historical evidence. Post-managerial amendment recovery, professional D03 confirmation, framework and edition remain open. No concurrent commercial mutation or final-issue guarantee is inferred.

@@ -806,3 +806,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ### 2026-12-21 · M2-07 commercial amendment workflow
 
 [Commercial document amendment entry](../T065/handoff.md#2026-12-21--m2-07-commercial-amendment-workflow) passed two successive Chromium edits and planning renewal. T065, builds, lint, contracts, integrations, 598 backend and 2,612 Angular tests passed locally. D03 remains open.
+
+## 2026-12-21 — M2-07 managerial mandate check
+
+[Post-submission mandate changes](../T088/handoff.md#2026-12-21--m2-07-mandate-at-managerial-review) block managerial approval and permit reasoned rework. The direct command, two Chromium planning flows and unchanged eleven-state lifecycle passed. M2-07 remains partial. A recovery route for changes after managerial approval needs an owner decision.
