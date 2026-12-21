@@ -870,3 +870,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ## 2026-12-21 — M2-07 private procedure drafts
 
 [Local verification and rollout requirements](../T092/handoff.md#2026-12-21--m2-07-private-procedure-drafts) cover private reload, concurrent saves, batch rollback and review isolation. Post-managerial recovery and external acceptance remain open.
+
+## 2026-12-21 — M2-07 navigation before autosave
+
+[Local checks](../T092/handoff.md#2026-12-21--m2-07-draft-navigation) verified a blocked route change and saved correction in Chromium. The DOM test covers the unload event. No offline storage or recovery policy change.

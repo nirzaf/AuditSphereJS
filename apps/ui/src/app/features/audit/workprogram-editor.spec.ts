@@ -78,6 +78,38 @@ describe('workprogram editor', () => {
     http.verify();
   });
 
+  it('guards navigation until the save is confirmed even if the user restores the original text', async () => {
+    const { f, http, host, conclusion } = await openPaper();
+    vi.useFakeTimers();
+    const mayUnload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    expect(mayUnload()).toBe(false);
+    expect(f.componentInstance.confirmNavigation()).toBe(false);
+    conclusion.value = 'Edited while online';
+    conclusion.dispatchEvent(new Event('input'));
+    f.detectChanges();
+    expect(host.textContent).toContain('You stayed on the audit plan');
+    await vi.advanceTimersByTimeAsync(1000);
+    const pending = http.expectOne(base + '/drafts');
+    conclusion.value = 'Agreed';
+    conclusion.dispatchEvent(new Event('input'));
+    f.detectChanges();
+    expect(mayUnload()).toBe(false);
+    pending.error(new ProgressEvent('error'));
+    await vi.advanceTimersByTimeAsync(0);
+    f.detectChanges();
+    expect(host.textContent).toContain('Unsaved changes');
+    expect(f.componentInstance.confirmNavigation()).toBe(false);
+    Array.from(host.querySelectorAll('button')).find(b => b.textContent.includes('Retry draft save'))!.click();
+    const retry = http.expectOne(base + '/drafts');
+    expect(retry.request.body.drafts[0].content.conclusion).toBe('Agreed');
+    retry.flush({ saved: [{ procedureId, revision: 2, version: 1 }] });
+    await vi.advanceTimersByTimeAsync(0);
+    f.detectChanges();
+    expect(f.componentInstance.confirmNavigation()).toBe(true);
+    expect(mayUnload()).toBe(true);
+    http.verify();
+  });
+
   it('keeps offline edits and requires a deliberate retry, then blocks on a concurrent draft', async () => {
     const { f, http, host, conclusion } = await openPaper();
     vi.useFakeTimers();

@@ -29,3 +29,14 @@ Based on 18f756b3. The Angular workprogram editor saves working text or review n
 - `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed 14 automated Chromium journeys and 11 lifecycle states in 75.53s with pinned Node 26.15.0. Reload restored review notes and corrected work with multiple references. Submitted papers did not reuse old drafts. Loader and colour warnings.
 
 Unacknowledged edits are memory-only. Historical drafts remain stored. No live provider tests or change to post-managerial recovery policy.
+
+## 2026-12-21 — M2-07 draft navigation
+
+Based on 1a0a77b0. Both Angular audit-plan routes consult the workprogram editor before leaving. Pending writes and unsaved changes block route departure and request a browser unload warning. When a save response is lost, typing the original text again cannot clear the uncertainty. Retry still requires the original draft version.
+
+- Bun 1.5.0 `bun --bun run verify:affected` passed both production builds, types, boundaries and 599 tests. `bun --bun run lint` and tool type checking passed. `bun --bun run test:ui` passed 2,638 tests in 261 files with two DOM scrollTo warnings. The new case checks cancelable beforeunload events, a lost response, restoring original text, explicit retry and safe exit after acknowledgement.
+- `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed 14 Chromium journeys and 11 states in 67.46s using pinned Node 26.15.0 and isolated PostgreSQL. Following the Program library link during a correction kept the original URL and conclusion. After autosave, reloading restored the correction. Playwright emitted loader and colour warnings.
+
+Browser-native warning presentation depends on browser policy and was not exercised interactively. A forced tab close can still lose unacknowledged edits. This guard covers procedure edits only.
+
+`bun --bun run verify:task -- T092` also passed server compilation, contracts and both workprogram integration suites.

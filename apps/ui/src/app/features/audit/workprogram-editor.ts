@@ -19,6 +19,7 @@ const receipt = obj({ procedureCode: text, revision: nat, status });
 
 @Component({
   selector: 'audit-workprogram-editor',
+  host: { '(window:beforeunload)': 'beforeUnload($event)' },
   imports: [FormsModule, MatButtonModule],
   styles: [`
     :host { display: block; min-width: 0; overflow-wrap: anywhere; }
@@ -42,11 +43,11 @@ const receipt = obj({ procedureCode: text, revision: nat, status });
           @if (data.adoption; as adopted) {
             <p>{{ adopted.catalogCode }} · Version {{ adopted.catalogVersion }} · {{ data.procedures.length }} procedures</p>
             <label>Find a procedure
-              <input type="search" placeholder="Code, title, phase or status" [disabled]="busy() || saving() || dirty()"
+              <input type="search" placeholder="Code, title, phase or status" [disabled]="protectedEdits()"
                 [ngModel]="query()" (ngModelChange)="filter($event)" />
             </label>
             <label>Procedure
-              <select [disabled]="busy() || saving() || dirty()" [ngModel]="code()" (ngModelChange)="choose($event)">
+              <select [disabled]="protectedEdits()" [ngModel]="code()" (ngModelChange)="choose($event)">
                 <option value="">Choose a procedure ({{ matches().length }})</option>
                 @for (item of matches(); track item.id) {
                   <option [value]="item.procedureCode">{{ item.procedureCode }} · {{ item.title }} · {{ label(item.status) }}</option>
@@ -103,13 +104,16 @@ const receipt = obj({ procedureCode: text, revision: nat, status });
         } @else if (baseline().version) {
           <p role="status">Private draft saved · Version {{ baseline().version }}. This draft has not been submitted.</p>
         }
+        @if (navigationAttempted() && protectedEdits()) {
+          <p role="alert">You stayed on the audit plan. Wait for the save to finish or discard local changes before leaving.</p>
+        }
         @if (draftError()) { <p role="alert">{{ draftError() }}</p> }
         @if (message()) { <p role="status">{{ message() }}</p> }
         <div class="actions">
           @if (dirty() || blocked()) {
             <button type="button" matButton="outlined" [disabled]="busy() || saving()" (click)="refresh()">Discard local changes and reload</button>
           }
-          <button type="button" matButton="outlined" [disabled]="busy() || saving() || dirty()" (click)="close()">Close and refresh plan</button>
+          <button type="button" matButton="outlined" [disabled]="protectedEdits()" (click)="close()">Close and refresh plan</button>
         </div>
       </section>
     }
@@ -151,9 +155,22 @@ export class WorkprogramEditor {
     conclusion: this.conclusion(), notes: this.notes() }));
   protected readonly dirty = computed(() => {
     const base = this.baseline(), current = this.contents();
-    return !!this.selected() && (current.workPerformed !== base.workPerformed || current.referenceText !== base.referenceText ||
+    return !!this.selected() && (!!this.draftError() || current.workPerformed !== base.workPerformed || current.referenceText !== base.referenceText ||
       current.conclusion !== base.conclusion || current.notes !== base.notes);
   });
+
+  protected readonly protectedEdits = computed(() => this.busy() || this.saving() || this.dirty());
+  protected readonly navigationAttempted = linkedSignal(() => { this.selected(); return false; });
+
+  confirmNavigation() {
+    if (!this.protectedEdits()) return true;
+    this.navigationAttempted.set(true);
+    return false;
+  }
+
+  protected beforeUnload(event: BeforeUnloadEvent) {
+    if (this.protectedEdits()) event.preventDefault();
+  }
 
   constructor() {
     effect(cleanup => {
@@ -187,6 +204,7 @@ export class WorkprogramEditor {
     try {
       const saved = decode(draftReceipt, result.value).saved[0];
       if (saved?.procedureId === expected.procedureId && saved.revision === expected.revision && saved.version === expected.draftVersion + 1) {
+        this.navigationAttempted.set(false);
         this.baseline.set({ ...snapshot, version: saved.version });
         return;
       }

@@ -115,6 +115,13 @@ test(procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partn
         await editor.getByLabel(/Conclusion/).fill('Documents agree to source');
       }
       await expect(editor).toContainText('Unsaved changes');
+      if (edit === 'procedure-correct') {
+        const current = page.url();
+        await page.locator('[aria-label="Audit plan navigation"]').getByRole('link', { name: 'Program library', exact: true }).dispatchEvent('click');
+        await expect(editor).toContainText('You stayed on the audit plan');
+        expect(page.url()).toBe(current);
+        await expect(editor.getByLabel(/Conclusion/)).toHaveValue('Documents agree to source');
+      }
       await expect(editor).toContainText('Private draft saved · Version 1');
       if (edit === 'procedure-correct' || edit === 'procedure-return') {
         await page.reload();

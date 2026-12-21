@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, computed, DestroyRef, effect, inject, linkedSignal, signal, untracked } from '@angular/core';
+import { ChangeDetectorRef, Component, computed, DestroyRef, effect, inject, linkedSignal, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -678,6 +678,9 @@ function benchmarkRateUnits(value: string): bigint | null {
   `,
 })
 export class AuditPlan {
+  private readonly procedureEditor = viewChild(WorkprogramEditor);
+  confirmNavigation() { return this.procedureEditor()?.confirmNavigation() ?? true; }
+
   private readonly api = inject(Api);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
