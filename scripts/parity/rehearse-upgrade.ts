@@ -6,6 +6,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync
 import { createRequire } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { capturePreUpgradeReceivables, seedPreUpgradeReceivables } from './rehearse-upgrade-finance.js';
 
 const { Client } = createRequire(resolve('packages/server/package.json'))('pg') as typeof import('pg');
 const prisma = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
@@ -43,7 +44,7 @@ async function history(client: import('pg').Client) {
     WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name`)).rows;
 }
 async function checkpoint(client: import('pg').Client) {
-  return { rows: await snapshot(client), migrations: await history(client) };
+  return { rows: await snapshot(client), finance: await capturePreUpgradeReceivables(client), migrations: await history(client) };
 }
 async function seed(client: import('pg').Client) {
   for (const [current, prior] of [['9007199254740993.123456', '-0.000001'], ['-1234.560001', '0.000001']]) {
@@ -504,6 +505,7 @@ try {
   run('Pre-upgrade schema', prisma, 'migrate', 'deploy');
   const before = await connect(url, async client => {
     await seed(client);
+    await seedPreUpgradeReceivables(client);
     return checkpoint(client);
   });
   assert.equal(before.rows.length, 2);
@@ -523,6 +525,7 @@ try {
     assert.deepEqual(migrated.slice(0, split), before.migrations);
     assert.deepEqual(migrated.map(m => m.migration_name), ids);
     assert.deepEqual(await snapshot(client), before.rows);
+    assert.deepEqual(await capturePreUpgradeReceivables(client), before.finance, 'migration must preserve financial records and their reconciliation');
     for (const table of ['RetainedWorkpaper', 'RetainedWorkpaperContent', 'WorkpaperCommand', 'ProcedureRiskLink', 'WorkprogramRiskLink', 'CurrencyConfiguration', 'CurrencyObservation', 'CurrencyApproval', 'AccountingProfileRevision', 'FxSchedule', 'FxDecision', 'ExternalPack', 'ExternalPackDecision', 'ComponentPin', 'PinApproval', 'ComponentTranslation', 'TranslationReview', 'IntercompanyMatch', 'MatchApproval', 'GroupProfile', 'AuditReportingProfile', 'AuditReportingDecision', 'GroupAcceptance', 'PerimeterApproval', 'GroupJournal', 'GroupReview', 'MatchReservation', 'ConsolidationRun', 'RunApproval', 'GroupDeliverable', 'GroupDeliveryAction', 'AdvancedSchedule', 'AdvancedExecution', 'ScheduleReview', 'ExecutionReview', 'ConsolidationOwnership', 'ConsolidationScope', 'ConsolidationGroup', 'ConsolidationGrant', 'ConsolidationRevocation', 'ConsolidationMember', 'PlanningReceipt', 'AccountingEvidenceAction', 'RetainedAccountingLink', 'AcceptanceQuestionEvidence', 'EngagementActivation', 'EngagementDirectory', 'EngagementDirectoryCategory', 'ClientOffboardingRecord',
       'StatementPin', 'StatementContentReview', 'StatementArtifact', 'StatementComposition', 'PackageDecision', 'StatementRender', 'ClientLedgerProof', 'ClientLedgerProofReview', 'ClientLedgerBatch', 'ClientLedgerJournal', 'ClientLedgerLine', 'ClientLedgerDecision',
       'ClientDimensionRevision', 'ClientDimensionEdit',
@@ -724,6 +727,7 @@ try {
   const retainedFirstTaskDue = await connect(url, client => firstTaskDueAdmission(client, firstTaskDue));
   const after = await connect(url, checkpoint);
   assert.deepEqual(after.rows, before.rows, 'qualifying the upgraded fixture did not change either seeded tenant');
+  assert.deepEqual(after.finance, before.finance, 'rehearsal activity must not change retained receivables');
   assert.deepEqual(after.migrations.map(m => m.migration_name), ids);
   const forwardDumpMs = await pg('pg_dump', '-U', user, '-Fc', '-f', '/tmp/forward.dump', 'auditsphere');
   await pg('createdb', '-U', user, 'rehearsal_forward_restore');
@@ -749,7 +753,7 @@ try {
   });
   assert.deepEqual(await connect(url, checkpoint), after, 'neither restore may change the upgraded source database');
   console.log(`Pre-upgrade dump/restore: ${beforeDumpMs}/${beforeRestoreMs} ms; forward dump/restore: ${forwardDumpMs}/${forwardRestoreMs} ms.`);
-  console.log(`Verified ${split} -> ${ids.length} migrations, replay, dimension revision and member privileges, ledger, retained evidence and validator privileges and isolated restore of two synthetic firms.`);
+  console.log(`Verified ${split} -> ${ids.length} migrations, replay, dimension revision and member privileges, ledger, retained evidence, validator privileges, two scoped receivables and isolated restore of two synthetic firms.`);
 } finally {
   if (dirname(realpathSync(work)) === parent && basename(work).startsWith('upgrade-'))
     rmSync(work, { recursive: true, force: false });
