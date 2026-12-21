@@ -171,6 +171,32 @@ test('charge-out rate versions need a different firm-wide approver', { timeout: 
     await assert.rejects(db.rateCardVersion.update({ where: { id: first }, data: { ratePerHour: '1' } }));
     await assert.rejects(db.rateCardVersion.update({ where: { id: first }, data: { status: 'APPROVED', approvedByUserId: fixtureUser, approvedAt: new Date() } }));
     await assert.rejects(db.rateCardVersion.update({ where: { id: other }, data: { status: 'DRAFT', approvedByUserId: null, approvedAt: null } }));
+
+    // The source projects current versions even when later version numbers occur only in retained history.
+    // A slot with no active version still exists; currency and the exactly priced STE baseline are independent.
+    const date = new Date('2026-12-05T09:00:00.123Z');
+    const historic = (version: bigint) => ({ id: randomUUID(), firmId, version, role: 'Audit Senior', activity: 'Fieldwork',
+      currency: 'QAR', ratePerHour: '480', status: 'SUPERSEDED', createdByUserId: partner, createdAt: date, approvedByUserId: fixtureUser, approvedAt: date });
+    const retired = { ...historic(1n), role: 'Retired Role' };
+    const usd = { ...historic(1n), currency: 'USD', ratePerHour: '275.125', status: 'APPROVED' };
+    const draftVariant = { ...historic(2n), role: 'Engagement Partner', activity: 'General', ratePerHour: '1000', status: 'DRAFT',
+      approvedByUserId: null, approvedAt: null };
+    const competingDraft = { ...draftVariant, id: randomUUID(), version: 3n, ratePerHour: '1050' };
+    const latestManagerBaseline = { ...draftVariant, id: randomUUID(), role: 'Audit Manager', ratePerHour: '750' };
+    assert.equal((await db.rateCardVersion.createMany({ data: [retired, usd, draftVariant, competingDraft, latestManagerBaseline,
+      ...Array.from({ length: 2500 }, (_, i) => historic(BigInt(i + 100)))] })).count, 2505);
+    assert.equal(await db.rateCardVersion.count({ where: { firmId } }), 2513);
+    const retained = await workspace();
+    assert.equal(retained.slots.length, 7);
+    const senior = retained.slots.filter((slot: { role: string }) => slot.role === 'Audit Senior');
+    assert.deepEqual(senior.map((slot: { currency: string; approved: { id: string; ratePerHour: string } | null; draft: { id: string } | null }) =>
+      [slot.currency, slot.approved?.id, slot.approved?.ratePerHour, slot.draft?.id ?? null]),
+    [['QAR', other, '490.000000', second], ['USD', usd.id, '275.125000', null]]);
+    assert.deepEqual(retained.slots.at(-1), { role: 'Retired Role', activity: 'Fieldwork', currency: 'QAR', approved: null, draft: null });
+    const partnerSlot = retained.slots.find((slot: { role: string }) => slot.role === 'Engagement Partner');
+    assert.equal(partnerSlot.draft.id, competingDraft.id);
+    assert.equal(retained.steBaseline.find((line: { role: string }) => line.role === 'Engagement Partner').cardId, approvedBaseline);
+    assert.equal(retained.steBaseline.find((line: { role: string }) => line.role === 'Audit Manager').cardId, latestManagerBaseline.id);
   } finally {
     await app?.close();
     await disconnect?.();

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Prisma } from '../../generated/prisma/client.js';
+import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { firmCommercialAuthority } from '../../platform/ui-scope.js';
@@ -101,46 +101,58 @@ const versionView = (row: VersionRow, actor: StaffSessionActor): RateCardVersion
 });
 
 /** Source SteChargeOutRateBaseline.StatusAsync: APPROVED, DRAFT or MISSING per STE role; approved cards win. */
-async function steBaselineStatus(client: Prisma.TransactionClient | typeof db, firmId: string): Promise<SteBaselineLine[]> {
-  const lines: SteBaselineLine[] = [];
-  for (const { role, ratePerHour } of STE_RATES) {
-    const cards = await client.rateCardVersion.findMany({
-      where: { firmId, role, activity: STE_RATE_ACTIVITY, currency: STE_RATE_CURRENCY, ratePerHour, status: { in: [RATE_APPROVED, RATE_DRAFT] } },
-      orderBy: { version: 'desc' }, select: { id: true, status: true, approvedByUserId: true },
-    });
-    const card = cards.find(c => c.status === RATE_APPROVED) ?? cards[0];
-    lines.push(card
+async function steBaselineStatus(tx: Prisma.TransactionClient, firmId: string): Promise<SteBaselineLine[]> {
+  const exactRates = STE_RATES.map(line => Prisma.sql`(${line.role}::text, ${line.ratePerHour}::numeric)`);
+  const selected = await tx.$queryRaw<Array<Pick<VersionRow, 'id' | 'role' | 'status' | 'approvedByUserId'>>>`
+    SELECT DISTINCT ON (v.role) v.id, v.role, v.status, v."approvedByUserId"
+    FROM "RateCardVersion" v
+    JOIN (VALUES ${Prisma.join(exactRates)}) AS expected(role, rate)
+      ON expected.role = v.role AND expected.rate = v."ratePerHour"
+    WHERE v."firmId" = ${firmId}::uuid AND v.activity = ${STE_RATE_ACTIVITY} AND v.currency = ${STE_RATE_CURRENCY}
+      AND v.status IN ('APPROVED', 'DRAFT')
+    ORDER BY v.role, CASE WHEN v.status = 'APPROVED' THEN 0 ELSE 1 END, v.version DESC`;
+  const byRole = new Map(selected.map(card => [card.role, card]));
+  return STE_RATES.map(({ role, ratePerHour }) => {
+    const card = byRole.get(role);
+    return card
       ? { role, ratePerHour, state: card.status === RATE_APPROVED ? 'APPROVED' : 'DRAFT', cardId: card.id, approvedByUserId: card.approvedByUserId }
-      : { role, ratePerHour, state: 'MISSING', cardId: null, approvedByUserId: null });
-  }
-  return lines;
+      : { role, ratePerHour, state: 'MISSING', cardId: null, approvedByUserId: null };
+  });
 }
 
 /** Source RateCardWorkspaceQuery.GetAsync: the current approved and draft version of each slot, and the STE baseline. */
 export async function rateCardWorkspace(actor: StaffSessionActor): Promise<RateCardWorkspaceView> {
   if (!(await authorized(actor))) throw fail('scope.denied', DENIED);
-  const versions: VersionRow[] = await db.rateCardVersion.findMany({
-    where: { firmId: actor.firmId },
-    orderBy: [{ role: 'asc' }, { activity: 'asc' }, { currency: 'asc' }, { version: 'desc' }], select: SELECT,
-  });
-  const slots = new Map<string, { role: string; activity: string; currency: string; versions: VersionRow[] }>();
-  for (const row of versions) {
-    const key = JSON.stringify([row.role, row.activity, row.currency]);
-    const slot = slots.get(key) ?? { role: row.role, activity: row.activity, currency: row.currency, versions: [] };
-    slot.versions.push(row);
-    slots.set(key, slot);
-  }
-  return {
-    canRevise: true,
-    slots: [...slots.values()].map(slot => {
-      // Newest first within a slot, so the first approved and the first draft are the current ones.
-      const approved = slot.versions.find(v => v.status === RATE_APPROVED);
-      const draft = slot.versions.find(v => v.status === RATE_DRAFT);
-      return { role: slot.role, activity: slot.activity, currency: slot.currency,
-        approved: approved ? versionView(approved, actor) : null, draft: draft ? versionView(draft, actor) : null };
-    }),
-    steBaseline: await steBaselineStatus(db, actor.firmId),
-  };
+  return db.$transaction(async tx => {
+    type SlotRow = VersionRow | (Pick<VersionRow, 'role' | 'activity' | 'currency'> & { id: null });
+    // Select version heads inside PostgreSQL; the left join retains slots that contain only superseded versions.
+    const selected = await tx.$queryRaw<SlotRow[]>`
+      WITH heads AS (
+        SELECT role, activity, currency,
+          MAX(version) FILTER (WHERE status = 'APPROVED') AS approved,
+          MAX(version) FILTER (WHERE status = 'DRAFT') AS draft
+        FROM "RateCardVersion" WHERE "firmId" = ${actor.firmId}::uuid
+        GROUP BY role, activity, currency
+      )
+      SELECT h.role, h.activity, h.currency, v.id, v.version, v.status,
+        v."ratePerHour", v."createdByUserId", v."createdAt", v."approvedByUserId", v."approvedAt"
+      FROM heads h LEFT JOIN "RateCardVersion" v ON v."firmId" = ${actor.firmId}::uuid AND v.role = h.role
+        AND v.activity = h.activity AND v.currency = h.currency AND v.version IN (h.approved, h.draft)
+      ORDER BY h.role, h.activity, h.currency, v.version DESC`;
+    const slots = new Map<string, RateCardSlot>();
+    for (const row of selected) {
+      const { role, activity, currency } = row;
+      const key = JSON.stringify([role, activity, currency]);
+      const slot = slots.get(key) ?? { role, activity, currency, approved: null, draft: null };
+      if (row.id !== null) {
+        const version = versionView(row, actor);
+        if (version.status === RATE_APPROVED) slot.approved = version;
+        else if (version.status === RATE_DRAFT) slot.draft = version;
+      }
+      slots.set(key, slot);
+    }
+    return { canRevise: true, slots: [...slots.values()], steBaseline: await steBaselineStatus(tx, actor.firmId) };
+  }, { isolationLevel: 'RepeatableRead' });
 }
 
 type RateDraft = { role: string; activity: string; currency: string; rateMinor: bigint; expectedVersion: bigint | null };
