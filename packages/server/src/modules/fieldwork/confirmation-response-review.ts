@@ -4,6 +4,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { hasCapability, type Scope } from '../../platform/authorization.js';
 import { UiError } from '../../platform/ui-errors.js';
+import { hasIssuedAuditRelease } from '../reporting/public.js';
 
 const uuid = z.uuid().toLowerCase().refine((v) => v !== '00000000-0000-0000-0000-000000000000');
 const decimal6 = z.string().regex(/^-?\d{1,13}(?:\.\d{1,6})?$/);
@@ -95,6 +96,12 @@ export async function recordConfirmationResponseReview(
       if (!reviewerMember || !await hasCapability(tx, reviewerId, 'ENGAGEMENT_READ', scope)) {
         throw new UiError(403, 'access.denied', 'Reviewer must hold an active REVIEWER or APPROVER engagement role');
       }
+    }
+
+    // Re-read after taking the same engagement lock as issue. Later evidence
+    // belongs to the amendment workflow, never the released case revision.
+    if (await hasIssuedAuditRelease(tx, scope)) {
+      throw new UiError(409, 'CONFIRMATION_REVIEW_FROZEN');
     }
 
     await tx.$queryRaw`

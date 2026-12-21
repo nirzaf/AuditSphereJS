@@ -1,4 +1,10 @@
 import { Prisma } from '../../generated/prisma/client.js';
+import type { Scope } from '../../platform/authorization.js';
+
+/** A committed release stays frozen even if later evidence no longer matches its opinion. */
+export async function hasIssuedAuditRelease(tx: Prisma.TransactionClient, scope: Scope) {
+  return !!await tx.auditDeliverableRelease.findFirst({ where: scope, select: { id: true } });
+}
 
 type Header = { packageId: string; clientId: string; engagementId: string; clientLegalName: string;
   periodBasis: string; taxonomyVersion: string; mappingVersion: string; currency: string; calculationHash: string;

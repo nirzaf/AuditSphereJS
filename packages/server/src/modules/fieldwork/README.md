@@ -187,3 +187,7 @@ During planning, a scoped reviewer or approver with current library access can a
 The existing staff adoption command accepts a separate `firmTemplate` request. It locks the engagement, checks the adoption ID, procedure count and standard digest, and reopens the selected publication and all its pages with the requesting staff session. A draft, changed digest, incomplete or reordered set, or version already referenced in this adoption cannot be applied. The command appends each step with an immutable version, row, digest, section and page reference and writes one audit event in the same transaction. Custom codes already in use are skipped. A lost response requires reloading and checking the programme before continuing.
 
 The standard 165 procedures remain mandatory. Added steps enter the existing plan digest, risk linking, applicability, independent review and completion checks. Access to library wording is checked separately on demand. No new table grants, migration or transfer of rights is implied.
+
+### Confirmation response review after issue
+
+A response review takes the engagement lock and checks the actor's scope before consulting reporting's `hasIssuedAuditRelease`. If the review commits first, issue sees the updated reliability assessment. If issue commits first, the review returns `CONFIRMATION_REVIEW_FROZEN` without changing evidence. Later information belongs in the amendment process. This check applies even while the engagement still awaits countdown.

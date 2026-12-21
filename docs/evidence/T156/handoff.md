@@ -1039,3 +1039,7 @@ Base `7147e771`, AC-34. Reporting binds each new target and its digest to an exa
 ## 2026-12-21 — Release checkpoint binding and freeze
 
 [Local T129 results](../T129/handoff.md) cover atomic issue, exact retries, rollback, historical evidence and upload denial before countdown. Workflow J remains partial pending production signing assurance and live delivery.
+
+## 2026-12-21 — Confirmation and issue ordering
+
+[Local T129 race evidence](../T129/handoff.md#2026-12-21--confirmation-review-and-release-lock-order) covers both PostgreSQL lock orders for the critical response review. D05 and external delivery remain open.

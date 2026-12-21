@@ -27,3 +27,15 @@ The baseline completion suite passed. A case-only key change then reproduced HTT
 ### Open acceptance
 
 The application tests cover competing issues and a later blocking fieldwork review. Deterministic races with upload finalization and both fieldwork child-write lock orders remain open for full T129 acceptance. Live signing, mail, SharePoint, operational recovery targets and professional decisions remain external. No production changes or parity count promotion.
+
+## 2026-12-21 · Confirmation review and release lock order
+
+From `d3e9b5b7` on main. The candidate regression in `apps/api/tests/audit-completion-releases-bundles-ui.integration.ts` held the engagement row and observed the actual wait chain through PostgreSQL 18.6 locks before releasing either transaction. With release queued first the old code allowed a new response assessment after issuance. The test failed at the missing refusal.
+
+Fieldwork's `confirmation-response-review.ts` now uses the reporting `public.ts` scoped release lookup under the lock after role checks. A committed release freezes ordinary response review regardless of subsequent lifecycle timing. The existing amendment boundary and D05 interim rules remain in place. No new schema, API or dependency. Reverting the guard would reopen the race and would require suspending concurrent reviews during release.
+
+- `bun --bun run build:server && bun scripts/run-bun-tests.ts --integration apps/api/tests/audit-completion-releases-bundles-ui.integration.ts apps/api/tests/audit-completion-gates-ui.integration.ts` passed both disposable suites. Review first blocked release and delivery. Issue first produced one release with the same ID on simultaneous retry and refused the queued review with HTTP status 409 at the service boundary. Review and audit counts stayed unchanged.
+- `bun --bun run lint`, `bun --bun run verify:affected`, `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed. Both Angular builds and 617 Bun tests passed.
+- `RUN_RELEASE_BROWSER=1 bun --bun run verify:task -- T129` passed all three suites, including automated local Chromium checkpoint review, both database lock orders, immediate upload denial and isolated archive recovery.
+
+This addresses the confirmation child-write ordering in AC4. A concurrent upload-finalization fixture remains open for AC1. No external delivery, live tenant access or professional approval was attempted.

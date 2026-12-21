@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { deflateSync } from 'node:zlib';
-import { Module } from '@nestjs/common';
+import { HttpException, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
@@ -966,17 +966,50 @@ test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, hold
     });
 
     const issueBody = { expectedRevision: rcVerified.revision, manifestDigest: rcDetail.manifestDigest, releaseKey: 'REL-2026' };
-    // A later ordinary response review is not cleared by an older verified candidate/checkpoint.
-    await recordConfirmationResponseReview(preparerId, null, engagementId, caseId, {
+    const issue = (changes: object = {}) => req(`/api/ui/releases/${candidateId}/issue`, partnerHeaders, { ...issueBody, ...changes });
+    const challenge = () => recordConfirmationResponseReview(preparerId, null, engagementId, caseId, {
       outcome: 'RETURNED_UNRELIABLE', reliable: false,
       rationale: 'Subsequent verification could no longer establish respondent authority.',
-    });
+    }).then(() => null, (error: unknown) => error);
+
+    // Hold the engagement until both real transactions queue in the requested order.
+    // A second waiter may be blocked on the first waiter's tuple lock.
+    const race = async (first: 'review' | 'issue') => {
+      const queued = await db.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM "Engagement" WHERE id = ${engagementId}::uuid FOR UPDATE`;
+        const waitFor = async (count: number) => {
+          for (let attempt = 0; attempt < 200; attempt++) {
+            const [row] = await tx.$queryRaw<{ waiting: number }[]>`
+              WITH RECURSIVE waiting(pid) AS (
+                SELECT pg_backend_pid()
+                UNION
+                SELECT l.pid FROM pg_locks l JOIN waiting w ON w.pid = ANY(pg_blocking_pids(l.pid))
+                WHERE NOT l.granted
+              ) SELECT count(*)::int - 1 AS waiting FROM waiting`;
+            if (row?.waiting === count) return;
+            await new Promise(resolve => setTimeout(resolve, 10));
+          }
+          throw new Error(`Expected ${count} waiting transactions, ${first} first`);
+        };
+        const review = first === 'review' ? challenge() : null;
+        const release = first === 'issue' ? issue() : null;
+        await waitFor(1);
+        const pair = { review: review ?? challenge(), release: release ?? issue() };
+        await waitFor(2);
+        const retry = first === 'issue' ? issue({ releaseKey: ' REL-2026 ' }) : null;
+        if (retry) await waitFor(3);
+        return { ...pair, retry };
+      });
+      return queued;
+    };
+    const reviewFirst = await race('review');
+    assert.equal(await reviewFirst.review, null);
     const reopenedCandidate = await req(`/api/ui/releases/${candidateId}`, reviewerHeaders);
     assert.equal(reopenedCandidate.status, 200, await reopenedCandidate.clone().text());
     const openDetail = await reopenedCandidate.json();
     assert.equal(openDetail.checkpoint.state, 'VERIFIED');
     assert.equal(openDetail.preflightReady, false);
-    const blockedIssue = await req(`/api/ui/releases/${candidateId}/issue`, partnerHeaders, issueBody);
+    const blockedIssue = await reviewFirst.release;
     assert.equal(blockedIssue.status, 409, await blockedIssue.clone().text());
     assert.equal((await blockedIssue.json()).code, 'CRITICAL_CONFIRMATIONS_PENDING');
     assert.equal(await db.auditDeliverableRelease.count({ where: scope }), 0);
@@ -989,7 +1022,6 @@ test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, hold
     const readyAgain = await req(`/api/ui/releases/${candidateId}`, reviewerHeaders);
     assert.equal(readyAgain.status, 200);
     assert.equal((await readyAgain.json()).preflightReady, true);
-    const issue = (changes: object = {}) => req(`/api/ui/releases/${candidateId}/issue`, partnerHeaders, { ...issueBody, ...changes });
     assert.equal((await issue({ releaseKey: 'rel-2026' })).status, 409);
     assert.equal((await issue({ releaseKey: 'REL-\u00072026' })).status, 400);
     assert.equal(await db.auditDeliverableRelease.count({ where: scope }), 0);
@@ -1005,10 +1037,21 @@ test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, hold
     } finally {
       await db.$executeRaw`ALTER TABLE "AuditReleaseCandidate" DROP CONSTRAINT test_stop_issue`;
     }
-    const [issueRes, concurrent] = await Promise.all([issue(), issue({ releaseKey: ' REL-2026 ' })]);
+    const reviewCount = await db.nativeConfirmationResponseReview.count({ where: { ...scope, caseId } });
+    const reviewEvents = { engagementId, action: 'CONFIRMATION_RESPONSE_REVIEWED' };
+    const beforeEvents = await db.auditEvent.count({ where: reviewEvents });
+    const issueFirst = await race('issue');
+    assert.ok(issueFirst.retry);
+    const [issueRes, concurrent] = await Promise.all([issueFirst.release, issueFirst.retry]);
     assert.equal(issueRes.status, 200, await issueRes.clone().text());
     const { value: bundleId } = await issueRes.json() as { value: string };
 
+    const refusal = await issueFirst.review;
+    assert.ok(refusal instanceof HttpException);
+    assert.equal(refusal.getStatus(), 409);
+    assert.deepEqual(refusal.getResponse(), { code: 'CONFIRMATION_REVIEW_FROZEN' });
+    assert.equal(await db.nativeConfirmationResponseReview.count({ where: { ...scope, caseId } }), reviewCount);
+    assert.equal(await db.auditEvent.count({ where: reviewEvents }), beforeEvents);
     assert.equal(concurrent.status, 200);
     assert.equal((await concurrent.json()).value, bundleId);
     assert.equal((await issue({ releaseKey: 'other' })).status, 409);
