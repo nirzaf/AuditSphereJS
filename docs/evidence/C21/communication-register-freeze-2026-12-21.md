@@ -1,0 +1,7 @@
+# D-P53 / K · Preserve the communications register at file freeze
+
+The pinned [.NET register](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/src/AuditSphereOps.Application/Acceptance/EngagementCommunicationRegister.cs#L44-L107) turns off recording and owner choices once the file is frozen. The write path checks receipt replay before consulting the [file-freeze guard](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/src/AuditSphereOps.Application/Records/FileFreezeService.cs#L89-L114).
+
+On local JavaScript, an authorized Partner can read and record a synthetic note during the compliance countdown. The genuine committed local archive command closes the register to new entries, keeps the old content and its exact receipt readable, and records a refused write without persisting the submitted text. Replay does not create a second note or refused-write event; changed content under a reused request ID still conflicts. A stored archived state without matching lock evidence blocks editing, but is not counted as a verified freeze. The write check uses the same engagement lock as the manual and scheduled archive controls.
+
+This does not alter the countdown, share or edit archive documents, send correspondence, or validate external SharePoint/Purview custody. This is local synthetic evidence and does not complete lifecycle K or full replacement acceptance.

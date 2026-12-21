@@ -103,6 +103,7 @@ test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, rel
       StaffSessionGuard,
       WorkspaceUiController,
       RecordsArchiveUiController,
+      CommunicationRegisterUiController,
     } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
@@ -261,7 +262,7 @@ test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, rel
     app = await NestFactory.create<NestFastifyApplication>((() => {
       class ReleaseArchiveModule {}
       Module({
-        controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, RecordsArchiveUiController],
+        controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, RecordsArchiveUiController, CommunicationRegisterUiController],
         providers: [StaffSessionGuard],
       })(ReleaseArchiveModule);
       return ReleaseArchiveModule;
@@ -1022,6 +1023,18 @@ test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, rel
     );
     assert.equal(readdirSync(badRestoreDir).length, 0);
 
+    const communications = `/api/ui/engagements/${engagementId}/communication-register`;
+    const activeRegister = await req(communications, partnerHeaders);
+    assert.equal(activeRegister.status, 200);
+    const activeView = await activeRegister.json();
+    assert.equal(activeView.canRecord, true, 'release countdown is not a committed engagement freeze');
+    assert.ok(activeView.eligibleStaff.some((entry: { userId: string }) => entry.userId === partnerId));
+    const priorNote = { requestId: randomUUID(), kind: 'MEETING', occurredOn: new Date().toISOString().slice(0, 10),
+      subject: 'Synthetic final handoff', notes: 'Recorded before the actual archive lock.' };
+    const priorNoteResponse = await req(communications, partnerHeaders, priorNote);
+    assert.equal(priorNoteResponse.status, 200);
+    const priorNoteReceipt = (await priorNoteResponse.json()).value;
+
     await backupReviewedArchive(container);
     const backupVerifiedAt = new Date().toISOString();
 
@@ -1033,6 +1046,29 @@ test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, rel
       reason: 'Statutory engagement archive reviewed and retained',
     });
     assert.deepEqual(lockRes, { state: 'ARCHIVED_READ_ONLY', version: 4 });
+
+    const frozenRegister = await req(communications, partnerHeaders);
+    assert.equal(frozenRegister.status, 200);
+    const frozenView = await frozenRegister.json();
+    assert.equal(frozenView.canRecord, false, 'a committed archive lock makes the register read-only');
+    assert.deepEqual(frozenView.eligibleStaff, []);
+    assert.deepEqual(frozenView.entries.map(({ id }: { id: string }) => id), [priorNoteReceipt.noteId]);
+    const priorLookup = await req(`${communications}/receipts/${priorNote.requestId}`, partnerHeaders);
+    assert.equal(priorLookup.status, 200);
+    assert.deepEqual(await priorLookup.json(), priorNoteReceipt);
+    const priorReplay = await req(communications, partnerHeaders, priorNote);
+    assert.equal(priorReplay.status, 200);
+    assert.deepEqual((await priorReplay.json()).value, priorNoteReceipt);
+    const changedReplay = await req(communications, partnerHeaders, { ...priorNote, notes: 'Changed historical content.' });
+    assert.equal(changedReplay.status, 409);
+    assert.equal((await changedReplay.json()).code, 'idempotency.conflict');
+    const refusedNote = await req(communications, partnerHeaders, { ...priorNote, requestId: randomUUID(), notes: 'Do not retain this new text.' });
+    assert.equal(refusedNote.status, 400);
+    assert.equal((await refusedNote.json()).code, 'protected-state.denied');
+    assert.equal(await db.engagementCommunicationNote.count({ where: scope }), 1);
+    const attempts = await db.auditEvent.findMany({ where: { engagementId, action: 'FROZEN_ENGAGEMENT_WRITE_REFUSED' },
+      select: { actorId: true, payload: true } });
+    assert.deepEqual(attempts, [{ actorId: partnerId, payload: { writeType: 'ENGAGEMENT_COMMUNICATION_NOTE' } }]);
 
     const recovered = await recoverFrozenArchive(container);
     assert.equal(recovered.manifest, restored.manifestDigest);

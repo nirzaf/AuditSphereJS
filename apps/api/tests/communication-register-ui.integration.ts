@@ -208,6 +208,15 @@ test('the communication register appends internal notes with follow-ups under th
       { occurredOn: new Date(Date.now() + 3 * 86_400_000) }, { clientId: otherClient }])
       await assert.rejects(row(bad));
     await assert.rejects(row({ requestId: first.requestId }));
+
+    // An archived column without the retained lock is inconsistent, not an approved freeze or permission to append.
+    await db.engagement.update({ where: { id: sibling }, data: { state: 'ARCHIVED_READ_ONLY' } });
+    const inconsistentArchive = await ok(await get('', sibling));
+    assert.equal(inconsistentArchive.canRecord, false);
+    assert.deepEqual(inconsistentArchive.eligibleStaff, []);
+    await failure(await post(meeting(), true, sibling), 400, 'gate.blocked');
+    assert.equal(await db.engagementCommunicationNote.count({ where: { engagementId: sibling } }), 0);
+    assert.equal(await db.auditEvent.count({ where: { engagementId: sibling, action: 'FROZEN_ENGAGEMENT_WRITE_REFUSED' } }), 0);
   } finally {
     await app?.close();
     await disconnect?.();

@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { staffRoles } from '@auditsphere/contracts';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
+import { recordAuditEvent } from '../../platform/audit.js';
+import { hasCommittedAuditFreeze } from '../reporting/public.js';
 import { refusal } from './billing.js';
 import { uuidv7 } from './firm-ledger.js';
 import { canManageEngagement, type EngagementActor } from './engagement-authority.js';
@@ -11,8 +13,8 @@ import { ACTIVE_GRANT, dateOfDay, dayOf, hasControl, isoDay, parseDay, todayDay,
  * Engagement communication register (source EngagementCommunicationRegister, docs/parity D-P53): an internal,
  * append-only record of meetings, telephone conversations and correspondence with any follow-up commitment. Recording a
  * note contacts no one. Reading and recording need engagement management authority (D-P46): the source's Manager,
- * Partner or Administrator, where the operational ADMIN holds none (D-P10). No file freeze is ported yet, so an
- * authorized reader may always record.
+ * Partner or Administrator, where the operational ADMIN holds none (D-P10). A committed archive lock keeps
+ * historical notes readable but closes the ordinary register to new entries.
  */
 type Client = Prisma.TransactionClient | typeof db;
 type Tx = Prisma.TransactionClient;
@@ -68,6 +70,14 @@ async function authorizedClient(client: Client, actor: EngagementActor, engageme
   return await canManageEngagement(client, actor, { clientId: engagement.clientId, engagementId }) ? engagement.clientId : null;
 }
 
+/** A stored archive label is not freeze evidence, but an inconsistent archived record is not writable. */
+async function registerWriteState(tx: Tx, firmId: string, clientId: string, engagementId: string) {
+  const scope = { firmId, clientId, engagementId };
+  const archived = await tx.engagement.findFirst({ where: { firmId, clientId, id: engagementId, state: 'ARCHIVED_READ_ONLY' }, select: { id: true } });
+  if (!archived) return 'WRITABLE';
+  return await hasCommittedAuditFreeze(tx, scope) ? 'FROZEN' : 'ARCHIVE_UNVERIFIED';
+}
+
 /** Source EligibleStaff: active firm staff holding a current grant for the whole firm, the client or this engagement. */
 const eligibleStaff = (firmId: string, clientId: string, engagementId: string, at: Date) => ({
   active: true, role: { in: STAFF_ROLES },
@@ -88,6 +98,7 @@ export async function communicationRegister(actor: EngagementActor, engagementId
   const result = await db.$transaction(async tx => {
     const clientId = await authorizedClient(tx, actor, engagementId);
     if (!clientId) throw denied();
+    const canRecord = await registerWriteState(tx, actor.firmId, clientId, engagementId) === 'WRITABLE';
     const rows = await tx.engagementCommunicationNote.findMany({
       where: { firmId: actor.firmId, clientId, engagementId },
       orderBy: [{ occurredOn: 'desc' }, { recordedAt: 'desc' }, { id: 'desc' }],
@@ -98,16 +109,16 @@ export async function communicationRegister(actor: EngagementActor, engagementId
     const ids = [...new Set(notes.flatMap(n => n.responsibleUserId ? [n.authorUserId, n.responsibleUserId] : [n.authorUserId]))];
     const [people, staff] = await Promise.all([
       tx.user.findMany({ where: { id: { in: ids } }, select: { id: true, displayName: true, email: true } }),
-      tx.user.findMany({
+      canRecord ? tx.user.findMany({
         where: eligibleStaff(actor.firmId, clientId, engagementId, now),
         orderBy: [{ displayName: 'asc' }, { id: 'asc' }], take: STAFF_CHOICE_LIMIT, select: { id: true, displayName: true, email: true },
-      }),
+      }) : [],
     ]);
     const names = new Map(people.map(user => [user.id, nameOf(user)]));
     return {
       clientId,
       view: {
-        engagementId, canRecord: true, page, hasMore,
+        engagementId, canRecord, page, hasMore,
         entries: notes.map(note => ({
           id: note.id, kind: note.kind, occurredOn: isoDay(dayOf(note.occurredOn)), subject: note.subject, notes: note.notes,
           correspondenceReference: note.correspondenceReference, commitment: note.commitment,
@@ -137,7 +148,7 @@ export async function recordCommunication(actor: EngagementActor, engagementId: 
   if (!input) throw invalid();
   const clientId = await authorizedClient(db, actor, engagementId);
   if (!clientId) throw denied();
-  return db.$transaction(async (tx: Tx) => {
+  const result = await db.$transaction(async (tx: Tx) => {
     const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Engagement"
       WHERE id = ${engagementId}::uuid AND "firmId" = ${actor.firmId}::uuid AND "clientId" = ${clientId}::uuid FOR UPDATE`;
     if (locked.length !== 1 || await authorizedClient(tx, actor, engagementId) !== clientId) throw denied();
@@ -147,7 +158,19 @@ export async function recordCommunication(actor: EngagementActor, engagementId: 
     });
     if (prior) {
       if (prior.requestDigest !== digest) throw refusal('idempotency.conflict', 'This request key is already bound to different notes.');
-      return receiptOf(prior);
+      return { receipt: receiptOf(prior) } as const;
+    }
+    // The original command and the manual/scheduled archive lock take the same
+    // engagement row. Replay is checked first; it does not append a new note.
+    const state = await registerWriteState(tx, actor.firmId, clientId, engagementId);
+    if (state === 'ARCHIVE_UNVERIFIED')
+      throw refusal('gate.blocked', 'The archived state cannot be reconciled with its retained lock.');
+    if (state === 'FROZEN') {
+      await recordAuditEvent(tx, { engagementId, actorId: actor.userId, action: 'FROZEN_ENGAGEMENT_WRITE_REFUSED',
+        resource: { type: 'engagement-communication-register', id: engagementId },
+        payload: { writeType: 'ENGAGEMENT_COMMUNICATION_NOTE' } });
+      // Record the authorized refusal without storing the submitted notes or rolling back the audit entry.
+      return { frozen: true } as const;
     }
     if (input.responsibleUserId !== null && !await tx.user.findFirst({
       where: { id: input.responsibleUserId, ...eligibleStaff(actor.firmId, clientId, engagementId, new Date()) }, select: { id: true },
@@ -163,8 +186,10 @@ export async function recordCommunication(actor: EngagementActor, engagementId: 
       },
     });
     if (await authorizedClient(tx, actor, engagementId) !== clientId) throw denied();
-    return receiptOf(note);
+    return { receipt: receiptOf(note) } as const;
   });
+  if ('frozen' in result) throw refusal('protected-state.denied', 'The archived engagement is read-only. An amendment never reopens the original file.');
+  return result.receipt;
 }
 
 /** Source ReceiptAsync: the author's own note for a request key. */
