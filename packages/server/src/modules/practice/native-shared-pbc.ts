@@ -98,27 +98,39 @@ export async function nativeSharedPbcHint(tx:Tx,actor:StaffSessionActor,scope:Sc
 
 // Only publication issues a request. Replies and follow-ups advance its review
 // revision. Neither is an acceptance or closure event.
-export async function issuedNativeRequests(tx: Tx, actor: StaffSessionActor, clientId: string) {
+export async function issuedNativeRequestReader(tx: Tx, actor: StaffSessionActor, clientId: string) {
   const scope = { firmId: actor.firmId, clientId };
-  const rows = await tx.nativeSharedPbcEvent.findMany({
-    where: { ...scope, action: 'PUBLISH' }, select: { id: true, engagementId: true },
-    orderBy: { id: 'asc' }, take: 10001,
-  });
-  if (rows.length > 10000) return null;
-  for (const engagementId of new Set(rows.map(row => row.engagementId))) {
+  const publications = { ...scope, action: 'PUBLISH' };
+  const groups = await tx.nativeSharedPbcEvent.groupBy({ by: ['engagementId'], where: publications });
+  const covered = new Set<string>();
+  for (const { engagementId } of groups) {
     if (!await nativeSharedPbcHint(tx, actor, { ...scope, engagementId })) return null;
+    covered.add(engagementId);
   }
-  const revisions = await tx.nativeSharedPbcEvent.groupBy({
-    by: ['engagementId', 'pbcRequestId'], where: { ...scope, pbcRequestId: { not: null } },
-    _max: { conversationRevision: true }, orderBy: { pbcRequestId: 'asc' }, take: 10001,
-  });
-  const issued = new Map(rows.map(row => [row.id, { ...row, state: 'PUBLISHED', revision: '0' }]));
-  for (const event of revisions) {
-    const request = issued.get(event.pbcRequestId ?? '');
-    if (!request || request.engagementId !== event.engagementId || event._max.conversationRevision === null) return null;
-    request.revision = event._max.conversationRevision.toString();
-  }
-  return [...issued.values()];
+  return async (after: string | undefined, take: number) => {
+    const rows = await tx.nativeSharedPbcEvent.findMany({
+      where: { ...publications, ...(after && { id: { gt: after } }) }, select: { id: true, engagementId: true },
+      orderBy: { id: 'asc' }, take,
+    });
+    if (rows.some(row => !covered.has(row.engagementId))) return null;
+    // Match the whole key interval, including gaps and the tail, so orphaned
+    // conversations cannot disappear between pages of publications.
+    const through = rows.length === take ? rows.at(-1)?.id : undefined;
+    const revisions = await tx.nativeSharedPbcEvent.groupBy({
+      by: ['engagementId', 'pbcRequestId'],
+      where: { ...scope, pbcRequestId: { not: null, ...(after && { gt: after }), ...(through && { lte: through }) } },
+      _max: { conversationRevision: true }, orderBy: { pbcRequestId: 'asc' }, take: take + 1,
+    });
+    if (revisions.length !== rows.length) return null;
+    const issued = [];
+    for (const [index, row] of rows.entries()) {
+      const event = revisions[index];
+      if (!event || event.pbcRequestId !== row.id || event.engagementId !== row.engagementId ||
+          event._max.conversationRevision === null) return null;
+      issued.push({ ...row, state: 'PUBLISHED', revision: event._max.conversationRevision.toString() });
+    }
+    return issued;
+  };
 }
 
 async function terms(tx:Tx,grants:PortalFinanceGrant[],portalUserId:string){

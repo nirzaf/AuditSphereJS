@@ -31,7 +31,8 @@ After normalizing punctuation, spacing and case, the HTML contains all 50 contro
 - [x] [Break down unrevoked portal memberships by engagement](../microsoft365/permission-matrix.md#portal-review-by-engagement) for firm-wide administrators. Reconcile the counts with the selected client before showing details.
 - [x] [Count open tasks and unreleased legal holds beyond 10,000](../evidence/C04/handoff.md#2026-12-21--large-task-and-legal-hold-reviews). A later-page status change or hold replacement invalidates the review even when the count stays the same.
 - [x] [Review archive evidence beyond 10,000 records](../evidence/C04/handoff.md#2026-12-21--large-archive-reviews). Count only outstanding archives and bind all local review facts to the digest.
-- [ ] Resolve remaining population limits for document requests and finance. Keep unsupported totals unknown.
+- [x] [Review unresolved document requests beyond 10,000](../evidence/C04/handoff.md#2026-12-21--large-document-request-reviews). Preserve publication scope, conversation revisions and duplicate detection across sources.
+- [ ] Resolve remaining finance population limits. Keep unsupported totals unknown.
 - [ ] Verify external access disposition. A review cannot authorize automatic client archival.
 
 The PostgreSQL 18.6 client archive integration suite covers cross-client exclusions, revoked grants, non-actionable and duplicate acknowledgments, stale digest rejection, restricted legal findings and append-only closeout recovery.

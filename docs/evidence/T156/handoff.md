@@ -1007,3 +1007,7 @@ Base `7147e771`, AC-34. Reporting binds each new target and its digest to an exa
 ## 2026-12-21 — Large archive reviews
 
 [Local integration evidence](../C04/handoff.md#2026-12-21--large-archive-reviews) covers 10,002 archives, frozen review evidence, and later-page changes with no change to the outstanding count. Production volume and external custody remain unverified.
+
+## 2026-12-21 — Large document request reviews
+
+[Disposable integration checks](../C04/handoff.md#2026-12-21--large-document-request-reviews) cover 10,001 unresolved retained requests, native publication pages, revisions and duplicate detection. Finance limits and external disposition remain open.

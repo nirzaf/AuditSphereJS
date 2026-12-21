@@ -1294,9 +1294,21 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
         assert.deepEqual(publicationPreview182.fields,{...fields182,proposalId:proposed182});
         const exactPublication182={...publish182,reviewed:true,reviewBasis:publicationPreview182.reviewBasis,
           expectedRequestHash:publicationPreview182.requestHash};
-        const { issuedNativeRequests } = await import('../../../packages/server/dist/modules/practice/public.js');
-        const issued182 = (userId = pbcReviewerId) =>
-          db.$transaction(tx => issuedNativeRequests(tx, actor(userId), clientId));
+        const { issuedNativeRequestReader } = await import('../../../packages/server/dist/modules/practice/public.js');
+        const issued182 = (userId = pbcReviewerId) => db.$transaction(async tx => {
+          const read = await issuedNativeRequestReader(tx, actor(userId), clientId);
+          if (!read) return null;
+          // Force each publication into its own page, including the empty tail.
+          const rows = [];
+          let after: string | undefined;
+          for (;;) {
+            const page = await read(after, 1);
+            assert.ok(page);
+            if (!page.length) return rows;
+            rows.push(...page);
+            after = page[0]!.id;
+          }
+        });
         const before182 = await issued182();
         assert.ok(before182);
         assert.deepEqual(before182.map(row => row.id), [...primaryRequests192].sort());
@@ -1337,6 +1349,22 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
         assert.deepEqual((await ok(await pbcWire182(clientPbc182+'/reply',parkedClient182,exactReply182))).value,response182);
         assert.deepEqual(await issued182(pbcPreparerId), [...before182,
           { id: publishedId182, engagementId, state: 'PUBLISHED', revision: '2' }].sort((a,b) => a.id.localeCompare(b.id)));
+        const { reviewClientRequests } = await import('../../../packages/server/dist/modules/commercial/client-offboarding-readiness.js');
+        const requestRollback = new Error('discard synthetic retained publications');
+        await assert.rejects(db.$transaction(async tx => {
+          const reviewRequests = () => reviewClientRequests(tx, actor(pbcReviewerId), clientId, new Set([engagementId]));
+          const original = await reviewRequests();
+          assert.ok(original);
+          assert.equal(await reviewClientRequests(tx, actor(pbcReviewerId), clientId, new Set()), null);
+          const retained = { ...pbcScope, objective: 'Synthetic request', area: 'BANK', periodStart: new Date('2025-01-01'),
+            periodEnd: new Date('2025-12-31'), clientOwnerUserId: liaison.id, firmOwnerUserId: pbcPreparerId,
+            reviewerUserId: pbcReviewerId, dueDate: '2026-11-30', revision: 1n, updatedAt: new Date() };
+          await tx.retainedPbcRequest.create({ data: { ...retained, id: randomUUID(), state: 'SENT' } });
+          assert.equal((await reviewRequests())?.count, original.count + 1);
+          await tx.retainedPbcRequest.create({ data: { ...retained, id: publishedId182, state: 'SENT' } });
+          assert.equal(await reviewRequests(), null, 'a duplicate across sources invalidates the whole count');
+          throw requestRollback;
+        }), error => error === requestRollback);
         const replyReceipt182=clientPbc182+'/reply-receipts/'+reply182.requestId;
         assert.deepEqual(await ok(await pbcWire182(replyReceipt182,parkedClient182)),response182);
         await failure(await pbcWire182(replyReceipt182,releasedActor182),403,'scope.denied');

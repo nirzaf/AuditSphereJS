@@ -129,3 +129,36 @@ No schema, contract, archival command, UI or provider change. No interactive
 browser test. Existing transaction timeouts and individual manifest sizes
 still constrain workloads. Reverting restores the prior archive limit.
 External custody and access disposition require separate evidence.
+
+## 2026-12-21 — Large document request reviews
+
+At bd58b249 the original client archive and fee payments suites passed.
+The expanded client fixture reproduced an unknown count at 10,001 unresolved
+retained requests. After synchronizing with dc031fe3, the same fixture
+counted 10,001, refused a stale review, omitted objectives and ignored a
+new accepted request. Reference `PracticeCrmService.OffboardingReadiness.cs`
+lines 177–183 excludes accepted and closed requests without a count cutoff.
+
+Commercial readiness processes retained rows followed by native publications
+in ID order. Each reader starts with its own cursor. Each native page checks
+the corresponding range of conversation revisions, including gaps and the
+final tail. Overlapping unresolved IDs invalidate the count. Engagement
+coverage and publication access remain required. Authorization is rechecked
+by engagement before responding. The original digest uses the same ordered
+facts through 10,000 combined rows. Above that threshold the assessment
+hashes every fact in order and returns only the count and normal review digest.
+
+The fee payments fixture reads one native publication per page through the
+empty tail, excludes proposals, checks a follow-up and reply at revision 2,
+and withholds access from an unauthorized actor. A rolled-back fixture
+checks mixed sources, missing engagement coverage and a cross-source duplicate.
+The volume fixture uses retained requests. No high-volume native tenant,
+interactive browser session, production workload or external access was tested.
+
+Local Bun 1.5.0 and disposable PostgreSQL 18.6 checks passed:
+
+- `bun --bun run build:server` then `bun scripts/run-bun-tests.ts --integration apps/api/tests/client-archive-ui.integration.ts apps/api/tests/fee-payments-ui.integration.ts apps/api/tests/audit-release-archive-ui.integration.ts` (three passed).
+- `bun --bun run lint`, `bun --bun run verify:affected` (both Angular builds, type checks and 611 tests), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts`.
+
+No schema or HTTP contract changes. Existing transaction timeouts apply.
+Rollback restores the prior limit. Refresh before submitting a new review.

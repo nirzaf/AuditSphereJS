@@ -64,11 +64,12 @@ export async function retainedWorkflowRequests(tx: Prisma.TransactionClient, sco
 }
 
 /** Retained requests only. The practice module owns native publications. */
-export async function unresolvedClientRequests(tx: Prisma.TransactionClient, firmId: string, clientId: string) {
-  const scope = { firmId, clientId };
+export async function unresolvedClientRequests(tx: Prisma.TransactionClient, firmId: string, clientId: string,
+  after: string | undefined, take: number, onlyIds?: string[]) {
   const rows = await tx.retainedPbcRequest.findMany({
-    where: { ...scope, state: { notIn: ['ACCEPTED', 'CLOSED'] } },
-    select: { id: true, engagementId: true, state: true, revision: true }, orderBy: { id: 'asc' }, take: 10001,
+    where: { firmId, clientId, state: { notIn: ['ACCEPTED', 'CLOSED'] },
+      id: { ...(after && { gt: after }), ...(onlyIds && { in: onlyIds }) } },
+    select: { id: true, engagementId: true, state: true, revision: true }, orderBy: { id: 'asc' }, take,
   });
-  return rows.length > 10000 ? null : rows.map(row => ({ ...row, revision: row.revision.toString() }));
+  return rows.map(row => ({ ...row, revision: row.revision.toString() }));
 }

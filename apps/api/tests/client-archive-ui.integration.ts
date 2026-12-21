@@ -190,6 +190,18 @@ test('client archive state is fenced by revision, reversible and recorded as app
     assert.equal((await workItems())[1].count, 10002);
     await db.roleGrant.update({ where: { id: taskGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     assert.equal((await workItems())[1].count, null);
+    const beforeRequests = await (await readiness(alpha)).json();
+    await db.$executeRaw`INSERT INTO "RetainedPbcRequest" (id, "firmId", "clientId", "engagementId", objective,
+      "periodStart", "periodEnd", area, "clientOwnerUserId", "firmOwnerUserId", "reviewerUserId", "dueDate", state, revision, "updatedAt")
+      SELECT gen_random_uuid(), ${firmId}::uuid, ${alpha}::uuid, ${alpha2025}::uuid, 'Private bulk request',
+        DATE '2025-01-01', DATE '2025-12-31', 'BANK', ${pbc.clientOwnerUserId}::uuid, ${fixtureUser}::uuid,
+        ${fixtureUser}::uuid, '2026-01-10', 'SENT', 1, now() FROM generate_series(1, 10000)`;
+    const manyRequests = await (await readiness(alpha)).json();
+    assert.equal(manyRequests.sections[0].items[2].count, 10001);
+    assert.doesNotMatch(JSON.stringify(manyRequests), /Private bulk request/);
+    await rejectStale(beforeRequests.readinessDigest);
+    await db.retainedPbcRequest.create({ data: { ...pbc, id: randomUUID(), state: 'ACCEPTED' } });
+    assert.equal((await (await readiness(alpha)).json()).readinessDigest, manyRequests.readinessDigest);
     const fullRead = await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'ENGAGEMENT_READ',
       firmId, grantedBy: fixtureUser, reason: 'firm-wide management visibility' } });
     const hold = { firmId, clientId: alpha, engagementId: alpha2025, reason: 'Confidential legal reason', createdAt: new Date() };
