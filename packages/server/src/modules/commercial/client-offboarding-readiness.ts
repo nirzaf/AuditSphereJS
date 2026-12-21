@@ -194,6 +194,7 @@ export async function assessOffboarding(tx: Tx, actor: StaffSessionActor, client
     .sort((a, b) => a.id.localeCompare(b.id)) ?? null;
   const encoded = JSON.stringify({ ...payload, engagementFacts, feeReadinessFacts, tasks, requests, legal, archives,
     postedReceivableFacts: balances?.postedReceivableFacts, unpostedInvoiceFacts: balances?.unpostedInvoiceFacts,
+    unappliedReceiptFacts: balances?.receipts.facts?.length ? balances.receipts.facts : undefined,
     timeFacts: balances?.time.facts }).replace(/"(?:[^"\\]|\\.)*"/g, literal => jsonText(JSON.parse(literal) as string));
   const readinessDigest = createHash('sha256').update(encoded).digest('hex');
   return { ...payload, assessedAt: at.toISOString(), readinessDigest };

@@ -6,6 +6,11 @@ import { agingForSnapshot } from './receivables-aging.js';
 
 type Tx = Prisma.TransactionClient;
 type Observation = { count: number | null; detail: string | null };
+type ReversalFact = { id: string; revision: string; amount: string };
+type AllocationFact = { id: string; invoiceId: string; amount: string; approvedReversals: ReversalFact[] };
+type UnappliedReceiptFact = { id: string; billingAccountId: string; currency: string; amount: string;
+  remaining: string; allocations: AllocationFact[] };
+type ReceiptObservation = Observation & { facts: UnappliedReceiptFact[] | null };
 const unknown = (detail: string): Observation => ({ count: null, detail });
 const MAX_UNPOSTED_INVOICE_FACTS = 10_000;
 // At most 20,000 retained decimal(19,6) amounts. Keep all digits when accumulating.
@@ -16,21 +21,22 @@ function add(byCurrency: ReturnType<typeof amounts>, currency: string, amount: P
   byCurrency.set(currency, { count: current.count + 1, total: current.total.plus(amount) });
 }
 
-async function unapplied(tx: Tx, firmId: string, accounts: Map<string, string>): Promise<Observation> {
+async function unapplied(tx: Tx, firmId: string, accounts: Map<string, string>): Promise<ReceiptObservation> {
+  const unavailable = (detail: string): ReceiptObservation => ({ ...unknown(detail), facts: null });
   const receipts = await tx.billingReceipt.findMany({
-    where: { firmId, billingAccountId: { in: [...accounts.keys()] } }, take: 5001,
+    where: { firmId, billingAccountId: { in: [...accounts.keys()] } }, take: 5001, orderBy: { id: 'asc' },
     select: { id: true, billingAccountId: true, amount: true, currency: true, status: true },
   });
-  if (receipts.length > 5000) return unknown('The recorded-receipt population exceeds the supported assessment limit.');
+  if (receipts.length > 5000) return unavailable('The recorded-receipt population exceeds the supported assessment limit.');
   if (receipts.some(r => r.status !== 'RECORDED' || r.amount.lte(0) || !/^[a-z]{3}$/i.test(r.currency) ||
       r.currency.toUpperCase() !== accounts.get(r.billingAccountId)))
-    return unknown('Recorded receipt amount, state or account currency could not be reconciled safely.');
+    return unavailable('Recorded receipt amount, state or account currency could not be reconciled safely.');
   const byReceipt = new Map(receipts.map(r => [r.id, r]));
   const allocations = await tx.billingReceiptAllocation.findMany({
-    where: { firmId, receiptId: { in: [...byReceipt.keys()] } }, take: 20001,
+    where: { firmId, receiptId: { in: [...byReceipt.keys()] } }, take: 20001, orderBy: { id: 'asc' },
     select: { id: true, receiptId: true, invoiceId: true, amount: true },
   });
-  if (allocations.length > 20000) return unknown('Receipt allocation history exceeds the supported assessment limit.');
+  if (allocations.length > 20000) return unavailable('Receipt allocation history exceeds the supported assessment limit.');
   const invoices = await tx.billingInvoice.findMany({
     where: { firmId, id: { in: allocations.map(a => a.invoiceId) } },
     select: { id: true, billingAccountId: true, status: true, currency: true },
@@ -39,44 +45,57 @@ async function unapplied(tx: Tx, firmId: string, accounts: Map<string, string>):
   for (const allocation of allocations) {
     const receipt = byReceipt.get(allocation.receiptId);
     const invoice = byInvoice.get(allocation.invoiceId);
-    if (!receipt || allocation.amount.lte(0)) return unknown('Receipt allocation history requires finance reconciliation.');
+    if (!receipt || allocation.amount.lte(0)) return unavailable('Receipt allocation history requires finance reconciliation.');
     if (!invoice || !['POSTED', 'SENT'].includes(invoice.status) || invoice.billingAccountId !== receipt.billingAccountId ||
         invoice.currency.toUpperCase() !== receipt.currency.toUpperCase())
-      return unknown('Receipt allocation source links require finance reconciliation.');
+      return unavailable('Receipt allocation source links require finance reconciliation.');
   }
   const allocated = new Map(allocations.map(a => [a.id, a.amount]));
   const reversals = await tx.billingReceiptAllocationReversal.findMany({
-    where: { firmId, receiptAllocationId: { in: [...allocated.keys()] } }, take: 20001,
-    select: { receiptAllocationId: true, amount: true, status: true },
+    where: { firmId, receiptAllocationId: { in: [...allocated.keys()] } }, take: 20001, orderBy: { id: 'asc' },
+    select: { id: true, receiptAllocationId: true, revision: true, amount: true, status: true },
   });
-  if (reversals.length > 20000) return unknown('Receipt reversal history exceeds the supported assessment limit.');
-  const reversed = new Map<string, Prisma.Decimal>();
+  if (reversals.length > 20000) return unavailable('Receipt reversal history exceeds the supported assessment limit.');
+  const reversed = new Map<string, { total: Prisma.Decimal; facts: ReversalFact[] }>();
   for (const r of reversals) {
     const amount = allocated.get(r.receiptAllocationId);
     if (!amount || r.amount.lte(0) || r.amount.gt(amount) || !['PENDING_REVIEW', 'APPROVED', 'REJECTED'].includes(r.status))
-      return unknown('Receipt allocation reversal history requires finance reconciliation.');
+      return unavailable('Receipt allocation reversal history requires finance reconciliation.');
     if (r.status !== 'APPROVED') continue;
-    const total = (reversed.get(r.receiptAllocationId) ?? new Sum(0)).plus(r.amount);
-    if (total.gt(amount)) return unknown('Approved receipt reversals exceed their retained allocation.');
-    reversed.set(r.receiptAllocationId, total);
+    const approved = reversed.get(r.receiptAllocationId) ?? { total: new Sum(0), facts: [] };
+    approved.total = approved.total.plus(r.amount);
+    if (approved.total.gt(amount)) return unavailable('Approved receipt reversals exceed their retained allocation.');
+    approved.facts.push({ id: r.id, revision: r.revision.toString(), amount: r.amount.toFixed(6) });
+    reversed.set(r.receiptAllocationId, approved);
   }
   const remaining = new Map(receipts.map(r => [r.id, new Sum(r.amount)]));
+  const allocationsByReceipt = new Map<string, AllocationFact[]>();
   for (const a of allocations) {
-    const value = remaining.get(a.receiptId)!.minus(a.amount).plus(reversed.get(a.id) ?? 0);
-    if (value.lt(0)) return unknown('Net receipt application is outside the retained receipt amount.');
+    const approved = reversed.get(a.id);
+    const value = remaining.get(a.receiptId)!.minus(a.amount).plus(approved?.total ?? 0);
+    if (value.lt(0)) return unavailable('Net receipt application is outside the retained receipt amount.');
     remaining.set(a.receiptId, value);
+    const facts = allocationsByReceipt.get(a.receiptId) ?? [];
+    facts.push({ id: a.id, invoiceId: a.invoiceId, amount: a.amount.toFixed(6), approvedReversals: approved?.facts ?? [] });
+    allocationsByReceipt.set(a.receiptId, facts);
   }
   const totals = amounts();
-  let count = 0;
-  for (const [id, value] of remaining) if (value.gt(0)) {
-    add(totals, byReceipt.get(id)!.currency.toUpperCase(), value);
-    count++;
+  const facts: UnappliedReceiptFact[] = [];
+  // Both restorations of a displayed balance and reassignment of its underlying
+  // cash are material to a review. Keep complete positive findings private.
+  for (const receipt of receipts) {
+    const value = remaining.get(receipt.id)!;
+    if (!value.gt(0)) continue;
+    const currency = receipt.currency.toUpperCase();
+    add(totals, currency, value);
+    facts.push({ id: receipt.id, billingAccountId: receipt.billingAccountId, currency, amount: receipt.amount.toFixed(6),
+      remaining: value.toFixed(6), allocations: allocationsByReceipt.get(receipt.id) ?? [] });
   }
   const detail = [...totals.keys()].sort().map(currency => {
     const item = totals.get(currency)!;
     return `${currency} ${item.count} receipt(s), ${item.total.toFixed()} unapplied`;
   }).join('; ');
-  return { count, detail: detail || null };
+  return { count: facts.length, detail: detail || null, facts };
 }
 
 /** Firm finance only. A failure to age invoices does not invalidate unrelated cash evidence. */

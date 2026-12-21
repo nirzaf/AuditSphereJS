@@ -52,7 +52,8 @@ function syntheticPdf(label: string) {
 
 test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an accepted fee agreement, then records receipts, allocations and credit notes', { timeout: process.platform === 'win32' ? 420_000 : 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_billing').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
-  let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
+  let app: NestFastifyApplication | undefined;
+  let receiptEvidenceApp: NestFastifyApplication | undefined;
   let disconnect: (() => Promise<void>) | undefined;
   try {
     const uri = container.getConnectionUri();
@@ -74,17 +75,24 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     await db.roleGrant.create({ data: { userId: checker, capability: 'PRACTICE_POST', firmId, grantedBy: fixtureUser, reason: 'finance reviewer' } });
     const actor = (userId: string) => ({ sessionId: randomUUID(), userId, firmId, generation: '1', staff: true, displayName: null, email: 'x@example.test' });
 
-    app = await NestFactory.create<NestFastifyApplication>((() => {
-      class BillingModule {}
-      Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, FinanceUiController], providers: [StaffSessionGuard] })(BillingModule);
-      return BillingModule;
-    })(), createFastifyAdapter(), { logger: false });
-    await configureHttpSecurity(app as NestFastifyApplication, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
-    app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'api/commercial/{*splat}', 'auth/{*splat}'] });
-    await app.listen(0, '127.0.0.1');
-    const address = app.getHttpServer().address();
-    assert.ok(address && typeof address === 'object');
-    const origin = `http://127.0.0.1:${address.port}`;
+    class BillingModule {}
+    Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, FinanceUiController], providers: [StaffSessionGuard] })(BillingModule);
+    async function startBillingFixture() {
+      const listener = await NestFactory.create<NestFastifyApplication>(BillingModule, createFastifyAdapter(), { logger: false });
+      try {
+        await configureHttpSecurity(listener, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
+        listener.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'api/commercial/{*splat}', 'auth/{*splat}'] });
+        await listener.listen(0, '127.0.0.1');
+        const address = listener.getHttpServer().address();
+        assert.ok(address && typeof address === 'object');
+        return { listener, origin: `http://127.0.0.1:${address.port}` };
+      } catch (error) {
+        await listener.close();
+        throw error;
+      }
+    }
+    const { listener, origin } = await startBillingFixture();
+    app = listener;
     const signIn = await fetch(`${origin}/auth/sign-in`, { redirect: 'manual' });
     const jar = new Map(signIn.headers.getSetCookie().map(line => line.split(';')[0].split('=') as [string, string]));
     const cookie = `auditsphere_session=${jar.get('auditsphere_session')}; XSRF-TOKEN=${jar.get('XSRF-TOKEN')}`;
@@ -404,6 +412,16 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     await assert.rejects(server.requestAllocationReversal(actor(checker), allocated.allocationId, reversalBody()), refused('scope.denied'));
     await failure(await post(reversals, reversalBody({ amount: '40.000001' })), 400, 'billing.reversal-over-allocation');
     await failure(await post(reversals, reversalBody({ expectedRevision: 1 })), 409, 'revision.stale');
+    // The additional offboarding scenario has its own normally secured loopback fixture.
+    // Keep the original billing suite's HTTP workload and rate policy unchanged.
+    const evidenceFixture = await startBillingFixture();
+    receiptEvidenceApp = evidenceFixture.listener;
+    const readReceiptEvidence = () => fetch(`${evidenceFixture.origin}/api/ui/${offboardingPath}`, { headers: { cookie } });
+    const reviewReceiptEvidence = (body: unknown) => fetch(`${evidenceFixture.origin}/api/ui/${closeoutPath}`, {
+      method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-xsrf-token': jar.get('XSRF-TOKEN')! },
+      body: JSON.stringify(body),
+    });
+    const beforePendingReversal = await ok(await readReceiptEvidence());
     const { value: firstReversal } = await ok(await post(reversals, reversalBody()));
     assert.deepEqual(await ok(await post(reversals, reversalBody())), { value: firstReversal });
     await failure(await post(reversals, reversalBody({ amount: '5' })), 400, 'gate.blocked');
@@ -412,6 +430,7 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     // A pending reversal changes no balance.
     view = await workspace();
     assert.equal(advanceItem().allocated, '40.000000');
+    assert.equal((await ok(await readReceiptEvidence())).readinessDigest, beforePendingReversal.readinessDigest);
 
     const reviews = (id: string) => `finance/allocation-reversals/${id}/review`;
     const decision = { approve: true, reason: 'Bank recall confirmed', reviewed: true };
@@ -431,7 +450,8 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     assert.deepEqual([advanceItem().allocated, advanceItem().outstanding],
       ['25.000000', advanceMilestone.amount.minus(25).toFixed(6)]);
 
-    // The next request names the new revision; a rejected request leaves the balance as it was.
+    // The next request names the new revision; a rejected request leaves the exact effective basis as it was.
+    const beforeRejectedReversal = await ok(await readReceiptEvidence());
     await failure(await post(reversals, reversalBody({ amount: '25.000001', expectedRevision: 1 })), 400, 'billing.reversal-over-allocation');
     await failure(await post(reversals, reversalBody({ amount: '5' })), 409, 'revision.stale');
     const { value: secondReversal } = await ok(await post(reversals, reversalBody({ amount: '5', expectedRevision: 1 })));
@@ -439,6 +459,7 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     assert.equal((await db.billingReceiptAllocationReversal.findUniqueOrThrow({ where: { id: secondReversal } })).status, 'REJECTED');
     view = await workspace();
     assert.equal(advanceItem().allocated, '25.000000');
+    assert.equal((await ok(await readReceiptEvidence())).readinessDigest, beforeRejectedReversal.readinessDigest);
     await assert.rejects(db.billingReceiptAllocationReversal.update({ where: { id: firstReversal }, data: { amount: '1' } }));
     await assert.rejects(db.billingReceiptAllocationReversal.deleteMany({ where: { id: secondReversal } }));
 
@@ -720,6 +741,14 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
 
     // [AC-05] Independent finance users compete for the same five QAR. Either can win.
     const beforeRace = await server.invoiceWorkspace(actor(fixtureUser), invoiceId);
+    const beforeReceiptBasis = await ok(await readReceiptEvidence());
+    const receiptFinding = (view: typeof beforeReceiptBasis) => view.sections[1].items.find((row: { key: string }) => row.key === 'UNAPPLIED_RECEIPTS');
+    assert.equal(receiptFinding(beforeReceiptBasis)?.state, 'ACTION_REQUIRED');
+    const receiptReview = { requestKey: randomUUID(), expectedRevision: beforeReceiptBasis.archiveRevision,
+      expectedReadinessDigest: beforeReceiptBasis.readinessDigest, dispositionNotes: 'Finance must reconcile the unapplied receipts.',
+      acknowledgedActionItems: ['UNAPPLIED_RECEIPTS'], archiveClientOnCloseout: false };
+    const retainedReceiptReview = await ok(await reviewReceiptEvidence(receiptReview));
+    assert.equal(retainedReceiptReview.status, 'BLOCKED_DECISION');
     const actors = [fixtureUser, checker];
     const requests = actors.map(() => ({ requestId: randomUUID(), invoiceId, amount: '5', reviewed: true }));
     const compete = (index: number) => server.allocateReceipt(actor(actors[index]), checkerReceipt, requests[index]);
@@ -746,6 +775,14 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     // The reversal restores the invoice balance; the accepted allocation and its reversal stay as history.
     assert.equal(afterRecall.outstanding, beforeRace.outstanding);
     assert.equal(afterRecall.allocated, beforeRace.allocated);
+    const afterReceiptBasis = await ok(await readReceiptEvidence());
+    assert.deepEqual(afterReceiptBasis.sections, beforeReceiptBasis.sections);
+    assert.notEqual(afterReceiptBasis.readinessDigest, beforeReceiptBasis.readinessDigest, 'same public findings are not the same receipt evidence');
+    for (const privateFact of [receiptId, checkerReceipt, success.value.allocationId, recall, 'Cash returned']) {
+      assert.equal(JSON.stringify(afterReceiptBasis).includes(privateFact), false, 'private cash evidence is not part of the response');
+    }
+    await failure(await reviewReceiptEvidence({ ...receiptReview, requestKey: randomUUID() }), 409, 'generation.stale');
+    assert.deepEqual(await ok(await reviewReceiptEvidence(receiptReview)), retainedReceiptReview);
     // A reversed pair is never posted twice: the source keeps one allocation per receipt and invoice, so a new request
     // for the freed five is refused under either actor and the history stays one allocation with one approved reversal.
     const again = [randomUUID(), randomUUID()].map(requestId => ({ requestId, invoiceId, amount: '5', reviewed: true }));
@@ -770,7 +807,7 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     assert.deepEqual(afterSameDueRevision.sections, beforeSameDueRevision.sections);
     assert.notEqual(afterSameDueRevision.readinessDigest, beforeSameDueRevision.readinessDigest);
     assert.deepEqual(await ok(await post(closeoutPath, collectionReview)), collectionReceipt);
-    assert.equal(await db.clientOffboardingRecord.count({ where: { clientId } }), 2);
+    assert.equal(await db.clientOffboardingRecord.count({ where: { clientId } }), 3);
 
     // The assessment refuses a partial invoice population instead of certifying a truncated count.
     // These drafts exercise the query boundary only; no business commands or provider actions are needed.
@@ -798,6 +835,7 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     await failure(await get('finance/profile'), 403, 'scope.denied');
     await failure(await post(invoicePath('send')), 403, 'scope.denied');
   } finally {
+    await receiptEvidenceApp?.close();
     await app?.close();
     await disconnect?.();
     await container.stop();
