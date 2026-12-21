@@ -130,29 +130,38 @@ export async function agingForSnapshot(tx: Prisma.TransactionClient, actor: Staf
     });
   }
 
-  const allocations = invoiceIds.length === 0 ? [] : await tx.billingReceiptAllocation.findMany({
-    where: { firmId, invoiceId: { in: invoiceIds }, createdAt: { lt: cutoff } }, select: { id: true, receiptId: true, invoiceId: true, amount: true },
-  });
-  const receipts = new Set((allocations.length === 0 ? [] : await tx.billingReceipt.findMany({
-    where: { firmId, id: { in: [...new Set(allocations.map(row => row.receiptId))] }, status: 'RECORDED', receivedAt: { lt: cutoff } }, select: { id: true },
-  })).map(receipt => receipt.id));
-  const counted = allocations.filter(row => receipts.has(row.receiptId));
-  const allocationInvoice = new Map(counted.map(row => [row.id, row.invoiceId]));
-  const reversals = counted.length === 0 ? [] : await tx.billingReceiptAllocationReversal.findMany({
-    where: { firmId, receiptAllocationId: { in: counted.map(row => row.id) }, status: 'APPROVED', reviewedAt: { lt: cutoff } },
-    select: { receiptAllocationId: true, amount: true },
-  });
-  const credits = invoiceIds.length === 0 ? [] : await tx.billingCreditNote.findMany({
-    where: { firmId, invoiceId: { in: invoiceIds }, status: 'ISSUED', createdAt: { lt: cutoff } }, select: { invoiceId: true, amount: true },
-  });
-  const totalBy = <T>(rows: T[], key: (row: T) => string | undefined, amount: (row: T) => Prisma.Decimal) => {
-    const totals = new Map<string, Prisma.Decimal>();
-    for (const row of rows) { const id = key(row); if (id !== undefined) totals.set(id, (totals.get(id) ?? zero()).plus(amount(row))); }
-    return totals;
-  };
-  const appliedReceipts = totalBy(counted, row => row.invoiceId, row => row.amount);
-  const reversedReceipts = totalBy(reversals, row => allocationInvoice.get(row.receiptAllocationId), row => row.amount);
-  const appliedCredits = totalBy(credits, row => row.invoiceId, row => row.amount);
+  // Source GetForLockedSnapshotAsync: aggregate before transfer. Separating allocations and approved
+  // reversals prevents multiple reversal receipts from multiplying the original applied amount.
+  const settlements = invoiceIds.length === 0 ? [] : await tx.$queryRaw<{
+    invoiceId: string; appliedReceipts: Prisma.Decimal; reversedReceipts: Prisma.Decimal; appliedCredits: Prisma.Decimal;
+  }[]>`
+    WITH invoice_scope AS (
+      SELECT unnest(ARRAY[${Prisma.join(invoiceIds)}]::uuid[]) AS id
+    ), effective_allocations AS (
+      SELECT a.id, a."firmId", a."invoiceId", a.amount
+      FROM invoice_scope i
+      JOIN "BillingReceiptAllocation" a ON a."invoiceId" = i.id AND a."firmId" = ${firmId}::uuid
+      JOIN "BillingReceipt" r ON (r."firmId", r.id) = (a."firmId", a."receiptId")
+      WHERE a."createdAt" < ${cutoff} AND r.status = 'RECORDED' AND r."receivedAt" < ${cutoff}
+    ), movements AS (
+      SELECT "invoiceId", SUM(amount) AS receipts, 0::numeric AS reversals, 0::numeric AS credits
+      FROM effective_allocations GROUP BY "invoiceId"
+      UNION ALL
+      SELECT a."invoiceId", 0::numeric, SUM(v.amount), 0::numeric
+      FROM effective_allocations a
+      JOIN "BillingReceiptAllocationReversal" v ON (v."firmId", v."receiptAllocationId") = (a."firmId", a.id)
+      WHERE v.status = 'APPROVED' AND v."reviewedAt" < ${cutoff}
+      GROUP BY a."invoiceId"
+      UNION ALL
+      SELECT c."invoiceId", 0::numeric, 0::numeric, SUM(c.amount)
+      FROM invoice_scope i
+      JOIN "BillingCreditNote" c ON c."invoiceId" = i.id AND c."firmId" = ${firmId}::uuid
+      WHERE c.status = 'ISSUED' AND c."createdAt" < ${cutoff}
+      GROUP BY c."invoiceId"
+    )
+    SELECT "invoiceId", SUM(receipts) AS "appliedReceipts", SUM(reversals) AS "reversedReceipts", SUM(credits) AS "appliedCredits"
+    FROM movements GROUP BY "invoiceId"`;
+  const settlementsByInvoice = new Map(settlements.map(row => [row.invoiceId, row]));
 
   // Fee milestone bindings: one per invoice at most, and only to an agreement of the invoice's own client.
   const milestoneLines = invoiceIds.length === 0 ? [] : await tx.billingInvoiceLine.findMany({
@@ -222,9 +231,10 @@ export async function agingForSnapshot(tx: Prisma.TransactionClient, actor: Staf
     const account = accountById.get(invoice.billingAccountId)!;
     const term = termsByInvoice.get(invoice.id);
     const dueDate = term?.dueDate ?? null;
-    const receiptsApplied = appliedReceipts.get(invoice.id) ?? zero();
-    const receiptsReversed = reversedReceipts.get(invoice.id) ?? zero();
-    const creditsApplied = appliedCredits.get(invoice.id) ?? zero();
+    const settlement = settlementsByInvoice.get(invoice.id);
+    const receiptsApplied = settlement?.appliedReceipts ?? zero();
+    const receiptsReversed = settlement?.reversedReceipts ?? zero();
+    const creditsApplied = settlement?.appliedCredits ?? zero();
     const balance = invoice.total.minus(receiptsApplied).plus(receiptsReversed).minus(creditsApplied);
     const outstanding = balance.isNegative() ? zero() : balance;
     const milestone = milestoneByInvoice.get(invoice.id);

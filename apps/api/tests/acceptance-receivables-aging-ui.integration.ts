@@ -291,6 +291,34 @@ test('[AC-41] firm receivables age every invoice type at a prior date before lat
     }
     console.log('OPS-02 local practice receivables sample', { sampleInvoices, terms: insertedTerms, elapsedMs });
 
+    // Multiple retained allocations for one invoice must sum exactly, independent of the exclusive UTC cutoff.
+    const settlementInvoice = await invoice('SETTLEMENT-HISTORY', qar, 'QAR', '1000', '2026-05-01T08:00:00Z');
+    const settlementReceipts = Array.from({ length: 66 }, (_, index) => ({
+      id: randomUUID(), firmId, billingAccountId: qar, amount: '0.010001', currency: 'QAR',
+      reference: `Synthetic receipt ${index + 1}`, recordedByUserId: finance,
+      receivedAt: at(index === 64 ? '2026-05-21T00:00:00Z' : '2026-05-20T09:00:00Z'),
+    }));
+    await db.billingReceipt.createMany({ data: settlementReceipts });
+    await db.billingReceiptAllocation.createMany({ data: settlementReceipts.map(({ id: receiptId }, index) => ({
+      id: randomUUID(), firmId, receiptId, invoiceId: settlementInvoice, amount: '0.010001',
+      createdAt: at(index < 64 ? '2026-05-20T23:59:59.999Z' : '2026-05-21T00:00:00Z'),
+    })) });
+    await db.billingCreditNote.createMany({ data: ['0.000003', '0.000007', '0.005000'].map((amount, index) => ({
+      id: randomUUID(), firmId, billingAccountId: qar, invoiceId: settlementInvoice, noteNumber: `CN-SUM-${index + 1}`,
+      currency: 'QAR', amount, reason: 'Synthetic credit history', createdByUserId: finance,
+      createdAt: at(index < 2 ? '2026-05-20T23:59:59.999Z' : '2026-05-21T00:00:00Z'),
+    })) });
+    for (const [date, appliedReceipts, appliedCredits, outstanding] of [
+      ['2026-05-20', '0.640064', '0.000010', '999.359926'],
+      ['2026-05-21', '0.660066', '0.005010', '999.334924'],
+    ] as const) {
+      const snapshot = await receivablesAging(actor, date);
+      const settled = row(snapshot, settlementInvoice);
+      assert.ok(settled);
+      assert.deepEqual([settled.appliedReceipts.toFixed(6), settled.appliedCredits.toFixed(6), settled.outstanding.toFixed(6)],
+        [appliedReceipts, appliedCredits, outstanding]);
+      reconciles(snapshot);
+    }
   } finally {
     await disconnect?.();
     await container.stop();

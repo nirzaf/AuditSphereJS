@@ -1,0 +1,9 @@
+# Historical receivables: aggregate settlement history before transfer
+
+**Scope:** T147, R078, AC-41; additional local evidence for OPS-02. No schema, authorization, accounting policy, contract, CSV or UI change.
+
+The pinned [.NET receivables query](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/src/AuditSphereOps.Application/Practice/FirmReceivablesAgingQuery.cs#L125-L150) groups receipts, reversals and credits by invoice in PostgreSQL before transferring the amounts. JS now does the same inside its existing repeatable-read transaction. The invoice set still comes from the scoped historical report. The query separately groups effective allocations, independently approved reversals of those allocations, and issued credits, then returns at most one summary row per qualifying invoice. Joining multiple reversal rows does not duplicate the applied receipt. PostgreSQL numeric sums preserve all applied decimal places. Existing as-of timestamps, currencies and invoice attribution are unchanged.
+
+The expanded AC-41 scenario on disposable PostgreSQL covers 66 micro-amount allocations for one invoice and three issued credits. At the exclusive 21 May UTC cutoff, 64 allocations total QAR 0.640064, two credits total QAR 0.000010, and the balance is QAR 999.359926. The two allocations and one credit at the cutoff appear the next day, while prior rows and existing AR ledger reconciliation remain unchanged. The existing signed-in billing test also checks retained reversal and credit behavior through the screen API and CSV. Run the two scoped suites with `bun --bun run verify:task -- T147`.
+
+This bounds settlement-row transfer by invoice count, not by payment-event history. It does not establish production speed, staging capacity, provider readiness or a new acceptance scenario.
