@@ -858,3 +858,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ## 2026-12-21 — M2-07 procedure membership
 
 [Equal-count replacement regression and migration rehearsal](../T028/handoff.md#2026-12-21--m2-07-procedure-membership) establish membership checks for new submissions only. No historical backfill. The remaining adoption and policy gates stay open.
+
+## 2026-12-21 — M2-07 staff workprogram handoff
+
+[One transaction for completed procedures and managerial handoff](../T028/handoff.md#2026-12-21--m2-07-staff-workprogram-handoff) covers the actual staff submission, replay, rollback and browser checks. Procedure entry, policy and external acceptance remain open.

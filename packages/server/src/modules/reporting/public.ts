@@ -24,7 +24,7 @@ export async function componentPackages(tx: Prisma.TransactionClient, scope: { f
 export { comparativeOptions } from './package-comparative.js';
 export { externalDraftPackagePins, visibleExternalPackageApprovalBlocker } from './external-package-pins.js';
 export { auditFinalReleaseEvidence, auditReportAuthorizationEvidence } from './audit-release.js';
-export { auditManagerReviewEvidence, auditWorkprogramSubmissionEvidence } from './audit-completion.js';
+export { auditManagerReviewEvidence, auditWorkprogramSubmissionEvidence, prepareWorkprogramSubmission, submitAuditWorkprogram } from './audit-completion.js';
 export { freezeReviewedArchivesForEngagement, offboardingArchives, nativeWorkflowPostReleaseSummary, hasCommittedAuditFreeze } from './records-archive.js';
 export { eqrSigningEvidence } from './eqr-applicability.js';
 export { componentReviewDecision } from './final-statement-export.js';

@@ -9,7 +9,9 @@ const initial = period || process.env['PLAN_ACTION'] === 'approval';
 const edit = process.env['PLAN_ACTION'];
 const editing = edit === 'scope' || edit === 'deliverables';
 const profileCommand = edit === 'profile-create' || edit === 'profile-accept';
-test(edit === 'submission' ? 'Assigned Partner sends corrected fieldwork for manager review'
+const firstSubmission = edit === 'first-submission';
+test(firstSubmission ? 'Assigned Partner records completed procedures and sends fieldwork for review'
+  : edit === 'submission' ? 'Assigned Partner sends corrected fieldwork for manager review'
   : edit === 'rework' ? 'Partner returns a changed schedule for rework'
   : edit === 'profile-create' ? 'Partner prepares an audit reporting revision'
   : edit === 'profile-accept' ? 'Partner records the independent decision on the manager revision'
@@ -21,7 +23,7 @@ test(edit === 'submission' ? 'Assigned Partner sends corrected fieldwork for man
   const root = resolve('dist/ui/browser');
   const endpoint = '/api/ui/engagements/' + id + '/audit-plan';
   const proposal = process.env['PLAN_PROPOSAL'];
-  const target = edit === 'submission' ? endpoint + '/submission' : edit === 'rework' ? endpoint + '/rework' : profileCommand ? endpoint + '/reporting-profile' : editing ? '/api/ui/proposals/' + proposal + '/documents/' + process.env['PLAN_LETTER'] + '/amendment' : endpoint + (initial ? '/approval' : '/renewal');
+  const target = firstSubmission || edit === 'submission' ? endpoint + '/submission' : edit === 'rework' ? endpoint + '/rework' : profileCommand ? endpoint + '/reporting-profile' : editing ? '/api/ui/proposals/' + proposal + '/documents/' + process.env['PLAN_LETTER'] + '/amendment' : endpoint + (initial ? '/approval' : '/renewal');
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.name));
   page.on('console', message => { if (message.type() === 'error') errors.push('console error'); });
@@ -77,11 +79,17 @@ test(edit === 'submission' ? 'Assigned Partner sends corrected fieldwork for man
   }
   await page.goto(origin + '/ui/app/engagements/' + id + '/audit-plan');
   const panel = page.locator(initial ? '[data-plan-approval]' : '[data-plan-renewal]');
-  if (edit === 'submission') {
+  if (firstSubmission || edit === 'submission') {
     const form = page.locator('[data-fieldwork-submission]');
-    await expect(page.locator('[data-return-reason]')).toHaveText('Check the revised draft date');
-    await expect(page.getByText('The Partner renewed the plan after this return.')).toBeVisible();
-    await expect(form).toContainText('Workprogram submission 2');
+    if (firstSubmission) {
+      await expect(form).toContainText('122 procedures ready');
+      await expect(form).toContainText('record workprogram submission 1');
+      await expect(page.locator('[data-return-reason]')).toHaveCount(0);
+    } else {
+      await expect(page.locator('[data-return-reason]')).toHaveText('Check the revised draft date');
+      await expect(page.getByText('The Partner renewed the plan after this return.')).toBeVisible();
+      await expect(form).toContainText('Workprogram submission 2');
+    }
     await expect(panel).toHaveCount(0);
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 850 });

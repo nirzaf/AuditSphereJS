@@ -139,6 +139,7 @@ const initialApproval = obj({
 });
 const fieldwork = obj({ returnReason: nullable(text), renewed: bool, submission: nullable(obj({
   expectedVersion: nat, expectedPlanDigest: sha256, submissionVersion: nat, submittedProcedures: nat,
+  pendingProgram: nullable(obj({ programCode: text, programVersion: nat })),
 })) });
 export const decodePlan = obj({
   fieldwork: nullable((value: unknown, path: string) => {
@@ -146,6 +147,8 @@ export const decodePlan = obj({
     const { returnReason, renewed, submission } = result;
     if ((returnReason !== null && (!returnReason.trim() || returnReason.length > 500)) ||
       (!returnReason && (renewed || !submission)) ||
+      (submission?.pendingProgram && (!submission.pendingProgram.programVersion ||
+        !submission.pendingProgram.programCode.trim() || submission.pendingProgram.programCode.length > 80)) ||
       (submission && (!submission.expectedVersion || !submission.submissionVersion || !submission.submittedProcedures)))
       throw new Error('Invalid fieldwork review at ' + path);
     return result;

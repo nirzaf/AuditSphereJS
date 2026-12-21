@@ -30,7 +30,7 @@ import {
   auditFinalReleaseEvidence,
   auditManagerReviewEvidence,
   auditReportAuthorizationEvidence,
-  auditWorkprogramSubmissionEvidence,
+  auditWorkprogramSubmissionEvidence, prepareWorkprogramSubmission, submitAuditWorkprogram,
   eqrSigningEvidence,
   freezeReviewedArchivesForEngagement,
 } from '../reporting/public.js';
@@ -195,7 +195,8 @@ type InitialPlanReview = {
 };
 type ApprovedScope = { serviceProfileId: string | null; periodStart: string | null; periodEnd: string | null };
 type LifecycleEvidence = {
-  submissionReview?: { expectedPlanDigest: string; submissionVersion: number; submittedProcedures: number };
+  submissionReview?: { expectedPlanDigest: string; submissionVersion: number; submittedProcedures: number;
+    pendingProgram?: { programCode: string; programVersion: number } };
   reportingProfile?: PlanReportingProfile; previousReportingProfile?: PlanReportingProfile; reportingBlocker?: ReportingBlocker;
   proposalReference?: { proposalId: string; documentId: string; letterSha256: string; acceptanceId: string; dispatchId: string; offer: { revision: string; sha256: string } };
   accountingBasis?: string | null; previousAccountingBasis?: string | null; previousScope?: ApprovedScope; initialReview?: InitialPlanReview; values: Record<string, unknown>; unmet: LifecycleGateReason[]; planDigest?: string; changedPlanSections?: string[] };
@@ -262,7 +263,7 @@ export async function approvedPeriodWorkprogramBasis(tx: Prisma.TransactionClien
 }
 
 /** All transition predicates run against the locked transaction for commands and the same data for gate previews. */
-export async function evaluateEvidence(client: LifecycleClient, engagement: { id: string; firmId: string; clientId: string; serviceRoute: string | null; serviceProfileId?: string | null; currency?: string; periodStart?: Date | null; periodEnd?: Date | null }, command: LifecycleCommand, actorId?: string, locked = false): Promise<LifecycleEvidence> {
+export async function evaluateEvidence(client: LifecycleClient, engagement: { id: string; firmId: string; clientId: string; serviceRoute: string | null; serviceProfileId?: string | null; currency?: string; periodStart?: Date | null; periodEnd?: Date | null }, command: LifecycleCommand, actorId?: string, locked = false, prepareSubmission = false): Promise<LifecycleEvidence> {
   let initialReview: InitialPlanReview | undefined;
   let proposalReference: LifecycleEvidence['proposalReference'];
   const values: Record<string, unknown> = {};
@@ -465,6 +466,18 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
           if (candidate.values[key] !== undefined) values[key] = candidate.values[key];
         }
         const submission = await requireSubmission();
+        // Keep the missing-submission gate intact until the staff command records
+        // the reviewed program in the same transaction as the transition.
+        if (prepareSubmission && actorId && !submission && unmet.length === 1 && unmet[0]?.code === 'WORKPROGRAM_SUBMISSIONS_MISSING') {
+          const preview = await prepareWorkprogramSubmission(client, {
+            firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id,
+          });
+          if (preview) {
+            const { submissionVersion, submittedProcedures, ...pendingProgram } = preview;
+            const expectedPlanDigest = normalizedRequestHash({ actorId, approvalId: previous.id, plan, preview });
+            return { values, unmet, submissionReview: { expectedPlanDigest, submissionVersion, submittedProcedures, pendingProgram } };
+          }
+        }
         if (!submission || unmet.length || !actorId) return { values, unmet };
         // Only a current versioned plan and a complete submission can be confirmed
         // through the staff workspace. Bind execution changes as well as plan changes.
@@ -832,12 +845,13 @@ export async function lifecycleGates(engagementId: string, actorId?: string) {
 }
 
 export async function applyLifecycleCommand(engagementId: string, actorId: string, input: unknown, unitOfWork?: UnitOfWork,
-  options?: { staffPlanApproval: true }) {
+  options?: { staffPlanApproval?: true; staffSubmission?: true }) {
   const parsed = lifecycleCommandSchema.safeParse(input);
   if (!parsed.success) throw new BadRequestException(parsed.error.issues);
   const body = parsed.data;
   const hash = digest(JSON.stringify({ engagementId, body }));
-  return withUnitOfWork(unitOfWork, async ({ client: tx }) => {
+  return withUnitOfWork(unitOfWork, async work => {
+    const tx = work.client;
     // Serialize commands for this engagement before reading its current state.
     await tx.$queryRaw`SELECT id FROM "Engagement" WHERE id = ${engagementId}::uuid FOR UPDATE`;
     const engagement = await tx.engagement.findUnique({ where: { id: engagementId } });
@@ -869,11 +883,21 @@ export async function applyLifecycleCommand(engagementId: string, actorId: strin
     }
     if (engagement.version !== body.expectedVersion) throw new ConflictException('Engagement changed; reload before saving');
     if (definition.requiresReason && !body.reason) throw new BadRequestException('A reason is required for this command');
-    const checked = await evaluateEvidence(tx, engagement, body.command, actorId, true);
+    const staffSubmission = body.command === 'SUBMIT_FOR_REVIEW' && options?.staffSubmission === true;
+    let checked = await evaluateEvidence(tx, engagement, body.command, actorId, true, staffSubmission);
+    const review = checked.submissionReview;
+    if (staffSubmission && review?.pendingProgram && review.expectedPlanDigest === body.expectedPlanDigest) {
+      const saved = await submitAuditWorkprogram(actorId, engagementId, {
+        ...review.pendingProgram, submittedProcedureCount: review.submittedProcedures, totalApplicableCount: review.submittedProcedures,
+      }, work);
+      checked = await evaluateEvidence(tx, engagement, body.command, actorId, true);
+      if (saved.version !== review.submissionVersion || checked.values.workprogramSubmissionId !== saved.id)
+        throw new ConflictException('The reviewed workprogram changed. Reload before submitting.');
+    }
     if (checked.unmet.length) throw new ConflictException(`${checked.unmet[0].code}: ${checked.unmet[0].message}`);
     if ((commercialStart || options?.staffPlanApproval) && body.command === 'START_FIELDWORK' && !checked.initialReview)
       throw new ConflictException('Current terms, an assigned audit team and a matching schedule are required to start fieldwork.');
-    const reviewedDigest = body.command === 'SUBMIT_FOR_REVIEW' ? checked.submissionReview?.expectedPlanDigest : checked.planDigest;
+    const reviewedDigest = body.command === 'SUBMIT_FOR_REVIEW' ? review?.expectedPlanDigest : checked.planDigest;
     if ((requiresPartner || body.expectedPlanDigest !== undefined) &&
         (!reviewedDigest || reviewedDigest !== body.expectedPlanDigest))
       throw new ConflictException('Planning inputs changed or were not reviewed. Reload the current plan before approving.');

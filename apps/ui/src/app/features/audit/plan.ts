@@ -79,7 +79,12 @@ function benchmarkRateUnits(value: string): bigint | null {
       @if (submission(); as review) {
         <section class="panel" data-fieldwork-submission aria-labelledby="submission-heading">
           <h2 id="submission-heading">Send fieldwork for manager review</h2>
-          <p>Workprogram submission {{ review.submissionVersion }} · {{ review.submittedProcedures }} procedures submitted</p>
+          @if (review.pendingProgram; as program) {
+            <p>{{ program.programCode }} · Version {{ program.programVersion }} · {{ review.submittedProcedures }} procedures ready</p>
+            <p>Submitting will record workprogram submission {{ review.submissionVersion }} and send the fieldwork to the manager.</p>
+          } @else {
+            <p>Workprogram submission {{ review.submissionVersion }} · {{ review.submittedProcedures }} procedures submitted</p>
+          }
           <label><input type="checkbox" [disabled]="approvalBusy() || approvalBlocked()"
             [ngModel]="approvalReviewed()" (ngModelChange)="approvalReviewed.set($event)" />
             I checked the current workprogram against the approved plan and addressed any returned work.

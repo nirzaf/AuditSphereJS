@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { AuditWorkprogramSubmission, Prisma } from '../../generated/prisma/client.js';
+import { withUnitOfWork, type UnitOfWork } from '../../platform/unit-of-work.js';
 import { db } from '../../platform/db.js';
 import { hasCapability, requireCapability, requireStaffRole, type Scope } from '../../platform/authorization.js';
 import { UiError } from '../../platform/ui-errors.js';
@@ -125,10 +126,10 @@ async function requireCurrentApprovedPlan(tx: Prisma.TransactionClient, engageme
  * Records full assigned workprogram procedure submission for a fieldwork engagement
  * (required before `SUBMIT_FOR_REVIEW`).
  */
-export async function submitAuditWorkprogram(actorId: string, engagementId: string, input: unknown) {
+export async function submitAuditWorkprogram(actorId: string, engagementId: string, input: unknown, work?: UnitOfWork) {
   const body = parseOrThrow(submitAuditWorkprogramSchema, input);
 
-  return db.$transaction(async (tx) => {
+  return withUnitOfWork(work, async ({ client: tx }) => {
     const engagement = await lockAuditCompletionEngagement(tx, engagementId);
     const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
     await requireScopedAuthorization(tx, scope, actorId, ['PREPARER', 'REVIEWER', 'APPROVER'], 'SUBMIT_AUDIT_WORKPROGRAM');
@@ -658,6 +659,16 @@ export async function recordEqrDecision(actorId: string, engagementId: string, i
 
     return decision.id;
   });
+}
+
+/** Derive the next submission exclusively from the current adopted procedures. */
+export async function prepareWorkprogramSubmission(client: CompletionClient, scope: Scope) {
+  const readiness = await loadWorkprogramReadiness(client, scope);
+  const gate = evaluateWorkprogramGate(readiness, 'FIELDWORK_SUBMISSION');
+  if (!readiness.adoption || !gate.ready || !gate.applicableCount) return null;
+  const latest = await latestSubmission(client, scope);
+  return { submissionVersion: (latest?.version ?? 0) + 1, programCode: readiness.adoption.catalogCode,
+    programVersion: readiness.adoption.catalogVersion, submittedProcedures: gate.satisfiedCount };
 }
 
 /**

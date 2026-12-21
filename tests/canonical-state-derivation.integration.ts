@@ -944,8 +944,74 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
       totalApplicableCount: fieldworkWp.applicableCount,
       submittedProcedureCount: fieldworkWp.drivenCount,
     };
-    await submitAuditWorkprogram(preparerId, engagementId, program);
-    await advanceAndVerify('MANAGERIAL_REVIEW', 'SUBMIT_FOR_REVIEW', reviewerId);
+    // The ordinary lifecycle command still requires the saved submission.
+    await assert.rejects(applyLifecycleCommand(engagementId, reviewerId, {
+      command: 'SUBMIT_FOR_REVIEW', expectedVersion: version, idempotencyKey: randomUUID(),
+    }), /WORKPROGRAM_SUBMISSIONS_MISSING/);
+    const firstHttp = await createProgressHttpApp(true);
+    try {
+      const url = firstHttp.origin + '/api/ui/engagements/' + engagementId + '/audit-plan';
+      const preparer = await headers(preparerId);
+      const preview = async () => {
+        const response = await fetch(url, { headers: preparer });
+        assert.equal(response.status, 200);
+        return (await response.json()).fieldwork.submission;
+      };
+      const first = await preview();
+      assert.deepEqual(first.pendingProgram, { programCode: program.programCode, programVersion: program.programVersion });
+      assert.equal(first.submissionVersion, 1);
+      assert.equal(first.submittedProcedures, program.totalApplicableCount);
+      const key = randomUUID();
+      const send = (auth: Record<string, string>, expectedPlanDigest: string, patch = {}) =>
+        fetch(url + '/submission', { method: 'POST', headers: auth, body: JSON.stringify({
+          expectedPlanDigest, expectedVersion: version, idempotencyKey: key, reviewed: true, ...patch,
+        }) });
+      assert.equal((await send(preparer, first.expectedPlanDigest, { submittedProcedureCount: 122 })).status, 400);
+      assert.equal((await send(await headers(billingId), first.expectedPlanDigest)).status, 403);
+      assert.equal((await send(await headers(reviewerId), first.expectedPlanDigest)).status, 409);
+      await server.submitProcedureWork(reviewerId, engagementId, 'WF-02-03', {
+        workPerformed: 'Rechecked cash reconciliation', evidenceReferences: ['WP-WF-02-03'], conclusion: 'Agrees to source',
+      });
+      await server.reviewProcedureWork(partnerId, engagementId, 'WF-02-03', {
+        decision: 'ACCEPT', rationale: 'Rechecked current evidence and conclusion',
+      });
+      assert.equal((await send(preparer, first.expectedPlanDigest)).status, 409);
+      assert.equal(await db.auditWorkprogramSubmission.count({ where: scope }), 0);
+      assert.equal(await db.commandReceipt.count({ where: { key } }), 0);
+      const current = await preview();
+      assert.notEqual(current.expectedPlanDigest, first.expectedPlanDigest);
+      // Prove a failure after both writes also rolls back the audit and replay receipt.
+      const discard = new Error('discard complete handoff');
+      await assert.rejects(db.$transaction(async tx => {
+        await applyLifecycleCommand(engagementId, preparerId, {
+          command: 'SUBMIT_FOR_REVIEW', expectedVersion: version, idempotencyKey: key, expectedPlanDigest: current.expectedPlanDigest,
+        }, new server.UnitOfWork(tx), { staffSubmission: true });
+        assert.equal(await tx.auditWorkprogramSubmission.count({ where: scope }), 1);
+        assert.equal(await tx.commandReceipt.count({ where: { key } }), 1);
+        throw discard;
+      }, { timeout: 20000 }), error => error === discard);
+      assert.equal(await db.auditWorkprogramSubmission.count({ where: scope }), 0);
+      assert.equal(await db.commandReceipt.count({ where: { key } }), 0);
+      assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'AUDIT_WORKPROGRAM_SUBMITTED' } }), 0);
+      assert.equal(await db.engagementTransition.count({ where: { engagementId, command: 'SUBMIT_FOR_REVIEW' } }), 0);
+      if (browser) await runBrowser('first-submission', firstHttp.origin);
+      else for (let attempt = 0; attempt < 2; attempt++) {
+        const response = await send(preparer, current.expectedPlanDigest);
+        assert.equal(response.status, 200, await response.clone().text());
+        assert.deepEqual(await response.json(), { state: 'MANAGERIAL_REVIEW', version: version + 1 });
+      }
+      version++;
+      const records = await db.auditWorkprogramSubmission.findMany({ where: scope });
+      assert.equal(records.length, 1);
+      assert.equal(records[0]!.submittedByUserId, browser ? partnerId : preparerId);
+      const row = await db.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'SUBMIT_FOR_REVIEW', version: version - 1 } });
+      assert.equal((row.evidence as { workprogramSubmissionId: string }).workprogramSubmissionId, records[0]!.id);
+      assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'AUDIT_WORKPROGRAM_SUBMITTED' } }), 1);
+      const after = await canonicalStateDerivation(engagementId, partnerId);
+      assert.equal(after.storedState, 'MANAGERIAL_REVIEW');
+      assert.equal(after.derivedState, 'MANAGERIAL_REVIEW');
+      assert.equal(after.driftDetected, false);
+    } finally { await firstHttp.app.close(); }
 
     // A real post-submission schedule change requires rework and a fresh Partner decision.
     const schedule = await db.engagementMilestonePlan.findFirstOrThrow({ where: scope });

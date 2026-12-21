@@ -113,7 +113,7 @@ export async function fieldworkReview(tx: TransactionClient, actor: StaffSession
     command: { in: ['START_FIELDWORK', 'RETURN_FOR_REWORK', 'SUBMIT_FOR_REVIEW'] } },
     orderBy: { version: 'desc' }, select: { command: true, version: true, reason: true } });
   const returned = entry?.command === 'RETURN_FOR_REWORK' ? entry : null;
-  const check = await evaluateEvidence(tx, engagement, 'SUBMIT_FOR_REVIEW', actor.userId);
+  const check = await evaluateEvidence(tx, engagement, 'SUBMIT_FOR_REVIEW', actor.userId, false, true);
   const submission = check.submissionReview ? { ...check.submissionReview, expectedVersion: engagement.version } : null;
   if (!returned && !submission) return null;
   const renewed = returned && await tx.engagementTransition.findFirst({ where: { engagementId: engagement.id,
@@ -136,7 +136,7 @@ export async function submitFieldwork(actor: StaffSessionActor, engagementId: st
     const { expectedVersion, expectedPlanDigest, idempotencyKey } = parsed.data;
     const result = await applyLifecycleCommand(engagementId, actor.userId, {
       command: 'SUBMIT_FOR_REVIEW', expectedVersion, expectedPlanDigest, idempotencyKey,
-    }, work);
+    }, work, { staffSubmission: true });
     await check();
     await requireStaffSession(tx, actor);
     return result;

@@ -475,6 +475,18 @@ describe('Practical rounding form (STE 3.2)', () => {
     expect(() => decodePlan({ ...planPayload, fieldwork: { ...fieldwork, returnReason: null } }, 'plan')).toThrow();
   });
 
+  it('explains a new workprogram submission and rejects invalid catalog details', () => {
+    const payload = (programCode: string, programVersion: number) => ({ ...planPayload,
+      fieldwork: { ...fieldwork, submission: { ...submission, pendingProgram: { programCode, programVersion } } } });
+    const f = render(payload('REV23-STD-AUDIT', 1));
+    const panel = f.nativeElement.querySelector('[data-fieldwork-submission]');
+    expect(panel.textContent).toContain('REV23-STD-AUDIT · Version 1 · 122 procedures ready');
+    expect(panel.textContent).toContain('record workprogram submission 2');
+    expect(panel.querySelector('button').disabled).toBe(true);
+    expect(() => decodePlan(payload(' ', 1), 'plan')).toThrow();
+    expect(() => decodePlan(payload('REV23-STD-AUDIT', 0), 'plan')).toThrow();
+  });
+
   it('confirms the exact fieldwork submission once and rejects a receipt for the wrong state', async () => {
     const f = render({ ...planPayload, fieldwork: { ...fieldwork, returnReason: null, renewed: false } });
     const http = TestBed.inject(HttpTestingController);
