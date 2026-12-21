@@ -94,7 +94,12 @@ test('administrator reviews client-scoped grant holders without changing access'
     await expect(panel).toContainText('Check Microsoft 365 access separately.');
     await expect(panel.getByRole('status')).toContainText('Staff with scheduled grants · 2.');
     await panel.getByText('Review staff assignments (2)').click();
-    const assignments = panel.getByRole('listitem');
+    const assignments = panel.locator('details').filter({ hasText: 'Review staff assignments' }).getByRole('listitem');
+    await panel.getByText('Review portal memberships by engagement (2)').click();
+    const memberships = panel.getByRole('listitem').filter({ hasText: 'Portal review' });
+    await expect(memberships).toHaveCount(2);
+    await expect(memberships.filter({ hasText: 'Unrevoked memberships 2' })).toHaveCount(1);
+    await expect(memberships.filter({ hasText: 'Unrevoked memberships 1' })).toHaveCount(1);
     await expect(assignments).toHaveCount(2);
     await expect(assignments.filter({ hasText: 'Scheduled staff' })).toContainText('Current grants 0 · Scheduled grants 2');
     await expect(assignments.filter({ hasText: 'Disabled account' })).toContainText('Current grants 2 · Scheduled grants 1');
@@ -103,6 +108,7 @@ test('administrator reviews client-scoped grant holders without changing access'
       expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     }
     await select('Offboarding second fixture');
+    await expect(memberships).toHaveCount(0);
     await expect(panel.getByRole('status')).toContainText('Staff with scheduled grants · 0.');
     await expect(panel.locator('details')).toHaveCount(0);
     await expect(panel.getByRole('status')).toContainText('Unrevoked local portal memberships · 0.');

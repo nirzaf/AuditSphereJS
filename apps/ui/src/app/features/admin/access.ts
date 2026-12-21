@@ -5,7 +5,7 @@ import { MatDialog } from '@angular/material/dialog';
 import { Api } from '../../core/api';
 import { SessionService } from '../../core/session';
 import { SHARED } from '../../core/ui';
-import { accessWorkspace, accessUser, accessLine, accessGrantEvidence, copyableInvitation } from './access-contracts';
+import { portalReview, accessWorkspace, accessUser, accessLine, accessGrantEvidence, copyableInvitation } from './access-contracts';
 import { RoleAssignmentDialog, AccessRevocationDialog, roleScopeDescription } from './roles';
 import { MicrosoftDirectory } from './directory';
 import { AccessHistory } from './access-history';
@@ -47,7 +47,7 @@ import { capabilityAvailable, recoverableOperation } from './operations-contract
       <section class="panel" aria-labelledby="offboarding-grants">
         <h2 id="offboarding-grants">Client offboarding access review</h2>
         <label for="grant-client">Client to review</label>
-        <select id="grant-client" #client [value]="reviewClient()" (change)="reviewClient.set(client.value); reviewLimit.set(25)">
+        <select id="grant-client" #client [value]="reviewClient()" (change)="reviewClient.set(client.value); reviewLimit.set(25); portalLimit.set(25)">
           <option value="">Choose a client</option>
           @for (c of w.clients; track c.id) {
             <option [value]="c.id">{{ c.name }} · {{ c.id }}</option>
@@ -70,6 +70,23 @@ import { capabilityAvailable, recoverableOperation } from './operations-contract
           } @else if (reviewClient()) { Grant count unavailable. Refresh access. }
         </p>
         @if (grantFinding()) {
+          @if (reviewPortal(); as rows) {
+            @if (rows.length) {
+              <details class="review-staff">
+                <summary>Review portal memberships by engagement ({{ rows.length }})</summary>
+                <ul>
+                  @for (row of rows.slice(0, portalLimit()); track row.id) {
+                    <li><strong>{{ row.name }}</strong> · {{ row.id }} · Unrevoked memberships {{ row.unrevokedPortalMemberships }}</li>
+                  }
+                </ul>
+                @if (rows.length > portalLimit()) {
+                  <button matButton type="button" (click)="portalLimit.set(portalLimit() + 25)">Show more engagements</button>
+                }
+              </details>
+            }
+          } @else {
+            <p>Portal breakdown unavailable. Refresh access.</p>
+          }
           @if (reviewStaff(); as staff) {
             @if (staff.length) {
               <details class="review-staff">
@@ -189,6 +206,12 @@ export class UserAccess {
     if (!selected || !w?.clients.some(c => c.id === selected)) return null;
     const matches = w.offboarding?.clients.filter(c => c.clientId === selected);
     return matches?.length === 1 ? matches[0] : null;
+  });
+  readonly portalLimit = signal(25);
+  readonly reviewPortal = computed(() => {
+    const w = this.ws.data();
+    const finding = this.grantFinding();
+    return w && finding ? portalReview(w.engagements, finding.clientId, finding.unrevokedPortalMemberships) : null;
   });
   readonly reviewLimit = signal(25);
   readonly reviewStaff = computed(() => {

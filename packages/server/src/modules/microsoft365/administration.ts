@@ -40,7 +40,7 @@ export async function access(firmId: string, now = new Date()) {
       select: { detail: true }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 4000 }),
     // A disabled account or archived engagement does not itself revoke a membership.
     // Aggregate in PostgreSQL so the review never loads portal identities or credentials.
-    db.portalMembership.groupBy({ by: ['clientId'], where: { firmId, revokedAt: null }, _count: true }),
+    db.portalMembership.groupBy({ by: ['clientId', 'engagementId'], where: { firmId, revokedAt: null }, _count: true }),
   ], { isolationLevel: 'RepeatableRead' });
   if (users.length > 2000 || users.some(u => u.grants.length > 500) || clients.length > 2000 ||
       engagements.length > 5000 || clientGroups.length > 2000) throw new UiError(409, 'access.limit', 'Access records exceed the review window.');
@@ -81,7 +81,12 @@ export async function access(firmId: string, now = new Date()) {
   // Source UserAccessWorkspaceQuery: every enabled identity is listed; the second view adds disabled, unassigned and revoked.
   // Count grant holders, not sessions or grants. Disabled users can still have
   // unrevoked assignments that need explicit disposition during offboarding.
-  const portalCounts = new Map(portal.map(row => [row.clientId, row._count]));
+  const portalCounts = new Map<string, number>();
+  const byEngagement = new Map<string, number>();
+  for (const row of portal) {
+    portalCounts.set(row.clientId, (portalCounts.get(row.clientId) ?? 0) + row._count);
+    byEngagement.set(row.engagementId, row._count);
+  }
   const holders = new Map(clients.map(client => [client.id, { current: new Set<string>(), scheduled: new Set<string>() }]));
   const parents = new Map(engagements.map(e => [e.id, e.clientId]));
   for (const user of users) {
@@ -98,7 +103,7 @@ export async function access(firmId: string, now = new Date()) {
     users: shown.filter(u => u.auditSphereStatus !== 'DISABLED'),
     disabledOrRevoked: shown.filter((u, i) => u.auditSphereStatus !== 'ACTIVE' || rows[i]!.revoked), grantHistory,
     clients: clients.map(c => ({ ...c, parentId: null })), clientGroups: clientGroups.map(c => ({ ...c, parentId: null })),
-    engagements: engagements.map(e => ({ id: e.id, name: e.name, parentId: e.clientId })),
+    engagements: engagements.map(e => ({ id: e.id, name: e.name, parentId: e.clientId, unrevokedPortalMemberships: byEngagement.get(e.id) ?? 0 })),
     operations: [], groups: [], history: [] };
 }
 

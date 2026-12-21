@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decode } from '../../core/decode';
-import { accessLine, grantReview, roleReview } from './access-contracts';
+import { engagementScope, portalReview, accessLine, grantReview, roleReview } from './access-contracts';
 import { adminOverview } from './overview';
 describe('administration contracts', () => {
   it('rejects unsupported local scope kinds and incomplete grants', () => {
@@ -9,6 +9,19 @@ describe('administration contracts', () => {
     expect(decode(accessLine, line).scopeKind).toBe('CLIENT');
     expect(() => decode(accessLine, { ...line, scopeKind: 'GLOBAL_ADMINISTRATOR' })).toThrow();
     expect(() => decode(roleReview, { digest: 'bad', review: {} })).toThrow();
+  });
+  it('shows only reconciled engagement counts for the selected client', () => {
+    const parentId = crypto.randomUUID();
+    const row = { id: crypto.randomUUID(), name: 'Review', parentId };
+    const current = decode(engagementScope, { ...row, unrevokedPortalMemberships: 2 });
+    const other = { ...current, id: crypto.randomUUID(), parentId: crypto.randomUUID() };
+    expect(portalReview([current, other], parentId, 2)).toEqual([current]);
+    expect(portalReview([other], parentId, 0)).toEqual([]);
+    expect(portalReview([current], parentId, 3)).toBeNull();
+    expect(portalReview([current, current], parentId, 4)).toBeNull();
+    expect(portalReview([decode(engagementScope, row)], parentId, 0)).toBeNull();
+    expect(portalReview([], parentId, null)).toBeNull();
+    expect(() => decode(engagementScope, { ...row, unrevokedPortalMemberships: -1 })).toThrow();
   });
   it('keeps an unavailable portal review distinct from a confirmed zero', () => {
     const client = { clientId: crypto.randomUUID(), holders: 1 };

@@ -214,3 +214,11 @@ Base 3682da25, Bun 1.5.0, isolated PostgreSQL 18.6. The administrator list previ
 - `bun --bun run verify:task -- T019`, `bun --bun run lint`, `bun --bun run verify:affected` (609 tests, type checks, both builds), `bun --bun run test:ui` (2650 tests, two scrollTo environment warnings), `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
 
 Rollback should retain the effective-date checks and all first-access history if the display needs reverting. No external identity or tenant disposition was exercised.
+
+## 2026-12-21 — W portal memberships by engagement
+
+Based on 361911d1 with ce064d6c pulled during verification. The firm-wide administrator access query groups local unrevoked memberships by client and engagement in its existing repeatable-read snapshot. Users & Access shows engagement names, IDs and counts only for the selected client. Older responses, duplicate engagement records and totals that do not reconcile cannot show a confirmed breakdown. No schema, permission, role or provider changes. Rollback can remove the optional engagement count and its display together.
+
+- With Bun 1.5.0 and AUDITSPHERE_NODE_BIN pointing to Node 26.15.0, `RUN_ADMIN_PROJECT_PROGRESS_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/m365-tenant-connection.integration.ts` passed before and after the change (22.98s and 18.42s). Isolated PostgreSQL and two automated Chromium journeys used synthetic identities. Three memberships across two identically named engagements split into two and one, including disabled and archived records. A revoked record contributed zero and a different firm's engagement was absent. After fixture revocation, the affected engagement dropped to one. Preparers and scoped administrators were denied.
+- Chromium checked client selection, expansion, switching and clearing, layout at 390px and 1280px and absence of writes. `bun --bun run test:ui` passed 2,656 tests across 262 files with two scrollTo environment warnings. No interactive tenant session or Microsoft 365 revocation was exercised.
+- After synchronization, `bun --bun run verify:task -- T019`, `bun --bun run verify:affected` (611 tests, type checks and both production builds), `bun --bun run contracts:check`, `bun --bun run lint` and the same PostgreSQL and Chromium suite (15.23s) passed.

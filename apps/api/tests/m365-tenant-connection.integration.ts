@@ -233,7 +233,7 @@ test('[AC-46] Microsoft 365 administration prepares only the configured tenant a
     await db.portalMembership.createMany({ data: [
       pending,
       { ...await membership(reviewClient, portal.id), advanceClearedAt: previous, releasedAt: previous, archivedAt: previous },
-      await membership(reviewClient, inactive.id),
+      { ...pending, portalUserId: inactive.id },
       { ...await membership(secondClient, portal.id), revokedAt: previous },
       await membership(outsideClient, portal.id),
     ] });
@@ -250,7 +250,10 @@ test('[AC-46] Microsoft 365 administration prepares only the configured tenant a
       { clientId: secondClient.id, holders: 0, scheduledHolders: 0, unrevokedPortalMemberships: 0 },
       { clientId: futureClient.id, holders: 0, scheduledHolders: 26, unrevokedPortalMemberships: 0 },
     ].sort((a, b) => a.clientId.localeCompare(b.clientId)));
-    assert.equal(JSON.stringify(review).includes(portal.email), false);
+    const portalRows = accessReview.engagements.filter((e: { name: string }) => e.name === 'Portal review');
+    assert.deepEqual(portalRows.map((e: { unrevokedPortalMemberships: number }) => e.unrevokedPortalMemberships).sort(), [0, 1, 2]);
+    assert.equal(JSON.stringify(accessReview).includes(portal.email), false);
+    assert.equal(JSON.stringify(accessReview).includes(inactive.id), false);
     assert.ok(Number.isFinite(Date.parse(review.assessedAt)));
     await refusal(await administration('administration/access', other), 403, 'scope.denied');
     if (process.env['RUN_ADMIN_PROJECT_PROGRESS_BROWSER'] === '1') {
@@ -267,7 +270,9 @@ test('[AC-46] Microsoft 365 administration prepares only the configured tenant a
     await db.portalMembership.updateMany({ where: pending, data: { revokedAt: new Date() } });
     await db.roleGrant.updateMany({ where: { firmId, clientId: reviewClient.id, userId: scheduledUser.id },
       data: { revokedAt: new Date(), revokedBy: preparer.id } });
-    const refreshed = (await (await administration('administration/access')).json()).offboarding;
+    const afterRevocation = await (await administration('administration/access')).json();
+    assert.equal(afterRevocation.engagements.find((e: { id: string }) => e.id === pending.engagementId).unrevokedPortalMemberships, 1);
+    const refreshed = afterRevocation.offboarding;
     assert.equal(refreshed.clients.find((row: { clientId: string }) => row.clientId === reviewClient.id).scheduledHolders, 1);
     assert.equal(refreshed.clients.find((row: { clientId: string }) => row.clientId === reviewClient.id).unrevokedPortalMemberships, 2);
     const seedOperation = async (owner: string, state: string) => {

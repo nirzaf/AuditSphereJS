@@ -7,6 +7,14 @@ export const accessUser = obj({ userId: guid, displayName: text, microsoftIdenti
 const scope = obj({ id: guid, name: text, parentId: nullable(guid) });
 export const accessGrantEvidence = obj({ grantId: guid, at: instant, action: text, priorRole: text, newRole: text, reason: nullable(text), actor: text, source: text });
 export const grantReview = obj({ assessedAt: instant, clients: arr(obj({ clientId: guid, holders: nat, scheduledHolders: nullable(nat), unrevokedPortalMemberships: nullable(nat) }), 2000) });
+export const engagementScope = obj({ id: guid, name: text, parentId: nullable(guid), unrevokedPortalMemberships: nullable(nat) });
+export function portalReview(engagements: ReturnType<typeof engagementScope>[], clientId: string, total: number | null) {
+  if (total === null) return null;
+  const rows = engagements.filter(e => e.parentId === clientId);
+  if (rows.some(e => e.unrevokedPortalMemberships === null) || new Set(rows.map(e => e.id)).size !== rows.length ||
+      rows.reduce((count, e) => count + (e.unrevokedPortalMemberships ?? 0), 0) !== total) return null;
+  return rows.filter(e => e.unrevokedPortalMemberships);
+}
 export const accessWorkspace = obj({
   offboarding: (value, path) => value === undefined ? null : grantReview(value, path),
   users: arr(accessUser, 2000), disabledOrRevoked: arr(accessUser, 2000),
@@ -15,7 +23,7 @@ export const accessWorkspace = obj({
   groups: arr(obj({ id: guid, displayName: text, groupObjectId: text, purpose: text, approvedAt: instant, approvedBy: text }), 2000),
   history: arr(obj({ at: instant, operation: text, target: text, change: text, reason: text, actor: text, result: text, microsoftOperation: nullable(text) }), 600),
   grantHistory: arr(accessGrantEvidence, 4000),
-  clients: arr(scope, 2000), engagements: arr(scope, 5000), clientGroups: arr(scope, 2000) });
+  clients: arr(scope, 2000), engagements: arr(engagementScope, 5000), clientGroups: arr(scope, 2000) });
 export const copyableInvitation = obj({ id: guid, recipientEmail: text, destinationPath: text, deliveryState: text, link: text });
 export const invitationAssignment = obj({ userId: guid, roleGrantId: guid, invitationId: guid, destinationPath: text, deliveryState: text });
 export const roleReview = obj({ review: obj({ userId: guid, userKind: text, currentAccess: arr(accessLine, 500), proposed: accessLine,

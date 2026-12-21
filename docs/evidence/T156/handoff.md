@@ -967,3 +967,7 @@ Base `7147e771`, AC-34. Reporting binds each new target and its digest to an exa
 ### 2026-12-21 — M2-05 task-plan industry selection
 
 [Published industry selection and preview](../C08/engagement-workflow-plan-2026-12-16.md#2026-12-21--m2-05-industry-variations) passed 52 focused Angular tests, the full UI suite, affected verification and an automated PostgreSQL-backed Chromium journey. Tenant-backed workspace acceptance remains open.
+
+## 2026-12-21 — W portal review by engagement
+
+[Local role, database, Angular and Chromium checks](../T019/handoff.md#2026-12-21--w-portal-memberships-by-engagement) passed for the restricted offboarding review. The client total reconciles with per-engagement counts before display. This does not establish external access disposition or permit automatic archival. W remains partial.

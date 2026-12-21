@@ -51,3 +51,9 @@ In Users & Access, choose a client and expand **Review staff assignments**. The 
 The server uses the same firm snapshot for both counts. The list uses the administrator's existing roster, independent of local search and its page. Missing scheduled counts or a mismatch with the roster make the list unavailable. Refresh access before acting. No additional directory permissions or commercial access are granted.
 
 [Local verification on 2026-12-21](../evidence/T156/handoff.md#2026-12-21--w-client-assignment-review) covered scheduled-only access and mixed client and engagement assignments. External provider access and revocation remain separate checks.
+
+### Portal review by engagement
+
+On 2026-12-21 the firm-wide administrator review added a breakdown of unrevoked local portal memberships. Select a client in Users & Access and expand **Review portal memberships by engagement**. Use the engagement ID to distinguish identical names. Each row counts memberships, including disabled accounts and archived memberships. Only engagements with outstanding memberships appear. Missing or inconsistent counts make the breakdown unavailable.
+
+This read uses the existing local snapshot and returns no portal identities. Check external access separately in Microsoft 365. The review makes no Graph calls, revokes no permissions and cannot authorize archival.
