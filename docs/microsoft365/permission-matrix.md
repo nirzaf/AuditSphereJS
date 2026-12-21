@@ -57,3 +57,24 @@ The server uses the same firm snapshot for both counts. The list uses the admini
 On 2026-12-21 the firm-wide administrator review added a breakdown of unrevoked local portal memberships. Select a client in Users & Access and expand **Review portal memberships by engagement**. Use the engagement ID to distinguish identical names. Each row counts memberships, including disabled accounts and archived memberships. Only engagements with outstanding memberships appear. Missing or inconsistent counts make the breakdown unavailable.
 
 This read uses the existing local snapshot and returns no portal identities. Check external access separately in Microsoft 365. The review makes no Graph calls, revokes no permissions and cannot authorize archival.
+
+## Local workspace database roles
+
+On 2026-12-21 the disposable PostgreSQL test exercised two separate logins
+against a simulated selected site. The local provisioner grants both roles
+access to the connection, configuration and template fields needed to
+resolve the approved workspace. The application verifies consent, scope
+and approval before use.
+
+| Login | Workspace work |
+| --- | --- |
+| `auditsphere_api` | Administrator review, manual retry deadline, reviewed folder provisioning, binding verification and reviewed operation rearm |
+| `auditsphere_worker` | Activation discovery, authority checks, queued retry, folder publication and binding verification. It reads the manual wait and cannot change it. |
+
+Both logins can append provisioning events and read back the inserted ID.
+Neither can edit the template, activate the connection, reassign the
+acceptance decision, change an existing repository root, read event
+reasons or change prior administration events through these grants.
+These database permissions confer no Microsoft Graph scopes. Live tenant
+consent, provider access and deployed database permissions require separate
+verification.

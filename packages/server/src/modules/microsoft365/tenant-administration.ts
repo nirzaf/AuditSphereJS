@@ -65,7 +65,7 @@ export async function addEvent(client: Client, actor: TenantActor, operation: st
   oldState: string; newState: string; reason: string; result: string; targetTenantId?: string | null; targetObjectId?: string | null;
   roleScopeChange?: string | null; providerCorrelationId?: string | null;
 }) {
-  await client.m365AdministrationEvent.create({ data: {
+  await client.m365AdministrationEvent.create({ select: { id: true }, data: {
     id: uuidv7(), firmId: actor.firmId, actorUserId: actor.userId, operation,
     targetTenantId: event.targetTenantId ?? null, targetObjectId: event.targetObjectId ?? null,
     roleScopeChange: event.roleScopeChange ? clip(event.roleScopeChange, 600) : null,

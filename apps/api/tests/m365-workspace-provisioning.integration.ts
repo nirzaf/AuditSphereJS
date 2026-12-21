@@ -2,9 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { promisify } from 'node:util';
 import { resolve } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -19,7 +21,7 @@ const sha = (value: string) => createHash('sha256').update(value, 'utf8').digest
 type Item = { id: string; name: string; parentId: string; folder: boolean; content?: Buffer };
 
 test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activated engagement and the PBC folder is tested', { timeout: 180_000 }, async () => {
-  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_m365_provisioning').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
+  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let issuer: Server | undefined;
   let disconnect: (() => Promise<void>) | undefined;
   try {
@@ -651,6 +653,56 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
       reviewToken: prior.reviewToken, reason: 'Check deferred workspace' }, env, {}, clock), 'gate.blocked',
       `Wait until ${final.providerRetryAt!.toISOString()} before retrying SharePoint provisioning.`);
     assert.equal(graph.wireRequests, beforeManual);
+
+    // The owner creates fixtures only. Restricted services use separate logins
+    // against this container and the same loopback Microsoft endpoint.
+    const roleDir = mkdtempSync(resolve(tmpdir(), 'workspace-roles-'));
+    try {
+      const api = new URL(uri), worker = new URL(uri);
+      assert.ok(['localhost', '127.0.0.1'].includes(api.hostname));
+      api.username = 'auditsphere_api';
+      worker.username = 'auditsphere_worker';
+      api.password = randomBytes(24).toString('hex');
+      worker.password = randomBytes(24).toString('hex');
+      writeFileSync(resolve(roleDir, '.env'), '', { mode: 0o600 });
+      execFileSync(process.execPath, ['--no-env-file', resolve('packages/server/scripts/provision-local-roles.ts')], {
+        cwd: roleDir, timeout: 45_000, stdio: 'ignore',
+        env: { PATH: process.env.PATH, MIGRATION_DATABASE_URL: uri, DATABASE_URL: api.href, WORKER_DATABASE_URL: worker.href },
+      });
+      const run = async (action: 'worker' | 'throttle' | 'client' | 'verify' | 'rearm', target: string, at: Date) => {
+        const { stdout } = await promisify(execFile)(process.execPath, ['--no-env-file', resolve('apps/api/tests/m365-workspace-role.ts'),
+          action, firmId, adminId, target, at.toISOString()], { cwd: roleDir, timeout: 30_000, env: {
+          PATH: process.env.PATH, NODE_ENV: 'test', DOTENV_CONFIG_PATH: resolve(roleDir, 'empty.env'),
+          DATABASE_URL: action === 'worker' ? worker.href : api.href,
+          M365_TENANT_ID: tenantId, M365_CLIENT_ID: runtimeClientId, M365_CLIENT_SECRET: runtimeSecret,
+          M365_SELECTED_SITE_NEGATIVE_CONTROL_URL: env.M365_SELECTED_SITE_NEGATIVE_CONTROL_URL,
+          M365_GRAPH_ROOT: origin, ENTRA_WEB_AUTHORITY_ROOT: origin, ENTRA_WEB_CLIENT_ID: env.ENTRA_WEB_CLIENT_ID,
+        } });
+        return action === 'worker' ? JSON.parse(stdout.trim()) : null;
+      };
+      const restricted = await seedClient('Restricted worker');
+      const restrictedAudit = await seedEngagement(restricted, 'Statutory audit', t0);
+      graph.throttle = 1;
+      graph.retryAfter = '900';
+      await run('throttle', restricted.clientId, clock);
+      const requests = graph.wireRequests;
+      assert.deepEqual(await run('worker', restrictedAudit, clock), { queued: 1, completed: 0, failed: 0, retried: 0 });
+      assert.equal(graph.wireRequests, requests);
+      clock = new Date(clock.getTime() + 900_000);
+      graph.throttle = 1;
+      assert.deepEqual(await run('worker', restrictedAudit, clock), { queued: 0, completed: 0, failed: 0, retried: 1 });
+      clock = new Date(clock.getTime() + 900_000);
+      assert.deepEqual(await run('worker', restrictedAudit, clock), { queued: 0, completed: 1, failed: 0, retried: 0 });
+      await run('verify', restrictedAudit, clock);
+      const other = await seedClient('Restricted API');
+      const otherAudit = await seedEngagement(other, 'Statutory audit', t1, false);
+      await run('client', other.clientId, clock);
+      await run('verify', otherAudit, clock);
+      assert.equal(await db.m365RepositoryBinding.count({ where: { firmId, engagementId: { in: [restrictedAudit, otherAudit] }, healthStatus: 'VERIFIED' } }), 2);
+      await run('rearm', final.id, clock);
+      const rearmed = await db.backgroundOperation.findUniqueOrThrow({ where: { id: final.id } });
+      assert.deepEqual([rearmed.state, rearmed.attemptCount, rearmed.operatorRevision], ['QUEUED', 0, final.operatorRevision + 1n]);
+    } finally { rmSync(roleDir, { recursive: true, force: true }); }
   } finally {
     await disconnect?.();
     await new Promise<void>(done => issuer ? issuer.close(() => done()) : done());

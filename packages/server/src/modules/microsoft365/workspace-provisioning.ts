@@ -142,6 +142,7 @@ export async function activeSite(client: Client, firmId: string): Promise<Active
   });
   const config = connection ? await client.m365FirmWorkspaceConfiguration.findFirst({
     where: { firmId, connectionRevisionId: connection.id, tenantId: connection.tenantId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: { id: true, tenantId: true, siteId: true, driveId: true, rootFolderId: true, accessProfile: true, folderTemplateVersionId: true },
   }) : null;
   const template = config ? await client.m365FolderTemplateVersion.findFirst({
     where: { firmId, id: config.folderTemplateVersionId, purpose: CLIENT_WORKSPACE, approvedAt: { not: null } },
@@ -280,9 +281,10 @@ export async function publishResult(tx: Prisma.TransactionClient, firmId: string
   if (remote.planDigest !== planDigest(current)) throw new ProvisioningRefused('workspace-provider-binding-changed');
   if (await folderOwnedByAnotherClient(tx, current, remote.clientFolderId)) throw new ProvisioningRefused('workspace-client-folder-already-owned');
   const actor: TenantActor = actorOverride ?? { userId: current.activation.actorId, firmId, generation: '0' };
-  const workspace = await tx.clientWorkspace.findFirstOrThrow({ where: { firmId, id: current.workspace.id } });
+  const workspace = await tx.clientWorkspace.findFirstOrThrow({ where: { firmId, id: current.workspace.id },
+    select: { id: true, state: true, remoteItemId: true, driveId: true } });
   if (workspace.state !== 'READY' || workspace.remoteItemId !== remote.clientFolderId || workspace.driveId !== current.config.driveId) {
-    await tx.clientWorkspace.update({ where: { id: workspace.id }, data: {
+    await tx.clientWorkspace.update({ where: { id: workspace.id }, select: { id: true }, data: {
       state: 'READY', connectionRevisionId: current.connection.id, folderTemplateVersionId: current.clientTemplate.id,
       tenantId: current.config.tenantId, siteId: current.config.siteId, driveId: current.config.driveId,
       rootFolderId: current.config.rootFolderId, remoteItemId: remote.clientFolderId, lastErrorCode: null, lastVerifiedAt: now,

@@ -228,3 +228,14 @@ submission after a simulated provider failure and zero after evidence-backed
 reconciliation. The [worker gauges](../runbooks/queue-monitor.md#uncertain-external-outcomes)
 separate engagement and commercial mail. Verify the sample time before
 interpreting either count. Live mailbox checks and paging remain open.
+
+### Workspace database permissions
+
+If local provisioning fails with PostgreSQL 42501, confirm that the
+development database has the current migrations and rerun
+`bun --bun run db:roles` against that local database. Keep the API and
+worker on their own logins. Do not switch either process to the migration
+owner. Verify the [local role boundary](permission-matrix.md#local-workspace-database-roles)
+with `bun --bun run verify:task -- T064`. Its provisioning fixture creates
+an isolated database and uses a loopback Graph service. It does not
+inspect or repair a deployed environment.

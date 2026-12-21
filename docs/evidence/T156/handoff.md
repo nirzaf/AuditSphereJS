@@ -1071,3 +1071,7 @@ Base `7147e771`, AC-34. Reporting binds each new target and its digest to an exa
 ## 2026-12-21 — Compiled worker monitoring
 
 [T041](../T041/handoff.md#worker-metrics-rehearsal) verified two scheduled observations through the protected listener and clean shutdown. Independent paging and live operations acceptance remain open.
+
+## 2026-12-21 — Workspace provisioning under local service roles
+
+[T064](../T064/handoff.md#restricted-workspace-logins) exercised separate non-owner API and worker connections with a loopback provider. Production database roles, tenant consent and live delivery remain unverified.

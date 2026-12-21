@@ -89,7 +89,7 @@ try {
   await client.query('GRANT SELECT, INSERT ON "background_operations" TO auditsphere_api');
   // Reviewed operator commands (D-P68): the API re-arms or cancels exact operations and appends immutable evidence;
   // firm safety rows are created by the bootstrap trigger, and the worker reads them before any provider call.
-  await client.query('GRANT UPDATE (state, "errorCode", "unknownCode", "failedAt", "attemptCount", "rearmedAt", "operatorRevision", "updatedAt", "cancelledAt", "cancellationDisposition") ON "background_operations" TO auditsphere_api');
+  await client.query('GRANT UPDATE (state, "errorCode", "unknownCode", "failedAt", "providerRetryAt", "attemptCount", "rearmedAt", "operatorRevision", "updatedAt", "cancelledAt", "cancellationDisposition") ON "background_operations" TO auditsphere_api');
   await client.query('GRANT SELECT (id, "operationId", "completedAt", "failedAt", "dispatchClaimExpiresAt"), UPDATE ("failedAt", "lastDispatchErrorCode") ON "OutboxEvent" TO auditsphere_api');
   await client.query('GRANT SELECT, UPDATE ("operatingMode", "deploymentEpoch", "recoveryEpoch", "updatedAt") ON "FirmOperationSafety" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT, UPDATE (findings, "approvedRestartAt", "approvedByUserId") ON "OperationRecoverySession" TO auditsphere_api');
@@ -448,6 +448,18 @@ try {
   await client.query('GRANT SELECT, INSERT ON "ClientOpeningBridgeReview", "ClientPeriodRestatement", "ClientPeriodRestatementApproval", "PeriodMaintenanceCommandReceipt", "OperationalOpeningSuccessor", "OperationalOpeningSuccessorApproval" TO auditsphere_api');
   await client.query('GRANT SELECT ON "ClientOpeningBridgeReview", "ClientPeriodRestatement", "ClientPeriodRestatementApproval", "PeriodMaintenanceCommandReceipt", "OperationalOpeningSuccessor", "OperationalOpeningSuccessorApproval" TO auditsphere_report');
   await client.query('GRANT SELECT ON "ClientPeriodRestatement", "ClientPeriodRestatementApproval", "ClientPeriodRollforwardReceipt" TO auditsphere_worker');
+  // Selected-site provisioning reads approved inputs. It cannot activate a
+  // connection, change a template, retarget a binding or rewrite an event.
+  await client.query('GRANT SELECT (id, "firmId", revision, "tenantId", "runtimeCredentialReference", state, "consentState") ON "M365ConnectionRevision" TO auditsphere_api, auditsphere_worker');
+  await client.query('GRANT SELECT (id, "firmId", "connectionRevisionId", "tenantId", "siteId", "driveId", "rootFolderId", "accessProfile", "folderTemplateVersionId", "createdAt") ON "M365FirmWorkspaceConfiguration" TO auditsphere_api, auditsphere_worker');
+  await client.query('GRANT SELECT (id, "firmId", purpose, version, "approvedAt", "manifestJson", "manifestDigest") ON "M365FolderTemplateVersion" TO auditsphere_api, auditsphere_worker');
+  await client.query('GRANT SELECT (id, "firmId", "clientId", "engagementId", "actorId", "activatedAt") ON "EngagementActivation" TO auditsphere_worker');
+  await client.query('GRANT SELECT (id, "firmId", "clientId", decision) ON "ClientAcceptanceDecision" TO auditsphere_worker');
+  await client.query('GRANT SELECT (id, "firmId", "clientId", purpose, state, revision, "acceptanceDecisionId", "manualRetryAt", "tenantId", "driveId", "remoteItemId") ON "ClientWorkspace" TO auditsphere_worker');
+  await client.query('GRANT UPDATE (state, revision, "lastErrorCode", "lastVerifiedAt", "connectionRevisionId", "folderTemplateVersionId", "tenantId", "siteId", "driveId", "rootFolderId", "remoteItemId") ON "ClientWorkspace" TO auditsphere_api, auditsphere_worker');
+  await client.query('GRANT UPDATE ("manualRetryAt") ON "ClientWorkspace" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT, UPDATE ("observedAccess", "healthStatus", "testedAt", "testedPermissions") ON "M365RepositoryBinding" TO auditsphere_api, auditsphere_worker');
+  await client.query('GRANT INSERT (id, "firmId", "actorUserId", operation, "targetTenantId", "targetObjectId", "roleScopeChange", "providerCorrelationId", "oldState", "newState", reason, result, "createdAt"), SELECT (id) ON "M365AdministrationEvent" TO auditsphere_api, auditsphere_worker');
   await client.query('GRANT SELECT, INSERT ON "M365ManagedGroup", "M365ManagedGroupRetirement", "M365ExternalOperation", "M365MailAuthorizationEvidence", "M365SecondaryArchiveResource", "PbcStorageCommandReceipt", "RecordsArchiveCopyTarget", "RecordsArchiveCopyOperation" TO auditsphere_api');
   await client.query('GRANT SELECT ON "M365ManagedGroup", "M365ManagedGroupRetirement", "M365ExternalOperation", "M365MailAuthorizationEvidence", "M365SecondaryArchiveResource", "PbcStorageCommandReceipt", "RecordsArchiveCopyTarget", "RecordsArchiveCopyOperation" TO auditsphere_report');
   let environment = readFileSync('.env', 'utf8');

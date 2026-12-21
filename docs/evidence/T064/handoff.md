@@ -70,3 +70,19 @@ Starting at `65b5a78a`, the new operator API case returned PENDING and no next a
 - `bun --bun run test:ui '--include=apps/ui/src/app/features/admin/operations*.spec.ts'` passed 46 tests in five files. No interactive session or external Microsoft tenant was used.
 - `bun --bun run lint`, `bun --bun run verify:affected` (620 tests and both Angular production builds), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
 - `bun --bun run verify:task -- T064` passed the questionnaire, fee payments and workspace provisioning integration suites.
+
+## Restricted workspace logins
+
+2026-12-21 · M1-06 / ARCH-06 · started at `5be05dae`, synced the unrelated receivables change at `3831a83d`. Bun 1.5.0, disposable PostgreSQL 18.6 and loopback selected-site responses.
+
+The new non-owner API scenario failed with PostgreSQL 42501 reading M365ConnectionRevision. Worker discovery then exposed a missing read of the activation ID used to order the queue. The local role provisioner now permits the required input reads, workspace publication, binding verification, append-only events and retry fields. The service requests only the fields used for site configuration and workspace publication and only the new event ID after insertion. No transport, Graph permission, business approval or schema change.
+
+- `bun --bun run build:server` and `bun scripts/run-bun-tests.ts --integration apps/api/tests/m365-workspace-provisioning.integration.ts` passed. The existing fixture retains its owner-driven cases. New child processes authenticate as auditsphere_api or auditsphere_worker, verify their identity and non-superuser status and use the compiled services. Manual throttling blocked worker calls until expiry. A worker throttle deferred publication until the next deadline. Manual provisioning, automatic publication and repeat verification retained exactly two verified bindings across two engagements. Replaying the reviewed recovery command returned its retained receipt and incremented the revision once.
+- Privilege checks excluded event modification, reading reasons, writing setup request IDs, editing templates, activating connections, changing the acceptance decision reference and retargeting binding roots. Only the API could update the manual deadline.
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/m365-tenant-connection.integration.ts apps/api/tests/m365-selected-resources.integration.ts apps/api/tests/operator-commands-ui.integration.ts` passed all three files.
+- `bun scripts/parity/rehearse-upgrade.ts` passed migrations 108 to 327, replay, local role provisioning and both isolated restores.
+- `bun --bun run lint`, `bun --bun run verify:affected` (622 tests, 127 files, both Angular builds), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
+
+No interactive UI change. Existing development databases need the updated local role provisioner. A source revert does not revoke previously applied grants. Review any privilege rollback separately. No deployed account was changed. Live provider authorization, recovery and mail acceptance remain open.
+
+`bun --bun run verify:task -- T064` passed the acceptance questionnaire, fee payments and provisioning including the restricted service logins.
