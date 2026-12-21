@@ -5,6 +5,7 @@ import { firmCommercialAuthority } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { isSupportedServiceName } from './service-routes.js';
+import { commercialReportingDate } from './commercial-reporting-date.js';
 
 /**
  * Requests for a service outside the supported catalogue, and their independent review (source
@@ -22,12 +23,6 @@ const qualifiedStates = ['QUALIFIED', 'PROPOSAL_ENTRY', 'CONVERTED'];
 const sha256 = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const clean = (value: string | null | undefined) => (value === null || value === undefined || !value.trim() ? null : value.trim());
 const validText = (value: string | null, maximum: number): value is string => value !== null && value.length > 0 && value.length <= maximum && !/\p{Cc}/u.test(value);
-
-function isoDate(value: string): Date | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
-  const date = new Date(`${value}T00:00:00Z`);
-  return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value ? null : date;
-}
 
 const commercialLock = (tx: Prisma.TransactionClient, firmId: string) =>
   tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'leads:' + firmId}, 0)) IS NULL AS locked`;
@@ -52,7 +47,7 @@ export async function submitUnlistedServiceRequest(actor: StaffSessionActor, lea
 
   const name = clean(serviceName), description = clean(summary), legalName = clean(legal), registration = clean(registrationRaw), jurisdiction = clean(jurisdictionRaw);
   const scope = clean(scopeRaw), start = clean(startRaw), end = clean(endRaw);
-  const from = start ? isoDate(start) : null, to = end ? isoDate(end) : null;
+  const from = start ? commercialReportingDate(start) : null, to = end ? commercialReportingDate(end) : null;
   if (!validText(name, 100) || isSupportedServiceName(name) || !validText(description, 4000) || !validText(legalName, 300) ||
       !validText(scope, 10_000) || !from || !to || from > to) throw new UiError(400, 'crm.service-request-invalid');
   const denied = () => new UiError(403, 'scope.denied');

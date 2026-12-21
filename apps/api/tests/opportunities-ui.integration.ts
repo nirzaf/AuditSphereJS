@@ -120,6 +120,12 @@ test('discovery opens opportunities on prospect clients and the lead workspace s
     await failure(await open(randomUUID(), discovery()), 403, 'scope.denied');
     assert.equal((await post(`leads/${gulf}/qualify`)).status, 204);
 
+    const invalidPeriod = discovery({ periodStart: '0000-01-01', periodEnd: '0000-12-31', prospectiveLegalName: 'Invalid Period Prospect' });
+    await failure(await open(gulf, invalidPeriod), 400, 'crm.invalid');
+    assert.equal(await db.opportunity.count({ where: { firmId, id: invalidPeriod.requestId } }), 0);
+    assert.equal(await db.client.count({ where: { firmId, legalName: invalidPeriod.prospectiveLegalName } }), 0);
+    assert.equal(await db.leadActivity.count({ where: { firmId, leadId: gulf, action: 'OPPORTUNITY_CREATED' } }), 0);
+
     // The first opportunity records a prospect client with the lead's contact as its primary contact.
     const first = discovery({ prospectiveLegalName: '  Gulf Trading WLL ', prospectiveRegistrationNumber: ' CR-100 ', prospectiveJurisdiction: 'Qatar' });
     const opened = await open(gulf, first);
@@ -255,6 +261,16 @@ test('discovery opens opportunities on prospect clients and the lead workspace s
     assert.deepEqual(opportunityKeys(oldest.opportunities), expectedOpportunities.slice(200));
     assert.deepEqual([currentHistory.opportunitiesHasMore, middle.opportunitiesHasMore, oldest.opportunitiesHasMore], [true, true, false]);
     assert.equal(currentHistory.opportunities[99].createdAt, middle.opportunities[0].createdAt, 'the first continuation splits an exact timestamp tie');
+
+    // A real leap day is a valid single-day reporting period and survives refresh unchanged.
+    const leapLead = await createLead({ name: 'Leap Day Services' });
+    assert.equal((await post(`leads/${leapLead}/qualify`)).status, 204);
+    const leap = discovery({ periodStart: '2028-02-29', periodEnd: '2028-02-29', prospectiveLegalName: 'Leap Day Services WLL' });
+    const openedLeap = await open(leapLead, leap);
+    assert.equal(openedLeap.status, 200, await openedLeap.clone().text());
+    const leapView = await workspace(leapLead);
+    assert.deepEqual(leapView.opportunities.map((o: { id: string; periodStart: string; periodEnd: string }) => [o.id, o.periodStart, o.periodEnd]),
+      [[leap.requestId, '2028-02-29', '2028-02-29']]);
 
     // Opportunities are retained, and losing authority closes the workspace.
     await assert.rejects(db.opportunity.delete({ where: { id: first.requestId } }));

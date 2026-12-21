@@ -8,6 +8,7 @@ import { leadChannelName, qualifiedLeadStates, uiLeadStatus } from './leads-ui.j
 import { engagementLetterTemplates, resolveEngagementLetterTemplate } from './service-routes.js';
 import { opportunityAcceptanceStanding } from './client-acceptance-ui.js';
 import { cursorInstant, displayCommercialInstant } from './commercial-cursor-instant.js';
+import { commercialReportingDate } from './commercial-reporting-date.js';
 
 /**
  * Discovery and the lead workspace (source PracticeCrmService.CreateOpportunityAsync and
@@ -26,11 +27,6 @@ const trimOrNull = (value: string | null | undefined) => (value && value.trim() 
 const text = (value: unknown) => (typeof value === 'string' ? value : value === null || value === undefined ? null : undefined);
 const day = (date: Date) => date.toISOString().slice(0, 10);
 
-function isoDate(value: string): Date | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
-  const date = new Date(`${value}T00:00:00Z`);
-  return Number.isNaN(date.getTime()) || day(date) !== value ? null : date;
-}
 function validEmail(email: string | null): string | null {
   const value = email?.trim();
   if (!value) return null;
@@ -59,7 +55,7 @@ export async function createOpportunity(actor: StaffSessionActor, leadId: string
       jurisdictionRaw === undefined || (jurisdictionRaw?.length ?? 0) > 100 || input['entityScopeConfirmed'] !== true) throw new UiError(400, 'request.invalid');
   const refuse = (code: string) => new UiError(code === 'scope.denied' ? 403 : 400, code);
   const serviceRoute = route.trim(), entityScope = scope.trim();
-  const from = isoDate(start.trim()), to = isoDate(end.trim());
+  const from = commercialReportingDate(start.trim()), to = commercialReportingDate(end.trim());
   if (!resolveEngagementLetterTemplate(serviceRoute) || !from || !to || from > to) throw refuse('crm.invalid');
   if (!(await firmCommercialAuthority(actor)) || !(await activeStaff(db, actor.userId))) throw refuse('scope.denied');
 

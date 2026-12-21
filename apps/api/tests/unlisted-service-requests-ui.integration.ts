@@ -89,6 +89,10 @@ test('unlisted service requests are recorded from a qualified lead and reviewed 
     await failure(await submit(randomUUID(), valid()), 403, 'scope.denied');
     assert.equal((await submit('not-a-guid', valid())).status, 404);
 
+    const invalidPeriod = valid({ periodStart: '0000-01-01', periodEnd: '0000-12-31' });
+    await failure(await submit(qualified, invalidPeriod), 400, 'crm.service-request-invalid');
+    assert.equal(await db.unlistedServiceRouteRequest.count({ where: { firmId, requestId: invalidPeriod.requestId } }), 0);
+
     const body = valid({ requestedServiceName: '  Tax due diligence  ', prospectiveJurisdiction: '  ' });
     const first = await submit(qualified, body);
     assert.equal(first.status, 200, await first.clone().text());
@@ -100,6 +104,14 @@ test('unlisted service requests are recorded from a qualified lead and reviewed 
     assert.deepEqual([stored.requestedServiceName, stored.prospectiveJurisdiction, stored.periodStart.toISOString().slice(0, 10), stored.submittedByUserId],
       ['Tax due diligence', null, '2026-01-01', fixtureUser]);
     assert.equal((await submit(inProposal, valid())).status, 200, 'a lead in proposal entry counts as qualified (D-P7)');
+
+    // The DateOnly minimum is a real calendar date, not an unsupported draft sentinel.
+    const minimum = valid({ periodStart: '0001-01-01', periodEnd: '0001-01-01' });
+    const recordedMinimum = await submit(qualified, minimum);
+    assert.equal(recordedMinimum.status, 200, await recordedMinimum.clone().text());
+    const retainedMinimum = await db.unlistedServiceRouteRequest.findUniqueOrThrow({ where: { id: (await recordedMinimum.json()).id } });
+    assert.deepEqual([retainedMinimum.periodStart.toISOString().slice(0, 10), retainedMinimum.periodEnd.toISOString().slice(0, 10)],
+      ['0001-01-01', '0001-01-01']);
 
     // Review: never by the requester, once only, and the records cannot change.
     const decide = (requestRow: string, payload: unknown) => post(`unlisted-service-requests/${requestRow}/decision`, payload);
