@@ -33,6 +33,7 @@ const MANUAL_PURPOSES = ['MANUAL', 'OPENING_BALANCE', 'PARTNER_DRAWING', 'CAPITA
 const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
 /** numeric(19,6) holds at most 13 integer digits; a larger amount is refused as invalid instead of failing at the database. */
 const MONEY_LIMIT = new Prisma.Decimal('10000000000000');
+export const firmJournalAmountExceedsCapacity = (amount: Prisma.Decimal): boolean => amount.gte(MONEY_LIMIT);
 
 export type JournalLineRequest = { firmAccountId: string; description: string; debit: Prisma.Decimal; credit: Prisma.Decimal };
 export type JournalEvidence = { fileName: string; contentType: string; content: Buffer };
@@ -173,7 +174,7 @@ function journalError(request: JournalDraftRequest): string | null {
   for (const line of request.lines) {
     if (line.firmAccountId === EMPTY_GUID || !isGuid(line.firmAccountId) || !line.description.trim() || line.description.trim().length > 300 ||
         line.debit.isNegative() || line.credit.isNegative() || !exactMoney(line.debit) || !exactMoney(line.credit) ||
-        line.debit.gte(MONEY_LIMIT) || line.credit.gte(MONEY_LIMIT) ||
+        firmJournalAmountExceedsCapacity(line.debit) || firmJournalAmountExceedsCapacity(line.credit) ||
         (line.debit.isZero() && line.credit.isZero()) || (line.debit.gt(0) && line.credit.gt(0)))
       return 'Journal lines must have one exact non-zero debit or credit value.';
   }

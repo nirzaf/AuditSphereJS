@@ -286,6 +286,40 @@ test('firm books record expenses with their source document, review them indepen
     const elsewhere = { ...manager, firmId: otherFirm };
     await assert.rejects(submitFirmExpense(elsewhere, march), refused('scope.denied'));
     await assert.rejects(postFirmExpense(elsewhere, expense), refused('scope.denied'));
+
+    // The source stores expenses and journal lines at the same precision. A legacy JS expense can exist at a
+    // wider amount: retain its original draft and exact receipt, but do not offer an unpostable new draft or journal.
+    const beyond = { ...fields, amount: '10000000000000.00', requestId: randomUUID() };
+    const beyondHash = browserHash(fixtureUser, beyond, lease);
+    const rejectedCreate = await postExpense(formFields(beyond, beyondHash), lease);
+    const unpostableDraft = await db.firmExpense.findFirst({ where: { firmId, createRequestId: beyond.requestId } });
+    const history = { ...beyond, requestId: randomUUID() };
+    const historyHash = browserHash(fixtureUser, history, lease);
+    const legacy = await db.firmExpense.create({ data: {
+      id: randomUUID(), firmId, expenseDate: new Date(`${history.expenseDate}T00:00:00Z`), category: 'RENT', payee: history.payee,
+      description: history.description, amount: history.amount, currency: 'QAR', expenseAccountId: rent, paymentAccountId: cash,
+      evidenceFileName: lease.name, evidenceContentType: lease.type, evidenceContent: new Uint8Array(lease.bytes), evidenceSha256: sha256(lease.bytes),
+      createRequestId: history.requestId, createRequestHash: historyHash, preparedByUserId: fixtureUser, createdAt: new Date(),
+    } });
+    assert.equal(await value(await postExpense(formFields(history, historyHash), lease)), legacy.id);
+    const rejectedSubmit = await post(`finance/books/expenses/${legacy.id}/submit`);
+    const snapshot = await db.firmExpense.findFirstOrThrow({ where: { id: legacy.id } });
+    const retainedJournals = await db.firmJournal.count({ where: { firmId, sourceKind: 'EXPENSE', sourceKey: legacy.id } });
+    const cap = { ...fields, amount: '9999999999999.99', requestId: randomUUID() };
+    const largest = await value(await postExpense(formFields(cap, browserHash(fixtureUser, cap, lease)), lease));
+    assert.equal(await value(await post(`finance/books/expenses/${largest}/submit`)), true);
+    const largestJournal = await db.firmJournal.findFirstOrThrow({ where: { firmId, sourceKind: 'EXPENSE', sourceKey: largest } });
+    const largestLines = await db.firmJournalLine.findMany({ where: { journalId: largestJournal.id }, orderBy: { lineNumber: 'asc' } });
+    assert.deepEqual(largestLines.map(l => [l.debit.toFixed(2), l.credit.toFixed(2)]), [[cap.amount, '0.00'], ['0.00', cap.amount]]);
+    assert.deepEqual([rejectedCreate.status, unpostableDraft?.amount.toFixed(2) ?? null, rejectedSubmit.status, retainedJournals],
+      [400, null, 400, 0], `new: ${await rejectedCreate.clone().text()}; existing: ${await rejectedSubmit.clone().text()}`);
+    const amountMessage = 'The expense amount must fit in the firm journal (at most 9,999,999,999,999.99).';
+    await failure(rejectedCreate, 400, 'expense.invalid', amountMessage);
+    await failure(rejectedSubmit, 400, 'expense.invalid', amountMessage);
+    assert.deepEqual([snapshot.status, snapshot.journalId, snapshot.amount.toFixed(2), snapshot.evidenceSha256],
+      ['DRAFT', null, history.amount, legacy.evidenceSha256]);
+    assert.deepEqual(await ok(await get(`finance/books/expenses/receipts/${history.requestId}?requestHash=${historyHash}`)),
+      { found: true, receipt: { expenseId: legacy.id, actorId: fixtureUser, requestId: history.requestId, requestHash: historyHash, status: 'DRAFT' } });
   } finally {
     await app?.close();
     await disconnect?.();

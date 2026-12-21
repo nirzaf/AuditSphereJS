@@ -4,7 +4,8 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { denied, financeAuthority, isUniqueViolation, lockFirm, refusal } from './billing.js';
 import {
-  PERIOD_OPEN, approveExpenseJournalIn, cancelExpenseJournalIn, createFirmJournalDraftIn, postExpenseJournalIn, submitExpenseJournalIn, uuidv7,
+  PERIOD_OPEN, approveExpenseJournalIn, cancelExpenseJournalIn, createFirmJournalDraftIn, firmJournalAmountExceedsCapacity,
+  postExpenseJournalIn, submitExpenseJournalIn, uuidv7,
 } from './firm-ledger.js';
 import { isLedgerCalendarDate } from './ledger-calendar-date.js';
 
@@ -23,7 +24,7 @@ export const FIRM_EXPENSE_CATEGORIES = ['RENT', 'SALARIES', 'PETTY_CASH', 'UTILI
 export const MAX_EXPENSE_EVIDENCE_BYTES = 5 * 1024 * 1024;
 export const MAX_EXPENSE_REVIEW_COMMENT_LENGTH = 1000;
 const EXPENSE_PAGE_SIZE = 200;
-/** numeric(18,2) holds at most 16 integer digits; a larger amount is refused as invalid instead of failing at the database. */
+/** The wider historical expense column still bounds amounts used to look up exact creation receipts. */
 const AMOUNT_LIMIT = new Prisma.Decimal('10000000000000000');
 /** The journal line "{payee}: {description}" is bounded at 300 characters by the firm ledger. */
 const MAX_JOURNAL_LINE_DESCRIPTION = 300;
@@ -48,6 +49,11 @@ async function can(client: Tx | typeof db, actor: Actor, role: 'MANAGER' | 'REVI
 }
 async function requireRole(client: Tx | typeof db, actor: Actor, role: 'MANAGER' | 'REVIEWER') {
   if (!(await can(client, actor, role))) throw denied();
+}
+
+function requirePostableExpenseAmount(amount: Prisma.Decimal): void {
+  if (firmJournalAmountExceedsCapacity(amount))
+    throw refusal('expense.invalid', 'The expense amount must fit in the firm journal (at most 9,999,999,999,999.99).');
 }
 
 /**
@@ -97,6 +103,8 @@ export async function recordFirmExpense(actor: Actor, request: FirmExpenseReques
           throw refusal('idempotency.conflict', 'This expense reference is already bound to different exact source evidence or fields.');
         return existing.id;
       }
+      // Do not create unpostable drafts; exact persisted legacy receipts above still replay without any write.
+      requirePostableExpenseAmount(amount);
       const ids = [lookupId(request.expenseAccountId), lookupId(request.paymentAccountId)];
       const accounts = await tx.firmAccount.findMany({ where: { firmId: actor.firmId, id: { in: ids } }, select: { id: true, accountType: true } });
       const typeOf = (id: string) => accounts.find(a => a.id === id)?.accountType;
@@ -187,6 +195,7 @@ export async function submitFirmExpense(actor: Actor, expenseId: string): Promis
     if (expense.status !== 'DRAFT' || expense.journalId !== null)
       throw refusal('protected-state.denied', 'Only an unlinked draft expense can be submitted.');
     if (period.status !== PERIOD_OPEN) throw refusal('gate.blocked', 'A closed period cannot receive an expense journal.');
+    requirePostableExpenseAmount(expense.amount);
     const lineDescription = `${expense.payee}: ${expense.description}`;
     const journalId = await createFirmJournalDraftIn(tx, actor, {
       periodId: period.id, journalNumber: `EXP-${dateOnly(expense.expenseDate).replaceAll('-', '')}-${expense.id.replaceAll('-', '').toUpperCase()}`,
