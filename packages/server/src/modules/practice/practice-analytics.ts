@@ -5,7 +5,7 @@ import { Decimal6 } from '../../platform/decimal6.js';
 import { practiceAnalyticsPage, practiceAnalyticsPageBilling } from '../../typed-sql/generated/sql.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { workprogramReviewTiming } from '../fieldwork/public.js';
-import { calculateContractContribution } from './analytics.js';
+import { calculateContractContribution, standardChargeOutValue } from './analytics.js';
 import { practicePreviewPolicy } from './practice-preview-policy.js';
 import { BUDGET_APPROVED } from './engagement-budgets.js';
 import { financeAuthority, normalizeMoney, refusal } from './billing.js';
@@ -218,9 +218,11 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
       billed = billed.plus(share.minus((settlement?.credited ?? zero).mul(ratio)));
       collected = collected.plus(Prisma.Decimal.max(zero, (settlement?.allocated ?? zero).minus(settlement?.reversed ?? zero)).mul(ratio));
     }
-    // A billable entry without a captured charge-out rate makes the standard value unavailable rather than zero.
-    const standard = currencyIsSafe && valued.every(entry => entry.hourlyRateSnapshot !== null)
-      ? normalizeMoney(sum(valued.map(entry => new Prisma.Decimal(entry.minutes).mul(entry.hourlyRateSnapshot!).div(60)))) : null;
+    // Use the exact weighted sum, not independently rounded snapshots. A missing captured rate remains unavailable.
+    const capturedValue = currencyIsSafe ? standardChargeOutValue(valued.map(entry => ({ minutes: entry.minutes,
+      capturedRate: entry.hourlyRateSnapshot === null ? null : Decimal6.from(entry.hourlyRateSnapshot.toFixed(6)),
+    }))) : null;
+    const standard = capturedValue === null ? null : new Prisma.Decimal(capturedValue.toFixed(6));
     const costComplete = currencyIsSafe && costs.every(cost => cost !== null);
     const cost = costComplete ? normalizeMoney(sum(costs as Prisma.Decimal[])) : null;
     billed = normalizeMoney(billed); collected = normalizeMoney(collected);

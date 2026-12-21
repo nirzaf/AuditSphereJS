@@ -331,6 +331,36 @@ test('practice analytics pages engagement economics and reports utilization, tas
     await db.user.update({ where: { id: sam }, data: { role: 'BILLING' } });
     await db.roleGrant.create({ data: { userId: sam, capability: 'PRACTICE_MANAGE', firmId, grantedBy: fixtureUser, reason: 'finance manager' } });
     assert.equal((await practiceAnalytics({ userId: sam, firmId } as never, { from: '2026-11-01', to: '2026-11-30' })).engagements.length, 3);
+
+    // Keep the selected-period measure exact across large, individually valid snapshots. Two half-hour rows
+    // together earn a micro-unit that neither stored (individually half-even rounded) row contains.
+    const exactEngagement = await engagement('2026-10-31'), staffUserId = randomUUID();
+    const effectiveFrom = new Date('2026-01-01T00:00:00Z'), grade = 'AUDIT_MANAGER';
+    const capturedRate = '900000000000.000001';
+    await db.user.create({ data: { id: staffUserId, email: 'exact-rate@example.test', displayName: 'Synthetic Rate Staff', role: 'PREPARER' } });
+    await db.membership.create({ data: { userId: staffUserId, firmId, clientId, engagementId: exactEngagement, role: 'PREPARER' } });
+    const precisionRate = await db.practiceRateCard.create({ data: { firmId, grade, currency: 'QAR', hourlyRate: capturedRate, effectiveFrom, createdBy: fixtureUser } });
+    const precisionGrade = await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: staffUserId, grade, effectiveFrom, assignedBy: fixtureUser } });
+    const snapshot = (offset: number, minutes: number) => ({
+      firmId, clientId, engagementId: exactEngagement, staffUserId, gradeAssignmentId: precisionGrade.id, rateCardId: precisionRate.id,
+      workDate: new Date(Date.UTC(2026, 0, 1 + offset)), grade, currency: 'QAR', minutes, hourlyRateSnapshot: capturedRate,
+      chargeOutValueSnapshot: minutes === 60 ? capturedRate : '450000000000.000000',
+    });
+    await db.practiceTimeEntry.createMany({ data: [...Array.from({ length: 120 }, (_unused, index) => snapshot(index, 60)), snapshot(120, 30), snapshot(121, 30)] });
+    const [expected] = await db.$queryRaw<{ weighted: string; snapshots: string }[]>`
+      SELECT round(SUM("hourlyRateSnapshot" * minutes) / 60, 6)::text AS weighted,
+        SUM("chargeOutValueSnapshot")::text AS snapshots
+      FROM "PracticeTimeEntry" WHERE "firmId" = ${firmId}::uuid AND "engagementId" = ${exactEngagement}::uuid`;
+    assert.deepEqual(expected, { weighted: '108900000000000.000121', snapshots: '108900000000000.000120' });
+    const precisionView = await ok(await get('from=2026-01-01&to=2026-05-03'));
+    const precisionRow = precisionView.engagements.find((item: { engagementId: string }) => item.engagementId === exactEngagement);
+    assert.deepEqual([precisionRow.actualMinutes, precisionRow.currency, precisionRow.standardValue, precisionRow.realizationPercent],
+      [7260, 'QAR', expected!.weighted, '0']);
+    await db.practiceTimeEntry.create({ data: { ...snapshot(123, 60), rateCardId: null, hourlyRateSnapshot: null, chargeOutValueSnapshot: null } });
+    const missingRateView = await ok(await get('from=2026-01-01&to=2026-05-04'));
+    const missingRateRow = missingRateView.engagements.find((item: { engagementId: string }) => item.engagementId === exactEngagement);
+    assert.deepEqual([missingRateRow.actualMinutes, missingRateRow.standardValue, missingRateRow.realizationPercent], [7320, null, null]);
+
     await db.user.update({ where: { id: fixtureUser }, data: { active: false } });
     assert.notEqual((await get('from=2026-11-01&to=2026-11-30')).status, 200);
   } finally {

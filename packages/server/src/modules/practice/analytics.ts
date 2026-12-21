@@ -51,15 +51,23 @@ export function validateContractContribution(fee: Decimal6, currency: string, ap
   return null;
 }
 
+/** Sum weighted captured rates before rounding. Row-level rounded snapshots are not additive at a tie. */
+export function standardChargeOutValue(approvedTime: Iterable<Pick<ContractTimeValue, 'minutes' | 'capturedRate'>>): Decimal6 | null {
+  let numerator = 0n;
+  for (const entry of approvedTime) {
+    if (entry.capturedRate === null) return null;
+    numerator += BigInt(entry.minutes) * entry.capturedRate.minor;
+  }
+  return fromMinor(roundHalfEvenDiv(numerator, 60n));
+}
+
 /**
  * Computes the contribution, or null when the figure is unavailable.
  * An empty time list is a valid zero standard value, so the contribution equals the fee.
  */
 export function calculateContractContribution(fee: Decimal6, currency: string, approvedTime: readonly ContractTimeValue[]): ContractContribution | null {
   if (validateContractContribution(fee, currency, approvedTime) !== null) return null;
-  // Σ (minutes × rate) / 60, shared denominator, rounded once half-to-even to 10^-6 units.
-  let numerator = 0n;
-  for (const entry of approvedTime) numerator += BigInt(entry.minutes) * (entry.capturedRate as Decimal6).minor;
-  const lifetimeStandardValue = fromMinor(roundHalfEvenDiv(numerator, 60n));
+  const lifetimeStandardValue = standardChargeOutValue(approvedTime);
+  if (lifetimeStandardValue === null) return null;
   return { label: contractContributionLabel, lifetimeStandardValue, feeLessStandardValue: fee.subtract(lifetimeStandardValue) };
 }
