@@ -27,7 +27,7 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
     const siteId = `contoso.sharepoint.com,${randomUUID()},${randomUUID()}`, driveId = `b!${randomBytes(12).toString('base64url')}`, rootFolderId = 'ROOT';
     // An in-memory SharePoint library behind the stand-in Microsoft Graph.
     const items = new Map<string, Item>([[rootFolderId, { id: rootFolderId, name: 'AuditSphere', parentId: '', folder: true }]]);
-    const graph = { throttle: 0, failUploadUnder: null as string | null, requests: 0, wireRequests: 0, roles: ['Sites.Selected'], siteForbidden: false };
+    const graph = { throttle: 0, retryAfter: null as string | null, throttleAt: null as null | 'token' | 'probe', failUploadUnder: null as string | null, requests: 0, wireRequests: 0, roles: ['Sites.Selected'], siteForbidden: false };
     let leaseHold: { entered: () => void; release: Promise<void> } | null = null;
     const parentName = (id: string) => items.get(items.get(id)?.parentId ?? '')?.name;
     const childOf = (parentId: string, name: string) => [...items.values()].find(item => item.parentId === parentId && item.name === name);
@@ -39,6 +39,12 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
       const json = (status: number, value: unknown) => response.writeHead(status, { 'content-type': 'application/json', 'request-id': randomUUID() }).end(JSON.stringify(value));
       let body = Buffer.alloc(0);
       for await (const chunk of request) body = Buffer.concat([body, chunk as Buffer]);
+      if ((graph.throttleAt === 'token' && url.pathname.endsWith('/token')) ||
+          (graph.throttleAt === 'probe' && request.method === 'PUT')) {
+        graph.throttleAt = null;
+        if (graph.retryAfter) response.setHeader('Retry-After', graph.retryAfter);
+        return json(503, {});
+      }
       if (leaseHold && request.method === 'POST' && url.pathname === `/${tenantId}/oauth2/v2.0/token`) {
         const hold = leaseHold; leaseHold = null;
         hold.entered();
@@ -53,7 +59,11 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
       if (request.headers.authorization?.startsWith('Bearer ') !== true) return json(401, {});
       if (graph.siteForbidden) return json(403, { error: { code: 'accessDenied' } });
       graph.requests++;
-      if (graph.throttle > 0) { graph.throttle--; return json(429, {}); }
+      if (graph.throttle > 0) {
+        graph.throttle--;
+        if (graph.retryAfter) response.setHeader('Retry-After', graph.retryAfter);
+        return json(429, {});
+      }
       const rest = url.pathname.slice(`/v1.0/drives/${encodeURIComponent(driveId)}/items/`.length);
       const byPath = /^([^/:]+):\/([^:]+):(\/content)?$/.exec(rest);
       if (byPath) {
@@ -173,12 +183,37 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
     await db.m365FirmWorkspaceConfiguration.create({ data: { id: randomUUID(), firmId, connectionRevisionId: connectionId, tenantId, siteId, driveId, rootFolderId,
       displayUrl: 'https://contoso.sharepoint.com/sites/Audit', accessProfile: 'APP_MEDIATED', folderTemplateVersionId: clientTemplateId, defaultForFutureClients: true, createdAt: now } });
 
-    // Microsoft limits the first attempt: the operation waits for its lease, then completes.
+    // A provider can defer retry beyond our five-minute claim lease.
+    const { summary } = await import('../../../packages/server/src/modules/microsoft365/operation-discovery.js');
     let clock = new Date('2026-12-16T09:00:00Z');
     graph.throttle = 1;
+    graph.retryAfter = '900';
     assert.deepEqual(await provisionPendingWorkspaces(env, {}, () => clock), { queued: 1, completed: 0, failed: 0, retried: 1 });
     assert.deepEqual(await provisionPendingWorkspaces(env, {}, () => clock), { queued: 0, completed: 0, failed: 0, retried: 0 });
-    clock = new Date(clock.getTime() + 6 * 60 * 1000);
+    graph.retryAfter = null;
+    const currentOperation = () => db.backgroundOperation.findFirstOrThrow({ where: { firmId, engagementId: audit, type: PROVISION_WORKSPACE } });
+    const waiting = await currentOperation();
+    assert.equal(summary(waiting).nextAttemptAt?.toISOString(), '2026-12-16T09:15:00.000Z');
+    assert.equal(waiting.updatedAt.toISOString(), '2026-12-16T09:00:00.000Z');
+    const wiresBeforeWait = graph.wireRequests;
+    clock = new Date('2026-12-16T09:14:59.999Z');
+    assert.deepEqual(await provisionPendingWorkspaces(env, {}, () => clock), { queued: 0, completed: 0, failed: 0, retried: 0 });
+    assert.equal(graph.wireRequests, wiresBeforeWait);
+    clock = new Date('2026-12-16T09:15:00Z');
+    graph.throttleAt = 'token';
+    graph.retryAfter = new Date('2026-12-16T09:25:00Z').toUTCString();
+    assert.deepEqual(await provisionPendingWorkspaces(env, {}, () => clock), { queued: 0, completed: 0, failed: 0, retried: 1 });
+    assert.equal(summary(await currentOperation()).nextAttemptAt?.toISOString(), '2026-12-16T09:25:00.000Z');
+    assert.equal(graph.wireRequests, wiresBeforeWait + 1);
+    clock = new Date('2026-12-16T09:25:00Z');
+    graph.throttleAt = 'probe';
+    graph.retryAfter = '1';
+    assert.deepEqual(await provisionPendingWorkspaces(env, {}, () => clock), { queued: 0, completed: 0, failed: 0, retried: 1 });
+    assert.equal(summary(await currentOperation()).nextAttemptAt?.toISOString(), '2026-12-16T09:30:00.000Z');
+    assert.equal(await db.m365RepositoryBinding.count({ where: { firmId, engagementId: audit } }), 0);
+    const beforeRecovery = items.size;
+    graph.retryAfter = null;
+    clock = new Date('2026-12-16T09:30:00Z');
     assert.deepEqual(await provisionPendingWorkspaces(env, {}, () => clock), { queued: 0, completed: 1, failed: 0, retried: 0 });
 
     const clientFolder = childOf(rootFolderId, 'Acme Trading W.L.L');
@@ -207,7 +242,10 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
     assert.match(permissions.bindingSha256, /^[0-9a-f]{64}$/);
     const operation = await db.backgroundOperation.findFirstOrThrow({ where: { firmId, engagementId: audit, type: PROVISION_WORKSPACE } });
     assert.equal(operation.state, 'COMPLETED');
-    assert.equal(operation.attemptCount, 2);
+    assert.equal(operation.attemptCount, 4);
+    assert.equal(operation.id, waiting.id);
+    assert.equal(operation.providerRetryAt, null);
+    assert.equal(items.size, beforeRecovery, 'recovery reuses the remote folders created before the probe throttle');
     const events = await db.m365AdministrationEvent.findMany({ where: { firmId }, orderBy: { createdAt: 'asc' } });
     assert.deepEqual(events.map(event => [event.operation, event.actorUserId, event.newState]),
       [['CLIENT_WORKSPACE_PROVISIONED', partnerId, 'READY'], ['PBC_REPOSITORY_VERIFIED', partnerId, 'VERIFIED']]);
@@ -528,6 +566,29 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
     assert.equal(childOf(rootFolderId, 'Lease Race Client')?.id, leaseFolder?.id);
     assert.equal([...items.values()].filter(item => !item.folder).length, 0, 'the resumed worker cleans its probe file and leaves no duplicate tree');
     assert.equal((await db.m365RepositoryBinding.findUniqueOrThrow({ where: { id: leaseBinding.id } })).rootFolderId, leaseBinding.rootFolderId, 'the successor binding is unchanged by the resumed attempt');
+
+    // Exhaustion retains the last deadline. A reviewed administrator action
+    // cannot shortcut the provider delay, even with the pre-throttle review.
+    const exhausted = await seedClient('Deferred workspace');
+    const deferredId = await seedEngagement(exhausted, 'Statutory audit', t0);
+    const prior = await reviewWorkspaceTarget(admin, exhausted.clientId, false);
+    assert.equal(prior.eligible, true);
+    graph.throttle = 10;
+    graph.retryAfter = '600';
+    for (let attempt = 1; attempt <= 10; attempt++) {
+      const pass = await provisionPendingWorkspaces(env, {}, () => clock);
+      assert.equal(pass.retried, attempt < 10 ? 1 : 0);
+      assert.equal(pass.failed, attempt === 10 ? 1 : 0);
+      if (attempt < 10) clock = new Date(clock.getTime() + 600_000);
+    }
+    const final = await db.backgroundOperation.findFirstOrThrow({ where: { firmId, engagementId: deferredId, type: PROVISION_WORKSPACE } });
+    assert.deepEqual([final.state, final.attemptCount, final.errorCode], ['FAILED', 10, 'workspace-provisioning-retries-exhausted']);
+    assert.equal(final.providerRetryAt?.getTime(), clock.getTime() + 600_000);
+    const beforeManual = graph.wireRequests;
+    await refusedWith(provisionWorkspaceTarget(admin, { targetId: exhausted.clientId, engagement: false,
+      reviewToken: prior.reviewToken, reason: 'Check deferred workspace' }, env, {}, clock), 'gate.blocked',
+      `Wait until ${final.providerRetryAt!.toISOString()} before retrying SharePoint provisioning.`);
+    assert.equal(graph.wireRequests, beforeManual);
   } finally {
     await disconnect?.();
     await new Promise<void>(done => issuer ? issuer.close(() => done()) : done());

@@ -32,7 +32,7 @@ const tasks: Record<string, string[]> = {
   T068: ['build:server', 'practice-ledger'],
   T069: ['build:server', 'contracts:check', 'commercial-onboarding', 'billing-gates', 'idempotency-postgres', 'api-contracts'],
   T063: ['build:server', 'commercial-onboarding', 'billing-gates'],
-  T064: ['build:server', 'acceptance-cases', 'directory-activation'],
+  T064: ['build:server', 'acceptance-cases', 'directory-activation', 'workspace-provisioning'],
   T073: ['build:server', 'commercial-onboarding', 'portal-auth'],
   T065: ['build:server', 'commercial-onboarding', 'billing-gates'],
   T070: ['build:server', 'commercial-onboarding', 'billing-gates'],
@@ -199,6 +199,7 @@ for (const step of tasks[id]) {
     'mapping-contract': 'tests/tb-mapping-codes.test.ts', sampling: 'tests/sampling.test.ts', quotation: 'tests/quotation.test.ts', config: 'tests/config.test.ts', 'm365-policy': 'tests/m365-policy.test.ts', 'api-security': 'tests/security-hardening.test.ts', 'api-shell': 'apps/api/tests/shell.test.ts', storage: 'tests/graph-storage.test.ts', 'observability-unit': 'packages/server/tests/observability.test.ts', identity: 'packages/server/tests/entra.test.ts', 'money-clock': 'tests/money-clock.test.ts', checkpoint: 'tests/audit-checkpoint.test.ts', idempotency: 'packages/server/tests/idempotency.test.ts', 'outbox-contract': 'packages/server/tests/outbox.test.ts', 'scheduler-unit': 'packages/server/tests/scheduler.test.ts', 'scope-jobs': 'packages/server/tests/import-job.test.ts', 'trial-balance-csv': 'packages/server/tests/parser.test.ts', 'tb-fixtures': 'tests/tb-fixtures.test.ts', 'practice-rates-unit': 'packages/server/tests/practice-rates.test.ts', 'clamav-unit': 'packages/server/tests/clamav.test.ts', 'queue-runtime-unit': 'packages/server/tests/queue-runtime.test.ts', 'document-template-compiler': 'packages/server/tests/document-template-compiler.test.ts', 'realtime-unit': 'packages/server/tests/realtime.test.ts', 'leases-unit': 'packages/server/tests/leases.test.ts', 'trial-balance-workbook': 'packages/server/tests/workbook.test.ts', 'materiality-unit': 'tests/materiality.test.ts' };
   const path = filters[step];
   const integrations: Record<string, string> = {
+    'workspace-provisioning': 'apps/api/tests/m365-workspace-provisioning.integration.ts',
     'release-candidates': 'apps/api/tests/audit-completion-releases-bundles-ui.integration.ts',
     'release-freeze': 'apps/api/tests/acceptance-reporting-profiles-freeze-ui.integration.ts',
     'release-archive': 'apps/api/tests/audit-release-archive-ui.integration.ts',

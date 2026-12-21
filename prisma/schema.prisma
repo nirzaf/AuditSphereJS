@@ -2218,6 +2218,7 @@ model BackgroundOperation {
   type         String       @db.VarChar(120)
   correlationId String?     @db.VarChar(64)
   state        String       @default("QUEUED") @db.VarChar(16)
+  providerRetryAt DateTime? @db.Timestamptz(6)
   attemptCount Int          @default(0)
   result       Json?
   errorCode    String?      @db.VarChar(120)

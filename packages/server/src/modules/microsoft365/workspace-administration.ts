@@ -6,7 +6,7 @@ import { SelectedSiteDrive, SelectedSiteUnavailable, type RemoteCapabilityTest, 
 import { SelectedSiteBlocked, SelectedSiteThrottled, type ProbeDependencies } from './selected-site-probe.js';
 import { TenantRefusal, addEvent, currentAdministrator, denied, fingerprint, type TenantActor } from './tenant-administration.js';
 import {
-  ENGAGEMENTS_NODE_KEY, PBC_NODE_KEY, ProvisioningRefused, activeSite, applyEngagementBinding, displayName, ensureTree, findNode,
+  ENGAGEMENTS_NODE_KEY, PBC_NODE_KEY, PROVISION_WORKSPACE, ProvisioningRefused, activeSite, applyEngagementBinding, displayName, ensureTree, findNode,
   folderName, hasPlaceholder, lockPublication, periodEndText, steClientName, steEngagementName, type ActiveSite,
 } from './workspace-provisioning.js';
 
@@ -91,7 +91,7 @@ type Reviewed = {
   engagementTemplate: { id: string; manifestJson: string; manifestDigest: string } | null;
 };
 
-async function review(client: Client, actor: TenantActor, targetId: string, engagement: boolean): Promise<Reviewed> {
+async function review(client: Client, actor: TenantActor, targetId: string, engagement: boolean, now = new Date()): Promise<Reviewed> {
   await administrator(actor, client);
   const firmId = actor.firmId;
   const target = engagement ? await client.engagement.findFirst({ where: { firmId, id: targetId },
@@ -114,10 +114,16 @@ async function review(client: Client, actor: TenantActor, targetId: string, enga
     select: { id: true, rootFolderId: true, observedAccess: true, healthStatus: true, testedAt: true } }) : null;
   // Literal-name templates only (D-P58): the source accepts {{…}} names but never fills them in.
   const placeholders = (active !== null && hasPlaceholder(active.clientTemplate.manifestJson)) || (template !== null && hasPlaceholder(template.manifestJson));
-  const eligible = accepted && active !== null && !placeholders && (!engagement || (workspace.state === 'READY' && workspace.remoteItemId !== null
+  const waiting = await client.backgroundOperation.findFirst({
+    where: { firmId, clientId, type: PROVISION_WORKSPACE, providerRetryAt: { gt: now },
+      ...(target ? { engagementId: target.id } : {}) },
+    orderBy: { providerRetryAt: 'desc' }, select: { providerRetryAt: true },
+  });
+  const eligible = !waiting && accepted && active !== null && !placeholders && (!engagement || (workspace.state === 'READY' && workspace.remoteItemId !== null
     && workspace.connectionRevisionId === active.connection.id && workspace.driveId === active.config.driveId && template !== null
     && findNode(template.manifestJson, PBC_NODE_KEY) !== null));
   const requiredAction = !accepted ? 'Complete an Accepted client decision before provisioning.'
+    : waiting?.providerRetryAt ? `Wait until ${waiting.providerRetryAt.toISOString()} before retrying SharePoint provisioning.`
     : active === null ? 'An active, consent-verified working-site connection with an approved client template is required.'
       : placeholders ? 'Approve folder templates whose folder names are literal text; name placeholders are not filled in.'
         : engagement && workspace.state !== 'READY' ? 'Provision the client workspace first.'
@@ -273,7 +279,7 @@ export async function provisionWorkspaceTarget(actor: TenantActor, input: { targ
   await administrator(actor);
   if (!input.reason.trim() || input.reason.length > 1000 || !/^[0-9a-f]{64}$/i.test(input.reviewToken))
     throw new TenantRefusal('review.required', 'Review the exact target and provide a bounded reason.');
-  const reviewed = await review(db, actor, input.targetId, input.engagement);
+  const reviewed = await review(db, actor, input.targetId, input.engagement, now);
   if (reviewed.view.reviewToken !== input.reviewToken.toLowerCase())
     throw new TenantRefusal('revision.stale', 'The workspace, resource binding or templates changed. Refresh and review again.');
   if (!reviewed.view.eligible) throw new TenantRefusal('gate.blocked', reviewed.view.requiredAction);

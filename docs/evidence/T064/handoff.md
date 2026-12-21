@@ -26,3 +26,22 @@ The serial `bun --bun run verify:task -- T064` exited 0 with 2 of 2 integration 
 The database constraint and command transaction roll back a failed insert. Retrying an accepted command cannot rewrite the receipt. The additive migration has no destructive down script. Keep the tables on code rollback and rerun the role provisioning script on upgrade. No downgrade or production restore was tested. Legacy drafts can be reconciled on successful activation. Bulk historical backfill, remote Graph operations and template provisioning are outside this evidence.
 
 After the storage fix, an overlapping contact signature edit required a fresh server declaration build. The fresh working-tree `bun --bun run verify:affected` passed server and test compilation, both Angular production builds and 212 tests in 41 files with 81,506 assertions. `bun --bun run lint` and `bun --bun run contracts:check` exited 0. This working-tree check included the separate portal and directory scope follow-ups. The task test used the pre-follow-up payment scenario. Hosted checks on the individual commits are tracked in the parity progress log.
+
+## Workspace provider retry
+
+2026-12-21 · ARCH-06 and M1-06 · Bun 1.5.0, disposable PostgreSQL 18.6 and local HTTP fixture.
+
+The original provisioning test passed on `39e69580`. A new 900-second
+Retry-After case reproduced early completion one millisecond before the
+deadline. After syncing to `5693e5e6`, workspace claims, status queries,
+administrator checks and reviewed operator commands share a persisted
+deadline. The claim checks both the attempt and operator revision when
+recording a deferred response. The request and actor are unchanged.
+
+- `bun --bun run build:server`, then `bun test packages/server/tests/operation-commands.test.ts packages/server/tests/administration.test.ts` passed 11 tests.
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/m365-workspace-provisioning.integration.ts` passed. The fixture verified no early provider request, an HTTP date at token acquisition, a short delay at upload, folder reuse, a single binding, ten-attempt exhaustion and a refused administrator action.
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/operator-commands-ui.integration.ts apps/api/tests/m365-selected-resources.integration.ts apps/api/tests/m365-tenant-connection.integration.ts` passed all three files. Rearming preserved the deadline without reporting a lease. Cancellation stopped scheduling and preserved the restriction.
+- `bun --bun run test:ui '--include=apps/ui/src/app/features/admin/operations*.spec.ts'` passed 46 tests in five files. This was component verification. No interactive browser or live tenant was used.
+- `bun --bun run lint`, `bun --bun run verify:affected` (619 tests, both production Angular builds), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed. Lint and `bun --bun run typecheck:built` passed again with the operator regression.
+- `bun scripts/parity/rehearse-upgrade.ts` verified 108 to 326 migrations, replay and both isolated restores for two synthetic firms. See [upgrade and rollback cautions](../../microsoft365/verification-and-troubleshooting.md#workspace-retry-deadlines). No transport contract changed.
+- `bun --bun run verify:task -- T064` passed the acceptance questionnaire, fee payments and workspace provisioning. The task recipe now includes the provisioning suite.

@@ -9,7 +9,25 @@ export class SelectedSiteBlocked extends Error {
   constructor(readonly code: string) { super(code); }
 }
 export class SelectedSiteThrottled extends Error {
-  constructor() { super('selected-resource-throttled'); }
+  private readonly delayMs: number;
+  private readonly dateMs: number;
+
+  constructor(response: Response) {
+    super('selected-resource-throttled');
+    const value = response.headers.get('retry-after')?.trim() ?? '';
+    // Parse only integer seconds or an exact HTTP date. Do not keep raw
+    // response data or allow Date.parse to reinterpret decimals as dates.
+    const seconds = /^[0-9]+$/.test(value) ? Number(value) : 0;
+    this.delayMs = Number.isSafeInteger(seconds * 1000) ? seconds * 1000 : 0;
+    const date = new Date(value);
+    this.dateMs = Number.isFinite(date.getTime()) && date.toUTCString() === value ? date.getTime() : 0;
+  }
+
+  retryAt(now: Date, minimumMs: number): Date {
+    const fallback = now.getTime() + minimumMs;
+    const deadline = Math.max(fallback, now.getTime() + this.delayMs, this.dateMs);
+    return new Date(deadline <= Date.UTC(9999, 11, 31, 23, 59, 59) ? deadline : fallback);
+  }
 }
 
 export type ProbeDependencies = { fetch?: typeof fetch };
@@ -44,6 +62,7 @@ export async function selectedSiteToken(config: SelectedSiteConfig, tenantId: st
       body: new URLSearchParams({ client_id: config.clientId, client_secret: config.clientSecret, scope: 'https://graph.microsoft.com/.default', grant_type: 'client_credentials' }),
     });
   } catch { throw new SelectedSiteBlocked('selected-resource-token-rejected'); }
+  if (response.status === 429 || response.status === 503) throw new SelectedSiteThrottled(response);
   if (!response.ok) throw new SelectedSiteBlocked('selected-resource-token-rejected');
   const body = await response.json().catch(() => null) as { access_token?: unknown } | null;
   if (!body || typeof body.access_token !== 'string' || body.access_token.trim() === '') throw new SelectedSiteBlocked('selected-resource-token-missing');
@@ -79,7 +98,7 @@ async function graphGet(config: SelectedSiteConfig, path: string, token: string,
 
 async function graphJson(config: SelectedSiteConfig, path: string, token: string, dependencies: ProbeDependencies): Promise<Record<string, unknown>> {
   const response = await graphGet(config, path, token, dependencies);
-  if (response.status === 429 || response.status === 503) throw new SelectedSiteThrottled();
+  if (response.status === 429 || response.status === 503) throw new SelectedSiteThrottled(response);
   if (!response.ok) throw new SelectedSiteBlocked('selected-resource-graph-rejected');
   const body = await response.json().catch(() => null) as unknown;
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new SelectedSiteBlocked('selected-resource-graph-invalid');
@@ -118,6 +137,6 @@ export async function probeBoundary(config: SelectedSiteConfig, target: Boundary
   try { path = control.pathname.split('/').filter(Boolean).map(segment => encodeURIComponent(decodeURIComponent(segment))).join('/'); }
   catch { throw new SelectedSiteBlocked('selected-resource-negative-control-invalid'); }
   const response = await graphGet(config, `/sites/${control.hostname}:/${path}?$select=id`, controlToken.accessToken, dependencies);
-  if (response.status === 429 || response.status === 503) throw new SelectedSiteThrottled();
+  if (response.status === 429 || response.status === 503) throw new SelectedSiteThrottled(response);
   if (response.status !== 403) throw new SelectedSiteBlocked('selected-resource-negative-control-not-denied');
 }

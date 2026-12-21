@@ -45,7 +45,7 @@ test('operation discovery enforces bounded pages, exact identities and cursor sc
 
 test('operation read models redact payloads and unsafe error descriptions', () => {
   const row = { id: randomUUID(), type: 'Import', state: 'UNKNOWN', unknownCode: 'private details', errorCode: null,
-    result: { secret: 'hidden' }, attemptCount: 2, startedAt: new Date(), updatedAt: new Date(), rearmedAt: null, cancellationDisposition: null };
+    result: { secret: 'hidden' }, attemptCount: 2, startedAt: new Date(), updatedAt: new Date(), providerRetryAt: null, rearmedAt: null, cancellationDisposition: null };
   expect(summary(row)).toEqual({ id: row.id, kind: row.type, status: 'RESULT_UNCERTAIN', attemptCount: 2,
     nextAttemptAt: null, errorCode: null, cancellationDisposition: null });
   expect(summary({ ...row, state: 'FAILED', errorCode: 'AUTHORIZATION_REVOKED' }).status).toBe('AUTHORIZATION_BLOCKED');

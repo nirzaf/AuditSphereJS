@@ -38,9 +38,10 @@ test('operator commands re-arm, cancel, lift quarantine and approve restart only
     const engagement = async (name: string) => (await db.engagement.create({ data: { firmId, clientId, name } })).id;
     const [e1, e2, e3] = [await engagement('Provision blocked'), await engagement('Provision queued'), await engagement('Trial balance')];
     const failedAt = new Date(Date.now() - 60_000);
+    const providerRetryAt = new Date(Date.now() + 900_000);
     const blocked = randomUUID(), queued = randomUUID(), local = randomUUID();
     await db.backgroundOperation.create({ data: { id: blocked, firmId, clientId, engagementId: e1, type: PROVISION_WORKSPACE, state: 'FAILED',
-      errorCode: 'PROVIDER_BLOCKED', failedAt, attemptCount: 3 } });
+      errorCode: 'PROVIDER_BLOCKED', failedAt, attemptCount: 3, providerRetryAt } });
     await db.backgroundOperation.create({ data: { id: queued, firmId, clientId, engagementId: e2, type: PROVISION_WORKSPACE, state: 'QUEUED' } });
     await db.backgroundOperation.create({ data: { id: local, firmId, clientId, engagementId: e3, type: 'ValidateTrialBalance.v1', state: 'FAILED',
       errorCode: 'VALIDATION_FAILED', failedAt } });
@@ -124,6 +125,9 @@ test('operator commands re-arm, cancel, lift quarantine and approve restart only
       ['RETRY_WAIT', '0', '2']);
     const rearmed = await db.backgroundOperation.findUniqueOrThrow({ where: { id: blocked } });
     assert.deepEqual([rearmed.state, rearmed.errorCode, rearmed.failedAt, rearmed.attemptCount, rearmed.operatorRevision], ['QUEUED', null, null, 0, 2n]);
+    assert.equal(rearmed.providerRetryAt?.getTime(), providerRetryAt.getTime());
+    assert.equal(receipt.commandEvent.after.operation.nextAttemptAt, providerRetryAt.toISOString());
+    assert.equal(receipt.commandEvent.after.operation.hasLease, false);
     const sourceEvent = await db.backgroundOperationEvent.findUniqueOrThrow({ where: { id: receipt.commandEvent.operationEventId } });
     assert.deepEqual([sourceEvent.operationId, sourceEvent.kind, sourceEvent.executorUserId], [blocked, 'operation.recovery-retry.v1', fixtureUser]);
 
@@ -139,6 +143,7 @@ test('operator commands re-arm, cancel, lift quarantine and approve restart only
     // A re-armed operation is no longer retryable; queued work that never reached the provider can be cancelled with a disposition.
     const after = await ok(await get(`operations/commands/state?operationId=${blocked}`));
     assert.deepEqual([after.canRetry, after.before.operation.status], [false, 'RETRY_WAIT']);
+    await db.backgroundOperation.update({ where: { id: queued }, data: { rearmedAt: failedAt, providerRetryAt } });
     const cancelState = await ok(await get(`operations/commands/state?operationId=${queued}`));
     assert.equal(cancelState.canCancel, true);
     const cancelInput = { action: 'CANCEL', operationId: queued, recoverySessionId: null, disposition: '  Engagement withdrawn before provisioning.  ', findings: null };
@@ -152,6 +157,8 @@ test('operator commands re-arm, cancel, lift quarantine and approve restart only
     assert.deepEqual([cancelled.commandEvent.after.operation.status, cancelled.commandEvent.after.operation.cancellationDisposition],
       ['CANCELLED_WITH_DISPOSITION', 'Engagement withdrawn before provisioning.']);
     const stopped = await db.backgroundOperation.findUniqueOrThrow({ where: { id: queued } });
+    assert.equal(stopped.providerRetryAt?.getTime(), providerRetryAt.getTime(), 'cancellation retains the provider deadline for manual provisioning');
+    assert.equal(cancelled.commandEvent.after.operation.nextAttemptAt, null);
     assert.deepEqual([stopped.state, stopped.cancellationDisposition, stopped.cancelledAt !== null], ['CANCELLED', 'Engagement withdrawn before provisioning.', true]);
 
     // Evidence is append-only.

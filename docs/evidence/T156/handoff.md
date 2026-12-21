@@ -1051,3 +1051,7 @@ Base `7147e771`, AC-34. Reporting binds each new target and its digest to an exa
 ## 2026-12-21 — Workprogram and library references at sign-off
 
 [Partner review evidence](../T088/handoff.md#2026-12-21--pinned-workprogram-at-partner-review) covers initial approval and renewal against the adopted catalogue and saved library versions. Tenant workspace reuse and professional acceptance remain open.
+
+## 2026-12-21 — Workspace provider retry
+
+[T064 evidence](../T064/handoff.md#workspace-provider-retry) covers the local worker and administrator paths for ARCH-06 and M1-06. Live SharePoint provisioning, provider recovery and mail acceptance remain open.

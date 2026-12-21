@@ -29,7 +29,7 @@ export function discoveryInput(firmId: string, raw: unknown) {
 }
 
 const select = { id: true, type: true, state: true, startedAt: true, updatedAt: true, attemptCount: true, errorCode: true, unknownCode: true,
-  rearmedAt: true, cancellationDisposition: true } as const;
+  rearmedAt: true, providerRetryAt: true, cancellationDisposition: true } as const;
 type Row = Prisma.BackgroundOperationGetPayload<{ select: typeof select }>;
 const orderBy = [{ startedAt: 'desc' }, { id: 'desc' }] satisfies Prisma.BackgroundOperationOrderByWithRelationInput[];
 const authorization = ['AUTHORIZATION_DENIED', 'AUTHORIZATION_REVOKED', 'SCOPE_DENIED', 'workspace-provisioning-authority-changed'];

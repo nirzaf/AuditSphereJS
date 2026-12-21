@@ -44,7 +44,7 @@ export class SelectedSiteDrive {
 
   /** Source Classify. */
   private static classify(response: Response): Error {
-    if (response.status === 429 || response.status === 503) return new SelectedSiteThrottled();
+    if (response.status === 429 || response.status === 503) return new SelectedSiteThrottled(response);
     if (response.status === 401 || response.status === 403) return new SelectedSiteBlocked('selected-site-access-denied');
     if (response.status === 404) return new SelectedSiteBlocked('selected-site-item-not-found');
     if (response.status >= 500) return new SelectedSiteUnavailable('selected-site-provider-unavailable');
@@ -126,6 +126,7 @@ export class SelectedSiteDrive {
         contentType: 'application/octet-stream', body: content,
       });
       correlationId = correlation(created);
+      if (created.status === 429 || created.status === 503) throw new SelectedSiteThrottled(created);
       if (created.status !== 201 && created.status !== 200) return { passed: false, diagnosticCode: `probe-upload-${created.status}`, correlationId };
       const item = await SelectedSiteDrive.item(created);
       itemId = item.itemId;
@@ -139,7 +140,9 @@ export class SelectedSiteDrive {
       itemId = null;
       return { passed: matched && deleted, diagnosticCode: matched ? (deleted ? 'upload-readback-delete-succeeded' : 'probe-cleanup-failed') : 'probe-readback-mismatch', correlationId };
     } catch (error) {
-      if (itemId) await this.remove(itemId);
+      const cleaned = !itemId || await this.remove(itemId);
+      if (!cleaned) return { passed: false, diagnosticCode: 'probe-cleanup-failed', correlationId };
+      if (error instanceof SelectedSiteThrottled) throw error;
       return { passed: false, diagnosticCode: error instanceof SelectedSiteBlocked ? error.code : 'probe-request-failed', correlationId };
     }
   }
@@ -167,7 +170,7 @@ async function preauthenticatedGet(address: string, dependencies: ProbeDependenc
     response = await (dependencies.fetch ?? fetch)(url, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(60_000) });
   } catch { throw new SelectedSiteBlocked('provider-capability-transport-failed'); }
   if (response.status >= 300 && response.status < 400) throw new SelectedSiteBlocked('provider-capability-redirect-rejected');
-  if (response.status === 429 || response.status === 503) throw new SelectedSiteThrottled();
+  if (response.status === 429 || response.status === 503) throw new SelectedSiteThrottled(response);
   if (!response.ok) throw new SelectedSiteBlocked('selected-site-download-rejected');
   return response;
 }

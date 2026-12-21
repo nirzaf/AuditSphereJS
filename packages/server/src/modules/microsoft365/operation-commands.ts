@@ -69,7 +69,7 @@ type OperationRow = Prisma.BackgroundOperationGetPayload<{ select: typeof operat
 const operationSelect = {
   id: true, firmId: true, clientId: true, engagementId: true, type: true, correlationId: true, state: true, attemptCount: true, result: true,
   errorCode: true, unknownCode: true, updatedAt: true, completedAt: true, failedAt: true, cancelledAt: true, operatorRevision: true,
-  rearmedAt: true, cancellationDisposition: true,
+  rearmedAt: true, providerRetryAt: true, cancellationDisposition: true,
 } as const;
 const authorization = ['AUTHORIZATION_DENIED', 'AUTHORIZATION_REVOKED', 'SCOPE_DENIED', 'workspace-provisioning-authority-changed'];
 const provider = ['PROVIDER_BLOCKED', 'PROVIDER_UNAVAILABLE'];
@@ -87,8 +87,10 @@ export function operationStatus(row: { state: string; type: string; errorCode: s
     default: return row.state;
   }
 }
-export function nextAttemptAt(row: { state: string; type: string; attemptCount: number; updatedAt: Date }): Date | null {
-  return row.state === 'QUEUED' && PROVIDER_KINDS.has(row.type) && row.attemptCount > 0 ? new Date(row.updatedAt.getTime() + RETRY_AFTER_MS) : null;
+export function nextAttemptAt(row: { state: string; type: string; attemptCount: number; updatedAt: Date; providerRetryAt: Date | null }): Date | null {
+  if (row.state !== 'QUEUED' || !PROVIDER_KINDS.has(row.type)) return null;
+  if (!row.attemptCount) return row.providerRetryAt;
+  return new Date(Math.max(row.updatedAt.getTime() + RETRY_AFTER_MS, row.providerRetryAt?.getTime() ?? 0));
 }
 
 const instant = (value: Date | null) => value ? value.toISOString() : null;
@@ -104,7 +106,7 @@ async function operationSnapshot(tx: Tx, row: OperationRow, now: Date) {
     kind: row.type, requestDigest: sha256(JSON.stringify([row.firmId, row.clientId, row.engagementId, row.id, row.type])),
     expectedRevision: row.operatorRevision.toString(), attemptToken: String(row.attemptCount), attemptCount: String(row.attemptCount),
     status: operationStatus(row), isReconciliation: providerAttempt,
-    hasLease: row.state === 'RUNNING' || !!claim || providerAttempt && row.updatedAt.getTime() > now.getTime() - RETRY_AFTER_MS,
+    hasLease: row.state === 'RUNNING' || !!claim || providerAttempt && !row.providerRetryAt && row.updatedAt.getTime() > now.getTime() - RETRY_AFTER_MS,
     errorCode: code && /^[A-Z0-9_.:-]{1,120}$/.test(code) ? code : null, cancellationDisposition: row.cancellationDisposition,
     nextAttemptAt: instant(nextAttemptAt(row)), completedAt: instant(row.completedAt ?? row.failedAt ?? row.cancelledAt),
     hasResultEvidence: row.state === 'COMPLETED' && row.result !== null,
@@ -337,6 +339,7 @@ async function retryCore(tx: Tx, actor: Actor, operationId: string, eventId: str
   const changed = await tx.backgroundOperation.updateMany({
     where: { id: op.id, firmId: actor.firmId, state: op.state, attemptCount: op.attemptCount, operatorRevision: op.operatorRevision },
     data: { state: 'QUEUED', errorCode: null, unknownCode: null, failedAt: null, attemptCount: 0, rearmedAt: now,
+      providerRetryAt: op.providerRetryAt && op.providerRetryAt > now ? op.providerRetryAt : null,
       operatorRevision: { increment: 1 }, updatedAt: now },
   });
   if (changed.count !== 1) throw refuse('operations.conflict', 'The operation changed while the recovery command ran.');

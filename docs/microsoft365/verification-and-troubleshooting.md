@@ -168,3 +168,26 @@ Activation records a local binding. It does not upload archive bytes, change Mic
 A firm administrator must activate the exact secondary tenant, site, drive and root, then register the destination for each client. Supply the tenant UUID. Existing targets without an activation link require a new revision. Never backfill by matching names or paths. A new verification observation supersedes the previous proof, even for the same library. If a plan reports `archive.copy-resource-unverified`, check consent, the connection and draft revisions, and the latest selected-resource observations within 24 hours. After successful verification, activate again and register a new target revision before requesting a new plan. Prior evidence remains available to authorized readers.
 
 These are local eligibility checks. They establish neither provider access nor successful copying, external permissions or retention.
+
+## Workspace retry deadlines
+
+On 2026-12-21, the local selected-site fixture exercised HTTP 429 and 503
+during automatic workspace provisioning. For a throttled token request,
+folder request or upload probe, check the operation's next attempt time.
+The worker waits at least five minutes from the response and honors a
+later Retry-After expressed as integer seconds or a standard GMT HTTP date.
+Missing, invalid or unrepresentable values use the five-minute minimum.
+A deferred operation has no active worker lease. The tenth unsuccessful
+attempt requires operator review.
+
+Rearming does not shorten the deadline. Cancellation stops the queued
+work and retains the deadline for manual provisioning. Refresh the client
+or engagement review after the indicated time. If probe cleanup fails,
+investigate the residual file before retrying. The worker cannot guarantee
+that a remote write failed just because its response was lost.
+
+Apply migration `202612210010_workspace_provider_retry` before starting
+the updated services. Drain older workers first. On rollback keep the
+column and pause provisioning until outstanding deadlines have elapsed,
+since older workers cannot enforce them. These checks cover synthetic
+responses. Live tenant recovery and outbound delivery remain open.

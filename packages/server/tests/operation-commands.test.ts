@@ -1,8 +1,9 @@
 import { test, expect } from 'bun:test';
 import { randomUUID } from 'node:crypto';
-import { canonicalInput, eligibility, operationStatus, type OperationSnapshot } from '../src/modules/microsoft365/operation-commands.js';
+import { canonicalInput, eligibility, nextAttemptAt, operationStatus, type OperationSnapshot } from '../src/modules/microsoft365/operation-commands.js';
 import { runtime } from '../src/modules/microsoft365/administration.js';
 import { PROVISION_WORKSPACE } from '../src/modules/microsoft365/workspace-provisioning.js';
+import { SelectedSiteThrottled } from '../src/modules/microsoft365/selected-site-probe.js';
 
 const op = randomUUID(), session = randomUUID();
 
@@ -78,4 +79,18 @@ test('runtime reports persisted firm safety state as exact counters', () => {
   const firmId = randomUUID();
   const view = runtime(firmId, { NODE_ENV: 'test' }, { operatingMode: 'RECOVERY_QUARANTINE', deploymentEpoch: 9007199254740993n });
   expect([view.safetyStateRecorded, view.operatingMode, view.deploymentEpoch]).toEqual([true, 'RECOVERY_QUARANTINE', '9007199254740993']);
+});
+
+test('workspace retry accepts only bounded integer seconds or an exact HTTP date and keeps the lease floor', () => {
+  const now = new Date('2026-12-16T09:00:00Z');
+  const deadline = (value: string | null) => new SelectedSiteThrottled(new Response(null, {
+    status: 429, headers: value === null ? {} : { 'retry-after': value },
+  })).retryAt(now, 300_000);
+  for (const value of [null, '0', '10', '-9999', '1.5', '1e8', '9999999999999999999', 'bad', 'Wed, 16 Dec 2026 08:01:00 GMT'])
+    expect(deadline(value).getTime()).toBe(now.getTime() + 300_000);
+  expect(deadline('900')).toEqual(deadline('Wed, 16 Dec 2026 09:15:00 GMT'));
+  const rearmed = { type: PROVISION_WORKSPACE, state: 'QUEUED', attemptCount: 0, updatedAt: now, providerRetryAt: deadline('900') };
+  expect(nextAttemptAt(rearmed)?.toISOString()).toBe('2026-12-16T09:15:00.000Z');
+  expect(nextAttemptAt({ ...rearmed, state: 'FAILED' })).toBeNull();
+  expect(nextAttemptAt({ ...rearmed, attemptCount: 2, providerRetryAt: null })).toEqual(deadline(null));
 });

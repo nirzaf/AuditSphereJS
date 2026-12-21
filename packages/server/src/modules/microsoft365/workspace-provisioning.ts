@@ -384,21 +384,22 @@ export async function discoverPendingWorkspaces(now = new Date()): Promise<numbe
   return queued.length;
 }
 
-type Claim = { id: string; firmId: string; engagementId: string; attemptCount: number };
+type Claim = { id: string; firmId: string; engagementId: string; attemptCount: number; operatorRevision: bigint };
 
 /** Claims one queued operation whose lease has run out; the claim itself is the attempt. */
 async function claim(now: Date): Promise<Claim | null> {
   return db.$transaction(async tx => {
     const [row] = await tx.$queryRaw<Claim[]>`
-      SELECT o."id"::text AS "id", o."firmId"::text AS "firmId", o."engagementId"::text AS "engagementId", o."attemptCount" AS "attemptCount"
+      SELECT o."id"::text AS "id", o."firmId"::text AS "firmId", o."engagementId"::text AS "engagementId", o."attemptCount" AS "attemptCount", o."operatorRevision"
       FROM background_operations o
       WHERE o."type" = ${PROVISION_WORKSPACE} AND o."state" = 'QUEUED'
+        AND (o."providerRetryAt" IS NULL OR o."providerRetryAt" <= ${now})
         AND (o."attemptCount" = 0 OR o."updatedAt" <= ${new Date(now.getTime() - RETRY_AFTER_MS)})
         -- A firm in recovery quarantine makes no provider calls until its restart is approved (D-P68).
         AND NOT EXISTS (SELECT 1 FROM "FirmOperationSafety" s WHERE s."firmId" = o."firmId" AND s."operatingMode" <> 'LOCAL_ONLY')
       ORDER BY o."updatedAt", o."id" LIMIT 1 FOR UPDATE OF o SKIP LOCKED`;
     if (!row) return null;
-    await tx.$executeRaw`UPDATE background_operations SET "attemptCount" = "attemptCount" + 1, "updatedAt" = ${now} WHERE "id" = ${row.id}::uuid`;
+    await tx.$executeRaw`UPDATE background_operations SET "attemptCount" = "attemptCount" + 1, "providerRetryAt" = NULL, "updatedAt" = ${now} WHERE "id" = ${row.id}::uuid`;
     return { ...row, attemptCount: row.attemptCount + 1 };
   });
 }
@@ -407,7 +408,8 @@ async function claim(now: Date): Promise<Claim | null> {
 async function ownClaim(tx: Prisma.TransactionClient, claimed: Claim): Promise<boolean> {
   const rows = await tx.$queryRaw<{ id: string }[]>`
     SELECT "id"::text AS "id" FROM background_operations
-    WHERE "id" = ${claimed.id}::uuid AND "state" = 'QUEUED' AND "attemptCount" = ${claimed.attemptCount} FOR UPDATE`;
+    WHERE "id" = ${claimed.id}::uuid AND "state" = 'QUEUED' AND "attemptCount" = ${claimed.attemptCount}
+      AND "operatorRevision" = ${claimed.operatorRevision} FOR UPDATE`;
   return rows.length === 1;
 }
 
@@ -427,10 +429,10 @@ async function activationAuthorityCurrent(client: Client, firmId: string, engage
     && await hasCapability(client, activation.actorId, 'LIFECYCLE_COMMAND', scope, at);
 }
 
-async function fail(claimed: Claim, code: string, now: Date) {
+async function fail(claimed: Claim, code: string, now: Date, providerRetryAt: Date | null = null) {
   await db.$transaction(async tx => {
     if (!await ownClaim(tx, claimed)) return;
-    await tx.backgroundOperation.update({ where: { id: claimed.id }, data: { state: 'FAILED', errorCode: code, failedAt: now } });
+    await tx.backgroundOperation.update({ where: { id: claimed.id }, data: { state: 'FAILED', errorCode: code, failedAt: now, providerRetryAt } });
     await tx.clientWorkspace.updateMany({ where: { firmId: claimed.firmId, purpose: 'PRIMARY',
       client: { engagements: { some: { id: claimed.engagementId } } } }, data: { lastErrorCode: code } });
   });
@@ -471,8 +473,19 @@ export async function provisionPendingWorkspaces(env: NodeJS.ProcessEnv = proces
         await fail(claimed, code, clock());
         pass.failed++;
       } else if (claimed.attemptCount >= MAX_ATTEMPTS) {
-        await fail(claimed, 'workspace-provisioning-retries-exhausted', clock());
+        const now = clock();
+        await fail(claimed, 'workspace-provisioning-retries-exhausted', now,
+          error instanceof SelectedSiteThrottled ? error.retryAt(now, RETRY_AFTER_MS) : null);
         pass.failed++;
+      } else if (error instanceof SelectedSiteThrottled) {
+        const now = clock();
+        // A late response must not defer a successor or an operator-rearmed attempt.
+        const deferred = await db.backgroundOperation.updateMany({
+          where: { id: claimed.id, firmId: claimed.firmId, state: 'QUEUED',
+            attemptCount: claimed.attemptCount, operatorRevision: claimed.operatorRevision },
+          data: { updatedAt: now, providerRetryAt: error.retryAt(now, RETRY_AFTER_MS) },
+        });
+        pass.retried += deferred.count;
       } else if (retryableProviderFault(error)) {
         pass.retried++;
       } else {
