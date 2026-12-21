@@ -1735,6 +1735,8 @@ model EngagementLetterRecord {
   issuedBy     String             @db.Uuid
   issuedAt     DateTime           @default(now())
 
+  reportingProfiles AuditReportingProfile[]
+  @@unique([firmId, clientId, engagementId, id], map: "audit_profile_letter_scope")
   @@unique([firmId, clientId, engagementId])
   @@unique([proposalId])
 }
@@ -11425,7 +11427,8 @@ model AuditReportingProfile {
   firmId String @db.Uuid
   clientId String @db.Uuid
   engagementId String @db.Uuid
-  activationId String @db.Uuid
+  activationId String? @db.Uuid
+  issuedLetterId String? @db.Uuid
   revision Int
   periodStart DateTime @db.Date
   periodEnd DateTime @db.Date
@@ -11438,7 +11441,8 @@ model AuditReportingProfile {
   templateFamily String @db.VarChar(200)
   creatorId String @db.Uuid
   createdAt DateTime @default(now()) @db.Timestamptz(3)
-  activation EngagementActivation @relation(fields: [firmId, clientId, engagementId, activationId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, onUpdate: NoAction, map: "audit_profile_activation")
+  issuedLetter EngagementLetterRecord? @relation(fields: [firmId, clientId, engagementId, issuedLetterId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, onUpdate: NoAction, map: "audit_profile_letter")
+  activation EngagementActivation? @relation(fields: [firmId, clientId, engagementId, activationId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, onUpdate: NoAction, map: "audit_profile_activation")
   creator User @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   decisions AuditReportingDecision[]
   @@unique([engagementId, revision])

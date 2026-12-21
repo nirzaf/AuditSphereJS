@@ -21,7 +21,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { Decimal6 } from '../../platform/decimal6.js';
 import { lifecycleCommandSchema, lifecycleCommands, lifecycleTerminalOutcomes } from '@auditsphere/contracts';
-import { hasCapability, requireCapability, requireStaffRole, type StaffRole } from '../../platform/authorization.js';
+import { hasCapability, requireCapability, requireStaffRole, type Scope, type StaffRole } from '../../platform/authorization.js';
 import { withUnitOfWork, type UnitOfWork } from '../../platform/unit-of-work.js';
 import { planningTeam } from './planning-team.js';
 import { advanceInvoiceEvidence, finalInvoiceEvidence, milestoneRevision } from '../practice/public.js';
@@ -216,6 +216,37 @@ type LifecycleClient = typeof db | Prisma.TransactionClient;
 export async function terminalOutcome(client: LifecycleClient, engagementId: string) {
   const rejection = await client.engagementTransition.findFirst({ where: { engagementId, command: 'REJECT_PROSPECT' }, select: { id: true } });
   return rejection ? 'PROSPECT_REJECTED' as const : null;
+}
+
+// A newer activation is authoritative even if it is ineligible. Never fall
+// back to an older letter to bypass its acceptance decision.
+export async function reportingBasis(client: LifecycleClient, scope: Scope) {
+  const engagement = await client.engagement.findFirst({ where: { id: scope.engagementId, firmId: scope.firmId,
+    clientId: scope.clientId, serviceRoute: 'FinancialStatementAudit' },
+    select: { id: true, firmId: true, clientId: true, serviceRoute: true, currency: true, periodStart: true, periodEnd: true } });
+  if (!engagement?.periodStart || !engagement.periodEnd || !/^[A-Z]{3}$/.test(engagement.currency)) return null;
+  const activation = await client.engagementActivation.findFirst({ where: scope, select: { id: true,
+    decision: { select: { serviceRoute: true, decision: true, engagementId: true } } } });
+  if (activation) {
+    const { decision } = activation;
+    if (decision.serviceRoute !== 'FinancialStatementAudit' || !['Accepted', 'AcceptedWithConditions'].includes(decision.decision)
+      || (decision.engagementId !== null && decision.engagementId !== engagement.id)) return null;
+    return { engagement, source: { activationId: activation.id, issuedLetterId: null } };
+  }
+  const issued = await client.engagementLetterRecord.findFirst({ where: { ...scope, proposal: { ...scope,
+    periodStart: engagement.periodStart, periodEnd: engagement.periodEnd, currency: engagement.currency } },
+    select: { id: true, proposalId: true } });
+  if (!issued) return null;
+  const transition = await client.engagementTransition.findFirst({ where: { engagementId: engagement.id,
+    command: 'ACTIVATE_PORTAL', fromState: 'ADVANCE_BILLING', toState: 'PORTAL_ACTIVE_PLANNING' },
+    orderBy: { version: 'desc' }, select: { evidence: true } });
+  const evidence = transition?.evidence;
+  if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence)) return null;
+  const { values, unmet } = await evaluateEvidence(client, engagement, 'ACTIVATE_PORTAL');
+  if (unmet.length || values.key1ProposalId !== issued.proposalId ||
+    ['key1ProposalId', 'key2ClearanceId', 'advanceProposalId', 'advanceInvoiceId', 'advanceReceiptId']
+      .some(key => typeof values[key] !== 'string' || values[key] !== evidence[key])) return null;
+  return { engagement, source: { activationId: null, issuedLetterId: issued.id } };
 }
 
 /** All transition predicates run against the locked transaction for commands and the same data for gate previews. */
@@ -425,10 +456,10 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
   let reportingProfile: PlanReportingProfile = null;
   let reportingBlocker: ReportingBlocker | undefined;
   if (command === 'START_FIELDWORK' || command === 'APPROVE_MANAGER_REVIEW') {
-    const profile = await planReportingProfile(client, planScope, engagement);
+    const profile = await planReportingProfile(client, planScope, engagement, () => reportingBasis(client, planScope));
     if (profile?.reason) {
       fail('PLANNING_APPROVAL_MISSING', profile.reason === 'SCOPE_MISMATCH'
-        ? 'Record an audit reporting profile matching the current period and currency.'
+        ? 'Record an audit reporting profile matching the current activation, period and currency.'
         : 'Record independent method-owner approval for the latest audit reporting profile.');
       reportingBlocker = profile;
     } else reportingProfile = profile;

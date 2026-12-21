@@ -79,7 +79,7 @@ function benchmarkRateUnits(value: string): bigint | null {
         <section class="panel" role="status" data-reporting-blocker>
           <h2>Plan approval is blocked</h2>
           @if (blocker.reason === 'SCOPE_MISMATCH') {
-            <p>Audit reporting profile revision {{ blocker.revision }} does not match the engagement period or currency. Record a matching revision and obtain independent approval.</p>
+            <p>Audit reporting profile revision {{ blocker.revision }} does not match the engagement activation, period or currency. Record a matching revision and obtain independent approval.</p>
           } @else {
             <p>Audit reporting profile revision {{ blocker.revision }} needs independent method-owner approval. Record that decision before reviewing the plan.</p>
           }

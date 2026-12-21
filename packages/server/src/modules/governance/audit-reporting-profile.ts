@@ -7,6 +7,7 @@ import { UiError } from '../../platform/ui-errors.js';
 import { runUnitOfWork, type TransactionClient } from '../../platform/unit-of-work.js';
 import { isAuditManagerAt } from '../practice/public.js';
 import { partnerAssignmentAt } from './partner-authority.js';
+import { reportingBasis } from './lifecycle.js';
 import { lock } from './planning-commands.js';
 
 const field = (max: number) => z.string().trim().min(1).max(max);
@@ -36,16 +37,8 @@ async function isReviewer(tx: TransactionClient, scope: Scope, userId: string) {
   return false;
 }
 
-function activeAudit(tx: TransactionClient, scope: Scope) {
-  return tx.engagementActivation.findFirst({ where: { ...scope,
-      engagement: { serviceRoute: 'FinancialStatementAudit' },
-      decision: { serviceRoute: 'FinancialStatementAudit', decision: { in: ['Accepted', 'AcceptedWithConditions'] },
-        OR: [{ engagementId: null }, { engagementId: scope.engagementId }] } },
-      select: { id: true, engagement: { select: { currency: true, periodStart: true, periodEnd: true } } } });
-}
-
 export async function canManageReportingProfile(tx: TransactionClient, scope: Scope, userId: string) {
-  return await isReviewer(tx, scope, userId) && !!await activeAudit(tx, scope);
+  return await isReviewer(tx, scope, userId) && !!await reportingBasis(tx, scope);
 }
 
 async function profileContext(tx: TransactionClient, actor: StaffSessionActor, engagementId: string) {
@@ -53,7 +46,7 @@ async function profileContext(tx: TransactionClient, actor: StaffSessionActor, e
   if (!await isReviewer(tx, scope, actor.userId)) throw denied();
   if (engagement.client.status === 'ARCHIVED' || !['PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION'].includes(engagement.state)
     || await tx.engagementHold.count({ where: { ...scope, releasedAt: null } })) throw stale();
-  const activation = await activeAudit(tx, scope);
+  const activation = await reportingBasis(tx, scope);
   if (!activation) throw stale();
   const { currency, periodStart, periodEnd } = activation.engagement;
   if (!periodStart || !periodEnd || !/^[A-Z]{3}$/.test(currency)) throw stale();
@@ -68,10 +61,11 @@ function view(context: Context, actor: StaffSessionActor) {
   const { scope, engagement, activation, currency, periodStart, periodEnd, latest } = context;
   const period = { currency, periodStart: periodStart.toISOString().slice(0, 10), periodEnd: periodEnd.toISOString().slice(0, 10) };
   const approved = latest?.decisions[0]?.id ?? null;
-  const matches = latest && latest.currency === currency && latest.periodStart.getTime() === periodStart.getTime()
+  const matches = latest && latest.activationId === activation.source.activationId
+    && latest.issuedLetterId === activation.source.issuedLetterId && latest.currency === currency && latest.periodStart.getTime() === periodStart.getTime()
     && latest.periodEnd.getTime() === periodEnd.getTime();
   const expectedDigest = normalizedRequestHash({ ...scope, ...period, actor: actor.userId, version: engagement.version,
-    activationId: activation.id, profileId: latest?.id ?? null, approved });
+    ...activation.source, profileId: latest?.id ?? null, approved });
   return { engagementId: scope.engagementId, ...period, expectedDigest,
     profile: latest ? { revision: latest.revision, framework: latest.framework, edition: latest.edition,
       periodRule: latest.periodRule, accountingMethod: latest.accountingMethod, reviewHierarchy: latest.reviewHierarchy,
@@ -85,11 +79,12 @@ async function save(tx: TransactionClient, actor: StaffSessionActor, context: Co
   if (request.action === 'CREATE') {
     const { expectedRevision, expectedVersion, action: _action, ...fields } = request;
     if (expectedVersion !== engagement.version || (latest?.revision ?? 0) !== expectedRevision) throw stale();
-    const profile = await tx.auditReportingProfile.create({ data: { ...scope, ...fields, activationId: activation.id,
+    const profile = await tx.auditReportingProfile.create({ data: { ...scope, ...fields, ...activation.source,
       currency, periodStart, periodEnd, revision: expectedRevision + 1, creatorId: actor.userId } });
     profileId = profile.id;
   } else {
-    if (!latest || latest.id !== request.profileId || latest.activationId !== activation.id || latest.currency !== currency
+    if (!latest || latest.id !== request.profileId || latest.activationId !== activation.source.activationId
+      || latest.issuedLetterId !== activation.source.issuedLetterId || latest.currency !== currency
       || latest.periodStart.getTime() !== periodStart.getTime() || latest.periodEnd.getTime() !== periodEnd.getTime()) throw stale();
     if (latest.creatorId === actor.userId && ['METHOD_OWNER_APPROVAL', 'RELEASED'].includes(request.stage))
       throw new UiError(409, 'gate.blocked', 'A different reviewer must accept this profile.');

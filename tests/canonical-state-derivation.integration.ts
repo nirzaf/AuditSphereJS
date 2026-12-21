@@ -486,21 +486,60 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
         }
         assert.equal(await readPlan(partner), undefined);
         version += 1;
-        if (!initial) {
-          // Revision 3 is replaced before it earns independent approval. Compare to 2.
-          const url = planUrl + '/reporting-profile';
-          const load = async (auth: typeof partner) => {
-            const response = await fetch(url, { headers: auth });
-            assert.equal(response.status, 200);
-            assert.equal(response.headers.get('cache-control'), 'no-store');
-            const view = await response.json();
-            assert.equal(view.engagementId, engagementId);
-            assert.ok(!JSON.stringify(view).includes('Synthetic review reference'));
-            return view;
-          };
-          const save = (auth: Record<string, string>, expectedDigest: string, input: object) => fetch(url, {
-            method: 'POST', headers: auth, body: JSON.stringify({ expectedDigest, confirmed: true, ...input }),
-          });
+        const url = planUrl + '/reporting-profile';
+        const load = async (auth: typeof partner) => {
+          const response = await fetch(url, { headers: auth });
+          assert.equal(response.status, 200);
+          assert.equal(response.headers.get('cache-control'), 'no-store');
+          const view = await response.json();
+          assert.equal(view.engagementId, engagementId);
+          assert.ok(!JSON.stringify(view).includes('Synthetic review reference'));
+          return view;
+        };
+        const save = (auth: Record<string, string>, expectedDigest: string, input: object) => fetch(url, {
+          method: 'POST', headers: auth, body: JSON.stringify({ expectedDigest, confirmed: true, ...input }),
+        });
+        if (initial) {
+          const first = await load(reviewer);
+          assert.equal(first.profile, null);
+          const draft = { action: 'CREATE', framework: 'Earlier audit', edition: '2026', periodRule: 'Annual',
+            accountingMethod: 'Accrual', reviewHierarchy: 'Manager and Partner', templateFamily: 'Annual report' };
+          await db.engagement.update({ where: { id: engagementId }, data: { currency: 'USD' } });
+          try {
+            assert.equal((await save(reviewer, first.expectedDigest, draft)).status, 409);
+          } finally {
+            await db.engagement.update({ where: { id: engagementId }, data: { currency: 'QAR' } });
+          }
+          assert.equal((await save(reviewer, first.expectedDigest, draft)).status, 200);
+          const legacy = await db.auditReportingProfile.findFirstOrThrow({ where: scope });
+          assert.equal(legacy.activationId, null);
+          assert.equal(legacy.issuedLetterId, (await db.engagementLetterRecord.findFirstOrThrow({ where: scope })).id);
+          await assert.rejects(db.auditReportingProfile.create({ data: { ...legacy, id: randomUUID(), revision: 2,
+            issuedLetterId: randomUUID() } }), { code: 'P2003' });
+          await assert.rejects(db.auditReportingProfile.create({ data: { ...legacy, id: randomUUID(), revision: 2,
+            issuedLetterId: null } }), /audit_profile_one_source/);
+          const approve = { action: 'RECORD_APPROVAL', evidenceReference: 'Synthetic review reference' };
+          assert.equal((await save(reviewer, (await load(reviewer)).expectedDigest, approve)).status, 409);
+          assert.equal(await readPlan(partner), undefined);
+          assert.equal((await save(partner, (await load(partner)).expectedDigest, approve)).status, 200);
+          const changed = await (await fetch(planUrl, { headers: partner })).json();
+          assert.equal(changed.initialApproval, undefined);
+          assert.equal(changed.renewal.reportingProfile.id, legacy.id);
+          assert.deepEqual(changed.renewal.sections, ['reporting']);
+          const discard = new Error('discard mismatched activation evidence');
+          await assert.rejects(db.$transaction(async tx => {
+            const portal = await tx.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'ACTIVATE_PORTAL' } });
+            await tx.engagementTransition.create({ data: { ...portal, id: randomUUID(), version: version + 1,
+              evidence: { ...portal.evidence as Record<string, string>, advanceReceiptId: randomUUID() } } });
+            const { evaluateEvidence } = await import('../packages/server/src/modules/governance/lifecycle.js');
+            const invalid = await evaluateEvidence(tx, await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } }),
+              'REAPPROVE_PLAN', partnerId);
+            assert.deepEqual(invalid.reportingBlocker, { revision: 1, reason: 'SCOPE_MISMATCH' });
+            assert.equal(invalid.planDigest, undefined);
+            throw discard;
+          }), error => error === discard);
+        } else {
+          // Revision 4 is replaced before it earns independent approval. Compare to 3.
           const preparer = await headers(preparerId);
           assert.equal((await fetch(url, { headers: preparer })).status, 403);
           assert.equal((await fetch(url.replace(engagementId, randomUUID()), { headers: partner })).status, 403);
@@ -521,7 +560,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
           const approve = { action: 'RECORD_APPROVAL', evidenceReference: 'Synthetic review reference' };
           assert.equal((await save(partner, own.expectedDigest, approve)).status, 409);
           const blocked = await (await fetch(planUrl, { headers: partner })).json();
-          assert.deepEqual(blocked.reportingBlocker, { revision: 3, reason: 'INDEPENDENT_REVIEW' });
+          assert.deepEqual(blocked.reportingBlocker, { revision: 4, reason: 'INDEPENDENT_REVIEW' });
           assert.equal(blocked.renewal, undefined);
           assert.ok(!JSON.stringify(blocked).includes('Unapproved draft'));
           assert.equal((await (await fetch(planUrl, { headers: reviewer })).json()).reportingBlocker, undefined);
@@ -533,7 +572,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
           assert.equal((await save(reviewer, pending.expectedDigest, revised)).status, 200);
           assert.equal((await save(reviewer, pending.expectedDigest, approve)).status, 409);
           const current = await load(partner);
-          assert.equal(current.profile.revision, 4);
+          assert.equal(current.profile.revision, 5);
           assert.equal(current.profile.status, 'REVIEW_REQUIRED');
           for (const stage of ['RELEASED', 'LIVE_EVIDENCE', 'METHOD_OWNER_APPROVAL'])
             assert.equal((await save(partner, current.expectedDigest, { ...approve, stage })).status, 400);
@@ -544,7 +583,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
           assert.equal((await save(partner, current.expectedDigest, approve)).status, 409);
           assert.equal((await save(reviewer, authorView.expectedDigest, draft)).status, 409);
           assert.equal((await load(partner)).profile.status, 'REVIEWED');
-          const replacement = (await db.auditReportingProfile.findFirstOrThrow({ where: { ...scope, revision: 4 } })).id;
+          const replacement = (await db.auditReportingProfile.findFirstOrThrow({ where: { ...scope, revision: 5 } })).id;
           const change = await readPlan(partner);
           assert.deepEqual(change.sections, ['reporting']);
           assert.deepEqual(change.previousReportingProfile, preview.reportingProfile);
@@ -614,7 +653,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     // not silently replace the Partner's versioned approval at submission.
     const reviewGate = async () => (await server.lifecycleGates(engagementId, partnerId)).commands.find(g => g.command === 'REAPPROVE_PLAN');
     const materialityChange = await reviewGate();
-    assert.deepEqual(materialityChange?.changedPlanSections, ['materiality']);
+    assert.deepEqual(materialityChange?.changedPlanSections, ['reporting', 'materiality']);
     assert.ok(materialityChange?.planDigest);
     const renewal = { command: 'REAPPROVE_PLAN', expectedVersion: version, idempotencyKey: randomUUID(),
       reason: 'Reviewed replacement thresholds and accepted letter for this audit period' };
@@ -634,6 +673,10 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
         clientGeneration: BigInt(1), engagementGeneration: 1, resultGeneration: 2, activatedAt: past, evidence: {},
       },
     });
+    const { evaluateEvidence } = await import('../packages/server/src/modules/governance/lifecycle.js');
+    const superseded = await db.$transaction(async tx => evaluateEvidence(tx,
+      await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } }), 'REAPPROVE_PLAN', partnerId));
+    assert.deepEqual(superseded.reportingBlocker, { revision: 1, reason: 'SCOPE_MISMATCH' });
     const profileActor = async (userId: string) => {
       const actor = await server.resolveStaffSession((await server.createStaffSession(userId)).sessionToken);
       assert.ok(actor);
@@ -641,7 +684,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     };
     const manager = await profileActor(reviewerId);
     const partnerActor = await profileActor(partnerId);
-    const profile = { action: 'CREATE', expectedVersion: version, expectedRevision: 0,
+    const profile = { action: 'CREATE', expectedVersion: version, expectedRevision: 1,
       framework: 'Synthetic audit framework', edition: '2026', periodRule: 'Annual 2026',
       accountingMethod: 'Accrual', reviewHierarchy: 'Manager then Partner', templateFamily: 'Synthetic annual audit' };
     const record = server.recordAuditReportingProfile;
@@ -667,10 +710,10 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     await assert.rejects(record(partnerActor, engagementId, approval), status(409));
     const saved = await db.auditReportingProfile.findUniqueOrThrow({ where: { id: profileId }, include: { decisions: true } });
     assert.deepEqual([saved.activationId, saved.currency, saved.revision, saved.creatorId, saved.decisions.length,
-      saved.decisions[0]?.actorId], [activationId, 'QAR', 1, reviewerId, 1, partnerId]);
+      saved.decisions[0]?.actorId], [activationId, 'QAR', 2, reviewerId, 1, partnerId]);
     const originalProfile = await db.auditReportingProfile.findUniqueOrThrow({ where: { id: profileId } });
     await assert.rejects(db.auditReportingProfile.create({ data: {
-      ...originalProfile, id: randomUUID(), revision: 2, clientId: randomUUID(),
+      ...originalProfile, id: randomUUID(), revision: 3, clientId: randomUUID(),
     } }), { code: 'P2003' });
     await assert.rejects(db.auditReportingProfile.update({ where: { id: profileId }, data: { edition: 'changed' } }), /append-only/);
     await assert.rejects(db.auditReportingDecision.delete({ where: { id: saved.decisions[0]!.id } }), /append-only/);
@@ -830,7 +873,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     });
     const firstProfileReview = await reviewGate();
     assert.ok(firstProfileReview?.planDigest);
-    const nextProfile = await record(manager, engagementId, { ...profile, expectedRevision: 1, edition: '2026 revised' });
+    const nextProfile = await record(manager, engagementId, { ...profile, expectedRevision: 2, edition: '2026 revised' });
     await assert.rejects(record(partnerActor, engagementId, { ...approval, stage: 'RELEASED' }), status(409));
     assert.equal((await reviewGate())?.unmet[0]?.code, 'PLANNING_APPROVAL_MISSING');
     await assert.rejects(applyLifecycleCommand(engagementId, partnerId,
@@ -855,7 +898,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     const decision = decisions[0]!;
     const replacement = decisions[1]!.evidence as { previousApprovalId: string; planningApproval: { reportingProfile: { revision: number } } };
     assert.equal(replacement.previousApprovalId, decision.id);
-    assert.equal(replacement.planningApproval.reportingProfile.revision, 4);
+    assert.equal(replacement.planningApproval.reportingProfile.revision, 5);
     assert.deepEqual((decision.evidence as { planningApproval: { activation: unknown } }).planningApproval.activation,
       { id: activationId, acceptanceDecisionId, acceptancePath: 'NEW_CLIENT', reviewBasis: 'e'.repeat(64) });
     const approvedProfile = (decision.evidence as { planningApproval: { reportingProfile: { id: string; approvalId: string } } }).planningApproval.reportingProfile;
@@ -868,7 +911,6 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     assert.equal((await reviewGate())?.unmet[0]?.code, 'PLANNING_UNCHANGED');
 
     // Linking the same accepted offer later still changes the mandate under review.
-    const { evaluateEvidence } = await import('../packages/server/src/modules/governance/lifecycle.js');
     const feeLink = {
       id: randomUUID(), firmId, practiceClientId: clientId, engagementId, proposalId: oppProposalId,
       quotationVersionId: quotationId, currency: 'QAR', agreedFee: '50000.00', advancePercent: '50',
@@ -879,7 +921,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
       const agreement = await tx.engagementFeeAgreement.create({ data: feeLink });
       const current = await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } });
       const mismatched = await evaluateEvidence(tx, { ...current, currency: 'USD' }, 'REAPPROVE_PLAN', partnerId);
-      assert.deepEqual(mismatched.reportingBlocker, { revision: 4, reason: 'SCOPE_MISMATCH' });
+      assert.deepEqual(mismatched.reportingBlocker, { revision: 5, reason: 'SCOPE_MISMATCH' });
       assert.equal(mismatched.planDigest, undefined);
       const change = await evaluateEvidence(tx, current, 'REAPPROVE_PLAN', partnerId);
       assert.deepEqual(change.changedPlanSections, ['terms']);

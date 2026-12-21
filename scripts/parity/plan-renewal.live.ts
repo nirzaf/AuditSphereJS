@@ -87,7 +87,7 @@ test(edit === 'profile-create' ? 'Partner prepares an audit reporting revision'
       await expect(workspace.getByRole('checkbox')).toBeDisabled();
       await workspace.getByLabel('Edition').fill('Unapproved draft');
     } else {
-      await expect(workspace).toContainText('Revision 4');
+      await expect(workspace).toContainText('Revision 5');
       await expect(workspace).toContainText('Updated annual audit');
       await workspace.getByLabel('Method-owner evidence reference').fill('Synthetic review reference');
     }
@@ -100,17 +100,17 @@ test(edit === 'profile-create' ? 'Partner prepares an audit reporting revision'
     const response = page.waitForResponse(r => r.url() === origin + target && r.request().method() === 'POST');
     await save.click();
     expect((await response).status()).toBe(200);
-    await expect(page.getByText(create ? 'Reporting revision 3 saved for independent review.'
-      : 'Method-owner approval recorded for revision 4. Review the updated plan.')).toBeVisible();
+    await expect(page.getByText(create ? 'Reporting revision 4 saved for independent review.'
+      : 'Method-owner approval recorded for revision 5. Review the updated plan.')).toBeVisible();
     await expect(workspace).toHaveCount(0);
-    if (create) await expect(page.locator('[data-reporting-blocker]')).toContainText('revision 3');
-    else await expect(panel).toContainText('Compared with revision 2');
+    if (create) await expect(page.locator('[data-reporting-blocker]')).toContainText('revision 4');
+    else await expect(panel).toContainText('Compared with revision 3');
     expect(errors).toEqual([]);
     return;
   }
   if (edit === 'profile-pending') {
     const notice = page.locator('[data-reporting-blocker]');
-    await expect(notice).toContainText('revision 3 needs independent method-owner approval');
+    await expect(notice).toContainText('revision 4 needs independent method-owner approval');
     await expect(panel).toHaveCount(0);
     await expect(page.locator('[data-reporting-profile]')).toHaveCount(0);
     await expect(page.getByText('Unapproved draft')).toHaveCount(0);
@@ -143,6 +143,13 @@ test(edit === 'profile-create' ? 'Partner prepares an audit reporting revision'
       await expect(panel).toContainText('Cash deposits · Existence — Pat Partner');
       await expect(page.locator('[data-risk="Cash deposits"]')).toContainText('Proposed reviewer · Pat Partner');
     } else {
+      await page.getByRole('button', { name: 'Manage audit reporting profile' }).click();
+      const editor = page.getByRole('region', { name: 'Audit reporting profile', exact: true });
+      await expect(editor).toContainText('Engagement period 2026-01-01 to 2026-12-31 · QAR');
+      await expect(editor.getByLabel('Edition')).toHaveValue('');
+      await expect(editor.getByRole('button', { name: 'Save reporting revision' })).toBeDisabled();
+      await editor.getByRole('button', { name: 'Close reporting profile' }).click();
+      await expect(editor).toHaveCount(0);
       await expect(panel).toContainText('Financial statement audit · Issued letter and receipted advance');
       await expect(panel).toContainText('Proposal revision 1');
       await expect(panel).not.toContainText('Signed PDF reviewed by a Partner');
@@ -152,7 +159,7 @@ test(edit === 'profile-create' ? 'Partner prepares an audit reporting revision'
     await expect(panel).toContainText(period ? 'Workflow Associate' : 'Preparer User');
     await expect(panel).toContainText(period ? 'Filing cutoff ' + process.env['PLAN_CUTOFF'] : 'Filing cutoff 2027-04-30');
   } else if (edit === 'profile-change') {
-    await expect(panel).toContainText('Compared with revision 2 from the last approved plan.');
+    await expect(panel).toContainText('Compared with revision 3 from the last approved plan.');
     await expect(panel.locator('[data-previous-reporting]')).toHaveText([
       'Previously approved · 2026 revised', 'Previously approved · Synthetic annual audit']);
     await expect(panel).toContainText('2026 final');

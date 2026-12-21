@@ -317,7 +317,7 @@ describe('Practical rounding form (STE 3.2)', () => {
     const page = render({ ...planPayload, initialApproval, reportingBlocker: { reason, revision: 3 } }).nativeElement;
     const notice = page.querySelector('[data-reporting-blocker]').textContent;
     expect(notice).toContain('revision 3');
-    expect(notice).toContain(reason === 'SCOPE_MISMATCH' ? 'period or currency' : 'independent method-owner approval');
+    expect(notice).toContain(reason === 'SCOPE_MISMATCH' ? 'activation, period or currency' : 'independent method-owner approval');
     expect(page.querySelector('[data-plan-approval]')).toBeNull();
     for (const blocker of [{ revision: 0, reason }, { revision: 3, reason: 'OTHER' }])
       expect(() => decodePlan({ ...planPayload, reportingBlocker: blocker }, 'plan')).toThrow();

@@ -6,16 +6,18 @@ import type { Scope } from '../../platform/authorization.js';
 // engagement profile. A newer draft requires its own method-owner evidence.
 export async function planReportingProfile(client: Prisma.TransactionClient, scope: Scope, engagement: {
   periodStart?: Date | null; periodEnd?: Date | null; currency?: string;
-}) {
+}, basis: () => Promise<{ source: { activationId: string | null; issuedLetterId: string | null } } | null>) {
   const row = await client.auditReportingProfile.findFirst({ where: scope, orderBy: { revision: 'desc' },
-    select: { id: true, revision: true, periodStart: true, periodEnd: true, currency: true,
+    select: { id: true, activationId: true, issuedLetterId: true, revision: true, periodStart: true, periodEnd: true, currency: true,
       framework: true, edition: true, periodRule: true, accountingMethod: true, reviewHierarchy: true,
       templateFamily: true, creatorId: true, decisions: { where: { stage: 'METHOD_OWNER_APPROVAL' },
         select: { id: true, actorId: true } } } });
   if (!row) return null;
-  const { periodStart, periodEnd, creatorId, decisions, ...profile } = row;
+  const { activationId, issuedLetterId, periodStart, periodEnd, creatorId, decisions, ...profile } = row;
   const approval = decisions[0];
-  if (periodStart.getTime() !== engagement.periodStart?.getTime()
+  const current = await basis();
+  if (!current || current.source.activationId !== activationId || current.source.issuedLetterId !== issuedLetterId
+    || periodStart.getTime() !== engagement.periodStart?.getTime()
     || periodEnd.getTime() !== engagement.periodEnd?.getTime() || profile.currency !== engagement.currency)
     return { revision: profile.revision, reason: 'SCOPE_MISMATCH' } as const;
   if (!approval || approval.actorId === creatorId)

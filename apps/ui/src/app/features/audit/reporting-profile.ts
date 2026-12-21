@@ -31,7 +31,7 @@ const empty = { framework: '', edition: '', periodRule: '', accountingMethod: ''
           <h3>Revision {{ profile.revision }}</h3>
           @switch (profile.status) {
             @case ('REVIEWED') { <p>Method-owner approval recorded. Plan approval is separate.</p> }
-            @case ('OUTDATED') { <p>This revision covers another period or currency. Check all fields before saving a replacement.</p> }
+            @case ('OUTDATED') { <p>This revision covers another activation, period or currency. Check all fields before saving a replacement.</p> }
             @case ('AWAITING_OTHER_REVIEWER') { <p>A different assigned manager or Partner must record the method-owner decision.</p> }
             @case ('REVIEW_REQUIRED') { <p>Check the exact revision against the method-owner decision before recording approval.</p> }
           }
