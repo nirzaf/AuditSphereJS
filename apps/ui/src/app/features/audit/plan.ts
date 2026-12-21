@@ -9,6 +9,7 @@ import { SessionService } from '../../core/session';
 import { decode, decimalInput, guid } from '../../core/decode';
 import { calculatedMilestones, decodeAuditPlanRead, decodeNativeFindingCreation, decodeNativePopulationCreation, decodePlan, source, workpaperProcedure, workpaperFieldwork } from './plan-contracts';
 export { decodePlan } from './plan-contracts';
+import { ReportingProfile, reportingFields } from './reporting-profile.js';
 import { PlanningCommandState } from './planning-command-state';
 import { PlanningCommandReview } from './planning-command-review';
 import { NativeManualResults } from './native-manual-results';
@@ -31,7 +32,7 @@ function benchmarkRateUnits(value: string): bigint | null {
 @Component({
   selector: 'audit-plan',
   styles: ['.risk-response, .proposal-terms dd, .letter-history dd, [data-reporting-profile] dd { white-space: pre-wrap; overflow-wrap: anywhere; }'],
-  imports: [FormsModule, RouterLink, MatButtonModule, PlanningCommandReview, NativeSupplementalProcedures, NativeManualResults, ...SHARED],
+  imports: [FormsModule, RouterLink, MatButtonModule, ReportingProfile, PlanningCommandReview, NativeSupplementalProcedures, NativeManualResults, ...SHARED],
   template: `
     <nav aria-label="Breadcrumb"><a routerLink="/app">Portfolio</a> / <a [routerLink]="['/app/engagements', id()]">Engagement</a> / <span>Audit plan</span></nav>
     <audit-page-header title="Audit plan & strategy" eyebrow="Engagement audit" description="Planning, risk assessment, materiality, and program adoption for this engagement." />
@@ -67,6 +68,13 @@ function benchmarkRateUnits(value: string): bigint | null {
         <a [routerLink]="['/app/engagements', p.engagementId, 'completion']">Completion checklist</a>
       </p>
       @if (approvalMessage(); as message) { <p role="status">{{ message }}</p> }
+      @if (p.reportingProfileAvailable && !p.professionalWorkBlocked) {
+        @if (profileOpen()) {
+          <audit-reporting-profile [engagementId]="p.engagementId" (saved)="profileSaved($event)" (closed)="plan.reload()" />
+        } @else {
+          <button type="button" matButton="outlined" [disabled]="approvalBusy()" (click)="approvalMessage.set(''); profileOpen.set(true)">Manage audit reporting profile</button>
+        }
+      }
       @if (p.reportingBlocker; as blocker) {
         <section class="panel" role="status" data-reporting-blocker>
           <h2>Plan approval is blocked</h2>
@@ -634,12 +642,12 @@ export class AuditPlan {
     const result = this.readback.data();
     return result?.kind === 'PLAN' && result.plan.engagementId === this.id() ? result.plan : null;
   }) };
-  protected readonly reportingFields = [
-    { key: 'framework', label: 'Framework' }, { key: 'edition', label: 'Edition' },
-    { key: 'periodRule', label: 'Period rule' }, { key: 'currency', label: 'Currency' },
-    { key: 'accountingMethod', label: 'Accounting method' }, { key: 'reviewHierarchy', label: 'Review hierarchy' },
-    { key: 'templateFamily', label: 'Template family' },
-  ] as const;
+  protected readonly reportingFields = reportingFields;
+  protected readonly profileOpen = linkedSignal({ source: this.plan.data, computation: () => false });
+  protected profileSaved(message: string) {
+    this.approvalMessage.set(message);
+    this.plan.reload();
+  }
   protected readonly sectionLabels = {
     scope: 'Engagement scope or reporting period', reporting: 'Audit reporting profile', terms: 'Accepted engagement terms', source: 'Trial balance or mapping',
     materiality: 'Materiality assessment', staffing: 'Team assignments', milestones: 'Milestone schedule',
@@ -648,7 +656,7 @@ export class AuditPlan {
   protected readonly significantRisks = computed(() => this.plan.data()?.routing.filter(row => row.significanceDecision === 'SIGNIFICANT') ?? []);
   protected readonly approval = computed(() => {
     const plan = this.plan.data();
-    if (!plan || plan.reportingBlocker || plan.professionalWorkBlocked || this.plan.loading() || (plan.initialApproval && plan.renewal)) return null;
+    if (!plan || this.profileOpen() || plan.reportingBlocker || plan.professionalWorkBlocked || this.plan.loading() || (plan.initialApproval && plan.renewal)) return null;
     if (plan.initialApproval) return { ...plan.initialApproval, kind: 'approval' as const };
     return plan.renewal ? { ...plan.renewal, kind: 'renewal' as const } : null;
   });

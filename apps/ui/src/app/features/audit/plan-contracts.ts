@@ -87,11 +87,22 @@ const profileText = (limit: number) => (value: unknown, path: string) => {
   if (!item.trim()) throw new Error(path);
   return item;
 };
-const profileFields = obj({
-  id: guid, approvalId: guid, revision: nat, currency: str(3),
+const reportingFields = {
   framework: profileText(100), edition: profileText(100), periodRule: profileText(200),
   accountingMethod: profileText(200), reviewHierarchy: profileText(200), templateFamily: profileText(200),
+};
+const profileFields = obj({ id: guid, approvalId: guid, revision: nat, currency: str(3), ...reportingFields });
+const workspace = obj({
+  engagementId: guid, periodStart: date, periodEnd: date, currency: str(3), expectedDigest: sha256,
+  profile: nullable(obj({ ...reportingFields, revision: nat,
+    status: oneOf('OUTDATED', 'REVIEWED', 'AWAITING_OTHER_REVIEWER', 'REVIEW_REQUIRED') })),
 });
+export function decodeReportingWorkspace(value: unknown, path: string) {
+  const result = workspace(value, path);
+  if (result.periodEnd < result.periodStart || !/^[A-Z]{3}$/.test(result.currency) || result.profile?.revision === 0 ||
+      !Object.hasOwn(value as object, 'profile')) throw new Error(path);
+  return result;
+}
 const reportingProfile = nullable((value: unknown, path: string) => {
   const profile = profileFields(value, path);
   if (!profile.revision || !/^[A-Z]{3}$/.test(profile.currency)) throw new Error('Invalid reporting profile at ' + path);
@@ -114,6 +125,7 @@ const initialApproval = obj({
   mandate, ...mandateDetails,
 });
 export const decodePlan = obj({
+  reportingProfileAvailable: (v: unknown, path: string) => v === undefined ? false : bool(v, path),
   reportingBlocker: nullable(obj({
     revision: (value: unknown, path: string) => {
       const revision = nat(value, path);

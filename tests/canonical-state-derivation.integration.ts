@@ -488,7 +488,38 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
         version += 1;
         if (!initial) {
           // Revision 3 is replaced before it earns independent approval. Compare to 2.
-          await record(manager, engagementId, { ...profile, expectedVersion: version, expectedRevision: 2, edition: 'Unapproved draft' });
+          const url = planUrl + '/reporting-profile';
+          const load = async (auth: typeof partner) => {
+            const response = await fetch(url, { headers: auth });
+            assert.equal(response.status, 200);
+            assert.equal(response.headers.get('cache-control'), 'no-store');
+            const view = await response.json();
+            assert.equal(view.engagementId, engagementId);
+            assert.ok(!JSON.stringify(view).includes('Synthetic review reference'));
+            return view;
+          };
+          const save = (auth: Record<string, string>, expectedDigest: string, input: object) => fetch(url, {
+            method: 'POST', headers: auth, body: JSON.stringify({ expectedDigest, confirmed: true, ...input }),
+          });
+          const preparer = await headers(preparerId);
+          assert.equal((await fetch(url, { headers: preparer })).status, 403);
+          assert.equal((await fetch(url.replace(engagementId, randomUUID()), { headers: partner })).status, 403);
+          const before = await load(partner);
+          assert.equal(before.profile.status, 'REVIEWED');
+          const draft = { action: 'CREATE', framework: profile.framework, edition: 'Unapproved draft', periodRule: profile.periodRule,
+            accountingMethod: profile.accountingMethod, reviewHierarchy: profile.reviewHierarchy, templateFamily: profile.templateFamily };
+          assert.equal((await save(preparer, before.expectedDigest, draft)).status, 403);
+          assert.equal((await save({ cookie: partner.cookie, 'content-type': 'application/json' }, before.expectedDigest, draft)).status, 403);
+          assert.equal((await save(partner, before.expectedDigest, { ...draft, confirmed: false })).status, 400);
+          assert.equal((await save(partner, before.expectedDigest, { ...draft, edition: before.profile.edition })).status, 409);
+          assert.equal((await save(reviewer, before.expectedDigest, draft)).status, 409);
+          if (browser) await runBrowser('profile-create');
+          else assert.equal((await save(partner, before.expectedDigest, draft)).status, 200);
+          assert.equal((await save(partner, before.expectedDigest, draft)).status, 409);
+          const own = await load(partner);
+          assert.equal(own.profile.status, 'AWAITING_OTHER_REVIEWER');
+          const approve = { action: 'RECORD_APPROVAL', evidenceReference: 'Synthetic review reference' };
+          assert.equal((await save(partner, own.expectedDigest, approve)).status, 409);
           const blocked = await (await fetch(planUrl, { headers: partner })).json();
           assert.deepEqual(blocked.reportingBlocker, { revision: 3, reason: 'INDEPENDENT_REVIEW' });
           assert.equal(blocked.renewal, undefined);
@@ -496,9 +527,24 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
           assert.equal((await (await fetch(planUrl, { headers: reviewer })).json()).reportingBlocker, undefined);
           assert.equal((await post(partner, { expectedVersion: version, idempotencyKey: randomUUID() })).status, 409);
           if (browser) await runBrowser('profile-pending');
-          const replacement = await record(manager, engagementId, { ...profile, expectedVersion: version,
-            expectedRevision: 3, edition: '2026 final', templateFamily: 'Updated annual audit' });
-          await record(partnerActor, engagementId, { ...approval, profileId: replacement });
+          const pending = await load(reviewer);
+          assert.equal(pending.profile.status, 'REVIEW_REQUIRED');
+          const revised = { ...draft, edition: '2026 final', templateFamily: 'Updated annual audit' };
+          assert.equal((await save(reviewer, pending.expectedDigest, revised)).status, 200);
+          assert.equal((await save(reviewer, pending.expectedDigest, approve)).status, 409);
+          const current = await load(partner);
+          assert.equal(current.profile.revision, 4);
+          assert.equal(current.profile.status, 'REVIEW_REQUIRED');
+          for (const stage of ['RELEASED', 'LIVE_EVIDENCE', 'METHOD_OWNER_APPROVAL'])
+            assert.equal((await save(partner, current.expectedDigest, { ...approve, stage })).status, 400);
+          assert.equal((await save(partner, current.expectedDigest, { ...approve, evidenceReference: ' ' })).status, 400);
+          const authorView = await load(reviewer);
+          if (browser) await runBrowser('profile-accept');
+          else assert.equal((await save(partner, current.expectedDigest, approve)).status, 200);
+          assert.equal((await save(partner, current.expectedDigest, approve)).status, 409);
+          assert.equal((await save(reviewer, authorView.expectedDigest, draft)).status, 409);
+          assert.equal((await load(partner)).profile.status, 'REVIEWED');
+          const replacement = (await db.auditReportingProfile.findFirstOrThrow({ where: { ...scope, revision: 4 } })).id;
           const change = await readPlan(partner);
           assert.deepEqual(change.sections, ['reporting']);
           assert.deepEqual(change.previousReportingProfile, preview.reportingProfile);

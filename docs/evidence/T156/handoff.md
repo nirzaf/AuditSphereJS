@@ -822,3 +822,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ## 2026-12-21 — M2-07 reporting profile changes
 
 [Pending profile and prior approved values](../T088/handoff.md#2026-12-21--m2-07-reporting-profile-changes) passed four Chromium journeys, local PostgreSQL, 598 backend tests and 2,618 Angular tests. M2-07 remains partial for professional adoption and coverage.
+
+## 2026-12-21 — M2-07 reporting profile workspace
+
+[Scoped profile preparation and independent decision recording](../T088/handoff.md#2026-12-21--m2-07-reporting-profile-workspace) passed six Chromium journeys, the eleven-state PostgreSQL fixture, 598 backend tests and 2,625 Angular tests. Legacy coverage and qualified adoption remain open.

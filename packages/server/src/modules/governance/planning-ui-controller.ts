@@ -1,3 +1,4 @@
+import { reportingProfileWorkspace, submitReportingProfile } from './audit-reporting-profile.js';
 import { approvePlan } from './plan-approval.js';
 import { workflowEvidenceGate } from './lifecycle.js';
 import { nativeEngagementWorkflow } from '../fieldwork/public.js';
@@ -71,6 +72,19 @@ export class PlanningUiController {
   plan(@Req() request: Request, @Param('id') id: string, @Query() query: unknown,
     @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => auditPlan(request.staffActor, id, query));
+  }
+
+  @Get('engagements/:id/audit-plan/reporting-profile')
+  reportingProfile(@Req() request: Request, @Param('id') id: string, @Query() query: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => reportingProfileWorkspace(request.staffActor, id, query));
+  }
+
+  @Post('engagements/:id/audit-plan/reporting-profile')
+  @HttpCode(200)
+  recordReportingProfile(@Req() request: Request, @Param('id') id: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => submitReportingProfile(request.staffActor, id, body));
   }
 
   @Post('engagements/:id/audit-plan/approval')

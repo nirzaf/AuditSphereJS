@@ -1,3 +1,4 @@
+import { canManageReportingProfile } from './audit-reporting-profile.js';
 import { independentReviewer, reviewPartner } from './risk-reviewer.js';
 import { planApproval } from './plan-approval.js';
 import { z } from 'zod';
@@ -141,10 +142,12 @@ export function auditPlan(actor: StaffSessionActor, id: string, raw: unknown) {
     const canApplyPracticalRounding = editable && await authorized(tx, actor, scope, 'ROUND_MATERIALITY');
     const canAssignOwners = !professionalWorkBlocked && basis.ready && matching && await authorized(tx, actor, scope, 'ASSIGN_RISK_OWNER');
     const canClearRisk = !professionalWorkBlocked && basis.ready && matching && isPartner;
+    const reportingProfileAvailable = !professionalWorkBlocked && serviceRoute === 'FinancialStatementAudit' &&
+      await canManageReportingProfile(tx, scope, actor.userId);
     const approval = !professionalWorkBlocked && matching && serviceRoute === 'FinancialStatementAudit' &&
       ['PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION'].includes(engagement.state) ? await planApproval(tx, actor, scope) : null;
     await check();
-    return { engagementId: id, ...approval, limitedPlanning: true, canClearRisk, canAssessRisk, canCreateRisk, canCalculateMateriality, professionalWorkBlocked, materiality, canApproveMateriality, canApplyPracticalRounding,
+    return { engagementId: id, reportingProfileAvailable, ...approval, limitedPlanning: true, canClearRisk, canAssessRisk, canCreateRisk, canCalculateMateriality, professionalWorkBlocked, materiality, canApproveMateriality, canApplyPracticalRounding,
       ...register, workpapers, materialitySource, materialityContexts: contexts, latestCalculation,
       materialitySourceMessage: selected ? null : 'Select one approved mapping over a sealed balanced trial balance.',
       ...planningPolicy(), riskRuleVersion: reviewedRiskRuleVersion, canAssignOwners, isPartner,
