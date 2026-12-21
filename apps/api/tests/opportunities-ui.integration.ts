@@ -214,7 +214,7 @@ test('discovery opens opportunities on prospect clients and the lead workspace s
     // Retained activity can carry sub-millisecond timestamps and exact ties at the oldest visible row.
     const retained = await db.lead.create({ data: { firmId, legalName: 'Retained activity example', source: 'EMAIL', status: 'QUALIFIED', createdBy: fixtureUser } });
     const imported = Array.from({ length: 202 }, (_, n) => ({ id: randomUUID(), opportunity: randomUUID(),
-      occurredAt: `2026-12-01T08:00:00.${n === 0 ? 123111 : n <= 2 ? 123222 : 123222 + n}Z`,
+      occurredAt: `2026-12-01T08:00:00.${n === 0 ? 123111 : n <= 2 ? 123222 : n === 102 ? 123323 : 123222 + n}Z`,
     }));
     await db.$executeRaw`
       WITH events AS (
@@ -241,6 +241,20 @@ test('discovery opens opportunities on prospect clients and the lead workspace s
     assert.deepEqual(eventKeys(offsetHistory.history), imported.slice(0, 2));
     assert.deepEqual([currentHistory.historyHasMore, earlierHistory.historyHasMore, currentHistory.hasLegacyHistoryGap], [true, false, true]);
     assert.equal(await db.leadActivity.count({ where: { firmId, leadId: retained.id } }), 202, 'reading keeps the audit trail unchanged');
+
+    // The detail's other list has its own key and opposite UUID tie-breaker. There are three opportunity pages.
+    const opportunityKeys = (items: { id: string; createdAt: string }[]) => items.map(({ id, createdAt }) => ({ id, createdAt }));
+    const expectedOpportunities = imported.map(({ opportunity, occurredAt }) => ({ id: opportunity, createdAt: occurredAt }))
+      .sort((a, b) => a.createdAt === b.createdAt ? (a.id < b.id ? -1 : 1) : (a.createdAt > b.createdAt ? -1 : 1));
+    const nextOpportunities = async (last: { id: string; createdAt: string }) =>
+      workspace(retained.id, `opportunityBeforeCreatedAt=${encodeURIComponent(last.createdAt)}&opportunityBeforeId=${last.id}`);
+    const middle = await nextOpportunities(currentHistory.opportunities.at(-1));
+    const oldest = await nextOpportunities(middle.opportunities.at(-1));
+    assert.deepEqual(opportunityKeys(currentHistory.opportunities), expectedOpportunities.slice(0, 100));
+    assert.deepEqual(opportunityKeys(middle.opportunities), expectedOpportunities.slice(100, 200));
+    assert.deepEqual(opportunityKeys(oldest.opportunities), expectedOpportunities.slice(200));
+    assert.deepEqual([currentHistory.opportunitiesHasMore, middle.opportunitiesHasMore, oldest.opportunitiesHasMore], [true, true, false]);
+    assert.equal(currentHistory.opportunities[99].createdAt, middle.opportunities[0].createdAt, 'the first continuation splits an exact timestamp tie');
 
     // Opportunities are retained, and losing authority closes the workspace.
     await assert.rejects(db.opportunity.delete({ where: { id: first.requestId } }));

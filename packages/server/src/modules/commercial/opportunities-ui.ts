@@ -133,12 +133,12 @@ export async function createOpportunity(actor: StaffSessionActor, leadId: string
   });
 }
 
-function cursor<T>(at: unknown, id: unknown, parse: (value: string) => T | null): { at: T; id: string } | null {
+function cursor(at: unknown, id: unknown): { at: string; id: string } | null {
   const atText = at === undefined ? null : typeof at === 'string' ? at : undefined;
   const idText = id === undefined ? null : typeof id === 'string' ? id : undefined;
   if (atText === undefined || idText === undefined || (atText === null) !== (idText === null)) throw new UiError(400, 'request.invalid');
   if (atText === null || idText === null) return null;
-  const parsed = parse(atText);
+  const parsed = cursorInstant(atText);
   if (!GUID.test(idText) || parsed === null) throw new UiError(400, 'request.invalid');
   if (idText === EMPTY_GUID) throw new UiError(400, 'request.invalid');
   return { at: parsed, id: idText.toLowerCase() };
@@ -146,23 +146,27 @@ function cursor<T>(at: unknown, id: unknown, parse: (value: string) => T | null)
 
 /** GET /leads/{id}: the lead, its opportunities, its activity history and its unlisted service requests. */
 export async function leadWorkspace(actor: StaffSessionActor, leadId: string, query: Record<string, unknown>) {
-  const history = cursor(query['historyBeforeOccurredAt'], query['historyBeforeId'], cursorInstant);
-  const opportunityCursor = cursor(query['opportunityBeforeCreatedAt'], query['opportunityBeforeId'], value => {
-    const at = new Date(value);
-    return Number.isNaN(at.getTime()) ? null : at;
-  });
+  const history = cursor(query['historyBeforeOccurredAt'], query['historyBeforeId']);
+  const opportunityCursor = cursor(query['opportunityBeforeCreatedAt'], query['opportunityBeforeId']);
   const denied = (code = 'scope.denied') => new UiError(403, code);
   if (!(await firmCommercialAuthority(actor))) throw denied();
 
   const view = await db.$transaction(async tx => {
     const lead = await tx.lead.findFirst({ where: { id: leadId, firmId: actor.firmId } });
     if (!lead) throw denied();
-    const opportunityWhere: Prisma.OpportunityWhereInput = { firmId: actor.firmId, leadId };
+    const opportunityScope = Prisma.sql`o."firmId" = ${actor.firmId}::uuid AND o."leadId" = ${leadId}::uuid`;
+    let opportunityBefore = Prisma.empty;
     if (opportunityCursor) {
-      if (!(await tx.opportunity.findFirst({ where: { ...opportunityWhere, id: opportunityCursor.id, createdAt: opportunityCursor.at }, select: { id: true } }))) throw denied('crm.invalid');
-      opportunityWhere.OR = [{ createdAt: { lt: opportunityCursor.at } }, { createdAt: opportunityCursor.at, id: { gt: opportunityCursor.id } }];
+      const [anchor] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT o.id FROM "Opportunity" o WHERE ${opportunityScope} AND o.id = ${opportunityCursor.id}::uuid AND o."createdAt" = ${opportunityCursor.at}::timestamptz`;
+      if (!anchor) throw denied('crm.invalid');
+      opportunityBefore = Prisma.sql`AND (o."createdAt" < ${opportunityCursor.at}::timestamptz OR
+        (o."createdAt" = ${opportunityCursor.at}::timestamptz AND o.id > ${opportunityCursor.id}::uuid))`;
     }
-    const opportunityRows = await tx.opportunity.findMany({ where: opportunityWhere, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: 101 });
+    // Source LeadAsync: opportunity IDs ascend on an exact timestamp tie, unlike activity history.
+    const opportunityRows = await tx.$queryRaw<(Prisma.OpportunityGetPayload<object> & { exactCreatedAt: string })[]>`
+      SELECT o.*, to_char(o."createdAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "exactCreatedAt"
+      FROM "Opportunity" o WHERE ${opportunityScope} ${opportunityBefore} ORDER BY o."createdAt" DESC, o.id ASC LIMIT 101`;
     const historyScope = Prisma.sql`a."firmId" = ${actor.firmId}::uuid AND a."leadId" = ${leadId}::uuid`;
     let before = Prisma.empty;
     if (history) {
@@ -208,7 +212,7 @@ export async function leadWorkspace(actor: StaffSessionActor, leadId: string, qu
       id: o.id, serviceRoute: o.serviceRoute, entityScope: o.entityScope, stage: o.stage,
       expectedFee: o.expectedFee === null ? null : o.expectedFee.toString(), currency: o.currency,
       periodStart: day(o.periodStart), periodEnd: day(o.periodEnd),
-      proposalId: latestProposal.get(o.id)?.id ?? null, revision: latestProposal.get(o.id)?.revision.toString() ?? '0', createdAt: o.createdAt.toISOString(),
+      proposalId: latestProposal.get(o.id)?.id ?? null, revision: latestProposal.get(o.id)?.revision.toString() ?? '0', createdAt: displayCommercialInstant(o.exactCreatedAt),
       acceptanceClientId: o.acceptanceClientId, ...standing.get(o.id)!,
     })),
     history: activity.map(a => ({
