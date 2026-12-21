@@ -39,3 +39,12 @@ Fieldwork's `confirmation-response-review.ts` now uses the reporting `public.ts`
 - `RUN_RELEASE_BROWSER=1 bun --bun run verify:task -- T129` passed all three suites, including automated local Chromium checkpoint review, both database lock orders, immediate upload denial and isolated archive recovery.
 
 This addresses the confirmation child-write ordering in AC4. A concurrent upload-finalization fixture remains open for AC1. No external delivery, live tenant access or professional approval was attempted.
+
+## 2026-12-21 · Pending PDF upload at release
+
+On main from `f426c255`. R024 and AC1 local coverage in `apps/api/tests/fee-payments-ui.integration.ts` uses the existing activated audit, a valid client upload capability and an authorized staff reviewer. In isolated PostgreSQL 18.6, the fixture sets the engagement to DELIVERABLE_RELEASE inside a transaction and observes a blocked HTTP operation through PostgreSQL locks before committing. Both the final chunk and the separate staff completion request returned 409 gate.blocked. Four chunks remained, with no stage or transfer. Repeating the requests after restoring the eligible fixture state produced the expected five chunks, one stage and one parked transfer.
+
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/fee-payments-ui.integration.ts` passed before (150.91s) and after (157.77s). The runs included other workflows and are not performance measurements.
+- `bun --bun run verify:task -- T129` passed the server build, contracts, release, freeze and archive suites. Lint, verify:affected (617 Bun tests and both Angular production builds), contracts:check, traceability and CI workflow verification passed on Bun 1.5.0.
+
+Test and evidence only. The SQL barrier already excluded release-stage uploads. The test controls the stage in the fixture. It does not execute a live provider upload or issue a signed bundle concurrently with staging. The separate issue tests above cover real local issue transactions. External acceptance and end-to-end production timing remain open.

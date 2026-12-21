@@ -1446,10 +1446,36 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
           await failure(wrongOffset185,409,'pbc.chunk-offset');
           const acceptedFirst185=await ok(await bare185(chunks185+'0',rawAuth185,cap185,0,left185,partSha185(left185)));
           assert.deepEqual(acceptedFirst185,{state:'CHUNKING',uploadId:uploadId185,chunkIndex:0,offset:0,byteCount:split185});
+          // Simulate entering the release stage while an authorized upload request
+          // waits on the engagement. No release or external transfer is fabricated.
+          const enteringRelease = async (request: () => Promise<Response>) => {
+            const previous = await db.engagement.findUniqueOrThrow({ where: { id: engagementId }, select: { state: true } });
+            try {
+              const pending = await db.$transaction(async tx => {
+                await tx.engagement.update({ where: { id: engagementId }, data: { state: 'DELIVERABLE_RELEASE' } });
+                const response = request();
+                for (let attempt = 0; attempt < 250; attempt++) {
+                  const waiting = await tx.$queryRaw<{ pid: number }[]>`
+                    SELECT pid FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`;
+                  if (waiting.length) return { response };
+                  await new Promise(resolve => setTimeout(resolve, 10));
+                }
+                throw new Error('PBC upload did not reach the engagement lock');
+              }, { timeout: 10000 });
+              await failure(await pending.response, 409, 'gate.blocked');
+            } finally {
+              await db.engagement.update({ where: { id: engagementId }, data: previous });
+            }
+          };
           for(let index=1;index<=4;index++){
             const offset=split185+index-1;
             const bytes=index<4?right185.subarray(index-1,index):right185.subarray(index-1);
-            const ack=await ok(await bare185(chunks185+index,rawAuth185,cap185,offset,bytes,partSha185(bytes)));
+            const append = () => bare185(chunks185+index,rawAuth185,cap185,offset,bytes,partSha185(bytes));
+            if (index === 4) {
+              await enteringRelease(append);
+              assert.equal(await db.nativePbcPdfChunk.count({ where: { uploadId: uploadId185 } }), 4);
+            }
+            const ack=await ok(await append());
             assert.deepEqual(ack,{state:'CHUNKING',uploadId:uploadId185,chunkIndex:index,offset,byteCount:bytes.length});
           }
           const current185=(await ok(await pbcWire182(clientPbc182,parkedClient182))).localPdfUpload;
@@ -1463,7 +1489,11 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
           pbcPdfPower=await stageGrant185();
           const wrongComplete185=await pbcWire182(complete185,pbcReviewerAuth,{...completeBody185,declaredSha256:'b'.repeat(64)});
           assert.ok([400,409].includes(wrongComplete185.status),await wrongComplete185.clone().text());
-          const staged185=(await ok(await pbcWire182(complete185,pbcReviewerAuth,completeBody185))).value;
+          const completeUpload = () => pbcWire182(complete185,pbcReviewerAuth,completeBody185);
+          await enteringRelease(completeUpload);
+          assert.equal(await db.nativePbcPdfStage.count({ where: { uploadId: uploadId185 } }), 0);
+          assert.equal(await db.nativeParkedPbcPdfTransfer.count({ where: { uploadId: uploadId185 } }), 0);
+          const staged185=(await ok(await completeUpload())).value;
           assert.deepEqual([staged185.uploadIntentId,staged185.state,staged185.capability],[uploadId185,'STAGED',null]);
           const detailAfter185=await ok(await pbcWire182(clientPbc182,parkedClient182));
           assert.deepEqual([detailAfter185.state,detailAfter185.acceptance,detailAfter185.localPdfUpload.state,
