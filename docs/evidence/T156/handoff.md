@@ -971,3 +971,7 @@ Base `7147e771`, AC-34. Reporting binds each new target and its digest to an exa
 ## 2026-12-21 — W portal review by engagement
 
 [Local role, database, Angular and Chromium checks](../T019/handoff.md#2026-12-21--w-portal-memberships-by-engagement) passed for the restricted offboarding review. The client total reconciles with per-engagement counts before display. This does not establish external access disposition or permit automatic archival. W remains partial.
+
+## 2026-12-21 — OPS-02 and AC-48 assessment timings
+
+[Five local Chromium and PostgreSQL runs](../C26/ac48-mixed-sessions.md#2026-12-21-assessment-browser-timings) measured answer saves and confirmed persisted assessment outcomes after reload. The original RUN_EVIDENCE_BROWSER=1 route without the timing flag passed before and after the test change (40.13s and 28.84s for the full client acceptance suite). Lint, verify:affected (both production builds, type checks and 611 Bun tests), traceability and CI inventory passed. Omit MEASURE_ASSESSMENT_BROWSER to retain the original uninterrupted session. No production code, limits or provider configuration changed. D08 and sustained staging measurements remain pending.

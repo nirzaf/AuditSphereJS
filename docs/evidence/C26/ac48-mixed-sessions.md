@@ -17,3 +17,25 @@ Nearest-rank percentiles rounded up, from request invocation to response body co
 This short burst excludes login, browser rendering, sustained concurrency, production data volumes, provider traffic and concurrent report generation. Staging still needs representative clients, server and browser timings, alert delivery and approved workload limits. See [intake refusals](ac48-intake-envelope.md) for the separate import-size gap.
 
 Additional checks passed with lint, verify:affected (569 tests), traceability and workflow inventory. Running the same suite with RUN_EVIDENCE_BROWSER=1 and pinned Node 26.15.0 for Playwright passed the single-browser evidence deferral and subsequent registration attachment scenario. This was separate from the measured HTTP bursts.
+
+## 2026-12-21 assessment browser timings
+
+At base 0af66ec6, run the following after the production builds. Set AUDITSPHERE_NODE_BIN to the pinned Node 26.15.0 executable for Playwright. Each invocation creates an isolated PostgreSQL 18.6 database. The test uses locally served production Angular assets and live loopback API responses.
+
+```sh
+for sample in 1 2 3 4 5; do
+  RUN_EVIDENCE_BROWSER=1 MEASURE_ASSESSMENT_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/client-acceptance-ui.integration.ts || exit 1
+done
+```
+
+Five sequential Chromium sessions each exercised four answer changes on the same synthetic assessment within that run. The questionnaire had already loaded and the evidence workflow had completed. CE-071 changed to Yes then No, followed by CE-005 changing to No then Yes. The consolidated assessment changed to red, green, amber and green in order. Before saving, the expected new outcome had to be absent. The write timer started before clicking Save response. It included the HTTP 204, the recorded answer and the visible new outcome. The read timer started before a full reload and included a fresh assessment GET returning 200, the visible outcome and the recorded answer. Both include Playwright waits. The test used the same host resources as the original sample, macOS 27.3 arm64, Bun 1.5.0 and one browser worker. Login, answer selection, evidence uploads and screen captures were outside these intervals.
+
+| Run | Save through changed outcome (ms) | Reload through persisted result (ms) | Separate HTTP burst p95 read / write (ms) |
+| --- | --- | --- | --- |
+| 1 | 158, 168, 170, 158 | 100, 108, 107, 98 | 52 / 73 |
+| 2 | 156, 166, 175, 147 | 96, 109, 100, 107 | 52 / 71 |
+| 3 | 146, 159, 172, 168 | 103, 99, 95, 110 | 46 / 71 |
+| 4 | 170, 173, 177, 163 | 102, 105, 109, 90 | 50 / 73 |
+| 5 | 178, 159, 179, 163 | 106, 101, 99, 110 | 52 / 73 |
+
+Across 20 observations per action, nearest ranks 10, 19 and 20 gave p50/p95/p99 of **166/178/179 ms for saves** and **102/110/110 ms for reloads**, rounded up to milliseconds. The p99 here is just the sample maximum. Both local p95 values met the proposed targets. Each run also completed the separate 45-session HTTP workload and 25 access denials described above. The browser sessions ran one at a time before those bursts. These timings cannot establish sustained concurrency, provider latency or production capacity. Staging and D08 remain open.

@@ -152,14 +152,30 @@ test('defer required evidence and later attach the registration certificate with
   };
   await expect(summary).toContainText('All required evidence is attached.');
   await captureReview('complete');
+  const timings: { writeMs: number; readMs: number }[] = [];
   const choose = async (code: string, answer: string, outcome: string) => {
     const row = page.getByRole('region', { name: code + ' assessment question' });
     await page.locator('#' + code + '-answer').selectOption(answer);
     const saved = page.waitForResponse(r => r.url().endsWith('/acceptance/answers/' + code) && r.request().method() === 'POST');
-    await row.getByRole('button', { name: 'Save response' }).click();
+    const save = row.getByRole('button', { name: 'Save response' });
+    await expect(summary).not.toContainText(outcome);
+    const start = performance.now();
+    await save.click();
     expect((await saved).status()).toBe(204);
     await expect(summary).toContainText(outcome, { timeout: 15000 });
     await expect(row).toContainText('Recorded: ' + answer);
+    if (process.env['MEASURE_ASSESSMENT_BROWSER'] === '1') {
+      // Include Playwright interaction and rendering waits. A successful POST alone is insufficient.
+      await expect(summary.getByText(outcome, { exact: true })).toBeVisible();
+      const writeMs = performance.now() - start;
+      const loaded = page.waitForResponse(r => r.url() === origin + '/api/ui/clients/' + id + '/assessment' && r.request().method() === 'GET');
+      const readStart = performance.now();
+      await page.reload();
+      expect((await loaded).status()).toBe(200);
+      await expect(summary.getByText(outcome, { exact: true })).toBeVisible({ timeout: 15000 });
+      await expect(row).toContainText('Recorded: ' + answer);
+      timings.push({ writeMs: Math.ceil(writeMs), readMs: Math.ceil(performance.now() - readStart) });
+    }
   };
   await choose('CE-071', 'Yes', 'Red · Do not continue');
   await expect(summary).toContainText('CE-071: Are there prohibited non-audit services');
@@ -169,4 +185,8 @@ test('defer required evidence and later attach the registration certificate with
   await captureReview('amber');
   await choose('CE-005', 'Yes', 'Green · Good to proceed');
   await context.close();
+  if (process.env['MEASURE_ASSESSMENT_BROWSER'] === '1') {
+    expect(timings).toHaveLength(4);
+    console.log('AC-48 assessment browser', JSON.stringify(timings));
+  }
 });
