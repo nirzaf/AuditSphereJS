@@ -313,6 +313,27 @@ describe('Practical rounding form (STE 3.2)', () => {
     expect(panel.textContent).toContain('Independent review');
   });
 
+  it.each(['SCOPE_MISMATCH', 'INDEPENDENT_REVIEW'])('explains %s and withholds conflicting approval controls', reason => {
+    const page = render({ ...planPayload, initialApproval, reportingBlocker: { reason, revision: 3 } }).nativeElement;
+    const notice = page.querySelector('[data-reporting-blocker]').textContent;
+    expect(notice).toContain('revision 3');
+    expect(notice).toContain(reason === 'SCOPE_MISMATCH' ? 'period or currency' : 'independent method-owner approval');
+    expect(page.querySelector('[data-plan-approval]')).toBeNull();
+    for (const blocker of [{ revision: 0, reason }, { revision: 3, reason: 'OTHER' }])
+      expect(() => decodePlan({ ...planPayload, reportingBlocker: blocker }, 'plan')).toThrow();
+  });
+
+  it('compares only changed fields against the last approved profile', () => {
+    const previous = { ...reportingProfile, revision: 1, edition: '2025', id: id3, approvalId: id4 };
+    const changed = { ...renewal, sections: ['reporting'], reportingProfile, previousReportingProfile: previous };
+    const page = render({ ...planPayload, renewal: changed }).nativeElement;
+    expect(page.querySelectorAll('[data-previous-reporting]')).toHaveLength(1);
+    expect(page.querySelector('[data-previous-reporting]').textContent).toContain('2025');
+    expect(page.textContent).toContain('Compared with revision 1');
+    for (const patch of [{ revision: 2 }, { id: id1 }, { approvalId: id2 }])
+      expect(() => decodePlan({ ...planPayload, renewal: { ...changed, previousReportingProfile: { ...previous, ...patch } } }, 'plan')).toThrow();
+  });
+
   it('rejects incomplete reporting profile revisions', () => {
     const changed = { ...renewal, sections: ['reporting'] };
     const panel = render({ ...planPayload, renewal: changed }, null).nativeElement.querySelector('[data-plan-renewal]');

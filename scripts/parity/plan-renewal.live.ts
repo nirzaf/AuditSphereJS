@@ -8,7 +8,9 @@ const period = process.env['PLAN_ACTION'] === 'period';
 const initial = period || process.env['PLAN_ACTION'] === 'approval';
 const edit = process.env['PLAN_ACTION'];
 const editing = edit === 'scope' || edit === 'deliverables';
-test(editing ? 'Partner amends the accepted ' + edit : initial ? 'Partner approves the initial plan and starts fieldwork' : 'Partner reviews changed planning inputs before fieldwork submission', async ({ page }) => {
+test(edit === 'profile-pending' ? 'Partner sees the reporting profile blocker without approval controls'
+  : edit === 'profile-change' ? 'Partner compares the reporting profile against the last approved revision'
+  : editing ? 'Partner amends the accepted ' + edit : initial ? 'Partner approves the initial plan and starts fieldwork' : 'Partner reviews changed planning inputs before fieldwork submission', async ({ page }) => {
   const origin = process.env['PLAN_RENEWAL_ORIGIN'], id = process.env['PLAN_RENEWAL_ID'];
   if (!origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || !id) throw new Error('Local planning fixture required');
   const root = resolve('dist/ui/browser');
@@ -70,6 +72,15 @@ test(editing ? 'Partner amends the accepted ' + edit : initial ? 'Partner approv
   }
   await page.goto(origin + '/ui/app/engagements/' + id + '/audit-plan');
   const panel = page.locator(initial ? '[data-plan-approval]' : '[data-plan-renewal]');
+  if (edit === 'profile-pending') {
+    const notice = page.locator('[data-reporting-blocker]');
+    await expect(notice).toContainText('revision 3 needs independent method-owner approval');
+    await expect(panel).toHaveCount(0);
+    await expect(page.locator('[data-reporting-profile]')).toHaveCount(0);
+    await expect(page.getByText('Unapproved draft')).toHaveCount(0);
+    expect(errors).toEqual([]);
+    return;
+  }
   if (period || amendment) await expect(panel).toContainText('Accounting basis · Accrual');
   else await expect(panel).not.toContainText('Accounting basis ·');
   if (amendment) {
@@ -104,7 +115,15 @@ test(editing ? 'Partner amends the accepted ' + edit : initial ? 'Partner approv
     await expect(panel).toContainText(period ? 'PBC Reviewer' : 'Reviewer User');
     await expect(panel).toContainText(period ? 'Workflow Associate' : 'Preparer User');
     await expect(panel).toContainText(period ? 'Filing cutoff ' + process.env['PLAN_CUTOFF'] : 'Filing cutoff 2027-04-30');
+  } else if (edit === 'profile-change') {
+    await expect(panel).toContainText('Compared with revision 2 from the last approved plan.');
+    await expect(panel.locator('[data-previous-reporting]')).toHaveText([
+      'Previously approved · 2026 revised', 'Previously approved · Synthetic annual audit']);
+    await expect(panel).toContainText('2026 final');
+    await expect(panel).toContainText('Updated annual audit');
+    await expect(panel).not.toContainText('Unapproved draft');
   } else {
+    await expect(panel).toContainText('The last approved plan did not include a reporting profile.');
     await expect(panel).toContainText('Engagement service profile · Revised annual audit');
     await expect(panel.locator('[data-reporting-profile] dd')).toHaveText(['Synthetic audit framework', '2026 revised',
       'Annual 2026', 'QAR', 'Accrual', 'Manager then Partner', 'Synthetic annual audit']);

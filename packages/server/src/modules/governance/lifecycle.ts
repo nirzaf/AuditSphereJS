@@ -1,6 +1,6 @@
 import { normalizedRequestHash } from '../../platform/idempotency.js';
 import { accountingBasis, priorSourceForComparison } from './plan-source.js';
-import { planReportingProfile, type PlanReportingProfile } from './plan-reporting.js';
+import { planReportingProfile, previousReportingProfile, type PlanReportingProfile, type ReportingBlocker } from './plan-reporting.js';
 import { priorLetterForComparison } from './plan-mandate.js';
 import { planningBasis } from './planning-basis.js';
 import { lifecycleRiskEvidence } from './lifecycle-risk-evidence.js';
@@ -195,7 +195,7 @@ type InitialPlanReview = {
 };
 type ApprovedScope = { serviceProfileId: string | null; periodStart: string | null; periodEnd: string | null };
 type LifecycleEvidence = {
-  reportingProfile?: PlanReportingProfile;
+  reportingProfile?: PlanReportingProfile; previousReportingProfile?: PlanReportingProfile; reportingBlocker?: ReportingBlocker;
   proposalReference?: { proposalId: string; documentId: string; letterSha256: string; acceptanceId: string; dispatchId: string; offer: { revision: string; sha256: string } };
   accountingBasis?: string | null; previousAccountingBasis?: string | null; previousScope?: ApprovedScope; initialReview?: InitialPlanReview; values: Record<string, unknown>; unmet: LifecycleGateReason[]; planDigest?: string; changedPlanSections?: string[] };
 
@@ -397,6 +397,8 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
         if (!changedPlanSections.length) fail('PLANNING_UNCHANGED', 'The plan is already approved for these inputs');
         return { values: { ...candidate.values, previousApprovalId: previous.id, changedPlanSections }, unmet, initialReview: candidate.initialReview,
           proposalReference: candidate.proposalReference, reportingProfile: candidate.reportingProfile,
+          previousReportingProfile: changedPlanSections.includes('reporting')
+            ? previousReportingProfile.parse(prior['reportingProfile']) ?? null : null,
           accountingBasis: accountingBasis(plan['source']), previousAccountingBasis: accountingBasis(previousSource),
           previousScope: {
             serviceProfileId: typeof prior['serviceProfileId'] === 'string' ? prior['serviceProfileId'] : null,
@@ -421,11 +423,15 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
   }
   const planScope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
   let reportingProfile: PlanReportingProfile = null;
+  let reportingBlocker: ReportingBlocker | undefined;
   if (command === 'START_FIELDWORK' || command === 'APPROVE_MANAGER_REVIEW') {
     const profile = await planReportingProfile(client, planScope, engagement);
-    if (profile === 'blocked') fail('PLANNING_APPROVAL_MISSING',
-      'Record independent method-owner approval for the latest audit reporting profile matching the current period and currency.');
-    else reportingProfile = profile;
+    if (profile?.reason) {
+      fail('PLANNING_APPROVAL_MISSING', profile.reason === 'SCOPE_MISMATCH'
+        ? 'Record an audit reporting profile matching the current period and currency.'
+        : 'Record independent method-owner approval for the latest audit reporting profile.');
+      reportingBlocker = profile;
+    } else reportingProfile = profile;
   }
   const requireResponses = (evidence: Awaited<ReturnType<typeof lifecycleRiskEvidence>>) => {
     if (evidence.missingReviewerIds.length) fail('RISK_OWNERS_MISSING',
@@ -742,7 +748,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
   if (command === 'START_FIELDWORK' && !unmet.length && values.planningApproval) {
     return { values, unmet, proposalReference, reportingProfile, ...(initialReview ? { initialReview } : {}), planDigest: normalizedRequestHash(planningSections(values.planningApproval as Record<string, unknown>)) };
   }
-  return { values, unmet };
+  return { values, unmet, ...(reportingBlocker && { reportingBlocker }) };
 }
 
 // Evaluate only the forward transition in the caller's authorized workflow

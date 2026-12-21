@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { Scope } from '../../platform/authorization.js';
 
@@ -14,9 +15,22 @@ export async function planReportingProfile(client: Prisma.TransactionClient, sco
   if (!row) return null;
   const { periodStart, periodEnd, creatorId, decisions, ...profile } = row;
   const approval = decisions[0];
-  if (!approval || approval.actorId === creatorId || periodStart.getTime() !== engagement.periodStart?.getTime()
-    || periodEnd.getTime() !== engagement.periodEnd?.getTime() || profile.currency !== engagement.currency) return 'blocked';
+  if (periodStart.getTime() !== engagement.periodStart?.getTime()
+    || periodEnd.getTime() !== engagement.periodEnd?.getTime() || profile.currency !== engagement.currency)
+    return { revision: profile.revision, reason: 'SCOPE_MISMATCH' } as const;
+  if (!approval || approval.actorId === creatorId)
+    return { revision: profile.revision, reason: 'INDEPENDENT_REVIEW' } as const;
   return { ...profile, approvalId: approval.id };
 }
 
-export type PlanReportingProfile = Exclude<Awaited<ReturnType<typeof planReportingProfile>>, 'blocked'>;
+type ProfileResult = Awaited<ReturnType<typeof planReportingProfile>>;
+export type ReportingBlocker = Extract<ProfileResult, { reason: string }>;
+export type PlanReportingProfile = Exclude<ProfileResult, ReportingBlocker>;
+
+// Project only fields displayed during review from the immutable approved snapshot.
+// A skipped draft must never appear as a previously approved revision.
+export const previousReportingProfile = z.object({
+  id: z.uuid(), approvalId: z.uuid(), revision: z.int().positive(), currency: z.string().regex(/^[A-Z]{3}$/),
+  framework: z.string(), edition: z.string(), periodRule: z.string(), accountingMethod: z.string(),
+  reviewHierarchy: z.string(), templateFamily: z.string(),
+}).nullish();

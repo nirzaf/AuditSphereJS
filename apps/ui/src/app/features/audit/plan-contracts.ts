@@ -98,7 +98,7 @@ const reportingProfile = nullable((value: unknown, path: string) => {
   return profile;
 });
 const renewal = obj({
-  reportingProfile,
+  reportingProfile, previousReportingProfile: reportingProfile,
   accountingBasis, previousAccountingBasis: accountingBasis,
   mandate: nullable(mandate), ...mandateDetails,
   expectedVersion: nat, expectedPlanDigest: sha256, ...approvalScope, previousScope: obj(approvalScope),
@@ -114,6 +114,14 @@ const initialApproval = obj({
   mandate, ...mandateDetails,
 });
 export const decodePlan = obj({
+  reportingBlocker: nullable(obj({
+    revision: (value: unknown, path: string) => {
+      const revision = nat(value, path);
+      if (!revision) throw new Error(path);
+      return revision;
+    },
+    reason: oneOf('INDEPENDENT_REVIEW', 'SCOPE_MISMATCH'),
+  })),
   initialApproval: (value: unknown, path: string) => {
     if (value === undefined) return null;
     const review = initialApproval(value, path);
@@ -128,6 +136,11 @@ export const decodePlan = obj({
     if (value === undefined) return null;
     const review = renewal(value, path);
     checkMandate(review);
+    if (review.previousReportingProfile && (!review.sections.includes('reporting') || !review.reportingProfile ||
+      review.previousReportingProfile.revision >= review.reportingProfile.revision ||
+      review.previousReportingProfile.id === review.reportingProfile.id ||
+      review.previousReportingProfile.approvalId === review.reportingProfile.approvalId))
+      throw new Error('Invalid previous reporting profile at ' + path);
     if (review.sections.includes('reporting') && !review.reportingProfile) throw new Error('Missing reporting profile at ' + path);
     if (!review.expectedVersion || !review.sections.length || new Set(review.sections).size !== review.sections.length)
       throw new Error('Invalid plan changes at ' + path);

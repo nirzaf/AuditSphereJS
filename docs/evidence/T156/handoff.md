@@ -818,3 +818,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ## 2026-12-21 — M2-07 reporting profile in the plan
 
 [The Partner plan now records the reviewed reporting profile and decision](../T088/handoff.md#2026-12-21--m2-07-reporting-profile-in-the-plan). Two Chromium workflows, PostgreSQL, builds, lint, 598 backend and 2,615 Angular tests passed. M2-07 remains partial for profile coverage and professional acceptance.
+
+## 2026-12-21 — M2-07 reporting profile changes
+
+[Pending profile and prior approved values](../T088/handoff.md#2026-12-21--m2-07-reporting-profile-changes) passed four Chromium journeys, local PostgreSQL, 598 backend tests and 2,618 Angular tests. M2-07 remains partial for professional adoption and coverage.

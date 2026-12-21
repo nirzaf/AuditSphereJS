@@ -67,6 +67,16 @@ function benchmarkRateUnits(value: string): bigint | null {
         <a [routerLink]="['/app/engagements', p.engagementId, 'completion']">Completion checklist</a>
       </p>
       @if (approvalMessage(); as message) { <p role="status">{{ message }}</p> }
+      @if (p.reportingBlocker; as blocker) {
+        <section class="panel" role="status" data-reporting-blocker>
+          <h2>Plan approval is blocked</h2>
+          @if (blocker.reason === 'SCOPE_MISMATCH') {
+            <p>Audit reporting profile revision {{ blocker.revision }} does not match the engagement period or currency. Record a matching revision and obtain independent approval.</p>
+          } @else {
+            <p>Audit reporting profile revision {{ blocker.revision }} needs independent method-owner approval. Record that decision before reviewing the plan.</p>
+          }
+        </section>
+      }
       @if (approval(); as review) {
         <section class="panel" aria-labelledby="impact-heading"
             [attr.data-plan-renewal]="review.kind === 'renewal' ? '' : null"
@@ -83,14 +93,25 @@ function benchmarkRateUnits(value: string): bigint | null {
           @if (review.reportingProfile; as profile) {
             <h3>Audit reporting profile · Revision {{ profile.revision }}</h3>
             <dl data-reporting-profile>
-              <dt>Framework</dt><dd><bdi>{{ profile.framework }}</bdi></dd>
-              <dt>Edition</dt><dd><bdi>{{ profile.edition }}</bdi></dd>
-              <dt>Period rule</dt><dd><bdi>{{ profile.periodRule }}</bdi></dd>
-              <dt>Currency</dt><dd>{{ profile.currency }}</dd>
-              <dt>Accounting method</dt><dd><bdi>{{ profile.accountingMethod }}</bdi></dd>
-              <dt>Review hierarchy</dt><dd><bdi>{{ profile.reviewHierarchy }}</bdi></dd>
-              <dt>Template family</dt><dd><bdi>{{ profile.templateFamily }}</bdi></dd>
+              @for (field of reportingFields; track field.key) {
+                <dt>{{ field.label }}</dt>
+                <dd>
+                  <bdi>{{ profile[field.key] }}</bdi>
+                  @if (review.kind === 'renewal' && review.previousReportingProfile; as previous) {
+                    @if (previous[field.key] !== profile[field.key]) {
+                      <div data-previous-reporting>Previously approved · <bdi>{{ previous[field.key] }}</bdi></div>
+                    }
+                  }
+                </dd>
+              }
             </dl>
+            @if (review.kind === 'renewal' && review.sections.includes('reporting')) {
+              @if (review.previousReportingProfile; as previous) {
+                <p>Compared with revision {{ previous.revision }} from the last approved plan.</p>
+              } @else {
+                <p>The last approved plan did not include a reporting profile.</p>
+              }
+            }
           }
           @if (review.accountingBasis) {
             <p>Accounting basis · <bdi>{{ review.accountingBasis }}</bdi></p>
@@ -613,6 +634,12 @@ export class AuditPlan {
     const result = this.readback.data();
     return result?.kind === 'PLAN' && result.plan.engagementId === this.id() ? result.plan : null;
   }) };
+  protected readonly reportingFields = [
+    { key: 'framework', label: 'Framework' }, { key: 'edition', label: 'Edition' },
+    { key: 'periodRule', label: 'Period rule' }, { key: 'currency', label: 'Currency' },
+    { key: 'accountingMethod', label: 'Accounting method' }, { key: 'reviewHierarchy', label: 'Review hierarchy' },
+    { key: 'templateFamily', label: 'Template family' },
+  ] as const;
   protected readonly sectionLabels = {
     scope: 'Engagement scope or reporting period', reporting: 'Audit reporting profile', terms: 'Accepted engagement terms', source: 'Trial balance or mapping',
     materiality: 'Materiality assessment', staffing: 'Team assignments', milestones: 'Milestone schedule',
@@ -621,7 +648,7 @@ export class AuditPlan {
   protected readonly significantRisks = computed(() => this.plan.data()?.routing.filter(row => row.significanceDecision === 'SIGNIFICANT') ?? []);
   protected readonly approval = computed(() => {
     const plan = this.plan.data();
-    if (!plan || plan.professionalWorkBlocked || this.plan.loading() || (plan.initialApproval && plan.renewal)) return null;
+    if (!plan || plan.reportingBlocker || plan.professionalWorkBlocked || this.plan.loading() || (plan.initialApproval && plan.renewal)) return null;
     if (plan.initialApproval) return { ...plan.initialApproval, kind: 'approval' as const };
     return plan.renewal ? { ...plan.renewal, kind: 'renewal' as const } : null;
   });

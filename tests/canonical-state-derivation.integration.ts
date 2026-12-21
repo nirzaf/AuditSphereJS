@@ -454,14 +454,17 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
         assert.equal((await post(reviewer)).status, 403);
         assert.equal((await post(partner, { reviewed: false })).status, 400);
         assert.equal((await post(partner, { expectedPlanDigest: staleDigest })).status, 409);
-        if (browser) {
+        const runBrowser = async (journey: string) => {
           await new Promise<void>((done, reject) => {
             const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
-              env: { ...process.env, PLAN_ACTION: action, PLAN_RENEWAL_ORIGIN: http.origin, PLAN_RENEWAL_ID: engagementId }, stdio: 'inherit',
+              env: { ...process.env, PLAN_ACTION: journey, PLAN_RENEWAL_ORIGIN: http.origin, PLAN_RENEWAL_ID: engagementId }, stdio: 'inherit',
             });
             child.once('error', reject);
             child.once('exit', code => code === 0 ? done() : reject(new Error('Plan renewal browser verification failed')));
           });
+        };
+        if (browser) {
+          await runBrowser(action);
         } else {
           const response = await post(partner);
           assert.equal(response.status, 200);
@@ -483,6 +486,31 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
         }
         assert.equal(await readPlan(partner), undefined);
         version += 1;
+        if (!initial) {
+          // Revision 3 is replaced before it earns independent approval. Compare to 2.
+          await record(manager, engagementId, { ...profile, expectedVersion: version, expectedRevision: 2, edition: 'Unapproved draft' });
+          const blocked = await (await fetch(planUrl, { headers: partner })).json();
+          assert.deepEqual(blocked.reportingBlocker, { revision: 3, reason: 'INDEPENDENT_REVIEW' });
+          assert.equal(blocked.renewal, undefined);
+          assert.ok(!JSON.stringify(blocked).includes('Unapproved draft'));
+          assert.equal((await (await fetch(planUrl, { headers: reviewer })).json()).reportingBlocker, undefined);
+          assert.equal((await post(partner, { expectedVersion: version, idempotencyKey: randomUUID() })).status, 409);
+          if (browser) await runBrowser('profile-pending');
+          const replacement = await record(manager, engagementId, { ...profile, expectedVersion: version,
+            expectedRevision: 3, edition: '2026 final', templateFamily: 'Updated annual audit' });
+          await record(partnerActor, engagementId, { ...approval, profileId: replacement });
+          const change = await readPlan(partner);
+          assert.deepEqual(change.sections, ['reporting']);
+          assert.deepEqual(change.previousReportingProfile, preview.reportingProfile);
+          assert.equal(change.reportingProfile.id, replacement);
+          assert.ok(!JSON.stringify(change).includes('Synthetic review reference'));
+          assert.equal(await readPlan(reviewer), undefined);
+          if (browser) await runBrowser('profile-change');
+          else assert.equal((await post(partner, { expectedVersion: version, expectedPlanDigest: change.expectedPlanDigest,
+            idempotencyKey: randomUUID(), reason: 'Reviewed the revised edition and template family' })).status, 200);
+          version += 1;
+          assert.equal(await readPlan(partner), undefined);
+        }
       } finally {
         await http.app.close();
       }
@@ -776,7 +804,12 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     assert.ok(termsChange?.planDigest);
     assert.notEqual(scopeChange?.planDigest, termsChange.planDigest);
     await approveThroughWorkspace(false, termsChange.planDigest, scopeChange?.planDigest);
-    const decision = await db.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'REAPPROVE_PLAN' } });
+    const decisions = await db.engagementTransition.findMany({ where: { engagementId, command: 'REAPPROVE_PLAN' }, orderBy: { version: 'asc' } });
+    assert.equal(decisions.length, 2);
+    const decision = decisions[0]!;
+    const replacement = decisions[1]!.evidence as { previousApprovalId: string; planningApproval: { reportingProfile: { revision: number } } };
+    assert.equal(replacement.previousApprovalId, decision.id);
+    assert.equal(replacement.planningApproval.reportingProfile.revision, 4);
     assert.deepEqual((decision.evidence as { planningApproval: { activation: unknown } }).planningApproval.activation,
       { id: activationId, acceptanceDecisionId, acceptancePath: 'NEW_CLIENT', reviewBasis: 'e'.repeat(64) });
     const approvedProfile = (decision.evidence as { planningApproval: { reportingProfile: { id: string; approvalId: string } } }).planningApproval.reportingProfile;
@@ -799,6 +832,9 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     await assert.rejects(db.$transaction(async tx => {
       const agreement = await tx.engagementFeeAgreement.create({ data: feeLink });
       const current = await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } });
+      const mismatched = await evaluateEvidence(tx, { ...current, currency: 'USD' }, 'REAPPROVE_PLAN', partnerId);
+      assert.deepEqual(mismatched.reportingBlocker, { revision: 4, reason: 'SCOPE_MISMATCH' });
+      assert.equal(mismatched.planDigest, undefined);
       const change = await evaluateEvidence(tx, current, 'REAPPROVE_PLAN', partnerId);
       assert.deepEqual(change.changedPlanSections, ['terms']);
       const snapshot = change.values['planningApproval'] as { acceptedLetter: { feeAgreementId: string } };
@@ -866,7 +902,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     await advanceAndVerify('PARTNER_APPROVAL', 'APPROVE_MANAGER_REVIEW', reviewerId);
 
     const managerDecision = await db.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'APPROVE_MANAGER_REVIEW' } });
-    assert.equal((managerDecision.evidence as { planningApprovalId: string }).planningApprovalId, decision.id);
+    assert.equal((managerDecision.evidence as { planningApprovalId: string }).planningApprovalId, decisions[1]!.id);
 
     // 8. PARTNER_APPROVAL -> DELIVERABLE_RELEASE (AUTHORIZE_FINAL_REPORT)
     await assertBlockedAndDrift('PARTNER_APPROVAL', 'DELIVERABLE_RELEASE', 'AUTHORIZE_FINAL_REPORT', partnerId);
