@@ -41,8 +41,8 @@ test('annual renewals propose next periods only for clients with client-wide pre
     const alpha = await client('Trading desk alias', 'ACTIVE', 'Alpha Trading and Services LLC');
     const beta = await client('Beta Holdings'), gamma = await client('Gamma Engagement Only');
     const delta = await client('Delta Preparer Role'), archived = await client('Archived Retail', 'ARCHIVED');
-    const engagement = async (clientId: string, route: string | null, start: Date, end: Date, role = 'APPROVER') => {
-      const id = (await db.engagement.create({ data: { firmId, clientId, name: route ?? 'Legacy audit', serviceRoute: route, serviceProfileId: route ? route.toLowerCase() : null, periodStart: start, periodEnd: end } })).id;
+    const engagement = async (clientId: string, route: string | null, start: Date, end: Date, role = 'APPROVER', profile = route?.toLowerCase() ?? null) => {
+      const id = (await db.engagement.create({ data: { firmId, clientId, name: route ?? 'Legacy audit', serviceRoute: route, serviceProfileId: profile, periodStart: start, periodEnd: end } })).id;
       await db.membership.create({ data: { userId: fixtureUser, firmId, clientId, engagementId: id, role } });
       return id;
     };
@@ -182,6 +182,40 @@ test('annual renewals propose next periods only for clients with client-wide pre
     assert.deepEqual([annualFields.annualSourceEngagementId, annualFields.serviceRoute, annualFields.periodStart, annualFields.periodEnd],
       [leapRow.sourceEngagementId, leapRow.serviceRoute, leapRow.nextPeriodStart, leapRow.nextPeriodEnd]);
     assert.equal(await db.engagement.count({ where: { firmId, clientId: leapClient } }), 1, 'previewing the renewal does not create a new engagement');
+
+    // Exercise an ordinary two-page retained portfolio, with a same-date, same-legal-name tie at the boundary.
+    const caseRows: ReturnType<typeof row>[] = [];
+    const cohort = 'Renewal March Group';
+    for (let index = 0; index < 28; index++) {
+      const legal = `${cohort} ${String(index === 25 ? 24 : index).padStart(2, '0')}`;
+      const scopedClient = await client(`Fixture alias ${index}`, 'ACTIVE', legal);
+      const source = await annual(scopedClient, 'StatutoryAudit', at(-15));
+      await annual(scopedClient, 'StatutoryAudit', at(-380));
+      await grant({ clientId: scopedClient });
+      if (index === 1 || index === 3) await engagement(scopedClient, 'StatutoryAudit', at(-10), at(10), 'APPROVER', null);
+      if (index === 2) await engagement(scopedClient, 'Compilation', at(-10), at(10));
+      if (index === 0 || index === 3) await engagement(scopedClient, 'StatutoryAudit', at(-14), nextYearLess1(at(-14)));
+      caseRows.push(row(scopedClient, legal, source, 'StatutoryAudit', at(-15),
+        index === 0 || index === 3 ? 'EXISTS' : index === 1 ? 'OVERLAP' : 'OVERDUE'));
+    }
+    caseRows.sort((left, right) => left.clientName.localeCompare(right.clientName, 'en-US') ||
+      (left.sourceEngagementId < right.sourceEngagementId ? -1 : left.sourceEngagementId > right.sourceEngagementId ? 1 : 0));
+    const cohortQuery = `?search=${encodeURIComponent(cohort)}`;
+    const cohortRead = async (filter = '') => {
+      const result = await get(`${cohortQuery}${filter}`);
+      assert.equal(result.status, 200, await result.clone().text());
+      return result.json();
+    };
+    const pageZero = await cohortRead(), pageOne = await cohortRead('&page=1');
+    const cohortCounts = { overdue: 25, dueToday: 0, upcoming: 0, exists: 2, overlap: 1 };
+    assert.deepEqual([pageZero.total, pageOne.total, pageZero.counts, pageOne.counts], [28, 28, cohortCounts, cohortCounts]);
+    assert.deepEqual(pageZero.items, caseRows.slice(0, 25));
+    assert.deepEqual(pageOne.items, caseRows.slice(25));
+    assert.equal(pageZero.items[24].clientName, pageOne.items[0].clientName);
+    const overlapping = await cohortRead('&status=OVERLAP');
+    assert.equal(overlapping.total, 1);
+    assert.deepEqual(overlapping.items, caseRows.filter(item => item.status === 'OVERLAP'));
+    assert.deepEqual(overlapping.counts, cohortCounts);
 
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: 'COMMERCIAL_MANAGE' }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     assert.ok(firmWide.id);

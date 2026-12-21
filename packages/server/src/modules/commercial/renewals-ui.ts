@@ -91,33 +91,45 @@ async function readRenewals(tx: Prisma.TransactionClient, actor: StaffSessionAct
     select: { id: true, clientId: true, serviceRoute: true, serviceProfileId: true, periodStart: true, periodEnd: true },
   });
 
-  // Recorded periods per client and service route, for the exists and overlap tests.
-  const periods = engagements.filter(e => e.serviceRoute && e.periodStart && e.periodEnd && e.periodStart <= e.periodEnd)
-    .map(e => ({ clientId: e.clientId, route: e.serviceRoute!, start: uiDate(e.periodStart), end: uiDate(e.periodEnd) }));
-  // The latest qualifying annual source per client and service route.
+  // Source RenewalsAsync compares periods only inside the exact client/service-route group.
+  // Establish that index while selecting the latest annual source so unrelated histories are never rescanned per renewal.
+  const periods = new Map<string, { start: string; end: string }[]>();
   const latest = new Map<string, (typeof engagements)[number]>();
   for (const e of engagements) {
     const route = e.serviceRoute;
-    if (!route || route !== route.trim() || route.length < 2 || route.length > 50) continue;
+    if (!route || !e.periodStart || !e.periodEnd) continue;
+    const key = `${e.clientId}:${route}`;
+    // A short or unprofiled period can still overlap the suggested period; it just cannot propose a renewal itself.
+    if (e.periodStart <= e.periodEnd) {
+      const period = { start: uiDate(e.periodStart), end: uiDate(e.periodEnd) };
+      const group = periods.get(key);
+      if (group) group.push(period);
+      else periods.set(key, [period]);
+    }
+    if (route !== route.trim() || route.length < 2 || route.length > 50) continue;
     const profile = e.serviceProfileId?.trim() ?? '';
-    if (profile.length < 1 || profile.length > 100 || !e.periodStart || !e.periodEnd || e.periodEnd >= through) continue;
+    if (profile.length < 1 || profile.length > 100 || e.periodEnd >= through) continue;
     const span = Math.round((e.periodEnd.getTime() - e.periodStart.getTime()) / DAY);
     if (span !== 364 && span !== 365) continue;
-    const key = `${e.clientId}:${route}`, current = latest.get(key);
+    const current = latest.get(key);
     const newer = !current || e.periodEnd > current.periodEnd! ||
       (e.periodEnd.getTime() === current.periodEnd!.getTime() && (e.periodStart > current.periodStart! ||
         (e.periodStart.getTime() === current.periodStart!.getTime() && e.id < current.id)));
     if (newer) latest.set(key, e);
   }
 
-  const candidates = [...latest.values()].map(source => {
+  const candidates = [...latest].map(([key, source]) => {
     const fields = suggestAnnualFields(source);
     if (!fields) throw new UiError(409, 'gate.blocked', 'Annual source periods require reconciliation.');
     const { periodStart: nextStart, periodEnd: nextEnd, serviceRoute: route } = fields;
-    const sameRoute = periods.filter(p => p.clientId === source.clientId && p.route === route);
-    const rowStatus: RenewalStatus = sameRoute.some(p => p.start === nextStart && p.end === nextEnd) ? 'EXISTS'
-      : sameRoute.some(p => p.start <= nextEnd && p.end >= nextStart) ? 'OVERLAP'
-      : nextStart < asOfDate ? 'OVERDUE' : nextStart === asOfDate ? 'DUE_TODAY' : 'UPCOMING';
+    let rowStatus: RenewalStatus = nextStart < asOfDate ? 'OVERDUE' : nextStart === asOfDate ? 'DUE_TODAY' : 'UPCOMING';
+    for (const period of periods.get(key) ?? []) {
+      if (period.start === nextStart && period.end === nextEnd) {
+        rowStatus = 'EXISTS';
+        break;
+      }
+      if (period.start <= nextEnd && period.end >= nextStart) rowStatus = 'OVERLAP';
+    }
     return {
       clientId: source.clientId, clientName: names.get(source.clientId)!, sourceEngagementId: source.id, serviceRoute: route,
       sourcePeriodStart: uiDate(source.periodStart), sourcePeriodEnd: uiDate(source.periodEnd), nextPeriodStart: nextStart, nextPeriodEnd: nextEnd,
