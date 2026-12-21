@@ -140,16 +140,31 @@ test('charge-out rate versions need a different firm-wide approver', { timeout: 
     assert.equal(view.slots[0].draft.id, second);
     await failure(await post(`practice/rate-cards/${older}/approve`), 400, 'protected-state.denied', 'Only a draft rate card can be approved.');
 
-    // The STE baseline is loaded as drafts once; each still needs a separate approver.
-    const baseline = await post('practice/rate-cards/ste-baseline');
-    assert.equal(baseline.status, 200, await baseline.clone().text());
-    const ids = (await baseline.json()).value as string[];
-    assert.equal(ids.length, 4);
+    // Preserve an already-approved baseline card, and create each missing draft once even if setup is retried concurrently.
+    const approvedBaseline = randomUUID();
+    await db.rateCardVersion.create({ data: { id: approvedBaseline, firmId, version: 1n, role: 'Engagement Partner', activity: 'General',
+      currency: 'QAR', ratePerHour: '1000', status: 'DRAFT', createdByUserId: partner, createdAt: new Date() } });
+    assert.equal((await post(`practice/rate-cards/${approvedBaseline}/approve`)).status, 200);
+    const attempts = await Promise.all([post('practice/rate-cards/ste-baseline'), post('practice/rate-cards/ste-baseline')]);
+    const results: string[][] = [];
+    for (const attempt of attempts) {
+      assert.equal(attempt.status, 200, await attempt.clone().text());
+      results.push((await attempt.json()).value as string[]);
+    }
+    assert.deepEqual(results.map(x => x.length).sort((a, b) => a - b), [0, 3]);
+    const ids = results.flat();
     const again = await post('practice/rate-cards/ste-baseline');
     assert.deepEqual(await again.json(), { value: [] });
     view = await workspace();
-    assert.deepEqual(view.steBaseline.map((l: { state: string; cardId: string }) => [l.state, l.cardId]), ids.map(id => ['DRAFT', id]));
+    assert.deepEqual(view.steBaseline.map((l: { state: string; cardId: string }) => [l.state, l.cardId]),
+      [['APPROVED', approvedBaseline], ...ids.map(id => ['DRAFT', id])]);
     assert.equal(view.slots.length, 5);
+    const baselineRows = await db.rateCardVersion.findMany({ where: { firmId, activity: 'General', currency: 'QAR' }, orderBy: { role: 'asc' } });
+    assert.deepEqual(baselineRows.map(c => [c.role, c.ratePerHour.toFixed(6), c.version, c.status]), [
+      ['Audit Associate', '200.000000', 1n, 'DRAFT'], ['Audit Manager', '750.000000', 1n, 'DRAFT'],
+      ['Audit Supervisor', '500.000000', 1n, 'DRAFT'], ['Engagement Partner', '1000.000000', 1n, 'APPROVED'],
+    ]);
+    await failure(await post(`practice/rate-cards/${ids[0]}/approve`), 400, 'protected-state.denied', 'Rate card preparers cannot approve their own version.');
 
     // The database keeps versions, their rates and the independence of approval.
     await assert.rejects(db.rateCardVersion.delete({ where: { id: first } }));

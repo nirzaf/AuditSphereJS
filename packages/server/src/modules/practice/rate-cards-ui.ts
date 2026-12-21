@@ -157,28 +157,32 @@ function validateDraft(role: unknown, activity: unknown, currency: unknown, rate
   return null;
 }
 
-/** Source ReviseRateCardAsync: a new draft version of the slot. */
-async function reviseRateCard(actor: StaffSessionActor, draft: RateDraft): Promise<string> {
+async function withRateCardWrite<T>(actor: StaffSessionActor, write: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
   if (!(await authorized(actor))) throw fail('scope.denied', DENIED);
   return db.$transaction(async tx => {
     if (!(await lockFirm(tx, actor.firmId))) throw fail('gate.blocked', 'Firm safety state is unavailable.');
     if (!(await authorized(actor, tx))) throw fail('scope.denied', DENIED);
-    const previous = await tx.rateCardVersion.findFirst({
-      where: { firmId: actor.firmId, role: draft.role, activity: draft.activity, currency: draft.currency },
-      orderBy: { version: 'desc' }, select: { version: true },
-    });
-    if (draft.expectedVersion !== null && draft.expectedVersion !== (previous?.version ?? 0n))
-      throw fail('revision.stale', 'The rate card changed; reload the current version.');
-    const id = randomUUID();
-    await tx.rateCardVersion.create({
-      data: {
-        id, firmId: actor.firmId, version: (previous?.version ?? 0n) + 1n, role: draft.role, activity: draft.activity,
-        currency: draft.currency, ratePerHour: minorText(draft.rateMinor, 6), status: RATE_DRAFT,
-        createdByUserId: actor.userId, createdAt: new Date(),
-      },
-    });
-    return id;
+    return write(tx);
+  }, { isolationLevel: 'ReadCommitted' });
+}
+
+/** Source ReviseRateCardAsync: a new draft version of the slot. The caller holds the firm lock. */
+async function insertRateDraft(tx: Prisma.TransactionClient, actor: StaffSessionActor, draft: RateDraft): Promise<string> {
+  const previous = await tx.rateCardVersion.findFirst({
+    where: { firmId: actor.firmId, role: draft.role, activity: draft.activity, currency: draft.currency },
+    orderBy: { version: 'desc' }, select: { version: true },
   });
+  if (draft.expectedVersion !== null && draft.expectedVersion !== (previous?.version ?? 0n))
+    throw fail('revision.stale', 'The rate card changed; reload the current version.');
+  const id = randomUUID();
+  await tx.rateCardVersion.create({
+    data: {
+      id, firmId: actor.firmId, version: (previous?.version ?? 0n) + 1n, role: draft.role, activity: draft.activity,
+      currency: draft.currency, ratePerHour: minorText(draft.rateMinor, 6), status: RATE_DRAFT,
+      createdByUserId: actor.userId, createdAt: new Date(),
+    },
+  });
+  return id;
 }
 
 /** Source POST /practice/rate-cards. */
@@ -199,10 +203,10 @@ export async function saveRateCard(actor: StaffSessionActor, body: unknown): Pro
   if (!rate) throw fail('request.invalid', 'Enter the hourly rate as a number.');
   const problem = validateDraft(role, activity, currency, rate);
   if (problem) throw fail(INVALID, problem);
-  const id = await reviseRateCard(actor, {
+  const id = await withRateCardWrite(actor, tx => insertRateDraft(tx, actor, {
     role: (role as string).trim(), activity: (activity as string).trim(), currency: (currency as string).trim().toUpperCase(),
     rateMinor: roundTo(rate.value, 6), expectedVersion: expected === undefined || expected === null ? null : BigInt(expected),
-  });
+  }));
   return { value: id };
 }
 
@@ -235,18 +239,20 @@ export async function approveRateCard(actor: StaffSessionActor, id: string): Pro
  * card nor a draft at that rate. Initialisation never approves; each draft needs a separate approver.
  */
 export async function initializeSteRateBaseline(actor: StaffSessionActor): Promise<{ value: string[] }> {
-  // The source checked authority only when a draft was due, so an unauthorized caller could read that none was.
-  if (!(await authorized(actor))) throw fail('scope.denied', DENIED);
-  const created: string[] = [];
-  for (const { role, ratePerHour } of STE_RATES) {
-    const settled = await db.rateCardVersion.findFirst({
-      where: { firmId: actor.firmId, role, activity: STE_RATE_ACTIVITY, currency: STE_RATE_CURRENCY, ratePerHour, status: { in: [RATE_APPROVED, RATE_DRAFT] } },
-      select: { id: true },
-    });
-    if (settled) continue;
-    created.push(await reviseRateCard(actor, {
-      role, activity: STE_RATE_ACTIVITY, currency: STE_RATE_CURRENCY, rateMinor: BigInt(ratePerHour) * 1_000_000n, expectedVersion: null,
-    }));
-  }
-  return { value: created };
+  return withRateCardWrite(actor, async tx => {
+    // One firm lock covers both the settled-card check and all inserts. A retry sees the
+    // first transaction's drafts, and setup never leaves a partially initialized baseline.
+    const created: string[] = [];
+    for (const { role, ratePerHour } of STE_RATES) {
+      const settled = await tx.rateCardVersion.findFirst({
+        where: { firmId: actor.firmId, role, activity: STE_RATE_ACTIVITY, currency: STE_RATE_CURRENCY, ratePerHour, status: { in: [RATE_APPROVED, RATE_DRAFT] } },
+        select: { id: true },
+      });
+      if (settled) continue;
+      created.push(await insertRateDraft(tx, actor, {
+        role, activity: STE_RATE_ACTIVITY, currency: STE_RATE_CURRENCY, rateMinor: BigInt(ratePerHour) * 1_000_000n, expectedVersion: null,
+      }));
+    }
+    return { value: created };
+  });
 }
