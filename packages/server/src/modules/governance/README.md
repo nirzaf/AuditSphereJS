@@ -140,3 +140,9 @@ Where a renewed plan has a complete staff review, its currentPlan shows the tria
 New Partner approvals pin the engagement currency in the scope and review digest, even when an approved reporting profile is absent. A later currency change requires impact review. Existing reporting-profile and verified period checks can also require replacement evidence. Compare pre-change approvals only on the dimensions recorded at approval. Never fill a missing historical currency from the current engagement.
 
 The Partner sees the engagement currency and the currency of the approved materiality source separately. Planning performs no conversion. No reporting profile means that the plan does not establish a framework or edition. Existing commercial, materiality, source, profile and authorization gates continue to apply.
+
+### Workprogram references during Partner review
+
+Initial sign-off and plan renewal display the adopted catalogue code, version and SHA-256, adoption revision and total procedures. The total includes excluded procedures and additions. The separate planning count includes only applicable, reviewed procedures due at planning. The Partner can expand the catalogue details to check each saved firm library version ID, digest and linked count.
+
+Fieldwork reads immutable references on the selected adoption in procedure order. Distinct published versions remain separate even with identical content. The review neither fetches source wording nor grants library access. The existing approval digest continues to bind the adoption and procedure identities. These review fields do not rewrite saved approvals.

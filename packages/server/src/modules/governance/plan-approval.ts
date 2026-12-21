@@ -41,7 +41,7 @@ export async function planApproval(tx: TransactionClient, actor: StaffSessionAct
   const details = review.initialReview;
   return { renewal: { currentPlan: details ? {
     publication: details.publication, periodMappingVersion: details.periodMappingVersion,
-    reviewedProcedures: details.reviewedProcedures, team: details.team, fieldworkStart: details.fieldworkStart,
+    workprogram: details.workprogram, reviewedProcedures: details.reviewedProcedures, team: details.team, fieldworkStart: details.fieldworkStart,
     draftReport: details.draftReport, finalReport: details.finalReport, filingCutoff: details.filingCutoff,
   } : null, expectedVersion: engagement.version, expectedPlanDigest: review.planDigest, sections: review.changedPlanSections,
     acceptedProposal: await planningProposal(tx, actor, scope.clientId, review.proposalReference),

@@ -1047,3 +1047,7 @@ Base `7147e771`, AC-34. Reporting binds each new target and its digest to an exa
 ## 2026-12-21 — Pending portal PDF at release
 
 [Local T129 upload ordering](../T129/handoff.md#2026-12-21--pending-pdf-upload-at-release) verified denial of a waiting final chunk and staff completion at the release stage. Live SharePoint upload acceptance remains open.
+
+## 2026-12-21 — Workprogram and library references at sign-off
+
+[Partner review evidence](../T088/handoff.md#2026-12-21--pinned-workprogram-at-partner-review) covers initial approval and renewal against the adopted catalogue and saved library versions. Tenant workspace reuse and professional acceptance remain open.

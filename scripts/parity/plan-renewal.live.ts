@@ -397,6 +397,18 @@ test(edit === 'stale-plan' ? 'Partner sees changed plan before report authorizat
     expect(errors).toEqual([]);
     return;
   }
+  const workprogram = panel.locator('[data-plan-workprogram]');
+  await expect(workprogram).toContainText('REV23-STD-AUDIT');
+  await expect(workprogram).toContainText('Catalogue version 1');
+  await workprogram.locator('summary').click();
+  await expect(workprogram.locator('code').first()).toBeVisible();
+  await expect(workprogram.locator('code').first()).toHaveText(/^[0-9a-f]{64}$/);
+  if (!period && !amendment) {
+    await expect(workprogram.locator('li')).toHaveCount(2);
+    await expect(workprogram).toContainText('1 linked procedure');
+    await expect(workprogram).toContainText('2 linked procedures');
+    await expect(workprogram).not.toContainText('Inspect the fictional filing register.');
+  }
   await expect(panel).toContainText((period || amendment ? 9 : 10) + ' planning procedures reviewed');
   await expect(panel).toContainText(period || amendment ? 'PBC Reviewer' : 'Reviewer User');
   await expect(panel).toContainText(period || amendment ? 'Workflow Associate' : 'Preparer User');

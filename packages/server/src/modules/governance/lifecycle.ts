@@ -9,7 +9,7 @@ import {
   acceptedPeriodBalance, supplementalPlanning,
   describeGate,
   evaluateWorkprogramGate,
-  loadWorkprogramReadiness, procedurePlanDigest, qualitativeRiskPlanDigest,
+  loadWorkprogramReadiness, type PlanWorkprogram, procedurePlanDigest, qualitativeRiskPlanDigest,
   nativeBankCompletionEvidence,
   nativeDifferenceCompletionEvidence,
   nativeGoingConcernCompletionEvidence,
@@ -186,6 +186,7 @@ export function canApply(command: string, currentState: string, terminalOutcome:
 type LifecycleGateCode = typeof import('@auditsphere/contracts').lifecycleGateCodes[number];
 type LifecycleGateReason = { code: LifecycleGateCode; message: string };
 type InitialPlanReview = {
+  workprogram: PlanWorkprogram;
   periodStart: string; periodEnd: string; publication: number | null; periodMappingVersion: number | null; reviewedProcedures: number;
   team: { name: string; role: string }[]; fieldworkStart: string; draftReport: string; finalReport: string; filingCutoff: string;
   balanceCurrency: string;
@@ -641,9 +642,9 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: Plan
             fail('PLANNING_APPROVAL_MISSING', 'Assign the Partner, audit manager and preparer and save milestones for the current period.');
             return { values, unmet };
           }
-          if (scheduled && staffed && (receiptedProposal || (activation && typeof terms === 'object')) &&
+          if (scheduled && staffed && readiness.planProgram && (receiptedProposal || (activation && typeof terms === 'object')) &&
               partners.some(m => m.userId === actorId)) {
-            initialReview = { balanceCurrency, reportingProfile, periodStart, periodEnd, accountingBasis: basis, publication: latestPublication?.sequence ?? null,
+            initialReview = { workprogram: readiness.planProgram, balanceCurrency, reportingProfile, periodStart, periodEnd, accountingBasis: basis, publication: latestPublication?.sequence ?? null,
               periodMappingVersion: period?.mappingVersion ?? null, reviewedProcedures: planning.satisfiedCount,
               team: roster.team.map(m => ({ name: m.name, role: m.levelLabel })),
               fieldworkStart: schedule.fieldworkStart, draftReport: schedule.draftReport, finalReport: schedule.finalReport,

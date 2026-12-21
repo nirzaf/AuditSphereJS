@@ -374,6 +374,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
         child.once('exit', code => code === 0 ? done() : reject(new Error('Plan renewal browser verification failed')));
       });
     };
+    const pinnedVersions: { versionId: string; digest: string; procedures: number }[] = [];
     {
       const http = await createProgressHttpApp(true);
       try {
@@ -461,6 +462,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
         }
         assert.equal(templateRows.length, browser ? 2 : 102);
         const total = 166 + templateRows.length;
+        pinnedVersions.push({ versionId, digest, procedures: 1 }, { versionId: secondId, digest, procedures: templateRows.length });
         const template = { version: 'permits-2', versionId: secondId, digest, rows: templateRows, reason: 'Local filing requirements apply.' };
         const apply = (user: string, patch = {}, count = 166, reviewed = true) => send(work + '/adopt', user, {
           adoptionId: adopted.id, procedureCount: count, reviewed, firmTemplate: { ...template, ...patch },
@@ -601,6 +603,14 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
           assert.equal(saved.draftReportDate, '2027-02-10');
           assert.equal(saved.statutoryFilingCutoff, '2027-04-30');
         }
+        const program = (initial ? preview : preview.currentPlan).workprogram;
+        const adopted = await db.auditWorkprogramAdoption.findFirstOrThrow({ where: scope, orderBy: { version: 'desc' } });
+        assert.deepEqual(program, {
+          catalogCode: adopted.catalogCode, catalogVersion: adopted.catalogVersion, catalogSha256: adopted.catalogSha256,
+          adoptionVersion: adopted.version, total: await db.auditWorkprogramProcedure.count({ where: { ...scope, adoptionId: adopted.id } }),
+          libraries: pinnedVersions,
+        });
+        assert.ok(!JSON.stringify(preview).includes('Inspect the fictional filing register.'));
         assert.equal(preview.currency, 'QAR');
         assert.equal(preview.balanceCurrency, 'QAR');
         assert.equal(preview.acceptedProposal, null, 'planning authority alone does not disclose commercial scope');

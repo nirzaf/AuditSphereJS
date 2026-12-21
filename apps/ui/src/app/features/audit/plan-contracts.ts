@@ -119,6 +119,8 @@ const reportingProfile = nullable((value: unknown, path: string) => {
   return profile;
 });
 const planDetails = {
+  workprogram: obj({ catalogCode: str(64), catalogVersion: nat, catalogSha256: sha256, adoptionVersion: nat, total: nat,
+    libraries: arr(obj({ versionId: guid, digest: sha256, procedures: nat })) }),
   publication: nullable(nat),
   periodMappingVersion: (v: unknown, path: string) => v === undefined ? null : nullable(nat)(v, path),
   reviewedProcedures: nat, team: arr(obj({ name: text, role: text }), 500),
@@ -126,6 +128,12 @@ const planDetails = {
 };
 const decodeDetails = obj(planDetails);
 function checkDetails(details: ReturnType<typeof decodeDetails>, basis: string | null, path: string) {
+  const program = details.workprogram;
+  if (!program.catalogCode.trim() || !program.catalogVersion || !program.adoptionVersion ||
+      program.total < details.reviewedProcedures || program.libraries.some(pin => !pin.procedures) ||
+      new Set(program.libraries.map(pin => pin.versionId.toLowerCase())).size !== program.libraries.length ||
+      program.libraries.reduce((count, pin) => count + pin.procedures, 0) > program.total)
+    throw new Error('Invalid plan workprogram at ' + path);
   if ((details.publication === null) === (details.periodMappingVersion === null) ||
     (details.publication !== null && basis !== null) || details.periodMappingVersion === 0 || !details.reviewedProcedures ||
     details.team.length < 3 || details.team.some(member => !member.name.trim() || !member.role.trim()))

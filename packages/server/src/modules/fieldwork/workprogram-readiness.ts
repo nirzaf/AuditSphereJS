@@ -43,7 +43,17 @@ export interface WorkprogramProcedureState {
   readonly isAdHoc: boolean;
 }
 
+export interface PlanWorkprogram {
+  catalogCode: string;
+  catalogVersion: number;
+  catalogSha256: string;
+  adoptionVersion: number;
+  total: number;
+  libraries: { versionId: string; digest: string; procedures: number }[];
+}
+
 export interface WorkprogramReadiness {
+  readonly planProgram: PlanWorkprogram | null;
   readonly catalogueMismatch?: true;
   readonly adoption: { readonly id: string; readonly version: number; readonly catalogCode: string; readonly catalogVersion: number } | null;
   readonly procedures: readonly WorkprogramProcedureState[];
@@ -144,13 +154,13 @@ export async function loadWorkprogramReadiness(client: Client, scope: Workprogra
     orderBy: { version: 'desc' },
     select: { id: true, version: true, catalogCode: true, catalogVersion: true, catalogSha256: true, procedureCount: true },
   });
-  if (!adoption) return { adoption: null, procedures: [], stateDigest: workprogramStateDigest([]) };
+  if (!adoption) return { adoption: null, planProgram: null, procedures: [], stateDigest: workprogramStateDigest([]) };
 
   const rows = await client.auditWorkprogramProcedure.findMany({
     where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId, adoptionId: adoption.id },
     orderBy: { ordinal: 'asc' },
     select: {
-      procedureCode: true, areaCode: true, title: true, ordinal: true,
+      procedureCode: true, areaCode: true, title: true, ordinal: true, libraryVersionId: true, libraryDigest: true,
       duePhase: true,
       isAdHoc: true,
       events: { orderBy: { revision: 'desc' }, take: 1, select: { revision: true, applicability: true, status: true } },
@@ -171,8 +181,19 @@ export async function loadWorkprogramReadiness(client: Client, scope: Workprogra
       isAdHoc: row.isAdHoc,
     };
   });
+  // Only immutable engagement references belong in the review. Two published
+  // versions can legitimately have identical content. Keep first-use order.
+  const libraries = new Map<string, PlanWorkprogram['libraries'][number]>();
+  for (const row of rows) {
+    if (!row.libraryVersionId || !row.libraryDigest) continue;
+    const pin = libraries.get(row.libraryVersionId);
+    if (pin) pin.procedures++;
+    else libraries.set(row.libraryVersionId, { versionId: row.libraryVersionId, digest: row.libraryDigest, procedures: 1 });
+  }
   const { id, version, catalogCode, catalogVersion } = adoption;
-  return { adoption: { id, version, catalogCode, catalogVersion }, procedures, stateDigest: workprogramStateDigest(procedures),
+  const planProgram = { catalogCode, catalogVersion, catalogSha256: adoption.catalogSha256,
+    adoptionVersion: version, total: rows.length, libraries: [...libraries.values()] };
+  return { adoption: { id, version, catalogCode, catalogVersion }, planProgram, procedures, stateDigest: workprogramStateDigest(procedures),
     ...(matchesWorkprogramCopy(adoption, rows) ? {} : { catalogueMismatch: true }) };
 }
 

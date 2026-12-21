@@ -279,7 +279,9 @@ describe('Practical rounding form (STE 3.2)', () => {
     expectedVersion: 4, expectedPlanDigest: hash64, sections: ['terms', 'materiality'],
     periodStart: '2026-01-01', periodEnd: '2026-12-31' };
 
-  const initialApproval = { expectedVersion: 3, expectedPlanDigest: hash64, periodStart: '2026-01-01', periodEnd: '2026-12-31',
+  const workprogram = { catalogCode: 'REV23-STD-AUDIT', catalogVersion: 1, catalogSha256: hash64, adoptionVersion: 2,
+    total: 170, libraries: [{ versionId: id1, digest: hash64, procedures: 5 }] };
+  const initialApproval = { workprogram, expectedVersion: 3, expectedPlanDigest: hash64, periodStart: '2026-01-01', periodEnd: '2026-12-31',
     publication: 1, reviewedProcedures: 9, mandate: 'ACCEPTED_LETTER', fieldworkStart: '2027-01-12', draftReport: '2027-02-10',
     finalReport: '2027-03-01', filingCutoff: '2027-04-30', team: [
       { name: 'Lead', role: 'ENGAGEMENT PARTNER' }, { name: 'Manager', role: 'AUDIT MANAGER' }, { name: 'Preparer', role: 'AUDIT ASSOCIATE' },
@@ -288,11 +290,25 @@ describe('Practical rounding form (STE 3.2)', () => {
   it('shows the current source, team and schedule beside renewal changes and rejects incomplete details', () => {
     const changed = { ...renewal, currentPlan: initialApproval, sections: ['staffing', 'milestones'] };
     const panel = render({ ...planPayload, renewal: changed }).nativeElement.querySelector('[data-plan-renewal]');
-    for (const value of ['Trial balance publication 1', '9 planning procedures reviewed', 'Manager · AUDIT MANAGER',
+    for (const value of ['REV23-STD-AUDIT', 'Catalogue version 1', 'Adoption 2', '170 procedures', id1, hash64,
+      '5 linked procedures', 'Trial balance publication 1', '9 planning procedures reviewed', 'Manager · AUDIT MANAGER',
       'Fieldwork 2027-01-12', 'Draft report 2027-02-10', 'Final report 2027-03-01', 'Filing cutoff 2027-04-30'])
       expect(panel.textContent).toContain(value);
     for (const patch of [{ team: [] }, { reviewedProcedures: 0 }, { periodMappingVersion: 2 }, { filingCutoff: 'bad' }])
       expect(() => decodePlan({ ...planPayload, renewal: { ...changed, currentPlan: { ...initialApproval, ...patch } } }, 'plan')).toThrow();
+  });
+
+  it('rejects incomplete or inconsistent workprogram references before sign-off', () => {
+    const panel = render({ ...planPayload, initialApproval: { ...initialApproval, workprogram: { ...workprogram, libraries: [] } } })
+      .nativeElement.querySelector('[data-plan-workprogram]');
+    expect(panel.textContent).toContain('linked library versions (0)');
+    expect(panel.querySelector('li')).toBeNull();
+    for (const patch of [{ total: 8 }, { adoptionVersion: 0 }, { catalogCode: ' ' }, { catalogVersion: 0 },
+      { catalogSha256: 'invalid' }, { libraries: [...workprogram.libraries, ...workprogram.libraries] },
+      { libraries: [{ versionId: id2, digest: hash64, procedures: 171 }] },
+      { libraries: [{ versionId: id2, digest: hash64, procedures: 0 }] }]) {
+      expect(() => decodePlan({ ...planPayload, initialApproval: { ...initialApproval, workprogram: { ...workprogram, ...patch } } }, 'plan')).toThrow();
+    }
   });
 
   it('refuses incomplete and conflicting initial approvals', () => {

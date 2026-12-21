@@ -27,5 +27,5 @@ export { nativeGoingConcernCompletionEvidence } from './completion-going-concern
 export { nativeBankCompletionEvidence } from './completion-bank-evidence.js';
 export { criticalConfirmationCompletionEvidence } from './completion-confirmations-evidence.js';
 export { fieldworkCompletionSnapshot } from './completion-snapshot.js';
-export { describeGate, evaluateWorkprogramGate, fieldworkMembershipDigest, loadWorkprogramReadiness, procedurePlanDigest, type WorkprogramGate } from './workprogram-readiness.js';
+export { describeGate, evaluateWorkprogramGate, fieldworkMembershipDigest, loadWorkprogramReadiness, procedurePlanDigest, type WorkprogramGate, type PlanWorkprogram } from './workprogram-readiness.js';
 export { workprogramReviewTiming } from './workprogram-review-timing.js';

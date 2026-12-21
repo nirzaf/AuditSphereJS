@@ -32,7 +32,7 @@ function benchmarkRateUnits(value: string): bigint | null {
 
 @Component({
   selector: 'audit-plan',
-  styles: ['[data-return-reason], .risk-response, [data-receipted-service], .proposal-terms dd, .letter-history dd, [data-reporting-profile] dd { white-space: pre-wrap; overflow-wrap: anywhere; }'],
+  styles: ['[data-plan-workprogram], [data-return-reason], .risk-response, [data-receipted-service], .proposal-terms dd, .letter-history dd, [data-reporting-profile] dd { white-space: pre-wrap; overflow-wrap: anywhere; }'],
   imports: [FormsModule, RouterLink, MatButtonModule, WorkprogramEditor, ReportingProfile, PlanningCommandReview, NativeSupplementalProcedures, NativeManualResults, ...SHARED],
   template: `
     <nav aria-label="Breadcrumb"><a routerLink="/app">Portfolio</a> / <a [routerLink]="['/app/engagements', id()]">Engagement</a> / <span>Audit plan</span></nav>
@@ -256,6 +256,24 @@ function benchmarkRateUnits(value: string): bigint | null {
               @else { Trial balance publication {{ details.publication }} }
               · {{ details.reviewedProcedures }} planning procedures reviewed
             </p>
+            @let program = details.workprogram;
+            <div data-plan-workprogram>
+              <h3>Adopted workprogram</h3>
+              <p><bdi>{{ program.catalogCode }}</bdi> · Catalogue version {{ program.catalogVersion }}
+                · Adoption {{ program.adoptionVersion }} · {{ program.total }} procedures</p>
+              <details>
+                <summary>Catalogue digest and linked library versions ({{ program.libraries.length }})</summary>
+                <p>Catalogue SHA-256 · <code>{{ program.catalogSha256 }}</code></p>
+                @if (program.libraries.length) {
+                  <ul>
+                    @for (pin of program.libraries; track pin.versionId) {
+                      <li>Version <code>{{ pin.versionId }}</code> · {{ pin.procedures }} linked {{ pin.procedures === 1 ? 'procedure' : 'procedures' }}
+                        <br>SHA-256 · <code>{{ pin.digest }}</code></li>
+                    }
+                  </ul>
+                }
+              </details>
+            </div>
             <h3>Assigned team</h3>
             <ul>@for (member of details.team; track $index) { <li>{{ member.name }} · {{ member.role }}</li> }</ul>
             <h3>Milestones</h3>
