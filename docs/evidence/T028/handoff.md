@@ -116,3 +116,11 @@ The staff transition requires an existing eligible workprogram submission and ve
 ## 2026-12-21 — M2-07 period workprogram submission
 
 [Period and import verification](../T088/handoff.md#2026-12-21--m2-07-period-workprogram-submission) covers the locked governance comparison, reporting submission, expired approval and subsequent review evidence. No contract or migration changes. M2-07 remains partial.
+
+## 2026-12-21 — M2-07 current workprogram evidence
+
+Baseline e9874e86 passed the completion and canonical state suites (9.52s and 15.38s). The new regression then failed in 7.38s on the same build. After the manager reduced 121 applicable procedures to 120 the old submission still advanced to managerial review.
+
+Reporting now compares the newest scoped submission with the current catalog, applicable totals and materiality. Independent approval, review evidence and memorandum compilation use that same submission and current procedure reviews. The test changes applicability through real services, checks the failed transition, Manager approval and memorandum creation, restores and independently reviews the procedure, and checks retained history. Rolled-back fixture variants cover a superseding submission, changed catalog code, version and materiality. This check compares counts and catalog identity. It does not independently prove identical procedure membership for same-count substitutions. The versioned plan comparison remains separate.
+
+Bun 1.5.0 and isolated PostgreSQL 18.6. `bun scripts/run-bun-tests.ts --integration apps/api/tests/audit-completion-gates-ui.integration.ts tests/canonical-state-derivation.integration.ts apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts` passed (21.61s, 16.98s, 7.09s). `bun --bun run verify:affected` passed boundaries, type checks, both production Angular builds and 598 Bun tests. `bun --bun run lint` and `bun --bun run verify:task -- T028` passed including server build and contracts. Service and HTTP verification only. No UI code, schema or contract changes. Revert the scoped commit for rollback.

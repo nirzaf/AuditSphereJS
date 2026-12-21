@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { Prisma } from '../../generated/prisma/client.js';
+import type { AuditWorkprogramSubmission, Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { hasCapability, requireCapability, requireStaffRole, type Scope } from '../../platform/authorization.js';
 import { UiError } from '../../platform/ui-errors.js';
@@ -224,6 +224,25 @@ export async function submitAuditWorkprogram(actorId: string, engagementId: stri
   });
 }
 
+// Never fall back to an older submission when the newest one has a different basis.
+function latestSubmission(client: CompletionClient, scope: Scope) {
+  return client.auditWorkprogramSubmission.findFirst({
+    where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId },
+    orderBy: { version: 'desc' },
+    select: { id: true, version: true, programCode: true, programVersion: true, materialityAssessmentId: true,
+      submittedByUserId: true, submittedProcedureCount: true, totalApplicableCount: true },
+  });
+}
+
+function coversCurrentProgram(submission: Pick<AuditWorkprogramSubmission,
+  'programCode' | 'programVersion' | 'totalApplicableCount' | 'submittedProcedureCount'>,
+  readiness: Awaited<ReturnType<typeof loadWorkprogramReadiness>>) {
+  const gate = evaluateWorkprogramGate(readiness, 'FIELDWORK_SUBMISSION');
+  return submission.programCode === readiness.adoption?.catalogCode &&
+    submission.programVersion === readiness.adoption.catalogVersion && submission.totalApplicableCount > 0 &&
+    submission.totalApplicableCount === gate.applicableCount && submission.submittedProcedureCount === gate.applicableCount;
+}
+
 /**
  * Records independent Manager approval of the current workprogram submission.
  */
@@ -240,20 +259,10 @@ export async function approveAuditWorkprogram(actorId: string, engagementId: str
     }
     const assessment = await requireCurrentApprovedPlan(tx, engagement.id);
 
-    const submission = await tx.auditWorkprogramSubmission.findFirst({
-      where: {
-        firmId: engagement.firmId,
-        clientId: engagement.clientId,
-        engagementId: engagement.id,
-        materialityAssessmentId: assessment.id,
-      },
-      orderBy: { version: 'desc' },
-      select: { id: true, submittedByUserId: true, submittedProcedureCount: true, totalApplicableCount: true },
-    });
-    if (!submission || submission.submittedProcedureCount !== submission.totalApplicableCount) {
+    const [submission, readiness] = await Promise.all([latestSubmission(tx, scope), loadWorkprogramReadiness(tx, scope)]);
+    if (!submission || submission.materialityAssessmentId !== assessment.id || !coversCurrentProgram(submission, readiness)) {
       throw new UiError(409, 'WORKPROGRAM_SUBMISSIONS_MISSING', 'Submit the current workprogram set before recording Manager approval');
     }
-    const readiness = await loadWorkprogramReadiness(tx, scope);
     const reviewed = evaluateWorkprogramGate(readiness, 'MANAGER_REVIEW');
     if (!reviewed.ready) {
       throw new UiError(409, 'WORKPROGRAM_REVIEW_INCOMPLETE', describeGate('MANAGER_REVIEW', reviewed));
@@ -323,17 +332,8 @@ export async function compileSummaryReviewMemorandum(actorId: string, engagement
     }
     const assessment = await requireCurrentApprovedPlan(tx, engagement.id);
 
-    const approval = await tx.auditWorkprogramApproval.findFirst({
-      where: {
-        firmId: engagement.firmId,
-        clientId: engagement.clientId,
-        engagementId: engagement.id,
-        submission: { materialityAssessmentId: assessment.id },
-      },
-      orderBy: { version: 'desc' },
-      select: { id: true, submission: { select: { submittedByUserId: true, materialityAssessmentId: true } }, approvedByUserId: true },
-    });
-    if (!approval || approval.approvedByUserId === approval.submission.submittedByUserId) {
+    const { approval } = await managerApprovalEvidence(tx, scope, assessment.id);
+    if (!approval) {
       throw new UiError(409, 'WORKPROGRAM_SUBMISSIONS_MISSING', 'An independent Manager workprogram approval bound to current materiality is required before compiling the SRM');
     }
 
@@ -665,33 +665,30 @@ export async function auditWorkprogramSubmissionEvidence(
   scope: Scope,
   expectedMaterialityAssessmentId?: string,
 ) {
-  const submission = await client.auditWorkprogramSubmission.findFirst({
-    where: {
-      firmId: scope.firmId,
-      clientId: scope.clientId,
-      engagementId: scope.engagementId,
-      ...(expectedMaterialityAssessmentId ? { materialityAssessmentId: expectedMaterialityAssessmentId } : {}),
-    },
-    orderBy: { version: 'desc' },
-    select: {
-      id: true,
-      version: true,
-      materialityAssessmentId: true,
-      submittedProcedureCount: true,
-      totalApplicableCount: true,
-      submittedByUserId: true,
-    },
-  });
-
-  if (!submission || submission.totalApplicableCount <= 0 || submission.submittedProcedureCount !== submission.totalApplicableCount) {
+  const submission = await latestSubmission(client, scope);
+  if (!submission || (expectedMaterialityAssessmentId && submission.materialityAssessmentId !== expectedMaterialityAssessmentId))
     return { submission: null };
-  }
-  // A later return or reopening of any planning or fieldwork procedure makes the submission stale.
-  if (!evaluateWorkprogramGate(await loadWorkprogramReadiness(client, scope), 'FIELDWORK_SUBMISSION').ready) {
+  const readiness = await loadWorkprogramReadiness(client, scope);
+  if (!coversCurrentProgram(submission, readiness) || !evaluateWorkprogramGate(readiness, 'FIELDWORK_SUBMISSION').ready)
     return { submission: null };
-  }
-
   return { submission };
+}
+
+async function managerApprovalEvidence(client: CompletionClient, scope: Scope, assessmentId?: string) {
+  const [approval, submission, readiness] = await Promise.all([
+    client.auditWorkprogramApproval.findFirst({
+      where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId },
+      orderBy: { version: 'desc' },
+      select: { id: true, workprogramSubmissionId: true, approvedByUserId: true },
+    }),
+    latestSubmission(client, scope),
+    loadWorkprogramReadiness(client, scope),
+  ]);
+  const reviewed = submission && (!assessmentId || submission.materialityAssessmentId === assessmentId) &&
+    coversCurrentProgram(submission, readiness) && evaluateWorkprogramGate(readiness, 'MANAGER_REVIEW').ready;
+  if (!reviewed) return { approval: null, reviewedSubmissionId: null };
+  const current = approval?.workprogramSubmissionId === submission.id && approval.approvedByUserId !== submission.submittedByUserId;
+  return { approval: current ? approval : null, reviewedSubmissionId: submission.id };
 }
 
 /**
@@ -703,23 +700,8 @@ export async function auditManagerReviewEvidence(
   scope: Scope,
   expectedMaterialityAssessmentId?: string,
 ) {
-  const [approval, srm, clearance, confirmations, readiness] = await Promise.all([
-    client.auditWorkprogramApproval.findFirst({
-      where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId },
-      orderBy: { version: 'desc' },
-      select: {
-        id: true,
-        approvedByUserId: true,
-        submission: {
-          select: {
-            materialityAssessmentId: true,
-            submittedProcedureCount: true,
-            totalApplicableCount: true,
-            submittedByUserId: true,
-          },
-        },
-      },
-    }),
+  const [{ approval, reviewedSubmissionId }, srm, clearance, confirmations] = await Promise.all([
+    managerApprovalEvidence(client, scope, expectedMaterialityAssessmentId),
     client.summaryReviewMemorandum.findFirst({
       where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId },
       orderBy: { version: 'desc' },
@@ -731,20 +713,9 @@ export async function auditManagerReviewEvidence(
       select: { id: true, summaryReviewMemorandumId: true, criticalConfirmationsCleared: true },
     }),
     criticalConfirmationCompletionEvidence(client, scope),
-    loadWorkprogramReadiness(client, scope),
   ]);
 
-  const validApproval = Boolean(
-    approval &&
-    evaluateWorkprogramGate(readiness, 'MANAGER_REVIEW').ready &&
-    approval.submission.totalApplicableCount > 0 &&
-    approval.submission.submittedProcedureCount === approval.submission.totalApplicableCount &&
-    approval.approvedByUserId !== approval.submission.submittedByUserId &&
-    (!expectedMaterialityAssessmentId || approval.submission.materialityAssessmentId === expectedMaterialityAssessmentId),
-  );
-
   const validSrm = Boolean(
-    validApproval &&
     approval &&
     srm &&
     srm.workprogramApprovalId === approval.id &&
@@ -761,7 +732,8 @@ export async function auditManagerReviewEvidence(
   );
 
   return {
-    workprogramApproval: validApproval && approval ? { id: approval.id } : null,
+    reviewedSubmissionId,
+    workprogramApproval: approval ? { id: approval.id } : null,
     srm: validSrm && srm ? { id: srm.id } : null,
     clearance: criticalConfirmationsCleared && clearance ? { id: clearance.id } : null,
     criticalConfirmationsCleared,
@@ -813,7 +785,7 @@ async function loadSummaryReviewMemorandumStatus(
       orderBy: [{ version: 'desc' }, { id: 'desc' }],
       select: {
         id: true, workprogramSubmissionId: true, approvedByUserId: true,
-        submission: { select: { id: true, materialityAssessmentId: true, submittedByUserId: true, totalApplicableCount: true, submittedProcedureCount: true } },
+        submission: { select: { id: true, programCode: true, programVersion: true, materialityAssessmentId: true, submittedByUserId: true, totalApplicableCount: true, submittedProcedureCount: true } },
       },
     }),
     loadWorkprogramReadiness(client, scope),
@@ -857,8 +829,7 @@ async function loadSummaryReviewMemorandumStatus(
     if (approval.approvedByUserId === approval.submission.submittedByUserId) {
       add('WORKPROGRAM_APPROVAL_NOT_INDEPENDENT', 'The Manager workprogram approval is not independent of the submitter.');
     }
-    if (approval.submission.totalApplicableCount <= 0 ||
-        approval.submission.submittedProcedureCount !== approval.submission.totalApplicableCount) {
+    if (!coversCurrentProgram(approval.submission, readiness)) {
       add('WORKPROGRAM_SUBMISSION_INCOMPLETE', 'The approved workprogram submission does not cover the applicable procedure set.');
     }
   }
@@ -1256,7 +1227,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
     );
     const hasApprovedWorkprogram = Boolean(approval);
     const canApproveWorkprogram = Boolean(
-      routeSupported && planningCurrent && submission &&
+      routeSupported && planningCurrent && submission && managerEvidence.reviewedSubmissionId === submission.id &&
       submission.submittedByUserId !== actorId &&
       ['REVIEWER', 'APPROVER'].includes(member.role) &&
       !workprogramCurrent,

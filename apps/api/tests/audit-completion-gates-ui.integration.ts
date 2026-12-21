@@ -361,6 +361,23 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     const fullSubmission = (await fullSubmissionRes.json()) as { id: string; version: number };
     assert.equal(fullSubmission.version, 1);
 
+    // All remaining procedures are still submitted, but the saved total no longer matches.
+    const tailor = (applicability: 'APPLICABLE' | 'NOT_APPLICABLE') =>
+      server.setProcedureApplicability(managerId, engagementId, 'WF-02-03', {
+        applicability, rationale: 'Reassessed cash testing after a change to the engagement scope',
+      });
+    const restore = async () => {
+      await tailor('APPLICABLE');
+      await server.submitProcedureWork(preparerId, engagementId, 'WF-02-03', {
+        workPerformed: 'Reperformed cash testing after restoring the original scope',
+        evidenceReferences: ['WP-WF-02-03'], conclusion: 'Cash agrees to the approved balance',
+      });
+    };
+    await tailor('NOT_APPLICABLE');
+    await assert.rejects(applyLifecycleCommand(engagementId, preparerId, {
+      command: 'SUBMIT_FOR_REVIEW', expectedVersion: 1, idempotencyKey: randomUUID(),
+    }), /WORKPROGRAM_SUBMISSIONS_MISSING/);
+    await restore();
     const submitted = await applyLifecycleCommand(engagementId, preparerId, {
       command: 'SUBMIT_FOR_REVIEW',
       expectedVersion: 1,
@@ -388,6 +405,37 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     assert.equal(mgrApprovalRes.status, 200, await mgrApprovalRes.clone().text());
     const mgrApproval = (await mgrApprovalRes.json()) as { id: string };
     assert.ok(mgrApproval.id);
+
+    await tailor('NOT_APPLICABLE');
+    const staleApproval = await req(`${base}/workprogram-approval`, managerHeaders, { rationale: 'Attempt stale approval' });
+    assert.equal(staleApproval.status, 409);
+    assert.equal((await staleApproval.json()).code, 'WORKPROGRAM_SUBMISSIONS_MISSING');
+    const staleMemo = await req(`${base}/srm`, managerHeaders, { recommendations: 'Attempt stale compilation' });
+    assert.equal(staleMemo.status, 409);
+    assert.equal((await staleMemo.json()).code, 'WORKPROGRAM_SUBMISSIONS_MISSING');
+    const staleGate = (await lifecycleGates(engagementId, managerId)).commands.find(c => c.command === 'APPROVE_MANAGER_REVIEW');
+    assert.ok(staleGate?.unmet.some(item => item.code === 'WORKPROGRAM_SUBMISSIONS_MISSING'));
+    await restore();
+    await server.reviewProcedureWork(managerId, engagementId, 'WF-02-03', {
+      decision: 'ACCEPT', rationale: 'Checked restored scope, evidence and conclusion',
+    });
+
+    // A newer submission cannot inherit approval, even when all counts still match.
+    const { auditManagerReviewEvidence, auditWorkprogramSubmissionEvidence } =
+      await import('../../../packages/server/src/modules/reporting/public.js');
+    const original = await db.auditWorkprogramSubmission.findUniqueOrThrow({ where: { id: fullSubmission.id } });
+    for (const patch of [{}, { programCode: 'OLD-PROGRAM' }, { programVersion: original.programVersion + 1 },
+      { materialityAssessmentId: randomUUID() }]) {
+      const discard = new Error('discard alternate submission');
+      await assert.rejects(db.$transaction(async tx => {
+        const newer = await tx.auditWorkprogramSubmission.create({ data: { ...original, ...patch, version: 2, id: randomUUID() } });
+        const next = await auditWorkprogramSubmissionEvidence(tx, scope, original.materialityAssessmentId);
+        assert.equal(next.submission?.id ?? null, Object.keys(patch).length ? null : newer.id);
+        const review = await auditManagerReviewEvidence(tx, scope, original.materialityAssessmentId);
+        assert.equal(review.workprogramApproval, null);
+        throw discard;
+      }), error => error === discard);
+    }
 
     // 4. Open review note blocks SRM compilation until independently resolved
     const note = await raiseReviewNote(managerId, engagementId, { workpackage: 'Completion', body: 'Resolve cash cut-off tie-out' });
@@ -1138,7 +1186,8 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
       (await db.auditWorkprogramProcedureEvent.findMany({
         where: { engagementId, procedure: { procedureCode: 'WF-02-03' } }, orderBy: { revision: 'asc' }, select: { eventKind: true },
       })).map((e) => e.eventKind),
-      ['SUBMIT_WORK', 'REVIEW_ACCEPT', 'SUBMIT_WORK', 'REVIEW_ACCEPT'],
+      ['SUBMIT_WORK', 'SET_APPLICABILITY', 'SET_APPLICABILITY', 'SUBMIT_WORK', 'REVIEW_ACCEPT',
+        'SET_APPLICABILITY', 'SET_APPLICABILITY', 'SUBMIT_WORK', 'REVIEW_ACCEPT', 'SUBMIT_WORK', 'REVIEW_ACCEPT'],
     );
     // An independent re-review restores the SRM and Partner clearance to current without deleting history.
     const restoredView = await (await req(base, managerHeaders)).json() as typeof currentView;

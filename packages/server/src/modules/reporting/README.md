@@ -128,3 +128,5 @@ The API and Angular editor measure the same reviewed SAVE command using the cont
 ## Period-based workprogram submission
 
 For a financial-statement audit without a finalized legacy import, submission requires an unchanged versioned Partner approval. Governance rechecks the accepted worker dataset, mapping, approved materiality, terms, team, risks and procedure plan inside the locked transaction. Reporting binds the submission to that assessment and checks the adopted catalog and current procedure counts. The separate fieldwork transition revalidates the approval and submission before managerial review.
+
+Workprogram handoff and Manager review use the newest submission in the engagement. Its catalog code, version, applicable count, submitted count and materiality must still match. Manager approval and memorandum compilation also require current independent review of all applicable planning and fieldwork procedures. A later submission needs its own approval. Procedure re-review can restore a matching basis without removing earlier events.
