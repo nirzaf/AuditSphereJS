@@ -472,13 +472,14 @@ export class TrialBalanceUpload {
     this.activeImport.set(null);
     this.busy.set(false);
     if (!result.ok) {
-      this.uncertain.set(result.unknown);
+      // A rejection for a later period cannot rule out an earlier commit.
+      const needsReceipts = result.unknown || review.periods.length > 1;
+      this.uncertain.set(needsReceipts);
       this.message.set(cancel.signal.aborted ? 'Cancellation requested. Check what was saved before continuing.' : result.message);
-      // A definitive rejection can still follow earlier per-period publication. Reconcile explicitly.
-      if (!result.unknown) {
+      if (!result.unknown) this.review.set(null);
+      if (!needsReceipts) {
         this.drafts.save(this.scope(), metadata, uploadCheckpoint, false);
         this.pendingMetadata = null;
-        this.review.set(null);
       }
       return;
     }

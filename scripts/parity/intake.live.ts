@@ -94,6 +94,29 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
   await expect(reference.panel.getByText(/Every period has a persisted source receipt/)).toBeVisible();
   await expect(reference.panel.getByRole('table')).toHaveText(await target.panel.getByRole('table').innerText(), { useInnerText: true });
   const id = await target.panel.getByRole('table').locator('tbody td').last().locator('code').first().innerText();
+  // Identical split bytes in two new periods cause a real duplicate refusal after the first seal.
+  const repeated = ['PeriodCode,Entity,AccountCode,AccountName,NetClosingBalance,Currency,MappingCode',
+    ...['2021', '2022'].flatMap(year => [year + ',HQ,101,Cash,19.000001,QAR,', year + ',HQ,102,Capital,-19.000001,QAR,'])];
+  await target.panel.getByLabel('Trial balance file').setInputFiles({
+    name: 'Repeated.csv', mimeType: 'text/csv', buffer: Buffer.from(repeated.join('\n')),
+  });
+  await expect(target.panel.getByRole('cell', { name: 'Not imported' })).toHaveCount(2);
+  const refused = target.page.waitForResponse(r => r.url() === endpoint + '/import');
+  await target.panel.getByRole('checkbox').check();
+  const submit = target.panel.getByRole('button', { name: 'Import reviewed periods' });
+  await submit.click();
+  const response = await refused;
+  expect(response.status()).toBe(400);
+  expect((await response.json()).code).toBe('import.duplicate');
+  await expect(target.panel.getByRole('alert')).toContainText('unconfirmed');
+  await expect(target.panel.getByRole('table')).toHaveCount(0);
+  await target.panel.getByRole('button', { name: 'Read persisted upload receipts' }).click();
+  await expect(target.panel.getByRole('row').filter({ hasText: '2021' })).toContainText(/sealed/i);
+  await expect(target.panel.getByRole('row').filter({ hasText: '2022' })).toContainText('Not imported');
+  await expect(target.panel.getByRole('checkbox')).toBeDisabled();
+  await target.panel.getByRole('button', { name: 'I reviewed the persisted receipts' }).click();
+  await expect(target.panel.getByRole('checkbox')).toBeEnabled();
+  await expect(submit).toBeDisabled();
   for (const { page } of pages) {
     // The reference page was opened before the import. Reload to read the updated dataset list.
     page.once('dialog', dialog => dialog.accept());
@@ -435,6 +458,11 @@ async function alignedCapture(page: Page, region: Locator, path: string) {
   });
   const alignment = offset ? await page.addStyleTag({ content: `body { position: relative; top: ${offset}px; }` }) : null;
   try {
+    // Wait for the new compositing layer to paint before capturing its border and shadow.
+    await region.evaluate(element => {
+      element.scrollIntoView({ block: 'center', behavior: 'instant' });
+      return new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    });
     expect(await bounds()).toEqual({ ...before, y: Math.round(before.y) });
     return await region.screenshot({ animations: 'disabled', path });
   } finally {

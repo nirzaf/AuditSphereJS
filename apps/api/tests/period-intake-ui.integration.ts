@@ -4398,6 +4398,8 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
       } finally { await Promise.all([journalServer.application.close(), packageServer?.application.close()]); }
       if (process.env['RUN_INTAKE_BROWSER'] === '1') {
         await ok(await create('2027'));
+        await ok(await create('2021'));
+        await ok(await create('2022'));
         // Give the browser scenario its own upload budget without changing production rate limits.
         const browser = await listen();
         const planBrowser = await listen();
@@ -4447,8 +4449,14 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
             await db.membership.update({ where: member, data: { role: 'PREPARER' } });
           }
         } finally { await Promise.all([browser.application.close(), planBrowser.application.close(), specialistBrowser.application.close(), paperBrowser.application.close()]); }
-        assert.equal(await db.periodDataset.count(), 6);
-        assert.equal(await validatePendingPeriods(), 1);
+        // The ordinary 2027 upload and the first split of the rejected pair each queue one validation.
+        assert.equal(await db.periodDataset.count(), 7);
+        assert.deepEqual(await db.periodDataset.findMany({
+          where: { firmId, clientId, engagementId, period: { periodCode: { in: ['2021', '2022', '2027'] } } },
+          select: { period: { select: { periodCode: true } }, importState: true, rowCount: true },
+          orderBy: { period: { periodCode: 'asc' } },
+        }), ['2021', '2027'].map(periodCode => ({ period: { periodCode }, importState: 'SEALED', rowCount: 2 })));
+        assert.equal(await validatePendingPeriods(), 2);
       }
       const evidence = await ok(await read(evidencePage('completeness', periodLinks.items[0].id)));
       assert.equal(evidence.totalCount, 1);

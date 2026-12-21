@@ -122,6 +122,42 @@ describe('Native reviewed trial-balance upload', () => {
     http.expectNone(root + '/import');
     f.destroy();
   });
+  it.each([400, 409])('keeps a multi-period checkpoint after HTTP %i until receipts are read', async (status) => {
+    const { f, c, http } = open();
+    const next = { ...review.periods[0], periodId: other, periodCode: 'FY27' };
+    const both = { ...review, periods: [...review.periods, next] };
+    await pick(c, http, both);
+    assent(c);
+    const task = c.importFile();
+    http.expectOne(root + '/import').flush({}, { status, statusText: 'Rejected' });
+    await task;
+    expect(c.uncertain()).toBe(true);
+    expect(c.canImport()).toBe(false);
+    expect(c.review()).toBeNull();
+    f.destroy();
+    const restored = open().c;
+    await pick(restored, http, { ...both, periods: [...persisted.periods, next] });
+    restored.acknowledge();
+    expect(restored.uncertain()).toBe(true);
+    const read = restored.reconcile();
+    http.expectOne(root + '/reconcile').flush({ value: { ...both, periods: [...persisted.periods, next] } });
+    await read;
+    restored.acknowledge();
+    expect(restored.uncertain()).toBe(false);
+    expect(restored.model().reviewed).toBe(false);
+    http.expectNone(root + '/import');
+  });
+  it('clears the pending marker after a definitive single-period refusal', async () => {
+    const { c, http } = open();
+    await pick(c, http);
+    assent(c);
+    const task = c.importFile();
+    http.expectOne(root + '/import').flush({}, { status: 409, statusText: 'Conflict' });
+    await task;
+    expect(c.uncertain()).toBe(false);
+    expect(c.review()).toBeNull();
+    expect(c.canImport()).toBe(false);
+  });
   it('bounds metadata recovery and never persists file bytes, rows or assent', () => {
     const metadata = { fileName: 'synthetic.csv', byteCount: 16, fileSha256: 'f'.repeat(64) };
     expect(uploadCheckpoint(metadata)).toEqual(metadata);
