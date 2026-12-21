@@ -7,6 +7,7 @@ import { UiError } from '../../platform/ui-errors.js';
 import { leadChannelName, qualifiedLeadStates, uiLeadStatus } from './leads-ui.js';
 import { engagementLetterTemplates, resolveEngagementLetterTemplate } from './service-routes.js';
 import { opportunityAcceptanceStanding } from './client-acceptance-ui.js';
+import { cursorInstant, displayCommercialInstant } from './commercial-cursor-instant.js';
 
 /**
  * Discovery and the lead workspace (source PracticeCrmService.CreateOpportunityAsync and
@@ -132,22 +133,24 @@ export async function createOpportunity(actor: StaffSessionActor, leadId: string
   });
 }
 
-type Cursor = { at: Date; id: string } | null;
-function cursor(at: unknown, id: unknown): Cursor {
+function cursor<T>(at: unknown, id: unknown, parse: (value: string) => T | null): { at: T; id: string } | null {
   const atText = at === undefined ? null : typeof at === 'string' ? at : undefined;
   const idText = id === undefined ? null : typeof id === 'string' ? id : undefined;
   if (atText === undefined || idText === undefined || (atText === null) !== (idText === null)) throw new UiError(400, 'request.invalid');
   if (atText === null || idText === null) return null;
-  const parsed = new Date(atText);
-  if (!GUID.test(idText) || Number.isNaN(parsed.getTime())) throw new UiError(400, 'request.invalid');
+  const parsed = parse(atText);
+  if (!GUID.test(idText) || parsed === null) throw new UiError(400, 'request.invalid');
   if (idText === EMPTY_GUID) throw new UiError(400, 'request.invalid');
   return { at: parsed, id: idText.toLowerCase() };
 }
 
 /** GET /leads/{id}: the lead, its opportunities, its activity history and its unlisted service requests. */
 export async function leadWorkspace(actor: StaffSessionActor, leadId: string, query: Record<string, unknown>) {
-  const history = cursor(query['historyBeforeOccurredAt'], query['historyBeforeId']);
-  const opportunityCursor = cursor(query['opportunityBeforeCreatedAt'], query['opportunityBeforeId']);
+  const history = cursor(query['historyBeforeOccurredAt'], query['historyBeforeId'], cursorInstant);
+  const opportunityCursor = cursor(query['opportunityBeforeCreatedAt'], query['opportunityBeforeId'], value => {
+    const at = new Date(value);
+    return Number.isNaN(at.getTime()) ? null : at;
+  });
   const denied = (code = 'scope.denied') => new UiError(403, code);
   if (!(await firmCommercialAuthority(actor))) throw denied();
 
@@ -160,12 +163,18 @@ export async function leadWorkspace(actor: StaffSessionActor, leadId: string, qu
       opportunityWhere.OR = [{ createdAt: { lt: opportunityCursor.at } }, { createdAt: opportunityCursor.at, id: { gt: opportunityCursor.id } }];
     }
     const opportunityRows = await tx.opportunity.findMany({ where: opportunityWhere, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: 101 });
-    const activityWhere: Prisma.LeadActivityWhereInput = { firmId: actor.firmId, leadId };
+    const historyScope = Prisma.sql`a."firmId" = ${actor.firmId}::uuid AND a."leadId" = ${leadId}::uuid`;
+    let before = Prisma.empty;
     if (history) {
-      if (!(await tx.leadActivity.findFirst({ where: { ...activityWhere, id: history.id, occurredAt: history.at }, select: { id: true } }))) throw denied('crm.invalid');
-      activityWhere.OR = [{ occurredAt: { lt: history.at } }, { occurredAt: history.at, id: { lt: history.id } }];
+      const [anchor] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT a.id FROM "LeadActivity" a WHERE ${historyScope} AND a.id = ${history.id}::uuid AND a."occurredAt" = ${history.at}::timestamptz`;
+      if (!anchor) throw denied('crm.invalid');
+      before = Prisma.sql`AND (a."occurredAt", a.id) < (${history.at}::timestamptz, ${history.id}::uuid)`;
     }
-    const activityRows = await tx.leadActivity.findMany({ where: activityWhere, orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }], take: 201 });
+    // Source LeadAsync: both history ordering fields are descending, and the same exact key must make the next request.
+    const activityRows = await tx.$queryRaw<(Prisma.LeadActivityGetPayload<object> & { exactOccurredAt: string })[]>`
+      SELECT a.*, to_char(a."occurredAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "exactOccurredAt"
+      FROM "LeadActivity" a WHERE ${historyScope} ${before} ORDER BY a."occurredAt" DESC, a.id DESC LIMIT 201`;
     const requests = await tx.unlistedServiceRouteRequest.findMany({
       where: { firmId: actor.firmId, leadId }, orderBy: [{ submittedAt: 'desc' }, { id: 'desc' }], take: 101, include: { decision: true },
     });
@@ -203,7 +212,7 @@ export async function leadWorkspace(actor: StaffSessionActor, leadId: string, qu
       acceptanceClientId: o.acceptanceClientId, ...standing.get(o.id)!,
     })),
     history: activity.map(a => ({
-      id: a.id, action: a.action, occurredAt: a.occurredAt.toISOString(), actorName: name(a.actorUserId, 'Actor unavailable'), actorUserId: a.actorUserId,
+      id: a.id, action: a.action, occurredAt: displayCommercialInstant(a.exactOccurredAt), actorName: name(a.actorUserId, 'Actor unavailable'), actorUserId: a.actorUserId,
       isBackfill: false, fromState: a.fromState, toState: a.toState, sourceChannel: a.sourceChannel,
       ownerName: a.ownerUserId ? name(a.ownerUserId, 'Owner unavailable') : null, ownerUserId: a.ownerUserId, serviceRoute: a.serviceRoute,
       opportunityId: a.opportunityId, proposalId: a.proposalId, proposalRevision: a.proposalRevision === null ? null : a.proposalRevision.toString(), clientId: a.clientId,

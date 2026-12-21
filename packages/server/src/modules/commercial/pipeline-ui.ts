@@ -4,6 +4,7 @@ import { firmCommercialAuthority } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { opportunityAcceptanceStanding } from './client-acceptance-ui.js';
+import { cursorInstant, displayCommercialInstant } from './commercial-cursor-instant.js';
 
 /**
  * GET /api/ui/pipeline (source CommercialPipelineQuery.GetAsync and the /pipeline endpoint).
@@ -19,17 +20,6 @@ const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
 const trim = (value: string) => value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
 const day = (date: Date) => date.toISOString().slice(0, 10);
 const validCurrency = (value: string | null): value is string => value !== null && /^[A-Z]{3}$/.test(value);
-
-/** Normalize the offset without losing the sub-millisecond part (PostgreSQL stores six fractional digits). */
-function cursorInstant(text: string): string | null {
-  const at = new Date(text);
-  if (Number.isNaN(at.getTime()) || at.getUTCFullYear() < 1 || at.getUTCFullYear() > 9999) return null;
-  const fraction = /:\d{2}:(?:\d{2})\.(\d+)(?:Z|[+-]\d{2}:?\d{2})?$/i.exec(text.trim())?.[1] ?? '';
-  if (/[1-9]/.test(fraction.slice(6))) return null; // A nonzero finer instant cannot name a stored card.
-  const extra = fraction.slice(3, 6).padEnd(3, '0');
-  const utc = at.toISOString();
-  return extra === '000' ? utc : utc.slice(0, -1) + extra + 'Z';
-}
 
 type PipelinePageKey = { id: string; createdAt: string };
 
@@ -176,7 +166,7 @@ export async function commercialPipeline(actor: StaffSessionActor, query: Record
       probability: o.probability === null ? null : o.probability.toFixed(6),
       ownerUserId: o.ownerUserId, ownerName: known ? known.displayName ?? known.email : null,
       ownerState: !o.ownerUserId ? 'UNASSIGNED' : !known ? 'MISSING' : known.active ? 'ACTIVE' : 'DISABLED',
-      nextAction: o.nextAction, createdAt: key.createdAt.replace(/(\.\d{3})000Z$/, '$1Z'),
+      nextAction: o.nextAction, createdAt: displayCommercialInstant(key.createdAt),
       proposalId: proposal?.id ?? null, proposalRevision: proposal ? proposal.revision.toString() : null, proposalStatus: proposal?.status ?? null,
       proposalRevisions: revisionCounts.get(o.id) ?? 0, ...acceptance,
     };

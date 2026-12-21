@@ -211,6 +211,37 @@ test('discovery opens opportunities on prospect clients and the lead workspace s
     const [request] = (await workspace(gulf)).unlistedServiceRequests;
     assert.deepEqual([request.requestedServiceName, request.status, request.submittedBy, request.decidedBy, request.periodEnd], ['Valuation', 'SUBMITTED', 'Pat Partner', null, '2026-12-31']);
 
+    // Retained activity can carry sub-millisecond timestamps and exact ties at the oldest visible row.
+    const retained = await db.lead.create({ data: { firmId, legalName: 'Retained activity example', source: 'EMAIL', status: 'QUALIFIED', createdBy: fixtureUser } });
+    const imported = Array.from({ length: 202 }, (_, n) => ({ id: randomUUID(), opportunity: randomUUID(),
+      occurredAt: `2026-12-01T08:00:00.${n === 0 ? 123111 : n <= 2 ? 123222 : 123222 + n}Z`,
+    }));
+    await db.$executeRaw`
+      WITH events AS (
+        SELECT * FROM jsonb_to_recordset(${JSON.stringify(imported)}::jsonb) AS e(id uuid, opportunity uuid, "occurredAt" timestamptz)
+      ), discovered AS (
+        INSERT INTO "Opportunity" (id, "firmId", "leadId", "acceptanceClientId", "serviceRoute", "entityScope", "periodStart", "periodEnd", "createdAt")
+        SELECT opportunity, ${firmId}::uuid, ${retained.id}::uuid, ${prospect.id}::uuid,
+          'FinancialStatementAudit', 'Synthetic retained discovery', DATE '2026-01-01', DATE '2026-12-31', "occurredAt" FROM events
+        RETURNING id
+      )
+      INSERT INTO "LeadActivity" (id, "firmId", "leadId", action, "occurredAt", "actorUserId", "toState", "opportunityId", "serviceRoute", "clientId")
+      SELECT e.id, ${firmId}::uuid, ${retained.id}::uuid, 'OPPORTUNITY_CREATED', e."occurredAt", ${fixtureUser}::uuid,
+        'DISCOVERY', d.id, 'FinancialStatementAudit', ${prospect.id}::uuid FROM events e JOIN discovered d ON d.id = e.opportunity`;
+    imported.sort((a, b) => a.occurredAt === b.occurredAt ? (a.id < b.id ? -1 : 1) : (a.occurredAt < b.occurredAt ? -1 : 1));
+    const currentHistory = await workspace(retained.id);
+    const oldestVisible = currentHistory.history[0];
+    const earlierHistory = await workspace(retained.id, `historyBeforeOccurredAt=${encodeURIComponent(oldestVisible.occurredAt)}&historyBeforeId=${oldestVisible.id}`);
+    const eventKeys = (events: { id: string; occurredAt: string; opportunityId: string }[]) =>
+      events.map(({ id, occurredAt, opportunityId }) => ({ id, occurredAt, opportunity: opportunityId }));
+    assert.deepEqual(eventKeys(currentHistory.history), imported.slice(2));
+    assert.deepEqual(eventKeys(earlierHistory.history), imported.slice(0, 2));
+    const historyOffset = oldestVisible.occurredAt.replace('T08:', 'T11:').replace('Z', '+03:00');
+    const offsetHistory = await workspace(retained.id, `historyBeforeOccurredAt=${encodeURIComponent(historyOffset)}&historyBeforeId=${oldestVisible.id}`);
+    assert.deepEqual(eventKeys(offsetHistory.history), imported.slice(0, 2));
+    assert.deepEqual([currentHistory.historyHasMore, earlierHistory.historyHasMore, currentHistory.hasLegacyHistoryGap], [true, false, true]);
+    assert.equal(await db.leadActivity.count({ where: { firmId, leadId: retained.id } }), 202, 'reading keeps the audit trail unchanged');
+
     // Opportunities are retained, and losing authority closes the workspace.
     await assert.rejects(db.opportunity.delete({ where: { id: first.requestId } }));
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: 'COMMERCIAL_MANAGE' }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
