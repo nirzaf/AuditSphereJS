@@ -128,3 +128,28 @@ test('administrator reviews client-scoped grant holders without changing access'
     expect(errors).toEqual([]);
   } finally { await admin.close(); }
 });
+
+if (process.env['SITE_STATUS_EXPECTED']) {
+  test('Selected-site capability follows the latest probe after reload', async ({ browser }) => {
+    const expected = process.env['SITE_STATUS_EXPECTED']!;
+    const context = await actor(browser, 'ADMIN', expected === 'VERIFIED' ? 1440 : 390);
+    try {
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on('pageerror', error => errors.push(error.name));
+      page.on('response', response => {
+        if (response.url().startsWith(origin + '/api/ui/') && response.status() >= 400) errors.push(response.status() + ' ' + new URL(response.url()).pathname);
+      });
+      await page.goto(origin + '/ui/app/administration/microsoft365/tenant-connection');
+      const row = page.getByRole('table', { name: 'Independent Microsoft capability verification' })
+        .getByRole('row').filter({ hasText: 'Sites.Selected' });
+      const diagnostic = expected === 'VERIFIED' ? 'exact-resource-and-control-denial' : 'boundary-verification-in-progress';
+      await expect(row).toContainText(diagnostic);
+      await expect(row.locator('audit-status span')).toHaveAttribute('data-status', expected);
+      await page.reload();
+      await expect(row).toContainText(diagnostic);
+      await expect(row.locator('audit-status span')).toHaveAttribute('data-status', expected);
+      expect(errors).toEqual([]);
+    } finally { await context.close(); }
+  });
+}

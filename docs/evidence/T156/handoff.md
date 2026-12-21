@@ -1149,3 +1149,10 @@ M3-08 remains open for nonzero opening reserves and foreign partial ownership.
 covers local configuration drift, probe failures and the age of recorded
 verification evidence. Live permission drift, external alert delivery and
 operator acknowledgement remain unverified. No browser surface changed.
+
+## 2026-12-22 · AC-46 selected-site capability
+
+[T149 evidence](../T149/handoff.md#2026-12-22--ac-46-selected-site-capability)
+covers a simulated control-site failure, blocked activation and successful
+recheck in a disposable installation. Live provider acceptance and the D08
+scope decision remain open.

@@ -6,7 +6,8 @@ import {
   CLIENT_WORKSPACE, ENGAGEMENT_WORKSPACE, defaultManifest, steManifest, validateFolderTemplate,
 } from './folder-templates.js';
 import { SelectedSiteBlocked, SelectedSiteThrottled, probeBoundary, type ProbeDependencies } from './selected-site-probe.js';
-import { TenantRefusal, addEvent, currentAdministrator, denied, fingerprint, lockActor, tenantOptions, type TenantActor } from './tenant-administration.js';
+import { SELECTED_SITE_PROOF, TenantRefusal, addEvent, currentAdministrator, currentConsentAttemptId, denied,
+  fingerprint, lockActor, matchesSelectedSiteProof, tenantOptions, type TenantActor } from './tenant-administration.js';
 
 /**
  * Selected SharePoint resources and folder templates (source SelectedResourceAdministrationQuery,
@@ -18,7 +19,6 @@ import { TenantRefusal, addEvent, currentAdministrator, denied, fingerprint, loc
 type Client = Prisma.TransactionClient | typeof db;
 const PROTECTED = ['ACTIVE', 'SUSPENDED', 'BLOCKED'];
 const ACCESS_PROFILES = ['APP_MEDIATED', 'DIRECT_STAFF_COLLABORATION'];
-const BOUNDARY_PROOF = 'exact-resource-and-control-denial';
 const PENDING_PROOF = 'boundary-verification-in-progress';
 const ARCHIVE_ACTIVATION = 'SELECTED_ARCHIVE_RESOURCE_ACTIVATED';
 const PROOF_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -65,8 +65,12 @@ export async function selectedResourceWorkspace(actor: TenantActor, env: NodeJS.
     where: { firmId: actor.firmId, tenantId: draft.expectedTenantId, capability: 'SELECTED_SITE' }, orderBy: [{ observedAt: 'desc' }, { id: 'desc' }],
   }) : null;
   const mismatch = latest?.state === 'VERIFIED' && (!draft?.connectionRevisionId || latest.connectionRevisionId !== draft.connectionRevisionId);
+  const invalidProof = latest?.state === 'VERIFIED' && !mismatch && !matchesSelectedSiteProof(latest,
+    await currentConsentAttemptId(db, actor.firmId, latest.tenantId, latest.connectionRevisionId), new Date());
   const verification = latest ? {
-    state: mismatch ? 'BLOCKED_EXTERNAL' : latest.state, diagnosticCode: mismatch ? 'selected-resource-connection-mismatch' : latest.diagnosticCode,
+    state: mismatch || invalidProof ? 'BLOCKED_EXTERNAL' : latest.state,
+    diagnosticCode: mismatch ? 'selected-resource-connection-mismatch' :
+      invalidProof ? 'selected-resource-verification-mismatch' : latest.diagnosticCode,
     observedAt: latest.observedAt, verificationId: latest.id,
   } : null;
   let probeConfigured = false;
@@ -224,7 +228,7 @@ export async function selectedResourceProof(tx: Prisma.TransactionClient, firmId
       AND c."setupDraftId" = ${draft.id}::uuid AND c."expectedTenantId" = v."tenantId"
       AND c.state = 'CONSENT_VERIFIED' AND c."consentVerifiedAt" <= v."observedAt"
     WHERE v."connectionRevisionId" = ${connection.id}::uuid AND v.permission = 'Sites.Selected'
-      AND v.state = 'VERIFIED' AND v."diagnosticCode" = ${BOUNDARY_PROOF}
+      AND v.state = 'VERIFIED' AND v."diagnosticCode" = ${SELECTED_SITE_PROOF}
       AND v."observedAt" BETWEEN ${new Date(now.getTime() - PROOF_MAX_AGE_MS)} AND ${now}
       AND EXISTS (SELECT 1 FROM "M365IntegrationVerificationEvidence" t
         WHERE t."firmId" = v."firmId" AND t."setupDraftId" = c."setupDraftId" AND t."connectionRevisionId" = v."connectionRevisionId"
@@ -310,13 +314,13 @@ export async function verifySelectedResource(actor: TenantActor, draftId: string
       }
       await tx.m365TenantCapabilityVerification.create({ data: {
         id: uuidv7(), firmId: actor.firmId, connectionRevisionId: connectionNow.id, consentAttemptId: consent.id, tenantId: observed.tenantId,
-        capability: 'SELECTED_SITE', permission: 'Sites.Selected', state: 'VERIFIED', diagnosticCode: BOUNDARY_PROOF, observedByUserId: actor.userId, observedAt: now,
+        capability: 'SELECTED_SITE', permission: 'Sites.Selected', state: 'VERIFIED', diagnosticCode: SELECTED_SITE_PROOF, observedByUserId: actor.userId, observedAt: now,
       } });
       await tx.m365ConnectionRevision.update({ where: { id: connectionNow.id }, data: { state: 'VERIFIED', verifiedAt: now } });
       await tx.m365SetupDraft.update({ where: { id: current.id }, data: { state: 'VERIFIED', revision: { increment: 1 }, updatedAt: now } });
       await addEvent(tx, actor, 'SELECTED_RESOURCE_BOUNDARY_VERIFIED', now, {
         oldState: 'UNVERIFIED', newState: 'VERIFIED', reason: 'Administrator requested exact resource and unrelated-site denial checks',
-        result: BOUNDARY_PROOF, targetTenantId: observed.tenantId,
+        result: SELECTED_SITE_PROOF, targetTenantId: observed.tenantId,
       });
     });
   } catch (error) {

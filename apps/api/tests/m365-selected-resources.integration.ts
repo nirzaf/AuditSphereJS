@@ -4,7 +4,7 @@ import { createHash, createSign, generateKeyPairSync, randomBytes, randomUUID, t
 import { createServer, type Server } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
@@ -109,7 +109,7 @@ test('[AC-46] Microsoft 365 selected site checks the exact resources and an unre
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
     const {
-      db, StaffSessionController, StaffSignInController, StaffSessionGuard, InstallationSetupController, TenantAdministrationUiController,
+      db, StaffSessionController, StaffSignInController, StaffSessionGuard, InstallationSetupController, PortfolioUiController, AdministrationController, TenantAdministrationUiController,
       SelectedResourcesUiController, TenantConsentCallbackController, readConfiguration,
     } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
@@ -121,7 +121,7 @@ test('[AC-46] Microsoft 365 selected site checks the exact resources and an unre
 
     app = await NestFactory.create((() => {
       class ResourcesModule {}
-      Module({ controllers: [StaffSessionController, StaffSignInController, InstallationSetupController, TenantAdministrationUiController, SelectedResourcesUiController, TenantConsentCallbackController], providers: [StaffSessionGuard] })(ResourcesModule);
+      Module({ controllers: [StaffSessionController, StaffSignInController, InstallationSetupController, PortfolioUiController, AdministrationController, TenantAdministrationUiController, SelectedResourcesUiController, TenantConsentCallbackController], providers: [StaffSessionGuard] })(ResourcesModule);
       return ResourcesModule;
     })(), new FastifyAdapter(), { logger: false });
     app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'api/ui', 'api/setup/{*splat}', 'auth/{*splat}'] });
@@ -323,6 +323,53 @@ test('[AC-46] Microsoft 365 selected site checks the exact resources and an unre
     await refusal(await post('/resources/verify', verify), 409, 'revision.stale');
     revision = view.workspace.draft.revision;
 
+    const checkBrowser = async (expected: 'BLOCKED_EXTERNAL' | 'VERIFIED') => {
+      if (process.env['RUN_SITE_STATUS_BROWSER'] !== '1') return;
+      await new Promise<void>((done, reject) => {
+        const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
+          'scripts/parity/admin-project-progress.config.ts', '--grep', 'Selected-site capability follows',
+          '--output', 'dist/parity-site-status'], {
+          stdio: 'inherit', env: { ...process.env, ADMIN_PROJECT_PROGRESS_ORIGIN: api,
+            ADMIN_PROJECT_PROGRESS_ADMIN_COOKIE: admin.cookie, SITE_STATUS_EXPECTED: expected },
+        });
+        child.once('error', reject);
+        child.once('exit', code => code === 0 ? done() : reject(new Error('Selected-site Chromium check failed.')));
+      });
+    };
+    const siteStatus = async () => {
+      const response = await get('');
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      return (await response.json() as Json).workspace.capabilities.find((row: Json) => row.capability === 'SELECTED_SITE');
+    };
+    assert.equal((await siteStatus()).state, 'VERIFIED');
+    // A new check commits a blocking observation without a consent ID before contacting Graph.
+    graph.control = 200;
+    await refusal(await post('/resources/verify', { ...verify, expectedRevision: revision }), 400, 'gate.blocked', blockedMessage);
+    graph.control = 403;
+    const pending = (await resources()).workspace.verification;
+    assert.equal(pending.state, 'BLOCKED_EXTERNAL');
+    const summary = await siteStatus();
+    assert.deepEqual([summary.state, summary.diagnosticCode, summary.lastVerifiedAt],
+      [pending.state, pending.diagnosticCode, pending.observedAt]);
+    await checkBrowser('BLOCKED_EXTERNAL');
+    const refreshed = await value(await post('/verify', {}));
+    assert.equal(refreshed.find((row: Json) => row.capability === 'SELECTED_SITE').state, 'BLOCKED_EXTERNAL');
+    await refusal(await post('/resources/activate', { draftId: draft.id, expectedRevision: revision,
+      templateId: saved.id, reviewed: true }), 400, 'gate.blocked');
+    assert.equal(await value(await post('/resources/verify', { ...verify, expectedRevision: revision })), true);
+    view = await resources();
+    revision = view.workspace.draft.revision;
+    assert.equal((await siteStatus()).state, 'VERIFIED');
+    const current = await db.m365TenantCapabilityVerification.findUniqueOrThrow({ where: { id: view.workspace.verification.verificationId } });
+    await db.m365TenantCapabilityVerification.createMany({ data: Array.from({ length: 201 }, () => ({
+      ...current, id: randomUUID(), capability: 'DIRECTORY_READ', permission: 'User.Read.All',
+      observedAt: new Date(current.observedAt.getTime() + 1), state: 'NOT_GRANTED', diagnosticCode: 'not-granted',
+    })) });
+    assert.equal((await siteStatus()).state, 'VERIFIED', 'unrelated checks must not displace the latest selected-site evidence');
+
+    await checkBrowser('VERIFIED');
+
     // 7. Activation needs the approved client template; it binds the verified site as the default for future clients.
     const activation = { draftId: draft.id, expectedRevision: revision, templateId: saved.id, reviewed: true };
     await refusal(await post('/resources/activate', { ...activation, reviewed: false }), 400, 'review.required');
@@ -353,6 +400,16 @@ test('[AC-46] Microsoft 365 selected site checks the exact resources and an unre
     await assert.rejects(db.m365FirmWorkspaceConfiguration.delete({ where: { id: workspaceId } }), /configurations are retained/);
     await db.m365FirmWorkspaceConfiguration.update({ where: { id: workspaceId }, data: { defaultForFutureClients: false } });
     await assert.rejects(db.m365FirmWorkspaceConfiguration.update({ where: { id: workspaceId }, data: { defaultForFutureClients: true } }), /only stop being the default/);
+    for (const patch of [{ permission: 'Sites.Read.All' }, { diagnosticCode: 'not-bound' },
+      { consentAttemptId: null }, { observedAt: new Date(Date.now() + 3_600_000) }]) {
+      await db.m365TenantCapabilityVerification.create({ data: {
+        ...current, id: randomUUID(), observedAt: new Date(), ...patch,
+      } });
+      const invalid = await siteStatus();
+      const resource = (await resources()).workspace.verification;
+      assert.deepEqual([resource.state, resource.diagnosticCode], [invalid.state, invalid.diagnosticCode]);
+      assert.deepEqual([invalid.state, invalid.diagnosticCode], ['BLOCKED_EXTERNAL', 'selected-resource-verification-mismatch']);
+    }
     assert.ok(screenedResponses > 10, 'the credential screen saw the administration responses');
   } finally {
     await app?.close();

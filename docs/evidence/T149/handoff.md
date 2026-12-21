@@ -55,3 +55,31 @@ Reviewer: Codex evidence review
 Review result: Pass for T149's approved nonproduction scope; production/provider limits remain explicit.
 Open blockers: T150 package compatibility; T151–T156 endpoint/provider acceptance; production retention and residency gates.
 Next eligible tasks: T150 and T144 both have recorded prerequisites; T144's firm-level expense evidence binding still needs a safe design before expense postings are implemented.
+
+## 2026-12-22 · AC-46 selected-site capability
+
+Base `cf049227`, Bun 1.5.0, disposable PostgreSQL 18.6, loopback Graph and
+synthetic staff. The original selected-resources test passed. Expanding it
+reproduced a false VERIFIED result after the unrelated site allowed access.
+Tenant administration now selects the latest observation per capability.
+Both administrator views reject wrong permission, wrong proof diagnostic,
+missing consent and future-dated successes. The activation gate is unchanged.
+
+- `bun --bun run verify:task -- T149` passed the server build and nine tests.
+- `bun --bun node_modules/@angular/cli/bin/ng.js build ui` and
+  `RUN_SITE_STATUS_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/m365-selected-resources.integration.ts`
+  passed with the pinned Node 26.15.0 Playwright runner. The first Chromium
+  run caught two 404 responses. Adding the shell controllers to the fixture
+  resolved them. Blocked at 390px and verified at 1440px persisted on reload.
+  General verification could not clear the block or enable activation.
+  A successful recheck survived 201 newer unrelated observations.
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/m365-tenant-connection.integration.ts apps/api/tests/admin-m365-pbc-records-copies-ui.integration.ts`
+  passed both adjacent suites.
+
+Revert the scoped commit for rollback. No schema, contracts or permission
+changes. D08, real tenant verification and provider acceptance remain pending.
+
+`bun --bun run lint`, `bun --bun run verify:affected` (both Angular builds,
+type checks and 623 Bun tests), `bun --bun run contracts:check`,
+`bun scripts/parity/traceability.ts --check` and
+`bun scripts/verify-ci-workflow.ts` passed locally.

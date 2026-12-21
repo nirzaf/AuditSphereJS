@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { Prisma } from '../../generated/prisma/client.js';
+import { Prisma, type M365TenantCapabilityVerification } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { SELECTED_SITE_CREDENTIAL_REFERENCE } from '../../platform/selected-site-config.js';
 import { approvedSetupIdentity, installationOptions } from '../../platform/setup-identity.js';
@@ -28,10 +28,12 @@ export const denied = () => new TenantRefusal('scope.denied', 'Access denied.');
 const installationDenied = () => new TenantRefusal('scope.denied', 'Initial installation setup is not available to this identity.');
 
 /** Source Microsoft365PermissionMatrix rows, in their order. No capability ships without a row. */
+const SELECTED_SITE_PERMISSION = 'Sites.Selected';
+export const SELECTED_SITE_PROOF = 'exact-resource-and-control-denial';
 export const PERMISSION_MATRIX = [
   { capability: 'SIGN_IN', displayName: 'Sign-in', permission: 'openid profile email' },
   { capability: 'DIRECTORY_READ', displayName: 'Microsoft directory', permission: 'User.Read.All' },
-  { capability: 'SELECTED_SITE', displayName: 'Selected SharePoint site', permission: 'Sites.Selected' },
+  { capability: 'SELECTED_SITE', displayName: 'Selected SharePoint site', permission: SELECTED_SITE_PERMISSION },
   { capability: 'OUTBOUND_MAIL', displayName: 'Outbound mail', permission: 'Mail.Send' },
   { capability: 'TENANT_USER_PROVISIONING', displayName: 'Create Microsoft 365 users', permission: 'User.Create' },
   { capability: 'GUEST_INVITATION', displayName: 'Guest invitations', permission: 'User.Invite.All' },
@@ -103,6 +105,14 @@ export async function currentConsentAttemptId(client: Client, firmId: string, te
   return attempt?.id ?? null;
 }
 
+export function matchesSelectedSiteProof(
+  row: Pick<M365TenantCapabilityVerification, 'consentAttemptId' | 'permission' | 'diagnosticCode' | 'observedAt'>,
+  consentAttemptId: string | null, now: Date,
+): boolean {
+  return !!consentAttemptId && row.consentAttemptId === consentAttemptId && row.permission === SELECTED_SITE_PERMISSION &&
+    row.diagnosticCode === SELECTED_SITE_PROOF && row.observedAt <= now;
+}
+
 /**
  * Source TenantCapabilityService.StatusesAsync. Outbound mail stays unverified until signed authorization evidence is
  * enrolled (C03 step 6); a Mail.Send role alone proves neither the sender boundary nor the delivery path.
@@ -111,11 +121,18 @@ export async function capabilityStatuses(client: Client, firmId: string, options
   const tenantId = options.tenantId;
   const connectionId = await currentConnectionId(client, firmId, tenantId);
   const consentAttemptId = await currentConsentAttemptId(client, firmId, tenantId, connectionId);
-  const rows = connectionId && consentAttemptId ? await client.m365TenantCapabilityVerification.findMany({
-    where: { firmId, tenantId, connectionRevisionId: connectionId, consentAttemptId },
-    orderBy: [{ observedAt: 'desc' }, { id: 'desc' }], take: 200,
-    select: { capability: true, state: true, observedAt: true, diagnosticCode: true },
-  }) : [];
+  // Selected-site edits and pending probes invalidate a pass before a new consent-bound
+  // result exists. Choose the latest observation first, as the activation gate does.
+  type Observation = Pick<M365TenantCapabilityVerification, 'capability' | 'permission' | 'state' | 'observedAt' |
+    'diagnosticCode' | 'connectionRevisionId' | 'consentAttemptId'>;
+  const rows = connectionId && consentAttemptId ? await client.$queryRaw<Observation[]>`
+    SELECT DISTINCT ON (capability) capability, permission, state, "observedAt", "diagnosticCode",
+      "connectionRevisionId", "consentAttemptId"
+    FROM "M365TenantCapabilityVerification"
+    WHERE "firmId" = ${firmId}::uuid AND "tenantId" = ${tenantId}::uuid
+      AND (capability = 'SELECTED_SITE' OR
+        ("connectionRevisionId" = ${connectionId}::uuid AND "consentAttemptId" = ${consentAttemptId}::uuid))
+    ORDER BY capability, "observedAt" DESC, id DESC` : [];
   return PERMISSION_MATRIX.map(row => {
     const base = { capability: row.capability, displayName: row.displayName, permission: row.permission, authorizationEvidence: null };
     const enabled = capabilityEnabled(options, row.capability);
@@ -126,6 +143,10 @@ export async function capabilityStatuses(client: Client, firmId: string, options
     if (row.capability === 'OUTBOUND_MAIL') return { ...base, enabled: true, state: 'NOT_VERIFIED', lastVerifiedAt: null, stale: false,
       diagnosticCode: 'mail-authorization-bound-evidence-required' };
     if (!latest) return { ...base, enabled: true, state: 'NOT_VERIFIED', lastVerifiedAt: null, stale: false, diagnosticCode: 'not-verified' };
+    if (row.capability === 'SELECTED_SITE' && (latest.connectionRevisionId !== connectionId ||
+        latest.state === 'VERIFIED' && !matchesSelectedSiteProof(latest, consentAttemptId, now)))
+      return { ...base, enabled: true, state: 'BLOCKED_EXTERNAL', lastVerifiedAt: latest.observedAt, stale: false,
+        diagnosticCode: 'selected-resource-verification-mismatch' };
     const stale = latest.observedAt.getTime() < now.getTime() - options.maxAgeMs;
     return { ...base, enabled: true, state: stale && latest.state === 'VERIFIED' ? 'STALE' : latest.state, lastVerifiedAt: latest.observedAt, stale,
       diagnosticCode: latest.diagnosticCode };

@@ -293,3 +293,19 @@ both older bindings to be reported as drifted. Rolling back the simulated
 replacement cleared drift and retained the upload failure. Live tenant
 verification, the retest interval and production notification delivery remain
 open under D08.
+
+## Selected-site capability after a recheck
+
+Verified locally on 2026-12-22 with simulated Graph. The tenant capability
+table uses the latest selected-site observation for the firm and tenant.
+A recheck records a block before contacting Graph. If the control site
+unexpectedly allows access, the block remains even after the request ends.
+The diagnostic `boundary-verification-in-progress` alone cannot tell you
+whether the probe is still running.
+
+Review the selected site, library, root and unrelated control site. Resolve
+the access issue and repeat the specific resource check. A general capability
+refresh cannot restore a prior pass. A `selected-resource-verification-mismatch`
+requires checking the current connection, consent, Sites.Selected permission,
+probe result and observation time. Activation independently checks the bound
+resources and freshness. Live tenant acceptance and D08 remain open.
