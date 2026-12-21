@@ -343,13 +343,31 @@ export const LABEL_SELECT = {
 export const engagementLabel = (e: EngagementLabelSource) =>
   `${e.client.commercialName ?? e.client.legalName ?? e.client.name} · ${uiServiceRoute(e)} ${e.periodEnd ? isoDay(dayOf(e.periodEnd)) : ''}`;
 
-/** Retained time counts as approved billable time unless a correction replaced it (docs/parity D-P23). */
-async function approvedTime(firmId: string, start: number, end: number) {
+/** Retained priced-ledger time counts as approved billable time unless a correction replaced it (D-P23). */
+async function approvedBillableTime(firmId: string, start: Date, end: Date) {
   const rows = await db.practiceTimeEntry.findMany({
-    where: { firmId, workDate: { gte: dateOfDay(start), lte: dateOfDay(end) }, correctionOriginal: { is: null } },
+    where: { firmId, workDate: { gte: start, lte: end }, correctionOriginal: { is: null } },
     select: { staffUserId: true, workDate: true, minutes: true },
   });
   return rows.map(r => ({ userId: r.staffUserId, workDate: dayOf(r.workDate), minutes: r.minutes }));
+}
+
+// Native time is nonbillable by construction. Only current independent approvals count, not old
+// approval events for superseded entries. Return daily totals without fetching narratives or histories.
+async function approvedNonBillableTime(firmId: string, start: Date, end: Date): Promise<Map<string, WorkedDay[]>> {
+  const days = await db.nativePracticeTimeCurrent.groupBy({
+    by: ['ownerUserId', 'workDate'],
+    where: { firmId, status: 'APPROVED', workDate: { gte: start, lte: end } },
+    _sum: { durationMinutes: true },
+  });
+  const time = new Map<string, WorkedDay[]>();
+  for (const day of days) {
+    const prior = time.get(day.ownerUserId);
+    const row = { workDate: dayOf(day.workDate), minutes: day._sum.durationMinutes ?? 0 };
+    if (prior) prior.push(row);
+    else time.set(day.ownerUserId, [row]);
+  }
+  return time;
 }
 
 /** Source GetGridAsync. */
@@ -358,17 +376,19 @@ export async function resourceGrid(actor: PlanningActor, firstWeek: number, week
   const range = weekRange(firstWeek, weeks);
   if (!range) throw refusal('resource.invalid-range', 'Choose 1 to 12 complete supported working weeks.');
   const { start, end } = range;
+  const from = dateOfDay(start), to = dateOfDay(end);
   const at = new Date();
-  const [users, profiles, certifications, availability, allocations, time] = await Promise.all([
+  const [users, profiles, certifications, availability, allocations, billableTime, nonBillableTime] = await Promise.all([
     db.user.findMany({
       where: { active: true, role: { in: [...STAFF_ROLES] }, grants: { some: ACTIVE_GRANT(actor.firmId, at) } },
       orderBy: [{ displayName: 'asc' }, { email: 'asc' }], select: { id: true, displayName: true, email: true },
     }),
     db.staffProfile.findMany({ where: { firmId: actor.firmId } }),
     db.staffCertification.findMany({ where: { firmId: actor.firmId } }),
-    db.staffAvailability.findMany({ where: { firmId: actor.firmId, endDate: { gte: dateOfDay(start) }, startDate: { lte: dateOfDay(end) } } }),
-    db.staffAllocation.findMany({ where: { firmId: actor.firmId, weekStart: { gte: dateOfDay(start), lte: dateOfDay(end) } } }),
-    approvedTime(actor.firmId, start, end),
+    db.staffAvailability.findMany({ where: { firmId: actor.firmId, endDate: { gte: from }, startDate: { lte: to } } }),
+    db.staffAllocation.findMany({ where: { firmId: actor.firmId, weekStart: { gte: from, lte: to } } }),
+    approvedBillableTime(actor.firmId, from, to),
+    approvedNonBillableTime(actor.firmId, from, to),
   ]);
   const engagementIds = [...new Set(allocations.map(a => a.engagementId))];
   const labels = new Map((await db.engagement.findMany({ where: { id: { in: engagementIds } }, select: LABEL_SELECT }))
@@ -378,7 +398,8 @@ export async function resourceGrid(actor: PlanningActor, firstWeek: number, week
     const profile = profiles.find(p => p.userId === u.id);
     const mine = allocations.filter(a => a.userId === u.id);
     const away = availability.filter(a => a.userId === u.id);
-    const worked = time.filter(t => t.userId === u.id);
+    const billable = billableTime.filter(t => t.userId === u.id);
+    const worked = [...billable, ...(nonBillableTime.get(u.id) ?? [])];
     return {
       userId: u.id, name: u.displayName ?? u.email, department: profile?.department ?? 'Unassigned',
       skills: (profile?.skills ?? '').split(',').filter(Boolean),
@@ -391,7 +412,7 @@ export async function resourceGrid(actor: PlanningActor, firstWeek: number, week
       hasProfile: !!profile,
       weeks: buildWeekCells(profile?.weeklyCapacityMinutes ?? 0,
         away.map(a => ({ startDate: dayOf(a.startDate), endDate: dayOf(a.endDate), minutesPerDay: a.minutesPerDay })),
-        mine.map(a => ({ weekStart: dayOf(a.weekStart), plannedMinutes: a.plannedMinutes })), worked, start, weeks),
+        mine.map(a => ({ weekStart: dayOf(a.weekStart), plannedMinutes: a.plannedMinutes })), worked, start, weeks, billable),
       availability: away.sort((a, b) => a.startDate.getTime() - b.startDate.getTime() || a.endDate.getTime() - b.endDate.getTime() ||
         ordinal(a.kind, b.kind) || ordinal(a.id, b.id)).map(a => ({
         id: a.id, startDate: isoDay(dayOf(a.startDate)), endDate: isoDay(dayOf(a.endDate)), kind: a.kind, minutesPerDay: a.minutesPerDay,

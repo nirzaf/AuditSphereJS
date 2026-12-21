@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -32,8 +32,8 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
       DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-economics-token', AUTH_PROVIDER: 'development', WEB_ORIGIN: 'http://localhost:4200' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 60_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    const { db, fixtureUser, PracticeAnalyticsUiController, PracticePreviewPolicyUiController, PracticeTimeEntryController, StaffSessionController, StaffSignInController,
-      StaffSessionGuard, InternalGuard, PRACTICE_ANALYTICS_DEFINITIONS, createStaffSession, staffXsrfToken } = await import('@auditsphere/server');
+    const { db, fixtureUser, PracticeAnalyticsUiController, PracticePreviewPolicyUiController, PracticeTimeEntryController, ResourcePlanningUiController, StaffSessionController, StaffSignInController,
+      StaffSessionGuard, InternalGuard, PRACTICE_ANALYTICS_DEFINITIONS, createStaffSession, staffXsrfToken, UiAccountController, PortfolioUiController } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
     // Pat is a firm-wide Partner who reads practice analytics. Sam records the audit time; Ava sits in a department whose
@@ -47,6 +47,9 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
       { id: ava, email: 'ava@economics.test', displayName: 'Ava Advisory', role: 'PREPARER' },
     ] });
     await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'PRACTICE_READ', firmId, grantedBy: sam, reason: 'firm partner' } });
+    await db.roleGrant.createMany({ data: [sam, ava].map(userId => ({
+      userId, capability: 'ENGAGEMENT_READ', firmId, grantedBy: fixtureUser, reason: 'Synthetic capacity calendar staff',
+    })) });
     const engagement = await db.engagement.create({ data: { firmId, clientId, name: 'FY2026 audit', serviceRoute: 'FinancialStatementAudit',
       serviceProfileId: 'standard', periodStart: new Date('2026-01-01T00:00:00Z'), periodEnd: new Date('2026-12-31T00:00:00Z') } });
     const engagementId = engagement.id;
@@ -76,8 +79,10 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
       currency: 'QAR', agreedFee: '20000', advancePercent: '50', createdByUserId: fixtureUser, createdAt: now,
     } });
 
+    const runCapacityBrowser = process.env['RUN_RESOURCE_CAPACITY_BROWSER'] === '1';
     class EconomicsModule {}
-    Module({ controllers: [StaffSessionController, StaffSignInController, PracticeAnalyticsUiController, PracticePreviewPolicyUiController, PracticeTimeEntryController],
+    Module({ controllers: [StaffSessionController, StaffSignInController, PracticeAnalyticsUiController, PracticePreviewPolicyUiController,
+      PracticeTimeEntryController, ResourcePlanningUiController, ...(runCapacityBrowser ? [UiAccountController, PortfolioUiController] : [])],
       providers: [StaffSessionGuard, InternalGuard] })(EconomicsModule);
     app = await NestFactory.create<NestFastifyApplication>(EconomicsModule, createFastifyAdapter(), { logger: false });
     await configureHttpSecurity(app, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
@@ -193,6 +198,33 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
       { department: 'Advisory', capacityMinutes: 0, chargeableMinutes: 0, utilizationPercent: null, targetPercent: '60' },
       { department: 'Audit', capacityMinutes: 6000, chargeableMinutes: 4800, utilizationPercent: '80', targetPercent: '75' },
     ]);
+
+    // The actual Capacity calendar must report the same approved work, but its utilization remains billable-only.
+    const resources = await fetch(`${origin}/api/ui/practice/resources?start=2026-11-01&weeks=3`, { headers: { cookie } });
+    assert.equal(resources.status, 200, await resources.clone().text());
+    const { grid } = await resources.json() as { grid: { rows: { userId: string; weeks: unknown[] }[] } };
+    assert.deepEqual(grid.rows.find(row => row.userId === sam)?.weeks[2], {
+      weekStart: '2026-11-15', capacityMinutes: 2400, unavailableMinutes: 0, plannedMinutes: 0,
+      approvedActualMinutes: 1680, plannedUtilizationPercent: '0', actualUtilizationPercent: '20',
+      overAllocated: false, approvedBillableMinutes: 480,
+    }, '480 billable and 1,200 approved no-charge minutes count as work; the 300-minute draft is excluded');
+    assert.deepEqual(grid.rows.find(row => row.userId === ava)?.weeks[0], {
+      weekStart: '2026-11-01', capacityMinutes: 0, unavailableMinutes: 2400, plannedMinutes: 0,
+      approvedActualMinutes: 0, plannedUtilizationPercent: null, actualUtilizationPercent: null,
+      overAllocated: false, approvedBillableMinutes: 0,
+    }, 'no-charge work from another staff member does not enter this row');
+
+    if (runCapacityBrowser) {
+      const syntheticToken = jar.get('auditsphere_session');
+      assert.ok(syntheticToken);
+      await new Promise<void>((done, reject) => {
+        const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
+          'scripts/parity/resource-capacity.config.ts'], { env: { ...process.env, RESOURCE_CAPACITY_ORIGIN: origin,
+            RESOURCE_CAPACITY_STAFF_TOKEN: syntheticToken }, stdio: 'inherit' });
+        child.once('error', reject);
+        child.once('exit', code => code === 0 ? done() : reject(new Error('Capacity calendar Chromium verification failed.')));
+      });
+    }
 
     // AC-40: the lifetime standard value is QAR 25,000 against the QAR 20,000 contracted fee, a contribution of
     // -QAR 5,000. Without an internal cost rate, actual cost, profit and margin stay unavailable rather than derived.
