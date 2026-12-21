@@ -8,6 +8,7 @@ import {
   adoptAuditWorkprogram,
   getEngagementWorkprogram,
   listWorkprogramOptions,
+  procedurePaper,
   reviewProcedureWork,
   setProcedureApplicability,
   submitProcedureWork,
@@ -36,6 +37,13 @@ export class WorkprogramUiController {
   get(@Req() request: StaffRequest, @Param('id') engagementId: string) {
     const actor = actorOf(request);
     return runWithSessionCheck(request, actor, getEngagementWorkprogram(actor.userId, engagementId));
+  }
+
+  @Get('procedures/:code')
+  @Header('Cache-Control', 'no-store')
+  paper(@Req() request: StaffRequest, @Param('id') engagementId: string, @Param('code') code: string) {
+    const actor = actorOf(request);
+    return runWithSessionCheck(request, actor, procedurePaper(actor.userId, engagementId, code));
   }
 
   @Post('adopt')

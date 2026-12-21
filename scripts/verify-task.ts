@@ -82,6 +82,7 @@ const tasks: Record<string, string[]> = {
   T080: ['build:server', 'contracts:check', 'taxonomy', 'tb-batch-mapping'],
   T087: ['build:server', 'contracts:check', 'risk'],
   T088: ['build:server', 'contracts:check', 'materiality-persistence', 'lifecycle'],
+  T092: ['build:server', 'contracts:check', 'workprogram-editor'],
   T098: ['build:server', 'sampling'],
   T099: ['build:server', 'sampling'],
   T100: ['build:server', 'sampling'],
@@ -125,6 +126,12 @@ for (const step of tasks[id]) {
   if (step === 'ci-workflow' || step === 'install-policy') {
     const script = step === 'ci-workflow' ? 'verify-ci-workflow.ts' : 'verify-bun-install-policy.ts';
     const result = spawnSync(process.execPath, [`scripts/${script}`], { stdio: 'inherit' });
+    if (result.status !== 0) process.exit(result.status || 1);
+    continue;
+  }
+  if (step === 'workprogram-editor') {
+    const result = spawnSync(process.execPath, ['scripts/run-bun-tests.ts', '--integration',
+      'tests/acceptance-workprogram.integration.ts', 'apps/api/tests/audit-workprogram-catalogue-ui.integration.ts'], { stdio: 'inherit' });
     if (result.status !== 0) process.exit(result.status || 1);
     continue;
   }

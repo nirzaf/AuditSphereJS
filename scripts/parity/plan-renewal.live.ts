@@ -10,7 +10,9 @@ const edit = process.env['PLAN_ACTION'];
 const editing = edit === 'scope' || edit === 'deliverables';
 const profileCommand = edit === 'profile-create' || edit === 'profile-accept';
 const firstSubmission = edit === 'first-submission';
-test(firstSubmission ? 'Assigned Partner records completed procedures and sends fieldwork for review'
+const procedure = edit?.startsWith('procedure-');
+const reviewing = edit === 'procedure-return' || edit === 'procedure-accept';
+test(procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partner records completed procedures and sends fieldwork for review'
   : edit === 'submission' ? 'Assigned Partner sends corrected fieldwork for manager review'
   : edit === 'rework' ? 'Partner returns a changed schedule for rework'
   : edit === 'profile-create' ? 'Partner prepares an audit reporting revision'
@@ -23,7 +25,11 @@ test(firstSubmission ? 'Assigned Partner records completed procedures and sends 
   const root = resolve('dist/ui/browser');
   const endpoint = '/api/ui/engagements/' + id + '/audit-plan';
   const proposal = process.env['PLAN_PROPOSAL'];
-  const target = firstSubmission || edit === 'submission' ? endpoint + '/submission' : edit === 'rework' ? endpoint + '/rework' : profileCommand ? endpoint + '/reporting-profile' : editing ? '/api/ui/proposals/' + proposal + '/documents/' + process.env['PLAN_LETTER'] + '/amendment' : endpoint + (initial ? '/approval' : '/renewal');
+  const program = '/api/ui/engagements/' + id + '/workprogram';
+  const code = reviewing ? 'WF-01-02' : 'WF-01-01';
+  const programTarget = edit === 'procedure-adopt' ? program + '/adopt' :
+    program + '/procedures/' + code + (reviewing ? '/review' : '/submit');
+  const target = procedure ? programTarget : firstSubmission || edit === 'submission' ? endpoint + '/submission' : edit === 'rework' ? endpoint + '/rework' : profileCommand ? endpoint + '/reporting-profile' : editing ? '/api/ui/proposals/' + proposal + '/documents/' + process.env['PLAN_LETTER'] + '/amendment' : endpoint + (initial ? '/approval' : '/renewal');
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.name));
   page.on('console', message => { if (message.type() === 'error') errors.push('console error'); });
@@ -78,6 +84,48 @@ test(firstSubmission ? 'Assigned Partner records completed procedures and sends 
     return;
   }
   await page.goto(origin + '/ui/app/engagements/' + id + '/audit-plan');
+  if (procedure) {
+    await page.getByRole('button', { name: 'Open audit workprogram' }).click();
+    const editor = page.getByRole('region', { name: 'Audit workprogram' });
+    if (edit === 'procedure-adopt') {
+      await editor.getByRole('button', { name: 'Adopt standard audit workprogram' }).click();
+      await expect(editor).toContainText('165 procedures');
+    } else {
+      await editor.getByRole('searchbox').fill(code);
+      await editor.getByRole('combobox').selectOption(code);
+      await expect(editor.getByRole('heading', { level: 3 })).toContainText(code);
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 850 });
+        expect(await editor.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      }
+      const corrected = edit === 'procedure-correct' || edit === 'procedure-accept';
+      const save = editor.getByRole('button', { name: reviewing ?
+        (corrected ? 'Accept procedure' : 'Return with comments') : 'Submit procedure for review' });
+      if (reviewing) {
+        await expect(editor).toContainText(corrected ? 'WP-102-A' : 'WP-102');
+        await expect(save).toBeDisabled();
+        await editor.getByLabel(/Review comments/).fill(corrected ? 'Agreed to revised paper' : 'Please check source');
+      } else {
+        if (corrected) {
+          await expect(editor).toContainText('Add the register cross-reference');
+          await expect(editor.getByLabel(/Work performed/)).toHaveValue('Inspected original documentation');
+        } else await expect(save).toBeDisabled();
+        await editor.getByLabel(/Work performed/).fill(corrected ? 'Inspected register and documents' : 'Inspected original documentation');
+        await editor.getByLabel(/Evidence references/).fill(corrected ? 'WP-101\nFile X-1, Box 3' : 'WP-101');
+        await editor.getByLabel(/Conclusion/).fill('Documents agree to source');
+      }
+      await expect(editor).toContainText('Unsaved changes');
+      const saved = page.waitForResponse(r => r.url() === origin + target);
+      await save.click();
+      expect((await saved).status()).toBe(200);
+      await expect(editor).toContainText('Saved revision ' + ((corrected ? 3 : 1) + (reviewing ? 1 : 0)));
+      await expect(editor).toContainText(reviewing ? (corrected ? 'Reviewed · Revision 4' : 'Returned · Revision 2') :
+        (corrected ? 'Submitted · Revision 3' : 'Submitted · Revision 1'));
+      await expect(editor.getByRole('button', { name: 'Accept procedure' })).toHaveCount(0);
+    }
+    expect(errors).toEqual([]);
+    return;
+  }
   const panel = page.locator(initial ? '[data-plan-approval]' : '[data-plan-renewal]');
   if (firstSubmission || edit === 'submission') {
     const form = page.locator('[data-fieldwork-submission]');

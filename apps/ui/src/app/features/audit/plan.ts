@@ -9,6 +9,7 @@ import { SessionService } from '../../core/session';
 import { decode, decimalInput, guid } from '../../core/decode';
 import { calculatedMilestones, decodeAuditPlanRead, decodeNativeFindingCreation, decodeNativePopulationCreation, decodePlan, source, workpaperProcedure, workpaperFieldwork } from './plan-contracts';
 export { decodePlan } from './plan-contracts';
+import { WorkprogramEditor } from './workprogram-editor';
 import { ReportingProfile, reportingFields } from './reporting-profile.js';
 import { PlanningCommandState } from './planning-command-state';
 import { PlanningCommandReview } from './planning-command-review';
@@ -32,7 +33,7 @@ function benchmarkRateUnits(value: string): bigint | null {
 @Component({
   selector: 'audit-plan',
   styles: ['[data-return-reason], .risk-response, .proposal-terms dd, .letter-history dd, [data-reporting-profile] dd { white-space: pre-wrap; overflow-wrap: anywhere; }'],
-  imports: [FormsModule, RouterLink, MatButtonModule, ReportingProfile, PlanningCommandReview, NativeSupplementalProcedures, NativeManualResults, ...SHARED],
+  imports: [FormsModule, RouterLink, MatButtonModule, WorkprogramEditor, ReportingProfile, PlanningCommandReview, NativeSupplementalProcedures, NativeManualResults, ...SHARED],
   template: `
     <nav aria-label="Breadcrumb"><a routerLink="/app">Portfolio</a> / <a [routerLink]="['/app/engagements', id()]">Engagement</a> / <span>Audit plan</span></nav>
     <audit-page-header title="Audit plan & strategy" eyebrow="Engagement audit" description="Planning, risk assessment, materiality, and program adoption for this engagement." />
@@ -67,6 +68,9 @@ function benchmarkRateUnits(value: string): bigint | null {
         <a routerLink="/app/audit/library">Program library</a>
         <a [routerLink]="['/app/engagements', p.engagementId, 'completion']">Completion checklist</a>
       </p>
+      @if (!p.professionalWorkBlocked) {
+        <audit-workprogram-editor [engagementId]="p.engagementId" (closed)="plan.reload()" />
+      }
       @if (approvalMessage(); as message) { <p role="status">{{ message }}</p> }
       @if (p.fieldwork?.returnReason; as reason) {
         <section class="panel" aria-labelledby="corrections-heading">

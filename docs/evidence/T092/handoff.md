@@ -1,0 +1,20 @@
+# T092 — Workprogram procedure editor
+
+## 2026-12-21 — M2-07 adoption and independent procedure review
+
+R047 and R055, main from e72e7d92. In progress. Staff open the standard catalog from the audit plan, filter by code, title, phase or status and select one paper. Eligible staff record performed work, document or physical references and a conclusion. A different reviewer can accept it or return it with comments. The original submitter can correct the returned work and read back the current revision. The plan refreshes on close.
+
+## Scope and decisions
+
+- Angular `apps/ui/src/app/features/audit/{plan,workprogram-editor,workprogram-editor.spec}.ts` and fieldwork `{workprogram-service,workprogram-ui-controller}.ts` and README.md. The new staff GET for one procedure requires engagement read, lifecycle authority and scoped staff membership. The catalog carries adoption eligibility. New editor writes identify the current procedure and revision under the engagement lock. Existing unversioned callers keep their previous contract and do not provide optimistic concurrency evidence.
+- Verification in `apps/api/tests/{audit-workprogram-catalogue-ui.integration,progress-http-fixture}.ts`, `tests/canonical-state-derivation.integration.ts`, `scripts/parity/plan-renewal.live.ts` and `scripts/verify-task.ts`. Updated parity checklist, crosswalk, claim and T156 evidence. No migration, dependency, generated public contract or professional policy change. D01–D10 retain interim rules.
+- AC1 covers explicit submission and persisted readback. AC2 covers stale paper IDs, stale reviews, reviewed versions, duplicate writes, concurrent submissions and independent review. AC3 covers unconfirmed outcomes and typed input retention in an open editor. There is no automatic retry. Reload discards local edits. Durable autosave, batch editing, browser reconnect and a dedicated structured physical evidence picker remain open. No external provider acceptance. Revert this change to roll back the editor. No deployment or data repair.
+
+## Executed verification
+
+Bun 1.5.0 and isolated PostgreSQL 18.6. Baseline `bun --bun run build:server` and `bun scripts/run-bun-tests.ts --integration tests/acceptance-workprogram.integration.ts tests/canonical-state-derivation.integration.ts` passed (26.21s and 15.13s).
+
+- `bun --bun run verify:affected` passed boundaries, type checks, both production Angular builds and 599 Bun tests. `bun --bun run lint` passed. `bun --bun run test:ui` passed 2,635 tests in 261 files with two DOM scrollTo warnings. The four editor component cases cover conflicts, network failure, mismatched receipts and engagement navigation.
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/acceptance-unsupported-route-ui.integration.ts apps/api/tests/fieldwork-procedures-intake-ui.integration.ts` passed (30.56s and 13.23s).
+- `bun --bun run verify:task -- T092` passed server compilation, contract schemas, OpenAPI, acceptance-workprogram (12.06s) and audit-workprogram-catalogue-ui (12.16s). The race produced one 200, one 409 and one event. Tested cross-firm denial, early fieldwork denial, owner correction, read-only reviewed paper and stale independent review.
+- `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed 14 automated Chromium journeys with pinned Node 26.15.0 (52.62s). The synthetic Partner adopted 165 procedures, submitted, corrected, returned and accepted work. Other actors used services. The editor fit 390 and 1280 pixel widths and both papers retained submitted, returned, resubmitted and reviewed events. All 11 lifecycle states passed. Playwright emitted loader and colour warnings.

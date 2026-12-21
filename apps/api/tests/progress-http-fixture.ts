@@ -4,9 +4,9 @@ import { FastifyAdapter } from '@nestjs/platform-fastify';
 
 /** The production progress controller and session guard against a disposable database. */
 export async function createProgressHttpApp(planning = false) {
-  const { StaffSessionGuard, WorkspaceUiController, PlanningUiController, StaffSignInController, StaffSessionController, PortfolioUiController, CommercialDocumentDownloadController, PeriodIntakeController } = await import('@auditsphere/server');
+  const { StaffSessionGuard, WorkspaceUiController, PlanningUiController, WorkprogramUiController, StaffSignInController, StaffSessionController, PortfolioUiController, CommercialDocumentDownloadController, PeriodIntakeController } = await import('@auditsphere/server');
   class ProgressHttpModule {}
-  Module({ controllers: [WorkspaceUiController, ...(planning ? [PlanningUiController, StaffSignInController, StaffSessionController, PortfolioUiController, CommercialDocumentDownloadController, PeriodIntakeController] : [])], providers: [StaffSessionGuard] })(ProgressHttpModule);
+  Module({ controllers: [WorkspaceUiController, ...(planning ? [PlanningUiController, WorkprogramUiController, StaffSignInController, StaffSessionController, PortfolioUiController, CommercialDocumentDownloadController, PeriodIntakeController] : [])], providers: [StaffSessionGuard] })(ProgressHttpModule);
   const app = await NestFactory.create(ProgressHttpModule, new FastifyAdapter(), { logger: false });
   app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'api/commercial/{*splat}', 'auth/{*splat}'] });
   await app.listen(0, '127.0.0.1');

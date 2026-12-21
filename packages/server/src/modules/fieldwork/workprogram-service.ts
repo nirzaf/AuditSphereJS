@@ -25,13 +25,17 @@ export const setProcedureApplicabilitySchema = z.strictObject({
   rationale: z.string().trim().min(10).max(2000),
 });
 
+const procedureSnapshot = z.strictObject({ procedureId: uuid, revision: z.number().int().nonnegative() });
+
 export const submitProcedureWorkSchema = z.strictObject({
+  expected: procedureSnapshot.optional(),
   workPerformed: z.string().trim().min(10).max(8000),
   evidenceReferences: z.array(z.string().trim().min(1).max(255)).min(1).max(50),
   conclusion: z.string().trim().min(5).max(4000),
 });
 
 export const reviewProcedureWorkSchema = z.strictObject({
+  expected: procedureSnapshot.optional(),
   decision: z.enum(['ACCEPT', 'RETURN']),
   rationale: z.string().trim().min(5).max(4000),
 });
@@ -51,10 +55,10 @@ function parseOrThrow<T>(schema: z.ZodType<T>, input: unknown): T {
   return parsed.data;
 }
 
-async function lockAuditWorkprogramEngagement(tx: Prisma.TransactionClient, engagementId: string) {
+async function workprogramEngagement(tx: Prisma.TransactionClient, engagementId: string, mode: 'read' | 'write') {
   const idParsed = uuid.safeParse(engagementId);
   if (!idParsed.success) throw new UiError(400, 'request.invalid', 'Invalid engagement ID');
-  await tx.$queryRaw`SELECT id FROM "Engagement" WHERE id = ${idParsed.data}::uuid FOR UPDATE`;
+  if (mode === 'write') await tx.$queryRaw`SELECT id FROM "Engagement" WHERE id = ${idParsed.data}::uuid FOR UPDATE`;
   const engagement = await tx.engagement.findUnique({
     where: { id: idParsed.data },
     select: {
@@ -150,7 +154,7 @@ export async function adoptAuditWorkprogram(
   const catalogSha256 = workprogramCatalogDigest(catalog);
 
   return db.$transaction(async (tx) => {
-    const engagement = await lockAuditWorkprogramEngagement(tx, engagementId);
+    const engagement = await workprogramEngagement(tx, engagementId, 'write');
     const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
     await requireScopedWorkprogramAuthority(tx, scope, actorId, ['REVIEWER', 'APPROVER'], 'ADOPT_WORKPROGRAM');
 
@@ -246,13 +250,13 @@ export async function getEngagementWorkprogram(actorId: string, engagementId: st
   return db.$transaction(async (tx) => {
     const engagement = await tx.engagement.findUnique({
       where: { id: idParsed.data },
-      select: { id: true, firmId: true, clientId: true },
+      select: { id: true, firmId: true, clientId: true, state: true, serviceRoute: true, client: { select: { status: true } } },
     });
     if (!engagement) throw new UiError(404, 'not.found', 'Engagement not found');
     const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
     const member = await tx.membership.findFirst({
       where: { ...scope, userId: actorId, user: { active: true } },
-      select: { userId: true },
+      select: { role: true, user: { select: { role: true } } },
     });
     if (!member || !await hasCapability(tx, actorId, 'ENGAGEMENT_READ', scope)) {
       throw new UiError(403, 'access.denied', 'Engagement read access is required');
@@ -264,6 +268,10 @@ export async function getEngagementWorkprogram(actorId: string, engagementId: st
     });
     if (!adoption) {
       return {
+        canAdopt: engagement.serviceRoute === 'FinancialStatementAudit' && engagement.client.status !== 'ARCHIVED' &&
+          engagement.state === 'PORTAL_ACTIVE_PLANNING' && member.user.role !== 'ADMIN' &&
+          ['REVIEWER', 'APPROVER'].includes(member.role) && await hasCapability(tx, actorId, 'LIFECYCLE_COMMAND', scope) &&
+          !await tx.engagementHold.count({ where: { ...scope, releasedAt: null } }),
         adoption: null,
         areas: WORKPROGRAM_AREAS,
         procedures: [],
@@ -316,6 +324,7 @@ export async function getEngagementWorkprogram(actorId: string, engagementId: st
     );
 
     return {
+      canAdopt: false,
       adoption: {
         id: adoption.id,
         version: adoption.version,
@@ -331,6 +340,56 @@ export async function getEngagementWorkprogram(actorId: string, engagementId: st
       phaseReadiness,
     };
   });
+}
+
+function phaseAvailable(state: string, due: string) {
+  if (state === 'PORTAL_ACTIVE_PLANNING') return due === 'PLANNING_APPROVAL';
+  if (state === 'DELIVERABLE_RELEASE') return due === 'POST_SIGNING_BEFORE_RELEASE';
+  return ['FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW', 'PARTNER_APPROVAL'].includes(state) &&
+    due !== 'POST_SIGNING_BEFORE_RELEASE';
+}
+
+async function mayCorrect(tx: Prisma.TransactionClient, proc: Awaited<ReturnType<typeof resolveAdoptedProcedure>>, actorId: string) {
+  const latest = proc.events[0];
+  if (!latest || latest.status === 'OPEN') return true;
+  if (latest.status !== 'RETURNED') return false;
+  const submission = await tx.auditWorkprogramProcedureEvent.findFirst({
+    where: { procedureId: proc.id, eventKind: 'SUBMIT_WORK' }, orderBy: { revision: 'desc' }, select: { actorUserId: true },
+  });
+  return submission?.actorUserId === actorId;
+}
+
+// Read one paper at a time. The catalog remains free of evidence text.
+export async function procedurePaper(actorId: string, engagementId: string, code: string) {
+  return db.$transaction(async tx => {
+    const engagement = await workprogramEngagement(tx, engagementId, 'read');
+    const scope = { engagementId: engagement.id, firmId: engagement.firmId, clientId: engagement.clientId };
+    await requireScopedWorkprogramAuthority(tx, scope, actorId, ['PREPARER', 'REVIEWER', 'APPROVER'], 'READ_PROCEDURE_WORK');
+    if (!await hasCapability(tx, actorId, 'ENGAGEMENT_READ', scope)) throw new UiError(403, 'access.denied');
+    const member = await tx.membership.findFirstOrThrow({ where: { ...scope, userId: actorId }, select: { role: true } });
+    const proc = await resolveAdoptedProcedure(tx, engagement.id, code);
+    const latest = proc.events[0];
+    const status = latest?.status ?? 'OPEN';
+    const available = phaseAvailable(engagement.state, proc.duePhase);
+    return {
+      procedureId: proc.id, procedureCode: proc.procedureCode, title: proc.title, revision: latest?.revision ?? 0, status,
+      workPerformed: latest?.workPerformed ?? '', evidenceReferences: latest?.evidenceReferences ?? [],
+      conclusion: latest?.conclusion ?? '', rationale: latest?.rationale ?? '',
+      canSubmit: available && await mayCorrect(tx, proc, actorId),
+      canReview: available && status === 'SUBMITTED' && latest?.actorUserId !== actorId && ['REVIEWER', 'APPROVER'].includes(member.role),
+    };
+  });
+}
+
+async function checkSnapshot(tx: Prisma.TransactionClient, scope: Scope, actorId: string, state: string,
+  proc: Awaited<ReturnType<typeof resolveAdoptedProcedure>>, expected: z.infer<typeof procedureSnapshot> | undefined) {
+  // Prior service callers submit unversioned events. The staff editor always pins a paper.
+  if (!expected) return;
+  if (!await hasCapability(tx, actorId, 'ENGAGEMENT_READ', scope)) throw new UiError(403, 'access.denied');
+  if (!phaseAvailable(state, proc.duePhase))
+    throw new UiError(409, 'state.conflict', 'This procedure is unavailable in the current audit phase.');
+  if (expected.procedureId !== proc.id || expected.revision !== (proc.events[0]?.revision ?? 0))
+    throw new UiError(409, 'WORKPROGRAM_PROCEDURE_STALE', 'The procedure changed. Reload the latest revision before continuing.');
 }
 
 async function resolveAdoptedProcedure(
@@ -371,7 +430,7 @@ export async function setProcedureApplicability(
   const body = parseOrThrow(setProcedureApplicabilitySchema, input);
 
   return db.$transaction(async (tx) => {
-    const engagement = await lockAuditWorkprogramEngagement(tx, engagementId);
+    const engagement = await workprogramEngagement(tx, engagementId, 'write');
     const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
     await requireScopedWorkprogramAuthority(tx, scope, actorId, ['REVIEWER', 'APPROVER'], 'TAILOR_WORKPROGRAM');
 
@@ -430,12 +489,15 @@ export async function submitProcedureWork(
   const body = parseOrThrow(submitProcedureWorkSchema, input);
 
   return db.$transaction(async (tx) => {
-    const engagement = await lockAuditWorkprogramEngagement(tx, engagementId);
+    const engagement = await workprogramEngagement(tx, engagementId, 'write');
     const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
     await requireScopedWorkprogramAuthority(tx, scope, actorId, ['PREPARER', 'REVIEWER', 'APPROVER'], 'SUBMIT_PROCEDURE_WORK');
 
     const proc = await resolveAdoptedProcedure(tx, engagement.id, procedureCode);
     const latest = proc.events[0] ?? null;
+    await checkSnapshot(tx, scope, actorId, engagement.state, proc, body.expected);
+    if (body.expected && !await mayCorrect(tx, proc, actorId))
+      throw new UiError(409, 'state.conflict', 'Only open procedures or work returned to you can be submitted.');
     if (latest?.applicability === 'NOT_APPLICABLE') {
       throw new UiError(409, 'state.conflict', `Procedure ${procedureCode} is marked NOT_APPLICABLE`);
     }
@@ -490,12 +552,13 @@ export async function reviewProcedureWork(
   const body = parseOrThrow(reviewProcedureWorkSchema, input);
 
   return db.$transaction(async (tx) => {
-    const engagement = await lockAuditWorkprogramEngagement(tx, engagementId);
+    const engagement = await workprogramEngagement(tx, engagementId, 'write');
     const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
     await requireScopedWorkprogramAuthority(tx, scope, actorId, ['REVIEWER', 'APPROVER'], 'REVIEW_PROCEDURE_WORK');
 
     const proc = await resolveAdoptedProcedure(tx, engagement.id, procedureCode);
     const latest = proc.events[0] ?? null;
+    await checkSnapshot(tx, scope, actorId, engagement.state, proc, body.expected);
     if (!latest || latest.eventKind !== 'SUBMIT_WORK' || latest.status !== 'SUBMITTED') {
       throw new UiError(409, 'state.conflict', `Procedure ${procedureCode} does not have a submitted work revision awaiting review`);
     }
@@ -550,7 +613,7 @@ export async function addAdHocProcedure(actorId: string, engagementId: string, i
   const body = parseOrThrow(addAdHocProcedureSchema, input);
 
   return db.$transaction(async (tx) => {
-    const engagement = await lockAuditWorkprogramEngagement(tx, engagementId);
+    const engagement = await workprogramEngagement(tx, engagementId, 'write');
     const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
     await requireScopedWorkprogramAuthority(tx, scope, actorId, ['PREPARER', 'REVIEWER', 'APPROVER'], 'ADD_ADHOC_PROCEDURE');
 

@@ -143,6 +143,8 @@ test('Revision 2.3 20-area / 165-procedure audit workprogram adoption, tailoring
 
     // 2. Preparer cannot adopt workprogram; Manager can adopt 20 areas / 165 procedures idempotently
     assert.equal((await req(`${base}/adopt`, preparerHeaders, {})).status, 403);
+    assert.equal((await (await req(base, preparerHeaders)).json()).canAdopt, false);
+    assert.equal((await (await req(base, managerHeaders)).json()).canAdopt, true);
     const adoptRes = await req(`${base}/adopt`, managerHeaders, {});
     assert.equal(adoptRes.status, 200, await adoptRes.clone().text());
     const adopted = (await adoptRes.json()) as {
@@ -196,7 +198,20 @@ test('Revision 2.3 20-area / 165-procedure audit workprogram adoption, tailoring
     })).status, 409);
 
     // 4. Submission, Return, Re-submission & Independent Review
-    const submit1 = await req(`${base}/procedures/WF-01-01/submit`, preparerHeaders, {
+    const path = base + '/procedures/WF-01-01';
+    assert.equal((await req(path, outsiderHeaders)).status, 403);
+    const initialPaper = await req(path, preparerHeaders);
+    assert.equal(initialPaper.headers.get('cache-control'), 'no-store');
+    const paper = await initialPaper.json();
+    assert.deepEqual([paper.status, paper.revision, paper.canSubmit, paper.canReview], ['OPEN', 0, true, false]);
+    const expected = { procedureId: paper.procedureId, revision: 0 };
+    const attempt = (procedureId: string, revision: number) => req(path + '/submit', preparerHeaders, {
+      expected: { procedureId, revision }, workPerformed: 'Stale registration draft',
+      evidenceReferences: ['CR-2026-001'], conclusion: 'Must not overwrite',
+    });
+    assert.equal((await attempt(randomUUID(), 0)).status, 409);
+    const submit1 = await req(path + '/submit', preparerHeaders, {
+      expected,
       workPerformed: 'Obtained Commercial Registration extract and Articles of Association.',
       evidenceReferences: ['CR-2026-001', 'AOA-2026'],
       conclusion: 'Registration details verified against client file.',
@@ -204,6 +219,11 @@ test('Revision 2.3 20-area / 165-procedure audit workprogram adoption, tailoring
     assert.equal(submit1.status, 200);
     assert.equal(((await submit1.json()) as { status: string }).status, 'SUBMITTED');
 
+    assert.equal((await attempt(paper.procedureId, 0)).status, 409);
+    const submittedPaper = await (await req(path, managerHeaders)).json();
+    assert.equal(submittedPaper.canReview, true);
+    assert.deepEqual(submittedPaper.evidenceReferences, ['CR-2026-001', 'AOA-2026']);
+    assert.equal((await (await req(path, preparerHeaders)).json()).canReview, false);
     // Preparer cannot review own submission
     assert.equal(
       (await req(`${base}/procedures/WF-01-01/review`, preparerHeaders, {
@@ -215,13 +235,22 @@ test('Revision 2.3 20-area / 165-procedure audit workprogram adoption, tailoring
 
     // Manager returns WF-01-01 -> PREPARER re-submits -> Manager accepts
     const returned = await req(`${base}/procedures/WF-01-01/review`, managerHeaders, {
-      decision: 'RETURN',
+      expected: { ...expected, revision: 1 }, decision: 'RETURN',
       rationale: 'Attach Chamber of Commerce certificate renewal page.',
     });
     assert.equal(returned.status, 200);
     assert.equal(((await returned.json()) as { status: string }).status, 'RETURNED');
 
-    const submit2 = await req(`${base}/procedures/WF-01-01/submit`, preparerHeaders, {
+    assert.equal((await (await req(path, managerHeaders)).json()).canSubmit, false);
+    assert.equal((await req(path + '/submit', managerHeaders, {
+      expected: { ...expected, revision: 2 }, workPerformed: 'Attempt to take over returned work',
+      evidenceReferences: ['WP-1'], conclusion: 'Not the preparer',
+    })).status, 409);
+    const returnedPaper = await (await req(path, preparerHeaders)).json();
+    assert.equal(returnedPaper.canSubmit, true);
+    assert.match(returnedPaper.rationale, /Chamber of Commerce/);
+    const submit2 = await req(path + '/submit', preparerHeaders, {
+      expected: { ...expected, revision: 2 },
       workPerformed: 'Attached CR extract, Articles of Association, and Chamber of Commerce renewal certificate.',
       evidenceReferences: ['CR-2026-001', 'AOA-2026', 'COC-2026'],
       conclusion: 'All statutory registration documents obtained and verified.',
@@ -229,7 +258,11 @@ test('Revision 2.3 20-area / 165-procedure audit workprogram adoption, tailoring
     assert.equal(submit2.status, 200);
     assert.equal(((await submit2.json()) as { revision: number }).revision, 3);
 
-    const accepted = await req(`${base}/procedures/WF-01-01/review`, managerHeaders, {
+    assert.equal((await req(path + '/review', managerHeaders, {
+      expected: { ...expected, revision: 1 }, decision: 'ACCEPT', rationale: 'Obsolete review',
+    })).status, 409);
+    const accepted = await req(path + '/review', managerHeaders, {
+      expected: { ...expected, revision: 3 },
       decision: 'ACCEPT',
       rationale: 'All registration documents and validity dates independently verified.',
     });
@@ -237,6 +270,8 @@ test('Revision 2.3 20-area / 165-procedure audit workprogram adoption, tailoring
     const acceptedBody = (await accepted.json()) as { status: string; revision: number };
     assert.equal(acceptedBody.status, 'REVIEWED');
     assert.equal(acceptedBody.revision, 4);
+    assert.equal((await attempt(paper.procedureId, 4)).status, 409);
+    assert.equal((await (await req(path, preparerHeaders)).json()).canSubmit, false);
 
     // Reviewer self-review is blocked even with REVIEWER role
     await req(`${base}/procedures/WF-02-01/submit`, managerHeaders, {
@@ -267,6 +302,21 @@ test('Revision 2.3 20-area / 165-procedure audit workprogram adoption, tailoring
     assert.equal(afterBody.phaseReadiness.phases.PLANNING_APPROVAL.totalCount, 10);
     assert.equal(afterBody.phaseReadiness.phases.PLANNING_APPROVAL.applicableCount, 9);
     assert.equal(afterBody.phaseReadiness.phases.PLANNING_APPROVAL.reviewedCount, 1);
+
+    const early = base + '/procedures/WF-02-03';
+    const earlyPaper = await (await req(early, preparerHeaders)).json();
+    assert.equal(earlyPaper.canSubmit, false);
+    const draft = { workPerformed: 'Inspected the register', evidenceReferences: ['WP-2'], conclusion: 'Confirmed' };
+    assert.equal((await req(early + '/submit', preparerHeaders, {
+      ...draft, expected: { procedureId: earlyPaper.procedureId, revision: 0 },
+    })).status, 409);
+    const adHoc = base + '/procedures/ADHOC-QFC-01';
+    const current = await (await req(adHoc, preparerHeaders)).json();
+    const concurrent = await Promise.all(['First', 'Second'].map(label => req(adHoc + '/submit', preparerHeaders, {
+      ...draft, conclusion: label + ' finding', expected: { procedureId: current.procedureId, revision: current.revision },
+    })));
+    assert.deepEqual(concurrent.map(response => response.status).sort(), [200, 409]);
+    assert.equal(await db.auditWorkprogramProcedureEvent.count({ where: { procedureId: current.procedureId } }), 1);
 
     // 6. Append-only PostgreSQL immutability triggers on all 3 tables
     const wf01Proc = afterBody.procedures.find((p) => p.procedureCode === 'WF-01-01');

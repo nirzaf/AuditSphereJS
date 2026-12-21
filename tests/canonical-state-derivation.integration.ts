@@ -358,7 +358,6 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
         status: 'APPROVED', calculatedBy: reviewerId, approvedBy: partnerId, approvedAt: new Date(Date.now() - 5_000),
       },
     });
-    await driveWorkprogram(server, { engagementId, preparerId: reviewerId, reviewerId: partnerId, through: 'PLANNING_APPROVAL' });
     const { createProgressHttpApp } = await import('../apps/api/tests/progress-http-fixture.js');
     const headers = async (user: string) => {
       const { sessionToken } = await server.createStaffSession(user);
@@ -374,6 +373,37 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
         child.once('exit', code => code === 0 ? done() : reject(new Error('Plan renewal browser verification failed')));
       });
     };
+    if (browser) {
+      const http = await createProgressHttpApp(true);
+      try {
+        await runBrowser('procedure-adopt', http.origin);
+        assert.equal(await db.auditWorkprogramProcedure.count({ where: scope }), 165);
+        await runBrowser('procedure-submit', http.origin);
+        await server.reviewProcedureWork(reviewerId, engagementId, 'WF-01-01', {
+          decision: 'RETURN', rationale: 'Add the register cross-reference',
+        });
+        await runBrowser('procedure-correct', http.origin);
+        await server.reviewProcedureWork(reviewerId, engagementId, 'WF-01-01', {
+          decision: 'ACCEPT', rationale: 'Cross-reference verified',
+        });
+        await server.submitProcedureWork(preparerId, engagementId, 'WF-01-02', {
+          workPerformed: 'Checked supporting documentation', evidenceReferences: ['WP-102'], conclusion: 'Agrees to register',
+        });
+        await runBrowser('procedure-return', http.origin);
+        await server.submitProcedureWork(preparerId, engagementId, 'WF-01-02', {
+          workPerformed: 'Checked corrected supporting documentation', evidenceReferences: ['WP-102-A'], conclusion: 'Agrees to register',
+        });
+        await runBrowser('procedure-accept', http.origin);
+        for (const code of ['WF-01-01', 'WF-01-02']) {
+          const events = await db.auditWorkprogramProcedureEvent.findMany({
+            where: { ...scope, procedure: { procedureCode: code } }, orderBy: { revision: 'asc' },
+          });
+          assert.deepEqual(events.map(e => e.status), ['SUBMITTED', 'RETURNED', 'SUBMITTED', 'REVIEWED']);
+          assert.equal(events[3]!.actorUserId, code === 'WF-01-01' ? reviewerId : partnerId);
+        }
+      } finally { await http.app.close(); }
+    }
+    await driveWorkprogram(server, { engagementId, preparerId: reviewerId, reviewerId: partnerId, through: 'PLANNING_APPROVAL' });
     const approveThroughWorkspace = async (initial: boolean, staleDigest: string, currentDigest?: string) => {
       const http = await createProgressHttpApp(true);
       const action = initial ? 'approval' : 'renewal';
