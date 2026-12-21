@@ -20,7 +20,10 @@ export const MAX_TRIAL_BALANCE_EXPORT_ACTIVITY_ROWS = 5000;
 export const MAX_MONTHLY_PROFIT_LOSS_MONTHS = 1200;
 
 type Decimal = Prisma.Decimal;
-const zero = () => new Prisma.Decimal(0);
+// A numeric(19,6) posting fits the default 20 digits, but totals across postings need more headroom.
+// Keep it local to this report: its six-place output, persisted values and other workflows do not change.
+const ReportDecimal = Prisma.Decimal.clone({ precision: 40 });
+const zero = () => new ReportDecimal(0);
 const money = (value: Decimal) => value.toFixed(6);
 const ordinal = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 const sum = (values: Decimal[]) => values.reduce((total, value) => total.plus(value), zero());

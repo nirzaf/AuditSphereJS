@@ -265,6 +265,35 @@ test('[AC-42] the firm trial balance reads opening, movement and closing balance
     const tail = (await chronologicalCsv.text()).split('\r\n').filter(l => l.startsWith('"PROFIT_LOSS_ACTIVITY"')).slice(-2);
     assert.match(tail[0]!, /"Earlier activity"/);
     assert.match(tail[1]!, /"Later activity"/);
+
+    // Each booked line fits numeric(19,6); the report total takes more than 20 significant digits.
+    // Two approved, balanced journals leave a tiny exact profit rather than losing it in intermediate sums.
+    const largePeriod = await createFirmPeriod(manager, '2027-02');
+    const revenueLines = Array.from({ length: 12 }, (): [string, string, string, string][] => [
+      [cash, '9000000000000.000001', '0', 'Large synthetic receipt'], [fees, '0', '9000000000000.000001', 'Large synthetic revenue'],
+    ]).flat();
+    const expenseLines = Array.from({ length: 12 }, (): [string, string, string, string][] => [
+      [rent, '9000000000000.000000', '0', 'Large synthetic expense'], [payable, '0', '9000000000000.000000', 'Large synthetic payable'],
+    ]).flat();
+    const revenuePosting = await posted(largePeriod, 'MANUAL', revenueLines);
+    const expensePosting = await posted(largePeriod, 'MANUAL', expenseLines);
+    const [storedExact] = await db.$queryRaw<{ revenue: string; expenses: string; profit: string }[]>`
+      SELECT SUM("credit") FILTER (WHERE "firmAccountId" = ${fees}::uuid)::text AS revenue,
+        SUM("debit") FILTER (WHERE "firmAccountId" = ${rent}::uuid)::text AS expenses,
+        (SUM("credit") FILTER (WHERE "firmAccountId" = ${fees}::uuid) - SUM("debit") FILTER (WHERE "firmAccountId" = ${rent}::uuid))::text AS profit
+      FROM "FirmPostingLine" WHERE "firmId" = ${firmId}::uuid AND "postingId" IN (${revenuePosting}::uuid, ${expensePosting}::uuid)`;
+    const expected = ['108000000000000.000012', '108000000000000.000000', '0.000012'];
+    assert.deepEqual([storedExact?.revenue, storedExact?.expenses, storedExact?.profit], expected);
+    const large = await ok(await get('finance/books/trial-balance?from=2027-02&to=2027-02'));
+    const largeCsv = await post('finance/books/trial-balance/export',
+      { fromPeriod: '2027-02', toPeriod: '2027-02', reportIdentity: large.reportIdentity });
+    assert.equal(largeCsv.status, 200, await largeCsv.clone().text());
+    const reportRows = (await largeCsv.text()).split('\r\n');
+    assert.deepEqual([large.revenue, large.expenses, large.profit], expected);
+    assert.deepEqual(large.monthlyProfitLoss.map((m: { revenue: string; expenses: string; profit: string }) => [m.revenue, m.expenses, m.profit]), [expected]);
+    assert.deepEqual([large.rows.find((r: { code: string }) => r.code === '4000').movementCredit, large.balanced, large.positionReconciles,
+      large.totalActivityCount], [expected[0], true, true, 24]);
+    assert.deepEqual(reportRows[1]?.match(/"([^"]*)"/g)?.slice(-3).map(cell => cell.slice(1, -1)), expected);
   } finally {
     await app?.close();
     await disconnect?.();
