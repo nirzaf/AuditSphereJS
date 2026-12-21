@@ -28,7 +28,8 @@ const scopeInput = z.strictObject({
 type Period = { id: string; clientId: string; clientName: string; code: string; startDate: Date; endDate: Date;
   basis: string; currency: string; status: string };
 
-function eligible(tx: Prisma.TransactionClient, firmId: string, groupId: string, periodId: string | null) {
+const periodPageSize = 500;
+function eligible(tx: Prisma.TransactionClient, firmId: string, groupId: string, periodId: string | null, page = 1) {
   return tx.$queryRaw<Period[]>`
     SELECT p.id, p."clientId", c.name AS "clientName", p."periodCode" AS code,
       p."startDate", p."endDate", p.basis, p.currency, p.status
@@ -38,25 +39,35 @@ function eligible(tx: Prisma.TransactionClient, firmId: string, groupId: string,
       AND EXISTS (SELECT FROM "ConsolidationMember" m WHERE m."firmId" = p."firmId"
         AND m."groupId" = ${groupId}::uuid AND m."clientId" = p."clientId"
         AND m."effectiveFrom" <= p."endDate" AND (m."effectiveTo" IS NULL OR m."effectiveTo" >= p."startDate"))
-    ORDER BY p."endDate" DESC, c.name, p."periodCode", p.id LIMIT 500`;
+    ORDER BY p."endDate" DESC, c.name, p."periodCode", p.id
+    LIMIT ${periodPageSize + 1} OFFSET ${(page - 1) * periodPageSize}`;
 }
 
 const priorPageSize = 100;
+const pageNumber = (size: number) => z.string().regex(/^[1-9]\d*$/).transform(Number)
+  .pipe(z.int().max(Math.floor(2147483647 / size) + 1)).default(1);
 const optionsQuery = z.strictObject({
   requestKey: z.uuid().optional(),
-  priorPage: z.string().regex(/^[1-9]\d*$/).transform(Number)
-    .pipe(z.int().max(Math.floor(2147483647 / priorPageSize) + 1)).default(1),
-});
+  correctionScopeId: z.uuid().optional(),
+  periodPage: pageNumber(periodPageSize),
+  priorPage: pageNumber(priorPageSize),
+}).refine(q => !q.correctionScopeId || (!q.requestKey && q.periodPage === 1 && q.priorPage === 1));
 
 export const scopeOptions = (a: Actor, groupId: string, query: unknown = {}) => guarded(a, false, async (tx, role) => {
   await requirePreparation(tx, a, role, groupId);
   const parsed = optionsQuery.safeParse(query);
-  if (!parsed.success) throw new UiError(400, 'request.invalid', 'Review the approved opening page or scope request key.');
-  const { priorPage, requestKey } = parsed.data;
+  if (!parsed.success) throw new UiError(400, 'request.invalid', 'Review the scope selection and page numbers.');
+  const { periodPage, priorPage, requestKey, correctionScopeId } = parsed.data;
   const { firmId } = a;
   const group = await tx.consolidationGroup.findUniqueOrThrow({ where: { firmId_id: { firmId, id: groupId } },
     include: { _count: { select: { members: true } } } });
-  const periods = (await eligible(tx, firmId, groupId, null)).map(p => ({
+  const scopes = await tx.consolidationScope.findMany({
+    where: { firmId, groupId, id: correctionScopeId, ...(requestKey && { createdByUserId: a.userId, requestKey }) }, include: { approval: true },
+    orderBy: [{ version: 'desc' }, { id: 'asc' }], take: 500 });
+  const source = correctionScopeId ? scopes[0] : undefined;
+  if (correctionScopeId && !source) throw new UiError(404, 'not.found');
+  const rows = await eligible(tx, firmId, groupId, source?.periodId ?? null, periodPage);
+  const periods = rows.slice(0, periodPageSize).map(p => ({
     id: p.id, code: p.code, clientName: p.clientName, basis: p.basis, currency: p.currency, status: p.status,
     startDate: date(p.startDate), endDate: date(p.endDate),
   }));
@@ -82,14 +93,12 @@ export const scopeOptions = (a: Actor, groupId: string, query: unknown = {}) => 
       (s.method = ${domestic} AND s."reportingCurrency" = n.currency) OR
       (s.method = ${translated} AND n.currency = p.currency AND zero_translation_opening(s.id)))
       AND s."groupRevision" = ${1 + group._count.members} AND n.id = ANY(${periods.map(p => p.id)}::uuid[])
+      AND (${!source} OR (s.id = ${source?.priorScopeVersionId ?? null}::uuid AND r."runHash" = ${source?.openingRunHash ?? null}::text))
     ORDER BY p."endDate" DESC, s.version DESC, s.id, n.id
     LIMIT ${priorPageSize + 1} OFFSET ${(priorPage - 1) * priorPageSize}`;
-  const scopes = await tx.consolidationScope.findMany({
-    where: { firmId, groupId, ...(requestKey && { createdByUserId: a.userId, requestKey }) }, include: { approval: true },
-    orderBy: [{ version: 'desc' }, { id: 'asc' }], take: 500 });
   await requirePreparation(tx, a, role, groupId);
   return { groupId, groupCode: group.code, groupName: group.name, groupRevision: 1 + group._count.members,
-    canCreateScope: true, periods, currencies,
+    canCreateScope: true, periods, currencies, periodPage, hasMorePeriods: rows.length > periodPageSize,
     methods: [{ code: domestic, label: 'Fully owned · same currency', enabled: true,
       guidance: 'Enabled first profile. All submitted components must remain 100% controlled and in the selected reporting currency.' },
     { code: translated, label: 'Controlled foreign operation translation', enabled, guidance: enabled
@@ -110,6 +119,7 @@ export const scopeOptions = (a: Actor, groupId: string, query: unknown = {}) => 
       supersedesScopeVersionId: s.supersedesScopeVersionId, supersedesComponentId: s.supersedesComponentId })),
     guidance: periods.length
       ? 'Options are limited to this explicitly granted group. Advanced methods remain unavailable until their separate owner-acceptance and execution gates are satisfied.'
+      : periodPage > 1 ? 'No periods remain on this page. Return to an earlier page.'
       : 'A valid client reporting period overlapping an approved group membership is required before a scope can be created.' };
 });
 

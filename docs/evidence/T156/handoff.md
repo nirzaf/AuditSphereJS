@@ -1128,3 +1128,10 @@ with its original approved hash. M3-08 remains partial under D10.
 [C15 recovery evidence](../C15/handoff.md#2026-12-21--m3-08-scope-creation-recovery)
 covers a dropped response after commit, actor-specific recovery and revocation.
 The open form can confirm its own saved version. D10 remains pending.
+
+## 2026-12-21 · Reporting period navigation
+
+[C15 evidence](../C15/handoff.md#2026-12-21--m3-08-reporting-period-pages)
+covers 602 eligible periods, corrections beyond 500 versions, refused
+cross-firm and wrong-group reads and domestic and translated Chromium
+workflows. M3-08 remains partial pending D10.

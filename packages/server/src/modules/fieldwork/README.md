@@ -140,6 +140,10 @@ For recovery, `scope-options?requestKey=<uuid>` rechecks preparation access and 
 
 ### Corrections to approved translated scopes
 
+Scope options list up to 500 eligible member reporting periods per one-based `periodPage` (default 1). `hasMorePeriods` indicates another page. Periods sort by end date descending, then client name, period code and ID ascending. Opening pages apply to the displayed period page. Switching period pages clears the selected period, currency, translation inputs and prior run.
+
+A component correction sends `correctionScopeId` from the authorized overview. The API resolves that exact source within the firm and group before the normal list limits, checks the original period against current membership and restricts opening choices to the original approved scope and run hash. Correction lookup cannot be combined with request recovery or later pages. Creation still independently validates the source, component and accounting inputs.
+
 Scope options accept a one-based `priorPage` (default 1). Each page returns up to 100 approved run and successor period pairs in period-end and version descending order, then scope and successor IDs ascending. `hasMorePriorScopes` indicates another page. A page without a matching pair does not establish that the group has no eligible opening. Each request checks preparation access. Scope creation still validates the selected run and approval.
 
 The authorized scope options return `translationPolicyVersionId` with each approved prior run. A translated opening requires the identical policy. A matching currency pair alone is insufficient. Changing policy clears the selected opening without switching to initial consolidation. An older response without policy identity cannot supply a foreign opening. Domestic selection still uses the reporting period, method, currency and approved run. The write transaction independently verifies the original policy, approved run and zero closing reserve for translated scopes.

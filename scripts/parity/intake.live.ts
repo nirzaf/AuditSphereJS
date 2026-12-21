@@ -2551,14 +2551,20 @@ if (process.env['NEXT_PERIOD_ID']) test('Roll forward a reviewed group', async (
     const groupId = process.env['INTAKE_FIXTURE_ID']!;
     const query = correction ? '?' + new URLSearchParams({ correctionScopeId: correction,
       correctionGroupId: groupId, correctionComponentId: process.env['CORRECTION_PIN_ID']! }) : '';
-    await page.goto(origin + '/ui/app/consolidation' + query);
-    if (correction) await expect(page.getByText(/Keep the original opening run/)).toBeVisible();
-    else await page.locator('[name=scopeGroup]').selectOption(groupId);
-    await page.locator('[name=scopePeriod]').selectOption(process.env['NEXT_PERIOD_ID']!);
-    await page.locator('[name=scopeMethod]').selectOption('FULLY_OWNED_SAME_CURRENCY');
-    await page.locator('[name=scopeCurrency]').selectOption('QAR');
+    const selectInputs = async () => {
+      await page.locator('[name=scopePeriod]').selectOption(process.env['NEXT_PERIOD_ID']!);
+      await page.locator('[name=scopeMethod]').selectOption('FULLY_OWNED_SAME_CURRENCY');
+      await page.locator('[name=scopeCurrency]').selectOption('QAR');
+    };
+    await page.goto(origin + '/ui/app/consolidation');
+    await page.locator('[name=scopeGroup]').selectOption(groupId);
     if (correction) {
       await page.setViewportSize({ width: 390, height: 844 });
+      await expect(page.locator('[name=scopePeriod] option')).toHaveCount(501);
+      await page.getByRole('button', { name: 'Next period page' }).click();
+      await expect(page.getByText('Reporting periods · page 2', { exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Next period page' })).toBeDisabled();
+      await selectInputs();
       await expect(page.getByText(/No matching opening on this page/)).toBeVisible();
       await expect(page.locator('[name=scopeOpeningBasis] option[value=PRIOR]')).toHaveJSProperty('disabled', true);
       await page.getByRole('button', { name: 'Next opening page' }).click();
@@ -2566,7 +2572,19 @@ if (process.env['NEXT_PERIOD_ID']) test('Roll forward a reviewed group', async (
       await expect(page.locator('[name=scopePeriod]')).toHaveValue(process.env['NEXT_PERIOD_ID']!);
       await expect(page.locator('[name=scopeCurrency]')).toHaveValue('QAR');
       await expect(page.locator('[name=scopeMethod]')).toHaveValue('FULLY_OWNED_SAME_CURRENCY');
+      await page.locator('[name=scopeOpeningBasis]').selectOption('PRIOR');
+      await page.locator('[name=priorScope]').selectOption(process.env['PRIOR_SCOPE_ID']!);
+      await expect(page.getByText(process.env['OPENING_HASH']!, { exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Previous period page' }).click();
+      await expect(page.getByText('Reporting periods · page 1', { exact: true })).toBeVisible();
+      await expect(page.locator('[name=scopePeriod]')).toHaveValue('');
+      await expect(page.getByText(process.env['OPENING_HASH']!, { exact: true })).toHaveCount(0);
+      await page.goto(origin + '/ui/app/consolidation' + query);
+      await expect(page.getByText(/Keep the original opening run/)).toBeVisible();
+      await expect(page.locator('[name=scopePeriod] option')).toHaveCount(2);
+      await expect(page.getByRole('button', { name: 'Next period page' })).toHaveCount(0);
     }
+    await selectInputs();
     await page.locator('[name=scopeOpeningBasis]').selectOption('PRIOR');
     if (correction) await expect(page.locator('[name=priorScope] option:not([value=""])')).toHaveCount(1);
     await page.locator('[name=priorScope]').selectOption(process.env['PRIOR_SCOPE_ID']!);

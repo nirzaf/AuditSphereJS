@@ -6,7 +6,7 @@ import { consolidationFixture } from './consolidation-fixture.js';
 
 test('a domestic component correction requires its own approval and both reviewed versions survive isolated restore', async () => {
   const browser = process.env.RUN_OPENING_CORRECTION_BROWSER === '1';
-  const { db, firmId, clientId, maker, peer, close, origin, readRestoredCorrection } = await consolidationFixture(browser ? 'maker' : undefined);
+  const { db, firmId, clientId, maker, peer, foreign, close, origin, readRestoredCorrection } = await consolidationFixture(browser ? 'maker' : undefined);
   try {
     const groupId = (await maker.ok('/groups', { code: 'CORRECTION', name: 'Synthetic correction group' })).value;
     const group = '/groups/' + groupId;
@@ -163,8 +163,30 @@ test('a domestic component correction requires its own approval and both reviewe
       periodCode: 'NEXT-' + i, basis: 'IFRS', currency: 'QAR', startDate: otherPeriod.startDate,
       endDate: otherPeriod.endDate, createdAt: new Date(), createdByUserId: maker.id,
     })) });
-    const url = group + '/scope-options';
-    const pages = [await maker.ok(url), await maker.ok(url + '?priorPage=2'), await maker.ok(url + '?priorPage=3')];
+    await db.clientReportingPeriod.createMany({ data: Array.from({ length: 500 }, (_, i) => ({
+      firmId, clientId, periodCode: 'LATER-' + i, basis: 'IFRS', currency: 'QAR',
+      startDate: new Date('2027-01-01'), endDate: new Date('2027-12-31'), createdAt: new Date(), createdByUserId: maker.id,
+    })) });
+    const first = await maker.ok(scopeUrl);
+    assert.equal(first.periods.length, 500);
+    assert.ok(first.periods.every((p: { code: string }) => p.code.startsWith('LATER-')));
+    const url = scopeUrl + '?periodPage=2';
+    const pages = [await maker.ok(url), await maker.ok(url + '&priorPage=2'), await maker.ok(url + '&priorPage=3')];
+    assert.deepEqual([first.periodPage, first.hasMorePeriods, pages[0].periodPage, pages[0].hasMorePeriods], [1, true, 2, false]);
+    assert.equal(pages[0].periods.length, 102);
+    assert.equal(new Set([...first.periods, ...pages[0].periods].map(p => p.id)).size, 602);
+    const correctionUrl = scopeUrl + '?correctionScopeId=' + successorId;
+    assert.equal((await foreign.request(correctionUrl)).status, 403);
+    const otherGroupId = (await maker.ok('/groups', { code: 'SECOND', name: 'Separate group' })).value;
+    assert.equal((await maker.request('/groups/' + otherGroupId + '/scope-options?correctionScopeId=' + successorId)).status, 404);
+    const target = await maker.ok(correctionUrl);
+    assert.deepEqual(target.periods.map((p: { id: string }) => p.id), [otherPeriod.id]);
+    assert.deepEqual(target.existingScopes.map((s: { id: string }) => s.id), [successorId]);
+    assert.deepEqual(target.approvedPriorScopes.map((s: { id: string }) => s.id), [createdId]);
+    assert.equal((await maker.request(scopeUrl + '?correctionScopeId=' + randomUUID())).status, 404);
+    for (const query of ['periodPage=0', 'periodPage=1.5', 'periodPage=4294969', 'periodPage=1&periodPage=2',
+      'correctionScopeId=invalid', 'correctionScopeId=' + successorId + '&requestKey=' + requestKey])
+      assert.equal((await maker.request(scopeUrl + '?' + query)).status, 400);
     assert.equal(pages[1].approvedPriorScopes[0].nextPeriodId, otherPeriod.id);
     assert.equal(pages[1].approvedPriorScopes[0].approvedRun, correctedReport.runHash);
     assert.deepEqual(pages.map(p => [p.priorPage, p.hasMorePriorScopes, p.approvedPriorScopes.length]),
@@ -173,7 +195,7 @@ test('a domestic component correction requires its own approval and both reviewe
       row.id + ':' + row.nextPeriodId));
     assert.equal(new Set(pairs).size, 202);
     for (const invalid of ['0', '-1', '1.5', '1&priorPage=2', '21474838'])
-      assert.equal((await maker.request(url + '?priorPage=' + invalid)).status, 400);
+      assert.equal((await maker.request(url + '&priorPage=' + invalid)).status, 400);
     if (browser) {
       await new Promise<void>((done, reject) => {
         const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
@@ -214,5 +236,12 @@ test('a domestic component correction requires its own approval and both reviewe
       scope: corrected.scope, options: scopedOptions, receipt: { actorId: receipt.actorId,
         createdAt: receipt.createdAt.toISOString(), detail: receipt.detail } });
     assert.deepEqual(await report(original), originalReport, 'the source database remains readable and unchanged');
+    // The authorized overview can include 1,000 scopes, but the default options list only holds 500.
+    await db.consolidationScope.createMany({ data: Array.from({ length: 500 }, (_, i) => ({
+      ...keyed, id: randomUUID(), requestKey: null, version: i + 4,
+    })) });
+    assert.ok(!(await maker.ok(scopeUrl)).existingScopes.some((s: { id: string }) => s.id === successorId));
+    assert.equal((await maker.ok(correctionUrl)).existingScopes[0].id, successorId);
+    assert.equal((await maker.ok(recovery)).recoveredScopeId, otherId);
   } finally { await close(); }
 }, 180_000);

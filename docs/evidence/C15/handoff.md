@@ -850,3 +850,34 @@ Apply migration `202612210014_scope_creation_key` before the API, then update
 the UI. Roll back UI before API and retain the nullable column and unique
 index. No historical backfill. Recovery requires the original open form.
 No production change or D10 policy decision.
+
+## 2026-12-21 · M3-08 reporting period pages
+
+Base `094bf94b`. Eligible periods and saved versions were each limited to 500
+before the form could resolve its source. The original 15 overview tests and
+PostgreSQL correction suite passed. The expanded fixture filled page one with
+later periods and the original API rejected page two with HTTP 400.
+
+Fieldwork now pages eligible reporting periods using the previous order.
+Opening choices stay within that page. For corrections, the authorized group
+query selects the exact original scope, eligible period and approved opening
+before applying list limits. Angular clears period-dependent inputs on page
+changes and retains the requested opening basis.
+
+Bun 1.5.0, disposable PostgreSQL 18.6, local Chromium through pinned Node
+26.15.0 with the production UI build.
+
+- `bun --bun run test:ui --include=apps/ui/src/app/features/consolidation/overview.spec.ts` passed 16 tests. An empty page cannot submit the previous selection.
+- `RUN_OPENING_CORRECTION_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/consolidation-scope-correction-ui.integration.ts` passed in 33.39s. The suite accounted for 602 unique eligible periods and 202 opening pairs. Invalid pages, cross-firm and wrong-group lookups were refused. At 390 px Chromium used both pagers, returned to the first page, opened the correction directly and recovered the committed version after response loss. Isolated restore passed. After 500 additional versions displaced the source, exact correction and request recovery still found their records.
+- `RUN_TRANSLATION_BROWSER=maker bun scripts/run-bun-tests.ts --integration apps/api/tests/consolidation-period-alignment-ui.integration.ts` passed AC-36 and AC-38 in 93.35s, including policy changes and translated corrections.
+
+No migration or approval change. Roll out the API before the UI and revert
+the UI first. Lists are live, so concurrent changes may move periods. The
+1,000-scope overview and 200-entry configuration pickers remain bounded.
+D10 treatment of nonzero opening reserves and foreign partial ownership
+remains pending.
+
+`bun --bun run lint`, `bun --bun run verify:affected` (622 Bun tests, type
+checks, server and both Angular builds), `bun --bun run contracts:check`,
+`bun scripts/parity/traceability.ts --check` and
+`bun scripts/verify-ci-workflow.ts` passed.

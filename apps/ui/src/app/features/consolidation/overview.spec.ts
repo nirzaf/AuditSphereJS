@@ -219,6 +219,35 @@ describe('accounting group creation', () => {
     expect(component.currentOptions()?.groupId).toBe(groupId);
   });
 
+  it('resets dependent selections and opening pages when browsing reporting periods', async () => {
+    const { fixture, component } = open(overview([createdGroup]));
+    component.selectScopeGroup(groupId);
+    fixture.detectChanges();
+    http.expectOne(optionsUrl).flush({ ...scopeOptions, periodPage: 1, hasMorePeriods: true, hasMorePriorScopes: true });
+    component.changePriorPage(2);
+    fixture.detectChanges();
+    http.expectOne(optionsUrl + '?priorPage=2').flush({ ...scopeOptions, priorPage: 2, hasMorePeriods: true });
+    component.scopePeriodId = scopeOptions.periods[0].id;
+    component.scopeCurrency = 'QAR';
+    component.scopeBasis = 'PRIOR';
+    component.scopePriorId = scopeId;
+    component.scopePolicyId = actorId;
+    component.changePeriodPage(2);
+    expect(component.currentOptions()).toBeNull();
+    expect(component.priorPage()).toBe(1);
+    expect(component.scopeBasis).toBe('PRIOR');
+    expect([component.scopePeriodId, component.scopeCurrency, component.scopePriorId, component.scopePolicyId])
+      .toEqual(['', '', '', '']);
+    fixture.detectChanges();
+    http.expectOne(optionsUrl + '?periodPage=2').flush({ ...scopeOptions, periodPage: 2, periods: [] });
+    fixture.detectChanges();
+    expect(component.currentOptions()?.periods).toEqual([]);
+    await component.createScope();
+    http.expectNone(groupsUrl + '/scopes');
+    component.selectScopeGroup('');
+    expect(component.periodPage()).toBe(1);
+  });
+
   it('matches a translated opening by approved policy identity even for the same currency pair', async () => {
     const { fixture, component } = open(overview([createdGroup]));
     component.selectScopeGroup(groupId);
@@ -383,7 +412,7 @@ describe('consolidation correction handoff context', () => {
       state: 'valid', group: { ...createdGroup, scopes: [correctionScope] }, scope: correctionScope, componentId,
     });
     harness.fixture.detectChanges();
-    http.expectOne(optionsUrl).flush(scopeOptions);
+    http.expectOne(optionsUrl + '?correctionScopeId=' + scopeId).flush(scopeOptions);
     harness.fixture.detectChanges();
     expect(component.scopeGroupId()).toBe(groupId);
     component.selectScopeGroup(otherGroupId);
@@ -409,7 +438,7 @@ describe('consolidation correction handoff context', () => {
     http.expectNone(request => request.method === 'POST');
 
     component.scopeOptions.reload();
-    http.expectOne(optionsUrl).flush({ ...scopeOptions,
+    http.expectOne(optionsUrl + '?correctionScopeId=' + scopeId).flush({ ...scopeOptions,
       periods: [...scopeOptions.periods, { ...scopeOptions.periods[0], id: otherGroupId, code: 'FY2027' }],
       existingScopes: [correctionSourceOption] });
     harness.fixture.detectChanges();
@@ -440,7 +469,7 @@ describe('consolidation correction handoff context', () => {
     const method = 'CONTROLLED_FOREIGN_OPERATION_TRANSLATION_V1';
     http.expectOne(groupsUrl).flush(overview([{ ...createdGroup, scopes: [{ ...correctionScope, method, currency: 'USD' }] }]));
     harness.fixture.detectChanges();
-    http.expectOne(optionsUrl).flush({ ...scopeOptions, existingScopes: [{ ...correctionSourceOption, method,
+    http.expectOne(optionsUrl + '?correctionScopeId=' + scopeId).flush({ ...scopeOptions, existingScopes: [{ ...correctionSourceOption, method,
       reportingCurrency: 'USD', translationPolicyVersionId: actorId, exchangeRateSetVersionId: otherGroupId,
       translationRateDate: '2026-12-31', translationRateType: 'CLOSING' }] });
     harness.fixture.detectChanges();
@@ -462,7 +491,7 @@ describe('consolidation correction handoff context', () => {
     harness.fixture.detectChanges();
     const prior = { id: actorId, periodId: groupId, periodCode: 'FY2025', nextPeriodId: scopeOptions.periods[0].id,
       currency: 'QAR', method: correctionScope.method, translationPolicyVersionId: null, version: 1, approvedRun: 'a'.repeat(64) };
-    http.expectOne(optionsUrl).flush({ ...scopeOptions,
+    http.expectOne(optionsUrl + '?correctionScopeId=' + scopeId).flush({ ...scopeOptions,
       approvedPriorScopes: [prior, { ...prior, id: otherGroupId }, { ...prior, approvedRun: 'b'.repeat(64) }],
       existingScopes: [{ ...correctionSourceOption, openingBasis: 'APPROVED_PRIOR_SCOPE',
         priorScopeVersionId: actorId, openingRunHash: prior.approvedRun }] });

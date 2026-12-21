@@ -28,6 +28,7 @@ const existingScopeOption = obj({ id: guid, periodId: guid, reportingCurrency: t
 const decodeScopeOptions = obj({ recoveredScopeId: nullable(guid), groupId: guid, groupCode: text, groupName: text, groupRevision: nat, canCreateScope: bool,
   periods: arr(periodOption, 500), currencies: arr(text, 100), methods: arr(methodOption, 20),
   approvedRateSets: arr(rateSetOption, 200), approvedTranslationPolicies: arr(policyOption, 200),
+  periodPage: nullable(nat), hasMorePeriods: nullable(bool),
   priorPage: nullable(nat), hasMorePriorScopes: nullable(bool),
   approvedPriorScopes: arr(priorScopeOption, 100), existingScopes: arr(existingScopeOption, 500), guidance: text });
 type ScopeOptions = ReturnType<typeof decodeScopeOptions>;
@@ -151,6 +152,9 @@ export function displayUtcInstant(value: string | null): string {
           @if (scopeOptions.error()) {
             <p role="alert">{{ scopeOptions.error() }}</p>
             <button type="button" matButton="outlined" (click)="scopeOptions.reload()">Retry scope options</button>
+            @if (periodPage() > 1) {
+              <button type="button" matButton="outlined" (click)="changePeriodPage(1)">First period page</button>
+            }
             @if (priorPage() > 1) {
               <button type="button" matButton="outlined" (click)="changePriorPage(1)">First opening page</button>
             }
@@ -174,6 +178,13 @@ export function displayUtcInstant(value: string | null): string {
                 }
               }
               <form (ngSubmit)="createScope()">
+                @if (periodPage() > 1 || options.hasMorePeriods) {
+                  <p role="status">Reporting periods · page {{ periodPage() }}</p>
+                  <button type="button" matButton="outlined" (click)="changePeriodPage(periodPage() - 1)"
+                    [disabled]="periodPage() === 1 || scopeCommand.busy() || scopeCommand.uncertain()">Previous period page</button>
+                  <button type="button" matButton="outlined" (click)="changePeriodPage(periodPage() + 1)"
+                    [disabled]="!options.hasMorePeriods || scopeCommand.busy() || scopeCommand.uncertain()">Next period page</button>
+                }
                 <label>Reporting period * <select name="scopePeriod" [(ngModel)]="scopePeriodId" required>
                   <option value="">Choose an authorized member reporting period</option>
                   @for (period of options.periods; track period.id) {
@@ -332,12 +343,24 @@ export class ConsolidationOverview {
     const correction = this.correctionContext();
     return correction.state === 'valid' ? correction.group.id : this.chosenScopeGroupId();
   });
+  readonly periodPage = signal(1);
   readonly priorPage = signal(1);
-  readonly scopeOptions = this.api.resource(() => this.scopeGroupId() ? `/api/ui/consolidation/groups/${this.scopeGroupId()}/scope-options${this.priorPage() === 1 ? '' : '?priorPage=' + this.priorPage()}` : null,
-    decodeScopeOptions, 'Scope options are unavailable for this group.');
+  readonly scopeOptions = this.api.resource(() => {
+    const group = this.scopeGroupId();
+    if (!group) return null;
+    const correction = this.correctionContext();
+    const query = new URLSearchParams();
+    if (correction.state === 'valid') query.set('correctionScopeId', correction.scope.id);
+    else {
+      if (this.periodPage() > 1) query.set('periodPage', String(this.periodPage()));
+      if (this.priorPage() > 1) query.set('priorPage', String(this.priorPage()));
+    }
+    return `/api/ui/consolidation/groups/${group}/scope-options${query.size ? '?' + query : ''}`;
+  }, decodeScopeOptions, 'Scope options are unavailable for this group.');
   readonly currentOptions = computed(() => {
     const options = this.scopeOptions.data();
-    return (options?.priorPage ?? 1) === this.priorPage() ? options : null;
+    if (this.correctionContext().state === 'valid') return options;
+    return (options?.periodPage ?? 1) === this.periodPage() && (options?.priorPage ?? 1) === this.priorPage() ? options : null;
   });
   readonly checkingCreateRecovery = signal(false);
   readonly checkingScopeRecovery = signal(false);
@@ -372,18 +395,21 @@ export class ConsolidationOverview {
   }
 
   selectScopeGroup(groupId: string): void {
-    this.priorPage.set(1);
     this.chosenScopeGroupId.set(groupId);
-    this.scopePeriodId = '';
+    this.changePeriodPage(1);
     this.scopeMethod = '';
+    this.scopeBasis = 'INITIAL';
+  }
+
+  changePeriodPage(page: number): void {
+    this.periodPage.set(page);
+    this.changePriorPage(1);
+    this.scopePeriodId = '';
     this.scopeCurrency = '';
-    this.scopePriorId = '';
     this.scopePolicyId = '';
     this.scopeRateSetId = '';
     this.scopeRateDate = '';
     this.scopeRateType = '';
-    this.scopeBasis = 'INITIAL';
-    this.scopeValidation.set('');
   }
 
   selectedMethod(options: ScopeOptions): ScopeOptions['methods'][number] | null {
