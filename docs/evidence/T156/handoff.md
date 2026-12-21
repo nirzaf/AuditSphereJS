@@ -874,3 +874,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ## 2026-12-21 — M2-07 navigation before autosave
 
 [Local checks](../T092/handoff.md#2026-12-21--m2-07-draft-navigation) verified a blocked route change and saved correction in Chromium. The DOM test covers the unload event. No offline storage or recovery policy change.
+
+## 2026-12-21 — M2-07 procedure applicability
+
+[Editor and PostgreSQL checks](../T092/handoff.md#2026-12-21--m2-07-procedure-applicability) verified reasoned exclusion and reinstatement for an assigned Partner. The new snapshot checks apply to versioned requests. No change to D03 or later review policy.

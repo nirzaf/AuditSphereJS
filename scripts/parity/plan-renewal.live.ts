@@ -11,6 +11,7 @@ const editing = edit === 'scope' || edit === 'deliverables';
 const profileCommand = edit === 'profile-create' || edit === 'profile-accept';
 const firstSubmission = edit === 'first-submission';
 const procedure = edit?.startsWith('procedure-');
+const tailoring = edit === 'procedure-exclude' || edit === 'procedure-restore';
 const reviewing = edit === 'procedure-return' || edit === 'procedure-accept';
 test(procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partner records completed procedures and sends fieldwork for review'
   : edit === 'submission' ? 'Assigned Partner sends corrected fieldwork for manager review'
@@ -26,9 +27,9 @@ test(procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partn
   const endpoint = '/api/ui/engagements/' + id + '/audit-plan';
   const proposal = process.env['PLAN_PROPOSAL'];
   const program = '/api/ui/engagements/' + id + '/workprogram';
-  const code = reviewing ? 'WF-01-02' : 'WF-01-01';
+  const code = tailoring ? 'WF-01-09' : reviewing ? 'WF-01-02' : 'WF-01-01';
   const programTarget = edit === 'procedure-adopt' ? program + '/adopt' :
-    program + '/procedures/' + code + (reviewing ? '/review' : '/submit');
+    program + '/procedures/' + code + (tailoring ? '/applicability' : reviewing ? '/review' : '/submit');
   const target = procedure ? programTarget : firstSubmission || edit === 'submission' ? endpoint + '/submission' : edit === 'rework' ? endpoint + '/rework' : profileCommand ? endpoint + '/reporting-profile' : editing ? '/api/ui/proposals/' + proposal + '/documents/' + process.env['PLAN_LETTER'] + '/amendment' : endpoint + (initial ? '/approval' : '/renewal');
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.name));
@@ -90,6 +91,27 @@ test(procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partn
     if (edit === 'procedure-adopt') {
       await editor.getByRole('button', { name: 'Adopt standard audit workprogram' }).click();
       await expect(editor).toContainText('165 procedures');
+    } else if (tailoring) {
+      const exclude = edit === 'procedure-exclude';
+      await editor.getByRole('combobox').selectOption(code);
+      await expect(editor).toContainText(exclude ? 'Open · Revision 0' : 'Not applicable · Revision 1');
+      if (!exclude) {
+        await expect(editor).toContainText('Covered by the group strategy memorandum');
+        await expect(editor.getByLabel(/Work performed/)).toHaveCount(0);
+      }
+      await editor.getByRole('button', { name: 'Change applicability' }).click();
+      const confirm = editor.getByRole('button', { name: exclude ? 'Mark not applicable' : 'Restore procedure' });
+      const reason = editor.getByLabel(/Reason for/);
+      await reason.fill('Too short');
+      await expect(confirm).toBeDisabled();
+      const text = exclude ? 'Covered by the group strategy memorandum' : 'Separate strategy required by the revised scope';
+      await reason.fill(text);
+      const saved = page.waitForResponse(r => r.url() === origin + target);
+      await confirm.click();
+      expect((await saved).status()).toBe(200);
+      await expect(editor).toContainText(exclude ? 'Not applicable · Revision 1' : 'Open · Revision 2');
+      await expect(editor).toContainText(text);
+      await expect(editor.getByLabel(/Work performed/)).toHaveCount(exclude ? 0 : 1);
     } else {
       await editor.getByRole('searchbox').fill(code);
       await editor.getByRole('combobox').selectOption(code);

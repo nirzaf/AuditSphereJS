@@ -22,13 +22,14 @@ import {
 
 const uuid = z.uuid().toLowerCase().refine((v) => v !== '00000000-0000-0000-0000-000000000000');
 
+const procedureSnapshot = z.strictObject({ procedureId: uuid, revision: z.number().int().nonnegative(),
+  draftVersion: z.number().int().nonnegative().default(0) });
 export const setProcedureApplicabilitySchema = z.strictObject({
+  expected: procedureSnapshot.optional(),
   applicability: z.enum(['APPLICABLE', 'NOT_APPLICABLE']),
   rationale: z.string().trim().min(10).max(2000),
 });
 
-const procedureSnapshot = z.strictObject({ procedureId: uuid, revision: z.number().int().nonnegative(),
-  draftVersion: z.number().int().nonnegative().default(0) });
 const draftBatch = z.strictObject({
   drafts: z.array(z.strictObject({
     procedureCode: z.string().min(1).max(32), expected: procedureSnapshot,
@@ -395,6 +396,7 @@ export async function procedurePaper(actorId: string, engagementId: string, code
       workPerformed: latest?.workPerformed ?? '', evidenceReferences: latest?.evidenceReferences ?? [],
       conclusion: latest?.conclusion ?? '', rationale: latest?.rationale ?? '',
       canSubmit, canReview, draft,
+      canTailor: available && ['OPEN', 'NOT_APPLICABLE'].includes(status) && ['REVIEWER', 'APPROVER'].includes(member.role),
     };
   });
 }
@@ -495,6 +497,12 @@ export async function setProcedureApplicability(
 
     const proc = await resolveAdoptedProcedure(tx, engagement.id, procedureCode);
     const latest = proc.events[0] ?? null;
+    if (body.expected) {
+      await checkSnapshot(tx, scope, actorId, engagement.state, proc, body.expected);
+      const required = body.applicability === 'NOT_APPLICABLE' ? 'OPEN' : 'NOT_APPLICABLE';
+      if ((latest?.status ?? 'OPEN') !== required)
+        throw new UiError(409, 'state.conflict', 'Only open procedures can be excluded and only excluded procedures can be restored.');
+    }
     const revision = (latest?.revision ?? 0) + 1;
     const nextStatus: WorkprogramProcedureStatus =
       body.applicability === 'NOT_APPLICABLE' ? 'NOT_APPLICABLE' : 'OPEN';

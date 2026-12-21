@@ -40,3 +40,15 @@ Based on 1a0a77b0. Both Angular audit-plan routes consult the workprogram editor
 Browser-native warning presentation depends on browser policy and was not exercised interactively. A forced tab close can still lose unacknowledged edits. This guard covers procedure edits only.
 
 `bun --bun run verify:task -- T092` also passed server compilation, contracts and both workprogram integration suites.
+
+## 2026-12-21 — M2-07 procedure applicability
+
+Based on 6478c72e. The staff editor supports reasoned exclusion and reinstatement. Fieldwork returns canTailor on paper detail and accepts an optional expected snapshot on the existing applicability command. The editor supplies it on every change. Earlier calls without a snapshot keep their original behavior. No schema migration. Roll back the editor before the API.
+
+- Bun 1.5.0 `bun --bun run verify:task -- T092` passed before and after the service changes. Server compilation, contract checks, acceptance workprogram and API catalogue suites passed on isolated PostgreSQL 18.6. The API rejected a preparer, an insufficient rationale, an invalid transition, a stale snapshot and an attempt to exclude submitted work.
+- `bun --bun run verify:affected` passed boundaries, types, production builds and 599 tests.
+- `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed 16 automated Chromium journeys and 11 states in 63.71s with pinned Node 26.15.0. A synthetic Partner excluded WF-01-09 and restored it in a separate session. The editor disabled short reasons, removed the work form during exclusion and restored it on reinstatement. PostgreSQL retained both reasons and the correct actor in successive revisions. Playwright emitted loader and colour warnings.
+
+This verifies editor applicability changes. Risk routing, custom additions, late review recovery and professional acceptance remain separate.
+
+The initial Angular test observed the selector before ngModel settled. After waiting for fixture stability the eight focused editor tests passed, including retention of the reason after a 409. `bun --bun run test:ui` then passed 2,639 tests in 261 files with two DOM scrollTo warnings. `bun --bun run lint` passed.

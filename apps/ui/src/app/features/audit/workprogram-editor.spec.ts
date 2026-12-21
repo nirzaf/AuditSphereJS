@@ -11,7 +11,7 @@ const procedureId = '22222222-2222-4222-8222-222222222222';
 const base = '/api/ui/engagements/' + id + '/workprogram';
 const path = base + '/procedures/WF-01-01';
 
-async function openPaper() {
+async function openPaper(tailor = false) {
   TestBed.configureTestingModule({ imports: [WorkprogramEditor],
     providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])] });
   TestBed.inject(SessionService).current.set({ userId: id, firmId: procedureId, generation: '1', staff: true });
@@ -31,11 +31,12 @@ async function openPaper() {
   select.value = row.procedureCode;
   select.dispatchEvent(new Event('change'));
   f.detectChanges();
-  http.expectOne(path).flush({ ...row, procedureId, revision: 2, canSubmit: true, canReview: false, workPerformed: 'Checked the register',
+  http.expectOne(path).flush({ ...row, procedureId, revision: 2, status: tailor ? 'OPEN' : 'RETURNED', canTailor: tailor, canSubmit: true, canReview: false, workPerformed: 'Checked the register',
     evidenceReferences: ['WP-1'], conclusion: 'Agreed', rationale: 'Check source' });
   f.detectChanges();
   await f.whenStable();
   const conclusion = host.querySelectorAll('textarea')[2]!;
+  if (tailor) return { f, http, host, conclusion, select };
   conclusion.value = 'Confirmed register entry';
   conclusion.dispatchEvent(new Event('input'));
   f.detectChanges();
@@ -44,6 +45,33 @@ async function openPaper() {
 
 describe('workprogram editor', () => {
   afterEach(() => { vi.useRealTimers(); });
+
+  it('retains a tailoring reason on conflict without saving it as work or repeating the change', async () => {
+    const { f, http, host, select } = await openPaper(true);
+    const button = (name: string) => Array.from(host.querySelectorAll('button')).find(b => b.textContent.includes(name))!;
+    button('Change applicability').click();
+    f.detectChanges();
+    await f.whenStable();
+    expect(select.disabled).toBe(true);
+    expect(button('Mark not applicable').disabled).toBe(true);
+    const reason = host.querySelector('textarea')!;
+    reason.value = '  Group strategy already covers this procedure  ';
+    reason.dispatchEvent(new Event('input'));
+    f.detectChanges();
+    expect(f.componentInstance.confirmNavigation()).toBe(false);
+    button('Mark not applicable').click();
+    button('Mark not applicable').click();
+    const request = http.expectOne(path + '/applicability');
+    expect(request.request.body).toEqual({ expected: { procedureId, revision: 2, draftVersion: 0 },
+      applicability: 'NOT_APPLICABLE', rationale: reason.value.trim() });
+    request.flush({}, { status: 409, statusText: 'Conflict' });
+    await f.whenStable();
+    f.detectChanges();
+    expect(host.textContent).toContain('Copy your reason');
+    expect(host.querySelector('textarea')!.value).toContain('Group strategy');
+    expect(button('Mark not applicable').disabled).toBe(true);
+    http.verify();
+  });
 
   it('debounces typing and keeps newer edits dirty while the previous draft saves', async () => {
     const { f, http, host, conclusion } = await openPaper();

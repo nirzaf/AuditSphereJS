@@ -186,11 +186,23 @@ test('Revision 2.3 20-area / 165-procedure audit workprogram adoption, tailoring
       })).status,
       403,
     );
+    const tailoringPath = base + '/procedures/WF-01-09';
+    assert.equal((await (await req(tailoringPath, preparerHeaders)).json()).canTailor, false);
+    const strategy = await (await req(tailoringPath, managerHeaders)).json();
+    assert.equal(strategy.canTailor, true);
+    const expectedStrategy = { procedureId: strategy.procedureId, revision: 0 };
+    const exclude = { expected: expectedStrategy, applicability: 'NOT_APPLICABLE', rationale: 'Covered by group planning' };
+    assert.equal((await req(tailoringPath + '/applicability', managerHeaders, { ...exclude, rationale: 'short' })).status, 400);
+    assert.equal((await req(tailoringPath + '/applicability', managerHeaders, { ...exclude, applicability: 'APPLICABLE' })).status, 409);
     const naRes = await req(`${base}/procedures/WF-01-09/applicability`, managerHeaders, {
       applicability: 'NOT_APPLICABLE',
+      expected: expectedStrategy,
       rationale: 'Consolidated group engagement covers overall strategy memorandum under group planning.',
     });
     assert.equal(naRes.status, 200);
+    assert.equal((await req(tailoringPath + '/applicability', managerHeaders, exclude)).status, 409);
+    const excluded = await (await req(tailoringPath, managerHeaders)).json();
+    assert.deepEqual([excluded.canTailor, excluded.status, excluded.revision], [true, 'NOT_APPLICABLE', 1]);
     assert.equal((await req(`${base}/procedures/WF-01-09/submit`, preparerHeaders, {
       workPerformed: 'Attempting work on N/A step',
       evidenceReferences: ['DOC-NA'],
@@ -258,6 +270,10 @@ test('Revision 2.3 20-area / 165-procedure audit workprogram adoption, tailoring
     assert.equal((await (await req(path, preparerHeaders)).json()).draft, null);
     const submittedPaper = await (await req(path, managerHeaders)).json();
     assert.equal(submittedPaper.canReview, true);
+    assert.equal(submittedPaper.canTailor, false);
+    assert.equal((await req(path + '/applicability', managerHeaders, { ...exclude,
+      expected: { procedureId: paper.procedureId, revision: submittedPaper.revision, draftVersion: submittedPaper.draft.version },
+    })).status, 409);
     assert.equal(submittedPaper.draft.notes, 'Private review');
     assert.deepEqual(submittedPaper.evidenceReferences, ['CR-2026-001', 'AOA-2026']);
     assert.equal((await (await req(path, preparerHeaders)).json()).canReview, false);

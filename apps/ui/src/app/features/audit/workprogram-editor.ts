@@ -11,10 +11,12 @@ const catalog = obj({
 });
 const draftReceipt = obj({ saved: arr(obj({ procedureId: guid, revision: nat, version: nat }), 1) });
 const paper = obj({
+  canTailor: nullable(bool),
   draft: nullable(obj({ version: nat, workPerformed: str(8000), referenceText: str(14000), conclusion: str(4000), notes: str(4000) })),
   procedureId: guid, procedureCode: text, title: text, revision: nat, status, canSubmit: bool, canReview: bool,
   workPerformed: str(8000), evidenceReferences: arr(str(255), 50), conclusion: str(4000), rationale: str(4000),
 });
+const applicabilityReceipt = obj({ procedureCode: text, revision: nat, status, applicability: oneOf('APPLICABLE', 'NOT_APPLICABLE') });
 const receipt = obj({ procedureCode: text, revision: nat, status });
 
 @Component({
@@ -65,8 +67,24 @@ const receipt = obj({ procedureCode: text, revision: nat, status });
         @if (selected(); as item) {
           <h3>{{ item.procedureCode }} · {{ item.title }}</h3>
           <p>{{ label(item.status) }} · Revision {{ item.revision }}</p>
-          @if (item.rationale) { <p><strong>Review notes</strong> {{ item.rationale }}</p> }
-          @if (item.canSubmit) {
+          @if (item.rationale) {
+            <p><strong>{{ item.status === 'OPEN' || item.status === 'NOT_APPLICABLE' ? 'Applicability reason' : 'Review notes' }}</strong> {{ item.rationale }}</p>
+          }
+          @if (item.canTailor && !tailoring()) {
+            <button type="button" matButton="outlined" [disabled]="protectedEdits() || blocked()" (click)="tailoring.set(true)">Change applicability</button>
+          }
+          @if (tailoring()) {
+            <p>Changing applicability starts a new revision. Private drafts stay with the previous revision. Review the impact on any approved plan.</p>
+            <label>Reason for {{ item.status === 'OPEN' ? 'exclusion' : 'reinstatement' }} (at least 10 characters)
+              <textarea rows="3" maxlength="2000" [disabled]="busy()" [ngModel]="reason()" (ngModelChange)="reason.set($event)"></textarea>
+            </label>
+            <div class="actions">
+              <button type="button" matButton="filled" [disabled]="!reasonValid() || busy() || blocked()" (click)="changeApplicability()">
+                {{ item.status === 'OPEN' ? 'Mark not applicable' : 'Restore procedure' }}
+              </button>
+              <button type="button" matButton="outlined" [disabled]="busy() || blocked()" (click)="cancelTailoring()">Cancel change</button>
+            </div>
+          } @else if (item.canSubmit) {
             <label>Work performed (at least 10 characters)
               <textarea rows="4" maxlength="8000" [disabled]="busy()" [ngModel]="work()" (ngModelChange)="work.set($event)"></textarea>
             </label>
@@ -94,7 +112,9 @@ const receipt = obj({ procedureCode: text, revision: nat, status });
             }
           }
         }
-        @if (saving()) {
+        @if (tailoring()) {
+          <p role="status">Applicability reasons are recorded only when you confirm the change.</p>
+        } @else if (saving()) {
           <p role="status">Saving private draft…</p>
         } @else if (dirty()) {
           <p role="status">Unsaved changes. Keep this page open until your draft is saved.</p>
@@ -159,7 +179,10 @@ export class WorkprogramEditor {
       current.conclusion !== base.conclusion || current.notes !== base.notes);
   });
 
-  protected readonly protectedEdits = computed(() => this.busy() || this.saving() || this.dirty());
+  protected readonly tailoring = linkedSignal(() => { this.selected(); return false; });
+  protected readonly reason = linkedSignal(() => { this.selected(); return ''; });
+  protected readonly reasonValid = computed(() => this.reason().trim().length >= 10 && this.reason().trim().length <= 2000);
+  protected readonly protectedEdits = computed(() => this.tailoring() || this.busy() || this.saving() || this.dirty());
   protected readonly navigationAttempted = linkedSignal(() => { this.selected(); return false; });
 
   confirmNavigation() {
@@ -229,6 +252,42 @@ export class WorkprogramEditor {
   protected choose(value: string) { this.code.set(value); this.message.set(''); this.blocked.set(false); }
   protected refresh() { this.message.set(''); this.blocked.set(false); this.program.reload(); this.detail.reload(); }
   protected close() { this.open.set(false); this.choose(''); this.closed.emit(); }
+
+  protected cancelTailoring() {
+    this.reason.set('');
+    this.tailoring.set(false);
+    this.navigationAttempted.set(false);
+    this.message.set('');
+  }
+
+  protected async changeApplicability() {
+    const item = this.selected();
+    if (!item?.canTailor || !this.tailoring() || !this.reasonValid() || this.busy() || this.blocked() || this.dirty() || this.saving()) return;
+    const exclude = item.status === 'OPEN';
+    const applicability = exclude ? 'NOT_APPLICABLE' : 'APPLICABLE';
+    const expected = { procedureId: item.procedureId, revision: item.revision, draftVersion: this.baseline().version };
+    this.busy.set(true);
+    this.message.set('');
+    const result = await this.api.command(this.path() + '/applicability', { expected, applicability, rationale: this.reason().trim() });
+    this.busy.set(false);
+    if (this.selected() !== item) return;
+    if (!result.ok) {
+      this.blocked.set(result.unknown || result.status === 409);
+      this.message.set(result.status === 409 ? 'The procedure changed or is locked. Copy your reason before reloading.' : result.message);
+      return;
+    }
+    try {
+      const saved = decode(applicabilityReceipt, result.value);
+      if (saved.procedureCode === item.procedureCode && saved.revision === item.revision + 1 &&
+          saved.applicability === applicability && saved.status === (exclude ? 'NOT_APPLICABLE' : 'OPEN')) {
+        this.refresh();
+        this.message.set('Saved revision ' + saved.revision + '.');
+        return;
+      }
+    } catch { /* Retain the reason until the user checks the stored revision. */ }
+    this.blocked.set(true);
+    this.message.set(UNKNOWN_OUTCOME);
+  }
 
   protected async adopt() {
     if (!this.program.data()?.canAdopt || this.busy() || this.blocked()) return;

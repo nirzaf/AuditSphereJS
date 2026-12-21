@@ -378,6 +378,15 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
       try {
         await runBrowser('procedure-adopt', http.origin);
         assert.equal(await db.auditWorkprogramProcedure.count({ where: scope }), 165);
+        await runBrowser('procedure-exclude', http.origin);
+        await runBrowser('procedure-restore', http.origin);
+        const strategy = await db.auditWorkprogramProcedureEvent.findMany({
+          where: { ...scope, procedure: { procedureCode: 'WF-01-09' } }, orderBy: { revision: 'asc' },
+        });
+        assert.deepEqual(strategy.map(e => [e.revision, e.eventKind, e.status, e.actorUserId, e.rationale]), [
+          [1, 'SET_APPLICABILITY', 'NOT_APPLICABLE', partnerId, 'Covered by the group strategy memorandum'],
+          [2, 'SET_APPLICABILITY', 'OPEN', partnerId, 'Separate strategy required by the revised scope'],
+        ]);
         await runBrowser('procedure-submit', http.origin);
         await server.reviewProcedureWork(reviewerId, engagementId, 'WF-01-01', {
           decision: 'RETURN', rationale: 'Add the register cross-reference',
