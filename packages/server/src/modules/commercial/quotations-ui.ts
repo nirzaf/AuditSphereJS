@@ -34,6 +34,8 @@ type Client = Prisma.TransactionClient | typeof db;
 const GUID_D = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
 const OPEN = [QUOTATION_PENDING, QUOTATION_APPROVED];
+// QuotationVersion amounts, OpportunityProposal.fee and Opportunity.expectedFee all use numeric(19,6).
+const MAX_STORED_AMOUNT = Decimal6.from('9999999999999.999999');
 const authorized = (actor: StaffSessionActor, client: Client = db) => firmCommercialAuthority(actor, new Date(), client);
 const refuse = (code: string) => new UiError(code === 'scope.denied' ? 403 : 400, code);
 const upper = (left: string, right: string) => {
@@ -98,6 +100,15 @@ const pricing = (currency: string, lines: QuotationLineInput[], request: Quotati
 const inexact = (request: QuotationRequest) => ({
   hours: request.lines.map(line => line.hours.inexact), adjustments: request.complexity.inexact || request.risk.inexact || request.discount.inexact,
 });
+/** Preview and save both check the complete persisted breakdown, not just the net fee after discount. */
+function calculateStorableQuotation(input: QuotationPricingInput, request: QuotationRequest): QuotationPricingResult {
+  if (validateQuotation(input, inexact(request)) !== null) throw refuse('quotation.invalid');
+  const result = calculateQuotation(input);
+  const { baseAmount, complexityAmount, riskPremiumAmount, discountAmount, fee } = result;
+  if ([baseAmount, complexityAmount, riskPremiumAmount, discountAmount, fee].some(amount => amount.abs().compare(MAX_STORED_AMOUNT) > 0))
+    throw new UiError(400, 'quotation.invalid', 'The calculated quotation amounts exceed the supported currency range.');
+  return result;
+}
 const lineKey = (role: string, activity: string) => `${netTrim(role).toUpperCase()}\u0000${netTrim(activity).toUpperCase()}`;
 
 /** The calculated lines as the source stores them: hours as typed, the rate at six decimals and the amount at two. */
@@ -209,8 +220,7 @@ export async function previewQuotation(actor: StaffSessionActor, proposalId: str
     lines.push({ role: line.role, activity: line.activity, hours: line.hours.value, ratePerHour: Decimal6.from(rate.rate), rateCardVersionId: rate.id });
   }
   const input = pricing(workspace.currency, lines, request);
-  if (validateQuotation(input, inexact(request)) !== null) throw refuse('quotation.invalid');
-  const result = calculateQuotation(input);
+  const result = calculateStorableQuotation(input, request);
   return {
     baseAmount: result.baseAmount.toFixed(2), complexityAmount: result.complexityAmount.toFixed(2), riskPremiumAmount: result.riskPremiumAmount.toFixed(2),
     discountAmount: result.discountAmount.toFixed(2), fee: result.fee.toFixed(2),
@@ -264,8 +274,7 @@ export async function saveQuotation(actor: StaffSessionActor, proposalId: string
         priced.push({ role, activity, hours: line.hours.value, ratePerHour: Decimal6.from(card.ratePerHour.toString()), rateCardVersionId: card.id });
       }
       const input = pricing(currency, priced, request);
-      if (validateQuotation(input, inexact(request)) !== null) throw refuse('quotation.invalid');
-      const result = calculateQuotation(input);
+      const result = calculateStorableQuotation(input, request);
       // The approved pricing policy bounds the quotation (STE 4.1.2); without one nothing changes.
       const policy = await activePricingPolicy(tx, actor.firmId, currency);
       if (policy) {

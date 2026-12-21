@@ -222,6 +222,28 @@ test('proposals are revised, priced by versioned quotations, approved and review
     await failure(await post(`proposals/${proposalId}/quotation`, priced({ nonStandardTerms: true, note: '  ' })), 400, 'quotation.invalid');
     await failure(await post(`proposals/${proposalId}/quotation`, priced({ lines: [{ role: 'Audit Manager', activity: 'General', hours: '1', rateCardId: associate }] })), 400, 'revision.stale');
 
+    // The largest representable cent-rounded amount is valid. A final fee or a retained subtotal outside the
+    // numeric(19,6) range must be refused consistently, even when a discount brings the net fee back in bounds.
+    const boundaryRate = randomUUID();
+    await db.rateCardVersion.create({ data: { id: boundaryRate, firmId, version: 1n, role: 'Boundary Reviewer', activity: 'General',
+      currency: 'QAR', ratePerHour: '9999999999999.99', status: 'APPROVED', createdByUserId: colleague, createdAt: new Date(),
+      approvedByUserId: fixtureUser, approvedAt: new Date() } });
+    const boundary = (hours: string, adjustment: Record<string, string> = {}) => priced({ discount: '0',
+      lines: [{ role: 'Boundary Reviewer', activity: 'General', hours, rateCardId: boundaryRate }], ...adjustment });
+    assert.equal((await ok(await post(`proposals/${proposalId}/quotation/preview`, boundary('1')))).fee, '9999999999999.99');
+    const invalidAmounts = [boundary('1', { risk: '1' }), boundary('2', { discount: '50' })];
+    const outcomes = [];
+    for (const body of invalidAmounts) for (const path of [`proposals/${proposalId}/quotation/preview`, `proposals/${proposalId}/quotation`]) {
+      const response = await post(path, body);
+      const result = await response.json();
+      outcomes.push([response.status, result.code, result.message]);
+    }
+    const amountRefused = [400, 'quotation.invalid', 'The calculated quotation amounts exceed the supported currency range.'];
+    assert.deepEqual(outcomes, [amountRefused, amountRefused, amountRefused, amountRefused]);
+    assert.equal(await db.quotationVersion.count({ where: { firmId, proposalId } }), 0);
+    assert.equal((await db.opportunityProposal.findUniqueOrThrow({ where: { id: proposalId } })).fee.toFixed(6), '15000.000000');
+    assert.equal((await db.opportunity.findUniqueOrThrow({ where: { id: opportunityId } })).expectedFee?.toFixed(6), '15000.000000');
+
     // Saving records an immutable revision and reprices the draft proposal; an identical save is idempotent.
     const { id: first } = await ok(await post(`proposals/${proposalId}/quotation`, priced()));
     assert.deepEqual(await ok(await post(`proposals/${proposalId}/quotation`, priced())), { id: first });
