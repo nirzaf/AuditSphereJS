@@ -143,6 +143,12 @@ The initial setup page checks its own setup session. A staff workspace session i
 
 ### Secondary archive target and staff changes
 
-If a verification plan becomes unavailable, keep the original operation as historical evidence. Compare the current firm target revision and its separate library with the destination originally requested. Check current engagement assignments, read grant dates and Entra bindings for the target tenant. The plan requires between 1 and 200 distinct eligible staff identities. Do not expand access just to obtain a plan. After an authorized change, request a new local plan against the current target.
+If a verification plan becomes unavailable, keep the original operation as historical evidence. Compare the current client target revision and its separate library with the destination originally requested. Check current engagement assignments, read grant dates and Entra bindings for the target tenant. The plan requires between 1 and 200 distinct eligible staff identities. Do not expand access just to obtain a plan. After an authorized change, request a new local plan against the current target.
 
 [Local checks on 2026-12-21](../evidence/C17/archive-target-recheck-2026-12-21.md) covered target replacement, changed staff and mismatched permissions. Local identity bindings cannot confirm actual group membership, SharePoint permissions, file delivery or retention.
+
+### Client binding for secondary archive destinations
+
+After applying `202612210007_client_archive_target`, include the client's UUID as `clientId` in `POST /api/ui/records/archive-copy-targets`. A missing client returns 400. The administrator must have current firm-wide authority and the client must belong to that firm. Each client has its own revision sequence. Use the returned target ID for that client only.
+
+Older firm-wide destinations have no proven client. Their operation history remains available, but a firm administrator must review the destination and register a new client-specific revision before another local copy request. Do not infer ownership from a previous copy or rewrite a retained revision. The [local verification](../evidence/C17/archive-client-target-2026-12-21.md) does not establish a verified SharePoint namespace or permission to upload.
