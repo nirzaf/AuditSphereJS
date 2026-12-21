@@ -239,3 +239,13 @@ owner. Verify the [local role boundary](permission-matrix.md#local-workspace-dat
 with `bun --bun run verify:task -- T064`. Its provisioning fixture creates
 an isolated database and uses a loopback Graph service. It does not
 inspect or repair a deployed environment.
+
+### Disabled commercial mail recovery
+
+On 2026-12-21 two disposable worker sessions recovered one expired commercial
+send exactly once with delivery disabled. Check migration
+`202612210012_commercial_mail_expiry` and worker EXECUTE on
+`public.expire_commercial_mail(timestamptz, integer)` if the commercial mail
+pass reports a permissions failure. An expired lease leaves the result UNKNOWN.
+Reconcile against provider evidence before taking further action. This exercise
+used no tenant credentials and establishes no live send capability.

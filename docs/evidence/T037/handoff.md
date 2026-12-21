@@ -95,3 +95,26 @@ provider call, retrospective data repair or API contract change is involved.
 
 Historical inconsistent rows need independent provider evidence. Live mail
 acceptance remains open. Reverting this change restores the prior two writes.
+
+## Restricted commercial mail expiry
+
+2026-12-21, baseline `b5d36df7`, Bun 1.5.0, disposable PostgreSQL 18.6. A new child process in
+`apps/api/tests/commercial-mail-worker.ts` reproduced PostgreSQL 42501 on
+`CommercialMailDeliveryAttempt` with delivery disabled. The worker checks expired
+attempts before it looks at the provider.
+
+Migration `202612210012_commercial_mail_expiry` and local role provisioning give
+the worker EXECUTE on a fixed operation. The commercial mail service now calls it
+once per pass. The database caps the cutoff at statement time, locks up to 20
+overdue attempts in order and records UNKNOWN on both records atomically.
+A missing matching DISPATCHED notification aborts the batch. No API contract
+change. Apply the migration before updating the worker. Reverting only the worker
+restores the old permission failure. Leave retained outcomes intact.
+
+`bun scripts/run-bun-tests.ts --integration apps/api/tests/commercial-mail-delivery.integration.ts apps/api/tests/operator-commands-ui.integration.ts`
+passed both suites. A future clock could not expire an active attempt. One
+millisecond before expiry and a zero batch each changed nothing. Two disabled
+worker processes returned counts 0 and 1 in aggregate for one expired lease.
+The late receipt left UNKNOWN intact. The login lacked direct attempt access,
+recipient reads and notification updates. The provider was simulated.
+New sends under the restricted login and live Graph acceptance remain open.

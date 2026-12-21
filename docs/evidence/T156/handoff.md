@@ -1075,3 +1075,15 @@ Base `7147e771`, AC-34. Reporting binds each new target and its digest to an exa
 ## 2026-12-21 — Workspace provisioning under local service roles
 
 [T064](../T064/handoff.md#restricted-workspace-logins) exercised separate non-owner API and worker connections with a loopback provider. Production database roles, tenant consent and live delivery remain unverified.
+
+## 2026-12-21 — restricted commercial mail expiry
+
+From `b5d36df7`, [T037 recovery](../T037/handoff.md#restricted-commercial-mail-expiry)
+reproduced and corrected worker SQLSTATE 42501 in disposable PostgreSQL 18.6.
+`bun scripts/parity/rehearse-upgrade.ts` passed 108 → 328 migrations, replay,
+two restores and worker-only execution among service logins. API and reporting
+execution were denied. `bun --bun run monitor:rehearse` recovered in 120.00 s
+after the failed sample, with no commercial mail pass failure and clean SIGTERM.
+Bun 1.5.0 lint, verify:affected (622 passed), contracts:check, verify:task -- T037
+(2 passed), traceability and CI inventory passed. No UI changes, tenant actions
+or release qualification. Restricted new sends and external acceptance remain open.

@@ -88,12 +88,13 @@ async function rehearse() {
       },
     });
     const exited = once(worker, 'exit');
-    let ready = false, failed = false;
+    let ready = false, failed = false, mailFailed = false;
     // Parse complete lines without forwarding process output or connection details.
     createInterface({ input: worker.stdout }).on('line', line => {
       if (line.includes('metrics.listener_ready')) ready = true;
     });
     createInterface({ input: worker.stderr }).on('line', line => {
+      if (line.includes('Commercial mail delivery pass failed')) mailFailed = true;
       if (!line.includes('uncertain_outcomes.sample_failed')) return;
       try {
         const event = JSON.parse(line);
@@ -147,6 +148,7 @@ async function rehearse() {
       worker.kill('SIGTERM');
       await until(async () => worker.exitCode !== null || worker.signalCode !== null, 'graceful shutdown', 20_000);
       assert.equal(worker.exitCode, 0);
+      assert.equal(mailFailed, false, 'Disabled commercial mail recovery failed under the worker login');
       console.log('Worker SIGTERM shutdown passed.');
     } finally {
       if (worker.exitCode === null && worker.signalCode === null) worker.kill('SIGKILL');

@@ -78,3 +78,10 @@ reasons or change prior administration events through these grants.
 These database permissions confer no Microsoft Graph scopes. Live tenant
 consent, provider access and deployed database permissions require separate
 verification.
+
+### Commercial mail recovery
+
+As verified locally on 2026-12-21, only the worker among the three service
+logins can execute `public.expire_commercial_mail(timestamptz, integer)`.
+It receives a count of expired attempts. This permission grants no Graph access,
+mailbox access, message reads, arbitrary delivery updates or retries.

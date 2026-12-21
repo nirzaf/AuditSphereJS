@@ -131,20 +131,9 @@ export async function commercialMailAuthority(tx: Tx, firmId: string, notificati
 
 /** An attempt whose lease ran out may or may not have reached the provider: it becomes UNKNOWN, never a resend. */
 export async function expireStaleCommercialMail(now: Date, batchSize = 20): Promise<number> {
-  const stale = await db.commercialMailDeliveryAttempt.findMany({ where: { state: 'STARTED', leaseExpiresAt: { lte: now } },
-    orderBy: { leaseExpiresAt: 'asc' }, take: batchSize, select: { id: true, firmId: true, notificationId: true } });
-  let expired = 0;
-  for (const attempt of stale) {
-    await db.$transaction(async tx => {
-      const changed = await tx.commercialMailDeliveryAttempt.updateMany({ where: { id: attempt.id, state: 'STARTED' },
-        data: { state: 'UNKNOWN', code: 'COMMERCIAL_MAIL_OUTCOME_UNKNOWN', completedAt: now } });
-      if (!changed.count) return;
-      await tx.commercialNotification.updateMany({ where: { firmId: attempt.firmId, id: attempt.notificationId, deliveryState: 'DISPATCHED' },
-        data: { deliveryState: 'UNKNOWN' } });
-      expired++;
-    });
-  }
-  return expired;
+  const [row] = await db.$queryRaw<{ expired: number }[]>`
+    SELECT public.expire_commercial_mail(${now}::timestamptz, ${batchSize}::integer) AS expired`;
+  return row!.expired;
 }
 
 type Plan = { attemptId: string; mail: Notification; attachment: MailAttachment | null };

@@ -531,6 +531,12 @@ try {
         await expectReminderSqlDenied(client, `SELECT ${field} FROM "CommercialNotification" LIMIT 0`);
       await expectReminderSqlDenied(client, 'UPDATE "CommercialNotification" SET "deliveryState" = \'UNKNOWN\' WHERE false');
     });
+    const expire = 'SELECT public.expire_commercial_mail(statement_timestamp(), 20) AS expired';
+    await asReminderRole(client, 'auditsphere_worker', async () => {
+      assert.deepEqual((await client.query(expire)).rows, [{ expired: 0 }]);
+    });
+    for (const role of ['auditsphere_api', 'auditsphere_report'] as const)
+      await asReminderRole(client, role, () => expectReminderSqlDenied(client, expire));
     const migrated = await history(client);
     assert.deepEqual(migrated.slice(0, split), before.migrations);
     assert.deepEqual(migrated.map(m => m.migration_name), ids);

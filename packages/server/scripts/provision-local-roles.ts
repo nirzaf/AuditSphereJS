@@ -405,6 +405,7 @@ try {
   await client.query('GRANT SELECT, INSERT ON "QuotationApproval", "QuotationApprovalRevocation" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "CommercialDocument" TO auditsphere_api');
   // OPS-04 samples only current delivery state, never recipient or message content.
+  await client.query('GRANT EXECUTE ON FUNCTION public.expire_commercial_mail(timestamptz, integer) TO auditsphere_worker');
   await client.query('GRANT SELECT ("deliveryState") ON "CommercialNotification" TO auditsphere_worker');
   await client.query('GRANT SELECT, INSERT ON "CommercialNotification", "ProposalResponseRecord" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "EngagementActivation", "AuditReportingProfile", "AuditReportingDecision" TO auditsphere_api');

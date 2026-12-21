@@ -2,9 +2,11 @@ import { assertUncertainOutcomes } from '../../../packages/server/tests/uncertai
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { promisify } from 'node:util';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
@@ -14,7 +16,7 @@ const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules
 
 
 test('[AC-32] [AC-44] [AC-45] [AC-50] queued commercial emails are sent once, only to a recipient whose authority still holds, with the exact retained artifact, and a refused one again only after a reviewed operator re-arm', { timeout: process.platform === 'win32' ? 360_000 : 180_000 }, async () => {
-  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_commercial_mail').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
+  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
   try {
@@ -130,7 +132,12 @@ test('[AC-32] [AC-44] [AC-45] [AC-50] queued commercial emails are sent once, on
     assert.equal((await db.commercialNotification.findUniqueOrThrow({ where: { id: gulf.notification.id } })).deliveryState, 'QUEUED');
     assert.equal((await attempts(gulf.notification.id)).length, 0);
 
-    const first = await deliverPendingCommercialMail(accepting);
+    let premature = -1;
+    const first = await deliverPendingCommercialMail(provider(async () => {
+      premature = await expireStaleCommercialMail(new Date(Date.now() + COMMERCIAL_MAIL_LEASE_MS + 1000));
+      return { accepted: true, status: 202, receipt: 'graph-request-1' };
+    }));
+    assert.equal(premature, 0);
     assert.deepEqual([first.claimed, first.accepted, preflights], [1, 1, 1]);
     assert.equal(sent.length, 1);
     assert.deepEqual(sent[0]!.recipients, [{ email: 'Noor@Gulf.example' }]);
@@ -213,11 +220,40 @@ test('[AC-32] [AC-44] [AC-45] [AC-50] queued commercial emails are sent once, on
 
     // A send that outlives its lease (a crashed worker looks the same) ends UNKNOWN; a late provider receipt does not overwrite it.
     const khor = await queue('Khor Holdings WLL', 'cfo@khor.example');
+    const startedAt = new Date(Date.now() - COMMERCIAL_MAIL_LEASE_MS - 1000);
+    const roleDir = mkdtempSync(resolve(tmpdir(), 'commercial-worker-'));
+    const worker = new URL(uri);
+    worker.username = 'auditsphere_worker';
+    worker.password = randomBytes(24).toString('hex');
+    const recover = async () => {
+      const { stdout } = await promisify(execFile)(process.execPath, ['--no-env-file', resolve('apps/api/tests/commercial-mail-worker.ts')], {
+        cwd: roleDir, timeout: 30_000, env: { PATH: process.env.PATH, NODE_ENV: 'test', DOTENV_CONFIG_PATH: resolve(roleDir, 'empty.env'),
+          DATABASE_URL: worker.href, NOTIFICATION_PROVIDER: 'disabled' },
+      });
+      return JSON.parse(stdout.trim()) as Awaited<ReturnType<typeof deliverPendingCommercialMail>>;
+    };
+    let recovered: number[] = [];
     const slow = provider(async () => {
-      assert.equal(await expireStaleCommercialMail(new Date(Date.now() + COMMERCIAL_MAIL_LEASE_MS + 1000)), 1);
+      assert.equal(await expireStaleCommercialMail(new Date(startedAt.getTime() + COMMERCIAL_MAIL_LEASE_MS - 1)), 0);
+      assert.equal(await expireStaleCommercialMail(new Date(), 0), 0);
+      const passes = await Promise.all([recover(), recover()]);
+      recovered = passes.map(pass => pass.unknown).sort();
       return { accepted: true, status: 202, receipt: 'late' };
     });
-    const late = await deliverPendingCommercialMail(slow);
+    const late = await (async () => {
+      try {
+        writeFileSync(resolve(roleDir, '.env'), '', { mode: 0o600 });
+        execFileSync(process.execPath, ['--no-env-file', resolve('packages/server/scripts/provision-local-roles.ts')], {
+          cwd: roleDir, timeout: 45_000, stdio: 'ignore',
+          env: { PATH: process.env.PATH, MIGRATION_DATABASE_URL: uri, DATABASE_URL: uri, WORKER_DATABASE_URL: worker.href },
+        });
+        assert.equal((await recover()).unknown, 0);
+        return await deliverPendingCommercialMail(slow, { now: () => startedAt });
+      } finally {
+        rmSync(roleDir, { recursive: true, force: true });
+      }
+    })();
+    assert.deepEqual(recovered, [0, 1]);
     assert.deepEqual([late.claimed, late.accepted, late.unknown], [1, 0, 0]);
     assert.deepEqual((await attempts(khor.notification.id)).map(a => [a.state, a.code, a.providerReceipt]), [['UNKNOWN', 'COMMERCIAL_MAIL_OUTCOME_UNKNOWN', null]]);
     const khorMail = await db.commercialNotification.findUniqueOrThrow({ where: { id: khor.notification.id } });
