@@ -1,3 +1,4 @@
+import { exerciseMultiPeriodLoad } from './multi-period-load.js';
 import { exerciseStatementCandidate } from './statement-candidate-fixture.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,7 +16,7 @@ import { configureHttpSecurity, createFastifyAdapter } from '../src/http-securit
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
-test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods and reconciles durable exact sources', { timeout: process.platform === 'win32' ? 420_000 : 180_000 }, async () => {
+test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods and reconciles durable exact sources', { timeout: process.platform === 'win32' ? 420_000 : 180_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6')
     .withStartupTimeout(process.platform === 'win32' ? 240_000 : 120_000)
     .withDatabase('auditsphere').withUsername('test_owner')
@@ -4666,6 +4667,7 @@ test('[AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods 
       await assert.rejects(db.periodSourceDecision.update({ where: { id: firstDecision }, data: { evidenceReference: 'changed' } }));
       await assert.rejects(db.periodSourceDecision.delete({ where: { id: firstDecision } }));
       assert.equal(await validatePendingPeriods(), 0);
+      await exerciseMultiPeriodLoad(firmId, clientId, engagementId, ac14Form);
     } finally {
       await ac14Server.application.close();
       await db.roleGrant.updateMany({ where: { id: { in: [ac14WriteGrant.id, ac14ReadGrant.id, ac14FinalizeGrant.id] } },
