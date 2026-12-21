@@ -31,3 +31,11 @@ Bun 1.5.0 on macOS with isolated PostgreSQL 18.6.
 An existing procedure definition remains immutable. The form supports editing until confirmation. Risk links use the separate reviewed action. Legacy requests do not supply the additional context. No professional decisions are implied. Apply the additive migration before rollout. Revert application code first if necessary and keep committed procedures and columns. No production operations.
 
 Final rerun of `bun --bun run verify:task -- T093` passed server build, contract checks and both PostgreSQL suites. `bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` also passed the original nine-step planning fixture and all 11 states in 14.24s.
+
+## 2026-12-21 — Partner approval release checklist
+
+[Shard 6 on 683a26bc](https://github.com/nirzaf/AuditSphereJS/actions/runs/50736995464/job/156565919661) failed AC-30/35. The local `bun scripts/run-bun-tests.ts --integration apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts` reproduced 409 instead of 200 at line 318. The initial phase restriction had also excluded an existing release checklist step due after signing.
+
+The fieldwork service now permits POST_SIGNING_BEFORE_RELEASE during PARTNER_APPROVAL. The original success check remains. The same suite now attempts all three earlier phases with the same procedure code first, requiring three conflicts and then one successful release addition. The workprogram task recipe includes this suite. No schema, UI, role or dependency changes.
+
+Bun 1.5.0 and isolated PostgreSQL 18.6. `bun --bun run verify:task -- T093` passed compilation, contracts and all three suites including AC-30/35 (8.49s). `bun --bun run lint` and `bun --bun run verify:affected` passed both production builds, types, boundaries and 599 tests. `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed 17 Chromium journeys and all 11 states in 56.52s with Node 26.15.0 and the existing loader and colour warnings. No change to late return policy.

@@ -132,7 +132,8 @@ for (const step of tasks[id]) {
   }
   if (step === 'workprogram-editor') {
     const result = spawnSync(process.execPath, ['scripts/run-bun-tests.ts', '--integration',
-      'tests/acceptance-workprogram.integration.ts', 'apps/api/tests/audit-workprogram-catalogue-ui.integration.ts'], { stdio: 'inherit' });
+      'tests/acceptance-workprogram.integration.ts', 'apps/api/tests/audit-workprogram-catalogue-ui.integration.ts',
+      'apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts'], { stdio: 'inherit' });
     if (result.status !== 0) process.exit(result.status || 1);
     continue;
   }

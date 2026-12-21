@@ -882,3 +882,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ## 2026-12-21 — M2-07 engagement-specific procedures
 
 [Staff additions](../T093/handoff.md#2026-12-21--staff-additions) preserved all 165 standard procedures. The additional planning step survived a Chromium reload, independent review and submission. Both request formats refused late changes after approval. Separate professional scope and review decisions remain pending.
+
+## 2026-12-21 — Release checklist compatibility
+
+[AC-30/35 regression and rerun](../T093/handoff.md#2026-12-21--partner-approval-release-checklist) preserve a future release step during Partner approval. Earlier phases still require rework. Local verification includes three PostgreSQL suites and 17 Chromium journeys.

@@ -703,7 +703,9 @@ export async function addAdHocProcedure(actorId: string, engagementId: string, i
       throw new UiError(409, 'WORKPROGRAM_NOT_ADOPTED', 'Adopt the engagement audit workprogram before inserting ad-hoc procedures');
     }
 
-    if (!['PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION'].includes(engagement.state))
+    // The existing release checklist can be extended before signing without reopening earlier work.
+    const releaseChecklist = engagement.state === 'PARTNER_APPROVAL' && body.duePhase === 'POST_SIGNING_BEFORE_RELEASE';
+    if (!releaseChecklist && !['PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION'].includes(engagement.state))
       throw new UiError(409, 'state.conflict', 'Return to planning or fieldwork before adding procedures.');
     if (body.addition) {
       if (!await hasCapability(tx, actorId, 'ENGAGEMENT_READ', scope)) throw new UiError(403, 'access.denied');

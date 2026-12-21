@@ -309,6 +309,12 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
     assert.equal(adoptRes.status, 200);
     assert.equal(((await adoptRes.json()) as { procedureCount: number }).procedureCount, 165);
 
+    for (const duePhase of ['PLANNING_APPROVAL', 'FIELDWORK_SUBMISSION', 'PRE_SIGNING_REVIEW']) {
+      const late = await req(`/api/ui/engagements/${engagementId}/fieldwork/ad-hoc`, reviewerHeaders, {
+        areaCode: 'WF-20', procedureCode: 'ADHOC-REL-01', title: 'Confirm early lock checklist item.', duePhase,
+      });
+      assert.equal(late.status, 409);
+    }
     const adhocRes = await req(`/api/ui/engagements/${engagementId}/fieldwork/ad-hoc`, reviewerHeaders, {
       areaCode: 'WF-20',
       procedureCode: 'ADHOC-REL-01',
