@@ -1,8 +1,9 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
+import { Decimal6 } from '../../platform/decimal6.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { firmPartnerAuthority } from '../../platform/ui-scope.js';
-import { denied, financeAuthority, isUniqueViolation, lockFirm, normalizeMoney, refusal } from './billing.js';
+import { denied, financeAuthority, isUniqueViolation, lockFirm, refusal } from './billing.js';
 import {
   END_OF_SERVICE_ACCRUAL_PURPOSE, END_OF_SERVICE_CONFIRMED, END_OF_SERVICE_RECORDED, END_OF_SERVICE_UNCONFIRMED, MAX_JOURNAL_EVIDENCE_BYTES,
   PERIOD_OPEN, createFirmJournalDraft, latestEndOfServiceTreatment, uuidv7, type JournalEvidence,
@@ -183,11 +184,13 @@ export async function endOfServiceWorkspace(actor: Actor) {
       const account = accountById.get(accountId);
       return account ? `${account.code} · ${account.name}` : 'Account unavailable';
     };
-    // The provision carried in the ledger: posted credits less posted debits on the confirmed provision account.
-    let balance = new Prisma.Decimal(0);
+    // Keep the six posted decimal places when netting larger account totals.
+    let balance = Decimal6.zero();
     if (treatment) {
       const totals = await tx.firmPostingLine.aggregate({ where: { firmId, firmAccountId: treatment.provisionAccountId }, _sum: { debit: true, credit: true } });
-      balance = normalizeMoney((totals._sum.credit ?? new Prisma.Decimal(0)).minus(totals._sum.debit ?? new Prisma.Decimal(0)));
+      const credit = Decimal6.from(totals._sum.credit?.toFixed(6) ?? '0');
+      const debit = Decimal6.from(totals._sum.debit?.toFixed(6) ?? '0');
+      balance = credit.subtract(debit);
     }
     const confirmed = treatment?.status === END_OF_SERVICE_CONFIRMED;
     const blocked = !confirmed ? END_OF_SERVICE_UNCONFIRMED

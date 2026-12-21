@@ -25,7 +25,7 @@ test('[AC-42] end-of-service accruals post only under a Partner-confirmed treatm
     const server = await import('@auditsphere/server');
     const {
       db, fixtureUser, FinanceUiController, StaffSessionController, StaffSignInController, StaffSessionGuard,
-      approveFinanceProfile, createFinanceProfileDraft, approveFirmJournal, postFirmJournal, submitFirmJournal,
+      approveFinanceProfile, createFinanceProfileDraft, approveFirmJournal, postFirmJournal, reverseFirmPosting, submitFirmJournal,
       createFirmAccount, createFirmPeriod, createFirmJournalDraft, recordEndOfServiceTreatment, confirmEndOfServiceTreatment,
       createEndOfServiceAccrualDraft, endOfServiceWorkspace, readAccrualForm, readJournalForm,
     } = server;
@@ -261,6 +261,29 @@ test('[AC-42] end-of-service accruals post only under a Partner-confirmed treatm
     const posted = await ok(await get('finance/end-of-service'));
     assert.equal(posted.postedProvisionBalance, '1500.000000');
     assert.equal(posted.accruals[0].journalStatus, 'POSTED');
+
+    // Ordinary, individually valid posted journals can produce a provision balance wider than the decimal context.
+    const wideAmount = '9000000000000.000001';
+    const provisionLines = [
+      { account: staffCost, debit: wideAmount, credit: '0' },
+      { account: provision, debit: '0', credit: wideAmount },
+    ];
+    const widePostings: string[] = [];
+    for (let index = 0; index < 13; index++) {
+      const adjustment = await manual('MANUAL', provisionLines);
+      await submitFirmJournal(manager, adjustment);
+      await approveFirmJournal(actor(checker), adjustment);
+      widePostings.push(await postFirmJournal(manager, adjustment));
+    }
+    await reverseFirmPosting(actor(checker), widePostings[0], december, 'Reverse one synthetic opening provision adjustment.');
+    await manual('MANUAL', provisionLines); // A separate balanced draft is not part of the posted balance.
+    const [exactProvision] = await db.$queryRaw<{ debits: string; credits: string; net: string }[]>`
+      SELECT SUM(debit)::text AS debits, SUM(credit)::text AS credits, (SUM(credit) - SUM(debit))::text AS net
+      FROM "FirmPostingLine" WHERE "firmId" = ${firmId}::uuid AND "firmAccountId" = ${provision}::uuid`;
+    assert.deepEqual(exactProvision, { debits: wideAmount, credits: '117000000001500.000013', net: '108000000001500.000012' });
+    const exactWorkspace = await ok(await get('finance/end-of-service'));
+    assert.equal(exactWorkspace.postedProvisionBalance, exactProvision.net);
+    assert.equal(exactWorkspace.accruals.length, 1, 'manual adjustments and their reversal are not listed as provision accruals');
 
     // A new treatment version stops posting an accrual prepared under the old one, even once it is confirmed.
     const second = await createEndOfServiceAccrualDraft(manager, await accrual(randomUUID(), { amount: '250.50' }));
