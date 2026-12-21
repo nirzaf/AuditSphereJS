@@ -569,6 +569,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
         assert.equal(await readPlan(reviewer), undefined);
         if (initial) {
           assert.equal(await readPlan(partner), undefined, 'missing team and milestones');
+          assert.equal((await (await fetch(planUrl, { headers: partner })).json()).milestonePlan, null);
           const gate = (await server.lifecycleGates(engagementId, partnerId)).commands.find(g => g.command === 'START_FIELDWORK');
           await assert.rejects(applyLifecycleCommand(engagementId, partnerId, {
             command: 'START_FIELDWORK', expectedVersion: version, expectedPlanDigest: gate?.planDigest, idempotencyKey: randomUUID(),
@@ -593,6 +594,12 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
             warnings: [], scheduledByUserId: partnerId, scheduledAt: new Date() } });
         }
         const preview = await readPlan(partner);
+        if (initial) {
+          const saved = (await (await fetch(planUrl, { headers: partner })).json()).milestonePlan;
+          assert.equal(saved?.revision, 1);
+          assert.equal(saved.draftReportDate, '2027-02-10');
+          assert.equal(saved.statutoryFilingCutoff, '2027-04-30');
+        }
         assert.equal(preview.currency, 'QAR');
         assert.equal(preview.balanceCurrency, 'QAR');
         assert.equal(preview.acceptedProposal, null, 'planning authority alone does not disclose commercial scope');
@@ -1239,7 +1246,11 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
       });
       assert.deepEqual((await read(reviewer)).rework, { expectedVersion: version, sections: ['milestones'] });
       assert.deepEqual((await read(partner)).rework, { expectedVersion: version, sections: ['milestones'] });
-      assert.equal((await read(preparer)).rework, null);
+      const preparerPlan = await read(preparer);
+      assert.equal(preparerPlan.rework, null);
+      assert.equal(preparerPlan.milestonePlan?.revision, 2);
+      assert.equal(preparerPlan.milestonePlan.draftReportDate, '2027-02-12');
+      assert.equal(preparerPlan.milestonePlan.canConfigure, false);
       assert.equal((await post(preparer)).status, 403);
       assert.equal((await post({ cookie: reviewer.cookie, 'content-type': 'application/json' })).status, 403);
       for (const patch of [{ reviewed: false }, { reason: ' ' }, { command: 'APPROVE_MANAGER_REVIEW' }])

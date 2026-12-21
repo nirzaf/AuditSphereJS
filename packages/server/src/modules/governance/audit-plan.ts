@@ -9,7 +9,7 @@ import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { runUnitOfWork, type TransactionClient as Tx } from '../../platform/unit-of-work.js';
 import { planningFindings, planningPapers, qualitativeRiskAvailable, planningInvestigations, planningPhysicalCustody, planningVariance, planningGoingConcern, planningManualResults, planningSupplementalProcedures, planningPopulations, planningSources } from '../fieldwork/public.js';
-import { nativeSharedPbcHint } from '../practice/public.js';
+import { milestonesInScope, nativeSharedPbcHint } from '../practice/public.js';
 import { planningTeam } from './planning-team.js';
 import { evaluatePracticalRounding, planningPolicy, reviewedRiskRuleVersion, riskRoute } from './materiality.js';
 import { sourceView } from './period-materiality.js';
@@ -116,6 +116,7 @@ export function auditPlan(actor: StaffSessionActor, id: string, raw: unknown) {
       qualitativeConsiderations: m.qualitativeConsiderations, status: m.state === 'STALE' ? 'RECALCULATION_REQUIRED' : m.state,
       approvedByUserId: basis.ready ? m.approvedByUserId : null, approvedAt: basis.ready ? m.approvedAt : null } : null;
     const register = await peopleAndRisks(tx, scope, basis.ready ? m?.assessmentId : undefined);
+    const milestonePlan = await milestonesInScope(tx, actor, { clientId: scope.clientId, engagementId: id }) ?? null;
     const workpapers = await planningPapers(tx, actor, id);
     const findings = await planningFindings(tx, actor, scope);
     const populations = await planningPopulations(tx, actor, scope);
@@ -155,7 +156,6 @@ export function auditPlan(actor: StaffSessionActor, id: string, raw: unknown) {
       ...register, workpapers, materialitySource, materialityContexts: contexts, latestCalculation,
       materialitySourceMessage: selected ? null : 'Select one approved mapping over a sealed balanced trial balance.',
       ...planningPolicy(), riskRuleVersion: reviewedRiskRuleVersion, canAssignOwners, isPartner,
-      // These source registers do not yet have target stores. Do not infer them from unrelated review notes or billing milestones.
-      ...findings, ...populations, nativeQualitativeRisk, nativeInvestigations, nativeSharedPbcAvailable, nativePhysicalCustody, nativeSupplementalProcedures, nativeVarianceInvestigations, nativeGoingConcern, nativeManualResults, milestonePlan: null, fsliStratification: [] };
+      ...findings, ...populations, nativeQualitativeRisk, nativeInvestigations, nativeSharedPbcAvailable, nativePhysicalCustody, nativeSupplementalProcedures, nativeVarianceInvestigations, nativeGoingConcern, nativeManualResults, milestonePlan, fsliStratification: [] };
   });
 }

@@ -308,9 +308,15 @@ test(procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partn
   if (edit === 'rework') {
     const rework = page.locator('[data-plan-rework]');
     await expect(rework).toContainText('Milestone schedule');
+    const milestones = page.locator('dl[aria-label="Statutory milestones"]');
+    await expect(milestones).toContainText('2027-02-12');
+    await expect(milestones).not.toContainText('2027-02-10');
+    await expect(milestones).toContainText('2027-04-30');
     await expect(panel).toHaveCount(0);
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 850 });
+      await expect(milestones).toBeVisible();
+      expect(await milestones.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       await expect(rework).toBeVisible();
       expect(await rework.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     }

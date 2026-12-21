@@ -416,3 +416,22 @@ The governance lifecycle records the engagement currency in new approvals and in
 - `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed the 11-state lifecycle and 18 automated Chromium journeys in 59.51s with the pinned Node 26.15.0 Playwright runner. At 390 and 1280 pixels the review displayed QAR as previous, USD as current and QAR for the trial balance. Submission was unavailable and the panel fit both widths. Node emitted module loader and colour warnings.
 
 No migration, production or live provider change. Refresh pending approval previews after upgrade. Reverting the application would stop currency checks on new approvals. Retain the immutable evidence and assess any intervening scope changes before rollback. D03 and recovery after managerial approval remain open.
+
+## 2026-12-21 — Current statutory schedule in the audit plan
+
+At 75ee1871 the baseline canonical lifecycle passed but the new revision
+assertion failed. The plan always returned null even after a schedule was
+saved. The reference AuditPlanWorkspaceQuery.cs lines 75 and 159 include
+the authorized statutory milestone result. Governance now uses the practice
+reader inside the existing transaction. The standalone endpoint retains its
+denial behavior. An absent or inaccessible schedule supplies no dates to the
+composite plan. No schema, contract, editing permission or policy change.
+
+Local verification on Bun 1.5.0 and disposable PostgreSQL 18.6 passed:
+
+- `bun --bun run verify:task -- T088`, `bun scripts/run-bun-tests.ts --integration apps/api/tests/statutory-milestones-ui.integration.ts` and `bun --bun run test:ui --include=apps/ui/src/app/features/audit/plan.spec.ts` (65 component tests).
+- `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` with pinned Node 26.15.0 for Playwright. All 11 lifecycle states and 19 automated Chromium journeys passed. The HTTP fixture checked the missing schedule, revision 1 and revision 2 with no preparer configuration authority. During rework the panel showed February 12 instead of February 10 and the April 30 cutoff. It fit at 390 and 1280 pixels. Node emitted loader and color warnings.
+- `bun --bun run lint`, `bun --bun run verify:affected` (both production builds, type checks and 615 tests), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts`.
+
+Rollback hides the panel data again without changing saved revisions. D03,
+post-managerial amendment recovery and external acceptance remain open.

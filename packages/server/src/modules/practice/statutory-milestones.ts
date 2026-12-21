@@ -203,12 +203,18 @@ async function requireRead(actor: EngagementActor, scope: EngagementScope) {
 /** Source GetMilestonesAsync: the current plan with its calendar notes, or null when none was recorded. */
 export async function engagementMilestones(actor: EngagementActor, engagementId: string): Promise<MilestonePlanView | null> {
   const engagement = await engagementIn(db, actor, engagementId);
-  const scope = scopeOf(engagement);
-  await requireRead(actor, scope);
-  const plan = await currentPlan(db, actor.firmId, scope);
-  await requireRead(actor, scope);
-  if (!plan) return null;
-  return planView(plan, await canManageEngagement(db, actor, scope), calendarNotes(planDays(plan)));
+  const plan = await milestonesInScope(db, actor, scopeOf(engagement));
+  if (plan === undefined) throw denied();
+  return plan;
+}
+
+// A composite workspace can omit an unauthorized schedule without losing its other sections.
+export async function milestonesInScope(client: Tx | typeof db, actor: EngagementActor, scope: EngagementScope) {
+  if (!await canReadEngagement(client, actor, scope)) return undefined;
+  const plan = await currentPlan(client, actor.firmId, scope);
+  const canConfigure = !!plan && await canManageEngagement(client, actor, scope);
+  if (!await canReadEngagement(client, actor, scope)) return undefined;
+  return plan ? planView(plan, canConfigure, calendarNotes(planDays(plan))) : null;
 }
 
 const periodEndOf = (engagement: { periodEnd: Date | null }) => {
