@@ -27,7 +27,7 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
     const siteId = `contoso.sharepoint.com,${randomUUID()},${randomUUID()}`, driveId = `b!${randomBytes(12).toString('base64url')}`, rootFolderId = 'ROOT';
     // An in-memory SharePoint library behind the stand-in Microsoft Graph.
     const items = new Map<string, Item>([[rootFolderId, { id: rootFolderId, name: 'AuditSphere', parentId: '', folder: true }]]);
-    const graph = { throttle: 0, retryAfter: null as string | null, throttleAt: null as null | 'token' | 'probe', failUploadUnder: null as string | null, requests: 0, wireRequests: 0, roles: ['Sites.Selected'], siteForbidden: false };
+    const graph = { unavailable: false, throttle: 0, retryAfter: null as string | null, throttleAt: null as null | 'token' | 'probe', failUploadUnder: null as string | null, requests: 0, wireRequests: 0, roles: ['Sites.Selected'], siteForbidden: false };
     let leaseHold: { entered: () => void; release: Promise<void> } | null = null;
     const parentName = (id: string) => items.get(items.get(id)?.parentId ?? '')?.name;
     const childOf = (parentId: string, name: string) => [...items.values()].find(item => item.parentId === parentId && item.name === name);
@@ -59,6 +59,7 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
       if (request.headers.authorization?.startsWith('Bearer ') !== true) return json(401, {});
       if (graph.siteForbidden) return json(403, { error: { code: 'accessDenied' } });
       graph.requests++;
+      if (graph.unavailable) return json(500, {});
       if (graph.throttle > 0) {
         graph.throttle--;
         if (graph.retryAfter) response.setHeader('Retry-After', graph.retryAfter);
@@ -346,9 +347,10 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
       { ...env, M365_SELECTED_SITE_NEGATIVE_CONTROL_URL: '' }), 'gate.blocked', 'The selected-site credential is not configured on this server.');
 
     // A Microsoft refusal is recorded on the workspace and the next review sees the change.
-    graph.throttle = 1;
+    graph.unavailable = true;
     await refusedWith(provisionWorkspaceTarget(admin, { targetId: beacon.clientId, engagement: false, reviewToken: clientReview.reviewToken, reason: 'Set up' }, env),
       'gate.blocked', 'SharePoint did not accept the client workspace. Check the selected-site grant and try again.');
+    graph.unavailable = false;
     const blocked = await db.clientWorkspace.findFirstOrThrow({ where: { firmId, clientId: beacon.clientId } });
     assert.deepEqual([blocked.state, blocked.lastErrorCode], ['BLOCKED_CONFIGURATION', 'provider-request-failed']);
     await refusedWith(provisionWorkspaceTarget(admin, { targetId: beacon.clientId, engagement: false, reviewToken: clientReview.reviewToken, reason: 'Set up' }, env), 'revision.stale');
@@ -465,7 +467,21 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
       const persisted = await db.m365RepositoryBinding.findFirstOrThrow({ where: { firmId, engagementId: provisionHttpEngagement } });
       assert.equal(persisted.id, httpEngagementCreated.workspaceOrBindingId);
       assert.equal(persisted.rootFolderId, childOf(childOf(clientItem.id, '2026')!.id, '02_Trial Balance & Schedules')!.id);
-      assert.equal((await okay(await get(engagementReviewPath))).currentState, 'VERIFIED');
+      const verifiedReview = await okay(await get(engagementReviewPath));
+      assert.equal(verifiedReview.currentState, 'VERIFIED');
+      graph.throttleAt = 'token';
+      graph.retryAfter = '900';
+      const started = Date.now();
+      await rejected(await post('/engagements/provision', body(provisionHttpEngagement, verifiedReview.reviewToken)), 400, 'gate.blocked');
+      graph.retryAfter = null;
+      const held = await okay(await get(engagementReviewPath));
+      const deferred = await db.clientWorkspace.findUniqueOrThrow({ where: { id: persisted.clientWorkspaceId } });
+      assert.ok(deferred.manualRetryAt && deferred.manualRetryAt.getTime() >= started + 900_000);
+      assert.deepEqual([held.eligible, held.currentState, held.requiredAction],
+        [false, 'VERIFIED', `Wait until ${deferred.manualRetryAt.toISOString()} before retrying SharePoint provisioning.`]);
+      const afterThrottle = graph.wireRequests;
+      await rejected(await post('/engagements/provision', body(provisionHttpEngagement, held.reviewToken)), 400, 'gate.blocked');
+      assert.equal(graph.wireRequests, afterThrottle);
       assert.equal([...items.values()].filter(item => !item.folder).length, 0, 'the synthetic read-back probe is deleted');
     } finally {
       await api.close();
@@ -566,6 +582,52 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
     assert.equal(childOf(rootFolderId, 'Lease Race Client')?.id, leaseFolder?.id);
     assert.equal([...items.values()].filter(item => !item.folder).length, 0, 'the resumed worker cleans its probe file and leaves no duplicate tree');
     assert.equal((await db.m365RepositoryBinding.findUniqueOrThrow({ where: { id: leaseBinding.id } })).rootFolderId, leaseBinding.rootFolderId, 'the successor binding is unchanged by the resumed attempt');
+
+    // A manual throttle precedes discovery. Neither another administrator
+    // request nor the worker may contact this workspace during the wait.
+    const manual = await seedClient('Manual throttle');
+    const manualAudit = await seedEngagement(manual, 'Statutory audit', t0);
+    const manualStart = new Date(Date.now() + 60_000);
+    const allowed = new Date(manualStart.getTime() + 900_000);
+    const manualInput = { targetId: manual.clientId, engagement: false, reason: 'Provision reviewed workspace',
+      reviewToken: (await reviewWorkspaceTarget(admin, manual.clientId, false)).reviewToken };
+    graph.throttle = 1;
+    graph.retryAfter = '900';
+    await refusedWith(provisionWorkspaceTarget(admin, manualInput, env, {}, manualStart), 'gate.blocked');
+    const paused = await reviewWorkspaceTarget(admin, manual.clientId, false);
+    assert.equal(paused.eligible, false, 'manual throttling must survive a new review');
+    assert.equal(paused.requiredAction, `Wait until ${allowed.toISOString()} before retrying SharePoint provisioning.`);
+    assert.equal(paused.currentState, 'WAITING_FOR_INTEGRATION');
+    const beforeRetry = graph.wireRequests;
+    await refusedWith(provisionWorkspaceTarget(admin, manualInput, env, {}, allowed), 'revision.stale');
+    const earlyRetry = new Date(allowed.getTime() - 1);
+    await refusedWith(provisionWorkspaceTarget(admin, { ...manualInput, reviewToken: paused.reviewToken }, env, {}, earlyRetry),
+      'gate.blocked', paused.requiredAction);
+    await provisionPendingWorkspaces(env, {}, () => earlyRetry);
+    assert.equal(graph.wireRequests, beforeRetry);
+    assert.equal((await reviewWorkspaceTarget(admin, beacon.clientId, false)).eligible, true);
+    graph.retryAfter = null;
+    assert.equal((await provisionPendingWorkspaces(env, {}, () => allowed)).completed, 1);
+    const savedBinding = await db.m365RepositoryBinding.findFirstOrThrow({ where: { firmId, engagementId: manualAudit } });
+    const repository = await reviewWorkspaceTarget(admin, manualAudit, true, allowed);
+    assert.equal(repository.eligible, true);
+    graph.throttleAt = 'probe';
+    const recheck = { targetId: manualAudit, engagement: true, reason: 'Recheck repository', reviewToken: repository.reviewToken };
+    const resumeAt = new Date(allowed.getTime() + 300_000);
+    await refusedWith(provisionWorkspaceTarget(admin, recheck, env, {}, allowed), 'gate.blocked',
+      `Wait until ${resumeAt.toISOString()} before retrying SharePoint provisioning.`);
+    const heldReview = await reviewWorkspaceTarget(admin, manualAudit, true);
+    assert.equal(heldReview.eligible, false);
+    assert.equal(heldReview.currentState, 'VERIFIED');
+    assert.deepEqual(await db.m365RepositoryBinding.findUniqueOrThrow({ where: { id: savedBinding.id } }), savedBinding);
+    const deferredEvents = await db.m365AdministrationEvent.findMany({ where: { firmId, actorUserId: adminId,
+      operation: 'WORKSPACE_PROVISION_DEFERRED', targetObjectId: { in: [savedBinding.clientWorkspaceId, manualAudit] } }, orderBy: { createdAt: 'asc' } });
+    assert.deepEqual(deferredEvents.map(event => [event.targetObjectId, event.reason, event.result]), [
+      [savedBinding.clientWorkspaceId, manualInput.reason, allowed.toISOString()],
+      [manualAudit, recheck.reason, resumeAt.toISOString()],
+    ]);
+    const resumed = await provisionWorkspaceTarget(admin, { ...recheck, reviewToken: heldReview.reviewToken }, env, {}, resumeAt);
+    assert.deepEqual([resumed.state, resumed.workspaceOrBindingId], ['VERIFIED', savedBinding.id]);
 
     // Exhaustion retains the last deadline. A reviewed administrator action
     // cannot shortcut the provider delay, even with the pre-throttle review.

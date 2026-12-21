@@ -191,3 +191,25 @@ the updated services. Drain older workers first. On rollback keep the
 column and pause provisioning until outstanding deadlines have elapsed,
 since older workers cannot enforce them. These checks cover synthetic
 responses. Live tenant recovery and outbound delivery remain open.
+
+### Administrator requests
+
+A manual request can receive HTTP 429 or 503 before the first background
+operation exists. On 2026-12-21 the local provider fixture reproduced an
+immediate retry after such a refusal. Reopen the target review to see the
+earliest retry time in UTC. The wait applies to the client's primary
+workspace and its engagement folders, including new worker claims. Another
+client can still proceed. A wait alone leaves the previous repository
+verification intact. Check the workspace review even when the operation
+list has no scheduled attempt. The operator list shows the operation's
+own deadline.
+
+The service records the administrator, target, reason and UTC deadline
+under `WORKSPACE_PROVISION_DEFERRED`. It never schedules a replay of the
+manual request. Once the deadline passes, check persisted state and review
+again before submitting. A concurrent change can invalidate the review.
+Requests already in flight cannot be recalled.
+
+Apply `202612210011_manual_workspace_retry` before updating the API or
+worker. Drain old instances first. On rollback retain the nullable column
+and keep both provisioning paths paused until outstanding deadlines expire.

@@ -45,3 +45,15 @@ recording a deferred response. The request and actor are unchanged.
 - `bun --bun run lint`, `bun --bun run verify:affected` (619 tests, both production Angular builds), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed. Lint and `bun --bun run typecheck:built` passed again with the operator regression.
 - `bun scripts/parity/rehearse-upgrade.ts` verified 108 to 326 migrations, replay and both isolated restores for two synthetic firms. See [upgrade and rollback cautions](../../microsoft365/verification-and-troubleshooting.md#workspace-retry-deadlines). No transport contract changed.
 - `bun --bun run verify:task -- T064` passed the acceptance questionnaire, fee payments and workspace provisioning. The task recipe now includes the provisioning suite.
+
+## Administrator workspace retry
+
+2026-12-21 · ARCH-06 and M1-06 · baseline `91588513` · Bun 1.5.0, PostgreSQL 18.6 Testcontainers and a loopback HTTP provider.
+
+A new test first failed because a freshly reviewed workspace was eligible immediately after a manual 429. Automatic operations alone could not cover a client without a queued operation. Manual throttling now records a workspace deadline and an administrator event under the existing review and publication locks. It increments the workspace revision and leaves previous binding evidence unchanged. New claims and reviews honor the wait. This does not recall in-flight requests or prove remote recovery.
+
+- `bun --bun run build:server` and `bun scripts/run-bun-tests.ts --integration apps/api/tests/m365-workspace-provisioning.integration.ts` passed. The authenticated HTTP fixture received a blocked command, read the wait and verified zero additional provider requests on retry. The service fixture verified stale review rejection, another client's eligibility, a worker blocked one millisecond before expiry, exact-boundary recovery, retained binding identity, the five-minute floor and two administrator audit events. An ordinary 500 and a denied site retain their failure checks.
+- `bun --bun run test:ui --include=apps/ui/src/app/features/admin/workspaces.spec.ts` passed seven component tests. No interactive browser session or live tenant was used.
+- `bun --bun run lint`, `bun --bun run verify:affected` (619 tests, server and both Angular production builds), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed. No request or response fields changed.
+- `bun scripts/parity/rehearse-upgrade.ts` passed migrations 108 to 327, replay and both isolated restore checks. [Deployment and rollback](../../microsoft365/verification-and-troubleshooting.md#administrator-requests) require the nullable column to remain available.
+- `bun --bun run verify:task -- T064` passed the acceptance questionnaire, fee payments and workspace integration suites.

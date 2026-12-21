@@ -6,7 +6,7 @@ import { SelectedSiteDrive, SelectedSiteUnavailable, type RemoteCapabilityTest, 
 import { SelectedSiteBlocked, SelectedSiteThrottled, type ProbeDependencies } from './selected-site-probe.js';
 import { TenantRefusal, addEvent, currentAdministrator, denied, fingerprint, type TenantActor } from './tenant-administration.js';
 import {
-  ENGAGEMENTS_NODE_KEY, PBC_NODE_KEY, PROVISION_WORKSPACE, ProvisioningRefused, activeSite, applyEngagementBinding, displayName, ensureTree, findNode,
+  ENGAGEMENTS_NODE_KEY, PBC_NODE_KEY, PROVISION_WORKSPACE, RETRY_AFTER_MS, ProvisioningRefused, activeSite, applyEngagementBinding, displayName, ensureTree, findNode,
   folderName, hasPlaceholder, lockPublication, periodEndText, steClientName, steEngagementName, type ActiveSite,
 } from './workspace-provisioning.js';
 
@@ -91,6 +91,8 @@ type Reviewed = {
   engagementTemplate: { id: string; manifestJson: string; manifestDigest: string } | null;
 };
 
+const waitMessage = (until: Date) => `Wait until ${until.toISOString()} before retrying SharePoint provisioning.`;
+
 async function review(client: Client, actor: TenantActor, targetId: string, engagement: boolean, now = new Date()): Promise<Reviewed> {
   await administrator(actor, client);
   const firmId = actor.firmId;
@@ -100,7 +102,7 @@ async function review(client: Client, actor: TenantActor, targetId: string, enga
   const clientId = target?.clientId ?? targetId;
   const owner = await client.client.findFirst({ where: { firmId, id: clientId }, select: { id: true, name: true, legalName: true, commercialName: true } });
   const workspace = await client.clientWorkspace.findFirst({ where: { firmId, clientId, purpose: 'PRIMARY' },
-    select: { id: true, state: true, revision: true, acceptanceDecisionId: true, remoteItemId: true, connectionRevisionId: true, driveId: true } });
+    select: { id: true, state: true, revision: true, manualRetryAt: true, acceptanceDecisionId: true, remoteItemId: true, connectionRevisionId: true, driveId: true } });
   if (!owner || !workspace) throw denied();
   const accepted = (await client.clientAcceptanceDecision.count({ where: {
     firmId, clientId, id: workspace.acceptanceDecisionId, decision: 'Accepted' } })) > 0;
@@ -119,11 +121,13 @@ async function review(client: Client, actor: TenantActor, targetId: string, enga
       ...(target ? { engagementId: target.id } : {}) },
     orderBy: { providerRetryAt: 'desc' }, select: { providerRetryAt: true },
   });
-  const eligible = !waiting && accepted && active !== null && !placeholders && (!engagement || (workspace.state === 'READY' && workspace.remoteItemId !== null
+  const until = workspace.manualRetryAt && workspace.manualRetryAt > (waiting?.providerRetryAt ?? now)
+    ? workspace.manualRetryAt : waiting?.providerRetryAt;
+  const eligible = !until && accepted && active !== null && !placeholders && (!engagement || (workspace.state === 'READY' && workspace.remoteItemId !== null
     && workspace.connectionRevisionId === active.connection.id && workspace.driveId === active.config.driveId && template !== null
     && findNode(template.manifestJson, PBC_NODE_KEY) !== null));
   const requiredAction = !accepted ? 'Complete an Accepted client decision before provisioning.'
-    : waiting?.providerRetryAt ? `Wait until ${waiting.providerRetryAt.toISOString()} before retrying SharePoint provisioning.`
+    : until ? waitMessage(until)
     : active === null ? 'An active, consent-verified working-site connection with an approved client template is required.'
       : placeholders ? 'Approve folder templates whose folder names are literal text; name placeholders are not filled in.'
         : engagement && workspace.state !== 'READY' ? 'Provision the client workspace first.'
@@ -153,23 +157,22 @@ async function review(client: Client, actor: TenantActor, targetId: string, enga
 }
 
 /** The exact inputs of one client workspace or engagement repository and whether they can be provisioned now. */
-export async function reviewWorkspaceTarget(actor: TenantActor, targetId: string, engagement: boolean): Promise<WorkspaceTargetReview> {
-  return (await review(db, actor, targetId, engagement)).view;
+export async function reviewWorkspaceTarget(actor: TenantActor, targetId: string, engagement: boolean, now = new Date()): Promise<WorkspaceTargetReview> {
+  return (await review(db, actor, targetId, engagement, now)).view;
 }
 
 /** Microsoft failures that end the request; anything else is a defect and is not reported as a provider answer. */
-const providerFault = (error: unknown) => error instanceof SelectedSiteBlocked || error instanceof SelectedSiteThrottled
-  || error instanceof SelectedSiteUnavailable;
+const providerFault = (error: unknown) => error instanceof SelectedSiteBlocked || error instanceof SelectedSiteUnavailable;
 const providerCode = (error: unknown) => error instanceof SelectedSiteBlocked ? error.code : 'provider-request-failed';
 
 /** Locks the workspace row and confirms the review the administrator saw still holds, under the library lock. */
-async function stillReviewed(tx: Prisma.TransactionClient, actor: TenantActor, reviewed: Reviewed, engagement: boolean, token: string) {
+async function stillReviewed(tx: Prisma.TransactionClient, actor: TenantActor, reviewed: Reviewed, engagement: boolean, token: string, now: Date) {
   await lockPublication(tx, reviewed.active!.config.tenantId, reviewed.active!.config.driveId);
   await administrator(actor, tx);
   const [locked] = await tx.$queryRaw<{ revision: bigint }[]>`
     SELECT "revision" FROM "ClientWorkspace" WHERE "id" = ${reviewed.workspace.id}::uuid AND "firmId" = ${actor.firmId}::uuid FOR UPDATE`;
   if (!locked || locked.revision !== reviewed.workspace.revision) return false;
-  const current = await review(tx, actor, engagement ? reviewed.engagement!.id : reviewed.client.id, engagement);
+  const current = await review(tx, actor, engagement ? reviewed.engagement!.id : reviewed.client.id, engagement, now);
   return current.view.reviewToken === token && current.view.eligible;
 }
 
@@ -196,7 +199,7 @@ async function provisionClient(actor: TenantActor, reviewed: Reviewed, token: st
     if (!providerFault(error)) throw error;
     const code = providerCode(error);
     const recorded = await db.$transaction(async tx => {
-      if (!await stillReviewed(tx, actor, reviewed, false, token)) return false;
+      if (!await stillReviewed(tx, actor, reviewed, false, token, now)) return false;
       await tx.clientWorkspace.update({ where: { id: workspace.id }, data: {
         state: 'BLOCKED_CONFIGURATION', lastErrorCode: code, revision: { increment: 1 } } });
       await addEvent(tx, actor, 'CLIENT_WORKSPACE_PROVISION_FAILED', now, {
@@ -209,7 +212,7 @@ async function provisionClient(actor: TenantActor, reviewed: Reviewed, token: st
     throw new TenantRefusal('gate.blocked', 'SharePoint did not accept the client workspace. Check the selected-site grant and try again.');
   }
   await db.$transaction(async tx => {
-    if (!await stillReviewed(tx, actor, reviewed, false, token))
+    if (!await stillReviewed(tx, actor, reviewed, false, token, now))
       throw new TenantRefusal('revision.stale', 'The workspace or selected resource changed during provisioning. Refresh before reconciliation.');
     if (await ownedByAnotherClient(tx, active, owner.id, clientFolder.itemId))
       throw new TenantRefusal('revision.stale', 'The folder is unavailable to this client. Refresh and reconcile using its stable identity.');
@@ -248,7 +251,7 @@ async function provisionEngagement(actor: TenantActor, reviewed: Reviewed, token
     throw new TenantRefusal('gate.blocked', `SharePoint did not accept the engagement repository (${providerCode(error)}).`);
   }
   const binding = await db.$transaction(async tx => {
-    if (!await stillReviewed(tx, actor, reviewed, true, token))
+    if (!await stillReviewed(tx, actor, reviewed, true, token, now))
       throw new TenantRefusal('revision.stale', 'The workspace, templates or resource binding changed during provisioning. Refresh before reconciliation.');
     try {
       return await applyEngagementBinding(tx, actor, {
@@ -275,7 +278,8 @@ async function provisionEngagement(actor: TenantActor, reviewed: Reviewed, token
  * review holds again under the library lock.
  */
 export async function provisionWorkspaceTarget(actor: TenantActor, input: { targetId: string; engagement: boolean; reviewToken: string; reason: string },
-  env: NodeJS.ProcessEnv = process.env, dependencies: ProbeDependencies = {}, now = new Date()): Promise<WorkspaceProvisioningResult> {
+  env: NodeJS.ProcessEnv = process.env, dependencies: ProbeDependencies = {}, at?: Date): Promise<WorkspaceProvisioningResult> {
+  const now = at ?? new Date();
   await administrator(actor);
   if (!input.reason.trim() || input.reason.length > 1000 || !/^[0-9a-f]{64}$/i.test(input.reviewToken))
     throw new TenantRefusal('review.required', 'Review the exact target and provide a bounded reason.');
@@ -286,9 +290,29 @@ export async function provisionWorkspaceTarget(actor: TenantActor, input: { targ
   const siteConfig = configured(env);
   if (!siteConfig) throw new TenantRefusal('gate.blocked', 'The selected-site credential is not configured on this server.');
   const reason = input.reason.trim();
-  return input.engagement
-    ? provisionEngagement(actor, reviewed, reviewed.view.reviewToken, reason, siteConfig, dependencies, now)
-    : provisionClient(actor, reviewed, reviewed.view.reviewToken, reason, siteConfig, dependencies, now);
+  try {
+    return input.engagement
+      ? await provisionEngagement(actor, reviewed, reviewed.view.reviewToken, reason, siteConfig, dependencies, now)
+      : await provisionClient(actor, reviewed, reviewed.view.reviewToken, reason, siteConfig, dependencies, now);
+  } catch (error) {
+    if (!(error instanceof SelectedSiteThrottled)) throw error;
+    const receivedAt = at ?? new Date();
+    const until = error.retryAt(receivedAt, RETRY_AFTER_MS);
+    await db.$transaction(async tx => {
+      if (!await stillReviewed(tx, actor, reviewed, input.engagement, reviewed.view.reviewToken, receivedAt))
+        throw new TenantRefusal('revision.stale', 'The workspace changed during provisioning. Refresh before reconciliation.');
+      // A temporary refusal changes eligibility, not the last verified binding.
+      await tx.clientWorkspace.update({ where: { id: reviewed.workspace.id }, data: {
+        manualRetryAt: until, revision: { increment: 1 },
+      } });
+      await addEvent(tx, actor, 'WORKSPACE_PROVISION_DEFERRED', receivedAt, {
+        oldState: reviewed.view.currentState, newState: reviewed.view.currentState, reason, result: until.toISOString(),
+        targetTenantId: reviewed.active!.config.tenantId, targetObjectId: reviewed.engagement?.id ?? reviewed.workspace.id,
+        roleScopeChange: `CLIENT ${reviewed.client.id}`,
+      });
+    }, { timeout: 30_000 });
+    throw new TenantRefusal('gate.blocked', waitMessage(until));
+  }
 }
 
 export type ClientSiteAdministrationView = {

@@ -2790,6 +2790,7 @@ model ClientWorkspace {
   driveId                 String?               @db.VarChar(500)
   rootFolderId            String?               @db.VarChar(500)
   remoteItemId            String?               @db.VarChar(500)
+  manualRetryAt           DateTime?             @db.Timestamptz(6)
   lastErrorCode           String?               @db.VarChar(120)
   client               Client                   @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict, map: "ClientWorkspace_client_fkey")
   acceptanceDecision   ClientAcceptanceDecision @relation(fields: [firmId, acceptanceDecisionId], references: [firmId, id], onDelete: Restrict, map: "ClientWorkspace_decision_fkey")

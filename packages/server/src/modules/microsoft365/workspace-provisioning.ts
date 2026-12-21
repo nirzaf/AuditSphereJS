@@ -395,6 +395,9 @@ async function claim(now: Date): Promise<Claim | null> {
       WHERE o."type" = ${PROVISION_WORKSPACE} AND o."state" = 'QUEUED'
         AND (o."providerRetryAt" IS NULL OR o."providerRetryAt" <= ${now})
         AND (o."attemptCount" = 0 OR o."updatedAt" <= ${new Date(now.getTime() - RETRY_AFTER_MS)})
+        AND NOT EXISTS (SELECT 1 FROM "ClientWorkspace" w
+          WHERE w."firmId" = o."firmId" AND w."clientId" = o."clientId"
+            AND w."purpose" = 'PRIMARY' AND w."manualRetryAt" > ${now})
         -- A firm in recovery quarantine makes no provider calls until its restart is approved (D-P68).
         AND NOT EXISTS (SELECT 1 FROM "FirmOperationSafety" s WHERE s."firmId" = o."firmId" AND s."operatingMode" <> 'LOCAL_ONLY')
       ORDER BY o."updatedAt", o."id" LIMIT 1 FOR UPDATE OF o SKIP LOCKED`;
