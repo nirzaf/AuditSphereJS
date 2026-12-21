@@ -1015,3 +1015,7 @@ Base `7147e771`, AC-34. Reporting binds each new target and its digest to an exa
 ## 2026-12-21 — Large unposted invoice reviews
 
 [Local checks](../C04/handoff.md#2026-12-21--large-unposted-invoice-reviews) cover an equal-count transition at 10,001 invoices, stale review refusal and prior receipt recovery. No professional decision or external verification changed.
+
+## 2026-12-21 — Finance population limits
+
+[Local AC-05 evidence](../C04/handoff.md#2026-12-21--finance-population-limits) confirms the reference limits, independent observations and finance revocation. External access disposition remains unverified.

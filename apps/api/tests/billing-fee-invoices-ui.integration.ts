@@ -939,8 +939,86 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
       { currency: 'USD', basis: 'UNPOSTED', count: 1, total: '3.000003', credited: null, allocated: null, outstanding: null },
     ]]);
 
+    // Offboarding has independent source-defined limits for ageing and receipts.
+    // The other client's posted invoices and receipts must not consume either allowance.
+    const { offboardingFinance } = await import('../../../packages/server/dist/modules/practice/public.js');
+    const assessUsd = () => db.$transaction(tx => offboardingFinance(tx, actor(fixtureUser), otherBillingClient.id, timeAsOfDate),
+      { isolationLevel: 'RepeatableRead', timeout: 25_000 });
+    const seedPosted = (first: number, last: number) => db.$executeRaw`
+      INSERT INTO "BillingInvoice" (id, "firmId", "billingAccountId", "invoiceNumber", currency, status,
+        subtotal, tax, total, "createdByUserId", "createdAt", "approvedByUserId", "approvedAt", "postedAt")
+      SELECT gen_random_uuid(), ${firmId}::uuid, ${usdAccount.id}::uuid, 'SYN-POSTED-' || serial, 'USD', 'POSTED',
+        1.000001, 0, 1.000001, ${fixtureUser}::uuid, ${timePostedAt}, ${checker}::uuid, ${timePostedAt}, ${timePostedAt}
+      FROM generate_series(${first}::integer, ${last}::integer) AS serial`;
+    const seedReceipts = (first: number, last: number) => db.$executeRaw`
+      INSERT INTO "BillingReceipt" (id, "firmId", "billingAccountId", amount, currency, reference, "recordedByUserId", "receivedAt")
+      SELECT gen_random_uuid(), ${firmId}::uuid, ${usdAccount.id}::uuid, 1.000001, 'USD', 'SYN-RECEIPT-' || serial,
+        ${fixtureUser}::uuid, ${timePostedAt} FROM generate_series(${first}::integer, ${last}::integer) AS serial`;
+    assert.equal(await seedPosted(1, 10_000), 10_000);
+    assert.equal(await seedReceipts(1, 5000), 5000);
+    const seedTerms = (first: number, last: number, invoices: number) => db.$executeRaw`
+      INSERT INTO "BillingInvoicePaymentTermsRevision" (id, "firmId", "invoiceId", revision, "dueDate", basis,
+        "termsDescription", "evidenceReference", status, "submittedByUserId", "submittedAt", "reviewedByUserId", "reviewedAt", "reviewReason")
+      SELECT gen_random_uuid(), ${firmId}::uuid, i.id, n, DATE '2027-01-01', 'CONTRACTUAL_DUE_DATE',
+        'Synthetic terms', 'Synthetic contract', 'REJECTED', ${fixtureUser}::uuid, ${timePostedAt}, ${checker}::uuid, ${timePostedAt}, 'Declined'
+      FROM (SELECT id FROM "BillingInvoice" WHERE "billingAccountId" = ${usdAccount.id}::uuid AND status = 'POSTED'
+        ORDER BY id LIMIT ${invoices}) i CROSS JOIN generate_series(${first}::integer, ${last}::integer) n`;
+    assert.equal(await seedTerms(1, 5, 10_000), 50_000);
+    const supported = await assessUsd();
+    assert.ok(supported);
+    assert.deepEqual(supported.invoices, { count: 10_000, detail: 'USD 10000.01' });
+    assert.equal(supported.receipts.count, 5000);
+    assert.equal(supported.receipts.detail, 'USD 5000 receipt(s), 5000.005 unapplied');
+    assert.equal(await seedTerms(6, 6, 1), 1);
+    const excessTerms = await assessUsd();
+    assert.ok(excessTerms);
+    assert.equal(excessTerms.invoices.count, null);
+    assert.match(excessTerms.invoices.detail ?? '', /too much retained payment-terms history/);
+    assert.equal(excessTerms.receipts.count, 5000);
+    assert.equal(await seedPosted(10_001, 10_001), 1);
+    const excessPosted = await assessUsd();
+    assert.ok(excessPosted);
+    assert.equal(excessPosted.invoices.count, null);
+    assert.match(excessPosted.invoices.detail ?? '', /10,000-invoice interactive limit/);
+    assert.equal(excessPosted.postedReceivableFacts, null);
+    assert.equal(excessPosted.receipts.detail, supported.receipts.detail);
+    assert.equal(excessPosted.receipts.count, 5000);
+    // Four small applications per receipt. Rejected reversals do not restore cash.
+    const seedApplications = (first: number, last: number, receiptsToUse: number) => db.$executeRaw`
+      INSERT INTO "BillingReceiptAllocation" (id, "firmId", "receiptId", "invoiceId", amount, "createdAt")
+      SELECT gen_random_uuid(), ${firmId}::uuid, r.id, i.id, 0.0001, ${timePostedAt}
+      FROM (SELECT id FROM "BillingReceipt" WHERE "billingAccountId" = ${usdAccount.id}::uuid ORDER BY id LIMIT ${receiptsToUse}) r
+      CROSS JOIN (SELECT id FROM "BillingInvoice" WHERE "billingAccountId" = ${usdAccount.id}::uuid AND status = 'POSTED'
+        ORDER BY id OFFSET ${first - 1} LIMIT ${last - first + 1}) i`;
+    assert.equal(await seedApplications(1, 4, 5000), 20_000);
+    const seedReversals = (revision: number, limit: number) => db.$executeRaw`
+      INSERT INTO "BillingReceiptAllocationReversal" (id, "firmId", "receiptAllocationId", revision, amount, reference, reason,
+        status, "submittedByUserId", "submittedAt", "reviewedByUserId", "reviewedAt", "reviewReason")
+      SELECT gen_random_uuid(), a."firmId", a.id, ${revision}, a.amount, 'Synthetic recall', 'Review',
+        'REJECTED', ${fixtureUser}::uuid, ${timePostedAt}, ${checker}::uuid, ${timePostedAt}, 'Declined'
+      FROM "BillingReceiptAllocation" a JOIN "BillingReceipt" r ON r.id = a."receiptId" AND r."firmId" = a."firmId"
+      WHERE r."billingAccountId" = ${usdAccount.id}::uuid ORDER BY a.id LIMIT ${limit}`;
+    assert.equal(await seedReversals(1, 20_000), 20_000);
+    assert.equal((await assessUsd())?.receipts.detail, 'USD 5000 receipt(s), 4998.005 unapplied');
+    assert.equal(await seedReversals(2, 1), 1);
+    const excessReversals = await assessUsd();
+    assert.equal(excessReversals?.receipts.count, null);
+    assert.match(excessReversals?.receipts.detail ?? '', /reversal history exceeds/);
+    assert.equal(await seedApplications(5, 5, 1), 1);
+    const excessAllocations = await assessUsd();
+    assert.equal(excessAllocations?.receipts.count, null);
+    assert.match(excessAllocations?.receipts.detail ?? '', /allocation history exceeds/);
+    assert.equal(await seedReceipts(5001, 5001), 1);
+    const excessReceipts = await assessUsd();
+    assert.ok(excessReceipts);
+    assert.equal(excessReceipts.receipts.count, null);
+    assert.match(excessReceipts.receipts.detail ?? '', /recorded-receipt population exceeds/);
+    assert.equal(excessReceipts.receipts.facts, null);
+    assert.equal(excessReceipts.unposted.count, 1);
+
     // A revoked finance grant ends finance authority at once.
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: { in: ['PRACTICE_MANAGE', 'PRACTICE_POST'] } }, data: { revokedAt: new Date(), revokedBy: colleague } });
+    assert.equal(await assessUsd(), null);
     await failure(await get('finance/profile'), 403, 'scope.denied');
     await failure(await post(invoicePath('send')), 403, 'scope.denied');
   } finally {

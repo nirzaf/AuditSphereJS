@@ -195,3 +195,35 @@ Local Bun 1.5.0 and PostgreSQL 18.6 checks passed:
 No interactive browser or production volume testing. Transaction timeouts,
 posted receivables, receipt reconciliation and approved-time limits remain.
 Rollback restores the earlier unposted threshold. Refresh before a new review.
+
+## 2026-12-21 — Finance population limits
+
+The checklist previously treated the remaining finance limits as possible
+gaps. At AuditSphereJS 5608d63c the limits match the reference. The local
+reference files matched the GitHub blob IDs at nirzaf/AuditSphere
+`1f452b1068fc9efd1fe51c02a2d6eb97b07c2941` under
+`src/AuditSphereOps.Application/Practice/`. See
+`PracticeCrmService.OffboardingReadiness.cs` lines 185–211,
+`PracticeCrmService.OffboardingFinancialCoverage.cs` lines 13–15 and 27–121,
+and `FirmReceivablesAgingQuery.cs` lines 42–43 and 80–110.
+
+The AC-05 integration now exercises the practice finance facade at a fixed
+2026-12-12 cutoff in repeatable-read snapshots on disposable PostgreSQL 18.6.
+The synthetic USD client shares a firm with an active QAR client.
+
+| Population | At the limit | One row over |
+| --- | --- | --- |
+| 10,000 posted invoices | USD 10000.01 outstanding | Ageing unavailable, 5,000 receipts still assessed |
+| 50,000 terms revisions | Rejected revisions leave balances intact | Terms history refusal, receipts still assessed |
+| 5,000 receipts | USD 5000.005 unapplied before allocations | Receipt total and facts withheld, one draft still visible |
+| 20,000 allocations and 20,000 rejected reversals | USD 4998.005 unapplied | Each excess independently identifies the relevant history limit and withholds the count |
+
+Revoking finance authority withheld the entire finance assessment. No
+runtime, schema, API, money rule or approved-time limit changed. No live
+provider, production load or interactive browser verification.
+
+Local Bun 1.5.0 checks passed:
+
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/billing-fee-invoices-ui.integration.ts` (one passed, final fixture 32.59s).
+- `bun --bun run verify:affected` (both Angular builds, type checks and 614 unit tests), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts`.
+- `bun --bun run lint` and `bun --bun tsc -p tsconfig.tests.json --noEmit` repeated after extending the history fixtures.

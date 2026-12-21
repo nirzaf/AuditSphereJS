@@ -33,7 +33,7 @@ After normalizing punctuation, spacing and case, the HTML contains all 50 contro
 - [x] [Review archive evidence beyond 10,000 records](../evidence/C04/handoff.md#2026-12-21--large-archive-reviews). Count only outstanding archives and bind all local review facts to the digest.
 - [x] [Review unresolved document requests beyond 10,000](../evidence/C04/handoff.md#2026-12-21--large-document-request-reviews). Preserve publication scope, conversation revisions and duplicate detection across sources.
 - [x] [Assess unposted invoices beyond 10,000](../evidence/C04/handoff.md#2026-12-21--large-unposted-invoice-reviews). Bind revisions and statuses even when submission leaves the total unchanged.
-- [ ] Resolve remaining finance population limits for posted receivables and unapplied receipts. Preserve the explicit approved-time window and entry limits. Keep unsupported totals unknown.
+- [x] [Verify the source limits for posted receivables and unapplied receipts](../evidence/C04/handoff.md#2026-12-21--finance-population-limits). Withhold the affected total above the supported limit and keep independent findings available. The approved-time window and entry limits remain unchanged.
 - [ ] Verify external access disposition. A review cannot authorize automatic client archival.
 
 The PostgreSQL 18.6 client archive integration suite covers cross-client exclusions, revoked grants, non-actionable and duplicate acknowledgments, stale digest rejection, restricted legal findings and append-only closeout recovery.
