@@ -34,7 +34,10 @@ test('Create a reviewed task-only plan and recover its exact saved receipt', asy
     await page.goto(origin + '/ui/app/engagements/' + engagementId + '#engagement-task-plan');
     const panel = page.getByRole('region', { name: 'Operational task plan', exact: true });
     await expect(panel).toBeVisible();
-    await panel.locator(`input[name="taskPlanTemplate"][value="${templateRevisionId}"]`).check();
+    await page.setViewportSize({ width: 390, height: 844 });
+    const choice = panel.locator(`input[name="taskPlanTemplate"][value="${templateRevisionId}"]`);
+    await expect(choice).toHaveAccessibleName(/Browser task-only plan.*Industry · retail/);
+    await choice.check();
     const previewButton = panel.getByRole('button', { name: 'Preview task plan', exact: true });
     const preview = () => page.waitForResponse(res => res.url() === endpoint + '/preview' && res.request().method() === 'POST');
     let pendingPreview = preview();
@@ -42,6 +45,8 @@ test('Create a reviewed task-only plan and recover its exact saved receipt', asy
     const initialResponse = await pendingPreview;
     expect(initialResponse.status()).toBe(200);
     let current = (await initialResponse.json()).value;
+    await expect(panel.locator('.preview dd').first()).toHaveText('retail');
+    await page.setViewportSize({ width: 1440, height: 900 });
     expect(current.steps).toHaveLength(2);
     expect(current.steps.map((step: { dependsOnStepKeys: string[] }) => step.dependsOnStepKeys)).toEqual([[], ['plan']]);
     const owners: { stepKey: string; assigneeUserId: string }[] = [];

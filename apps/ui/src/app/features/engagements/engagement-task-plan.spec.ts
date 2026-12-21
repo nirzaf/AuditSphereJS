@@ -49,17 +49,56 @@ describe('Engagement task plan preview and receipt recovery', () => {
     sessionStorage.clear();
   });
 
-  function open(suggestedRevisionId: string | null = null) {
+  function open(suggestedRevisionId: string | null = null, choices: unknown[] = catalog) {
     const fixture = TestBed.createComponent(EngagementTaskPlan);
     fixture.componentRef.setInput('engagementId', engagementId);
     fixture.componentRef.setInput('serviceRoute', 'FinancialStatementAudit');
     fixture.componentRef.setInput('suggestedRevisionId', suggestedRevisionId);
     fixture.detectChanges();
     TestBed.tick();
-    TestBed.inject(HttpTestingController).expectOne(`/api/ui/engagements/${engagementId}/task-plan/templates`).flush(catalog);
+    TestBed.inject(HttpTestingController).expectOne(`/api/ui/engagements/${engagementId}/task-plan/templates`).flush(choices);
     TestBed.tick();
     return fixture;
   }
+
+  it('identifies each published industry independently of a later draft with the same name', async () => {
+    const published = catalog[0].currentPublishedRevision;
+    const fixture = open(null, [
+      { ...catalog[0], industryKey: 'draft-only', currentPublishedRevision: { ...published, industryKey: 'retail' } },
+      { ...catalog[0], templateId: alternateEvidenceId, currentPublishedRevision: { ...published, revisionId: firmId, industryKey: 'energy' } },
+    ]);
+    const panel = fixture.nativeElement as HTMLElement;
+    const choices = Array.from(panel.querySelectorAll('.template-choice'), node => node.textContent);
+    expect(choices[0]).toContain('Industry · retail');
+    expect(choices[1]).toContain('Industry · energy');
+    expect(panel.textContent).not.toContain('draft-only');
+    const component = fixture.componentInstance;
+    component.selectTemplate(revisionId);
+    const reading = component.previewPlan();
+    TestBed.inject(HttpTestingController).expectOne('/api/ui/engagements/' + engagementId + '/task-plan/preview').flush({ value: preview });
+    await reading;
+    fixture.detectChanges();
+    expect(panel.querySelector('.preview')?.textContent).toContain('retail');
+    component.selectTemplate(firmId);
+    fixture.detectChanges();
+    expect(panel.querySelector('.preview')).toBeNull();
+  });
+
+  it('refuses another template, version, name or content under the same revision identifier', async () => {
+    const fixture = open(), component = fixture.componentInstance;
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('No industry specified');
+    component.selectTemplate(revisionId);
+    for (const change of [{ templateId: firmId }, { templateVersion: 2 }, { templateName: 'Different variant' },
+      { templateContentDigest: 'b'.repeat(64) }, { templateContentDigest: 'not a digest' }]) {
+      const reading = component.previewPlan();
+      TestBed.inject(HttpTestingController).expectOne('/api/ui/engagements/' + engagementId + '/task-plan/preview')
+        .flush({ value: { ...preview, ...change } });
+      await reading;
+      expect(component.failed()).toBe(true);
+      expect(component.plan()).toBeNull();
+      expect(component.canExecute()).toBe(false);
+    }
+  });
 
   it('requires an explicit eligible assignee and reviewed deferral for native typed PBC, without draft controls', async () => {
     const fixture = open(), component = fixture.componentInstance, http = TestBed.inject(HttpTestingController);

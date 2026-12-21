@@ -9,7 +9,7 @@ import { WorkflowEvidenceSourcePicker } from '../practice/workflow-evidence-sour
 
 const publishedRevision = obj({
   revisionId: guid, version: int, name: str(160), serviceRoute: str(50),
-  industryKey: nullable(str(80)), contentDigest: str(64),
+  industryKey: nullable(str(80)), contentDigest: sha256,
 });
 const templateItem = obj({
   templateId: guid, latestRevisionId: nullable(guid), version: nullable(int), name: nullable(str(160)),
@@ -66,7 +66,7 @@ const uniquePlanSteps = (value: unknown, path: string) => {
 };
 const planPreview = obj({
   engagementId: guid, engagementGeneration: int, templateId: guid, templateRevisionId: guid,
-  templateVersion: int, templateName: str(160), templateContentDigest: str(64),
+  templateVersion: int, templateName: str(160), templateContentDigest: sha256,
   milestonePlanId: nullable(guid), milestonePlanRevision: nullable(int), scheduleBasisDate: nullable(date),
   previewDigest: str(64), alreadyInstantiated: bool, existingTaskCount: int,
   templateUpdateNotice: nullable(str(300)), steps: uniquePlanSteps, engagementStatus: str(32),
@@ -143,7 +143,8 @@ function isPendingPlan(value: unknown): value is PendingPlan {
                 <input type="radio" name="taskPlanTemplate" [value]="item.revision.revisionId"
                   [checked]="selectedRevisionId() === item.revision.revisionId"
                   (change)="selectTemplate(item.revision.revisionId)" />
-                <span><strong>{{ item.revision.name }}</strong><small>v{{ item.revision.version }} · {{ item.revision.serviceRoute }}</small></span>
+                <span><strong>{{ item.revision.name }}</strong><small>v{{ item.revision.version }} · {{ item.revision.serviceRoute }}
+                  · {{ item.revision.industryKey ? 'Industry · ' + item.revision.industryKey : 'No industry specified' }}</small></span>
               </label>
               <details><summary>Template technical lineage for {{ item.revision.name }} v{{ item.revision.version }}</summary>
                 <p>Revision <code>{{ item.revision.revisionId }}</code> · content digest <code>{{ item.revision.contentDigest }}</code></p>
@@ -203,7 +204,8 @@ function isPendingPlan(value: unknown): value is PendingPlan {
       @if (plan(); as preview) {
         <section class="preview" aria-labelledby="plan-preview-heading">
           <h3 id="plan-preview-heading">{{ preview.templateName }} · v{{ preview.templateVersion }}</h3>
-          <dl><dt>Proposed tasks</dt><dd>{{ preview.steps.length }}</dd>
+          <dl><dt>Industry</dt><dd>{{ selectedTemplate()?.revision?.industryKey ?? 'No industry specified' }}</dd>
+            <dt>Proposed tasks</dt><dd>{{ preview.steps.length }}</dd>
             <dt>Schedule basis</dt><dd>{{ preview.scheduleBasisDate ?? 'Manual dates only' }}@if (preview.milestonePlanRevision !== null) { · milestone revision {{ preview.milestonePlanRevision }} }</dd>
           </dl>
           @if (preview.templateUpdateNotice) { <p role="status">{{ preview.templateUpdateNotice }}</p> }
@@ -482,6 +484,7 @@ export class EngagementTaskPlan {
     .filter((item) => !item.archived && item.currentPublishedRevision?.serviceRoute === this.serviceRoute())
     .map((item) => ({ templateId: item.templateId, revision: item.currentPublishedRevision! })));
   readonly selectedRevisionId = signal('');
+  readonly selectedTemplate = computed(() => this.publishedTemplates().find(item => item.revision.revisionId === this.selectedRevisionId()));
   /** Counts over the previewed steps only; it states gaps and changes nothing in the reviewed plan. */
   planSummary(steps: PlanPreview['steps']) {
     return { steps: steps.length, unassigned: steps.filter(step => step.missingEligibleAssignee).length,
@@ -605,7 +608,7 @@ export class EngagementTaskPlan {
   readonly uncertain = signal(false);
   readonly failed = signal(false);
   readonly message = signal('');
-  readonly canPreview = computed(() => this.publishedTemplates().some((item) => item.revision.revisionId === this.selectedRevisionId()) && !this.busy() &&
+  readonly canPreview = computed(() => !!this.selectedTemplate() && !this.busy() &&
     this.pending() === null && !this.corruptPending() && !this.priorRecovery() && !this.accessBlocked());
   readonly canExecute = computed(() => {
     const preview = this.plan();
@@ -975,7 +978,11 @@ export class EngagementTaskPlan {
         return;
       }
       const preview = decode(planPreview, result.value);
-      if (preview.engagementId !== this.engagementId() || preview.templateRevisionId !== this.selectedRevisionId()) {
+      const selected = this.selectedTemplate();
+      if (!selected || preview.engagementId !== this.engagementId() || preview.templateRevisionId !== revisionId ||
+          selected.revision.revisionId !== revisionId || preview.templateId !== selected.templateId ||
+          preview.templateVersion !== selected.revision.version || preview.templateName !== selected.revision.name ||
+          preview.templateContentDigest !== selected.revision.contentDigest) {
         this.failed.set(true);
         this.message.set('The server returned a plan for a different engagement or template. Refresh before continuing.');
         return;

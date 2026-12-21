@@ -963,3 +963,7 @@ Base `7147e771`, AC-34. Reporting binds each new target and its digest to an exa
 ### 2026-12-21 — Complete published firm template review
 
 [T093 evidence](../T093/handoff.md#2026-12-21--m2-05-complete-firm-templates) records 102 supplemental steps over three pages in synthetic PostgreSQL and a two-step Chromium journey. The baseline remains intact. No provider action or deployment. Industry applicability, live workspace access and qualified decisions remain open.
+
+### 2026-12-21 — M2-05 task-plan industry selection
+
+[Published industry selection and preview](../C08/engagement-workflow-plan-2026-12-16.md#2026-12-21--m2-05-industry-variations) passed 52 focused Angular tests, the full UI suite, affected verification and an automated PostgreSQL-backed Chromium journey. Tenant-backed workspace acceptance remains open.
