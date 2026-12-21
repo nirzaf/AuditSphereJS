@@ -199,19 +199,30 @@ export async function libraryCatalogue(actor: LibraryActor): Promise<LibraryCata
       where: { firmId: actor.firmId, audience: { in: audiences } }, orderBy: [{ category: 'asc' }, { code: 'asc' }],
     });
     const versions = await tx.technicalLibraryVersion.findMany({
-      where: { firmId: actor.firmId, documentId: { in: documents.map(document => document.id) } }, select: { documentId: true, version: true, status: true },
+      where: { firmId: actor.firmId, documentId: { in: documents.map(document => document.id) }, status: { in: [PUBLISHED, DRAFT] } },
+      select: { documentId: true, version: true, status: true },
     });
+    const published = new Map<string, number>();
+    const drafts = new Set<string>();
+    for (const version of versions) {
+      if (version.status === PUBLISHED) published.set(version.documentId, version.version);
+      if (version.status === DRAFT) drafts.add(version.documentId);
+    }
     return documents.map(document => ({
       id: document.id, code: document.code, title: document.title, category: document.category, audience: document.audience,
-      publishedVersion: versions.find(version => version.documentId === document.id && version.status === PUBLISHED)?.version ?? null,
-      hasDraft: versions.some(version => version.documentId === document.id && version.status === DRAFT),
+      publishedVersion: published.get(document.id) ?? null, hasDraft: drafts.has(document.id),
     }));
   }, { isolationLevel: 'RepeatableRead' });
 }
 
-const versionView = (version: { id: string; version: number; status: string; effectiveFrom: Date; sourceReference: string; contentSha256: string; body: string }, withBody: boolean): LibraryVersionView => ({
+const libraryVersionMetadata = {
+  id: true, version: true, status: true, effectiveFrom: true, sourceReference: true, contentSha256: true,
+} as const satisfies Prisma.TechnicalLibraryVersionSelect;
+
+type LibraryVersionMetadata = Prisma.TechnicalLibraryVersionGetPayload<{ select: typeof libraryVersionMetadata }>;
+const versionView = (version: LibraryVersionMetadata, body: string | null = null): LibraryVersionView => ({
   id: version.id, version: version.version, status: version.status, effectiveFrom: day(version.effectiveFrom), sourceReference: version.sourceReference,
-  contentSha256: version.contentSha256, body: withBody ? version.body : null,
+  contentSha256: version.contentSha256, body,
 });
 
 /**
@@ -224,14 +235,20 @@ export async function openLibraryEntry(actor: LibraryActor, documentId: string, 
     const document = await tx.technicalLibraryDocument.findFirst({ where: { id: documentId, firmId: actor.firmId } });
     if (!document || !audiencesFor(role).includes(document.audience)) throw deniedAccess();
     const curator = role !== null && CURATORS.includes(role);
+    const scope = { firmId: actor.firmId, documentId, ...(curator ? {} : { status: { not: DRAFT } }) };
     const history = await tx.technicalLibraryVersion.findMany({
-      where: { firmId: actor.firmId, documentId, ...(curator ? {} : { status: { not: DRAFT } }) }, orderBy: { version: 'desc' },
+      where: scope, orderBy: { version: 'desc' }, select: libraryVersionMetadata,
     });
     const chosen = requested === null ? history.find(version => version.status === PUBLISHED) ?? history[0] : history.find(version => version.version === requested);
     if (!chosen) throw refusal('gate.blocked', 'No readable version exists yet.');
+    // History never returns text. Read only the chosen immutable body from the same authorized snapshot.
+    const content = await tx.technicalLibraryVersion.findFirst({
+      where: { ...scope, id: chosen.id }, select: { body: true },
+    });
+    if (!content) throw refusal('gate.blocked', 'No readable version exists yet.');
     return {
       id: document.id, code: document.code, title: document.title, category: document.category,
-      version: versionView(chosen, true), history: history.map(version => versionView(version, false)),
+      version: versionView(chosen, content.body), history: history.map(version => versionView(version)),
     };
   }, { isolationLevel: 'RepeatableRead' });
 }

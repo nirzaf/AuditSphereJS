@@ -279,6 +279,64 @@ test('the technical library keeps versioned entries per audience, published by a
         child.once('exit', code => code === 0 ? done() : reject(new Error('Technical Library Chromium verification failed.')));
       });
     }
+
+    // Deliberately long history within the regular supported version/body bounds.
+    // The same fixture exercises both the old reader and the narrower selection.
+    const publishedCount = 24, bodyBytes = 160_000;
+    const historyBody = (revision: number) => String(revision).padStart(4, '0') + 'z'.repeat(bodyBytes - 4);
+    const references = (revision: number) => 'Synthetic retained reference ' + revision;
+    const longEntry = await createLibraryEntry(actor(fixtureUser), entry({ code: 'LARGE-HISTORY-01',
+      title: 'Synthetic library history', body: historyBody(1), sourceReference: references(1) }));
+    const initial = await openLibraryEntry(actor(fixtureUser), longEntry, null);
+    await publishLibraryVersion(actor(cal), initial.version.id);
+    for (let revision = 2; revision <= publishedCount; revision++) {
+      const versionId = await draftLibraryVersion(actor(fixtureUser), longEntry, {
+        body: historyBody(revision), sourceReference: references(revision),
+      }, today);
+      await publishLibraryVersion(actor(cal), versionId);
+    }
+    await draftLibraryVersion(actor(fixtureUser), longEntry, {
+      body: historyBody(publishedCount + 1), sourceReference: references(publishedCount + 1),
+    }, today);
+    const readerCookie = 'auditsphere_session=' + (await createStaffSession(sam)).sessionToken;
+    const openAsReader = async (revision: number | null) => {
+      const path = '/api/ui/library/' + longEntry + (revision === null ? '' : '?v=' + revision);
+      const started = performance.now();
+      const view = await ok(await fetch(origin + path, { headers: { cookie: readerCookie } }));
+      const elapsedMs = performance.now() - started;
+      const expectedVersion = revision ?? publishedCount;
+      assert.deepEqual([view.version.version, view.version.status, view.version.body, view.version.contentSha256],
+        [expectedVersion, revision === null ? 'PUBLISHED' : 'SUPERSEDED', historyBody(expectedVersion), sha(historyBody(expectedVersion))]);
+      assert.deepEqual(view.history.map((row: {version: number; body: string | null; sourceReference: string; contentSha256: string}) =>
+        [row.version, row.body, row.sourceReference, row.contentSha256]),
+      Array.from({length: publishedCount}, (_, i) => {
+        const n = publishedCount - i;
+        return [n, null, references(n), sha(historyBody(n))];
+      }));
+      return elapsedMs;
+    };
+    await openAsReader(null);
+    await openAsReader(1);
+    await failure(await fetch(origin + '/api/ui/library/' + longEntry + '?v=' + (publishedCount + 1),
+      { headers: { cookie: readerCookie } }), 400, 'gate.blocked', 'No readable version exists yet.');
+    const curatorView = await openLibraryEntry(actor(fixtureUser), longEntry, publishedCount + 1);
+    assert.equal(curatorView.history.length, publishedCount + 1);
+    assert.equal(curatorView.history[0].body, null);
+    assert.equal(curatorView.version.body, historyBody(publishedCount + 1));
+    assert.deepEqual((await libraryCatalogue(actor(sam))).find(entry => entry.id === longEntry),
+      { id: longEntry, code: 'LARGE-HISTORY-01', title: 'Synthetic library history', category: 'ISA',
+        audience: 'ALL_STAFF', publishedVersion: publishedCount, hasDraft: true });
+
+    if (process.env.MEASURE_LIBRARY_HISTORY === '1') {
+      const ms: number[] = [];
+      for (let i = 0; i < 11; i++) {
+        const elapsedMs = await openAsReader(i % 2 === 0 ? null : 1);
+        if (i > 0) ms.push(elapsedMs);
+      }
+      ms.sort((a, b) => a - b);
+      console.log(JSON.stringify({ sample: 'library-history-loopback', publishedCount, bodyBytes,
+        samples: ms.length, medianMs: (ms[4] + ms[5]) / 2, maximumMs: ms[ms.length - 1] }));
+    }
   } finally {
     await app?.close();
     await disconnect?.();
