@@ -1,4 +1,4 @@
-import type { Prisma } from '../../generated/prisma/client.js';
+import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { roundHalfEvenDiv } from '../../platform/decimal6.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -49,17 +49,35 @@ export const totalText = (minors: bigint[]) => minorText(minors.reduce((a, b) =>
 
 /**
  * Source ApprovedCardOrAliasAsync: the newest approved card for the exact role wins; only an explicit STE alias (for
- * example Senior for Audit Supervisor) may borrow the canonical role's card. Any other unknown role has no rate.
+ * example Senior for Audit Supervisor) may borrow the canonical role's card. Read each distinct requested slot in one
+ * statement so every line in this pricing pass sees the same approved rate population.
  */
-export async function approvedCardOrAlias(client: Tx | typeof db, firmId: string, role: string, activity: string, currency: string): Promise<ApprovedCard | null> {
-  const find = (name: string) => client.rateCardVersion.findFirst({
-    where: { firmId, role: name, activity: activity.trim(), currency, status: RATE_APPROVED },
-    orderBy: { version: 'desc' }, select: { id: true, ratePerHour: true },
+export async function approvedBudgetCards(client: Tx | typeof db, firmId: string,
+  lines: readonly Pick<BudgetLineRequest, 'role' | 'activity'>[], currency: string): Promise<(ApprovedCard | null)[]> {
+  if (lines.length === 0) return [];
+  const key = (role: string, activity: string) => JSON.stringify([role, activity]);
+  const slots = new Map<string, { role: string; activity: string }>();
+  const requests = lines.map(line => {
+    const role = line.role.trim(), activity = line.activity.trim(), canonical = steCanonicalRole(role);
+    const exact = key(role, activity);
+    slots.set(exact, { role, activity });
+    if (canonical === null || canonical === role) return { exact, alias: null };
+    const alias = key(canonical, activity);
+    slots.set(alias, { role: canonical, activity });
+    return { exact, alias };
   });
-  const name = role.trim();
-  const card = await find(name);
-  const canonical = steCanonicalRole(name);
-  return card ?? (canonical !== null && canonical !== name ? find(canonical) : null);
+  const wanted = Prisma.join([...slots.values()].map(({ role, activity }) => Prisma.sql`(${role}::text, ${activity}::text)`));
+  const rows = await client.$queryRaw<(ApprovedCard & { role: string; activity: string })[]>`
+    SELECT wanted.role, wanted.activity, chosen.id, chosen."ratePerHour"
+    FROM (VALUES ${wanted}) AS wanted(role, activity)
+    JOIN LATERAL (
+      SELECT r.id, r."ratePerHour" FROM "RateCardVersion" r
+      WHERE r."firmId" = ${firmId}::uuid AND r.currency = ${currency}
+        AND r.role = wanted.role AND r.activity = wanted.activity AND r.status = ${RATE_APPROVED}
+      ORDER BY r.version DESC LIMIT 1
+    ) chosen ON true`;
+  const approved = new Map(rows.map(({ role, activity, id, ratePerHour }) => [key(role, activity), { id, ratePerHour }]));
+  return requests.map(({ exact, alias }) => approved.get(exact) ?? (alias === null ? null : approved.get(alias) ?? null));
 }
 
 /** Source ValidateBudget and PhaseError. */
@@ -105,12 +123,12 @@ export async function reviseBudgetIn(tx: Tx, actor: Actor, engagementId: string,
   if (expectedVersion !== null && expectedVersion !== (previous?.version ?? 0n))
     throw refusal('revision.stale', 'The budget changed; reload the current version.');
   const currency = currencyInput.trim().toUpperCase();
-  const resolved: { line: BudgetLineRequest; card: ApprovedCard }[] = [];
-  for (const line of lines) {
-    const card = await approvedCardOrAlias(tx, actor.firmId, line.role, line.activity, currency);
+  const cards = await approvedBudgetCards(tx, actor.firmId, lines, currency);
+  const resolved = lines.map((line, index) => {
+    const card = cards[index];
     if (!card) throw refusal('time.rate-missing', 'An approved rate card is required for every budget line.');
-    resolved.push({ line, card });
-  }
+    return { line, card };
+  });
   if (previous?.status === BUDGET_DRAFT)
     await tx.engagementBudget.update({ where: { id: previous.id }, data: { status: BUDGET_SUPERSEDED } });
   const id = uuidv7();

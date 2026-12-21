@@ -57,8 +57,8 @@ test('engagement budgets are priced from approved rates, prepared and independen
     const engagement = (client: string, name: string, firm = firmId) => db.engagement.create({ data: { firmId: firm, clientId: client, name, serviceRoute: 'FinancialStatementAudit', serviceProfileId: 'standard', periodStart: new Date('2026-01-01T00:00:00Z'), periodEnd: new Date('2026-12-31T00:00:00Z') } });
     const engagementId = (await engagement(clientId, 'FY26 audit')).id;
     const otherEngagement = (await engagement(otherClient, 'Other audit', otherFirm)).id;
-    const card = (role: string, ratePerHour: string, version = 1n, status = 'APPROVED') => db.rateCardVersion.create({ data: {
-      id: randomUUID(), firmId, version, role, activity: 'General', currency: 'QAR', ratePerHour, status, createdByUserId: colleague,
+    const card = (role: string, ratePerHour: string, version = 1n, status = 'APPROVED', activity = 'General') => db.rateCardVersion.create({ data: {
+      id: randomUUID(), firmId, version, role, activity, currency: 'QAR', ratePerHour, status, createdByUserId: colleague,
       createdAt: new Date(), approvedByUserId: status === 'DRAFT' ? null : fixtureUser, approvedAt: status === 'DRAFT' ? null : new Date(),
     } });
     const manager = await card('Audit Manager', '750');
@@ -317,6 +317,34 @@ test('engagement budgets are priced from approved rates, prepared and independen
     await assert.rejects(engagementPlanning(actor(admin), engagementId), refused('scope.denied', 'Planning unavailable.'));
     assert.deepEqual(await failure(await get('/planning', `engagements/${otherEngagement}`), 403, 'scope.denied'), { code: 'scope.denied' });
     await failure(await get('/planning', 'engagements/nope'), 404, 'not.found');
+
+    // An exact Senior rate for one activity must win over its canonical fallback, while another activity still uses
+    // the explicit alias and the latest approved card wins independently for a third slot. Exercise the full line limit.
+    const bulkRoot = `engagements/${(await engagement(clientId, 'Budget rate cohort')).id}`;
+    const fallback = await db.rateCardVersion.findFirstOrThrow({ where: { firmId, role: 'Audit Supervisor', activity: 'General', status: 'APPROVED' }, orderBy: { version: 'desc' } });
+    const latestManager = await db.rateCardVersion.findFirstOrThrow({ where: { firmId, role: 'Audit Manager', activity: 'General', status: 'APPROVED' }, orderBy: { version: 'desc' } });
+    await card('Audit Supervisor', '600', 1n, 'APPROVED', 'Research');
+    const exactAlias = await card('Senior', '900', 1n, 'APPROVED', 'Research');
+    const bulkSlots = [{ role: 'Senior', activity: 'General', approved: fallback },
+      { role: 'Senior', activity: 'Research', approved: exactAlias }, { role: 'Audit Manager', activity: 'General', approved: latestManager }];
+    const bulkLines = Array.from({ length: 200 }, (_unused, index) => {
+      const { role, activity } = bulkSlots[index % bulkSlots.length];
+      return { role, activity, forecastMinutes: 60, phase: 'FIELDWORK', riskArea: `Area ${index}` };
+    });
+    const bulkRequest = randomUUID();
+    const start = performance.now();
+    const bulkPreview = await value(await post('/budget-preparation/preview', { requestId: bulkRequest, fields: fields('0', bulkLines) }, true, bulkRoot));
+    const bulkResult = await value(await post('/budget-preparation', {
+      requestId: bulkRequest, fields: bulkPreview.fields, requestHash: bulkPreview.requestHash, reviewBasis: bulkPreview.reviewBasis, reviewed: true,
+    }, true, bulkRoot));
+    console.log('Synthetic budget rate cohort', { lines: bulkLines.length, previewAndExecuteMs: Math.round(performance.now() - start) });
+    const expectedRates = bulkLines.map((line, index) => [line.riskArea, bulkSlots[index % bulkSlots.length].approved.id,
+      bulkSlots[index % bulkSlots.length].approved.ratePerHour.toFixed(6)]);
+    assert.deepEqual(bulkPreview.lines.map((line: { riskArea: string; rateCardId: string; forecastCost: string }) => [line.riskArea, line.rateCardId, line.forecastCost]), expectedRates);
+    assert.deepEqual(bulkResult.preview, bulkPreview);
+    const savedBulk = await db.budgetLine.findMany({ where: { firmId, budgetId: bulkResult.budgetId },
+      select: { riskArea: true, rateCardVersionId: true, forecastCost: true } });
+    assert.deepEqual(savedBulk.map(row => [row.riskArea, row.rateCardVersionId, row.forecastCost.toFixed(6)]).sort(), expectedRates.sort());
   } finally {
     await app?.close();
     await disconnect?.();

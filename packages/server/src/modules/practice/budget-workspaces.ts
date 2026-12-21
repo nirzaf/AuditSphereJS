@@ -3,7 +3,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { lockClient, lockFirm, refusal } from './billing.js';
 import {
-  BUDGET_DRAFT, BUDGET_PHASES, BUDGET_UNASSIGNED, approveBudgetIn, approvedCardOrAlias, budgetEngagement, forecastCostMinor,
+  BUDGET_DRAFT, BUDGET_PHASES, BUDGET_UNASSIGNED, approveBudgetIn, approvedBudgetCards, budgetEngagement, forecastCostMinor,
   holdsBudgetAuthority, moneyText, parseVersion, reviseBudgetIn, sumText, totalText, type BudgetLineRequest,
 } from './engagement-budgets.js';
 import { uuidv7 } from './firm-ledger.js';
@@ -120,8 +120,9 @@ async function preparationPreviewIn(client: Client, a: Actor, id: string, reques
   if (fields.expectedVersion !== (latest?.version ?? 0n).toString()) throw refusal('revision.stale', 'Budget changed. Refresh before review.');
   const lines = [];
   const costs: bigint[] = [];
-  for (const l of fields.lines) {
-    const card = await approvedCardOrAlias(client, a.firmId, l.role, l.activity, fields.currency);
+  const cards = await approvedBudgetCards(client, a.firmId, fields.lines, fields.currency);
+  for (const [index, l] of fields.lines.entries()) {
+    const card = cards[index];
     if (!card) throw refusal('time.rate-missing', 'An approved rate card is required for every line.');
     const cost = forecastCostMinor(l.forecastMinutes, card.ratePerHour);
     costs.push(cost);
