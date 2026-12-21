@@ -1,3 +1,4 @@
+import { commercialWorker } from './commercial-mail-fixture.js';
 import { RequestMethod } from '@nestjs/common';
 import { test } from 'node:test';
 import { approveNativePlanningBasisFixture, verifyPeriodPlanApproval } from './native-planning-basis-fixture.js';
@@ -92,13 +93,14 @@ const withFeeBrowser = [
 ].some(flag => process.env[flag] === '1');
 
 test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full fee milestone payments with a voucher for each payment and one settlement receipt', hostedJobWatchdog && !withFeeBrowser ? {} : { timeout: withFeeBrowser ? 540_000 : process.platform === 'win32' ? 360_000 : 240_000 }, async () => {
-  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_fee_payments').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
+  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
   try {
     const uri = container.getConnectionUri();
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-billing-token', AUTH_PROVIDER: 'development' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
+    const { run: runMail } = commercialWorker(uri);
     Object.assign(process.env, env);
     const server = await import('@auditsphere/server');
     const { db, fixtureUser, opportunityBasisSha256, FinanceUiController, NativePbcDraftUiController, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController } = server;
@@ -3257,7 +3259,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
               // Browser approval commits. Keep the original planning audit intact for every later scenario.
               for (const command of [
                 ['createdb', '-U', 'test_owner', 'period_plan_browser'],
-                ['pg_dump', '-U', 'test_owner', '-Fc', '-f', '/tmp/plan.dump', 'auditsphere_ui_fee_payments'],
+                ['pg_dump', '-U', 'test_owner', '-Fc', '-f', '/tmp/plan.dump', 'auditsphere'],
                 ['pg_restore', '-U', 'test_owner', '-e', '-d', 'period_plan_browser', '/tmp/plan.dump'],
               ]) assert.equal((await container.exec(command)).exitCode, 0, command[0]);
               const copy = new URL(uri);
@@ -6914,6 +6916,26 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
     } });
     await failure(await get(`finance/fee-agreements/${agreement.id}`), 400, 'gate.blocked');
     await assert.rejects(server.feeSettlementWorkspace(actor(checker), agreement.id), uiRefused('gate.blocked', 'Fee milestones require reconciliation.'));
+
+    // Exercise the real worker login after all checks that depend on the queued timeline.
+    const delivered: string[] = [];
+    const queued = await db.commercialNotification.count({ where: { deliveryState: 'QUEUED' } });
+    for (let index = 0; index < queued; index++) {
+      const pass = await runMail('accept');
+      if (!pass.claimed) break;
+      delivered.push(...pass.sent);
+    }
+    for (const message of [secondVoucherEmail, receiptEmail]) {
+      const file = await db.commercialDocument.findUniqueOrThrow({ where: { id: message.documentId! } });
+      const digest = createHash('sha256').update(JSON.stringify([[{ email: message.recipient }], message.subject, message.body]))
+        .update(file.bytes).digest('hex');
+      assert.equal(delivered.filter(value => value === digest).length, 1);
+      const attempt = await db.commercialMailDeliveryAttempt.findFirstOrThrow({ where: { notificationId: message.id } });
+      assert.deepEqual([attempt.state, attempt.providerReceipt], ['ACCEPTED', 'restricted-accept']);
+    }
+    const changed = await db.commercialMailDeliveryAttempt.findFirstOrThrow({ where: { notificationId: voucherEmail.id } });
+    assert.deepEqual([changed.state, changed.code], ['BLOCKED', 'COMMERCIAL_MAIL_RECIPIENT_AUTHORITY_CHANGED']);
+    assert.equal((await runMail('accept')).claimed, 0);
   } finally {
     await app?.close();
     await disconnect?.();

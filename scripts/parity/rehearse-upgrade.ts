@@ -535,8 +535,27 @@ try {
     await asReminderRole(client, 'auditsphere_worker', async () => {
       assert.deepEqual((await client.query(expire)).rows, [{ expired: 0 }]);
     });
-    for (const role of ['auditsphere_api', 'auditsphere_report'] as const)
-      await asReminderRole(client, role, () => expectReminderSqlDenied(client, expire));
+    const dispatch = [
+      'SELECT public.next_commercial_mail()',
+      'SELECT * FROM public.lock_commercial_mail(gen_random_uuid())',
+      'SELECT public.start_commercial_mail(gen_random_uuid(), gen_random_uuid(), now(), NULL)',
+      "SELECT public.finish_commercial_mail(gen_random_uuid(), 'ACCEPTED', NULL, NULL, now())",
+    ];
+    for (const role of ['auditsphere_api', 'auditsphere_report', 'auditsphere_worker'] as const)
+      await asReminderRole(client, role, async () => {
+        await expectReminderSqlDenied(client, 'SELECT * FROM public.commercial_mail_facts_for(gen_random_uuid(), now())');
+        const review = 'SELECT public.lock_commercial_mail_review(gen_random_uuid(), gen_random_uuid())';
+        if (role === 'auditsphere_api') await client.query(review);
+        else await expectReminderSqlDenied(client, review);
+        if (role === 'auditsphere_worker') {
+          for (const sql of dispatch) await client.query(sql);
+          await expectReminderSqlDenied(client, 'SELECT bytes FROM "CommercialDocument" LIMIT 0');
+          await expectReminderSqlDenied(client, 'SELECT email FROM "ClientContact" LIMIT 0');
+          await expectReminderSqlDenied(client, 'SELECT * FROM "CommercialMailDeliveryAttempt" LIMIT 0');
+        } else {
+          for (const sql of [expire, ...dispatch]) await expectReminderSqlDenied(client, sql);
+        }
+      });
     const migrated = await history(client);
     assert.deepEqual(migrated.slice(0, split), before.migrations);
     assert.deepEqual(migrated.map(m => m.migration_name), ids);

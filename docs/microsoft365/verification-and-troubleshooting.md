@@ -249,3 +249,17 @@ send exactly once with delivery disabled. Check migration
 pass reports a permissions failure. An expired lease leaves the result UNKNOWN.
 Reconcile against provider evidence before taking further action. This exercise
 used no tenant credentials and establishes no live send capability.
+
+### Restricted commercial dispatch
+
+On 2026-12-21 the isolated commercial mail integration reproduced PostgreSQL
+42501 on notification discovery under the worker login and attempt review under
+the API login. After applying `202612210013_commercial_mail_dispatch`, the
+restricted worker submitted the frozen proposal to a simulated provider once
+under contention. A revoked route remained blocked after review. A definite
+refusal allowed a single reviewed retry through the restricted API. An ambiguous
+response remained UNKNOWN and the API refused a retry.
+
+Check [database permissions](permission-matrix.md#commercial-dispatch-and-operator-review)
+and the migration before diagnosing a Graph outage. Leave uncertain messages
+for reconciliation. This exercise did not use a real mailbox, tenant or consent.

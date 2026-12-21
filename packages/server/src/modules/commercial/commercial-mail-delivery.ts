@@ -12,7 +12,7 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { mailAddress } from '../../platform/mail-address.js';
 import { errorClassification, MAX_INLINE_ATTACHMENT_BYTES, type GraphSendResult, type MailAttachment } from '../../platform/notifications.js';
-import { resolveRecipient } from './fee-payments-ui.js';
+import { paymentRecipient } from './fee-payments-ui.js';
 
 type Tx = Prisma.TransactionClient;
 type Notification = Prisma.CommercialNotificationGetPayload<object>;
@@ -32,53 +32,45 @@ const sameAddress = (current: string | null | undefined, frozen: string | null |
   const a = mailAddress(current ?? ''); const b = mailAddress(frozen ?? '');
   return !!a && !!b && a.toLowerCase() === b.toLowerCase();
 };
-const utcDay = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+type Contact = { id: string; email: string };
+type Facts = {
+  mail: Pick<Notification, 'id' | 'firmId' | 'kind' | 'recipient' | 'subject' | 'body' | 'documentId' | 'offerSha256' |
+    'proposalId' | 'quotationVersionId' | 'recipientAuthorityBasis' | 'recipientRoutingId' | 'recipientContactId' |
+    'practiceClientId' | 'feeMilestoneId' | 'receiptId'>;
+  document: Pick<Prisma.CommercialDocumentGetPayload<object>, 'kind' | 'proposalId' | 'quotationVersionId' |
+    'feeMilestoneId' | 'receiptId' | 'fileName' | 'contentType' | 'sha256Hex'>;
+  attachment: Uint8Array | null;
+  authority: {
+    opportunityId: string | null; proposalClient: string | null; opportunityClient: string | null;
+    agreementClient: string | null; leadEmail: string | null; primary: Contact | null;
+    routes: { id: string; isPrimaryForPurpose: boolean; contact: Contact }[];
+  };
+};
 
 type Authorized = { attachment: MailAttachment | null } | { refused: string };
 
-async function artifact(tx: Tx, mail: Notification): Promise<Authorized> {
+function artifact({ mail, document, attachment }: Facts): Authorized {
   if (!mail.documentId) return mail.kind === 'PROPOSAL' ? { refused: 'COMMERCIAL_MAIL_ARTIFACT_MISSING' } : { attachment: null };
-  const document = await tx.commercialDocument.findFirst({ where: { firmId: mail.firmId, id: mail.documentId } });
   const offer = (mail.offerSha256 ?? '').toLowerCase();
-  if (!document || document.bytes.length === 0 || !document.fileName.trim() || !document.contentType.trim() || !offer ||
-      document.sha256Hex.toLowerCase() !== offer || sha256(document.bytes) !== offer ||
+  if (!attachment?.length || !document.fileName.trim() || !document.contentType.trim() || !offer ||
+      document.sha256Hex.toLowerCase() !== offer || sha256(attachment) !== offer ||
       (mail.kind === 'PROPOSAL' && (document.kind !== 'QUOTATION' || document.proposalId !== mail.proposalId ||
         document.quotationVersionId !== mail.quotationVersionId)))
     return { refused: 'COMMERCIAL_MAIL_ARTIFACT_MISMATCH' };
-  if (document.bytes.length > MAX_INLINE_ATTACHMENT_BYTES) return { refused: 'COMMERCIAL_MAIL_ATTACHMENT_TOO_LARGE' };
-  return { attachment: { name: document.fileName, contentType: document.contentType, bytes: document.bytes } };
+  if (attachment.length > MAX_INLINE_ATTACHMENT_BYTES) return { refused: 'COMMERCIAL_MAIL_ATTACHMENT_TOO_LARGE' };
+  return { attachment: { name: document.fileName, contentType: document.contentType, bytes: attachment } };
 }
 
 /** Source ProposalRecipientAuthorityIsCurrentAsync: the designated COMMERCIAL route, or the prospect's own primary contact. */
-async function proposalRecipientIsCurrent(tx: Tx, mail: Notification, now: Date): Promise<boolean> {
-  if (!mail.proposalId) return false;
-  const proposal = await tx.opportunityProposal.findFirst({ where: { firmId: mail.firmId, id: mail.proposalId }, select: { practiceClientId: true, opportunityId: true } });
-  const opportunity = proposal ? await tx.opportunity.findFirst({ where: { firmId: mail.firmId, id: proposal.opportunityId }, select: { practiceClientId: true, leadId: true } }) : null;
-  if (!proposal || !opportunity) return false;
-
+function proposalRecipientIsCurrent({ mail, authority }: Facts): boolean {
+  if (!mail.proposalId || !authority.opportunityId) return false;
   if (mail.recipientAuthorityBasis === 'PROSPECT_PRIMARY_CONTACT') {
-    if (mail.practiceClientId || proposal.practiceClientId || opportunity.practiceClientId || mail.recipientContactId || mail.recipientRoutingId) return false;
-    const lead = await tx.lead.findFirst({ where: { firmId: mail.firmId, id: opportunity.leadId }, select: { contactEmail: true } });
-    return sameAddress(lead?.contactEmail, mail.recipient);
+    if (mail.practiceClientId || authority.proposalClient || authority.opportunityClient || mail.recipientContactId || mail.recipientRoutingId) return false;
+    return sameAddress(authority.leadEmail, mail.recipient);
   }
-
-  const clientId = mail.practiceClientId;
-  if (mail.recipientAuthorityBasis !== 'CLIENT_COMMERCIAL_ROUTING' || !clientId || !mail.recipientContactId || !mail.recipientRoutingId ||
-      (proposal.practiceClientId ?? opportunity.practiceClientId) !== clientId) return false;
-  // Take the routing and contact rows before reading them, so a revocation racing this check either commits
-  // first (and is seen) or waits for the dispatch to commit.
-  await tx.$queryRaw`SELECT r.id FROM "ClientContactRouting" r JOIN "ClientContact" c ON c.id = r."clientContactId"
-    WHERE r."firmId" = ${mail.firmId}::uuid AND r."clientId" = ${clientId}::uuid AND r.purpose = 'COMMERCIAL' FOR SHARE OF r, c`;
-  const today = utcDay(now);
-  const routes = await tx.clientContactRouting.findMany({
-    where: {
-      firmId: mail.firmId, clientId, purpose: 'COMMERCIAL', revokedAt: null,
-      AND: [{ OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: today } }] }, { OR: [{ effectiveTo: null }, { effectiveTo: { gte: today } }] }],
-      contact: { firmId: mail.firmId, clientId, isActive: true,
-        AND: [{ OR: [{ validFrom: null }, { validFrom: { lte: now } }] }, { OR: [{ validTo: null }, { validTo: { gte: now } }] }] },
-    },
-    select: { id: true, isPrimaryForPurpose: true, contact: { select: { id: true, email: true } } },
-  });
+  if (mail.recipientAuthorityBasis !== 'CLIENT_COMMERCIAL_ROUTING' || !mail.practiceClientId || !mail.recipientContactId || !mail.recipientRoutingId ||
+      (authority.proposalClient ?? authority.opportunityClient) !== mail.practiceClientId) return false;
+  const { routes } = authority;
   const usable = routes.filter(route => /\S/u.test(route.contact.email));
   const primaries = usable.filter(route => route.isPrimaryForPurpose);
   const designated = usable.length === 1 ? usable[0] : usable.length > 1 && primaries.length === 1 ? primaries[0] : undefined;
@@ -87,24 +79,12 @@ async function proposalRecipientIsCurrent(tx: Tx, mail: Notification, now: Date)
 }
 
 /** Source PaymentRecipientAuthorityIsCurrentAsync: resolved only through the retained artifact's own fee agreement. */
-async function paymentRecipientIsCurrent(tx: Tx, mail: Notification): Promise<boolean> {
-  if (!mail.practiceClientId || !mail.documentId) return false;
-  const settlement = mail.kind === 'RECEIPT';
-  if (settlement ? !mail.feeMilestoneId : !mail.receiptId) return false;
-  const document = await tx.commercialDocument.findFirst({
-    where: { firmId: mail.firmId, id: mail.documentId, kind: settlement ? 'PAYMENT_RECEIPT' : 'PAYMENT_VOUCHER' },
-    select: { proposalId: true, quotationVersionId: true, feeMilestoneId: true, receiptId: true },
-  });
-  if (!document?.feeMilestoneId || (settlement ? document.feeMilestoneId !== mail.feeMilestoneId : document.receiptId !== mail.receiptId)) return false;
-  const milestone = await tx.feeMilestone.findFirst({ where: { firmId: mail.firmId, id: document.feeMilestoneId }, select: { agreementId: true } });
-  const agreement = milestone ? await tx.engagementFeeAgreement.findFirst({ where: { firmId: mail.firmId, id: milestone.agreementId } }) : null;
-  if (!agreement || agreement.practiceClientId !== mail.practiceClientId || document.proposalId !== agreement.proposalId ||
-      document.quotationVersionId !== agreement.quotationVersionId) return false;
-  await tx.$queryRaw`SELECT r.id FROM "ClientContactRouting" r JOIN "ClientContact" c ON c.id = r."clientContactId"
-    WHERE r."firmId" = ${mail.firmId}::uuid AND r."clientId" = ${mail.practiceClientId}::uuid AND r.purpose = 'FINANCE' FOR SHARE OF r, c`;
-  // The same finance route, client primary contact and prospect fallback that queued the email. A changed recipient
-  // blocks this immutable notification; it is never retargeted.
-  const recipient = await resolveRecipient(tx, mail.firmId, agreement);
+function paymentRecipientIsCurrent({ mail, document, authority }: Facts): boolean {
+  if (!mail.practiceClientId || !mail.documentId || !document.feeMilestoneId || authority.agreementClient !== mail.practiceClientId) return false;
+  if (mail.kind === 'RECEIPT'
+    ? document.kind !== 'PAYMENT_RECEIPT' || document.feeMilestoneId !== mail.feeMilestoneId
+    : document.kind !== 'PAYMENT_VOUCHER' || !mail.receiptId || document.receiptId !== mail.receiptId) return false;
+  const recipient = paymentRecipient(authority.routes, authority.primary, authority.leadEmail);
   if (!recipient || !sameAddress(recipient.email, mail.recipient)) return false;
   // Legacy queues froze only the mailbox: never invent route identities, but still require that address now.
   if (!mail.recipientContactId && !mail.recipientRoutingId && !mail.recipientAuthorityBasis) return true;
@@ -112,20 +92,22 @@ async function paymentRecipientIsCurrent(tx: Tx, mail: Notification): Promise<bo
     mail.recipientAuthorityBasis === recipient.basis;
 }
 
-async function authorize(tx: Tx, mail: Notification, now: Date): Promise<Authorized> {
+function authorize(facts: Facts): Authorized {
+  const { mail } = facts;
   if (!['PROPOSAL', 'RECEIPT', 'PAYMENT_VOUCHER'].includes(mail.kind)) return { refused: 'COMMERCIAL_MAIL_KIND_UNSUPPORTED' };
   if (!mail.recipient.trim() || !mail.subject.trim() || !mailAddress(mail.recipient)) return { refused: 'COMMERCIAL_MAIL_SCOPE_OR_STATE_CONFLICT' };
-  const retained = await artifact(tx, mail);
+  const retained = artifact(facts);
   if ('refused' in retained) return retained;
-  const current = mail.kind === 'PROPOSAL' ? await proposalRecipientIsCurrent(tx, mail, now) : await paymentRecipientIsCurrent(tx, mail);
+  const current = mail.kind === 'PROPOSAL' ? proposalRecipientIsCurrent(facts) : paymentRecipientIsCurrent(facts);
   return current ? retained : { refused: 'COMMERCIAL_MAIL_RECIPIENT_AUTHORITY_CHANGED' };
 }
 
 /** The dispatch-time decision for one notification, for diagnostics and tests; it writes nothing. */
 export async function commercialMailAuthority(tx: Tx, firmId: string, notificationId: string, now: Date): Promise<{ attachmentSha256: string | null } | { refused: string }> {
-  const mail = await tx.commercialNotification.findFirst({ where: { firmId, id: notificationId } });
-  if (!mail) return { refused: 'COMMERCIAL_MAIL_SCOPE_OR_STATE_CONFLICT' };
-  const decision = await authorize(tx, mail, now);
+  const [facts] = await tx.$queryRaw<Facts[]>`
+    SELECT * FROM public.commercial_mail_facts_for(${notificationId}::uuid, ${now}::timestamptz) WHERE mail->>'firmId' = ${firmId}`;
+  if (!facts) return { refused: 'COMMERCIAL_MAIL_SCOPE_OR_STATE_CONFLICT' };
+  const decision = authorize(facts);
   return 'refused' in decision ? decision : { attachmentSha256: decision.attachment ? sha256(decision.attachment.bytes) : null };
 }
 
@@ -136,7 +118,7 @@ export async function expireStaleCommercialMail(now: Date, batchSize = 20): Prom
   return row!.expired;
 }
 
-type Plan = { attemptId: string; mail: Notification; attachment: MailAttachment | null };
+type Plan = { attemptId: string; mail: Facts['mail']; attachment: MailAttachment | null };
 
 /**
  * One bounded pass: expire stale attempts, then authorize and send the oldest queued commercial email that has
@@ -149,43 +131,24 @@ export async function deliverPendingCommercialMail(provider: CommercialMailProvi
   if (!provider) return pass;
   // A never-attempted queued email, or one whose latest refused attempt an operator re-armed (source
   // OperationCommandWorkspace Retry); a refused attempt without a re-arm is never repeated by itself.
-  const [candidate] = await db.$queryRaw<{ id: string; firmId: string }[]>`
-    SELECT n.id::text AS id, n."firmId"::text AS "firmId" FROM "CommercialNotification" n
-    WHERE (n."deliveryState" = 'QUEUED' AND NOT EXISTS (SELECT 1 FROM "CommercialMailDeliveryAttempt" a
-             WHERE a."firmId" = n."firmId" AND a."notificationId" = n.id))
-       OR (n."deliveryState" IN ('QUEUED', 'REJECTED') AND EXISTS (SELECT 1 FROM "CommercialMailRearm" r
-             WHERE r."firmId" = n."firmId" AND r."notificationId" = n.id AND r."afterSequence" = (
-               SELECT max(a."sequence") FROM "CommercialMailDeliveryAttempt" a WHERE a."firmId" = n."firmId" AND a."notificationId" = n.id)))
-    ORDER BY n."createdAt", n.id LIMIT 1`;
-  if (!candidate) return pass;
+  const [candidate] = await db.$queryRaw<{ id: string | null }[]>`SELECT public.next_commercial_mail() AS id`;
+  const id = candidate?.id;
+  if (!id) return pass;
   // A local token or authorization failure proves no sendMail request was made: nothing is written, the email
   // stays queued and the next pass tries again.
   try { await provider.preflight(); } catch { pass.deferred++; return pass; }
 
   const plan = await db.$transaction(async (tx): Promise<Plan | 'blocked' | null> => {
-    await tx.$queryRaw`SELECT id FROM "CommercialNotification" WHERE "firmId" = ${candidate.firmId}::uuid AND id = ${candidate.id}::uuid FOR UPDATE`;
-    const mail = await tx.commercialNotification.findFirst({ where: { firmId: candidate.firmId, id: candidate.id } });
-    if (!mail) return null;
-    const latest = await tx.commercialMailDeliveryAttempt.findFirst({ where: { firmId: mail.firmId, notificationId: mail.id }, orderBy: { sequence: 'desc' } });
-    const rearmed = !!latest && !!await tx.commercialMailRearm.findFirst({ where: { firmId: mail.firmId, notificationId: mail.id, afterSequence: latest.sequence } });
-    if (latest ? !rearmed || !['QUEUED', 'REJECTED'].includes(mail.deliveryState) : mail.deliveryState !== 'QUEUED') return null;
-    const sequence = (latest?.sequence ?? 0) + 1;
     const startedAt = clock();
-    const decision = await authorize(tx, mail, startedAt);
-    if ('refused' in decision) {
-      // Source OperationBlockedException before DISPATCHED: the email stays QUEUED and is not attempted again
-      // until an operator acts; the attempt records why.
-      await tx.commercialMailDeliveryAttempt.create({ data: { id: randomUUID(), firmId: mail.firmId, notificationId: mail.id, sequence,
-        state: 'BLOCKED', code: decision.refused, startedAt, leaseExpiresAt: new Date(startedAt.getTime() + 1), completedAt: startedAt } });
-      return 'blocked';
-    }
-    const changed = await tx.commercialNotification.updateMany({ where: { firmId: mail.firmId, id: mail.id, deliveryState: mail.deliveryState },
-      data: { deliveryState: 'DISPATCHED' } });
-    if (changed.count !== 1) return null;
+    const [facts] = await tx.$queryRaw<Facts[]>`SELECT * FROM public.lock_commercial_mail(${id}::uuid)`;
+    if (!facts) return null;
+    const decision = authorize(facts);
     const attemptId = randomUUID();
-    await tx.commercialMailDeliveryAttempt.create({ data: { id: attemptId, firmId: mail.firmId, notificationId: mail.id, sequence,
-      state: 'STARTED', startedAt, leaseExpiresAt: new Date(startedAt.getTime() + COMMERCIAL_MAIL_LEASE_MS) } });
-    return { attemptId, mail, attachment: decision.attachment };
+    const refusal = 'refused' in decision ? decision.refused : null;
+    const [result] = await tx.$queryRaw<{ started: boolean }[]>`
+      SELECT public.start_commercial_mail(${id}::uuid, ${attemptId}::uuid, ${startedAt}::timestamptz, ${refusal}::text) AS started`;
+    if (!result?.started) return null;
+    return 'refused' in decision ? 'blocked' : { attemptId, mail: facts.mail, attachment: decision.attachment };
   });
   if (plan === null) return pass;
   pass.claimed++;
@@ -201,15 +164,10 @@ export async function deliverPendingCommercialMail(provider: CommercialMailProvi
     outcome = classified.definite ? 'REJECTED' : 'UNKNOWN'; code = classified.code;
   }
   const completedAt = clock();
-  const recorded = await db.$transaction(async tx => {
-    const finished = await tx.commercialMailDeliveryAttempt.updateMany({ where: { id: plan.attemptId, state: 'STARTED' },
-      data: { state: outcome, code, providerReceipt: receipt, completedAt } });
-    if (!finished.count) return false; // the lease expired first: the outcome stays UNKNOWN for reconciliation
-    await tx.commercialNotification.updateMany({ where: { firmId: plan.mail.firmId, id: plan.mail.id, deliveryState: 'DISPATCHED' },
-      data: outcome === 'ACCEPTED' ? { deliveryState: 'PROVIDER_ACCEPTED', deliveredAt: completedAt } : { deliveryState: outcome } });
-    return true;
-  });
-  if (!recorded) return pass;
+  const [result] = await db.$queryRaw<{ recorded: boolean }[]>`
+    SELECT public.finish_commercial_mail(${plan.attemptId}::uuid, ${outcome}::text, ${receipt}::text,
+      ${code}::text, ${completedAt}::timestamptz) AS recorded`;
+  if (!result?.recorded) return pass; // expiry won the race
   if (outcome === 'ACCEPTED') pass.accepted++; else if (outcome === 'REJECTED') pass.rejected++; else pass.unknown++;
   return pass;
 }

@@ -142,7 +142,7 @@ const MAIL_AUTHORIZATION_CODES = new Set(['COMMERCIAL_MAIL_RECIPIENT_AUTHORITY_C
 
 /** The operator view of one commercial email: its latest attempt decides the status, and a re-arm reopens it once. */
 async function commercialMailSnapshot(tx: Tx, firmId: string, notificationId: string, lock: boolean, now: Date) {
-  if (lock) await tx.$queryRaw`SELECT id FROM "CommercialNotification" WHERE "firmId" = ${firmId}::uuid AND id = ${notificationId}::uuid FOR UPDATE`;
+  if (lock) await tx.$queryRaw`SELECT public.lock_commercial_mail_review(${firmId}::uuid, ${notificationId}::uuid)`;
   const mail = await tx.commercialNotification.findFirst({ where: { firmId, id: notificationId },
     select: { id: true, firmId: true, practiceClientId: true, deliveryState: true } });
   if (!mail) return null;

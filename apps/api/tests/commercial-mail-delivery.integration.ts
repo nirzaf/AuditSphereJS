@@ -2,11 +2,10 @@ import { assertUncertainOutcomes } from '../../../packages/server/tests/uncertai
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { tmpdir } from 'node:os';
-import { promisify } from 'node:util';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { commercialWorker } from './commercial-mail-fixture.js';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
@@ -123,7 +122,11 @@ test('[AC-32] [AC-44] [AC-45] [AC-50] queued commercial emails are sent once, on
 
     // [AC-50] [AC-32] A queued prospect proposal is sent once with its exact rendered quotation attached.
     assert.deepEqual(await deliverPendingCommercialMail(null), { claimed: 0, accepted: 0, rejected: 0, unknown: 0, blocked: 0, deferred: 0, disabled: true });
+    const { run, rearm: review } = commercialWorker(uri);
+    const recover = () => run('disabled');
+    assert.equal((await recover()).unknown, 0);
     const gulf = await queue('Gulf Trading WLL', ' Noor@Gulf.example ');
+    assert.equal((await run('preflight')).deferred, 1);
     const quotation = await db.commercialDocument.findUniqueOrThrow({ where: { id: gulf.documentId } });
     // A local token failure proves nothing was sent: nothing is written and the email stays queued.
     const refusedToken = provider(async () => { throw new Error('unreachable'); }, async () => { throw Object.assign(new Error('token'), { code: 'GRAPH_MAIL_TENANT_WIDE', definite: true }); });
@@ -175,6 +178,13 @@ test('[AC-32] [AC-44] [AC-45] [AC-50] queued commercial emails are sent once, on
     assert.equal(await ok(await send(doha.proposalId), 204), null);
     const routed = await db.commercialNotification.findFirstOrThrow({ where: { proposalId: doha.proposalId } });
     assert.deepEqual([routed.recipientRoutingId, routed.recipient], [routing, 'mona@doha.example']);
+    const [current] = await db.$transaction(async tx => {
+      await tx.$executeRawUnsafe('SET LOCAL ROLE auditsphere_worker');
+      const closed = await tx.$queryRaw<unknown[]>`SELECT 1 FROM public.lock_commercial_mail(${gulf.notification.id}::uuid)`;
+      assert.equal(closed.length, 0);
+      return tx.$queryRaw<{ id: string }[]>`SELECT mail->>'id' AS id FROM public.lock_commercial_mail(${routed.id}::uuid)`;
+    });
+    assert.equal(current?.id, routed.id);
     await revokeClientRouting(actor(fixtureUser), doha.clientId, routing, { reason: 'Mona left before the proposal went out' });
     const blocked = await deliverPendingCommercialMail(accepting);
     assert.deepEqual([blocked.claimed, blocked.blocked, sent.length], [1, 1, 1]);
@@ -221,17 +231,6 @@ test('[AC-32] [AC-44] [AC-45] [AC-50] queued commercial emails are sent once, on
     // A send that outlives its lease (a crashed worker looks the same) ends UNKNOWN; a late provider receipt does not overwrite it.
     const khor = await queue('Khor Holdings WLL', 'cfo@khor.example');
     const startedAt = new Date(Date.now() - COMMERCIAL_MAIL_LEASE_MS - 1000);
-    const roleDir = mkdtempSync(resolve(tmpdir(), 'commercial-worker-'));
-    const worker = new URL(uri);
-    worker.username = 'auditsphere_worker';
-    worker.password = randomBytes(24).toString('hex');
-    const recover = async () => {
-      const { stdout } = await promisify(execFile)(process.execPath, ['--no-env-file', resolve('apps/api/tests/commercial-mail-worker.ts')], {
-        cwd: roleDir, timeout: 30_000, env: { PATH: process.env.PATH, NODE_ENV: 'test', DOTENV_CONFIG_PATH: resolve(roleDir, 'empty.env'),
-          DATABASE_URL: worker.href, NOTIFICATION_PROVIDER: 'disabled' },
-      });
-      return JSON.parse(stdout.trim()) as Awaited<ReturnType<typeof deliverPendingCommercialMail>>;
-    };
     let recovered: number[] = [];
     const slow = provider(async () => {
       assert.equal(await expireStaleCommercialMail(new Date(startedAt.getTime() + COMMERCIAL_MAIL_LEASE_MS - 1)), 0);
@@ -240,19 +239,7 @@ test('[AC-32] [AC-44] [AC-45] [AC-50] queued commercial emails are sent once, on
       recovered = passes.map(pass => pass.unknown).sort();
       return { accepted: true, status: 202, receipt: 'late' };
     });
-    const late = await (async () => {
-      try {
-        writeFileSync(resolve(roleDir, '.env'), '', { mode: 0o600 });
-        execFileSync(process.execPath, ['--no-env-file', resolve('packages/server/scripts/provision-local-roles.ts')], {
-          cwd: roleDir, timeout: 45_000, stdio: 'ignore',
-          env: { PATH: process.env.PATH, MIGRATION_DATABASE_URL: uri, DATABASE_URL: uri, WORKER_DATABASE_URL: worker.href },
-        });
-        assert.equal((await recover()).unknown, 0);
-        return await deliverPendingCommercialMail(slow, { now: () => startedAt });
-      } finally {
-        rmSync(roleDir, { recursive: true, force: true });
-      }
-    })();
+    const late = await deliverPendingCommercialMail(slow, { now: () => startedAt });
     assert.deepEqual(recovered, [0, 1]);
     assert.deepEqual([late.claimed, late.accepted, late.unknown], [1, 0, 0]);
     assert.deepEqual((await attempts(khor.notification.id)).map(a => [a.state, a.code, a.providerReceipt]), [['UNKNOWN', 'COMMERCIAL_MAIL_OUTCOME_UNKNOWN', null]]);
@@ -302,8 +289,8 @@ test('[AC-32] [AC-44] [AC-45] [AC-50] queued commercial emails are sent once, on
     const dohaRetry = await rearm(routed.id);
     assert.deepEqual([dohaRetry.preview.canProceed, dohaRetry.preview.before.operation?.status], [true, 'AUTHORIZATION_BLOCKED']);
     await dohaRetry.execute();
-    const sentBeforeDoha = sent.length;
-    assert.deepEqual([(await deliverPendingCommercialMail(accepting)).blocked, sent.length], [1, sentBeforeDoha]);
+    const denied = await run('accept');
+    assert.deepEqual([denied.blocked, denied.sent], [1, []]);
     assert.deepEqual((await attempts(routed.id)).map(a => [a.sequence, a.state, a.code]),
       [[1, 'BLOCKED', 'COMMERCIAL_MAIL_RECIPIENT_AUTHORITY_CHANGED'], [2, 'BLOCKED', 'COMMERCIAL_MAIL_RECIPIENT_AUTHORITY_CHANGED']]);
 
@@ -322,10 +309,27 @@ test('[AC-32] [AC-44] [AC-45] [AC-50] queued commercial emails are sent once, on
 
     // Two workers racing the same queued email send it once.
     const dukhan = await queue('Dukhan Energy WLL', 'finance@dukhan.example');
-    const racing = await Promise.all([deliverPendingCommercialMail(accepting), deliverPendingCommercialMail(accepting)]);
+    const racing = await Promise.all([run('accept'), run('accept')]);
     assert.equal(racing.reduce((n, r) => n + r.accepted, 0), 1);
-    assert.equal(sent.filter(m => m.recipients[0]!.email === 'finance@dukhan.example').length, 1);
-    assert.equal((await attempts(dukhan.notification.id)).length, 1);
+    const document = await db.commercialDocument.findUniqueOrThrow({ where: { id: dukhan.documentId } });
+    const digest = createHash('sha256').update(JSON.stringify([[{ email: 'finance@dukhan.example' }], dukhan.notification.subject, dukhan.notification.body]))
+      .update(document.bytes).digest('hex');
+    assert.deepEqual(racing.flatMap(result => result.sent), [digest]);
+    assert.equal((await run('accept')).claimed, 0);
+    const dukhanAttempts = await attempts(dukhan.notification.id);
+    assert.equal(dukhanAttempts.length, 1);
+    assert.equal(dukhanAttempts[0]!.leaseExpiresAt.getTime() - dukhanAttempts[0]!.startedAt.getTime(), COMMERCIAL_MAIL_LEASE_MS);
+    for (const action of ['reject', 'unknown'] as const) {
+      const refused = await queue('Worker ' + action, action + '@worker.example');
+      assert.equal((await run(action)).sent.length, 1);
+      assert.equal((await attempts(refused.notification.id))[0]!.state, action === 'reject' ? 'REJECTED' : 'UNKNOWN');
+      assert.equal((await run('accept')).claimed, 0);
+      assert.equal(await review(firmId, admin, refused.notification.id), action === 'reject');
+      const retried = await run('accept');
+      assert.equal(retried.accepted, action === 'reject' ? 1 : 0);
+      assert.equal((await run('accept')).claimed, 0);
+      assert.equal(await db.commercialMailRearm.count({ where: { notificationId: refused.notification.id } }), action === 'reject' ? 1 : 0);
+    }
   } finally {
     await app?.close();
     await disconnect?.();

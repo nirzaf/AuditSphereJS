@@ -85,3 +85,17 @@ As verified locally on 2026-12-21, only the worker among the three service
 logins can execute `public.expire_commercial_mail(timestamptz, integer)`.
 It receives a count of expired attempts. This permission grants no Graph access,
 mailbox access, message reads, arbitrary delivery updates or retries.
+
+### Commercial dispatch and operator review
+
+Migration `202612210013_commercial_mail_dispatch` adds these separate local database permissions.
+
+| Login | Allowed | Excluded |
+| --- | --- | --- |
+| Worker | Discover the oldest eligible notification, lock it, inspect its frozen message, current routing facts and associated document, start or block one attempt, and finish a started attempt | Direct reads of notification content, document bytes, contact emails or attempts. Direct notification updates and administrator review locks |
+| API | Lock a notification by firm and ID for review, read attempts, and read or insert retained re-arms under the existing guard | Direct outcome changes, starting or completing worker attempts |
+| Reporting | No dispatch or retry operations | Worker functions and API review locks |
+
+The internal projection is unavailable directly to all three logins. Application
+authorization still checks the administrator, command review and fresh recipient
+authority. Database permissions do not enable a provider or grant Graph scopes.

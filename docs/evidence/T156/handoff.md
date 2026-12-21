@@ -1087,3 +1087,14 @@ after the failed sample, with no commercial mail pass failure and clean SIGTERM.
 Bun 1.5.0 lint, verify:affected (622 passed), contracts:check, verify:task -- T037
 (2 passed), traceability and CI inventory passed. No UI changes, tenant actions
 or release qualification. Restricted new sends and external acceptance remain open.
+
+## 2026-12-21 — Commercial dispatch with separate service logins
+
+From `a93dac5d` synchronized with `2a40d838`, [T037](../T037/handoff.md#restricted-commercial-dispatch),
+[T062](../T062/handoff.md) and [T072](../T072/handoff.md#restricted-receipt-and-voucher-delivery)
+record the restricted delivery, operator retry and payment evidence.
+`bun scripts/parity/rehearse-upgrade.ts` verified 108 → 329 migrations,
+replay, both restores and separation of discovery, review and dispatch.
+Bun 1.5.0 lint, verify:affected (622 passed), contracts:check, traceability,
+CI inventory and task recipes T037, T062 and T072 passed. No UI changes,
+interactive browser session, live provider operations or release qualification.

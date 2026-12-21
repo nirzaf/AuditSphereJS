@@ -118,3 +118,31 @@ worker processes returned counts 0 and 1 in aggregate for one expired lease.
 The late receipt left UNKNOWN intact. The login lacked direct attempt access,
 recipient reads and notification updates. The provider was simulated.
 New sends under the restricted login and live Graph acceptance remain open.
+
+## Restricted commercial dispatch
+
+2026-12-21, starting revision `a93dac5d`, synchronized with `2a40d838`. Bun
+1.5.0 and disposable PostgreSQL 18.6. The non-owner test processes reproduced
+SQLSTATE 42501 on CommercialNotification discovery and CommercialMailDeliveryAttempt
+review. Local provisioning now matches the API attempt and re-arm grants made
+when those roles already exist during migration.
+
+Migration `202612210013_commercial_mail_dispatch` scopes worker access to the
+oldest eligible message and its associated document and authorization facts.
+The service checks actual bytes, linkage and current authority before committing
+a start. A reviewed retry still requires a fresh check. Provider I/O occurs
+after commit. Completion atomically changes both records or neither. The operator
+service and re-arm guard use a firm-scoped row lock without direct notification
+update permission. No public contract or tenant configuration changed.
+
+`bun scripts/run-bun-tests.ts --integration apps/api/tests/commercial-mail-delivery.integration.ts apps/api/tests/operator-commands-ui.integration.ts`
+passed. Two worker processes produced one submission with the expected message
+and attachment digest. A completed message was inaccessible through the queue
+lock. Preflight failure deferred work. A changed route remained blocked.
+A definite refusal allowed one retry through the restricted API and replaying
+the command returned the same receipt. An ambiguous response refused retry.
+The provider was simulated. Production Graph acceptance remains open.
+
+Apply the migration before the API and worker. On rollback disable sending,
+restore the prior application and retain attempts, receipts and re-arms for
+reconciliation. The prior application cannot dispatch with these restricted logins.

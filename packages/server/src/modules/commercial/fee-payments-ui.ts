@@ -446,17 +446,28 @@ export async function resolveRecipient(tx: Tx, firmId: string, agreement: Agreem
     orderBy: [{ isPrimaryForPurpose: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
     include: { contact: { select: { id: true, email: true } } },
   });
-  const routed = routings.find(r => /\S/u.test(r.contact.email));
-  if (routed) return { email: routed.contact.email, contactId: routed.contact.id, routingId: routed.id, basis: 'CLIENT_FINANCE_ROUTING' };
-
+  const routed = paymentRecipient(routings, null, null);
+  if (routed) return routed;
   const primary = await tx.clientContact.findFirst({ where: { ...validContact, clientPrimary: true }, select: { id: true, email: true } });
-  if (primary && /\S/u.test(primary.email)) return { email: primary.email, contactId: primary.id, routingId: null, basis: 'CLIENT_PRIMARY_CONTACT' };
+  const fallback = paymentRecipient([], primary, null);
+  if (fallback) return fallback;
 
   const proposal = await tx.opportunityProposal.findFirst({ where: { firmId, id: agreement.proposalId }, select: { opportunityId: true } });
   if (!proposal) return null;
   const opportunity = await tx.opportunity.findFirst({ where: { firmId, id: proposal.opportunityId }, select: { leadId: true } });
   const lead = opportunity ? await tx.lead.findFirst({ where: { firmId, id: opportunity.leadId }, select: { contactEmail: true } }) : null;
-  return lead?.contactEmail && /\S/u.test(lead.contactEmail)
-    ? { email: lead.contactEmail, contactId: null, routingId: null, basis: 'PROSPECT_PRIMARY_CONTACT' }
+  return paymentRecipient([], null, lead?.contactEmail);
+}
+
+// Queueing and worker delivery use the same finance routing precedence.
+export function paymentRecipient(
+  routings: readonly { id: string; contact: { id: string; email: string } }[],
+  primary: { id: string; email: string } | null, leadEmail: string | null | undefined,
+): Recipient | null {
+  const routed = routings.find(r => /\S/u.test(r.contact.email));
+  if (routed) return { email: routed.contact.email, contactId: routed.contact.id, routingId: routed.id, basis: 'CLIENT_FINANCE_ROUTING' };
+  if (primary && /\S/u.test(primary.email)) return { email: primary.email, contactId: primary.id, routingId: null, basis: 'CLIENT_PRIMARY_CONTACT' };
+  return leadEmail && /\S/u.test(leadEmail)
+    ? { email: leadEmail, contactId: null, routingId: null, basis: 'PROSPECT_PRIMARY_CONTACT' }
     : null;
 }
