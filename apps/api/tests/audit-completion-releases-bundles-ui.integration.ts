@@ -857,6 +857,15 @@ test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, hold
     }), 'utf8');
     assert.equal(sha256(manifestBytes), rcDetail.manifestDigest);
 
+    const invalidKey = await req(`/api/ui/releases/${candidateId}/checkpoint`, partnerHeaders, {
+      expectedCandidateRevision: rcDetail.revision,
+      authorizedReleaseKey: 'invalid\u0085key',
+      manifestDigest: rcDetail.manifestDigest,
+      manifestBytesBase64: manifestBytes.toString('base64'),
+    });
+    assert.equal(invalidKey.status, 400);
+    assert.equal(await db.auditReleaseCheckpoint.count({ where: { candidateId } }), 0);
+
     const recordCheckpoint = async () => {
       const goodCkpt = await req(`/api/ui/releases/${candidateId}/checkpoint`, partnerHeaders, {
         expectedCandidateRevision: rcDetail.revision,
@@ -980,9 +989,36 @@ test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, hold
     const readyAgain = await req(`/api/ui/releases/${candidateId}`, reviewerHeaders);
     assert.equal(readyAgain.status, 200);
     assert.equal((await readyAgain.json()).preflightReady, true);
-    const issueRes = await req(`/api/ui/releases/${candidateId}/issue`, partnerHeaders, issueBody);
+    const issue = (changes: object = {}) => req(`/api/ui/releases/${candidateId}/issue`, partnerHeaders, { ...issueBody, ...changes });
+    assert.equal((await issue({ releaseKey: 'rel-2026' })).status, 409);
+    assert.equal((await issue({ releaseKey: 'REL-\u00072026' })).status, 400);
+    assert.equal(await db.auditDeliverableRelease.count({ where: scope }), 0);
+    assert.equal(await db.outboundMessage.count({ where: { engagementId } }), 0);
+
+    // Fail the last candidate write after delivery preparation. No freeze or notice may escape.
+    await db.$executeRaw`ALTER TABLE "AuditReleaseCandidate" ADD CONSTRAINT test_stop_issue CHECK (status <> 'ISSUED')`;
+    try {
+      assert.equal((await issue()).status, 500);
+      assert.equal(await db.auditDeliverableRelease.count({ where: scope }), 0);
+      assert.equal(await db.outboundMessage.count({ where: { engagementId } }), 0);
+      assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'AUDIT_DELIVERABLE_RELEASED' } }), 0);
+    } finally {
+      await db.$executeRaw`ALTER TABLE "AuditReleaseCandidate" DROP CONSTRAINT test_stop_issue`;
+    }
+    const [issueRes, concurrent] = await Promise.all([issue(), issue({ releaseKey: ' REL-2026 ' })]);
     assert.equal(issueRes.status, 200, await issueRes.clone().text());
     const { value: bundleId } = await issueRes.json() as { value: string };
+
+    assert.equal(concurrent.status, 200);
+    assert.equal((await concurrent.json()).value, bundleId);
+    assert.equal((await issue({ releaseKey: 'other' })).status, 409);
+    assert.equal((await issue({ manifestDigest: 'a'.repeat(64) })).status, 409);
+    assert.equal((await issue({ expectedRevision: 1 })).status, 409);
+    assert.equal(await db.auditDeliverableRelease.count({ where: scope }), 1);
+    const decisions = await db.auditEvent.findMany({ where: { engagementId,
+      action: { in: ['AUDIT_RELEASE_CHECKPOINT_VERIFIED', 'AUDIT_RELEASE_CANDIDATE_ISSUED'] } } });
+    assert.equal(decisions.length, 2);
+    assert.equal(JSON.stringify(decisions).includes('REL-2026'), false);
 
     // AC-32: issuing the bundle queues a portal-link delivery notice; recipient authority is re-read at
     // dispatch and an ambiguous send becomes UNKNOWN, is never resent blind and is reconciled with evidence.
@@ -1139,6 +1175,37 @@ test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, hold
     });
     assert.equal(replayAck.status, 200);
     assert.equal(((await replayAck.json()) as { value: string }).value, ackPayload.value);
+
+    // Legacy candidates have only append-only audit evidence for their keys.
+    const legacyId = randomUUID();
+    const checkpointId = randomUUID();
+    const legacyKey = 'synthetic-legacy-reference';
+    const manifestDigest = rcDetail.manifestDigest;
+    await db.auditReleaseCandidate.create({ data: {
+      ...scope, id: legacyId, financialPackageId: packageId, targetKind: 'FINANCIAL_PACKAGE',
+      targetRevision: 1, revision: 3, status: 'ISSUED', manifestDigest, releaseId: bundleId,
+      issuedAt: issuedRelease.issuedAt, createdByUserId: partnerId, preflightReady: true,
+    } });
+    await db.auditReleaseCheckpoint.create({ data: {
+      ...scope, id: checkpointId, candidateId: legacyId, candidateRevision: 1, manifestDigest,
+      manifestByteCount: manifestBytes.length, state: 'VERIFIED', authorizedByUserId: partnerId, requestKey: randomUUID(),
+    } });
+    const replayLegacy = (releaseKey: string) => req(`/api/ui/releases/${legacyId}/issue`, partnerHeaders, { ...issueBody, releaseKey });
+    assert.equal((await replayLegacy(legacyKey)).status, 409);
+    await db.auditEvent.create({ data: {
+      engagementId, actorId: partnerId, action: 'AUDIT_RELEASE_CHECKPOINT_VERIFIED',
+      payload: { candidateId: legacyId, checkpointId, manifestDigest, authorizedReleaseKey: legacyKey },
+    } });
+    assert.equal((await replayLegacy(legacyKey)).status, 409);
+    await db.auditEvent.create({ data: {
+      engagementId, actorId: partnerId, action: 'AUDIT_RELEASE_CANDIDATE_ISSUED',
+      payload: { candidateId: legacyId, releaseId: bundleId, releaseKey: legacyKey },
+    } });
+    assert.equal((await replayLegacy(legacyKey.toUpperCase())).status, 409);
+    const historical = await replayLegacy(legacyKey);
+    assert.equal(historical.status, 200);
+    assert.equal((await historical.json()).value, bundleId);
+    assert.equal(await db.auditDeliverableRelease.count({ where: scope }), 1);
   } finally {
     await app?.close();
     await disconnect?.();

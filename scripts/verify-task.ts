@@ -95,6 +95,7 @@ const tasks: Record<string, string[]> = {
   T108: ['build:server', 'contracts:check', 'review-notes'],
   T045: ['build:server', 'contracts:check', 'trial-balance-csv', 'trial-balance-workbook', 'trial-balance-staging', 'trial-balance-validation', 'trial-balance-workbook-import', 'xlsx-document-upload'],
   T043: ['build:server', 'contracts:check', 'trial-balance-csv', 'api-contracts', 'trial-balance-staging'],
+  T129: ['build:server', 'contracts:check', 'release-candidates', 'release-freeze', 'release-archive'],
   T156: ['storage', 'm365-storage-live'],
   T149: ['build:server', 'm365-policy', 'config'],
   T150: ['typecheck', 'dependencies:check', 'identity', 'storage', 'config', 'test:web:identity'],
@@ -198,6 +199,9 @@ for (const step of tasks[id]) {
     'mapping-contract': 'tests/tb-mapping-codes.test.ts', sampling: 'tests/sampling.test.ts', quotation: 'tests/quotation.test.ts', config: 'tests/config.test.ts', 'm365-policy': 'tests/m365-policy.test.ts', 'api-security': 'tests/security-hardening.test.ts', 'api-shell': 'apps/api/tests/shell.test.ts', storage: 'tests/graph-storage.test.ts', 'observability-unit': 'packages/server/tests/observability.test.ts', identity: 'packages/server/tests/entra.test.ts', 'money-clock': 'tests/money-clock.test.ts', checkpoint: 'tests/audit-checkpoint.test.ts', idempotency: 'packages/server/tests/idempotency.test.ts', 'outbox-contract': 'packages/server/tests/outbox.test.ts', 'scheduler-unit': 'packages/server/tests/scheduler.test.ts', 'scope-jobs': 'packages/server/tests/import-job.test.ts', 'trial-balance-csv': 'packages/server/tests/parser.test.ts', 'tb-fixtures': 'tests/tb-fixtures.test.ts', 'practice-rates-unit': 'packages/server/tests/practice-rates.test.ts', 'clamav-unit': 'packages/server/tests/clamav.test.ts', 'queue-runtime-unit': 'packages/server/tests/queue-runtime.test.ts', 'document-template-compiler': 'packages/server/tests/document-template-compiler.test.ts', 'realtime-unit': 'packages/server/tests/realtime.test.ts', 'leases-unit': 'packages/server/tests/leases.test.ts', 'trial-balance-workbook': 'packages/server/tests/workbook.test.ts', 'materiality-unit': 'tests/materiality.test.ts' };
   const path = filters[step];
   const integrations: Record<string, string> = {
+    'release-candidates': 'apps/api/tests/audit-completion-releases-bundles-ui.integration.ts',
+    'release-freeze': 'apps/api/tests/acceptance-reporting-profiles-freeze-ui.integration.ts',
+    'release-archive': 'apps/api/tests/audit-release-archive-ui.integration.ts',
     'billing-fee-invoices': 'apps/api/tests/billing-fee-invoices-ui.integration.ts',
     'engagement-budgets': 'apps/api/tests/engagement-budgets-ui.integration.ts',
     'lead-workbench-ui': 'apps/api/tests/leads-ui.integration.ts',

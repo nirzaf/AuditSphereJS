@@ -146,3 +146,11 @@ When all applicable procedures are ready and the approved plan is current, assig
 The stored operation must match the destination fields, revision, authorized staff and expected permissions. A stale operation retains its historical evidence. This check makes no provider calls. The operation stays `BLOCKED_EXTERNAL` pending external verification. Never use a prior local plan as authority for provider writes.
 
 Each client target pins the exact secondary Microsoft 365 activation in its configuration digest. Registration, copy requests and plan reads acquire a shared firm lock before the session and client locks, then use the Microsoft 365 facade to recheck the locked draft and connection and the current proof. Historical targets without an activation link require a new revision. See [activation binding](../../../../../docs/microsoft365/verification-and-troubleshooting.md#copy-target-activation-binding).
+
+### Candidate issuance and retry
+
+`audit-release-candidates.ts` derives the v1 manifest in a fixed property order. A partner checkpoints the exact bytes and a trimmed, case-sensitive reference. Each checkpoint advances the candidate revision. A retry must supply the original pre-issue revision, digest and reference, even after issue. Only the issued candidate can return its existing release.
+
+The candidate lock precedes the engagement lock. `issueAuditRelease` joins that transaction for candidate issues and retains its own transaction for direct calls. The release, invoice link, upload freeze, routed notice when applicable, candidate update and audit events commit together. Operational portal access checks the committed release before countdown. Released-bundle access retains its own authorization.
+
+New references persist as SHA-256 digests. A firm-wide unique index protects issued references. Historical checkpoints and events remain immutable. PostgreSQL compares pre-migration references against their recorded evidence without returning the original values. An incomplete or ambiguous historical binding requires review.

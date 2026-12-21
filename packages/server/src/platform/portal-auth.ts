@@ -243,7 +243,11 @@ export function hasOperationalPortalAccess(portalUserId: string, engagementId: s
       },
       select: { firmId: true, clientId: true, engagementId: true },
     });
-    return !!membership && await commercialOnboardingCleared(tx, membership);
+    if (!membership) return false;
+    // The release commits before the separate countdown transition. Bundle downloads
+    // have their own grant and must remain available after the operational freeze.
+    if (await tx.auditDeliverableRelease.findFirst({ where: membership, select: { id: true } })) return false;
+    return commercialOnboardingCleared(tx, membership);
   }, { isolationLevel: 'RepeatableRead', timeout: 30_000 });
 }
 

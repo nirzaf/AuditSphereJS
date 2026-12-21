@@ -10762,6 +10762,7 @@ model AuditReleaseCandidate {
   status             String   @db.VarChar(32)
   manifestDigest     String   @db.Char(64)
   preflightReady     Boolean  @default(false)
+  issuedKeyDigest    String?  @db.Char(64)
   releaseId          String?  @db.Uuid
   createdByUserId    String   @db.Uuid
   createdAt          DateTime @default(now()) @db.Timestamptz(6)
@@ -10770,6 +10771,7 @@ model AuditReleaseCandidate {
   release            AuditDeliverableRelease? @relation(fields: [firmId, clientId, engagementId, releaseId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, map: "audit_rel_candidate_release_fk")
   checkpoints        AuditReleaseCheckpoint[]
 
+  @@unique([firmId, issuedKeyDigest], map: "audit_rel_issued_key")
   @@unique([firmId, clientId, engagementId, id], map: "audit_rel_candidate_scope_key")
   @@index([firmId, clientId, engagementId, createdAt], map: "audit_rel_candidate_eng_idx")
 }
@@ -10785,6 +10787,7 @@ model AuditReleaseCheckpoint {
   manifestDigest    String   @db.Char(64)
   manifestByteCount Int
   state             String   @db.VarChar(32)
+  authorizedKeyDigest String? @db.Char(64)
   authorizedByUserId String  @db.Uuid
   verifiedAt        DateTime @default(now()) @db.Timestamptz(6)
   requestKey        String   @db.Uuid

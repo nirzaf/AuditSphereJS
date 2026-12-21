@@ -1,0 +1,29 @@
+# T129 · Candidate issue and immediate upload freeze
+
+## 2026-12-21 · Local release evidence
+
+In review on main from `56b4e0c6`. This covers the candidate issue path of J and C20 under R024, R065, R069, R079 and R080. The existing UI endpoint remains the entry point. No new API, dependency or professional policy was introduced.
+
+### Changes and recovery
+
+- Reporting `audit-release-candidates.ts` rechecks the v1 manifest and current plan, binds the latest checkpoint and checks the original issue revision on retry. `audit-release.ts` accepts the caller's transaction. See the [reporting invariants](../../../packages/server/src/modules/reporting/README.md#candidate-issuance-and-retry).
+- `prisma/schema.prisma` and `202612210009_release_key_binding` add nullable digests and a firm-scoped unique issued-key index. Historical checkpoint rows and audit events are unchanged. New audit events omit plaintext references.
+- `platform/portal-auth.ts` reads the committed release in the operational grant snapshot. Released-bundle authorization remains separate.
+- `scripts/verify-task.ts` now runs the release, freeze and archive suites. The completion and freeze suites contain the regressions.
+- For rollback, suspend issuing and revert the application change under change control. Leave additive columns, the index, financial associations and immutable events intact. Older code cannot enforce the new binding. Reconcile any interrupted legacy issue before resuming.
+
+### Local verification
+
+The baseline completion suite passed. A case-only key change then reproduced HTTP 200 instead of 409. The freeze suite also reproduced continued upload authorization between issue and countdown. All fixtures use disposable local data.
+
+- `bun scripts/parity/rehearse-upgrade.ts` passed the 108 to 325 migration upgrade, replay, role provisioning and restore comparisons.
+- `bun --bun run lint`, `bun --bun run verify:affected`, `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed with Bun 1.5.0. Both Angular production builds and 617 Bun tests passed.
+- `bun --bun run test:ui --include=apps/ui/src/app/features/audit/records.spec.ts --include=apps/ui/src/app/features/audit/release-candidate-read.spec.ts` passed 30 tests.
+- Automated Chromium in the local completion suite checked mismatched and exact files, confirmation gating, refresh, cleared references and the 390 px layout. The fixture posted the checkpoint and issue commands via HTTP. The browser did not submit them.
+- The HTTP fixture rejected control characters, changed case, changed digests and stale revisions. Two concurrent requests with equivalent trimmed references returned one release. A temporary constraint rejected the candidate update after delivery preparation and left no release row, outbound message or release audit event. Synthetic legacy retries required both original events. The freeze fixture denied uploads before and after countdown while retaining sibling access and bundle download.
+- `RUN_RELEASE_BROWSER=1 bun --bun run verify:task -- T129` passed the server build, contracts, completion, freeze and archive suites, including isolated archive recovery and restricted read-back.
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/portal-auth.integration.ts apps/api/tests/realtime.integration.ts tests/canonical-state-derivation.integration.ts tests/compliance-archive-deadline.integration.ts` passed all four suites.
+
+### Open acceptance
+
+The application tests cover competing issues and a later blocking fieldwork review. Deterministic races with upload finalization and both fieldwork child-write lock orders remain open for full T129 acceptance. Live signing, mail, SharePoint, operational recovery targets and professional decisions remain external. No production changes or parity count promotion.

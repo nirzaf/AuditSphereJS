@@ -952,6 +952,9 @@ test(
         expectedSignedReportSha256: signatureApproval.signedReportSha256,
         requestKey: randomUUID(),
       });
+      // The immutable release freezes this engagement immediately, even before countdown.
+      await assert.rejects(assertPortalUploadAllowed(portalUserId, engagementId), /Portal uploads are not available/i);
+      await assertPortalUploadAllowed(portalUserId, siblingEngagementId);
       await applyLifecycleCommand(engagementId, partnerId, {
         command: 'RELEASE_FINAL_PACKAGE',
         expectedVersion: 2,

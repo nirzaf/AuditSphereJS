@@ -446,12 +446,12 @@ export async function approveReportSignature(actorId: string, engagementId: stri
  * Assemble and freeze the final deliverable release bundle after report authorization,
  * verified signed management representation, and final 50% invoice evidence.
  */
-export async function issueAuditRelease(actorId: string, engagementId: string, input: unknown) {
+export async function issueAuditRelease(actorId: string, engagementId: string, input: unknown, transaction?: Prisma.TransactionClient) {
   const parsed = issueAuditReleaseSchema.safeParse(input);
   if (!parsed.success) throw new BadRequestException(parsed.error.issues);
   const body = parsed.data;
 
-  return db.$transaction(async (tx) => {
+  const issue = async (tx: Prisma.TransactionClient) => {
     const engagement = await lockAuditEngagement(tx, engagementId);
     const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
     const now = new Date();
@@ -620,7 +620,8 @@ export async function issueAuditRelease(actorId: string, engagementId: string, i
     }
 
     return release;
-  });
+  };
+  return transaction ? issue(transaction) : db.$transaction(issue);
 }
 
 /**
