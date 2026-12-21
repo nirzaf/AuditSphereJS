@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -177,6 +177,7 @@ test('workflow task dependencies are amended append-only, stay acyclic and gate 
     const notCurrent = 'A required prerequisite is not currently complete. Resolve its current evidence before completing this task.';
     await failure(await post(`/${b}/complete`, { expectedRevision: 2 }), 400, 'gate.blocked', notCurrent);
     await value(await post(`/${a}/complete`, { expectedRevision: 1 }));
+    assert.equal((await task(a)).canReopen, true, 'An open dependent does not prevent reopening');
     assert.equal((await task(b)).unmetTaskDependencies, 0);
     assert.equal((await task(b)).canComplete, true);
     await assertChain([[0, false], [0, true], [1, false]]);
@@ -184,11 +185,31 @@ test('workflow task dependencies are amended append-only, stay acyclic and gate 
     assert.equal((await task(c)).unmetTaskDependencies, 0);
     await assertChain([[0, false], [0, false], [0, true]]);
 
+    // Exact-task and whole-engagement reads must show the same actionable correction order.
+    assert.equal((await task(a)).canReopen, false, 'A completed dependent must be reopened first');
+    assert.equal((await task(b)).canReopen, true);
+    assert.deepEqual((await ok(await get(''))).tasks.map((row: {id: string; canReopen: boolean}) => [row.id, row.canReopen]),
+      [[a, false], [b, true], [c, false]]);
+    if (process.env.RUN_NATIVE_TASK_REOPEN_READ_BROWSER === '1') {
+      await new Promise<void>((done, reject) => {
+        const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
+          '--grep', 'Exact task reads preserve dependency reopening order'], {
+          env: { ...process.env, RUN_NATIVE_QUEUE_BROWSER: '1', NATIVE_QUEUE_ORIGIN: origin,
+            NATIVE_QUEUE_REOPEN_COOKIE: 'auditsphere_session=' + jar.get('auditsphere_session'),
+            NATIVE_QUEUE_REOPEN_ENGAGEMENT: engagementId, NATIVE_QUEUE_REOPEN_BLOCKED: a, NATIVE_QUEUE_REOPEN_ELIGIBLE: b },
+          stdio: 'inherit',
+        });
+        child.once('error', reject);
+        child.once('exit', code => code === 0 ? done() : reject(new Error('Exact task reopen-read browser verification failed')));
+      });
+    }
+
     // A closed successor's ordering is protected, and A cannot be reopened while B, which requires it, is completed.
     await failure(await post(`/${b}/dependencies`, change(a, false, 3, 2)), 400, 'protected-state.denied', 'Closed successors and cancelled required predecessors cannot be changed.');
     assert.equal((await ok(await get(`/${b}/dependencies`))).canManage, false);
     await failure(await post(`/${a}/reopen`, { reason: 'Recheck', expectedRevision: 2 }), 400, 'gate.blocked', 'A task that depends on this one is already completed. Reopen the dependent task first.');
     await value(await post(`/${b}/reopen`, { reason: 'Recheck', expectedRevision: 3 }));
+    assert.equal((await task(a)).canReopen, true, 'Reopening the dependent restores the predecessor action');
     await value(await post(`/${a}/reopen`, { reason: 'Recheck', expectedRevision: 2 }));
     // With A open again, B is no longer completable.
     assert.equal((await task(b)).unmetTaskDependencies, 1);
@@ -199,6 +220,7 @@ test('workflow task dependencies are amended append-only, stay acyclic and gate 
     assert.deepEqual(withdrawn.references, [{ predecessorTaskId: a, required: false, version: 2, reason: 'Not needed' }]);
     assert.equal((await task(b)).unmetTaskDependencies, 0);
     await cancelWorkflowTask(actor(fixtureUser), a, 'Covered elsewhere', 3);
+    assert.equal((await task(a)).canReopen, true, 'An ordinary cancelled task remains eligible to reopen');
     await failure(await post(`/${b}/dependencies`, change(a, true, 5, 4)), 400, 'protected-state.denied', 'Closed successors and cancelled required predecessors cannot be changed.');
     const history = await ok(await get(`/${b}/activity`));
     assert.equal(history.events.filter((event: { kind: string }) => event.kind === 'TASK_DEPENDENCIES_CHANGED').length, 2);

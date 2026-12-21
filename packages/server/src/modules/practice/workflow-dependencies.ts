@@ -109,20 +109,24 @@ export async function taskPrerequisites(client: Tx, scope: EngagementScope & { f
   const edges = await effectiveEdges(client, firmId, engagementId);
   if (edges.length > MAX_EDGES) throw GATE(GRAPH_BOUND);
   const missing = new Map<string, number>();
+  const completedDependents = new Set<string>();
   if (edges.length) {
     const tasks = await engagementTasks(client, firmId, engagementId);
     if (tasks.length > MAX_TASKS) throw GATE(GRAPH_BOUND);
     const bindings = new Set(tasks.map(task => task.bindingId));
     if (edges.some(edge => !bindings.has(edge.predecessorBindingId) || !bindings.has(edge.successorBindingId)))
       throw refusal('revision.stale', 'A required task changed while its prerequisites were read. Refresh before continuing.');
-    const current = currentCompletedBindings(tasks.filter(task => task.status === COMPLETED && !unmet.has(task.bindingId))
-      .map(task => task.bindingId), edges);
+    const completed = new Set(tasks.filter(task => task.status === COMPLETED).map(task => task.bindingId));
+    const current = currentCompletedBindings([...completed].filter(id => !unmet.has(id)), edges);
     for (const { predecessorBindingId, successorBindingId } of edges) {
       if (!current.has(predecessorBindingId)) missing.set(successorBindingId, (missing.get(successorBindingId) ?? 0) + 1);
+      // A dependent's recorded completion still protects it if its own evidence is no longer current.
+      if (completed.has(successorBindingId)) completedDependents.add(predecessorBindingId);
     }
   }
   return (bindingId: string) => ({ dependencies: missing.get(bindingId) ?? 0,
-    evidence: counts.get(bindingId) ?? 0, pendingPbc: deferred.has(bindingId) });
+    evidence: counts.get(bindingId) ?? 0, pendingPbc: deferred.has(bindingId),
+    hasCompletedDependent: completedDependents.has(bindingId) });
 }
 
 /** Source reopening check: whether a completed task requires this one. */

@@ -172,6 +172,7 @@ async function taskSnapshot(tx: Tx, actor: WorkflowTaskActor, engagementId: stri
   const scope = { clientId: engagement.clientId, engagementId };
   const manage = await canManage(tx, actor, scope);
   const prerequisites = await taskPrerequisites(tx, { firmId: actor.firmId, ...scope });
+  const status = uiEngagementStatus(engagement.state);
   const rows: WorkflowTaskRow[] = bindings.map(binding => {
     const unmet = prerequisites(binding.id);
     const task = tasks.get(binding.workTaskId);
@@ -192,7 +193,10 @@ async function taskSnapshot(tx: Tx, actor: WorkflowTaskActor, engagementId: stri
       ...(unmet.pendingPbc ? { pendingPbc: true } : {}),
       canComplete: active && !onHold && !unmet.dependencies && !unmet.evidence && (binding.assigneeUserIdSnapshot === actor.userId || manage),
       canChangeDueDate: active && manage, canAssign: active && manage, canCancel: active && manage,
-      canReopen: manage && (task.status === CANCELLED || task.status === COMPLETED),
+      canReopen: manage && binding.revision < MAX_REVISION && (
+        (task.status === CANCELLED && task.completedAt === null) ||
+        (task.status === COMPLETED && task.completedAt !== null && status !== null &&
+          status !== 'Completed' && status !== 'Closed' && !unmet.hasCompletedDependent)),
       canSuspend: canHold && !onHold, canResume: canHold && onHold, unmetTaskDependencies: unmet.dependencies, unmetEvidencePrerequisites: unmet.evidence,
     };
   });

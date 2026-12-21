@@ -99,3 +99,49 @@ test('Operational work lists preserve staff visibility, holds and exact task lin
     await unstarted.close();
   }
 });
+
+test('Exact task reads preserve dependency reopening order', async ({ browser }) => {
+  test.skip(process.env.RUN_NATIVE_TASK_REOPEN_READ_BROWSER !== '1', 'Requires the separate signed-in dependency fixture');
+  const origin = process.env.NATIVE_QUEUE_ORIGIN;
+  const engagementId = process.env.NATIVE_QUEUE_REOPEN_ENGAGEMENT;
+  const blocked = process.env.NATIVE_QUEUE_REOPEN_BLOCKED;
+  const eligible = process.env.NATIVE_QUEUE_REOPEN_ELIGIBLE;
+  const token = process.env.NATIVE_QUEUE_REOPEN_COOKIE?.match(/^auditsphere_session=([^;\s=]+)$/)?.[1];
+  if (!origin || !/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(origin) ||
+      !engagementId || !guid.test(engagementId) || !blocked || !guid.test(blocked) ||
+      !eligible || !guid.test(eligible) || !token) throw new Error('Isolated dependency fixture required.');
+  const build = resolve('dist/ui/browser');
+  const context = await browser.newContext({ viewport: { width: 390, height: 900 },
+    reducedMotion: 'reduce', serviceWorkers: 'block' });
+  try {
+    await context.addCookies([{ name: 'auditsphere_session', value: token, url: origin, httpOnly: true, sameSite: 'Lax' }]);
+    const writes: string[] = [];
+    await context.route('**/*', async route => {
+      const request = route.request(), url = new URL(request.url());
+      if (url.origin !== origin) return route.abort();
+      if (request.method() !== 'GET') {
+        if (url.pathname.startsWith('/api/ui/')) writes.push(url.pathname);
+        return route.abort();
+      }
+      if (!url.pathname.startsWith('/ui/')) return route.continue();
+      const file = resolve(build, request.isNavigationRequest() ? 'index.html' : url.pathname.slice(4));
+      return file.startsWith(build + sep) ? route.fulfill({ path: file }) : route.abort();
+    });
+    const page = await context.newPage();
+    for (const [taskId, title, canReopen] of [
+      [blocked, 'Request bank confirmations', false], [eligible, 'Agree bank confirmations', true],
+    ] as const) {
+      const pending = page.waitForResponse(response =>
+        response.url() === origin + '/api/ui/engagements/' + engagementId + '/workflow/tasks?taskId=' + taskId);
+      await page.goto(origin + '/ui/app/engagements/' + engagementId + '/workflow/tasks/' + taskId);
+      const response = await pending;
+      expect(response.status()).toBe(200);
+      expect(await response.json()).toMatchObject({ engagementId, tasks: [
+        { id: taskId, title, status: 'COMPLETED', canReopen },
+      ] });
+      const detail = page.getByRole('region', { name: 'Exact workflow task' });
+      await expect(detail.getByRole('heading', { name: title, exact: true })).toBeVisible();
+    }
+    expect(writes).toEqual([]);
+  } finally { await context.close(); }
+});
