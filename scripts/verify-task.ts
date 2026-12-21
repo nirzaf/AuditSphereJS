@@ -40,7 +40,7 @@ const tasks: Record<string, string[]> = {
   T072: ['build:server', 'commercial-onboarding', 'billing-gates'],
   T052: ['build:server', 'commercial-crm'],
   T053: ['build:server', 'commercial-crm'],
-  T054: ['build:server', 'commercial-crm'],
+  T054: ['build:server', 'contracts:check', 'commercial-crm', 'lead-workbench-ui'],
   T055: ['build:server', 'acceptance-cases'],
   T056: ['build:server', 'acceptance-cases'],
   T057: ['build:server', 'acceptance-cases'],
@@ -200,6 +200,7 @@ for (const step of tasks[id]) {
   const integrations: Record<string, string> = {
     'billing-fee-invoices': 'apps/api/tests/billing-fee-invoices-ui.integration.ts',
     'engagement-budgets': 'apps/api/tests/engagement-budgets-ui.integration.ts',
+    'lead-workbench-ui': 'apps/api/tests/leads-ui.integration.ts',
     'practice-economics': 'apps/api/tests/acceptance-practice-economics-ui.integration.ts',
     'practice-analytics': 'apps/api/tests/practice-analytics-ui.integration.ts',
     'receivables-aging': 'apps/api/tests/acceptance-receivables-aging-ui.integration.ts',

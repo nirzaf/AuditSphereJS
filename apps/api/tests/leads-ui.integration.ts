@@ -174,6 +174,30 @@ test('lead workbench pages, records and qualifies firm leads with an append-only
     assert.deepEqual(qualified.map(a => [a.action, a.fromState, a.toState]), [['LEAD_CREATED', null, 'NEW'], ['LEAD_QUALIFIED', 'NEW', 'QUALIFIED']]);
     assert.equal((await db.leadActivity.findMany({ where: { leadId: profiled } })).length, 1);
 
+    // Qualification and discovery are not proposal evidence. The workbench changes only when the lead has a retained proposal.
+    const periodStart = new Date('2026-01-01T00:00:00Z'), periodEnd = new Date('2026-12-31T00:00:00Z');
+    const discovery = (leadId: string) => db.opportunity.create({ data: {
+      id: randomUUID(), firmId, leadId, serviceRoute: 'FinancialStatementAudit', entityScope: 'One synthetic entity', periodStart, periodEnd,
+    } });
+    const proposedOpportunity = await discovery(acme);
+    await discovery(acme);
+    const stage = async (id: string) => (await page()).items.find(item => item.id === id)?.lifecycleStage;
+    assert.equal(await stage(acme), 'LEAD_INGESTION');
+    assert.equal(await stage(unowned), 'LEAD_INGESTION', 'a legacy proposal-entry status is not retained proposal evidence');
+    const proposal = await db.opportunityProposal.create({ data: {
+      id: randomUUID(), firmId, opportunityId: proposedOpportunity.id, revision: 1n, status: 'DRAFT', serviceProfileId: 'standard',
+      scope: 'One synthetic entity', exclusions: '', deliverables: 'Draft audit proposal', dependencies: '', fee: '1000', currency: 'QAR',
+      periodStart, periodEnd, createdAt: new Date(), preparedByUserId: fixtureUser,
+    } });
+    const commercialRows = await page('search=acme');
+    assert.deepEqual(commercialRows.items.map(item => [item.id, item.status, item.lifecycleStage]), [
+      [acmeOther, 'NEW', 'LEAD_INGESTION'], [acme, 'QUALIFIED', 'PROPOSAL_OR_LATER'],
+    ]);
+    assert.equal(await stage(unowned), 'LEAD_INGESTION');
+    assert.equal((await db.opportunityProposal.findUniqueOrThrow({ where: { id: proposal.id } })).status, 'DRAFT');
+    assert.equal((await db.opportunity.findUniqueOrThrow({ where: { id: proposedOpportunity.id } })).stage, 'DISCOVERY');
+    assert.equal(await db.leadActivity.count({ where: { firmId, leadId: acme } }), 2, 'displaying a stage does not write workflow history');
+
     // The activity trail cannot be changed or erased.
     await assert.rejects(db.leadActivity.updateMany({ where: { leadId: acme }, data: { toState: 'LOST' } }));
     await assert.rejects(db.leadActivity.deleteMany({ where: { leadId: acme } }));

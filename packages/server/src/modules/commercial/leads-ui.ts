@@ -82,11 +82,16 @@ export async function practiceLeads(actor: StaffSessionActor, query: { search?: 
     ...(source ? { source: channelCodes[source] } : {}),
   };
   // Rows and their counts come from one observation, so the summary never describes a different cohort.
-  const { counts, rows, owners } = await db.$transaction(async tx => {
+  const { counts, rows, owners, leadsWithProposal } = await db.$transaction(async tx => {
     const counts = await tx.lead.groupBy({ by: ['status'], where, _count: { _all: true } });
     const rows = await tx.lead.findMany({
       where, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: page * PAGE_SIZE, take: PAGE_SIZE,
       select: { id: true, legalName: true, source: true, contactName: true, contactEmail: true, status: true, createdAt: true, ownerUserId: true },
+    });
+    // Source PracticeLeadQuery.PageAsync: a discovered opportunity alone is not a proposal.
+    const leadsWithProposal = rows.length === 0 ? [] : await tx.opportunity.groupBy({
+      by: ['leadId'],
+      where: { firmId: actor.firmId, leadId: { in: rows.map(row => row.id) }, proposals: { some: { firmId: actor.firmId } } },
     });
     const ownerIds = [...new Set(rows.flatMap(row => row.ownerUserId ? [row.ownerUserId] : []))];
     // An owner is known only while the user belongs to this firm, so no other firm's user is named.
@@ -94,22 +99,21 @@ export async function practiceLeads(actor: StaffSessionActor, query: { search?: 
       where: { id: { in: ownerIds }, OR: [{ grants: { some: { firmId: actor.firmId } } }, { memberships: { some: { firmId: actor.firmId } } }] },
       select: { id: true, displayName: true, email: true, active: true },
     });
-    return { counts, rows, owners };
+    return { counts, rows, owners, leadsWithProposal };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   if (!(await firmCommercialAuthority(actor))) throw new UiError(403, 'scope.denied');
 
   const count = (ui: LeadStatus) => counts.filter(c => storedStatuses[ui].includes(c.status)).reduce((sum, c) => sum + c._count._all, 0);
   const matching = counts.reduce((sum, c) => sum + c._count._all, 0);
   const known = new Map(owners.map(o => [o.id, o]));
+  const proposed = new Set(leadsWithProposal.map(row => row.leadId));
   return {
     items: rows.map(row => {
       const ownerRow = row.ownerUserId ? known.get(row.ownerUserId) : undefined;
       return {
         id: row.id, name: row.legalName, source: channelName(row.source), primaryContactName: row.contactName, primaryContactEmail: row.contactEmail,
         status: uiStatus(row.status), createdAt: row.createdAt.toISOString(),
-        // A lead stays in lead ingestion until a proposal exists for one of its opportunities;
-        // opportunities are not ported yet, so no lead has one.
-        lifecycleStage: 'LEAD_INGESTION',
+        lifecycleStage: proposed.has(row.id) ? 'PROPOSAL_OR_LATER' : 'LEAD_INGESTION',
         ownerUserId: row.ownerUserId, ownerName: ownerRow ? ownerRow.displayName ?? ownerRow.email : null,
         ownerState: !row.ownerUserId ? 'UNASSIGNED' : !ownerRow ? 'MISSING' : ownerRow.active ? 'ACTIVE' : 'DISABLED',
       };
