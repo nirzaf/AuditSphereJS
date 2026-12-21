@@ -377,6 +377,19 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     await assert.rejects(applyLifecycleCommand(engagementId, preparerId, {
       command: 'SUBMIT_FOR_REVIEW', expectedVersion: 1, idempotencyKey: randomUUID(),
     }), /WORKPROGRAM_SUBMISSIONS_MISSING/);
+    // Swap one due procedure for another and complete it. The total is 121 again.
+    await server.setProcedureApplicability(managerId, engagementId, 'WF-04-05', {
+      applicability: 'APPLICABLE', rationale: 'Include the replacement procedure for the revised scope',
+    });
+    await server.submitProcedureWork(preparerId, engagementId, 'WF-04-05', {
+      workPerformed: 'Performed replacement procedure', evidenceReferences: ['WP-WF-04-05'], conclusion: 'Agreed to source',
+    });
+    await assert.rejects(applyLifecycleCommand(engagementId, preparerId, {
+      command: 'SUBMIT_FOR_REVIEW', expectedVersion: 1, idempotencyKey: randomUUID(),
+    }), /WORKPROGRAM_SUBMISSIONS_MISSING/);
+    await server.setProcedureApplicability(managerId, engagementId, 'WF-04-05', {
+      applicability: 'NOT_APPLICABLE', rationale: 'Restore the original approved scope after reassessment',
+    });
     await restore();
     const submitted = await applyLifecycleCommand(engagementId, preparerId, {
       command: 'SUBMIT_FOR_REVIEW',
@@ -424,7 +437,17 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     const { auditManagerReviewEvidence, auditWorkprogramSubmissionEvidence } =
       await import('../../../packages/server/src/modules/reporting/public.js');
     const original = await db.auditWorkprogramSubmission.findUniqueOrThrow({ where: { id: fullSubmission.id } });
-    for (const patch of [{}, { programCode: 'OLD-PROGRAM' }, { programVersion: original.programVersion + 1 },
+    assert.match(original.membershipDigest ?? '', /^[a-f0-9]{64}$/);
+    const legacy = new Error('discard pre-upgrade submission');
+    await assert.rejects(db.$transaction(async tx => {
+      const olderFormat = await tx.auditWorkprogramSubmission.create({
+        data: { ...original, membershipDigest: null, version: 2, id: randomUUID() },
+      });
+      const next = await auditWorkprogramSubmissionEvidence(tx, scope, original.materialityAssessmentId);
+      assert.equal(next.submission?.id, olderFormat.id);
+      throw legacy;
+    }), error => error === legacy);
+    for (const patch of [{}, { membershipDigest: '0'.repeat(64) }, { programCode: 'OLD-PROGRAM' }, { programVersion: original.programVersion + 1 },
       { materialityAssessmentId: randomUUID() }]) {
       const discard = new Error('discard alternate submission');
       await assert.rejects(db.$transaction(async tx => {

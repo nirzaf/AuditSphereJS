@@ -3,6 +3,7 @@ import { WORKPROGRAM_PROCEDURES, type WorkprogramDuePhase, type WorkprogramProce
 import {
   describeGate,
   evaluateWorkprogramGate,
+  fieldworkMembershipDigest,
   workprogramStateDigest,
   type WorkprogramProcedureState,
 } from '../src/modules/fieldwork/workprogram-readiness.js';
@@ -27,6 +28,19 @@ const fieldworkSubmitted = (phase: WorkprogramDuePhase): WorkprogramProcedureSta
   phase === 'PLANNING_APPROVAL' || phase === 'FIELDWORK_SUBMISSION' ? 'SUBMITTED' : 'OPEN';
 
 describe('workprogram gates derived from procedure evidence', () => {
+  test('submitted membership follows the adoption and applicable due procedures independently of review progress', () => {
+    const procedures = program(fieldworkSubmitted);
+    const digest = fieldworkMembershipDigest(adoption.id, procedures);
+    expect(digest).toMatch(/^[a-f0-9]{64}$/);
+    expect(fieldworkMembershipDigest('other', procedures)).not.toBe(digest);
+    expect(fieldworkMembershipDigest(adoption.id, program(() => 'REVIEWED').reverse())).toBe(digest);
+    const exclude = (code: string) => fieldworkMembershipDigest(adoption.id, procedures.map(p =>
+      p.code === code ? { ...p, applicability: 'NOT_APPLICABLE' } : p));
+    expect(exclude('WF-02-03')).not.toBe(exclude('WF-04-05'));
+    for (const later of procedures.filter(p => p.duePhase === 'PRE_SIGNING_REVIEW' || p.duePhase === 'POST_SIGNING_BEFORE_RELEASE'))
+      expect(exclude(later.code)).toBe(digest);
+  });
+
   test('no adoption never satisfies any gate', () => {
     for (const gate of ['PLANNING_APPROVAL', 'FIELDWORK_SUBMISSION', 'MANAGER_REVIEW', 'REPORT_SIGNING', 'FINAL_RELEASE'] as const) {
       const result = evaluateWorkprogramGate({ adoption: null, procedures: [] }, gate);

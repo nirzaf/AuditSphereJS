@@ -9,6 +9,7 @@ import {
   describeGate,
   evaluateWorkprogramGate,
   fieldworkCompletionSnapshot,
+  fieldworkMembershipDigest,
   loadWorkprogramReadiness,
   unresolvedReviewNotes,
 } from '../fieldwork/public.js';
@@ -194,6 +195,7 @@ export async function submitAuditWorkprogram(actorId: string, engagementId: stri
         submittedProcedureCount: body.submittedProcedureCount,
         totalApplicableCount: body.totalApplicableCount,
         submissionDigest,
+        membershipDigest: fieldworkMembershipDigest(readiness.adoption.id, readiness.procedures),
         submittedByUserId: actorId,
         version,
       },
@@ -229,18 +231,20 @@ function latestSubmission(client: CompletionClient, scope: Scope) {
   return client.auditWorkprogramSubmission.findFirst({
     where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId },
     orderBy: { version: 'desc' },
-    select: { id: true, version: true, programCode: true, programVersion: true, materialityAssessmentId: true,
+    select: { id: true, version: true, programCode: true, programVersion: true, membershipDigest: true, materialityAssessmentId: true,
       submittedByUserId: true, submittedProcedureCount: true, totalApplicableCount: true },
   });
 }
 
 function coversCurrentProgram(submission: Pick<AuditWorkprogramSubmission,
-  'programCode' | 'programVersion' | 'totalApplicableCount' | 'submittedProcedureCount'>,
+  'programCode' | 'programVersion' | 'membershipDigest' | 'totalApplicableCount' | 'submittedProcedureCount'>,
   readiness: Awaited<ReturnType<typeof loadWorkprogramReadiness>>) {
   const gate = evaluateWorkprogramGate(readiness, 'FIELDWORK_SUBMISSION');
   return submission.programCode === readiness.adoption?.catalogCode &&
     submission.programVersion === readiness.adoption.catalogVersion && submission.totalApplicableCount > 0 &&
-    submission.totalApplicableCount === gate.applicableCount && submission.submittedProcedureCount === gate.applicableCount;
+    submission.totalApplicableCount === gate.applicableCount && submission.submittedProcedureCount === gate.applicableCount &&
+    (submission.membershipDigest === null ||
+      submission.membershipDigest === fieldworkMembershipDigest(readiness.adoption.id, readiness.procedures));
 }
 
 /**
@@ -785,7 +789,7 @@ async function loadSummaryReviewMemorandumStatus(
       orderBy: [{ version: 'desc' }, { id: 'desc' }],
       select: {
         id: true, workprogramSubmissionId: true, approvedByUserId: true,
-        submission: { select: { id: true, programCode: true, programVersion: true, materialityAssessmentId: true, submittedByUserId: true, totalApplicableCount: true, submittedProcedureCount: true } },
+        submission: { select: { id: true, programCode: true, programVersion: true, membershipDigest: true, materialityAssessmentId: true, submittedByUserId: true, totalApplicableCount: true, submittedProcedureCount: true } },
       },
     }),
     loadWorkprogramReadiness(client, scope),

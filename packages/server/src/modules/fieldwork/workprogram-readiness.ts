@@ -116,6 +116,14 @@ export async function procedurePlanDigest(client: Client, scope: WorkprogramScop
   return createHash('sha256').update(JSON.stringify(inputs)).digest('hex');
 }
 
+/** Keep membership stable through ordinary reviews and later completion work. */
+export function fieldworkMembershipDigest(adoptionId: string, procedures: readonly WorkprogramProcedureState[]) {
+  const phases: readonly WorkprogramDuePhase[] = WORKPROGRAM_GATES.FIELDWORK_SUBMISSION.phases;
+  const members = procedures.filter(p => phases.includes(p.duePhase) && p.applicability === 'APPLICABLE')
+    .map(p => p.code).sort();
+  return createHash('sha256').update(JSON.stringify(['fieldwork.membership.v1', adoptionId, members])).digest('hex');
+}
+
 export function workprogramStateDigest(procedures: readonly WorkprogramProcedureState[]): string {
   return createHash('sha256')
     .update(JSON.stringify(procedures.map((p) => [p.code, p.revision, p.applicability, p.status])))

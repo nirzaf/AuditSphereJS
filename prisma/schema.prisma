@@ -10486,6 +10486,7 @@ model AuditWorkprogramSubmission {
   submittedProcedureCount Int
   totalApplicableCount    Int
   submissionDigest        String   @db.Char(64)
+  membershipDigest        String?  @db.VarChar(64)
   submittedByUserId       String   @db.Uuid
   submittedAt             DateTime @default(now()) @db.Timestamptz(6)
   version                 Int
