@@ -10651,6 +10651,8 @@ model AuditWorkprogramProcedure {
   ordinal         Int
   title           String   @db.VarChar(500)
   duePhase        String   @db.VarChar(32)
+  assertion       String?  @db.VarChar(250)
+  additionReason  String?  @db.VarChar(2000)
   isAdHoc         Boolean  @default(false)
   createdByUserId String   @db.Uuid
   createdAt       DateTime @default(now()) @db.Timestamptz(6)

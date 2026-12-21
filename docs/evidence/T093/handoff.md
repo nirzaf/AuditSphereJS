@@ -1,0 +1,33 @@
+# T093 — Engagement-specific procedures
+
+## 2026-12-21 — Staff additions
+
+Base f77478ce on main. Existing fieldwork service and Angular audit plan. No dependency changes.
+
+The editor records the audit area, procedure code, due phase, assertion, instruction and reason. Each addition belongs to the current engagement adoption. The workprogram editor opens the new paper and shows the recorded assertion and reason. Risk assignments remain a separate reviewed action. The source template stays unchanged.
+
+## Files and contracts
+
+- `prisma/schema.prisma` and `prisma/migrations/202612210005_custom_procedure_context/migration.sql` add two nullable columns with a paired context constraint. No backfill. The existing immutable procedure row owns the instruction (title), actor, time and new context.
+- `packages/server/src/modules/fieldwork/workprogram-service.ts` and its README document the optional addition object on the existing command and the new staff read fields. Both request formats require planning or fieldwork execution. Editor requests include the adoption identity and procedure count under the engagement lock. A new procedure ID changes the existing plan digest. The adoption template version does not change.
+- `apps/ui/src/app/features/audit/custom-procedure.ts`, `workprogram-editor.ts` and `workprogram-editor.spec.ts` handle creation, navigation protection and uncertain receipts.
+- `apps/api/tests/audit-workprogram-catalogue-ui.integration.ts`, `tests/canonical-state-derivation.integration.ts`, `scripts/parity/plan-renewal.live.ts` and the T093 recipe in `scripts/verify-task.ts` cover persistence and the staff journey.
+
+## Executed verification
+
+Bun 1.5.0 on macOS with isolated PostgreSQL 18.6.
+
+- `bun --bun run migration:rehearse` passed 108 to 321 migrations, replay, role provisioning and both synthetic firm restores.
+- `bun --bun run verify:affected` passed production builds, types, boundaries and 599 tests. `bun --bun run lint` passed.
+- `bun --bun run test:ui` passed 2,640 tests in 261 files including a mismatched receipt and a repeated click. Two DOM scrollTo warnings.
+- `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed 17 automated Chromium journeys and all 11 states in 67.97s on pinned Node 26.15.0. The first run identified the previous fixed nine-procedure expectation. The augmented fixture now requires ten reviewed planning steps and 123 procedures ready for submission. The separate period and amendment journeys retain nine. Playwright emitted loader and colour warnings.
+
+## Acceptance and limits
+
+- AC1. Chromium created ADHOC-LICENCE-01 and reloaded the recorded instruction, assertion and reason. The database recorded submission and independent review. The lifecycle reached the summary review memorandum and archive lock. No separate itemized SRM count was asserted.
+- AC2. After workprogram approval both the old and new request formats refused a late addition and the row count stayed unchanged. No new reopening policy.
+- AC3. All 165 original procedures remained alongside the addition at ordinal 166. The API rejected an outsider, empty assertion, short reason, wrong adoption and stale count. Simultaneous requests returned one 200 and one 409 with one audit event.
+
+An existing procedure definition remains immutable. The form supports editing until confirmation. Risk links use the separate reviewed action. Legacy requests do not supply the additional context. No professional decisions are implied. Apply the additive migration before rollout. Revert application code first if necessary and keep committed procedures and columns. No production operations.
+
+Final rerun of `bun --bun run verify:task -- T093` passed server build, contract checks and both PostgreSQL suites. `bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` also passed the original nine-step planning fixture and all 11 states in 14.24s.

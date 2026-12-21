@@ -28,7 +28,7 @@ test(procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partn
   const proposal = process.env['PLAN_PROPOSAL'];
   const program = '/api/ui/engagements/' + id + '/workprogram';
   const code = tailoring ? 'WF-01-09' : reviewing ? 'WF-01-02' : 'WF-01-01';
-  const programTarget = edit === 'procedure-adopt' ? program + '/adopt' :
+  const programTarget = edit === 'procedure-add' ? program + '/procedures/ad-hoc' : edit === 'procedure-adopt' ? program + '/adopt' :
     program + '/procedures/' + code + (tailoring ? '/applicability' : reviewing ? '/review' : '/submit');
   const target = procedure ? programTarget : firstSubmission || edit === 'submission' ? endpoint + '/submission' : edit === 'rework' ? endpoint + '/rework' : profileCommand ? endpoint + '/reporting-profile' : editing ? '/api/ui/proposals/' + proposal + '/documents/' + process.env['PLAN_LETTER'] + '/amendment' : endpoint + (initial ? '/approval' : '/renewal');
   const errors: string[] = [];
@@ -91,6 +91,29 @@ test(procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partn
     if (edit === 'procedure-adopt') {
       await editor.getByRole('button', { name: 'Adopt standard audit workprogram' }).click();
       await expect(editor).toContainText('165 procedures');
+    } else if (edit === 'procedure-add') {
+      await editor.getByRole('button', { name: 'Add custom procedure' }).click();
+      const form = editor.locator('audit-custom-procedure');
+      await form.getByLabel('Audit area').selectOption('WF-01');
+      await form.getByLabel(/Procedure code/).fill('licence-01');
+      await form.getByLabel('Due phase').selectOption('PLANNING_APPROVAL');
+      await form.getByLabel('Assertion').fill('Compliance');
+      await form.getByLabel(/Procedure instruction/).fill('Inspect the regulatory licence');
+      const add = form.getByRole('button', { name: 'Confirm addition' });
+      await expect(add).toBeDisabled();
+      await form.getByLabel(/Reason for adding/).fill('The new branch requires separate clearance.');
+      const saved = page.waitForResponse(r => r.url() === origin + target);
+      await add.click();
+      expect((await saved).status()).toBe(200);
+      await expect(editor).toContainText('166 procedures');
+      await expect(editor.getByRole('heading', { level: 3 })).toContainText('ADHOC-LICENCE-01');
+      await page.reload();
+      await page.getByRole('button', { name: 'Open audit workprogram' }).click();
+      await editor.getByRole('combobox').selectOption('ADHOC-LICENCE-01');
+      await expect(editor.getByRole('heading', { level: 3 })).toContainText('Inspect the regulatory licence');
+      await expect(editor.getByText('Compliance', { exact: true })).toBeVisible();
+      await expect(editor).toContainText('The new branch requires separate clearance.');
+      await expect(editor).toContainText('Open · Revision 0');
     } else if (tailoring) {
       const exclude = edit === 'procedure-exclude';
       await editor.getByRole('combobox').selectOption(code);
@@ -175,7 +198,7 @@ test(procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partn
   if (firstSubmission || edit === 'submission') {
     const form = page.locator('[data-fieldwork-submission]');
     if (firstSubmission) {
-      await expect(form).toContainText('122 procedures ready');
+      await expect(form).toContainText('123 procedures ready');
       await expect(form).toContainText('record workprogram submission 1');
       await expect(page.locator('[data-return-reason]')).toHaveCount(0);
     } else {
@@ -273,7 +296,7 @@ test(procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partn
     expect(errors).toEqual([]);
     return;
   }
-  await expect(panel).toContainText('9 planning procedures reviewed');
+  await expect(panel).toContainText((period || amendment ? 9 : 10) + ' planning procedures reviewed');
   await expect(panel).toContainText(period || amendment ? 'PBC Reviewer' : 'Reviewer User');
   await expect(panel).toContainText(period || amendment ? 'Workflow Associate' : 'Preparer User');
   await expect(panel).toContainText(period || amendment ? 'Filing cutoff ' + process.env['PLAN_CUTOFF'] : 'Filing cutoff 2027-04-30');

@@ -378,6 +378,10 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
       try {
         await runBrowser('procedure-adopt', http.origin);
         assert.equal(await db.auditWorkprogramProcedure.count({ where: scope }), 165);
+        await runBrowser('procedure-add', http.origin);
+        assert.equal(await db.auditWorkprogramProcedure.count({ where: { ...scope, isAdHoc: false } }), 165);
+        const extra = await db.auditWorkprogramProcedure.findFirstOrThrow({ where: { ...scope, procedureCode: 'ADHOC-LICENCE-01' } });
+        assert.deepEqual([extra.isAdHoc, extra.ordinal, extra.createdByUserId, extra.assertion], [true, 166, partnerId, 'Compliance']);
         await runBrowser('procedure-exclude', http.origin);
         await runBrowser('procedure-restore', http.origin);
         const strategy = await db.auditWorkprogramProcedureEvent.findMany({
@@ -413,6 +417,12 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
       } finally { await http.app.close(); }
     }
     await driveWorkprogram(server, { engagementId, preparerId: reviewerId, reviewerId: partnerId, through: 'PLANNING_APPROVAL' });
+    if (browser) {
+      const addedEvents = await db.auditWorkprogramProcedureEvent.findMany({
+        where: { ...scope, procedure: { procedureCode: 'ADHOC-LICENCE-01' } }, orderBy: { revision: 'asc' },
+      });
+      assert.deepEqual(addedEvents.map(e => [e.status, e.actorUserId]), [['SUBMITTED', reviewerId], ['REVIEWED', partnerId]]);
+    }
     const approveThroughWorkspace = async (initial: boolean, staleDigest: string, currentDigest?: string) => {
       const http = await createProgressHttpApp(true);
       const action = initial ? 'approval' : 'renewal';
@@ -462,7 +472,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
           }), /Planning inputs changed/);
           assert.equal(preview.reportingProfile, null);
           assert.equal(preview.mandate, 'RECEIPTED_PROPOSAL');
-          assert.equal(preview.reviewedProcedures, 9);
+          assert.equal(preview.reviewedProcedures, browser ? 10 : 9);
           assert.equal(preview.team.length, 3);
           assert.equal(preview.filingCutoff, '2027-04-30');
         } else {
@@ -488,7 +498,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
           assert.deepEqual(preview.sections, ['scope', 'reporting', 'terms', 'materiality']);
           assert.equal(preview.serviceProfileId, 'Revised annual audit');
           assert.equal(preview.currentPlan.team.length, 3);
-          assert.equal(preview.currentPlan.reviewedProcedures, 9);
+          assert.equal(preview.currentPlan.reviewedProcedures, browser ? 10 : 9);
           assert.equal(preview.currentPlan.filingCutoff, '2027-04-30');
           assert.equal(preview.reportingProfile.id, nextProfile);
           assert.equal(preview.reportingProfile.edition, '2026 revised');
@@ -1170,6 +1180,13 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     await approveAuditWorkprogram(reviewerId, engagementId, {
       rationale: 'Independent Manager approval of fieldwork workprogram.',
     });
+    const lateStep = { areaCode: 'WF-01', procedureCode: 'ADHOC-LATE', title: 'Inspect late evidence', duePhase: 'PRE_SIGNING_REVIEW' };
+    const adoptedProgram = await db.auditWorkprogramAdoption.findFirstOrThrow({ where: scope, orderBy: { version: 'desc' } });
+    const addition = { adoptionId: adoptedProgram.id, procedureCount: await db.auditWorkprogramProcedure.count({ where: scope }),
+      assertion: 'Existence', reason: 'New evidence after approval' };
+    for (const payload of [lateStep, { ...lateStep, addition }])
+      await assert.rejects(server.addAdHocProcedure(partnerId, engagementId, payload), /Return to planning or fieldwork/);
+    assert.equal(await db.auditWorkprogramProcedure.count({ where: scope }), addition.procedureCount);
     const srm = await compileSummaryReviewMemorandum(reviewerId, engagementId, {
       recommendations: 'No unresolved material misstatements noted.',
     });

@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SessionService } from '../../core/session';
+import { CustomProcedure } from './custom-procedure';
 import { WorkprogramEditor } from './workprogram-editor';
 
 const id = '11111111-1111-4111-8111-111111111111';
@@ -45,6 +46,38 @@ async function openPaper(tailor = false) {
 
 describe('workprogram editor', () => {
   afterEach(() => { vi.useRealTimers(); });
+
+  it('preserves an unconfirmed addition and prevents a second post with a mismatched receipt', async () => {
+    TestBed.configureTestingModule({ imports: [CustomProcedure],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])] });
+    TestBed.inject(SessionService).current.set({ userId: id, firmId: procedureId, generation: '1', staff: true });
+    const http = TestBed.inject(HttpTestingController);
+    const f = TestBed.createComponent(CustomProcedure);
+    for (const [key, value] of Object.entries({ engagementId: id, adoptionId: procedureId, procedureCount: 165,
+      areas: [{ code: 'WF-01', title: 'Planning' }] })) f.componentRef.setInput(key, value);
+    const host = f.nativeElement as HTMLElement;
+    f.detectChanges();
+    await f.whenStable();
+    const controls = host.querySelectorAll<HTMLInputElement>('input,textarea,select');
+    const values = ['WF-01', 'test-01', 'PLANNING_APPROVAL', 'Compliance', 'Inspect licence', 'New regulated client'];
+    controls.forEach((field, i) => {
+      field.value = values[i]!;
+      field.dispatchEvent(new Event(field.tagName === 'SELECT' ? 'change' : 'input'));
+    });
+    f.detectChanges();
+    const button = host.querySelector('button')!;
+    button.click();
+    button.click();
+    const request = http.expectOne(base + '/procedures/ad-hoc');
+    expect(request.request.body.addition).toEqual({ adoptionId: procedureId, procedureCount: 165, assertion: values[3], reason: values[5] });
+    request.flush({ ...request.request.body, id, isAdHoc: true, procedureCode: 'ADHOC-OTHER' });
+    await f.whenStable();
+    f.detectChanges();
+    expect(host.querySelector('[role="alert"]')).toBeTruthy();
+    expect(button.disabled).toBe(true);
+    expect(controls[5]!.value).toBe(values[5]);
+    http.verify();
+  });
 
   it('retains a tailoring reason on conflict without saving it as work or repeating the change', async () => {
     const { f, http, host, select } = await openPaper(true);

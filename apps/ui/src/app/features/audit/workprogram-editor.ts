@@ -4,14 +4,17 @@ import { MatButtonModule } from '@angular/material/button';
 import { Api, UNKNOWN_OUTCOME } from '../../core/api';
 import { arr, bool, decode, guid, nat, nullable, obj, oneOf, str, text } from '../../core/decode';
 
+import { CustomProcedure } from './custom-procedure';
+
 const status = oneOf('OPEN', 'SUBMITTED', 'RETURNED', 'REVIEWED', 'NOT_APPLICABLE');
 const catalog = obj({
+  canAddProcedure: nullable(bool), areas: nullable(arr(obj({ code: text, title: text }))),
   canAdopt: bool, adoption: nullable(obj({ id: guid, catalogCode: text, catalogVersion: nat })),
   procedures: arr(obj({ id: guid, procedureCode: text, title: text, duePhase: text, status })),
 });
 const draftReceipt = obj({ saved: arr(obj({ procedureId: guid, revision: nat, version: nat }), 1) });
 const paper = obj({
-  canTailor: nullable(bool),
+  canTailor: nullable(bool), assertion: nullable(str(250)), additionReason: nullable(str(2000)),
   draft: nullable(obj({ version: nat, workPerformed: str(8000), referenceText: str(14000), conclusion: str(4000), notes: str(4000) })),
   procedureId: guid, procedureCode: text, title: text, revision: nat, status, canSubmit: bool, canReview: bool,
   workPerformed: str(8000), evidenceReferences: arr(str(255), 50), conclusion: str(4000), rationale: str(4000),
@@ -22,7 +25,7 @@ const receipt = obj({ procedureCode: text, revision: nat, status });
 @Component({
   selector: 'audit-workprogram-editor',
   host: { '(window:beforeunload)': 'beforeUnload($event)' },
-  imports: [FormsModule, MatButtonModule],
+  imports: [FormsModule, MatButtonModule, CustomProcedure],
   styles: [`
     :host { display: block; min-width: 0; overflow-wrap: anywhere; }
     label { display: grid; gap: .35rem; margin-block: .75rem; }
@@ -44,6 +47,14 @@ const receipt = obj({ procedureCode: text, revision: nat, status });
         @if (program.data(); as data) {
           @if (data.adoption; as adopted) {
             <p>{{ adopted.catalogCode }} · Version {{ adopted.catalogVersion }} · {{ data.procedures.length }} procedures</p>
+            @if (data.canAddProcedure && data.areas?.length) {
+              @if (adding()) {
+                <audit-custom-procedure [engagementId]="engagementId()" [adoptionId]="adopted.id" [procedureCount]="data.procedures.length"
+                  [areas]="data.areas!" (finished)="finishAddition($event)" />
+              } @else {
+                <button type="button" matButton="outlined" [disabled]="protectedEdits() || blocked()" (click)="choose(''); adding.set(true)">Add custom procedure</button>
+              }
+            }
             <label>Find a procedure
               <input type="search" placeholder="Code, title, phase or status" [disabled]="protectedEdits()"
                 [ngModel]="query()" (ngModelChange)="filter($event)" />
@@ -67,6 +78,9 @@ const receipt = obj({ procedureCode: text, revision: nat, status });
         @if (selected(); as item) {
           <h3>{{ item.procedureCode }} · {{ item.title }}</h3>
           <p>{{ label(item.status) }} · Revision {{ item.revision }}</p>
+          @if (item.assertion) {
+            <dl><dt>Assertion</dt><dd>{{ item.assertion }}</dd><dt>Reason for addition</dt><dd>{{ item.additionReason }}</dd></dl>
+          }
           @if (item.rationale) {
             <p><strong>{{ item.status === 'OPEN' || item.status === 'NOT_APPLICABLE' ? 'Applicability reason' : 'Review notes' }}</strong> {{ item.rationale }}</p>
           }
@@ -182,7 +196,8 @@ export class WorkprogramEditor {
   protected readonly tailoring = linkedSignal(() => { this.selected(); return false; });
   protected readonly reason = linkedSignal(() => { this.selected(); return ''; });
   protected readonly reasonValid = computed(() => this.reason().trim().length >= 10 && this.reason().trim().length <= 2000);
-  protected readonly protectedEdits = computed(() => this.tailoring() || this.busy() || this.saving() || this.dirty());
+  protected readonly adding = linkedSignal(() => { this.engagementId(); return false; });
+  protected readonly protectedEdits = computed(() => this.adding() || this.tailoring() || this.busy() || this.saving() || this.dirty());
   protected readonly navigationAttempted = linkedSignal(() => { this.selected(); return false; });
 
   confirmNavigation() {
@@ -252,6 +267,14 @@ export class WorkprogramEditor {
   protected choose(value: string) { this.code.set(value); this.message.set(''); this.blocked.set(false); }
   protected refresh() { this.message.set(''); this.blocked.set(false); this.program.reload(); this.detail.reload(); }
   protected close() { this.open.set(false); this.choose(''); this.closed.emit(); }
+
+  protected finishAddition(code: string) {
+    this.adding.set(false);
+    this.query.set('');
+    this.choose(code);
+    this.program.reload();
+    if (code) this.message.set('Added ' + code + '. Review the plan and risk links.');
+  }
 
   protected cancelTailoring() {
     this.reason.set('');

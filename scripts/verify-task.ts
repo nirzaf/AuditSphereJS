@@ -83,6 +83,7 @@ const tasks: Record<string, string[]> = {
   T087: ['build:server', 'contracts:check', 'risk'],
   T088: ['build:server', 'contracts:check', 'materiality-persistence', 'lifecycle'],
   T092: ['build:server', 'contracts:check', 'workprogram-editor'],
+  T093: ['build:server', 'contracts:check', 'workprogram-editor'],
   T098: ['build:server', 'sampling'],
   T099: ['build:server', 'sampling'],
   T100: ['build:server', 'sampling'],

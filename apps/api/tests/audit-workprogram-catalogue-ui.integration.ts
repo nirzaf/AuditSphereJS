@@ -161,6 +161,7 @@ test('Revision 2.3 20-area / 165-procedure audit workprogram adoption, tailoring
     const initialRead = await req(base, preparerHeaders);
     assert.equal(initialRead.status, 200);
     const initialBody = (await initialRead.json()) as {
+      canAddProcedure: boolean;
       areas: { code: string; procedureCount: number }[];
       procedures: { id: string; procedureCode: string; areaCode: string; duePhase: string; status: string }[];
       phaseReadiness: {
@@ -169,6 +170,7 @@ test('Revision 2.3 20-area / 165-procedure audit workprogram adoption, tailoring
         phases: Record<string, { totalCount: number; applicableCount: number; reviewedCount: number; openCount: number }>;
       };
     };
+    assert.equal(initialBody.canAddProcedure, true);
     assert.equal(initialBody.areas.length, 20);
     assert.equal(initialBody.procedures.length, 165);
     assert.equal(initialBody.procedures[0]?.procedureCode, 'WF-01-01');
@@ -340,13 +342,26 @@ test('Revision 2.3 20-area / 165-procedure audit workprogram adoption, tailoring
     assert.equal((await selfReviewRes.json()).code, 'WORKPROGRAM_SELF_REVIEW_FORBIDDEN');
 
     // 5. Ad-hoc step insertion preserves all 165 source procedures
-    const adhocRes = await req(`${base}/procedures/ad-hoc`, preparerHeaders, {
+    const add = base + '/procedures/ad-hoc';
+    const addition = { adoptionId: adopted.adoptionId, procedureCount: 165, assertion: 'Compliance',
+      reason: 'The client operates under a regulated licence.' };
+    const newStep = {
+      addition,
       areaCode: 'WF-01',
       procedureCode: 'ADHOC-QFC-01',
       title: 'Inspect QFCRA regulatory standing letter for regulated entity.',
       duePhase: 'PLANNING_APPROVAL',
-    });
-    assert.equal(adhocRes.status, 200, await adhocRes.clone().text());
+    };
+    assert.equal((await req(add, outsiderHeaders, newStep)).status, 403);
+    assert.equal((await req(add, preparerHeaders, { ...newStep, addition: { ...addition, assertion: ' ' } })).status, 400);
+    assert.equal((await req(add, preparerHeaders, { ...newStep, addition: { ...addition, reason: 'short' } })).status, 400);
+    assert.equal((await req(add, preparerHeaders, { ...newStep, addition: { ...addition, adoptionId: randomUUID() } })).status, 409);
+    const attempts = await Promise.all([preparerHeaders, managerHeaders].map(h => req(add, h, newStep)));
+    assert.deepEqual(attempts.map(res => res.status).sort(), [200, 409]);
+    assert.equal((await req(add, preparerHeaders, { ...newStep, procedureCode: 'ADHOC-QFC-02' })).status, 409);
+    const detail = await (await req(base + '/procedures/' + newStep.procedureCode, managerHeaders)).json();
+    assert.deepEqual([detail.assertion, detail.additionReason, detail.title], [addition.assertion, addition.reason, newStep.title]);
+    assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'AUDIT_WORKPROGRAM_ADHOC_ADDED' } }), 1);
 
     const afterRead = await req(base, managerHeaders);
     assert.equal(afterRead.status, 200);

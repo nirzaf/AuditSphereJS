@@ -147,3 +147,9 @@ Existing unversioned service and HTTP callers remain compatible. Their writes do
 The staff draft endpoint accepts one to ten distinct procedures for one engagement in a transaction. It records IDs and versions in the audit trail without copying working text or advancing procedure status. Apply migration 202612210004_procedure_drafts and provision API grants before rolling out the editor.
 
 The editor offers applicability changes to scoped reviewers and approvers in an available phase. They can exclude an open procedure or restore an excluded one with a reason of 10–2,000 characters. The editor pins the procedure, revision and actor's draft version. The service checks them under the engagement lock and appends a new applicability event. Old drafts stay on the prior revision. The reason is part of the recorded decision and never autosaves as work. Existing unversioned callers retain the earlier tailoring behavior.
+
+### Custom procedures
+
+An active preparer, reviewer or approver with the required engagement capabilities can add a step during planning or fieldwork. After submission, a return to an editable state is required. The Angular editor sends the adoption ID and current count with the assertion and reason. Under the engagement lock, a concurrent addition invalidates that count. The server stores the instruction as the procedure title and appends a new immutable row. Earlier requests without an addition object preserve the historical format and still follow the phase gate.
+
+A new step changes the procedure plan digest. Risk links are assigned separately through the reviewed fieldwork workflow. The staff editor can change the entry before confirmation. Published instructions and provenance are immutable. Use a reasoned exclusion and a replacement step for an open procedure that needs correction.

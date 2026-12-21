@@ -59,6 +59,10 @@ export const addAdHocProcedureSchema = z.strictObject({
   procedureCode: z.string().regex(/^ADHOC-[A-Z0-9-]{1,24}$/),
   title: z.string().trim().min(5).max(500),
   duePhase: z.enum(WORKPROGRAM_DUE_PHASES),
+  addition: z.strictObject({
+    adoptionId: uuid, procedureCount: z.number().int().positive(),
+    assertion: z.string().trim().min(1).max(250), reason: z.string().trim().min(10).max(2000),
+  }).optional(),
 });
 
 function parseOrThrow<T>(schema: z.ZodType<T>, input: unknown): T {
@@ -339,6 +343,11 @@ export async function getEngagementWorkprogram(actorId: string, engagementId: st
 
     return {
       canAdopt: false,
+      canAddProcedure: engagement.serviceRoute === 'FinancialStatementAudit' && engagement.client.status !== 'ARCHIVED' &&
+        ['PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION'].includes(engagement.state) && member.user.role !== 'ADMIN' &&
+        ['PREPARER', 'REVIEWER', 'APPROVER'].includes(member.role) && items.length < 5000 &&
+        await hasCapability(tx, actorId, 'LIFECYCLE_COMMAND', scope) &&
+        !(await tx.engagementHold.count({ where: { ...scope, releasedAt: null } })),
       adoption: {
         id: adoption.id,
         version: adoption.version,
@@ -393,6 +402,7 @@ export async function procedurePaper(actorId: string, engagementId: string, code
     }) : null;
     return {
       procedureId: proc.id, procedureCode: proc.procedureCode, title: proc.title, revision: latest?.revision ?? 0, status,
+      assertion: proc.assertion, additionReason: proc.additionReason,
       workPerformed: latest?.workPerformed ?? '', evidenceReferences: latest?.evidenceReferences ?? [],
       conclusion: latest?.conclusion ?? '', rationale: latest?.rationale ?? '',
       canSubmit, canReview, draft,
@@ -693,6 +703,15 @@ export async function addAdHocProcedure(actorId: string, engagementId: string, i
       throw new UiError(409, 'WORKPROGRAM_NOT_ADOPTED', 'Adopt the engagement audit workprogram before inserting ad-hoc procedures');
     }
 
+    if (!['PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION'].includes(engagement.state))
+      throw new UiError(409, 'state.conflict', 'Return to planning or fieldwork before adding procedures.');
+    if (body.addition) {
+      if (!await hasCapability(tx, actorId, 'ENGAGEMENT_READ', scope)) throw new UiError(403, 'access.denied');
+      const count = await tx.auditWorkprogramProcedure.count({ where: { ...scope, adoptionId: adoption.id } });
+      if (body.addition.adoptionId !== adoption.id || body.addition.procedureCount !== count || count >= 5000)
+        throw new UiError(409, 'state.conflict', 'Review the current catalogue before adding a procedure.');
+    }
+
     const dup = await tx.auditWorkprogramProcedure.findUnique({
       where: { adoptionId_procedureCode: { adoptionId: adoption.id, procedureCode: body.procedureCode } },
       select: { id: true },
@@ -721,6 +740,8 @@ export async function addAdHocProcedure(actorId: string, engagementId: string, i
         title: body.title,
         duePhase: body.duePhase,
         isAdHoc: true,
+        assertion: body.addition?.assertion,
+        additionReason: body.addition?.reason,
         createdByUserId: actorId,
       },
     });

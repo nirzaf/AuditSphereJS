@@ -878,3 +878,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ## 2026-12-21 — M2-07 procedure applicability
 
 [Editor and PostgreSQL checks](../T092/handoff.md#2026-12-21--m2-07-procedure-applicability) verified reasoned exclusion and reinstatement for an assigned Partner. The new snapshot checks apply to versioned requests. No change to D03 or later review policy.
+
+## 2026-12-21 — M2-07 engagement-specific procedures
+
+[Staff additions](../T093/handoff.md#2026-12-21--staff-additions) preserved all 165 standard procedures. The additional planning step survived a Chromium reload, independent review and submission. Both request formats refused late changes after approval. Separate professional scope and review decisions remain pending.
