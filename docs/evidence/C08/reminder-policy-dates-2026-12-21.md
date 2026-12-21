@@ -1,0 +1,7 @@
+# Workflow reminder policy dates
+
+21 December 2026, C08 and D-P29. The pinned [source rule definition](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/src/AuditSphereOps.Application/Practice/WorkflowReminderRuleContracts.cs#L5-L22) binds effective dates and the list cursor as `DateTimeOffset`. A local .NET SDK 11.0.100 probe using `System.Text.Json` web defaults rejected minutes above 59, offsets outside ±14:00, year 0000, and dates whose offsets would put the UTC instant outside years 0001–9999. It accepted year 0004 leap day, offsets of exactly ±14:00, and the minimum and maximum representable UTC instants at millisecond precision.
+
+Before this change the signed-in PostgreSQL route accepted `2026-12-20T09:60:00Z` with HTTP 200 and saved a draft at 10:00 UTC. The Bun comparison independently observed six differences from the source probe.
+
+The input decoder used by both draft writes and list cursors now validates date and offset components before conversion, preserves the Gregorian calendar in years 0001–0099 and rejects UTC range overflow. Valid values still convert to UTC with millisecond precision. The regression checks the source vectors and requires malformed dates to return HTTP 400 `request.invalid`, leaving no rule in the database. The existing signed-in test still covers an ordinary valid draft, its independent review, publication, suspension and resumption. It does not enable execution, send reminders or verify any external integration.

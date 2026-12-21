@@ -125,6 +125,12 @@ test('workflow reminder rules move from a Partner draft through independent revi
       'Choose a supported timezone.');
     await failure(await post('/drafts', { definition: definition({ offsetDays: null }), requestKey }), 400, 'request.invalid');
     await failure(await post('/drafts', { definition: definition({ effectiveFromUtc: '2026-12-20T09:30:00' }), requestKey }), 400, 'request.invalid');
+    for (const effectiveFromUtc of ['2026-12-20T09:60:00Z', '2026-12-20T09:15:00+14:01', '0001-01-01T00:01:00+01:00']) {
+      await failure(await post('/drafts', { definition: definition({ effectiveFromUtc }), requestKey }), 400, 'request.invalid');
+      const cursor = new URLSearchParams({ afterCreatedAt: effectiveFromUtc, afterRuleId: randomUUID() });
+      await failure(await get(`?${cursor}`), 400, 'request.invalid');
+    }
+    assert.equal(await db.workflowReminderRule.count({ where: { firmId } }), 0);
     await failure(await post('/drafts', { definition: definition() }), 400, 'workflow.reminder.invalid', 'A request key is required to create a reminder rule.');
     await failure(await post('/drafts', { definition: definition(), requestKey, expectedRevision: 1 }), 409, 'revision.stale',
       'A new reminder rule must not include an existing revision.');

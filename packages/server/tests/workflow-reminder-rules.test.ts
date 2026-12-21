@@ -68,6 +68,23 @@ describe('workflow reminder rule requests', () => {
     expect(parseReminderInstant('2026-02-30T06:30:00Z')).toBeNull();
   });
 
+  it('keeps .NET calendar, offset and UTC bounds without normalising invalid input', () => {
+    const cases: Array<[string, string | null]> = [
+      ['2026-12-20T09:60:00Z', null],
+      ['2026-12-20T09:15:00+14:01', null],
+      ['2026-12-20T09:15:00-14:30', null],
+      ['0000-05-02T09:15:00Z', null],
+      ['0001-01-01T00:01:00+01:00', null],
+      ['9999-12-31T23:59:00-01:00', null],
+      ['0004-02-29T09:15:00+03:00', '0004-02-29T06:15:00.000Z'],
+      ['2026-12-20T09:15:00+14:00', '2026-12-19T19:15:00.000Z'],
+      ['2026-12-20T09:15:00-14:00', '2026-12-20T23:15:00.000Z'],
+      ['0001-01-01T03:00:00+03:00', '0001-01-01T00:00:00.000Z'],
+      ['9999-12-31T23:59:59.999Z', '9999-12-31T23:59:59.999Z'],
+    ];
+    expect(cases.map(([input]) => [input, parseReminderInstant(input)?.toISOString() ?? null])).toEqual(cases);
+  });
+
   it('binds like the source records', () => {
     const key = '0190A5A6-0000-7000-8000-000000000001';
     const draft = workflowReminderRuleDraftInput({ RequestKey: key, Definition: { NAME: 'Rule', effectiveFromUtc: '2026-12-20T06:30:00Z' } });

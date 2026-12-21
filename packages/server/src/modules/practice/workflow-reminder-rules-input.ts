@@ -16,6 +16,8 @@ const INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,7
 const INT32_MIN = -2_147_483_648;
 const INT32_MAX = 2_147_483_647;
 const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
+const MIN_UTC = Date.parse('0001-01-01T00:00:00.000Z');
+const MAX_UTC = Date.parse('9999-12-31T23:59:59.999Z');
 
 const invalid = () => refusal('request.invalid', 'The request is invalid.');
 
@@ -62,21 +64,24 @@ function notNull<T>(fields: Map<string, unknown>, name: string, read: (fields: M
 export function parseReminderInstant(value: string): Date | null {
   const match = INSTANT.exec(value);
   if (match === null) return null;
-  const [, year, month, day, hour, minute, second = '0', fraction = '', offset] = match;
-  if (/[1-9]/.test(fraction.slice(3))) return null;
+  const [, yearText, monthText, dayText, hourText, minuteText, secondText = '0', fraction = '', offset] = match;
+  const year = Number(yearText), month = Number(monthText), day = Number(dayText);
+  const hour = Number(hourText), minute = Number(minuteText), second = Number(secondText);
+  if (year === 0 || hour > 23 || minute > 59 || second > 59 || /[1-9]/.test(fraction.slice(3))) return null;
   const millis = Number(fraction.slice(0, 3).padEnd(3, '0'));
-  const local = Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second), millis);
-  const probe = new Date(local);
-  probe.setUTCFullYear(Number(year));
-  if (probe.getUTCMonth() !== Number(month) - 1 || probe.getUTCDate() !== Number(day) || Number(hour) > 23 || Number(second) > 59)
-    return null;
+  // Date.UTC treats years 0–99 as 1900–1999, which incorrectly rejects a valid day in year 0004.
+  const probe = new Date(0);
+  probe.setUTCFullYear(year, month - 1, day);
+  if (probe.getUTCFullYear() !== year || probe.getUTCMonth() !== month - 1 || probe.getUTCDate() !== day) return null;
+  probe.setUTCHours(hour, minute, second, millis);
   let offsetMinutes = 0;
   if (offset !== 'Z') {
     const hours = Number(offset!.slice(1, 3)), minutes = Number(offset!.slice(4, 6));
-    if (hours > 14 || minutes > 59) return null;
+    if (hours > 14 || minutes > 59 || (hours === 14 && minutes !== 0)) return null;
     offsetMinutes = (offset!.startsWith('-') ? -1 : 1) * (hours * 60 + minutes);
   }
-  return new Date(probe.getTime() - offsetMinutes * 60_000);
+  const utc = probe.getTime() - offsetMinutes * 60_000;
+  return utc < MIN_UTC || utc > MAX_UTC ? null : new Date(utc);
 }
 
 function instant(fields: Map<string, unknown>, name: string): Date | null {
