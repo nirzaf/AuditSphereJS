@@ -306,6 +306,7 @@ test('[AC-03] a Partner authorizes, dispatches and records the client\'s signed 
     await failure(await verify(firstPdf, { reason: 'too short' }), 400, 'request.invalid');
     await failure(await verify(firstPdf, { reviewed: false }), 400, 'request.invalid');
     await failure(await verify(firstPdf, { pdfSha256: sha256(rescanned) }), 409, 'generation.stale');
+    assert.equal((await terms()).editableTerms, undefined);
     assert.equal(await planningTerms(), 'not-accepted', 'an unverified signed PDF cannot supply planning evidence');
     const { id: verificationId } = await ok(await verify(firstPdf, {}));
     assert.deepEqual(await ok(await verify(firstPdf, {})), { id: verificationId });
@@ -316,6 +317,8 @@ test('[AC-03] a Partner authorizes, dispatches and records the client\'s signed 
     assert.deepEqual([view.status, view.channel, view.signedPdfEvidence.map((e: { id: string; verifiedByUserId: string }) => [e.id, e.verifiedByUserId])],
       ['ACCEPTED', 'SIGNED_LETTER', [[firstPdf, fixtureUser]]]);
     assert.equal(await server.hasAcceptedTermsForFeeAgreement(db, agreement), true);
+    assert.deepEqual(view.editableTerms, { scope: 'Audit of Gulf Trading WLL.', deliverables: 'Audit report', timeline: 'Fieldwork in February',
+      exclusions: 'Tax filings', dependencies: '' });
     const signedPdf = { signedPdfId: firstPdf, verificationId, sha256: sha256(signed),
       verifiedAt: (await db.engagementLetterSignedPdfVerification.findUniqueOrThrow({ where: { id: verificationId } })).verifiedAt.toISOString() };
     assert.deepEqual(await planningTerms(), { proposalId: gulf.proposalId, offer: { revision: '1', sha256: offer }, documentId: letterId, decisionId: letter.acceptanceDecisionId,
@@ -421,6 +424,7 @@ test('[AC-03] a Partner authorizes, dispatches and records the client\'s signed 
     assert.ok(typeof amendedTerms === 'object');
     const amendmentPreview = await planningProposal(db, actor(fixtureUser), gulf.clientId, amendedTerms);
     assert.equal(amendmentPreview?.letter.amended, true);
+    assert.deepEqual((await terms()).editableTerms, amendmentPreview.letter.amendedTerms);
     assert.deepEqual(amendmentPreview?.letter.amendedTerms, {
       scope: 'Statutory audit of Gulf Trading WLL with agreed-upon inventory procedures.',
       deliverables: 'Audit report and inventory procedures report', exclusions: null, timeline: 'Fieldwork in February',

@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { By } from '@angular/platform-browser';
+import { LetterAmendment } from './letter-amendment';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -103,6 +105,53 @@ describe('Commercial document command focus recovery', () => {
     http.verify({ ignoreCancelled: true });
     TestBed.resetTestingModule();
   });
+  it('requires a changed accepted basis and reconciles an ambiguous amendment without retrying', () => {
+    const fixture = TestBed.createComponent(CommercialDocuments);
+    fixture.componentRef.setInput('proposalId', id);
+    fixture.detectChanges(); TestBed.tick();
+    const editableTerms = { scope: 'Audit', deliverables: 'Report', exclusions: 'Tax', dependencies: null, timeline: null };
+    const terms = { ...workspace.terms, status: 'ACCEPTED', documentId: id, documentSha256: 'a'.repeat(64),
+      acceptanceEvidenceId: id, editableTerms };
+    for (const invalid of [{ status: 'GENERATED' }, { documentId: null }, { acceptanceEvidenceId: null },
+      { editableTerms: { ...editableTerms, scope: ' ' } }, { editableTerms: { ...editableTerms, timeline: 42 } }])
+      expect(() => decodeDocuments({ ...workspace, terms: { ...terms, ...invalid } })).toThrow();
+    http.expectOne(workspaceUrl).flush({ ...workspace, terms, letterBlockers: [] });
+    fixture.detectChanges(); TestBed.tick();
+    const editor = fixture.debugElement.query(By.directive(LetterAmendment)).componentInstance as LetterAmendment;
+    const path = workspaceUrl + '/' + id + '/amendment';
+    editor.edit('reason', 'Change exclusions');
+    editor.draft().reviewed.setValue(true);
+    editor.submit(null);
+    http.expectNone(path);
+    editor.edit('scope', ' ');
+    expect(editor.issue()).toContain('required');
+    editor.edit('scope', 'Audit');
+    editor.edit('exclusions', '');
+    editor.draft().reviewed.setValue(true);
+    editor.edit('reason', 'Remove tax exclusion');
+    expect(editor.draft().reviewed.value).toBe(false);
+    editor.submit(null);
+    http.expectNone(path);
+    fixture.componentRef.setInput('basisNeedsReview', true);
+    fixture.detectChanges();
+    editor.draft().reviewed.setValue(true);
+    editor.submit(null);
+    http.expectNone(path);
+    fixture.componentRef.setInput('basisNeedsReview', false);
+    fixture.detectChanges();
+    editor.draft().reviewed.setValue(true);
+    editor.submit(null);
+    editor.submit(null);
+    const request = http.expectOne(path);
+    expect(request.request.body).toEqual({ reason: 'Remove tax exclusion', changes: { exclusions: '' }, letterSha256: terms.documentSha256 });
+    request.flush({ id });
+    fixture.detectChanges();
+    expect(fixture.componentInstance.uncertain()).toBe(true);
+    expect(fixture.componentInstance.data()).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Amendment outcome unconfirmed');
+    http.expectNone(path);
+  });
+
   it('shows the server timeline blocker and refuses a new brief quotation command', () => {
     const fixture = TestBed.createComponent(CommercialDocuments);
     fixture.componentRef.setInput('proposalId', id);

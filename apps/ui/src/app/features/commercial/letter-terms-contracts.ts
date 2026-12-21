@@ -11,7 +11,10 @@ export interface SignedPdfCandidate {
   verificationReason: string | null;
 }
 
+export type EditableTerms = { scope: string; deliverables: string; timeline: string | null; exclusions: string | null; dependencies: string | null };
+
 export interface LetterTerms {
+  editableTerms?: EditableTerms;
   status: 'NOT_GENERATED' | 'GENERATED' | 'PARTNER_AUTHORIZED' | 'DISPATCHED' | 'SIGNED_PDF_PENDING' | 'ACCEPTED' | 'STALE';
   documentId: string | null;
   documentSha256: string | null;
@@ -70,5 +73,13 @@ export function decodeLetterTerms(value: unknown): LetterTerms {
            (c['verificationReason'] === null || (typeof c['verificationReason'] === 'string' && c['verificationReason'].length <= 2000));
        })))
   ) throw new Error('Unsupported engagement terms state');
+  if (v['editableTerms'] !== undefined) {
+    const fields = v['editableTerms'] as Record<string, unknown>;
+    if (v['status'] !== 'ACCEPTED' || !v['documentId'] || !v['documentSha256'] || !v['acceptanceEvidenceId'] ||
+        !fields || typeof fields !== 'object' || Array.isArray(fields) ||
+        !['scope', 'deliverables'].every(k => typeof fields[k] === 'string' && fields[k].trim() && fields[k].length <= 10000) ||
+        !['timeline', 'exclusions', 'dependencies'].every(k => nullableText(fields[k], 10000)))
+      throw new Error('Unsupported accepted terms');
+  }
   return v as unknown as LetterTerms;
 }

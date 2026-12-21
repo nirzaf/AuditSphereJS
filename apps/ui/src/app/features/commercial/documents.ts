@@ -21,6 +21,7 @@ import { Observable, Subscription, timeout } from 'rxjs';
 import { SessionService } from '../../core/session';
 import { CommercialFormDraft, textFields } from './commercial-form-draft';
 import { guidPattern } from '../../core/contracts';
+import { LetterAmendment, type AmendmentRequest } from './letter-amendment';
 import { decodeLetterTerms, type LetterTerms, type SignedPdfCandidate } from './letter-terms-contracts';
 interface Artifact {
   id: string;
@@ -111,7 +112,7 @@ function localDateTimeNow(): string {
 }
 @Component({
   selector: 'audit-commercial-documents',
-  imports: [CodeLabelPipe, FormsModule, MatButtonModule, MatProgressBarModule, UtcTimePipe],
+  imports: [LetterAmendment, CodeLabelPipe, FormsModule, MatButtonModule, MatProgressBarModule, UtcTimePipe],
   host: {
     '(document:pointerdown)': 'recordFocusInteraction()',
     '(document:keydown)': 'recordFocusInteraction()',
@@ -323,6 +324,10 @@ function localDateTimeNow(): string {
                   <a [href]="signedPdfDownloadUrl(w.proposalId, w.terms, candidate)" [download]="candidate.fileName">Download the exact retained PDF</a>
                   · SHA-256 <code>{{ candidate.sha256 }}</code> · {{ candidate.verificationReason }}</p>
               }
+            }
+            @if (w.terms.editableTerms; as basis) {
+              <audit-letter-amendment [basis]="basis" [blocked]="busy() || uncertain() || basisNeedsReview()"
+                (amend)="amendLetter(w, $event)" />
             }
             <p>Recorded evidence does not establish electronic-signature provider acceptance or legal validity.</p>
           }
@@ -600,7 +605,7 @@ export class CommercialDocuments {
     body.append('letterSha256', terms.documentSha256);
     body.append('file', file, file.name);
     const path = `/api/ui/proposals/${proposalId}/documents/${terms.documentId}/acceptance/${terms.acceptanceEvidenceId}/signed-pdf`;
-    this.runSignedPdfCommand(this.http.post<unknown>(path, body), trigger,
+    this.runLetterCommand(this.http.post<unknown>(path, body), trigger,
       'Retained the exact signed PDF bytes and SHA-256.', 'Signed PDF upload outcome unconfirmed. Refresh and reconcile its exact digest.', true);
   }
   verifySignedPdf(proposalId: string, terms: LetterTerms, trigger?: EventTarget | null): void {
@@ -610,24 +615,34 @@ export class CommercialDocuments {
         this.signedPdfVerificationReason.trim().length < 10 || this.signedPdfVerificationReason.trim().length > 2000 ||
         this.busy() || this.uncertain()) return;
     const path = `/api/ui/proposals/${proposalId}/documents/${terms.documentId}/acceptance/${terms.acceptanceEvidenceId}/signed-pdfs/${candidate.id}/verification`;
-    this.runSignedPdfCommand(this.http.post<unknown>(path, {
+    this.runLetterCommand(this.http.post<unknown>(path, {
       letterSha256: terms.documentSha256, pdfSha256: candidate.sha256,
       reason: this.signedPdfVerificationReason.trim(), reviewed: true,
     }), trigger, 'Partner verification was recorded for the exact signed PDF.',
     'Partner verification outcome unconfirmed. Refresh and reconcile the retained PDF and verification record.');
   }
-  private runSignedPdfCommand(request: Observable<unknown>, trigger: EventTarget | null | undefined,
-    successMessage: string, unknownMessage: string, clearSelectedFile = false): void {
+  amendLetter(workspace: Workspace, request: AmendmentRequest): void {
+    const terms = workspace.terms;
+    if (workspace !== this.data() || workspace.proposalId !== this.proposalId() || terms.status !== 'ACCEPTED' ||
+        !terms.editableTerms || !terms.documentId || !terms.documentSha256 || this.busy() || this.uncertain() || this.basisNeedsReview()) return;
+    const path = `/api/ui/proposals/${workspace.proposalId}/documents/${terms.documentId}/amendment`;
+    this.runLetterCommand(this.http.post<unknown>(path, { letterSha256: terms.documentSha256,
+      reason: request.reason, changes: request.changes }), request.trigger,
+    'Amended letter created. Review the new version before Partner authorization.',
+    'Amendment outcome unconfirmed. Refresh and check the latest letter before continuing.', false, terms.documentId);
+  }
+  private runLetterCommand(request: Observable<unknown>, trigger: EventTarget | null | undefined,
+    successMessage: string, unknownMessage: string, clearSelectedFile = false, priorDocumentId?: string): void {
     const fence = this.fence;
     const focusOrigin = this.documentFocusOrigin(trigger);
     this.busy.set(true);
-    this.message.set('Retaining signed Engagement Letter evidence…');
+    this.message.set(priorDocumentId ? 'Creating amended letter…' : 'Retaining signed Engagement Letter evidence…');
     this.write = request.pipe(timeout(30000)).subscribe({
       next: value => {
         if (fence !== this.fence) return;
         this.busy.set(false);
         const result = value as { id?: unknown };
-        if (typeof result?.id !== 'string' || !guidPattern.test(result.id)) {
+        if (typeof result?.id !== 'string' || !guidPattern.test(result.id) || result.id.toLowerCase() === priorDocumentId?.toLowerCase()) {
           this.uncertain.set(true); this.data.set(null); this.message.set(unknownMessage);
           if (focusOrigin) this.focusDocumentOutcome(focusOrigin);
           return;
@@ -648,6 +663,7 @@ export class CommercialDocuments {
         this.uncertain.set(!(failure.status >= 400 && failure.status < 500));
         this.data.set(null);
         this.message.set(this.uncertain() ? unknownMessage :
+          priorDocumentId ? 'Amendment refused. Refresh and review the latest letter before retrying.' :
           'Signed PDF evidence command refused. Refresh the current engagement letter and exact evidence before retrying.');
         if (failure.status === 401) this.session.clear();
         else if (focusOrigin) this.focusDocumentOutcome(focusOrigin);

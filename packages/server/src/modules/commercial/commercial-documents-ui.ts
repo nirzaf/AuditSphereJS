@@ -17,7 +17,7 @@ import { currentSignatureSpecimen, latestFirmSeal } from './signature-specimens-
 import { latestQuotation, QUOTATION_APPROVED } from './quotation-evidence.js';
 import { readLines } from './quotations-ui.js';
 import { hasCurrentLetterAcceptance, letterTermsWorkspace } from './engagement-letter-terms-ui.js';
-import { AMENDMENT_FIELDS, type AmendmentField, readAmendedTerms } from './letter-amendment-terms.js';
+import { AMENDMENT_FIELDS, type AmendmentField, amendmentBasis } from './letter-amendment-terms.js';
 import { resolveEngagementLetterTemplate } from './service-routes.js';
 
 /**
@@ -97,7 +97,7 @@ export async function documentsWorkspace(actor: StaffSessionActor, proposalId: s
     where: { firmId: actor.firmId, quotationVersionId: quotation.id, kind: DOCUMENT_QUOTATION }, select: { id: true },
   })))) quotationBlockers.push(QUOTATION_TIMELINE_REQUIRED);
   await proposalWorkspace(actor, proposalId).catch(() => { throw denied(); });
-  const terms = await letterTermsWorkspace(actor, proposal);
+  const terms = await letterTermsWorkspace(actor, proposal, db, letter.length === 0);
   return {
     proposalId, quotationId: quotation?.id ?? null, profileVersion: profile?.version.toString() ?? null, firmName: profile?.legalName ?? null,
     history: profile?.firmHistoryAndRegistrations ?? null, credentials: profile?.industryCredentials ?? null, methodology: profile?.auditMethodology ?? null,
@@ -394,10 +394,7 @@ export async function amendEngagementLetter(actor: StaffSessionActor, proposalId
       if (latest.quotationVersionId !== quotation.id || latest.acceptanceDecisionId === null) throw refuse('gate.blocked');
       // Only an executed (accepted) letter can be materially amended; an unaccepted draft is simply regenerated.
       if (!(await hasCurrentLetterAcceptance(tx, actor.firmId, proposalId, latest.id, latest.acceptanceDecisionId))) throw refuse('gate.blocked');
-      const current = latest.supersedesDocumentId ? readAmendedTerms(latest.bytes) : {
-        scope: proposal.scope, deliverables: proposal.deliverables, timeline: proposal.timeline,
-        exclusions: proposal.exclusions, dependencies: proposal.dependencies,
-      };
+      const current = amendmentBasis(latest, proposal);
       if (!current) throw refuse('gate.blocked');
       const amended: Record<AmendmentField, string | null> = { ...current };
       for (const key of AMENDMENT_FIELDS) if (key in input.changes) amended[key] = input.changes[key] ?? null;

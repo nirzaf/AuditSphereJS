@@ -27,10 +27,10 @@ try {
   const milestone = await db.engagementMilestonePlan.findFirstOrThrow({ where: { engagementId }, orderBy: { revision: 'desc' } });
   const http = await createProgressHttpApp(true);
   try {
-    const review = (action: 'period' | 'amendment') => new Promise<void>((done, reject) => {
+    const review = (action: 'period' | 'amendment' | 'scope' | 'deliverables', proposalId = '', sourceId = '') => new Promise<void>((done, reject) => {
       const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
         env: { ...process.env, RUN_PLAN_RENEWAL_BROWSER: '1', PLAN_ACTION: action, PLAN_RENEWAL_ORIGIN: http.origin,
-          PLAN_RENEWAL_ID: engagementId, PLAN_CUTOFF: milestone.statutoryFilingCutoff.toISOString().slice(0, 10) }, stdio: 'inherit',
+          PLAN_RENEWAL_ID: engagementId, PLAN_PROPOSAL: proposalId, PLAN_LETTER: sourceId, PLAN_CUTOFF: milestone.statutoryFilingCutoff.toISOString().slice(0, 10) }, stdio: 'inherit',
       });
       child.once('error', reject);
       child.once('exit', code => code === 0 ? done() : reject(new Error('Period approval browser verification failed')));
@@ -63,9 +63,11 @@ try {
       return (await res.json() as { id: string }).id;
     };
     let { documentId, letterSha256 } = acceptedLetter;
-    for (const changes of [{ scope: 'Audit with inventory observation', exclusions: '' }, { deliverables: 'Revised audit report' }]) {
-      documentId = await post(documentId, 'amendment', { letterSha256, changes, reason: 'Revised inventory responsibilities' });
-      const document = await db.commercialDocument.findUniqueOrThrow({ where: { id: documentId } });
+    for (const field of ['scope', 'deliverables'] as const) {
+      await review(field, acceptedLetter.proposalId, documentId);
+      const document = await db.commercialDocument.findFirstOrThrow({ where: { firmId, proposalId: acceptedLetter.proposalId,
+        supersedesDocumentId: documentId } });
+      documentId = document.id;
       letterSha256 = document.sha256Hex;
       await post(documentId, 'authorization', { letterSha256, reviewed: true });
       const dispatchRecordId = await post(documentId, 'dispatch', { letterSha256, reviewed: true, channel: 'EMAIL',

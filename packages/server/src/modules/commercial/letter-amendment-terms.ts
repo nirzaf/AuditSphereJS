@@ -9,6 +9,12 @@ export type AmendmentField = keyof typeof headings;
 export const AMENDMENT_FIELDS = Object.keys(headings) as AmendmentField[];
 type Terms = Record<AmendmentField, string | null>;
 
+export function amendmentBasis(document: { supersedesDocumentId: string | null; bytes: Uint8Array }, proposal: Terms): Terms | null {
+  if (document.supersedesDocumentId) return readAmendedTerms(document.bytes);
+  const { scope, deliverables, timeline, exclusions, dependencies } = proposal;
+  return { scope, deliverables, timeline, exclusions, dependencies };
+}
+
 // Only read the firm's digest-verified generated letter. The signed upload is a separate artifact.
 // Each section in renderDeliverableDocx has a bold heading and each term is one plain paragraph.
 export function readAmendedTerms(bytes: Uint8Array): Terms | null {

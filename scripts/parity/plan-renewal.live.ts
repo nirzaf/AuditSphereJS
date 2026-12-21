@@ -6,12 +6,15 @@ import { resolve, sep } from 'node:path';
 const amendment = process.env['PLAN_ACTION'] === 'amendment';
 const period = process.env['PLAN_ACTION'] === 'period';
 const initial = period || process.env['PLAN_ACTION'] === 'approval';
-test(initial ? 'Partner approves the initial plan and starts fieldwork' : 'Partner reviews changed planning inputs before fieldwork submission', async ({ page }) => {
+const edit = process.env['PLAN_ACTION'];
+const editing = edit === 'scope' || edit === 'deliverables';
+test(editing ? 'Partner amends the accepted ' + edit : initial ? 'Partner approves the initial plan and starts fieldwork' : 'Partner reviews changed planning inputs before fieldwork submission', async ({ page }) => {
   const origin = process.env['PLAN_RENEWAL_ORIGIN'], id = process.env['PLAN_RENEWAL_ID'];
   if (!origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || !id) throw new Error('Local planning fixture required');
   const root = resolve('dist/ui/browser');
   const endpoint = '/api/ui/engagements/' + id + '/audit-plan';
-  const target = endpoint + (initial ? '/approval' : '/renewal');
+  const proposal = process.env['PLAN_PROPOSAL'];
+  const target = editing ? '/api/ui/proposals/' + proposal + '/documents/' + process.env['PLAN_LETTER'] + '/amendment' : endpoint + (initial ? '/approval' : '/renewal');
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.name));
   page.on('console', message => { if (message.type() === 'error') errors.push('console error'); });
@@ -25,6 +28,46 @@ test(initial ? 'Partner approves the initial plan and starts fieldwork' : 'Partn
     return file.startsWith(root + sep) ? route.fulfill({ path: file }) : route.abort();
   });
   expect((await page.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+  if (editing) {
+    await page.goto(origin + '/ui/app/practice/proposals/' + proposal);
+    await page.locator('#proposal-select-Documents').click();
+    const form = page.locator('audit-letter-amendment');
+    await form.getByText('Amend accepted letter').click();
+    const scope = form.getByLabel('Scope of work');
+    const exclusions = form.getByLabel('Exclusions');
+    const amendedScope = 'Audit with inventory observation';
+    await expect(scope).toHaveValue(edit === 'scope' ? 'Audit of Gulf Trading WLL.' : amendedScope);
+    await expect(exclusions).toHaveValue(edit === 'scope' ? 'Tax filings' : '');
+    const submit = form.getByRole('button', { name: 'Create amended letter' });
+    await expect(submit).toBeDisabled();
+    if (edit === 'scope') {
+      await scope.fill(amendedScope);
+      await exclusions.fill('');
+      await expect(form).toContainText('Remove this term');
+    } else await form.getByLabel('Deliverables').fill('Revised audit report');
+    const reason = form.getByLabel('Reason for amendment');
+    await reason.fill('Revised inventory responsibilities');
+    await form.getByRole('checkbox').check();
+    await reason.fill('Revised inventory responsibilities and timing');
+    await expect(form.getByRole('checkbox')).not.toBeChecked();
+    await expect(submit).toBeDisabled();
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 850 });
+      expect(await form.locator('details').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    }
+    await form.getByRole('checkbox').check();
+    await expect(submit).toBeEnabled();
+    const saved = page.waitForResponse(r => r.url() === origin + target);
+    await submit.click();
+    const response = await saved;
+    expect(response.status()).toBe(200);
+    expect(response.request().postDataJSON().changes).toEqual(edit === 'scope'
+      ? { scope: amendedScope, exclusions: '' } : { deliverables: 'Revised audit report' });
+    await expect(page.getByRole('region', { name: 'Engagement letter terms workflow' })).toContainText('State: Generated');
+    await expect(form).toHaveCount(0);
+    expect(errors).toEqual([]);
+    return;
+  }
   await page.goto(origin + '/ui/app/engagements/' + id + '/audit-plan');
   const panel = page.locator(initial ? '[data-plan-approval]' : '[data-plan-renewal]');
   if (period || amendment) await expect(panel).toContainText('Accounting basis · Accrual');

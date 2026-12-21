@@ -7,7 +7,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
-import { readAmendedTerms } from './letter-amendment-terms.js';
+import { amendmentBasis, readAmendedTerms } from './letter-amendment-terms.js';
 import { db } from '../../platform/db.js';
 import { isReadablePdf } from '../../platform/pdf-readability.js';
 import { firmCommercialAuthority } from '../../platform/ui-scope.js';
@@ -460,10 +460,12 @@ type Candidate = { id: string; fileName: string; sha256: string; uploadedAt: str
 function terms(status: string, values: {
   document?: Document; authorization?: Authorization | null; dispatch?: Dispatch | null; recipient?: { name: string | null; email: string | null; basis: string | null };
   acceptance?: Acceptance | null; blocker: string | null; canRecordAuthorization?: boolean; canRecordDispatch?: boolean; canRecordAcceptance?: boolean;
+  editableTerms?: ReturnType<typeof amendmentBasis>;
   dispatchDetails?: boolean; signedPdfEvidence?: Candidate[] | null; canUploadSignedPdf?: boolean; canVerifySignedPdf?: boolean;
 }) {
   const { document, authorization, dispatch, acceptance } = values;
   return {
+    ...(values.editableTerms && { editableTerms: values.editableTerms }),
     status, documentId: document?.id ?? null, documentSha256: document?.sha256Hex ?? null,
     authorizationEvidenceId: authorization?.id ?? null, authorizedAt: authorization?.authorizedAt.toISOString() ?? null,
     dispatchRecordId: dispatch?.id ?? null,
@@ -499,7 +501,7 @@ async function staleMessage(client: Client, firmId: string, proposal: { id: stri
 }
 
 /** Source WorkspaceForProposalAsync: where the newest engagement letter stands in its terms workflow. */
-export async function letterTermsWorkspace(actor: StaffSessionActor, proposal: Prisma.OpportunityProposalGetPayload<object>, client: Client = db): Promise<LetterTerms> {
+export async function letterTermsWorkspace(actor: StaffSessionActor, proposal: Prisma.OpportunityProposalGetPayload<object>, client: Client = db, allowAmendment = false): Promise<LetterTerms> {
   const firmId = actor.firmId;
   const hasPartner = await authorized(actor, client);
   const newest = await client.commercialDocument.findFirst({ where: { firmId, proposalId: proposal.id, kind: DOCUMENT_TYPE }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
@@ -575,6 +577,7 @@ export async function letterTermsWorkspace(actor: StaffSessionActor, proposal: P
       }];
     }
     return terms('ACCEPTED', {
+      editableTerms: hasPartner && allowAmendment ? amendmentBasis(document, proposal) : null,
       document, authorization, dispatch, acceptance, dispatchDetails: true, signedPdfEvidence,
       blocker: 'Client terms acceptance is recorded against this exact letter. Staff evidence does not establish external signature-provider acceptance or legal validity.',
     });
