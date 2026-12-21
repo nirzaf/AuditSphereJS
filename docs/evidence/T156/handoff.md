@@ -906,3 +906,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ## 2026-12-21 — Group report restore reconciliation
 
 [Local C15 evidence](../C15/handoff.md#2026-12-21--group-report-restore-reconciliation) covers exact signed amounts, retained report replay and preservation of earlier restores. PostgreSQL, build, contract, lint, unit and automated browser checks passed. No live Microsoft 365, Purview, backup storage or production data was accessed. External custody and retention remain unverified.
+
+## 2026-12-21 — OPS-04 filesystem monitoring
+
+[Local C26 verification](../C26/handoff.md#2026-12-21--ops-04-filesystem-growth-and-capacity) passed isolated filesystem and WAL monitoring, lint, builds and 608 Bun tests. This adds no provider permission or tenant configuration. Live capacity monitoring and alert delivery remain unverified.

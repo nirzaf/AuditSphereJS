@@ -121,6 +121,7 @@ jobs:
             tests/notifications.integration.ts
             tests/canonical-state-derivation.integration.ts
             tests/scheduler.integration.ts
+            tests/storage-monitor.integration.ts
             tests/tb-fixtures.integration.ts
             tests/tb-validation.integration.ts
           id: 2
