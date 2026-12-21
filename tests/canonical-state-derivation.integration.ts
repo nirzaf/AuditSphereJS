@@ -241,9 +241,10 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     // 1. LEAD_INGESTION -> PROPOSAL_GENERATION (OPEN_PROPOSAL)
     await assertBlockedAndDrift('LEAD_INGESTION', 'PROPOSAL_GENERATION', 'OPEN_PROPOSAL', partnerId);
     const proposalId = randomUUID();
+    const acceptedService = 'Annual statutory audit · ' + 'A'.repeat(175);
     await db.commercialProposal.create({
       data: {
-        id: proposalId, ...scope, service: 'FinancialStatementAudit',
+        id: proposalId, ...scope, service: acceptedService,
         periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31'),
         totalAmount: '50000.00', currency: 'QAR', status: 'DRAFT', revision: 1, createdBy: partnerId,
       },
@@ -252,7 +253,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
 
     // 2. PROPOSAL_GENERATION -> DUAL_KEY_PENDING (DISPATCH_PROPOSAL)
     await assertBlockedAndDrift('PROPOSAL_GENERATION', 'DUAL_KEY_PENDING', 'DISPATCH_PROPOSAL', partnerId);
-    const presentedSnapshot = { revision: 1, service: 'FinancialStatementAudit', periodStart: '2026-01-01', periodEnd: '2026-12-31', totalAmount: '50000.00', currency: 'QAR' };
+    const presentedSnapshot = { revision: 1, service: acceptedService, periodStart: '2026-01-01', periodEnd: '2026-12-31', totalAmount: '50000.00', currency: 'QAR' };
     const termsDigest = sha256(JSON.stringify(presentedSnapshot));
     await db.commercialProposal.update({
       where: { id: proposalId },
@@ -603,6 +604,18 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
         assert.equal(preview.currency, 'QAR');
         assert.equal(preview.balanceCurrency, 'QAR');
         assert.equal(preview.acceptedProposal, null, 'planning authority alone does not disclose commercial scope');
+        assert.equal(preview.receiptedService, null, 'planning authority alone does not disclose the earlier service');
+        const commercial = { userId: partnerId, capability: 'COMMERCIAL_MANAGE', firmId, grantedBy: reviewerId, grantedAt: past };
+        const limited = await db.roleGrant.create({ data: { ...commercial, clientId } });
+        const restricted = await readPlan(partner);
+        assert.equal(restricted.acceptedProposal, null, 'client grant is insufficient');
+        assert.equal(restricted.receiptedService, null);
+        await db.roleGrant.update({ where: { id: limited.id }, data: { revokedAt: new Date(), revokedBy: reviewerId } });
+        const full = await db.roleGrant.create({ data: commercial });
+        const permitted = await readPlan(partner);
+        const issued = await db.engagementLetterRecord.findFirstOrThrow({ where: { ...scope, proposalId } });
+        assert.deepEqual(permitted.receiptedService, { service: acceptedService, issuedAt: issued.issuedAt.toISOString() });
+        assert.equal(permitted.expectedPlanDigest, preview.expectedPlanDigest, 'authority changes visibility only');
         if (initial) {
           await assert.rejects(applyLifecycleCommand(engagementId, partnerId, {
             command: 'START_FIELDWORK', expectedVersion: version, idempotencyKey: randomUUID(),
@@ -613,12 +626,6 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
           assert.equal(preview.team.length, 3);
           assert.equal(preview.filingCutoff, '2027-04-30');
         } else {
-          const commercial = { userId: partnerId, capability: 'COMMERCIAL_MANAGE', firmId, grantedBy: reviewerId, grantedAt: past };
-          const limited = await db.roleGrant.create({ data: { ...commercial, clientId } });
-          assert.equal((await readPlan(partner)).acceptedProposal, null, 'client grant is insufficient');
-          await db.roleGrant.update({ where: { id: limited.id }, data: { revokedAt: new Date(), revokedBy: reviewerId } });
-          const full = await db.roleGrant.create({ data: commercial });
-          const permitted = await readPlan(partner);
           assert.deepEqual(permitted.acceptedProposal, { revision: '1', serviceProfileId: 'standard', scope: 'FY2026 FSA',
             deliverables: 'Audit report', exclusions: 'None', timeline: '', dependencies: 'TB & GL',
             letter: { documentId: letterDocId, letterSha256: letterSha, amended: false, authorizedAt: t3.toISOString(),
@@ -628,9 +635,10 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
           assert.equal(bytes.status, 200);
           assert.equal(bytes.headers.get('cache-control'), 'no-store');
           assert.equal(sha256(Buffer.from(await bytes.arrayBuffer())), letterSha);
-          assert.equal(permitted.expectedPlanDigest, preview.expectedPlanDigest, 'authority changes visibility only');
           await db.roleGrant.update({ where: { id: full.id }, data: { revokedAt: new Date(), revokedBy: reviewerId } });
-          assert.equal((await readPlan(partner)).acceptedProposal, null, 'revocation removes scope from the next read');
+          const revoked = await readPlan(partner);
+          assert.equal(revoked.acceptedProposal, null, 'revocation removes scope from the next read');
+          assert.equal(revoked.receiptedService, null);
           assert.equal((await fetch(download, { headers: partner })).status, 403, 'a copied link cannot outlive authority');
           assert.deepEqual(preview.sections, ['scope', 'reporting', 'terms', 'materiality']);
           assert.equal(preview.serviceProfileId, 'Revised annual audit');
@@ -652,8 +660,13 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
         assert.equal((await post(reviewer)).status, 403);
         assert.equal((await post(partner, { reviewed: false })).status, 400);
         assert.equal((await post(partner, { expectedPlanDigest: staleDigest })).status, 409);
+        if (initial && !browser) {
+          await db.roleGrant.update({ where: { id: full.id }, data: { revokedAt: new Date(), revokedBy: reviewerId } });
+          assert.equal((await readPlan(partner)).receiptedService, null);
+        }
         if (browser) {
           await runBrowser(action, http.origin);
+          if (initial) await db.roleGrant.update({ where: { id: full.id }, data: { revokedAt: new Date(), revokedBy: reviewerId } });
         } else {
           const response = await post(partner);
           assert.equal(response.status, 200);

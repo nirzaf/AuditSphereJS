@@ -421,6 +421,18 @@ describe('Practical rounding form (STE 3.2)', () => {
     expect(panel.querySelector('a[download]').getAttribute('href')).toBe('/api/commercial/documents/' + id2 + '/download');
   });
 
+  it('shows only a versioned receipted service and renders the accepted wording as text', () => {
+    const issued = { service: 'Annual <em>audit</em>', issuedAt: '2026-10-26T18:08:00.000Z' };
+    const details = { ...renewal, mandate: 'ACCEPTED_LETTER', receiptedProposalRevision: 3, receiptedService: issued };
+    const panel = render({ ...planPayload, renewal: details }).nativeElement.querySelector('[data-plan-renewal]');
+    expect(panel.textContent).toContain('Service on the receipted proposal · Annual <em>audit</em>');
+    expect(panel.textContent).toContain('Letter issued · 26 Oct 2026, 18:08 UTC');
+    expect(panel.querySelector('bdi em')).toBeNull();
+    for (const bad of [{ mandate: null }, { receiptedProposalRevision: null }, { receiptedService: { ...issued, service: '   ' } },
+      { receiptedService: { ...issued, issuedAt: 'unknown' } }, { receiptedService: { ...issued, service: 'x'.repeat(201) } }])
+      expect(() => decodePlan({ ...planPayload, renewal: { ...details, ...bad } }, 'plan')).toThrow();
+  });
+
   it('shows separate acceptance and advance evidence when renewing a signed mandate', () => {
     const signedPdfVerifiedAt = '2026-10-26T18:08:00.000Z';
     const details = { ...renewal, mandate: 'ACCEPTED_LETTER', signedPdfVerifiedAt, receiptedProposalRevision: 3 };

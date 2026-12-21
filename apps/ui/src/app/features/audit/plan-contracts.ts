@@ -62,8 +62,10 @@ const acceptedProposal = obj({
   revision: str(19), serviceProfileId: str(100), scope: str(10000), deliverables: str(10000), exclusions: str(10000),
   timeline: str(4000), dependencies: str(10000),
 });
-const mandateDetails = { acceptedProposal: nullable(acceptedProposal), signedPdfVerifiedAt: nullable(instant), receiptedProposalRevision: nullable(nat) };
-function checkMandate(review: { acceptedProposal: ReturnType<typeof acceptedProposal> | null; mandate: string | null; signedPdfVerifiedAt: string | null; receiptedProposalRevision: number | null }) {
+const receiptedService = obj({ service: str(200), issuedAt: instant });
+const mandateDetails = { receiptedService: nullable(receiptedService), acceptedProposal: nullable(acceptedProposal), signedPdfVerifiedAt: nullable(instant), receiptedProposalRevision: nullable(nat) };
+function checkMandate(review: { receiptedService: ReturnType<typeof receiptedService> | null;
+  acceptedProposal: ReturnType<typeof acceptedProposal> | null; mandate: string | null; signedPdfVerifiedAt: string | null; receiptedProposalRevision: number | null }) {
   const proposal = review.acceptedProposal;
   if (proposal && (review.mandate !== 'ACCEPTED_LETTER' || !/^[1-9][0-9]*$/.test(proposal.revision) ||
       !proposal.serviceProfileId.trim() || !proposal.scope.trim() || !proposal.deliverables.trim()))
@@ -78,6 +80,9 @@ function checkMandate(review: { acceptedProposal: ReturnType<typeof acceptedProp
         (review.signedPdfVerifiedAt && Date.parse(review.signedPdfVerifiedAt) < accepted))
       throw new Error('Invalid engagement letter history');
   }
+  if (review.receiptedService && (!review.mandate || !review.receiptedProposalRevision ||
+      review.receiptedService.service.trim().length < 3 || !Number.isFinite(Date.parse(review.receiptedService.issuedAt))))
+    throw new Error('Invalid receipted proposal service');
   if (review.receiptedProposalRevision === 0 || (review.signedPdfVerifiedAt !== null &&
       (review.mandate !== 'ACCEPTED_LETTER' || !Number.isFinite(Date.parse(review.signedPdfVerifiedAt)))))
     throw new Error('Invalid planning mandate');

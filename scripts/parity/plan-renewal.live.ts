@@ -425,6 +425,8 @@ test(procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partn
       await editor.getByRole('button', { name: 'Close reporting profile' }).click();
       await expect(editor).toHaveCount(0);
       await expect(panel).toContainText('Financial statement audit · Issued letter and receipted advance');
+      await expect(panel).toContainText('Service on the receipted proposal · Annual statutory audit');
+      await expect(panel).toContainText('Letter issued ·');
       await expect(panel).toContainText('Proposal revision 1');
       await expect(panel).not.toContainText('Signed PDF reviewed by a Partner');
     }
@@ -444,6 +446,8 @@ test(procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partn
     await expect(panel).not.toContainText('Previously approved period');
     await expect(panel).toContainText('Accepted engagement terms');
     await expect(panel.locator('.proposal-terms')).toHaveCount(0);
+    await expect(panel).not.toContainText('Annual statutory audit');
+    await expect(panel).not.toContainText('Letter issued ·');
     await expect(panel).toContainText('Accepted engagement letter');
     await expect(panel).toContainText('Proposal revision 1');
     await expect(panel).not.toContainText('Signed PDF reviewed by a Partner');

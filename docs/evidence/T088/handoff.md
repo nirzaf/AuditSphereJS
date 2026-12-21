@@ -435,3 +435,12 @@ Local verification on Bun 1.5.0 and disposable PostgreSQL 18.6 passed:
 
 Rollback hides the panel data again without changing saved revisions. D03,
 post-managerial amendment recovery and external acceptance remain open.
+
+## 2026-12-21 — Receipted proposal service
+
+Baseline `39bc2659`, synchronized with `04db4f1b`. The earlier proposal path displayed a generic audit route and revision. The commercial facade now returns the accepted service and issue time from the unique scoped letter at that revision. Governance includes this projection on initial approval and renewal only when the Partner has current firm-wide commercial access. The Angular plan decodes bounded text, displays the service separately from any subsequent accepted terms and renders the date in UTC. No fee, letter body, receipt or provider data added. No migration, change to approval evidence or new permission. Revert the projection and display together to restore the previous view.
+
+- Bun 1.5.0, disposable PostgreSQL. `bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed the baseline in 39.00s. The new assertion failed on the missing field. The implementation passed in 45.05s, covering the initial and renewed plan, planning-only access, client-limited access, firm-wide access, revocation and unchanged plan digest.
+- `bun --bun run verify:task -- T088` passed server build, contract verification, materiality persistence and lifecycle tests. `bun --bun run test:ui --include=apps/ui/src/app/features/audit/plan.spec.ts` passed 67 tests including literal rendering and invalid response rejection. `bun --bun run lint`, `bun --bun run verify:affected` (both builds, type checks, 617 Bun tests), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
+- `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed in 70.27s with Node 26.15.0 for Playwright via `AUDITSPHERE_NODE_BIN`. All 19 automated Chromium journeys and 11 states passed. At 390 and 1280 pixels the initial review showed the service from a 200-character fixture and the letter issue date without panel overflow. The renewal after revocation showed the revision without the protected details. This is local evidence only. Post-managerial recovery and D03 professional scope remain open.
+- Final lint and the non-browser canonical state suite passed again with the 200-character service (27.45s for the suite).

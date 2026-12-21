@@ -32,7 +32,7 @@ function benchmarkRateUnits(value: string): bigint | null {
 
 @Component({
   selector: 'audit-plan',
-  styles: ['[data-return-reason], .risk-response, .proposal-terms dd, .letter-history dd, [data-reporting-profile] dd { white-space: pre-wrap; overflow-wrap: anywhere; }'],
+  styles: ['[data-return-reason], .risk-response, [data-receipted-service], .proposal-terms dd, .letter-history dd, [data-reporting-profile] dd { white-space: pre-wrap; overflow-wrap: anywhere; }'],
   imports: [FormsModule, RouterLink, MatButtonModule, WorkprogramEditor, ReportingProfile, PlanningCommandReview, NativeSupplementalProcedures, NativeManualResults, ...SHARED],
   template: `
     <nav aria-label="Breadcrumb"><a routerLink="/app">Portfolio</a> / <a [routerLink]="['/app/engagements', id()]">Engagement</a> / <span>Audit plan</span></nav>
@@ -245,6 +245,10 @@ function benchmarkRateUnits(value: string): bigint | null {
             <p>{{ review.mandate === 'RECEIPTED_PROPOSAL' ? 'Financial statement audit · ' : '' }}Issued letter and receipted advance
               @if (review.receiptedProposalRevision) { · Proposal revision {{ review.receiptedProposalRevision }} }
             </p>
+            @if (review.receiptedService; as issued) {
+              <p>Service on the receipted proposal · <bdi data-receipted-service>{{ issued.service }}</bdi></p>
+              <p>Letter issued · {{ issued.issuedAt | utcTime }}</p>
+            }
           }
           @if (review.kind === 'approval' ? review : review.currentPlan; as details) {
             <p>

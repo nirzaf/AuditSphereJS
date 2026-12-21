@@ -6,7 +6,7 @@ import { UiError } from '../../platform/ui-errors.js';
 import { runUnitOfWork, type TransactionClient } from '../../platform/unit-of-work.js';
 import { applyLifecycleCommand, evaluateEvidence } from './lifecycle.js';
 import { isPlanningReviewer, partnerAssignmentAt } from './partner-authority.js';
-import { planningProposal } from '../commercial/public.js';
+import { planningProposal, planningReceiptedService } from '../commercial/public.js';
 import { planningTeam } from './planning-team.js';
 import { lock } from './planning-commands.js';
 
@@ -30,6 +30,7 @@ export async function planApproval(tx: TransactionClient, actor: StaffSessionAct
     if (review.reportingBlocker) return { reportingBlocker: review.reportingBlocker };
     if (review.unmet.length || !review.planDigest || !review.initialReview) return null;
     return { initialApproval: { ...review.initialReview, currency: engagement.currency,
+      receiptedService: await planningReceiptedService(tx, actor, scope, review.initialReview.receiptedProposalRevision),
       acceptedProposal: await planningProposal(tx, actor, scope.clientId, review.proposalReference),
       serviceProfileId: engagement.serviceProfileId, expectedVersion: engagement.version, expectedPlanDigest: review.planDigest } };
   }
@@ -44,6 +45,7 @@ export async function planApproval(tx: TransactionClient, actor: StaffSessionAct
     draftReport: details.draftReport, finalReport: details.finalReport, filingCutoff: details.filingCutoff,
   } : null, expectedVersion: engagement.version, expectedPlanDigest: review.planDigest, sections: review.changedPlanSections,
     acceptedProposal: await planningProposal(tx, actor, scope.clientId, review.proposalReference),
+    receiptedService: await planningReceiptedService(tx, actor, scope, details?.receiptedProposalRevision),
     currency: engagement.currency, balanceCurrency: review.balanceCurrency,
     reportingProfile: review.reportingProfile, previousReportingProfile: review.previousReportingProfile,
     accountingBasis: review.accountingBasis, previousAccountingBasis: review.previousAccountingBasis,

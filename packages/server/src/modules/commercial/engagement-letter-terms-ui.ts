@@ -10,6 +10,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { amendmentBasis, readAmendedTerms } from './letter-amendment-terms.js';
 import { db } from '../../platform/db.js';
 import { isReadablePdf } from '../../platform/pdf-readability.js';
+import type { Scope } from '../../platform/authorization.js';
 import { firmCommercialAuthority } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
@@ -166,6 +167,17 @@ async function acceptedLetterReference(tx: Client, firmId: string, proposalId: s
     ...(verification && { signedPdf: { signedPdfId: verification.signedPdfId, verificationId: verification.id,
       sha256: verification.signedPdfSha256, verifiedAt: verification.verifiedAt.toISOString() } }),
     acceptanceId: acceptance.id, dispatchId: acceptance.dispatchRecordId };
+}
+
+// Lifecycle has verified the advance and the unique immutable letter for this engagement.
+// Only disclose the matching accepted service, never the letter text, fee or receipt.
+export async function planningReceiptedService(client: Client, actor: StaffSessionActor, scope: Scope, revision?: number | null) {
+  if (!revision || actor.firmId !== scope.firmId || !await authorized(actor, client)) return null;
+  const letter = await client.engagementLetterRecord.findFirst({
+    where: { ...scope, proposal: { ...scope, status: 'ACCEPTED', revision } },
+    select: { issuedAt: true, proposal: { select: { service: true } } },
+  });
+  return letter ? { service: letter.proposal.service, issuedAt: letter.issuedAt.toISOString() } : null;
 }
 
 // Planning already checked the assigned Partner and exact accepted letter.

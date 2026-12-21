@@ -1027,3 +1027,7 @@ Base `7147e771`, AC-34. Reporting binds each new target and its digest to an exa
 ## 2026-12-21 — Audit plan line-item risk
 
 [Local T087 evidence](../T087/handoff.md#2026-12-21--mapped-line-item-risk-in-the-audit-plan) covers signed allocation balances, thresholds and qualitative escalation on the selected current mapping. M2-07 and the outstanding professional decisions remain open.
+
+## 2026-12-21 — Earlier mandate review
+
+[Local T088 verification](../T088/handoff.md#2026-12-21--receipted-proposal-service) covers the accepted service on earlier mandates, including restricted access and revocation. This leaves M2-07 partial.
