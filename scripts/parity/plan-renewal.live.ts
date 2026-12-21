@@ -115,6 +115,13 @@ test(procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partn
       const add = form.getByRole('button', { name: 'Confirm addition' });
       await expect(add).toBeDisabled();
       await form.getByLabel(/Reason for adding/).fill('The new branch requires separate clearance.');
+      await form.getByRole('button', { name: 'Link a published firm procedure' }).click();
+      await expect(add).toBeDisabled();
+      await form.getByLabel('Firm catalogue section').selectOption({ label: 'Local regulation' });
+      await form.getByRole('combobox', { name: 'Published procedure', exact: true }).selectOption({ label: 'LOCAL-PERMIT' });
+      await expect(form).toContainText('Compare the fictional permit reference');
+      await expect(add).toBeDisabled();
+      await form.getByRole('checkbox', { name: /I reviewed this published procedure/ }).check();
       const saved = page.waitForResponse(r => r.url() === origin + target);
       await add.click();
       expect((await saved).status()).toBe(200);
@@ -127,6 +134,11 @@ test(procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partn
       await expect(editor.getByText('Compliance', { exact: true })).toBeVisible();
       await expect(editor).toContainText('The new branch requires separate clearance.');
       await expect(editor).toContainText('Open · Revision 0');
+      await expect(editor).not.toContainText('Compare the fictional permit reference');
+      await editor.getByRole('button', { name: 'Read linked firm procedure' }).click();
+      await expect(editor).toContainText('Compare the fictional permit reference');
+      await editor.getByRole('button', { name: 'Hide firm procedure' }).click();
+      await expect(editor).not.toContainText('Compare the fictional permit reference');
     } else if (tailoring) {
       const exclude = edit === 'procedure-exclude';
       await editor.getByRole('combobox').selectOption(code);

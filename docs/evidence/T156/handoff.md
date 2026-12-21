@@ -894,3 +894,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ## 2026-12-21 — M2-05 library section navigation
 
 [Main library PostgreSQL and Chromium verification](../C17/independent-catalogue-2026-12-17.md#2026-12-21--main-library-section-navigation) covered the 100-row page boundary, literal search and published version selection. Independent engagement adoption and live tenant access remain open.
+
+## 2026-12-21 — M2-05 published firm procedure links
+
+[Fieldwork evidence](../T093/handoff.md#2026-12-21--m2-05-published-firm-procedure-links) records an independently published procedure linked to an engagement-specific step. Local migration rehearsal, lint, both builds, 599 Bun tests, 2,649 UI tests, three task suites and the 11-state lifecycle with 17 automated Chromium journeys passed. Verify broader template reuse and live tenant acceptance separately.

@@ -373,51 +373,120 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
         child.once('exit', code => code === 0 ? done() : reject(new Error('Plan renewal browser verification failed')));
       });
     };
-    if (browser) {
+    {
       const http = await createProgressHttpApp(true);
       try {
-        await runBrowser('procedure-adopt', http.origin);
+        if (browser) await runBrowser('procedure-adopt', http.origin);
+        else await server.adoptAuditWorkprogram(partnerId, engagementId);
         assert.equal(await db.auditWorkprogramProcedure.count({ where: scope }), 165);
-        await runBrowser('procedure-add', http.origin);
+        const maker = randomUUID();
+        await db.user.create({ data: { id: maker, email: 'library-maker@derive.test', role: 'APPROVER' } });
+        await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: maker, grade: 'ENGAGEMENT_PARTNER',
+          effectiveFrom: new Date('2020-01-01'), assignedBy: partnerId } });
+        await db.roleGrant.createMany({ data: [maker, partnerId].flatMap(userId =>
+          ['NATIVE_CONTROLLED_LIBRARY_READ', 'NATIVE_CONTROLLED_LIBRARY_MANAGE'].map(capability =>
+            ({ firmId, userId, capability, grantedAt: past, grantedBy: partnerId, reason: 'Synthetic library fixture' }))) });
+        const sourceWording = 'Compare the fictional permit reference to the register.';
+        const manifestText = JSON.stringify([{ sectionNumber: 1, sectionTitle: 'Local regulation', ordinal: 1,
+          sourceProcedureId: 'LOCAL-PERMIT', sourceWording }]);
+        const [{ digest }] = await db.$queryRaw<{ digest: string }[]>`SELECT public.native_ctl_catalogue_digest(${manifestText}::jsonb) AS digest`;
+        const sourceHash = sha256(manifestText);
+        await db.nativeControlledCataloguePolicy.create({ data: { id: randomUUID(), firmId,
+          programCode: 'NATIVE-INDEPENDENT-PERMITS', reference: 'synthetic-permits', sourceHash, contentDigest: digest,
+          effectiveFrom: past, validUntil: new Date(Date.now() + 86400000), manifestText,
+          authorizedByUserId: maker, reviewedByUserId: partnerId } });
+        const library = '/api/ui/audit/library';
+        const work = '/api/ui/engagements/' + engagementId + '/workprogram';
+        const send = async (url: string, user: string, body?: object) => fetch(http.origin + url, {
+          headers: await headers(user), ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+        });
+        const prepared = await send(library + '/versions/prepare', maker, { sourceHash, version: 'permits-1', reviewed: true, commandId: randomUUID() });
+        assert.equal(prepared.status, 200);
+        const versionId = (await prepared.json()).value.programVersionId;
+        const sectionPath = library + '/' + versionId + '/sections/1';
+        const section = await send(sectionPath, partnerId);
+        assert.equal(section.status, 200);
+        const rowId = (await section.json()).items[0].procedureId;
+        const source = { versionId, rowId, section: 1, page: 1, digest, reviewed: true };
+        const adopted = await db.auditWorkprogramAdoption.findFirstOrThrow({ where: scope });
+        const link = (user: string, patch = {}, count = 165) => send(work + '/procedures/ad-hoc', user, {
+          areaCode: 'WF-01', procedureCode: count === 165 ? 'ADHOC-LICENCE-01' : 'ADHOC-REVOKED',
+          title: 'Inspect the regulatory licence', duePhase: 'PLANNING_APPROVAL',
+          addition: { adoptionId: adopted.id, procedureCount: count, assertion: 'Compliance',
+            reason: 'The new branch requires separate clearance.', source: { ...source, ...patch } },
+        });
+        assert.equal((await link(partnerId)).status, 409, 'draft reference denied');
+        const publish = await send(library + '/versions/' + versionId + '/publish', partnerId, {
+          expectedContentDigest: digest, publicationReviewReference: 'Permits independent review', reviewed: true, commandId: randomUUID(),
+        });
+        assert.equal(publish.status, 200);
+        assert.equal((await link(reviewerId)).status, 403, 'engagement permission alone cannot reuse firm material');
+        for (const patch of [{ rowId: randomUUID() }, { digest: '0'.repeat(64) }, { versionId: randomUUID() }, { page: 2 }])
+          assert.equal((await link(partnerId, patch)).status, 409);
+        assert.equal((await link(partnerId, { reviewed: false })).status, 400);
+        assert.equal(await db.auditWorkprogramProcedure.count({ where: scope }), 165);
+        if (browser) await runBrowser('procedure-add', http.origin);
+        else assert.equal((await link(partnerId)).status, 200);
         assert.equal(await db.auditWorkprogramProcedure.count({ where: { ...scope, isAdHoc: false } }), 165);
         const extra = await db.auditWorkprogramProcedure.findFirstOrThrow({ where: { ...scope, procedureCode: 'ADHOC-LICENCE-01' } });
         assert.deepEqual([extra.isAdHoc, extra.ordinal, extra.createdByUserId, extra.assertion], [true, 166, partnerId, 'Compliance']);
-        await runBrowser('procedure-exclude', http.origin);
-        await runBrowser('procedure-restore', http.origin);
-        const strategy = await db.auditWorkprogramProcedureEvent.findMany({
-          where: { ...scope, procedure: { procedureCode: 'WF-01-09' } }, orderBy: { revision: 'asc' },
+        assert.deepEqual([extra.libraryVersionId, extra.libraryRowId, extra.libraryDigest], [versionId, rowId, digest]);
+        const directInsert = (libraryPage: number) => db.auditWorkprogramProcedure.create({
+          data: { ...extra, id: randomUUID(), procedureCode: 'ADHOC-BAD-PIN', ordinal: 167, libraryPage },
         });
-        assert.deepEqual(strategy.map(e => [e.revision, e.eventKind, e.status, e.actorUserId, e.rationale]), [
-          [1, 'SET_APPLICABILITY', 'NOT_APPLICABLE', partnerId, 'Covered by the group strategy memorandum'],
-          [2, 'SET_APPLICABILITY', 'OPEN', partnerId, 'Separate strategy required by the revised scope'],
-        ]);
-        await runBrowser('procedure-submit', http.origin);
-        await server.reviewProcedureWork(reviewerId, engagementId, 'WF-01-01', {
-          decision: 'RETURN', rationale: 'Add the register cross-reference',
-        });
-        await runBrowser('procedure-correct', http.origin);
-        await server.reviewProcedureWork(reviewerId, engagementId, 'WF-01-01', {
-          decision: 'ACCEPT', rationale: 'Cross-reference verified',
-        });
-        await server.submitProcedureWork(preparerId, engagementId, 'WF-01-02', {
-          workPerformed: 'Checked supporting documentation', evidenceReferences: ['WP-102'], conclusion: 'Agrees to register',
-        });
-        await runBrowser('procedure-return', http.origin);
-        await server.submitProcedureWork(preparerId, engagementId, 'WF-01-02', {
-          workPerformed: 'Checked corrected supporting documentation', evidenceReferences: ['WP-102-A'], conclusion: 'Agrees to register',
-        });
-        await runBrowser('procedure-accept', http.origin);
-        for (const code of ['WF-01-01', 'WF-01-02']) {
-          const events = await db.auditWorkprogramProcedureEvent.findMany({
-            where: { ...scope, procedure: { procedureCode: code } }, orderBy: { revision: 'asc' },
+        await assert.rejects(directInsert(2), /Current published template required/);
+        const audit = await db.auditEvent.findFirstOrThrow({ where: { engagementId, action: 'AUDIT_WORKPROGRAM_ADHOC_ADDED' } });
+        assert.deepEqual((audit.payload as { libraryReference: unknown }).libraryReference, source);
+        assert.ok(!JSON.stringify(audit.payload).includes(sourceWording));
+        await db.roleGrant.updateMany({ where: { firmId, userId: partnerId, capability: 'NATIVE_CONTROLLED_LIBRARY_READ' },
+          data: { revokedAt: new Date(), revokedBy: maker } });
+        await assert.rejects(directInsert(1), /Current published template required/);
+        assert.equal(await db.auditWorkprogramProcedure.count({ where: scope }), 166);
+        assert.equal((await link(partnerId, {}, 166)).status, 403);
+        assert.equal((await send(sectionPath, partnerId)).status, 403);
+        const retained = await send(work + '/procedures/ADHOC-LICENCE-01', partnerId);
+        assert.equal(retained.status, 200);
+        const detail = await retained.json();
+        assert.equal(detail.libraryReference.rowId, rowId);
+        assert.ok(!JSON.stringify(detail).includes(sourceWording));
+        if (browser) {
+          await runBrowser('procedure-exclude', http.origin);
+          await runBrowser('procedure-restore', http.origin);
+          const strategy = await db.auditWorkprogramProcedureEvent.findMany({
+            where: { ...scope, procedure: { procedureCode: 'WF-01-09' } }, orderBy: { revision: 'asc' },
           });
-          assert.deepEqual(events.map(e => e.status), ['SUBMITTED', 'RETURNED', 'SUBMITTED', 'REVIEWED']);
-          assert.equal(events[3]!.actorUserId, code === 'WF-01-01' ? reviewerId : partnerId);
+          assert.deepEqual(strategy.map(e => [e.revision, e.eventKind, e.status, e.actorUserId, e.rationale]), [
+            [1, 'SET_APPLICABILITY', 'NOT_APPLICABLE', partnerId, 'Covered by the group strategy memorandum'],
+            [2, 'SET_APPLICABILITY', 'OPEN', partnerId, 'Separate strategy required by the revised scope'],
+          ]);
+          await runBrowser('procedure-submit', http.origin);
+          await server.reviewProcedureWork(reviewerId, engagementId, 'WF-01-01', {
+            decision: 'RETURN', rationale: 'Add the register cross-reference',
+          });
+          await runBrowser('procedure-correct', http.origin);
+          await server.reviewProcedureWork(reviewerId, engagementId, 'WF-01-01', {
+            decision: 'ACCEPT', rationale: 'Cross-reference verified',
+          });
+          await server.submitProcedureWork(preparerId, engagementId, 'WF-01-02', {
+            workPerformed: 'Checked supporting documentation', evidenceReferences: ['WP-102'], conclusion: 'Agrees to register',
+          });
+          await runBrowser('procedure-return', http.origin);
+          await server.submitProcedureWork(preparerId, engagementId, 'WF-01-02', {
+            workPerformed: 'Checked corrected supporting documentation', evidenceReferences: ['WP-102-A'], conclusion: 'Agrees to register',
+          });
+          await runBrowser('procedure-accept', http.origin);
+          for (const code of ['WF-01-01', 'WF-01-02']) {
+            const events = await db.auditWorkprogramProcedureEvent.findMany({
+              where: { ...scope, procedure: { procedureCode: code } }, orderBy: { revision: 'asc' },
+            });
+            assert.deepEqual(events.map(e => e.status), ['SUBMITTED', 'RETURNED', 'SUBMITTED', 'REVIEWED']);
+            assert.equal(events[3]!.actorUserId, code === 'WF-01-01' ? reviewerId : partnerId);
+          }
         }
       } finally { await http.app.close(); }
     }
     await driveWorkprogram(server, { engagementId, preparerId: reviewerId, reviewerId: partnerId, through: 'PLANNING_APPROVAL' });
-    if (browser) {
+    {
       const addedEvents = await db.auditWorkprogramProcedureEvent.findMany({
         where: { ...scope, procedure: { procedureCode: 'ADHOC-LICENCE-01' } }, orderBy: { revision: 'asc' },
       });
@@ -472,7 +541,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
           }), /Planning inputs changed/);
           assert.equal(preview.reportingProfile, null);
           assert.equal(preview.mandate, 'RECEIPTED_PROPOSAL');
-          assert.equal(preview.reviewedProcedures, browser ? 10 : 9);
+          assert.equal(preview.reviewedProcedures, 10);
           assert.equal(preview.team.length, 3);
           assert.equal(preview.filingCutoff, '2027-04-30');
         } else {
@@ -498,7 +567,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
           assert.deepEqual(preview.sections, ['scope', 'reporting', 'terms', 'materiality']);
           assert.equal(preview.serviceProfileId, 'Revised annual audit');
           assert.equal(preview.currentPlan.team.length, 3);
-          assert.equal(preview.currentPlan.reviewedProcedures, browser ? 10 : 9);
+          assert.equal(preview.currentPlan.reviewedProcedures, 10);
           assert.equal(preview.currentPlan.filingCutoff, '2027-04-30');
           assert.equal(preview.reportingProfile.id, nextProfile);
           assert.equal(preview.reportingProfile.edition, '2026 revised');

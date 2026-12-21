@@ -1,14 +1,16 @@
-import { Component, computed, inject, input, output, signal } from '@angular/core';
+import { Component, computed, inject, input, output, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { Api, UNKNOWN_OUTCOME } from '../../core/api';
-import { bool, decode, guid, obj, text } from '../../core/decode';
+import { bool, decode, guid, nullable, obj, text } from '../../core/decode';
 
-const receipt = obj({ id: guid, procedureCode: text, areaCode: text, title: text, duePhase: text, isAdHoc: bool });
+import { FirmProcedure, firmReference } from './firm-procedure';
+
+const receipt = obj({ libraryReference: nullable(firmReference), id: guid, procedureCode: text, areaCode: text, title: text, duePhase: text, isAdHoc: bool });
 
 @Component({
   selector: 'audit-custom-procedure',
-  imports: [FormsModule, MatButtonModule],
+  imports: [FormsModule, MatButtonModule, FirmProcedure],
   styles: [`
     label { display: grid; gap: .35rem; margin-block: .75rem; }
     textarea, input, select { box-sizing: border-box; width: 100%; min-width: 0; }
@@ -17,6 +19,7 @@ const receipt = obj({ id: guid, procedureCode: text, areaCode: text, title: text
   template: `
     <h3>Engagement-specific procedure</h3>
     <p>This adds a permanent step to this engagement only. Review the impact on the plan and assign risk links in the fieldwork control center.</p>
+    <audit-firm-procedure [disabled]="busy() || blocked()" />
     <label>Audit area
       <select [disabled]="busy()" [ngModel]="area()" (ngModelChange)="area.set($event)">
         <option value="">Choose an area</option>
@@ -67,14 +70,16 @@ export class CustomProcedure {
   protected readonly assertion = signal('');
   protected readonly instruction = signal('');
   protected readonly reason = signal('');
-  protected readonly valid = computed(() => this.areas().some(item => item.code === this.area()) &&
+  private readonly library = viewChild(FirmProcedure);
+  protected readonly valid = computed(() => (!this.library()?.opened() || !!this.library()?.reference()) && this.areas().some(item => item.code === this.area()) &&
     /^[A-Za-z0-9-]{1,24}$/.test(this.suffix().trim()) && !!this.phase() && !!this.assertion().trim() &&
     this.instruction().trim().length >= 5 && this.reason().trim().length >= 10);
 
   protected async add() {
     if (!this.valid() || this.busy() || this.blocked()) return;
+    const source = this.library()?.reference();
     const body = { procedureCode: 'ADHOC-' + this.suffix().trim().toUpperCase(), title: this.instruction().trim(),
-      areaCode: this.area(), duePhase: this.phase(), addition: { adoptionId: this.adoptionId(),
+      areaCode: this.area(), duePhase: this.phase(), addition: { ...(source && { source }), adoptionId: this.adoptionId(),
         procedureCount: this.procedureCount(), assertion: this.assertion().trim(), reason: this.reason().trim() } };
     this.busy.set(true);
     this.error.set('');
@@ -87,7 +92,10 @@ export class CustomProcedure {
     }
     try {
       const row = decode(receipt, result.value);
-      if (row.isAdHoc && row.procedureCode === body.procedureCode && row.areaCode === body.areaCode &&
+      const pin = row.libraryReference;
+      const sameSource = source ? pin && pin.versionId === source.versionId && pin.rowId === source.rowId &&
+        pin.page === source.page && pin.section === source.section && pin.digest === source.digest : !pin;
+      if (sameSource && row.isAdHoc && row.procedureCode === body.procedureCode && row.areaCode === body.areaCode &&
           row.duePhase === body.duePhase && row.title === body.title) {
         this.finished.emit(row.procedureCode);
         return;

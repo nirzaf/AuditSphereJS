@@ -10163,6 +10163,7 @@ model NativeControlledCatalogueVersion {
 }
 
 model NativeControlledCatalogueProcedure {
+  engagementReferences AuditWorkprogramProcedure[]
   @@unique([firmId,versionId,id], map: "native_ctl_catalogue_exact_template_key")
   id                String @id @db.Uuid
   firmId            String @db.Uuid
@@ -10651,6 +10652,12 @@ model AuditWorkprogramProcedure {
   ordinal         Int
   title           String   @db.VarChar(500)
   duePhase        String   @db.VarChar(32)
+  libraryVersionId String? @db.Uuid
+  libraryRowId     String? @db.Uuid
+  librarySection   Int?
+  libraryPage      Int?
+  libraryDigest    String? @db.Char(64)
+  libraryRow       NativeControlledCatalogueProcedure? @relation(fields: [firmId, libraryVersionId, libraryRowId], references: [firmId, versionId, id], onDelete: Restrict, onUpdate: NoAction, map: "workprogram_library_row_fk")
   assertion       String?  @db.VarChar(250)
   additionReason  String?  @db.VarChar(2000)
   isAdHoc         Boolean  @default(false)

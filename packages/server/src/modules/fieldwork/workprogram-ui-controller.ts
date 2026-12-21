@@ -68,7 +68,7 @@ export class WorkprogramUiController {
   @Header('Cache-Control', 'no-store')
   addAdHoc(@Req() request: StaffRequest, @Param('id') engagementId: string, @Body() body: unknown) {
     const actor = actorOf(request);
-    return runWithSessionCheck(request, actor, addAdHocProcedure(actor.userId, engagementId, body));
+    return runWithSessionCheck(request, actor, addAdHocProcedure(actor.userId, engagementId, body, actor));
   }
 
   @Post('procedures/:code/applicability')
@@ -136,6 +136,6 @@ export class FieldworkProgramUiController {
   @Header('Cache-Control', 'no-store')
   addAdHoc(@Req() request: StaffRequest, @Param('id') engagementId: string, @Body() body: unknown) {
     const actor = actorOf(request);
-    return runWithSessionCheck(request, actor, addAdHocProcedure(actor.userId, engagementId, body));
+    return runWithSessionCheck(request, actor, addAdHocProcedure(actor.userId, engagementId, body, actor));
   }
 }

@@ -5,6 +5,7 @@ import { db } from '../../platform/db.js';
 import { hasCapability, requireCapability, requireStaffRole, type Scope } from '../../platform/authorization.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
+import { readNativeControlledCatalogue } from './native-controlled-catalogue.js';
 import { UiError } from '../../platform/ui-errors.js';
 import {
   WORKPROGRAM_AREAS,
@@ -54,6 +55,23 @@ export const reviewProcedureWorkSchema = z.strictObject({
   rationale: z.string().trim().min(5).max(4000),
 });
 
+const libraryReference = z.strictObject({
+  versionId: uuid, rowId: uuid, section: z.number().int().min(1).max(20), page: z.number().int().min(1).max(5),
+  digest: z.string().regex(/^[a-f0-9]{64}$/), reviewed: z.literal(true),
+});
+
+async function verifyLibraryReference(tx: Prisma.TransactionClient, actor: StaffSessionActor, source: z.infer<typeof libraryReference>) {
+  const library = await readNativeControlledCatalogue(actor, {}, undefined, undefined, tx);
+  const version = z.object({ programVersionId: uuid, status: z.string(), contentDigest: z.string() });
+  const published = z.array(version).parse(library.versions).find(v => v.programVersionId === source.versionId);
+  if (published?.status !== 'PUBLISHED' || published.contentDigest !== source.digest)
+    throw new UiError(409, 'revision.stale', 'Review the published version before using this procedure.');
+  const section = await readNativeControlledCatalogue(actor, { page: String(source.page) }, source.versionId, String(source.section), tx);
+  const rows = z.array(z.object({ procedureId: uuid })).parse(section.items);
+  if (!rows.some(row => row.procedureId === source.rowId))
+    throw new UiError(409, 'revision.stale', 'The selected catalogue entry is unavailable.');
+}
+
 export const addAdHocProcedureSchema = z.strictObject({
   areaCode: z.string().regex(/^WF-(0[1-9]|1[0-9]|20)$/),
   procedureCode: z.string().regex(/^ADHOC-[A-Z0-9-]{1,24}$/),
@@ -61,6 +79,7 @@ export const addAdHocProcedureSchema = z.strictObject({
   duePhase: z.enum(WORKPROGRAM_DUE_PHASES),
   addition: z.strictObject({
     adoptionId: uuid, procedureCount: z.number().int().positive(),
+    source: libraryReference.optional(),
     assertion: z.string().trim().min(1).max(250), reason: z.string().trim().min(10).max(2000),
   }).optional(),
 });
@@ -438,6 +457,8 @@ export async function procedurePaper(actorId: string, engagementId: string, code
     return {
       procedureId: proc.id, procedureCode: proc.procedureCode, title: proc.title, revision: latest?.revision ?? 0, status,
       assertion: proc.assertion, additionReason: proc.additionReason,
+      libraryReference: proc.libraryRowId ? { versionId: proc.libraryVersionId, rowId: proc.libraryRowId,
+        section: proc.librarySection, page: proc.libraryPage, digest: proc.libraryDigest } : null,
       workPerformed: latest?.workPerformed ?? '', evidenceReferences: latest?.evidenceReferences ?? [],
       conclusion: latest?.conclusion ?? '', rationale: latest?.rationale ?? '',
       canSubmit, canReview, draft,
@@ -721,10 +742,15 @@ export async function reviewProcedureWork(
 /**
  * Adds an engagement-specific ad-hoc procedural step while preserving all 165 source procedures.
  */
-export async function addAdHocProcedure(actorId: string, engagementId: string, input: unknown) {
+export async function addAdHocProcedure(actorId: string, engagementId: string, input: unknown, actor?: StaffSessionActor) {
   const body = parseOrThrow(addAdHocProcedureSchema, input);
 
+  const source = body.addition?.source;
   return db.$transaction(async (tx) => {
+    if (source) {
+      if (!actor?.staff || actor.userId !== actorId) throw new UiError(403, 'access.denied');
+      await lockStaffSession(tx, actor);
+    }
     const engagement = await workprogramEngagement(tx, engagementId, 'write');
     const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
     await requireScopedWorkprogramAuthority(tx, scope, actorId, ['PREPARER', 'REVIEWER', 'APPROVER'], 'ADD_ADHOC_PROCEDURE');
@@ -747,6 +773,11 @@ export async function addAdHocProcedure(actorId: string, engagementId: string, i
       const count = await tx.auditWorkprogramProcedure.count({ where: { ...scope, adoptionId: adoption.id } });
       if (body.addition.adoptionId !== adoption.id || body.addition.procedureCount !== count || count >= 5000)
         throw new UiError(409, 'state.conflict', 'Review the current catalogue before adding a procedure.');
+    }
+
+    if (source && actor) {
+      if (actor.firmId !== scope.firmId) throw new UiError(403, 'access.denied');
+      await verifyLibraryReference(tx, actor, source);
     }
 
     const dup = await tx.auditWorkprogramProcedure.findUnique({
@@ -777,6 +808,8 @@ export async function addAdHocProcedure(actorId: string, engagementId: string, i
         title: body.title,
         duePhase: body.duePhase,
         isAdHoc: true,
+        libraryVersionId: source?.versionId, libraryRowId: source?.rowId,
+        librarySection: source?.section, libraryPage: source?.page, libraryDigest: source?.digest,
         assertion: body.addition?.assertion,
         additionReason: body.addition?.reason,
         createdByUserId: actorId,
@@ -789,6 +822,7 @@ export async function addAdHocProcedure(actorId: string, engagementId: string, i
         actorId,
         action: 'AUDIT_WORKPROGRAM_ADHOC_ADDED',
         payload: {
+          ...(source ? { libraryReference: source } : {}),
           procedureId: proc.id,
           procedureCode: proc.procedureCode,
           areaCode: proc.areaCode,
@@ -797,7 +831,9 @@ export async function addAdHocProcedure(actorId: string, engagementId: string, i
       },
     });
 
+    if (source && actor) await requireStaffSession(tx, actor);
     return {
+      ...(source ? { libraryReference: source } : {}),
       id: proc.id,
       procedureCode: proc.procedureCode,
       areaCode: proc.areaCode,

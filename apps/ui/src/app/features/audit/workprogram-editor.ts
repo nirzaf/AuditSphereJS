@@ -4,6 +4,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { Api, UNKNOWN_OUTCOME } from '../../core/api';
 import { arr, bool, decode, guid, nat, nullable, obj, oneOf, sha256, str, text } from '../../core/decode';
 
+import { FirmProcedure, firmReference } from './firm-procedure';
 import { CustomProcedure } from './custom-procedure';
 
 const status = oneOf('OPEN', 'SUBMITTED', 'RETURNED', 'REVIEWED', 'NOT_APPLICABLE');
@@ -18,7 +19,7 @@ const catalog = obj({
 });
 const draftReceipt = obj({ saved: arr(obj({ procedureId: guid, revision: nat, version: nat }), 1) });
 const paper = obj({
-  canTailor: nullable(bool), assertion: nullable(str(250)), additionReason: nullable(str(2000)),
+  libraryReference: nullable(firmReference), canTailor: nullable(bool), assertion: nullable(str(250)), additionReason: nullable(str(2000)),
   draft: nullable(obj({ version: nat, workPerformed: str(8000), referenceText: str(14000), conclusion: str(4000), notes: str(4000) })),
   procedureId: guid, procedureCode: text, title: text, revision: nat, status, canSubmit: bool, canReview: bool,
   workPerformed: str(8000), evidenceReferences: arr(str(255), 50), conclusion: str(4000), rationale: str(4000),
@@ -29,7 +30,7 @@ const receipt = obj({ procedureCode: text, revision: nat, status });
 @Component({
   selector: 'audit-workprogram-editor',
   host: { '(window:beforeunload)': 'beforeUnload($event)' },
-  imports: [FormsModule, MatButtonModule, CustomProcedure],
+  imports: [FormsModule, MatButtonModule, CustomProcedure, FirmProcedure],
   styles: [`
     :host { display: block; min-width: 0; overflow-wrap: anywhere; }
     label { display: grid; gap: .35rem; margin-block: .75rem; }
@@ -107,6 +108,7 @@ const receipt = obj({ procedureCode: text, revision: nat, status });
         @if (selected(); as item) {
           <h3>{{ item.procedureCode }} · {{ item.title }}</h3>
           <p>{{ label(item.status) }} · Revision {{ item.revision }}</p>
+          @if (item.libraryReference) { <audit-firm-procedure [pinned]="item.libraryReference" /> }
           @if (item.assertion) {
             <dl><dt>Assertion</dt><dd>{{ item.assertion }}</dd><dt>Reason for addition</dt><dd>{{ item.additionReason }}</dd></dl>
           }

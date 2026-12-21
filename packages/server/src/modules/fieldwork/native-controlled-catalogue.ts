@@ -1,4 +1,5 @@
 import { nativeCatalogueSqlState, raiseNativeCatalogueError } from './native-catalogue-error.js';
+import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
@@ -35,7 +36,7 @@ const bounded=(value:unknown,max:number,empty=false)=>{
   return x;
 };
 
-export async function readNativeControlledCatalogue(a:Actor,raw:unknown,id?:string,section?:string) {
+export async function readNativeControlledCatalogue(a:Actor,raw:unknown,id?:string,section?:string,client: Prisma.TransactionClient = db) {
   const isSection=id!==undefined;
   const q=only(raw,isSection?['search','page']:['version','view'],true);
   const overview=!isSection && q.view==='library';
@@ -49,7 +50,7 @@ export async function readNativeControlledCatalogue(a:Actor,raw:unknown,id?:stri
   if (typeof page!=='string'||!(/^[1-5]$/).test(page)) throw invalid();
   const kind=!isSection?'LIBRARY':page==='1'?'SECTION':'SECTION:'+page;
   try {
-    const [r]=await db.$queryRaw<{value:Data}[]>`SELECT public.native_ctl_catalogue_read(
+    const [r]=await client.$queryRaw<{value:Data}[]>`SELECT public.native_ctl_catalogue_read(
       ${a.firmId}::uuid,${a.userId}::uuid,${a.sessionId}::uuid,${BigInt(a.generation)}::bigint,
       ${kind}::text,${v}::uuid,${n}::int,${term}::text) AS value`;
     if (!r?.value) throw new UiError(409,'gate.blocked');

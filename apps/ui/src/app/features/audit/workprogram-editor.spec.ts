@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SessionService } from '../../core/session';
+import { FirmProcedure } from './firm-procedure';
 import { CustomProcedure } from './custom-procedure';
 import { WorkprogramEditor } from './workprogram-editor';
 
@@ -50,6 +51,48 @@ async function openPaper(tailor = false) {
 }
 
 describe('workprogram editor', () => {
+  it('only reveals matching firm wording on demand and checks access again after closing', () => {
+    TestBed.configureTestingModule({ imports: [FirmProcedure],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])] });
+    TestBed.inject(SessionService).current.set({ userId: id, firmId: procedureId, generation: '1', staff: true });
+    const http = TestBed.inject(HttpTestingController);
+    const f = TestBed.createComponent(FirmProcedure);
+    const host = f.nativeElement as HTMLElement;
+    const digest = 'b'.repeat(64);
+    const url = '/api/ui/audit/library/' + id + '/sections/1?page=1';
+    const wording = 'Synthetic independently authored item';
+    const sectionTitle = 'Synthetic control section';
+    const response = (contentDigest: string) => ({
+      nativeIndependentCatalogueOnly: true, programVersionId: id, sectionNumber: 1, sectionTitle,
+      policy: { id, reference: 'synthetic-authority', sourceHash: 'a'.repeat(64), contentDigest,
+        effectiveFrom: '2026-12-16T00:00:00Z', validUntil: '2027-01-01T00:00:00Z', programCode: 'NATIVE-INDEPENDENT-SYN' },
+      totalCount: 1, page: 1, pageSize: 100, items: [{ procedureId, sourceProcedureId: 'SYN-ITEM-001',
+        sectionNumber: 1, sectionTitle, ordinal: 1, sourceWording: wording, applicabilityCondition: null, expectedEvidence: null }],
+    });
+    f.componentRef.setInput('pinned', { versionId: id, rowId: procedureId, section: 1, page: 1, digest });
+    f.detectChanges();
+    const toggle = () => { host.querySelector('button')!.click(); f.detectChanges(); };
+    http.expectNone(url);
+    toggle();
+    http.expectOne(url).flush(response('c'.repeat(64)));
+    f.detectChanges();
+    expect(host.textContent).toContain('no longer matches');
+    expect(host.textContent).not.toContain(wording);
+    toggle();
+    toggle();
+    http.expectOne(url).flush(response(digest));
+    f.detectChanges();
+    expect(host.textContent).toContain(wording);
+    toggle();
+    expect(host.textContent).not.toContain(wording);
+    toggle();
+    http.expectOne(url).flush({}, { status: 403, statusText: 'Forbidden' });
+    f.detectChanges();
+    expect(host.textContent).toContain('requires current firm library access');
+    expect(host.textContent).not.toContain(wording);
+    http.verify();
+  });
+
   afterEach(() => { vi.useRealTimers(); });
 
   const identity = { catalogCode: 'REV23-STD-AUDIT', catalogVersion: 1, catalogSha256: 'a'.repeat(64), procedureCount: 1 };
@@ -122,7 +165,7 @@ describe('workprogram editor', () => {
       field.dispatchEvent(new Event(field.tagName === 'SELECT' ? 'change' : 'input'));
     });
     f.detectChanges();
-    const button = host.querySelector('button')!;
+    const button = Array.from(host.querySelectorAll('button')).find(b => b.textContent.includes('Confirm addition'))!;
     button.click();
     button.click();
     const request = http.expectOne(base + '/procedures/ad-hoc');

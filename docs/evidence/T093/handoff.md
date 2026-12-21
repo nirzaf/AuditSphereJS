@@ -39,3 +39,17 @@ Final rerun of `bun --bun run verify:task -- T093` passed server build, contract
 The fieldwork service now permits POST_SIGNING_BEFORE_RELEASE during PARTNER_APPROVAL. The original success check remains. The same suite now attempts all three earlier phases with the same procedure code first, requiring three conflicts and then one successful release addition. The workprogram task recipe includes this suite. No schema, UI, role or dependency changes.
 
 Bun 1.5.0 and isolated PostgreSQL 18.6. `bun --bun run verify:task -- T093` passed compilation, contracts and all three suites including AC-30/35 (8.49s). `bun --bun run lint` and `bun --bun run verify:affected` passed both production builds, types, boundaries and 599 tests. `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed 17 Chromium journeys and all 11 states in 56.52s with Node 26.15.0 and the existing loader and colour warnings. No change to late return policy.
+
+## 2026-12-21 — M2-05 published firm procedure links
+
+Base 34f71b35. Fieldwork's workprogram service and UI controller reuse the controlled catalogue read inside the addition transaction. The Angular custom procedure and paper editor support explicit source review and a separate engagement instruction. Existing unlinked steps still work. The fixture uses a synthetic policy, separate preparer and publisher, and one fictional permit procedure.
+
+Apply `202612210006_firm_procedure_reference` before the application. It adds nullable reference fields, a composite foreign key and an insert guard. No new library table grants. If reverting application behavior, retain the migration and historical references. Do not copy library wording into audit events or remove adopted work.
+
+- `bun --bun run migration:rehearse` passed the PostgreSQL 18.6 upgrade from 108 to 322 migrations, replay, role checks and isolated restore for two synthetic firms.
+- `bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed all 11 states. The new addition retained all 165 standard rows. The API refused draft, unreviewed, wrong row, wrong digest, wrong page and unauthorized links. Direct inserts failed on a wrong page and after revocation. The instruction remained readable after revocation, without the protected text.
+- `bun --bun run test:ui` passed 2,649 tests in 261 files. The preview test covers a digest mismatch, authorized read, hide and denied reopen.
+- `bun --bun run verify:task -- T093` passed contract and OpenAPI checks and three PostgreSQL suites covering adoption, independent review, tailoring and release. `bun --bun run lint` and `bun --bun run verify:affected` passed boundaries, types, both production builds and 599 Bun tests.
+- With Bun 1.5.0 and the Playwright Node 26.15.0 fallback, `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed 17 local Chromium journeys and the lifecycle in 84.26s. The first run timed out on the exact label despite the visible option. The rerun used the combobox role and exact accessible name. It required review before saving and verified that the source was hidden by default, displayed on request and hidden again.
+
+M2-05 remains partial. This verifies individual references, not whole template adoption, industry variations or live tenant access. No deployment or external provider was used.

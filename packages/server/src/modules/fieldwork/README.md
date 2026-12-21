@@ -159,3 +159,9 @@ The existing fieldwork API also accepts a future post-signing release checklist 
 ### Standard catalogue review
 
 Before adoption, eligible staff can inspect all standard procedures grouped by area with their due phases. The editor sends the reviewed catalogue code, version, SHA-256 digest and procedure count. The server verifies those values against its own catalogue under the session and engagement locks. The adoption event records explicit review confirmation only for a newly created adoption with that confirmation. Identical retries reuse the same adoption. Old empty commands remain compatible and cannot replace a different pinned catalogue. An explicit internal replacement must advance the version of the same catalogue. The separate independent library does not supply content to this flow.
+
+### Firm procedure references (M2-05)
+
+A reviewer adding an engagement-specific procedure can reference a published row from the independently controlled firm library. The engagement still needs its own instruction, assertion, area, phase and reason. A link requires explicit review, current library access, the current adoption and procedure count, and existing tailoring authority. The transaction validates the version, digest and exact row on the selected page. The insert trigger locks the firm and relevant grants before checking current policy and publication. No additional catalogue table grants are required.
+
+Keep the 165 adopted procedures intact. Save the reference in the immutable addition and audit record. Read wording on demand through the authorized firm library endpoint. Revocation can make the original wording unavailable without changing the engagement instruction. An individual reference does not authorize bulk reuse or replace risk assessment and plan approval.
