@@ -4,7 +4,11 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
@@ -18,16 +22,19 @@ const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules
 test('[AC-41] firm receivables age every invoice type at a prior date before later receipts and credits', { timeout: 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_acceptance_aging')
     .withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
+  let app: NestFastifyApplication | undefined;
   let disconnect: (() => Promise<void>) | undefined;
   try {
     const uri = container.getConnectionUri();
-    const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri };
+    const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri,
+      DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-payment-terms-test', AUTH_PROVIDER: 'development' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 60_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    const { db, receivablesAging } = await import('@auditsphere/server');
+    const { db, fixtureUser, receivablesAging, submitInvoicePaymentTerms, FinanceUiController,
+      StaffSessionController, StaffSignInController, StaffSessionGuard } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
-    const firmId = randomUUID(), clientId = randomUUID(), finance = randomUUID(), reviewer = randomUUID();
+    const firmId = randomUUID(), clientId = randomUUID(), finance = randomUUID(), reviewer = fixtureUser;
     await db.firm.create({ data: { id: firmId, name: 'Ageing firm' } });
     await db.client.create({ data: { id: clientId, firmId, name: 'Qatar Fabrics WLL' } });
     await db.user.createMany({ data: [
@@ -319,7 +326,48 @@ test('[AC-41] firm receivables age every invoice type at a prior date before lat
         [appliedReceipts, appliedCredits, outstanding]);
       reconciles(snapshot);
     }
+
+    // A malformed representation of a decision must never consume the pending terms decision.
+    await db.roleGrant.create({ data: { userId: reviewer, capability: 'PRACTICE_POST', firmId, grantedBy: finance, reason: 'synthetic independent reviewer' } });
+    const decisionInvoice = await invoice('TERMS-DECISION', qar, 'QAR', '50', '2026-06-01T08:00:00Z');
+    const proposal = { dueDate: '2026-06-30', basis: 'CONTRACTUAL_DUE_DATE', termsDescription: 'Net 30',
+      evidenceReference: 'Contract clause 6', reviewed: true };
+    const pending = await submitInvoicePaymentTerms(actor, decisionInvoice, { ...proposal, expectedRevision: 0 });
+    class AgingReviewModule {}
+    Module({ controllers: [StaffSessionController, StaffSignInController, FinanceUiController], providers: [StaffSessionGuard] })(AgingReviewModule);
+    app = await NestFactory.create<NestFastifyApplication>(AgingReviewModule, createFastifyAdapter(), { logger: false });
+    await configureHttpSecurity(app, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
+    app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'auth/{*splat}'] });
+    await app.listen(0, '127.0.0.1');
+    const address = app.getHttpServer().address();
+    assert.ok(address && typeof address === 'object');
+    const origin = `http://127.0.0.1:${address.port}`;
+    const signIn = await fetch(`${origin}/auth/sign-in`, { redirect: 'manual' });
+    const jar = new Map(signIn.headers.getSetCookie().map(line => line.split(';')[0].split('=') as [string, string]));
+    assert.ok(jar.get('auditsphere_session') && jar.get('XSRF-TOKEN'));
+    const review = (revisionId: string, body: unknown) => fetch(`${origin}/api/ui/finance/invoice-payment-terms/${revisionId}/review`, {
+      method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json',
+        cookie: `auditsphere_session=${jar.get('auditsphere_session')}; XSRF-TOKEN=${jar.get('XSRF-TOKEN')}`,
+        'x-xsrf-token': jar.get('XSRF-TOKEN')! },
+    });
+    for (const approve of ['true', 1, null]) {
+      const response = await review(pending, { approve, reason: 'Matches the contract', reviewed: true });
+      const current = await db.billingInvoicePaymentTermsRevision.findUniqueOrThrow({ where: { id: pending } });
+      assert.equal(response.status, 400, `Reviewer response: ${await response.clone().text()}; retained status: ${current.status}`);
+      assert.equal((await response.json()).code, 'request.invalid');
+      assert.deepEqual([current.status, current.reviewedAt, current.reviewedByUserId], ['PENDING_REVIEW', null, null]);
+    }
+    // .NET binds property names case-insensitively, and both explicit Boolean choices retain their meaning.
+    const accepted = await review(pending, { Approve: true, Reason: 'Matches the contract', Reviewed: true });
+    assert.equal(accepted.status, 200, await accepted.text());
+    const next = await submitInvoicePaymentTerms(actor, decisionInvoice, { ...proposal, dueDate: '2026-07-31', expectedRevision: 1 });
+    const declined = await review(next, { approve: false, reason: 'No signed variation', reviewed: true });
+    assert.equal(declined.status, 200, await declined.text());
+    const decisions = await db.billingInvoicePaymentTermsRevision.findMany({ where: { firmId, invoiceId: decisionInvoice }, orderBy: { revision: 'asc' } });
+    assert.deepEqual(decisions.map(row => [row.status, row.reviewedByUserId, row.reviewReason]),
+      [['APPROVED', reviewer, 'Matches the contract'], ['REJECTED', reviewer, 'No signed variation']]);
   } finally {
+    await app?.close();
     await disconnect?.();
     await container.stop();
   }

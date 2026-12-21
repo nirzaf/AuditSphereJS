@@ -114,11 +114,15 @@ export async function submitInvoicePaymentTerms(actor: StaffSessionActor, invoic
  * other than the submitter decides the latest pending revision. Repeating the same decision by the same reviewer succeeds.
  */
 export async function reviewInvoicePaymentTerms(actor: StaffSessionActor, revisionId: string, payload: unknown): Promise<void> {
-  const input = fields(payload);
-  const reason = text(input.reason);
-  if (input.reviewed !== true || reason.length < 1 || reason.length > 1000)
+  // Like the source JSON binder, accept case-insensitive names but never turn an invalid decision value into false.
+  const input = new Map(Object.entries(fields(payload)).map(([name, value]) => [name.toLowerCase(), value]));
+  const decision = input.get('approve');
+  if (decision !== undefined && typeof decision !== 'boolean')
+    throw refusal('request.invalid', 'Choose a valid approval or rejection for the proposed payment terms.');
+  const reason = text(input.get('reason'));
+  if (input.get('reviewed') !== true || reason.length < 1 || reason.length > 1000)
     throw refusal('billing.terms-invalid', 'Confirm the independent review and provide a bounded decision reason.');
-  const approve = input.approve === true;
+  const approve = decision === true;
   const snapshot = await db.billingInvoicePaymentTermsRevision.findFirst({ where: { firmId: actor.firmId, id: revisionId }, select: { invoiceId: true } });
   if (!snapshot) throw denied();
   const clientId = await resolveInvoice(actor, snapshot.invoiceId, 'REVIEWER');
