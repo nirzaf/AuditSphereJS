@@ -9,8 +9,8 @@ import { firmForActor } from './firm-authority.js';
 
 type RawMovement = {
   accountId: string; code: string; name: string; kind: 'INCOME' | 'EXPENSE';
-  currentDebit: string; currentCredit: string; currentEntryCount: bigint;
-  comparisonDebit: string; comparisonCredit: string; comparisonEntryCount: bigint;
+  currentDebit: string; currentCredit: string; currentEntryCount: bigint; currentReversedSourceCount: bigint;
+  comparisonDebit: string; comparisonCredit: string; comparisonEntryCount: bigint; comparisonReversedSourceCount: bigint;
 };
 type RawEntry = {
   id: string; journalId: string; accountingDate: Date; reference: string; memo: string; position: number;
@@ -45,14 +45,17 @@ async function readReport(tx: TransactionClient, firmId: string, query: Practice
       COALESCE(SUM(m.debit) FILTER (WHERE m."accountingDate" >= ${current.start}::date AND m."accountingDate" < ${current.start}::date + INTERVAL '1 month'), 0::numeric)::text AS "currentDebit",
       COALESCE(SUM(m.credit) FILTER (WHERE m."accountingDate" >= ${current.start}::date AND m."accountingDate" < ${current.start}::date + INTERVAL '1 month'), 0::numeric)::text AS "currentCredit",
       COUNT(m.id) FILTER (WHERE m."accountingDate" >= ${current.start}::date AND m."accountingDate" < ${current.start}::date + INTERVAL '1 month') AS "currentEntryCount",
+      COUNT(m.id) FILTER (WHERE m."reversedBy" AND m."accountingDate" >= ${current.start}::date AND m."accountingDate" < ${current.start}::date + INTERVAL '1 month') AS "currentReversedSourceCount",
       COALESCE(SUM(m.debit) FILTER (WHERE ${query.compareMonth !== undefined} AND m."accountingDate" >= ${comparison.start}::date AND m."accountingDate" < ${comparison.start}::date + INTERVAL '1 month'), 0::numeric)::text AS "comparisonDebit",
       COALESCE(SUM(m.credit) FILTER (WHERE ${query.compareMonth !== undefined} AND m."accountingDate" >= ${comparison.start}::date AND m."accountingDate" < ${comparison.start}::date + INTERVAL '1 month'), 0::numeric)::text AS "comparisonCredit",
-      COUNT(m.id) FILTER (WHERE ${query.compareMonth !== undefined} AND m."accountingDate" >= ${comparison.start}::date AND m."accountingDate" < ${comparison.start}::date + INTERVAL '1 month') AS "comparisonEntryCount"
+      COUNT(m.id) FILTER (WHERE ${query.compareMonth !== undefined} AND m."accountingDate" >= ${comparison.start}::date AND m."accountingDate" < ${comparison.start}::date + INTERVAL '1 month') AS "comparisonEntryCount",
+      COUNT(m.id) FILTER (WHERE ${query.compareMonth !== undefined} AND m."reversedBy" AND m."accountingDate" >= ${comparison.start}::date AND m."accountingDate" < ${comparison.start}::date + INTERVAL '1 month') AS "comparisonReversedSourceCount"
     FROM "PracticeAccount" a
     LEFT JOIN (
-      SELECT l."firmId", l."accountId", l.id, l.debit, l.credit, j."accountingDate"
+      SELECT l."firmId", l."accountId", l.id, l.debit, l.credit, j."accountingDate", (r.id IS NOT NULL) AS "reversedBy"
       FROM "PracticeJournalLine" l
       JOIN "PracticeJournal" j ON j."firmId" = l."firmId" AND j.id = l."journalId"
+      LEFT JOIN "PracticeJournal" r ON r."firmId" = j."firmId" AND r."reversalOf" = j.id AND r.status = 'POSTED'
       WHERE j."firmId" = ${firmId}::uuid AND j.status = 'POSTED'
         AND ((j."accountingDate" >= ${current.start}::date AND j."accountingDate" < ${current.start}::date + INTERVAL '1 month')
           OR (${query.compareMonth !== undefined} AND j."accountingDate" >= ${comparison.start}::date AND j."accountingDate" < ${comparison.start}::date + INTERVAL '1 month'))
@@ -72,7 +75,11 @@ async function readReport(tx: TransactionClient, firmId: string, query: Practice
   const comparisonTotals = totals(rows, 'comparisonAmount', query.compareMonth !== undefined);
   if (!currentTotals) throw new Error('Current Profit and Loss totals were not calculated');
   const parameters = { month: query.month, compareMonth: query.compareMonth ?? null };
-  const snapshotHash = createHash('sha256').update(JSON.stringify({ currency: 'QAR', parameters, rows, currentTotals, comparisonTotals })).digest('hex');
+  // A later-period reversal changes the status of the retained source, not its original accounting month.
+  // Posted journals are immutable and each source can be reversed only once. Counting reversed source lines
+  // from each selected month detects new mapped evidence without loading every line into JS.
+  const reversedSources = movements.map(item => [item.currentReversedSourceCount.toString(), item.comparisonReversedSourceCount.toString()]);
+  const snapshotHash = createHash('sha256').update(JSON.stringify({ currency: 'QAR', parameters, rows, currentTotals, comparisonTotals, reversedSources })).digest('hex');
   return {
     currency: 'QAR', parameters, asOf: clock[0]!.asOf.toISOString(), rows, currentTotals, comparisonTotals, snapshotHash,
   };
@@ -113,7 +120,7 @@ async function firmProfitLossAccountIn(tx: TransactionClient, firmId: string, ac
   const entries = await tx.$queryRaw<RawEntry[]>`
     SELECT l.id, l."journalId", j."accountingDate", j.reference, j.memo, l.position,
       l.debit::text AS debit, l.credit::text AS credit, j."reversalOf",
-      EXISTS (SELECT 1 FROM "PracticeJournal" r WHERE r."firmId" = j."firmId" AND r."reversalOf" = j.id) AS "reversedBy"
+      EXISTS (SELECT 1 FROM "PracticeJournal" r WHERE r."firmId" = j."firmId" AND r."reversalOf" = j.id AND r.status = 'POSTED') AS "reversedBy"
     FROM "PracticeJournalLine" l JOIN "PracticeJournal" j ON j."firmId" = l."firmId" AND j.id = l."journalId"
     WHERE l."firmId" = ${firmId}::uuid AND l."accountId" = ${accountId}::uuid AND j.status = 'POSTED'
       AND j."accountingDate" >= ${bounds.start}::date AND j."accountingDate" < ${bounds.start}::date + INTERVAL '1 month'

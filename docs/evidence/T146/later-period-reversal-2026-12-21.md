@@ -1,0 +1,7 @@
+# Firm Profit and Loss: later-period reversal evidence
+
+The original .NET ledger [creates a separate opposite posting in the selected open period and retains the original](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/src/AuditSphereOps.Application/Practice/LedgerService.cs#L355-L433). The JavaScript statement keeps the same distinction between accounting amounts and source history. This is a comparison with the original posting rule, not a claim that the original has the same report API.
+
+The extended T146 integration uses signed-in HTTP and isolated PostgreSQL to load April and its comparison month, then post an ordinary reversal in May. On main `54e82376`, the prior April snapshot still returned HTTP 200 for the now-reversed source because the report totals and line counts had not changed. With the correction, an unrelated balance-sheet reversal does not invalidate the P&L snapshot, a mapped reversal invalidates stale current or comparison detail with HTTP 409, and a fresh report shows the reversal on the original line without adding a May line or recomputing the figures for either selected month.
+
+The report now includes both months' counts of reversed mapped source lines in its existing snapshot fingerprint. The same firm's unique posted reversal is used for the count and for drill-down. No report or detail response schema, authorization, booking, or production configuration changed.
