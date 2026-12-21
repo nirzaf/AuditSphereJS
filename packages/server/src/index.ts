@@ -463,3 +463,4 @@ export { recordConfirmationResponseReview } from './modules/fieldwork/confirmati
 export { validateRepresentationAlignment } from './modules/reporting/audit-release.js';
 export { recordSupplementaryArchiveDocument } from './modules/reporting/audit-deliverables-amendments.js';
 export { retrieveVerifiedBytes } from './platform/storage.js';
+export { recordAuditReportingProfile } from './modules/governance/audit-reporting-profile.js';

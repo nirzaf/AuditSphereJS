@@ -204,6 +204,7 @@ model LeadActivity {
 
 /// Immutable Partner receipt and evidence for exactly one engagement.
 model EngagementActivation {
+  reportingProfiles AuditReportingProfile[]
   nativeGlCutOffEvents NativeGlCutOffEvent[]
   nativeBankScheduleEvents NativeBankScheduleEvent[]
   nativeBankReconciliationEvents NativeBankReconciliationEvent[]
@@ -413,6 +414,8 @@ model Engagement {
 }
 
 model User {
+  auditReportingProfiles AuditReportingProfile[]
+  auditReportingDecisions AuditReportingDecision[]
   nativeCataloguePoliciesAuthorized NativeControlledCataloguePolicy[] @relation("NativeCataloguePolicyAuthorizer")
   nativeCataloguePoliciesReviewed NativeControlledCataloguePolicy[] @relation("NativeCataloguePolicyReviewer")
   nativeCataloguePoliciesRevoked NativeControlledCataloguePolicyRevocation[] @relation("NativeCataloguePolicyRevoker")
@@ -11414,4 +11417,41 @@ model PracticeReportingPreviewApproval {
   reason           String                       @db.VarChar(500)
 
   @@unique([firmId, version], map: "practice_preview_approval_version")
+}
+
+/// Engagement-specific audit-only capability. The activation fixes the client and mandate.
+model AuditReportingProfile {
+  id String @id @default(uuid()) @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  activationId String @db.Uuid
+  revision Int
+  periodStart DateTime @db.Date
+  periodEnd DateTime @db.Date
+  currency String @db.Char(3)
+  framework String @db.VarChar(100)
+  edition String @db.VarChar(100)
+  periodRule String @db.VarChar(200)
+  accountingMethod String @db.VarChar(200)
+  reviewHierarchy String @db.VarChar(200)
+  templateFamily String @db.VarChar(200)
+  creatorId String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  activation EngagementActivation @relation(fields: [firmId, clientId, engagementId, activationId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, onUpdate: NoAction, map: "audit_profile_activation")
+  creator User @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  decisions AuditReportingDecision[]
+  @@unique([engagementId, revision])
+}
+
+model AuditReportingDecision {
+  id String @id @default(uuid()) @db.Uuid
+  profileId String @db.Uuid
+  stage String @db.VarChar(30)
+  evidenceReference String @db.VarChar(2000)
+  actorId String @db.Uuid
+  decidedAt DateTime @default(now()) @db.Timestamptz(3)
+  profile AuditReportingProfile @relation(fields: [profileId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  @@unique([profileId, stage])
 }

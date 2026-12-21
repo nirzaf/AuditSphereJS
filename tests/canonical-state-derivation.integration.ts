@@ -556,6 +556,49 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
         clientGeneration: BigInt(1), engagementGeneration: 1, resultGeneration: 2, activatedAt: past, evidence: {},
       },
     });
+    const profileActor = async (userId: string) => {
+      const actor = await server.resolveStaffSession((await server.createStaffSession(userId)).sessionToken);
+      assert.ok(actor);
+      return actor;
+    };
+    const manager = await profileActor(reviewerId);
+    const partnerActor = await profileActor(partnerId);
+    const profile = { action: 'CREATE', expectedVersion: version, expectedRevision: 0,
+      framework: 'Synthetic audit framework', edition: '2026', periodRule: 'Annual 2026',
+      accountingMethod: 'Accrual', reviewHierarchy: 'Manager then Partner', templateFamily: 'Synthetic annual audit' };
+    const record = server.recordAuditReportingProfile;
+    const status = (expected: number) => (e: unknown) =>
+      e instanceof Error && 'getStatus' in e && typeof e.getStatus === 'function' && e.getStatus() === expected;
+    await assert.rejects(record(await profileActor(preparerId), engagementId, profile), status(403));
+    await assert.rejects(record(manager, randomUUID(), profile), status(403));
+    await assert.rejects(record(manager, engagementId, { ...profile, edition: ' ' }), status(400));
+    await assert.rejects(record(manager, engagementId, { ...profile, expectedVersion: version - 1 }), status(409));
+    const attempts = await Promise.allSettled([record(manager, engagementId, profile), record(manager, engagementId, profile)]);
+    const success = attempts.find(r => r.status === 'fulfilled');
+    const refused = attempts.find(r => r.status === 'rejected');
+    assert.ok(success && refused && status(409)(refused.reason));
+    const profileId = success.value;
+    await assert.rejects(record(manager, engagementId, profile), status(409));
+    const approval = { action: 'ACCEPT', profileId, stage: 'METHOD_OWNER_APPROVAL', evidenceReference: 'Synthetic review reference' };
+    await assert.rejects(record(manager, engagementId, approval), status(409));
+    await assert.rejects(record(manager, engagementId, { ...approval, stage: 'RELEASED' }), status(409));
+    await assert.rejects(db.auditReportingDecision.create({ data: { profileId, stage: 'RELEASED',
+      evidenceReference: 'Self-review', actorId: reviewerId } }), /independent approval/);
+    await assert.rejects(record(partnerActor, engagementId, { ...approval, evidenceReference: '' }), status(400));
+    assert.equal(await record(partnerActor, engagementId, approval), profileId);
+    await assert.rejects(record(partnerActor, engagementId, approval), status(409));
+    const saved = await db.auditReportingProfile.findUniqueOrThrow({ where: { id: profileId }, include: { decisions: true } });
+    assert.deepEqual([saved.activationId, saved.currency, saved.revision, saved.creatorId, saved.decisions.length,
+      saved.decisions[0]?.actorId], [activationId, 'QAR', 1, reviewerId, 1, partnerId]);
+    const originalProfile = await db.auditReportingProfile.findUniqueOrThrow({ where: { id: profileId } });
+    await assert.rejects(db.auditReportingProfile.create({ data: {
+      ...originalProfile, id: randomUUID(), revision: 2, clientId: randomUUID(),
+    } }), { code: 'P2003' });
+    await assert.rejects(db.auditReportingProfile.update({ where: { id: profileId }, data: { edition: 'changed' } }), /append-only/);
+    await assert.rejects(db.auditReportingDecision.delete({ where: { id: saved.decisions[0]!.id } }), /append-only/);
+    const nextProfile = await record(manager, engagementId, { ...profile, expectedRevision: 1, edition: '2026 revised' });
+    await assert.rejects(record(partnerActor, engagementId, { ...approval, stage: 'RELEASED' }), status(409));
+    assert.equal(await record(partnerActor, engagementId, { ...approval, profileId: nextProfile }), nextProfile);
     // Missing accepted commercial engagement letter terms MUST pull derivedState back to PORTAL_ACTIVE_PLANNING.
     const missingTerms = await canonicalStateDerivation(engagementId, partnerId);
     assert.equal(missingTerms.storedState, 'FIELDWORK_EXECUTION');

@@ -405,7 +405,7 @@ try {
   await client.query('GRANT SELECT, INSERT ON "QuotationApproval", "QuotationApprovalRevocation" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "CommercialDocument" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "CommercialNotification", "ProposalResponseRecord" TO auditsphere_api');
-  await client.query('GRANT SELECT, INSERT ON "EngagementActivation" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "EngagementActivation", "AuditReportingProfile", "AuditReportingDecision" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "EngagementDirectory", "EngagementDirectoryCategory" TO auditsphere_api');
   await client.query('GRANT SELECT ON "EngagementHold" TO auditsphere_api');
   await client.query('GRANT UPDATE ("state", "activatedEngagementId", "updatedAt") ON "ClientPortalIntent" TO auditsphere_api');

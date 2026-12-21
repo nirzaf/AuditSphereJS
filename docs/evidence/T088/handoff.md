@@ -319,3 +319,13 @@ Base `b6b236b2`. In `packages/server/src/modules/governance/lifecycle.ts`, manag
 - `bun --bun run verify:affected` passed type checks, boundaries, both Angular builds and 598 tests. `bun --bun run lint` and `bun --bun run verify:task -- T088` passed, including schema and OpenAPI checks, materiality persistence and lifecycle.
 
 No migration, contract or provider change. Roll back by reverting this change while retaining historical evidence. Post-managerial amendment recovery, professional D03 confirmation, framework and edition remain open. No concurrent commercial mutation or final-issue guarantee is inferred.
+
+## 2026-12-21 — M2-07 audit reporting profile evidence
+
+Compared main `781251f1` and read-only AuditSphere master `1f452b10` (ClientAccountingService.Capabilities.cs). The internal audit-only service records explicit framework, edition, period rule, accounting method, review hierarchy and template family. It narrows the source client scope to the activated audit and current period, using the engagement currency. It retains one evidence reference per stage and revision. Creating a new version requires matching engagement and profile versions. Independent decisions exclude the author. No public administration endpoint, live provider or deployment was introduced.
+
+- `bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed (32.63s). Expanded `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed (22.27s). Two concurrent creations returned one success and one conflict. Disposable PostgreSQL rejected mismatched client scope, self-approval, edits and deletion. The service refused a preparer, unknown engagement, blank edition or reference, stale revisions and duplicate decisions. Independent acceptance of a replacement succeeded. Chromium exercised both existing planning journeys, not profile administration.
+- `bun --bun run migration:rehearse` passed from 108 to 317 migrations including replay, API read/append privileges, denied mutation and worker/report writes, and isolated two-firm restore. Migration `202612210001_audit_reporting_profile` is additive. Apply with the normal role provisioning step. For rollback revert the service and keep the retained tables and history.
+- `bun --bun run verify:affected`, `bun --bun run lint`, `bun --bun run verify:task -- T088` passed with Bun 1.5.0, both Angular builds, 598 backend tests, schema/OpenAPI, materiality and lifecycle checks.
+
+The internal evidence record alone cannot approve a plan or constitute live professional adoption. Bind the selected profile to review and renewal and confirm D03 applicability separately.

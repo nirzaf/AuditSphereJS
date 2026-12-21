@@ -810,3 +810,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ## 2026-12-21 — M2-07 managerial mandate check
 
 [Post-submission mandate changes](../T088/handoff.md#2026-12-21--m2-07-mandate-at-managerial-review) block managerial approval and permit reasoned rework. The direct command, two Chromium planning flows and unchanged eleven-state lifecycle passed. M2-07 remains partial. A recovery route for changes after managerial approval needs an owner decision.
+
+## 2026-12-21 — M2-07 audit reporting profile evidence
+
+[Internal audit profile recording and independent stage evidence](../T088/handoff.md#2026-12-21--m2-07-audit-reporting-profile-evidence) passed local migration, concurrency, retention and authority checks. Explicit planning review, renewal and qualified D03 acceptance remain open.
