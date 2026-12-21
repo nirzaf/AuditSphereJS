@@ -1,12 +1,11 @@
 import { z } from 'zod';
 import { normalizedRequestHash } from '../../platform/idempotency.js';
-import { planningCapability, type Scope } from '../../platform/authorization.js';
+import type { Scope } from '../../platform/authorization.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { runUnitOfWork, type TransactionClient } from '../../platform/unit-of-work.js';
-import { isAuditManagerAt } from '../practice/public.js';
-import { partnerAssignmentAt } from './partner-authority.js';
+import { isPlanningReviewer } from './partner-authority.js';
 import { reportingBasis } from './lifecycle.js';
 import { lock } from './planning-commands.js';
 
@@ -25,25 +24,13 @@ const command = z.discriminatedUnion('action', [
 const denied = () => new UiError(403, 'scope.denied');
 const stale = () => new UiError(409, 'gate.blocked', 'Reload the current audit reporting profile and engagement.');
 
-async function isReviewer(tx: TransactionClient, scope: Scope, userId: string) {
-  const at = new Date();
-  if (!await planningCapability(tx, userId, 'LIFECYCLE_COMMAND', scope, at)) return false;
-  const member = await tx.membership.findFirst({ where: { ...scope, userId }, select: { role: true } });
-  if (member?.role === 'APPROVER' && await partnerAssignmentAt(tx, scope, userId, at)) return true;
-  if (member?.role === 'REVIEWER' && await isAuditManagerAt(tx, scope.firmId, userId, at) &&
-    await tx.engagementStaffAssignment.findFirst({ where: { ...scope, userId, membershipRole: 'REVIEWER',
-      staffingLevel: 'AUDIT_MANAGER', assignedAt: { lte: at }, OR: [{ revokedAt: null }, { revokedAt: { gt: at } }] },
-      select: { id: true } })) return true;
-  return false;
-}
-
 export async function canManageReportingProfile(tx: TransactionClient, scope: Scope, userId: string) {
-  return await isReviewer(tx, scope, userId) && !!await reportingBasis(tx, scope);
+  return await isPlanningReviewer(tx, scope, userId) && !!await reportingBasis(tx, scope);
 }
 
 async function profileContext(tx: TransactionClient, actor: StaffSessionActor, engagementId: string) {
   const { scope, engagement } = await lock(tx, actor, engagementId);
-  if (!await isReviewer(tx, scope, actor.userId)) throw denied();
+  if (!await isPlanningReviewer(tx, scope, actor.userId)) throw denied();
   if (engagement.client.status === 'ARCHIVED' || !['PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION'].includes(engagement.state)
     || await tx.engagementHold.count({ where: { ...scope, releasedAt: null } })) throw stale();
   const activation = await reportingBasis(tx, scope);
@@ -96,7 +83,7 @@ async function save(tx: TransactionClient, actor: StaffSessionActor, context: Co
   }
   await tx.securityEvent.create({ data: { actorId: actor.userId, action: 'audit.reporting-profile.' + request.action.toLowerCase(),
     detail: { ...scope, profileId, ...(request.action === 'ACCEPT' ? { stage: request.stage } : {}) } } });
-  if (!await isReviewer(tx, scope, actor.userId)) throw denied();
+  if (!await isPlanningReviewer(tx, scope, actor.userId)) throw denied();
   await requireStaffSession(tx, actor);
   return profileId;
 }

@@ -360,16 +360,25 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     });
     await driveWorkprogram(server, { engagementId, preparerId: reviewerId, reviewerId: partnerId, through: 'PLANNING_APPROVAL' });
     const { createProgressHttpApp } = await import('../apps/api/tests/progress-http-fixture.js');
+    const headers = async (user: string) => {
+      const { sessionToken } = await server.createStaffSession(user);
+      const token = server.staffXsrfToken(sessionToken);
+      return { cookie: 'auditsphere_session=' + sessionToken + '; XSRF-TOKEN=' + token, 'x-xsrf-token': token, 'content-type': 'application/json' };
+    };
+    const runBrowser = async (journey: string, origin: string) => {
+      await new Promise<void>((done, reject) => {
+        const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
+          env: { ...process.env, PLAN_ACTION: journey, PLAN_RENEWAL_ORIGIN: origin, PLAN_RENEWAL_ID: engagementId }, stdio: 'inherit',
+        });
+        child.once('error', reject);
+        child.once('exit', code => code === 0 ? done() : reject(new Error('Plan renewal browser verification failed')));
+      });
+    };
     const approveThroughWorkspace = async (initial: boolean, staleDigest: string, currentDigest?: string) => {
       const http = await createProgressHttpApp(true);
       const action = initial ? 'approval' : 'renewal';
       try {
         const planUrl = http.origin + '/api/ui/engagements/' + engagementId + '/audit-plan';
-        const headers = async (user: string) => {
-          const { sessionToken } = await server.createStaffSession(user);
-          const token = server.staffXsrfToken(sessionToken);
-          return { cookie: 'auditsphere_session=' + sessionToken + '; XSRF-TOKEN=' + token, 'x-xsrf-token': token, 'content-type': 'application/json' };
-        };
         const partner = await headers(partnerId);
         const reviewer = await headers(reviewerId);
         const readPlan = async (auth: typeof partner) => {
@@ -457,17 +466,8 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
         assert.equal((await post(reviewer)).status, 403);
         assert.equal((await post(partner, { reviewed: false })).status, 400);
         assert.equal((await post(partner, { expectedPlanDigest: staleDigest })).status, 409);
-        const runBrowser = async (journey: string) => {
-          await new Promise<void>((done, reject) => {
-            const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
-              env: { ...process.env, PLAN_ACTION: journey, PLAN_RENEWAL_ORIGIN: http.origin, PLAN_RENEWAL_ID: engagementId }, stdio: 'inherit',
-            });
-            child.once('error', reject);
-            child.once('exit', code => code === 0 ? done() : reject(new Error('Plan renewal browser verification failed')));
-          });
-        };
         if (browser) {
-          await runBrowser(action);
+          await runBrowser(action, http.origin);
         } else {
           const response = await post(partner);
           assert.equal(response.status, 200);
@@ -555,7 +555,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
           assert.equal((await save(partner, before.expectedDigest, { ...draft, confirmed: false })).status, 400);
           assert.equal((await save(partner, before.expectedDigest, { ...draft, edition: before.profile.edition })).status, 409);
           assert.equal((await save(reviewer, before.expectedDigest, draft)).status, 409);
-          if (browser) await runBrowser('profile-create');
+          if (browser) await runBrowser('profile-create', http.origin);
           else assert.equal((await save(partner, before.expectedDigest, draft)).status, 200);
           assert.equal((await save(partner, before.expectedDigest, draft)).status, 409);
           const own = await load(partner);
@@ -568,7 +568,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
           assert.ok(!JSON.stringify(blocked).includes('Unapproved draft'));
           assert.equal((await (await fetch(planUrl, { headers: reviewer })).json()).reportingBlocker, undefined);
           assert.equal((await post(partner, { expectedVersion: version, idempotencyKey: randomUUID() })).status, 409);
-          if (browser) await runBrowser('profile-pending');
+          if (browser) await runBrowser('profile-pending', http.origin);
           const pending = await load(reviewer);
           assert.equal(pending.profile.status, 'REVIEW_REQUIRED');
           const revised = { ...draft, edition: '2026 final', templateFamily: 'Updated annual audit' };
@@ -581,7 +581,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
             assert.equal((await save(partner, current.expectedDigest, { ...approve, stage })).status, 400);
           assert.equal((await save(partner, current.expectedDigest, { ...approve, evidenceReference: ' ' })).status, 400);
           const authorView = await load(reviewer);
-          if (browser) await runBrowser('profile-accept');
+          if (browser) await runBrowser('profile-accept', http.origin);
           else assert.equal((await save(partner, current.expectedDigest, approve)).status, 200);
           assert.equal((await save(partner, current.expectedDigest, approve)).status, 409);
           assert.equal((await save(reviewer, authorView.expectedDigest, draft)).status, 409);
@@ -593,7 +593,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
           assert.equal(change.reportingProfile.id, replacement);
           assert.ok(!JSON.stringify(change).includes('Synthetic review reference'));
           assert.equal(await readPlan(reviewer), undefined);
-          if (browser) await runBrowser('profile-change');
+          if (browser) await runBrowser('profile-change', http.origin);
           else assert.equal((await post(partner, { expectedVersion: version, expectedPlanDigest: change.expectedPlanDigest,
             idempotencyKey: randomUUID(), reason: 'Reviewed the revised edition and template family' })).status, 200);
           version += 1;
@@ -946,6 +946,72 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     });
     await advanceAndVerify('MANAGERIAL_REVIEW', 'SUBMIT_FOR_REVIEW', reviewerId);
 
+    // A real post-submission schedule change requires rework and a fresh Partner decision.
+    const schedule = await db.engagementMilestonePlan.findFirstOrThrow({ where: scope });
+    await db.engagementMilestonePlan.create({ data: { ...schedule, id: randomUUID(), warnings: [],
+      revision: 2n, draftReportDate: new Date('2027-02-12'), scheduledAt: new Date() } });
+    const http = await createProgressHttpApp(true);
+    try {
+      const url = http.origin + '/api/ui/engagements/' + engagementId + '/audit-plan';
+      const partner = await headers(partnerId), reviewer = await headers(reviewerId), preparer = await headers(preparerId);
+      const read = async (auth: typeof partner) => {
+        const result = await fetch(url, { headers: auth });
+        assert.equal(result.status, 200);
+        assert.equal(result.headers.get('cache-control'), 'no-store');
+        return result.json();
+      };
+      const body = { expectedVersion: version, idempotencyKey: randomUUID(), reason: 'Check the revised draft date', reviewed: true };
+      const post = (auth: Record<string, string>, patch = {}) => fetch(url + '/rework', {
+        method: 'POST', headers: auth, body: JSON.stringify({ ...body, ...patch }),
+      });
+      assert.deepEqual((await read(reviewer)).rework, { expectedVersion: version, sections: ['milestones'] });
+      assert.deepEqual((await read(partner)).rework, { expectedVersion: version, sections: ['milestones'] });
+      assert.equal((await read(preparer)).rework, null);
+      assert.equal((await post(preparer)).status, 403);
+      assert.equal((await post({ cookie: reviewer.cookie, 'content-type': 'application/json' })).status, 403);
+      for (const patch of [{ reviewed: false }, { reason: ' ' }, { command: 'APPROVE_MANAGER_REVIEW' }])
+        assert.equal((await post(reviewer, patch)).status, 400);
+      assert.equal((await post(reviewer, { expectedVersion: version - 1 })).status, 409);
+      assert.equal(await db.commandReceipt.count({ where: { key: body.idempotencyKey } }), 0);
+      assert.equal((await fetch(url.replace(engagementId, randomUUID()) + '/rework', {
+        method: 'POST', headers: reviewer, body: JSON.stringify(body),
+      })).status, 403);
+      if (browser) await runBrowser('rework', http.origin);
+      else {
+        const hold = await db.engagementHold.create({ data: { ...scope, id: randomUUID(),
+          kind: 'LEGAL', reason: 'Synthetic hold', createdAt: new Date() } });
+        assert.deepEqual((await read(reviewer)).rework, { expectedVersion: version, sections: null });
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const result = await post(reviewer);
+          assert.equal(result.status, 200);
+          assert.deepEqual(await result.json(), { state: 'FIELDWORK_EXECUTION', version: version + 1 });
+        }
+        assert.equal((await post(reviewer, { reason: 'Different reason' })).status, 409);
+        assert.equal((await db.engagementHold.findUniqueOrThrow({ where: { id: hold.id } })).releasedAt, null);
+        assert.equal((await read(partner)).renewal, undefined);
+        await db.engagementHold.update({ where: { id: hold.id }, data: { releasedAt: new Date() } });
+      }
+      version++;
+      const returns = await db.engagementTransition.findMany({ where: { engagementId, command: 'RETURN_FOR_REWORK' } });
+      assert.equal(returns.length, 1);
+      assert.equal(returns[0]!.actorId, browser ? partnerId : reviewerId);
+      assert.equal(returns[0]!.reason, body.reason);
+      const result = await read(partner);
+      assert.equal(result.rework, null);
+      assert.deepEqual(result.renewal.sections, ['milestones']);
+      assert.equal(result.renewal.currentPlan.draftReport, '2027-02-12');
+      assert.equal((await post(reviewer, { expectedVersion: version, idempotencyKey: randomUUID() })).status, 409);
+      await applyLifecycleCommand(engagementId, partnerId, { command: 'REAPPROVE_PLAN', expectedVersion: version,
+        expectedPlanDigest: result.renewal.expectedPlanDigest, reason: 'Reviewed revised schedule', idempotencyKey: randomUUID() });
+      version++;
+    } finally {
+      await http.app.close();
+    }
+    const scheduleApproval = await db.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'REAPPROVE_PLAN' },
+      orderBy: { version: 'desc' } });
+    assert.equal((scheduleApproval.evidence as { previousApprovalId: string }).previousApprovalId, decisions[1]!.id);
+    await advanceAndVerify('MANAGERIAL_REVIEW', 'SUBMIT_FOR_REVIEW', reviewerId);
+
     // 7. MANAGERIAL_REVIEW -> PARTNER_APPROVAL (APPROVE_MANAGER_REVIEW)
     await assertBlockedAndDrift('MANAGERIAL_REVIEW', 'PARTNER_APPROVAL', 'APPROVE_MANAGER_REVIEW', reviewerId);
     await driveWorkprogram(server, { engagementId, preparerId: reviewerId, reviewerId: partnerId, through: 'PRE_SIGNING_REVIEW' });
@@ -966,7 +1032,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
       const discard = new Error('discard late ' + change);
       await assert.rejects(db.$transaction(async tx => {
         if (change === 'milestones') {
-          const schedule = await tx.engagementMilestonePlan.findFirstOrThrow({ where: scope });
+          const schedule = await tx.engagementMilestonePlan.findFirstOrThrow({ where: scope, orderBy: { revision: 'desc' } });
           await tx.engagementMilestonePlan.create({ data: { ...schedule, id: randomUUID(), warnings: [],
             revision: schedule.revision + 1n, draftReportDate: new Date('2027-02-11'), scheduledAt: new Date() } });
         } else if (change === 'scope') {
@@ -1012,7 +1078,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     await advanceAndVerify('PARTNER_APPROVAL', 'APPROVE_MANAGER_REVIEW', reviewerId);
 
     const managerDecision = await db.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'APPROVE_MANAGER_REVIEW' } });
-    assert.equal((managerDecision.evidence as { planningApprovalId: string }).planningApprovalId, decisions[1]!.id);
+    assert.equal((managerDecision.evidence as { planningApprovalId: string }).planningApprovalId, scheduleApproval.id);
 
     // 8. PARTNER_APPROVAL -> DELIVERABLE_RELEASE (AUTHORIZE_FINAL_REPORT)
     await assertBlockedAndDrift('PARTNER_APPROVAL', 'DELIVERABLE_RELEASE', 'AUTHORIZE_FINAL_REPORT', partnerId);

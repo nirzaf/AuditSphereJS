@@ -1,6 +1,6 @@
 import { canManageReportingProfile } from './audit-reporting-profile.js';
 import { independentReviewer, reviewPartner } from './risk-reviewer.js';
-import { planApproval } from './plan-approval.js';
+import { planApproval, planRework } from './plan-approval.js';
 import { z } from 'zod';
 import { planningCapability, type Scope } from '../../platform/authorization.js';
 import { Decimal6 } from '../../platform/decimal6.js';
@@ -144,10 +144,12 @@ export function auditPlan(actor: StaffSessionActor, id: string, raw: unknown) {
     const canClearRisk = !professionalWorkBlocked && basis.ready && matching && isPartner;
     const reportingProfileAvailable = !professionalWorkBlocked && serviceRoute === 'FinancialStatementAudit' &&
       await canManageReportingProfile(tx, scope, actor.userId);
+    const rework = engagement.state === 'MANAGERIAL_REVIEW' && engagement.client.status !== 'ARCHIVED' &&
+      serviceRoute === 'FinancialStatementAudit' ? await planRework(tx, actor, scope) : null;
     const approval = !professionalWorkBlocked && matching && serviceRoute === 'FinancialStatementAudit' &&
       ['PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION'].includes(engagement.state) ? await planApproval(tx, actor, scope) : null;
     await check();
-    return { engagementId: id, reportingProfileAvailable, ...approval, limitedPlanning: true, canClearRisk, canAssessRisk, canCreateRisk, canCalculateMateriality, professionalWorkBlocked, materiality, canApproveMateriality, canApplyPracticalRounding,
+    return { engagementId: id, reportingProfileAvailable, rework, ...approval, limitedPlanning: true, canClearRisk, canAssessRisk, canCreateRisk, canCalculateMateriality, professionalWorkBlocked, materiality, canApproveMateriality, canApplyPracticalRounding,
       ...register, workpapers, materialitySource, materialityContexts: contexts, latestCalculation,
       materialitySourceMessage: selected ? null : 'Select one approved mapping over a sealed balanced trial balance.',
       ...planningPolicy(), riskRuleVersion: reviewedRiskRuleVersion, canAssignOwners, isPartner,

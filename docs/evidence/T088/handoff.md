@@ -388,3 +388,7 @@ Base `d1b33b43`. In governance/lifecycle.ts, managerial approval now uses the sa
 - `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed six automated Chromium planning journeys and the lifecycle fixture (37.66s) before adding the final preview and renewal assertions. Managerial refusals were tested through the service. Bun 1.5.0, Node 26.15.0 for Playwright. `bun --bun run verify:affected` passed boundaries, type checks, production builds and 598 tests. Lint, CI inventory and parity traceability passed.
 
 Reverting the lifecycle comparison reopens the stale approval path. Retain all historical approvals and rework decisions. Amendments after managerial approval remain a separate decision. No live acceptance claimed.
+
+## 2026-12-21 — M2-07 staff return for rework
+
+[Managerial rework evidence](../T028/handoff.md#2026-12-21--m2-07-staff-return-for-rework) covers the audit plan action, authenticated refusals and replay, retained hold and revised schedule through renewal and resubmission. Lint, tool and test type checks, CI inventory, traceability and `bun --bun run verify:task -- T088` passed. Later-stage recovery remains open.

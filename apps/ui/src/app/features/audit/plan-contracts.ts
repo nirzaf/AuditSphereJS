@@ -121,13 +121,15 @@ function checkDetails(details: ReturnType<typeof decodeDetails>, basis: string |
     details.team.length < 3 || details.team.some(member => !member.name.trim() || !member.role.trim()))
     throw new Error('Invalid plan details at ' + path);
 }
+const planSections = arr(oneOf('scope', 'reporting', 'terms', 'source', 'materiality', 'staffing', 'milestones', 'risks', 'procedures'), 9);
+const rework = obj({ expectedVersion: nat, sections: nullable(planSections) });
 const renewal = obj({
   currentPlan: nullable(decodeDetails),
   reportingProfile, previousReportingProfile: reportingProfile,
   accountingBasis, previousAccountingBasis: accountingBasis,
   mandate: nullable(mandate), ...mandateDetails,
   expectedVersion: nat, expectedPlanDigest: sha256, ...approvalScope, previousScope: obj(approvalScope),
-  sections: arr(oneOf('scope', 'reporting', 'terms', 'source', 'materiality', 'staffing', 'milestones', 'risks', 'procedures'), 9),
+  sections: planSections,
 });
 const initialApproval = obj({
   reportingProfile,
@@ -136,6 +138,12 @@ const initialApproval = obj({
   mandate, ...mandateDetails,
 });
 export const decodePlan = obj({
+  rework: nullable((value: unknown, path: string) => {
+    const review = rework(value, path);
+    if (!review.expectedVersion || (review.sections && new Set(review.sections).size !== review.sections.length))
+      throw new Error('Invalid rework details at ' + path);
+    return review;
+  }),
   reportingProfileAvailable: (v: unknown, path: string) => v === undefined ? false : bool(v, path),
   reportingBlocker: nullable(obj({
     revision: (value: unknown, path: string) => {

@@ -838,3 +838,7 @@ The count is evidence for a restricted review. It does not prove effective sign-
 ## 2026-12-21 — M2-07 managerial plan comparison
 
 [Managerial review after submission](../T088/handoff.md#2026-12-21--m2-07-managerial-plan-comparison) rejected changed planning evidence and permitted ordinary return for Partner renewal in isolated PostgreSQL. Six automated planning journeys and the completion and release suites passed. No change to post-managerial authority.
+
+## 2026-12-21 — M2-07 staff return for rework
+
+[Staff rework](../T028/handoff.md#2026-12-21--m2-07-staff-return-for-rework) passed the isolated PostgreSQL workflow and seven automated Chromium journeys, including the reasoned Partner return and schedule revision. No live or post-managerial authority is claimed.

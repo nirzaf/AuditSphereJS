@@ -55,6 +55,8 @@ Manager handover additionally checks that Amber and Red risks have an assignment
 
 Forward lifecycle commands recheck active engagement holds and client archival inside the transition transaction. Rejection and return for rework remain available under their existing authorization and reason checks.
 
+The audit plan exposes a separate return for rework in MANAGERIAL_REVIEW on active financial-statement audit clients. Assigned audit managers and Engagement Partners need current engagement read and lifecycle grants. A list of changed sections names the differences from the last approved plan. An empty list means no change, while null means that comparison is unavailable. The staff POST at `/api/ui/engagements/:id/audit-plan/rework` requires a confirmed reason, current engagement version and idempotency key. It invokes only RETURN_FOR_REWORK. The resulting fieldwork state retains holds and review notes. Any changed plan still requires Partner renewal. This action is unavailable at PARTNER_APPROVAL.
+
 Manual archive locking requires a recorded final-package release transition, an effective Engagement Partner grade, the scoped lifecycle capability and approver role, and a reason. The lock records the release and grade assignment IDs. This is a prerequisite guard, not proof of signed bytes, automatic 60-day enforcement or complete archive retention. Final-package release remains blocked until its independent evidence is implemented.
 
 Fieldwork submission rechecks the current independently approved materiality basis, including the publication and policy fingerprint. A replacement draft or stale basis blocks submission even if the engagement previously entered fieldwork. The separate complete workprogram gate remains required.

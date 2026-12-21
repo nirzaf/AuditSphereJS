@@ -68,6 +68,31 @@ function benchmarkRateUnits(value: string): bigint | null {
         <a [routerLink]="['/app/engagements', p.engagementId, 'completion']">Completion checklist</a>
       </p>
       @if (approvalMessage(); as message) { <p role="status">{{ message }}</p> }
+      @if (rework(); as review) {
+        <section class="panel" data-plan-rework aria-labelledby="rework-heading">
+          <h2 id="rework-heading">Return to fieldwork</h2>
+          @if (review.sections === null) {
+            <p>The plan could not be compared with a current approval. Check outstanding requirements before resubmission.</p>
+          } @else if (review.sections.length) {
+            <p>These changes need Partner review before the team can resubmit fieldwork.</p>
+            <ul>@for (section of review.sections; track section) { <li>{{ sectionLabels[section] }}</li> }</ul>
+          } @else {
+            <p>The plan matches the last approval. You can still return work for corrections.</p>
+          }
+          <label>Reason for rework
+            <textarea maxlength="500" rows="3" [disabled]="approvalBusy() || approvalBlocked()"
+              [ngModel]="approvalReason()" (ngModelChange)="approvalReason.set($event); approvalReviewed.set(false)"></textarea>
+          </label>
+          <label><input type="checkbox" [disabled]="approvalBusy() || approvalBlocked() || !approvalReason().trim()"
+            [ngModel]="approvalReviewed()" (ngModelChange)="approvalReviewed.set($event)" />
+            Return this engagement for corrections. Open notes and holds remain in effect.
+          </label>
+          <div class="actions">
+            <button type="button" matButton="filled" [disabled]="!canSubmitReview()" (click)="submitReview()">Return for rework</button>
+            <button type="button" matButton="outlined" [disabled]="approvalBusy()" (click)="plan.reload()">Refresh plan</button>
+          </div>
+        </section>
+      }
       @if (p.reportingProfileAvailable && !p.professionalWorkBlocked) {
         @if (profileOpen()) {
           <audit-reporting-profile [engagementId]="p.engagementId" (saved)="profileSaved($event)" (closed)="plan.reload()" />
@@ -210,7 +235,7 @@ function benchmarkRateUnits(value: string): bigint | null {
               : 'I reviewed the changed sections and their impact on the planned procedures.' }}
           </label>
           <div class="actions">
-            <button type="button" matButton="filled" [disabled]="!canApprovePlan()" (click)="approvePlan()">{{ review.kind === 'approval' ? 'Approve plan and start fieldwork' : 'Approve revised plan' }}</button>
+            <button type="button" matButton="filled" [disabled]="!canSubmitReview()" (click)="submitReview()">{{ review.kind === 'approval' ? 'Approve plan and start fieldwork' : 'Approve revised plan' }}</button>
             <button type="button" matButton="outlined" [disabled]="approvalBusy()" (click)="plan.reload()">Refresh plan</button>
           </div>
         </section>
@@ -220,7 +245,7 @@ function benchmarkRateUnits(value: string): bigint | null {
       } @else {
       <p role="status">{{ p.risks.length }} identified risks · {{ p.populations.length }} populations · {{ p.findings.length }} findings · {{ p.workpapers.length }} workpapers</p>
       }
-      @if (p.professionalWorkBlocked) { <p role="alert">Professional work is blocked on this engagement; planning commands are refused until the hold is cleared.</p> }
+      @if (p.professionalWorkBlocked) { <p role="alert">Planning edits are unavailable at this stage or while a hold is active.</p> }
       <button matButton="outlined" (click)="plan.reload()">Refresh plan</button>
       @if (p.nativeManualResults && !p.professionalWorkBlocked) {
         <audit-native-manual-results [engagementId]="p.engagementId" />
@@ -657,36 +682,44 @@ export class AuditPlan {
   protected readonly significantRisks = computed(() => this.plan.data()?.routing.filter(row => row.significanceDecision === 'SIGNIFICANT') ?? []);
   protected readonly approval = computed(() => {
     const plan = this.plan.data();
-    if (!plan || this.profileOpen() || plan.reportingBlocker || plan.professionalWorkBlocked || this.plan.loading() || (plan.initialApproval && plan.renewal)) return null;
+    if (!plan || plan.rework || this.profileOpen() || plan.reportingBlocker || plan.professionalWorkBlocked || this.plan.loading() || (plan.initialApproval && plan.renewal)) return null;
     if (plan.initialApproval) return { ...plan.initialApproval, kind: 'approval' as const };
     return plan.renewal ? { ...plan.renewal, kind: 'renewal' as const } : null;
   });
-  protected readonly approvalReason = linkedSignal({ source: this.approval, computation: () => '' });
-  protected readonly approvalReviewed = linkedSignal({ source: this.approval, computation: () => false });
-  protected readonly approvalBlocked = linkedSignal({ source: this.approval, computation: () => false });
+  protected readonly rework = computed(() => {
+    const plan = this.plan.data();
+    return plan?.rework && plan.professionalWorkBlocked && !plan.initialApproval && !plan.renewal &&
+      !this.plan.loading() ? { ...plan.rework, kind: 'rework' as const } : null;
+  });
+  private readonly reviewAction = computed(() => this.approval() ?? this.rework());
+  protected readonly approvalReason = linkedSignal({ source: this.reviewAction, computation: () => '' });
+  protected readonly approvalReviewed = linkedSignal({ source: this.reviewAction, computation: () => false });
+  protected readonly approvalBlocked = linkedSignal({ source: this.reviewAction, computation: () => false });
   protected readonly approvalBusy = signal(false);
   protected readonly approvalMessage = linkedSignal({ source: () => [this.id(), this.session.invalidation()], computation: () => '' });
-  protected readonly canApprovePlan = computed(() => !!this.approval() && !this.approvalBusy() && !this.approvalBlocked() &&
+  protected readonly canSubmitReview = computed(() => !!this.reviewAction() && !this.approvalBusy() && !this.approvalBlocked() &&
     this.approvalReviewed() && !!this.approvalReason().trim() && this.approvalReason().length <= 500);
 
-  protected async approvePlan() {
-    const review = this.approval(), id = this.id();
-    if (!id || !review || !this.canApprovePlan()) return;
+  protected async submitReview() {
+    const review = this.reviewAction(), id = this.id();
+    if (!id || !review || !this.canSubmitReview()) return;
     this.approvalBusy.set(true);
     this.approvalMessage.set('');
     try {
       const result = await this.api.command<{ state: string; version: number }>(`/api/ui/engagements/${id}/audit-plan/${review.kind}`, {
-        expectedPlanDigest: review.expectedPlanDigest, expectedVersion: review.expectedVersion, idempotencyKey: crypto.randomUUID(),
+        ...(review.kind === 'rework' ? {} : { expectedPlanDigest: review.expectedPlanDigest }), expectedVersion: review.expectedVersion, idempotencyKey: crypto.randomUUID(),
         reason: this.approvalReason().trim(), reviewed: true,
       });
-      if (this.approval() !== review || this.id() !== id) return;
+      if (this.reviewAction() !== review || this.id() !== id) return;
       this.approvalBlocked.set(true);
       if (result.ok && result.value?.state === 'FIELDWORK_EXECUTION' && result.value.version === review.expectedVersion + 1) {
-        this.approvalMessage.set(review.kind === 'approval' ? 'Plan approved. Fieldwork started.' : 'Revised plan approved. Fieldwork continues.');
+        this.approvalMessage.set(review.kind === 'rework' ? 'Returned to fieldwork for corrections.'
+          : review.kind === 'approval' ? 'Plan approved. Fieldwork started.' : 'Revised plan approved. Fieldwork continues.');
         this.plan.reload();
       } else {
-        this.approvalMessage.set(!result.ok && !result.unknown ? 'Approval was refused. Refresh the plan and review the latest changes.'
-          : 'Approval could not be confirmed. Refresh the plan before taking further action.');
+        const action = review.kind === 'rework' ? 'Return to fieldwork' : 'Approval';
+        this.approvalMessage.set(!result.ok && !result.unknown ? action + ' was refused. Refresh the plan and review the latest changes.'
+          : action + ' could not be confirmed. Refresh the plan before taking further action.');
       }
     } finally {
       this.approvalBusy.set(false);

@@ -5,7 +5,7 @@ import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { runUnitOfWork, type TransactionClient } from '../../platform/unit-of-work.js';
 import { applyLifecycleCommand, evaluateEvidence } from './lifecycle.js';
-import { partnerAssignmentAt } from './partner-authority.js';
+import { isPlanningReviewer, partnerAssignmentAt } from './partner-authority.js';
 import { planningProposal } from '../commercial/public.js';
 import { lock } from './planning-commands.js';
 
@@ -63,6 +63,38 @@ export async function approvePlan(actor: StaffSessionActor, engagementId: string
       command, expectedVersion, expectedPlanDigest, idempotencyKey, reason,
     }, work, { staffPlanApproval: true });
     await requireStaffSession(work.client, actor);
+    return result;
+  });
+}
+
+// Rework returns the engagement to fieldwork. It neither accepts a new plan
+// nor clears any hold, review note or professional gate.
+export async function planRework(tx: TransactionClient, actor: StaffSessionActor, scope: Scope) {
+  if (!await isPlanningReviewer(tx, scope, actor.userId)) return null;
+  const engagement = await tx.engagement.findFirstOrThrow({ where: { id: scope.engagementId, firmId: scope.firmId, clientId: scope.clientId } });
+  const impact = await evaluateEvidence(tx, engagement, 'REAPPROVE_PLAN', actor.userId);
+  const comparable = impact.unmet.every(item => item.code === 'PLANNING_UNCHANGED');
+  return { expectedVersion: engagement.version, sections: comparable ? impact.changedPlanSections ?? [] : null };
+}
+
+const reworkInput = input.omit({ expectedPlanDigest: true });
+export async function returnPlanForRework(actor: StaffSessionActor, engagementId: string, raw: unknown) {
+  const parsed = reworkInput.safeParse(raw);
+  if (!parsed.success) throw new UiError(400, 'request.invalid');
+  return runUnitOfWork(async work => {
+    const tx = work.client;
+    const { scope, engagement } = await lock(tx, actor, engagementId);
+    if (!await isPlanningReviewer(tx, scope, actor.userId)) throw new UiError(403, 'scope.denied');
+    if (engagement.client.status === 'ARCHIVED' || !await tx.engagement.findFirst({
+      where: { id: engagementId, firmId: scope.firmId, clientId: scope.clientId, serviceRoute: 'FinancialStatementAudit' },
+      select: { id: true },
+    })) throw new UiError(409, 'gate.blocked');
+    const { expectedVersion, idempotencyKey, reason } = parsed.data;
+    const result = await applyLifecycleCommand(engagementId, actor.userId, {
+      command: 'RETURN_FOR_REWORK', expectedVersion, idempotencyKey, reason,
+    }, work);
+    if (!await isPlanningReviewer(tx, scope, actor.userId)) throw new UiError(403, 'scope.denied');
+    await requireStaffSession(tx, actor);
     return result;
   });
 }

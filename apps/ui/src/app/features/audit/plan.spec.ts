@@ -463,6 +463,40 @@ describe('Practical rounding form (STE 3.2)', () => {
     expect(() => decodePlan({ ...planPayload, renewal: { ...payload, previousScope: null } }, 'plan')).toThrow();
   });
 
+  it('limits return to managerial review and distinguishes unavailable comparisons', () => {
+    const rework = { expectedVersion: 5, sections: null };
+    const active = render({ ...planPayload, rework, professionalWorkBlocked: false });
+    expect(active.nativeElement.querySelector('[data-plan-rework]')).toBeNull();
+    for (const patch of [{ expectedVersion: 0 }, { sections: ['scope', 'scope'] }, { sections: ['unsupported'] }])
+      expect(() => decodePlan({ ...planPayload, rework: { ...rework, ...patch } }, 'plan')).toThrow();
+  });
+
+  it('requires refresh after an uncertain return and never posts an approval digest', async () => {
+    const f = render({ ...planPayload, professionalWorkBlocked: true, rework: { expectedVersion: 5, sections: null } });
+    const http = TestBed.inject(HttpTestingController);
+    const host = f.nativeElement as HTMLElement;
+    const panel = host.querySelector<HTMLElement>('[data-plan-rework]')!;
+    expect(panel.textContent).toContain('could not be compared');
+    const button = panel.querySelector('button')!;
+    const reason = panel.querySelector('textarea')!;
+    expect(button.disabled).toBe(true);
+    reason.value = 'Review the amended terms';
+    reason.dispatchEvent(new Event('input'));
+    f.detectChanges();
+    panel.querySelector('input')!.click();
+    f.detectChanges();
+    button.click();
+    button.click();
+    const request = http.expectOne({ method: 'POST', url: `/api/ui/engagements/${id1}/audit-plan/rework` });
+    expect(request.request.body).toEqual({ expectedVersion: 5, reviewed: true, reason: reason.value, idempotencyKey: expect.any(String) });
+    request.flush({}, { status: 503, statusText: 'Unavailable' });
+    await f.whenStable();
+    f.detectChanges();
+    expect(host.textContent).toContain('Return to fieldwork could not be confirmed');
+    expect(button.disabled).toBe(true);
+    http.expectNone(r => r.method === 'POST');
+  });
+
   for (const status of [409, 503]) it('requires a new read before repeating a renewal after HTTP ' + status, async () => {
     const f = render({ ...planPayload, renewal });
     const http = TestBed.inject(HttpTestingController);
