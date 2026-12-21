@@ -182,6 +182,48 @@ describe('accounting group creation', () => {
     await creating;
   });
 
+  it('matches a translated opening by approved policy identity even for the same currency pair', async () => {
+    const { fixture, component } = open(overview([createdGroup]));
+    component.selectScopeGroup(groupId);
+    fixture.detectChanges();
+    const method = component.foreignMethod;
+    const policy = { id: actorId, code: 'USD', functionalCurrency: 'QAR', presentationCurrency: 'USD',
+      closingRateType: 'CLOSING', averageRateType: 'AVERAGE', historicalRateType: 'HISTORICAL' };
+    const prior = { id: scopeId, nextPeriodId: scopeOptions.periods[0].id, periodId: groupId, periodCode: 'FY2025',
+      version: 1, method, currency: 'USD', approvedRun: 'a'.repeat(64) };
+    http.expectOne(optionsUrl).flush({ ...scopeOptions, methods: [{ code: method, label: 'Foreign', enabled: true, guidance: 'Approved' }],
+      approvedTranslationPolicies: [policy, { ...policy, id: otherGroupId, code: 'ALTERNATE' }],
+      approvedRateSets: [{ id: firmId, code: 'BANK', version: 1, effectiveFrom: null, effectiveTo: null }],
+      approvedPriorScopes: [{ ...prior, translationPolicyVersionId: actorId },
+        { ...prior, id: componentId, translationPolicyVersionId: otherGroupId }, { ...prior, id: groupId }] });
+    fixture.detectChanges();
+    const options = component.scopeOptions.data()!;
+    component.scopePeriodId = prior.nextPeriodId;
+    component.scopeMethod = method;
+    component.scopeCurrency = 'USD';
+    component.scopeBasis = 'PRIOR';
+    component.scopePriorId = scopeId;
+    component.scopeRateSetId = firmId;
+    component.scopeRateDate = '2026-12-31';
+    component.scopeRateType = 'CLOSING';
+    expect(component.priorOptions(options)).toEqual([]);
+    component.scopePolicyId = actorId;
+    expect(component.priorOptions(options).map(p => p.id)).toEqual([scopeId]);
+    component.scopePolicyId = otherGroupId;
+    expect(component.priorOptions(options).map(p => p.id)).toEqual([componentId]);
+    await component.createScope();
+    http.expectNone(request => request.method === 'POST');
+    expect(component.scopeValidation()).toContain('policy');
+    component.scopePolicyId = actorId;
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const creating = component.createScope();
+    const post = http.expectOne(groupsUrl + '/scopes');
+    expect(post.request.body).toMatchObject({ translationPolicyVersionId: actorId,
+      priorScopeVersionId: scopeId, expectedOpeningRunHash: prior.approvedRun });
+    post.flush({ value: prior.nextPeriodId });
+    await creating;
+  });
+
   it('loads authorized options and posts explicit nullable pins before navigating to the new scope workspace', async () => {
     const { fixture, component } = open(overview([createdGroup]));
     const router = TestBed.inject(Router);
@@ -368,7 +410,7 @@ describe('consolidation correction handoff context', () => {
     http.expectOne(groupsUrl).flush(overview([{ ...createdGroup, scopes: [correctionScope] }]));
     harness.fixture.detectChanges();
     const prior = { id: actorId, periodId: groupId, periodCode: 'FY2025', nextPeriodId: scopeOptions.periods[0].id,
-      currency: 'QAR', method: correctionScope.method, version: 1, approvedRun: 'a'.repeat(64) };
+      currency: 'QAR', method: correctionScope.method, translationPolicyVersionId: null, version: 1, approvedRun: 'a'.repeat(64) };
     http.expectOne(optionsUrl).flush({ ...scopeOptions,
       approvedPriorScopes: [prior, { ...prior, id: otherGroupId }, { ...prior, approvedRun: 'b'.repeat(64) }],
       existingScopes: [{ ...correctionSourceOption, openingBasis: 'APPROVED_PRIOR_SCOPE',

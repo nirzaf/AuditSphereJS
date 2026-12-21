@@ -508,10 +508,22 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
       return db.consolidationRun.findUniqueOrThrow({ where: { id: calculatedId } });
     };
     const zeroRun = await complete(zeroId, false);
-    assert.ok((await maker.ok(options)).approvedPriorScopes.some((x: { id: string; nextPeriodId: string; approvedRun: string }) =>
-      x.id === zeroId && x.nextPeriodId === next.id && x.approvedRun === zeroRun.runHash));
+    const alternatePolicy = await db.currencyConfiguration.create({ data: { ...configuration, kind: 'POLICY', code: 'USD-ALTERNATE',
+      functionalCurrency: 'QAR', presentationCurrency: 'USD' } });
+    await db.currencyApproval.create({ data: { configurationId: alternatePolicy.id, approvedByUserId: peer.id, revision: 'c'.repeat(64) } });
+    const available = await maker.ok(options);
+    assert.ok(available.approvedTranslationPolicies.some((x: { id: string }) => x.id === alternatePolicy.id));
+    const opening = available.approvedPriorScopes.find((x: { id: string; nextPeriodId: string }) =>
+      x.id === zeroId && x.nextPeriodId === next.id);
+    assert.equal(opening.approvedRun, zeroRun.runHash);
+    assert.equal(opening.translationPolicyVersionId, policy.id);
     const roll = { ...successor, priorScopeVersionId: zeroId };
     assert.equal((await maker.request('/scopes', roll)).status, 409);
+    const wrongPolicy = await maker.request('/scopes', { ...roll, expectedOpeningRunHash: zeroRun.runHash,
+      translationPolicyVersionId: alternatePolicy.id });
+    assert.equal(wrongPolicy.status, 400);
+    assert.match((await wrongPolicy.json()).message, /same policy/);
+    assert.equal(await db.consolidationScope.count({ where: { groupId, periodId: next.id } }), 0);
     const nextId = (await maker.ok('/scopes', { ...roll, expectedOpeningRunHash: zeroRun.runHash })).value;
     const pinned = await db.consolidationScope.findUniqueOrThrow({ where: { id: nextId } });
     await assert.rejects(db.consolidationScope.create({ data: { ...pinned, id: randomUUID(), version: pinned.version + 1,

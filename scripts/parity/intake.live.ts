@@ -2468,6 +2468,18 @@ if (process.env['RUN_TRANSLATION_BROWSER']) test('Translate an approved componen
         await expect(page.locator('[name=scopeRateDate]')).toHaveValue('2026-12-31');
         await expect(page.locator('[name=scopeRateType]')).toHaveValue('CLOSING');
         await expect(page.getByText(opening, { exact: true })).toBeVisible();
+        const policy = page.locator('[name=scopePolicy]');
+        const prior = page.locator('[name=priorScope]');
+        const original = await policy.inputValue();
+        await policy.selectOption({ label: 'USD-ALTERNATE · QAR → USD' });
+        await expect(page.getByText(opening, { exact: true })).toHaveCount(0);
+        await expect(prior.locator('option')).toHaveCount(1);
+        await expect(page.getByText('No eligible opening run is available for this period and translation policy.')).toBeVisible();
+        await policy.selectOption(original);
+        await expect(prior).toHaveValue('');
+        await expect(prior.locator('option')).toHaveCount(2);
+        await page.getByRole('button', { name: 'Load original translation settings' }).click();
+        await expect(page.getByText(opening, { exact: true })).toBeVisible();
         await page.getByRole('button', { name: 'Create scope version' }).click();
         await expect(page).toHaveURL(/\/consolidation\/scopes\/[0-9a-f-]{36}$/i);
         await expect(page.getByRole('link', { name: 'Prior scope', exact: true })).toBeVisible();

@@ -20,7 +20,7 @@ const methodOption = obj({ code: text, label: text, enabled: bool, guidance: tex
 const rateSetOption = obj({ id: guid, code: text, version: int, effectiveFrom: nullable(text), effectiveTo: nullable(text) });
 const policyOption = obj({ id: guid, code: text, functionalCurrency: text, presentationCurrency: text,
   closingRateType: text, averageRateType: text, historicalRateType: text });
-const priorScopeOption = obj({ id: guid, periodId: guid, version: int, method: text, currency: text, approvedRun: sha256, nextPeriodId: guid, periodCode: text });
+const priorScopeOption = obj({ id: guid, periodId: guid, version: int, method: text, currency: text, translationPolicyVersionId: nullable(guid), approvedRun: sha256, nextPeriodId: guid, periodCode: text });
 const existingScopeOption = obj({ id: guid, periodId: guid, reportingCurrency: text, method: text, openingBasis: text,
   exchangeRateSetVersionId: nullable(guid), translationPolicyVersionId: nullable(guid), translationRateDate: nullable(text),
   translationRateType: text, priorScopeVersionId: nullable(guid), openingRunHash: nullable(sha256), groupRevision: nat, status: text,
@@ -182,6 +182,15 @@ export function displayUtcInstant(value: string | null): string {
                   <option value="">Choose a currency</option>
                   @for (currency of currenciesFor(options); track currency) { <option [value]="currency">{{ currency }}</option> }
                 </select></label>
+                @if (scopeMethod === foreignMethod) {
+                  <label>Approved translation policy * <select name="scopePolicy" [ngModel]="scopePolicyId" (ngModelChange)="scopePolicyId = $event; scopePriorId = ''; scopeValidation.set('')" required>
+                    <option value="">Choose an approved policy for the reporting currency</option>
+                    @for (policy of policiesFor(options); track policy.id) { <option [value]="policy.id">{{ policy.code }} · {{ policy.functionalCurrency }} → {{ policy.presentationCurrency }}</option> }
+                  </select></label>
+                  @if (scopePeriodId && scopePolicyId && !priorOptions(options).length) {
+                    <p role="status">No eligible opening run is available for this period and translation policy.</p>
+                  }
+                }
                 <label>Opening basis * <select name="scopeOpeningBasis" [(ngModel)]="scopeBasis" required>
                   <option value="INITIAL">Initial consolidation</option>
                   <option value="PRIOR" [disabled]="!priorOptions(options).length">Roll forward from an approved scope</option>
@@ -197,10 +206,6 @@ export function displayUtcInstant(value: string | null): string {
                   }
                 }
                 @if (scopeMethod === foreignMethod) {
-                  <label>Approved translation policy * <select name="scopePolicy" [(ngModel)]="scopePolicyId" required>
-                    <option value="">Choose an approved policy for the reporting currency</option>
-                    @for (policy of policiesFor(options); track policy.id) { <option [value]="policy.id">{{ policy.code }} · {{ policy.functionalCurrency }} → {{ policy.presentationCurrency }}</option> }
-                  </select></label>
                   <label>Approved exchange-rate set * <select name="scopeRateSet" [(ngModel)]="scopeRateSetId" required>
                     <option value="">Choose an approved rate set</option>
                     @for (rateSet of options.approvedRateSets; track rateSet.id) { <option [value]="rateSet.id">{{ rateSet.code }} v{{ rateSet.version }} · {{ rateSet.effectiveFrom ?? 'any start' }} – {{ rateSet.effectiveTo ?? 'open' }}</option> }
@@ -389,6 +394,7 @@ export class ConsolidationOverview {
     const source = this.correctionSource(options);
     return options.approvedPriorScopes.filter(p => p.nextPeriodId === this.scopePeriodId &&
       p.method === this.scopeMethod && p.currency === this.scopeCurrency &&
+      (p.method !== this.foreignMethod || p.translationPolicyVersionId === this.scopePolicyId) &&
       (!source || (p.id === source.priorScopeVersionId && p.approvedRun === source.openingRunHash)));
   }
 
@@ -452,7 +458,8 @@ export class ConsolidationOverview {
     const prior = this.scopeBasis === 'PRIOR' ? this.selectedPrior(options) : null;
     const priorId = prior?.id ?? null;
     if (this.scopeBasis === 'PRIOR' && !prior) {
-      this.scopeValidation.set('Choose an approved prior scope with an approved run, or select an initial consolidation.');
+      this.scopeValidation.set(isForeign ? 'Choose an approved prior run for the selected period and translation policy.'
+        : 'Choose an approved prior scope with an approved run, or select an initial consolidation.');
       return;
     }
     if (isForeign && (!this.policiesFor(options).some(x => x.id === this.scopePolicyId) ||

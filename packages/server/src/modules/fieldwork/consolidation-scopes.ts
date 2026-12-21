@@ -57,8 +57,8 @@ export const scopeOptions = (a: Actor, groupId: string) => guarded(a, false, asy
     orderBy: [{ presentationCurrency: 'asc' }, { code: 'asc' }], take: 200 });
   const enabled = sets.length > 0 && policies.length > 0;
   const approvedPriorScopes = await tx.$queryRaw<{ id: string; periodId: string; version: number; method: string;
-    currency: string; approvedRun: string; nextPeriodId: string; periodCode: string }[]>`
-    SELECT s.id, s."periodId", s.version, s.method, s."reportingCurrency" AS currency,
+    currency: string; translationPolicyVersionId: string | null; approvedRun: string; nextPeriodId: string; periodCode: string }[]>`
+    SELECT s.id, s."periodId", s.version, s.method, s."reportingCurrency" AS currency, s."translationPolicyVersionId",
       r."runHash" AS "approvedRun", n.id AS "nextPeriodId", p."periodCode"
     FROM "ConsolidationScope" s JOIN "PerimeterApproval" a ON a."scopeId" = s.id
       JOIN "ClientReportingPeriod" p ON p.id = s."periodId"

@@ -995,3 +995,7 @@ Base `7147e771`, AC-34. Reporting binds each new target and its digest to an exa
 ## 2026-12-21 — M2-07 refreshed procedure coverage
 
 [Local checks](../T087/handoff.md#2026-12-21--m2-07-refreshed-procedure-coverage) include a two-tab risk link update and protected applicability edits. No change to approval policy or external acceptance status.
+
+## 2026-12-21 — M3-08 policy-bound opening selection
+
+[Consolidation verification](../C15/handoff.md#2026-12-21--m3-08-translation-policy-at-roll-forward) covers same-pair policy substitution, zero-reserve rollover and domestic correction. The selected policy is required by the existing translated opening command. D10 professional acceptance remains open.
