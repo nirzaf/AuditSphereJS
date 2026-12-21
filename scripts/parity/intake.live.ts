@@ -380,6 +380,34 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
   await context.close();
 });
 
+// As in progress.live.ts, keep the natural capture and align only the fractional
+// page origin. Additional panels above the region can shift rasterization.
+async function alignedCapture(page: Page, region: Locator, path: string) {
+  await region.screenshot({ animations: 'disabled', path: path.replace(/\.png$/, '-natural.png') });
+  // Use document coordinates because scrolling can move by a whole pixel at the page boundary.
+  const bounds = () => region.evaluate(element => {
+    const { x, y, width, height } = element.getBoundingClientRect();
+    return { x, y: y + window.scrollY, width, height };
+  });
+  const before = await bounds();
+  const offset = Math.round(before.y) - before.y;
+  // Give the region its own paint layer so rounded edges rasterize at the same tile origin.
+  const previous = await region.evaluate(element => {
+    const style = (element as HTMLElement).style;
+    const value = style.willChange;
+    style.willChange = 'transform';
+    return value;
+  });
+  const alignment = offset ? await page.addStyleTag({ content: `body { position: relative; top: ${offset}px; }` }) : null;
+  try {
+    expect(await bounds()).toEqual({ ...before, y: Math.round(before.y) });
+    return await region.screenshot({ animations: 'disabled', path });
+  } finally {
+    await alignment?.evaluate(tag => { tag.parentNode?.removeChild(tag); });
+    await region.evaluate((element, value) => { (element as HTMLElement).style.willChange = value; }, previous);
+  }
+}
+
 function compareRegions(pages: { page: Page }[], info: TestInfo) {
   return async (name: string, kind: string, sectionHeading = false) => {
     for (const width of [390, 1440]) {
@@ -395,8 +423,9 @@ function compareRegions(pages: { page: Page }[], info: TestInfo) {
           // Allow the scrolled tiles to paint at the final viewport before clipping the exact region.
           await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
         });
-        images.push(await region.screenshot({ animations: 'disabled',
-          path: info.outputPath(`${kind}-${index ? 'target' : 'reference'}-${width}.png`) }));
+        const path = info.outputPath(`${kind}-${index ? 'target' : 'reference'}-${width}.png`);
+        images.push(kind.startsWith('journal-') ? await alignedCapture(page, region, path)
+          : await region.screenshot({ animations: 'disabled', path }));
       }
       expect(images[1].equals(images[0])).toBe(true);
     }
@@ -922,7 +951,7 @@ test('Workpaper autosave survives reload and exact reviewed submission freezes t
       for (const [i, page] of pages.entries()) {
         await page.setViewportSize({ width, height: 950 });
         const region = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Working content' }) });
-        images.push(await region.screenshot({ animations: 'disabled', path: info.outputPath('workpaper-' + i + '-' + width + '.png') }));
+        images.push(await alignedCapture(page, region, info.outputPath('workpaper-' + i + '-' + width + '.png')));
       }
       expect(images[0].equals(images[1])).toBe(true);
     }
@@ -2443,7 +2472,8 @@ if (process.env['NEXT_PERIOD_ID']) test('Roll forward a reviewed group', async (
   } finally { await context.close(); }
 });
 
-test('Review a selected internal package and enforce independent component approval', async ({ browser }) => {
+// The separate statement-candidate fixture supplies the independent reviewer session.
+if (process.env['INTERNAL_REVIEW_FIXTURE']) test('Review a selected internal package and enforce independent component approval', async ({ browser }) => {
   const origin = process.env['INTAKE_FIXTURE_ORIGIN'], scope = process.env['INTAKE_FIXTURE_ID'];
   const session = process.env['INTERNAL_REVIEW_FIXTURE']?.split(';')[0]?.split('=')[1];
   if (!origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || !scope || !session) throw new Error('Local review fixture required');

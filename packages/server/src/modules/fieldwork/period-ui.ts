@@ -14,7 +14,7 @@ import { reviewIntake } from './period-review.js';
 type Tx = Prisma.TransactionClient;
 type File = Awaited<ReturnType<typeof parsePeriodUpload>>;
 export type IntakeScope = { engagementId: string; firmId: string; clientId: string };
-export type IntakeForm = { bookId?: string; filename: string; bytes: Buffer; reviewed?: string; revision?: string; fileSha256?: string };
+export type IntakeForm = { signal: AbortSignal; bookId?: string; filename: string; bytes: Buffer; reviewed?: string; revision?: string; fileSha256?: string };
 export const VALIDATE_PERIOD = 'ValidateTrialBalance.v1';
 const denied = () => new UiError(403, 'scope.denied', 'Access denied.');
 const stale = () => new UiError(409, 'revision.stale', 'Upload or reporting-period inputs changed. Preview and review the exact current file again.');
@@ -163,12 +163,14 @@ export async function lockIntake(tx: Tx, actor: StaffSessionActor, scope: Intake
     AND capability = 'FIELDWORK_WRITE' AND "revokedAt" IS NULL FOR SHARE`;
 }
 
-async function importPeriod(actor: StaffSessionActor, scope: IntakeScope, file: File, index: number, expectedRevision: string, bookId?: string) {
+async function importPeriod(actor: StaffSessionActor, scope: IntakeScope, file: File, index: number, expectedRevision: string, signal: AbortSignal, bookId?: string) {
   const { engagementId, clientId, firmId } = scope;
+  signal.throwIfAborted();
   const parsed = file.periods[index]?.parsed;
   if (!parsed) throw reject('Every period must pass preview before any new period is imported.');
   await db.$transaction(async tx => {
     await lockIntake(tx, actor, scope);
+    signal.throwIfAborted();
     await requireIntakeScope(tx, actor, engagementId, true);
     const current = await assessment(tx, actor, scope, file, bookId);
     const period = current.periods[index];
@@ -192,6 +194,7 @@ async function importPeriod(actor: StaffSessionActor, scope: IntakeScope, file: 
       importedAt: new Date(), importedByUserId: actor.userId,
     }, select: { id: true } });
     for (let i = 0; i < parsed.rows.length; i += 1000) {
+      signal.throwIfAborted();
       await tx.periodDatasetRow.createMany({ data: parsed.rows.slice(i, i + 1000).map((row, offset) => ({
         ...row, datasetId: id, sourceLine: i + offset + 2,
       })) });
@@ -202,6 +205,7 @@ async function importPeriod(actor: StaffSessionActor, scope: IntakeScope, file: 
       resourceType: 'PeriodDataset', resourceId: id, resourceVersion: 1,
       payload: { clientId, operationId, bookId: bookId ?? null, periodId: period.periodId, reviewRevision: expectedRevision,
         fileSha256: file.fileSha256, rawFileSha256Hex: parsed.rawFileSha256Hex, rowCount: parsed.rows.length } } });
+    signal.throwIfAborted();
   }, { timeout: 60000 });
 }
 
@@ -209,14 +213,15 @@ export async function periodUpload(actor: StaffSessionActor, id: string, write: 
   const scope = await requireIntakeScope(db, actor, id, write);
   const input = await read();
   try {
-    const file = await parsePeriodUpload(input.filename, input.bytes);
+    const file = await parsePeriodUpload(input.filename, input.bytes, input.signal);
+    input.signal.throwIfAborted();
     const observe = () => db.$transaction(tx => assessment(tx, actor, scope, file, input.bookId),
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
     const view = await observe();
     if (write) {
       if (input.reviewed !== 'true' || input.revision !== view.revision || input.fileSha256 !== view.fileSha256) throw stale();
       if (!view.canImport) throw reject('Every period must pass preview before any new period is imported.');
-      for (let i = 0; i < view.periods.length; i++) await importPeriod(actor, scope, file, i, view.revision, input.bookId);
+      for (let i = 0; i < view.periods.length; i++) await importPeriod(actor, scope, file, i, view.revision, input.signal, input.bookId);
     }
     const value = write ? await observe() : view;
     await requireIntakeScope(db, actor, id, write);

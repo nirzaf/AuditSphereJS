@@ -94,7 +94,7 @@ import { readPeriodSource, exportPeriodSource } from './period-source.js';
 import { createReportingPeriod, periodUpload, periodWorkspace, type IntakeForm } from './period-ui.js';
 
 type Request = { headers: Record<string, string | string[] | undefined>; staffActor: StaffSessionActor };
-type Reply = { header(name: string, value: string): Reply };
+type Reply = { raw: import('node:http').ServerResponse; header(name: string, value: string): Reply };
 type Upload = Request & {
   isMultipart(): boolean;
   parts(options: { limits: Record<string, number> }): AsyncIterable<
@@ -108,7 +108,15 @@ function guid(value: string) {
   return value.toLowerCase();
 }
 
-async function readUpload(request: Upload, writing: boolean, ledger = false): Promise<IntakeForm> {
+async function readUpload(request: Upload, reply: Reply, writing: boolean, ledger = false): Promise<IntakeForm> {
+  // IncomingMessage can close after a complete request body. Watch the response instead.
+  const controller = new AbortController();
+  const disconnect = () => {
+    if (!reply.raw.writableFinished) controller.abort(new UiError(499, 'request.cancelled'));
+  };
+  if (reply.raw.destroyed) disconnect();
+  else reply.raw.once('close', disconnect);
+  controller.signal.throwIfAborted();
   const transportLimit = ledger ? maxLedgerBytes : 25 * 1024 * 1024;
   const invalid = () => new UiError(400, 'request.invalid',
     ledger ? 'Choose a GL CSV file up to 10,000,000 bytes.' : 'Choose an Excel or CSV file up to 25 MB.');
@@ -136,7 +144,7 @@ async function readUpload(request: Upload, writing: boolean, ledger = false): Pr
     throw invalid();
   }
   if (!file) throw invalid();
-  return { ...file, ...(fields.has('bookId') && { bookId: fields.get('bookId')! }), reviewed: fields.get('reviewed') ?? '', revision: fields.get('revision') ?? '', fileSha256: fields.get('fileSha256') ?? '' };
+  return { ...file, signal: controller.signal, ...(fields.has('bookId') && { bookId: fields.get('bookId')! }), reviewed: fields.get('reviewed') ?? '', revision: fields.get('revision') ?? '', fileSha256: fields.get('fileSha256') ?? '' };
 }
 
 @ApiExcludeController()
@@ -1836,19 +1844,19 @@ export class PeriodIntakeController {
   @Post('engagements/:id/general-ledger/preview')
   @HttpCode(200)
   previewLedger(@Req() request: Upload, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
-    return this.respond(request, reply, () => ledgerUpload(request.staffActor, guid(id), false, () => readUpload(request, false, true)));
+    return this.respond(request, reply, () => ledgerUpload(request.staffActor, guid(id), false, () => readUpload(request, reply, false, true)));
   }
 
   @Post('engagements/:id/general-ledger/import')
   @HttpCode(200)
   importLedger(@Req() request: Upload, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
-    return this.respond(request, reply, () => ledgerUpload(request.staffActor, guid(id), true, () => readUpload(request, true, true)));
+    return this.respond(request, reply, () => ledgerUpload(request.staffActor, guid(id), true, () => readUpload(request, reply, true, true)));
   }
 
   @Post('engagements/:id/general-ledger/reconcile')
   @HttpCode(200)
   reconcileLedger(@Req() request: Upload, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
-    return this.respond(request, reply, () => ledgerUpload(request.staffActor, guid(id), false, () => readUpload(request, false, true)));
+    return this.respond(request, reply, () => ledgerUpload(request.staffActor, guid(id), false, () => readUpload(request, reply, false, true)));
   }
 
   @Get('engagements/:id/statements')
@@ -1933,19 +1941,19 @@ export class PeriodIntakeController {
   @Post('engagements/:id/tb-intake/preview')
   @HttpCode(200)
   preview(@Req() request: Upload, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
-    return this.respond(request, reply, () => periodUpload(request.staffActor, guid(id), false, () => readUpload(request, false)));
+    return this.respond(request, reply, () => periodUpload(request.staffActor, guid(id), false, () => readUpload(request, reply, false)));
   }
 
   @Post('engagements/:id/tb-intake/import')
   @HttpCode(200)
   import(@Req() request: Upload, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
-    return this.respond(request, reply, () => periodUpload(request.staffActor, guid(id), true, () => readUpload(request, true)));
+    return this.respond(request, reply, () => periodUpload(request.staffActor, guid(id), true, () => readUpload(request, reply, true)));
   }
 
   @Post('engagements/:id/tb-intake/reconcile')
   @HttpCode(200)
   reconcile(@Req() request: Upload, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
-    return this.respond(request, reply, () => periodUpload(request.staffActor, guid(id), false, () => readUpload(request, false)));
+    return this.respond(request, reply, () => periodUpload(request.staffActor, guid(id), false, () => readUpload(request, reply, false)));
   }
 }
 

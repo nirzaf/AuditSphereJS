@@ -979,3 +979,7 @@ Base `7147e771`, AC-34. Reporting binds each new target and its digest to an exa
 ## 2026-12-21 — AC-48 multi-period intake
 
 [Local technical validation and retry](../C26/ac48-intake-envelope.md#2026-12-21-multi-period-persistence-and-retry) passed for 100,000 rows in five distinct reporting periods. The refusal for a single period of that size remains. This evidence does not establish GL capacity, sustained staging performance or D08 agreement.
+
+## 2026-12-21 — AC-48 accounting cancellation
+
+[HTTP and PostgreSQL regression checks](../T044/handoff.md#2026-12-21--accounting-upload-disconnects) verified rollback of uncommitted trial balance and ledger imports on observed disconnects during lock waits and row insertion. This does not undo a previously committed period. Staging proxy behavior, the operating envelope and D08 remain open.

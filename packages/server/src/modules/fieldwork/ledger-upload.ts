@@ -98,7 +98,8 @@ async function assess(tx: Tx, actor: StaffSessionActor, scope: IntakeScope, file
 }
 
 async function persist(tx: Tx, actor: StaffSessionActor, scope: IntakeScope, file: LedgerFile,
-  plan: Awaited<ReturnType<typeof assess>>) {
+  plan: Awaited<ReturnType<typeof assess>>, signal: AbortSignal) {
+  signal.throwIfAborted();
   const { chartId, review, parserVersion } = plan;
   const id = randomUUID();
   await tx.clientLedgerBatch.create({ data: {
@@ -115,8 +116,10 @@ async function persist(tx: Tx, actor: StaffSessionActor, scope: IntakeScope, fil
       documentDate: documentDate ? new Date(documentDate) : null, serviceDate: serviceDate ? new Date(serviceDate) : null };
   });
   await tx.clientLedgerJournal.createMany({ data: journals });
-  for (let start = 0; start < lines.length; start += 500)
+  for (let start = 0; start < lines.length; start += 500) {
+    signal.throwIfAborted();
     await tx.clientLedgerLine.createMany({ data: lines.slice(start, start + 500) });
+  }
   if (parserVersion === GL_EXPLICIT_FLAGS) {
     const manifest = file.transactions.flatMap(({ stableJournalId, isManual, isYearEnd, lines: rows }) =>
       rows.map(({ stableLineId }) => ({ stableLineId, stableJournalId, isManual, isYearEnd })));
@@ -138,12 +141,14 @@ export async function ledgerUpload(actor: StaffSessionActor, id: string, write: 
   const scope = await requireIntakeScope(db, actor, id, write, 'general-ledger');
   const input = await read();
   try {
-    const file = await parseLedgerUpload(input.filename, input.bytes);
+    const file = await parseLedgerUpload(input.filename, input.bytes, input.signal);
+    input.signal.throwIfAborted();
     const observe = () => db.$transaction(tx => assess(tx, actor, scope, file),
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 30000 });
     const initial = await observe();
     const value = write ? await db.$transaction(async tx => {
       await lockIntake(tx, actor, scope);
+      input.signal.throwIfAborted();
       await requireIntakeScope(tx, actor, id, true, 'general-ledger');
       const plan = await assess(tx, actor, scope, file);
       const { review } = plan;
@@ -154,9 +159,10 @@ export async function ledgerUpload(actor: StaffSessionActor, id: string, write: 
         return review;
       }
       if (review.blocker) throw blocked(review.blocker);
-      await persist(tx, actor, scope, file, plan);
+      await persist(tx, actor, scope, file, plan, input.signal);
       const result = await assess(tx, actor, scope, file);
       if (result.review.revision !== review.revision || result.review.importState !== 'SEALED') throw stale();
+      input.signal.throwIfAborted();
       return result.review;
     }, { timeout: 60000 }) : (await observe()).review;
     if (value.revision !== initial.review.revision) throw stale();

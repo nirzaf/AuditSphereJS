@@ -136,6 +136,56 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
       }
       return fetch(workspace(id) + '/' + action, { method: 'POST', headers: secure ? xsrf : { cookie }, body: form });
     };
+    // Disconnect under contention both before writes and during an actual row insert.
+    const cancelImport = async (kind: 'tb-intake' | 'general-ledger', file: string,
+      review: { revision: string; fileSha256: string }, stage: 'lock' | 'insert') => {
+      const isolated = await listen();
+      const cancel = new AbortController();
+      try {
+        const form = new FormData();
+        form.set('file', new Blob([file], { type: 'text/csv' }), 'Cancel.csv');
+        form.set('reviewed', 'true');
+        form.set('revision', review.revision);
+        form.set('fileSha256', review.fileSha256);
+        const waiting = await db.$transaction(async tx => {
+          if (stage === 'lock') await tx.$queryRaw`SELECT id FROM "Client" WHERE id = ${clientId}::uuid FOR UPDATE`;
+          else if (kind === 'tb-intake') await tx.$executeRaw`LOCK TABLE "PeriodDatasetRow" IN SHARE MODE`;
+          else await tx.$executeRaw`LOCK TABLE "ClientLedgerLine" IN SHARE MODE`;
+          const closed = new Promise<void>(resolve => {
+            isolated.application.getHttpServer().once('request', (_req: unknown, res: import('node:http').ServerResponse) => {
+              res.once('close', resolve);
+            });
+          });
+          const request = fetch(isolated.origin + '/api/ui/engagements/' + engagementId + '/' + kind + '/import',
+            { method: 'POST', headers: xsrf, body: form, signal: cancel.signal });
+          for (let attempt = 0; attempt < 250; attempt++) {
+            const [blocked] = await tx.$queryRaw<{ virtualtransaction: string }[]>`SELECT virtualtransaction FROM pg_locks
+              WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`;
+            if (blocked) {
+              cancel.abort();
+              await assert.rejects(request, { name: 'AbortError' });
+              await new Promise<void>((resolve, reject) => {
+                const timer = setTimeout(() => reject(new Error('Disconnect not observed')), 3000);
+                void closed.then(() => { clearTimeout(timer); resolve(); });
+              });
+              return blocked.virtualtransaction;
+            }
+            await new Promise(resolve => setTimeout(resolve, 20));
+          }
+          throw new Error('Import did not reach its write lock');
+        }, { timeout: 15000 });
+        // Wait for the actual transaction to end before checking for unintended commits.
+        for (let attempt = 0; attempt < 250; attempt++) {
+          const active = await db.$queryRaw<{ pid: number }[]>`SELECT pid FROM pg_locks WHERE virtualtransaction = ${waiting}`;
+          if (!active.length) return;
+          await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        throw new Error('Disconnected import transaction is still running');
+      } finally {
+        cancel.abort();
+        await isolated.application.close();
+      }
+    };
     const accounting = await listen();
     accountingApp = accounting.application;
     const clientsUrl = accounting.origin + '/api/ui/accounting/clients';
@@ -254,6 +304,9 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
     assert.equal(review.canImport, true);
     assert.equal((await upload('import', csv + '\n2026,HQ,003,Bank,0,QAR,', review)).status, 409);
     assert.equal((await ok(await upload('reconcile'))).value.periods[0].datasetId, null);
+    assert.equal(await db.periodDataset.count(), 0);
+    await cancelImport('tb-intake', csv, review, 'lock');
+    await cancelImport('tb-intake', csv, review, 'insert');
     assert.equal(await db.periodDataset.count(), 0);
     const [a, b] = await Promise.all([upload('import', csv, review).then(ok), upload('import', csv, review).then(ok)]);
     assert.deepEqual(a, b);
@@ -773,6 +826,9 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
         throw new Error('The import did not reach its client lock');
       }, { timeout: 20000 });
       assert.equal((await waiting.request).status, 401);
+      assert.equal(await db.clientLedgerBatch.count(), 0);
+      await cancelImport('general-ledger', glCsv, refreshed, 'lock');
+      await cancelImport('general-ledger', glCsv, refreshed, 'insert');
       assert.equal(await db.clientLedgerBatch.count(), 0);
       const [left, right] = await Promise.all([send('import', glCsv, refreshed).then(ok), send('import', glCsv, refreshed).then(ok)]);
       assert.deepEqual(left, right);
