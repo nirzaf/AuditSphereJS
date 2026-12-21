@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { db } from '../../platform/db.js';
 import { hasCapability, requireCapability, requireStaffRole, type Scope } from '../../platform/authorization.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { partnerAssignmentAt } from '../governance/public.js';
+import { partnerAssignmentAt, requireCurrentCompletionPlan } from '../governance/public.js';
 import { criticalConfirmationCompletionEvidence } from '../fieldwork/public.js';
 import { issueAuditRelease } from './audit-release.js';
 
@@ -52,6 +52,7 @@ export async function createReleaseCandidate(actorId: string, engagementId: stri
       where: { id: idParsed.data },
       select: {
         id: true, firmId: true, clientId: true, serviceRoute: true, state: true,
+        currency: true, periodStart: true, periodEnd: true, serviceProfileId: true,
         client: { select: { status: true } },
       },
     });
@@ -89,6 +90,7 @@ export async function createReleaseCandidate(actorId: string, engagementId: stri
       throw new UiError(404, 'not.found', 'Financial package not found in engagement scope.');
     }
 
+    await requireCurrentCompletionPlan(tx, engagement, actorId);
     const targetRevision = pkg.packageDecisions[0]?.sequence ?? 1;
     const [opinion, sigApproval, scanVerif] = await Promise.all([
       tx.auditOpinionRecord.findFirst({

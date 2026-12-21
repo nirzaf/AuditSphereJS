@@ -1031,3 +1031,7 @@ Base `7147e771`, AC-34. Reporting binds each new target and its digest to an exa
 ## 2026-12-21 — Earlier mandate review
 
 [Local T088 verification](../T088/handoff.md#2026-12-21--receipted-proposal-service) covers the accepted service on earlier mandates, including restricted access and revocation. This leaves M2-07 partial.
+
+## 2026-12-21 — Post-managerial plan checks
+
+[Local completion evidence](../T088/handoff.md#2026-12-21--completion-plan-comparison) covers unchanged plan references through authorization and release, refusal after a scope change, retained receipts and the Partner warning. M2-07 remains partial pending the post-managerial recovery policy and outstanding scope decisions.

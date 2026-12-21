@@ -6,7 +6,7 @@ import { db } from '../../platform/db.js';
 import { currentCorrelationId } from '../../platform/observability/correlation.js';
 import { hasCapability, requireCapability, requireStaffRole, type Scope } from '../../platform/authorization.js';
 import { criticalConfirmationCompletionEvidence, unresolvedReviewNotes } from '../fieldwork/public.js';
-import { partnerAssignmentAt, planningBasis } from '../governance/public.js';
+import { partnerAssignmentAt, planningBasis, requireCurrentCompletionPlan } from '../governance/public.js';
 import { finalInvoiceEvidence } from '../practice/public.js';
 import { eqrSigningEvidence } from './eqr-applicability.js';
 import { reportCertificateEvidence, reportSigningSourceFromEnv, resolveReportSigning, verifyReportSignature } from '../../platform/report-signing.js';
@@ -174,7 +174,8 @@ async function lockAuditEngagement(tx: Prisma.TransactionClient, engagementId: s
   await tx.$queryRaw`SELECT id FROM "Engagement" WHERE id = ${engagementId}::uuid FOR UPDATE`;
   const engagement = await tx.engagement.findUnique({
     where: { id: engagementId },
-    select: { id: true, firmId: true, clientId: true, serviceRoute: true, state: true, version: true, client: { select: { status: true } } },
+    select: { id: true, firmId: true, clientId: true, serviceRoute: true, serviceProfileId: true,
+      currency: true, periodStart: true, periodEnd: true, state: true, version: true, client: { select: { status: true } } },
   });
   if (!engagement) throw new NotFoundException('Engagement not found');
   if (engagement.serviceRoute !== 'FinancialStatementAudit') {
@@ -208,6 +209,7 @@ export async function recordAuditOpinion(actorId: string, engagementId: string, 
     if (engagement.state !== 'PARTNER_APPROVAL') {
       throw new ConflictException(`Recording an audit opinion requires PARTNER_APPROVAL state (current: ${engagement.state})`);
     }
+    await requireCurrentCompletionPlan(tx, engagement, actorId);
     const openNotes = await unresolvedReviewNotes(tx, scope);
     if (openNotes.length > 0) {
       throw new ConflictException('OPEN_REVIEW_NOTES: Resolve all review notes independently before recording the audit opinion');
@@ -320,6 +322,7 @@ export async function approveReportSignature(actorId: string, engagementId: stri
     if (engagement.state !== 'PARTNER_APPROVAL') {
       throw new ConflictException(`Approving the report signature requires PARTNER_APPROVAL state (current: ${engagement.state})`);
     }
+    await requireCurrentCompletionPlan(tx, engagement, actorId);
     const latestOpinion = await tx.auditOpinionRecord.findFirst({
       where: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id },
       orderBy: { version: 'desc' },
@@ -471,6 +474,7 @@ export async function issueAuditRelease(actorId: string, engagementId: string, i
     if (engagement.state !== 'DELIVERABLE_RELEASE') {
       throw new ConflictException(`Issuing final deliverables requires DELIVERABLE_RELEASE state (current: ${engagement.state})`);
     }
+    await requireCurrentCompletionPlan(tx, engagement, actorId);
     const openNotes = await unresolvedReviewNotes(tx, scope);
     if (openNotes.length > 0) {
       throw new ConflictException('OPEN_REVIEW_NOTES: Resolve all review notes before releasing final deliverables');

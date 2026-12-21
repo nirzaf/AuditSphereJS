@@ -1432,15 +1432,59 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
 
     // 8. PARTNER_APPROVAL -> DELIVERABLE_RELEASE (AUTHORIZE_FINAL_REPORT)
     await assertBlockedAndDrift('PARTNER_APPROVAL', 'DELIVERABLE_RELEASE', 'AUTHORIZE_FINAL_REPORT', partnerId);
-    const opinion = await recordAuditOpinion(partnerId, engagementId, {
+    const withChangedScope = async (check: () => Promise<void>) => {
+      const original = await db.engagement.findUniqueOrThrow({ where: { id: engagementId } });
+      await db.engagement.update({ where: { id: engagementId }, data: { serviceProfileId: 'Unreviewed service amendment' } });
+      try {
+        await check();
+      } finally {
+        await db.engagement.update({ where: { id: engagementId }, data: { serviceProfileId: original.serviceProfileId } });
+      }
+    };
+    const stalePlan = /PLANNING_IMPACT_REVIEW_REQUIRED/;
+    const checkTransition = async (command: 'AUTHORIZE_FINAL_REPORT' | 'RELEASE_FINAL_PACKAGE') => {
+      const workspace = await server.getAuditCompletionWorkspace(partnerId, engagementId);
+      assert.equal(workspace.gates.find(g => g.name === 'Partner plan impact review')?.status, 'STALE');
+      assert.equal(workspace.canPrepareRelease, false);
+      assert.deepEqual(workspace.opinionTypes, []);
+      assert.equal(workspace.reportSigning.ready, false);
+      assert.match(workspace.bundles.blockers[0]!, /Partner impact review/);
+      const gate = (await server.lifecycleGates(engagementId, partnerId)).commands.find(c => c.command === command);
+      assert.equal(gate?.unmet[0]?.code, 'PLANNING_IMPACT_REVIEW_REQUIRED');
+      const idempotencyKey = randomUUID();
+      await assert.rejects(applyLifecycleCommand(engagementId, partnerId, {
+        command, expectedVersion: version, idempotencyKey,
+      }), stalePlan);
+      assert.equal(await db.commandReceipt.count({ where: { key: idempotencyKey } }), 0);
+      assert.equal(await db.engagementTransition.count({ where: { engagementId, command } }), 0);
+    };
+    const opinionInput = {
       opinionType: 'UNMODIFIED',
       basisOfOpinion: 'Financial statements present fairly under the approved materiality basis.',
+    };
+    await withChangedScope(async () => {
+      if (browser) {
+        const http = await createProgressHttpApp(true);
+        try { await runBrowser('stale-plan', http.origin); } finally { await http.app.close(); }
+      }
+      await assert.rejects(recordAuditOpinion(partnerId, engagementId, opinionInput), stalePlan);
+      assert.equal(await db.auditOpinionRecord.count({ where: scope }), 0);
     });
+    const opinion = await recordAuditOpinion(partnerId, engagementId, opinionInput);
     await recordEqrApplicability(server, { engagementId, partnerId });
-    const signatureApproval = await approveReportSignature(partnerId, engagementId, {
+    const signatureInput = {
       opinionRecordId: opinion.id,
       expectedReportSha256: opinion.reportDigest,
       requestKey: randomUUID(),
+    };
+    await withChangedScope(async () => {
+      await assert.rejects(approveReportSignature(partnerId, engagementId, signatureInput), stalePlan);
+      assert.equal(await db.auditReportSignatureApproval.count({ where: scope }), 0);
+    });
+    const signatureApproval = await approveReportSignature(partnerId, engagementId, signatureInput);
+    await withChangedScope(async () => {
+      assert.equal((await approveReportSignature(partnerId, engagementId, signatureInput)).id, signatureApproval.id);
+      await checkTransition('AUTHORIZE_FINAL_REPORT');
     });
     await advanceAndVerify('DELIVERABLE_RELEASE', 'AUTHORIZE_FINAL_REPORT', partnerId);
 
@@ -1551,10 +1595,16 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
         verifiedAt: new Date(), receipt: { verificationId: scanVerificationId },
       },
     });
-    const release = await issueAuditRelease(partnerId, engagementId, {
-      signatureApprovalId: signatureApproval.id,
-      expectedSignedReportSha256: signatureApproval.signedReportSha256,
-      requestKey: randomUUID(),
+    const releaseInput = { signatureApprovalId: signatureApproval.id,
+      expectedSignedReportSha256: signatureApproval.signedReportSha256, requestKey: randomUUID() };
+    await withChangedScope(async () => {
+      await assert.rejects(issueAuditRelease(partnerId, engagementId, releaseInput), stalePlan);
+      assert.equal(await db.auditDeliverableRelease.count({ where: scope }), 0);
+    });
+    const release = await issueAuditRelease(partnerId, engagementId, releaseInput);
+    await withChangedScope(async () => {
+      assert.equal((await issueAuditRelease(partnerId, engagementId, releaseInput)).id, release.id);
+      await checkTransition('RELEASE_FINAL_PACKAGE');
     });
     const archiveId = randomUUID();
     await db.recordsArchive.create({
@@ -1564,6 +1614,12 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
       },
     });
     await advanceAndVerify('COMPLIANCE_COUNTDOWN', 'RELEASE_FINAL_PACKAGE', partnerId);
+
+    const completed = await db.engagementTransition.findMany({ where: { engagementId,
+      command: { in: ['AUTHORIZE_FINAL_REPORT', 'RELEASE_FINAL_PACKAGE'] } } });
+    assert.equal(completed.length, 2);
+    for (const step of completed)
+      assert.equal((step.evidence as { planningApprovalId: string }).planningApprovalId, scheduleApproval.id);
 
     // 10. COMPLIANCE_COUNTDOWN -> ARCHIVED_READ_ONLY (LOCK_ARCHIVE)
     // Secondary SharePoint observation stays separate and NEVER inferred from the 60-day timer.

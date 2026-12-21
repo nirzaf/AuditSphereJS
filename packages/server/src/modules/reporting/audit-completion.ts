@@ -14,7 +14,7 @@ import {
   loadWorkprogramReadiness,
   unresolvedReviewNotes,
 } from '../fieldwork/public.js';
-import { COMPLIANCE_ARCHIVE_LOCK_EVENT, approvedPeriodWorkprogramBasis, partnerAssignmentAt, planningBasis } from '../governance/public.js';
+import { COMPLIANCE_ARCHIVE_LOCK_EVENT, approvedPeriodWorkprogramBasis, completionPlan, partnerAssignmentAt, planningBasis } from '../governance/public.js';
 import { archiveAssemblyClock } from './archive-assembly-clock.js';
 import { buildAuditBundleZip } from './audit-bundle-archive.js';
 import { canEditEqrApplicability, currentEqrApplicability, eqrIndependenceConflicts, eqrSigningEvidence, recordEqrApplicability } from './eqr-applicability.js';
@@ -991,7 +991,8 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
   return db.$transaction(async (tx) => {
     const engagement = await tx.engagement.findUnique({
       where: { id: idParsed.data },
-      select: { id: true, firmId: true, clientId: true, serviceRoute: true, state: true, version: true, client: { select: { status: true } } },
+      select: { id: true, firmId: true, clientId: true, serviceRoute: true, serviceProfileId: true,
+        currency: true, periodStart: true, periodEnd: true, state: true, version: true, client: { select: { status: true } } },
     });
     if (!engagement) throw new UiError(404, 'not.found', 'Engagement not found');
     const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
@@ -1248,6 +1249,8 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
       !workprogramCurrent,
     );
     const srmGateDetail = srmStatus.reasons.map((reason) => reason.message).join(' ');
+    const plan = routeSupported && ['PARTNER_APPROVAL', 'DELIVERABLE_RELEASE'].includes(engagement.state)
+      ? await completionPlan(tx, engagement, actorId) : null;
     const gates = routeSupported
       ? [
           {
@@ -1415,6 +1418,11 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
     }
 
     const bundleBlockers: string[] = [];
+    if (plan?.blocked) {
+      gates.unshift({ name: 'Partner plan impact review', status: 'STALE', tone: 'warning',
+        authority: null, date: null, detail: plan.message });
+      bundleBlockers.push(plan.message);
+    }
     if (!opinion) bundleBlockers.push('Partner audit opinion has not been recorded.');
     if (!signatureApproval) bundleBlockers.push('D08 Partner signature image and firm seal approval are pending.');
     if (!fw.signedLetters.some((s) => s.verified)) bundleBlockers.push('Verified signed Letter of Representation is pending.');
@@ -1494,7 +1502,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
       }, at),
       releaseCandidateId: latestCandidate?.id ?? null,
       release: releaseObj,
-      canPrepareRelease: Boolean(routeSupported && pkg && opinion && signatureApproval && !latestCandidate && srmIsCurrent && workprogramCurrent && partnerApproved),
+      canPrepareRelease: Boolean(routeSupported && !plan?.blocked && pkg && opinion && signatureApproval && !latestCandidate && srmIsCurrent && workprogramCurrent && partnerApproved),
       confirmations: fw.confirmations,
       deliverables,
       clearance: clearance
@@ -1520,7 +1528,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
       shared: fw.sharedLetters,
       signedLetters: fw.signedLetters,
       bundles: { blockers: bundleBlockers, bundles: bundleEntries },
-      opinionTypes: routeSupported ? [...OPINION_TYPES] : [],
+      opinionTypes: routeSupported && !plan?.blocked ? [...OPINION_TYPES] : [],
       freeze: freezeObj,
       freezeDays: 60,
       trail,
@@ -1555,8 +1563,8 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
             const specimensReady = Boolean(specimens && seal);
             return {
               ...status,
-              ready: status.ready && specimensReady,
-              message: status.ready && !specimensReady
+              ready: status.ready && specimensReady && !plan?.blocked,
+              message: plan?.blocked ? plan.message : status.ready && !specimensReady
                 ? 'Register both a Partner signature specimen PNG and an official firm seal PNG before signing.'
                 : status.message,
             };

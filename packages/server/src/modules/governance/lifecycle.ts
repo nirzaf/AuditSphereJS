@@ -263,8 +263,48 @@ export async function approvedPeriodWorkprogramBasis(tx: Prisma.TransactionClien
   return { id: values.approvedMaterialityAssessmentId };
 }
 
+type PlanningEngagement = { id: string; firmId: string; clientId: string; serviceRoute: string | null; serviceProfileId?: string | null; currency?: string; periodStart?: Date | null; periodEnd?: Date | null };
+
+async function compareApprovedPlan(client: LifecycleClient, engagement: PlanningEngagement, actorId?: string, locked = false) {
+  const previous = await client.engagementTransition.findFirst({
+    where: { engagementId: engagement.id, command: { in: ['START_FIELDWORK', 'REAPPROVE_PLAN'] }, toState: 'FIELDWORK_EXECUTION' },
+    orderBy: { version: 'desc' }, select: { id: true, evidence: true, createdAt: true },
+  });
+  const evidence = previous?.evidence;
+  const prior = evidence && typeof evidence === 'object' && !Array.isArray(evidence) ? evidence['planningApproval'] : null;
+  if (!previous || !prior || typeof prior !== 'object' || Array.isArray(prior)) return null;
+  const candidate = await evaluateEvidence(client, engagement, 'START_FIELDWORK', actorId, locked);
+  if (candidate.unmet.length) return { previous, prior, candidate, comparison: null };
+  const plan = candidate.values['planningApproval'] as Record<string, unknown>;
+  const current = planningSections(plan);
+  const previousSource = priorSourceForComparison(prior['source'], plan['source']);
+  const original = planningSections({ ...prior, source: previousSource,
+    acceptedLetter: priorLetterForComparison(prior['acceptedLetter'], plan['acceptedLetter'], previous.createdAt),
+  });
+  const comparable = { ...current, scope: planningScope(plan, prior) };
+  const changedPlanSections = (Object.keys(current) as (keyof typeof current)[]).filter(key =>
+    normalizedRequestHash(comparable[key]) !== normalizedRequestHash(original[key] ?? null));
+  return { previous, prior, candidate, comparison: { plan, current, previousSource, changedPlanSections } };
+}
+
+// A versioned plan must still match at signing and delivery. Earlier engagements
+// without a versioned approval retain their existing completion checks.
+export async function completionPlan(client: LifecycleClient, engagement: PlanningEngagement, actorId?: string, locked = false) {
+  const approval = await compareApprovedPlan(client, engagement, actorId, locked);
+  if (!approval) return null;
+  if (!approval.comparison || approval.comparison.changedPlanSections.length) {
+    return { blocked: true as const, message: 'The approved audit plan no longer matches the current evidence. Partner impact review is required.' };
+  }
+  return { blocked: false as const, id: approval.previous.id };
+}
+
+export async function requireCurrentCompletionPlan(tx: Prisma.TransactionClient, engagement: PlanningEngagement, actorId: string) {
+  const plan = await completionPlan(tx, engagement, actorId, true);
+  if (plan?.blocked) throw new ConflictException('PLANNING_IMPACT_REVIEW_REQUIRED: ' + plan.message);
+}
+
 /** All transition predicates run against the locked transaction for commands and the same data for gate previews. */
-export async function evaluateEvidence(client: LifecycleClient, engagement: { id: string; firmId: string; clientId: string; serviceRoute: string | null; serviceProfileId?: string | null; currency?: string; periodStart?: Date | null; periodEnd?: Date | null }, command: LifecycleCommand, actorId?: string, locked = false, prepareSubmission = false): Promise<LifecycleEvidence> {
+export async function evaluateEvidence(client: LifecycleClient, engagement: PlanningEngagement, command: LifecycleCommand, actorId?: string, locked = false, prepareSubmission = false): Promise<LifecycleEvidence> {
   let balanceCurrency: string | undefined;
   let initialReview: InitialPlanReview | undefined;
   let proposalReference: LifecycleEvidence['proposalReference'];
@@ -417,34 +457,15 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
     id: engagement.id, firmId: engagement.firmId, clientId: engagement.clientId, serviceRoute: engagement.serviceRoute,
     periodStart: engagement.periodStart ?? null, periodEnd: engagement.periodEnd ?? null,
   });
-  const latestApproval = async () => {
-    const previous = await client.engagementTransition.findFirst({
-      where: { engagementId: engagement.id, command: { in: ['START_FIELDWORK', 'REAPPROVE_PLAN'] }, toState: 'FIELDWORK_EXECUTION' },
-      orderBy: { version: 'desc' }, select: { id: true, evidence: true, createdAt: true },
-    });
-    const evidence = previous?.evidence;
-    const prior = evidence && typeof evidence === 'object' && !Array.isArray(evidence) ? evidence['planningApproval'] : null;
-    return previous && prior && typeof prior === 'object' && !Array.isArray(prior) ? { previous, prior } : null;
-  };
   // Managerial approval is the last ordinary return to fieldwork. Recheck
   // the same Partner-approved inputs even after a successful submission.
   let comparedManagerPlan = false;
   if (command === 'REAPPROVE_PLAN' || command === 'SUBMIT_FOR_REVIEW' || command === 'APPROVE_MANAGER_REVIEW') {
-    const approval = await latestApproval();
+    const approval = await compareApprovedPlan(client, engagement, actorId, locked);
     if (approval) {
-      const { previous, prior } = approval;
-      const candidate = await evaluateEvidence(client, engagement, 'START_FIELDWORK', actorId, locked);
-      if (candidate.unmet.length) return command === 'APPROVE_MANAGER_REVIEW'
-        ? { values, unmet: candidate.unmet } : candidate;
-      const plan = candidate.values['planningApproval'] as Record<string, unknown>;
-      const current = planningSections(plan);
-      const previousSource = priorSourceForComparison(prior['source'], plan['source']);
-      const original = planningSections({ ...prior, source: previousSource,
-        acceptedLetter: priorLetterForComparison(prior['acceptedLetter'], plan['acceptedLetter'], previous.createdAt),
-      });
-      const comparable = { ...current, scope: planningScope(plan, prior) };
-      const changedPlanSections = (Object.keys(current) as (keyof typeof current)[]).filter(key =>
-        normalizedRequestHash(comparable[key]) !== normalizedRequestHash(original[key] ?? null));
+      if (!approval.comparison) return command === 'APPROVE_MANAGER_REVIEW'
+        ? { values, unmet: approval.candidate.unmet } : approval.candidate;
+      const { previous, prior, candidate, comparison: { plan, current, previousSource, changedPlanSections } } = approval;
       if (command === 'REAPPROVE_PLAN') {
         if (!changedPlanSections.length) fail('PLANNING_UNCHANGED', 'The plan is already approved for these inputs');
         return { values: { ...candidate.values, previousApprovalId: previous.id, changedPlanSections }, unmet, initialReview: candidate.initialReview,
@@ -699,6 +720,11 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
       values.partnerClearanceId = completionEv.clearance.id;
     }
   }
+  const checkCompletionPlan = async () => {
+    const plan = await completionPlan(client, engagement, actorId, locked);
+    if (plan?.blocked) fail('PLANNING_IMPACT_REVIEW_REQUIRED', plan.message);
+    else if (plan) values.planningApprovalId = plan.id;
+  };
   if (command === 'AUTHORIZE_FINAL_REPORT') {
     const scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
     const at = new Date();
@@ -712,6 +738,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
       return { values, unmet };
     }
     values.partnerStaffAssignmentId = partner.id;
+    await checkCompletionPlan();
     const riskEvidence = await lifecycleRiskEvidence(client, scope);
     requireResponses(riskEvidence);
     if (riskEvidence.blockedRiskIds.length) fail('RED_RISK_CLEARANCE_MISSING',
@@ -759,6 +786,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: { id
     }
   }
   if (command === 'RELEASE_FINAL_PACKAGE') {
+    await checkCompletionPlan();
     const scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
     const [releaseEvidence, invoice] = await Promise.all([
       auditFinalReleaseEvidence(client, scope),

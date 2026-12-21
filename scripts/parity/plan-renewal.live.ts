@@ -13,7 +13,7 @@ const firstSubmission = edit === 'first-submission';
 const procedure = edit?.startsWith('procedure-');
 const tailoring = edit === 'procedure-exclude' || edit === 'procedure-restore';
 const reviewing = edit === 'procedure-return' || edit === 'procedure-accept';
-test(procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partner records completed procedures and sends fieldwork for review'
+test(edit === 'stale-plan' ? 'Partner sees changed plan before report authorization' : procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partner records completed procedures and sends fieldwork for review'
   : edit === 'currency' ? 'Partner compares engagement currency with the approved scope and trial balance'
   : edit === 'submission' ? 'Assigned Partner sends corrected fieldwork for manager review'
   : edit === 'rework' ? 'Partner returns a changed schedule for rework'
@@ -45,6 +45,21 @@ test(procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partn
     return file.startsWith(root + sep) ? route.fulfill({ path: file }) : route.abort();
   });
   expect((await page.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+  if (edit === 'stale-plan') {
+    await page.goto(origin + '/ui/app/engagements/' + id + '/completion');
+    const gate = page.getByRole('row').filter({ hasText: 'Partner plan impact review' });
+    await expect(gate).toContainText(/stale/i);
+    await expect(page.locator('[data-report-signing]')).toContainText('Partner impact review is required');
+    await expect(page.locator('[data-record-opinion]')).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Assemble five-part bundle (Partner)' })).toBeDisabled();
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 850 });
+      await expect(gate).toBeVisible();
+      expect(await page.locator('[data-report-signing]').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    }
+    expect(errors).toEqual([]);
+    return;
+  }
   if (editing) {
     await page.goto(origin + '/ui/app/practice/proposals/' + proposal);
     await page.locator('#proposal-select-Documents').click();
