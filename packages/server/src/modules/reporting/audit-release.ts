@@ -5,7 +5,7 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { currentCorrelationId } from '../../platform/observability/correlation.js';
 import { hasCapability, requireCapability, requireStaffRole, type Scope } from '../../platform/authorization.js';
-import { unresolvedReviewNotes } from '../fieldwork/public.js';
+import { criticalConfirmationCompletionEvidence, unresolvedReviewNotes } from '../fieldwork/public.js';
 import { partnerAssignmentAt, planningBasis } from '../governance/public.js';
 import { finalInvoiceEvidence } from '../practice/public.js';
 import { eqrSigningEvidence } from './eqr-applicability.js';
@@ -474,6 +474,12 @@ export async function issueAuditRelease(actorId: string, engagementId: string, i
     const openNotes = await unresolvedReviewNotes(tx, scope);
     if (openNotes.length > 0) {
       throw new ConflictException('OPEN_REVIEW_NOTES: Resolve all review notes before releasing final deliverables');
+    }
+    if ((await criticalConfirmationCompletionEvidence(tx, scope)).unresolvedCriticalCount > 0) {
+      throw new ConflictException({
+        code: 'CRITICAL_CONFIRMATIONS_PENDING',
+        message: 'Resolve all critical third-party confirmations before issuing final deliverables.',
+      });
     }
 
     const latestOpinion = await tx.auditOpinionRecord.findFirst({

@@ -1,0 +1,9 @@
+# D05 · Recheck critical confirmation returns at final issue
+
+The approved [Revision 2.3 M3-06](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/docs/requirements/auditsphere-requirements-specification-complete-practice-management-current.md#M3-06) keeps the Critical block in force until the requirement is satisfied. On build `69880558`, the authenticated read of an existing, independently reviewed release candidate still reported ready after the latest confirmation response became unreliable. The baseline test stopped at this read and did not attempt issue.
+
+The existing candidate read and final issue service now use the same authoritative current critical-response evidence as Partner clearance. The issue check is inside its existing engagement lock; native request decisions already share it, and the response review now takes it before appending a revised interpretation. A previously verified checkpoint remains history while a candidate becomes not ready. Exact already-committed releases remain recoverable; the change does not retract them or replace amendment rules.
+
+The synthetic PostgreSQL test goes through the normal issue endpoint: a later unreliable response blocks issue without a release or notification, then a reliable independent review again allows the ordinary gated path. It does not add a signing decision, change signature handling or expose a response publicly. Local fixtures use no real tenant, provider delivery or live release. D05 professional policy and M3-06 external acceptance remain open.
+
+On the above base, three PostgreSQL 18.6 suites covering final issue, completion clearance and archive persistence passed in 48.323s combined. verify:affected passed 598 Bun tests, strict checks and both production Angular builds. The integration compares committed evidence changes in order; it is not a concurrent provider or staging acceptance run.

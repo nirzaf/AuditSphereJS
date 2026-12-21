@@ -74,10 +74,9 @@ export async function recordConfirmationResponseReview(
   }
 
   return db.$transaction(async (tx) => {
-    const engagement = await tx.engagement.findUnique({
-      where: { id: parsedEng.data },
-      select: { id: true, firmId: true, clientId: true },
-    });
+    // Serialize the current response evidence with Partner clearance and final issue.
+    const [engagement] = await tx.$queryRaw<{ id: string; firmId: string; clientId: string }[]>`
+      SELECT id, "firmId", "clientId" FROM "Engagement" WHERE id = ${parsedEng.data}::uuid FOR UPDATE`;
     if (!engagement) throw new UiError(404, 'not.found', 'Engagement not found');
     const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
 

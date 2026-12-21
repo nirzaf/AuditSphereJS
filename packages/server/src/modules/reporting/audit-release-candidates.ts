@@ -4,6 +4,7 @@ import { db } from '../../platform/db.js';
 import { hasCapability, requireCapability, requireStaffRole, type Scope } from '../../platform/authorization.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { partnerAssignmentAt } from '../governance/public.js';
+import { criticalConfirmationCompletionEvidence } from '../fieldwork/public.js';
 import { issueAuditRelease } from './audit-release.js';
 
 const sha256Hex = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
@@ -188,7 +189,7 @@ export async function getReleaseCandidate(actorId: string, candidateId: string) 
       throw new UiError(403, 'access.denied', 'The release candidate is not available in your authorized scope.');
     }
 
-    const [sigApproval, scanVerif] = await Promise.all([
+    const [sigApproval, scanVerif, confirmations] = await Promise.all([
       tx.auditReportSignatureApproval.findFirst({
         where: scope,
         orderBy: [{ approvedAt: 'desc' }],
@@ -199,6 +200,7 @@ export async function getReleaseCandidate(actorId: string, candidateId: string) 
         orderBy: [{ verifiedAt: 'desc' }],
         select: { id: true },
       }),
+      candidate.status === 'ISSUED' ? null : criticalConfirmationCompletionEvidence(tx, scope),
     ]);
 
     const latestCheckpoint = candidate.checkpoints[0] ?? null;
@@ -221,7 +223,7 @@ export async function getReleaseCandidate(actorId: string, candidateId: string) 
       lineage: sigApproval
         ? { state: 'VERIFIED', detail: `Signed report ${sigApproval.signedReportSha256.slice(0, 12)} linked to financial package.` }
         : { state: 'PENDING', detail: 'Partner signature approval is required to bind lineage.' },
-      preflightReady: Boolean(candidate.preflightReady && sigApproval && scanVerif),
+      preflightReady: Boolean(candidate.preflightReady && sigApproval && scanVerif && !confirmations?.unresolvedCriticalCount),
     };
   });
 }

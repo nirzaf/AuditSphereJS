@@ -84,6 +84,7 @@ test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, hold
       materialityInputHash,
       materialityPolicyVersion,
       recordAuditOpinion,
+      recordConfirmationResponseReview,
       createStaffSession,
       staffXsrfToken,
       STAFF_SESSION_COOKIE,
@@ -750,10 +751,17 @@ test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, hold
     const hlPayload = await hlRes.json() as { value: string };
     assert.match(hlPayload.value, /^[0-9a-f-]{36}$/);
 
-    // Clear the open confirmation -> holding letter dispatch now blocked 409
-    const [{ ctx: caseCtx }] = await db.$queryRaw<{
+    const confirmationContext = async () => (await db.$queryRaw<{
       ctx: { reviewToken: string; activationId: string; engagementVersion: number; inputGeneration: string };
-    }[]>`SELECT public.native_confirmation_case_context(${firmId}::uuid, ${clientId}::uuid, ${engagementId}::uuid, ${caseId}::uuid, ${partnerId}::uuid, 0::bigint) AS ctx`;
+    }[]>`SELECT public.native_confirmation_case_context(${firmId}::uuid, ${clientId}::uuid, ${engagementId}::uuid, ${caseId}::uuid, ${partnerId}::uuid, 0::bigint) AS ctx`)[0]!.ctx;
+    const criticality = await confirmationContext();
+    await db.nativeManualConfirmationAction.create({ data: {
+      id: randomUUID(), ...scope, caseId, activationId: criticality.activationId,
+      engagementVersion: Number(criticality.engagementVersion), inputGeneration: BigInt(criticality.inputGeneration),
+      actorId: partnerId, actorEpoch: 0n, reviewToken: criticality.reviewToken, reviewed: true,
+      action: 'CRITICALITY', critical: true, rationale: 'Independent return required before final audit release.',
+    } });
+    const caseCtx = await confirmationContext();
     await db.nativeManualConfirmationAction.create({
       data: {
         id: randomUUID(),
@@ -770,6 +778,10 @@ test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, hold
         critical: null,
         rationale: null,
       },
+    });
+    await recordConfirmationResponseReview(preparerId, reviewerId, engagementId, caseId, {
+      outcome: 'RETURNED_RELIABLE', reliable: true, confirmedAmount: '25000.000000',
+      rationale: 'Independent reviewer verified the original synthetic confirmation.',
     });
     assert.equal((await req(`/api/ui/engagements/${engagementId}/holding-letter/dispatch`, reviewerHeaders, {})).status, 409);
 
@@ -944,11 +956,31 @@ test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, hold
       },
     });
 
-    const issueRes = await req(`/api/ui/releases/${candidateId}/issue`, partnerHeaders, {
-      expectedRevision: rcVerified.revision,
-      manifestDigest: rcDetail.manifestDigest,
-      releaseKey: 'REL-2026',
+    const issueBody = { expectedRevision: rcVerified.revision, manifestDigest: rcDetail.manifestDigest, releaseKey: 'REL-2026' };
+    // A later ordinary response review is not cleared by an older verified candidate/checkpoint.
+    await recordConfirmationResponseReview(preparerId, null, engagementId, caseId, {
+      outcome: 'RETURNED_UNRELIABLE', reliable: false,
+      rationale: 'Subsequent verification could no longer establish respondent authority.',
     });
+    const reopenedCandidate = await req(`/api/ui/releases/${candidateId}`, reviewerHeaders);
+    assert.equal(reopenedCandidate.status, 200, await reopenedCandidate.clone().text());
+    const openDetail = await reopenedCandidate.json();
+    assert.equal(openDetail.checkpoint.state, 'VERIFIED');
+    assert.equal(openDetail.preflightReady, false);
+    const blockedIssue = await req(`/api/ui/releases/${candidateId}/issue`, partnerHeaders, issueBody);
+    assert.equal(blockedIssue.status, 409, await blockedIssue.clone().text());
+    assert.equal((await blockedIssue.json()).code, 'CRITICAL_CONFIRMATIONS_PENDING');
+    assert.equal(await db.auditDeliverableRelease.count({ where: scope }), 0);
+    assert.equal(await db.outboundMessage.count({ where: { engagementId } }), 0);
+
+    await recordConfirmationResponseReview(preparerId, reviewerId, engagementId, caseId, {
+      outcome: 'RETURNED_RELIABLE', reliable: true, confirmedAmount: '25000.000000',
+      rationale: 'Independent reviewer checked direct re-confirmation and exact amount.',
+    });
+    const readyAgain = await req(`/api/ui/releases/${candidateId}`, reviewerHeaders);
+    assert.equal(readyAgain.status, 200);
+    assert.equal((await readyAgain.json()).preflightReady, true);
+    const issueRes = await req(`/api/ui/releases/${candidateId}/issue`, partnerHeaders, issueBody);
     assert.equal(issueRes.status, 200, await issueRes.clone().text());
     const { value: bundleId } = await issueRes.json() as { value: string };
 
