@@ -1169,3 +1169,10 @@ partial pending staging load and independent alert delivery.
 limitation in the 2026-12-20 assembly readback for new releases. Existing
 schedules retain their recorded date. D02, historical reconciliation, due-time
 write protection during outages and secondary archive acceptance remain open.
+
+## 2026-12-22 · M4-08 overdue engagement content
+
+[Local T131 evidence](../T131/handoff.md) covers the register, milestone
+revisions and task actions, dependencies and evidence rules with no worker.
+The release and isolated recovery regression passed. Other content paths,
+D02 reconciliation and live retention remain open.

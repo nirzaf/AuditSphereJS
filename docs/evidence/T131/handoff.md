@@ -46,3 +46,26 @@ signature target under D02. Never silently reset the timer. No live provider
 or tenant action. Reverting the application restores the former scheduling
 calculation for subsequent releases. Retain all committed schedules and
 review intervening releases with the Records owner before rollback.
+
+## 2026-12-22 · M4-08 / K · Overdue content protection
+
+Reproduced on 554ba8f6 with a disposable PostgreSQL 18.6 countdown and no
+worker. The register still offered recording after expiry. Synced through
+465975f8. Governance now compares the earliest scoped enforcement deadline
+with the write clock. Practice applies it to internal notes, statutory
+milestone revisions, task commands, dependencies and evidence rules.
+An expired schedule leaves the lifecycle in countdown until freeze commits.
+No schema, grant policy, external provider or contract changes.
+
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/communication-register-ui.integration.ts apps/api/tests/statutory-milestones-ui.integration.ts apps/api/tests/workflow-tasks-ui.integration.ts apps/api/tests/workflow-templates-ui.integration.ts` passed all four. Covered one millisecond before, at and after cutoff, later duplicate schedule, missing schedule, sibling isolation, retained receipts, changed replay refusal, unchanged revisions and refusal audit without note content.
+- `bun --bun node_modules/@angular/cli/bin/ng.js test ui --watch=false --include="**/engagement-communications.spec.ts"` passed 10 tests.
+- `RUN_OVERDUE_REGISTER_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/communication-register-ui.integration.ts` with AUDITSPHERE_NODE_BIN pointing to pinned Node 26.15.0 passed. Automated Chromium at 390 and 1440 pixels paged through notes in both directions, with no form or false freeze message. The synthetic reviewer has engagement membership and no commercial grant. The harness checks the four expected adjacent 403 responses and the workflow 409 for absent release evidence. No unexpected console or HTTP errors.
+- Bun 1.5.0 lint, verify:affected (both Angular builds, type checks and 625 Bun tests), contracts:check, traceability check and CI workflow verification passed.
+
+Keep the remaining write inventory, pre-release timing, historical D02
+discrepancies and external archive verification open. Reverting this code
+would restore the outage gap. Preserve all deadlines, receipts and audits.
+
+`bun --bun run verify:task -- T131` passed the archive clock, compliance
+deadline, commercial onboarding, canonical state, release, archive export
+and isolated restore checks, including restricted API read-back.

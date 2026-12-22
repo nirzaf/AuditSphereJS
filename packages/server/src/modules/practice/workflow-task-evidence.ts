@@ -1,3 +1,4 @@
+import { archiveContentState } from '../governance/public.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { dotnetJsonHash } from '../../platform/dotnet-json.js';
@@ -122,7 +123,8 @@ async function taskScope(tx: Tx, actor: EngagementActor, engagementId: string, t
   if (managerOnly ? !manager : !await canWorkOnEngagement(tx, actor, scope)) throw denied();
   const task = await tx.workTask.findFirst({ where: { ...scope, id: taskId }, select: { status: true } });
   if (!task) throw denied();
-  const canManage = manager && (task.status === 'OPEN' || task.status === 'IN_PROGRESS');
+  const canManage = manager && (task.status === 'OPEN' || task.status === 'IN_PROGRESS') &&
+    await archiveContentState(tx, scope) === 'WRITABLE';
   if (row.revision < 1n || row.revision > BigInt(Number.MAX_SAFE_INTEGER)) throw incomplete();
   return { scope, bindingId: row.id, revision: row.revision, canManage };
 }
@@ -210,7 +212,7 @@ export async function changeWorkflowEvidence(actor: EngagementActor, engagementI
     }
     if (binding.revision !== BigInt(expectedRevision))
       throw refusal('revision.stale', 'The task changed. Refresh and review its prerequisites again.');
-    if (!binding.canManage) throw protectedState("A closed task's prerequisites cannot be changed.");
+    if (!binding.canManage) throw protectedState('Prerequisites cannot be changed for a closed task or read-only archive.');
     if (expectedRevision === Number.MAX_SAFE_INTEGER) throw protectedState('The task revision cannot advance further.');
     const heads = await effectiveHeads(tx, scope);
     const previous = heads.find(row => row.workflowTaskBindingId === binding.bindingId);

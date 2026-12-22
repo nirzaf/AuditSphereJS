@@ -1,3 +1,4 @@
+import { overdueArchive } from '../../../tests/integration/overdue-archive.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -927,6 +928,12 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
     await failure(await post(`/${first}/complete`, { expectedRevision: 11 }), 400, 'protected-state.denied', 'A cancelled task cannot be completed.');
     assert.equal(await value(await post(`/${first}/reopen`, { reason: 'Still needed after all', expectedRevision: 11 })), true);
 
+    const lastRequest = request();
+    const pendingId = await value(await post('', lastRequest));
+    const pending = await task(pendingId);
+    assert.equal(pending.canChangeDueDate, true);
+    const dependencies = () => get(`/${pendingId}/dependencies`).then(ok);
+    assert.equal((await dependencies()).canManage, true);
     // Completed work in a completed engagement stays completed.
     await db.$executeRawUnsafe('UPDATE "Engagement" SET state = $1 WHERE id = $2::uuid', 'COMPLIANCE_COUNTDOWN', engagementId)
       .catch(() => db.engagement.update({ where: { id: engagementId }, data: { state: 'COMPLIANCE_COUNTDOWN' } as never }));
@@ -961,6 +968,23 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
     const creation = assignedHistory.events.slice(-2);
     assert.deepEqual(creation.map((event: { kind: string }) => event.kind), ['TASK_ASSIGNED', 'TASK_CREATED']);
     assert.equal(Date.parse(creation[0].occurredAt) - Date.parse(creation[1].occurredAt), 1);
+
+    assert.equal((await task(pendingId)).canChangeDueDate, false, 'missing countdown evidence blocks editing');
+    await overdueArchive(db, { firmId, clientId, engagementId });
+    const protectedTask = await task(pendingId);
+    assert.equal(protectedTask.canChangeDueDate, false);
+    assert.equal(protectedTask.canAssign || protectedTask.canComplete || protectedTask.canCancel || protectedTask.canSuspend, false);
+    assert.equal(await value(await post('', lastRequest)), pendingId);
+    await failure(await post('', request()), 400, 'protected-state.denied');
+    await failure(await post(`/${pendingId}/due-date`, { dueDate: '2027-03-01', expectedRevision: pending.revision }), 400, 'protected-state.denied');
+    await failure(await post(`/${pendingId}/complete`, { expectedRevision: pending.revision }), 400, 'protected-state.denied');
+    await failure(await post(`/${pendingId}/suspend`, { expectedRevision: pending.revision, reason: 'Pending files' }), 400, 'protected-state.denied');
+    assert.equal((await dependencies()).canManage, false);
+    await failure(await post(`/${pendingId}/dependencies`, {
+      predecessorTaskId: first, required: true, reason: 'Overdue dependency change', idempotencyKey: randomUUID(),
+      expectedRevision: pending.revision, expectedPredecessorRevision: (await task(first)).revision,
+    }), 400, 'protected-state.denied');
+    assert.equal((await task(pendingId)).revision, pending.revision);
 
     // The database keeps tasks, bindings and activity: no delete, no rewrite and no skipped revision.
     await assert.rejects(db.$executeRawUnsafe('DELETE FROM "WorkTask" WHERE id = $1::uuid', first));

@@ -1,3 +1,4 @@
+import { archiveContentState } from '../governance/public.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { dotnetJsonHash } from '../../platform/dotnet-json.js';
@@ -49,6 +50,11 @@ const Kind = {
 
 type Scope = { clientId: string; engagementId: string };
 
+async function requireWritable(tx: Tx, firmId: string, scope: Scope) {
+  if (await archiveContentState(tx, { firmId, ...scope }) !== 'WRITABLE')
+    throw PROTECTED('Tasks cannot be changed in a read-only engagement archive.');
+}
+
 const canWork = canWorkOnEngagement;
 const canManage = canManageEngagement;
 
@@ -87,16 +93,16 @@ async function eligibleAssignee(client: Client, actor: WorkflowTaskActor, userId
 type TaskRow = Prisma.WorkTaskGetPayload<object>;
 type BindingRow = Prisma.WorkflowTaskBindingGetPayload<object>;
 
-async function lockedTask(tx: Tx, actor: WorkflowTaskActor, taskId: string, lockEngagement = false): Promise<TaskRow> {
+async function lockedTask(tx: Tx, actor: WorkflowTaskActor, taskId: string): Promise<TaskRow> {
   await lockFirm(tx, actor.firmId);
   const snapshot = await tx.workTask.findFirst({ where: { id: taskId, firmId: actor.firmId }, select: { clientId: true, engagementId: true } });
   if (!snapshot) throw denied();
-  if (lockEngagement && snapshot.engagementId)
+  if (snapshot.engagementId)
     await tx.$queryRaw`SELECT id FROM "Engagement" WHERE id = ${snapshot.engagementId}::uuid AND "firmId" = ${actor.firmId}::uuid FOR UPDATE`;
   if (snapshot.clientId) await lockClient(tx, actor.firmId, snapshot.clientId);
   await tx.$queryRaw`SELECT id FROM "WorkTask" WHERE id = ${taskId}::uuid AND "firmId" = ${actor.firmId}::uuid FOR UPDATE`;
   const task = await tx.workTask.findFirst({ where: { id: taskId, firmId: actor.firmId } });
-  if (!task || task.clientId !== snapshot.clientId) throw denied();
+  if (!task || task.clientId !== snapshot.clientId || task.engagementId !== snapshot.engagementId) throw denied();
   return task;
 }
 
@@ -170,7 +176,8 @@ async function taskSnapshot(tx: Tx, actor: WorkflowTaskActor, engagementId: stri
   const names = new Map((await tx.user.findMany({ where: { id: { in: assigneeIds } }, select: { id: true, displayName: true, email: true } }))
     .map(u => [u.id, u.displayName ?? u.email]));
   const scope = { clientId: engagement.clientId, engagementId };
-  const manage = await canManage(tx, actor, scope);
+  const writable = await archiveContentState(tx, { firmId: actor.firmId, ...scope }) === 'WRITABLE';
+  const manage = writable && await canManage(tx, actor, scope);
   const prerequisites = await taskPrerequisites(tx, { firmId: actor.firmId, ...scope });
   const status = uiEngagementStatus(engagement.state);
   const rows: WorkflowTaskRow[] = bindings.map(binding => {
@@ -191,7 +198,7 @@ async function taskSnapshot(tx: Tx, actor: WorkflowTaskActor, engagementId: stri
       revision: Number(binding.revision), createdAt: binding.createdAt.toISOString(), reminderRuleId: null, reminderRuleRevisionId: null,
       reminderOperationId: null, reminderSource: null, canOpenReminderRule: false, onHold,
       ...(unmet.pendingPbc ? { pendingPbc: true } : {}),
-      canComplete: active && !onHold && !unmet.dependencies && !unmet.evidence && (binding.assigneeUserIdSnapshot === actor.userId || manage),
+      canComplete: writable && active && !onHold && !unmet.dependencies && !unmet.evidence && (binding.assigneeUserIdSnapshot === actor.userId || manage),
       canChangeDueDate: active && manage, canAssign: active && manage, canCancel: active && manage,
       canReopen: manage && binding.revision < MAX_REVISION && (
         (task.status === CANCELLED && task.completedAt === null) ||
@@ -385,6 +392,7 @@ export async function createWorkflowTask(actor: WorkflowTaskActor, engagementId:
 
   return db.$transaction(async tx => {
     await lockFirm(tx, actor.firmId);
+    await tx.$queryRaw`SELECT id FROM "Engagement" WHERE id = ${engagementId}::uuid AND "firmId" = ${actor.firmId}::uuid FOR UPDATE`;
     const current = await tx.engagement.findFirst({ where: { id: engagementId, firmId: actor.firmId }, select: { clientId: true } });
     if (!current || current.clientId !== engagement.clientId) throw denied();
     await lockClient(tx, actor.firmId, engagement.clientId);
@@ -394,6 +402,7 @@ export async function createWorkflowTask(actor: WorkflowTaskActor, engagementId:
       if (previous.creationRequestDigest === digest) return previous.workTaskId;
       throw refusal('idempotency.conflict', 'This task request key was already used for different content.');
     }
+    await requireWritable(tx, actor.firmId, scope);
     let fsliCode: string | null = null;
     if (request.mappingVersionId !== null) {
       const approved = await currentApprovedMapping(tx, actor, engagement.clientId, engagementId);
@@ -425,6 +434,7 @@ export function setWorkflowTaskAssignee(actor: WorkflowTaskActor, taskId: string
     if (!reassign && task.assigneeUserId !== null) throw PROTECTED('The task is already assigned; use reassign.');
     await eligibleAssignee(tx, actor, assigneeUserId, scope);
     if (reassign && task.assigneeUserId === assigneeUserId) return true;
+    await requireWritable(tx, actor.firmId, scope);
     await tx.workTask.update({ where: { id: task.id }, data: { assigneeUserId, ...(task.status === OPEN ? { status: IN_PROGRESS } : {}) } });
     await advance(tx, actor, task, binding, { assigneeUserIdSnapshot: assigneeUserId, assignmentSource: reassign ? 'MANUAL_REASSIGNMENT' : 'MANUAL' },
       { kind: reassign ? Kind.Reassigned : Kind.Assigned, assigneeUserId, occurredAt: new Date() });
@@ -435,7 +445,7 @@ export function setWorkflowTaskAssignee(actor: WorkflowTaskActor, taskId: string
 /** Source CompleteTaskCoreAsync with a reviewed revision: the assignee or a manager completes an active task not on hold. */
 export function completeWorkflowTask(actor: WorkflowTaskActor, taskId: string, expectedRevision: number) {
   return db.$transaction(async tx => {
-    const task = await lockedTask(tx, actor, taskId, true);
+    const task = await lockedTask(tx, actor, taskId);
     const scope = scopeOf(task);
     await requireWork(tx, actor, scope);
     const binding = await lockedBinding(tx, actor, taskId);
@@ -450,6 +460,7 @@ export function completeWorkflowTask(actor: WorkflowTaskActor, taskId: string, e
     if (task.assigneeUserId !== actor.userId && !await canManage(tx, actor, scope))
       throw refusal('scope.denied', 'Only the assignee or an authorized manager can complete this task.');
     if (binding.revision >= MAX_REVISION) throw PROTECTED('The workflow task revision cannot advance further.');
+    await requireWritable(tx, actor.firmId, scope);
     const completedAt = new Date();
     await tx.workTask.update({ where: { id: task.id }, data: { status: COMPLETED, completedAt } });
     await advance(tx, actor, task, binding, {}, { kind: Kind.Completed, occurredAt: completedAt });
@@ -469,6 +480,7 @@ export function changeWorkflowTaskDueDate(actor: WorkflowTaskActor, taskId: stri
     const dueDate = dueDay === null ? null : dateOfDay(dueDay);
     if (sameDate(task.dueDate, dueDate)) return true;
     if (binding.revision >= MAX_REVISION) throw PROTECTED('The workflow task revision cannot advance further.');
+    await requireWritable(tx, actor.firmId, scopeOf(task));
     await tx.workTask.update({ where: { id: task.id }, data: { dueDate } });
     await advance(tx, actor, task, binding, {}, { kind: Kind.DueDateChanged, previousDueDate: task.dueDate, newDueDate: dueDate, occurredAt: new Date() });
     return true;
@@ -514,6 +526,7 @@ export function cancelWorkflowTask(actor: WorkflowTaskActor, taskId: string, rea
     if (task.status !== OPEN && task.status !== IN_PROGRESS) throw PROTECTED('Only an open or in-progress task can be cancelled.');
     if (binding.revision >= MAX_REVISION) throw PROTECTED('The workflow task revision cannot advance further.');
     await requireManagement(tx, actor, scope);
+    await requireWritable(tx, actor.firmId, scope);
     await tx.workTask.update({ where: { id: task.id }, data: { status: CANCELLED } });
     await advance(tx, actor, task, binding, { heldAt: null, holdReason: null }, { kind: Kind.Cancelled, reason: normalized, occurredAt: new Date() });
     return true;
@@ -536,6 +549,7 @@ export function holdWorkflowTask(actor: WorkflowTaskActor, taskId: string, hold:
     if (hold === (binding.heldAt !== null)) throw PROTECTED(hold ? 'The task is already on hold.' : 'The task is not on hold.');
     if (binding.revision >= MAX_REVISION) throw PROTECTED('The workflow task revision cannot advance further.');
     await requireManagement(tx, actor, scope);
+    await requireWritable(tx, actor.firmId, scope);
     const now = new Date();
     await advance(tx, actor, task, binding, { heldAt: hold ? now : null, holdReason: hold ? normalized : null }, { kind, reason: normalized, occurredAt: now });
     return true;
@@ -570,6 +584,7 @@ export function reopenWorkflowTask(actor: WorkflowTaskActor, taskId: string, rea
         throw GATE('A task that depends on this one is already completed. Reopen the dependent task first.');
     }
     await requireManagement(tx, actor, scope);
+    await requireWritable(tx, actor.firmId, scope);
     await tx.workTask.update({ where: { id: task.id }, data: { status: OPEN, completedAt: null } });
     await advance(tx, actor, task, binding, {}, { kind: Kind.Reopened, reason: normalized, occurredAt: new Date() });
     return true;

@@ -1,3 +1,4 @@
+import { archiveContentState } from '../governance/public.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { dotnetJsonHash } from '../../platform/dotnet-json.js';
@@ -185,7 +186,8 @@ export async function workflowDependencyWorkspace(actor: WorkflowDependencyActor
   });
   if ([...amended, ...pinned].some(edge => byBinding.get(edge.predecessorBindingId)?.clientId !== scope.clientId) || saved !== 1)
     throw refusal('revision.stale', 'Task ordering changed while it was read. Refresh the complete graph before reviewing.');
-  const manage = await canManageEngagement(db, actor, scope);
+  const manage = await canManageEngagement(db, actor, scope) &&
+    await archiveContentState(db, { firmId: actor.firmId, ...scope }) === 'WRITABLE';
   if (!await canWorkOnEngagement(db, actor, scope)) throw denied();
   const covered = new Set(amended.map(head => head.predecessorBindingId));
   return {
@@ -274,6 +276,8 @@ export function changeWorkflowDependency(actor: WorkflowDependencyActor, engagem
       if (replay.requestDigest !== digest) throw refusal('idempotency.conflict', 'This dependency key was used for different reviewed content.');
       return { engagementId, taskId, idempotencyKey: request.idempotencyKey, changeId: replay.id, taskRevision: Number(replay.taskRevision) };
     }
+    if (await archiveContentState(tx, { firmId: actor.firmId, ...scope }) !== 'WRITABLE')
+      throw PROTECTED('Task dependencies cannot be changed in a read-only archive.');
     if (successor.revision !== BigInt(request.expectedRevision) || predecessor.revision !== BigInt(request.expectedPredecessorRevision))
       throw refusal('revision.stale', 'A task changed. Refresh and review both references again.');
     if (task.status === COMPLETED || task.status === CANCELLED || successor.revision >= MAX_REVISION ||

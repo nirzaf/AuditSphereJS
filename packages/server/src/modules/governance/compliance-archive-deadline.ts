@@ -1,3 +1,4 @@
+import type { Prisma } from '../../generated/prisma/client.js';
 import { AccountingDate, deadlineAfterCalendarDays } from '../../platform/clock.js';
 
 /**
@@ -24,6 +25,28 @@ export function retainedArchiveDueAt(evidence: unknown): Date | null {
   if (!Number.isFinite(signedAt.getTime()) || signedAt.toISOString() !== evidence.reportSignedAt) return null;
   const expected = archiveDeadlineFromSignature(signedAt);
   return expected.toISOString() === evidence.archiveDueAt ? expected : null;
+}
+
+/**
+ * Call after authorization and, for writes, after locking the engagement and
+ * resolving any existing receipt. A deferred or failed job cannot reopen editing.
+ * The deadline restricts content only. It never proves that a freeze committed.
+ */
+export async function archiveContentState(client: Prisma.TransactionClient,
+  scope: { firmId: string; clientId: string; engagementId: string }, at?: Date) {
+  const { firmId, clientId, engagementId } = scope;
+  const engagement = await client.engagement.findFirst({
+    where: { id: engagementId, firmId, clientId }, select: { state: true },
+  });
+  if (!engagement) return 'UNVERIFIED';
+  if (engagement.state === 'ARCHIVED_READ_ONLY') return 'ARCHIVED';
+  if (engagement.state !== 'COMPLIANCE_COUNTDOWN') return 'WRITABLE';
+  const deadline = await client.scheduledDeadline.findFirst({
+    where: { firmId, clientId, engagementId, eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT, classification: 'ENFORCEMENT' },
+    orderBy: { dueAt: 'asc' }, select: { dueAt: true },
+  });
+  if (!deadline) return 'UNVERIFIED';
+  return deadline.dueAt <= (at ?? new Date()) ? 'OVERDUE' : 'WRITABLE';
 }
 
 export type ComplianceDeadlineRecord = {

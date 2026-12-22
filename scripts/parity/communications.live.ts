@@ -5,7 +5,9 @@ const cookie = (input: string | undefined) => input?.match(/^auditsphere_session
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 type Row = { source: string; subject: string; kind: string; recipient: string; status: string };
 
-test('Scoped communications show only supported recorded and queued metadata', async ({ browser }) => {
+const overdue = process.env['RUN_OVERDUE_REGISTER_BROWSER'] === '1';
+test(overdue ? 'Overdue register keeps prior notes readable without a freeze claim' :
+  'Scoped communications show only supported recorded and queued metadata', async ({ browser }) => {
   const origin = process.env['COMMUNICATIONS_ORIGIN'];
   const id = process.env['COMMUNICATIONS_ENGAGEMENT_ID'];
   const manager = cookie(process.env['COMMUNICATIONS_MANAGER_COOKIE']);
@@ -29,6 +31,51 @@ test('Scoped communications show only supported recorded and queued metadata', a
         return file.startsWith(build + sep) ? route.fulfill({ path: file }) : route.abort();
       });
       const page = await context.newPage();
+      if (overdue) {
+        const errors: string[] = [];
+        // The fixture has no commercial grant or signed release packet. Check that
+        // unrelated panels stay restricted while register paging remains accessible.
+        const restricted = new Map(['onboarding-readiness', 'progress', 'planning', 'communications']
+          .map(panel => ['/api/ui/engagements/' + id + '/' + panel, 403] as const));
+        const expectedStatus = (path: string) => path === '/api/ui/engagements/' + id + '/workflow' ? 409 : restricted.get(path);
+        const observed = new Set<string>();
+        page.on('pageerror', error => errors.push(error.name));
+        page.on('console', message => {
+          if (message.type() !== 'error') return;
+          const url = message.location().url;
+          const status = url.startsWith(origin + '/') && expectedStatus(new URL(url).pathname);
+          if (!status || !message.text().startsWith('Failed to load resource: the server responded with a status of ' + status))
+            errors.push('console error');
+        });
+        page.on('response', response => {
+          const path = new URL(response.url()).pathname;
+          if (expectedStatus(path)) {
+            observed.add(path);
+            if (response.status() !== expectedStatus(path)) errors.push('Unexpected panel status ' + response.status());
+          } else if (response.status() >= 400) errors.push(response.status() + ' ' + path);
+        });
+        for (const width of [390, 1440]) {
+          await page.setViewportSize({ width, height: 900 });
+          if (width === 390) await page.goto(app);
+          else await page.reload();
+          await expect(page.locator('#engagement-messages')).toBeAttached();
+          await page.locator('#engagement-messages').scrollIntoViewIfNeeded();
+          await page.getByText('Communication register', { exact: true }).click();
+          const register = page.getByRole('region', { name: 'Internal communication register' });
+          await expect(register).toContainText('This register is read-only.');
+          await expect(register).not.toContainText('frozen engagement');
+          await expect(register.locator('form')).toHaveCount(0);
+          await register.getByRole('button', { name: 'Next notes' }).click();
+          await expect(register.getByRole('button', { name: 'Previous notes' })).toBeEnabled();
+          await expect(register.getByRole('button', { name: 'Next notes' })).toBeDisabled();
+          await expect(register).toContainText('Old note');
+          await register.getByRole('button', { name: 'Previous notes' }).click();
+          await expect(register.getByRole('button', { name: 'Previous notes' })).toBeDisabled();
+        }
+        expect(errors).toEqual([]);
+        expect(observed.size).toBe(restricted.size + 1);
+        return;
+      }
       let actual: APIResponse | undefined;
       await page.route(endpoint, async route => {
         if (route.request().method() !== 'GET') return route.abort();

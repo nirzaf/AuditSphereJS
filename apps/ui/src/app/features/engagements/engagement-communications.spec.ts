@@ -154,6 +154,9 @@ describe('engagement communications panel', () => {
     http.expectOne(path + '?page=0').flush({ ...empty, hasMore: true, entries });
     TestBed.tick();
     const root = fixture.nativeElement as HTMLElement;
+    expect(root.textContent).toContain('This register is read-only.');
+    expect(root.textContent).not.toContain('frozen engagement');
+    expect(root.querySelector('form')).toBeNull();
     const next = [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Next notes')!;
     next.focus();
     next.click();

@@ -1,3 +1,4 @@
+import { archiveContentState } from '../governance/public.js';
 import { createHash } from 'node:crypto';
 import { staffRoles } from '@auditsphere/contracts';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -73,8 +74,8 @@ async function authorizedClient(client: Client, actor: EngagementActor, engageme
 /** A stored archive label is not freeze evidence, but an inconsistent archived record is not writable. */
 async function registerWriteState(tx: Tx, firmId: string, clientId: string, engagementId: string) {
   const scope = { firmId, clientId, engagementId };
-  const archived = await tx.engagement.findFirst({ where: { firmId, clientId, id: engagementId, state: 'ARCHIVED_READ_ONLY' }, select: { id: true } });
-  if (!archived) return 'WRITABLE';
+  const state = await archiveContentState(tx, scope);
+  if (state !== 'ARCHIVED') return state;
   return await hasCommittedAuditFreeze(tx, scope) ? 'FROZEN' : 'ARCHIVE_UNVERIFIED';
 }
 
@@ -165,12 +166,15 @@ export async function recordCommunication(actor: EngagementActor, engagementId: 
     const state = await registerWriteState(tx, actor.firmId, clientId, engagementId);
     if (state === 'ARCHIVE_UNVERIFIED')
       throw refusal('gate.blocked', 'The archived state cannot be reconciled with its retained lock.');
-    if (state === 'FROZEN') {
-      await recordAuditEvent(tx, { engagementId, actorId: actor.userId, action: 'FROZEN_ENGAGEMENT_WRITE_REFUSED',
+    if (state === 'UNVERIFIED')
+      throw refusal('gate.blocked', 'The archive deadline is unavailable. Ask the Records owner to review the file.');
+    if (state === 'FROZEN' || state === 'OVERDUE') {
+      await recordAuditEvent(tx, { engagementId, actorId: actor.userId,
+        action: state === 'OVERDUE' ? 'OVERDUE_ENGAGEMENT_WRITE_REFUSED' : 'FROZEN_ENGAGEMENT_WRITE_REFUSED',
         resource: { type: 'engagement-communication-register', id: engagementId },
         payload: { writeType: 'ENGAGEMENT_COMMUNICATION_NOTE' } });
       // Record the authorized refusal without storing the submitted notes or rolling back the audit entry.
-      return { frozen: true } as const;
+      return { blocked: state } as const;
     }
     if (input.responsibleUserId !== null && !await tx.user.findFirst({
       where: { id: input.responsibleUserId, ...eligibleStaff(actor.firmId, clientId, engagementId, new Date()) }, select: { id: true },
@@ -188,7 +192,9 @@ export async function recordCommunication(actor: EngagementActor, engagementId: 
     if (await authorizedClient(tx, actor, engagementId) !== clientId) throw denied();
     return { receipt: receiptOf(note) } as const;
   });
-  if ('frozen' in result) throw refusal('protected-state.denied', 'The archived engagement is read-only. An amendment never reopens the original file.');
+  if ('blocked' in result) throw refusal('protected-state.denied', result.blocked === 'OVERDUE'
+    ? 'The archive deadline has passed. The register is read-only.'
+    : 'The archived engagement is read-only. An amendment never reopens the original file.');
   return result.receipt;
 }
 

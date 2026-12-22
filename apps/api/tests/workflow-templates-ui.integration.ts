@@ -1,3 +1,4 @@
+import { overdueArchive } from '../../../tests/integration/overdue-archive.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -1095,6 +1096,13 @@ test('workflow templates move from a Partner draft through independent review to
       assert.equal(closedEvidence.canManage, false);
       await failure(await onSecond({ ...additional, idempotencyKey: randomUUID(), expectedRevision: closedEvidence.taskRevision }),
         400, 'protected-state.denied');
+      await overdueArchive(db, materialityScope);
+      const overdueEvidence = await evidenceGet();
+      assert.equal(overdueEvidence.canManage, false);
+      assert.deepEqual(await value(await sendEvidence(request)), withdrawn);
+      await failure(await sendEvidence({ ...request, expectedRevision: overdueEvidence.taskRevision, idempotencyKey: randomUUID() }),
+        400, 'protected-state.denied');
+      assert.deepEqual(await evidenceGet(), overdueEvidence);
       await db.roleGrant.updateMany({ where: { ...materialityScope, userId: fixtureUser, capability: 'REVIEW_RESOLVE' },
         data: { revokedAt: new Date(), revokedBy: fixtureUser } });
       await failure(await sendEvidence(request), 403, 'scope.denied');

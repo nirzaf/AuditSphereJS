@@ -1,3 +1,4 @@
+import { overdueArchive } from '../../../tests/integration/overdue-archive.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -294,6 +295,12 @@ test('[AC-11] statutory milestones are calculated, saved as retained revisions a
     assert.equal(retained.length, 4);
     assert.deepEqual(Object.fromEntries(retained.map(entry => [entry.id, entry.status])),
       { [oldest]: 'OPEN', [olderHeld]: 'OPEN', [completed]: 'COMPLETED', [unbound]: 'OPEN' });
+
+    await overdueArchive(db, { firmId, clientId, engagementId });
+    const overdue = await ok(await get(milestones));
+    assert.equal(overdue.canConfigure, false);
+    await failure(await post(milestones, { statutoryFilingCutoff: iso(80) }), 400, 'protected-state.denied');
+    assert.equal((await ok(await get(milestones))).revision, overdue.revision);
   } finally {
     await app?.close();
     await disconnect?.();

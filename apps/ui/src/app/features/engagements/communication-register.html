@@ -1,6 +1,5 @@
 <section aria-labelledby="register-heading">
   <h3 #registerHeading id="register-heading" tabindex="-1">Internal communication register</h3>
-  <p>Record a meeting, telephone conversation or correspondence reference and any agreed follow-up.</p>
   <audit-state [loading]="view.loading()" [error]="view.error()" label="communication register" />
   @if (view.error()) { <button matButton type="button" (click)="view.reload()">Retry register</button> }
   @if (view.data(); as register) {
@@ -15,6 +14,7 @@
       </div>
     }
     @if (register.canRecord && !recoveryBlocked()) {
+      <p>Record a meeting, telephone conversation or correspondence reference and any agreed follow-up.</p>
       <form ngNativeValidate (ngSubmit)="save()" #noteForm="ngForm" aria-label="Record communication">
         <fieldset class="register-fields" [disabled]="busy()">
           <legend>Communication details</legend>
@@ -55,7 +55,7 @@
         </fieldset>
       </form>
     } @else if (!register.canRecord) {
-      <p>The frozen engagement register remains available for reference.</p>
+      <p>This register is read-only. You can still review existing notes and check saved receipts.</p>
     }
     @for (entry of register.entries; track entry.id) {
       <article>

@@ -1,3 +1,4 @@
+import { archiveContentState } from '../governance/public.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { practiceDeadlineCalendar } from '../../typed-sql/generated/sql.js';
@@ -212,7 +213,8 @@ export async function engagementMilestones(actor: EngagementActor, engagementId:
 export async function milestonesInScope(client: Tx | typeof db, actor: EngagementActor, scope: EngagementScope) {
   if (!await canReadEngagement(client, actor, scope)) return undefined;
   const plan = await currentPlan(client, actor.firmId, scope);
-  const canConfigure = !!plan && await canManageEngagement(client, actor, scope);
+  const canConfigure = !!plan && await canManageEngagement(client, actor, scope) &&
+    await archiveContentState(client, { firmId: actor.firmId, ...scope }) === 'WRITABLE';
   if (!await canReadEngagement(client, actor, scope)) return undefined;
   return plan ? planView(plan, canConfigure, calendarNotes(planDays(plan))) : null;
 }
@@ -270,6 +272,8 @@ export async function saveMilestones(actor: EngagementActor, engagementId: strin
     if (engagement.clientId !== snapshot.clientId) throw refusal('scope.denied', 'Access denied.');
     const scope = scopeOf(engagement);
     if (!await canManageEngagement(tx, actor, scope)) throw denied();
+    if (await archiveContentState(tx, { firmId: actor.firmId, ...scope }) !== 'WRITABLE')
+      throw refusal('protected-state.denied', 'The engagement archive is read-only. Milestone revisions are unavailable.');
     const calculated = evaluate(periodEndOf(engagement), request);
     if (calculated.overrideRequired)
       throw refusal('milestone.override-required', 'Scheduling warnings require a documented manager or partner override reason before saving.');

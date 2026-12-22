@@ -1,9 +1,10 @@
+import { overdueArchive } from '../../../tests/integration/overdue-archive.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -18,7 +19,7 @@ test('the communication register appends internal notes with follow-ups under th
   let disconnect: (() => Promise<void>) | undefined;
   try {
     const uri = container.getConnectionUri();
-    const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-communications-token', AUTH_PROVIDER: 'development' };
+    const env = { ...process.env, NODE_ENV: 'test', WORKFLOW_EXPERIENCE_ENABLED: 'true', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-communications-token', AUTH_PROVIDER: 'development' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
     const server = await import('@auditsphere/server');
@@ -73,7 +74,9 @@ test('the communication register appends internal notes with follow-ups under th
 
     app = await NestFactory.create<NestFastifyApplication>((() => {
       class RegisterModule {}
-      Module({ controllers: [StaffSessionController, StaffSignInController, CommunicationRegisterUiController], providers: [StaffSessionGuard] })(RegisterModule);
+      Module({ controllers: [StaffSessionController, StaffSignInController, CommunicationRegisterUiController,
+        server.WorkspaceUiController, server.PortfolioUiController, server.PlanningUiController, server.BudgetUiController,
+        server.StatutoryMilestonesUiController, server.WorkflowTasksUiController, server.EngagementWorkflowPlanUiController], providers: [StaffSessionGuard] })(RegisterModule);
       return RegisterModule;
     })(), createFastifyAdapter(), { logger: false });
     await configureHttpSecurity(app as NestFastifyApplication, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
@@ -208,6 +211,37 @@ test('the communication register appends internal notes with follow-ups under th
       { occurredOn: new Date(Date.now() + 3 * 86_400_000) }, { clientId: otherClient }])
       await assert.rejects(row(bad));
     await assert.rejects(row({ requestId: first.requestId }));
+
+    const scope = { firmId, clientId, engagementId };
+    const dueAt = await overdueArchive(db, scope);
+    const { archiveContentState } = await import('../../../packages/server/src/modules/governance/compliance-archive-deadline.js');
+    const at = (offset: number) => archiveContentState(db, scope, new Date(dueAt.getTime() + offset));
+    assert.deepEqual(await Promise.all([-1, 0, 1].map(at)), ['WRITABLE', 'OVERDUE', 'OVERDUE']);
+    await db.scheduledDeadline.create({ data: { ...scope, eventType: 'compliance.archive_lock_60d',
+      classification: 'ENFORCEMENT', dueAt: new Date(Date.now() + 86_400_000), idempotencyKey: randomUUID(), payload: {} } });
+    const overdue = await ok(await get(''));
+    assert.equal(overdue.canRecord, false);
+    assert.deepEqual(overdue.eligibleStaff, []);
+    assert.deepEqual((await ok(await post(first))).value, receipt);
+    await failure(await post({ ...first, notes: 'Changed replay' }), 409, 'idempotency.conflict');
+    await failure(await post(meeting({ notes: 'Private overdue content' })), 400, 'protected-state.denied');
+    assert.equal(await db.engagementCommunicationNote.count({ where: { engagementId } }), 23);
+    const refusal = await db.auditEvent.findFirstOrThrow({ where: { engagementId, action: 'OVERDUE_ENGAGEMENT_WRITE_REFUSED' } });
+    assert.deepEqual(refusal.payload, { writeType: 'ENGAGEMENT_COMMUNICATION_NOTE' });
+    assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: engagementId } })).state, 'COMPLIANCE_COUNTDOWN');
+    assert.equal((await ok(await get('', sibling))).canRecord, true);
+
+    if (process.env.RUN_OVERDUE_REGISTER_BROWSER === '1') {
+      await db.membership.create({ data: { userId: fixtureUser, firmId, clientId, engagementId, role: 'REVIEWER' } });
+      await new Promise<void>((done, reject) => {
+        const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
+          stdio: 'inherit', env: { ...process.env, RUN_COMMUNICATIONS_BROWSER: '1', COMMUNICATIONS_ORIGIN: origin,
+            COMMUNICATIONS_ENGAGEMENT_ID: engagementId, COMMUNICATIONS_MANAGER_COOKIE: cookie.split(';')[0] },
+        });
+        child.once('error', reject);
+        child.once('exit', code => code === 0 ? done() : reject(new Error('Overdue register Chromium check failed.')));
+      });
+    }
 
     // An archived column without the retained lock is inconsistent, not an approved freeze or permission to append.
     await db.engagement.update({ where: { id: sibling }, data: { state: 'ARCHIVED_READ_ONLY' } });
