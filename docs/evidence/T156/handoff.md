@@ -1549,3 +1549,14 @@ wrong scope, criticality-only access, stale revisions and wrong version
 or hash. Equal-length corrupt bytes failed verification. Revoking review
 access during retrieval prevented attachment and recorded an abort.
 See [T112](../T112/handoff.md#verified-original-downloads) for limits.
+
+### Dependency audit recovery after e10efc3
+
+CI 51163977924 failed the static audit with six advisories. Bun reported
+exact parent pins for domutils 4.0.2 and es-toolkit 1.52.0. Scoped
+overrides select 4.1.2 and 1.53.1 respectively. Remove each override
+when its parent resolves a patched version without it. Recheck the frozen
+install and audit before removal. Local frozen install and moderate audit
+passed (991 packages, zero findings), as did lint, affected builds,
+644 unit tests, 24 Angular tests, contract checks and T112 including
+the 11.4 s Chromium download workflow. No audit threshold changed.
