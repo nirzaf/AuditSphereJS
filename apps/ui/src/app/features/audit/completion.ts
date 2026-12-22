@@ -45,6 +45,7 @@ export const decodeCompletion = obj({ engagementId: guid,
   signedLetters: arr(obj({ id: guid, deliverableId: guid, version: nat, managementSignatory: text, contentSha256: text, uploadedAt: instant, verified: bool, current: bool }), 100),
   bundles: nullable(obj({ blockers: arr(text, 100), bundles: arr(obj({ id: guid, sha256: text, assembledAt: instant }), 100) })),
   opinionTypes: arr(text, 10),
+  pendingReleaseAssembly: nullable(obj({ status: oneOf('PENDING', 'OVERDUE', 'UNVERIFIED'), dueAt: nullable(instant) })),
   freeze: nullable(obj({ state: text, reportSignedAt: nullable(instant), dueAt: nullable(instant), signaturePolicyDueAt: nullable(instant),
     policyDueBeforeScheduled: nullable(bool), frozenAt: nullable(instant), externalReadOnly: text, daysRemaining: int,
     overdue: bool, daysOverdue: nat, deadlineId: nullable(guid), deadlineState: nullable(text), deadlineFailedAt: nullable(instant),
@@ -490,7 +491,19 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
 
       <section class="panel" aria-labelledby="records-heading">
         <h2 id="records-heading">File freeze and activity trail</h2>
-        @if (w.freeze; as fz) {
+        @if (w.pendingReleaseAssembly; as pending) {
+          <div data-pending-assembly>
+            <p>Final release is pending. The automatic freeze has not been scheduled.</p>
+            @if (pending.status === 'UNVERIFIED' || !pending.dueAt) {
+              <p role="alert">The signed approval could not be verified. Editing is restricted. Ask the Engagement Partner to check the authorization record.</p>
+            } @else {
+              <p>Assembly deadline for the authorized report <time [attr.datetime]="pending.dueAt">{{ pending.dueAt | utcTime }}</time>.</p>
+              @if (pending.status === 'OVERDUE') {
+                <p role="alert">The assembly deadline has passed. Engagement notes and tasks are read-only. Ask the Engagement Partner and Records owner to review the pending release.</p>
+              }
+            }
+          </div>
+        } @else if (w.freeze; as fz) {
           <p><audit-status [value]="fz.state" />
             @if (fz.reportSignedAt; as signedAt) { Current report signature approved <time [attr.datetime]="signedAt">{{ signedAt | utcTime }}</time>. }
             @else { A current report signature is not confirmed. }
@@ -539,13 +552,19 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
           }
         } @else { <p>No current report signature or scheduled freeze is recorded here. An unsigned opinion does not start the assembly clock.</p> }
         <h3>Document locks</h3>
-        <div class="inline-form">
-          <label>Document <input name="lock" [(ngModel)]="f.lockKey" maxlength="200" placeholder="e.g. WP-A1" /></label>
-          <button matButton="outlined" (click)="send('/api/ui/engagements/' + w.engagementId + '/locks', { documentKey: f.lockKey }, 'Document locked for you.')" [disabled]="cmd.busy() || w.freeze?.state === 'FROZEN'">Lock for editing</button>
-        </div>
+        @if (!w.pendingReleaseAssembly && !w.freeze) {
+          <div class="inline-form">
+            <label>Workpaper ID <input name="lock" [(ngModel)]="f.lockKey" maxlength="36" /></label>
+            <button matButton="outlined" (click)="send('/api/ui/engagements/' + w.engagementId + '/locks', { documentKey: f.lockKey }, 'Document locked for you.')" [disabled]="cmd.busy() || !f.lockKey.trim()">Lock for editing</button>
+          </div>
+        }
         @for (l of w.locks; track l.id) {
-          <div class="inline-form"><span>{{ l.documentKey }} locked by {{ l.lockedBy }} since {{ l.lockedAt.slice(0, 16).replace('T', ' ') }}</span>
-            <button matButton (click)="send('/api/ui/locks/' + l.id + '/release', {}, 'Lock released.')" [disabled]="cmd.busy()" [attr.aria-label]="'Release lock on ' + l.documentKey">Release</button></div>
+          @if (l.documentKey === 'PORTAL_UPLOADS_FROZEN') {
+            <p data-upload-freeze>Portal uploads frozen by {{ l.lockedBy }} on <time [attr.datetime]="l.lockedAt">{{ l.lockedAt | utcTime }}</time>.</p>
+          } @else {
+            <div class="inline-form"><span>{{ l.documentKey }} locked by {{ l.lockedBy }} since {{ l.lockedAt.slice(0, 16).replace('T', ' ') }}</span>
+              <button matButton (click)="send('/api/ui/locks/' + l.id + '/release', {}, 'Lock released.')" [disabled]="cmd.busy()" [attr.aria-label]="'Release lock on ' + l.documentKey">Release</button></div>
+          }
         }
         <h3>Activity trail</h3>
         <p><small>{{ w.trailCoverageNote }}</small></p>
@@ -600,7 +619,7 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
         <audit-eqr-decision [engagementId]="w.engagementId" [caseStatus]="w.eqrStatus" (decisionRecorded)="refreshCompletion($event)" />
       }
       @if (w.freeze; as fz) {
-        @if (fz.dueAt && (fz.state === 'SCHEDULED' || fz.state === 'OVERDUE') && readiness.error() !== partnerOnlyMessage) {
+        @if (!w.pendingReleaseAssembly && fz.dueAt && (fz.state === 'SCHEDULED' || fz.state === 'OVERDUE') && readiness.error() !== partnerOnlyMessage) {
           <section class="panel" aria-labelledby="early-lock-heading">
             <h2 id="early-lock-heading">Early compliance lock (STE 4.4.3)</h2>
             <p>@if (fz.state === 'OVERDUE') { <strong>Deadline overdue:</strong> <time [attr.datetime]="fz.dueAt">{{ fz.dueAt | utcTime }}</time> has elapsed without a committed local freeze. } @else { Scheduled freeze <time [attr.datetime]="fz.dueAt">{{ fz.dueAt | utcTime }}</time>, with {{ fz.daysRemaining }} day(s) remaining. } A Partner may lock it earlier once the final release and archive readiness are reviewed.</p>
@@ -657,7 +676,8 @@ export class EngagementCompletion {
   /** Shown for a 403/404 readiness response: the early-lock control is then hidden for this user. */
   readonly partnerOnlyMessage = 'Only the Engagement Partner in scope can review archive readiness for an early lock.';
   readonly readiness = this.api.resource(() => {
-    const freeze = this.ws.data()?.freeze;
+    const workspace = this.ws.data();
+    const freeze = workspace?.pendingReleaseAssembly ? null : workspace?.freeze;
     return this.id() && freeze?.dueAt && (freeze.state === 'SCHEDULED' || freeze.state === 'OVERDUE')
       ? `/api/ui/engagements/${this.id()}/early-lock/readiness` : null;
   }, archiveReadiness, this.partnerOnlyMessage);

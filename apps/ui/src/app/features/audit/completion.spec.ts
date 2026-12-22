@@ -446,6 +446,32 @@ describe('Early compliance lock panel (STE 4.4.3)', () => {
     expect(earlyLock?.querySelector(`time[datetime="${dueAt}"]`)?.textContent).toBe('30 Nov 2026, 21:20 UTC');
   });
 
+  it.each(['PENDING', 'OVERDUE', 'UNVERIFIED'])('shows %s assembly separately from a committed freeze', status => {
+    const http = setup();
+    const dueAt = status === 'UNVERIFIED' ? null : '2027-03-02T00:00:00Z';
+    const f = load(http, { ...validPayload, freeze: null, pendingReleaseAssembly: { status, dueAt },
+      locks: [{ ...validPayload.locks[0], documentKey: 'PORTAL_UPLOADS_FROZEN' }] });
+    const records = (f.nativeElement as HTMLElement).querySelector('[aria-labelledby="records-heading"]')!;
+    expect(records.querySelector('[data-pending-assembly] time')?.getAttribute('datetime') ?? null).toBe(dueAt);
+    const alert = records.querySelector('[data-pending-assembly] [role="alert"]');
+    if (status === 'PENDING') expect(alert).toBeNull();
+    if (status === 'OVERDUE') expect(alert?.textContent).toContain('notes and tasks are read-only');
+    if (status === 'UNVERIFIED') expect(alert?.textContent).toContain('could not be verified');
+    expect(records.querySelector('[data-upload-freeze]')?.textContent).toContain('Portal uploads frozen');
+    expect(records.querySelector('[aria-label="Release lock on PORTAL_UPLOADS_FROZEN"]')).toBeNull();
+    expect(records.querySelector('input[name="lock"]')).toBeNull();
+    expect(records.textContent).not.toContain('An unsigned opinion');
+    expect(records.querySelector('[data-freeze-overdue]')).toBeNull();
+    http.expectNone(readinessUrl);
+  });
+
+  it('retains workpaper reservation controls for an active workspace', () => {
+    const f = load(setup(), { ...validPayload, freeze: null });
+    const host = f.nativeElement as HTMLElement;
+    expect(host.querySelector('input[name="lock"]')).not.toBeNull();
+    expect(host.querySelector('[aria-label="Release lock on AUDIT_PACKAGE_FINAL"]')).not.toBeNull();
+  });
+
   it('shows the recorded freeze deadline separately from the earlier signature-date policy target', () => {
     const http = setup();
     const f = load(http, { ...scheduled, freeze: { ...scheduled.freeze,

@@ -164,3 +164,26 @@ Reverting the guard would reopen the pending-release window. Historical
 approvals lacking the transition evidence require review. This check does
 not establish a pre-release lifecycle lock, coverage of every other write
 path or external records acceptance.
+
+## 2026-12-22 · M4-08 · Pending assembly review
+
+Base 5ef7b1fd, Bun 1.5.0. The original completion suite passed 55 tests and
+the PostgreSQL compliance fixture passed. The added assertion failed
+because the completion workspace supplied no status for pending assembly.
+
+The staff completion response adds a nullable `pendingReleaseAssembly` with
+the content guard's authorization cutoff and server-computed status. At
+day 60 an overdue warning can coexist with no scheduled job. Missing or
+mismatched evidence has no target date. Completion displays the portal
+upload freeze as a receipt. Its release ID is not a workpaper reservation.
+A workpaper ID can still be entered before assembly. No schema, lifecycle,
+authority or provider change. Older responses remain readable.
+
+- `bun --bun run test:ui --include=apps/ui/src/app/features/audit/completion.spec.ts` passed 59 tests including pending, overdue, unverified, legacy and reservation behavior.
+- `RUN_ARCHIVE_CLOCK_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts` passed in 36.30 s against the production UI build, PostgreSQL 18.6 and pinned Node 26.15.0 for Playwright. Two automated Chromium journeys at 390 and 1440 pixels covered the pending and scheduled stages, exact UTC cutoff, reload, absence of a portal unlock control and absence of console or HTTP errors. The overdue and unmatched branches were exercised in PostgreSQL and Angular tests.
+- Lint, verify:affected (both Angular builds, type checks and 630 unit tests), contracts:check, traceability and CI workflow checks passed. The final edits were rechecked with the production UI build, Angular tests, lint and test and tool compilation.
+
+Reverting the API and UI change together removes the pending notice and
+restores the misleading portal action. External custody and D02 remain open.
+
+`bun --bun run verify:task -- T131` passed six clock tests and four PostgreSQL suites. The expanded fixture checked one millisecond before and at expiry, refused a caller without sibling scope, returned no date after authorized inspection of that sibling's mismatched approval, and cleared pending assembly on release. Recovery included restricted download from the isolated copy.

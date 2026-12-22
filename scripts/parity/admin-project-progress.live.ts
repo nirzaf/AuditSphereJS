@@ -172,6 +172,18 @@ if (process.env['ARCHIVE_CLOCK_ENGAGEMENT']) {
       for (const width of [390, 1440]) {
         await page.setViewportSize({ width, height: 900 });
         if (width === 1440) await page.reload();
+        await expect(records.locator('[data-upload-freeze]')).toContainText('Portal uploads frozen');
+        await expect(records.getByRole('button', { name: 'Release lock on PORTAL_UPLOADS_FROZEN' })).toHaveCount(0);
+        await expect(records.getByRole('button', { name: 'Lock for editing' })).toHaveCount(0);
+        if (process.env['ARCHIVE_CLOCK_STAGE'] === 'pending') {
+          const pending = records.locator('[data-pending-assembly]');
+          await expect(pending).toContainText('Final release is pending');
+          await expect(pending.locator('time')).toHaveAttribute('datetime', dueAt.toISOString());
+          await expect(pending.getByRole('alert')).toHaveCount(0);
+          await expect(page.getByRole('heading', { name: /Early compliance lock/ })).toHaveCount(0);
+          continue;
+        }
+        await expect(records.locator('[data-pending-assembly]')).toHaveCount(0);
         await expect(records).toContainText('Recorded freeze deadline');
         await expect(records.locator('time').first()).toHaveAttribute('datetime', signedAt.toISOString());
         await expect(records.locator('time').nth(1)).toHaveAttribute('datetime', dueAt.toISOString());

@@ -14,7 +14,7 @@ import {
   loadWorkprogramReadiness,
   unresolvedReviewNotes,
 } from '../fieldwork/public.js';
-import { archiveEnforcementAttempt, approvedPeriodWorkprogramBasis, completionPlan, partnerAssignmentAt, planningBasis } from '../governance/public.js';
+import { archiveEnforcementAttempt, pendingReleaseCutoffs, approvedPeriodWorkprogramBasis, completionPlan, partnerAssignmentAt, planningBasis } from '../governance/public.js';
 import { archiveAssemblyClock } from './archive-assembly-clock.js';
 import { buildAuditBundleZip } from './audit-bundle-archive.js';
 import { canEditEqrApplicability, currentEqrApplicability, eqrIndependenceConflicts, eqrSigningEvidence, recordEqrApplicability } from './eqr-applicability.js';
@@ -1027,6 +1027,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
       auditEvents,
       srmHistory,
       complianceDeadline,
+      pendingCutoffs,
       openHolds,
       managerEvidence,
     ] = await Promise.all([
@@ -1179,6 +1180,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
         select: { id: true, version: true, contentSha256: true, compiledAt: true },
       }),
       archiveEnforcementAttempt(tx, scope),
+      pendingReleaseCutoffs(tx, scope.firmId, [engagement]),
       tx.engagementHold.count({ where: { ...scope, releasedAt: null } }),
       auditManagerReviewEvidence(tx, scope, planning.assessment?.id),
     ]);
@@ -1450,6 +1452,12 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
       };
     });
 
+    // Match the authorized report used by the content guard, even if the latest
+    // opinion is different. This observation never creates a scheduler record.
+    const cutoff = pendingCutoffs.get(engagement.id);
+    const pendingReleaseAssembly = engagement.state !== 'DELIVERABLE_RELEASE' ? null
+      : cutoff ? { status: cutoff <= at ? 'OVERDUE' : 'PENDING', dueAt: cutoff.toISOString() }
+        : { status: 'UNVERIFIED', dueAt: null };
     const archiveClock = archiveAssemblyClock({ opinion, approval: signatureApproval, deadline: complianceDeadline, now: at,
       frozen: engagement.state === 'ARCHIVED_READ_ONLY' || archive?.status === 'FROZEN', engagementState: engagement.state, openHolds });
     const freezeObj = archiveClock ? {
@@ -1525,6 +1533,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
       signedLetters: fw.signedLetters,
       bundles: { blockers: bundleBlockers, bundles: bundleEntries },
       opinionTypes: routeSupported && !plan?.blocked ? [...OPINION_TYPES] : [],
+      pendingReleaseAssembly,
       freeze: freezeObj,
       freezeDays: 60,
       trail,

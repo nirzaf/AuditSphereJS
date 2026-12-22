@@ -764,6 +764,23 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
     assert.equal(releaseWorkflow.postRelease?.readOnly, false);
     assert.ok(releaseWorkflow.auditContext.staffing.some((m) => m.name === 'Partner User'));
 
+    const checkArchiveScreen = async (stage: 'pending' | 'countdown') => {
+      if (process.env['RUN_ARCHIVE_CLOCK_BROWSER'] !== '1') return;
+      const { sessionToken } = await createStaffSession(partnerId);
+      await new Promise<void>((done, reject) => {
+        const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
+          'scripts/parity/admin-project-progress.config.ts', '--grep', 'Partner sees the signature deadline',
+          '--output', 'dist/parity-archive-clock-' + stage], {
+          stdio: 'inherit', env: { ...process.env, ADMIN_PROJECT_PROGRESS_ORIGIN: origin,
+            ADMIN_PROJECT_PROGRESS_STAFF_COOKIE: `${STAFF_SESSION_COOKIE}=${sessionToken}`,
+            ARCHIVE_CLOCK_STAGE: stage, ARCHIVE_CLOCK_ENGAGEMENT: engagementId, ARCHIVE_CLOCK_APPROVAL: certifiedApproval.approvedAt.toISOString() },
+        });
+        child.once('error', reject);
+        child.once('exit', code => code === 0 ? done() : reject(new Error('Archive clock Chromium check failed.')));
+      });
+    };
+    await checkArchiveScreen('pending');
+
     const operationalDay = Math.floor(Date.now() / 86_400_000);
     const dueTaskId = await createWorkflowTask({ firmId, userId: partnerId }, engagementId, {
       title: 'Review the operational archive index', phase: 'ARCHIVE_CLOSE', ordinal: 1,
@@ -820,20 +837,7 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
       ...scope, eventType: deadline.eventType, classification: 'INFORMATIONAL', idempotencyKey: randomUUID(),
       dueAt: new Date(deadline.dueAt.getTime() + 86_400_000), payload: { fixture: 'archive reminder' },
     } });
-    if (process.env['RUN_ARCHIVE_CLOCK_BROWSER'] === '1') {
-      const { sessionToken } = await createStaffSession(partnerId);
-      await new Promise<void>((done, reject) => {
-        const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
-          'scripts/parity/admin-project-progress.config.ts', '--grep', 'Partner sees the signature deadline',
-          '--output', 'dist/parity-archive-clock'], {
-          stdio: 'inherit', env: { ...process.env, ADMIN_PROJECT_PROGRESS_ORIGIN: origin,
-            ADMIN_PROJECT_PROGRESS_STAFF_COOKIE: `${STAFF_SESSION_COOKIE}=${sessionToken}`,
-            ARCHIVE_CLOCK_ENGAGEMENT: engagementId, ARCHIVE_CLOCK_APPROVAL: certifiedApproval.approvedAt.toISOString() },
-        });
-        child.once('error', reject);
-        child.once('exit', code => code === 0 ? done() : reject(new Error('Archive clock Chromium check failed.')));
-      });
-    }
+    await checkArchiveScreen('countdown');
     const deadlineReminders = `/api/ui/engagements/${engagementId}/deadline-reminders`;
     const beforeFreeze = await req(deadlineReminders, reviewerHeaders);
     assert.equal(beforeFreeze.status, 200, await beforeFreeze.clone().text());

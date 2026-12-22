@@ -273,6 +273,12 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
           assert.ok(!scrape.includes(value));
       } finally { metrics.close(); }
     };
+    const beforeRelease = await getAuditCompletionWorkspace(partnerId, engagementId, beforeCutoff);
+    assert.deepEqual(beforeRelease.pendingReleaseAssembly, { status: 'PENDING', dueAt: expectedDue.toISOString() });
+    const atCutoff = await getAuditCompletionWorkspace(partnerId, engagementId, expectedDue);
+    assert.deepEqual(atCutoff.pendingReleaseAssembly, { status: 'OVERDUE', dueAt: expectedDue.toISOString() });
+    assert.equal(atCutoff.freeze?.state, 'NOT_SCHEDULED');
+    assert.equal(atCutoff.freeze?.deadlineId, null);
     await checkPendingRelease(beforeCutoff, 0);
     await checkPendingRelease(expectedDue, 1);
     const receipt = await recordCommunication(manager, engagementId, note);
@@ -550,6 +556,13 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
       },
     } });
     assert.equal(await archiveContentState(db, { ...scope, engagementId: sibling.id }, expectedDue), 'UNVERIFIED');
+    await assert.rejects(getAuditCompletionWorkspace(partnerId, sibling.id, expectedDue), { status: 403 });
+    const siblingScope = { ...scope, engagementId: sibling.id };
+    await db.membership.create({ data: { ...siblingScope, userId: partnerId, role: 'APPROVER' } });
+    await db.roleGrant.create({ data: { ...siblingScope, userId: partnerId, capability: 'ENGAGEMENT_READ',
+      grantedBy: reviewerId, grantedAt: pastGrant, reason: 'Inspect incomplete authorization' } });
+    const unverified = await getAuditCompletionWorkspace(partnerId, sibling.id, expectedDue);
+    assert.deepEqual(unverified.pendingReleaseAssembly, { status: 'UNVERIFIED', dueAt: null });
     await checkPendingRelease(expectedDue, 0, 1);
 
     // 2. Day 59: not due yet -> zero scanned, reads remain SCHEDULED, state stays COMPLIANCE_COUNTDOWN
@@ -558,6 +571,7 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     assert.equal(beforeDueScan.scanned, 0);
     assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: engagementId } })).state, 'COMPLIANCE_COUNTDOWN');
     const beforeDueView = await readCompletion(day59);
+    assert.equal(beforeDueView.pendingReleaseAssembly, null);
     assert.equal(beforeDueView.freeze?.state, 'SCHEDULED');
     assert.deepEqual(
       [beforeDueView.freeze?.overdue, beforeDueView.freeze?.daysRemaining, beforeDueView.freeze?.deadlineState, beforeDueView.freeze?.deadlineId],
