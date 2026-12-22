@@ -44,7 +44,15 @@ const nativeRegisterRow = (raw: unknown, path: string) => {
 };
 const nativeConfirmationPage = obj({ engagementId: guid, page: nat, hasMore: bool, outstandingCritical: nat, createReviewToken: sha256, currency: str(3),
   canPrepare: bool, canReview: bool, canSetCriticality: bool, items: arr(nativeRegisterRow, 25), areaCodes: arr(nativeConfirmationArea, 3) });
-const nativeConfirmationDetail = obj({ case: nativeConfirmationRow, reviewToken: sha256, contactValidationSource: str(2000),
+const assessment = obj({
+  revision: nat, canPrepare: bool, canReview: bool,
+  recordedAt: nullable(instant), preparerId: nullable(guid), reviewerId: nullable(guid),
+  outcome: nullable(oneOf('PENDING_REVIEW','RETURNED_RELIABLE','DIFFERENCE_REVIEWED','RETURNED_UNRELIABLE','NO_RESPONSE','ALTERNATIVE_PROCEDURES_REVIEWED')),
+  source: nullable(obj({ origin: oneOf('DIRECT','FORWARDED','NO_RESPONSE'), channel: str(40),
+    reference: str(500), dispatchReference: str(500), assessment: str(2000), caseRevision: str(40) })),
+  confirmedAmount: nullable(exactDeclaredAmount), differenceAmount: nullable(exactDeclaredAmount), conclusion: nullable(str(2000)),
+});
+const nativeConfirmationDetail = obj({ assessment: nullable(assessment), case: nativeConfirmationRow, reviewToken: sha256, contactValidationSource: str(2000),
   dispatchReference: absentConfirmationField, preparedByMe: bool, responses: absentConfirmationField,
   alternatives: absentConfirmationField, closure: absentConfirmationField, bookedSource: absentConfirmationField,
   canApprove: bool, canSetCriticality: bool });
@@ -67,6 +75,12 @@ export function confirmationDetail(raw: unknown, path: string) {
   const data = nativeConfirmationDetail(raw, path);
   if (!/^[A-Z]{3}$/.test(data.case.currency) || (data.canApprove && (data.preparedByMe || data.case.status !== 'DRAFT')))
     throw new Error('Inconsistent native confirmation capabilities');
+  const review = data.assessment;
+  if (review && ((review.canPrepare || review.canReview) && data.case.status !== 'APPROVED' ||
+      review.canReview && (review.outcome !== 'PENDING_REVIEW' || !review.source || review.source.origin === 'NO_RESPONSE') ||
+      (review.revision > 0 && (!review.recordedAt || !review.preparerId)) ||
+      (review.reviewerId !== null && review.reviewerId === review.preparerId) ||
+      (review.revision === 0) !== (review.outcome === null))) throw new Error('Inconsistent response assessment');
   return { ...data, nativeManualPreDispatchOnly: true as const };
 }
 export const confirmationPrepared = obj({ confirmationCaseId: guid, status: oneOf('DRAFT') });

@@ -34,10 +34,16 @@ test('A staff preparer records an unsent confirmation and an independent reviewe
       if (request.method() !== 'GET') {
         const isCreate = person === 'prepare' && request.url() === base;
         const isAction = person !== 'prepare' && id && request.url() === base + '/' + id + '/actions';
+        const isResponse = person !== 'criticality' && id && request.url() === base + '/' + id + '/response-assessments';
         writes.push(person + ':' + request.method() + ':' + request.url());
-        if (request.method() !== 'POST' || (!isCreate && !isAction)) return route.abort();
+        if (request.method() !== 'POST' || (!isCreate && !isAction && !isResponse)) return route.abort();
         expect(reviewToken).toMatch(/^[a-f0-9]{64}$/i);
-        expect(request.postDataJSON()).toEqual(isCreate ? { ...fields, reviewToken } :
+        expect(request.postDataJSON()).toEqual(isResponse ? (person === 'prepare' ? {
+          action: 'OBSERVE', reviewToken, reviewed: true, revision: 0, origin: 'DIRECT', channel: 'Secure mail',
+          reference: 'Retained original', dispatchReference: 'Dispatch receipt', assessment: 'Verified independent address',
+          confirmedAmount: '-10.000002',
+        } : { action: 'ASSESS', reviewToken, reviewed: true, revision: 1, reliable: true,
+          conclusion: 'Verified original and reviewed the difference' }) : isCreate ? { ...fields, reviewToken } :
           person === 'approve' ? { action: 'APPROVE', reviewToken, reviewed: true } :
             { action: 'CRITICALITY', reviewToken, reviewed: true, critical: true, rationale: 'Synthetic independent metadata rationale' });
         const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
@@ -127,8 +133,43 @@ test('A staff preparer records an unsent confirmation and an independent reviewe
       expect(await reviewedAction(approver, 'Record criticality')).toMatchObject({ id, status: 'APPROVED', critical: true });
       await expect(panel.locator('p').first()).toHaveText(id + ' · APPROVED · Critical');
     }
+    await maker.reload();
+    const entry = await openCase(maker);
+    await entry.getByLabel('Case action').selectOption('OBSERVE');
+    await entry.getByLabel('Response source').selectOption('DIRECT');
+    await entry.getByLabel('Observed dispatch reference').fill('Dispatch receipt');
+    await entry.getByLabel('Communication channel').fill('Secure mail');
+    await entry.getByLabel('Original response or nonresponse reference').fill('Retained original');
+    await entry.getByLabel('Confirmed amount if applicable').fill('-10.000002');
+    await entry.getByLabel('Assessment of source and authenticity').fill('Verified independent address');
+    const submit = entry.getByRole('button', { name: 'Record response evidence' });
+    await expect(submit).toBeDisabled();
+    await entry.getByRole('checkbox', { name: /I reviewed this exact case/ }).check();
+    await submit.click();
+    await expect(entry.getByRole('heading', { name: /Response assessment.*revision 1/ })).toBeVisible();
+    await expect(entry.getByRole('option', { name: 'Assess current response' })).toHaveCount(0);
+    await reviewer.setViewportSize({ width: 390, height: 844 });
+    await reviewer.reload();
+    const verification = await openCase(reviewer);
+    const original = verification.getByRole('region', { name: 'Current response evidence' });
+    await expect(original).toContainText('Retained original');
+    await expect(original).toContainText('-0.000001 QAR');
+    await verification.getByLabel('Case action').selectOption('ASSESS');
+    await verification.getByLabel('Reliability decision').selectOption('RELIABLE');
+    await verification.getByLabel('Independent conclusion and difference review').fill('Verified original and reviewed the difference');
+    await verification.getByRole('checkbox', { name: /I reviewed this exact case/ }).check();
+    await verification.getByRole('button', { name: 'Assess current response' }).click();
+    await expect(original).toContainText('Verified original and reviewed the difference');
+    await expect(original.getByText('Reviewed by', { exact: true })).toBeVisible();
+    const actors = await original.locator('code').allTextContents();
+    expect(actors).toHaveLength(2);
+    expect(actors[0]).not.toEqual(actors[1]);
+    await reviewer.reload();
+    await expect((await openCase(reviewer)).getByRole('heading', { name: /Response assessment.*revision 2/ })).toBeVisible();
     expect(writes).toEqual(['prepare:POST:' + base, 'approve:POST:' + base + '/' + id + '/actions',
-      ...(criticalityCookie ? ['criticality:POST:' + base + '/' + id + '/actions'] : [])]);
+      ...(criticalityCookie ? ['criticality:POST:' + base + '/' + id + '/actions'] : []),
+      'prepare:POST:' + base + '/' + id + '/response-assessments',
+      'approve:POST:' + base + '/' + id + '/response-assessments']);
   } finally {
     await Promise.all(contexts.map(context => context.close()));
   }

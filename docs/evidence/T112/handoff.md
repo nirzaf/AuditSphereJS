@@ -1,0 +1,74 @@
+# T112 · Manual response observations and independent assessment
+
+## Authority and scope
+
+On 2026-12-22 the owner selected existing preparation and approval grants
+for recording and independently reviewing responses. This decision applies
+to M3-06. It does not authorize dispatch, provider access or a change to
+the interim D05 critical confirmation rule.
+
+For an approved request on the current activation, use the confirmation
+register and open the case. Staff with NATIVE_CONFIRMATION_PREPARE can
+record a direct reply, a forwarded copy or nonresponse. Record the
+dispatch reference, channel, reference to the retained original or
+nonresponse evidence, authenticity assessment and any confirmed amount.
+Never enter passwords, access tokens or signed download URLs. The
+application retains references and does not fetch external content.
+
+A different staff member with NATIVE_CONFIRMATION_APPROVE can inspect
+the observation, check the original and independent contact details,
+review the signed difference (confirmed less booked) and record a
+conclusion. A forwarded copy cannot be accepted as a verified direct
+reply. Nonresponse, pending assessment and rejection leave the case open.
+A new response supersedes the earlier conclusion without changing it.
+The current detail identifies the actors and time of the latest revision.
+Prior revisions and audit events remain append-only in PostgreSQL.
+Review authority does not grant the ability to send messages.
+
+## Controls
+
+The existing session, current firm, membership, activation, onboarding,
+hold, engagement state, write grants and approval checks apply. Server
+code resolves both staff IDs and rejects actor fields in submitted data.
+The request token, case revision and latest response revision bind the
+commands. The engagement lock serializes assessment, clearance and issue.
+The reviewer cannot modify the observation. A stale revision fails closed.
+Both amounts use decimal strings and PostgreSQL numeric(19,6). An
+out-of-range difference is refused. The UI excludes response fields from
+tab draft storage. No original file is ingested or relayed by this form.
+
+## Deployment and rollback
+
+Migration 202612220003_confirmation_response_observation adds a nullable
+JSONB evidence column and permits a pending outcome on the existing
+append-only table. It preserves prior rows, grants and identity checks.
+Apply it through the normal reviewed migration path before running the
+updated API. Keep the matching UI and API together. During rollback
+preserve the new column, checks, evidence and events. Reconcile pending
+responses before reverting readers that do not understand pending work.
+No production migration, external send or live tenant operation was run.
+
+## Verification
+
+At 246c4c3 the new API regression received 404 instead of rejecting an
+actor override with 400 (13.68 s with the proposed migration). The
+release fixture then refused entry with 409 because onboarding was
+incomplete. That refusal remains tested. The fee fixture provides the
+fully onboarded engagement. All tests use synthetic identities and
+disposable PostgreSQL 18.6 databases.
+
+Build the UI before running
+`RUN_NATIVE_CONFIRMATIONS_BROWSER=1 RUN_RELEASE_BROWSER=1 bun --bun run verify:task -- T112`.
+Use T113 for the holding notice and critical clearance checks. External
+routing, reminders, original-file custody, provider acceptance and D05
+professional approval remain open. This evidence does not establish live
+respondent identity.
+
+Local regression run on the change based on 246c4c3 passed lint,
+affected builds and 644 tests, 22 Angular tests and T112, T113 and T129.
+The T112 fee integration passed in 154.26 s including the 8.3 s browser
+scenario. The preparer recorded a response and a different reviewer used
+a mobile viewport. Reload preserved the reviewed revision, distinct actor
+IDs and the signed difference of -0.000001 QAR. API checks included
+self-review with both grants, stale revisions, revoked access and actor
+override attempts. T129 included isolated archive restore and readback.

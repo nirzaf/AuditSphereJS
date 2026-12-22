@@ -45,6 +45,7 @@ export const unresolvedCriticalConfirmation = Prisma.sql`
 /** Shared by Manager Review, holding notices and the manual register. */
 export const outstandingConfirmation = Prisma.sql`
   CASE WHEN ${criticalConfirmation} THEN (${unresolvedCriticalConfirmation})
+       WHEN r.outcome IN ('PENDING_REVIEW', 'NO_RESPONSE', 'RETURNED_UNRELIABLE') THEN true
        ELSE COALESCE(a.snapshot->>'status', 'DRAFT') NOT IN ('APPROVED', 'CONFIRMED', 'CLEARED')
   END`;
 

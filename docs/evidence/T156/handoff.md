@@ -1470,3 +1470,11 @@ does not establish external dispatch, respondent identity or D05 acceptance.
 [Response events](../C17/d05-critical-response-2026-12-20.md#confirmation-audit-attribution)
 use the reviewer or preparer stored on the response. This does not establish
 respondent identity, live delivery or D05 acceptance.
+
+## M3-06 · Staff response records
+
+The [manual response workflow](../T112/handoff.md) uses the owner's
+existing-grant decision. Synthetic staff sessions exercised direct
+entry and independent review with separate identities. No Microsoft 365
+permissions changed. A reference to retained correspondence does not
+demonstrate custody, sending, receipt or live provider verification.

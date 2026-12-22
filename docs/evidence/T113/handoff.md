@@ -26,8 +26,7 @@ checks whether current response evidence supports independent clearance.
 
 The notice stores case references and a digest. External delivery and
 approved follow-ups remain open.
-Response review currently has a service and integration callers only.
-Staff entry needs authenticated preparation and independent review.
+[Staff response entry and independent review](../T112/handoff.md) followed this milestone.
 Do not accept reviewer identity from a submitted form. D05 remains interim.
 Reverting restores the unreachable action and misleading delivery wording.
 Preserve historical receipts and both event names during reconciliation.
@@ -132,9 +131,8 @@ projection. Angular rejects missing status, resolved drafts and counts
 below the visible unresolved critical cases.
 
 This change adds no permissions or response writes. Reverting restores
-the inaccurate count and filter. Staff recording and independent review
-of external responses still need an access policy. Existing grants cover
-internal request preparation, request approval and criticality. No change
+the inaccurate count and filter. The owner subsequently authorized grant reuse for
+[manual response assessment](../T112/handoff.md). No change
 to D05, live provider status or release authorization.
 
 Bun 1.5.0 lint, verify:affected (644 tests, strict type checks and both

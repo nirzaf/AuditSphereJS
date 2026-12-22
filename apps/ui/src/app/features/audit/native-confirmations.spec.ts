@@ -8,7 +8,7 @@ describe('Native pre-dispatch confirmations', () => {
   const row = { id, ownerId, areaCode: 'LEGAL', sourceRecordId: 'Synthetic', respondent: 'Synthetic Respondent',
     bookedAmount: '-10.000001', currency: 'QAR', confirmationDate: '2026-01-01', status: 'DRAFT', dispatchedAt: null,
     monitoring: 'NOT_DISPATCHED', critical: false, criticalityRationale: null };
-  const detail = { nativeManualPreDispatchOnly: true, case: row, reviewToken: token, contactValidationSource: 'Declared',
+  const detail = { nativeManualPreDispatchOnly: true, assessment: null, case: row, reviewToken: token, contactValidationSource: 'Declared',
     dispatchReference: null, preparedByMe: false, responses: null, alternatives: null, closure: null, bookedSource: null,
     canApprove: true, canSetCriticality: false };
   it('rejects inferred evidence, observed dispatch, and self approval', () => {
@@ -16,6 +16,16 @@ describe('Native pre-dispatch confirmations', () => {
     for (const changed of [{ preparedByMe: true }, { responses: [] }, { dispatchReference: 'fake' }, { nativeManualPreDispatchOnly: false },
       { case: { ...row, status: 'APPROVED' } }, { case: { ...row, bookedAmount: '10.01' } }])
       expect(() => confirmationDetail({ ...detail, ...changed }, 'detail')).toThrow();
+  });
+  it('rejects a review without a pending observation or approved request', () => {
+    const assessment = { revision: 1, recordedAt: '2026-12-22T10:00:00.000Z', preparerId: ownerId, reviewerId: null, canPrepare: false, canReview: true, outcome: 'PENDING_REVIEW',
+      source: { origin: 'DIRECT', channel: 'Mail', reference: 'Evidence', dispatchReference: 'Sent',
+        assessment: 'Original checked', caseRevision: '2' }, confirmedAmount: '1.000000', differenceAmount: null, conclusion: null };
+    const approved = { ...detail, canApprove: false, case: { ...row, status: 'APPROVED' }, assessment };
+    expect(confirmationDetail(approved, 'detail')).toEqual(approved);
+    expect(() => confirmationDetail({ ...detail, assessment }, 'detail')).toThrow();
+    for (const change of [{ reviewerId: ownerId }, { source: null }, { revision: 0 }, { outcome: 'RETURNED_RELIABLE' }])
+      expect(() => confirmationDetail({ ...approved, assessment: { ...assessment, ...change } }, 'detail')).toThrow();
   });
   it('requires one exact currency and supported non-bank areas', () => {
     const page = { nativeManualPreDispatchOnly: true, engagementId: ownerId, page: 0, hasMore: false, outstandingCritical: 0,

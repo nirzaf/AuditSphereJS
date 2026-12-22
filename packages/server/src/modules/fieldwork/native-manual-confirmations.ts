@@ -1,3 +1,4 @@
+import { appendAssessment, assessmentCommand, assessmentView } from './manual-response-assessments.js';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
@@ -156,6 +157,7 @@ export async function confirmationDetail(actor: Actor, key: string, caseKey: str
       case: { ...identity, ...undispatched, confirmationDate: row.confirmationDate.toISOString().slice(0,10),
         bookedAmount: row.bookedAmount.toFixed(6), ownerId: registration.actorId, status, critical, criticalityRationale },
       reviewToken: detail.reviewToken, contactValidationSource, preparedByMe, dispatchReference: null,
+      assessment: await assessmentView(tx, actor, ctx, caseId, detail.current, access),
       responses: null, alternatives: null, closure: null, bookedSource: null,
       canApprove: editable && !preparedByMe && access.canReview && detail.canApprove,
       canSetCriticality: editable && access.canSetCriticality && detail.canSetCriticality,
@@ -236,4 +238,16 @@ export async function recordSourceConfirmationCriticality(actor: Actor, caseKey:
   const row=await db.nativeManualConfirmationCase.findFirst({where:{id:caseId,firmId:actor.firmId},select:{engagementId:true}});
   if (!row) throw denied();
   return recordConfirmationAction(actor,row.engagementId,caseId,{action:'CRITICALITY',...body});
+}
+
+export function recordManualAssessment(actor: Actor, key: string, caseKey: string, raw: unknown) {
+  const engagementId = parse(guid, key), caseId = parse(guid, caseKey), input = parse(assessmentCommand, raw);
+  return completionWrite(actor, engagementId, async (tx, ctx) => {
+    const access = await capabilities(tx, actor, ctx);
+    if (!ctx.prepare || !(input.action === 'OBSERVE' ? access.canPrepare : access.canReview)) throw denied();
+    if (ctx.obstacle) throw blocked(ctx.obstacle);
+    const { row, detail } = await exactCase(tx, actor, ctx, caseId);
+    if (detail.reviewToken !== input.reviewToken) throw stale();
+    return appendAssessment(tx, actor, ctx, row, detail.current, input);
+  });
 }

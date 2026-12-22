@@ -900,6 +900,29 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
     await approveCase();
     assert.equal((await register('OUTSTANDING')).outstandingCritical, 1);
     assert.equal((await register('ALL', 1)).outstandingCritical, 1);
+    const caseUrl = `${registerUrl}/${caseId}`;
+    const evidenceUrl = caseUrl + '/response-assessments';
+    const readCase = async (headers: typeof preparerHeaders) => {
+      const result = await req(caseUrl, headers);
+      assert.equal(result.status, 200);
+      return result.json() as Promise<{ reviewToken: string; assessment: { revision: number; canReview: boolean;
+        canPrepare: boolean; outcome: string | null; differenceAmount: string | null } }>;
+    };
+    const maker = await readCase(preparerHeaders);
+    const observation = {
+      action: 'OBSERVE', reviewToken: maker.reviewToken, revision: 0, reviewed: true,
+      origin: 'DIRECT', channel: 'Secure mail', reference: 'Synthetic original 1',
+      dispatchReference: 'Synthetic dispatch 1', assessment: 'Checked direct sender against the confirmed address.',
+      confirmedAmount: '25000.000000',
+    };
+    assert.equal((await req(evidenceUrl, preparerHeaders, { ...observation, reviewerId })).status, 400);
+    assert.equal((await req(evidenceUrl, reviewerHeaders, observation)).status, 403);
+    assert.equal((await req(evidenceUrl, preparerHeaders, { ...observation, confirmedAmount: '0.0000001' })).status, 400);
+    // The synthetic release fixture has no cleared commercial onboarding.
+    assert.equal(maker.assessment.canPrepare, false);
+    const blockedObservation = await req(evidenceUrl, preparerHeaders, observation);
+    assert.equal(blockedObservation.status, 409);
+    assert.equal((await blockedObservation.json()).code, 'gate.blocked');
     await recordConfirmationResponseReview(preparerId, reviewerId, engagementId, caseId, {
       outcome: 'RETURNED_RELIABLE', reliable: true, confirmedAmount: '25000.000000',
       rationale: 'Independent reviewer verified the original synthetic confirmation.',

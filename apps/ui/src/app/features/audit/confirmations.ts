@@ -77,7 +77,7 @@ type BankSourceSelection = {
         after loading the current authorized revision, then review again.
       </p>
       @for (kind of draftKinds; track kind) {
-        @if (kind !== 'action' || action()) {
+        @if (kind !== 'action' || (action() && !isAssessment())) {
           <section [attr.aria-label]="draftLabel(kind) + ' draft'">
             <h3>{{ draftLabel(kind) }}</h3>
             <button
@@ -489,7 +489,29 @@ type BankSourceSelection = {
         </p>
         @if (d.nativeManualPreDispatchOnly) {
           <p>Declared contact source: {{ d.contactValidationSource }}</p>
-          <p>The booked amount, contact source and dispatch are unverified here. The register shows the current review status.</p>
+          <p>The booked amount, contact source and dispatch are unverified here. Check original evidence independently.</p>
+          @if (d.assessment; as assessment) {
+            @if (assessment.source; as source) {
+              <section aria-label="Current response evidence">
+                <h3>Response assessment · revision {{ assessment.revision }}</h3>
+                <audit-status [value]="assessment.outcome ?? ''" />
+                <dl>
+                  <dt>Recorded at</dt><dd>{{ assessment.recordedAt }}</dd>
+                  <dt>Prepared by</dt><dd><code>{{ assessment.preparerId }}</code></dd>
+                  @if (assessment.reviewerId) { <dt>Reviewed by</dt><dd><code>{{ assessment.reviewerId }}</code></dd> }
+                  <dt>Source and channel</dt><dd>{{ source.origin }} · {{ source.channel }}</dd>
+                  <dt>Dispatch reference</dt><dd>{{ source.dispatchReference }}</dd>
+                  <dt>Original evidence reference</dt><dd>{{ source.reference }}</dd>
+                  <dt>Preparer assessment</dt><dd>{{ source.assessment }}</dd>
+                  @if (assessment.confirmedAmount !== null) {
+                    <dt>Confirmed amount</dt><dd>{{ assessment.confirmedAmount }} {{ d.case.currency }}</dd>
+                    <dt>Difference from booked amount</dt><dd>{{ assessment.differenceAmount }} {{ d.case.currency }}</dd>
+                  }
+                  @if (assessment.conclusion) { <dt>Reviewer conclusion</dt><dd>{{ assessment.conclusion }}</dd> }
+                </dl>
+              </section>
+            }
+          }
         } @else {
         @if (d.bookedSource; as source) {
           <section aria-label="Retained booked-source proof">
@@ -609,6 +631,31 @@ type BankSourceSelection = {
           <form (submit)="$event.preventDefault(); act()">
             <fieldset [disabled]="busy() || uncertain()">
               <legend>{{ label(action()) }}</legend>
+              @if (action() === 'OBSERVE') {
+                <p>Record a reference to retained original evidence. This replaces the current assessment for review and cannot clear a critical case.</p>
+                <label>Response source<select [formField]="actionForm.origin">
+                  <option value="">Select source</option>
+                  <option value="DIRECT">Direct from respondent</option>
+                  <option value="FORWARDED">Forwarded copy</option>
+                  <option value="NO_RESPONSE">No response</option>
+                </select></label>
+                <label>Observed dispatch reference<input [formField]="actionForm.purpose" /></label>
+                <label>Communication channel<input [formField]="actionForm.channel" /></label>
+                <label>Original response or nonresponse reference<input [formField]="actionForm.reference" /></label>
+                <label>Confirmed amount if applicable<input [formField]="actionForm.confirmedAmount" inputmode="decimal" /></label>
+                <label>Assessment of source and authenticity<textarea [formField]="actionForm.authenticityAssessment"></textarea></label>
+              }
+              @if (action() === 'ASSESS') {
+                <p>Check the retained original, independent contact verification and any difference from the booked amount. Forwarded copies cannot clear the case.</p>
+                <label>Reliability decision<select [formField]="actionForm.decision">
+                  <option value="AGREED">Select a decision</option>
+                  @if (d.nativeManualPreDispatchOnly && d.assessment?.source?.origin === 'DIRECT') {
+                    <option value="RELIABLE">Verified direct response</option>
+                  }
+                  <option value="UNRELIABLE">Unreliable response</option>
+                </select></label>
+                <label>Independent conclusion and difference review<textarea [formField]="actionForm.conclusion"></textarea></label>
+              }
               @if (action() === 'DISPATCH') {
                 <p>
                   This records evidence of actual dispatch. Preparing a document or pressing this
@@ -673,7 +720,7 @@ type BankSourceSelection = {
               }
               <label
                 ><input type="checkbox" [formField]="actionForm.reviewed" />I reviewed this exact
-                case{{ d.nativeManualPreDispatchOnly ? ' as an internal pre-dispatch record' : ' and its current evidence revisions' }}.</label
+                case{{ d.nativeManualPreDispatchOnly && !isAssessment() ? ' as an internal pre-dispatch record' : ' and its current evidence revisions' }}.</label
               >
               <button matButton="filled" [disabled]="!canAct()">{{ label(action()) }}</button>
             </fieldset>
@@ -913,7 +960,9 @@ export class Confirmations {
   draftLabel(kind: DraftKind) {
     return kind === 'create' ? 'case' : kind === 'batch' ? 'batch' : 'action';
   }
+  isAssessment() { return this.action() === 'OBSERVE' || this.action() === 'ASSESS'; }
   scope(kind: DraftKind): DraftScope | null {
+    if (kind === 'action' && this.isAssessment()) return null;
     const baseRevision =
       kind === 'action' ? this.detail.data()?.reviewToken : this.ws.data()?.createReviewToken;
     const entity =
@@ -1510,6 +1559,8 @@ export class Confirmations {
     return (
       (
         {
+          OBSERVE: 'Record response evidence',
+          ASSESS: 'Assess current response',
           APPROVE: 'Approve preparation',
           DISPATCH: 'Record observed dispatch',
           RESPONSE: 'Record response observation',
@@ -1530,6 +1581,8 @@ export class Confirmations {
     if (d.nativeManualPreDispatchOnly) {
       if (w.engagementId !== this.id() || !w.items.some(item => item.id === d.case.id && item.ownerId === d.case.ownerId)) return [];
       const result: string[] = [];
+      if (w.canPrepare && d.assessment?.canPrepare) result.push('OBSERVE');
+      if (w.canReview && d.assessment?.canReview) result.push('ASSESS');
       if (w.canReview && d.canApprove && !d.preparedByMe) result.push('APPROVE');
       if (w.canSetCriticality && d.canSetCriticality) result.push('CRITICALITY');
       return result;
@@ -1582,6 +1635,12 @@ export class Confirmations {
       this.uncertain()
     )
       return false;
+    if (a === 'OBSERVE') return !!m.origin && !!m.channel.trim() && !!m.reference.trim() &&
+      !!m.purpose.trim() && m.purpose.trim().length <= 500 && m.authenticityAssessment.trim().length >= 5 &&
+      m.authenticityAssessment.length <= 2000 && (!m.confirmedAmount.trim() ||
+        (m.origin !== 'NO_RESPONSE' && nativeConfirmationAmount(m.confirmedAmount) !== null));
+    if (a === 'ASSESS') return ['RELIABLE','UNRELIABLE'].includes(m.decision) &&
+      m.conclusion.trim().length >= 5 && m.conclusion.length <= 2000;
     if (a === 'DISPATCH') return !!m.reference.trim();
     if (a === 'RESPONSE')
       return (
@@ -1617,6 +1676,19 @@ export class Confirmations {
     const d = this.detail.data()!,
       m = this.actionModel(),
       a = this.action();
+    if (d.nativeManualPreDispatchOnly && d.assessment && this.isAssessment()) {
+      const command = { action: a, reviewToken: d.reviewToken, revision: d.assessment.revision, reviewed: true };
+      const assessment = a === 'OBSERVE' ? { ...command, origin: m.origin, channel: m.channel.trim(),
+        reference: m.reference.trim(), dispatchReference: m.purpose.trim(), assessment: m.authenticityAssessment.trim(),
+        confirmedAmount: m.confirmedAmount.trim() ? nativeConfirmationAmount(m.confirmedAmount) : null } :
+        { ...command, reliable: m.decision === 'RELIABLE', conclusion: m.conclusion.trim() };
+      await this.send('action', this.base() + '/' + d.case.id + '/response-assessments', assessment, () => {
+        this.reset('action');
+        this.action.set('');
+        this.detail.reload();
+      });
+      return;
+    }
     const body = d.nativeManualPreDispatchOnly ? {
       action: a, reviewToken: d.reviewToken, reviewed: true,
       ...(a === 'CRITICALITY' ? { critical: m.critical, rationale: m.rationale.trim() } : {}),

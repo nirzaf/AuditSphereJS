@@ -2973,6 +2973,39 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
             cases:[item('SYN-BATCH-144-C','4'),batch.cases[0]]});
           await failure(badDuplicate,409,'idempotency.conflict');
           assert.equal(await count(),beforeBatch+2);
+          const assess = (input: object, actor: Record<string,string>) => confirm(path+'/response-assessments',actor,input);
+          const observation = { action:'OBSERVE',reviewToken:(await detail()).reviewToken,revision:0,reviewed:true,
+            origin:'DIRECT',channel:'Secure mail',reference:'Synthetic original',
+            dispatchReference:'Synthetic dispatch',assessment:'Checked independent respondent source.',confirmedAmount:'12.345679' };
+          await failure(await assess({...observation,preparerId:pbcPreparerId},pbcAuth),400,'request.invalid');
+          await failure(await assess(observation,{cookie:pbcAuth.cookie}),403,'csrf.invalid');
+          await failure(await confirm(path+'/response-assessments',pbcAuth,observation,engagement),403,'scope.denied');
+          await failure(await assess(observation,pbcReviewerAuth),403,'scope.denied');
+          await failure(await assess({...observation,origin:'NO_RESPONSE'},pbcAuth),400,'request.invalid');
+          assert.deepEqual(await ok(await assess({...observation,origin:'FORWARDED'},pbcAuth)),{value:true});
+          await failure(await assess(observation,pbcAuth),409,'generation.stale');
+          const examine = {action:'ASSESS',reviewToken:(await detail(pbcReviewerAuth)).reviewToken,revision:1,reviewed:true,
+            reliable:true,conclusion:'Confirmed original source and reconciled the exact difference.'};
+          await failure(await assess(examine,pbcAuth),403,'scope.denied');
+          await failure(await assess(examine,pbcReviewerAuth),409,'gate.blocked');
+          assert.deepEqual(await ok(await assess({...examine,reliable:false,conclusion:'Forwarded copy rejected.'},pbcReviewerAuth)),{value:true});
+          assert.equal((await list()).outstandingCritical,1);
+          assert.deepEqual(await ok(await assess({...observation,revision:2},pbcAuth)),{value:true});
+          const pending=(await detail(pbcReviewerAuth)).assessment;
+          assert.deepEqual([pending.outcome,pending.canReview,pending.differenceAmount],['PENDING_REVIEW',true,'0.000001']);
+          assert.equal((await list()).outstandingCritical,1);
+          await failure(await assess(examine,pbcReviewerAuth),409,'generation.stale');
+          const attempts=await Promise.all([1,2].map(()=>assess({...examine,revision:3},pbcReviewerAuth)));
+          assert.deepEqual(attempts.map(r=>r.status).sort(),[200,409]);
+          assert.equal((await list()).outstandingCritical,0);
+          const reviews=await db.nativeConfirmationResponseReview.findMany({where:{...pbcScope,caseId},
+            orderBy:{revision:'asc'},select:{outcome:true,preparerId:true,reviewerId:true}});
+          assert.deepEqual(reviews.map(row=>[row.outcome,row.preparerId,row.reviewerId]),[
+            ['PENDING_REVIEW',pbcPreparerId,null],['RETURNED_UNRELIABLE',pbcPreparerId,pbcReviewerId],
+            ['PENDING_REVIEW',pbcPreparerId,null],['DIFFERENCE_REVIEWED',pbcPreparerId,pbcReviewerId],
+          ]);
+          assert.deepEqual(await ok(await assess({...observation,revision:4,origin:'NO_RESPONSE',confirmedAmount:null},pbcAuth)),{value:true});
+          assert.equal((await list()).outstandingCritical,1);
           if(process.env['RUN_NATIVE_CONFIRMATIONS_BROWSER']==='1'){
             await new Promise<void>((done,reject)=>{
               const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
@@ -2984,12 +3017,25 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
               child.once('exit',code=>code===0?done():reject(new Error('Native confirmations browser check failed.')));
             });
           }
-          for(const grant of [prep,approve,critical]){
+          const dual=await db.roleGrant.create({data:{...pbcScope,userId:pbcReviewerId,
+            capability:'NATIVE_CONFIRMATION_PREPARE',grantedBy:fixtureUser}});
+          const dualToken=(await detail(pbcReviewerAuth)).reviewToken;
+          assert.deepEqual(await ok(await assess({...observation,revision:5,reviewToken:dualToken},pbcReviewerAuth)),{value:true});
+          assert.equal((await detail(pbcReviewerAuth)).assessment.canReview,false);
+          await failure(await assess({...examine,revision:6,reviewToken:dualToken},pbcReviewerAuth),403,'scope.denied');
+          assert.equal(await db.nativeConfirmationResponseReview.count({where:{...pbcScope,caseId}}),6);
+          const events=await db.auditEvent.findMany({where:{engagementId,action:{in:['CONFIRMATION_RESPONSE_OBSERVED','CONFIRMATION_RESPONSE_REVIEWED']},
+            payload:{path:['caseId'],equals:caseId}},select:{actorId:true,action:true}});
+          assert.equal(events.length,6);
+          assert.equal(events.filter(e=>e.action==='CONFIRMATION_RESPONSE_REVIEWED' && e.actorId===pbcReviewerId).length,2);
+          for(const grant of [prep,approve,critical,dual]){
             await db.roleGrant.update({where:{id:grant.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
           }
           assert.equal((await list()).canPrepare,false);
           assert.equal((await list(pbcReviewerAuth)).canReview,false);
           assert.equal((await list(planAuth)).canSetCriticality,false);
+          assert.equal((await detail()).assessment,null);
+          await failure(await assess({...observation,revision:6},pbcAuth),403,'scope.denied');
         });
         // 145: register real unlinked synthetic custody and retain location history only.
         await withPbcDraftListener(async custodyOrigin=>{

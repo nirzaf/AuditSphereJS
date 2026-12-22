@@ -7900,6 +7900,7 @@ model NativeConfirmationResponseReview {
  confirmedAmount Decimal? @db.Decimal(19,6)
  differenceAmount Decimal? @db.Decimal(19,6)
  alternativeEvidenceRef String? @db.VarChar(500)
+ responseEvidence Json?
  rationale String @db.VarChar(2000)
  preparerId String @db.Uuid
  reviewerId String? @db.Uuid
