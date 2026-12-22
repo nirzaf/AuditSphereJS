@@ -265,3 +265,23 @@ signals by correlation ID. A synthetic fallback ID cannot establish a missing
 upstream link. Expected authorization refusals, stale reviews and ordinary
 hold deferrals do not trigger this infrastructure alert. Support cannot
 change evidence, release a hold or grant approval to resolve an incident.
+
+## Interrupted uploads
+
+Application operations owns `upload.disconnected`. Inspect increases in
+`sum(increase(auditsphere_upload_disconnects_total[5m]))` on protected API
+scrapes alongside completed upload responses in `auditsphere_http_requests_total`.
+The counter covers matched upload-policy requests after envelope validation
+whose connection closed before the server finished the response. A normal
+HTTP refusal belongs in the status counters. A disconnect can also be an
+intentional cancellation. Review sustained increases against the site's
+baseline and check proxy timeouts, network interruptions and write contention.
+
+Use the warning's correlation ID and time to locate the request in restricted
+logs. Keep credentials, file bytes, raw URLs and financial rows out of support
+tickets. A missing response leaves the commit outcome uncertain. Have the
+authorized operator inspect retained receipts for the exact original file
+and scope before retrying. Check each period separately. Preserve prior
+seals, reconcile conflicting or incomplete receipts with the data owner and
+retry only through the normal reviewed workflow. Never force a new upload
+identity or bypass a hold to clear an alert.

@@ -281,3 +281,22 @@ shutdown remained covered. The existing Redis queue-runtime integration
 passed in 8.41 seconds, with strict and both production builds and 631 Bun
 tests also green. No deployment settings, pause/resume control, threshold, or
 staging/on-call acceptance changed.
+
+## 2026-12-22 — Interrupted upload monitoring
+
+Base `9c4daf36`, Bun 1.5.0, disposable PostgreSQL 18.6. The API HTTP hook
+in `apps/api/src/http-security.ts` uses the existing matched upload policy
+after envelope validation. Premature response close increments a label-free
+counter in `platform/observability/metrics.ts` and emits a correlated warning
+with an owner and [recovery guidance](../../runbooks/queue-monitor.md#interrupted-uploads).
+No changes to access, rate limits, import decisions, migrations or HTTP contracts.
+
+- `bun --bun run verify:task -- T041` passed, including protected API metrics, outbox reconciliation and RustFS isolation. The API shell test checked the initial zero count.
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts` passed in 88.97 s. The test observed one counter increment per disconnect across trial balance and general ledger lock waits and insert waits, then a multi-period interruption after one seal. Completed requests between cases did not increment it.
+- Local JSON log inspection found five distinct warnings. Each correlation ID matched its Fastify request ID. The only other fields were event, owner, runbook, time, level, hostname and pid. None had a corresponding completed response log.
+- `bun --bun run lint`, `bun --bun run verify:affected` (637 tests passed, both Angular builds and type checks), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
+
+No UI change. These tests exercised real local socket closes after body receipt.
+They do not prove detection of upstream proxy failures, every upload route,
+or live alert delivery. Reverting this change removes the counter and warning
+without changing receipts or requiring database rollback.

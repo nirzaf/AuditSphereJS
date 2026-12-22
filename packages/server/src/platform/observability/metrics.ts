@@ -35,6 +35,7 @@ const labels = (entries: Record<string, string | number>) => `{${Object.entries(
 
 /** Bounded, allow-listed in-process metrics. No caller, tenant, document, or resource IDs are labels. */
 export class OperationalMetrics {
+  private uploadDisconnects = 0;
   private readonly httpRequests = new Map<string, HttpSeries>();
   private readonly httpDurations = new Map<string, DurationSeries>();
   private readonly providerRequests = new Map<string, ProviderSeries>();
@@ -64,6 +65,10 @@ export class OperationalMetrics {
   close(): void {
     if (this.timer) clearInterval(this.timer);
     this.eventLoop.disable();
+  }
+
+  recordUploadDisconnect(): void {
+    this.uploadDisconnects++;
   }
 
   recordHttp(method: string, route: unknown, status: number, durationMs: number): void {
@@ -148,6 +153,9 @@ export class OperationalMetrics {
 
   render(pool?: PoolSnapshot): string {
     const lines = [
+      '# HELP auditsphere_upload_disconnects_total Upload requests closed before the response finished. Commit outcome unknown.',
+      '# TYPE auditsphere_upload_disconnects_total counter',
+      `auditsphere_upload_disconnects_total ${this.uploadDisconnects}`,
       '# HELP auditsphere_http_requests_total Completed HTTP requests.',
       '# TYPE auditsphere_http_requests_total counter',
       ...[...this.httpRequests.values()].sort((a, b) => seriesKey(a.method, a.route, a.status).localeCompare(seriesKey(b.method, b.route, b.status)))

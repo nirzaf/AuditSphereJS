@@ -1324,3 +1324,10 @@ covers authenticated persistence and exact replay at 5,000 lines, independent
 row and journal refusals, and checks of totals, provenance and seal events in
 disposable PostgreSQL. The larger proposed file and staging qualification
 remain open. No runtime, schema, contract or permission changes.
+
+## 2026-12-22 — OPS-04 upload response loss
+
+[Five local disconnects](../T041/handoff.md#2026-12-22--interrupted-upload-monitoring)
+produced five correlated warnings and five counter increments, including one
+after a partial commit. Production alert delivery and external reconciliation
+remain open.

@@ -104,6 +104,15 @@ export async function configureHttpSecurity(app: NestFastifyApplication, config:
       } }));
     }
     const policy = rateLimitPolicyFor(request.method, request.routeOptions.url ?? request.raw.url ?? '');
+    if (request.routeOptions.url && policy.key === requestRateLimitPolicies.uploads.key) {
+      // An upload can be fully received yet lose its response while waiting for a commit.
+      reply.raw.once('close', () => {
+        if (reply.raw.writableFinished) return;
+        operationalMetrics.recordUploadDisconnect();
+        request.log.warn({ event: 'upload.disconnected', owner: 'application-operations',
+          correlationId: request.id, runbook: 'docs/runbooks/queue-monitor.md#interrupted-uploads' });
+      });
+    }
     const limiter = limiters.get(policy.key);
     if (!limiter) throw new Error('HTTP rate-limit policy is not configured');
     const result = await limiter(request);

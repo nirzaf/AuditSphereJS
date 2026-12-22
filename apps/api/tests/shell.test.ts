@@ -44,6 +44,7 @@ describe('NestJS/Fastify API shell', () => {
     expect(allowed.headers['content-type']).toContain('text/plain');
     expect(allowed.headers['cache-control']).toBe('no-store');
     expect(allowed.body).toContain('auditsphere_http_requests_total');
+    expect(allowed.body).toMatch(/^auditsphere_upload_disconnects_total 0$/m);
     expect(allowed.body).toContain('auditsphere_database_pool_connections');
     expect(allowed.body).not.toContain(metricsToken);
   });

@@ -1,3 +1,4 @@
+import { operationalMetrics } from '@auditsphere/server/observability/metrics';
 import { exerciseLedgerLoad } from './ledger-intake-load.js';
 import { exerciseMultiPeriodLoad } from './multi-period-load.js';
 import { exerciseStatementCandidate } from './statement-candidate-fixture.js';
@@ -137,10 +138,13 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
       }
       return fetch(workspace(id) + '/' + action, { method: 'POST', headers: secure ? xsrf : { cookie }, body: form });
     };
+    const disconnects = () => Number(/^auditsphere_upload_disconnects_total (\d+)$/m.exec(operationalMetrics.render())?.[1]);
+    let expectedDisconnects = 0;
     // Disconnect under contention both before writes and during an actual row insert.
     const cancelImport = async (kind: 'tb-intake' | 'general-ledger', file: string,
       review: { revision: string; fileSha256: string }, stage: 'lock' | 'insert' | { periodId: string }) => {
       const isolated = await listen();
+      assert.equal(disconnects(), expectedDisconnects);
       const cancel = new AbortController();
       try {
         const form = new FormData();
@@ -172,6 +176,7 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
                 const timer = setTimeout(() => reject(new Error('Disconnect not observed')), 3000);
                 void closed.then(() => { clearTimeout(timer); resolve(); });
               });
+              assert.equal(disconnects(), ++expectedDisconnects);
               return blocked.virtualtransaction;
             }
             await new Promise(resolve => setTimeout(resolve, 20));
