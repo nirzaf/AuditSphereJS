@@ -49,14 +49,14 @@ const savedPin = (revisionId: string) => ({
   compositionManifestDigest: null,
 });
 
-async function presentationScreen(pins: unknown[]) {
+async function presentationScreen(pins: unknown[], draft = payload) {
   TestBed.configureTestingModule({ imports: [StatementPresentation], providers: [provideHttpClient(), provideHttpClientTesting()] });
   TestBed.inject(SessionService).current.set({ userId: id, firmId: id, generation: '1', staff: true });
   const http = TestBed.inject(HttpTestingController);
   const fixture = TestBed.createComponent(StatementPresentation);
   fixture.componentRef.setInput('packageId', id);
   fixture.detectChanges();
-  http.expectOne(`/api/ui/accounting/packages/${id}/presentation`).flush(payload);
+  http.expectOne(`/api/ui/accounting/packages/${id}/presentation`).flush(draft);
   http.expectOne(`/api/ui/accounting/packages/${id}/presentation/pins`).flush(pins);
   fixture.detectChanges();
   return { fixture, http };
@@ -214,6 +214,43 @@ describe('Statement presentation screen', () => {
     expect(clicked).toHaveBeenCalledOnce();
     (await vi.waitFor(() => http.expectOne(pinsUrl))).flush([{ ...pin, artifactFormats: ['xlsx'] }]);
     await vi.waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:statement'), { timeout: 3000 });
+    fixture.destroy();
+  });
+
+  it('checks the rounded whole amount and describes only the affected draft Excel action', async () => {
+    const draft = structuredClone(payload);
+    draft.statements[0].rows = [row({ current: '-999999999999999.499999', prior: '999999999999999.500000' })];
+    const { fixture, http } = await presentationScreen([], draft);
+    const screen = fixture.nativeElement as HTMLElement;
+    expect(screen.querySelector('#draft-excel-precision')?.textContent).toContain('Cash (comparative period)');
+    expect(screen.querySelectorAll('[aria-describedby="draft-excel-precision"]')).toHaveLength(1);
+    expect(screen.querySelector('[aria-describedby="draft-excel-precision"]')?.textContent).toContain('Excel');
+    expect(screen.textContent).toContain('1,000,000,000,000,000');
+    http.verify();
+    fixture.destroy();
+  });
+
+  it('checks note amounts separately from the saved revision and ignores headings and missing amounts', async () => {
+    const draft = structuredClone(payload);
+    draft.statements[0].rows = [row({ kind: 'HEADING', current: '9007199254740993' }), row({ current: null, prior: '-999999999999999' })];
+    draft.notes[0].amounts[0].comparative = '-9007199254740993.499999';
+    const other = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const { fixture, http } = await presentationScreen([savedPin(id), savedPin(other)], draft);
+    const screen = fixture.nativeElement as HTMLElement;
+    const notice = () => screen.querySelector('#draft-excel-precision')?.textContent;
+    expect(notice()).toContain('Note 1 · Cash and cash equivalents (comparative period)');
+    const open = async (revision: string, amount: string) => {
+      const loading = fixture.componentInstance.viewPinned(revision);
+      http.expectOne(`/api/ui/accounting/packages/${id}/presentation/pins/${revision}`).flush(savedBody('A', amount));
+      await loading;
+      fixture.detectChanges();
+    };
+    await open(id, '-9007199254740993');
+    expect(screen.querySelector('#snapshot-excel-precision')?.textContent).toContain('Saved cash A (current period)');
+    await open(other, '0000999999999999999');
+    expect(screen.querySelector('#snapshot-excel-precision')).toBeNull();
+    expect(notice()).toContain('Note 1');
+    http.verify();
     fixture.destroy();
   });
 

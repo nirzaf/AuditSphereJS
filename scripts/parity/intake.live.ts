@@ -1968,6 +1968,26 @@ if (process.env['PRESENTATION_PACKAGE_ID']) test('Compare draft presentation and
       }
       expect(images[0].equals(images[1])).toBe(true);
     }
+    // Exercise the display boundary only after the unmodified live comparison.
+    const excel = target.getByRole('button', { name: 'Download Excel draft' });
+    await expect(excel).not.toHaveAttribute('aria-describedby');
+    await target.route(endpoint, async route => {
+      const response = await route.fetch();
+      const draft = await response.json();
+      const rows = draft.statements[0].rows as { kind: string; current: string | null }[];
+      const line = rows.find(row => row.kind !== 'HEADING' && row.current !== null);
+      if (!line) throw new Error('Missing presentation fixture amount');
+      line.current = '-9007199254740993.499999';
+      await route.fulfill({ response, json: draft });
+    }, { times: 1 });
+    const refresh = target.getByRole('button', { name: 'Refresh presentation' });
+    await refresh.click();
+    await expect(excel).toHaveAccessibleDescription(/current period.*Excel may round amounts longer than 15 digits/);
+    await expect(target.locator('#draft-excel-precision')).toBeVisible();
+    await refresh.click();
+    await expect(target.locator('#draft-excel-precision')).toHaveCount(0);
+    await expect(excel).toBeVisible();
+    await expect(excel).not.toHaveAttribute('aria-describedby');
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });

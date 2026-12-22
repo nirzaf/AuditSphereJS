@@ -33,3 +33,11 @@ bun test --tsconfig-override=tsconfig.tests.json --max-concurrency=1 \
   --test-name-pattern='wide statement amounts|large statement exports preserve all rows' \
   ./packages/server/tests/pdf-renderer.integration.ts
 ```
+
+## 2026-12-22 · Spreadsheet precision during review
+
+On base `ac6b283c`, the two renderer tests above reproduced the ExcelJS discrepancy. The Angular review now identifies the first statement or note amount whose whole-unit display exceeds 15 digits, including comparative values and rounding carry. The selected snapshot is checked independently. Saved and reviewed download lists provide general guidance because a live draft cannot establish another revision's amounts. No workbook, hash, approval, API or migration changed. Reverting the UI change removes the advice without affecting stored files.
+
+- Bun 1.5.0, `bun --bun run test:ui --include=apps/ui/src/app/features/accounting/presentation.spec.ts --include=apps/ui/src/app/features/accounting/native-presentation-export.spec.ts` passed 14 tests before and 16 after. The first added fixture failed Angular compilation with an unknown HTTP body type. Using the inferred payload type fixed it. Both renderer tests passed again in 5.66 s.
+- `RUN_PRESENTATION_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts` passed in 81.15 s with disposable PostgreSQL, the local reference UI and pinned Node 26.15.0 for Playwright. Five Chromium journeys passed. Position table screenshots matched at 390 and 1440 pixels. After comparison, a single intercepted draft response supplied a synthetic negative 16-digit amount. The Excel button described the warning and a real refresh cleared it. Saved files, content review, promotion and queue checks used the original fixture.
+- Lint, verify:affected (both Angular builds and 629 Bun tests), contracts:check, traceability and CI workflow verification passed. Desktop Excel, a new spreadsheet format and staging workload acceptance remain outside this check.

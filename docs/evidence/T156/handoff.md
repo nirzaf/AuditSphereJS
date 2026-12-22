@@ -1220,3 +1220,7 @@ checks. External alert delivery and acknowledgement remain open.
 ## 2026-12-22 · Client archive authority and history
 
 [Step X regression evidence](../C04/client-archive-restore-2026-12-18.md#2026-12-22--client-archive-authority-and-history) covers profile access, concurrent restore, snapshot continuity and Chromium reloads. External revocation remains open.
+
+## 2026-12-22 · AC-48 statement precision
+
+[Angular, renderer and PostgreSQL-backed Chromium checks](../C26/ac48-statement-size.md#2026-12-22--spreadsheet-precision-during-review) cover spreadsheet guidance for drafts and saved snapshots. Numeric cell precision and the staging workload remain open.

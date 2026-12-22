@@ -107,6 +107,29 @@ export function presentationAmount(value: string | null | undefined, decimals = 
   return negative ? '(' + body + ')' : body;
 }
 
+// The workbook uses whole units even for schedules that retain source decimals.
+function exceedsExcelPrecision(value: string | null): boolean {
+  return value !== null && value.length >= 15 && presentationAmount(value, 0).replace(/\D/g, '').length > 15;
+}
+
+function firstWideAmount(view: StatementPresentationView | null | undefined): string | null {
+  if (!view) return null;
+  for (const statement of view.statements) {
+    for (const row of statement.rows) {
+      if (row.kind === 'HEADING') continue;
+      if (exceedsExcelPrecision(row.current)) return `${statement.title} · ${row.label} (current period)`;
+      if (exceedsExcelPrecision(row.prior)) return `${statement.title} · ${row.label} (comparative period)`;
+    }
+  }
+  for (const note of view.notes) {
+    for (const line of note.amounts) {
+      if (exceedsExcelPrecision(line.current)) return `Note ${note.number} · ${line.label} (current period)`;
+      if (exceedsExcelPrecision(line.comparative)) return `Note ${note.number} · ${line.label} (comparative period)`;
+    }
+  }
+  return null;
+}
+
 @Component({
   selector: 'audit-statement-presentation',
   imports: [MatButtonModule, StatementContentReview, ...SHARED],
@@ -116,8 +139,9 @@ export function presentationAmount(value: string | null | undefined, decimals = 
         <h2 id="retained-presentation-heading">Retained reviewed presentation files</h2>
         <p>Download the exact already-produced bytes for the currently reviewed composition. This does not render a new file, issue or deliver a report, or apply a professional signature.</p>
         <p>Composition <code>{{final.compositionId}}</code> · pin <code>{{final.presentationRevisionId}}</code> · manifest <code>{{final.compositionManifestDigest}}</code></p>
+        <p role="note" id="reviewed-excel-precision">{{ excelGuidance }}</p>
         @for(f of final.formats;track f.format) {
-          <button matButton="outlined" type="button" [disabled]="busy()" (click)="downloadFinal(f.format)">
+          <button matButton="outlined" type="button" [disabled]="busy()" [attr.aria-describedby]="f.format === 'xlsx' ? 'reviewed-excel-precision' : null" (click)="downloadFinal(f.format)">
             Download reviewed {{f.format==='pdf'?'PDF':f.format==='docx'?'Word':'Excel'}}
           </button>
         }
@@ -142,10 +166,13 @@ export function presentationAmount(value: string | null | undefined, decimals = 
       @if (status()) { <p role="status" aria-live="polite">{{ status() }}</p> }
       @if (presentation.data(); as p) {
         <p role="status">{{ p.checks.length }} checks · {{ failedCount(p.checks) }} failed · {{ p.warnings.length }} readiness note(s)</p>
+        @if (draftWideAmount(); as item) {
+          <p role="note" id="draft-excel-precision">First large amount in this draft: {{ item }}. {{ excelGuidance }}</p>
+        }
         <p class="actions" aria-label="Presentation exports">
           @if (p.canPin) { <button matButton="outlined" (click)="pinCurrent()" [disabled]="busy()">Save pinned draft</button> }
           @for (format of formats; track format[0]) {
-            <button matButton="outlined" (click)="download(format[0])" [disabled]="busy()">{{ format[1] }}</button>
+            <button matButton="outlined" [attr.aria-describedby]="format[0] === 'xlsx' && draftWideAmount() ? 'draft-excel-precision' : null" (click)="download(format[0])" [disabled]="busy()">{{ format[1] }}</button>
           }
         </p>
         <p><small>Layout <code>{{ p.manifest.layoutVersionId }}</code> · layout hash <code>{{ p.manifest.layoutHash.slice(0, 12) }}</code> · calculation <code>{{ p.manifest.calculationHash.slice(0, 12) }}</code> · {{ p.manifest.displayPolicy }}</small></p>
@@ -225,6 +252,9 @@ export function presentationAmount(value: string | null | undefined, decimals = 
       }
       <h3>Saved pinned drafts</h3>
       <audit-state [loading]="pins.loading()" [error]="pins.error()" label="saved pinned drafts" />
+      @if (pins.data()?.length) {
+        <p role="note" id="pinned-excel-precision">{{ excelGuidance }}</p>
+      }
       @for (pin of pins.data() ?? []; track pin.revisionId) {
         <article class="panel" aria-label="Saved statement presentation draft">
           <p><strong>{{ pin.status }} · {{ pin.sourceIsCurrent ? 'sources current' : 'source basis changed' }}</strong> · saved {{ pin.createdAt }}</p>
@@ -237,7 +267,8 @@ export function presentationAmount(value: string | null | undefined, decimals = 
           </button>
           <p class="actions" aria-label="Saved draft formats">
             @for (format of formats; track format[0]) {
-              <button matButton="outlined" (click)="downloadPinned(format[0], pin.revisionId)" [disabled]="busy() || (!pin.sourceIsCurrent && !pin.artifactFormats.includes(format[0]))">
+              <button matButton="outlined" [attr.aria-describedby]="format[0] === 'xlsx' ? 'pinned-excel-precision' : null"
+                (click)="downloadPinned(format[0], pin.revisionId)" [disabled]="busy() || (!pin.sourceIsCurrent && !pin.artifactFormats.includes(format[0]))">
                 {{ pin.artifactFormats.includes(format[0]) ? 'Download saved' : 'Render and save' }} {{ format[0] }}
               </button>
             }
@@ -266,6 +297,9 @@ export function presentationAmount(value: string | null | undefined, decimals = 
           @if (savedSnapshotLoading()) { <p role="status">Loading the exact saved snapshot…</p> }
           @if (savedSnapshot(); as snapshot) {
             <p role="status">{{ snapshot.status }} · {{ snapshot.header.entity }} · {{ snapshot.header.currency }}</p>
+            @if (savedWideAmount(); as item) {
+              <p role="note" id="snapshot-excel-precision">First large amount in this snapshot: {{ item }}. {{ excelGuidance }}</p>
+            }
             @if (selectedSnapshotHash()) {
               <p>Saved snapshot hash <code>{{ selectedSnapshotHash() }}</code></p>
             } @else {
@@ -388,6 +422,9 @@ export class StatementPresentation {
   }
   readonly selectedPin = signal<PinnedSelection | null>(null);
   readonly savedSnapshot = signal<StatementPresentationView | null>(null);
+  readonly excelGuidance = 'Excel may round amounts longer than 15 digits. Check whole amounts against the PDF or Word file. Use source balances for calculations.';
+  readonly draftWideAmount = computed(() => firstWideAmount(this.presentation.data()));
+  readonly savedWideAmount = computed(() => firstWideAmount(this.savedSnapshot()));
   readonly savedSnapshotLoading = signal(false);
   readonly savedSnapshotError = signal('');
   readonly selectedSnapshotHash = signal('');
