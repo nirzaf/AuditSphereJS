@@ -139,16 +139,21 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
     // AC-39: independently approved non-billable (no-charge) time lives in the native time ledger. It counts in
     // approved actual/total hours but has no captured charge-out rate and no standard value. The append-only event
     // stream moves a draft through submission to an approval by someone other than its owner.
-    const nativeTaskId = randomUUID();
-    const nativeCreatedAt = new Date('2026-11-01T07:00:00Z');
-    await db.workTask.create({ data: {
-      id: nativeTaskId, firmId, clientId, engagementId, title: 'Non-chargeable practice time', status: 'IN_PROGRESS',
-      assigneeUserId: sam, phase: 'UNASSIGNED', createdAt: nativeCreatedAt,
-    } });
-    await db.nativePracticeTimeTask.create({ data: {
-      workTaskId: nativeTaskId, firmId, clientId, engagementId, createdByUserId: sam, createdAt: nativeCreatedAt,
-    } });
-    const nativeEntry = async (workDate: string, startMinute: number, durationMinutes: number, approve: boolean) => {
+    const registerNativeTimeTask = async (engagementId: string) => {
+      const nativeTaskId = randomUUID();
+      const nativeCreatedAt = new Date('2026-11-01T07:00:00Z');
+      await db.workTask.create({ data: {
+        id: nativeTaskId, firmId, clientId, engagementId, title: 'Non-chargeable practice time', status: 'IN_PROGRESS',
+        assigneeUserId: sam, phase: 'UNASSIGNED', createdAt: nativeCreatedAt,
+      } });
+      await db.nativePracticeTimeTask.create({ data: {
+        workTaskId: nativeTaskId, firmId, clientId, engagementId, createdByUserId: sam, createdAt: nativeCreatedAt,
+      } });
+      return { nativeTaskId, engagementId };
+    };
+    const nativeScope = await registerNativeTimeTask(engagementId);
+    const nativeEntry = async (workDate: string, startMinute: number, durationMinutes: number, approve: boolean, scope = nativeScope) => {
+      const { nativeTaskId, engagementId } = scope;
       const entryId = randomUUID();
       await db.$transaction(async tx => {
         await tx.nativePracticeTimeEntry.create({ data: {
@@ -393,6 +398,39 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
     assert.deepEqual(unpricedList.days, [{ workDate: '2026-12-03', minutes: 60, chargeOutValue: null }]);
     assert.deepEqual(unpricedList.weeks, [{ weekStart: '2026-11-30', minutes: 60, chargeOutValue: null }]);
     assert.deepEqual(unpricedList.totals, { minutes: 60, chargeOutValue: null });
+
+    // A no-charge-only engagement still becomes eligible. Page size 1 must neither drop its approved
+    // minutes nor include another engagement, a draft, or a UTC day outside the selected period.
+    const nativeOnly = await db.engagement.create({ data: {
+      firmId, clientId, name: 'FY2026 no-charge-only engagement', serviceRoute: 'FinancialStatementAudit', serviceProfileId: 'standard',
+      periodStart: new Date('2026-12-01T00:00:00Z'), periodEnd: new Date('2026-12-31T00:00:00Z'),
+    } });
+    const nativeOnlyScope = await registerNativeTimeTask(nativeOnly.id);
+    for (let slot = 0; slot < 12; slot += 1) await nativeEntry('2026-12-01', slot * 30, 21, true, nativeOnlyScope);
+    await nativeEntry('2026-12-01', 480, 90, false, nativeOnlyScope);
+    await nativeEntry('2026-12-02', 480, 60, true, nativeOnlyScope);
+    await nativeEntry('2026-12-01', 600, 37, true, nativeScope);
+    const totalsUrl = `${origin}/api/ui/practice/analytics?from=2026-12-01&to=2026-12-01`;
+    const full = await ok(await fetch(totalsUrl, { headers: { cookie } }));
+    const paged = await ok(await fetch(totalsUrl + '&engagementPageSize=1', { headers: { cookie } }));
+    const next = await ok(await fetch(totalsUrl + '&engagementPageSize=1&afterEngagementId=' + paged.nextEngagementId, { headers: { cookie } }));
+    const last = await ok(await fetch(totalsUrl + '&engagementPageSize=1&afterEngagementId=' + next.nextEngagementId, { headers: { cookie } }));
+    assert.deepEqual([paged.hasMoreEngagements, next.hasMoreEngagements, last.hasMoreEngagements], [true, true, false]);
+    assert.deepEqual([...paged.engagements, ...next.engagements, ...last.engagements], full.engagements);
+    assert.equal(full.engagements.length, 3);
+    const nativeOnlyRow = full.engagements.find((item: { engagementId: string }) => item.engagementId === nativeOnly.id);
+    assert.deepEqual([nativeOnlyRow.actualMinutes, nativeOnlyRow.nonChargeableMinutes, nativeOnlyRow.currency, nativeOnlyRow.standardValue,
+      nativeOnlyRow.actualCost, nativeOnlyRow.costComplete], [252, 252, 'UNAVAILABLE', null, null, false]);
+    const contractRow = full.engagements.find((item: { engagementId: string }) => item.engagementId === engagementId);
+    assert.deepEqual([contractRow.actualMinutes, contractRow.nonChargeableMinutes, contractRow.currency, contractRow.standardValue,
+      contractRow.actualCost, contractRow.costComplete], [37, 37, 'QAR', '0.000000', null, false],
+      'known currency does not make the cost of approved no-charge time available');
+    const end = await ok(await fetch(totalsUrl + '&engagementPageSize=1&afterEngagementId=' + last.engagements[0].engagementId, { headers: { cookie } }));
+    assert.deepEqual([end.engagements, end.hasMoreEngagements, end.nextEngagementId], [[], false, null]);
+    assert.deepEqual(paged.departments, full.departments);
+    assert.deepEqual(next.departments, full.departments);
+    assert.deepEqual(last.departments, full.departments);
+    assert.equal(full.departments.find((department: { department: string }) => department.department === 'Audit').chargeableMinutes, 60);
   } finally {
     await app?.close();
     await disconnect?.();

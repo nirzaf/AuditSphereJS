@@ -125,13 +125,6 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
     where: { firmId, workDate: { gte: fromDate, lte: toDate }, ...retained },
     select: { engagementId: true, staffUserId: true, minutes: true, currency: true, hourlyRateSnapshot: true },
   });
-  // Migration 108 keeps independently approved non-billable time in the native time ledger. Its
-  // CHECK (NOT "billable") makes every row non-billable; only the current APPROVED status counts,
-  // so superseded originals and drafts are excluded. It has no captured rate and no standard value.
-  const nativeTime = await db.nativePracticeTimeCurrent.findMany({
-    where: { firmId, status: 'APPROVED', workDate: { gte: fromDate, lte: toDate } },
-    select: { engagementId: true, durationMinutes: true },
-  });
   // Keep the life-to-date billing eligibility separate from the period-wide work measures.
   // The database pages matching engagement identities before financial rows cross into Bun.
   const page = await db.$queryRawTyped(practiceAnalyticsPage(firmId, request.from, request.to,
@@ -139,6 +132,16 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
   const hasMore = page.length > request.pageSize;
   const engagementIds = page.slice(0, request.pageSize).map(engagement => engagement.id);
   const nextEngagementId = hasMore ? engagementIds[engagementIds.length - 1] : null;
+
+  // The eligibility query already considered approved no-charge time for the whole firm. Now
+  // aggregate only the selected engagements: the department numerator is billable-only, and no
+  // other result uses individual native time rows. Current APPROVED excludes drafts and superseded entries.
+  const nativeTime = engagementIds.length === 0 ? [] : await db.nativePracticeTimeCurrent.groupBy({
+    by: ['engagementId'],
+    where: { firmId, engagementId: { in: engagementIds }, status: 'APPROVED', workDate: { gte: fromDate, lte: toDate } },
+    _sum: { durationMinutes: true },
+  });
+  const nativeMinutesByEngagement = new Map(nativeTime.map(row => [row.engagementId, row._sum.durationMinutes ?? 0]));
 
   const pageBilling = engagementIds.length ? await db.$queryRawTyped(practiceAnalyticsPageBilling(firmId, engagementIds.join(','))) : [];
   const billedLines = pageBilling.map(row => ({
@@ -194,7 +197,7 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
   const zero = new Prisma.Decimal(0);
   const rows = engagementIds.map(id => {
     const mine = time.filter(entry => entry.engagementId === id);
-    const nativeMinutes = nativeTime.filter(entry => entry.engagementId === id).reduce((total, entry) => total + entry.durationMinutes, 0);
+    const nativeMinutes = nativeMinutesByEngagement.get(id) ?? 0;
     const budget = budgets.filter(candidate => candidate.engagementId === id).sort((a, b) => a.version > b.version ? -1 : a.version < b.version ? 1 : 0)[0];
     const bl = budget ? budgetLines.filter(line => line.budgetId === budget.id) : [];
     const currencyInputs: (string | null)[] = [];
@@ -208,8 +211,6 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
     const known = [...new Set(currencyInputs.filter((currency): currency is string => currency !== null))];
     const currency = known.length > 1 ? 'MIXED' : currencyInputs.length === 0 || currencyInputs.some(currency => currency === null) ? 'UNAVAILABLE' : known[0];
     const currencyIsSafe = currency !== 'MIXED' && currency !== 'UNAVAILABLE';
-    // No staff cost rate is recorded (D-P66): every approved entry's cost is unavailable, as with the source's empty table.
-    const costs: (Prisma.Decimal | null)[] = [...mine, ...nativeTime.filter(entry => entry.engagementId === id)].map(() => null);
     let billed = zero, collected = zero;
     for (const [invoiceId, invoice] of engagementInvoices) {
       const share = sum(billedLines.filter(row => row.engagement === id && row.invoice.id === invoiceId).map(row => row.line.lineTotal));
@@ -223,8 +224,10 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
       capturedRate: entry.hourlyRateSnapshot === null ? null : Decimal6.from(entry.hourlyRateSnapshot.toFixed(6)),
     }))) : null;
     const standard = capturedValue === null ? null : new Prisma.Decimal(capturedValue.toFixed(6));
-    const costComplete = currencyIsSafe && costs.every(cost => cost !== null);
-    const cost = costComplete ? normalizeMoney(sum(costs as Prisma.Decimal[])) : null;
+    // No staff cost rate is recorded (D-P66). With approved work the source's empty rate table yields
+    // unavailable cost. Only an empty period with a known currency has a complete zero cost.
+    const costComplete = currencyIsSafe && mine.length === 0 && !nativeMinutesByEngagement.has(id);
+    const cost = costComplete ? zero : null;
     billed = normalizeMoney(billed); collected = normalizeMoney(collected);
     const safeBilled = currencyIsSafe ? billed : null, safeCollected = currencyIsSafe ? collected : null;
     const budgetMinutes = bl.reduce((total, line) => total + line.forecastMinutes, 0);

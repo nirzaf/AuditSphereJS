@@ -1,0 +1,11 @@
+# No-charge work on each Practice Analytics page
+
+The [approved .NET reference](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/src/AuditSphereOps.Application/Practice/FirmOperationsServices.cs#L270-L336) includes approved non-chargeable minutes in engagement actual time and does not treat them as charge-out value or department billable utilization. Without captured cost evidence it does not invent payroll cost. That source was read, not executed for this change.
+
+The initial eligibility query still considers all of the firm's in-range work, including no-charge-only engagements. After the engagement page is selected, PostgreSQL sums approved current no-charge minutes for those engagement IDs. At most one aggregate per returned engagement crosses the database boundary rather than every firm-wide no-charge row for the period; an empty page needs no such aggregate query. The read role, time states, work dates, billing and valuation policies, and the firm-wide department totals do not change.
+
+The signed-in Practice Analytics HTTP regression on disposable PostgreSQL compares three one-engagement pages plus the empty continuation against the complete selected-day view. Twelve approvals add 252 minutes to the no-charge-only engagement. A draft and an approved row on the next UTC day are excluded. A separate engagement totals 37 minutes; its existing invoice gives it a known QAR currency but the no-charge work still has no recorded staff cost. The separate billable engagement supplies all 60 minutes of department billable utilization unchanged on every page.
+
+This is a bounded database read and local fixture, not a latency benchmark, staging load qualification, a tenant integration, or a new acceptance or checklist completion. No schema, provider, threshold or UI change.
+
+On the initial base `dc193006`, T143 passed in 43.72 s (7 calculator tests, both signed-in PostgreSQL suites, 12 Angular tests); affected checks passed in 42.68 s (strict types, both Angular production builds and 637 Bun tests). Lint, contract/OpenAPI, fresh migrated TypedSQL, CI/traceability and dependency checks passed. The first fixture used overlapping time intervals for one staff member and PostgreSQL correctly rejected it. The corrected fixture uses distinct intervals; no business or test guard changed.
