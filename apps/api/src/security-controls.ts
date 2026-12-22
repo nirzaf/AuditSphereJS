@@ -52,7 +52,7 @@ const UI_QUESTION_UPLOAD_ROUTE =
   /^\/api\/ui\/clients\/(?:[0-9a-f-]{36}|:id)\/acceptance\/answers\/(?:(?:CE|RV)-[0-9]{3}|:code)\/evidence$/i;
 
 const UI_INTAKE_UPLOAD_ROUTE =
-  /^\/api\/ui\/engagements\/(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|:id)\/(?:tb-intake|general-ledger)\/(?:preview|import|reconcile)$/i;
+  /^\/api\/ui\/engagements\/(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|:id)\/(?:(?:tb-intake|general-ledger)\/(?:preview|import|reconcile)|general-ledger\/stage(?:\?[^#]*)?)$/i;
 
 export function isLocalPbcChunk(method:string,url:string,contentType:string|undefined):boolean {
   return process.env['NATIVE_PBC_PDF_STAGING_ENABLED']==='true' && method==='POST' &&

@@ -30,7 +30,7 @@ function summarize(file: LedgerFile) {
   return { debit: debit.toFixed(), credit: credit.toFixed(), journalCount: file.transactions.length, sample };
 }
 
-async function assess(tx: Tx, actor: StaffSessionActor, scope: IntakeScope, file: LedgerFile) {
+export async function assessLedgerPart(tx: Tx, actor: StaffSessionActor, scope: IntakeScope, file: LedgerFile) {
   const { firmId, clientId, engagementId } = scope;
   const { entity, currency, periodCode, bookCode, fileSha256, normalizedDatasetDigest } = file;
   const engagement = await tx.engagement.findFirstOrThrow({ where: { firmId, clientId, id: engagementId },
@@ -82,15 +82,16 @@ async function assess(tx: Tx, actor: StaffSessionActor, scope: IntakeScope, file
   const parserVersion = existing?.parserVersion ?? (file.explicitRiskMetadata ? GL_EXPLICIT_FLAGS : GL_PROFILE);
   if (parserVersion !== GL_PROFILE && (parserVersion !== GL_EXPLICIT_FLAGS || !file.explicitRiskMetadata)) throw stale();
   // Bind all reviewed inputs. Receipt creation must not invalidate an exact, concurrent retry.
-  const revision = createHash('sha256').update(JSON.stringify({
+  const binding = {
     profile: GL_PROFILE, ...(parserVersion === GL_EXPLICIT_FLAGS && { parserVersion }), firmId, clientId, engagementId, userId: actor.userId, generation: actor.generation,
     state: engagement.state, version: engagement.version, clientGeneration: String(engagement.client.inputGeneration), frozen,
     fileSha256, normalizedDatasetDigest, periodId, periodCode, start: period.startDate, end: period.endDate,
     currency, basis: period.basis, status: period.status, periodRevision: String(period.revision),
     book: book ? { ...book, revision: String(book.revision) } : null,
     chartId: chart.id, digest: chart.publicationDigest, dimensions,
-  })).digest('hex');
-  return { chartId: chart.id, parserVersion, review: {
+  };
+  const revision = createHash('sha256').update(JSON.stringify(binding)).digest('hex');
+  return { binding, chartId: chart.id, parserVersion, review: {
     clientId, engagementId, periodId, periodCode, bookId, bookCode, entity, currency, fileSha256, revision,
     ...summarize(file), lineCount, importBatchId: existing?.id ?? null, importState: existing?.importState ?? null,
     sourceHash: existing?.normalizedDatasetDigest ?? null, canImport: !blocker, blocker,
@@ -98,7 +99,7 @@ async function assess(tx: Tx, actor: StaffSessionActor, scope: IntakeScope, file
 }
 
 async function persist(tx: Tx, actor: StaffSessionActor, scope: IntakeScope, file: LedgerFile,
-  plan: Awaited<ReturnType<typeof assess>>, signal: AbortSignal) {
+  plan: Awaited<ReturnType<typeof assessLedgerPart>>, signal: AbortSignal) {
   signal.throwIfAborted();
   const { chartId, review, parserVersion } = plan;
   const id = randomUUID();
@@ -143,14 +144,14 @@ export async function ledgerUpload(actor: StaffSessionActor, id: string, write: 
   try {
     const file = await parseLedgerUpload(input.filename, input.bytes, input.signal);
     input.signal.throwIfAborted();
-    const observe = () => db.$transaction(tx => assess(tx, actor, scope, file),
+    const observe = () => db.$transaction(tx => assessLedgerPart(tx, actor, scope, file),
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 30000 });
     const initial = await observe();
     const value = write ? await db.$transaction(async tx => {
       await lockIntake(tx, actor, scope);
       input.signal.throwIfAborted();
       await requireIntakeScope(tx, actor, id, true, 'general-ledger');
-      const plan = await assess(tx, actor, scope, file);
+      const plan = await assessLedgerPart(tx, actor, scope, file);
       const { review } = plan;
       if (input.reviewed !== 'true' || input.fileSha256 !== file.fileSha256 ||
           input.revision !== review.revision || initial.review.revision !== review.revision) throw stale();
@@ -160,7 +161,7 @@ export async function ledgerUpload(actor: StaffSessionActor, id: string, write: 
       }
       if (review.blocker) throw blocked(review.blocker);
       await persist(tx, actor, scope, file, plan, input.signal);
-      const result = await assess(tx, actor, scope, file);
+      const result = await assessLedgerPart(tx, actor, scope, file);
       if (result.review.revision !== review.revision || result.review.importState !== 'SEALED') throw stale();
       input.signal.throwIfAborted();
       return result.review;

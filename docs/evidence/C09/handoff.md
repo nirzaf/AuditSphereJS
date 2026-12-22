@@ -344,3 +344,11 @@ limits and accounting rules stay unchanged.
 [Numbered ledger preflight](../C26/ac48-intake-envelope.md#numbered-ledger-preflight)
 checked 250,000 synthetic postings locally. Durable staged import, recovery
 and authorization remain open.
+
+## 2026-12-23 — Private ledger parts
+
+[Authenticated part storage and resume](../C26/ac48-intake-envelope.md#private-postgresql-ledger-staging)
+use the existing preview and a separate upload and progress API documented
+in the fieldwork README. Apply 202612230001_ledger_staging and provision
+the API grants before use. Roll back the application first, retaining
+ClientLedgerPart and its audit events. No automatic purge or publication.

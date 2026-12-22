@@ -564,7 +564,7 @@ try {
     assert.deepEqual(await snapshot(client), before.rows);
     assert.deepEqual(await capturePreUpgradeReceivables(client), before.finance, 'migration must preserve financial records and their reconciliation');
     for (const table of ['RetainedWorkpaper', 'RetainedWorkpaperContent', 'WorkpaperCommand', 'ProcedureRiskLink', 'WorkprogramRiskLink', 'CurrencyConfiguration', 'CurrencyObservation', 'CurrencyApproval', 'AccountingProfileRevision', 'FxSchedule', 'FxDecision', 'ExternalPack', 'ExternalPackDecision', 'ComponentPin', 'PinApproval', 'ComponentTranslation', 'TranslationReview', 'IntercompanyMatch', 'MatchApproval', 'GroupProfile', 'AuditReportingProfile', 'AuditReportingDecision', 'GroupAcceptance', 'PerimeterApproval', 'GroupJournal', 'GroupReview', 'MatchReservation', 'ConsolidationRun', 'RunApproval', 'GroupDeliverable', 'GroupDeliveryAction', 'AdvancedSchedule', 'AdvancedExecution', 'ScheduleReview', 'ExecutionReview', 'ConsolidationOwnership', 'ConsolidationScope', 'ConsolidationGroup', 'ConsolidationGrant', 'ConsolidationRevocation', 'ConsolidationMember', 'PlanningReceipt', 'AccountingEvidenceAction', 'RetainedAccountingLink', 'AcceptanceQuestionEvidence', 'EngagementActivation', 'EngagementDirectory', 'EngagementDirectoryCategory', 'ClientOffboardingRecord',
-      'StatementPin', 'StatementContentReview', 'StatementArtifact', 'StatementComposition', 'PackageDecision', 'StatementRender', 'ClientLedgerProof', 'ClientLedgerProofReview', 'ClientLedgerBatch', 'ClientLedgerJournal', 'ClientLedgerLine', 'ClientLedgerDecision',
+      'StatementPin', 'StatementContentReview', 'StatementArtifact', 'StatementComposition', 'PackageDecision', 'StatementRender', 'ClientLedgerProof', 'ClientLedgerProofReview', 'ClientLedgerPart', 'ClientLedgerBatch', 'ClientLedgerJournal', 'ClientLedgerLine', 'ClientLedgerDecision',
       'ClientDimensionRevision', 'ClientDimensionEdit',
       'NativeJournalManagementDecision', 'NativeAnalyticalPreparation', 'ClientLedgerRiskProvenance', 'NativeJournalRiskFlagPreparation', 'NativeOpeningBalanceVerification', 'NativeOpeningBalanceRevision', 'NativeOpeningBalanceReceipt',
       'NativeSubsequentEvent', 'NativeSubsequentEventRevision', 'NativeSubsequentEventReceipt',
@@ -709,6 +709,13 @@ try {
       has_column_privilege('auditsphere_worker','"StatementRender"','identity','UPDATE') AS retarget,
       has_column_privilege('auditsphere_api','"StatementRender"','bytes','UPDATE') AS overwrite`);
     assert.deepEqual(render.rows[0], { pending: true, all_pins: false, render: true, retarget: false, overwrite: false });
+    const ledgerParts = await client.query(`SELECT
+      has_table_privilege('auditsphere_api','"ClientLedgerPart"','SELECT') AND
+      has_table_privilege('auditsphere_api','"ClientLedgerPart"','INSERT') AS stage,
+      has_table_privilege('auditsphere_api','"ClientLedgerPart"','UPDATE,DELETE,TRUNCATE') AS mutate,
+      has_table_privilege('auditsphere_worker','"ClientLedgerPart"','SELECT') AS worker,
+      has_table_privilege('auditsphere_report','"ClientLedgerPart"','SELECT') AS report`);
+    assert.deepEqual(ledgerParts.rows[0], { stage: true, mutate: false, worker: false, report: false });
     const batches = await client.query(`SELECT
       has_column_privilege('auditsphere_api','"ClientLedgerBatch"','importState','UPDATE') AS seal,
       has_column_privilege('auditsphere_api','"ClientLedgerBatch"','rawFileSha256','UPDATE') AS edit`);

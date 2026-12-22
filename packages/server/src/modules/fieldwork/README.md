@@ -213,3 +213,20 @@ Use `bun --no-env-file packages/server/scripts/restore-group-history.ts INVENTOR
 Use a private isolated destination, separate from the source. The command verifies every report and its link to the preceding scope and run before publishing any report. The reporting currency, method and group revision must stay consistent. A nonzero translation reserve on any predecessor component prevents roll-forward. The terminal report can carry a reserve. Keep alternate revisions in separate histories. Read `retention-history.json` for the ordered report files and their opening references. Retry interrupted writes with the same inputs. Never remove or replace conflicting records.
 
 This procedure verifies the links recorded in v1 report bytes. Obtain the authorized terminal scope, calendar continuity, underlying approvals and translation policy evidence separately. The procedure cannot establish whether the supplied history reaches the latest reporting period, whether retention labels are effective or who has custody. It never issues reports, posts entries or changes retention policy.
+
+### Private GL part staging
+
+Use the existing authenticated GL preview for each complete CSV part. POST
+the same reviewed multipart form to `/api/ui/engagements/:id/general-ledger/stage`
+with query keys `streamId` (UUID), `partNumber` (zero based), `expectedParts`,
+`expectedJournals` and `expectedLines`. Keep the declaration and client
+context fixed. Parts must arrive in order. A retry returns the original part
+receipt. GET `/api/ui/engagements/:id/general-ledger/stage/:streamId` returns
+current progress and the last file hash to the uploader with current write
+authority. Compare that hash with the local source before resuming.
+
+ClientLedgerPart is separate from ClientLedgerBatch. Receiving all declared
+parts does not seal a ledger. Never use these bytes for accounting until an
+authorized final review rechecks the full stream and publishes atomically.
+The temporary storage ceiling is 100,000,000 bytes across all streams for
+one actor and engagement. There is no automatic deletion or quota reset.

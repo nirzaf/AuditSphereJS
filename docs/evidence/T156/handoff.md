@@ -1611,3 +1611,8 @@ cover the existing interactive import size. Larger staged imports remain open.
 [Numbered ledger preflight](../C26/ac48-intake-envelope.md#numbered-ledger-preflight)
 checked 250,000 synthetic postings locally. Durable staged import, recovery
 and authorization remain open.
+
+## 2026-12-23 — OPS-02 staged uploads
+
+[Two-part HTTP recovery](../C26/ac48-intake-envelope.md#private-postgresql-ledger-staging)
+passed locally. Full-size persistence, final publication and D02 remain open.

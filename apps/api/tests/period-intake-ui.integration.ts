@@ -801,6 +801,45 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
       assert.equal((await send('preview', glCsv.replace(',QA,', ',XX,'))).status, 400);
       assert.equal((await send('preview', glCsv.replace('2025-05-01', '2026-05-01'))).status, 400);
       assert.equal((await write(dims, { dimensions: [{ dimensionType: 'INTERCOMPANY_COUNTERPARTY', code: 'IC', name: 'Group' }] })).status, 204);
+      // Two independently reviewed parts survive listener replacement without publishing a batch.
+      const streamId = randomUUID();
+      const stage = (index: number) => `stage?streamId=${streamId}&partNumber=${index}&expectedParts=2&expectedJournals=2&expectedLines=4`;
+      const [glHeader, firstCredit, firstDebit, secondCredit, secondDebit] = glCsv.split('\n');
+      const one = [glHeader, firstCredit, firstDebit].join('\n');
+      const two = [glHeader, secondCredit, secondDebit].join('\n');
+      const staging = await listen();
+      const stagingRoot = root.replace(glServer.origin, staging.origin);
+      try {
+        const preview = (await ok(await send('preview', one, undefined, stagingRoot))).value;
+        assert.equal((await send(stage(0), one, preview, stagingRoot, { cookie })).status, 403);
+        assert.equal((await send(stage(0), one, preview, stagingRoot, reviewer)).status, 403);
+        assert.equal((await send(stage(0), one, preview, stagingRoot.replace(engagementId, other))).status, 403);
+        assert.equal((await send(stage(1), one, preview, stagingRoot)).status, 409);
+        assert.equal((await send(stage(0), two, preview, stagingRoot)).status, 409);
+        const receipts = await Promise.all([0, 1].map(async () => (await ok(await send(stage(0), one, preview, stagingRoot))).value));
+        assert.deepEqual(receipts[0], receipts[1]);
+        assert.equal(receipts[0].receivedParts, 1);
+      } finally { await staging.application.close(); }
+      const resumed = await listen();
+      const resumeRoot = root.replace(glServer.origin, resumed.origin);
+      try {
+        const progress = resumeRoot + '/stage/' + streamId;
+        assert.equal((await read(progress, reviewer)).status, 403);
+        assert.equal((await read(resumeRoot + '/stage/' + randomUUID())).status, 403);
+        assert.deepEqual((await ok(await read(progress))).value, { streamId, expectedParts: 2, expectedJournals: 2,
+          expectedLines: 4, receivedParts: 1, lastFileSha256: createHash('sha256').update(one).digest('hex') });
+        const preview = (await ok(await send('preview', two, undefined, resumeRoot))).value;
+        assert.equal((await send(stage(0), two, preview, resumeRoot)).status, 409);
+        assert.equal((await send(stage(1).replace('expectedLines=4', 'expectedLines=5'), two, preview, resumeRoot)).status, 409);
+        const final = (await ok(await send(stage(1), two, preview, resumeRoot))).value;
+        assert.equal(final.receivedParts, 2);
+        assert.equal((await ok(await read(progress))).value.receivedParts, 2);
+        assert.deepEqual((await ok(await send(stage(1), two, preview, resumeRoot))).value, final);
+        const parts = await db.clientLedgerPart.findMany({ where: { streamId }, orderBy: { partNumber: 'asc' } });
+        assert.deepEqual(parts.map(part => Buffer.from(part.content).toString()), [one, two]);
+        assert.equal(await db.auditEvent.count({ where: { action: 'CLIENT_LEDGER_PART_STAGED', resourceId: streamId } }), 2);
+        assert.equal(await db.clientLedgerBatch.count({ where: { engagementId } }), 0);
+      } finally { await resumed.application.close(); }
       const before = (await ok(await send('preview'))).value;
       assert.equal(before.sample[0].lineId, 'B');
       assert.equal(before.debit, '100000000000000.000000');

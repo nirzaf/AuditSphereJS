@@ -197,3 +197,32 @@ PostgreSQL period-intake integration passed. That integration still exercises
 5,000 GL lines. No UI or schema changed. Revert the helper, script and tests
 together. Authorized staged upload, persistent retry after process loss,
 atomic publication, read-back and staging acceptance remain open.
+
+## Private PostgreSQL ledger staging
+
+On 2026-12-23 at base c45180f, the authenticated period-intake fixture
+split two balanced journals across two parts. It tested missing CSRF,
+read-only access, a different engagement, skipped numbering, changed
+bytes, a conflicting declaration, concurrent identical writes, progress
+for an unknown stream and exact retry. After the first HTTP listener
+closed, a second listener recovered the first part hash and count from
+PostgreSQL and accepted the second part. Both original byte sequences
+matched. Two audit events and zero published ledger batches were present.
+
+The service rechecks current FIELDWORK_WRITE scope under the intake lock.
+PostgreSQL checks the raw byte count and SHA-256. API staging access is
+SELECT and INSERT only. Migration rehearsal tested absence of API edit,
+delete and truncate rights and worker and report read access. The 100 MB
+per uploader and engagement limit is a provisional operational safeguard.
+No cleanup policy is inferred from D02. No production migration or data
+operation ran.
+
+Reproduce with Bun 1.5.0, disposable PostgreSQL 18.6, lint, verify:affected
+(649 unit tests), contracts:check, migration:rehearse (108 to 334, replay,
+roles, restore), and RUN_INTAKE_BROWSER=1 RUN_DIMENSION_BROWSER=1 with
+`bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts`.
+The suite passed in 113.97 seconds with six automated browser checks of
+existing workflows. The new routes were tested via HTTP. The listener
+restart did not restart the process or database. Whole-stream validation
+of stored parts, process-loss recovery, publication, UI and 250,000-line
+persistence still need verification.

@@ -332,6 +332,7 @@ model Engagement {
   retainedRequests RetainedPbcRequest[]
   retainedReconciliations RetainedReconciliation[]
   specialistSchedules SpecialistSchedule[]
+  ledgerParts ClientLedgerPart[]
   ledgerImports ClientLedgerBatch[]
   directory EngagementDirectory?
   activations EngagementActivation[]
@@ -550,6 +551,7 @@ model User {
   ledgerReviews ClientLedgerProofReview[]
   reportingBooks ClientReportingBook[]
   ledgerDecisions ClientLedgerDecision[]
+  ledgerParts ClientLedgerPart[]
   ledgerImports ClientLedgerBatch[]
   chartsPrepared ClientLedgerChart[] @relation("ClientChartPreparer")
   chartsPublished ClientLedgerChart[] @relation("ClientChartPublisher")
@@ -4152,6 +4154,32 @@ model ClientLedgerDimension {
   createdBy       User @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
 }
 
+
+/// Private reviewed CSV part, outside the sealed ledger and all downstream accounting queries.
+model ClientLedgerPart {
+  firmId           String @db.Uuid
+  clientId         String @db.Uuid
+  engagementId     String @db.Uuid
+  actorId          String @db.Uuid
+  streamId         String @db.Uuid
+  partNumber       Int
+  expectedParts    Int
+  expectedJournals Int
+  expectedLines    Int
+  journalCount     Int
+  lineCount        Int
+  byteCount        Int
+  contextHash      String @db.Char(64)
+  reviewRevision   String @db.Char(64)
+  chunkDigest      String @db.Char(64)
+  fileSha256       String @db.Char(64)
+  content          Bytes
+  createdAt        DateTime @default(now()) @db.Timestamptz(6)
+  actor            User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  engagement       Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict)
+
+  @@id([engagementId, actorId, streamId, partNumber])
+}
 
 /// External client GL evidence. Row content is immutable after the single staging-to-sealed transition.
 model ClientLedgerBatch {

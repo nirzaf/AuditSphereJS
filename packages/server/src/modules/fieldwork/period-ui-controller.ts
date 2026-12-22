@@ -70,6 +70,7 @@ import {
   rollforwardReportingPeriod,
 } from './client-period-lifecycle.js';
 import { proofWorkspace, proofPlan, proofReview, prepareProof, decideProof } from './ledger-proof.js';
+import { ledgerStageProgress, stageLedgerPart } from './ledger-part.js';
 import { ledgerUpload } from './ledger-upload.js';
 import { exportMappedStatement, readMappedBalances, statementDrillDown } from './statement-basis.js';
 import { journalRiskAnalysis, recordJournalRisk } from './journal-risk.js';
@@ -1846,6 +1847,19 @@ export class PeriodIntakeController {
   @HttpCode(200)
   previewLedger(@Req() request: Upload, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => ledgerUpload(request.staffActor, guid(id), false, () => readUpload(request, reply, false, true)));
+  }
+
+  @Get('engagements/:id/general-ledger/stage/:streamId')
+  ledgerProgress(@Req() request: Request, @Param('id') id: string, @Param('streamId') streamId: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => ledgerStageProgress(request.staffActor, guid(id), guid(streamId)));
+  }
+
+  @Post('engagements/:id/general-ledger/stage')
+  @HttpCode(200)
+  stageLedger(@Req() request: Upload, @Param('id') id: string, @Query() query: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => stageLedgerPart(request.staffActor, guid(id), query, () => readUpload(request, reply, true, true)));
   }
 
   @Post('engagements/:id/general-ledger/import')

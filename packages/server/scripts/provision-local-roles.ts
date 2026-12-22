@@ -23,7 +23,7 @@ try {
   // Grants are explicit per table on purpose: a new table is inaccessible until this list is
   // deliberately extended, so least privilege is not silently widened by a migration.
   await client.query('GRANT SELECT, INSERT, UPDATE, DELETE ON "Firm", "Client", "User", "Membership", "Engagement", "Document", "TbImport", "TbRow", "CommandReceipt" TO auditsphere_api');
-  await client.query('GRANT SELECT, INSERT ON "ClientLedgerBatch", "ClientLedgerJournal", "ClientLedgerLine", "ClientLedgerDecision" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "ClientLedgerPart", "ClientLedgerBatch", "ClientLedgerJournal", "ClientLedgerLine", "ClientLedgerDecision" TO auditsphere_api');
   await client.query('GRANT UPDATE ("importState") ON "ClientLedgerBatch" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "ClientDimensionRevision", "ClientDimensionEdit" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT, DELETE ON "ClientDimensionDefinition", "ClientDimensionValue" TO auditsphere_api');
