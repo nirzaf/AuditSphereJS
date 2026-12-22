@@ -5,7 +5,7 @@ import { MatDialog } from '@angular/material/dialog';
 import { Api } from '../../core/api';
 import { SessionService } from '../../core/session';
 import { SHARED } from '../../core/ui';
-import { portalReview, accessWorkspace, accessUser, accessLine, accessGrantEvidence, copyableInvitation } from './access-contracts';
+import { membershipReview, accessWorkspace, accessUser, accessLine, accessGrantEvidence, copyableInvitation } from './access-contracts';
 import { RoleAssignmentDialog, AccessRevocationDialog, roleScopeDescription } from './roles';
 import { MicrosoftDirectory } from './directory';
 import { AccessHistory } from './access-history';
@@ -47,7 +47,7 @@ import { capabilityAvailable, recoverableOperation } from './operations-contract
       <section class="panel" aria-labelledby="offboarding-grants">
         <h2 id="offboarding-grants">Client offboarding access review</h2>
         <label for="grant-client">Client to review</label>
-        <select id="grant-client" #client [value]="reviewClient()" (change)="reviewClient.set(client.value); reviewLimit.set(25); portalLimit.set(25)">
+        <select id="grant-client" #client [value]="reviewClient()" (change)="reviewClient.set(client.value); reviewLimit.set(25); portalLimit.set(25); membershipLimit.set(25)">
           <option value="">Choose a client</option>
           @for (c of w.clients; track c.id) {
             <option [value]="c.id">{{ c.name }} · {{ c.id }}</option>
@@ -61,6 +61,11 @@ import { capabilityAvailable, recoverableOperation } from './operations-contract
             } @else {
               Staff with scheduled grants · {{ finding.scheduledHolders }}.
             }
+            @if (reviewMemberships()) {
+              Local staff engagement memberships · {{ finding.staffMemberships }}.
+            } @else {
+              Staff membership count unavailable. Refresh access.
+            }
             @if (finding.unrevokedPortalMemberships === null) {
               Portal membership count unavailable.
             } @else {
@@ -70,6 +75,21 @@ import { capabilityAvailable, recoverableOperation } from './operations-contract
           } @else if (reviewClient()) { Grant count unavailable. Refresh access. }
         </p>
         @if (grantFinding()) {
+          @if (reviewMemberships(); as rows) {
+            @if (rows.length) {
+              <details class="review-staff">
+                <summary>Review staff memberships by engagement ({{ rows.length }})</summary>
+                <ul>
+                  @for (row of rows.slice(0, membershipLimit()); track row.id) {
+                    <li><strong>{{ row.name }}</strong> · {{ row.id }} · Staff memberships {{ row.staffMemberships }}</li>
+                  }
+                </ul>
+                @if (rows.length > membershipLimit()) {
+                  <button matButton type="button" (click)="membershipLimit.set(membershipLimit() + 25)">Show more staff memberships</button>
+                }
+              </details>
+            }
+          }
           @if (reviewPortal(); as rows) {
             @if (rows.length) {
               <details class="review-staff">
@@ -109,6 +129,7 @@ import { capabilityAvailable, recoverableOperation } from './operations-contract
           }
         }
         <p>Each staff member counts once per category, including disabled accounts. A person can hold both current and scheduled grants. Firm-wide grants are excluded.</p>
+        <p>Staff memberships count once per engagement, including disabled accounts and staff without current grants. Review remaining assignments before reconciling SharePoint access.</p>
         <p>Portal memberships count separately for each engagement, including archived engagements and disabled accounts. This count does not establish sign-in access.</p>
         <p>Check Microsoft 365 access separately. This review changes no permissions.</p>
       </section>
@@ -207,11 +228,16 @@ export class UserAccess {
     const matches = w.offboarding?.clients.filter(c => c.clientId === selected);
     return matches?.length === 1 ? matches[0] : null;
   });
+  readonly membershipLimit = signal(25);
+  readonly reviewMemberships = computed(() => {
+    const w = this.ws.data(), finding = this.grantFinding();
+    return w && finding ? membershipReview(w.engagements, finding.clientId, finding.staffMemberships, 'staffMemberships') : null;
+  });
   readonly portalLimit = signal(25);
   readonly reviewPortal = computed(() => {
     const w = this.ws.data();
     const finding = this.grantFinding();
-    return w && finding ? portalReview(w.engagements, finding.clientId, finding.unrevokedPortalMemberships) : null;
+    return w && finding ? membershipReview(w.engagements, finding.clientId, finding.unrevokedPortalMemberships, 'unrevokedPortalMemberships') : null;
   });
   readonly reviewLimit = signal(25);
   readonly reviewStaff = computed(() => {

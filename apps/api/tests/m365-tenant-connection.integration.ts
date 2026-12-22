@@ -237,6 +237,19 @@ test('[AC-46] Microsoft 365 administration prepares only the configured tenant a
       { ...await membership(secondClient, portal.id), revokedAt: previous },
       await membership(outsideClient, portal.id),
     ] });
+    // An assignment survives grant expiry or revocation. A member without grants or
+    // a firm identity must contribute to the aggregate without entering the directory.
+    const unlisted = await db.user.create({ data: { email: 'membership-only@example.test', role: 'PREPARER' } });
+    const external = await db.engagement.create({ data: { firmId: outsiderFirm.id, clientId: outsideClient.id, name: 'Other firm' } });
+    const history = Array.from({ length: 26 }, (_, i) => ({ id: randomUUID(), firmId, clientId: futureClient.id, name: 'History ' + i }));
+    await db.engagement.createMany({ data: history });
+    await db.membership.createMany({ data: [
+      { firmId, clientId: reviewClient.id, engagementId: reviewEngagement.id, userId: preparer.id },
+      { firmId, clientId: reviewClient.id, engagementId: reviewEngagement.id, userId: disabled.id },
+      { firmId, clientId: reviewClient.id, engagementId: reviewEngagement.id, userId: scheduledUser.id },
+      { firmId: outsiderFirm.id, clientId: outsideClient.id, engagementId: external.id, userId: unlisted.id },
+      ...history.map(row => ({ firmId, clientId: futureClient.id, engagementId: row.id, userId: unlisted.id })),
+    ] });
     const reviewResponse = await administration('administration/access');
     assert.equal(reviewResponse.status, 200);
     assert.equal(reviewResponse.headers.get('cache-control'), 'no-store');
@@ -246,10 +259,13 @@ test('[AC-46] Microsoft 365 administration prepares only the configured tenant a
     assert.equal(scheduledRow.access.length, 2);
     const review = accessReview.offboarding;
     assert.deepEqual(review.clients, [
-      { clientId: reviewClient.id, holders: 1, scheduledHolders: 2, unrevokedPortalMemberships: 3 },
-      { clientId: secondClient.id, holders: 0, scheduledHolders: 0, unrevokedPortalMemberships: 0 },
-      { clientId: futureClient.id, holders: 0, scheduledHolders: 26, unrevokedPortalMemberships: 0 },
+      { clientId: reviewClient.id, holders: 1, scheduledHolders: 2, staffMemberships: 3, unrevokedPortalMemberships: 3 },
+      { clientId: secondClient.id, holders: 0, scheduledHolders: 0, staffMemberships: 0, unrevokedPortalMemberships: 0 },
+      { clientId: futureClient.id, holders: 0, scheduledHolders: 26, staffMemberships: 26, unrevokedPortalMemberships: 0 },
     ].sort((a, b) => a.clientId.localeCompare(b.clientId)));
+    assert.equal(accessReview.engagements.find((e: { id: string }) => e.id === reviewEngagement.id).staffMemberships, 3);
+    for (const privateValue of [unlisted.id, unlisted.email, external.id, outsideClient.id])
+      assert.equal(JSON.stringify(accessReview).includes(privateValue), false);
     const portalRows = accessReview.engagements.filter((e: { name: string }) => e.name === 'Portal review');
     assert.deepEqual(portalRows.map((e: { unrevokedPortalMemberships: number }) => e.unrevokedPortalMemberships).sort(), [0, 1, 2]);
     assert.equal(JSON.stringify(accessReview).includes(portal.email), false);
@@ -273,6 +289,7 @@ test('[AC-46] Microsoft 365 administration prepares only the configured tenant a
     const afterRevocation = await (await administration('administration/access')).json();
     assert.equal(afterRevocation.engagements.find((e: { id: string }) => e.id === pending.engagementId).unrevokedPortalMemberships, 1);
     const refreshed = afterRevocation.offboarding;
+    assert.equal(refreshed.clients.find((row: { clientId: string }) => row.clientId === reviewClient.id).staffMemberships, 3);
     assert.equal(refreshed.clients.find((row: { clientId: string }) => row.clientId === reviewClient.id).scheduledHolders, 1);
     assert.equal(refreshed.clients.find((row: { clientId: string }) => row.clientId === reviewClient.id).unrevokedPortalMemberships, 2);
     const seedOperation = async (owner: string, state: string) => {

@@ -36,6 +36,27 @@ Only the existing firm-wide administrator can read this aggregate. The count com
 
 [Local verification on 2026-12-20](../evidence/T156/handoff.md#2026-12-20--w-local-portal-membership-review) covered cross-firm separation, role withdrawal and the read-only browser workflow. Live tenant verification remains pending.
 
+### Staff engagement memberships during offboarding
+
+2026-12-22 · In **Users & Access**, select the client and expand **Review
+staff memberships by engagement**. The count includes each local staff
+assignment once per engagement, even for a disabled account or a user with
+no current grants. One person on three engagements contributes three
+memberships. A grant revocation leaves those records intact. Review the
+named engagements separately before reconciling any direct SharePoint
+permissions.
+
+The existing firm-wide administrator restriction applies. The breakdown
+returns counts against existing engagement IDs and names. It adds no
+member identity, credential or directory details. Missing or inconsistent
+membership data cannot establish a zero count. Refresh the assessment
+before acting.
+
+Local PostgreSQL and Chromium checks used synthetic memberships. These
+counts cannot establish actual Microsoft access, confirm revocation, or
+authorize client archival. Obtain independent tenant evidence for direct
+rights, guest access and sharing links.
+
 ### Scheduled grants during offboarding
 
 The Users & Access review uses the server assessment time for current grant counts and account status. A future assignment stays visible with its start time, history and revocation action. A user whose only grant starts later has no current access. Review scheduled assignments separately even if the current holder count is zero.

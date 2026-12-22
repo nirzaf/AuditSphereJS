@@ -1350,3 +1350,21 @@ rejected a stale location review. This was local simulated-provider evidence.
 [Independent client histories](../T064/handoff.md#2026-12-22--engagement-repository-pagination)
 passed local API and desktop and mobile Chromium checks. Live site provisioning
 and external access evidence remain open.
+
+## 2026-12-22 — W local staff membership review
+
+Base `ffe7ac52`, Bun 1.5.0, PostgreSQL 18.6 Testcontainers and pinned Node
+26.15.0 for Playwright. The restricted Users & Access response adds
+`staffMemberships` per client and engagement from the existing repeatable-read
+snapshot. Angular checks the selected client's total against distinct
+engagement rows before displaying the count and expandable list. The existing
+grant and portal review remain separate. No schema, permission or write change.
+
+- `bun --bun run test:ui --include=apps/ui/src/app/features/admin/access-contracts.spec.ts` passed six tests including zero, missing, negative, duplicate and mismatched membership evidence.
+- With the pinned runner configured, `RUN_ADMIN_PROJECT_PROGRESS_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/m365-tenant-connection.integration.ts` passed in 12.91 seconds. Three local assignments remained after revoking scheduled grants. The API denied a non-administrator and omitted another firm's records and a membership-only user's ID and email.
+- Both automated Chromium journeys passed. Offboarding showed one engagement with three assignments, cleared the selection for a different client with zero, then expanded 25 rows to 26 for one member with no grants. The panel fit 390 and 1280 pixel widths. The browser recorded no writes or failed requests during that review.
+- `bun --bun run lint`, `bun --bun run verify:affected` (637 Bun tests, type checks and both Angular builds), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
+
+[Review instructions](../../microsoft365/permission-matrix.md#staff-engagement-memberships-during-offboarding).
+External access disposition still requires authorized tenant evidence. Local
+membership does not establish current access or authorize automatic archival.

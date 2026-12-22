@@ -34,7 +34,9 @@ export async function access(firmId: string, now = new Date()) {
         firmIdentityBindings: { where: { firmId }, orderBy: [{ boundAt: 'asc' }, { id: 'asc' }], take: 1,
           select: { boundAt: true, boundByUserId: true } } } }),
     db.client.findMany({ where: { firmId }, select: { id: true, name: true }, orderBy: { id: 'asc' }, take: 2001 }),
-    db.engagement.findMany({ where: { firmId }, select: { id: true, name: true, clientId: true }, orderBy: { id: 'asc' }, take: 5001 }),
+    // Local staff memberships can outlive grants. Count assignments without disclosing member identities.
+    db.engagement.findMany({ where: { firmId }, select: { id: true, name: true, clientId: true,
+      _count: { select: { memberships: true } } }, orderBy: { id: 'asc' }, take: 5001 }),
     db.consolidationGroup.findMany({ where: { firmId }, select: { id: true, name: true }, orderBy: { id: 'asc' }, take: 2001 }),
     db.securityEvent.findMany({ where: { action: 'ACCESS_GRANT_REVOKED', detail: { path: ['firmId'], equals: firmId } },
       select: { detail: true }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 4000 }),
@@ -81,6 +83,8 @@ export async function access(firmId: string, now = new Date()) {
   // Source UserAccessWorkspaceQuery: every enabled identity is listed; the second view adds disabled, unassigned and revoked.
   // Count grant holders, not sessions or grants. Disabled users can still have
   // unrevoked assignments that need explicit disposition during offboarding.
+  const staffCounts = new Map<string, number>();
+  for (const row of engagements) staffCounts.set(row.clientId, (staffCounts.get(row.clientId) ?? 0) + row._count.memberships);
   const portalCounts = new Map<string, number>();
   const byEngagement = new Map<string, number>();
   for (const row of portal) {
@@ -99,11 +103,12 @@ export async function access(firmId: string, now = new Date()) {
   const shown = rows.map(({ revoked: _revoked, ...row }) => row);
   return { offboarding: { assessedAt: now.toISOString(),
     clients: clients.map(c => ({ clientId: c.id, holders: holders.get(c.id)!.current.size, scheduledHolders: holders.get(c.id)!.scheduled.size,
-      unrevokedPortalMemberships: portalCounts.get(c.id) ?? 0 })) },
+      staffMemberships: staffCounts.get(c.id) ?? 0, unrevokedPortalMemberships: portalCounts.get(c.id) ?? 0 })) },
     users: shown.filter(u => u.auditSphereStatus !== 'DISABLED'),
     disabledOrRevoked: shown.filter((u, i) => u.auditSphereStatus !== 'ACTIVE' || rows[i]!.revoked), grantHistory,
     clients: clients.map(c => ({ ...c, parentId: null })), clientGroups: clientGroups.map(c => ({ ...c, parentId: null })),
-    engagements: engagements.map(e => ({ id: e.id, name: e.name, parentId: e.clientId, unrevokedPortalMemberships: byEngagement.get(e.id) ?? 0 })),
+    engagements: engagements.map(e => ({ id: e.id, name: e.name, parentId: e.clientId, staffMemberships: e._count.memberships,
+      unrevokedPortalMemberships: byEngagement.get(e.id) ?? 0 })),
     operations: [], groups: [], history: [] };
 }
 

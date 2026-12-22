@@ -6,14 +6,15 @@ export const accessUser = obj({ userId: guid, displayName: text, microsoftIdenti
   lastAuditSphereAccess: nullable(instant), createdBy: text, createdDate: instant });
 const scope = obj({ id: guid, name: text, parentId: nullable(guid) });
 export const accessGrantEvidence = obj({ grantId: guid, at: instant, action: text, priorRole: text, newRole: text, reason: nullable(text), actor: text, source: text });
-export const grantReview = obj({ assessedAt: instant, clients: arr(obj({ clientId: guid, holders: nat, scheduledHolders: nullable(nat), unrevokedPortalMemberships: nullable(nat) }), 2000) });
-export const engagementScope = obj({ id: guid, name: text, parentId: nullable(guid), unrevokedPortalMemberships: nullable(nat) });
-export function portalReview(engagements: ReturnType<typeof engagementScope>[], clientId: string, total: number | null) {
+export const grantReview = obj({ assessedAt: instant, clients: arr(obj({ clientId: guid, holders: nat, scheduledHolders: nullable(nat), staffMemberships: nullable(nat), unrevokedPortalMemberships: nullable(nat) }), 2000) });
+export const engagementScope = obj({ id: guid, name: text, parentId: nullable(guid), staffMemberships: nullable(nat), unrevokedPortalMemberships: nullable(nat) });
+export function membershipReview(engagements: ReturnType<typeof engagementScope>[], clientId: string, total: number | null,
+  field: 'staffMemberships' | 'unrevokedPortalMemberships') {
   if (total === null) return null;
   const rows = engagements.filter(e => e.parentId === clientId);
-  if (rows.some(e => e.unrevokedPortalMemberships === null) || new Set(rows.map(e => e.id)).size !== rows.length ||
-      rows.reduce((count, e) => count + (e.unrevokedPortalMemberships ?? 0), 0) !== total) return null;
-  return rows.filter(e => e.unrevokedPortalMemberships);
+  if (rows.some(e => e[field] === null) || new Set(rows.map(e => e.id)).size !== rows.length ||
+      rows.reduce((count, e) => count + (e[field] ?? 0), 0) !== total) return null;
+  return rows.filter(e => e[field]);
 }
 export const accessWorkspace = obj({
   offboarding: (value, path) => value === undefined ? null : grantReview(value, path),

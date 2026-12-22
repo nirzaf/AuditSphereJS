@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decode } from '../../core/decode';
-import { engagementScope, portalReview, accessLine, grantReview, roleReview } from './access-contracts';
+import { engagementScope, membershipReview, accessLine, grantReview, roleReview } from './access-contracts';
 import { adminOverview } from './overview';
 describe('administration contracts', () => {
   it('rejects unsupported local scope kinds and incomplete grants', () => {
@@ -11,6 +11,8 @@ describe('administration contracts', () => {
     expect(() => decode(roleReview, { digest: 'bad', review: {} })).toThrow();
   });
   it('shows only reconciled engagement counts for the selected client', () => {
+    const portalReview = (rows: ReturnType<typeof engagementScope>[], id: string, total: number | null) =>
+      membershipReview(rows, id, total, 'unrevokedPortalMemberships');
     const parentId = crypto.randomUUID();
     const row = { id: crypto.randomUUID(), name: 'Review', parentId };
     const current = decode(engagementScope, { ...row, unrevokedPortalMemberships: 2 });
@@ -22,6 +24,20 @@ describe('administration contracts', () => {
     expect(portalReview([decode(engagementScope, row)], parentId, 0)).toBeNull();
     expect(portalReview([], parentId, null)).toBeNull();
     expect(() => decode(engagementScope, { ...row, unrevokedPortalMemberships: -1 })).toThrow();
+  });
+  it('reconciles staff separately from portal access and withholds missing or inconsistent counts', () => {
+    const parentId = crypto.randomUUID();
+    const row = { id: crypto.randomUUID(), name: 'Review', parentId, unrevokedPortalMemberships: 0 };
+    const current = decode(engagementScope, { ...row, staffMemberships: 2 });
+    const other = { ...current, id: crypto.randomUUID(), parentId: crypto.randomUUID() };
+    const review = (rows: typeof current[], total: number | null) => membershipReview(rows, parentId, total, 'staffMemberships');
+    expect(review([current, other], 2)).toEqual([current]);
+    expect(review([current], 0)).toBeNull();
+    expect(review([current, current], 4)).toBeNull();
+    expect(review([decode(engagementScope, row)], 0)).toBeNull();
+    expect(review([], null)).toBeNull();
+    expect(review([other], 0)).toEqual([]);
+    expect(() => decode(engagementScope, { ...row, staffMemberships: -1 })).toThrow();
   });
   it('keeps an unavailable portal review distinct from a confirmed zero', () => {
     const client = { clientId: crypto.randomUUID(), holders: 1 };

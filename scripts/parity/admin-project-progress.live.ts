@@ -92,6 +92,11 @@ test('administrator reviews client-scoped grant holders without changing access'
     await expect(panel.getByRole('status')).toContainText('1 user holds current client or engagement grants.');
     await expect(panel.getByRole('status')).toContainText('Unrevoked local portal memberships · 3.');
     await expect(panel).toContainText('Check Microsoft 365 access separately.');
+    await expect(panel.getByRole('status')).toContainText('Local staff engagement memberships · 3.');
+    await panel.getByText('Review staff memberships by engagement (1)').click();
+    const staffRows = panel.locator('details').filter({ hasText: 'Review staff memberships by engagement' }).getByRole('listitem');
+    await expect(staffRows).toHaveCount(1);
+    await expect(staffRows).toContainText('Staff memberships 3');
     await expect(panel.getByRole('status')).toContainText('Staff with scheduled grants · 2.');
     await panel.getByText('Review staff assignments (2)').click();
     const assignments = panel.locator('details').filter({ hasText: 'Review staff assignments' }).getByRole('listitem');
@@ -109,6 +114,8 @@ test('administrator reviews client-scoped grant holders without changing access'
     }
     await select('Offboarding second fixture');
     await expect(memberships).toHaveCount(0);
+    await expect(staffRows).toHaveCount(0);
+    await expect(panel.getByRole('status')).toContainText('Local staff engagement memberships · 0.');
     await expect(panel.getByRole('status')).toContainText('Staff with scheduled grants · 0.');
     await expect(panel.locator('details')).toHaveCount(0);
     await expect(panel.getByRole('status')).toContainText('Unrevoked local portal memberships · 0.');
@@ -122,7 +129,13 @@ test('administrator reviews client-scoped grant holders without changing access'
     await expect(assignments).toHaveCount(26);
     expect(new Set(await assignments.allTextContents()).size).toBe(26);
     await expect(panel.getByRole('button', { name: 'Show more staff' })).toHaveCount(0);
+    await panel.getByText('Review staff memberships by engagement (26)').click();
+    await expect(staffRows).toHaveCount(25);
+    await panel.getByRole('button', { name: 'Show more staff memberships', exact: true }).click();
+    await expect(staffRows).toHaveCount(26);
+    expect(new Set(await staffRows.allTextContents()).size).toBe(26);
     await client.selectOption('');
+    await expect(staffRows).toHaveCount(0);
     await expect(assignments).toHaveCount(0);
     await expect(panel.getByRole('status')).toBeEmpty();
     expect(errors).toEqual([]);
