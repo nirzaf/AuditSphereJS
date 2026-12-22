@@ -1,4 +1,4 @@
-import { withReadOnlyUi } from './read-only-ui.js';
+import { withReadOnlyUi, withSinglePostUi } from './read-only-ui.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -95,6 +95,7 @@ test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, hold
       PortfolioUiController,
       WorkspaceUiController,
       FieldworkProgramUiController,
+      PeriodIntakeController,
       AuditCompletionUiController,
       AuditDeliverablesAndAmendmentsUiController,
       DeliverableBundlesDownloadController,
@@ -668,6 +669,7 @@ test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, hold
           PortfolioUiController,
           WorkspaceUiController,
           FieldworkProgramUiController,
+          PeriodIntakeController,
           AuditCompletionUiController,
           AuditDeliverablesAndAmendmentsUiController,
           DeliverableBundlesDownloadController,
@@ -745,11 +747,54 @@ test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, hold
     assert.equal(mrBody.completionReady, false);
     assert.ok(mrBody.blockers.some((b) => b.code === 'open-confirmations' && b.count === 1));
 
-    // 2. Holding letter dispatch -> succeeds with 1 open confirmation
-    const hlRes = await req(`/api/ui/engagements/${engagementId}/holding-letter/dispatch`, reviewerHeaders, {});
+    // 2. Recording a holding letter never establishes delivery.
+    const letterUrl = `/api/ui/engagements/${engagementId}/holding-letter/dispatch`;
+    const completionUrl = `/api/ui/engagements/${engagementId}/completion`;
+    const letterView = async (headers: typeof reviewerHeaders) => {
+      const response = await req(completionUrl, headers);
+      assert.equal(response.status, 200);
+      return (await response.json() as { holdingLetter: { canRecord: boolean; message: string } }).holdingLetter;
+    };
+    assert.equal((await letterView(reviewerHeaders)).canRecord, true);
+    assert.equal((await letterView(preparerHeaders)).canRecord, false);
+    assert.equal((await req(letterUrl, preparerHeaders, {})).status, 403);
+    if (process.env.RUN_RELEASE_BROWSER === '1') {
+      const { sessionToken } = await createStaffSession(reviewerId);
+      await withSinglePostUi(origin, [
+        { name: STAFF_SESSION_COOKIE, value: sessionToken, url: origin, httpOnly: true },
+        { name: STAFF_XSRF_COOKIE, value: staffXsrfToken(sessionToken), url: origin },
+      ], letterUrl, async (page, expect) => {
+        await page.goto(origin + '/ui/app/engagements/' + engagementId + '/completion');
+        const panel = page.getByRole('region', { name: 'Holding letter' });
+        const record = panel.getByRole('button', { name: 'Record holding letter' });
+        await expect(panel).toContainText('Recording a notice does not send it');
+        await expect(record).toBeEnabled();
+        await page.setViewportSize({ width: 390, height: 844 });
+        await record.click();
+        await expect(page.getByText('Holding letter recorded. No email was sent.')).toBeVisible();
+        await expect(panel).toContainText('Sending and receipt are unverified');
+        await expect(record).toHaveCount(0);
+        await page.reload();
+        await expect(panel).toContainText('Latest notice recorded');
+        await expect(panel).not.toContainText(/dispatched|queued/i);
+        await expect(record).toHaveCount(0);
+      });
+    }
+    const [hlRes, repeat] = await Promise.all([
+      req(letterUrl, reviewerHeaders, {}),
+      req(letterUrl, reviewerHeaders, {}),
+    ]);
     assert.equal(hlRes.status, 200, await hlRes.clone().text());
     const hlPayload = await hlRes.json() as { value: string };
     assert.match(hlPayload.value, /^[0-9a-f-]{36}$/);
+
+    assert.equal(repeat.status, 200);
+    assert.deepEqual(await repeat.json(), hlPayload);
+    assert.equal(await db.auditHoldingLetter.count({ where: scope }), 1);
+    assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'AUDIT_HOLDING_LETTER_RECORDED' } }), 1);
+    const recorded = await letterView(reviewerHeaders);
+    assert.equal(recorded.canRecord, false);
+    assert.match(recorded.message, /Sending and receipt are unverified/);
 
     const confirmationContext = async () => (await db.$queryRaw<{
       ctx: { reviewToken: string; activationId: string; engagementVersion: number; inputGeneration: string };
@@ -1137,6 +1182,9 @@ test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, hold
     const releasedAfterNotification = await db.auditDeliverableRelease.findUniqueOrThrow({ where: { id: bundleId } });
     assert.deepEqual(releasedAfterNotification, issuedRelease, 'the released bundle record is unchanged by delivery outcomes');
 
+    const frozenLetter = await req(letterUrl, reviewerHeaders, {});
+    assert.equal(frozenLetter.status, 409);
+    assert.equal((await frozenLetter.json() as { code: string }).code, 'HOLDING_LETTER_FROZEN');
     // 5. Inspect Full Completion Workspace (`GET /api/ui/engagements/:id/completion`)
     const completionRes = await req(`/api/ui/engagements/${engagementId}/completion`, reviewerHeaders);
     assert.equal(completionRes.status, 200, await completionRes.clone().text());

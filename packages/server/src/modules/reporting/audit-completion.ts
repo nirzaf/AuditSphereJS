@@ -1,3 +1,4 @@
+import { coversOutstandingCases } from './holding-letter.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { AuditWorkprogramSubmission, Prisma } from '../../generated/prisma/client.js';
@@ -1125,7 +1126,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
       tx.auditHoldingLetter.findFirst({
         where: scope,
         orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }],
-        select: { id: true, deliverableId: true, issuedAt: true, outstandingCount: true },
+        select: { id: true, deliverableId: true, issuedAt: true, outstandingCount: true, confirmationCaseIds: true },
       }),
       tx.signatureSpecimen.findFirst({
         where: { firmId: scope.firmId, revokedAt: null },
@@ -1427,6 +1428,12 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
       }),
     } : null;
 
+    const noticeCurrent = holdingLetter && coversOutstandingCases(holdingLetter.confirmationCaseIds, fw.outstandingConfirmationIds);
+    const canRecordLetter = routeSupported && fw.openConfirmations > 0 && !noticeCurrent &&
+      !releases.length && engagement.state !== 'COMPLIANCE_COUNTDOWN' && engagement.state !== 'ARCHIVED_READ_ONLY' &&
+      engagement.client.status !== 'ARCHIVED' && member.user.role !== 'ADMIN' && ['REVIEWER', 'APPROVER'].includes(member.role) &&
+      await hasCapability(tx, actorId, 'LIFECYCLE_COMMAND', scope, at) &&
+      !await tx.engagementHold.findFirst({ where: { ...scope, releasedAt: null }, select: { id: true } });
     const locks = releases.map((rel) => ({
       id: rel.id,
       documentKey: 'PORTAL_UPLOADS_FROZEN',
@@ -1501,8 +1508,11 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
             deliverableId: holdingLetter.deliverableId,
             issuedAt: holdingLetter.issuedAt.toISOString(),
             outstandingCount: holdingLetter.outstandingCount,
+            // Legacy wire value identifies a notice row only. No provider operation occurred.
             state: 'DISPATCHED',
-            message: `Holding letter dispatched for ${holdingLetter.outstandingCount} outstanding confirmation(s).`,
+            canRecord: canRecordLetter,
+            message: 'Sending and receipt are unverified.' +
+              (noticeCurrent ? '' : ` The outstanding list has changed. Current count is ${fw.openConfirmations}.`),
           }
         : fw.openConfirmations > 0
           ? {
@@ -1510,7 +1520,8 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
               issuedAt: null,
               outstandingCount: fw.openConfirmations,
               state: 'PENDING',
-              message: `${fw.openConfirmations} open confirmation(s) pending holding letter notice.`,
+              canRecord: canRecordLetter,
+              message: `${fw.openConfirmations} open confirmation(s). Recording a notice does not send it.`,
             }
           : null,
       workprogramApproval: {

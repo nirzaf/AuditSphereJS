@@ -1,3 +1,5 @@
+import { coversOutstandingCases } from './holding-letter.js';
+import { hasIssuedAuditRelease } from './public.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -419,7 +421,7 @@ export async function dispatchHoldingLetter(actorId: string, engagementId: strin
     const engagement = await tx.engagement.findUnique({
       where: { id: idParsed.data },
       select: {
-        id: true, firmId: true, clientId: true, serviceRoute: true,
+        id: true, firmId: true, clientId: true, serviceRoute: true, state: true,
         client: { select: { status: true } },
       },
     });
@@ -435,7 +437,7 @@ export async function dispatchHoldingLetter(actorId: string, engagementId: strin
       where: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id, releasedAt: null },
     });
     if (holds > 0) {
-      throw new UiError(409, 'ENGAGEMENT_HELD', 'Resolve active engagement holds before dispatching a holding letter');
+      throw new UiError(409, 'ENGAGEMENT_HELD', 'Resolve active engagement holds before recording a holding letter');
     }
 
     const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
@@ -457,11 +459,23 @@ export async function dispatchHoldingLetter(actorId: string, engagementId: strin
       return existing.id;
     }
 
+    if (engagement.state === 'COMPLIANCE_COUNTDOWN' || engagement.state === 'ARCHIVED_READ_ONLY' ||
+        await hasIssuedAuditRelease(tx, scope)) {
+      throw new UiError(409, 'HOLDING_LETTER_FROZEN', 'Holding letters cannot be recorded after release.');
+    }
     const snapshot = await fieldworkCompletionSnapshot(tx, scope);
     if (snapshot.openConfirmations === 0) {
       throw new UiError(409, 'HOLDING_LETTER_NOT_REQUIRED', 'No outstanding external confirmations require a holding letter.');
     }
 
+    // The engagement lock serializes unkeyed retries. Explicit request keys retain their own receipts.
+    if (!body.requestKey) {
+      const latest = await tx.auditHoldingLetter.findFirst({
+        where: scope, orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }],
+        select: { id: true, confirmationCaseIds: true },
+      });
+      if (latest && coversOutstandingCases(latest.confirmationCaseIds, snapshot.outstandingConfirmationIds)) return latest.id;
+    }
     const contentSha256 = sha256Hex(JSON.stringify({
       engagementId: engagement.id,
       outstandingConfirmationIds: snapshot.outstandingConfirmationIds,
@@ -488,7 +502,7 @@ export async function dispatchHoldingLetter(actorId: string, engagementId: strin
       data: {
         engagementId: engagement.id,
         actorId,
-        action: 'AUDIT_HOLDING_LETTER_DISPATCHED',
+        action: 'AUDIT_HOLDING_LETTER_RECORDED',
         payload: {
           holdingLetterId: letter.id,
           outstandingCount: snapshot.openConfirmations,

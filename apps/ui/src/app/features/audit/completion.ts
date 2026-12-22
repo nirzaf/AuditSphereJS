@@ -53,7 +53,7 @@ export const decodeCompletion = obj({ engagementId: guid,
     amendments: arr(obj({ id: guid, reason: text, openedAt: nullable(instant), closedAt: nullable(instant) }), 500) })),
   freezeDays: nat, trail: nullable(arr(obj({ at: instant, kind: text, actor: text, description: text, entityId: guid }), 20000)), trailCoverageNote: text,
   locks: arr(obj({ id: guid, documentKey: text, lockedBy: text, lockedAt: instant }), 500),
-  holdingLetter: nullable(obj({ deliverableId: nullable(guid), issuedAt: nullable(instant), outstandingCount: nat, state: text, message: text })),
+  holdingLetter: nullable(obj({ deliverableId: nullable(guid), issuedAt: nullable(instant), outstandingCount: nat, state: text, canRecord: bool, message: text })),
   workprogramApproval: nullable(obj({ hasApproval: bool, isCurrent: bool, approvedAt: nullable(instant), canApprove: bool })),
   reportSigning: obj({ mode: oneOf('VISUAL', 'CERTIFICATE'), required: bool, ready: bool, subject: nullable(text), notAfter: nullable(instant), message: text }) });
 /** Archive readiness reviewed before an early compliance lock (STE 4.4.3). */
@@ -311,13 +311,18 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
           } @empty { <tr><td colspan="6">No confirmations are recorded.</td></tr> }</tbody>
         </table></div>
 
-        <h3>Holding letter for critical confirmations (STE 3.3)</h3>
         @if (w.holdingLetter; as h) {
-          <p><audit-status [value]="h.state" /> {{ h.message }}</p>
-          @if (h.issuedAt) { <p><small>Latest holding letter issued {{ h.issuedAt.slice(0, 16).replace('T', ' ') }}, covering {{ h.outstandingCount }} outstanding critical confirmation(s).</small></p> }
-          @if (h.state === 'READY_TO_DISPATCH') {
-            <button matButton="filled" (click)="dispatchHoldingLetter()" [disabled]="cmd.busy()">Dispatch holding letter</button>
-          }
+          <section aria-labelledby="holding-letter-heading">
+            <h3 id="holding-letter-heading">Holding letter</h3>
+            @if (h.issuedAt) {
+              <p>Latest notice recorded <time [attr.datetime]="h.issuedAt">{{ h.issuedAt | utcTime }}</time>
+                for {{ h.outstandingCount }} outstanding confirmation(s).</p>
+            }
+            <p>{{ h.message }}</p>
+            @if (h.canRecord) {
+              <button matButton="filled" (click)="recordHoldingLetter()" [disabled]="cmd.busy() || cmd.uncertain()">Record holding letter</button>
+            }
+          </section>
         }
 
         <h3>Summary Review Memorandum and Partner clearance</h3>
@@ -1254,10 +1259,9 @@ export class EngagementCompletion {
     catch { if (current()) this.signatureCheck.set({ signatureKind: 'VISUAL', state: 'UNREADABLE', subject: null, thumbprintSha256: null, message: 'The signature could not be checked. Refresh and try again.' }); }
     finally { if (current()) this.verifying.set(false); }
   }
-  /** Explicit, idempotent dispatch of the current holding letter; the server refuses a superseded letter. */
-  dispatchHoldingLetter(): void {
+  recordHoldingLetter(): void {
     this.send(`/api/ui/engagements/${this.id()}/holding-letter/dispatch`, {},
-      'The holding letter is queued for the client-management recipient. It is not delivered until the mail provider confirms delivery.');
+      'Holding letter recorded. No email was sent.');
   }
   /** One attempt only: an unknown outcome is never retried. A stale refusal reloads the readiness and keeps the reason. */
   async lockEarly(r: { revision: number; archiveReadinessDigest: string | null }): Promise<void> {

@@ -93,6 +93,7 @@ const tasks: Record<string, string[]> = {
   T101: ['build:server', 'sampling'],
   T103: ['build:server', 'contracts:check', 'adjustments'],
   T104: ['build:server', 'contracts:check', 'adjustments'],
+  T113: ['build:server', 'contracts:check', 'holding-letter', 'completion-gates', 'release-candidates'],
   T108: ['build:server', 'contracts:check', 'review-notes'],
   T045: ['build:server', 'contracts:check', 'trial-balance-csv', 'trial-balance-workbook', 'trial-balance-staging', 'trial-balance-validation', 'trial-balance-workbook-import', 'xlsx-document-upload'],
   T043: ['build:server', 'contracts:check', 'trial-balance-csv', 'api-contracts', 'trial-balance-staging'],
@@ -197,6 +198,7 @@ for (const step of tasks[id]) {
     continue;
   }
   const filters: Record<string, string> = {
+    'holding-letter': 'packages/server/tests/holding-letter.test.ts',
     'backup-monitor': 'tests/backup-monitor.test.ts',
     'archive-clock': 'packages/server/tests/archive-assembly-clock.test.ts',
     'contract-contribution': 'tests/practice-analytics.test.ts',
@@ -206,6 +208,7 @@ for (const step of tasks[id]) {
   const integrations: Record<string, string> = {
     'backup-archive-status': 'tests/backup-monitor.integration.ts',
     'workspace-provisioning': 'apps/api/tests/m365-workspace-provisioning.integration.ts',
+    'completion-gates': 'apps/api/tests/audit-completion-gates-ui.integration.ts',
     'release-candidates': 'apps/api/tests/audit-completion-releases-bundles-ui.integration.ts',
     'release-freeze': 'apps/api/tests/acceptance-reporting-profiles-freeze-ui.integration.ts',
     'planning-letter': 'apps/api/tests/engagement-letter-terms-ui.integration.ts',
