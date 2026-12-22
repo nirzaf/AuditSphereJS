@@ -6,6 +6,7 @@ const methodNames = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'O
 export type QueueName = 'tb-import' | 'scheduled-deadlines';
 export type ProviderName = 'graph' | 'local-s3' | 'clamav' | 'redis' | 'postgres';
 export type DependencyState = 'up' | 'down' | 'unknown';
+export type ArchiveCounts = { missing: bigint; overdue: bigint; failed: bigint; held: bigint; oldestDue: number | null };
 export type BindingCounts = { total: bigint; failed: bigint; drifted: bigint; future: bigint; oldestVerified: number | null };
 export type UncertainCounts = { operations: bigint; engagement: bigint; commercial: bigint };
 export type QueueSnapshot = { sampledAtMs: number; waiting: number; active: number; delayed: number; failed: number; oldestWaitingAgeSeconds: number };
@@ -37,6 +38,7 @@ export class OperationalMetrics {
   private readonly httpDurations = new Map<string, DurationSeries>();
   private readonly providerRequests = new Map<string, ProviderSeries>();
   private readonly queueJobs = new Map<string, QueueSeries>();
+  private archive?: ArchiveCounts & { sampledAtMs: number };
   private bindings?: BindingCounts & { sampledAtMs: number };
   private uncertain?: UncertainCounts & { sampledAtMs: number };
   private readonly queueSnapshots = new Map<QueueName, QueueSnapshot>();
@@ -98,6 +100,15 @@ export class OperationalMetrics {
     this.queueJobs.set(key, series);
   }
 
+  setArchiveSnapshot(sampledAtMs: number, { missing, overdue, failed, held, oldestDue }: ArchiveCounts): void {
+    if (!Number.isSafeInteger(sampledAtMs) || sampledAtMs <= (this.archive?.sampledAtMs ?? 0)) return;
+    if ([missing, overdue, failed, held].some(n => typeof n !== 'bigint' || n < 0n) ||
+        failed > overdue || held > overdue || (oldestDue === null ? overdue !== 0n :
+          overdue === 0n || !Number.isFinite(oldestDue) || oldestDue > sampledAtMs / 1_000))
+      throw new Error('Invalid archive deadline sample');
+    this.archive = { sampledAtMs, missing, overdue, failed, held, oldestDue };
+  }
+
   setBindingSnapshot(sampledAtMs: number, { total, failed, drifted, future, oldestVerified }: BindingCounts): void {
     if (!Number.isSafeInteger(sampledAtMs) || sampledAtMs <= (this.bindings?.sampledAtMs ?? 0)) return;
     if ([total, failed, drifted, future].some(count => typeof count !== 'bigint' || count < 0n || count > total) ||
@@ -156,6 +167,22 @@ export class OperationalMetrics {
     }
     lines.push('# HELP auditsphere_queue_oldest_waiting_age_seconds Oldest sampled BullMQ waiting job age.', '# TYPE auditsphere_queue_oldest_waiting_age_seconds gauge');
     for (const [queue, snapshot] of this.queueSnapshots) lines.push(`auditsphere_queue_oldest_waiting_age_seconds${labels({ queue })} ${snapshot.oldestWaitingAgeSeconds}`);
+    if (this.archive) {
+      const { sampledAtMs, missing, overdue, failed, held, oldestDue } = this.archive;
+      lines.push('# HELP auditsphere_archive_snapshot_timestamp_seconds Unix start time of the last successful archive deadline sample.',
+        '# TYPE auditsphere_archive_snapshot_timestamp_seconds gauge',
+        `auditsphere_archive_snapshot_timestamp_seconds ${sampledAtMs / 1_000}`,
+        '# HELP auditsphere_archive_deadlines Countdown engagements by condition. Failed and held are overlapping subsets of overdue.',
+        '# TYPE auditsphere_archive_deadlines gauge',
+        `auditsphere_archive_deadlines{condition="missing"} ${missing}`,
+        `auditsphere_archive_deadlines{condition="overdue"} ${overdue}`,
+        `auditsphere_archive_deadlines{condition="failed"} ${failed}`,
+        `auditsphere_archive_deadlines{condition="held"} ${held}`);
+      if (oldestDue !== null) lines.push(
+        '# HELP auditsphere_archive_oldest_due_timestamp_seconds Unix time of the earliest overdue enforcement deadline.',
+        '# TYPE auditsphere_archive_oldest_due_timestamp_seconds gauge',
+        `auditsphere_archive_oldest_due_timestamp_seconds ${oldestDue}`);
+    }
     if (this.bindings) {
       const { sampledAtMs, total, failed, drifted, future, oldestVerified } = this.bindings;
       lines.push('# HELP auditsphere_binding_snapshot_timestamp_seconds Unix start time of the last successful repository binding sample.',

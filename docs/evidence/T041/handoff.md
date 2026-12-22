@@ -190,3 +190,31 @@ Revert this application commit and remove dependent alert routing to roll back.
 
 No browser surface changed. Production routing, acknowledgement, external
 provider failures and staging load remain open. No deployment or live action.
+
+## 2026-12-22 · OPS-04 · Unresolved archive deadlines
+
+Baseline 32b7f8fd. Failure events identified individual attempts but left
+operations without a current count of overdue files. The worker now samples
+one PostgreSQL snapshot each minute with the existing worker role, queue
+observation timer and protected metrics listener. It counts each countdown
+engagement once. The earliest enforcement deadline controls overdue status.
+The latest enforcement attempt determines failure. An active hold can overlap
+a failed attempt. Missing schedules have their own count. No evidence values
+or identifiers are metric labels. No migration or grant changes.
+
+- Bun 1.5.0 `bun --bun run build:server`, `bun test packages/server/tests/observability.test.ts` and `bun scripts/run-bun-tests.ts --integration tests/compliance-archive-deadline.integration.ts` passed at baseline and after the change. The unit suite increased from 10 to 11 tests. PostgreSQL 18.6 covered one millisecond before cutoff, exact cutoff, hold deferral, failure, authorized rearm, retained attempts and committed freeze. Rearm cleared the failed flag while preserving the original overdue time. The freeze cleared the overdue count and oldest timestamp.
+- `bun --bun run verify:task -- T041` passed including API security, scheduler, outbox, storage isolation and boundaries. Lint, verify:affected (both Angular builds, type checks and 626 Bun tests), contracts:check, traceability and CI workflow checks passed.
+
+[Operator guidance](../../runbooks/queue-monitor.md#archive-deadlines) describes
+stale scrapes, role ownership and reconciliation. This worker-only change has
+no browser surface. Production alert routing, acknowledgement, external
+monitoring and staging load remain open. To roll back, remove dependent alert
+rules and revert this worker change. Preserve all schedules and attempts.
+
+`bun --bun run monitor:rehearse` passed on loopback with disposable
+PostgreSQL, Redis and RustFS. The authenticated scrape showed zero missing
+deadlines before access loss. A denied hold-column read kept the counts
+and timestamp intact and emitted the bounded failure event. After permission
+restoration the second minute tick detected one missing schedule. Uncertainty
+recovered in 120.00 seconds, binding sampling recovered independently and
+SIGTERM exited cleanly.

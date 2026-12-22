@@ -127,26 +127,61 @@ These signals cannot establish live grant validity, detect every remote
 change or prove that a replacement connection invalidated a previous grant.
 No identifiers or failure details appear in metric labels.
 
+## Archive deadlines
+
+Scrape the protected worker listener. The worker samples PostgreSQL on
+startup and every minute, independently of queue, mail and binding samples.
+Use the following checks on each worker. Replicas see the same database,
+so adding their counts would count the same engagements more than once.
+
+1. Alert application operations if the worker is down, the series is absent,
+   or `time() - auditsphere_archive_snapshot_timestamp_seconds` exceeds
+   two sample intervals plus scrape delay. A failed query emits
+   `archive_deadlines.sample_failed` and leaves the prior snapshot intact.
+   Verify database connectivity, worker role access and clock alignment.
+   A fresh HTTP scrape alone does not establish a current sample.
+2. Escalate any `auditsphere_archive_deadlines{condition="missing"}` above
+   zero to the records owner. This counts countdown engagements without an
+   enforcement schedule. Verify release and signature evidence. Do not invent
+   a new date, repair the database manually or assume no work is due.
+3. Route a positive `auditsphere_archive_deadlines{condition="overdue"}` to
+   the records owner and assigned Partner. This counts each engagement in
+   countdown once from its earliest enforcement deadline, including the
+   exact cutoff. Check the age with
+   `time() - auditsphere_archive_oldest_due_timestamp_seconds`. This series
+   disappears when no scheduled deadline is overdue.
+4. Inspect the `failed` and `held` conditions on the same metric. They
+   are subsets of overdue and may overlap. A failed latest attempt needs
+   [freeze triage](#release-and-freeze-failures). An active hold requires
+   review by its authorized owner. A retry can clear the failed flag while
+   the original deadline remains overdue. Inspect the authorized engagement
+   completion view before acting. Never release a hold or rerun a freeze
+   based on counts alone.
+
+Leaving countdown removes an engagement from this snapshot. Confirm the
+committed lock, reviewed archive and external retention separately.
+No engagement, firm, actor or evidence identifiers are metric labels.
+
 ## Rehearse worker sampling and recovery
 
 Run `bun --bun run monitor:rehearse` from the repository root with Docker
 available. Allow time for the server build, temporary service startup and
-two full one-minute worker intervals. The command launches the compiled
+three full one-minute worker intervals. The command launches the compiled
 worker on loopback, provisions disposable PostgreSQL, Redis and RustFS
 instances and disables mail delivery. It requires no deployed database
 or tenant settings.
 
 The first authenticated scrape must show one unresolved operation.
 Missing and incorrect credentials must return an empty 401 response.
-Inside the disposable database only, the rehearsal removes the worker's
-commercial delivery-state read permission and adds a second unresolved
-operation. It checks the failure event for an owner and runbook, and
-checks that the previous count and sample time stay unchanged. After
-restoring the permission, it expects the next scheduled scrape to show
-two outstanding operations. While each query loses its own read permission
-in successive intervals, the other must publish a new sample. Restoring the
-binding read permission must advance its timestamp on the next tick. The
-rehearsal then requests SIGTERM and requires a clean exit.
+Inside the disposable database only, the rehearsal removes read access to
+commercial delivery state and hold release time. It creates a second unknown
+operation and simulates a countdown with no enforcement schedule. Both failed
+samples must preserve their last counts and timestamps and report an owner
+and runbook. The binding sample must advance independently. After access is
+restored, the worker must report two unknown operations and one missing
+deadline while the binding query loses access. Restoring binding access must
+advance its timestamp on the next tick. The rehearsal then requests SIGTERM
+and requires a clean exit.
 
 This check exercises the worker and its metrics listener. Independently
 verify the external scraper, missed-sample rule, on-call delivery and

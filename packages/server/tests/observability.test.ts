@@ -55,6 +55,25 @@ describe('operational observability', () => {
     } finally { metrics.close(); }
   });
 
+  it('rejects partial and stale archive observations and clears the oldest deadline on recovery', () => {
+    const metrics = new OperationalMetrics(false);
+    const counts = { missing: 1n, overdue: 2n, held: 1n, failed: 2n, oldestDue: 8.25 };
+    try {
+      expect(metrics.render()).not.toContain('auditsphere_archive_');
+      metrics.setArchiveSnapshot(10_000, counts);
+      metrics.setArchiveSnapshot(9_000, { ...counts, failed: 0n });
+      for (const invalid of [{ missing: -1n }, { failed: 3n }, { held: 3n }, { oldestDue: null },
+        { oldestDue: Number.NaN }, { oldestDue: 12 }, { overdue: 0n, failed: 0n, held: 0n }])
+        expect(() => metrics.setArchiveSnapshot(11_000, { ...counts, ...invalid })).toThrow();
+      const rendered = metrics.render();
+      expect(rendered).toContain('auditsphere_archive_snapshot_timestamp_seconds 10\n');
+      expect(rendered).toContain('auditsphere_archive_deadlines{condition="failed"} 2\n');
+      expect(rendered).toContain('auditsphere_archive_oldest_due_timestamp_seconds 8.25\n');
+      metrics.setArchiveSnapshot(12_000, { missing: 0n, overdue: 0n, held: 0n, failed: 0n, oldestDue: null });
+      expect(metrics.render()).not.toContain('auditsphere_archive_oldest_due');
+    } finally { metrics.close(); }
+  });
+
   it('reports only the latest complete durable uncertainty sample without arbitrary labels', () => {
     const metrics = new OperationalMetrics(false);
     try {

@@ -28,6 +28,7 @@ import { RuntimeModule, Readiness, OPERATIONAL_METRICS } from './platform/runtim
 import { CLOCK } from './platform/clock.js';
 import { readConfiguration } from './platform/config.js';
 import { runWithCorrelationId } from './platform/observability/correlation.js';
+import { sampleArchiveDeadlines } from './platform/observability/archive-deadlines.js';
 import { sampleRepositoryBindings } from './platform/observability/repository-bindings.js';
 import { sampleUncertainOutcomes } from './platform/observability/uncertain-outcomes.js';
 import { safeOperationalCode } from './platform/observability/logging.js';
@@ -160,7 +161,14 @@ export async function runWorker() {
       console.error(JSON.stringify({ event: 'repository_bindings.sample_failed', owner: queueOwner,
         action: 'Check PostgreSQL access and repository binding sample freshness. See docs/runbooks/queue-monitor.md.' }));
     }).finally(() => { bindingsInFlight = undefined; });
+  let archiveInFlight: Promise<void> | undefined;
+  const refreshArchive = () => archiveInFlight ??= sampleArchiveDeadlines(db, metrics, COMPLIANCE_ARCHIVE_LOCK_EVENT)
+    .catch(() => {
+      console.error(JSON.stringify({ event: 'archive_deadlines.sample_failed', owner: queueOwner,
+        action: 'Check PostgreSQL access and archive sample freshness. See docs/runbooks/queue-monitor.md#archive-deadlines.' }));
+    }).finally(() => { archiveInFlight = undefined; });
   const refreshObservations = () => {
+    void refreshArchive();
     void refreshUncertainty();
     void refreshBindings();
   };
@@ -330,7 +338,7 @@ export async function runWorker() {
     clearInterval(commercialMailTimer);
     if (feeDraftTimer) clearInterval(feeDraftTimer);
     if (workspaceTimer) clearInterval(workspaceTimer);
-    await Promise.allSettled([uncertaintyInFlight, bindingsInFlight, relayInFlight, renderInFlight, validationInFlight, sweepInFlight, notificationInFlight, commercialMailInFlight, deadlineScanInFlight, feeDraftInFlight, workspaceInFlight].filter((job): job is Promise<void> => !!job));
+    await Promise.allSettled([uncertaintyInFlight, bindingsInFlight, archiveInFlight, relayInFlight, renderInFlight, validationInFlight, sweepInFlight, notificationInFlight, commercialMailInFlight, deadlineScanInFlight, feeDraftInFlight, workspaceInFlight].filter((job): job is Promise<void> => !!job));
     // close() stops new claims and waits for the current import to reach its transaction boundary.
     await Promise.all([worker.close(), deadlineWorker.close()]);
     await Promise.all([queue.close(), deadlineQueue.close()]);

@@ -1194,3 +1194,9 @@ engagement states were exercised.
 [T088](../T088/handoff.md#2026-12-22--completion-gate-explanations)
 covers changed plan sections at Partner approval and delivery, incomplete
 comparisons and the automated Chromium review. Later reopening remains gated.
+
+## 2026-12-22 · OPS-04 · Unresolved archive deadlines
+
+[T041](../T041/handoff.md#2026-12-22--ops-04--unresolved-archive-deadlines)
+records the local deadline, worker access loss, recovery and shutdown
+checks. External alert delivery and acknowledgement remain open.
