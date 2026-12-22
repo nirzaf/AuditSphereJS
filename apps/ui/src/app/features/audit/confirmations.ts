@@ -501,6 +501,10 @@ type BankSourceSelection = {
                   @if (assessment.reviewerId) { <dt>Reviewed by</dt><dd><code>{{ assessment.reviewerId }}</code></dd> }
                   <dt>Source and channel</dt><dd>{{ source.origin }} · {{ source.channel }}</dd>
                   <dt>Dispatch reference</dt><dd>{{ source.dispatchReference }}</dd>
+                  @if (source.alternative; as alternative) {
+                    <dt>Alternative procedures</dt><dd>{{ alternative.procedure }}</dd>
+                    <dt>Alternative evidence reference</dt><dd>{{ alternative.reference }}</dd>
+                  }
                   @if (source.reminder; as reminder) {
                     <dt>Recorded reminder</dt><dd>{{ reminder.sentOn }} UTC · {{ reminder.channel }} · {{ reminder.reference }}</dd>
                   }
@@ -527,6 +531,9 @@ type BankSourceSelection = {
                     @if (prior.source; as evidence) {
                       <p>{{ evidence.origin }} · {{ evidence.channel }} · Case revision {{ evidence.caseRevision }}</p>
                       <p>Dispatch reference: {{ evidence.dispatchReference }}</p>
+                      @if (evidence.alternative; as alternative) {
+                        <p>Alternative procedures: {{ alternative.procedure }} · {{ alternative.reference }}</p>
+                      }
                       @if (evidence.reminder; as reminder) {
                         <p>Recorded reminder: {{ reminder.sentOn }} UTC · {{ reminder.channel }} · {{ reminder.reference }}</p>
                       }
@@ -678,8 +685,24 @@ type BankSourceSelection = {
                   <label>Reminder channel<input [formField]="reminderForm.channel" /></label>
                   <label>Reminder evidence reference<input [formField]="reminderForm.reference" /></label>
                 </fieldset>
+                @if (!d.case.critical && actionModel().origin === 'NO_RESPONSE') {
+                  <fieldset>
+                    <legend>Alternative procedures (optional)</legend>
+                    <p>Provide both fields for independent review. This does not establish a direct response.</p>
+                    <label>Procedures performed<textarea [formField]="actionForm.rationale"></textarea></label>
+                    <label>Alternative evidence reference<input [formField]="actionForm.evidence" /></label>
+                  </fieldset>
+                }
                 <label>Confirmed amount if applicable<input [formField]="actionForm.confirmedAmount" inputmode="decimal" /></label>
                 <label>Assessment of source and authenticity<textarea [formField]="actionForm.authenticityAssessment"></textarea></label>
+              }
+              @if (action() === 'ASSESS_ALTERNATIVE') {
+                <label>Alternative evidence decision<select [formField]="actionForm.decision">
+                  <option value="AGREED">Select a decision</option>
+                  <option value="SUFFICIENT">Sufficient evidence</option>
+                  <option value="INSUFFICIENT">Further work required</option>
+                </select></label>
+                <label>Independent procedure conclusion<textarea [formField]="actionForm.conclusion"></textarea></label>
               }
               @if (action() === 'ASSESS') {
                 <p>Check the retained original, independent contact verification and any difference from the booked amount. Forwarded copies cannot clear the case.</p>
@@ -1000,7 +1023,7 @@ export class Confirmations {
   draftLabel(kind: DraftKind) {
     return kind === 'create' ? 'case' : kind === 'batch' ? 'batch' : 'action';
   }
-  isAssessment() { return this.action() === 'OBSERVE' || this.action() === 'ASSESS'; }
+  isAssessment() { return this.action() === 'OBSERVE' || this.action() === 'ASSESS' || this.action() === 'ASSESS_ALTERNATIVE'; }
   scope(kind: DraftKind): DraftScope | null {
     if (kind === 'action' && this.isAssessment()) return null;
     const baseRevision =
@@ -1604,6 +1627,7 @@ export class Confirmations {
         {
           OBSERVE: 'Record response evidence',
           ASSESS: 'Assess current response',
+          ASSESS_ALTERNATIVE: 'Assess alternative procedures',
           APPROVE: 'Approve preparation',
           DISPATCH: 'Record observed dispatch',
           RESPONSE: 'Record response observation',
@@ -1625,7 +1649,7 @@ export class Confirmations {
       if (w.engagementId !== this.id() || !w.items.some(item => item.id === d.case.id && item.ownerId === d.case.ownerId)) return [];
       const result: string[] = [];
       if (w.canPrepare && d.assessment?.canPrepare) result.push('OBSERVE');
-      if (w.canReview && d.assessment?.canReview) result.push('ASSESS');
+      if (w.canReview && d.assessment?.canReview) result.push(d.assessment.source?.alternative ? 'ASSESS_ALTERNATIVE' : 'ASSESS');
       if (w.canReview && d.canApprove && !d.preparedByMe) result.push('APPROVE');
       if (w.canSetCriticality && d.canSetCriticality) result.push('CRITICALITY');
       return result;
@@ -1678,6 +1702,10 @@ export class Confirmations {
       this.uncertain()
     )
       return false;
+    if (a === 'ASSESS_ALTERNATIVE') return ['SUFFICIENT', 'INSUFFICIENT'].includes(m.decision) &&
+      m.conclusion.trim().length >= 5 && m.conclusion.length <= 2000;
+    if (a === 'OBSERVE' && m.origin === 'NO_RESPONSE' && (m.rationale.trim() || m.evidence.trim()) &&
+        (m.rationale.trim().length < 5 || m.rationale.length > 2000 || !m.evidence.trim() || m.evidence.length > 500)) return false;
     const reminder = this.recordedReminder();
     if (a === 'OBSERVE') return (!reminder || (!!reminder.sentOn && !!reminder.channel && !!reminder.reference &&
       !this.reminderForm().invalid() && reminder.sentOn <= new Date().toISOString().slice(0, 10))) && !!m.origin && !!m.channel.trim() && !!m.reference.trim() &&
@@ -1724,8 +1752,11 @@ export class Confirmations {
     if (d.nativeManualPreDispatchOnly && d.assessment && this.isAssessment()) {
       const command = { action: a, reviewToken: d.reviewToken, revision: d.assessment.revision, reviewed: true };
       const assessment = a === 'OBSERVE' ? { ...command, reminder: this.recordedReminder(), origin: m.origin, channel: m.channel.trim(),
+        ...(m.origin === 'NO_RESPONSE' && m.evidence.trim() ? { alternative: {
+          procedure: m.rationale.trim(), reference: m.evidence.trim() } } : {}),
         reference: m.reference.trim(), dispatchReference: m.purpose.trim(), assessment: m.authenticityAssessment.trim(),
         confirmedAmount: m.confirmedAmount.trim() ? nativeConfirmationAmount(m.confirmedAmount) : null } :
+        a === 'ASSESS_ALTERNATIVE' ? { ...command, sufficient: m.decision === 'SUFFICIENT', conclusion: m.conclusion.trim() } :
         { ...command, reliable: m.decision === 'RELIABLE', conclusion: m.conclusion.trim() };
       await this.send('action', this.base() + '/' + d.case.id + '/response-assessments', assessment, () => {
         this.reset('action');

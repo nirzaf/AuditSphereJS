@@ -1504,3 +1504,16 @@ fields, actor override, nonresponse and preservation of previous evidence.
 Release and bundle integration passed in 31.43 s. These tests used
 synthetic data and disposable PostgreSQL. No external reminder was sent.
 See [T112](../T112/handoff.md#reminder-evidence) for compatibility limits.
+
+### M3-06 alternative procedures based on 7ff83da
+
+Lint, affected builds, 644 unit tests, 24 Angular tests, T112 and T113
+passed locally. The disposable PostgreSQL fee fixture (170.16 s) checked
+critical and direct-response denials, invalid references, dual-grant
+self-review refusal, mismatched review type, insufficient work and
+repeated review. Chromium (10.8 s) exercised partial input, nonresponse
+submission, independent acceptance, subsequent critical designation,
+direct reply and mobile inspection of the earlier conclusion. The
+completion gates and release suites passed with the interim D05 policy.
+See [T112](../T112/handoff.md#alternative-procedures-for-a-nonresponse).
+No live provider or owner acceptance is inferred.

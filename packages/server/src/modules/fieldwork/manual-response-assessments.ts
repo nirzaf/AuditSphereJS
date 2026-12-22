@@ -7,6 +7,7 @@ import { blocked, denied, stale, type CompletionActor, type CompletionAuthority,
 
 const text = (limit: number) => z.string().trim().min(1).max(limit).refine(value => !/[\p{Cs}\p{Cc}]/u.test(value.replace(/[\r\n\t]/g, '')));
 const evidenceFields = {
+  alternative: z.strictObject({ procedure: text(2000).refine(value => value.length >= 5), reference: text(500) }).optional(),
   reminder: z.strictObject({ sentOn: z.iso.date(), channel: text(40), reference: text(500) }).optional(),
   origin: z.enum(['DIRECT', 'FORWARDED', 'NO_RESPONSE']), channel: text(40),
   reference: text(500), dispatchReference: text(500), assessment: text(2000).refine(value => value.length >= 5),
@@ -16,6 +17,7 @@ const basis = { reviewToken: z.string().regex(/^[a-f0-9]{64}$/), revision: z.int
 export const assessmentCommand = z.discriminatedUnion('action', [
   z.strictObject({ ...basis, action: z.literal('OBSERVE'), ...evidenceFields,
     confirmedAmount: z.string().regex(/^-?\d{1,13}(?:\.\d{1,6})?$/).nullable() }),
+  z.strictObject({ ...basis, action: z.literal('ASSESS_ALTERNATIVE'), sufficient: z.boolean(), conclusion: text(2000).refine(value => value.length >= 5) }),
   z.strictObject({ ...basis, action: z.literal('ASSESS'), reliable: z.boolean(), conclusion: text(2000).refine(value => value.length >= 5) }),
 ]);
 
@@ -50,7 +52,8 @@ export async function assessmentView(tx: CompletionTx, actor: CompletionActor, c
     confirmedAmount: row?.confirmedAmount?.toFixed(6) ?? null, differenceAmount: row?.differenceAmount?.toFixed(6) ?? null,
     conclusion: row?.reviewerId && source ? row.rationale : null,
     canPrepare: editable && access.canPrepare,
-    canReview: editable && access.canReview && row?.outcome === 'PENDING_REVIEW' &&
+    canReview: editable && access.canReview && (row?.outcome === 'PENDING_REVIEW' ||
+      (row?.outcome === 'NO_RESPONSE' && !row.reviewerId && !!source?.alternative && !current.critical)) &&
       row.preparerId !== actor.userId && source?.caseRevision === current.revision,
   };
 }
@@ -68,6 +71,8 @@ export async function appendAssessment(tx: CompletionTx, actor: CompletionActor,
   let data;
   if (observing) {
     const { origin, channel, reference, dispatchReference, assessment, confirmedAmount } = input;
+    if (input.alternative && origin !== 'NO_RESPONSE') throw new UiError(400, 'request.invalid');
+    if (input.alternative && current.critical) throw blocked('Alternative procedures require a non-critical case.');
     if (input.reminder && input.reminder.sentOn > new Date().toISOString().slice(0, 10))
       throw new UiError(400, 'request.invalid', 'A recorded reminder cannot be in the future.');
     if (origin === 'NO_RESPONSE' && confirmedAmount !== null) throw new UiError(400, 'request.invalid');
@@ -76,20 +81,32 @@ export async function appendAssessment(tx: CompletionTx, actor: CompletionActor,
     if (difference && difference.abs().gte('10000000000000')) throw new UiError(400, 'request.invalid', 'Difference exceeds the supported precision.');
     data = { outcome: origin === 'NO_RESPONSE' ? 'NO_RESPONSE' : 'PENDING_REVIEW', reliable: false,
       preparerId: actor.userId, reviewerId: null, confirmedAmount: amount, differenceAmount: difference,
+      alternativeEvidenceRef: input.alternative?.reference ?? null,
       rationale: assessment, responseEvidence: { origin, channel, reference, dispatchReference, assessment,
+        ...(input.alternative ? { alternative: input.alternative } : {}),
         ...(input.reminder ? { reminder: input.reminder } : {}), caseRevision: current.revision } };
   } else {
-    if (!prior || prior.outcome !== 'PENDING_REVIEW') throw stale();
+    const alternative = input.action === 'ASSESS_ALTERNATIVE';
+    if (!prior || prior.reviewerId || prior.outcome !== (alternative ? 'NO_RESPONSE' : 'PENDING_REVIEW') ||
+        !prior.responseEvidence) throw stale();
     if (prior.preparerId === actor.userId) throw denied();
     const source = evidence.parse(prior.responseEvidence);
     if (source.caseRevision !== current.revision) throw stale();
-    if (input.reliable && source.origin !== 'DIRECT') throw blocked('A forwarded copy cannot establish a direct response.');
-    const difference = prior.differenceAmount;
-    data = { outcome: !input.reliable ? 'RETURNED_UNRELIABLE' :
-      difference && !difference.isZero() ? 'DIFFERENCE_REVIEWED' : 'RETURNED_RELIABLE',
-      reliable: input.reliable, preparerId: prior.preparerId, reviewerId: actor.userId,
-      confirmedAmount: prior.confirmedAmount, differenceAmount: difference,
-      rationale: input.conclusion, responseEvidence: source };
+    if (alternative) {
+      if (current.critical || source.origin !== 'NO_RESPONSE' || !source.alternative ||
+          prior.alternativeEvidenceRef !== source.alternative.reference) throw blocked();
+      data = { outcome: input.sufficient ? 'ALTERNATIVE_PROCEDURES_REVIEWED' : 'NO_RESPONSE',
+        reliable: false, preparerId: prior.preparerId, reviewerId: actor.userId,
+        alternativeEvidenceRef: source.alternative.reference, rationale: input.conclusion, responseEvidence: source };
+    } else {
+      if (input.reliable && source.origin !== 'DIRECT') throw blocked('A forwarded copy cannot establish a direct response.');
+      const difference = prior.differenceAmount;
+      data = { outcome: !input.reliable ? 'RETURNED_UNRELIABLE' :
+        difference && !difference.isZero() ? 'DIFFERENCE_REVIEWED' : 'RETURNED_RELIABLE',
+        reliable: input.reliable, preparerId: prior.preparerId, reviewerId: actor.userId,
+        confirmedAmount: prior.confirmedAmount, differenceAmount: difference,
+        rationale: input.conclusion, responseEvidence: source };
+    }
   }
   const record = await tx.nativeConfirmationResponseReview.create({
     data: { id: randomUUID(), ...ctx.scope, caseId: item.id, revision: input.revision + 1, ...data },

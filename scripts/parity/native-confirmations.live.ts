@@ -38,12 +38,18 @@ test('A staff preparer records an unsent confirmation and an independent reviewe
         writes.push(person + ':' + request.method() + ':' + request.url());
         if (request.method() !== 'POST' || (!isCreate && !isAction && !isResponse)) return route.abort();
         expect(reviewToken).toMatch(/^[a-f0-9]{64}$/i);
-        expect(request.postDataJSON()).toEqual(isResponse ? (person === 'prepare' ? {
-          action: 'OBSERVE', reviewToken, reviewed: true, revision: 0, origin: 'DIRECT', channel: 'Secure mail',
+        const firstAssessment = writes.filter(write => write.endsWith('/response-assessments')).length <= 2;
+        expect(request.postDataJSON()).toEqual(isResponse && firstAssessment ? (person === 'prepare' ? {
+          action: 'OBSERVE', reviewToken, reviewed: true, revision: 0, origin: 'NO_RESPONSE', channel: 'Mail',
+          reference: 'No reply', dispatchReference: 'Dispatch receipt', assessment: 'Checked incoming mail', confirmedAmount: null,
+          alternative: { procedure: 'Inspected subsequent payment', reference: 'Receipt 18' },
+        } : { action: 'ASSESS_ALTERNATIVE', reviewToken, reviewed: true, revision: 1, sufficient: true,
+          conclusion: 'Agreed to bank statement' }) : isResponse ? (person === 'prepare' ? {
+          action: 'OBSERVE', reviewToken, reviewed: true, revision: 2, origin: 'DIRECT', channel: 'Secure mail',
           reference: 'Retained original', dispatchReference: 'Dispatch receipt', assessment: 'Verified independent address',
           confirmedAmount: '-10.000002',
           reminder: { sentOn: '2025-12-02', channel: 'Courier', reference: 'Reminder receipt' },
-        } : { action: 'ASSESS', reviewToken, reviewed: true, revision: 1, reliable: true,
+        } : { action: 'ASSESS', reviewToken, reviewed: true, revision: 3, reliable: true,
           conclusion: 'Verified original and reviewed the difference' }) : isCreate ? { ...fields, reviewToken } :
           person === 'approve' ? { action: 'APPROVE', reviewToken, reviewed: true } :
             { action: 'CRITICALITY', reviewToken, reviewed: true, critical: true, rationale: 'Synthetic independent metadata rationale' });
@@ -124,6 +130,30 @@ test('A staff preparer records an unsent confirmation and an independent reviewe
     await expect(review.getByText('Record observed dispatch', { exact: true })).toHaveCount(0);
     await expect(review.getByRole('heading', { name: 'Response revisions' })).toHaveCount(0);
 
+    await maker.reload();
+    const noReply = await openCase(maker);
+    await noReply.getByLabel('Case action').selectOption('OBSERVE');
+    await noReply.getByLabel('Response source').selectOption('NO_RESPONSE');
+    await noReply.getByLabel('Observed dispatch reference').fill('Dispatch receipt');
+    await noReply.getByLabel('Communication channel').fill('Mail');
+    await noReply.getByLabel('Original response or nonresponse reference').fill('No reply');
+    await noReply.getByLabel('Assessment of source and authenticity').fill('Checked incoming mail');
+    await noReply.getByLabel('Procedures performed').fill('Inspected subsequent payment');
+    await noReply.getByRole('checkbox', { name: /I reviewed this exact case/ }).check();
+    await expect(noReply.getByRole('button', { name: 'Record response evidence' })).toBeDisabled();
+    await noReply.getByLabel('Alternative evidence reference').fill('Receipt 18');
+    await noReply.getByRole('checkbox', { name: /I reviewed this exact case/ }).check();
+    await noReply.getByRole('button', { name: 'Record response evidence' }).click();
+    await expect(noReply.getByRole('region', { name: 'Current response evidence' })).toContainText('Receipt 18');
+    await reviewer.reload();
+    const procedures = await openCase(reviewer);
+    await procedures.getByLabel('Case action').selectOption('ASSESS_ALTERNATIVE');
+    await procedures.getByLabel('Alternative evidence decision').selectOption('SUFFICIENT');
+    await procedures.getByLabel('Independent procedure conclusion').fill('Agreed to bank statement');
+    await procedures.getByRole('checkbox', { name: /I reviewed this exact case/ }).check();
+    await procedures.getByRole('button', { name: 'Assess alternative procedures' }).click();
+    await expect(procedures.getByRole('region', { name: 'Current response evidence' })).toContainText('Agreed to bank statement');
+
     if (criticalityCookie) {
       const approver = await visit('criticality', criticalityCookie);
       const panel = await openCase(approver);
@@ -155,7 +185,7 @@ test('A staff preparer records an unsent confirmation and an independent reviewe
     await expect(entry.getByRole('checkbox', { name: /I reviewed this exact case/ })).not.toBeChecked();
     await entry.getByRole('checkbox', { name: /I reviewed this exact case/ }).check();
     await submit.click();
-    await expect(entry.getByRole('heading', { name: /Response assessment.*revision 1/ })).toBeVisible();
+    await expect(entry.getByRole('heading', { name: /Response assessment.*revision 3/ })).toBeVisible();
     await expect(entry.getByRole('option', { name: 'Assess current response' })).toHaveCount(0);
     await reviewer.setViewportSize({ width: 390, height: 844 });
     await reviewer.reload();
@@ -176,15 +206,19 @@ test('A staff preparer records an unsent confirmation and an independent reviewe
     expect(actors[0]).not.toEqual(actors[1]);
     await reviewer.reload();
     const restored = await openCase(reviewer);
-    await expect(restored.getByRole('heading', { name: /Response assessment.*revision 2/ })).toBeVisible();
-    await restored.getByText('Previous response revisions (1)').click();
+    await expect(restored.getByRole('heading', { name: /Response assessment.*revision 4/ })).toBeVisible();
+    await restored.getByText('Previous response revisions (3)').click();
     const history = restored.locator('details').filter({ hasText: 'Previous response revisions' });
-    await expect(history.getByRole('heading', { name: /Revision 1.*PENDING_REVIEW/ })).toBeVisible();
+    await expect(history.getByRole('heading', { name: /Revision 3.*PENDING_REVIEW/ })).toBeVisible();
+    await expect(history).toContainText('ALTERNATIVE_PROCEDURES_REVIEWED');
+    await expect(history).toContainText('Agreed to bank statement');
     await expect(history).toContainText('Retained original');
     await expect(history).toContainText('Reminder receipt');
     await expect(history).toContainText('-0.000001 QAR');
     await expect(history.getByRole('button')).toHaveCount(0);
     expect(writes).toEqual(['prepare:POST:' + base, 'approve:POST:' + base + '/' + id + '/actions',
+      'prepare:POST:' + base + '/' + id + '/response-assessments',
+      'approve:POST:' + base + '/' + id + '/response-assessments',
       ...(criticalityCookie ? ['criticality:POST:' + base + '/' + id + '/actions'] : []),
       'prepare:POST:' + base + '/' + id + '/response-assessments',
       'approve:POST:' + base + '/' + id + '/response-assessments']);

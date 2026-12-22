@@ -44,6 +44,7 @@ const nativeRegisterRow = (raw: unknown, path: string) => {
 };
 const nativeConfirmationPage = obj({ engagementId: guid, page: nat, hasMore: bool, outstandingCritical: nat, createReviewToken: sha256, currency: str(3),
   canPrepare: bool, canReview: bool, canSetCriticality: bool, items: arr(nativeRegisterRow, 25), areaCodes: arr(nativeConfirmationArea, 3) });
+const alternativeEvidence = obj({ procedure: str(2000), reference: str(500) });
 const reminderEvidence = obj({ sentOn: date, channel: str(40), reference: str(500) });
 const responseFields = {
   revision: nat,
@@ -51,6 +52,7 @@ const responseFields = {
   outcome: nullable(oneOf('PENDING_REVIEW','RETURNED_RELIABLE','DIFFERENCE_REVIEWED','RETURNED_UNRELIABLE','NO_RESPONSE','ALTERNATIVE_PROCEDURES_REVIEWED')),
   source: nullable(obj({ origin: oneOf('DIRECT','FORWARDED','NO_RESPONSE'), channel: str(40),
     reference: str(500), dispatchReference: str(500), assessment: str(2000), caseRevision: str(40),
+    alternative: (value: unknown, path: string) => value === undefined ? undefined : alternativeEvidence(value, path),
     reminder: (value: unknown, path: string) => value === undefined ? undefined : reminderEvidence(value, path) })),
   confirmedAmount: nullable(exactDeclaredAmount), differenceAmount: nullable(exactDeclaredAmount), conclusion: nullable(str(2000)),
 };
@@ -84,7 +86,10 @@ export function confirmationDetail(raw: unknown, path: string) {
       (review.hasOlder && review.history.length !== 10) ||
       review.history.some((entry, index) => !entry.revision || !entry.outcome || !entry.recordedAt || !entry.preparerId ||
         entry.preparerId === entry.reviewerId || entry.revision >= (review.history[index - 1]?.revision ?? review.revision)) ||
-      review.canReview && (review.outcome !== 'PENDING_REVIEW' || !review.source || review.source.origin === 'NO_RESPONSE') ||
+      (review.source?.alternative && review.source.origin !== 'NO_RESPONSE') ||
+      (review.canReview && (!review.source || review.reviewerId || (review.source.origin === 'NO_RESPONSE'
+        ? data.case.critical || !review.source.alternative || review.outcome !== 'NO_RESPONSE'
+        : review.outcome !== 'PENDING_REVIEW'))) ||
       (review.revision > 0 && (!review.recordedAt || !review.preparerId)) ||
       (review.reviewerId !== null && review.reviewerId === review.preparerId) ||
       (review.revision === 0) !== (review.outcome === null))) throw new Error('Inconsistent response assessment');

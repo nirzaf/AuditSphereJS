@@ -108,3 +108,23 @@ migration is needed beyond 202612220003. Deploy compatible API readers
 before enabling reminder entry. Older strict readers reject the added
 field. Keep the updated reader during rollback once entries exist and
 preserve all append-only records.
+
+## Alternative procedures for a nonresponse
+
+For an approved non-critical case, select Record response evidence and
+No response. Enter both the procedures performed and a retained evidence
+reference, or omit both to record only nonresponse. A preparer cannot
+attach alternative work to a direct or forwarded reply. The alternative
+review option is available only to a different authorized reviewer on
+the current request and observation.
+
+The reviewer records an independent conclusion and chooses Sufficient
+evidence or Further work required. Sufficient work records
+ALTERNATIVE_PROCEDURES_REVIEWED. Insufficient work retains NO_RESPONSE
+and requires a new observation before another review. Neither decision
+asserts a reliable external reply. The original observation, its
+reference and subsequent conclusion remain append-only. A later critical
+designation cannot rely on this work to meet the interim D05 gate.
+No new grants or database migration are needed. Keep the compatible API
+reader during rollback because older strict evidence readers do not
+recognize the optional alternative object. Retain all original evidence.

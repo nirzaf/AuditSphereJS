@@ -33,6 +33,18 @@ describe('Native pre-dispatch confirmations', () => {
     for (const change of [{ history: [assessment] }, { hasOlder: true }, { reviewerId: ownerId }, { source: null }, { revision: 0 }, { outcome: 'RETURNED_RELIABLE' }])
       expect(() => confirmationDetail({ ...approved, assessment: { ...assessment, ...change } }, 'detail')).toThrow();
   });
+  it('limits alternative review to non-critical nonresponses with evidence', () => {
+    const source = { origin: 'NO_RESPONSE', channel: 'Mail', reference: 'No reply', dispatchReference: 'Sent',
+      assessment: 'Checked inbox', caseRevision: '2', alternative: { procedure: 'Checked settlement', reference: 'Receipt' } };
+    const assessment = { history: [], hasOlder: false, revision: 1, recordedAt: '2026-12-22T10:00:00.000Z',
+      preparerId: ownerId, reviewerId: null, canPrepare: false, canReview: true, outcome: 'NO_RESPONSE',
+      source, confirmedAmount: null, differenceAmount: null, conclusion: null };
+    const approved = { ...detail, canApprove: false, case: { ...row, status: 'APPROVED' }, assessment };
+    expect(confirmationDetail(approved, 'detail')).toEqual(approved);
+    expect(() => confirmationDetail({ ...approved, case: { ...approved.case, critical: true } }, 'detail')).toThrow();
+    for (const change of [{ alternative: undefined }, { origin: 'DIRECT' }, { alternative: { procedure: 'Checked settlement' } }])
+      expect(() => confirmationDetail({ ...approved, assessment: { ...assessment, source: { ...source, ...change } } }, 'detail')).toThrow();
+  });
   it('requires one exact currency and supported non-bank areas', () => {
     const page = { nativeManualPreDispatchOnly: true, engagementId: ownerId, page: 0, hasMore: false, outstandingCritical: 0,
       createReviewToken: token, currency: 'QAR', canPrepare: true, canReview: false, canSetCriticality: false, items: [{ ...row, outstanding: true }],

@@ -3008,6 +3008,9 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
           const noReply={...observation,revision:4,origin:'NO_RESPONSE',confirmedAmount:null,reminder};
           for(const invalid of [{reference:''},{sentOn:'2025-02-29'},{sentOn:'9999-12-31'},{channel:' '},{actorId:pbcReviewerId}])
             await failure(await assess({...noReply,reminder:{...reminder,...invalid}},pbcAuth),400,'request.invalid');
+          const alternative={procedure:'Checked subsequent settlement against bank statement',reference:'Statement line 42'};
+          await failure(await assess({...noReply,alternative},pbcAuth),409,'gate.blocked');
+          await failure(await assess({...noReply,origin:'DIRECT',alternative},pbcAuth),400,'request.invalid');
           assert.deepEqual(await ok(await assess(noReply,pbcAuth)),{value:true});
           const reopened=(await detail(pbcReviewerAuth)).assessment;
           assert.equal(reopened.outcome,'NO_RESPONSE');
@@ -3049,6 +3052,25 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
           assert.equal(capped.source.reminder,undefined);
           assert.deepEqual(capped.history.map((entry:{revision:number})=>entry.revision),[11,10,9,8,7,6,5,4,3,2]);
           assert.equal(await db.nativeConfirmationResponseReview.count({where:{...pbcScope,caseId}}),12);
+          const altPath='/'+(await ok(await confirm('',pbcAuth,{...request,sourceRecordId:'ALT-REVIEW-01',
+            reviewToken:(await list()).createReviewToken}))).value.confirmationCaseId;
+          const altDetail=()=>confirm(altPath,pbcReviewerAuth).then(ok);
+          const altPost=(input:object)=>confirm(altPath+'/response-assessments',pbcReviewerAuth,input);
+          await ok(await confirm(altPath+'/actions',pbcReviewerAuth,{action:'APPROVE',reviewed:true,reviewToken:(await altDetail()).reviewToken}));
+          const altEntry={...noReply,alternative,revision:0,reviewToken:(await altDetail()).reviewToken};
+          await failure(await altPost({...altEntry,alternative:{...alternative,reference:' '}}),400,'request.invalid');
+          await ok(await altPost(altEntry));
+          assert.equal((await altDetail()).assessment.canReview,false);
+          const altReview={action:'ASSESS_ALTERNATIVE',reviewed:true,revision:1,sufficient:false,
+            conclusion:'Additional work needed to reconcile payment',reviewToken:(await altDetail()).reviewToken};
+          await failure(await altPost(altReview),403,'scope.denied');
+          const altMakerDetail=()=>confirm(altPath,pbcAuth).then(ok);
+          await ok(await confirm(altPath+'/response-assessments',pbcAuth,{...altEntry,revision:1,reviewToken:(await altMakerDetail()).reviewToken}));
+          await failure(await altPost({...examine,revision:2,reviewToken:(await altDetail()).reviewToken}),409,'generation.stale');
+          await ok(await altPost({...altReview,revision:2,reviewToken:(await altDetail()).reviewToken}));
+          const insufficient=(await altDetail()).assessment;
+          assert.deepEqual([insufficient.outcome,insufficient.canReview,insufficient.conclusion],['NO_RESPONSE',false,altReview.conclusion]);
+          await failure(await altPost({...altReview,revision:3,sufficient:true,reviewToken:(await altDetail()).reviewToken}),409,'generation.stale');
           for(const grant of [prep,approve,critical,dual]){
             await db.roleGrant.update({where:{id:grant.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
           }
