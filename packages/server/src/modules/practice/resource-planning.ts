@@ -343,13 +343,22 @@ export const LABEL_SELECT = {
 export const engagementLabel = (e: EngagementLabelSource) =>
   `${e.client.commercialName ?? e.client.legalName ?? e.client.name} · ${uiServiceRoute(e)} ${e.periodEnd ? isoDay(dayOf(e.periodEnd)) : ''}`;
 
-/** Retained priced-ledger time counts as approved billable time unless a correction replaced it (D-P23). */
-async function approvedBillableTime(firmId: string, start: Date, end: Date) {
-  const rows = await db.practiceTimeEntry.findMany({
+/** Retained priced-ledger time counts as approved billable time unless a correction replaced it (D-P23).
+ * Only the staff member and work day affect the grid; keep individual time records in PostgreSQL. */
+async function approvedBillableTime(firmId: string, start: Date, end: Date): Promise<Map<string, WorkedDay[]>> {
+  const days = await db.practiceTimeEntry.groupBy({
+    by: ['staffUserId', 'workDate'],
     where: { firmId, workDate: { gte: start, lte: end }, correctionOriginal: { is: null } },
-    select: { staffUserId: true, workDate: true, minutes: true },
+    _sum: { minutes: true },
   });
-  return rows.map(r => ({ userId: r.staffUserId, workDate: dayOf(r.workDate), minutes: r.minutes }));
+  const time = new Map<string, WorkedDay[]>();
+  for (const day of days) {
+    const row = { workDate: dayOf(day.workDate), minutes: day._sum.minutes ?? 0 };
+    const prior = time.get(day.staffUserId);
+    if (prior) prior.push(row);
+    else time.set(day.staffUserId, [row]);
+  }
+  return time;
 }
 
 // Native time is nonbillable by construction. Only current independent approvals count, not old
@@ -398,7 +407,7 @@ export async function resourceGrid(actor: PlanningActor, firstWeek: number, week
     const profile = profiles.find(p => p.userId === u.id);
     const mine = allocations.filter(a => a.userId === u.id);
     const away = availability.filter(a => a.userId === u.id);
-    const billable = billableTime.filter(t => t.userId === u.id);
+    const billable = billableTime.get(u.id) ?? [];
     const worked = [...billable, ...(nonBillableTime.get(u.id) ?? [])];
     return {
       userId: u.id, name: u.displayName ?? u.email, department: profile?.department ?? 'Unassigned',

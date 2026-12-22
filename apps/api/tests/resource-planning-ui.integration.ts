@@ -223,6 +223,31 @@ test('[AC-11] resource planning serves the capacity grid, reviewed planning comm
     await assert.rejects(db.staffCertification.update({ where: { id: certificationId }, data: { name: 'Changed' } }));
     await assert.rejects(db.staffCertificationReview.delete({ where: { id: reviewId } }));
     await assert.rejects(db.resourcePlanningReceipt.delete({ where: { id: receipt.id } }));
+
+    // The capacity grid needs retained minutes by staff and date, not the individual approved time entries.
+    const effectiveFrom = new Date('2026-01-01T00:00:00Z'), grade = 'AUDIT_SENIOR';
+    const rate = await db.practiceRateCard.create({ data: { firmId, grade, currency: 'QAR', hourlyRate: '300', effectiveFrom, createdBy: fixtureUser } });
+    const gradeAssignment = await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: preparer, grade, effectiveFrom, assignedBy: fixtureUser } });
+    const entry = (day: number, minutes: number) => ({
+      id: randomUUID(), firmId, clientId, engagementId, staffUserId: preparer, gradeAssignmentId: gradeAssignment.id, rateCardId: rate.id,
+      workDate: new Date(Date.UTC(2026, 11, day)), minutes, grade, currency: 'QAR', hourlyRateSnapshot: '300', chargeOutValueSnapshot: String(5 * minutes),
+    });
+    const original = entry(16, 60), replacement = entry(16, 45);
+    const seeded = await db.practiceTimeEntry.createMany({ data: [
+      ...Array.from({ length: 240 }, () => entry(16, 1)), original, replacement, entry(19, 15), entry(20, 30), entry(27, 100),
+    ] });
+    assert.equal(seeded.count, 245);
+    await db.practiceTimeEntryCorrection.create({ data: {
+      firmId, engagementId, staffUserId: preparer, originalEntryId: original.id, replacementEntryId: replacement.id,
+      reason: 'Synthetic correction to the recorded duration', correctedBy: preparer,
+    } });
+    const timedGrid = await ok(await get('?start=2026-12-13&weeks=2'));
+    const timedStaff = timedGrid.grid.rows.find((r: { userId: string }) => r.userId === preparer);
+    assert.deepEqual(timedStaff.weeks.map((w: {
+      weekStart: string; approvedActualMinutes: number; approvedBillableMinutes: number; capacityMinutes: number; actualUtilizationPercent: string;
+    }) => [w.weekStart, w.approvedActualMinutes, w.approvedBillableMinutes, w.capacityMinutes, w.actualUtilizationPercent]), [
+      ['2026-12-13', 300, 300, 1440, '20.8'], ['2026-12-20', 30, 30, 2400, '1.2'],
+    ]);
   } finally {
     await app?.close();
     await disconnect?.();

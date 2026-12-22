@@ -1,0 +1,7 @@
+# Resource Planning daily billable time
+
+The pinned .NET [resource grid](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/src/AuditSphereOps.Application/Practice/ResourcePlanningService.cs#L176-L206) calculates each user's planned and actual capacity for the selected weeks. The [calculator](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/src/AuditSphereOps.Application/Practice/ResourceGridCalculator.cs#L38-L66) uses all approved minutes for actual hours and only billable minutes for utilization. Grouping the JS retained billable minutes by staff and work date in PostgreSQL preserves this calculation without returning an object per approved entry to the grid.
+
+The signed-in synthetic capacity fixture includes 245 entries. The 243 retained, in-range entries reduce to three day totals; the replaced row and the next week's time do not count. Work recorded on a Saturday counts in the Sunday-to-Saturday hours bucket, while available capacity still uses the approved Sunday-to-Thursday calendar. The selected weeks report 300 and 30 minutes with utilization of 20.8% and 1.2%; the latter uses half-even rounding at 1.25%. Leave, planned allocation and the separate approved non-billable path are unchanged.
+
+This is evidence of the query's bounded row shape and current capacity behavior, not a production performance benchmark, new finance policy, or proof of broader replacement readiness.
