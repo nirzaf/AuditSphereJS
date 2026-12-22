@@ -221,7 +221,12 @@ if (process.env['WORKSPACE_PAGE_TARGET']) {
         if (response.url().startsWith(origin + '/api/ui/') && response.status() >= 400)
           errors.push(response.status() + ' ' + new URL(response.url()).pathname);
       });
-      await page.goto(origin + '/ui/app/administration/microsoft365/tenant-connection');
+      await page.goto(origin + '/ui/app/administration');
+      const summary = page.getByRole('region', { name: 'Client workspaces', exact: true });
+      await expect(summary.locator('dt')).toHaveText(['Ready on the active site', 'Needs attention']);
+      await expect(summary.locator('dd')).toHaveText([process.env['WORKSPACE_READY']!, process.env['WORKSPACE_BLOCKED']!]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await summary.getByRole('link', { name: 'Review client workspaces' }).click();
       const more = page.getByRole('button', { name: 'More engagements for Early history' });
       await more.click();
       const pages = page.getByRole('navigation', { name: 'Engagement pages' });

@@ -379,3 +379,18 @@ metadata cannot offer the extra pages. Update the API and UI together.
 The local test used 2,501 synthetic engagements for one client and checked
 that another client's rows remained available. Automated Chromium opened
 a later review on desktop and mobile widths. No live tenant was used.
+
+## Client workspace readiness totals
+
+Open **Administration → Client workspaces**. **Ready on the active site**
+counts primary workspaces with a saved ready state and a remote item on
+the active connection, tenant, site, library and root folder. **Needs
+attention** includes every other saved primary workspace. If there is no
+eligible active site, all saved primary workspaces need attention. Clients
+without a workspace do not contribute to either count.
+
+Choose **Review client workspaces** to inspect individual records. After
+a connection change, even an unchanged folder can show as stale. Compare
+the current site and folder before provisioning. Refresh the overview if
+provisioning finished while it was open. The totals read local records
+and do not test live access or grant permissions.

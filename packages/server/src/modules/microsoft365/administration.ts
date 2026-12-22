@@ -1,6 +1,7 @@
 import { db } from '../../platform/db.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { currentAdministrator, tenantWorkspace, type TenantActor } from './tenant-administration.js';
+import { workspaceReadiness } from './workspace-administration.js';
 import { selectedResourceWorkspace } from './selected-resources.js';
 import { invitationState, latestInvitations } from './access-invitation-state.js';
 
@@ -120,8 +121,7 @@ export async function overview(actor: TenantActor) {
   const draft = resources.draft;
   if ((draft?.id ?? null) !== connection.draftId || (draft?.revision ?? null) !== tenant.workspace.draftRevision)
     throw new UiError(409, 'revision.stale');
-  const counts = await db.clientWorkspace.groupBy({ by: ['state'], where: { firmId }, _count: true });
-  const ready = counts.find(c => c.state === 'READY')?._count ?? 0;
+  const counts = await workspaceReadiness(firmId);
   const site = capabilities.find(c => c.capability === 'SELECTED_SITE')!;
   const email = capabilities.find(c => c.capability === 'OUTBOUND_MAIL')!;
   const verified = site.state === 'VERIFIED' && resources.verification?.state === 'VERIFIED';
@@ -136,8 +136,7 @@ export async function overview(actor: TenantActor) {
     selectedSitePermission: verified ? 'VERIFIED' : resources.verification?.state === 'VERIFIED' ? site.state : resources.verification?.state ?? 'NOT_VERIFIED',
     libraryAccess: verified && p?.selectedResourcesEvidenceRecorded ? 'VERIFIED' : 'NOT_VERIFIED',
     workspaceConfiguration: p?.workspaceActivated ? 'ACTIVE' : 'NOT_CONFIGURED',
-    clientTemplate: p?.clientTemplateApproved ? 'APPROVED' : 'PENDING', readyClientWorkspaces: ready,
-    blockedClientWorkspaces: counts.reduce((n, c) => n + c._count, 0) - ready, lastVerification: resources.verification?.observedAt ?? null };
+    clientTemplate: p?.clientTemplateApproved ? 'APPROVED' : 'PENDING', ...counts, lastVerification: resources.verification?.observedAt ?? null };
   const cards = capabilities.map(c => ({ key: c.capability, title: c.displayName, state: c.state, value: c.permission, detail: c.diagnosticCode }));
   const steps = [
     ['tenant', 'Tenant connected', p?.connectionPrepared, 'Prepare the configured tenant.'],

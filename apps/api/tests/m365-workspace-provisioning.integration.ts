@@ -498,10 +498,13 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
       await rejected(await get('?clientId=' + randomUUID()), 403);
       await refusedWith(workspaceAdministration(partner, 1, env, history.clientId), 'scope.denied');
       if (process.env['RUN_WORKSPACE_PAGES_BROWSER'] === '1') {
+        const ready = overview.workspace.clients.filter(client => client.workspaceState === 'READY').length;
+        assert.equal(overview.workspace.hasMore, false);
         const child = await promisify(execFile)(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
           'scripts/parity/admin-project-progress.config.ts', '--grep', 'Workspace engagement pages', '--output', 'dist/parity-workspace-pages'],
           { timeout: 75000, env: { ...process.env, ADMIN_PROJECT_PROGRESS_ORIGIN: new URL(endpoint).origin,
-            ADMIN_PROJECT_PROGRESS_ADMIN_COOKIE: 'auditsphere_session=' + sessionToken, WORKSPACE_PAGE_TARGET: ids[25] } });
+            ADMIN_PROJECT_PROGRESS_ADMIN_COOKIE: 'auditsphere_session=' + sessionToken, WORKSPACE_PAGE_TARGET: ids[25],
+            WORKSPACE_READY: String(ready), WORKSPACE_BLOCKED: String(overview.workspace.clients.length - ready) } });
         console.log(child.stdout);
       }
       assert.equal(graph.wireRequests, noProviderCalls);
@@ -776,9 +779,15 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
       const priorBinding = await db.m365RepositoryBinding.findFirstOrThrow({ where: { firmId, engagementId: restrictedAudit } });
       const connection = await db.m365ConnectionRevision.findUniqueOrThrow({ where: { id: connectionId } });
       const config = await db.m365FirmWorkspaceConfiguration.findUniqueOrThrow({ where: { connectionRevisionId: connectionId } });
+      const { overview: adminOverview } = await import('../../../packages/server/dist/modules/microsoft365/administration.js');
       const checkCurrent = async (workspaceState: string, bindingState: string) => {
         const calls = graph.wireRequests;
         const list = await workspaceAdministration(admin, 0, env);
+        assert.equal(list.workspace.hasMore, false);
+        const ready = list.workspace.clients.filter(client => client.workspaceState === 'READY').length;
+        const { sharePoint } = await adminOverview(admin);
+        assert.equal(sharePoint.readyClientWorkspaces, ready);
+        assert.equal(sharePoint.blockedClientWorkspaces, list.workspace.clients.length - ready);
         const row = list.workspace.clients.find(client => client.clientId === restricted.clientId);
         const entry = row?.engagements.find(item => item.engagementId === restrictedAudit);
         assert.equal(row?.workspaceState, workspaceState);

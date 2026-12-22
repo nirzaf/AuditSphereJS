@@ -32,6 +32,11 @@ export const adminOverview = obj({ tenantId: nullable(text), cards: arr(obj({ ke
       <dl class="facts"><dt>Tenant authentication</dt><dd>{{ w.sharePoint.tenantAuthentication }}</dd><dt>Application consent</dt><dd>{{ w.sharePoint.applicationConsent }}</dd>
         <dt>Selected site permission</dt><dd>{{ w.sharePoint.selectedSitePermission }}</dd><dt>Library access</dt><dd>{{ w.sharePoint.libraryAccess }}</dd><dt>Workspace configuration</dt><dd>{{ w.sharePoint.workspaceConfiguration }}</dd>
         <dt>Access profile</dt><dd>{{ w.sharePoint.accessProfile }}</dd><dt>Client template</dt><dd>{{ w.sharePoint.clientTemplate }}</dd></dl></section>
+    <section class="panel" aria-labelledby="workspace-heading"><h2 id="workspace-heading">Client workspaces</h2>
+      <dl class="facts"><dt>Ready on the active site</dt><dd>{{ w.sharePoint.readyClientWorkspaces }}</dd>
+        <dt>Needs attention</dt><dd>{{ w.sharePoint.blockedClientWorkspaces }}</dd></dl>
+      <p>These counts compare saved primary workspaces with the active connection and folder. They do not test live SharePoint access.</p>
+      <a matButton routerLink="/app/administration/microsoft365/tenant-connection">Review client workspaces</a></section>
     <section class="panel"><h2>Outbound mail</h2><p>{{ w.mail.senderIdentity }} · {{ w.mail.transportState }} · permission {{ w.mail.permissionState }}</p><p>Last verification {{ w.mail.lastVerification ?? 'Not verified' }} · {{ w.mail.lastFailure }}</p></section>
     <section class="panel"><h2>Security warnings</h2><ul>@for(warning of w.securityWarnings; track warning) { <li>{{ warning }}</li> } @empty { <li>No current warnings recorded.</li> }</ul></section>
     <section class="panel"><h2>Permission matrix</h2>@for(p of w.permissionMatrix; track p.capability) { <details><summary>{{ p.displayName }} · {{ p.permission }} · {{ p.permissionType }}</summary><p>{{ p.graphEndpoint }}</p><p>{{ p.whyRequired }}</p><p>Administrator consent: {{ p.adminConsent }} · required role {{ p.requiredEntraRole }} · {{ p.optional ? 'Optional capability' : 'Required capability' }}</p></details> }</section>

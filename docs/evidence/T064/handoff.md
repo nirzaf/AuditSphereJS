@@ -151,3 +151,18 @@ the selected review when changing pages. No migration or permission changes.
 
 See [workspace navigation](../../microsoft365/verification-and-troubleshooting.md#2026-12-22--finding-later-engagement-repositories).
 The disposable session does not establish live Microsoft access or D08 acceptance.
+
+## 2026-12-22 — Administration workspace totals
+
+On base `1077b770`, changing one root folder left the overview at eight
+ready workspaces when the detailed review showed seven. The administration
+service now counts primary workspaces in one repeatable-read snapshot using
+the review's active location. The Angular overview displays both totals and
+links to the review. No migration, contract or grant changed.
+
+- `RUN_WORKSPACE_PAGES_BROWSER=1 bun --bun run verify:task -- T064` passed with Bun 1.5.0, pinned Node 26.15.0 for Playwright, disposable PostgreSQL and simulated Graph. The workspace test compared the overview and list through root drift, replacement with and without configuration, and reprovisioning. No provider requests came from these reads.
+- Both Chromium cases at 1440 and 390 pixels checked the displayed totals against the seeded list, opened review through the new link and paged through engagement history without horizontal overflow, page errors or failed UI API responses.
+- `bun --bun run test:ui --include=apps/ui/src/app/features/admin/access-contracts.spec.ts` passed six tests. `bun --bun run lint`, `bun --bun run verify:affected` (637 tests, type checks and both Angular builds), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
+
+[Operator guidance](../../microsoft365/verification-and-troubleshooting.md#client-workspace-readiness-totals).
+Live tenant verification and D08 remain pending.

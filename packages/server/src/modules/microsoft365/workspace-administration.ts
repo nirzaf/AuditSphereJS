@@ -51,12 +51,30 @@ const bindingTarget = { clientWorkspaceId: true, connectionRevisionId: true, ten
 type Workspace = Prisma.ClientWorkspaceGetPayload<{ select: typeof workspaceTarget }>;
 type Binding = Prisma.M365RepositoryBindingGetPayload<{ select: typeof bindingTarget }>;
 
+function activeLocation({ connection, config }: ActiveSite) {
+  return { connectionRevisionId: connection.id, tenantId: config.tenantId, siteId: config.siteId,
+    driveId: config.driveId, rootFolderId: config.rootFolderId };
+}
+
+// Count the same primary targets shown in the review, even during concurrent provisioning.
+export async function workspaceReadiness(firmId: string) {
+  return db.$transaction(async tx => {
+    const active = await activeSite(tx, firmId);
+    const where = { firmId, purpose: 'PRIMARY' };
+    const total = await tx.clientWorkspace.count({ where });
+    const ready = active ? await tx.clientWorkspace.count({
+      where: { ...where, ...activeLocation(active), state: 'READY', remoteItemId: { not: '' } },
+    }) : 0;
+    return { readyClientWorkspaces: ready, blockedClientWorkspaces: total - ready };
+  }, { isolationLevel: 'RepeatableRead' });
+}
+
 // Retain historical test dates and failures, but never present a previous target's success as current.
 function workspaceStatus(workspace: Workspace, active: ActiveSite | null) {
   if (workspace.state !== 'READY') return workspace.state;
-  return active && workspace.remoteItemId && workspace.connectionRevisionId === active.connection.id
-    && workspace.tenantId === active.config.tenantId && workspace.siteId === active.config.siteId
-    && workspace.driveId === active.config.driveId && workspace.rootFolderId === active.config.rootFolderId ? 'READY' : 'STALE';
+  if (!active || !workspace.remoteItemId) return 'STALE';
+  const location = activeLocation(active);
+  return (Object.keys(location) as (keyof typeof location)[]).every(key => workspace[key] === location[key]) ? 'READY' : 'STALE';
 }
 
 function repositoryStatus(binding: Binding | null | undefined, workspace: Workspace, active: ActiveSite | null) {

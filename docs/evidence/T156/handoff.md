@@ -1368,3 +1368,10 @@ grant and portal review remain separate. No schema, permission or write change.
 [Review instructions](../../microsoft365/permission-matrix.md#staff-engagement-memberships-during-offboarding).
 External access disposition still requires authorized tenant evidence. Local
 membership does not establish current access or authorize automatic archival.
+
+## 2026-12-22 — M1-06 primary workspace readiness
+
+[Local T064 verification](../T064/handoff.md#2026-12-22--administration-workspace-totals)
+covered stale locations, connection replacement and the administration
+overview at desktop and mobile widths. Simulated Graph leaves tenant
+acceptance and D08 open.
