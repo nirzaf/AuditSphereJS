@@ -165,7 +165,7 @@ export async function recordConfirmationResponseReview(
     await tx.auditEvent.create({
       data: {
         engagementId: engagement.id,
-        actorId: reviewerId ?? preparerId,
+        actorId: record.reviewerId ?? record.preparerId,
         action: 'CONFIRMATION_RESPONSE_REVIEWED',
         payload: {
           caseId: confCase.id,

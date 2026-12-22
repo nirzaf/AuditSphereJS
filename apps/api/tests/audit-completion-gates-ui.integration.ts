@@ -489,6 +489,13 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
 
     // [AC-23] Real stored confirmation cases drive Partner clearance regardless of the request flag.
     const { recordConfirmationResponseReview } = server;
+    const checkResponseActor = async (reviewId: string, actorId: string) => {
+      const events = await db.auditEvent.findMany({
+        where: { engagementId, action: 'CONFIRMATION_RESPONSE_REVIEWED', payload: { path: ['reviewId'], equals: reviewId } },
+        select: { actorId: true },
+      });
+      assert.deepEqual(events, [{ actorId }]);
+    };
     const confirmationScope = { firmId, clientId, engagementId };
     await db.engagement.update({
       where: { id: engagementId },
@@ -680,19 +687,23 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     })).status, 409);
     assert.equal(await db.auditPartnerClearance.count({ where: confirmationScope }), 0);
 
-    await recordConfirmationResponseReview(preparerId, null, engagementId, criticalCase.id, {
+    const unanswered = await recordConfirmationResponseReview(preparerId, managerId, engagementId, criticalCase.id, {
       outcome: 'NO_RESPONSE', reliable: false, rationale: 'No reply received from Major Customer WLL by cutoff',
     });
+    assert.equal(unanswered.reviewerId, null);
+    await checkResponseActor(unanswered.id, preparerId);
     assert.equal((await req(`${base}/clearance`, partnerHeaders, {
       srmId: srm.id, keyRiskAreasComment: 'Attempt past nonresponse', notesComment: 'Blocked',
       criticalConfirmationsCleared: true,
     })).status, 409);
 
     // Critical confirmation returned unreliable -> still blocked; alternative procedures forbidden under D05.
-    await recordConfirmationResponseReview(preparerId, null, engagementId, criticalCase.id, {
+    const unreliable = await recordConfirmationResponseReview(preparerId, managerId, engagementId, criticalCase.id, {
       outcome: 'RETURNED_UNRELIABLE', reliable: false, confirmedAmount: '110000.000000', differenceAmount: '15000.000000',
       rationale: 'Reply arrived from unverified personal email address with 15,000 difference',
     });
+    assert.equal(unreliable.reviewerId, null);
+    await checkResponseActor(unreliable.id, preparerId);
     assert.equal((await req(`${base}/clearance`, partnerHeaders, {
       srmId: srm.id, keyRiskAreasComment: 'Attempt past unreliable', notesComment: 'Blocked',
       criticalConfirmationsCleared: true,
@@ -732,10 +743,12 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     })).status, 409);
 
     // Independently reviewed resolution of critical difference unblocks Partner clearance.
-    await recordConfirmationResponseReview(preparerId, managerId, engagementId, criticalCase.id, {
+    const resolvedDifference = await recordConfirmationResponseReview(preparerId, managerId, engagementId, criticalCase.id, {
       outcome: 'DIFFERENCE_REVIEWED', reliable: true, confirmedAmount: '125000.000000', differenceAmount: '0.000000',
       rationale: 'Re-sent via verified registry contact; confirmed balance agreed 125,000.000000 with zero difference',
     });
+    assert.equal(resolvedDifference.reviewerId, managerId);
+    await checkResponseActor(resolvedDifference.id, managerId);
     // Non-critical nonresponse resolved via independently reviewed alternative procedures does not block clearance.
     await recordConfirmationResponseReview(preparerId, null, engagementId, nonCriticalCase.id, {
       outcome: 'NO_RESPONSE', reliable: false, rationale: 'No reply received from minor customer',

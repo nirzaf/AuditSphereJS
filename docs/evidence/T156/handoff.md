@@ -1464,3 +1464,9 @@ External custody and the remaining D10 decisions are open.
 [The confirmation gate](../C17/d05-critical-response-2026-12-20.md#response-review-timing)
 requires a reliable review after request approval. The local workflow
 does not establish external dispatch, respondent identity or D05 acceptance.
+
+## M3-06 confirmation audit attribution
+
+[Response events](../C17/d05-critical-response-2026-12-20.md#confirmation-audit-attribution)
+use the reviewer or preparer stored on the response. This does not establish
+respondent identity, live delivery or D05 acceptance.

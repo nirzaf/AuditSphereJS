@@ -38,3 +38,23 @@ traceability, workflow validation and RUN_RELEASE_BROWSER=1 verify:task T129
 passed. The three release integrations covered candidate issue, upload freeze
 and archive recovery. Chromium exercised release checkpoints and issue.
 The chronology regression used the service and authenticated API.
+
+## Confirmation audit attribution
+
+At `1f4f5f3` on 2026-12-22, the completion integration passed in 21.79 s.
+A regression supplied an authorized manager alongside the preparer for a
+NO_RESPONSE entry. The response stored no reviewer but the audit event
+credited the manager. The new assertion failed in 16.42 s.
+
+The append-only event now derives its actor from the stored response.
+NO_RESPONSE and RETURNED_UNRELIABLE credit the preparer. Independently
+reviewed outcomes credit the recorded reviewer. Existing scope, access,
+criticality and independent review checks still run. The change applies
+only to new events. Preserve historical records for reconciliation by
+review ID. Reverting the change would allow inconsistent attribution again.
+
+After the fix the PostgreSQL completion regression passed in 14.62 s.
+Lint, affected type checks and builds, 642 unit tests, contract checks and
+all three T129 suites passed (12.28 s, 10.36 s and 45.47 s). Automated
+Chromium covered release checkpoint and issue. The attribution assertions
+used the service and database directly. D05 and live delivery remain open.
