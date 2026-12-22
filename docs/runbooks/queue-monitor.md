@@ -267,6 +267,14 @@ request bodies, database errors, credentials or signed bytes to the alert sink.
 | `post-lock` | The manual lock already returned from its transaction. Check the committed lock and archive counts before taking any action. Escalate inconsistencies to the records owner. Never unlock or repeat a committed transition. |
 | `scheduled-freeze` | Inspect the scheduled deadline, operation, holds and queue attempt. Allow a pending retry to finish. For a terminal failure, the assigned Partner can review and rearm through the deadline action. Retain the original failed attempt. |
 
+If the scheduled freeze reports PostgreSQL permission denial, escalate to
+the database and records owners before rearming. A successful hold deferral
+or monitoring scrape does not establish access to the recorded release.
+Reproduce the [restricted worker check](../evidence/T131/handoff.md#restricted-worker-hold-deferral)
+on a disposable database. Preserve the failed deadline and verify the
+committed engagement state. Never substitute a payload actor, run the
+production worker as the database owner or broaden grants during triage.
+
 These events report an exception at the named stage. Confirm the durable
 outcome separately, particularly for an outer transaction or a connection loss.
 A worker may also emit a queue failure for the same attempt. Group related

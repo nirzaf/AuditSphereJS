@@ -425,3 +425,50 @@ traceability and CI workflow validation passed. On Bun 1.5.0,
 contract validation, seven clock tests and all six integration suites.
 The browser checks exercised archive-copy status with simulated providers.
 Retry behavior was verified through the authenticated API.
+
+## Restricted worker hold deferral
+
+On 2026-12-22 at `de0cf7e`, the PostgreSQL 18.6 deadline integration passed
+in 13.76 s with the fixture owner. Running the same due handler under the
+provisioned local worker failed in 14.42 s with SQLSTATE 42501 on
+`EngagementHold`. It filtered on firm and client columns outside the
+worker's grants. No hold reason or additional permission is required.
+
+The handler now checks for one unreleased hold by the locked, globally
+unique engagement ID after validating the deadline's firm, client, event
+and classification. The database enforces the composite hold foreign key.
+The regression uses the local role provisioner on a disposable database
+named `auditsphere` with a temporary settings directory. It sets the
+transaction role to `auditsphere_worker`, verifies that hold reasons are
+unreadable, rejects mismatched firm and client IDs and checks the deferred
+result. The direct handler test passed in 20.55 s after rebuilding.
+
+The scheduled handler also runs as the worker during deferral. The original
+deadline remains overdue and its successor retains the original due date.
+The test owner still provides the remaining fixture setup and ordinary
+successful freeze. To exercise the post-hold retry under the restricted role
+after building, run
+
+```sh
+RUN_RESTRICTED_ARCHIVE_FREEZE=1 bun scripts/run-bun-tests.ts --integration tests/compliance-archive-deadline.integration.ts
+```
+
+This check **failed** in 15.43 s on the committed release lookup with
+SQLSTATE 42501 on `EngagementTransition`. A direct post-hold probe also
+failed there. The processor emitted the scheduled freeze failure event.
+Before rethrowing the underlying error the regression verified countdown,
+a reviewed archive and no lock transition. A failed attempt cannot establish
+read-only state. The worker needs a decision on access to the release ID,
+actor, engagement, command, source and destination states and creation time.
+It does not need the transition evidence body for this read. Later writes
+under that role remain unverified. No grants or historical records changed.
+Reverting the query would restore the earlier denial during hold deferral.
+
+On Bun 1.5.0, lint, verify:affected (641 unit tests, type checks and both
+Angular builds), traceability and CI workflow validation passed.
+`RUN_ARCHIVE_COPY_BROWSER=1 bun --bun run verify:task -- T131` passed
+contracts, seven clock tests and all six integration suites. The normal
+deadline fixture passed in 17.58 s including worker deferral and the
+owner-backed final freeze. Automated browser checks covered archive-copy
+status with simulated providers. The separate restricted final freeze
+check above remains failed.

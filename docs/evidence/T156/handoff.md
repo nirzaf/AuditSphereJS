@@ -1427,3 +1427,10 @@ worker verification and external retention remain open.
 are visible during countdown, including when another release masks a failed
 attempt in the engagement-wide count. The warning cannot authorize a retry
 or determine the correct release. Live alert routing remains open.
+
+## 2026-12-22 — M4-08 restricted worker hold check
+
+[Scheduled hold deferral](../T131/handoff.md#restricted-worker-hold-deferral)
+now uses existing worker permissions. After hold release the restricted
+freeze still fails on the transition lookup with SQLSTATE 42501. The
+engagement and archive remain unchanged. Worker acceptance remains open.

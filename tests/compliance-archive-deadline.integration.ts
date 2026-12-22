@@ -5,7 +5,8 @@ import { checkCompletionEvent } from './integration/completion-telemetry.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
@@ -17,7 +18,7 @@ const sha256 = (value: Uint8Array | string) => createHash('sha256').update(value
 
 test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FINAL_PACKAGE, defers on hold, locks to ARCHIVED_READ_ONLY, and freezes reviewed archives', { timeout: 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6')
-    .withDatabase('auditsphere_compliance_deadline')
+    .withDatabase('auditsphere')
     .withUsername('test_owner')
     .withPassword(randomBytes(24).toString('hex'))
     .start();
@@ -37,6 +38,16 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
       AUTH_PROVIDER: 'development',
     };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 60_000, stdio: 'pipe' });
+    const roleDir = mkdtempSync(resolve(tmpdir(), 'archive-worker-'));
+    try {
+      writeFileSync(resolve(roleDir, '.env'), '', { mode: 0o600 });
+      execFileSync(process.execPath, ['--no-env-file', resolve('packages/server/scripts/provision-local-roles.ts')], {
+        cwd: roleDir, timeout: 45_000, stdio: 'ignore',
+        env: { PATH: process.env.PATH, MIGRATION_DATABASE_URL: uri },
+      });
+    } finally {
+      rmSync(roleDir, { recursive: true, force: true });
+    }
     Object.assign(process.env, env);
 
     const [
@@ -681,6 +692,20 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
       enforceComplianceArchiveDeadline({ client: tx, deadline: scheduled, now: day61 }),
     );
     assert.deepEqual(deferredOutcome, { outcome: 'DEFERRED_ENGAGEMENT_HOLD', state: 'COMPLIANCE_COUNTDOWN', version: 3, deferred: true });
+    const enforceAsWorker: typeof enforceComplianceArchiveDeadline = async context => {
+      const tx = context.client;
+      await tx.$executeRaw`SET LOCAL ROLE auditsphere_worker`;
+      const [role] = await tx.$queryRaw<{ account: string; canReadReason: boolean }[]>`
+        SELECT current_user::text AS account,
+               has_column_privilege(current_user, 'public."EngagementHold"', 'reason', 'SELECT') AS "canReadReason"`;
+      assert.deepEqual(role, { account: 'auditsphere_worker', canReadReason: false });
+      return enforceComplianceArchiveDeadline(context);
+    };
+    const asWorker = (deadline: typeof scheduled) => db.$transaction(tx =>
+      enforceAsWorker({ client: tx, deadline, now: day61 }));
+    await assert.rejects(asWorker({ ...scheduled, firmId: randomUUID() }), /ARCHIVE_RELEASE_MISMATCH/);
+    await assert.rejects(asWorker({ ...scheduled, clientId: randomUUID() }), /ARCHIVE_RELEASE_MISMATCH/);
+    assert.deepEqual(await asWorker(scheduled), deferredOutcome);
     assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: engagementId } })).state, 'COMPLIANCE_COUNTDOWN');
     assert.equal((await db.recordsArchive.findUniqueOrThrow({ where: { id: archiveId } })).status, 'REVIEWED');
     await checkArchiveSample(day61, 1, 1);
@@ -706,13 +731,13 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     const holdScan = await enqueueDueDeadlines({ now: day61, batchSize: 10 });
     assert.equal(holdScan.scanned, 1);
     assert.deepEqual(holdScan.operationIds, [scheduled.id]);
-    const deadlineProcessor = createScheduledDeadlineProcessor(
-      { [COMPLIANCE_ARCHIVE_LOCK_EVENT]: enforceComplianceArchiveDeadline },
+    const heldProcessor = createScheduledDeadlineProcessor(
+      { [COMPLIANCE_ARCHIVE_LOCK_EVENT]: enforceAsWorker },
       () => day61,
     );
     const deferredDispatch = await dispatchPendingOutbox(async (dispatch) => {
       assert.equal(dispatch.queue, 'scheduled-deadlines');
-      await deadlineProcessor({ id: dispatch.jobId, data: dispatch.data, attemptsMade: 0, opts: { attempts: 1 } });
+      await heldProcessor({ id: dispatch.jobId, data: dispatch.data, attemptsMade: 0, opts: { attempts: 1 } });
     });
     assert.deepEqual(deferredDispatch, { claimed: 1, published: 1, failed: 0 });
     assert.equal((await db.scheduledDeadline.findUniqueOrThrow({ where: { id: scheduled.id } })).state, 'CANCELLED');
@@ -769,6 +794,10 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     assert.equal(queuedView.freeze?.deadlineState, 'QUEUED');
     await db.$executeRaw`ALTER TABLE "RecordsArchive" ADD CONSTRAINT fixture_refuse_freeze CHECK (status <> 'FROZEN') NOT VALID`;
     assert.ok(deferredSuccessor.correlationId);
+    const deadlineProcessor = createScheduledDeadlineProcessor(
+      { [COMPLIANCE_ARCHIVE_LOCK_EVENT]: enforceComplianceArchiveDeadline },
+      () => day61,
+    );
     const failedDispatch = await checkCompletionEvent('scheduled-freeze', deferredSuccessor.correlationId, () =>
       dispatchPendingOutbox(async (dispatch) => {
         assert.equal(dispatch.queue, 'scheduled-deadlines');
@@ -908,9 +937,11 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     assert.equal(retryScan.scanned, 1);
     assert.deepEqual(retryScan.operationIds, [rearmed.deadlineId]);
     const processor = createScheduledDeadlineProcessor(
-      { [COMPLIANCE_ARCHIVE_LOCK_EVENT]: enforceComplianceArchiveDeadline },
+      { [COMPLIANCE_ARCHIVE_LOCK_EVENT]: process.env.RUN_RESTRICTED_ARCHIVE_FREEZE === '1'
+        ? enforceAsWorker : enforceComplianceArchiveDeadline },
       () => day61,
     );
+    let freezeError: unknown;
     const dispatched = await dispatchPendingOutbox(async (dispatch) => {
       assert.equal(dispatch.queue, 'scheduled-deadlines');
       await processor({
@@ -918,8 +949,18 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
         data: dispatch.data,
         attemptsMade: 0,
         opts: { attempts: 1 },
+      }).catch(error => {
+        freezeError = error;
+        throw error;
       });
     });
+    if (freezeError) {
+      // The outbox summarizes dispatch failures. Keep the original error visible after checking rollback.
+      assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: engagementId } })).state, 'COMPLIANCE_COUNTDOWN');
+      assert.equal((await db.recordsArchive.findUniqueOrThrow({ where: { id: archiveId } })).status, 'REVIEWED');
+      assert.equal(await db.engagementTransition.count({ where: { engagementId, command: 'LOCK_ARCHIVE' } }), 0);
+      throw freezeError;
+    }
     assert.deepEqual(dispatched, { claimed: 1, published: 1, failed: 0 });
 
     const finalEng = await db.engagement.findUniqueOrThrow({ where: { id: engagementId } });

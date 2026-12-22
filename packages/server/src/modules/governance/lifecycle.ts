@@ -1083,15 +1083,13 @@ async function freezeDueArchive(context: ScheduledDeadlineContext) {
   if (now.getTime() < deadline.dueAt.getTime()) {
     return { outcome: 'NOT_YET_DUE', dueAt: deadline.dueAt.toISOString(), deferred: true };
   }
-  const openHolds = await tx.engagementHold.count({
-    where: {
-      firmId: engagement.firmId,
-      clientId: engagement.clientId,
-      engagementId: engagement.id,
-      releasedAt: null,
-    },
+  // The locked engagement's globally unique ID has already passed the firm/client checks.
+  // The composite hold FK enforces that same scope. Only read worker-visible columns.
+  const openHold = await tx.engagementHold.findFirst({
+    where: { engagementId: engagement.id, releasedAt: null },
+    select: { id: true },
   });
-  if (openHolds > 0) {
+  if (openHold) {
     return { outcome: 'DEFERRED_ENGAGEMENT_HOLD', state: engagement.state, version: engagement.version, deferred: true };
   }
   const release = await tx.engagementTransition.findFirst({

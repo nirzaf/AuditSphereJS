@@ -173,3 +173,10 @@ original cutoff, engagement, request key and rationale. Verify its failed
 predecessor in the same scope before returning a replay. A legacy predecessor
 may omit its release ID. An explicit ID for another release is a conflict.
 Do not replace conflicting jobs or append a second retry event.
+
+Scheduled freeze locks the engagement and checks its firm, client, event
+and classification before inspecting holds. The engagement ID is globally
+unique. The composite foreign key in migration 202612150019 ties each hold
+to that engagement, firm and client. Check only for an unreleased hold by
+engagement ID using the worker's existing column access. Never use a job
+payload to infer the release actor when transition access is unavailable.
