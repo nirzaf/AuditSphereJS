@@ -598,17 +598,18 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     const readCompletion = (at: Date) => getAuditCompletionWorkspace(partnerId, engagementId, at);
     const readReadiness = (at: Date) => getEarlyLockReadiness(partnerId, engagementId, at);
 
-    const checkArchiveSample = async (at: Date, overdue: number, held = 0, failed = 0) => {
+    const unrelatedPayload = { engagementId, finalReleaseTransitionId: randomUUID() };
+    const checkArchiveSample = async (at: Date, overdue: number, held = 0, failed = 0, releaseConflict = 0) => {
       const metrics = new OperationalMetrics(false);
       try {
         await sampleArchiveDeadlines(db, metrics, COMPLIANCE_ARCHIVE_LOCK_EVENT, COMPLIANCE_ARCHIVE_LOCK_DAYS, at);
         const text = metrics.render();
-        for (const [condition, count] of Object.entries({ missing: 0, overdue, held, failed }))
+        for (const [condition, count] of Object.entries({ missing: 0, overdue, held, failed, release_conflict: releaseConflict }))
           assert.ok(text.includes(`auditsphere_archive_deadlines{condition="${condition}"} ${count}\n`), condition);
         const oldest = 'auditsphere_archive_oldest_due_timestamp_seconds';
         if (overdue) assert.ok(text.includes(`${oldest} ${expectedDue.getTime() / 1000}\n`));
         else assert.ok(!text.includes(oldest));
-        for (const id of [engagementId, partnerId, scheduled.id]) assert.ok(!text.includes(id));
+        for (const id of [engagementId, partnerId, scheduled.id, releaseTransition.id, unrelatedPayload.finalReleaseTransitionId]) assert.ok(!text.includes(id));
       } finally { metrics.close(); }
     };
     await checkArchiveSample(new Date(expectedDue.getTime() - 1), 0);
@@ -663,7 +664,6 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     // hold deferral is explicit, not a fabricated SCHEDULED state or a lifecycle state change.
     const day61 = new Date(scheduled.dueAt.getTime() + 24 * 60 * 60 * 1000);
     // A scheduled job must not apply another release's deadline to this engagement.
-    const unrelatedPayload = { engagementId, finalReleaseTransitionId: randomUUID() };
     for (const invalid of [
       { payload: unrelatedPayload }, { firmId: randomUUID() }, { clientId: randomUUID() },
       { classification: 'INFORMATIONAL' }, { eventType: 'archive.reminder' },
@@ -830,7 +830,7 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
       queuedAt: day61, failedAt: day61, dueAt: day61,
     } });
     await db.scheduledDeadline.create({ data: {
-      ...attempt, classification: 'INFORMATIONAL', idempotencyKey: randomUUID(), state: 'CANCELLED',
+      ...attempt, payload: unrelatedPayload, classification: 'INFORMATIONAL', idempotencyKey: randomUUID(), state: 'CANCELLED',
       cancelledAt: day59, dueAt: day59,
     } });
     await checkArchiveSample(expectedDue, 1, 0, 1);
@@ -839,6 +839,10 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
       ...attempt, payload: unrelatedPayload, classification: 'ENFORCEMENT', state: 'CANCELLED',
       idempotencyKey: randomUUID(), dueAt: day61, cancelledAt: day61,
     } });
+    // The engagement-wide latest job is now cancelled. Flag its conflicting release
+    // even before expiry and while the Partner still sees the current release as failed.
+    await checkArchiveSample(day59, 0, 0, 0, 1);
+    await checkArchiveSample(expectedDue, 1, 0, 0, 1);
     // Isolate the earlier unrelated attempt from the engagement-wide oldest-deadline metric.
     const discardEarlier = new Error('discard earlier unrelated enforcement attempt');
     await assert.rejects(db.$transaction(async tx => {
@@ -890,7 +894,7 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     const duplicateRearm = await postRearm(await sessionFor(partnerId), { ...rearmBody, requestKey: randomUUID() });
     assert.equal(duplicateRearm.status, 409, await duplicateRearm.clone().text());
     assert.equal(((await duplicateRearm.json()) as { code: string }).code, 'COMPLIANCE_DEADLINE_NOT_FAILED');
-    await checkArchiveSample(day61, 1);
+    await checkArchiveSample(day61, 1, 0, 0, 1);
     const rearmedView = await readCompletion(day61);
     assert.equal(rearmedView.freeze?.state, 'OVERDUE');
     assert.equal(rearmedView.freeze?.deadlineId, rearmed.deadlineId);

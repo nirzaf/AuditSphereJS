@@ -179,6 +179,15 @@ so adding their counts would count the same engagements more than once.
    the original deadline remains overdue. Inspect the authorized engagement
    completion view before acting. Never release a hold or rerun a freeze
    based on counts alone.
+5. Escalate a positive `auditsphere_archive_deadlines{condition="release_conflict"}`
+   to the records owner, even before expiry. It counts each countdown engagement
+   with multiple distinct explicit release references on archive enforcement
+   jobs once. A later job for another release can mask a failed attempt in the
+   engagement-wide `failed` count. Compare the recorded final release with
+   the Partner readiness view and retained attempts before taking action.
+   Preserve all jobs and evidence. A retry does not reconcile conflicting history.
+   Informational jobs and absent references do not contribute to this comparison.
+   Zero conflicts cannot establish that an individual reference is valid.
 
 Leaving countdown removes an engagement from this snapshot. Confirm the
 committed lock, reviewed archive and external retention separately.

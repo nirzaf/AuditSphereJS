@@ -6,7 +6,7 @@ const methodNames = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'O
 export type QueueName = 'tb-import' | 'scheduled-deadlines';
 export type ProviderName = 'graph' | 'local-s3' | 'clamav' | 'redis' | 'postgres';
 export type DependencyState = 'up' | 'down' | 'unknown';
-export type ArchiveCounts = { pendingUnverified: bigint; pendingOverdue: bigint; missing: bigint; overdue: bigint; failed: bigint; held: bigint; oldestDue: number | null };
+export type ArchiveCounts = { pendingUnverified: bigint; pendingOverdue: bigint; releaseConflict: bigint; missing: bigint; overdue: bigint; failed: bigint; held: bigint; oldestDue: number | null };
 export type BindingCounts = { total: bigint; failed: bigint; drifted: bigint; future: bigint; oldestVerified: number | null };
 export type UncertainCounts = { operations: bigint; engagement: bigint; commercial: bigint };
 export type QueueSnapshot = { sampledAtMs: number; paused: boolean; waiting: number; active: number; delayed: number; failed: number;
@@ -106,13 +106,13 @@ export class OperationalMetrics {
     this.queueJobs.set(key, series);
   }
 
-  setArchiveSnapshot(sampledAtMs: number, { pendingUnverified, pendingOverdue, missing, overdue, failed, held, oldestDue }: ArchiveCounts): void {
+  setArchiveSnapshot(sampledAtMs: number, { pendingUnverified, pendingOverdue, releaseConflict, missing, overdue, failed, held, oldestDue }: ArchiveCounts): void {
     if (!Number.isSafeInteger(sampledAtMs) || sampledAtMs <= (this.archive?.sampledAtMs ?? 0)) return;
-    if ([pendingUnverified, pendingOverdue, missing, overdue, failed, held].some(n => typeof n !== 'bigint' || n < 0n) ||
+    if ([pendingUnverified, pendingOverdue, releaseConflict, missing, overdue, failed, held].some(n => typeof n !== 'bigint' || n < 0n) ||
         failed > overdue || held > overdue || (oldestDue === null ? overdue !== 0n :
           overdue === 0n || !Number.isFinite(oldestDue) || oldestDue > sampledAtMs / 1_000))
       throw new Error('Invalid archive deadline sample');
-    this.archive = { sampledAtMs, pendingUnverified, pendingOverdue, missing, overdue, failed, held, oldestDue };
+    this.archive = { sampledAtMs, pendingUnverified, pendingOverdue, releaseConflict, missing, overdue, failed, held, oldestDue };
   }
 
   setBindingSnapshot(sampledAtMs: number, { total, failed, drifted, future, oldestVerified }: BindingCounts): void {
@@ -189,7 +189,7 @@ export class OperationalMetrics {
       if (snapshot.oldestActiveAgeSeconds !== null) lines.push(`auditsphere_queue_oldest_active_age_seconds${labels({ queue })} ${snapshot.oldestActiveAgeSeconds}`);
     }
     if (this.archive) {
-      const { sampledAtMs, pendingUnverified, pendingOverdue, missing, overdue, failed, held, oldestDue } = this.archive;
+      const { sampledAtMs, pendingUnverified, pendingOverdue, releaseConflict, missing, overdue, failed, held, oldestDue } = this.archive;
       lines.push('# HELP auditsphere_archive_snapshot_timestamp_seconds Unix start time of the last successful archive deadline sample.',
         '# TYPE auditsphere_archive_snapshot_timestamp_seconds gauge',
         `auditsphere_archive_snapshot_timestamp_seconds ${sampledAtMs / 1_000}`,
@@ -199,6 +199,7 @@ export class OperationalMetrics {
         `auditsphere_archive_pending_release{condition="overdue"} ${pendingOverdue}`,
         '# HELP auditsphere_archive_deadlines Countdown engagements by condition. Failed and held are overlapping subsets of overdue.',
         '# TYPE auditsphere_archive_deadlines gauge',
+        `auditsphere_archive_deadlines{condition="release_conflict"} ${releaseConflict}`,
         `auditsphere_archive_deadlines{condition="missing"} ${missing}`,
         `auditsphere_archive_deadlines{condition="overdue"} ${overdue}`,
         `auditsphere_archive_deadlines{condition="failed"} ${failed}`,

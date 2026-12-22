@@ -300,3 +300,43 @@ No UI change. These tests exercised real local socket closes after body receipt.
 They do not prove detection of upstream proxy failures, every upload route,
 or live alert delivery. Reverting this change removes the counter and warning
 without changing receipts or requiring database rollback.
+
+## Archive release conflicts
+
+On 2026-12-22 at `46d3f20`, the observability suite passed 11 tests and
+the PostgreSQL deadline fixture passed in 13.20 s. The engagement-wide
+latest enforcement attempt can be a cancelled job for a different release
+while Partner readiness still shows a failed freeze. The additional metric
+assertion failed on the baseline in 10.12 s because no warning distinguished
+those histories.
+
+The worker now compares explicit release references in the existing
+per-engagement window. It counts a countdown engagement once when they
+disagree. This preserves the earliest deadline and latest attempt across the
+engagement, including retained jobs. The metric does not identify which
+release is correct. It needs no transition evidence and no new grants.
+[Operators](../../runbooks/queue-monitor.md#archive-deadlines) should escalate
+conflicts independently of overdue and failure counts. A rollback removes
+the warning and requires manual reconciliation. No historical row changes.
+
+With Bun 1.5.0, all 11 observability tests passed, including rejection of a
+negative count and preservation of the last valid sample. The PostgreSQL
+deadline integration passed in 19.96 s. An informational reference did not
+raise a warning. A cancelled enforcement attempt for another release raised
+one before and at the cutoff. The warning remained after a valid Partner
+retry and cleared after the committed freeze. Neither release ID appeared
+in the scrape.
+
+The compiled worker rehearsal (`bun --no-env-file scripts/parity/rehearse-worker-monitor.ts`)
+passed with the provisioned local worker on isolated PostgreSQL, Redis and
+RustFS. The protected scrape rejected absent and invalid credentials. A
+failed sample preserved its count and timestamp. On the second minute tick
+the worker detected one missing deadline and one engagement with conflicting
+references. The uncertainty sample recovered in 120.00 seconds, binding
+observations recovered independently, queue pause and resume were visible
+and SIGTERM shut down cleanly. This proves the aggregate read in the local
+fixture. It does not verify automatic freeze permissions or production alerts.
+
+Lint, verify:affected (641 unit tests, type checks and both Angular builds),
+verify:task T041 including contracts, outbox and RustFS isolation,
+traceability and CI workflow checks passed. No browser surface changed.

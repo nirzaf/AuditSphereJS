@@ -75,6 +75,7 @@ async function rehearse() {
   try {
     await controlQueue.pause();
     const firm = randomUUID(), client = randomUUID(), engagement = randomUUID();
+    const conflicting = randomUUID(), releases = [randomUUID(), randomUUID()];
     await db.query('INSERT INTO "Firm" (id,name) VALUES ($1, $2)', [firm, 'Synthetic firm']);
     await db.query('INSERT INTO "Client" (id,"firmId",name) VALUES ($1,$2,$3)', [client, firm, 'Synthetic client']);
     await db.query('INSERT INTO "Engagement" (id,"firmId","clientId",name) VALUES ($1,$2,$3,$4)', [engagement, firm, client, 'Synthetic engagement']);
@@ -128,20 +129,21 @@ async function rehearse() {
       assert.equal(response.status, 200);
       assert.equal(response.headers.get('cache-control'), 'no-store');
       const text = await response.text();
-      for (const value of [token, role.password, key, firm, client, engagement]) assert.ok(!text.includes(value), 'Sensitive value in metrics');
+      for (const value of [token, role.password, key, firm, client, engagement, conflicting, ...releases]) assert.ok(!text.includes(value), 'Sensitive value in metrics');
       const time = Number(/^auditsphere_uncertain_snapshot_timestamp_seconds (\S+)$/m.exec(text)?.[1]);
       const count = Number(/^auditsphere_uncertain_outcomes\{source="background_operation"\} (\d+)$/m.exec(text)?.[1]);
       const bindingTime = Number(/^auditsphere_binding_snapshot_timestamp_seconds (\S+)$/m.exec(text)?.[1]);
       const bindings = Number(/^auditsphere_repository_bindings\{condition="total"\} (\d+)$/m.exec(text)?.[1]);
       const archiveTime = Number(/^auditsphere_archive_snapshot_timestamp_seconds (\S+)$/m.exec(text)?.[1]);
       const missing = Number(/^auditsphere_archive_deadlines\{condition="missing"\} (\d+)$/m.exec(text)?.[1]);
+      const conflicts = Number(/^auditsphere_archive_deadlines\{condition="release_conflict"\} (\d+)$/m.exec(text)?.[1]);
       const unverified = Number(/^auditsphere_archive_pending_release\{condition="unverified"\} (\d+)$/m.exec(text)?.[1]);
       const idleQueues = ['tb-import', 'scheduled-deadlines'].every(queue =>
         text.split('\n').includes(`auditsphere_queue_oldest_active_age_seconds{queue="${queue}"} 0`));
       const importPaused = Number(/^auditsphere_queue_is_paused\{queue="tb-import"\} ([01])$/m.exec(text)?.[1]);
       const deadlinePaused = Number(/^auditsphere_queue_is_paused\{queue="scheduled-deadlines"\} ([01])$/m.exec(text)?.[1]);
       const importQueueTime = Number(/^auditsphere_queue_snapshot_timestamp_seconds\{queue="tb-import"\} (\S+)$/m.exec(text)?.[1]);
-      return { time, count, bindingTime, bindings, archiveTime, missing, unverified, idleQueues, importPaused, deadlinePaused, importQueueTime };
+      return { time, count, bindingTime, bindings, archiveTime, missing, conflicts, unverified, idleQueues, importPaused, deadlinePaused, importQueueTime };
     };
     try {
       await until(async () => {
@@ -155,7 +157,7 @@ async function rehearse() {
       }
       await until(async () => {
         const initial = await sample();
-        return initial.count === 1 && initial.missing === 0 && initial.unverified === 1 && Number.isFinite(initial.archiveTime) &&
+        return initial.count === 1 && initial.missing === 0 && initial.conflicts === 0 && initial.unverified === 1 && Number.isFinite(initial.archiveTime) &&
           initial.bindings === 0 && Number.isFinite(initial.bindingTime) && initial.idleQueues;
       }, 'first successful sample', 15_000);
       const first = await sample();
@@ -168,6 +170,15 @@ async function rehearse() {
       await db.query('REVOKE SELECT ("deliveryState") ON "CommercialNotification" FROM auditsphere_worker');
       await db.query('REVOKE SELECT ("releasedAt") ON "EngagementHold" FROM auditsphere_worker');
       await db.query(`UPDATE "Engagement" SET state = 'COMPLIANCE_COUNTDOWN' WHERE id = $1`, [engagement]);
+      // Retained cancelled jobs cannot enqueue work. Their release references still disagree.
+      await db.query(`INSERT INTO "Engagement" (id,"firmId","clientId",name,state)
+        VALUES ($1,$2,$3,'Conflicting archive references','COMPLIANCE_COUNTDOWN')`, [conflicting, firm, client]);
+      for (const release of releases) {
+        await db.query(`INSERT INTO scheduled_deadlines
+          (id,"firmId","clientId","engagementId","idempotencyKey","eventType",classification,"dueAt",payload,state,"cancelledAt","updatedAt")
+          VALUES (gen_random_uuid(),$1,$2,$3,$4,'compliance.archive_lock_60d','ENFORCEMENT',now() + interval '1 day',
+            jsonb_build_object('finalReleaseTransitionId',$5::text),'CANCELLED',now(),now())`, [firm, client, conflicting, randomUUID(), release]);
+      }
       await addUnknown();
       await until(async () => failed, 'worker sample failure event');
       const failureAfter = performance.now() - started;
@@ -187,7 +198,8 @@ async function rehearse() {
       const recovered = await sample();
       assert.ok(recovered.archiveTime > first.archiveTime);
       assert.equal(recovered.unverified, 0);
-      console.log('Archive sampling retained its timestamp on failure and detected a missing deadline on recovery.');
+      assert.equal(recovered.conflicts, 1);
+      console.log('Archive sampling retained its timestamp on failure and detected a missing deadline and conflicting releases on recovery.');
       assert.equal(recovered.bindingTime, second.bindingTime);
       assert.equal(recovered.bindings, 0);
       await db.query('GRANT SELECT ON "M365RepositoryBinding" TO auditsphere_worker');

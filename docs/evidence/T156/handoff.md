@@ -1420,3 +1420,10 @@ closed in PostgreSQL. This does not resolve D01 or D03.
 require a matching release and a failed predecessor. A valid legacy retry
 and nine conflicting receipts passed the local API regression. Restricted
 worker verification and external retention remain open.
+
+## 2026-12-22 — OPS-04 archive monitoring
+
+[Conflicting archive release references](../T041/handoff.md#archive-release-conflicts)
+are visible during countdown, including when another release masks a failed
+attempt in the engagement-wide count. The warning cannot authorize a retry
+or determine the correct release. Live alert routing remains open.

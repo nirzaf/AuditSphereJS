@@ -13,16 +13,21 @@ export async function sampleArchiveDeadlines(db: Pick<Prisma.TransactionClient, 
         FROM public.pending_release_approval_days
     ), deadlines AS (
       SELECT DISTINCT ON (e.id) e.id, d.state,
-             min(d."dueAt") OVER (PARTITION BY e.id) AS due
+             min(d."dueAt") OVER engagement AS due,
+             -- Legacy jobs may have no reference. Compare explicit values without exporting them.
+             min(d.payload->>'finalReleaseTransitionId') OVER engagement <>
+             max(d.payload->>'finalReleaseTransitionId') OVER engagement AS conflicting
         FROM "Engagement" e
         LEFT JOIN scheduled_deadlines d
           ON (d."firmId", d."clientId", d."engagementId") = (e."firmId", e."clientId", e.id)
          AND d."eventType" = ${eventType} AND d.classification = 'ENFORCEMENT'
        WHERE e.state = 'COMPLIANCE_COUNTDOWN'
+       WINDOW engagement AS (PARTITION BY e.id)
        ORDER BY e.id, d."createdAt" DESC, d.id DESC
     )
     SELECT (SELECT unverified FROM pending) AS "pendingUnverified",
            (SELECT overdue FROM pending) AS "pendingOverdue",
+           count(*) FILTER (WHERE conflicting) AS "releaseConflict",
            count(*) FILTER (WHERE due IS NULL) AS missing,
            count(*) FILTER (WHERE due <= ${now}) AS overdue,
            count(*) FILTER (WHERE due <= ${now} AND state = 'FAILED') AS failed,
