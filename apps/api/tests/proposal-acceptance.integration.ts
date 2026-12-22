@@ -133,6 +133,10 @@ test('client-only exact-terms proposal acceptance is scoped, expiring, atomic an
       });
       assert.equal(expired.count, 1);
       await assert.rejects(readPortalProposal(target.sessionToken, proposal.id), /unavailable or the credential is invalid/);
+      await assert.rejects(acceptPortalProposal(target.sessionToken, target.csrfToken, proposal.id, commands[winning]),
+        /unavailable or the credential is invalid/);
+      assert.equal(await db.auditEvent.count({ where: { action: 'PROPOSAL_ACCEPTED' } }), 1);
+      assert.deepEqual((await db.commandReceipt.findUniqueOrThrow({ where: { key: commands[winning]!.idempotencyKey } })).result, replay);
     } finally { await db.$disconnect(); }
   } finally { await container.stop(); }
 });

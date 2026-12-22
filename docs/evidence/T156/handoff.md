@@ -1588,3 +1588,9 @@ service coverage, template reuse and D03 remain open.
 [Portal proposal read authority](../T062/handoff.md#portal-proposal-read-authority)
 covers local contact expiry and same-engagement isolation. External onboarding,
 identity freshness and live tenant acceptance remain open.
+
+## 2026-12-23 — SEC-01 acceptance retries
+
+[Acceptance receipt authority](../T062/handoff.md#acceptance-receipt-authority)
+covers expired local contact authority on same-key retries. Live external
+identity freshness and onboarding remain unverified.

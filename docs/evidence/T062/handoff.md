@@ -46,3 +46,19 @@ Bun 1.5.0 passed the focused PostgreSQL test, lint, verify:affected including
 645 unit tests and both Angular builds, and T062 including six integrations
 and 26 Angular tests. Service authorization was exercised with synthetic portal
 sessions. No interactive browser or external identity verification.
+
+## Acceptance receipt authority
+
+The PostgreSQL integration reproduced an acceptance retry returning the
+original result after the primary Managing Director contact expired. The
+session and engagement membership were still active. The service now checks
+the contact before looking up the receipt. The original recipient can retry
+while authorized. After expiry the same request receives the generic denial,
+the stored receipt still matches the original result and the audit contains
+exactly one acceptance. No schema or stored data change. Reverting the check
+would disclose the acceptance result after commercial authority expires.
+
+The focused integration failed before the change and passed afterward.
+Lint, verify:affected (645 unit tests and both Angular builds) and T062
+(six integrations and 26 Angular tests) passed. This was a server change
+verified with synthetic sessions. No interactive browser or live provider run.

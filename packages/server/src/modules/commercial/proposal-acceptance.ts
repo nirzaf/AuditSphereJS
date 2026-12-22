@@ -89,15 +89,15 @@ export async function acceptPortalProposal(sessionToken: string, csrfToken: stri
     if ((await tx.engagementTransition.count({ where: { engagementId: engagement.id, command: 'REJECT_PROSPECT' } })) > 0 || ['DELIVERABLE_RELEASE', 'COMPLIANCE_COUNTDOWN', 'ARCHIVED_READ_ONLY'].includes(engagement.state)) throw invalidProposalCredential();
     const membership = await tx.portalMembership.findFirst({ where: { portalUserId, engagementId: proposal.engagementId, firmId: proposal.firmId, clientId: proposal.clientId, revokedAt: null, archivedAt: null, releasedAt: null }, include: { portalUser: { select: { email: true } } } });
     if (!membership) throw invalidProposalCredential();
+    const recipient = await tx.clientContact.findFirst({
+      where: proposalRecipient(proposal, membership.portalUser.email), select: { id: true },
+    });
+    if (!recipient) throw invalidProposalCredential();
     const receipt = await tx.commandReceipt.findUnique({ where: { key: parsed.data.idempotencyKey } });
     if (receipt) {
       if (receipt.actorId !== portalUserId || receipt.engagementId !== proposal.engagementId || receipt.hash !== hash) throw invalidProposalCredential();
       return commercialProposalActionResultSchema.parse(receipt.result);
     }
-    const recipient = await tx.clientContact.findFirst({
-      where: proposalRecipient(proposal, membership.portalUser.email), select: { id: true },
-    });
-    if (!recipient) throw invalidProposalCredential();
     if (proposal.status !== 'PRESENTED' || proposal.revision !== parsed.data.expectedVersion
       || !hasCurrentPresentedTerms(proposal)) throw invalidProposalCredential();
     const termsDigest = proposalTermsDigest(proposal);
