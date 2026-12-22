@@ -1208,3 +1208,7 @@ checks. External alert delivery and acknowledgement remain open.
 ## 2026-12-22 · Queue archive boundaries
 
 [Task queue verification](../T131/handoff.md#2026-12-22--m4-08--task-queue) covers local action flags and related Chromium journeys. External retention remains open.
+
+## 2026-12-22 · M2-07 · Issued-letter portal mandate
+
+[Earlier audit planning](../T088/handoff.md#2026-12-22--m2-07--issued-letter-portal-mandate) checks the recorded portal evidence before a reporting profile exists. D03 and post-managerial recovery decisions remain open.

@@ -493,3 +493,15 @@ supersession and D03 profile scope still require owner decisions.
 Bun 1.5.0 lint, verify:affected (both Angular builds, type checks and
 625 Bun tests), contracts:check, traceability and CI workflow checks passed.
 `bun scripts/run-bun-tests.ts --integration apps/api/tests/audit-completion-gates-ui.integration.ts apps/api/tests/audit-completion-releases-bundles-ui.integration.ts apps/api/tests/audit-release-archive-ui.integration.ts apps/api/tests/acceptance-reporting-profiles-freeze-ui.integration.ts tests/compliance-archive-deadline.integration.ts` passed all five suites.
+
+## 2026-12-22 · M2-07 · Issued-letter portal mandate
+
+Base 2e0e047b, Bun 1.5.0, disposable PostgreSQL 18.6. The original canonical test passed in 36.02 s. Replacing only the recorded advance receipt in a later portal transition left the initial fieldwork preview unblocked before a reporting profile existed. Governance now compares current evidence with the latest portal activation using the same five references as the earlier reporting profile path. It never rewrites an approval or selects an older activation to satisfy the check.
+
+`bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed in 35.75 s after the expanded test. Each changed proposal reference, clearance, invoice or receipt withheld the preview and digest. The locked fieldwork command rejected the stale review without a receipt or start transition. After approval, incomplete evidence blocked renewal, fieldwork submission, managerial approval and the completion check. The fixture rolled back each synthetic history and completed the valid 11-state workflow.
+
+No migration, role, contract or currency policy change. Reverting the comparison restores the earlier gap. An incomplete historic activation needs evidence review. No later-stage reopening authority, signed-report replacement or non-audit methodology was assumed.
+
+- `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed with the pinned Node 26.15.0 Playwright runner (20 Chromium journeys in the 105.60 s integration run). The new inconsistent evidence checks run in PostgreSQL. Browser coverage exercises the normal approval, change, rework and signing workflows.
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/audit-completion-gates-ui.integration.ts apps/api/tests/audit-completion-releases-bundles-ui.integration.ts apps/api/tests/audit-release-archive-ui.integration.ts apps/api/tests/acceptance-reporting-profiles-freeze-ui.integration.ts tests/compliance-archive-deadline.integration.ts` passed all five suites.
+- `bun --bun run verify:task -- T088`, `bun --bun run verify:task -- T028`, `bun --bun run verify:affected` (626 unit tests and both Angular builds), `bun --bun run contracts:check`, `bun --bun run lint`, `bun --bun tsc -p tsconfig.tests.json --noEmit`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.

@@ -663,6 +663,32 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
         }
         const body = { expectedVersion: preview.expectedVersion, expectedPlanDigest: preview.expectedPlanDigest,
           reason: initial ? 'Reviewed initial assignment and work' : 'Reviewed replacement thresholds and accepted letter for this audit period', reviewed: true, idempotencyKey: randomUUID() };
+        if (initial) {
+          // A newer inconsistent activation must not inherit an earlier valid review, even without a reporting profile.
+          const discard = new Error('discard inconsistent portal references');
+          await assert.rejects(db.$transaction(async tx => {
+            const { evaluateEvidence } = await import('../packages/server/src/modules/governance/lifecycle.js');
+            const current = await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } });
+            const portal = await tx.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'ACTIVATE_PORTAL' } });
+            let sequence = current.version;
+            for (const key of ['advanceReceiptId', 'advanceInvoiceId', 'key2ClearanceId', 'advanceProposalId', 'key1ProposalId']) {
+              await tx.engagementTransition.create({ data: { ...portal, id: randomUUID(), version: ++sequence,
+                evidence: { ...portal.evidence as Record<string, string>, [key]: randomUUID() } } });
+              const gate = await evaluateEvidence(tx, current, 'START_FIELDWORK', partnerId);
+              assert.equal(gate.unmet[0]?.code, 'CLIENT_ACCEPTANCE_STALE', key);
+              assert.equal(gate.planDigest, undefined);
+              assert.equal(gate.initialReview, undefined);
+            }
+            const idempotencyKey = randomUUID();
+            await assert.rejects(applyLifecycleCommand(engagementId, partnerId, {
+              command: 'START_FIELDWORK', expectedVersion: body.expectedVersion, expectedPlanDigest: body.expectedPlanDigest,
+              reason: body.reason, idempotencyKey,
+            }, new server.UnitOfWork(tx)), /CLIENT_ACCEPTANCE_STALE/);
+            assert.equal(await tx.commandReceipt.count({ where: { key: idempotencyKey } }), 0);
+            assert.equal(await tx.engagementTransition.count({ where: { engagementId, command: 'START_FIELDWORK' } }), 0);
+            throw discard;
+          }, { timeout: 20000 }), error => error === discard);
+        }
         const post = (auth: Record<string, string>, changes = {}) => fetch(planUrl + '/' + action, {
           headers: auth, method: 'POST', body: JSON.stringify({ ...body, ...changes }),
         });
@@ -714,6 +740,22 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
         if (initial) {
           const first = await load(reviewer);
           assert.equal(first.profile, null);
+          const discardIncomplete = new Error('discard incomplete portal evidence');
+          await assert.rejects(db.$transaction(async tx => {
+            const { evaluateEvidence, requireCurrentCompletionPlan } = await import('../packages/server/src/modules/governance/lifecycle.js');
+            const current = await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } });
+            const portal = await tx.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'ACTIVATE_PORTAL' } });
+            await tx.engagementTransition.create({ data: { ...portal, id: randomUUID(), version: current.version + 1, evidence: {} } });
+            for (const [command, actor] of [['REAPPROVE_PLAN', partnerId], ['SUBMIT_FOR_REVIEW', preparerId],
+              ['APPROVE_MANAGER_REVIEW', reviewerId]] as const) {
+              const gate = await evaluateEvidence(tx, current, command, actor);
+              assert.equal(gate.unmet[0]?.code, 'CLIENT_ACCEPTANCE_STALE', command);
+              assert.equal(gate.planDigest, undefined);
+              assert.equal(gate.submissionReview, undefined);
+            }
+            await assert.rejects(requireCurrentCompletionPlan(tx, current, partnerId), /PLANNING_IMPACT_REVIEW_REQUIRED/);
+            throw discardIncomplete;
+          }, { timeout: 20000 }), error => error === discardIncomplete);
           const draft = { action: 'CREATE', framework: 'Earlier audit', edition: '2026', periodRule: 'Annual',
             accountingMethod: 'Accrual', reviewHierarchy: 'Manager and Partner', templateFamily: 'Annual report' };
           await db.engagement.update({ where: { id: engagementId }, data: { currency: 'USD' } });

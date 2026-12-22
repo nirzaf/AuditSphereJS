@@ -224,6 +224,18 @@ export async function terminalOutcome(client: LifecycleClient, engagementId: str
   return rejection ? 'PROSPECT_REJECTED' as const : null;
 }
 
+// An issued letter uses the commercial evidence that admitted the engagement
+// to planning. A current payment alone cannot replace that recorded mandate.
+async function matchesPortalMandate(client: LifecycleClient, engagementId: string, values: Record<string, unknown>) {
+  const transition = await client.engagementTransition.findFirst({ where: { engagementId,
+    command: 'ACTIVATE_PORTAL', fromState: 'ADVANCE_BILLING', toState: 'PORTAL_ACTIVE_PLANNING' },
+    orderBy: { version: 'desc' }, select: { evidence: true } });
+  const evidence = transition?.evidence;
+  if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence)) return false;
+  return ['key1ProposalId', 'key2ClearanceId', 'advanceProposalId', 'advanceInvoiceId', 'advanceReceiptId']
+    .every(key => typeof values[key] === 'string' && values[key] === evidence[key]);
+}
+
 // A newer activation is authoritative even if it is ineligible. Never fall
 // back to an older letter to bypass its acceptance decision.
 export async function reportingBasis(client: LifecycleClient, scope: Scope) {
@@ -243,15 +255,9 @@ export async function reportingBasis(client: LifecycleClient, scope: Scope) {
     periodStart: engagement.periodStart, periodEnd: engagement.periodEnd, currency: engagement.currency } },
     select: { id: true, proposalId: true } });
   if (!issued) return null;
-  const transition = await client.engagementTransition.findFirst({ where: { engagementId: engagement.id,
-    command: 'ACTIVATE_PORTAL', fromState: 'ADVANCE_BILLING', toState: 'PORTAL_ACTIVE_PLANNING' },
-    orderBy: { version: 'desc' }, select: { evidence: true } });
-  const evidence = transition?.evidence;
-  if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence)) return null;
   const { values, unmet } = await evaluateEvidence(client, engagement, 'ACTIVATE_PORTAL');
   if (unmet.length || values.key1ProposalId !== issued.proposalId ||
-    ['key1ProposalId', 'key2ClearanceId', 'advanceProposalId', 'advanceInvoiceId', 'advanceReceiptId']
-      .some(key => typeof values[key] !== 'string' || values[key] !== evidence[key])) return null;
+      !await matchesPortalMandate(client, engagement.id, values)) return null;
   return { engagement, source: { activationId: null, issuedLetterId: issued.id } };
 }
 
@@ -637,6 +643,8 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: Plan
         const mandate = await evaluateEvidence(client, engagement, 'ACTIVATE_PORTAL', actorId, locked);
         const { proposal } = issued;
         if (mandate.unmet.length) unmet.push(...mandate.unmet);
+        else if (!await matchesPortalMandate(client, engagement.id, mandate.values))
+          fail('CLIENT_ACCEPTANCE_STALE', 'The issued proposal, Partner clearance and receipted advance must match the recorded portal activation.');
         else if (proposal.id !== mandate.values.key1ProposalId ||
             proposal.periodStart.getTime() !== engagement.periodStart?.getTime() ||
             proposal.periodEnd.getTime() !== engagement.periodEnd?.getTime())

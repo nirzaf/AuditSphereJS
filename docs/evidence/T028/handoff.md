@@ -146,3 +146,7 @@ Baseline b82eac7b passed the canonical PostgreSQL integration (31.02s). Synced u
 ## 2026-12-21 — Post-managerial plan checks
 
 [Local completion evidence](../T088/handoff.md#2026-12-21--completion-plan-comparison) covers unchanged plan references through authorization and release, refusal after a scope change, retained receipts and the Partner warning. M2-07 remains partial pending the post-managerial recovery policy and outstanding scope decisions.
+
+## 2026-12-22 · Issued-letter portal mandate
+
+[Planning regression evidence](../T088/handoff.md#2026-12-22--m2-07--issued-letter-portal-mandate) covers the locked fieldwork command and subsequent lifecycle checks with inconsistent activation references.
