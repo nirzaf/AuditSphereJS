@@ -1128,6 +1128,45 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     }]);
     assert.deepEqual(preciseLast.subtotals, preciseFirst.subtotals);
 
+    // The invoice list needs one settlement result per selected invoice, not its full receipt history.
+    const splitPrefix = 'SYN-WORKBENCH-SPLIT-';
+    const many = workbenchDraft(`${splitPrefix}MANY`, account.id, '100.123456');
+    const neighbour = workbenchDraft(`${splitPrefix}OTHER`, account.id, '2.000001');
+    await db.billingInvoice.createMany({ data: [many, neighbour].map(draft => ({
+      ...draft, status: 'POSTED', approvedByUserId: checker, approvedAt: newer, postedAt: newer,
+    })) });
+    const payments = Array.from({ length: 257 }, (_, index) => ({
+      id: randomUUID(), firmId, billingAccountId: account.id, amount: index === 256 ? '0.500001' : '0.060001',
+      currency: 'QAR', reference: `Synthetic settlement ${index + 1}`, recordedByUserId: fixtureUser, receivedAt: newer,
+    }));
+    await db.billingReceipt.createMany({ data: payments });
+    const settlementAllocations = payments.map((payment, index) => ({
+      id: randomUUID(), firmId, receiptId: payment.id, invoiceId: index === 256 ? neighbour.id : many.id,
+      amount: payment.amount, createdAt: newer,
+    }));
+    await db.billingReceiptAllocation.createMany({ data: settlementAllocations });
+    await db.billingReceiptAllocationReversal.createMany({ data: ['0.010000', '0.020000', '0.003000'].map((amount, index) => ({
+      id: randomUUID(), firmId, receiptAllocationId: settlementAllocations[0].id, revision: BigInt(index + 1), amount,
+      reference: 'Synthetic correction', reason: 'Part of the payment was returned', submittedByUserId: fixtureUser, submittedAt: newer,
+      ...(index < 2 ? { status: 'APPROVED', reviewedByUserId: checker, reviewedAt: new Date(newer.getTime() + 1000), reviewReason: 'Independently reconciled' }
+        : { status: 'PENDING_REVIEW' }),
+    })) });
+    await db.billingCreditNote.create({ data: {
+      id: randomUUID(), firmId, billingAccountId: account.id, invoiceId: many.id, noteNumber: 'SYN-WORKBENCH-CREDIT',
+      currency: 'QAR', amount: '0.123456', reason: 'Synthetic adjustment', createdByUserId: fixtureUser, createdAt: newer,
+    } });
+    const settlementAmounts = (row: { total: string; credited: string; allocated: string; outstanding: string }) =>
+      [row.total, row.credited, row.allocated, row.outstanding];
+    const split = await workbenchRead(new URLSearchParams({ number: splitPrefix }));
+    assert.equal(split.total, 2);
+    assert.deepEqual(settlementAmounts(split.items.find((row: { id: string }) => row.id === many.id)), ['100.123456', '0.123456', '15.330256', '84.669744']);
+    assert.deepEqual(settlementAmounts(split.items.find((row: { id: string }) => row.id === neighbour.id)), ['2.000001', '0.000000', '0.500001', '1.500000']);
+    assert.deepEqual(settlementAmounts(split.totals[0]), ['102.123457', '0.123456', '15.830257', '86.169744']);
+    const justMany = await workbenchRead(new URLSearchParams({ number: many.invoiceNumber }));
+    assert.equal(justMany.total, 1);
+    assert.deepEqual(settlementAmounts(justMany.items[0]), settlementAmounts(justMany.totals[0]));
+    assert.deepEqual(settlementAmounts(justMany.items[0]), settlementAmounts(split.items.find((row: { id: string }) => row.id === many.id)));
+
     // A revoked finance grant ends finance authority at once.
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: { in: ['PRACTICE_MANAGE', 'PRACTICE_POST'] } }, data: { revokedAt: new Date(), revokedBy: colleague } });
     assert.equal(await assessUsd(), null);

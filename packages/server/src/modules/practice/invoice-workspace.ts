@@ -305,6 +305,31 @@ async function invoiceWorkbenchSums(tx: Prisma.TransactionClient, cohort: Prisma
     LEFT JOIN reversals r ON r.currency = g.currency`;
 }
 
+type WorkbenchSettlement = { invoiceId: string; credited: Prisma.Decimal; allocated: Prisma.Decimal };
+
+/** Source PageAsync: group issued credits, allocations and approved reversals for the selected page in PostgreSQL. */
+async function workbenchPageSettlements(tx: Prisma.TransactionClient, firmId: string, invoiceIds: string[]) {
+  if (invoiceIds.length === 0) return new Map<string, WorkbenchSettlement>();
+  const rows = await tx.$queryRaw<WorkbenchSettlement[]>`
+    WITH selected AS (SELECT unnest(ARRAY[${Prisma.join(invoiceIds)}]::uuid[]) AS id),
+    allocations AS (
+      SELECT a.id, a."firmId", a."invoiceId", a.amount FROM selected s
+      JOIN "BillingReceiptAllocation" a ON a."invoiceId" = s.id AND a."firmId" = ${firmId}::uuid
+    ), movements AS (
+      SELECT "invoiceId", 0::numeric AS credited, SUM(amount) AS allocated FROM allocations GROUP BY "invoiceId"
+      UNION ALL
+      SELECT a."invoiceId", 0::numeric, -SUM(r.amount) FROM allocations a
+      JOIN "BillingReceiptAllocationReversal" r ON r."firmId" = a."firmId" AND r."receiptAllocationId" = a.id
+      WHERE r.status = 'APPROVED' GROUP BY a."invoiceId"
+      UNION ALL
+      SELECT c."invoiceId", SUM(c.amount), 0::numeric FROM selected s
+      JOIN "BillingCreditNote" c ON c."invoiceId" = s.id AND c."firmId" = ${firmId}::uuid
+      WHERE c.status = 'ISSUED' GROUP BY c."invoiceId"
+    )
+    SELECT "invoiceId", SUM(credited) AS credited, SUM(allocated) AS allocated FROM movements GROUP BY "invoiceId"`;
+  return new Map(rows.map(row => [row.invoiceId, row]));
+}
+
 /** A blank or absent query value binds as null, as the source's Blank helper does. */
 const queryText = (value: unknown): string | null | undefined =>
   value === undefined ? null : typeof value !== 'string' ? undefined : value.trim() === '' ? null : value;
@@ -357,12 +382,7 @@ export async function invoiceWorkbench(actor: StaffSessionActor, query: InvoiceW
     const clientIds = [...new Set(pageRows.map(invoice => invoice.clientId))];
     const clients = new Map((clientIds.length === 0 ? [] : await tx.client.findMany({ where: { firmId, id: { in: clientIds } }, select: { id: true, legalName: true, name: true } }))
       .map(client => [client.id, client.legalName ?? client.name]));
-    const rowCredits = ids.length === 0 ? [] : await tx.billingCreditNote.findMany({ where: { firmId, invoiceId: { in: ids }, status: 'ISSUED' }, select: { invoiceId: true, amount: true } });
-    const rowAllocations = ids.length === 0 ? [] : await tx.billingReceiptAllocation.findMany({ where: { firmId, invoiceId: { in: ids } }, select: { id: true, invoiceId: true, amount: true } });
-    const rowReversals = rowAllocations.length === 0 ? [] : await tx.billingReceiptAllocationReversal.findMany({
-      where: { firmId, status: 'APPROVED', receiptAllocationId: { in: rowAllocations.map(item => item.id) } }, select: { receiptAllocationId: true, amount: true },
-    });
-    const rowAllocationInvoice = new Map(rowAllocations.map(item => [item.id, item.invoiceId]));
+    const rowSettlements = await workbenchPageSettlements(tx, firmId, ids);
     const terms = ids.length === 0 ? [] : await tx.billingInvoicePaymentTermsRevision.findMany({
       where: { firmId, invoiceId: { in: ids }, status: { in: ['APPROVED', 'PENDING_REVIEW'] } }, orderBy: [{ revision: 'desc' }, { id: 'desc' }],
       select: { invoiceId: true, status: true, dueDate: true },
@@ -398,9 +418,9 @@ export async function invoiceWorkbench(actor: StaffSessionActor, query: InvoiceW
           : timeEngagements.length > 0 ? 'TIME' : 'OTHER';
       const engagementId = ambiguous ? null : bound.length === 1 ? bound[0].agreement.engagementId
         : timeEngagements.length === 1 ? timeEngagements[0] : null;
-      const credit = normalizeMoney(sum(rowCredits.filter(row => row.invoiceId === invoice.id).map(row => row.amount)));
-      const applied = normalizeMoney(sum(rowAllocations.filter(row => row.invoiceId === invoice.id).map(row => row.amount))
-        .minus(sum(rowReversals.filter(row => rowAllocationInvoice.get(row.receiptAllocationId) === invoice.id).map(row => row.amount))));
+      const settlement = rowSettlements.get(invoice.id);
+      const credit = normalizeMoney(settlement?.credited ?? zero());
+      const applied = normalizeMoney(settlement?.allocated ?? zero());
       const approvedTerms = terms.find(row => row.invoiceId === invoice.id && row.status === 'APPROVED');
       return {
         id: invoice.id, invoiceNumber: invoice.invoiceNumber, clientId: invoiceClient, clientName: clients.get(invoiceClient) ?? 'Client', kind,

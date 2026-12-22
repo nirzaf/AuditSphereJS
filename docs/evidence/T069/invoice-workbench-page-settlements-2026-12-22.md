@@ -1,0 +1,7 @@
+# Invoice workbench page settlement rollups
+
+The pinned original [BillingWorkbenchQuery](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/src/AuditSphereOps.Application/Practice/BillingWorkbenchQuery.cs#L124-L139) groups issued credits, allocations and approved reversals in PostgreSQL for the selected invoice IDs. The JS workbench now returns at most one movement aggregate per visible invoice to the API, instead of loading every settlement row and passing the allocation IDs back to PostgreSQL for reversals. The full-cohort totals and page selection are unchanged and still use one repeatable-read snapshot.
+
+The signed-in PostgreSQL regression uses 256 allocations for one posted invoice and a neighbouring invoice with a different settlement. Two approved partial reversals target the same allocation, one pending reversal is not counted, and the issued credit is deducted only once. The invoice row's allocated amount is `15.330256`, credited is `0.123456`, and outstanding is `84.669744` QAR. Filtering to that exact invoice produces the same row and reconciled cohort total; the neighbour retains its separate allocation. The existing test also retains empty/next-page coverage and the distinct full-population totals.
+
+The improvement is based on the bounded query result shape, not a production timing benchmark. This changes no receipt, approval, accounting entry, recognized revenue, authority, or deployment.
