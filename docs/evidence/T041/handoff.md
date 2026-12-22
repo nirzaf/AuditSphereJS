@@ -218,3 +218,11 @@ and timestamp intact and emitted the bounded failure event. After permission
 restoration the second minute tick detected one missing schedule. Uncertainty
 recovered in 120.00 seconds, binding sampling recovered independently and
 SIGTERM exited cleanly.
+
+## 2026-12-22 · OPS-04 active queue attempt age
+
+The pinned [OPS-04 requirement](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/docs/requirements/auditsphere-requirements-specification-complete-practice-management-current.md#L1212-L1216) calls for monitoring old jobs. The previous waiting-age gauge did not say whether an active job was taking too long. On base `1c793c21`, the [queue monitor](../../runbooks/queue-monitor.md) now samples the oldest current attempt among up to 25 active jobs per queue from BullMQ `processedOn`, not the original enqueue timestamp. Zero means an idle observation. Inconsistent counts and missing or future attempt timestamps do not publish an age. Counts and sample timestamps remain visible, and a failed Redis read retains the last successful sample. No payload or job identifier is added to metric labels.
+
+The pinned isolated Redis integration passed in 11.17 seconds. A real active job was deliberately held with no waiting jobs and an enqueue time five minutes earlier. The test clock read 60.125 seconds since the stored attempt start, then the job completed normally and the age returned to zero. Focused unit checks cover the 25-job bound, incomplete samples, an absent metric and old samples. `verify:affected` passed 630 tests, strict checks and both Angular production builds; lint, contracts, fresh TypedSQL, dependency audit, traceability and workflow inventory also passed. The compiled worker rehearsal passed in 191 seconds with disposable PostgreSQL, Redis and RustFS. The protected startup scrape reported zero for both idle queues, missing or wrong credentials still returned empty 401s, and the existing separate failure, recovery and shutdown checks passed.
+
+This does not measure the oldest attempt outside the sample or establish a live alert threshold, pager delivery or authority to retry. No queue, authentication or database policy changed. OPS-04 and AC-48 still require separate staging evidence.

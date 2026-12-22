@@ -43,6 +43,7 @@ import {
   redisConnectionOptions,
   registerWorkerShutdown,
   safeQueueErrorCode,
+  sampleOldestActiveAge,
   trialBalanceWorkerOptions,
 } from './platform/queue-runtime.js';
 
@@ -136,6 +137,7 @@ export async function runWorker() {
           delayed: counts.delayed ?? 0,
           failed: counts.failed ?? 0,
           oldestWaitingAgeSeconds: Number.isFinite(oldestTimestamp) ? Math.max(0, Date.now() - oldestTimestamp) / 1_000 : 0,
+          oldestActiveAgeSeconds: await sampleOldestActiveAge(target, counts.active),
         });
         reportRedisState(true);
       } catch (error) {

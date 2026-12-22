@@ -59,6 +59,26 @@ export function safeQueueErrorCode(error: unknown): string {
 
 export const queueOwner = 'application-operations';
 
+const activeSamplingLimit = 25;
+type ActiveQueueReader = { getActive(start: number, end: number): Promise<Pick<Job, 'processedOn'>[]> };
+
+/** Report the sampled current-attempt age, not the time since each job was originally enqueued. */
+export async function sampleOldestActiveAge(queue: ActiveQueueReader, active: number | undefined, now = Date.now): Promise<number | null> {
+  if (active === undefined || !Number.isSafeInteger(active) || active < 0) return null;
+  if (active === 0) return 0;
+  const jobs = await queue.getActive(0, activeSamplingLimit - 1);
+  // Counts and jobs are sampled separately. Do not call a racing or incomplete read healthy.
+  if (jobs.length !== Math.min(active, activeSamplingLimit)) return null;
+  const measuredAt = now();
+  if (!Number.isSafeInteger(measuredAt) || measuredAt <= 0) return null;
+  let oldest = measuredAt;
+  for (const { processedOn } of jobs) {
+    if (processedOn === undefined || !Number.isSafeInteger(processedOn) || processedOn <= 0 || processedOn > measuredAt) return null;
+    oldest = Math.min(oldest, processedOn);
+  }
+  return (measuredAt - oldest) / 1_000;
+}
+
 const deliveryId = z.uuid();
 type Delivery = Pick<Job<{ operationId: string; correlationId?: string }>, 'id' | 'data' | 'attemptsMade' | 'opts' | 'finishedOn'>;
 

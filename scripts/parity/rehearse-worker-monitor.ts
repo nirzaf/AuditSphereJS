@@ -121,7 +121,9 @@ async function rehearse() {
       const bindings = Number(/^auditsphere_repository_bindings\{condition="total"\} (\d+)$/m.exec(text)?.[1]);
       const archiveTime = Number(/^auditsphere_archive_snapshot_timestamp_seconds (\S+)$/m.exec(text)?.[1]);
       const missing = Number(/^auditsphere_archive_deadlines\{condition="missing"\} (\d+)$/m.exec(text)?.[1]);
-      return { time, count, bindingTime, bindings, archiveTime, missing };
+      const idleQueues = ['tb-import', 'scheduled-deadlines'].every(queue =>
+        text.split('\n').includes(`auditsphere_queue_oldest_active_age_seconds{queue="${queue}"} 0`));
+      return { time, count, bindingTime, bindings, archiveTime, missing, idleQueues };
     };
     try {
       await until(async () => {
@@ -135,7 +137,8 @@ async function rehearse() {
       }
       await until(async () => {
         const initial = await sample();
-        return initial.count === 1 && initial.missing === 0 && Number.isFinite(initial.archiveTime) && initial.bindings === 0 && Number.isFinite(initial.bindingTime);
+        return initial.count === 1 && initial.missing === 0 && Number.isFinite(initial.archiveTime) &&
+          initial.bindings === 0 && Number.isFinite(initial.bindingTime) && initial.idleQueues;
       }, 'first successful sample', 15_000);
       const first = await sample();
       const started = performance.now();

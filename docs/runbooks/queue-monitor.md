@@ -41,6 +41,18 @@ Use `auditsphere_queue_jobs_total` for outcome trends,
 attempt can later succeed. Preserve the retained job and audit evidence.
 Do not purge queues or recreate operations as a recovery shortcut.
 
+An active queue can have no backlog and still be stuck. Read
+`auditsphere_queue_oldest_active_age_seconds` with the sample timestamp and
+the `active` count. It measures time since the current attempt started,
+not time since the original enqueue, across at most 25 active jobs per queue.
+An observed idle queue reports zero. An absent age with a fresh sample means
+that the count and sampled rows disagreed or their attempt times were unusable;
+check worker health and clocks rather than treating it as zero. A failed Redis
+read keeps the prior sample, so check freshness first. The age is a bounded
+sample, not a guarantee about unobserved jobs or permission to cancel or retry.
+Only the queue name is a label. Application operations must approve an alert
+threshold and verify delivery before relying on this metric in staging.
+
 ## Local check
 
 Run `bun scripts/run-bun-tests.ts --integration tests/queue-runtime.integration.ts`

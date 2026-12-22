@@ -11,6 +11,7 @@ import {
   publishWithTimeout,
   queueDeliveryFailure,
   redisConnectionOptions,
+  sampleOldestActiveAge,
   trialBalanceWorkerOptions,
 } from '../packages/server/src/platform/queue-runtime.js';
 
@@ -57,7 +58,10 @@ test('[AC-48] BullMQ producers fail fast, workers reconnect, failed jobs stay in
 
     const completed: string[] = [];
     const failures: string[] = [];
+    let releaseHeld: (() => void) | undefined;
+    const heldUntilSample = new Promise<void>(resolve => { releaseHeld = resolve; });
     worker = new Worker(queueName, async job => {
+      if (job.name === 'hold-for-sample') await heldUntilSample;
       if (job.name === 'fail') {
         failures.push(String(job.data.operationId));
         throw Object.assign(new Error('private source content must not be placed in operational logs'), { code: 'SYNTHETIC_FAILURE' });
@@ -74,6 +78,27 @@ test('[AC-48] BullMQ producers fail fast, workers reconnect, failed jobs stay in
     const events: ReturnType<typeof queueDeliveryFailure>[] = [];
     worker.on('failed', (job, error) => { events.push(queueDeliveryFailure('tb-import', job, error)); });
     await worker.waitUntilReady();
+
+    const holdId = randomUUID();
+    const held = await queue.add('hold-for-sample', { operationId: holdId }, { jobId: holdId, timestamp: Date.now() - 300_000 });
+    const activeDeadline = Date.now() + 10_000;
+    try {
+      while (Date.now() < activeDeadline && await held.getState() !== 'active') await sleep(25);
+      assert.equal(await held.getState(), 'active');
+      const attempt = (await queue.getJob(holdId))?.processedOn;
+      assert.ok(attempt, 'sample the real Redis current-attempt start');
+      const counts = await queue.getJobCounts('waiting', 'active');
+      assert.equal(counts.waiting, 0);
+      assert.equal(counts.active, 1);
+      assert.equal(await sampleOldestActiveAge(queue, counts.active, () => attempt + 60_125), 60.125,
+        'waiting and original enqueue age cannot substitute for the current active attempt');
+    } finally {
+      releaseHeld?.();
+    }
+    const completeDeadline = Date.now() + 10_000;
+    while (Date.now() < completeDeadline && await held.getState() !== 'completed') await sleep(25);
+    assert.equal(await held.getState(), 'completed');
+    assert.equal(await sampleOldestActiveAge(queue, (await queue.getJobCounts('active')).active), 0);
 
     const failedId = randomUUID();
     const correlationId = randomUUID();

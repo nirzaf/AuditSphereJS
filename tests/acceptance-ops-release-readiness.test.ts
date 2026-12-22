@@ -2,13 +2,27 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseTrialBalance } from '@auditsphere/server';
-import { queueDeliveryFailure } from '../packages/server/src/platform/queue-runtime.js';
+import { queueDeliveryFailure, sampleOldestActiveAge } from '../packages/server/src/platform/queue-runtime.js';
 import { backoffDelay, isRetryableConflict } from '../packages/server/src/platform/unit-of-work.js';
 import { pemReportSigningSource, reportSigningStatus, resolveReportSigning } from '../packages/server/src/platform/report-signing.js';
 
 const ROOT = resolve('.');
 
 describe('Acceptance Slice D — Operations, Recovery & Release Readiness', () => {
+  test('[AC-48] an unknown active attempt age is not a zero-duration queue', async () => {
+    const now = () => 10_000;
+    const noRead = { async getActive() { throw new Error('No active rows should be fetched'); } };
+    expect(await sampleOldestActiveAge(noRead, 0, now)).toBe(0);
+    expect(await sampleOldestActiveAge(noRead, undefined, now)).toBeNull();
+    for (const jobs of [[], [{ processedOn: undefined }], [{ processedOn: 10_001 }], [{ processedOn: 0 }]]) {
+      expect(await sampleOldestActiveAge({ async getActive() { return jobs; } }, 1, now)).toBeNull();
+    }
+    expect(await sampleOldestActiveAge({ async getActive(start, end) {
+      expect([start, end]).toEqual([0, 24]);
+      return Array.from({ length: 25 }, (_, i) => ({ processedOn: 8_000 - i * 10 }));
+    } }, 84, now)).toBe(2.24);
+  });
+
   test('[AC-48] deadline failure telemetry omits untrusted payloads and unavailable attempt counts', () => {
     const error = Object.assign(new Error('private source content'), { code: 'private document name' });
     const expected = { event: 'queue.delivery_failed', owner: 'application-operations',

@@ -9,7 +9,8 @@ export type DependencyState = 'up' | 'down' | 'unknown';
 export type ArchiveCounts = { missing: bigint; overdue: bigint; failed: bigint; held: bigint; oldestDue: number | null };
 export type BindingCounts = { total: bigint; failed: bigint; drifted: bigint; future: bigint; oldestVerified: number | null };
 export type UncertainCounts = { operations: bigint; engagement: bigint; commercial: bigint };
-export type QueueSnapshot = { sampledAtMs: number; waiting: number; active: number; delayed: number; failed: number; oldestWaitingAgeSeconds: number };
+export type QueueSnapshot = { sampledAtMs: number; waiting: number; active: number; delayed: number; failed: number;
+  oldestWaitingAgeSeconds: number; oldestActiveAgeSeconds: number | null };
 export type PoolSnapshot = { total: number; idle: number; waiting: number; max: number };
 
 type HttpSeries = { method: string; route: string; status: number; count: number };
@@ -131,6 +132,8 @@ export class OperationalMetrics {
       sampledAtMs: snapshot.sampledAtMs,
       waiting: this.count(snapshot.waiting), active: this.count(snapshot.active), delayed: this.count(snapshot.delayed),
       failed: this.count(snapshot.failed), oldestWaitingAgeSeconds: this.gauge(snapshot.oldestWaitingAgeSeconds),
+      oldestActiveAgeSeconds: snapshot.oldestActiveAgeSeconds !== null && Number.isFinite(snapshot.oldestActiveAgeSeconds) &&
+        snapshot.oldestActiveAgeSeconds >= 0 ? snapshot.oldestActiveAgeSeconds : null,
     });
   }
 
@@ -167,6 +170,10 @@ export class OperationalMetrics {
     }
     lines.push('# HELP auditsphere_queue_oldest_waiting_age_seconds Oldest sampled BullMQ waiting job age.', '# TYPE auditsphere_queue_oldest_waiting_age_seconds gauge');
     for (const [queue, snapshot] of this.queueSnapshots) lines.push(`auditsphere_queue_oldest_waiting_age_seconds${labels({ queue })} ${snapshot.oldestWaitingAgeSeconds}`);
+    lines.push('# HELP auditsphere_queue_oldest_active_age_seconds Oldest sampled BullMQ active attempt age, absent when unknown.', '# TYPE auditsphere_queue_oldest_active_age_seconds gauge');
+    for (const [queue, snapshot] of this.queueSnapshots) {
+      if (snapshot.oldestActiveAgeSeconds !== null) lines.push(`auditsphere_queue_oldest_active_age_seconds${labels({ queue })} ${snapshot.oldestActiveAgeSeconds}`);
+    }
     if (this.archive) {
       const { sampledAtMs, missing, overdue, failed, held, oldestDue } = this.archive;
       lines.push('# HELP auditsphere_archive_snapshot_timestamp_seconds Unix start time of the last successful archive deadline sample.',
