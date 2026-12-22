@@ -44,14 +44,16 @@ const nativeRegisterRow = (raw: unknown, path: string) => {
 };
 const nativeConfirmationPage = obj({ engagementId: guid, page: nat, hasMore: bool, outstandingCritical: nat, createReviewToken: sha256, currency: str(3),
   canPrepare: bool, canReview: bool, canSetCriticality: bool, items: arr(nativeRegisterRow, 25), areaCodes: arr(nativeConfirmationArea, 3) });
-const assessment = obj({
-  revision: nat, canPrepare: bool, canReview: bool,
+const responseFields = {
+  revision: nat,
   recordedAt: nullable(instant), preparerId: nullable(guid), reviewerId: nullable(guid),
   outcome: nullable(oneOf('PENDING_REVIEW','RETURNED_RELIABLE','DIFFERENCE_REVIEWED','RETURNED_UNRELIABLE','NO_RESPONSE','ALTERNATIVE_PROCEDURES_REVIEWED')),
   source: nullable(obj({ origin: oneOf('DIRECT','FORWARDED','NO_RESPONSE'), channel: str(40),
     reference: str(500), dispatchReference: str(500), assessment: str(2000), caseRevision: str(40) })),
   confirmedAmount: nullable(exactDeclaredAmount), differenceAmount: nullable(exactDeclaredAmount), conclusion: nullable(str(2000)),
-});
+};
+const assessment = obj({ ...responseFields, canPrepare: bool, canReview: bool,
+  history: arr(obj(responseFields), 10), hasOlder: bool });
 const nativeConfirmationDetail = obj({ assessment: nullable(assessment), case: nativeConfirmationRow, reviewToken: sha256, contactValidationSource: str(2000),
   dispatchReference: absentConfirmationField, preparedByMe: bool, responses: absentConfirmationField,
   alternatives: absentConfirmationField, closure: absentConfirmationField, bookedSource: absentConfirmationField,
@@ -77,6 +79,9 @@ export function confirmationDetail(raw: unknown, path: string) {
     throw new Error('Inconsistent native confirmation capabilities');
   const review = data.assessment;
   if (review && ((review.canPrepare || review.canReview) && data.case.status !== 'APPROVED' ||
+      (review.hasOlder && review.history.length !== 10) ||
+      review.history.some((entry, index) => !entry.revision || !entry.outcome || !entry.recordedAt || !entry.preparerId ||
+        entry.preparerId === entry.reviewerId || entry.revision >= (review.history[index - 1]?.revision ?? review.revision)) ||
       review.canReview && (review.outcome !== 'PENDING_REVIEW' || !review.source || review.source.origin === 'NO_RESPONSE') ||
       (review.revision > 0 && (!review.recordedAt || !review.preparerId)) ||
       (review.reviewerId !== null && review.reviewerId === review.preparerId) ||

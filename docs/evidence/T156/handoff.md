@@ -1478,3 +1478,16 @@ existing-grant decision. Synthetic staff sessions exercised direct
 entry and independent review with separate identities. No Microsoft 365
 permissions changed. A reference to retained correspondence does not
 demonstrate custody, sending, receipt or live provider verification.
+
+### M3-06 response history based on 57c4fc3
+
+Lint, affected builds, 644 unit tests, 22 Angular tests and T112 passed.
+The local Docker socket was initially unavailable. After OrbStack startup
+the fixture received a stale token refusal following a grant change.
+Refreshing the fixture's case token resolved it without changing access
+checks. The final fee integration (177.38 s) checked 12 retained revisions,
+the ten-row history limit, previous rejection, signed difference and
+revocation. Mobile Chromium expanded read-only history after reload
+(8.5 s browser run). Release integration passed in 16.71 s. Synthetic
+data only. See [T112](../T112/handoff.md#previous-response-revisions)
+for scope and remaining limits.

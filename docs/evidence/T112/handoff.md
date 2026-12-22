@@ -72,3 +72,16 @@ a mobile viewport. Reload preserved the reviewed revision, distinct actor
 IDs and the signed difference of -0.000001 QAR. API checks included
 self-review with both grants, stale revisions, revoked access and actor
 override attempts. T129 included isolated archive restore and readback.
+
+## Previous response revisions
+
+The case detail uses one scoped query for the current response, ten
+previous revisions and one extra row to detect older history. Only a
+preparer or reviewer with current access receives these details. Expand
+Previous response revisions to inspect earlier source assessments,
+dispatch references, amounts, decisions and actor IDs. These entries
+cannot be acted on. Earlier records without structured evidence do not
+acquire inferred references. The register and release checks still use
+the latest response alone. This view does not page through older entries
+or retrieve original files. Deploy the API and UI together. No additional
+migration or grant is required for history.

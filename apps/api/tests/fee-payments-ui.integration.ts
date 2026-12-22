@@ -3005,6 +3005,13 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
             ['PENDING_REVIEW',pbcPreparerId,null],['DIFFERENCE_REVIEWED',pbcPreparerId,pbcReviewerId],
           ]);
           assert.deepEqual(await ok(await assess({...observation,revision:4,origin:'NO_RESPONSE',confirmedAmount:null},pbcAuth)),{value:true});
+          const reopened=(await detail(pbcReviewerAuth)).assessment;
+          assert.equal(reopened.outcome,'NO_RESPONSE');
+          assert.deepEqual(reopened.history.map((entry:{revision:number})=>entry.revision),[4,3,2,1]);
+          assert.equal(reopened.history[0].differenceAmount,'0.000001');
+          assert.equal(reopened.history[2].conclusion,'Forwarded copy rejected.');
+          assert.equal(reopened.history[2].source.origin,'FORWARDED');
+          assert.equal(reopened.hasOlder,false);
           assert.equal((await list()).outstandingCritical,1);
           if(process.env['RUN_NATIVE_CONFIRMATIONS_BROWSER']==='1'){
             await new Promise<void>((done,reject)=>{
@@ -3028,6 +3035,13 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
             payload:{path:['caseId'],equals:caseId}},select:{actorId:true,action:true}});
           assert.equal(events.length,6);
           assert.equal(events.filter(e=>e.action==='CONFIRMATION_RESPONSE_REVIEWED' && e.actorId===pbcReviewerId).length,2);
+          for(let revision=6;revision<12;revision++){
+            assert.deepEqual(await ok(await assess({...observation,reviewToken:(await detail(pbcAuth)).reviewToken,revision,origin:'NO_RESPONSE',confirmedAmount:null},pbcAuth)),{value:true});
+          }
+          const capped=(await detail(pbcReviewerAuth)).assessment;
+          assert.equal(capped.hasOlder,true);
+          assert.deepEqual(capped.history.map((entry:{revision:number})=>entry.revision),[11,10,9,8,7,6,5,4,3,2]);
+          assert.equal(await db.nativeConfirmationResponseReview.count({where:{...pbcScope,caseId}}),12);
           for(const grant of [prep,approve,critical,dual]){
             await db.roleGrant.update({where:{id:grant.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
           }
@@ -3035,7 +3049,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
           assert.equal((await list(pbcReviewerAuth)).canReview,false);
           assert.equal((await list(planAuth)).canSetCriticality,false);
           assert.equal((await detail()).assessment,null);
-          await failure(await assess({...observation,revision:6},pbcAuth),403,'scope.denied');
+          await failure(await assess({...observation,revision:12},pbcAuth),403,'scope.denied');
         });
         // 145: register real unlinked synthetic custody and retain location history only.
         await withPbcDraftListener(async custodyOrigin=>{

@@ -18,13 +18,13 @@ describe('Native pre-dispatch confirmations', () => {
       expect(() => confirmationDetail({ ...detail, ...changed }, 'detail')).toThrow();
   });
   it('rejects a review without a pending observation or approved request', () => {
-    const assessment = { revision: 1, recordedAt: '2026-12-22T10:00:00.000Z', preparerId: ownerId, reviewerId: null, canPrepare: false, canReview: true, outcome: 'PENDING_REVIEW',
+    const assessment = { history: [], hasOlder: false, revision: 1, recordedAt: '2026-12-22T10:00:00.000Z', preparerId: ownerId, reviewerId: null, canPrepare: false, canReview: true, outcome: 'PENDING_REVIEW',
       source: { origin: 'DIRECT', channel: 'Mail', reference: 'Evidence', dispatchReference: 'Sent',
         assessment: 'Original checked', caseRevision: '2' }, confirmedAmount: '1.000000', differenceAmount: null, conclusion: null };
     const approved = { ...detail, canApprove: false, case: { ...row, status: 'APPROVED' }, assessment };
     expect(confirmationDetail(approved, 'detail')).toEqual(approved);
     expect(() => confirmationDetail({ ...detail, assessment }, 'detail')).toThrow();
-    for (const change of [{ reviewerId: ownerId }, { source: null }, { revision: 0 }, { outcome: 'RETURNED_RELIABLE' }])
+    for (const change of [{ history: [assessment] }, { hasOlder: true }, { reviewerId: ownerId }, { source: null }, { revision: 0 }, { outcome: 'RETURNED_RELIABLE' }])
       expect(() => confirmationDetail({ ...approved, assessment: { ...assessment, ...change } }, 'detail')).toThrow();
   });
   it('requires one exact currency and supported non-bank areas', () => {

@@ -511,6 +511,29 @@ type BankSourceSelection = {
                 </dl>
               </section>
             }
+            @if (assessment.history.length) {
+              <details>
+                <summary>Previous response revisions ({{ assessment.history.length }})</summary>
+                <p>Historical evidence only. Only the latest assessment affects clearance.</p>
+                @if (assessment.hasOlder) { <p>Showing the ten most recent prior revisions.</p> }
+                @for (prior of assessment.history; track prior.revision) {
+                  <article>
+                    <h4>Revision {{ prior.revision }} · {{ prior.outcome }}</h4>
+                    <p>{{ prior.recordedAt }} · Prepared by <code>{{ prior.preparerId }}</code></p>
+                    @if (prior.reviewerId) { <p>Reviewed by <code>{{ prior.reviewerId }}</code></p> }
+                    @if (prior.source; as evidence) {
+                      <p>{{ evidence.origin }} · {{ evidence.channel }} · Case revision {{ evidence.caseRevision }}</p>
+                      <p>Dispatch reference: {{ evidence.dispatchReference }}</p>
+                      <p>Evidence reference: {{ evidence.reference }}</p>
+                      <p>Preparer assessment: {{ evidence.assessment }}</p>
+                    }
+                    @if (prior.confirmedAmount !== null) { <p>Confirmed amount: {{ prior.confirmedAmount }} {{ d.case.currency }}</p> }
+                    @if (prior.differenceAmount !== null) { <p>Difference: {{ prior.differenceAmount }} {{ d.case.currency }}</p> }
+                    @if (prior.conclusion) { <p>Reviewer conclusion: {{ prior.conclusion }}</p> }
+                  </article>
+                }
+              </details>
+            }
           }
         } @else {
         @if (d.bookedSource; as source) {

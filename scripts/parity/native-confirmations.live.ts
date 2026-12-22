@@ -165,7 +165,14 @@ test('A staff preparer records an unsent confirmation and an independent reviewe
     expect(actors).toHaveLength(2);
     expect(actors[0]).not.toEqual(actors[1]);
     await reviewer.reload();
-    await expect((await openCase(reviewer)).getByRole('heading', { name: /Response assessment.*revision 2/ })).toBeVisible();
+    const restored = await openCase(reviewer);
+    await expect(restored.getByRole('heading', { name: /Response assessment.*revision 2/ })).toBeVisible();
+    await restored.getByText('Previous response revisions (1)').click();
+    const history = restored.locator('details').filter({ hasText: 'Previous response revisions' });
+    await expect(history.getByRole('heading', { name: /Revision 1.*PENDING_REVIEW/ })).toBeVisible();
+    await expect(history).toContainText('Retained original');
+    await expect(history).toContainText('-0.000001 QAR');
+    await expect(history.getByRole('button')).toHaveCount(0);
     expect(writes).toEqual(['prepare:POST:' + base, 'approve:POST:' + base + '/' + id + '/actions',
       ...(criticalityCookie ? ['criticality:POST:' + base + '/' + id + '/actions'] : []),
       'prepare:POST:' + base + '/' + id + '/response-assessments',

@@ -29,10 +29,21 @@ function latest(tx: CompletionTx, ctx: CompletionAuthority, caseId: string) {
 export async function assessmentView(tx: CompletionTx, actor: CompletionActor, ctx: CompletionAuthority,
   caseId: string, current: RequestState, access: Access) {
   if (!access.canPrepare && !access.canReview) return null;
-  const row = await latest(tx, ctx, caseId);
+  const [row, ...previous] = await tx.nativeConfirmationResponseReview.findMany({
+    where: { ...ctx.scope, caseId }, orderBy: { revision: 'desc' }, take: 12,
+  });
   const source = row?.responseEvidence ? evidence.parse(row.responseEvidence) : null;
   const editable = ctx.prepare && !ctx.obstacle && current.status === 'APPROVED' && !await hasIssuedAuditRelease(tx, ctx.scope);
   return {
+    hasOlder: previous.length > 10,
+    history: previous.slice(0, 10).map(entry => ({
+      revision: entry.revision, recordedAt: entry.recordedAt.toISOString(), outcome: entry.outcome,
+      preparerId: entry.preparerId, reviewerId: entry.reviewerId,
+      source: entry.responseEvidence ? evidence.parse(entry.responseEvidence) : null,
+      confirmedAmount: entry.confirmedAmount?.toFixed(6) ?? null,
+      differenceAmount: entry.differenceAmount?.toFixed(6) ?? null,
+      conclusion: entry.reviewerId && entry.responseEvidence ? entry.rationale : null,
+    })),
     revision: row?.revision ?? 0, outcome: row?.outcome ?? null, source,
     recordedAt: row?.recordedAt.toISOString() ?? null, preparerId: row?.preparerId ?? null, reviewerId: row?.reviewerId ?? null,
     confirmedAmount: row?.confirmedAmount?.toFixed(6) ?? null, differenceAmount: row?.differenceAmount?.toFixed(6) ?? null,
