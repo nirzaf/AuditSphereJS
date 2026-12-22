@@ -1200,3 +1200,7 @@ comparisons and the automated Chromium review. Later reopening remains gated.
 [T041](../T041/handoff.md#2026-12-22--ops-04--unresolved-archive-deadlines)
 records the local deadline, worker access loss, recovery and shutdown
 checks. External alert delivery and acknowledgement remain open.
+
+## 2026-12-22 · Client-site staff review
+
+[Local identity, scope and concurrent confirmation checks](../C17/client-site-staff-review-2026-12-22.md) passed. External access disposition remains open.

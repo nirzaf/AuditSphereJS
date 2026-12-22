@@ -780,13 +780,19 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     });
     assert.equal(staleSiteReq.status, 409);
 
-    const siteReqRes = await req(adminSession, 'POST', `/api/ui/administration/microsoft365/client-sites/${clientId}/request`, {
+    const sitePath = `/api/ui/administration/microsoft365/client-sites/${clientId}`;
+    assert.equal((await req(revSession, 'GET', sitePath + '/review')).status, 403);
+    const requestSite = () => req(adminSession, 'POST', sitePath + '/request', {
       reviewToken: siteReviewRes.json.reviewToken,
       reconcileOnly: false,
       reason: 'Provision dedicated client site',
       reviewed: true,
     });
-    assert.equal(siteReqRes.status, 200);
+    const attempts = await Promise.all([requestSite(), requestSite()]);
+    assert.deepEqual(attempts.map(r => r.status).sort(), [200, 409]);
+    assert.equal(attempts.find(r => r.status === 409)!.json.code, 'revision.stale');
+    const siteReqRes = attempts.find(r => r.status === 200)!;
+    assert.equal(await db.m365ExternalOperation.count({ where: { firmId, clientId, kind: 'PROVISION_CLIENT_SITE' } }), 1);
     assert.equal(siteReqRes.json.value.clientId, clientId);
     assert.equal(siteReqRes.json.value.state, 'BLOCKED_EXTERNAL');
 
@@ -1274,10 +1280,28 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     const changedPlan = await readPlan(updated.json.value.operationId);
     assert.equal(changedPlan.status, 200);
     assert.notEqual(changedPlan.json.expectedPermissionsSha256, distinctPlan.json.expectedPermissionsSha256);
+    const staffPreview = () => req(adminSession, 'GET', sitePath + '/staff-review');
+    const preview = await staffPreview();
+    assert.equal(preview.json.eligible, true);
+    const submitStaff = () => req(adminSession, 'POST', sitePath + '/request', {
+      reviewToken: preview.json.reviewToken, reconcileOnly: true, reviewed: true, reason: 'Review staff',
+    });
+    await db.clientWorkspace.update({ where: { id: activeWorkspace.id }, data: { remoteItemId: '01CHANGED' } });
+    assert.equal((await submitStaff()).json.code, 'revision.stale');
+    await db.clientWorkspace.update({ where: { id: activeWorkspace.id }, data: { remoteItemId: activeWorkspace.remoteItemId } });
+    await db.clientWorkspace.update({ where: { id: activeWorkspace.id }, data: { tenantId: randomUUID() } });
+    assert.equal((await staffPreview()).json.code, 'client-site.tenant-mismatch');
+    assert.equal((await submitStaff()).json.code, 'client-site.tenant-mismatch');
+    await db.clientWorkspace.update({ where: { id: activeWorkspace.id }, data: { tenantId } });
     const partner = await db.user.findUniqueOrThrow({ where: { id: partnerId } });
     const beforeRefusal = await db.recordsArchiveCopyOperation.count({ where: { archiveId } });
     for (const identity of [{ tenantId: randomUUID() }, { tenantId: null, entraObjectId: null }]) {
       await db.user.update({ where: { id: partnerId }, data: identity });
+      for (const result of [await staffPreview(), await submitStaff()]) {
+        assert.equal(result.status, 409);
+        assert.equal(result.json.code, 'client-site.staff-unverified');
+        assert.equal(JSON.stringify(result.json).includes(partner.entraObjectId!), false);
+      }
       assert.equal((await freshRequest()).json.code, 'archive.copy-staff-unverified');
       assert.equal((await readPlan(updated.json.value.operationId)).json.code, 'archive.copy-staff-unverified');
     }
@@ -1319,6 +1343,39 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
 
     await refusedProof(await recordProof(3_600_000));
     assert.equal(await db.m365SecondaryArchiveResource.count({ where: { firmId } }), 3);
+
+    assert.equal(await db.m365ExternalOperation.count({ where: { firmId, clientId, kind: 'RECONCILE_CLIENT_SITE_STAFF' } }), 0);
+    // Count people once across engagements. Never present a truncated authorization roster.
+    const largeClient = randomUUID();
+    const engagements = [randomUUID(), randomUUID()];
+    await db.client.create({ data: { id: largeClient, firmId, name: 'Large roster', status: 'ACTIVE' } });
+    await db.engagement.createMany({ data: engagements.map(id => ({
+      id, firmId, clientId: largeClient, name: id, serviceRoute: 'FinancialStatementAudit', state: 'DELIVERABLE_RELEASE', version: 1,
+    })) });
+    const people = Array.from({ length: 501 }, (_, i) => ({
+      id: randomUUID(), email: `staff-${i}@example.test`, role: 'PREPARER' as const, active: true, tenantId, entraObjectId: randomUUID(),
+    }));
+    await db.user.createMany({ data: people });
+    const membership = (index: number, engagement = engagements[0]!) => ({
+      firmId, clientId: largeClient, engagementId: engagement, userId: people[index]!.id, role: 'PREPARER' as const,
+    });
+    await db.membership.createMany({ data: [...people.slice(0, 500).map((_, i) => membership(i)), membership(0, engagements[1]!)] });
+    const largePath = `/api/ui/administration/microsoft365/client-sites/${largeClient}`;
+    const largeReview = await req(adminSession, 'GET', largePath + '/review');
+    assert.equal(largeReview.status, 200);
+    assert.deepEqual(largeReview.json.staffObjectIds, people.slice(0, 500).map(p => p.entraObjectId).sort());
+    await db.membership.create({ data: membership(500) });
+    for (const result of [
+      await req(adminSession, 'GET', largePath + '/review'),
+      await req(adminSession, 'GET', largePath + '/staff-review'),
+      await req(adminSession, 'POST', largePath + '/request', {
+        reviewToken: largeReview.json.reviewToken, reconcileOnly: false, reviewed: true, reason: 'Large client',
+      }),
+    ]) {
+      assert.equal(result.status, 409);
+      assert.equal(result.json.code, 'client-site.staff-limit');
+    }
+    assert.equal(await db.m365ExternalOperation.count({ where: { firmId, clientId: largeClient } }), 0);
 
     // Scoped access and a future firm grant cannot register a new destination.
     await db.roleGrant.updateMany({ where: { userId: adminId, firmId, clientId: null, engagementId: null, revokedAt: null },

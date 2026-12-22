@@ -99,3 +99,9 @@ Migration `202612210013_commercial_mail_dispatch` adds these separate local data
 The internal projection is unavailable directly to all three logins. Application
 authorization still checks the administrator, command review and fresh recipient
 authority. Database permissions do not enable a provider or grant Graph scopes.
+
+## Client-site staff review
+
+2026-12-22 · Local administrator review only (D-P59). The API counts distinct active local users with preparer, reviewer or approver memberships in the selected firm and client. A missing or foreign tenant identity, a ready workspace in another tenant, or more than 500 staff blocks the entire review. Refresh after changes to the roster, workspace target, connection revision or latest receipt.
+
+The production policy remains disabled. Synthetic requests record only `BLOCKED_EXTERNAL`. Membership here describes intended staff, never observed Microsoft access. Offboarding still requires separate evidence of external access disposition. No new Graph permission, commercial authority or live tenant operation is involved.

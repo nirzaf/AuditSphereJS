@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { lockStaffSession } from '../../platform/staff-session-lock.js';
@@ -92,32 +93,42 @@ export function computeMailAttestationDigest(payload: Uint8Array, cms: Uint8Arra
  * Matches `clientSiteOperatorReview` in `apps/ui/src/app/features/admin/workspace-contracts.ts`.
  */
 export async function reviewClientSiteIntent(actor: StaffSessionActor, clientIdRaw: string, reconcileOnly: boolean) {
-  await requireAdmin(actor);
+  return db.$transaction(tx => clientSiteReview(tx, actor, clientIdRaw, reconcileOnly), { isolationLevel: 'RepeatableRead' });
+}
+
+async function clientSiteReview(tx: Prisma.TransactionClient, actor: StaffSessionActor, clientIdRaw: string, reconcileOnly: boolean) {
+  if (!await currentAdministrator(actor, tx)) throw new UiError(403, 'scope.denied');
+  const maxStaff = 500;
   const parsedId = guid.safeParse(clientIdRaw);
   if (!parsedId.success) throw new UiError(400, 'request.invalid', 'Valid client ID is required.');
   const clientId = parsedId.data;
 
-  const client = await db.client.findFirst({
+  const client = await tx.client.findFirst({
     where: { firmId: actor.firmId, id: clientId },
     select: { id: true, name: true, createdAt: true },
   });
   if (!client) throw new UiError(404, 'client.not-found', 'The current client-site intent is unavailable in the authenticated firm scope.');
 
-  const [workspace, connection, memberships, latestOp] = await Promise.all([
-    db.clientWorkspace.findFirst({
+  const [workspace, connection, staff, latestOp] = await Promise.all([
+    tx.clientWorkspace.findFirst({
       where: { firmId: actor.firmId, clientId, purpose: 'PRIMARY' },
-      select: { id: true, state: true, siteId: true, driveId: true, remoteItemId: true, createdAt: true },
+      select: { id: true, state: true, connectionRevisionId: true, tenantId: true, siteId: true, driveId: true, rootFolderId: true, remoteItemId: true },
     }),
-    db.m365ConnectionRevision.findFirst({
+    tx.m365ConnectionRevision.findFirst({
       where: { firmId: actor.firmId },
       orderBy: { revision: 'desc' },
-      select: { tenantId: true },
+      select: { id: true, tenantId: true },
     }),
-    db.membership.findMany({
-      where: { firmId: actor.firmId, clientId, role: { in: ['PREPARER', 'REVIEWER', 'APPROVER'] } },
-      select: { user: { select: { id: true, entraObjectId: true, active: true } } },
+    tx.user.findMany({
+      where: {
+        active: true,
+        memberships: { some: { firmId: actor.firmId, clientId, role: { in: ['PREPARER', 'REVIEWER', 'APPROVER'] } } },
+      },
+      select: { tenantId: true, entraObjectId: true },
+      orderBy: { id: 'asc' },
+      take: maxStaff + 1,
     }),
-    db.m365ExternalOperation.findFirst({
+    tx.m365ExternalOperation.findFirst({
       where: {
         firmId: actor.firmId,
         clientId,
@@ -128,13 +139,18 @@ export async function reviewClientSiteIntent(actor: StaffSessionActor, clientIdR
   ]);
 
   const tenantId = tenantOptions().tenantId || connection?.tenantId?.toLowerCase() || 'UNCONFIGURED';
-  const staffObjectIds = Array.from(
-    new Set(
-      memberships
-        .filter((m) => m.user.active && m.user.entraObjectId)
-        .map((m) => m.user.entraObjectId!.toLowerCase()),
-    ),
-  ).sort().slice(0, 500);
+  if (workspace?.state === 'READY' && workspace.tenantId?.toLowerCase() !== tenantId) {
+    throw new UiError(409, 'client-site.tenant-mismatch', 'Verify the client workspace tenant before review.');
+  }
+  if (staff.length > maxStaff) {
+    throw new UiError(409, 'client-site.staff-limit', 'The complete client-site roster exceeds the review limit.');
+  }
+  const staffObjectIds = staff.map(person => {
+    if (!person.tenantId || person.tenantId.toLowerCase() !== tenantId || !person.entraObjectId || person.entraObjectId === NIL) {
+      throw new UiError(409, 'client-site.staff-unverified', 'Verify all active staff identities in the configured tenant before review.');
+    }
+    return person.entraObjectId.toLowerCase();
+  }).sort();
 
   const staffAuthorizationDigest = fingerprint('client-site-staff', actor.firmId, clientId, ...staffObjectIds);
   const dedicatedEnabled = process.env.M365_CLIENT_SITES_ENABLED === 'true';
@@ -156,6 +172,8 @@ export async function reviewClientSiteIntent(actor: StaffSessionActor, clientIdR
     tenantId,
     reconcileOnly ? 'STAFF' : 'SITE',
     state,
+    JSON.stringify([connection?.id, workspace?.id, workspace?.connectionRevisionId, workspace?.tenantId,
+      workspace?.siteId, workspace?.driveId, workspace?.rootFolderId, workspace?.remoteItemId]),
     staffAuthorizationDigest,
     latestOp?.id ?? '',
     latestOp?.state ?? '',
@@ -194,20 +212,23 @@ export async function requestClientSiteIntent(actor: StaffSessionActor, clientId
     throw new UiError(400, 'request.invalid', 'Provide a valid reviewToken, reconcileOnly flag, reason, and review confirmation.');
   }
   const { reviewToken, reconcileOnly, reason } = parsedBody.data;
-  const current = await reviewClientSiteIntent(actor, clientIdRaw, reconcileOnly);
-
-  if (current.reviewToken !== reviewToken) {
-    throw new UiError(409, 'revision.stale', 'Client-site review state changed since preview. Refresh and review again.');
-  }
-  if (!current.eligible) {
-    throw new UiError(409, 'client-site.ineligible', current.requiredAction);
-  }
-  const tenantId = current.tenantId !== 'UNCONFIGURED' ? current.tenantId : NIL;
-  if (tenantId === NIL) {
-    throw new UiError(409, 'external.unconfigured', 'BLOCKED_EXTERNAL: Configure the Microsoft 365 tenant before requesting client-site operations.');
-  }
-
   return db.$transaction(async (tx) => {
+    // Serialize confirmation before reading the latest receipt, using the same lock order as archive activation.
+    await tx.$queryRaw`SELECT id FROM "Firm" WHERE id = ${actor.firmId}::uuid FOR UPDATE`;
+    await lockStaffSession(tx, actor);
+    const current = await clientSiteReview(tx, actor, clientIdRaw, reconcileOnly);
+
+    if (current.reviewToken !== reviewToken) {
+      throw new UiError(409, 'revision.stale', 'Client-site review state changed since preview. Refresh and review again.');
+    }
+    if (!current.eligible) {
+      throw new UiError(409, 'client-site.ineligible', current.requiredAction);
+    }
+    const tenantId = current.tenantId !== 'UNCONFIGURED' ? current.tenantId : NIL;
+    if (tenantId === NIL) {
+      throw new UiError(409, 'external.unconfigured', 'BLOCKED_EXTERNAL: Configure the Microsoft 365 tenant before requesting client-site operations.');
+    }
+
     const now = new Date();
     const operationId = randomUUID();
     const correlationId = randomUUID();

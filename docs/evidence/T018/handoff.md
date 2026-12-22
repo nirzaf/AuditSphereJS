@@ -56,3 +56,7 @@
 - T018's stated AC1–AC3 are satisfied by the PostgreSQL ownership constraints, Fastify foreign-scope denial with unchanged state/history, explicit PostgreSQL-loaded worker scope, and absence of artificial file quotas. The live identity map is tracked under T019.
 - The existing scope-bootstrap migration documents that synthetic bootstrap scope is development-only. There is no production database or live mapped identity in this environment.
 - No deployment or live Microsoft acceptance was performed by this change.
+
+## 2026-12-22 · Client-site staff review
+
+[Local identity, scope and concurrent confirmation checks](../C17/client-site-staff-review-2026-12-22.md) passed. External access disposition remains open.

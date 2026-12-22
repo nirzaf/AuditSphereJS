@@ -222,3 +222,7 @@ Based on 361911d1 with ce064d6c pulled during verification. The firm-wide admini
 - With Bun 1.5.0 and AUDITSPHERE_NODE_BIN pointing to Node 26.15.0, `RUN_ADMIN_PROJECT_PROGRESS_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/m365-tenant-connection.integration.ts` passed before and after the change (22.98s and 18.42s). Isolated PostgreSQL and two automated Chromium journeys used synthetic identities. Three memberships across two identically named engagements split into two and one, including disabled and archived records. A revoked record contributed zero and a different firm's engagement was absent. After fixture revocation, the affected engagement dropped to one. Preparers and scoped administrators were denied.
 - Chromium checked client selection, expansion, switching and clearing, layout at 390px and 1280px and absence of writes. `bun --bun run test:ui` passed 2,656 tests across 262 files with two scrollTo environment warnings. No interactive tenant session or Microsoft 365 revocation was exercised.
 - After synchronization, `bun --bun run verify:task -- T019`, `bun --bun run verify:affected` (611 tests, type checks and both production builds), `bun --bun run contracts:check`, `bun --bun run lint` and the same PostgreSQL and Chromium suite (15.23s) passed.
+
+## 2026-12-22 · Client-site staff review
+
+[Local identity, scope and concurrent confirmation checks](../C17/client-site-staff-review-2026-12-22.md) passed. External access disposition remains open.
