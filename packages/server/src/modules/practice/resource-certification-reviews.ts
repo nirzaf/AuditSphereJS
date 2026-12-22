@@ -24,6 +24,8 @@ type Review = {
 };
 
 const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
+// A retained .NET default DateTimeOffset is a missing source timestamp, not a dated certification.
+const UNRECORDED_CERTIFICATION_AT = Date.parse('0001-01-01T00:00:00.000Z');
 
 /** .NET DateTimeOffset round-trip ("O") text of a UTC instant: seven fractional digits and an explicit offset. */
 export const roundTripUtc = (instant: Date) => instant.toISOString().replace(/\.(\d{3})Z$/, '.$10000+00:00');
@@ -132,7 +134,8 @@ export async function reviewCertification(actor: Actor, request: ReviewCertifica
         (decision === 'REVOKED' && revision === 0n))
       throw refusal('revision.stale', 'Reload the certification source and current review before deciding.');
     const now = new Date();
-    if (source.recordedAt > now || (decision === 'VERIFIED' && source.expiresOn !== null && dayOf(source.expiresOn) < dayOf(now)))
+    if (source.recordedAt.getTime() === UNRECORDED_CERTIFICATION_AT || source.recordedAt > now ||
+        (decision === 'VERIFIED' && source.expiresOn !== null && dayOf(source.expiresOn) < dayOf(now)))
       throw reviewInvalid('Future, missing or expired source evidence cannot be verified.');
     const review = await tx.staffCertificationReview.create({
       data: {

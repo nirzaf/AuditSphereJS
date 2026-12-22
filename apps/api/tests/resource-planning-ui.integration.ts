@@ -24,7 +24,7 @@ test('[AC-11] resource planning serves the capacity grid, reviewed planning comm
     const server = await import('@auditsphere/server');
     const {
       db, fixtureUser, ResourcePlanningUiController, StaffSessionController, StaffSignInController, StaffSessionGuard,
-      certificationReview, reviewCertification, previewPlanningCommand, resourceGrid, addStaffCertification,
+      certificationReview, reviewCertification, previewPlanningCommand, resourceGrid, addStaffCertification, createStaffSession, staffXsrfToken,
     } = server;
     disconnect = () => db.$disconnect();
 
@@ -207,7 +207,32 @@ test('[AC-11] resource planning serves the capacity grid, reviewed planning comm
       refused('revision.stale', 'Reload the certification source and current review before deciding.'));
     await assert.rejects(reviewCertification(actor(admin), { ...request, evidenceReference: ' ' }),
       refused('resource.review-invalid', 'An exact source, decision, reason and verification evidence are required.'));
-    const reviewId = await reviewCertification(actor(admin), request);
+    const { sessionToken: adminToken } = await createStaffSession(admin);
+    const adminXsrf = staffXsrfToken(adminToken);
+    const adminCookie = `auditsphere_session=${adminToken}; XSRF-TOKEN=${adminXsrf}`;
+    const adminReview = (body: unknown) => fetch(`${base}/certifications/reviews`, {
+      method: 'POST', body: JSON.stringify(body),
+      headers: { cookie: adminCookie, 'content-type': 'application/json', 'x-xsrf-token': adminXsrf },
+    });
+
+    // Legacy source timestamps must represent an actual recorded date. Refuse the
+    // .NET default without overwriting the retained source or publishing a decision.
+    const { id: undatedCertification } = await db.staffCertification.create({ data: {
+      id: randomUUID(), firmId, userId: preparer, name: 'Retained legacy qualification',
+      recordedAt: new Date('0001-01-01T00:00:00.000Z'), recordedByUserId: fixtureUser,
+    } });
+    const legacy = await ok(await get(`/certifications/${undatedCertification}/review`));
+    assert.equal(legacy.recordedAt, '0001-01-01T00:00:00.000Z');
+    assert.equal(legacy.revision, 0);
+    const undatedRequest = { ...decision, certificationId: undatedCertification, requestId: randomUUID(), sourceDigest: legacy.sourceDigest };
+    await failure(await adminReview(undatedRequest), 400, 'resource.review-invalid', 'Future, missing or expired source evidence cannot be verified.');
+    assert.equal(await db.staffCertificationReview.count({ where: { certificationId: undatedCertification } }), 0);
+    assert.equal(await db.staffCertificationReview.count({ where: { requestId: undatedRequest.requestId } }), 0);
+    assert.deepEqual(await ok(await get(`/certifications/${undatedCertification}/review`)), legacy);
+
+    // A real dated source is still publishable and its exact review is recoverable.
+    const reviewId = await value(await adminReview(decision));
+    assert.equal(await value(await adminReview(decision)), reviewId);
     assert.equal(await reviewCertification(actor(admin), request), reviewId);
     await assert.rejects(reviewCertification(actor(admin), { ...request, reason: 'Different' }),
       refused('idempotency.conflict', 'This request identity belongs to a different decision.'));
