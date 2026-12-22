@@ -59,7 +59,11 @@ describe('D02 truthful archive assembly clock readback', () => {
     expect(historic).toMatchObject({ state: 'FROZEN', reportSignedAt: null, dueAt: null, frozenAt: null, overdue: false });
     const completedAt = new Date('2027-03-04T07:12:00Z');
     const completed = { ...deadline, state: 'COMPLETED', completedAt };
+    const pending = archiveAssemblyClock({ ...scope, engagementState: 'COMPLIANCE_COUNTDOWN', deadline: completed });
+    expect(pending).toMatchObject({ overdue: false, frozenAt: null, rearmable: false });
+    expect(pending?.escalation).toContain('completed without a committed freeze');
     const archived = { ...scope, frozen: true, engagementState: 'ARCHIVED_READ_ONLY', deadline: completed };
+    expect(archiveAssemblyClock(archived)?.escalation).toBeNull();
     expect(archiveAssemblyClock(archived)).toMatchObject({ frozenAt: null, deadlineCompletedAt: completedAt.toISOString() });
     const lockedAt = new Date('2027-03-03T11:00:00Z');
     expect(archiveAssemblyClock({ ...archived, lockedAt })).toMatchObject({ state: 'FROZEN', dueAt: deadline.dueAt.toISOString(),

@@ -1434,3 +1434,9 @@ or determine the correct release. Live alert routing remains open.
 now uses existing worker permissions. After hold release the restricted
 freeze still fails on the transition lookup with SQLSTATE 42501. The
 engagement and archive remain unchanged. Worker acceptance remains open.
+
+## 2026-12-22 — M4-08 completed jobs
+
+[Completed jobs without a committed freeze](../T131/handoff.md#completed-job-without-a-freeze)
+now have a distinct escalation and aggregate count. Restricted worker
+freeze authority and live alert delivery remain open.

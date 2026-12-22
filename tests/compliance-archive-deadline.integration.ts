@@ -615,7 +615,7 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
       try {
         await sampleArchiveDeadlines(db, metrics, COMPLIANCE_ARCHIVE_LOCK_EVENT, COMPLIANCE_ARCHIVE_LOCK_DAYS, at);
         const text = metrics.render();
-        for (const [condition, count] of Object.entries({ missing: 0, overdue, held, failed, release_conflict: releaseConflict }))
+        for (const [condition, count] of Object.entries({ missing: 0, overdue, held, failed, completed_unfrozen: 0, release_conflict: releaseConflict }))
           assert.ok(text.includes(`auditsphere_archive_deadlines{condition="${condition}"} ${count}\n`), condition);
         const oldest = 'auditsphere_archive_oldest_due_timestamp_seconds';
         if (overdue) assert.ok(text.includes(`${oldest} ${expectedDue.getTime() / 1000}\n`));

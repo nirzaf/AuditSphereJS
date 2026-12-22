@@ -27,6 +27,7 @@ export async function sampleArchiveDeadlines(db: Pick<Prisma.TransactionClient, 
     )
     SELECT (SELECT unverified FROM pending) AS "pendingUnverified",
            (SELECT overdue FROM pending) AS "pendingOverdue",
+           count(*) FILTER (WHERE state = 'COMPLETED') AS "completedUnfrozen",
            count(*) FILTER (WHERE conflicting) AS "releaseConflict",
            count(*) FILTER (WHERE due IS NULL) AS missing,
            count(*) FILTER (WHERE due <= ${now}) AS overdue,

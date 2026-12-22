@@ -472,3 +472,31 @@ deadline fixture passed in 17.58 s including worker deferral and the
 owner-backed final freeze. Automated browser checks covered archive-copy
 status with simulated providers. The separate restricted final freeze
 check above remains failed.
+
+## Completed job without a freeze
+
+On 2026-12-22 at `b2c9dd5`, a disposable PostgreSQL 18.6 fixture ran a
+legacy archive job without a recorded release. The queue completed and
+the engagement stayed in countdown. The Partner readiness API reported
+only a generic overdue message. The focused regression failed in 13.19 s.
+
+The archive deadline view now calls for Records review when the selected
+job completed and the file remains in countdown. A completed job remains
+ineligible for rearm. A committed freeze clears this warning. The existing
+worker snapshot counts countdown engagements whose latest enforcement
+attempt completed, even before expiry. As with other [operational
+counts](../../runbooks/queue-monitor.md#archive-deadlines), it spans the
+engagement. Readiness checks the current release separately. No new grants,
+job mutations, provider actions or retention decisions. Rolling back removes
+the warning and requires manual reconciliation of completed jobs.
+
+Bun 1.5.0 lint, verify:affected (641 tests, strict checks and both Angular
+builds), traceability and workflow validation passed. With
+`RUN_ARCHIVE_COPY_BROWSER=1 bun --bun run verify:task -- T131`, contracts,
+seven clock tests and six integration suites passed. Commercial onboarding
+(12.06 s) verified the Partner API warning, absent lock digest, disabled
+retry and one aggregate observation without the engagement ID. The deadline
+suite (15.97 s) checked zero through ordinary processing and committed lock.
+The automated browser checks covered archive-copy status. The new warning
+was exercised at the API and metric boundaries. Restricted worker final
+freeze and production alert delivery remain unverified.

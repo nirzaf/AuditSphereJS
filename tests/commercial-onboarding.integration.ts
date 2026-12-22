@@ -249,7 +249,7 @@ test('[AC-54] the commercial onboarding spine enforces the dual-key and advance 
       // digest facts must all come from PostgreSQL on every path, never from the request body.
       const {
         createStaffSession, staffXsrfToken, EarlyLockUiController, GovernanceController, StaffSessionGuard,
-        InternalGuard, lifecycleGates, enforceComplianceArchiveDeadline, COMPLIANCE_ARCHIVE_LOCK_EVENT, fixtureUser,
+        InternalGuard, lifecycleGates, enforceComplianceArchiveDeadline, COMPLIANCE_ARCHIVE_LOCK_EVENT, COMPLIANCE_ARCHIVE_LOCK_DAYS, fixtureUser,
         enqueueDueDeadlines, createScheduledDeadlineProcessor,
       } = await import('@auditsphere/server');
       const { dispatchPendingOutbox } = await import('../packages/server/src/platform/outbox.js');
@@ -483,6 +483,28 @@ test('[AC-54] the commercial onboarding spine enforces the dual-key and advance 
         const workerAudit = await db.auditEvent.findMany({ where: { engagementId: workerEngagement, action: 'LIFECYCLE_LOCK_ARCHIVE_SCHEDULED' } });
         assert.equal(workerAudit.length, 1);
         assert.equal(workerAudit[0]!.actorId, partnerId);
+
+        // A completed legacy job can leave the engagement unfrozen when the release is missing.
+        const stranded = await archiveEngagement('AC-34 completed without release');
+        await db.membership.create({ data: { firmId, clientId, engagementId: stranded, userId: partnerId, role: 'APPROVER' } });
+        await assignEngagementPartner(stranded, partnerId);
+        await seedArchiveDeadline(stranded, 'legacy-no-release', new Date(workerNow.getTime() - 1000));
+        assert.equal((await enqueueDueDeadlines({ now: workerNow, batchSize: 5 })).scanned, 1);
+        assert.deepEqual(await dispatchDeadline(), { claimed: 1, published: 1, failed: 0 });
+        const stalled = await httpJson(`${uiBase}${stranded}/early-lock/readiness`, 'GET', partnerHeaders);
+        assert.equal(stalled.status, 200);
+        const status = stalled.value as { deadlineState: string; state: string; escalation: string; rearmable: boolean; archiveReadinessDigest: string | null };
+        assert.deepEqual([status.deadlineState, status.state, status.rearmable, status.archiveReadinessDigest],
+          ['COMPLETED', 'OVERDUE', false, null]);
+        assert.match(status.escalation, /completed without a committed freeze.*Records owner/i);
+        const { sampleArchiveDeadlines } = await import('../packages/server/src/platform/observability/archive-deadlines.js');
+        const { OperationalMetrics } = await import('../packages/server/src/platform/observability/metrics.js');
+        const metrics = new OperationalMetrics(false);
+        try {
+          await sampleArchiveDeadlines(db, metrics, COMPLIANCE_ARCHIVE_LOCK_EVENT, COMPLIANCE_ARCHIVE_LOCK_DAYS, workerNow);
+          assert.ok(metrics.render().includes('auditsphere_archive_deadlines{condition="completed_unfrozen"} 1\n'));
+          assert.ok(!metrics.render().includes(stranded));
+        } finally { metrics.close(); }
 
         // The same worker cannot leap a state gate: a deadline on an engagement that is not in
         // COMPLIANCE_COUNTDOWN changes nothing, whatever its forged payload claims.

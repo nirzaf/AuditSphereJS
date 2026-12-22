@@ -188,6 +188,13 @@ so adding their counts would count the same engagements more than once.
    Preserve all jobs and evidence. A retry does not reconcile conflicting history.
    Informational jobs and absent references do not contribute to this comparison.
    Zero conflicts cannot establish that an individual reference is valid.
+6. Escalate any `auditsphere_archive_deadlines{condition="completed_unfrozen"}`
+   above zero to the records owner. The latest enforcement job completed
+   while the engagement remains in countdown. This can happen when a
+   legacy job finds no recorded final release. Check the operation result,
+   release transition, outstanding attempts and lock history. A completed
+   job cannot be rearmed as a failed attempt. Never infer a freeze from
+   job completion or reset the cutoff to clear the warning.
 
 Leaving countdown removes an engagement from this snapshot. Confirm the
 committed lock, reviewed archive and external retention separately.

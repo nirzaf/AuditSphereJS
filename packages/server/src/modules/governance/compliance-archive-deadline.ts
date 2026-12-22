@@ -162,7 +162,10 @@ export function complianceArchiveDeadlineView(
   const holdDeferred = overdue && options.openHolds > 0;
   const failed = !options.frozen && deadline?.state === 'FAILED';
   const rearmable = failed && options.engagementState === 'COMPLIANCE_COUNTDOWN' && !!deadline.releaseTransitionId;
-  const escalation = failed
+  const completedUnfrozen = !options.frozen && options.engagementState === 'COMPLIANCE_COUNTDOWN' && deadline?.state === 'COMPLETED';
+  const escalation = completedUnfrozen
+    ? 'The archive job completed without a committed freeze. Ask the Records owner to verify the final package release and lock history.'
+    : failed
     ? !deadline.releaseTransitionId
       ? 'The automatic freeze failed. The final package release transition is missing. Refer this to the Records owner before retrying.'
       : 'The 60-day compliance archive deadline is overdue and its automatic freeze FAILED. An authorized Engagement Partner must rearm the deadline.'
