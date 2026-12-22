@@ -673,6 +673,33 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     assert.equal(reviewerRearm.status, 403, await reviewerRearm.clone().text());
     assert.equal(((await reviewerRearm.json()) as { code: string }).code, 'access.denied');
     assert.equal((await db.scheduledDeadline.count({ where: { ...scope, eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT } })), 2);
+    // A later failed attempt cannot extend the original cutoff. An informational
+    // row with the same event name must neither supply a due date nor mask failure.
+    const attempt = { ...scope, eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT, payload: { finalReleaseTransitionId: releaseTransition.id } };
+    const later = await db.scheduledDeadline.create({ data: {
+      ...attempt, classification: 'ENFORCEMENT', idempotencyKey: randomUUID(), state: 'FAILED',
+      queuedAt: day61, failedAt: day61, dueAt: day61,
+    } });
+    await db.scheduledDeadline.create({ data: {
+      ...attempt, classification: 'INFORMATIONAL', idempotencyKey: randomUUID(), state: 'CANCELLED',
+      cancelledAt: day59, dueAt: day59,
+    } });
+    await checkArchiveSample(expectedDue, 1, 0, 1);
+    const { evaluateCanonicalStateDerivation } = await import('../packages/server/src/modules/governance/public.js');
+    const state = await evaluateCanonicalStateDerivation(db, engagementId, partnerId, expectedDue);
+    const readiness = await readReadiness(expectedDue);
+    const completion = await readCompletion(expectedDue);
+    for (const view of [readiness, completion.freeze, state.archiveLock.deadline]) {
+      assert.equal(view?.deadlineId, later.id);
+      assert.equal(view?.deadlineState, 'FAILED');
+      assert.equal(view?.overdue, true);
+      assert.equal(view?.rearmable, true);
+    }
+    assert.equal(readiness.dueAt, expectedDue.toISOString());
+    assert.equal(completion.freeze?.dueAt, expectedDue.toISOString());
+    assert.equal((await readReadiness(day59)).overdue, false);
+    assert.equal(state.archiveLock.locked, false);
+
     const rearmKey = randomUUID();
     const rearmBody = {
       expectedRevision: 3,
@@ -685,7 +712,7 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
       deadlineId: string; state: string; dueAt: string; previousDeadlineId: string; previousState: string; replayed: boolean;
     };
     assert.equal(rearmed.state, 'SCHEDULED');
-    assert.equal(rearmed.previousDeadlineId, deferredSuccessor.id);
+    assert.equal(rearmed.previousDeadlineId, later.id);
     assert.equal(rearmed.previousState, 'FAILED');
     assert.equal(rearmed.replayed, false);
     assert.notEqual(rearmed.deadlineId, scheduled.id);
@@ -693,7 +720,7 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     const replayRes = await postRearm(await sessionFor(partnerId), rearmBody);
     assert.equal(replayRes.status, 200, await replayRes.clone().text());
     assert.deepEqual(await replayRes.json(), { ...rearmed, replayed: true });
-    assert.equal(await db.scheduledDeadline.count({ where: { ...scope, eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT } }), 3);
+    assert.equal(await db.scheduledDeadline.count({ where: { ...scope, eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT } }), 5);
     assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'COMPLIANCE_ARCHIVE_DEADLINE_REARMED' } }), 1);
     const duplicateRearm = await postRearm(await sessionFor(partnerId), { ...rearmBody, requestKey: randomUUID() });
     assert.equal(duplicateRearm.status, 409, await duplicateRearm.clone().text());

@@ -1224,3 +1224,7 @@ checks. External alert delivery and acknowledgement remain open.
 ## 2026-12-22 · AC-48 statement precision
 
 [Angular, renderer and PostgreSQL-backed Chromium checks](../C26/ac48-statement-size.md#2026-12-22--spreadsheet-precision-during-review) cover spreadsheet guidance for drafts and saved snapshots. Numeric cell precision and the staging workload remain open.
+
+## 2026-12-22 · M4-08 archive attempts
+
+[Archive deadline checks](../T131/handoff.md#2026-12-22--m4-08--archive-retry-deadlines) cover informational reminders, failed enforcement attempts, Partner retry, Chromium countdown and restricted local recovery. Historical and live provider review remain open.

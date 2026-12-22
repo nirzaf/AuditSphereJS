@@ -1,7 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
-import { retainedArchiveDueAt, COMPLIANCE_ARCHIVE_LOCK_EVENT, complianceArchiveDeadlineView, type ComplianceArchiveDeadlineView } from './compliance-archive-deadline.js';
+import { retainedArchiveDueAt, archiveEnforcementAttempt, complianceArchiveDeadlineView, type ComplianceArchiveDeadlineView } from './compliance-archive-deadline.js';
 import { evaluateEvidence, terminalOutcome, type LifecycleCommand } from './lifecycle.js';
 
 export const CANONICAL_AUDIT_STATES = [
@@ -115,11 +115,7 @@ export async function evaluateCanonicalStateDerivation(
       select: { operationStatus: true },
     }),
     client.auditArchiveAmendment.count({ where: scope }),
-    client.scheduledDeadline.findFirst({
-      where: { ...scope, eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: { id: true, state: true, dueAt: true, failedAt: true, completedAt: true },
-    }),
+    archiveEnforcementAttempt(client, scope),
     client.engagementHold.count({ where: { ...scope, releasedAt: null } }),
   ]);
 

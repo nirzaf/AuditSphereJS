@@ -1,4 +1,4 @@
-import type { Prisma } from '../../generated/prisma/client.js';
+import { Prisma } from '../../generated/prisma/client.js';
 import { AccountingDate, deadlineAfterCalendarDays } from '../../platform/clock.js';
 
 /**
@@ -70,6 +70,24 @@ export type ComplianceDeadlineRecord = {
   failedAt: Date | null;
   completedAt: Date | null;
 };
+
+/** Read the original enforcement cutoff and the latest attempt in one snapshot.
+ * A release-specific workflow must never borrow evidence from another transition. */
+export async function archiveEnforcementAttempt(client: Prisma.TransactionClient,
+  scope: { firmId: string; clientId: string; engagementId: string }, releaseTransitionId?: string) {
+  const release = releaseTransitionId === undefined ? Prisma.empty
+    : Prisma.sql`AND payload->>'finalReleaseTransitionId' = ${releaseTransitionId}`;
+  const [attempt] = await client.$queryRaw<ComplianceDeadlineRecord[]>`
+    SELECT id, state, "failedAt", "completedAt", min("dueAt") OVER () AS "dueAt"
+      FROM scheduled_deadlines
+     WHERE "firmId" = ${scope.firmId}::uuid AND "clientId" = ${scope.clientId}::uuid
+       AND "engagementId" = ${scope.engagementId}::uuid
+       AND "eventType" = ${enforcement.eventType} AND classification = ${enforcement.classification}
+       ${release}
+     ORDER BY "createdAt" DESC, id DESC
+     LIMIT 1`;
+  return attempt ?? null;
+}
 
 export type ComplianceArchiveDeadlineView = {
   overdue: boolean;

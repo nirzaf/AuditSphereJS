@@ -14,7 +14,7 @@ import {
   loadWorkprogramReadiness,
   unresolvedReviewNotes,
 } from '../fieldwork/public.js';
-import { COMPLIANCE_ARCHIVE_LOCK_EVENT, approvedPeriodWorkprogramBasis, completionPlan, partnerAssignmentAt, planningBasis } from '../governance/public.js';
+import { archiveEnforcementAttempt, approvedPeriodWorkprogramBasis, completionPlan, partnerAssignmentAt, planningBasis } from '../governance/public.js';
 import { archiveAssemblyClock } from './archive-assembly-clock.js';
 import { buildAuditBundleZip } from './audit-bundle-archive.js';
 import { canEditEqrApplicability, currentEqrApplicability, eqrIndependenceConflicts, eqrSigningEvidence, recordEqrApplicability } from './eqr-applicability.js';
@@ -1178,11 +1178,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
         take: 200,
         select: { id: true, version: true, contentSha256: true, compiledAt: true },
       }),
-      tx.scheduledDeadline.findFirst({
-        where: { ...scope, eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        select: { id: true, state: true, dueAt: true, failedAt: true, completedAt: true },
-      }),
+      archiveEnforcementAttempt(tx, scope),
       tx.engagementHold.count({ where: { ...scope, releasedAt: null } }),
       auditManagerReviewEvidence(tx, scope, planning.assessment?.id),
     ]);

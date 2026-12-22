@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
-  COMPLIANCE_ARCHIVE_LOCK_EVENT,
+  archiveEnforcementAttempt,
   complianceArchiveDeadlineView,
 } from '../governance/public.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -1020,12 +1020,7 @@ export async function nativeWorkflowPostReleaseSummary(
           signatureApproval: { select: { signedReportSha256: true } },
         },
       }),
-      pin ? tx.scheduledDeadline.findFirst({
-        where: { ...scope, eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT, classification: 'ENFORCEMENT',
-          payload: { path: ['finalReleaseTransitionId'], equals: pin.transitionId } },
-        orderBy: [...latestRecordsOrder],
-        select: { id: true, state: true, dueAt: true, failedAt: true, completedAt: true },
-      }) : null,
+      pin ? archiveEnforcementAttempt(tx, scope, pin.transitionId) : null,
       tx.engagementHold.count({ where: { ...scope, releasedAt: null } }),
       tx.auditArchiveAmendment.findMany({
         where: scope,

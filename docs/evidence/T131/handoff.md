@@ -120,3 +120,16 @@ With Bun 1.5.0, PostgreSQL 18.6 and AUDITSPHERE_NODE_BIN pointing to Node 26.15.
 Archive-specific results are HTTP assertions. Rollback restores the inaccurate queue flags. Existing command checks remain in place. Historical D02 reconciliation and external retention remain open.
 
 `bun --bun run verify:task -- T131`, `bun --bun run lint`, `bun --bun run verify:affected` (626 unit tests, both Angular builds), `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
+
+## 2026-12-22 · M4-08 · Archive retry deadlines
+
+Base f0a5612d, Bun 1.5.0, disposable PostgreSQL. The existing compliance deadline integration passed in 25.75 s. After adding a later failed enforcement attempt and an informational entry with the same event name, the Partner readiness assertion failed on the selected deadline ID.
+
+Governance now selects the earliest enforcement due date and latest enforcement attempt in one database statement. Partner readiness and rearm, canonical state, completion and the release-specific workflow use this selection. The workflow also restricts the query to the recorded release transition. Existing content restrictions and monitoring already use the earliest enforcement date. No schedule history, grant, API, migration, worker or retention policy changed.
+
+After the server build, `bun scripts/run-bun-tests.ts --integration tests/compliance-archive-deadline.integration.ts` passed in 26.49 s. The approved Partner retry referenced the latest failure and preserved the first cutoff. The reviewer remained denied. Replay produced one audit event, and only the committed freeze cleared overdue status.
+
+- `RUN_ARCHIVE_CLOCK_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts` passed in 12.72 s with pinned Node 26.15.0 for Playwright. Chromium at 390 pixels and after reload at 1440 pixels showed the signed approval and original due date despite a later informational row. No console or response errors. HTTP checks retained the enforcement ID, denied the reviewer, rejected a stale digest, and kept the workflow linked to its release despite unrelated later evidence.
+- `bun --bun run verify:task -- T131` passed six clock tests and four PostgreSQL suites including local recovery and restricted archive download. Lint, verify:affected (630 tests, type checks and both Angular builds), contracts:check, traceability and CI workflow verification passed.
+
+Reverting the selection would restore the inconsistent deadline and retry behavior. Preserve existing records. Historical discrepancies, other write paths and live retention verification remain open.

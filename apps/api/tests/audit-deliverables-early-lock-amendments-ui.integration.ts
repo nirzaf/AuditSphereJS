@@ -812,6 +812,14 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
     assert.equal(countdownWorkflow.postRelease?.archiveDeadline?.deadlineState, 'SCHEDULED');
     assert.equal(countdownWorkflow.postRelease?.secondarySharePointStatus, 'NOT_CONFIGURED');
     assert.equal(countdownWorkflow.postRelease?.readOnly, false);
+    const deadlineId = countdownWorkflow.postRelease?.archiveDeadline?.deadlineId;
+    assert.ok(deadlineId);
+    const deadline = await db.scheduledDeadline.findUniqueOrThrow({ where: { id: deadlineId } });
+    // A newer informational row must not replace the enforcement clock on reload.
+    await db.scheduledDeadline.create({ data: {
+      ...scope, eventType: deadline.eventType, classification: 'INFORMATIONAL', idempotencyKey: randomUUID(),
+      dueAt: new Date(deadline.dueAt.getTime() + 86_400_000), payload: { fixture: 'archive reminder' },
+    } });
     if (process.env['RUN_ARCHIVE_CLOCK_BROWSER'] === '1') {
       const { sessionToken } = await createStaffSession(partnerId);
       await new Promise<void>((done, reject) => {
@@ -842,6 +850,7 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
       freezeId: string; revision: number; state: string; archiveReadinessDigest: string | null; blockers: string[];
     };
     assert.equal(readiness.state, 'SCHEDULED');
+    assert.equal(readiness.freezeId, deadline.id);
     assert.equal(readiness.revision, 3);
     assert.deepEqual(readiness.blockers, []);
     assert.ok(readiness.archiveReadinessDigest);
@@ -953,9 +962,6 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
       ...scope, id: randomUUID(), releaseId: otherReleaseId, profileId: 'FSA_STATUTORY_ARCHIVE',
       profileVersion: 2, status: 'OPEN', createdByUserId: partnerId, createdAt: later,
     } });
-    const deadlineId = countdownWorkflow.postRelease?.archiveDeadline?.deadlineId;
-    assert.ok(deadlineId);
-    const deadline = await db.scheduledDeadline.findUniqueOrThrow({ where: { id: deadlineId } });
     await db.scheduledDeadline.create({ data: {
       ...scope, eventType: deadline.eventType, classification: deadline.classification,
       idempotencyKey: randomUUID(), dueAt: deadline.dueAt, createdAt: later,
