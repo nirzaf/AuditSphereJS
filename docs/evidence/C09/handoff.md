@@ -332,3 +332,9 @@ separate worker process connects with New York time. Both returned the same
 actual instant. The original exact-boundary and one-microsecond-later HTTP
 assertions passed unchanged on the Asia/Qatar server. This does not verify
 arbitrary transaction-pooling proxies, deployed data or live operation.
+
+## 2026-12-23 — GL fingerprint memory
+
+[Incremental ledger fingerprints](../C26/ac48-intake-envelope.md#incremental-ledger-fingerprints)
+preserve the original digests while reducing peak allocations. Interactive
+limits and accounting rules stay unchanged.

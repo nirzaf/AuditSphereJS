@@ -1600,3 +1600,8 @@ identity freshness and onboarding remain unverified.
 [Four-minute paced session measurements](../C26/ac48-mixed-sessions.md#2026-12-23-paced-session-workload)
 cover local HTTP and server timings across 45 sessions. Staging and live
 provider acceptance remain open.
+
+## 2026-12-23 — OPS-02 ledger memory
+
+[Ledger measurements and browser checks](../C26/ac48-intake-envelope.md#incremental-ledger-fingerprints)
+cover the existing interactive import size. Larger staged imports remain open.

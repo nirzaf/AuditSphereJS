@@ -122,3 +122,43 @@ and normalized digest was
 
 This measures a sparse input shape. Existing admission limits, the proposed
 single-period and GL targets, and staging acceptance remain unchanged.
+
+## Incremental ledger fingerprints
+
+On 2026-12-23 the ledger parser changed how it supplies the canonical JSON
+to SHA-256. It hashes each ordered journal header and posting as it goes.
+The parser still holds the CSV, journal objects and sorted references.
+It no longer builds the entire escaped JSON string or a list of all encoded
+postings. The financial values, sort order, SHA-256 algorithm, two worker
+slots and admission limits are unchanged.
+
+Compared with 4bb522f on macOS arm64, 12 logical CPUs, 24 GiB, Bun 1.5.0.
+Medians of 15 fresh processes per version per shape, alternating baseline
+then candidate. Parse times round up to whole milliseconds and exclude
+generation. Peak RSS is the maximum resident set size in bytes from macOS
+`/usr/bin/time -l` through process exit, including generation and runtime.
+The earlier comparison with Bun's maxRSS sampled at parser return excluded
+shutdown and is not used for the table.
+
+| 5,000 postings | CSV bytes | Before ms | After ms | Before peak bytes | After peak bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 500 journals, empty parties | 427999 | 26 | 26 | 67092480 | 63389696 |
+| 500 journals, Arabic identifiers | 4427999 | 159 | 158 | 164659200 | 124567552 |
+| One journal, Arabic identifiers | 4419099 | 164 | 158 | 362070016 | 123535360 |
+
+Use the reverse-ordered fixture in packages/server/tests/ledger-csv.test.ts.
+For the empty case replace the two Arabic values with empty strings and keep
+the delimiter. For the single journal use J0 throughout. Join with LF, encode
+as UTF-8, clear the generation array and call Bun.gc(true) before timing
+parseLedgerCsv. Both digests matched the baseline in all three shapes across
+the 90 timed processes. The regression test pins the 500-journal Arabic
+case alongside the independent System.Text.Json reference test.
+
+Eight ledger tests, lint and verify:affected (646 unit tests) passed.
+The period-intake integration passed in 121.26 s with RUN_INTAKE_BROWSER,
+RUN_DIMENSION_BROWSER and RUN_LARGE_PERIOD_INTAKE set to 1, including
+six automated browser checks. The 5,000-line GL preview/import/retry took
+71/1238/72 ms. The 100,000-row five-period TB reached validation in 5965 ms.
+These are local samples. The 250,000-line GL target remains unverified.
+Reverting the parser change restores the prior allocation pattern and
+requires no migration or regeneration of stored digests.

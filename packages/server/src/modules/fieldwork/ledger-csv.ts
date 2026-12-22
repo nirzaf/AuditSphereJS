@@ -126,15 +126,21 @@ function fingerprint(currency: string, journals: Journal[]) {
       `"PartyIdentifier":${q(l.partyIdentifier)},"Branch":${q(l.branch)},"CostCentre":${q(l.costCentre)},` +
       `"Department":${q(l.department)},"Project":${q(l.project)},"IntercompanyCounterparty":${q(l.intercompanyCounterparty)}}`;
   }
-  function journal(j: Journal) {
-    const lines = ordered(j.lines, l => l.stableLineId).map(line);
-    return `{"StableJournalId":${q(j.stableJournalId)},"DocumentNumber":${q(j.documentNumber)},"PostingDate":${q(j.postingDate)},` +
+  // Feed the canonical JSON in order without retaining a second, escaped copy of every posting.
+  const hash = createHash('sha256').update(`gl-import.chunk.v2\n{"Currency":${q(currency)},"Transactions":[`);
+  for (const [index, j] of ordered(journals, j => j.stableJournalId).entries()) {
+    if (index) hash.update(',');
+    hash.update(`{"StableJournalId":${q(j.stableJournalId)},"DocumentNumber":${q(j.documentNumber)},"PostingDate":${q(j.postingDate)},` +
       `"DocumentDate":${nullable(j.documentDate)},"ServiceDate":${nullable(j.serviceDate)},"SourceUser":${q(j.sourceUser)},` +
       `"SourceSystem":${q(j.sourceSystem)},"ReversalReference":${nullable(j.reversalReference)},` +
-      `"IsManual":${j.isManual},"IsYearEnd":${j.isYearEnd},"Lines":[${lines.join(',')}]}`;
+      `"IsManual":${j.isManual},"IsYearEnd":${j.isYearEnd},"Lines":[`);
+    for (const [position, posting] of ordered(j.lines, l => l.stableLineId).entries()) {
+      if (position) hash.update(',');
+      hash.update(line(posting));
+    }
+    hash.update(']}');
   }
-  const rows = ordered(journals, j => j.stableJournalId).map(journal);
-  const chunkDigest = digest(`gl-import.chunk.v2\n{"Currency":${q(currency)},"Transactions":[${rows.join(',')}]}`);
+  const chunkDigest = hash.update(']}').digest('hex');
   return { chunkDigest, normalizedDatasetDigest: digest('gl-import.single.v2\n' + chunkDigest) };
 }
 

@@ -20,6 +20,19 @@ const context: LedgerContext = {
 const validate = (text: string, overrides: Partial<LedgerContext> = {}) => validateLedgerFile(parse(text), { ...context, ...overrides });
 
 describe('external client GL CSV v1', () => {
+  it('preserves the pre-streaming digest for 5,000 reverse-ordered postings with escaped identifiers', () => {
+    const rows = [GL_COLUMNS + ',PartyIdentifier,IntercompanyCounterparty'];
+    const parties = 'ب'.repeat(200) + ',' + 'ت'.repeat(200);
+    for (let i = 4999; i >= 0; i--) {
+      const posting = i % 2 ? '001,1.000001,0,QAR,1.000001,1.000001' : '003,0,1.000001,QAR,-1.000001,-1.000001';
+      rows.push(`FY26,HQ,QAR,J${Math.floor(i / 10)},L${i},D,2026-02-11,ERP,Staff,${posting},${parties}`);
+    }
+    const file = parse(rows.join('\n'));
+    expect(file.transactions).toHaveLength(500);
+    expect(file.chunkDigest).toBe('9ef299277c32390807c0fabce9fed98b7514e025f2befa5f0bf0f1be94784aa9');
+    expect(file.normalizedDatasetDigest).toBe('09c2e892b506a9ac015d45c74cec9a9a8f94b46dbe65eeb0c56a496e2f849086');
+  });
+
   it('matches the independent System.Text.Json decimal, date and Unicode fixture at the 14.6 limit', () => {
     const file = parse(csv);
     expect(validateLedgerFile(file, context)).toBe(2);
