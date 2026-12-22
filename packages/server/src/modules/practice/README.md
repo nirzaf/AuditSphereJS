@@ -35,3 +35,8 @@ pinned by the current Partner authorization. A missing or mismatched
 authorization blocks edits. Task queue and time workspace queries batch
 the lookup over authorized engagements. The cutoff does not create a
 release, an enforcement job or a committed archive lock.
+
+The queue and time workspace use the same scoped archive deadlines as task
+commands. A countdown row that names another release cannot grant editing
+or shorten the current assembly window. Keep previously authorized receipts
+readable when no applicable schedule remains.

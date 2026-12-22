@@ -29,11 +29,15 @@ export function retainedArchiveDueAt(evidence: unknown): Date | null {
 
 const enforcement = { eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT, classification: 'ENFORCEMENT' };
 
-/** Project the earliest scoped deadline with a list of authorized engagements. */
-export const archiveContentSelection = {
-  state: true,
-  scheduledDeadlines: { where: enforcement, orderBy: { dueAt: 'asc' }, take: 1, select: { dueAt: true } },
-} satisfies Prisma.EngagementSelect;
+// Legacy deadline objects can predate release references. An explicit
+// reference must match the same release used by archive readiness and retry.
+const currentRelease = Prisma.sql`jsonb_typeof(d.payload) = 'object' AND
+  (NOT (d.payload ? 'finalReleaseTransitionId') OR d.payload->>'finalReleaseTransitionId' = (
+    SELECT t.id::text FROM "EngagementTransition" t
+    WHERE t."engagementId" = d."engagementId" AND t.command = 'RELEASE_FINAL_PACKAGE'
+      AND t."fromState" = 'DELIVERABLE_RELEASE' AND t."toState" = 'COMPLIANCE_COUNTDOWN'
+    ORDER BY t."createdAt" DESC, t.id DESC LIMIT 1
+  ))`;
 
 /** The Partner has authorized a specific signed report but the package may not
  * have been released yet. Resolve only that approval for already scoped rows. */
@@ -58,11 +62,27 @@ export async function pendingReleaseCutoffs(client: Prisma.TransactionClient, fi
   return new Map(approvals.map(a => [a.id, archiveDeadlineFromSignature(a.approvedAt)]));
 }
 
-export function projectedArchiveContentState(engagement: Prisma.EngagementGetPayload<{ select: typeof archiveContentSelection }>,
-  at: Date, pendingCutoff: Date | undefined) {
+/** Batch both assembly stages for an already authorized engagement list. */
+export async function archiveContentCutoffs(client: Prisma.TransactionClient, firmId: string,
+  engagements: readonly { id: string; clientId: string; state: string }[]) {
+  const cutoffs = await pendingReleaseCutoffs(client, firmId, engagements);
+  const pairs = engagements.filter(e => e.state === 'COMPLIANCE_COUNTDOWN')
+    .map(e => Prisma.sql`(${e.clientId}::uuid, ${e.id}::uuid)`);
+  if (!pairs.length) return cutoffs;
+  const rows = await client.$queryRaw<{ id: string; dueAt: Date }[]>`
+    SELECT d."engagementId" AS id, min(d."dueAt") AS "dueAt"
+    FROM scheduled_deadlines d
+    WHERE d."firmId" = ${firmId}::uuid AND (d."clientId", d."engagementId") IN (${Prisma.join(pairs)})
+      AND d."eventType" = ${enforcement.eventType} AND d.classification = ${enforcement.classification}
+      AND ${currentRelease}
+    GROUP BY d."engagementId"`;
+  for (const row of rows) cutoffs.set(row.id, row.dueAt);
+  return cutoffs;
+}
+
+export function projectedArchiveContentState(engagement: { state: string }, at: Date, dueAt: Date | undefined) {
   if (engagement.state === 'ARCHIVED_READ_ONLY') return 'ARCHIVED';
   if (engagement.state !== 'COMPLIANCE_COUNTDOWN' && engagement.state !== 'DELIVERABLE_RELEASE') return 'WRITABLE';
-  const dueAt = engagement.state === 'DELIVERABLE_RELEASE' ? pendingCutoff : engagement.scheduledDeadlines[0]?.dueAt;
   if (!dueAt) return 'UNVERIFIED';
   return dueAt <= at ? 'OVERDUE' : 'WRITABLE';
 }
@@ -79,15 +99,8 @@ export async function archiveContentState(client: Prisma.TransactionClient,
     where: { id: engagementId, firmId, clientId }, select: { state: true },
   });
   if (!engagement) return 'UNVERIFIED';
-  const scheduledDeadlines = engagement.state === 'COMPLIANCE_COUNTDOWN'
-    ? await client.scheduledDeadline.findMany({
-        ...archiveContentSelection.scheduledDeadlines,
-        where: { firmId, clientId, engagementId, ...enforcement },
-      }) : [];
-  const cutoff = engagement.state === 'DELIVERABLE_RELEASE'
-    ? (await pendingReleaseCutoffs(client, firmId, [{ id: engagementId, state: engagement.state }])).get(engagementId)
-    : undefined;
-  return projectedArchiveContentState({ ...engagement, scheduledDeadlines }, at ?? new Date(), cutoff);
+  const cutoffs = await archiveContentCutoffs(client, firmId, [{ id: engagementId, clientId, state: engagement.state }]);
+  return projectedArchiveContentState(engagement, at ?? new Date(), cutoffs.get(engagementId));
 }
 
 export type ComplianceDeadlineRecord = {
@@ -102,23 +115,15 @@ export type ComplianceDeadlineRecord = {
  * A release-specific workflow must never borrow evidence from another transition. */
 export async function archiveEnforcementAttempt(client: Prisma.TransactionClient,
   scope: { firmId: string; clientId: string; engagementId: string }, releaseTransitionId?: string) {
-  // Legacy deadlines may predate the release reference. An explicit reference
-  // must match the committed transition used by early lock and rearm.
   const release = releaseTransitionId === undefined
-    ? Prisma.sql`AND (NOT (payload ? 'finalReleaseTransitionId') OR payload->>'finalReleaseTransitionId' = (
-        SELECT t.id::text FROM "EngagementTransition" t
-        WHERE t."engagementId" = ${scope.engagementId}::uuid AND t.command = 'RELEASE_FINAL_PACKAGE'
-          AND t."fromState" = 'DELIVERABLE_RELEASE' AND t."toState" = 'COMPLIANCE_COUNTDOWN'
-        ORDER BY t."createdAt" DESC, t.id DESC LIMIT 1
-      ))`
-    : Prisma.sql`AND payload->>'finalReleaseTransitionId' = ${releaseTransitionId}`;
+    ? currentRelease : Prisma.sql`d.payload->>'finalReleaseTransitionId' = ${releaseTransitionId}`;
   const [attempt] = await client.$queryRaw<ComplianceDeadlineRecord[]>`
     SELECT id, state, "failedAt", "completedAt", min("dueAt") OVER () AS "dueAt"
-      FROM scheduled_deadlines
+      FROM scheduled_deadlines d
      WHERE "firmId" = ${scope.firmId}::uuid AND "clientId" = ${scope.clientId}::uuid
        AND "engagementId" = ${scope.engagementId}::uuid
        AND "eventType" = ${enforcement.eventType} AND classification = ${enforcement.classification}
-       ${release}
+       AND ${release}
      ORDER BY "createdAt" DESC, id DESC
      LIMIT 1`;
   return attempt ?? null;

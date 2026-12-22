@@ -844,6 +844,14 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
         await db.engagement.update({ where: { id: otherEngagement }, data: { state: 'COMPLIANCE_COUNTDOWN' } });
         await failure(await createOther(), 400, 'protected-state.denied');
         assert.deepEqual((await ok(await timeGet(outsiderAuth))).engagements, []);
+        // A deadline explicitly linked to another release cannot open the time workspace.
+        await db.scheduledDeadline.create({ data: { ...otherScope, eventType: 'compliance.archive_lock_60d',
+          classification: 'ENFORCEMENT', dueAt: new Date(Date.now() + 86_400_000), idempotencyKey: randomUUID(),
+          payload: { finalReleaseTransitionId: randomUUID() } } });
+        const unrelated = await timeGet(outsiderAuth);
+        const refusedTask = await createOther();
+        assert.deepEqual([(await ok(unrelated)).engagements.length, refusedTask.status], [0, 400]);
+        await failure(refusedTask, 400, 'protected-state.denied');
         await db.scheduledDeadline.create({ data: { ...otherScope, eventType: 'compliance.archive_lock_60d',
           classification: 'ENFORCEMENT', dueAt: new Date(Date.now() + 86_400_000), idempotencyKey: randomUUID(), payload: {} } });
         assert.deepEqual((await ok(await timeGet(outsiderAuth))).engagements.map((e: { id: string }) => e.id), [otherEngagement]);
@@ -1028,6 +1036,12 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
 
     assert.equal((await task(pendingId)).canChangeDueDate, false, 'missing countdown evidence blocks editing');
     await checkQueue(false);
+    await db.scheduledDeadline.create({ data: { firmId, clientId, engagementId, eventType: 'compliance.archive_lock_60d',
+      classification: 'ENFORCEMENT', dueAt: new Date(Date.now() + 86_400_000), idempotencyKey: randomUUID(),
+      payload: { finalReleaseTransitionId: randomUUID() } } });
+    assert.equal((await task(pendingId)).canChangeDueDate, false, 'an unrelated release cannot open editing');
+    await checkQueue(false);
+    await failure(await post(`/${pendingId}/due-date`, { dueDate: '2027-03-01', expectedRevision: pending.revision }), 400, 'protected-state.denied');
     await db.scheduledDeadline.create({ data: { firmId, clientId, engagementId, eventType: 'compliance.archive_lock_60d',
       classification: 'ENFORCEMENT', dueAt: new Date(Date.now() + 86_400_000), idempotencyKey: randomUUID(), payload: {} } });
     await checkQueue(true);

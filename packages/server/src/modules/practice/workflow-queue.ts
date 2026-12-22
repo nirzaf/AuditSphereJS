@@ -3,7 +3,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { uiEngagementStatus } from '../../platform/ui-scope.js';
-import { archiveContentSelection, pendingReleaseCutoffs, projectedArchiveContentState } from '../governance/public.js';
+import { archiveContentCutoffs, projectedArchiveContentState } from '../governance/public.js';
 import { BillingRefusal } from './billing.js';
 import { covers, engagementScope, workAuthority, type Authority } from './native-work-authority.js';
 import { nativeWorkflowFacts } from './engagement-progress-query.js';
@@ -71,7 +71,7 @@ async function authorizedCandidates(tx: Tx, firmId: string, request: WorkflowQue
   const ids = [...new Set(bindings.map(b => b.engagementId))];
   if (ids.length > MAX_ENGAGEMENTS) throw unsupported();
   const scoped = await tx.engagement.findMany({ where: { AND: [where, { id: { in: ids } }] },
-    select: { id: true, clientId: true, serviceRoute: true, ...archiveContentSelection, periodStart: true, periodEnd: true,
+    select: { id: true, clientId: true, serviceRoute: true, state: true, periodStart: true, periodEnd: true,
       client: { select: { legalName: true, name: true } } } });
   if (scoped.length !== ids.length || bindings.some(b => !scoped.some(e => e.id === b.engagementId && e.clientId === b.clientId)))
     throw unsupported();
@@ -80,7 +80,7 @@ async function authorizedCandidates(tx: Tx, firmId: string, request: WorkflowQue
 
 async function nativeRows(tx: Tx, actor: StaffSessionActor, request: WorkflowQueueRequest, a: Authority, at: Date) {
   const { scoped, bindings } = await authorizedCandidates(tx, actor.firmId, request, a);
-  const cutoffs = await pendingReleaseCutoffs(tx, actor.firmId, scoped);
+  const cutoffs = await archiveContentCutoffs(tx, actor.firmId, scoped);
   const candidates = new Set(bindings.map(b => b.id));
   const result = [];
   for (const e of scoped) {

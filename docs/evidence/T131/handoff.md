@@ -313,3 +313,38 @@ and workflow verification passed. This does not attest provider retention.
 
 `RUN_ARCHIVE_COPY_BROWSER=1 bun --bun run verify:task -- T131` also
 passed all six clock tests and five isolated integration suites.
+
+## 2026-12-22 · Release deadline scope for content changes
+
+Base a32f221c, Bun 1.5.0 and PostgreSQL 18.6 Testcontainers. In the isolated
+workflow task fixture a countdown had only a future enforcement deadline
+naming an unrelated final release. The time workspace returned one selectable
+engagement and creating a standalone task returned HTTP 200. The regression
+failed in 28.43 s.
+
+The shared governance check now uses the release predicate from archive
+review for individual commands and the authorized task and time lists.
+It takes the earliest matching enforcement deadline per firm, client and
+engagement. Historical objects without a release reference retain the
+existing compatibility path. No matching deadline means unverified and
+blocks new edits. No scheduler, role, migration, API or retention change.
+Reverting the check would let an unrelated schedule authorize edits again.
+
+The focused workflow test passed after the initial fix (23.34 s). It checks
+that the time selector excludes the engagement, standalone task creation and
+due date changes are denied, the team queue withholds actions and an eligible
+legacy deadline still permits editing before expiry. The existing overdue
+case keeps history and receipt replay available.
+
+The first expanded run failed the operational oldest-deadline metric after
+the test inserted an earlier unrelated schedule. Operational monitoring
+intentionally spans the engagement. The test now isolates that schedule in
+a rolled-back transaction and preserves the original metric assertion.
+The release stayed writable on day 59 and became overdue at the cutoff.
+
+- `RUN_NATIVE_QUEUE_BROWSER=1 RUN_NATIVE_TIME_BROWSER=1 bun --bun run verify:task -- T131` passed six clock checks and six isolated PostgreSQL suites, including the added workflow task suite. The two automated Chromium journeys used the pinned Node 26.15.0 fallback for queue and time workflows. The mismatched release was verified through PostgreSQL and HTTP.
+- `bun --bun run test:ui --include=apps/ui/src/app/features/practice/native-work-queue.spec.ts --include=apps/ui/src/app/features/practice/time-tracker-ui.spec.ts --include=apps/ui/src/app/features/engagements/exact-workflow-task.spec.ts` passed 33 tests.
+- Lint, verify:affected (both Angular builds, type checks and 637 unit tests), contracts:check, traceability and CI workflow verification passed again after synchronizing 4b2c0d5a.
+
+No production roles or schedules were changed. Restricted worker execution,
+historical reconciliation under D02 and live retention remain open.

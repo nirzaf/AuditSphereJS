@@ -1309,3 +1309,10 @@ No provider verification or new currency policy is implied.
 the denied and allowed opportunity decisions in PostgreSQL and Chromium.
 T088 passed the surrounding lifecycle journey. Live signing and external
 delivery remain outside this evidence.
+
+## 2026-12-22 — Archive task controls
+
+[T131](../T131/handoff.md#2026-12-22--release-deadline-scope-for-content-changes)
+verified rejection of unrelated schedules in task and time reads and writes.
+Both Chromium journeys passed. This does not qualify the restricted worker,
+external copies or retention.

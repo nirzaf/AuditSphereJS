@@ -839,6 +839,17 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
       ...attempt, payload: unrelatedPayload, classification: 'ENFORCEMENT', state: 'CANCELLED',
       idempotencyKey: randomUUID(), dueAt: day61, cancelledAt: day61,
     } });
+    // Isolate the earlier unrelated attempt from the engagement-wide oldest-deadline metric.
+    const discardEarlier = new Error('discard earlier unrelated enforcement attempt');
+    await assert.rejects(db.$transaction(async tx => {
+      await tx.scheduledDeadline.create({ data: {
+        ...attempt, payload: unrelatedPayload, classification: 'ENFORCEMENT', state: 'CANCELLED',
+        idempotencyKey: randomUUID(), dueAt: day59, cancelledAt: day61,
+      } });
+      assert.equal(await archiveContentState(tx, scope, day59), 'WRITABLE');
+      assert.equal(await archiveContentState(tx, scope, expectedDue), 'OVERDUE');
+      throw discardEarlier;
+    }), error => error === discardEarlier);
     const { evaluateCanonicalStateDerivation } = await import('../packages/server/src/modules/governance/public.js');
     const state = await evaluateCanonicalStateDerivation(db, engagementId, partnerId, expectedDue);
     const readiness = await readReadiness(expectedDue);

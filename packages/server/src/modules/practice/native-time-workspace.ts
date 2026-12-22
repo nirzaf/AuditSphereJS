@@ -1,4 +1,4 @@
-import { archiveContentSelection, pendingReleaseCutoffs, projectedArchiveContentState } from '../governance/public.js';
+import { archiveContentCutoffs, projectedArchiveContentState } from '../governance/public.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -68,7 +68,7 @@ export async function nativeTimeWorkspace(actor: StaffSessionActor, q: NativeTim
     if (!access) throw denied();
     const firmId = actor.firmId;
     const visible = await tx.engagement.findMany({ where: { firmId, ...engagementScope(access.work) },
-      select: { id: true, clientId: true, name: true, ...archiveContentSelection }, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: MAX_OPTIONS + 1 });
+      select: { id: true, clientId: true, name: true, state: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: MAX_OPTIONS + 1 });
     if (!visible.length) throw denied();
     if (visible.length > MAX_OPTIONS) throw unavailable();
     const mapping = new Map(visible.map(e => [e.id, e.clientId]));
@@ -105,7 +105,7 @@ export async function nativeTimeWorkspace(actor: StaffSessionActor, q: NativeTim
     const moreEntries = own.length > myEntries.length, moreApprovals = approvals.length > awaitingApproval.length;
     // Keep history visible. Only the new task selector needs writable engagements.
     const now = new Date();
-    const cutoffs = await pendingReleaseCutoffs(tx, firmId, visible);
+    const cutoffs = await archiveContentCutoffs(tx, firmId, visible);
     const writable = visible.filter(e => projectedArchiveContentState(e, now, cutoffs.get(e.id)) === 'WRITABLE');
     const workspace = {
       nativeNonbillableOnly: true, nativeEngagementTasks: true, nativeTimeChanges: true,
