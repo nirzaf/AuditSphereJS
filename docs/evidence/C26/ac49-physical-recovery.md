@@ -25,3 +25,20 @@ On `4a5ba2e09c890f7d9e02fc50288c22751c2b0e05`, the same disposable PostgreSQL 18
 A new synthetic Partner session requested the normal Records detail and export. The API returned the frozen archive and allowed download; its access flags kept build and review unavailable. Its export matched the pre-recovery bytes, retained manifest and all four restored files. The recovered database also matched the original two invoice rows (50,000.00 total) and four journal lines (50,000.000000 on each side). Existing append-only checks and the primary's separate backup-failure alert rehearsal still ran.
 
 The scoped integration passed in 56.78 seconds. The measured 3.743 seconds at local restore point `0/6DC43C0` spans data-directory copy, startup, promotion and SQL comparison only. It excludes the base backup, WAL shipping, role provision and API verification. The original and recovered PostgreSQL processes were in one disposable container on one host. This is direct local API read-back evidence, not staging failover, independent backup custody, host-loss recovery, live identity, signing-provider acceptance or a production RPO/RTO claim. Keep OPS-03 and AC-49 partial.
+
+## 2026-12-22 — Loopback isolation for both database ports
+
+Runs 51033595224 and 51034928950 failed in integration shard 2 at Docker
+startup with a TCP address already in use, before PostgreSQL recovery.
+On base `d918b882`, the archive fixture now requests independent dynamic
+IPv4 loopback mappings for both servers. The database ports remain 5432
+and 5433. The promoted server identity and distinct mapped port assertions
+remain mandatory.
+
+Local Docker showed separate loopback ports 32795 and 32796 during
+`bun scripts/run-bun-tests.ts --integration apps/api/tests/audit-release-archive-ui.integration.ts`.
+The suite passed in 56.55 s on Bun 1.5.0 and disposable PostgreSQL 18.6.
+The restricted API read the promoted archive and matched the export,
+two invoices, and four journal lines with debits and credits of 50000.000000.
+Lint, verify:affected (637 tests), contracts, traceability and workflow checks
+passed locally. Hosted Linux verification is separate. No production changes.

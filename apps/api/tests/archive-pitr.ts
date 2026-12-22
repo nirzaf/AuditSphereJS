@@ -20,8 +20,10 @@ export class ArchiveRecoveryPostgreSql extends PostgreSqlContainer {
     super('postgres:18.6');
     // The secondary port only starts after WAL replay; primary startup still waits for database health.
     this.withDatabase(sourceDatabase).withExposedPorts(recoveryPort).withWaitStrategy(Wait.forHealthCheck());
+    // Keep both ephemeral mappings on IPv4 loopback. A wildcard primary can
+    // collide with the loopback-only recovery listener on Linux Docker.
     this.hostConfig.PortBindings = {
-      ...this.hostConfig.PortBindings,
+      '5432/tcp': [{ HostIp: '127.0.0.1', HostPort: '0' }],
       [`${recoveryPort}/tcp`]: [{ HostIp: '127.0.0.1', HostPort: '0' }],
     };
   }
