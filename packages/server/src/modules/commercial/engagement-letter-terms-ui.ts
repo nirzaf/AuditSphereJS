@@ -18,7 +18,7 @@ import { resolveClientRouting, type RecipientResolution } from './client-routing
 import { riskDecisionForPeriod } from './engagement-risk-evidence.js';
 import { isCurrentAcceptedResponse } from './proposal-response-evidence.js';
 import { field, lockFirm, proposalWorkspace, record } from './proposals-ui.js';
-import { QUOTATION_APPROVED } from './quotation-evidence.js';
+import { DEFAULT_ADVANCE_PERCENT, QUOTATION_APPROVED } from './quotation-evidence.js';
 
 type Client = Prisma.TransactionClient | typeof db;
 type Document = Prisma.CommercialDocumentGetPayload<object>;
@@ -246,10 +246,11 @@ export async function engagementLetterTermsState(client: Client, engagement: {
   const agreements = await client.engagementFeeAgreement.findMany({
     where: { firmId: engagement.firmId, practiceClientId: engagement.clientId,
       OR: [{ engagementId: engagement.id }, { proposalId: letter.proposalId }] },
-    select: { id: true, engagementId: true, proposalId: true, quotationVersionId: true, agreedFee: true, currency: true }, take: 2,
+    select: { id: true, engagementId: true, proposalId: true, quotationVersionId: true, agreedFee: true, currency: true, advancePercent: true }, take: 2,
   });
   const agreement = agreements[0];
   if (agreements.length > 1 || (agreement && ((agreement.engagementId !== null && agreement.engagementId !== engagement.id)
+      || !agreement.advancePercent.equals(DEFAULT_ADVANCE_PERCENT)
       || agreement.proposalId !== letter.proposalId || agreement.quotationVersionId !== letter.quotationVersionId))) return 'not-accepted';
   const reference = await acceptedLetterReference(client, engagement.firmId, letter.proposalId, letter.id, letter.acceptanceDecisionId, agreement);
   if (!reference) return 'not-accepted';

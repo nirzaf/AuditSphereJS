@@ -1407,3 +1407,9 @@ historical reconciliation and live secondary retention remain open.
 [The completion clock](../T131/handoff.md#2026-12-22--recorded-archive-lock-time)
 uses the recorded lock linked to the release. Both scheduled and manual
 lock timestamps passed local verification. No external retention was tested.
+
+## 2026-12-22 — M2-07 advance split
+
+[Planning checks the agreement advance](../T088/handoff.md#2026-12-22--planning-advance-split)
+against the 50% used for activation. Both adjacent four-decimal values failed
+closed in PostgreSQL. This does not resolve D01 or D03.

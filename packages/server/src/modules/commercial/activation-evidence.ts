@@ -2,7 +2,7 @@ import type { Engagement, Prisma } from '../../generated/prisma/client.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { latestEngagementRiskDecision } from './engagement-risk-evidence.js';
 import { hasAcceptedTermsForFeeAgreement, letterTermsWorkspace } from './engagement-letter-terms-ui.js';
-import { advanceAmount, isCurrentlyPaid } from './fee-agreements-ui.js';
+import { advanceAmount, DEFAULT_ADVANCE_PERCENT, isCurrentlyPaid } from './fee-agreements-ui.js';
 import { isCurrentAcceptedResponse } from './proposal-response-evidence.js';
 import { latestQuotation } from './quotation-evidence.js';
 
@@ -38,7 +38,7 @@ async function commercialKey(tx: Tx, e: Engagement, agreement: Agreement) {
 
 export async function paidAdvance(tx: Tx, agreement: Agreement) {
   const advance = agreement.milestones.find(row => row.kind === 'ADVANCE');
-  return !!advance && agreement.advancePercent.equals(50) && advance.amount.equals(advanceAmount(agreement.agreedFee)) &&
+  return !!advance && agreement.advancePercent.equals(DEFAULT_ADVANCE_PERCENT) && advance.amount.equals(advanceAmount(agreement.agreedFee)) &&
     await isCurrentlyPaid(tx, agreement, advance);
 }
 

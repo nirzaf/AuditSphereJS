@@ -14,7 +14,7 @@ import {
 import type { BillingInvoiceSummary } from '../practice/public.js';
 import { isCurrentAcceptedResponse, matchesAcceptedResponse } from './proposal-response-evidence.js';
 import { lockFirm } from './proposals-ui.js';
-import { latestQuotation, QUOTATION_APPROVED } from './quotation-evidence.js';
+import { DEFAULT_ADVANCE_PERCENT, latestQuotation, QUOTATION_APPROVED } from './quotation-evidence.js';
 
 /**
  * Fee agreements (source FeeAgreementService and FeeAgreementWorkspaceQuery, STE 4.1.3). One agreement per
@@ -50,7 +50,7 @@ export type FeeAgreementWorkspace = {
 type Client = Prisma.TransactionClient | typeof db;
 export type Agreement = Prisma.EngagementFeeAgreementGetPayload<{ include: { milestones: true } }>;
 
-export const DEFAULT_ADVANCE_PERCENT = 50;
+export { DEFAULT_ADVANCE_PERCENT };
 const CURRENCY_SCALE = 2;
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';

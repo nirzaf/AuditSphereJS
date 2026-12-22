@@ -1197,23 +1197,25 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
       quotationVersionId: quotationId, currency: 'QAR', agreedFee: '50000.00', advancePercent: '50',
       createdByUserId: partnerId, createdAt: t5,
     };
-    // The IDs and amount still match, but billing cannot accept a different denomination.
-    const discardCurrency = new Error('discard inconsistent fee currency');
-    await assert.rejects(db.$transaction(async tx => {
-      const agreement = await tx.engagementFeeAgreement.create({ data: { ...feeLink, currency: 'USD' } });
-      assert.equal(await server.hasAcceptedTermsForFeeAgreement(tx, agreement), false);
-      const current = await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } });
-      for (const [command, actor] of [['START_FIELDWORK', partnerId], ['REAPPROVE_PLAN', partnerId],
-        ['SUBMIT_FOR_REVIEW', preparerId], ['APPROVE_MANAGER_REVIEW', reviewerId]] as const) {
-        const check = await evaluateEvidence(tx, current, command, actor);
-        assert.equal(check.unmet[0]?.code, 'CLIENT_ACCEPTANCE_STALE', command);
-        assert.equal(check.planDigest, undefined);
-        assert.equal(check.values['planningApproval'], undefined);
-      }
-      const { requireCurrentCompletionPlan } = await import('../packages/server/src/modules/governance/lifecycle.js');
-      await assert.rejects(requireCurrentCompletionPlan(tx, current, partnerId), /PLANNING_IMPACT_REVIEW_REQUIRED/);
-      throw discardCurrency;
-    }, { timeout: 20000 }), error => error === discardCurrency);
+    // The proposal, quotation and total match even when the currency or advance split differs.
+    for (const mismatch of [{ currency: 'USD' }, { advancePercent: '49.9999' }, { advancePercent: '50.0001' }]) {
+      const discardTerms = new Error('discard inconsistent fee terms');
+      await assert.rejects(db.$transaction(async tx => {
+        const agreement = await tx.engagementFeeAgreement.create({ data: { ...feeLink, ...mismatch } });
+        if (mismatch.currency) assert.equal(await server.hasAcceptedTermsForFeeAgreement(tx, agreement), false);
+        const current = await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } });
+        for (const [command, actor] of [['START_FIELDWORK', partnerId], ['REAPPROVE_PLAN', partnerId],
+          ['SUBMIT_FOR_REVIEW', preparerId], ['APPROVE_MANAGER_REVIEW', reviewerId]] as const) {
+          const check = await evaluateEvidence(tx, current, command, actor);
+          assert.equal(check.unmet[0]?.code, 'CLIENT_ACCEPTANCE_STALE', command);
+          assert.equal(check.planDigest, undefined);
+          assert.equal(check.values['planningApproval'], undefined);
+        }
+        const { requireCurrentCompletionPlan } = await import('../packages/server/src/modules/governance/lifecycle.js');
+        await assert.rejects(requireCurrentCompletionPlan(tx, current, partnerId), /PLANNING_IMPACT_REVIEW_REQUIRED/);
+        throw discardTerms;
+      }, { timeout: 20000 }), error => error === discardTerms);
+    }
 
     const discardLink = new Error('discard fee link');
     await assert.rejects(db.$transaction(async tx => {

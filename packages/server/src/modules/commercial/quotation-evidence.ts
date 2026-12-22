@@ -3,6 +3,9 @@ import type { db } from '../../platform/db.js';
 
 type Client = Prisma.TransactionClient | typeof db;
 
+/** The accepted 50/50 split applies at agreement creation, activation and planning. */
+export const DEFAULT_ADVANCE_PERCENT = 50;
+
 /** Quotation states (source QuotationStates). */
 export const QUOTATION_DRAFT = 'DRAFT';
 export const QUOTATION_PENDING = 'PENDING_APPROVAL';
