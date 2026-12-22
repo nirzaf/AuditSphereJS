@@ -741,10 +741,38 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
       const priorBinding = await db.m365RepositoryBinding.findFirstOrThrow({ where: { firmId, engagementId: restrictedAudit } });
       const connection = await db.m365ConnectionRevision.findUniqueOrThrow({ where: { id: connectionId } });
       const config = await db.m365FirmWorkspaceConfiguration.findUniqueOrThrow({ where: { connectionRevisionId: connectionId } });
+      const checkCurrent = async (workspaceState: string, bindingState: string) => {
+        const calls = graph.wireRequests;
+        const list = await workspaceAdministration(admin, 0, env);
+        const row = list.workspace.clients.find(client => client.clientId === restricted.clientId);
+        const entry = row?.engagements.find(item => item.engagementId === restrictedAudit);
+        assert.equal(row?.workspaceState, workspaceState);
+        assert.equal(entry?.bindingState, bindingState);
+        assert.deepEqual(entry?.testedAt, priorBinding.testedAt);
+        assert.equal((await reviewWorkspaceTarget(admin, restricted.clientId, false, clock)).currentState, workspaceState);
+        assert.equal((await reviewWorkspaceTarget(admin, restrictedAudit, true, clock)).currentState, bindingState);
+        assert.equal(graph.wireRequests, calls);
+      };
+      await checkCurrent('READY', 'VERIFIED');
+      // A stored target can drift even when its revision and the remote item ID are unchanged.
+      const reviewedClient = await reviewWorkspaceTarget(admin, restricted.clientId, false, clock);
+      const location = { id: priorBinding.clientWorkspaceId };
+      const callsBeforeDrift = graph.wireRequests;
+      await db.clientWorkspace.update({ where: location, data: { rootFolderId: 'different-root' } });
+      await checkCurrent('STALE', 'STALE');
+      assert.equal((await reviewWorkspaceTarget(admin, restrictedAudit, true, clock)).eligible, false);
+      await refusedWith(provisionWorkspaceTarget(admin, { targetId: restricted.clientId, engagement: false,
+        reviewToken: reviewedClient.reviewToken, reason: 'Review before root change' }, env, {}, clock), 'revision.stale');
+      assert.equal(graph.wireRequests, callsBeforeDrift);
+      await db.clientWorkspace.update({ where: location, data: { rootFolderId } });
+      await checkCurrent('READY', 'VERIFIED');
       const replacement = randomUUID();
       await db.m365ConnectionRevision.create({ data: { ...connection, id: replacement, revision: 2n } });
+      await checkCurrent('STALE', 'STALE');
       await db.m365FirmWorkspaceConfiguration.create({ data: { ...config, id: randomUUID(), defaultForFutureClients: false, connectionRevisionId: replacement } });
+      await checkCurrent('STALE', 'STALE');
       await run('client', restricted.clientId, clock);
+      await checkCurrent('READY', 'STALE');
       const beforeRecheck = graph.wireRequests;
       const eventsBefore = await db.m365AdministrationEvent.count({ where: { firmId, targetObjectId: restrictedAudit } });
       const conflict = await reviewWorkspaceTarget(admin, restrictedAudit, true, clock);

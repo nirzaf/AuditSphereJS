@@ -109,3 +109,28 @@ rechecks and exercised restricted worker and API database logins.
 No migration, grant or contract change. No tenant was contacted. See
 [recheck guidance](../../microsoft365/verification-and-troubleshooting.md#2026-12-22--rechecking-an-engagement-after-a-connection-change).
 Live tenant evidence and D08 remain pending. This does not authorize moving a binding.
+
+## 2026-12-22 — Current workspace and repository status
+
+Base `232f90bc`, Bun 1.5.0, PostgreSQL 18.6 Testcontainers and simulated
+Graph. Before the fix the list returned READY after a replacement connection
+became active without a site configuration. The workspace administration
+service now compares stored targets with the active configuration for both
+list and review. The review token includes the saved location. Administrators
+must refresh any open reviews on upgrade.
+
+The provisioning integration test checked both reads before rotation, with
+a changed root, after restoring the root, with the replacement connection
+alone, with its matching site configuration and after client reprovisioning.
+The final result was READY for the client and STALE for the old engagement.
+The original test date remained available. A root change without a revision
+increment blocked engagement provisioning and rejected the old client review
+with `revision.stale`. No Graph calls occurred during these reads or refusal.
+
+- `bun --bun run verify:task -- T064` passed acceptance cases, fee payments and workspace provisioning (23.10 s for provisioning).
+- `bun --bun run test:ui --include=apps/ui/src/app/features/admin/workspaces.spec.ts` passed seven existing component tests. No interactive browser verification of the new values.
+- `bun --bun run lint`, `bun --bun run verify:affected` (637 tests, type checks and both Angular builds), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
+
+No schema, grant or response shape changes. The status is derived at read
+time. See [stale status guidance](../../microsoft365/verification-and-troubleshooting.md#2026-12-22--stale-workspace-and-repository-status).
+Live grant verification and D08 remain open.

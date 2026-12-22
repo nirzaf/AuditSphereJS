@@ -45,6 +45,29 @@ async function administrator(actor: TenantActor, client: Client = db) {
   if (!(await currentAdministrator(actor, client))) throw denied();
 }
 
+const workspaceTarget = { id: true, state: true, remoteItemId: true, connectionRevisionId: true, tenantId: true,
+  siteId: true, driveId: true, rootFolderId: true } as const;
+const bindingTarget = { clientWorkspaceId: true, connectionRevisionId: true, tenantId: true, siteId: true, driveId: true,
+  healthStatus: true, testedAt: true } as const;
+type Workspace = Prisma.ClientWorkspaceGetPayload<{ select: typeof workspaceTarget }>;
+type Binding = Prisma.M365RepositoryBindingGetPayload<{ select: typeof bindingTarget }>;
+
+// Retain historical test dates and failures, but never present a previous target's success as current.
+function workspaceStatus(workspace: Workspace, active: ActiveSite | null) {
+  if (workspace.state !== 'READY') return workspace.state;
+  return active && workspace.remoteItemId && workspace.connectionRevisionId === active.connection.id
+    && workspace.tenantId === active.config.tenantId && workspace.siteId === active.config.siteId
+    && workspace.driveId === active.config.driveId && workspace.rootFolderId === active.config.rootFolderId ? 'READY' : 'STALE';
+}
+
+function repositoryStatus(binding: Binding | null | undefined, workspace: Workspace, active: ActiveSite | null) {
+  if (!binding) return 'NOT_PROVISIONED';
+  if (binding.healthStatus !== 'VERIFIED') return binding.healthStatus;
+  return active && workspaceStatus(workspace, active) === 'READY'
+    && matchesBindingScope(binding, { ...active.config, workspaceId: workspace.id, connectionId: active.connection.id })
+    ? 'VERIFIED' : 'STALE';
+}
+
 /** One bounded page of primary client workspaces with their engagement repositories. */
 export async function workspaceAdministration(actor: TenantActor, page: number, env: NodeJS.ProcessEnv = process.env)
   : Promise<{ workspace: WorkspaceAdministrationPage; providerConfigured: boolean }> {
@@ -54,7 +77,7 @@ export async function workspaceAdministration(actor: TenantActor, page: number, 
     where: { firmId: actor.firmId, purpose: 'PRIMARY' },
     orderBy: [{ client: { legalName: { sort: 'asc', nulls: 'last' } } }, { client: { name: 'asc' } }, { clientId: 'asc' }],
     skip: page * PAGE_SIZE, take: PAGE_SIZE,
-    select: { clientId: true, state: true, lastErrorCode: true, lastVerifiedAt: true,
+    select: { ...workspaceTarget, clientId: true, lastErrorCode: true, lastVerifiedAt: true,
       client: { select: { id: true, name: true, legalName: true, commercialName: true } } },
   });
   const clientIds = workspaces.map(workspace => workspace.clientId);
@@ -65,16 +88,17 @@ export async function workspaceAdministration(actor: TenantActor, page: number, 
   const bindings = engagements.length === 0 ? [] : await db.m365RepositoryBinding.findMany({
     where: { firmId: actor.firmId, clientId: { in: clientIds }, engagementId: { in: engagements.map(engagement => engagement.id) },
       classification: 'working', capabilityProfile: 'selected-site' },
-    select: { engagementId: true, healthStatus: true, testedAt: true },
+    select: { ...bindingTarget, engagementId: true },
   });
+  const active = workspaces.length ? await activeSite(db, actor.firmId) : null;
   const total = await db.clientWorkspace.count({ where: { firmId: actor.firmId, purpose: 'PRIMARY' } });
   await administrator(actor);
   const clients = workspaces.map(workspace => ({
-    clientId: workspace.clientId, clientName: displayName(workspace.client), workspaceState: workspace.state,
+    clientId: workspace.clientId, clientName: displayName(workspace.client), workspaceState: workspaceStatus(workspace, active),
     lastErrorCode: workspace.lastErrorCode, lastVerifiedAt: workspace.lastVerifiedAt,
     engagements: engagements.filter(engagement => engagement.clientId === workspace.clientId).slice(0, ENGAGEMENTS_PER_CLIENT).map(engagement => {
       const binding = bindings.find(candidate => candidate.engagementId === engagement.id);
-      return { engagementId: engagement.id, label: engagementLabel(engagement), bindingState: binding?.healthStatus ?? 'NOT_PROVISIONED',
+      return { engagementId: engagement.id, label: engagementLabel(engagement), bindingState: repositoryStatus(binding, workspace, active),
         testedAt: binding?.testedAt ?? null };
     }),
   })).sort((a, b) => a.clientName < b.clientName ? -1 : a.clientName > b.clientName ? 1 : 0);
@@ -83,7 +107,7 @@ export async function workspaceAdministration(actor: TenantActor, page: number, 
 
 type Reviewed = {
   view: WorkspaceTargetReview;
-  workspace: { id: string; state: string; revision: bigint; remoteItemId: string | null; connectionRevisionId: string | null; driveId: string | null };
+  workspace: Workspace & { revision: bigint };
   client: { id: string; name: string; legalName: string | null; commercialName: string | null };
   engagement: { id: string; clientId: string; serviceRoute: string | null; periodEnd: Date | null; createdAt: Date } | null;
   siblings: { id: string; serviceRoute: string | null; periodEnd: Date | null; createdAt: Date }[];
@@ -102,7 +126,7 @@ async function review(client: Client, actor: TenantActor, targetId: string, enga
   const clientId = target?.clientId ?? targetId;
   const owner = await client.client.findFirst({ where: { firmId, id: clientId }, select: { id: true, name: true, legalName: true, commercialName: true } });
   const workspace = await client.clientWorkspace.findFirst({ where: { firmId, clientId, purpose: 'PRIMARY' },
-    select: { id: true, state: true, revision: true, manualRetryAt: true, acceptanceDecisionId: true, remoteItemId: true, connectionRevisionId: true, driveId: true } });
+    select: { ...workspaceTarget, revision: true, manualRetryAt: true, acceptanceDecisionId: true } });
   if (!owner || !workspace) throw denied();
   const accepted = (await client.clientAcceptanceDecision.count({ where: {
     firmId, clientId, id: workspace.acceptanceDecisionId, decision: 'Accepted' } })) > 0;
@@ -113,8 +137,7 @@ async function review(client: Client, actor: TenantActor, targetId: string, enga
   }) : null;
   const binding = target ? await client.m365RepositoryBinding.findFirst({ where: {
     firmId, engagementId: target.id, classification: 'working', capabilityProfile: 'selected-site' },
-    select: { id: true, rootFolderId: true, observedAccess: true, healthStatus: true, testedAt: true,
-      clientWorkspaceId: true, connectionRevisionId: true, tenantId: true, siteId: true, driveId: true } }) : null;
+    select: { ...bindingTarget, id: true, rootFolderId: true, observedAccess: true } }) : null;
   const conflict = binding && active && !matchesBindingScope(binding, {
     ...active.config, workspaceId: workspace.id, connectionId: active.connection.id,
   });
@@ -127,15 +150,15 @@ async function review(client: Client, actor: TenantActor, targetId: string, enga
   });
   const until = workspace.manualRetryAt && workspace.manualRetryAt > (waiting?.providerRetryAt ?? now)
     ? workspace.manualRetryAt : waiting?.providerRetryAt;
-  const eligible = !conflict && !until && accepted && active !== null && !placeholders && (!engagement || (workspace.state === 'READY' && workspace.remoteItemId !== null
-    && workspace.connectionRevisionId === active.connection.id && workspace.driveId === active.config.driveId && template !== null
+  const workspaceState = workspaceStatus(workspace, active);
+  const eligible = !conflict && !until && accepted && active !== null && !placeholders && (!engagement || (workspaceState === 'READY' && template !== null
     && findNode(template.manifestJson, PBC_NODE_KEY) !== null));
   const requiredAction = !accepted ? 'Complete an Accepted client decision before provisioning.'
     : until ? waitMessage(until)
     : active === null ? 'An active, consent-verified working-site connection with an approved client template is required.'
       : conflict ? 'A different working repository binding already exists for this engagement. Review it before provisioning.'
       : placeholders ? 'Approve folder templates whose folder names are literal text; name placeholders are not filled in.'
-        : engagement && workspace.state !== 'READY' ? 'Provision the client workspace first.'
+        : engagement && workspaceState !== 'READY' ? 'Provision the client workspace first.'
           : !eligible ? 'Review the active connection and approve an engagement template containing a PBC folder.'
             : 'Review this exact target and resource binding before provisioning. Folder names are idempotent; a lost response requires persisted-state review.';
   const siblings = target ? await client.engagement.findMany({ where: { firmId, clientId, id: { not: targetId } },
@@ -143,6 +166,7 @@ async function review(client: Client, actor: TenantActor, targetId: string, enga
   const targetFolderName = target ? steEngagementName(target, siblings) : null;
   const config = active?.config ?? null, connection = active?.connection ?? null, clientTemplate = active?.clientTemplate ?? null;
   const reviewToken = fingerprint(firmId, targetId, engagement ? 'True' : 'False', workspace.id, workspace.revision.toString(),
+    workspace.connectionRevisionId, workspace.tenantId, workspace.siteId, workspace.driveId, workspace.rootFolderId,
     workspace.acceptanceDecisionId, accepted ? 'True' : 'False', workspace.remoteItemId, workspace.state, owner.legalName ?? owner.name,
     owner.commercialName, target ? String(target.version) : null, target ? periodEndText(target) : null, target?.serviceRoute,
     target?.createdAt.toISOString(), targetFolderName, connection?.id, connection ? 'ACTIVE' : null, connection ? 'VERIFIED' : null,
@@ -153,7 +177,7 @@ async function review(client: Client, actor: TenantActor, targetId: string, enga
   const name = target ? [displayName(owner), target.serviceRoute ?? '', periodEndText(target)].filter(part => part.trim()).join(' · ') : displayName(owner);
   return {
     view: {
-      targetId, kind: engagement ? 'ENGAGEMENT' : 'CLIENT', name, currentState: engagement ? binding?.healthStatus ?? 'NOT_PROVISIONED' : workspace.state,
+      targetId, kind: engagement ? 'ENGAGEMENT' : 'CLIENT', name, currentState: engagement ? repositoryStatus(binding, workspace, active) : workspaceState,
       reviewToken, eligible, requiredAction, tenantId: config?.tenantId ?? null, siteId: config?.siteId ?? null, driveId: config?.driveId ?? null,
       rootFolderId: config?.rootFolderId ?? null, clientTemplateId: clientTemplate?.id ?? null, engagementTemplateId: template?.id ?? null,
     },
@@ -188,8 +212,7 @@ const ownedByAnotherClient = async (client: Client, active: ActiveSite, clientId
 async function provisionClient(actor: TenantActor, reviewed: Reviewed, token: string, reason: string, siteConfig: SelectedSiteConfig,
   dependencies: ProbeDependencies, now: Date): Promise<WorkspaceProvisioningResult> {
   const { workspace, client: owner } = reviewed, active = reviewed.active!;
-  if (workspace.state === 'READY' && workspace.remoteItemId !== null && workspace.connectionRevisionId === active.connection.id
-    && workspace.driveId === active.config.driveId)
+  if (workspaceStatus(workspace, active) === 'READY')
     return { workspaceOrBindingId: workspace.id, state: workspace.state, message: 'The client workspace is already provisioned.', diagnosticCode: null };
   const drive = new SelectedSiteDrive(siteConfig, { tenantId: active.config.tenantId, siteId: active.config.siteId, driveId: active.config.driveId,
     credentialReference: active.connection.runtimeCredentialReference }, dependencies);

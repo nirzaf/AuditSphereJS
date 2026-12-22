@@ -1338,3 +1338,9 @@ remain open.
 blocked manual and automatic rechecks before simulated Graph access and
 protected prior evidence during publication. Live Microsoft 365 verification
 and D08 remain open.
+
+## 2026-12-22 — AC-46 stale administrator results
+
+[Workspace list and review checks](../T064/handoff.md#2026-12-22--current-workspace-and-repository-status)
+distinguished a refreshed client from an older engagement binding and
+rejected a stale location review. This was local simulated-provider evidence.

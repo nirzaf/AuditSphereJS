@@ -336,3 +336,25 @@ verify its new result.
 Local PostgreSQL and simulated Graph reproduced the replacement-connection
 case. The refused recheck left the prior evidence unchanged. No live
 credential rotation, site access or tenant approval was tested.
+
+## 2026-12-22 · Stale workspace and repository status
+
+The administrator list and target review compare prior successes with the
+current active, consent-verified site configuration. A READY workspace must
+still match the connection revision, tenant, site, library and configured
+root folder and have a client folder. A VERIFIED engagement also needs that
+current workspace and a binding for the same workspace and connection scope.
+
+STALE means that the earlier success cannot establish current access. The
+original test date stays visible. A failed test remains FAILED. These reads
+use PostgreSQL only. They cannot confirm a live SharePoint grant.
+
+Check the active configuration before reviewing the client workspace.
+Refresh open reviews after an upgrade or a location change. Old review
+tokens no longer authorize provisioning. A new client review can restore
+READY while the engagement remains STALE. In that case follow the
+[connection change guidance](#2026-12-22--rechecking-an-engagement-after-a-connection-change).
+Do not transfer a capability result to a replacement connection.
+
+The local integration fixture uses simulated Graph and a disposable
+database. No live tenant configuration was changed.
