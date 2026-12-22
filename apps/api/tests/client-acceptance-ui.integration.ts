@@ -9,7 +9,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
 import { png, jpeg, docx, docxType, alteredDocument } from './question-file-fixture.js';
-import { mixedSessionLoad } from './mixed-session-load.js';
+import { mixedSessionLoad, sustainedLoad } from './mixed-session-load.js';
 import { questionUpload, prerequisiteEvidence } from './question-evidence-fixture.js';
 import { legacyWord } from '../../../packages/server/tests/word-binary-fixture.js';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
@@ -17,7 +17,7 @@ import { assertQuestionnaireHttpContract } from '../../../packages/server/tests/
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
-test('[AC-18] [AC-19] [AC-48] client acceptance answers, specialist reviews and continuance follow the source rules', { timeout: process.platform === 'win32' ? 480_000 : 180_000 }, async () => {
+test('[AC-18] [AC-19] [AC-48] client acceptance answers, specialist reviews and continuance follow the source rules', { timeout: (process.platform === 'win32' ? 480_000 : 180_000) + (sustainedLoad ? 270_000 : 0) }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withStartupTimeout(process.platform === 'win32' ? 240_000 : 120_000).withDatabase('auditsphere_ui_client_acceptance').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;

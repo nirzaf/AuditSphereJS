@@ -39,3 +39,53 @@ Five sequential Chromium sessions each exercised four answer changes on the same
 | 5 | 178, 159, 179, 163 | 106, 101, 99, 110 | 52 / 73 |
 
 Across 20 observations per action, nearest ranks 10, 19 and 20 gave p50/p95/p99 of **166/178/179 ms for saves** and **102/110/110 ms for reloads**, rounded up to milliseconds. The p99 here is just the sample maximum. Both local p95 values met the proposed targets. Each run also completed the separate 45-session HTTP workload and 25 access denials described above. The browser sessions ran one at a time before those bursts. These timings cannot establish sustained concurrency, provider latency or production capacity. Staging and D08 remain open.
+
+## 2026-12-23 paced session workload
+
+Run after the production builds with Docker available.
+
+```sh
+RUN_SUSTAINED_SESSIONS=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/client-acceptance-ui.integration.ts
+```
+
+At base c7106a6, macOS arm64, 12 logical CPUs, 24 GiB RAM, Bun 1.5.0,
+Docker 12 CPUs and 12,599,218,176 bytes, disposable PostgreSQL 18.6.
+The same 25 staff and 20 portal sessions above run four cycles on one
+listener. Each of 12 waves starts 45 concurrent actors. A 22-second delay
+between waves keeps the single loopback IP within the existing per-minute
+limits. There are 242 seconds of intentional idle time. This is repeated
+interactive activity, not 45 continually outstanding requests.
+
+Each cycle uses a distinct review area. The test checks the requested
+review is pending before clearance and cleared afterward, verifies the
+updated answer evidence and revision, checks uploaded PDF hashes, and
+validates portal identities and branding. Across the four cycles there
+are 220 questionnaire reads, 160 portal identity reads, 80 branding reads,
+40 answer changes, 20 uploads, 20 specialist requests and 20 clearances.
+A further 25 cross-client requests must return 403 with scope.denied.
+
+HTTP client times include consuming the response body. For server times
+match the final 585 Fastify request and response pairs by request ID,
+exclude the final 25 denials and group responseTime by method. Check 460
+GET and 100 POST results with 480 HTTP 200 and 80 HTTP 204 responses in
+total. Use nearest ranks and round up milliseconds for both measurements.
+
+| Final run | Count | Client p50/p95/p99 ms | Server p50/p95/p99 ms |
+| --- | ---: | --- | --- |
+| Reads | 460 | 49 / 68 / 77 | 45 / 63 / 71 |
+| Writes | 100 | 48 / 96 / 102 | 44 / 90 / 95 |
+
+The 242,839 ms workload met the proposed local p95 targets. An earlier
+trial with concurrent build checks took 242,831 ms and measured client p95
+64/93 ms and server p95 58/91 ms. The initial Bun.sleep call failed test
+type checking. The final run uses node:timers/promises under Bun.
+
+Lint and verify:affected passed with 645 unit tests. A separate default
+burst with RUN_EVIDENCE_BROWSER=1 and MEASURE_ASSESSMENT_BROWSER=1
+passed the Chromium scenario and measured saves of 157/149/170/181 ms
+and reloads of 93/95/90/91 ms. Those four observations preceded the
+burst. Browser actions were not timed under concurrent load.
+
+No production limits changed. Omit RUN_SUSTAINED_SESSIONS to run the
+default three waves. Staging, approved client mix, larger files, concurrent
+report work, external alerts and owner agreement remain open.

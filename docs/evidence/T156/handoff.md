@@ -1594,3 +1594,9 @@ identity freshness and live tenant acceptance remain open.
 [Acceptance receipt authority](../T062/handoff.md#acceptance-receipt-authority)
 covers expired local contact authority on same-key retries. Live external
 identity freshness and onboarding remain unverified.
+
+## 2026-12-23 — OPS-02 and AC-48
+
+[Four-minute paced session measurements](../C26/ac48-mixed-sessions.md#2026-12-23-paced-session-workload)
+cover local HTTP and server timings across 45 sessions. Staging and live
+provider acceptance remain open.

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { questionUpload } from './question-evidence-fixture.js';
+
+export const sustainedLoad = process.env['RUN_SUSTAINED_SESSIONS'] === '1';
 
 export async function mixedSessionLoad(origin: string, firmId: string) {
   const { db, fixtureUser, createStaffSession, staffXsrfToken } = await import('@auditsphere/server');
@@ -57,30 +60,38 @@ export async function mixedSessionLoad(origin: string, firmId: string) {
   }
 
   const started = performance.now();
-  for (let wave = 0; wave < 3; wave++) {
+  // One loopback IP. Pace at most three waves per minute under the real request limits.
+  const cycles = sustainedLoad ? 4 : 1;
+  for (let step = 0; step < 3 * cycles; step++) {
+    if (sustainedLoad && step > 0) await delay(22_000);
+    const wave = step % 3;
+    const cycle = Math.floor(step / 3);
+    const area = cycle === 0 ? 'AML' : 'Review ' + cycle;
+    const screen = (i: number) => 'Screen ' + i + (cycle ? ' update ' + cycle : '');
     const results = await Promise.allSettled([...staff.map(async (actor, i) => {
-      if (wave === 0 && i < 5) return actor.post('/reviews', { generation: '1', area: 'AML', specialist: 'Specialist ' + i });
+      if (wave === 0 && i < 5) return actor.post('/reviews', { generation: '1', area, specialist: 'Specialist ' + i });
       if (wave === 1 && i >= 5 && i < 10) {
-        const receipt = await measure('write', () => actor.upload('CE-001'));
+        const receipt = await measure('write', () => actor.upload('CE-001', String(cycle)));
         const row = await db.acceptanceQuestionEvidence.findUniqueOrThrow({ where: { id: receipt.id } });
         assert.equal(row.clientId, actor.clientId);
         assert.equal(createHash('sha256').update(row.content!).digest('hex'), row.contentSha256);
         return;
       }
       if (wave === 1 && i >= 10 && i < 20) {
-        return actor.post('/answers/CE-031', { answer: 'yes', evidence: 'Screen ' + i, generation: '1', revision: '0' });
+        return actor.post('/answers/CE-031', { answer: 'yes', evidence: screen(i), generation: '1', revision: String(cycle) });
       }
       const view = await actor.read();
       assert.equal(view.clientId, actor.clientId);
       if (wave === 1 && i >= 20) {
-        const [review] = view.clearances;
+        const review = view.clearances.find((item: { area: string }) => item.area === area);
         assert.equal(review.status, 'PENDING');
         return actor.post('/reviews/' + review.id, { status: 'CLEARED', evidence: 'Memo ' + i, expectedStatus: 'PENDING', generation: '1' });
       }
-      if (wave === 2 && i < 5) assert.equal(view.clearances[0].status, 'CLEARED');
+      if (wave === 2 && i < 5) assert.equal(view.clearances.find((item: { area: string }) => item.area === area).status, 'CLEARED');
       if (wave === 2 && i >= 10 && i < 20) {
         const answer = view.questions.find((q: { code: string }) => q.code === 'CE-031');
-        assert.equal(answer.evidence, 'Screen ' + i);
+        assert.equal(answer.evidence, screen(i));
+        assert.equal(answer.revision, String(cycle + 1));
       }
     }), ...portal.map(read => read(wave))]);
     for (const result of results) if (result.status === 'rejected') throw result.reason;
@@ -99,6 +110,6 @@ export async function mixedSessionLoad(origin: string, firmId: string) {
       'proposed p95 target ms', target, percentile(values, 0.95) <= target ? 'met' : 'missed');
   }
   console.log('AC-48 mixed workload ms', Math.ceil(duration));
-  assert.equal(samples.read.length, 115);
-  assert.equal(samples.write.length, 25);
+  assert.equal(samples.read.length, 115 * cycles);
+  assert.equal(samples.write.length, 25 * cycles);
 }
