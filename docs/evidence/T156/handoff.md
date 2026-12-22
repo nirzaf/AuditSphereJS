@@ -1582,3 +1582,9 @@ D03 decisions, post-managerial recovery and live acceptance remain open.
 [Proposal currency at acceptance](../T062/handoff.md#2026-12-23--proposal-currency-at-acceptance)
 covers the commercial evidence used by planning. Post-managerial recovery,
 service coverage, template reuse and D03 remain open.
+
+## 2026-12-23 — SEC-01 commercial authority
+
+[Portal proposal read authority](../T062/handoff.md#portal-proposal-read-authority)
+covers local contact expiry and same-engagement isolation. External onboarding,
+identity freshness and live tenant acceptance remain open.

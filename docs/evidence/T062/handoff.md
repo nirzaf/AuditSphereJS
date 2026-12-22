@@ -27,3 +27,22 @@ RUN_PLAN_RENEWAL_BROWSER=1 passed. The fee-payments integration passed in
 including the USD refusal and case-insensitive match. Browser automation
 covered normal workflows. The currency discrepancy was exercised at the
 evidence boundary, without sending real mail.
+
+## Portal proposal read authority
+
+The original PostgreSQL integration failed at the new same-engagement denial
+because a second portal member could read the fee. The corrected service
+checks the email on the authenticated membership against the same firm,
+client, active primary Managing Director role and contact validity dates used
+for credential issuance and acceptance. The existing generic denial prevents
+disclosing proposal details. The test covers both presented and accepted
+terms and denies the former recipient after contact expiry in the same session.
+
+This affects portal proposal reads only. No migration, new grant, historical
+record change or live identity operation. Reverting would allow an unrelated
+member of the engagement to read terms again. Keep this check on rollback.
+
+Bun 1.5.0 passed the focused PostgreSQL test, lint, verify:affected including
+645 unit tests and both Angular builds, and T062 including six integrations
+and 26 Angular tests. Service authorization was exercised with synthetic portal
+sessions. No interactive browser or external identity verification.

@@ -58,6 +58,7 @@ test('client-only exact-terms proposal acceptance is scoped, expiring, atomic an
       await assert.rejects(redeemPortalInvitation(first.token), /invalid or expired/);
       assert.equal((await dualKeyStatus(engagement.id)).key1Status, 'PENDING');
       assert.equal((await readPortalProposal(target.sessionToken, proposal.id)).totalAmount, '12500.25');
+      await assert.rejects(readPortalProposal(other.sessionToken, proposal.id), /unavailable or the credential is invalid/);
       await assert.rejects(acceptPortalProposal(other.sessionToken, other.csrfToken, proposal.id, body), /unavailable or the credential is invalid/);
       await assert.rejects(acceptPortalProposal(target.sessionToken, 'invalid-csrf', proposal.id, body), /unavailable or the credential is invalid/);
       await assert.rejects(acceptPortalProposal(target.sessionToken, target.csrfToken, proposal.id, { ...body, expectedVersion: 2 }), /unavailable or the credential is invalid/);
@@ -109,6 +110,8 @@ test('client-only exact-terms proposal acceptance is scoped, expiring, atomic an
       assert.equal(results.filter(result => result.status === 'rejected').length, 1);
       const winning = results.findIndex(result => result.status === 'fulfilled');
       const replay = await acceptPortalProposal(target.sessionToken, target.csrfToken, proposal.id, commands[winning]);
+      assert.equal((await readPortalProposal(target.sessionToken, proposal.id)).status, 'ACCEPTED');
+      await assert.rejects(readPortalProposal(other.sessionToken, proposal.id), /unavailable or the credential is invalid/);
       assert.equal(replay.status, 'ACCEPTED');
       await assert.rejects(acceptPortalProposal(target.sessionToken, target.csrfToken, proposal.id, { ...validBody, idempotencyKey: randomUUID() }), /unavailable or the credential is invalid/);
       assert.equal(await db.auditEvent.count({ where: { action: 'PROPOSAL_ACCEPTED' } }), 1);
@@ -123,6 +126,13 @@ test('client-only exact-terms proposal acceptance is scoped, expiring, atomic an
       assert.equal(JSON.stringify(audit.payload).includes(valid.token), false);
       await assert.rejects(db.commercialProposal.update({ where: { id: proposal.id }, data: { totalAmount: '13000.00' } }), /Accepted proposal terms are immutable/);
       assert.equal((await dualKeyStatus(engagement.id)).key1Status, 'RECORDED');
+      // An active portal session cannot keep reading terms after commercial authority expires.
+      const expired = await db.clientContact.updateMany({
+        where: { firmId: firm.id, clientId: client.id, role: 'MANAGING_DIRECTOR', isPrimary: true },
+        data: { validTo: new Date(Date.now() - 1000) },
+      });
+      assert.equal(expired.count, 1);
+      await assert.rejects(readPortalProposal(target.sessionToken, proposal.id), /unavailable or the credential is invalid/);
     } finally { await db.$disconnect(); }
   } finally { await container.stop(); }
 });

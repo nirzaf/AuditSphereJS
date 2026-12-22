@@ -8,6 +8,11 @@ import { consumeProposalCredential, credentialDigest, issueProposalCredential, i
 import { hasCurrentPresentedTerms, proposalTerms, proposalTermsDigest } from './proposal-evidence.js';
 import { effectiveContact } from './contacts.js';
 
+function proposalRecipient(scope: { firmId: string; clientId: string }, email: string) {
+  return { firmId: scope.firmId, clientId: scope.clientId, email, role: 'MANAGING_DIRECTOR' as const,
+    isPrimary: true, ...effectiveContact(new Date()) };
+}
+
 export async function issueProposalAcceptance(actorId: string, engagementId: string, proposalId: string, input: unknown) {
   const parsed = issueProposalAcceptanceSchema.safeParse(input);
   if (!parsed.success) throw new BadRequestException('A client membership and current proposal revision are required');
@@ -37,8 +42,9 @@ export async function issueProposalAcceptance(actorId: string, engagementId: str
       revokedAt: null, archivedAt: null, releasedAt: null, portalUser: { active: true },
     }, include: { portalUser: { select: { email: true, mustChangePassword: true, passwordHash: true } } } });
     if (!target) throw invalidProposalCredential();
-    const recipient = await tx.clientContact.findFirst({ where: { firmId: engagement.firmId, clientId: engagement.clientId,
-      role: 'MANAGING_DIRECTOR', isPrimary: true, ...effectiveContact(new Date()), email: target.portalUser.email } });
+    const recipient = await tx.clientContact.findFirst({
+      where: proposalRecipient(engagement, target.portalUser.email), select: { id: true },
+    });
     if (!recipient) throw new ConflictException('Assign the client primary Managing Director contact to this portal membership before issuing acceptance');
     const credential = await issueProposalCredential(tx, { portalUserId: target.portalUserId, portalMembershipId: target.id,
       proposalId, proposalRevision: proposal.revision, termsDigest: proposalTermsDigest(proposal) });
@@ -57,8 +63,13 @@ export async function readPortalProposal(sessionToken: string, proposalId: strin
     const portalUserId = await proposalPortalIdentity(tx, sessionToken);
     const proposal = await tx.commercialProposal.findFirst({ where: { id: proposalId, status: { in: ['PRESENTED', 'ACCEPTED'] } } });
     if (!proposal) throw invalidProposalCredential();
-    const membership = await tx.portalMembership.findFirst({ where: { portalUserId, engagementId: proposal.engagementId, firmId: proposal.firmId, clientId: proposal.clientId, revokedAt: null, archivedAt: null, releasedAt: null } });
+    const membership = await tx.portalMembership.findFirst({ where: { portalUserId, engagementId: proposal.engagementId, firmId: proposal.firmId, clientId: proposal.clientId, revokedAt: null, archivedAt: null, releasedAt: null },
+      select: { portalUser: { select: { email: true } } } });
     if (!membership || !hasCurrentPresentedTerms(proposal)) throw invalidProposalCredential();
+    const recipient = await tx.clientContact.findFirst({
+      where: proposalRecipient(proposal, membership.portalUser.email), select: { id: true },
+    });
+    if (!recipient) throw invalidProposalCredential();
     return { id: proposal.id, engagementId: proposal.engagementId, status: proposal.status, ...proposalTerms(proposal) };
   });
 }
@@ -83,8 +94,9 @@ export async function acceptPortalProposal(sessionToken: string, csrfToken: stri
       if (receipt.actorId !== portalUserId || receipt.engagementId !== proposal.engagementId || receipt.hash !== hash) throw invalidProposalCredential();
       return commercialProposalActionResultSchema.parse(receipt.result);
     }
-    const recipient = await tx.clientContact.findFirst({ where: { firmId: proposal.firmId, clientId: proposal.clientId,
-      role: 'MANAGING_DIRECTOR', isPrimary: true, ...effectiveContact(new Date()), email: membership.portalUser.email } });
+    const recipient = await tx.clientContact.findFirst({
+      where: proposalRecipient(proposal, membership.portalUser.email), select: { id: true },
+    });
     if (!recipient) throw invalidProposalCredential();
     if (proposal.status !== 'PRESENTED' || proposal.revision !== parsed.data.expectedVersion
       || !hasCurrentPresentedTerms(proposal)) throw invalidProposalCredential();
