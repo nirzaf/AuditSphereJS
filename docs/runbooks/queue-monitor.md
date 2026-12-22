@@ -174,6 +174,32 @@ Leaving countdown removes an engagement from this snapshot. Confirm the
 committed lock, reviewed archive and external retention separately.
 No engagement, firm, actor or evidence identifiers are metric labels.
 
+### Reports awaiting final release
+
+The same archive snapshot covers authorized reports in DELIVERABLE_RELEASE.
+Use the snapshot freshness check above before interpreting either count.
+
+- Escalate `auditsphere_archive_pending_release{condition="overdue"} > 0` to the
+  assigned Partner and Records owner. The UTC day-60 cutoff has arrived
+  before final release. Check the approval and outstanding release gates.
+  Keep the original artifacts intact. A pending release has no automatic
+  freeze job to retry.
+- Escalate `auditsphere_archive_pending_release{condition="unverified"} > 0` for
+  authorization review. The current transition could not be matched to a
+  scoped approval and the exact report digests. Do not infer a date from
+  a previous opinion or a different engagement.
+- When an engagement enters countdown it leaves both pending counts.
+  Review scheduled enforcement separately. A zero count cannot establish
+  that the report was delivered or that a lock committed.
+
+Apply migration `202612220001_pending_release_monitor` before upgrading the
+worker. It exposes UTC approval days and counts through
+`public.pending_release_approval_days`. The worker needs SELECT on this
+aggregate view only for this addition. The migration grants it to the existing
+worker role and the local provisioner covers roles created after migration.
+Never grant the worker direct access to report bytes or transition evidence
+to repair a failed scrape.
+
 ## Rehearse worker sampling and recovery
 
 Run `bun --bun run monitor:rehearse` from the repository root with Docker
@@ -183,7 +209,9 @@ worker on loopback, provisions disposable PostgreSQL, Redis and RustFS
 instances and disables mail delivery. It requires no deployed database
 or tenant settings.
 
-The first authenticated scrape must show one unresolved operation.
+The first authenticated scrape must show one unresolved operation and one
+pending release with unverified authorization. The worker login must be
+denied direct reads of transition evidence and signed report bytes.
 Missing and incorrect credentials must return an empty 401 response.
 Inside the disposable database only, the rehearsal removes read access to
 commercial delivery state and hold release time. It creates a second unknown
@@ -191,7 +219,7 @@ operation and simulates a countdown with no enforcement schedule. Both failed
 samples must preserve their last counts and timestamps and report an owner
 and runbook. The binding sample must advance independently. After access is
 restored, the worker must report two unknown operations and one missing
-deadline while the binding query loses access. Restoring binding access must
+deadline with the unverified pending count cleared while the binding query loses access. Restoring binding access must
 advance its timestamp on the next tick. The rehearsal then requests SIGTERM
 and requires a clean exit.
 

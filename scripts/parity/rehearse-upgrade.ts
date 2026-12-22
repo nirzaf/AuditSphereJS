@@ -799,6 +799,12 @@ try {
   assert.deepEqual(await connect(reupgrade.href, checkpoint), after, 'redeploy must preserve the original records and reach the exact reviewed migration history');
   runAgainst(reupgrade.href, 'Replay migrations after pre-upgrade restore', prisma, 'migrate', 'deploy');
   await connect(reupgrade.href, async client => {
+    // Here the worker role predates the migration. No local grant repair runs on this copy.
+    await asReminderRole(client, 'auditsphere_worker', async () => {
+      assert.deepEqual((await client.query('SELECT * FROM public.pending_release_approval_days')).rows, []);
+      await expectReminderSqlDenied(client, 'SELECT evidence FROM "EngagementTransition" LIMIT 0');
+      await expectReminderSqlDenied(client, 'SELECT "signedReportBytes" FROM "AuditReportSignatureApproval" LIMIT 0');
+    });
     assert.deepEqual(await checkpoint(client), after, 'redeploy replay must preserve the reconciled records and migration history');
     assert.deepEqual((await client.query('SELECT id FROM "NativeTaskReminderRun" WHERE id=$1', [reminder.operation])).rows, [],
       'schema redeploy must not reconstruct a reminder receipt recorded after the backup');

@@ -38,6 +38,7 @@ try {
   await client.query('GRANT SELECT, INSERT ON "FinancialPackageBuild", "PackageCashReview", "StatementPin", "StatementContentReview", "StatementRender", "StatementArtifact", "StatementComposition", "PackageDecision" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT (id, "packageId", "actorId", version) ON "PackageTextRender" TO auditsphere_api');
   await client.query('GRANT SELECT (id, "packageId", "actorId", version, digest, state, "createdAt"), UPDATE (state, bytes, digest, "finishedAt") ON "PackageTextRender" TO auditsphere_worker');
+  await client.query('GRANT SELECT ON public.pending_release_approval_days TO auditsphere_worker');
   await client.query('GRANT SELECT ON pending_statement_snapshots TO auditsphere_worker');
   await client.query('GRANT SELECT (id, identity, format, state, "createdAt"), UPDATE (state, bytes, digest, provenance) ON "StatementRender" TO auditsphere_worker');
   await client.query('GRANT SELECT ON validated_component_packages, "FinancialPackage", "PackageCashLineage" TO auditsphere_api');

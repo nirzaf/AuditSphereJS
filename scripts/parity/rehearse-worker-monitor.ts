@@ -73,6 +73,15 @@ async function rehearse() {
     await db.query('INSERT INTO "Firm" (id,name) VALUES ($1, $2)', [firm, 'Synthetic firm']);
     await db.query('INSERT INTO "Client" (id,"firmId",name) VALUES ($1,$2,$3)', [client, firm, 'Synthetic client']);
     await db.query('INSERT INTO "Engagement" (id,"firmId","clientId",name) VALUES ($1,$2,$3,$4)', [engagement, firm, client, 'Synthetic engagement']);
+    await db.query(`UPDATE "Engagement" SET state = 'DELIVERABLE_RELEASE' WHERE id = $1`, [engagement]);
+    const restricted = new Client({ connectionString: role.href });
+    await restricted.connect();
+    try {
+      const days = await restricted.query('SELECT * FROM public.pending_release_approval_days');
+      assert.deepEqual(days.rows, [{ approved_day: null, engagements: '1' }]);
+      await assert.rejects(restricted.query('SELECT evidence FROM "EngagementTransition" LIMIT 0'), { code: '42501' });
+      await assert.rejects(restricted.query('SELECT "signedReportBytes" FROM "AuditReportSignatureApproval" LIMIT 0'), { code: '42501' });
+    } finally { await restricted.end(); }
     const addUnknown = () => db.query(`INSERT INTO background_operations
       (id,"firmId","clientId","engagementId",type,state,"unknownCode")
       VALUES (gen_random_uuid(),$1,$2,$3,'external.notification','UNKNOWN','OPERATION_LEASE_EXPIRED')`, [firm, client, engagement]);
@@ -121,9 +130,10 @@ async function rehearse() {
       const bindings = Number(/^auditsphere_repository_bindings\{condition="total"\} (\d+)$/m.exec(text)?.[1]);
       const archiveTime = Number(/^auditsphere_archive_snapshot_timestamp_seconds (\S+)$/m.exec(text)?.[1]);
       const missing = Number(/^auditsphere_archive_deadlines\{condition="missing"\} (\d+)$/m.exec(text)?.[1]);
+      const unverified = Number(/^auditsphere_archive_pending_release\{condition="unverified"\} (\d+)$/m.exec(text)?.[1]);
       const idleQueues = ['tb-import', 'scheduled-deadlines'].every(queue =>
         text.split('\n').includes(`auditsphere_queue_oldest_active_age_seconds{queue="${queue}"} 0`));
-      return { time, count, bindingTime, bindings, archiveTime, missing, idleQueues };
+      return { time, count, bindingTime, bindings, archiveTime, missing, unverified, idleQueues };
     };
     try {
       await until(async () => {
@@ -137,7 +147,7 @@ async function rehearse() {
       }
       await until(async () => {
         const initial = await sample();
-        return initial.count === 1 && initial.missing === 0 && Number.isFinite(initial.archiveTime) &&
+        return initial.count === 1 && initial.missing === 0 && initial.unverified === 1 && Number.isFinite(initial.archiveTime) &&
           initial.bindings === 0 && Number.isFinite(initial.bindingTime) && initial.idleQueues;
       }, 'first successful sample', 15_000);
       const first = await sample();
@@ -164,6 +174,7 @@ async function rehearse() {
       await until(async () => (await sample()).missing === 1, 'missing deadline after recovery', 10_000);
       const recovered = await sample();
       assert.ok(recovered.archiveTime > first.archiveTime);
+      assert.equal(recovered.unverified, 0);
       console.log('Archive sampling retained its timestamp on failure and detected a missing deadline on recovery.');
       assert.equal(recovered.bindingTime, second.bindingTime);
       assert.equal(recovered.bindings, 0);

@@ -226,3 +226,35 @@ The pinned [OPS-04 requirement](https://github.com/nirzaf/AuditSphere/blob/1f452
 The pinned isolated Redis integration passed in 11.17 seconds. A real active job was deliberately held with no waiting jobs and an enqueue time five minutes earlier. The test clock read 60.125 seconds since the stored attempt start, then the job completed normally and the age returned to zero. Focused unit checks cover the 25-job bound, incomplete samples, an absent metric and old samples. `verify:affected` passed 630 tests, strict checks and both Angular production builds; lint, contracts, fresh TypedSQL, dependency audit, traceability and workflow inventory also passed. The compiled worker rehearsal passed in 191 seconds with disposable PostgreSQL, Redis and RustFS. The protected startup scrape reported zero for both idle queues, missing or wrong credentials still returned empty 401s, and the existing separate failure, recovery and shutdown checks passed.
 
 This does not measure the oldest attempt outside the sample or establish a live alert threshold, pager delivery or authority to retry. No queue, authentication or database policy changed. OPS-04 and AC-48 still require separate staging evidence.
+
+## 2026-12-22 · OPS-04 · Pending release monitoring
+
+Base 8c2a8870. The countdown-only sampler omitted reports still awaiting
+release. Bun 1.5.0 server build, 11 observability tests and the PostgreSQL
+deadline fixture passed at baseline. The new pre-release metric assertion
+failed on the previous worker implementation.
+
+Migration `202612220001_pending_release_monitor` provides a read-only
+aggregate view of UTC approval days and counts. It matches the scoped
+authorization version, opinion, approval and both report digests used by
+the content guard. Unmatched rows have a null day. The worker uses the
+existing archive observation time and signed-report day limit to distinguish
+overdue and unverified engagements. The new metric contains only those two
+fixed labels. The countdown series and its semantics remain unchanged.
+
+- `bun test packages/server/tests/observability.test.ts` passed 11 tests with 87 assertions including malformed counts and stale sample rejection.
+- `bun scripts/run-bun-tests.ts --integration tests/compliance-archive-deadline.integration.ts` passed on PostgreSQL 18.6 in 31.01 s. One millisecond before day 60 the pending overdue count was zero. At the cutoff it was one. Final release moved the engagement into countdown. A sibling referencing the same approval was unverified.
+- `bun --bun run migration:rehearse` passed 108 to 331 migrations, replay, both isolated restore points and reapplication with an existing worker role. This role could read the aggregate and was denied raw transition evidence and signed report bytes.
+- `bun --bun run verify:task -- T041`, lint, verify:affected (both Angular builds, type checking, 630 Bun tests), contracts:check, CI workflow and traceability checks passed.
+
+Apply the migration before rolling out the worker. For rollback revert the
+worker and remove dependent alerts first. The additive view can remain.
+No business data changes or browser surface. Live scraping, routing,
+acknowledgement, production privileges and staging load remain unverified.
+
+`bun --bun run monitor:rehearse` passed on isolated PostgreSQL, Redis and
+RustFS with a newly provisioned worker role. The protected startup scrape
+showed one unverified release. Failed reads preserved the counts and sample
+time. Recovery at 120.00 seconds cleared the pending count and identified
+one missing countdown schedule. The independent binding sample recovered
+and SIGTERM shut the worker down cleanly.

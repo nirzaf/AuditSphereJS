@@ -17,7 +17,7 @@ import { validatePendingPeriods } from './modules/fieldwork/period-validation.js
 import { createTrialBalanceImportProcessor } from './modules/fieldwork/import-worker.js';
 import { dispatchPendingOutbox } from './platform/outbox.js';
 import { createScheduledDeadlineProcessor, enqueueDueDeadlines } from './platform/scheduler.js';
-import { COMPLIANCE_ARCHIVE_LOCK_EVENT, enforceComplianceArchiveDeadline } from './modules/governance/lifecycle.js';
+import { COMPLIANCE_ARCHIVE_LOCK_DAYS, COMPLIANCE_ARCHIVE_LOCK_EVENT, enforceComplianceArchiveDeadline } from './modules/governance/lifecycle.js';
 import { configuredGraphMailProvider, dispatchPendingNotifications } from './platform/notifications.js';
 import { deliverPendingCommercialMail } from './modules/commercial/commercial-mail-delivery.js';
 import { feeInvoiceAutomationPolicy } from './platform/fee-invoice-automation-config.js';
@@ -164,7 +164,7 @@ export async function runWorker() {
         action: 'Check PostgreSQL access and repository binding sample freshness. See docs/runbooks/queue-monitor.md.' }));
     }).finally(() => { bindingsInFlight = undefined; });
   let archiveInFlight: Promise<void> | undefined;
-  const refreshArchive = () => archiveInFlight ??= sampleArchiveDeadlines(db, metrics, COMPLIANCE_ARCHIVE_LOCK_EVENT)
+  const refreshArchive = () => archiveInFlight ??= sampleArchiveDeadlines(db, metrics, COMPLIANCE_ARCHIVE_LOCK_EVENT, COMPLIANCE_ARCHIVE_LOCK_DAYS)
     .catch(() => {
       console.error(JSON.stringify({ event: 'archive_deadlines.sample_failed', owner: queueOwner,
         action: 'Check PostgreSQL access and archive sample freshness. See docs/runbooks/queue-monitor.md#archive-deadlines.' }));

@@ -1232,3 +1232,7 @@ checks. External alert delivery and acknowledgement remain open.
 ## 2026-12-22 · M4-08 pending release
 
 [Pending-release content checks](../T131/handoff.md#2026-12-22--m4-08--content-before-final-release) cover the day-60 boundary, retained receipt and task controls. Actual freeze and external custody remain distinct.
+
+## 2026-12-22 · OPS-04 pending release monitoring
+
+[Worker and migration checks](../T041/handoff.md#2026-12-22--ops-04--pending-release-monitoring) cover signed reports awaiting release. The new aggregate view requires migration before the worker rollout. External alert delivery remains open.

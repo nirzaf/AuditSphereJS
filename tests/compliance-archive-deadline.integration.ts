@@ -261,6 +261,20 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     const beforeCutoff = new Date(expectedDue.getTime() - 1);
     assert.equal(await archiveContentState(db, scope, beforeCutoff), 'WRITABLE');
     assert.equal(await archiveContentState(db, { ...scope, clientId: randomUUID() }, beforeCutoff), 'UNVERIFIED');
+    const checkPendingRelease = async (at: Date, overdue: number, unverified = 0) => {
+      const metrics = new OperationalMetrics(false);
+      try {
+        await sampleArchiveDeadlines(db, metrics, COMPLIANCE_ARCHIVE_LOCK_EVENT, COMPLIANCE_ARCHIVE_LOCK_DAYS, at);
+        const scrape = metrics.render();
+        assert.ok(scrape.includes(`auditsphere_archive_pending_release{condition="overdue"} ${overdue}\n`));
+        assert.ok(scrape.includes(`auditsphere_archive_pending_release{condition="unverified"} ${unverified}\n`));
+        assert.ok(scrape.includes('auditsphere_archive_deadlines{condition="missing"} 0\n'));
+        for (const value of [signatureApproval.id, signatureApproval.signedReportSha256, engagementId, signedAt.toISOString()])
+          assert.ok(!scrape.includes(value));
+      } finally { metrics.close(); }
+    };
+    await checkPendingRelease(beforeCutoff, 0);
+    await checkPendingRelease(expectedDue, 1);
     const receipt = await recordCommunication(manager, engagementId, note);
     try {
       setSystemTime(expectedDue);
@@ -511,7 +525,7 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     const checkArchiveSample = async (at: Date, overdue: number, held = 0, failed = 0) => {
       const metrics = new OperationalMetrics(false);
       try {
-        await sampleArchiveDeadlines(db, metrics, COMPLIANCE_ARCHIVE_LOCK_EVENT, at);
+        await sampleArchiveDeadlines(db, metrics, COMPLIANCE_ARCHIVE_LOCK_EVENT, COMPLIANCE_ARCHIVE_LOCK_DAYS, at);
         const text = metrics.render();
         for (const [condition, count] of Object.entries({ missing: 0, overdue, held, failed }))
           assert.ok(text.includes(`auditsphere_archive_deadlines{condition="${condition}"} ${count}\n`), condition);
@@ -523,6 +537,20 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     };
     await checkArchiveSample(new Date(expectedDue.getTime() - 1), 0);
     await checkArchiveSample(expectedDue, 1);
+    await checkPendingRelease(expectedDue, 0);
+    // An unrelated engagement cannot borrow this report's approval to start its clock.
+    const sibling = await db.engagement.create({ data: {
+      firmId, clientId, name: 'Pending release without matching approval', state: 'DELIVERABLE_RELEASE', version: 2,
+    } });
+    await db.engagementTransition.create({ data: {
+      engagementId: sibling.id, command: 'AUTHORIZE_FINAL_REPORT', fromState: 'PARTNER_APPROVAL',
+      toState: 'DELIVERABLE_RELEASE', actorId: partnerId, version: 1, evidence: {
+        signatureApprovalId: signatureApproval.id, opinionRecordId: opinion.id,
+        reportDigest: opinion.reportDigest, signedReportSha256: signatureApproval.signedReportSha256,
+      },
+    } });
+    assert.equal(await archiveContentState(db, { ...scope, engagementId: sibling.id }, expectedDue), 'UNVERIFIED');
+    await checkPendingRelease(expectedDue, 0, 1);
 
     // 2. Day 59: not due yet -> zero scanned, reads remain SCHEDULED, state stays COMPLIANCE_COUNTDOWN
     const day59 = new Date(scheduled.dueAt.getTime() - 24 * 60 * 60 * 1000);
