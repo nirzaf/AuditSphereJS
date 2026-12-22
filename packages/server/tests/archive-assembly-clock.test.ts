@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { retainedArchiveDueAt } from '../src/modules/governance/compliance-archive-deadline.js';
 import { archiveAssemblyClock } from '../src/modules/reporting/archive-assembly-clock.js';
 
 const opinion = { id: 'current-opinion', reportDigest: 'current-retained-report' };
@@ -8,6 +9,14 @@ const scope = { opinion, approval: null, deadline: null, now: new Date('2027-01-
   frozen: false, engagementState: 'PARTNER_REVIEW', openHolds: 0 };
 
 describe('D02 truthful archive assembly clock readback', () => {
+  it('uses only consistent retained signature evidence when the schedule is unavailable', () => {
+    const basis = { reportSignedAt: '2024-01-01T23:59:59.999Z', archiveDueAt: '2024-03-01T00:00:00.000Z' };
+    expect(retainedArchiveDueAt(basis)?.toISOString()).toBe(basis.archiveDueAt);
+    for (const record of [null, {}, { archiveDueAt: basis.archiveDueAt }, { ...basis, reportSignedAt: 'invalid' },
+      { ...basis, reportSignedAt: '2024-02-30T00:00:00.000Z' }, { ...basis, archiveDueAt: '2024-03-02T00:00:00.000Z' }])
+      expect(retainedArchiveDueAt(record)).toBeNull();
+  });
+
   it('does not turn an unsigned opinion, an earlier approval, or a different version into a current clock', () => {
     expect(archiveAssemblyClock(scope)).toBeNull();
     expect(archiveAssemblyClock({ ...scope, approval: { ...approval, opinionRecordId: 'historical-opinion' } })).toBeNull();

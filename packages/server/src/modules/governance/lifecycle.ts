@@ -36,7 +36,7 @@ import {
   freezeReviewedArchivesForEngagement,
 } from '../reporting/public.js';
 import { scheduleDeadline, type ScheduledDeadlineContext } from '../../platform/scheduler.js';
-import { COMPLIANCE_ARCHIVE_LOCK_DAYS, COMPLIANCE_ARCHIVE_LOCK_EVENT } from './compliance-archive-deadline.js';
+import { archiveDeadlineFromSignature, COMPLIANCE_ARCHIVE_LOCK_EVENT } from './compliance-archive-deadline.js';
 
 export { COMPLIANCE_ARCHIVE_LOCK_DAYS, COMPLIANCE_ARCHIVE_LOCK_EVENT } from './compliance-archive-deadline.js';
 
@@ -198,6 +198,7 @@ type InitialPlanReview = {
 };
 type ApprovedScope = { currency: string | null; serviceProfileId: string | null; periodStart: string | null; periodEnd: string | null };
 type LifecycleEvidence = {
+  archiveSchedule?: { signatureApprovalId: string; reportSignedAt: string; archiveDueAt: string };
   submissionReview?: { expectedPlanDigest: string; submissionVersion: number; submittedProcedures: number;
     pendingProgram?: { programCode: string; programVersion: number } };
   reportingProfile?: PlanReportingProfile; previousReportingProfile?: PlanReportingProfile; reportingBlocker?: ReportingBlocker;
@@ -311,6 +312,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: Plan
   let initialReview: InitialPlanReview | undefined;
   let proposalReference: LifecycleEvidence['proposalReference'];
   const values: Record<string, unknown> = {};
+  let archiveSchedule: LifecycleEvidence['archiveSchedule'];
   const unmet: LifecycleGateReason[] = [];
   const fail = (code: LifecycleGateCode, message: string) => unmet.push({ code, message });
   const requireNativeBankCompletionEvidence = async () => {
@@ -812,6 +814,12 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: Plan
     const accounted = evaluateWorkprogramGate(await loadWorkprogramReadiness(client, scope), 'FINAL_RELEASE');
     if (!accounted.ready) fail('WORKPROGRAM_NOT_ACCOUNTED', describeGate('FINAL_RELEASE', accounted));
     if (releaseEvidence.hasVerifiedRepresentation && releaseEvidence.release && invoice) {
+      const signature = releaseEvidence.release.signatureApproval;
+      archiveSchedule = {
+        signatureApprovalId: signature.id,
+        reportSignedAt: signature.approvedAt.toISOString(),
+        archiveDueAt: archiveDeadlineFromSignature(signature.approvedAt).toISOString(),
+      };
       values.releaseId = releaseEvidence.release.id;
       values.bundleManifestSha256 = releaseEvidence.release.bundleManifestSha256;
       values.portalUploadsFrozenAt = releaseEvidence.release.portalUploadsFrozenAt.toISOString();
@@ -841,7 +849,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: Plan
   if (command === 'START_FIELDWORK' && !unmet.length && values.planningApproval) {
     return { values, unmet, proposalReference, balanceCurrency, reportingProfile, ...(initialReview ? { initialReview } : {}), planDigest: normalizedRequestHash(planningSections(values.planningApproval as Record<string, unknown>)) };
   }
-  return { values, unmet, ...(reportingBlocker && { reportingBlocker }) };
+  return { values, unmet, ...(archiveSchedule && { archiveSchedule }), ...(reportingBlocker && { reportingBlocker }) };
 }
 
 // Evaluate only the forward transition in the caller's authorized workflow
@@ -937,6 +945,7 @@ export async function applyLifecycleCommand(engagementId: string, actorId: strin
         (!reviewedDigest || reviewedDigest !== body.expectedPlanDigest))
       throw new ConflictException('Planning inputs changed or were not reviewed. Reload the current plan before approving.');
     const evidence = checked.values;
+    if (checked.archiveSchedule) Object.assign(evidence, checked.archiveSchedule);
     if (assignment) evidence[commercialStart ? 'partnerStaffAssignmentId' : 'renewalAssignmentId'] = assignment.id;
     if (checked.planDigest) evidence.planDigest = checked.planDigest;
     if (body.command === 'SUBMIT_FOR_REVIEW' && body.expectedPlanDigest) evidence.submissionReviewDigest = body.expectedPlanDigest;
@@ -979,7 +988,8 @@ export async function applyLifecycleCommand(engagementId: string, actorId: strin
       },
     });
     if (definition.to === 'COMPLIANCE_COUNTDOWN') {
-      const dueAt = new Date(transition.createdAt.getTime() + COMPLIANCE_ARCHIVE_LOCK_DAYS * 24 * 60 * 60 * 1000);
+      if (!checked.archiveSchedule) throw new ConflictException('A signed release is required for the archive deadline');
+      const dueAt = new Date(checked.archiveSchedule.archiveDueAt);
       await scheduleDeadline(tx, {
         firmId: engagement.firmId,
         clientId: engagement.clientId,
@@ -990,6 +1000,7 @@ export async function applyLifecycleCommand(engagementId: string, actorId: strin
         dueAt,
         payload: {
           engagementId,
+          ...checked.archiveSchedule,
           finalReleaseTransitionId: transition.id,
           releasedAt: transition.createdAt.toISOString(),
         },

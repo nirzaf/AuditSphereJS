@@ -134,7 +134,7 @@
 | T128 | [Validate final package completeness and current approval lineage](../tasks/10-reporting/T128-bundle-validation.md) | CORE | NOT_STARTED | — | — |
 | T129 | [Release the package and freeze uploads atomically](../tasks/10-reporting/T129-release.md) | CORE | NOT_STARTED | — | — |
 | T130 | [Track delivery and expose final downloads without false completion](../tasks/10-reporting/T130-release-delivery.md) | CORE | NOT_STARTED | — | — |
-| T131 | [Persist signature-based deadlines and enforce due read-only state](../tasks/11-archive/T131-archive-deadline.md) | CORE | NOT_STARTED | — | — |
+| T131 | [Persist signature-based deadlines and enforce due read-only state](../tasks/11-archive/T131-archive-deadline.md) | CORE | IN_PROGRESS | [Signature deadline and rearm](../evidence/T131/handoff.md). Independent protection during worker outages and historical deadline review remain open. | 2026-12-22 |
 | T132 | [Create complete archive manifests including working papers](../tasks/11-archive/T132-archive-manifest.md) | CORE | NOT_STARTED | — | — |
 | T133 | [Apply and verify production object-version retention controls](../tasks/11-archive/T133-object-retention.md) | CORE | NOT_STARTED | — | — |
 | T134 | [Finalize archive state only after sealing evidence verifies](../tasks/11-archive/T134-archive-seal.md) | CORE | NOT_STARTED | — | — |

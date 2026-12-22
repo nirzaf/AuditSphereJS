@@ -153,3 +153,34 @@ if (process.env['SITE_STATUS_EXPECTED']) {
     } finally { await context.close(); }
   });
 }
+
+if (process.env['ARCHIVE_CLOCK_ENGAGEMENT']) {
+  test('Partner sees the signature deadline on the released audit', async ({ browser }) => {
+    const signedAt = new Date(process.env['ARCHIVE_CLOCK_APPROVAL']!);
+    const dueAt = new Date(Date.UTC(signedAt.getUTCFullYear(), signedAt.getUTCMonth(), signedAt.getUTCDate() + 60));
+    const context = await actor(browser, 'STAFF', 390);
+    try {
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on('pageerror', error => errors.push(error.name));
+      page.on('console', message => { if (message.type() === 'error') errors.push('console error'); });
+      page.on('response', response => {
+        if (response.status() >= 400) errors.push(response.status() + ' ' + new URL(response.url()).pathname);
+      });
+      await page.goto(origin + '/ui/app/engagements/' + process.env['ARCHIVE_CLOCK_ENGAGEMENT'] + '/completion');
+      const records = page.getByRole('region', { name: 'File freeze and activity trail' });
+      for (const width of [390, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        if (width === 1440) await page.reload();
+        await expect(records).toContainText('Recorded freeze deadline');
+        await expect(records.locator('time').first()).toHaveAttribute('datetime', signedAt.toISOString());
+        await expect(records.locator('time').nth(1)).toHaveAttribute('datetime', dueAt.toISOString());
+        await expect(records.locator('[data-assembly-policy-date] time')).toHaveAttribute('datetime', dueAt.toISOString());
+        await expect(records.locator('[data-assembly-date-review]')).toHaveCount(0);
+        await expect(records.locator('[data-freeze-overdue]')).toHaveCount(0);
+        await expect(page.getByRole('heading', { name: /Early compliance lock/ })).toBeVisible();
+      }
+      expect(errors).toEqual([]);
+    } finally { await context.close(); }
+  });
+}

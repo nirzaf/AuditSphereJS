@@ -146,3 +146,18 @@ The Partner sees the engagement currency and the currency of the approved materi
 Initial sign-off and plan renewal display the adopted catalogue code, version and SHA-256, adoption revision and total procedures. The total includes excluded procedures and additions. The separate planning count includes only applicable, reviewed procedures due at planning. The Partner can expand the catalogue details to check each saved firm library version ID, digest and linked count.
 
 Fieldwork reads immutable references on the selected adoption in procedure order. Distinct published versions remain separate even with identical content. The review neither fetches source wording nor grants library access. The existing approval digest continues to bind the adoption and procedure identities. These review fields do not rewrite saved approvals.
+
+### Archive assembly clock
+
+New final-package transitions schedule the enforcement job in the release
+transaction. The signature approval attached to that exact bundle sets the
+clock. The UTC signature date plus 60 calendar days at midnight is also the
+target displayed by completion. A delayed release can therefore create an
+already-due job. A hold or Partner rearm preserves the elapsed deadline.
+
+A stored deadline remains authoritative for an existing job. Escalate a
+difference from the signature target to the Records owner. Never reset or
+silently rewrite old jobs. If the schedule is missing, consistent retained
+release dates can explain overdue status but cannot supply an early-lock
+readiness digest. A timer alone never establishes a committed archive freeze
+or an observed secondary copy.

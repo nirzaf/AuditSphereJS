@@ -1,0 +1,48 @@
+# T131 · Signature-based archive deadlines
+
+## 2026-12-22 · M4-08 and AC-34
+
+Base `39d0bf8d`. The former scheduler added 60 elapsed days to the release
+transition. The completion view calculated the UTC signature-date target
+separately. The same original PostgreSQL fixture passed before the change
+because it expected release time. With a simulated seven-day delay the old
+scheduler returned 2027-02-27T00:24:26.782Z for a target of 2027-02-20T00:00:00.000Z.
+Changing a database default did not move the transition timestamp supplied
+by Prisma. A fixture-only insert trigger shifted that timestamp and the test
+checks the delay before comparing dates. No production trigger or migration.
+
+For new final releases, reporting reads the approval bound to the exact
+issued bundle. Governance uses the [T004 implementation default](../../decisions/T004-records-defaults.md)
+and records approval ID, approval instant and due date in the transition,
+audit event and initial enforcement payload. Scheduling still commits with
+release. Holds and retry preserve the due date. Replaying release cannot
+schedule a second deadline.
+
+Partner readiness and canonical state can use matching retained dates if
+the schedule is missing. Readiness supplies no digest in that case. Without
+a verified date it returns HTTP 409 with `COMPLIANCE_DEADLINE_MISSING`.
+Existing scheduled records take precedence. No historical record was rewritten.
+The time boundary alone cannot prove a committed freeze or secondary copy.
+
+### Verification
+
+Bun 1.5.0, PostgreSQL 18.6 Testcontainers and synthetic staff on loopback.
+The isolated restore uses local test data only.
+
+- `bun --bun run build:server` and `bun scripts/run-bun-tests.ts --integration tests/compliance-archive-deadline.integration.ts` passed before the test change. The delayed-release regression then failed against the old scheduler.
+- `bun --bun run verify:task -- T004` and `bun --bun run verify:task -- T028` passed policy, guarded lifecycle and API contract checks.
+- `bun --bun run lint`, `bun --bun run verify:affected` (625 tests, server, both Angular builds and type checks), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
+- `bun --bun run verify:task -- T131` passed six clock tests and four PostgreSQL suites. They cover a delayed release, replay, the millisecond before and instant of expiry, missing schedules, role checks, hold deferral, a failed freeze, authorized rearm, all 11 lifecycle states and isolated archive restore with restricted API read-back.
+- `RUN_ARCHIVE_CLOCK_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts` passed with pinned Node 26.15.0 for Playwright. Chromium displayed the exact signed approval and matching deadline and policy dates at 390 pixels and after reload at 1440 pixels. Early lock was visible with no discrepancy or overdue warning, console error or failing HTTP response.
+
+### Limits and rollback
+
+Keep T131 in progress. This verifies scheduling on release and the explicit
+commit boundary. Independent prevention of all content changes during a
+worker outage, handling an overdue signature before release, the professional
+report-date comparison and external retention still require evidence.
+Records owners should reconcile older deadlines that differ from the
+signature target under D02. Never silently reset the timer. No live provider
+or tenant action. Reverting the application restores the former scheduling
+calculation for subsequent releases. Retain all committed schedules and
+review intervening releases with the Records owner before rollback.

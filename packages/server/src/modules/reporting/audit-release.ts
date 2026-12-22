@@ -719,6 +719,7 @@ export async function auditFinalReleaseEvidence(client: ReleaseClient, scope: Sc
     orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }],
     select: {
       id: true,
+      signatureApproval: { select: { id: true, approvedAt: true } },
       representationScanVerificationId: true,
       finalInvoiceId: true,
       bundleManifestSha256: true,

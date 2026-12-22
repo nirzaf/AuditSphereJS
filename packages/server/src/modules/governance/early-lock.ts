@@ -7,7 +7,7 @@ import { UiError } from '../../platform/ui-errors.js';
 import { freezeReviewedArchivesForEngagement } from '../reporting/public.js';
 import { scheduleDeadline } from '../../platform/scheduler.js';
 import { applyLifecycleCommand, COMPLIANCE_ARCHIVE_LOCK_EVENT } from './lifecycle.js';
-import { complianceArchiveDeadlineView } from './compliance-archive-deadline.js';
+import { complianceArchiveDeadlineView, retainedArchiveDueAt } from './compliance-archive-deadline.js';
 import { partnerAssignmentAt } from './partner-authority.js';
 
 const sha256Hex = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -54,7 +54,7 @@ export async function getEarlyLockReadiness(actorId: string, engagementId: strin
       tx.engagementHold.count({ where: { ...scope, releasedAt: null } }),
       tx.scheduledDeadline.findFirst({
         where: { ...scope, eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       }),
       tx.engagementTransition.findFirst({
         where: {
@@ -64,7 +64,7 @@ export async function getEarlyLockReadiness(actorId: string, engagementId: strin
           toState: 'COMPLIANCE_COUNTDOWN',
         },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        select: { id: true },
+        select: { id: true, evidence: true },
       }),
     ]);
 
@@ -85,10 +85,12 @@ export async function getEarlyLockReadiness(actorId: string, engagementId: strin
     }
 
     const freezeId = deadline?.id ?? engagement.id;
-    const dueAt = (deadline?.dueAt ?? new Date(now.getTime() + 60 * 24 * 60 * 60 * 1000)).toISOString();
+    const target = deadline?.dueAt ?? retainedArchiveDueAt(releaseTransition?.evidence);
+    if (!target) throw new UiError(409, 'COMPLIANCE_DEADLINE_MISSING', 'No verified archive deadline is available.');
+    const dueAt = target.toISOString();
     const frozen = engagement.state === 'ARCHIVED_READ_ONLY';
     const deadlineView = complianceArchiveDeadlineView(deadline, {
-      now, frozen, engagementState: engagement.state, openHolds,
+      now, frozen, engagementState: engagement.state, openHolds, fallbackDueAt: target,
     });
     const archiveReadinessDigest = blockers.length === 0
       ? sha256Hex(JSON.stringify({
@@ -104,7 +106,7 @@ export async function getEarlyLockReadiness(actorId: string, engagementId: strin
     return {
       freezeId,
       revision: engagement.version,
-      state: frozen ? 'FROZEN' : deadlineView.overdue ? 'OVERDUE' : 'SCHEDULED',
+      state: frozen ? 'FROZEN' : deadlineView.overdue ? 'OVERDUE' : deadline ? 'SCHEDULED' : 'NOT_SCHEDULED',
       dueAt,
       archiveReadinessDigest,
       blockers,
@@ -176,7 +178,7 @@ export async function executeEarlyLock(actorId: string, engagementId: string, in
 /**
  * AC-34: an authorized Engagement Partner may rearm a terminal FAILED 60-day compliance archive
  * deadline. The failed deadline stays as append-only history; a new ENFORCEMENT deadline becomes
- * immediately due so the next bounded deadline scan can attempt the committed local freeze again.
+ * retains the elapsed deadline so a retry cannot reset the overdue duration.
  */
 export const rearmComplianceArchiveDeadlineSchema = z.strictObject({
   expectedRevision: z.union([z.string().regex(/^\d+$/), z.number().int().min(1)]),
@@ -253,7 +255,7 @@ export async function rearmComplianceArchiveDeadline(actorId: string, engagement
     const rearmed = await scheduleDeadline(tx, {
       firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id,
       idempotencyKey, eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT, classification: 'ENFORCEMENT',
-      dueAt: now,
+      dueAt: latest.dueAt,
       payload: {
         engagementId: engagement.id,
         finalReleaseTransitionId: release?.id ?? null,

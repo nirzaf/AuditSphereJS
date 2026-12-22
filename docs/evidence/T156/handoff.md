@@ -1162,3 +1162,10 @@ scope decision remain open.
 [T041 evidence](../T041/handoff.md#2026-12-22--ops-04-release-and-freeze-failures)
 records local PostgreSQL rollback, event redaction and recovery. AC-48 remains
 partial pending staging load and independent alert delivery.
+
+## 2026-12-22 · M4-08 signature-based enforcement schedule
+
+[T131 evidence](../T131/handoff.md) supersedes the release-time scheduling
+limitation in the 2026-12-20 assembly readback for new releases. Existing
+schedules retain their recorded date. D02, historical reconciliation, due-time
+write protection during outages and secondary archive acceptance remain open.

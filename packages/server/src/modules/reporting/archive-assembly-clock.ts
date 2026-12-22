@@ -1,5 +1,4 @@
-import { AccountingDate, deadlineAfterCalendarDays } from '../../platform/clock.js';
-import { COMPLIANCE_ARCHIVE_LOCK_DAYS, complianceArchiveDeadlineView } from '../governance/public.js';
+import { archiveDeadlineFromSignature, complianceArchiveDeadlineView } from '../governance/public.js';
 
 type ReportBasis = { id: string; reportDigest: string };
 type ApprovalBasis = { opinionRecordId: string; reportSha256: string; approvedAt: Date };
@@ -18,7 +17,7 @@ export function archiveAssemblyClock(input: {
   const { opinion, approval, deadline, now, frozen, engagementState, openHolds } = input;
   const signedAt = opinion && approval?.opinionRecordId === opinion.id && approval.reportSha256 === opinion.reportDigest
     ? approval.approvedAt : null;
-  const policyDueAt = signedAt ? deadlineAfterCalendarDays(AccountingDate.fromUtcInstant(signedAt), COMPLIANCE_ARCHIVE_LOCK_DAYS) : null;
+  const policyDueAt = signedAt ? archiveDeadlineFromSignature(signedAt) : null;
   if (!signedAt && !deadline && !frozen) return null;
 
   const deadlineView = complianceArchiveDeadlineView(deadline, { now, frozen, engagementState, openHolds });

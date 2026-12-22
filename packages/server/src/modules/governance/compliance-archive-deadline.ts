@@ -1,5 +1,7 @@
+import { AccountingDate, deadlineAfterCalendarDays } from '../../platform/clock.js';
+
 /**
- * AC-34 / M4-08: the 60-day compliance archive deadline is a signature/release-based timer.
+ * AC-34 / M4-08: final release schedules the deadline anchored to the signed report approval.
  * Expiry only *requests* a freeze: COMPLIANCE_COUNTDOWN and ARCHIVED_READ_ONLY stay the canonical
  * lifecycle states. Overdue is an explanatory read condition, never a new lifecycle state, and it
  * persists until a committed local freeze exists. A terminal FAILED schedule stays visible as
@@ -7,6 +9,22 @@
  */
 export const COMPLIANCE_ARCHIVE_LOCK_EVENT = 'compliance.archive_lock_60d';
 export const COMPLIANCE_ARCHIVE_LOCK_DAYS = 60;
+
+export function archiveDeadlineFromSignature(approvedAt: Date): Date {
+  return deadlineAfterCalendarDays(AccountingDate.fromUtcInstant(approvedAt), COMPLIANCE_ARCHIVE_LOCK_DAYS);
+}
+
+// Missing scheduler rows cannot authorize locking. Only use the retained release
+// evidence to explain the original deadline, never the time of this read.
+export function retainedArchiveDueAt(evidence: unknown): Date | null {
+  if (!evidence || typeof evidence !== 'object' || !('archiveDueAt' in evidence) ||
+      typeof evidence.archiveDueAt !== 'string' || !('reportSignedAt' in evidence) ||
+      typeof evidence.reportSignedAt !== 'string') return null;
+  const signedAt = new Date(evidence.reportSignedAt);
+  if (!Number.isFinite(signedAt.getTime()) || signedAt.toISOString() !== evidence.reportSignedAt) return null;
+  const expected = archiveDeadlineFromSignature(signedAt);
+  return expected.toISOString() === evidence.archiveDueAt ? expected : null;
+}
 
 export type ComplianceDeadlineRecord = {
   id: string;

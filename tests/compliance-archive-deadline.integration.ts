@@ -442,7 +442,14 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     assert.equal(await db.engagementTransition.count({ where: { engagementId, command: 'RELEASE_FINAL_PACKAGE' } }), 0);
     assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: engagementId } })).state, 'DELIVERABLE_RELEASE');
     await db.$executeRaw`ALTER TABLE "scheduled_deadlines" DROP CONSTRAINT fixture_refuse_deadline`;
+    // Only the disposable transition clock advances. A later release must not restart assembly.
+    await db.$executeRaw`CREATE FUNCTION fixture_later_release() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN NEW."createdAt" := NEW."createdAt" + interval '7 days'; RETURN NEW; END $$`;
+    await db.$executeRaw`CREATE TRIGGER fixture_delay BEFORE INSERT ON "EngagementTransition"
+      FOR EACH ROW WHEN (NEW.command = 'RELEASE_FINAL_PACKAGE') EXECUTE FUNCTION fixture_later_release()`;
     const released = await checkCompletionEvent(null, releaseCorrelation, attemptRelease);
+    await db.$executeRaw`DROP TRIGGER fixture_delay ON "EngagementTransition"`;
+    await db.$executeRaw`DROP FUNCTION fixture_later_release()`;
     assert.deepEqual(released, { state: 'COMPLIANCE_COUNTDOWN', version: 3 });
 
     const releaseTransition = await db.engagementTransition.findFirstOrThrow({
@@ -453,10 +460,20 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     });
     assert.equal(scheduled.classification, 'ENFORCEMENT');
     assert.equal(scheduled.state, 'SCHEDULED');
-    assert.equal(
-      scheduled.dueAt.getTime() - releaseTransition.createdAt.getTime(),
-      COMPLIANCE_ARCHIVE_LOCK_DAYS * 24 * 60 * 60 * 1000,
-    );
+    const signedAt = signatureApproval.approvedAt;
+    assert.ok(releaseTransition.createdAt.getTime() >= signedAt.getTime() + 7 * 86_400_000);
+    assert.equal(COMPLIANCE_ARCHIVE_LOCK_DAYS, 60);
+    const expectedDue = new Date(Date.UTC(signedAt.getUTCFullYear(), signedAt.getUTCMonth(), signedAt.getUTCDate() + 60));
+    assert.equal(scheduled.dueAt.toISOString(), expectedDue.toISOString());
+    const basis = { signatureApprovalId: signatureApproval.id, reportSignedAt: signedAt.toISOString(), archiveDueAt: expectedDue.toISOString() };
+    for (const record of [releaseTransition.evidence, scheduled.payload]) {
+      assert.ok(record && typeof record === 'object' && !Array.isArray(record));
+      assert.equal(record['signatureApprovalId'], basis.signatureApprovalId);
+      assert.equal(record['reportSignedAt'], basis.reportSignedAt);
+      assert.equal(record['archiveDueAt'], basis.archiveDueAt);
+    }
+    assert.deepEqual(await attemptRelease(), released);
+    assert.equal(await db.scheduledDeadline.count({ where: { ...scope, eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT } }), 1);
 
     // AC-34: the completion and early-lock reads accept the same deadline instant so the overdue
     // boundary can be observed without mutating the database clock.
@@ -474,6 +491,12 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
       [beforeDueView.freeze?.overdue, beforeDueView.freeze?.daysRemaining, beforeDueView.freeze?.deadlineState, beforeDueView.freeze?.deadlineId],
       [false, 1, 'SCHEDULED', scheduled.id],
     );
+    assert.equal(beforeDueView.freeze?.signaturePolicyDueAt, expectedDue.toISOString());
+    assert.equal(beforeDueView.freeze?.policyDueBeforeScheduled, false);
+    assert.equal((await readReadiness(new Date(expectedDue.getTime() - 1))).overdue, false);
+    assert.equal((await readReadiness(expectedDue)).overdue, true);
+    assert.equal((await readCompletion(expectedDue)).freeze?.state, 'OVERDUE');
+    assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: engagementId } })).state, 'COMPLIANCE_COUNTDOWN');
     const beforeDueReadiness = await readReadiness(day59);
     assert.equal(beforeDueReadiness.state, 'SCHEDULED');
     assert.equal(beforeDueReadiness.overdue, false);
@@ -644,7 +667,7 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     assert.equal(rearmed.previousState, 'FAILED');
     assert.equal(rearmed.replayed, false);
     assert.notEqual(rearmed.deadlineId, scheduled.id);
-    assert.ok(new Date(rearmed.dueAt).getTime() <= day61.getTime());
+    assert.equal(rearmed.dueAt, expectedDue.toISOString());
     const replayRes = await postRearm(await sessionFor(partnerId), rearmBody);
     assert.equal(replayRes.status, 200, await replayRes.clone().text());
     assert.deepEqual(await replayRes.json(), { ...rearmed, replayed: true });

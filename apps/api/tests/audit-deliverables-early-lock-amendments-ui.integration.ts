@@ -6,7 +6,7 @@ import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign as crypt
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { deflateSync } from 'node:zlib';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -98,7 +98,7 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
       StaffSessionController,
       StaffSignInController,
       StaffSessionGuard,
-      WorkspaceUiController,
+      WorkspaceUiController, PortfolioUiController, AuditCompletionUiController, PeriodIntakeController,
       FieldworkProgramUiController,
       EarlyLockUiController,
       PlanningUiController,
@@ -262,7 +262,7 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
         controllers: [
           StaffSessionController,
           StaffSignInController,
-          WorkspaceUiController,
+          WorkspaceUiController, PortfolioUiController, AuditCompletionUiController, PeriodIntakeController,
           FieldworkProgramUiController,
           EarlyLockUiController,
           PlanningUiController,
@@ -494,7 +494,7 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
 
     const certifiedReport = await db.auditOpinionRecord.findUniqueOrThrow({ where: { id: certifiedOpinion.id }, select: { reportBytes: true, reportDigest: true } });
     const certifiedApproval = await db.auditReportSignatureApproval.findFirstOrThrow({ where: { opinionRecordId: certifiedOpinion.id },
-      select: { id: true, signedReportBytes: true, signedReportSha256: true } });
+      select: { id: true, approvedAt: true, signedReportBytes: true, signedReportSha256: true } });
     assert.equal(Buffer.from(certifiedReport.reportBytes).subarray(0, 5).toString('ascii'), '%PDF-');
     assert.equal(Buffer.from(certifiedApproval.signedReportBytes).subarray(0, 5).toString('ascii'), '%PDF-');
     assert.notEqual(certifiedApproval.signedReportSha256, certifiedReport.reportDigest);
@@ -812,6 +812,20 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
     assert.equal(countdownWorkflow.postRelease?.archiveDeadline?.deadlineState, 'SCHEDULED');
     assert.equal(countdownWorkflow.postRelease?.secondarySharePointStatus, 'NOT_CONFIGURED');
     assert.equal(countdownWorkflow.postRelease?.readOnly, false);
+    if (process.env['RUN_ARCHIVE_CLOCK_BROWSER'] === '1') {
+      const { sessionToken } = await createStaffSession(partnerId);
+      await new Promise<void>((done, reject) => {
+        const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
+          'scripts/parity/admin-project-progress.config.ts', '--grep', 'Partner sees the signature deadline',
+          '--output', 'dist/parity-archive-clock'], {
+          stdio: 'inherit', env: { ...process.env, ADMIN_PROJECT_PROGRESS_ORIGIN: origin,
+            ADMIN_PROJECT_PROGRESS_STAFF_COOKIE: `${STAFF_SESSION_COOKIE}=${sessionToken}`,
+            ARCHIVE_CLOCK_ENGAGEMENT: engagementId, ARCHIVE_CLOCK_APPROVAL: certifiedApproval.approvedAt.toISOString() },
+        });
+        child.once('error', reject);
+        child.once('exit', code => code === 0 ? done() : reject(new Error('Archive clock Chromium check failed.')));
+      });
+    }
     const deadlineReminders = `/api/ui/engagements/${engagementId}/deadline-reminders`;
     const beforeFreeze = await req(deadlineReminders, reviewerHeaders);
     assert.equal(beforeFreeze.status, 200, await beforeFreeze.clone().text());

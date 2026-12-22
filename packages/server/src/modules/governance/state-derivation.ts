@@ -1,7 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
-import { COMPLIANCE_ARCHIVE_LOCK_DAYS, COMPLIANCE_ARCHIVE_LOCK_EVENT, complianceArchiveDeadlineView, type ComplianceArchiveDeadlineView } from './compliance-archive-deadline.js';
+import { retainedArchiveDueAt, COMPLIANCE_ARCHIVE_LOCK_EVENT, complianceArchiveDeadlineView, type ComplianceArchiveDeadlineView } from './compliance-archive-deadline.js';
 import { evaluateEvidence, terminalOutcome, type LifecycleCommand } from './lifecycle.js';
 
 export const CANONICAL_AUDIT_STATES = [
@@ -133,6 +133,10 @@ export async function evaluateCanonicalStateDerivation(
     (t) => t.command === 'RELEASE_FINAL_PACKAGE' && t.fromState === 'DELIVERABLE_RELEASE' && t.toState === 'COMPLIANCE_COUNTDOWN',
   );
 
+  const fallbackDueAt = latestRelease && !deadline ? retainedArchiveDueAt((await client.engagementTransition.findUnique({
+    where: { id: latestRelease.id }, select: { evidence: true },
+  }))?.evidence) : null;
+
   const states: CanonicalStateEvaluation[] = [];
   let derivedState: CanonicalAuditState = 'LEAD_INGESTION';
   let chainOpen = true;
@@ -216,9 +220,7 @@ export async function evaluateCanonicalStateDerivation(
             frozen: archiveLocked,
             engagementState: engagement.state,
             openHolds,
-            fallbackDueAt: latestRelease
-              ? new Date(latestRelease.createdAt.getTime() + COMPLIANCE_ARCHIVE_LOCK_DAYS * 86_400_000)
-              : null,
+            fallbackDueAt,
           })
         : null,
     },

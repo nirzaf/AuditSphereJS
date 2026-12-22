@@ -308,13 +308,28 @@ test('[AC-54] the commercial onboarding spine enforces the dual-key and advance 
         ] });
         await db.roleGrant.create({ data: { userId: ac54ReviewerId, capability: 'ENGAGEMENT_READ', firmId, clientId, engagementId: interfaceEngagement, grantedBy: partnerId } });
         await assignEngagementPartner(interfaceEngagement, partnerId);
-        await recordHumanRelease(interfaceEngagement, partnerId);
-        await seedArchiveDeadline(interfaceEngagement, 'interface-readiness', new Date(Date.now() + 30 * 86_400_000));
         const reviewerHeaders = await staffHeaders(ac54ReviewerId);
         const partnerHeaders = await staffHeaders(partnerId);
         const readinessUrl = `${uiBase}${interfaceEngagement}/early-lock/readiness`;
         const lockUrl = `${uiBase}${interfaceEngagement}/early-lock`;
 
+        const noBasis = await httpJson(readinessUrl, 'GET', partnerHeaders);
+        assert.equal(noBasis.status, 409);
+        assert.equal((noBasis.value as { code: string }).code, 'COMPLIANCE_DEADLINE_MISSING');
+        const archiveDueAt = '2024-03-01T00:00:00.000Z';
+        await db.engagementTransition.create({ data: {
+          engagementId: interfaceEngagement, command: 'RELEASE_FINAL_PACKAGE', fromState: 'DELIVERABLE_RELEASE',
+          toState: 'COMPLIANCE_COUNTDOWN', actorId: partnerId, version: 4,
+          evidence: { reportSignedAt: '2024-01-01T22:00:00.000Z', archiveDueAt },
+        } });
+        const unscheduled = await httpJson(readinessUrl, 'GET', partnerHeaders);
+        assert.equal(unscheduled.status, 200);
+        const missing = unscheduled.value as { state: string; dueAt: string; archiveReadinessDigest: string | null; blockers: string[] };
+        assert.equal(missing.dueAt, archiveDueAt);
+        assert.equal(missing.state, 'OVERDUE');
+        assert.equal(missing.archiveReadinessDigest, null);
+        assert.ok(missing.blockers.some(message => message.includes('not been scheduled')));
+        await seedArchiveDeadline(interfaceEngagement, 'interface-readiness', new Date(Date.now() + 30 * 86_400_000));
         const reviewerReadiness = await httpJson(readinessUrl, 'GET', reviewerHeaders);
         assert.equal(reviewerReadiness.status, 403, 'only an Engagement Partner may review archive readiness');
         const reviewerForged = await httpJson(lockUrl, 'POST', reviewerHeaders, {
@@ -479,8 +494,7 @@ test('[AC-54] the commercial onboarding spine enforces the dual-key and advance 
         assert.deepEqual(wrongStateOutcome, { outcome: 'STATE_NOT_ELIGIBLE', state: 'DELIVERABLE_RELEASE', version: 5 });
         assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: wrongStateEngagement } })).state, 'DELIVERABLE_RELEASE');
         assert.equal(await db.engagementTransition.count({ where: { engagementId: wrongStateEngagement } }), 0);
-        console.log('AC-54 forged role/gate and worker approval proof exercised ' +
-          '71 assertions across the early-lock interface, lifecycle API and archive deadline worker.');
+        console.log('AC-54 verified deadline evidence and authorization across early lock, lifecycle API and the archive worker.');
       } finally {
         await ac54App?.close();
         await sourceDbPool.end().catch(() => undefined);
