@@ -2,13 +2,14 @@ import { assertUncertainOutcomes } from '../packages/server/tests/uncertain-outc
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { currentCorrelationId, runWithCorrelationId } from '../packages/server/src/platform/observability/correlation.js';
 import { Queue, Worker } from '../packages/server/tests/bullmq-test-adapter.js';
+import { startLocalBackupObjectFixture } from '../packages/server/tests/local-backup-object-fixture.js';
 import type { OutboxDispatch } from '../packages/server/src/platform/outbox.js';
 import { GenericContainer, Wait, type StartedTestContainer } from 'testcontainers';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
@@ -17,7 +18,7 @@ const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules
 const redisImage = 'redis:8.10@sha256:6f81e8915c60b065a524e6967e0ad1c639ba6efa84d669f823683ea04d9150ee';
 const csv = 'code,name,current,prior\n1000,Cash,125.50,100.00\n2000,Payables,-25.50,-20.00\n';
 
-test('[AC-49] durable outbox survives enqueue gaps and worker loss using PostgreSQL and Redis', { timeout: 180_000 }, async () => {
+test('[AC-49] durable outbox survives enqueue gaps and worker loss using PostgreSQL, Redis and RustFS', { timeout: 180_000 }, async () => {
   const previousRedisUrl = process.env.REDIS_URL;
   const [postgres, redis] = await Promise.all([
     new PostgreSqlContainer('postgres:18.6')
@@ -45,6 +46,8 @@ test('[AC-49] durable outbox survives enqueue gaps and worker loss using Postgre
   let crashedWorker: Worker | undefined;
   let restoredPostgres: StartedPostgreSqlContainer | undefined;
   let restoredRedis: StartedTestContainer | undefined;
+  let primaryEvidence: Awaited<ReturnType<typeof startLocalBackupObjectFixture>> | undefined;
+  let restoredEvidence: Awaited<ReturnType<typeof startLocalBackupObjectFixture>> | undefined;
   let db: typeof import('../packages/server/src/platform/db.js').db | undefined;
   let workerEvidence: string | Buffer = csv;
   let cancellationImportId: string | undefined;
@@ -300,8 +303,12 @@ test('[AC-49] durable outbox survives enqueue gaps and worker loss using Postgre
     const pendingCsv = 'code,name,current,prior\n3000,Other assets,75.123456,70.00\n4000,Other payables,-75.123456,-70.00\n';
     const pendingDocument = randomUUID(), pendingImport = randomUUID();
     const pendingDigest = createHash('sha256').update(pendingCsv).digest('hex');
+    const evidenceBucket = `ac49-restore-${randomBytes(8).toString('hex')}`;
+    const pendingKey = `evidence/${pendingDocument}.csv`;
+    primaryEvidence = await startLocalBackupObjectFixture(evidenceBucket);
+    await primaryEvidence.put(pendingKey, Buffer.from(pendingCsv));
     const pendingOperation = await db.$transaction(async tx => {
-      await tx.document.create({ data: { id: pendingDocument, engagementId, key: `acceptance:${randomUUID()}`,
+      await tx.document.create({ data: { id: pendingDocument, engagementId, key: pendingKey,
         sha256: pendingDigest, filename: 'pending-trial-balance.csv' } });
       await tx.tbImport.create({ data: { id: pendingImport, ...scope, documentId: pendingDocument, sha256: pendingDigest, status: 'QUEUED' } });
       return outbox.createTrialBalanceImportOutbox(tx, { ...scope, importId: pendingImport });
@@ -310,8 +317,15 @@ test('[AC-49] durable outbox survives enqueue gaps and worker loss using Postgre
       select: { id: true, code: true, current: true, prior: true } });
     const restoredDatabase = 'auditsphere';
     const dump = '/tmp/auditsphere-local-import.dump';
+    const backedUpBytes = await primaryEvidence.read(pendingKey);
+    assert.equal(createHash('sha256').update(backedUpBytes).digest('hex'), pendingDigest);
+    assert.deepEqual(await primaryEvidence.keys(), [pendingKey]);
     const dumped = await postgres.exec(['pg_dump', '-U', 'owner', '--format=custom', '--file=' + dump, 'outbox']);
     assert.equal(dumped.exitCode, 0, 'pg_dump failed in the synthetic primary');
+    const laterKey = 'evidence/after-backup.csv';
+    await primaryEvidence.put(laterKey, Buffer.from('synthetic source created after the backup'));
+    assert.deepEqual(await primaryEvidence.keys(), [laterKey, pendingKey].sort());
+    assert.deepEqual(await primaryEvidence.read(pendingKey), backedUpBytes);
     restoredPostgres = await new PostgreSqlContainer('postgres:18.6').withDatabase(restoredDatabase)
       .withUsername('restore_owner').withPassword(randomBytes(24).toString('hex')).start();
     restoredRedis = await new GenericContainer(redisImage).withExposedPorts(6379)
@@ -349,21 +363,36 @@ test('[AC-49] durable outbox survives enqueue gaps and worker loss using Postgre
       writeFileSync(join(directory, 'completed.json'), JSON.stringify(originalRows), { mode: 0o600 });
       writeFileSync(join(directory, 'external.json'), JSON.stringify({ ...externalBefore, recoveryScanAt },
         (_key, value: unknown) => typeof value === 'bigint' ? value.toString() : value), { mode: 0o600 });
-      const evidence = join(directory, 'pending.csv');
-      writeFileSync(evidence, pendingCsv, { mode: 0o600 });
+      const backedUpObject = join(directory, 'backed-up-object.csv');
+      writeFileSync(backedUpObject, backedUpBytes, { mode: 0o600 });
+      restoredEvidence = await startLocalBackupObjectFixture(evidenceBucket);
+      assert.notEqual(restoredEvidence.id, primaryEvidence.id);
+      assert.notEqual(restoredEvidence.environment.S3_ENDPOINT, primaryEvidence.environment.S3_ENDPOINT);
+      assert.deepEqual(await restoredEvidence.keys(), [], 'the recovered object store starts empty');
+      await restoredEvidence.put(pendingKey, readFileSync(backedUpObject));
+      assert.deepEqual(await restoredEvidence.keys(), [pendingKey], 'do not import objects created after the backup');
+      assert.deepEqual(await restoredEvidence.read(pendingKey), backedUpBytes);
+      unlinkSync(backedUpObject);
+      // Stop the source object store before the restricted worker starts. Neither its source credentials nor
+      // the backup path are made available to the child, which must use the restored document reference.
+      await primaryEvidence.stop();
+      primaryEvidence = undefined;
       const restoreOwner = new URL(restoredPostgres.getConnectionUri());
       const restoreWorker = new URL(restoreOwner);
       restoreWorker.username = 'auditsphere_worker';
       restoreWorker.password = randomBytes(32).toString('hex');
       const isolatedEnv = { PATH: process.env.PATH ?? '', NODE_ENV: 'test', SERVICE_NAME: 'outbox-restore-integration',
         DATABASE_URL: restoreWorker.href, REDIS_URL: `redis://${restoredRedis.getHost()}:${restoredRedis.getMappedPort(6379)}/0`,
-        AUDITSPHERE_RESTORED_LOCAL_IMPORT: '1' };
+        AUDITSPHERE_RESTORED_LOCAL_IMPORT: '1', ...restoredEvidence.environment };
       execFileSync(process.execPath, [resolve('packages/server/scripts/provision-local-roles.ts')], { cwd: directory,
         env: { ...isolatedEnv, WORKER_DATABASE_URL: restoreWorker.href, MIGRATION_DATABASE_URL: restoreOwner.href }, timeout: 45_000, stdio: 'pipe' });
       const observed = execFileSync(process.execPath, [resolve('tests/integration/restored-local-import.ts'), event.operationId,
-        pendingOperation, evidence], { cwd: directory, env: isolatedEnv, encoding: 'utf8', timeout: 45_000 });
+        pendingOperation, pendingKey], { cwd: directory, env: isolatedEnv, encoding: 'utf8', timeout: 45_000 });
       assert.match(observed, /AC-49 restored local queue completed once; retained import and retries unchanged/);
       assert.match(observed, /AC-49 existing unknown retained; inherited external attempt isolated without redispatch/);
+      assert.match(observed, /AC-49 restored worker read its separate object store once/);
+      assert.deepEqual(await restoredEvidence.keys(), [pendingKey]);
+      assert.deepEqual(await restoredEvidence.read(pendingKey), backedUpBytes);
       assert.deepEqual(await externalEvidence(), externalBefore, 'the recovery scan must not change either external operation or its primary outbox');
       assert.equal((await db.backgroundOperation.findUniqueOrThrow({ where: { id: pendingOperation } })).state, 'QUEUED');
       assert.equal((await db.outboxEvent.findUniqueOrThrow({ where: { operationId: pendingOperation } })).publishedAt, null);
@@ -383,6 +412,7 @@ test('[AC-49] durable outbox survives enqueue gaps and worker loss using Postgre
     await db?.$disconnect();
     if (previousRedisUrl === undefined) delete process.env.REDIS_URL;
     else process.env.REDIS_URL = previousRedisUrl;
-    await Promise.all([postgres.stop(), redis.stop(), restoredPostgres?.stop(), restoredRedis?.stop()]);
+    await Promise.all([postgres.stop(), redis.stop(), restoredPostgres?.stop(), restoredRedis?.stop(),
+      primaryEvidence?.stop(), restoredEvidence?.stop()]);
   }
 });

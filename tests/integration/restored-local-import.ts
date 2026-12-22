@@ -13,11 +13,18 @@ assert.equal(database.pathname, '/auditsphere');
 assert.equal(database.username, 'auditsphere_worker');
 assert.equal(redis.protocol, 'redis:');
 assert.equal(redis.pathname, '/0');
-const [completedId, pendingId, evidencePath] = process.argv.slice(2);
+const storage = new URL(process.env.S3_ENDPOINT ?? '');
+assert.equal(storage.protocol, 'http:');
+assert.ok(['localhost', '127.0.0.1'].includes(storage.hostname));
+assert.equal(process.env.STORAGE_PROVIDER, 'local-s3');
+assert.match(process.env.S3_BUCKET ?? '', /^ac49-restore-[a-f0-9]{16}$/);
+const [completedId, pendingId, expectedKey] = process.argv.slice(2);
 for (const id of [completedId, pendingId]) assert.match(id ?? '', /^[0-9a-f-]{36}$/i);
-assert.ok(completedId && pendingId && evidencePath);
+assert.ok(completedId && pendingId && expectedKey);
+assert.match(expectedKey, /^evidence\/[a-f0-9-]{36}\.csv$/);
 
 const { db } = await import('../../packages/server/src/platform/db.js');
+const { retrieveBytes } = await import('../../packages/server/src/platform/storage.js');
 const { dispatchPendingOutbox, listUnknownBackgroundOperations, parseTrialBalanceOutbox } = await import('../../packages/server/src/platform/outbox.js');
 const { createTrialBalanceImportProcessor } = await import('../../packages/server/src/modules/fieldwork/import-worker.js');
 const connection = { host: redis.hostname, port: Number(redis.port), db: 0, maxRetriesPerRequest: null };
@@ -64,10 +71,11 @@ try {
   assert.deepEqual(dispatched, { claimed: 1, published: 1, failed: 0 });
   assert.equal(await queue.getJob(completedId), undefined);
   let loads = 0;
-  const processImport = createTrialBalanceImportProcessor(async (_document, batch) => {
+  const processImport = createTrialBalanceImportProcessor(async (document, batch) => {
     assert.equal(batch.id, pending.importId);
+    assert.equal(document.key, expectedKey);
     loads++;
-    return readFileSync(evidencePath);
+    return retrieveBytes(document.key);
   });
   worker = new Worker<TrialBalanceOutboxJob>(name, processImport, { connection, autorun: false });
   const delivery = (id: string) => new Promise<void>((resolve, reject) => {
@@ -114,6 +122,7 @@ try {
   await assertUncertainOutcomes(db, { operations: 2, engagement: 0, commercial: 0 });
   for (const id of operationIds) assert.equal(await queue.getJob(id), undefined);
   console.log('AC-49 restored local queue completed once; retained import and retries unchanged');
+  console.log('AC-49 restored worker read its separate object store once');
   console.log('AC-49 existing unknown retained; inherited external attempt isolated without redispatch');
 } finally {
   try { await worker?.close(true); } finally {

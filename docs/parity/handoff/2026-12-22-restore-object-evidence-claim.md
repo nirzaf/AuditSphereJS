@@ -1,0 +1,5 @@
+# OPS-03 / AC-49: Recover queued work with separately restored object bytes
+
+Codex, starting at `1a54ba6821462e4fe7fce925cdc38fdaba628d32`. Scope: the existing outbox recovery integration, its restricted worker fixture, a disposable local RustFS fixture helper and the local recovery evidence note. This avoids Duet UI, mandate/planning currency, records/archive ownership and stopped policy work. No application or provider settings change.
+
+Keep the independent PostgreSQL/Redis and uncertain-operation assertions. Replace the recovered worker's file stub with a normal RustFS adapter read using the document reference in the restored database. Capture exact synthetic bytes, restore them to a clean independent object store under the same key, exclude a later source object, and turn off the synthetic source store before starting the restricted worker. Verify completion/replay, application roles, changed checks and fresh hosted CI. This does not certify off-host custody, a live provider, or staging RPO/RTO.

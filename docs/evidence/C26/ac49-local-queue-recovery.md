@@ -19,3 +19,28 @@ On base `8c2a8870`, the same local rehearsal restored the dump into a new Postgr
 The restricted worker dispatched the pending import once and verified its exact values, retained the completed source import unchanged and kept both uncertain external operations out of dispatch. The primary database and queue remained unchanged. Dump transfer and restore took 5.585 seconds; the full suite passed in 25.78 seconds. Both services still ran on one local Docker host. This does not certify independent backup custody, host-loss recovery, staging RPO/RTO, production-sized data, or provider reconciliation.
 
 Reverified after `d9ed7823` added the pending-release monitoring migration and changed local role provisioning. The complete fresh-cluster integration passed again in 25.55 seconds, including 5.338 seconds to transfer and restore the dump.
+
+## 2026-12-22 · Restore the pending import's object with the database
+
+On base `1a54ba6821462e4fe7fce925cdc38fdaba628d32`, the existing AC-49
+rehearsal additionally backed up the pending import's 96-byte synthetic CSV
+from a real disposable RustFS instance. Its bytes matched the digest in the
+database. A separate clean RustFS store started without buckets, then accepted
+the same object under the retained reference in its newly created bucket.
+The later source object did not appear in the new store. The original object
+store was stopped and the local transfer file removed before the restricted
+worker ran.
+
+The worker used the ordinary local storage byte reader with the document
+reference from recovered PostgreSQL and Redis dispatch. It read that object
+once, committed exactly `75.123456` and `-75.123456`, and did not read it again
+on either replay. The existing completed import and uncertain external
+operations remained unchanged except for the expected classification of the
+restored stale external attempt; no provider jobs were sent. The restored
+store still contained the same exact bytes after replay. The scoped
+integration passed in 30.93 seconds, including 4.922 seconds for database dump
+transfer and restore, excluding object preparation from that narrower time.
+
+This still uses one local host and a selected fixture object. It is not an
+atomic snapshot procedure, independent backup custody, staging RPO/RTO, or a
+Microsoft 365 provider acceptance run.
