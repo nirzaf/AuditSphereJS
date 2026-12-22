@@ -70,7 +70,7 @@ import {
   rollforwardReportingPeriod,
 } from './client-period-lifecycle.js';
 import { proofWorkspace, proofPlan, proofReview, prepareProof, decideProof } from './ledger-proof.js';
-import { ledgerStageProgress, stageLedgerPart } from './ledger-part.js';
+import { ledgerStageProgress, reviewStagedLedger, stageLedgerPart } from './ledger-part.js';
 import { ledgerUpload } from './ledger-upload.js';
 import { exportMappedStatement, readMappedBalances, statementDrillDown } from './statement-basis.js';
 import { journalRiskAnalysis, recordJournalRisk } from './journal-risk.js';
@@ -109,7 +109,7 @@ function guid(value: string) {
   return value.toLowerCase();
 }
 
-async function readUpload(request: Upload, reply: Reply, writing: boolean, ledger = false): Promise<IntakeForm> {
+function disconnectSignal(reply: Reply) {
   // IncomingMessage can close after a complete request body. Watch the response instead.
   const controller = new AbortController();
   const disconnect = () => {
@@ -118,6 +118,11 @@ async function readUpload(request: Upload, reply: Reply, writing: boolean, ledge
   if (reply.raw.destroyed) disconnect();
   else reply.raw.once('close', disconnect);
   controller.signal.throwIfAborted();
+  return controller.signal;
+}
+
+async function readUpload(request: Upload, reply: Reply, writing: boolean, ledger = false): Promise<IntakeForm> {
+  const signal = disconnectSignal(reply);
   const transportLimit = ledger ? maxLedgerBytes : 25 * 1024 * 1024;
   const invalid = () => new UiError(400, 'request.invalid',
     ledger ? 'Choose a GL CSV file up to 10,000,000 bytes.' : 'Choose an Excel or CSV file up to 25 MB.');
@@ -145,7 +150,7 @@ async function readUpload(request: Upload, reply: Reply, writing: boolean, ledge
     throw invalid();
   }
   if (!file) throw invalid();
-  return { ...file, signal: controller.signal, ...(fields.has('bookId') && { bookId: fields.get('bookId')! }), reviewed: fields.get('reviewed') ?? '', revision: fields.get('revision') ?? '', fileSha256: fields.get('fileSha256') ?? '' };
+  return { ...file, signal, ...(fields.has('bookId') && { bookId: fields.get('bookId')! }), reviewed: fields.get('reviewed') ?? '', revision: fields.get('revision') ?? '', fileSha256: fields.get('fileSha256') ?? '' };
 }
 
 @ApiExcludeController()
@@ -1853,6 +1858,13 @@ export class PeriodIntakeController {
   ledgerProgress(@Req() request: Request, @Param('id') id: string, @Param('streamId') streamId: string,
     @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => ledgerStageProgress(request.staffActor, guid(id), guid(streamId)));
+  }
+
+  @Post('engagements/:id/general-ledger/stage/:streamId/review')
+  @HttpCode(200)
+  reviewLedgerParts(@Req() request: Request, @Param('id') id: string, @Param('streamId') streamId: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => reviewStagedLedger(request.staffActor, guid(id), guid(streamId), disconnectSignal(reply)));
   }
 
   @Post('engagements/:id/general-ledger/stage')

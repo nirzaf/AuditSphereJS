@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
+import { reconcileLedgerParts } from './ledger-stage.js';
 import { LedgerRefusal } from './ledger-csv.js';
 import { assessLedgerPart } from './ledger-upload.js';
 import { parseLedgerUpload } from './period-parser.js';
@@ -18,6 +19,13 @@ const declaration = z.strictObject({
   d.expectedJournals <= d.expectedLines && d.expectedLines <= Math.min(500000, d.expectedParts * 5000));
 
 const stale = () => new UiError(409, 'revision.stale', 'Check the GL stream, reviewed context and next part number.');
+
+function contextDigest(binding: Awaited<ReturnType<typeof assessLedgerPart>>['binding'], entity: string,
+  expected: Pick<z.infer<typeof declaration>, 'expectedParts' | 'expectedJournals' | 'expectedLines'>) {
+  return createHash('sha256').update(JSON.stringify({
+    ...binding, fileSha256: undefined, normalizedDatasetDigest: undefined, entity, ...expected,
+  })).digest('hex');
+}
 
 export async function stageLedgerPart(actor: StaffSessionActor, id: string, query: unknown, read: () => Promise<IntakeForm>) {
   const scope = await requireIntakeScope(db, actor, id, true, 'general-ledger');
@@ -36,9 +44,7 @@ export async function stageLedgerPart(actor: StaffSessionActor, id: string, quer
       await requireIntakeScope(tx, actor, id, true, 'general-ledger');
       const { binding, review } = await assessLedgerPart(tx, actor, scope, file);
       if (review.revision !== input.revision || !review.canImport) throw stale();
-      const contextHash = createHash('sha256').update(JSON.stringify({
-        ...binding, fileSha256: undefined, normalizedDatasetDigest: undefined, entity: file.entity, ...expected,
-      })).digest('hex');
+      const contextHash = contextDigest(binding, file.entity, expected);
       const first = await tx.clientLedgerPart.findFirst({ where: { ...stream, partNumber: 0 }, select: { contextHash: true } });
       if (first && first.contextHash !== contextHash) throw stale();
       const prior = await tx.clientLedgerPart.findFirst({ where: { ...stream, partNumber },
@@ -89,4 +95,45 @@ export async function ledgerStageProgress(actor: StaffSessionActor, id: string, 
   await requireIntakeScope(db, actor, id, true, 'general-ledger');
   return { value: { streamId, receivedParts: last.partNumber + 1, expectedParts: last.expectedParts,
     expectedLines: last.expectedLines, expectedJournals: last.expectedJournals, lastFileSha256: last.fileSha256 } };
+}
+
+// Keep database reads short. The parser worker runs outside any open database transaction.
+export async function reviewStagedLedger(actor: StaffSessionActor, id: string, streamId: string, signal: AbortSignal) {
+  const scope = await requireIntakeScope(db, actor, id, true, 'general-ledger');
+  const stream = { ...scope, actorId: actor.userId, streamId };
+  const first = await db.clientLedgerPart.findFirst({ where: { ...stream, partNumber: 0 },
+    select: { expectedParts: true, expectedJournals: true, expectedLines: true, contextHash: true } });
+  if (!first) throw new UiError(403, 'scope.denied', 'Access denied.');
+  const { expectedParts, expectedJournals, expectedLines, contextHash } = first;
+  const expected = { expectedParts, expectedJournals, expectedLines };
+  if (await db.clientLedgerPart.count({ where: stream }) !== expectedParts) throw stale();
+
+  async function* checkedParts() {
+    for (let number = 0; number < expectedParts; number++) {
+      signal.throwIfAborted();
+      await requireIntakeScope(db, actor, id, true, 'general-ledger');
+      const row = await db.clientLedgerPart.findFirst({ where: { ...stream, partNumber: number } });
+      if (!row || row.expectedParts !== expectedParts || row.expectedJournals !== expectedJournals ||
+          row.expectedLines !== expectedLines || row.contextHash !== contextHash || row.byteCount !== row.content.length) throw stale();
+      const file = await parseLedgerUpload('part.csv', row.content, signal);
+      if (file.fileSha256 !== row.fileSha256 || file.chunkDigest !== row.chunkDigest) throw stale();
+      const { binding, review } = await db.$transaction(tx => assessLedgerPart(tx, actor, scope, file),
+        { isolationLevel: 'RepeatableRead', timeout: 30000 });
+      if (!review.canImport || review.revision !== row.reviewRevision || review.lineCount !== row.lineCount ||
+          review.journalCount !== row.journalCount || contextDigest(binding, file.entity, expected) !== contextHash) throw stale();
+      yield { number, file, count: review.lineCount };
+    }
+  }
+
+  try {
+    const { parts, ...summary } = await reconcileLedgerParts({ chunks: expectedParts, journals: expectedJournals,
+      lines: expectedLines }, checkedParts(), signal);
+    const revision = createHash('sha256').update(JSON.stringify({ stream, contextHash, parts, summary })).digest('hex');
+    await requireIntakeScope(db, actor, id, true, 'general-ledger');
+    signal.throwIfAborted();
+    return { value: { streamId, ...summary, revision, receivedParts: parts.length } };
+  } catch (error) {
+    if (error instanceof LedgerRefusal) throw new UiError(400, 'import.rejected', error.message);
+    throw error;
+  }
 }

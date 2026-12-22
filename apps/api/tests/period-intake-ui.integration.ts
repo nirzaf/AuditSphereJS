@@ -1,5 +1,5 @@
 import { operationalMetrics } from '@auditsphere/server/observability/metrics';
-import { exerciseLedgerLoad } from './ledger-intake-load.js';
+import { exerciseLedgerLoad, exerciseStagedLedgerLoad } from './ledger-intake-load.js';
 import { exerciseMultiPeriodLoad } from './multi-period-load.js';
 import { exerciseStatementCandidate } from './statement-candidate-fixture.js';
 import { test } from 'node:test';
@@ -18,7 +18,7 @@ import { configureHttpSecurity, createFastifyAdapter } from '../src/http-securit
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
-test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods and reconciles durable exact sources', { timeout: process.platform === 'win32' ? 420_000 : 180_000 }, async () => {
+test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods and reconciles durable exact sources', { timeout: (process.platform === 'win32' ? 420_000 : 180_000) + (process.env['RUN_STAGED_GL'] === '1' ? 360_000 : 0) }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6')
     .withStartupTimeout(process.platform === 'win32' ? 240_000 : 120_000)
     .withDatabase('auditsphere').withUsername('test_owner')
@@ -35,6 +35,9 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
       DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'intake-fixture', AUTH_PROVIDER: 'development' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     // Provision exactly the local production-style grants in an isolated Testcontainers database.
+    const apiUrl = new URL(uri);
+    apiUrl.username = 'auditsphere_api';
+    apiUrl.password = randomBytes(32).toString('hex');
     const workerUrl = new URL(uri);
     assert.ok(['localhost', '127.0.0.1'].includes(workerUrl.hostname));
     workerUrl.username = 'auditsphere_worker';
@@ -45,7 +48,7 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
     try {
       execFileSync(process.execPath, [resolve('packages/server/scripts/provision-local-roles.ts')], {
         cwd, stdio: 'pipe', timeout: 45000, env: { ...env, DOTENV_CONFIG_PATH: path,
-          WORKER_DATABASE_URL: workerUrl.href, REPORT_DATABASE_URL: '' },
+          DATABASE_URL: apiUrl.href, WORKER_DATABASE_URL: workerUrl.href, REPORT_DATABASE_URL: '' },
       });
     } finally {
       unlinkSync(path);
@@ -801,13 +804,29 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
       assert.equal((await send('preview', glCsv.replace(',QA,', ',XX,'))).status, 400);
       assert.equal((await send('preview', glCsv.replace('2025-05-01', '2026-05-01'))).status, 400);
       assert.equal((await write(dims, { dimensions: [{ dimensionType: 'INTERCOMPANY_COUNTERPARTY', code: 'IC', name: 'Group' }] })).status, 204);
-      // Two independently reviewed parts survive listener replacement without publishing a batch.
+      // Separate restricted-role API processes. Nothing in the first process survives the restart.
+      const ledgerListener = async () => {
+        const child = fork(resolve('apps/api/tests/ledger-stage-listener.ts'), [], { execPath: process.execPath,
+          execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], env: { ...env, DATABASE_URL: apiUrl.href,
+            WORKER_DATABASE_URL: '', MIGRATION_DATABASE_URL: '', REPORT_DATABASE_URL: '' } });
+        const exit = once(child, 'exit');
+        try {
+          const [address] = await Promise.race([once(child, 'message', { signal: AbortSignal.timeout(30000) }),
+            exit.then(() => { throw new Error('Ledger API stopped before startup'); })]);
+          assert.match(address, /^http:\/\/127\.0\.0\.1:\d+$/);
+          return { origin: String(address), close: async () => {
+            child.disconnect();
+            const timer = setTimeout(() => child.kill(), 10000);
+            try { assert.equal((await exit)[0], 0); } finally { clearTimeout(timer); }
+          } };
+        } catch (error) { child.kill(); throw error; }
+      };
       const streamId = randomUUID();
       const stage = (index: number) => `stage?streamId=${streamId}&partNumber=${index}&expectedParts=2&expectedJournals=2&expectedLines=4`;
       const [glHeader, firstCredit, firstDebit, secondCredit, secondDebit] = glCsv.split('\n');
       const one = [glHeader, firstCredit, firstDebit].join('\n');
       const two = [glHeader, secondCredit, secondDebit].join('\n');
-      const staging = await listen();
+      const staging = await ledgerListener();
       const stagingRoot = root.replace(glServer.origin, staging.origin);
       try {
         const preview = (await ok(await send('preview', one, undefined, stagingRoot))).value;
@@ -818,9 +837,10 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
         assert.equal((await send(stage(0), two, preview, stagingRoot)).status, 409);
         const receipts = await Promise.all([0, 1].map(async () => (await ok(await send(stage(0), one, preview, stagingRoot))).value));
         assert.deepEqual(receipts[0], receipts[1]);
+        assert.equal((await write(stagingRoot + '/stage/' + streamId + '/review', {})).status, 409);
         assert.equal(receipts[0].receivedParts, 1);
-      } finally { await staging.application.close(); }
-      const resumed = await listen();
+      } finally { await staging.close(); }
+      const resumed = await ledgerListener();
       const resumeRoot = root.replace(glServer.origin, resumed.origin);
       try {
         const progress = resumeRoot + '/stage/' + streamId;
@@ -838,13 +858,35 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
         const parts = await db.clientLedgerPart.findMany({ where: { streamId }, orderBy: { partNumber: 'asc' } });
         assert.deepEqual(parts.map(part => Buffer.from(part.content).toString()), [one, two]);
         assert.equal(await db.auditEvent.count({ where: { action: 'CLIENT_LEDGER_PART_STAGED', resourceId: streamId } }), 2);
+        const reviewUrl = progress + '/review';
+        assert.equal((await write(reviewUrl, {}, reviewer)).status, 403);
+        assert.equal((await write(reviewUrl, {}, { cookie, 'x-xsrf-token': '' })).status, 403);
+        const full = (await ok(await write(reviewUrl, {}))).value;
+        assert.deepEqual([full.journals, full.lines, full.debit, full.credit, full.explicitRiskMetadata],
+          [2, 4, '100000000000000.000000', '100000000000000.000000', true]);
+        assert.equal(full.normalizedDatasetDigest, createHash('sha256')
+          .update('gl-import.stream.v2\n0:' + parts[0]!.chunkDigest + '\n1:' + parts[1]!.chunkDigest).digest('hex'));
+        assert.deepEqual((await ok(await write(reviewUrl, {}))).value, full);
+        const duplicate = randomUUID();
+        for (const index of [0, 1]) await ok(await send(stage(index).replace(streamId, duplicate), two, preview, resumeRoot));
+        assert.equal((await write(reviewUrl.replace(streamId, duplicate), {})).status, 400);
         assert.equal(await db.clientLedgerBatch.count({ where: { engagementId } }), 0);
-      } finally { await resumed.application.close(); }
+      } finally { await resumed.close(); }
+      if (process.env['RUN_STAGED_GL'] === '1') {
+        const large = await ledgerListener();
+        const largeRoot = root.replace(glServer.origin, large.origin);
+        try {
+          await exerciseStagedLedgerLoad(engagementId, glHeader!,
+            (action, file, receipt) => send(action, file, receipt, largeRoot),
+            stream => write(largeRoot + '/stage/' + stream + '/review', {}));
+        } finally { await large.close(); }
+      }
       const before = (await ok(await send('preview'))).value;
       assert.equal(before.sample[0].lineId, 'B');
       assert.equal(before.debit, '100000000000000.000000');
       assert.equal(before.canImport, true);
       assert.equal((await write(dims, { dimensions: [{ ...dimension, code: 'UAE' }] })).status, 204);
+      assert.equal((await write(root + '/stage/' + streamId + '/review', {})).status, 409);
       assert.equal((await send('import', glCsv, before)).status, 409);
       const refreshed = (await ok(await send('reconcile'))).value;
       assert.notEqual(before.revision, refreshed.revision);

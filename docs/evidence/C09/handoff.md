@@ -352,3 +352,10 @@ use the existing preview and a separate upload and progress API documented
 in the fieldwork README. Apply 202612230001_ledger_staging and provision
 the API grants before use. Roll back the application first, retaining
 ClientLedgerPart and its audit events. No automatic purge or publication.
+
+## 2026-12-23 — Stored ledger review
+
+[API process recovery and 250,000 posting read-back](../C26/ac48-intake-envelope.md#stored-ledger-review-and-process-recovery)
+use the restricted API role. Review only reads existing staged evidence.
+Rollback removes the review endpoint and retains all staged parts. There
+is no new migration, accounting publication or retention policy.

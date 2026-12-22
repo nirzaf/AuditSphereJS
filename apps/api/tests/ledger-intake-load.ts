@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createHash, randomUUID } from 'node:crypto';
 
 type Review = { revision: string; fileSha256: string };
 type Upload = (action: string, file: string, review?: Review) => Promise<Response>;
 
-function ledgerCsv(header: string, journals: number, debits: 1 | 4, splitLast = false) {
+function ledgerCsv(header: string, journals: number, debits: 1 | 4, splitLast = false, offset = 0) {
   const credit = debits === 4 ? '4.000004' : '1.000001';
   const rows = [header];
-  for (let j = 1; j <= journals; j++) {
+  for (let j = offset + 1; j <= offset + journals; j++) {
     const prefix = `2025,HQ,QAR,LOAD-${j},`;
     const suffix = `,DOC-${j},2025-05-01,ERP,Staff,`;
     for (let i = 1; i <= debits; i++) {
@@ -84,4 +85,43 @@ export async function exerciseLedgerLoad(engagementId: string, header: string, u
   assert.equal(await db.auditEvent.count({ where: { engagementId, resourceId: batchId, action: 'CLIENT_LEDGER_SEALED' } }), 1);
   console.log('AC-48 interactive GL', JSON.stringify({ bytes: Buffer.byteLength(file), previewMs: Math.ceil(reviewed - start),
     importMs: Math.ceil(sealed - reviewed), retryMs: Math.ceil(retried - sealed) }));
+}
+
+export async function exerciseStagedLedgerLoad(engagementId: string, header: string, upload: Upload,
+  review: (streamId: string) => Promise<Response>) {
+  const { db } = await import('@auditsphere/server');
+  const streamId = randomUUID();
+  const started = performance.now();
+  const hashes: string[] = [];
+  let bytes = 0;
+  for (let number = 0; number < 50; number++) {
+    // Each ten parts use the entire 20-upload minute. Keep one listener and include waiting in elapsed time.
+    if (number && number % 10 === 0) await delay(60500);
+    const csv = ledgerCsv(header, 1000, 4, false, number * 1000);
+    bytes += Buffer.byteLength(csv);
+    const preview = await upload('preview', csv);
+    assert.equal(preview.status, 200, 'preview part ' + number);
+    const { value } = await preview.json();
+    assert.equal(value.fileSha256, createHash('sha256').update(csv).digest('hex'));
+    const stage = await upload(`stage?streamId=${streamId}&partNumber=${number}&expectedParts=50&expectedJournals=50000&expectedLines=250000`, csv, value);
+    assert.equal(stage.status, 200, 'stage part ' + number);
+    const { value: receipt } = await stage.json();
+    assert.equal(receipt.receivedParts, number + 1);
+    hashes.push(number + ':' + receipt.chunkDigest);
+  }
+  const staged = performance.now();
+  const response = await review(streamId);
+  assert.equal(response.status, 200);
+  const { value } = await response.json();
+  assert.deepEqual([value.journals, value.lines, value.debit, value.credit, value.explicitRiskMetadata],
+    [50000, 250000, '200000.200000', '200000.200000', true]);
+  assert.equal(value.normalizedDatasetDigest, createHash('sha256').update('gl-import.stream.v2\n' + hashes.join('\n')).digest('hex'));
+  const end = performance.now();
+  const totals = await db.clientLedgerPart.aggregate({ where: { engagementId, streamId }, _count: true,
+    _sum: { byteCount: true, journalCount: true, lineCount: true } });
+  assert.deepEqual(totals, { _count: 50, _sum: { byteCount: bytes, journalCount: 50000, lineCount: 250000 } });
+  assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'CLIENT_LEDGER_PART_STAGED', resourceId: streamId } }), 50);
+  assert.equal(await db.clientLedgerBatch.count({ where: { engagementId } }), 0);
+  console.log('AC-48 staged GL', JSON.stringify({ bytes, stagedMs: Math.ceil(staged - started),
+    reviewMs: Math.ceil(end - staged), totalMs: Math.ceil(end - started), withinProposedBudget: end - started <= 300000 }));
 }

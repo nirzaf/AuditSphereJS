@@ -230,3 +230,12 @@ parts does not seal a ledger. Never use these bytes for accounting until an
 authorized final review rechecks the full stream and publishes atomically.
 The temporary storage ceiling is 100,000,000 bytes across all streams for
 one actor and engagement. There is no automatic deletion or quota reset.
+
+POST `/api/ui/engagements/:id/general-ledger/stage/:streamId/review` with
+the staff session and CSRF header to recheck the complete stored stream.
+The server reads one part at a time and revalidates current write authority,
+accounting context, raw and canonical digests, declared counts, cross-part
+identities and balances. The response contains the ordered stream digest,
+review revision, counts, debit, credit and explicit risk metadata status.
+No raw rows or file bytes are returned. A review is a point-in-time preview.
+Any later publication must revalidate it under the write lock.

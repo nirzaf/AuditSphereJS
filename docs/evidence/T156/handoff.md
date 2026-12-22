@@ -1616,3 +1616,9 @@ and authorization remain open.
 
 [Two-part HTTP recovery](../C26/ac48-intake-envelope.md#private-postgresql-ledger-staging)
 passed locally. Full-size persistence, final publication and D02 remain open.
+
+## 2026-12-23 — OPS-02 and AC-48 stored ledger review
+
+[Full-size staged persistence and API process recovery](../C26/ac48-intake-envelope.md#stored-ledger-review-and-process-recovery)
+passed in separate local scenarios. Atomic publication, production-scale
+load and external acceptance remain open.

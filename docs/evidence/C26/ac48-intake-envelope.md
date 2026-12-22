@@ -226,3 +226,46 @@ existing workflows. The new routes were tested via HTTP. The listener
 restart did not restart the process or database. Whole-stream validation
 of stored parts, process-loss recovery, publication, UI and 250,000-line
 persistence still need verification.
+
+## Stored ledger review and process recovery
+
+On 2026-12-23 at base a516f6e with this change, run the following after
+the server build, with Bun 1.5.0 and disposable PostgreSQL 18.6 on macOS
+arm64, 12 logical CPUs and 24 GiB RAM.
+
+```sh
+RUN_STAGED_GL=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts
+```
+
+The default test now starts two separate loopback API processes using
+the provisioned auditsphere_api role. The first committed a part, refused
+an incomplete review and exited. The next process recovered the count
+and hash, staged the second part and returned repeatable totals and
+revision. The test also exercises missing CSRF, a read-only reviewer,
+duplicate journals across parts and changed accounting dimensions.
+PostgreSQL remained online. This tests loss of API process state after
+a clean exit, not an abrupt database crash.
+
+The opt-in test used a separate restricted API process for 50 parts of
+5,000 postings each. One listener served all 50 previews and 50 staged
+writes. Each ten parts consumed the per-IP upload budget. Four 60.5-second
+waits were included in the time from CSV generation through final HTTP
+review. No rate policy changed. The local run measured 248,671 ms through
+storage and 2,745 ms for authenticated read-back and stream checks,
+251,416 ms total. Subsequent database assertions were outside this timer.
+
+PostgreSQL held 28,844,360 source bytes, 50,000 journals and 250,000
+lines by staged counts, and 50 staging audit events. The review reparsed
+every stored part and matched its hash and declaration. Debits and credits
+were each 200000.200000 QAR. The stream digest matched the ordered
+receipt manifest. No ledger batch was published. The five-minute comparison
+applies only through local review. It excludes publication, concurrent load
+and production-scale storage. The sealed batch and risk provenance tables
+still enforce smaller limits. Preserve these safeguards until a versioned
+publication path supports full read-back and rollback.
+
+Lint, test type checking, verify:affected (649 unit tests), contracts:check,
+the independent in-memory fixture and traceability passed. The intake
+suite passed again in 119.39 seconds with RUN_INTAKE_BROWSER=1 and
+RUN_DIMENSION_BROWSER=1, including six automated Chromium checks of
+existing workflows. The new review endpoint was exercised over HTTP.
