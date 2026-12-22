@@ -1,7 +1,7 @@
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { Scope } from '../../platform/authorization.js';
 import { nativeBankCompletionEvidence } from './completion-bank-evidence.js';
-import { criticalConfirmation, latestConfirmationEvidence, unresolvedCriticalConfirmation } from './completion-confirmations-evidence.js';
+import { criticalConfirmation, latestConfirmationEvidence, outstandingConfirmation } from './completion-confirmations-evidence.js';
 import { nativeDifferenceCompletionEvidence } from './completion-difference-evidence.js';
 import { unresolvedReviewNotes } from './review-note-evidence.js';
 
@@ -149,9 +149,7 @@ export async function fieldworkCompletionSnapshot(
       SELECT c.id AS "caseId", c.ordinal, c."areaCode", c.respondent, c."bookedAmount"::text AS "bookedAmount",
         c.currency, COALESCE(a.snapshot->>'status', 'DRAFT') AS status,
         ${criticalConfirmation} AS critical,
-        CASE WHEN ${criticalConfirmation} THEN (${unresolvedCriticalConfirmation})
-             ELSE COALESCE(a.snapshot->>'status', 'DRAFT') NOT IN ('APPROVED', 'CONFIRMED', 'CLEARED')
-        END AS outstanding,
+        ${outstandingConfirmation} AS outstanding,
         COALESCE(a.rationale, a.snapshot->>'criticalityRationale') AS rationale, c."createdAt"
       FROM "NativeManualConfirmationCase" c
       ${latestConfirmationEvidence}

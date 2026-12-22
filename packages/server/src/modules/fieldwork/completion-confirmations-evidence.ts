@@ -42,6 +42,12 @@ export const unresolvedCriticalConfirmation = Prisma.sql`
     )
   )`;
 
+/** Shared by Manager Review, holding notices and the manual register. */
+export const outstandingConfirmation = Prisma.sql`
+  CASE WHEN ${criticalConfirmation} THEN (${unresolvedCriticalConfirmation})
+       ELSE COALESCE(a.snapshot->>'status', 'DRAFT') NOT IN ('APPROVED', 'CONFIRMED', 'CLEARED')
+  END`;
+
 /** D05 requires a reliably returned, independently reviewed response for each critical case. */
 export async function criticalConfirmationCompletionEvidence(
   tx: Prisma.TransactionClient,

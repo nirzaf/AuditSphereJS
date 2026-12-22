@@ -36,8 +36,14 @@ const absentConfirmationField = (raw: unknown, path: string): null => {
 const nativeConfirmationRow = obj({ id: guid, areaCode: nativeConfirmationArea, sourceRecordId: str(200), respondent: str(500),
   bookedAmount: exactDeclaredAmount, currency: str(3), confirmationDate: date, status: oneOf('DRAFT', 'APPROVED'),
   dispatchedAt: absentConfirmationField, monitoring: oneOf('NOT_DISPATCHED'), critical: bool, criticalityRationale: nullable(str(4000)), ownerId: guid });
+const nativeRegisterRow = (raw: unknown, path: string) => {
+  const row = nativeConfirmationRow(raw, path);
+  const { outstanding } = obj({ outstanding: bool })(raw, path);
+  if (!outstanding && row.status !== 'APPROVED') throw new Error('Unapproved confirmation cannot be resolved');
+  return { ...row, outstanding };
+};
 const nativeConfirmationPage = obj({ engagementId: guid, page: nat, hasMore: bool, outstandingCritical: nat, createReviewToken: sha256, currency: str(3),
-  canPrepare: bool, canReview: bool, canSetCriticality: bool, items: arr(nativeConfirmationRow, 25), areaCodes: arr(nativeConfirmationArea, 3) });
+  canPrepare: bool, canReview: bool, canSetCriticality: bool, items: arr(nativeRegisterRow, 25), areaCodes: arr(nativeConfirmationArea, 3) });
 const nativeConfirmationDetail = obj({ case: nativeConfirmationRow, reviewToken: sha256, contactValidationSource: str(2000),
   dispatchReference: absentConfirmationField, preparedByMe: bool, responses: absentConfirmationField,
   alternatives: absentConfirmationField, closure: absentConfirmationField, bookedSource: absentConfirmationField,
@@ -50,7 +56,8 @@ const hasNativeMarker = (raw: unknown): boolean => {
 export function confirmationPage(raw: unknown, path: string) {
   if (!hasNativeMarker(raw)) return { ...legacyConfirmationPage(raw, path), nativeManualPreDispatchOnly: false as const };
   const data = nativeConfirmationPage(raw, path);
-  if (new Set(data.items.map(item => item.id)).size !== data.items.length ||
+  if (data.items.filter(item => item.critical && item.outstanding).length > data.outstandingCritical ||
+      new Set(data.items.map(item => item.id)).size !== data.items.length ||
       new Set(data.areaCodes).size !== data.areaCodes.length || !/^[A-Z]{3}$/.test(data.currency) || data.items.some(item => item.currency !== data.currency))
     throw new Error('Invalid native confirmation register');
   return { ...data, nativeManualPreDispatchOnly: true as const };

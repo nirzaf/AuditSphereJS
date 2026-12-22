@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
+import { criticalConfirmation, latestConfirmationEvidence, outstandingConfirmation } from './completion-confirmations-evidence.js';
 import { db } from '../../platform/db.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { blocked, completionAuthority, completionRead, completionWrite, conflict, denied,
@@ -105,7 +106,7 @@ async function fresh<T>(actor: Actor, engagementId: string, operation: (tx: Tx, 
 type Projected = {
   id: string; areaCode: string; sourceRecordId: string; respondent: string; bookedAmount: string;
   currency: string; confirmationDate: string; status: string; critical: boolean; criticalityRationale: string | null;
-  ownerId: string;
+  ownerId: string; outstanding: boolean;
 };
 const undispatched = { dispatchedAt: null, monitoring: 'NOT_DISPATCHED' } as const;
 export async function confirmationList(actor: Actor, key: string, raw: unknown) {
@@ -113,28 +114,24 @@ export async function confirmationList(actor: Actor, key: string, raw: unknown) 
   const { page = 0, filter = 'ALL' } = parse(query, raw);
   return fresh(actor, engagementId, async (tx, ctx, access) => {
     const { firmId, clientId } = ctx.scope;
-    // Both supported statuses remain outstanding. Count critical cases over
-    // the full admitted register, not just the current filtered page.
+    // Count unresolved critical cases before applying the selected filter and page.
     const [result] = await tx.$queryRaw<{ outstanding: number; rows: Projected[] }[]>`
       WITH cases AS MATERIALIZED (
         SELECT c.id, c."areaCode", c."sourceRecordId", c.respondent, c."bookedAmount"::text AS "bookedAmount",
-          c.currency, to_char(c."confirmationDate",'YYYY-MM-DD') AS "confirmationDate", r."actorId" AS "ownerId",
+          c.currency, to_char(c."confirmationDate",'YYYY-MM-DD') AS "confirmationDate", reg."actorId" AS "ownerId",
           coalesce(a.snapshot->>'status','DRAFT') AS status,
-          coalesce((a.snapshot->>'critical')::boolean,false) AS critical, a.snapshot->>'criticalityRationale' AS "criticalityRationale"
+          ${criticalConfirmation} AS critical, ${outstandingConfirmation} AS outstanding, a.snapshot->>'criticalityRationale' AS "criticalityRationale"
         FROM "NativeManualConfirmationCase" c
-        JOIN "NativeManualConfirmationRegistration" r ON (r."firmId",r."clientId",r."engagementId",r.id) =
+        JOIN "NativeManualConfirmationRegistration" reg ON (reg."firmId",reg."clientId",reg."engagementId",reg.id) =
           (c."firmId",c."clientId",c."engagementId",c."registrationId")
-        LEFT JOIN LATERAL (
-          SELECT h.snapshot FROM "NativeManualConfirmationAction" h
-          WHERE (h."firmId",h."clientId",h."engagementId",h."caseId") =
-            (c."firmId",c."clientId",c."engagementId",c.id) ORDER BY h.revision DESC LIMIT 1
-        ) a ON true
-        WHERE (c."firmId",c."clientId",c."engagementId",r."activationId") =
+        ${latestConfirmationEvidence}
+        WHERE (c."firmId",c."clientId",c."engagementId",reg."activationId") =
           (${firmId}::uuid,${clientId}::uuid,${engagementId}::uuid,${ctx.activationId}::uuid)
       ), selected AS (
-        SELECT * FROM cases WHERE NOT ${filter === 'CRITICAL'}::boolean OR critical
+        SELECT * FROM cases WHERE (NOT ${filter === 'CRITICAL'}::boolean OR critical)
+          AND (NOT ${filter === 'OUTSTANDING'}::boolean OR outstanding)
         ORDER BY "areaCode" COLLATE "C", respondent COLLATE "C", id LIMIT 26 OFFSET ${page * 25}
-      ) SELECT (SELECT count(*)::int FROM cases WHERE critical) AS outstanding,
+      ) SELECT (SELECT count(*)::int FROM cases WHERE critical AND outstanding) AS outstanding,
         coalesce(jsonb_agg(to_jsonb(s) ORDER BY "areaCode" COLLATE "C", respondent COLLATE "C", id),'[]'::jsonb) AS rows
         FROM selected s`;
     if (!result) throw blocked();

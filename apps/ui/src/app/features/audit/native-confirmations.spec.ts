@@ -19,9 +19,13 @@ describe('Native pre-dispatch confirmations', () => {
   });
   it('requires one exact currency and supported non-bank areas', () => {
     const page = { nativeManualPreDispatchOnly: true, engagementId: ownerId, page: 0, hasMore: false, outstandingCritical: 0,
-      createReviewToken: token, currency: 'QAR', canPrepare: true, canReview: false, canSetCriticality: false, items: [row],
+      createReviewToken: token, currency: 'QAR', canPrepare: true, canReview: false, canSetCriticality: false, items: [{ ...row, outstanding: true }],
       areaCodes: ['LEGAL', 'PAYABLES', 'RECEIVABLES'] };
     expect(confirmationPage(page, 'page')).toEqual(page);
+    for (const item of [row, { ...row, outstanding: false }, { ...row, critical: true, outstanding: true }])
+      expect(() => confirmationPage({ ...page, items: [item] }, 'page')).toThrow();
+    const reviewed = { ...row, critical: true, status: 'APPROVED', outstanding: false };
+    expect(confirmationPage({ ...page, items: [reviewed] }, 'page').items).toEqual([reviewed]);
     expect(() => confirmationPage({ ...page, currency: 'USD' }, 'page')).toThrow();
     expect(() => confirmationPage({ ...page, areaCodes: ['CASH_BANK'] }, 'page')).toThrow();
     expect(nativeConfirmationAmount('-9999999999999.999999')).toBe('-9999999999999.999999');

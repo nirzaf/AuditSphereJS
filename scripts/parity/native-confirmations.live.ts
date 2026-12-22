@@ -78,7 +78,7 @@ test('A staff preparer records an unsent confirmation and an independent reviewe
   const openCase = async (page: Page) => {
     await page.getByRole('button', { name: 'Review confirmation for ' + fields.respondent }).click();
     const detail = page.getByRole('region', { name: fields.respondent + ' · current case review' });
-    await expect(detail.getByText('Not dispatched. The booked amount', { exact: false })).toBeVisible();
+    await expect(detail.getByText('The booked amount, contact source and dispatch are unverified here.', { exact: false })).toBeVisible();
     return detail;
   };
   try {

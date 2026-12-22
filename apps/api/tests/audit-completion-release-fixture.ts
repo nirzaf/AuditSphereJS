@@ -884,6 +884,12 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
     for (const id of [clientId, engagementId, reviewerId, caseId]) assert.ok(!letterText.includes(id));
     assert.match(recorded.message, /Sending and receipt are unverified/);
 
+    const registerUrl = `/api/ui/engagements/${engagementId}/confirmations`;
+    const register = async (filter: string, page = 0) => {
+      const response = await req(`${registerUrl}?filter=${filter}&page=${page}`, preparerHeaders);
+      assert.equal(response.status, 200);
+      return await response.json() as { outstandingCritical: number; items: { id: string; outstanding: boolean }[] };
+    };
     const criticality = await confirmationContext();
     await db.nativeManualConfirmationAction.create({ data: {
       id: randomUUID(), ...scope, caseId, activationId: criticality.activationId,
@@ -892,12 +898,40 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
       action: 'CRITICALITY', critical: true, rationale: 'Independent return required before final audit release.',
     } });
     await approveCase();
+    assert.equal((await register('OUTSTANDING')).outstandingCritical, 1);
+    assert.equal((await register('ALL', 1)).outstandingCritical, 1);
     await recordConfirmationResponseReview(preparerId, reviewerId, engagementId, caseId, {
       outcome: 'RETURNED_RELIABLE', reliable: true, confirmedAmount: '25000.000000',
       rationale: 'Independent reviewer verified the original synthetic confirmation.',
     });
     assert.equal((await req(`/api/ui/engagements/${engagementId}/holding-letter/dispatch`, reviewerHeaders, {})).status, 409);
 
+    const resolved = await register('CRITICAL');
+    assert.equal(resolved.outstandingCritical, 0);
+    assert.equal(resolved.items[0]?.id, caseId);
+    assert.equal(resolved.items[0]?.outstanding, false);
+    assert.equal((await register('OUTSTANDING')).items.length, 0);
+    if (process.env.RUN_RELEASE_BROWSER === '1') {
+      const { sessionToken } = await createStaffSession(preparerId);
+      await withReadOnlyUi(origin, [
+        { name: STAFF_SESSION_COOKIE, value: sessionToken, url: origin, httpOnly: true },
+        { name: STAFF_XSRF_COOKIE, value: staffXsrfToken(sessionToken), url: origin },
+      ], async (page, expect) => {
+        await page.goto(origin + '/ui/app/engagements/' + engagementId + '/confirmations');
+        const row = page.getByRole('row').filter({ hasText: 'Gulf Trading Co.' });
+        await expect(row).toContainText('Response independently reviewed');
+        await expect(row).toContainText('Dispatch unverified');
+        await expect(page.getByText(/critical confirmation\(s\) remain outstanding/)).toHaveCount(0);
+        const filter = page.getByLabel('Confirmation filter');
+        await filter.selectOption('OUTSTANDING');
+        await expect(page.getByText('No confirmation cases match this authorized filter.')).toBeVisible();
+        await page.setViewportSize({ width: 390, height: 844 });
+        await filter.selectOption('CRITICAL');
+        await expect(row).toContainText('Response independently reviewed');
+        await row.getByRole('button', { name: 'Review confirmation for Gulf Trading Co.' }).click();
+        await expect(page.getByRole('heading', { name: /Gulf Trading Co.*current case review/ })).toBeVisible();
+      });
+    }
     assert.equal((await letterView(reviewerHeaders)).canDownload, false);
     const staleCopy = await req(copyUrl, reviewerHeaders);
     assert.equal(staleCopy.status, 409);
@@ -1131,6 +1165,9 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
     const openDetail = await reopenedCandidate.json();
     assert.equal(openDetail.checkpoint.state, 'VERIFIED');
     assert.equal(openDetail.preflightReady, false);
+    const reopenedRegister = await register('OUTSTANDING');
+    assert.equal(reopenedRegister.outstandingCritical, 1);
+    assert.equal(reopenedRegister.items[0]?.outstanding, true);
     const blockedIssue = await reviewFirst.release;
     assert.equal(blockedIssue.status, 409, await blockedIssue.clone().text());
     assert.equal((await blockedIssue.json()).code, 'CRITICAL_CONFIRMATIONS_PENDING');

@@ -111,3 +111,40 @@ the isolated boundary suite (13.33 s) and release (16.60 s). T129 passed
 release, freeze and isolated archive recovery (11.68 s, 18.93 s, 49.08 s).
 The boundary assertions used HTTP and PostgreSQL. Automated Chromium
 covered the ordinary recording and download workflow.
+
+## Register and release agreement
+
+On 6a87596 an approved critical request with a subsequent reliable
+independent review still appeared as outstanding in the manual register.
+The PostgreSQL regression failed in 12.16 s with one outstanding instead
+of zero. The register was counting the critical flag alone. The
+Outstanding filter also returned every admitted record.
+
+Manager Review and the manual register now use the same status expression
+for each scoped case. The register counts unresolved critical cases in
+the authorized activation before filtering and paging. Critical retains
+reviewed cases. Outstanding excludes them until later evidence reopens the
+case. Ordinary approved requests follow the existing Manager Review rule.
+The screen distinguishes request approval, independent response review
+and unverified dispatch. A review status never proves external delivery.
+Response content and actor IDs from the review are excluded from the new
+projection. Angular rejects missing status, resolved drafts and counts
+below the visible unresolved critical cases.
+
+This change adds no permissions or response writes. Reverting restores
+the inaccurate count and filter. Staff recording and independent review
+of external responses still need an access policy. Existing grants cover
+internal request preparation, request approval and criticality. No change
+to D05, live provider status or release authorization.
+
+Bun 1.5.0 lint, verify:affected (644 tests, strict type checks and both
+Angular builds), 21 Angular confirmation tests, contracts, traceability
+and workflow checks passed. T113 with RUN_RELEASE_BROWSER=1 passed the
+completion, limit and release suites (23.50 s, 13.38 s, 22.38 s).
+PostgreSQL assertions covered a pending request, an empty second page,
+independent resolution and reopening after a later unreliable assessment.
+Chromium checked the reviewed row, empty Outstanding filter, Critical
+filter and case detail at 390 × 844. The fee integration with
+RUN_NATIVE_CONFIRMATIONS_BROWSER=1 passed in 160.06 s, including the
+existing Playwright preparation, approval and criticality workflow
+(5.4 s). All identities and cases were synthetic.

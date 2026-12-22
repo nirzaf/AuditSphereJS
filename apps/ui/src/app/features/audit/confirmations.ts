@@ -60,10 +60,10 @@ type BankSourceSelection = {
     <audit-page-header
       title="Confirmations"
       eyebrow="Audit evidence"
-      [description]="ws.data()?.nativeManualPreDispatchOnly ? 'Prepare and independently approve internal, unsent confirmation records.' : 'Prepare cases, record observed dispatch and responses, and independently review alternative work.'"
+      [description]="ws.data()?.nativeManualPreDispatchOnly ? 'Prepare internal requests and check which confirmations remain outstanding.' : 'Prepare cases, record observed dispatch and responses, and independently review alternative work.'"
     />
     @if (ws.data()?.nativeManualPreDispatchOnly) {
-      <p>Internal pre-dispatch records only. Booked amount and contact source are manually declared and not verified. Approval does not send a confirmation or establish audit evidence.</p>
+      <p>This register does not send requests. Booked amounts and contact sources are manually declared. Critical cases require a reliable, independently reviewed response after approval.</p>
     } @else if (ws.data()) {
     <p>
       Preparation and approval do not send a confirmation. Dispatch is recorded only from an
@@ -130,7 +130,7 @@ type BankSourceSelection = {
       @if (w.outstandingCritical) {
         <p role="alert">
           {{ w.outstandingCritical }} critical confirmation(s) remain outstanding.
-          @if (w.nativeManualPreDispatchOnly) { This count covers only native internal records. }
+          @if (w.nativeManualPreDispatchOnly) { This count covers all pages and filters. }
           @else { Report generation remains held until the required evidence and human review clear the server gates. }
         </p>
       }
@@ -172,7 +172,14 @@ type BankSourceSelection = {
                 </td>
                 <td><audit-status [value]="c.status" /></td>
                 <td>{{ c.critical ? 'Critical' : 'Not marked critical' }}</td>
-                <td>{{ c.dispatchedAt ?? 'Not dispatched' }}<br />{{ c.monitoring }}</td>
+                <td>
+                  @if ('outstanding' in c) {
+                    {{ c.outstanding ? 'Outstanding' : c.critical ? 'Response independently reviewed' : 'Request approved' }}
+                    <br /><small>Dispatch unverified</small>
+                  } @else {
+                    {{ c.dispatchedAt ?? 'Not dispatched' }}<br />{{ c.monitoring }}
+                  }
+                </td>
                 <td>
                   <code>{{ c.ownerId }}</code>
                 </td>
@@ -482,7 +489,7 @@ type BankSourceSelection = {
         </p>
         @if (d.nativeManualPreDispatchOnly) {
           <p>Declared contact source: {{ d.contactValidationSource }}</p>
-          <p>Not dispatched. The booked amount and contact source are unverified. No external response or audit evidence is available on this record.</p>
+          <p>The booked amount, contact source and dispatch are unverified here. The register shows the current review status.</p>
         } @else {
         @if (d.bookedSource; as source) {
           <section aria-label="Retained booked-source proof">
