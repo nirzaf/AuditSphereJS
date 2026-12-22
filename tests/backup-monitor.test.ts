@@ -20,6 +20,7 @@ test('[AC-48] unavailable backup telemetry raises an actionable alert without ex
     const report = await checkBackup({ ...env, BACKUP_MONITOR_DATABASE_URL: url }, now);
     expect(report.status).toBe('alert');
     expect(report.issues).toEqual(['WAL_MONITOR_UNAVAILABLE']);
+    expect(report.walBacklog).toBeNull();
     expect(report.owner).toBe('database-operations');
     expect(JSON.stringify(report)).not.toContain('private-value');
     expect(JSON.stringify(report)).not.toContain('invalid-monitor-secret');

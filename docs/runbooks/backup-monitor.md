@@ -5,9 +5,11 @@ Database operations owns investigation. The operations owner must assign an on-c
 - `BACKUP_MONITOR_DATABASE_URL` points to the intended primary using a dedicated login with read access to pg_catalog.pg_stat_archiver. Use verified TLS outside the disposable test. Do not grant business table access or administrative privileges.
 - `BACKUP_VERIFIED_AT` is the timestamp of the last successfully verified backup for this primary, in UTC ISO format with three fractional digits and Z. Refresh from the trusted backup system each run. Never use the monitor start time or the time of an attempted backup.
 - `BACKUP_MAX_AGE_SECONDS` is the approved positive integer age limit. Exactly the limit is allowed.
-- `BACKUP_WAL_MAX_PENDING_SECONDS` is optional. Set it to the separately approved positive integer maximum wait for a completed WAL file to archive. There is no default; omitting it keeps the archive statistics checks but does not check the pending queue. When enabled, give the dedicated login permission to execute only [`pg_catalog.pg_ls_archive_statusdir()`](https://www.postgresql.org/docs/18/functions-admin.html), not broader monitoring or file access. The check returns an alert, not the filenames.
+- `BACKUP_WAL_MAX_PENDING_SECONDS` is optional. Set it to the separately approved positive integer maximum wait for a completed WAL file to archive. There is no default; omitting it keeps the archive statistics checks but does not check the pending queue. When enabled, give the dedicated login permission to execute only [`pg_catalog.pg_ls_archive_statusdir()`](https://www.postgresql.org/docs/18/functions-admin.html), not broader monitoring or file access. The result never includes filenames.
 
 Forward the single JSON result with the scheduler's target identifier. Page database operations on nonzero exit, invalid output or a missed check. Protect scheduler logs. Never forward credentials, backup contents or connection strings.
+
+Use `walBacklog.pendingFiles` (an exact decimal string) and `walBacklog.oldestPendingAt` (UTC) to gauge current `.ready` backlog. A successful idle read reports `"0"` and a null date. `walBacklog: null` means the backlog was not checked or could not be verified; distinguish those cases using the settings and issue codes. A missing or future timestamp never becomes a confirmed empty queue. A known overdue file is still reported if another timestamp is unusable. These are observations, not proof of completed backup, WAL continuity or permission to retry.
 
 | Signal | Response |
 | --- | --- |

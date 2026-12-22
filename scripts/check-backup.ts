@@ -4,6 +4,7 @@ const { Client } = createRequire(new URL('../packages/server/package.json', impo
 
 export async function checkBackup(env: NodeJS.ProcessEnv, now = Date.now()) {
   const issues: string[] = [];
+  let walBacklog: { pendingFiles: string; oldestPendingAt: string | null } | null = null;
   const verified = env['BACKUP_VERIFIED_AT'] ?? '';
   const limit = Number(env['BACKUP_MAX_AGE_SECONDS']);
   const time = Date.parse(verified);
@@ -43,13 +44,19 @@ export async function checkBackup(env: NodeJS.ProcessEnv, now = Date.now()) {
       else if (!stats.archived) issues.push('WAL_ARCHIVE_UNCONFIRMED');
       if (stats.enabled && checkPending) {
         try {
-          // Old successes on an idle primary are not lag. Check completed WAL awaiting archival.
-          const { rows: pendingRows } = await client.query<{ overdue: boolean }>(`
-            SELECT EXISTS (SELECT FROM pg_catalog.pg_ls_archive_statusdir()
-              WHERE name LIKE '%.ready' AND
-                EXTRACT(EPOCH FROM (statement_timestamp() - modification)) > $1::numeric) AS overdue
+          // Keep names on the server. An empty verified backlog is distinct from unavailable evidence.
+          const { rows: [backlog] } = await client.query<{ pendingFiles: string; oldestPendingAt: Date | null;
+            timestampsUsable: boolean; overdue: boolean }>(`
+            SELECT COUNT(*)::text AS "pendingFiles", MIN(modification) AS "oldestPendingAt",
+              COUNT(*) FILTER (WHERE modification IS NULL OR modification > statement_timestamp()) = 0 AS "timestampsUsable",
+              COALESCE(EXTRACT(EPOCH FROM (statement_timestamp() - MIN(modification))) > $1::numeric, FALSE) AS overdue
+            FROM pg_catalog.pg_ls_archive_statusdir() WHERE name LIKE '%.ready'
           `, [pendingLimit]);
-          if (pendingRows[0]!.overdue) issues.push('WAL_ARCHIVE_PENDING_OVERDUE');
+          if (backlog?.overdue) issues.push('WAL_ARCHIVE_PENDING_OVERDUE');
+          if (!backlog?.timestampsUsable || !/^(0|[1-9]\d*)$/.test(backlog.pendingFiles) ||
+              (backlog.pendingFiles === '0') !== (backlog.oldestPendingAt === null))
+            throw new Error('WAL backlog evidence is incomplete');
+          walBacklog = { pendingFiles: backlog.pendingFiles, oldestPendingAt: backlog.oldestPendingAt?.toISOString() ?? null };
         } catch {
           issues.push('WAL_BACKLOG_UNAVAILABLE');
         }
@@ -62,7 +69,7 @@ export async function checkBackup(env: NodeJS.ProcessEnv, now = Date.now()) {
   }
   return {
     status: issues.length ? 'alert' : 'ok', owner: 'database-operations',
-    runbook: 'docs/runbooks/backup-monitor.md', checkedAt: new Date(now).toISOString(), issues,
+    runbook: 'docs/runbooks/backup-monitor.md', checkedAt: new Date(now).toISOString(), issues, walBacklog,
   };
 }
 

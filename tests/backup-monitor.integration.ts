@@ -52,25 +52,38 @@ test('[OPS-04] WAL monitoring reports a stuck archive before PostgreSQL counts a
       assert.equal(report.status, issues.length ? 'alert' : 'ok');
       assert.deepEqual(report.issues, issues);
       assert.ok(!outcome.stdout.includes(password));
-      return outcome.stdout;
+      return { report, output: outcome.stdout };
     };
-    observe([]);
-    observe(['WAL_BACKLOG_UNAVAILABLE'], '1');
+    assert.equal(observe([]).report.walBacklog, null);
+    assert.equal(observe(['WAL_BACKLOG_UNAVAILABLE'], '1').report.walBacklog, null);
     await sql('GRANT EXECUTE ON FUNCTION pg_catalog.pg_ls_archive_statusdir() TO backup_observer');
     await delay(1_200);
-    observe([], '1'); // A quiet primary does not have an overdue pending archive.
+    assert.deepEqual(observe([], '1').report.walBacklog, { pendingFiles: '0', oldestPendingAt: null });
 
     await run(['touch', '/tmp/backup-monitor-hold']);
     const delayed = await rotate();
     await waitForStatus(delayed, 'ready');
+    const firstWaiting = observe([], '60');
+    assert.equal(firstWaiting.report.walBacklog.pendingFiles, '1');
+    const oldest = firstWaiting.report.walBacklog.oldestPendingAt;
+    assert.match(oldest, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    const second = await rotate();
+    assert.notEqual(second, delayed);
+    await waitForStatus(second, 'ready');
     await delay(1_200);
     assert.equal(await sql('SELECT failed_count FROM pg_catalog.pg_stat_archiver'), '0');
-    observe([]); // Legacy archive statistics alone cannot see this pending segment.
-    observe([], '60');
-    assert.ok(!observe(['WAL_ARCHIVE_PENDING_OVERDUE'], '1').includes(delayed));
+    assert.equal(observe([]).report.walBacklog, null);
+    assert.deepEqual(observe([], '60').report.walBacklog, { pendingFiles: '2', oldestPendingAt: oldest });
+    const overdue = observe(['WAL_ARCHIVE_PENDING_OVERDUE'], '1');
+    assert.deepEqual(overdue.report.walBacklog, { pendingFiles: '2', oldestPendingAt: oldest });
+    for (const segment of [delayed, second]) assert.ok(!overdue.output.includes(segment));
+    // Simulate a clock anomaly in the disposable test cluster without changing any clock.
+    await run(['sh', '-ec', 'touch -t 209001010000 "$PGDATA/pg_wal/archive_status/$1.ready"', 'backup-monitor', second]);
+    assert.equal(observe(['WAL_ARCHIVE_PENDING_OVERDUE', 'WAL_BACKLOG_UNAVAILABLE'], '1').report.walBacklog, null);
     await run(['rm', '-f', '/tmp/backup-monitor-hold']);
     await waitForStatus(delayed, 'done');
-    observe([], '1');
+    await waitForStatus(second, 'done');
+    assert.deepEqual(observe([], '1').report.walBacklog, { pendingFiles: '0', oldestPendingAt: null });
   } finally {
     try { await run(['rm', '-f', '/tmp/backup-monitor-hold']); } finally { await container.stop(); }
   }
