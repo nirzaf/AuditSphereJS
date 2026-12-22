@@ -387,6 +387,43 @@ test('[AC-41] firm receivables age every invoice type at a prior date before lat
       assert.equal(report.status, 200, await report.clone().text());
       return report.json();
     };
+    // Match the pinned historic finance-contact read: the selected UTC day is inclusive on both
+    // valid edges, owner dispatch labels alone do not qualify, and contact details never cross client groups.
+    const contact = (id: string, name: string, email: string, contactRole: string | null,
+      validFrom: string | null = null, validTo: string | null = null, role: string | null = null) => ({
+      firmId, clientId: id, name, email, contactRole, role, createdBy: finance,
+      validFrom: validFrom ? at(validFrom) : null, validTo: validTo ? at(validTo) : null,
+    });
+    const evergreen = contact(clientId, 'Avery Accounts', 'accounts@history.test', 'accOUnts payable');
+    const opensLater = 'Bryn Billing <future-billing@history.test>';
+    const closing = 'Casey Finance <close-date@history.test>';
+    const opening = 'Dee Billing <last-minute@history.test>';
+    const isolated = 'Other Finance <dollar-finance@history.test>';
+    await db.clientContact.createMany({ data: [
+      evergreen, evergreen,
+      contact(clientId, 'Bryn Billing', 'future-billing@history.test', 'billing desk', '2026-03-11T00:00:00Z'),
+      contact(clientId, 'Casey Finance', 'close-date@history.test', 'customer finance', null, '2026-03-10T00:00:00Z'),
+      contact(clientId, 'Dee Billing', 'last-minute@history.test', 'Billing', '2026-03-10T23:59:59Z'),
+      contact(clientId, 'Executive Sponsor', 'dispatch-only@history.test', 'engagement sponsor', null, null, 'CFO_FD'),
+      contact(clientId, 'Expired Accounts', 'expired@history.test', 'accounts', null, '2026-03-09T23:59:59Z'),
+      contact(clientId, 'No Free-Text Role', 'no-label@history.test', null, null, null, 'AUDIT_LIAISON'),
+      contact(dollarClient, 'Other Finance', 'dollar-finance@history.test', 'fInAnCe'),
+    ] });
+    type RecipientRow = { invoiceId: string; financeRecipients: string[] };
+    const recipientsFor = (report: { rows: RecipientRow[] }, invoiceId: string) =>
+      report.rows.find(item => item.invoiceId === invoiceId)?.financeRecipients;
+    const historicRecipients = await snapshotOverHttp('2026-03-10');
+    assert.deepEqual(recipientsFor(historicRecipients, advance), ['Avery Accounts <accounts@history.test>', closing, opening]);
+    assert.deepEqual(recipientsFor(historicRecipients, dollar), [isolated]);
+    const followingDay = await snapshotOverHttp('2026-03-11');
+    assert.deepEqual(recipientsFor(followingDay, advance), ['Avery Accounts <accounts@history.test>', opensLater, opening]);
+    const historicCsv = await fetch(`${origin}/api/ui/finance/receivables-aging/export`, { method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ asOfDate: '2026-03-10' }) });
+    assert.equal(historicCsv.status, 200, await historicCsv.clone().text());
+    const historicLines = (await historicCsv.text()).split('\r\n');
+    assert.ok(historicLines.find(line => line.includes('"ADV-0001"'))?.endsWith(`"Avery Accounts <accounts@history.test>; ${closing}; ${opening}"`));
+    assert.ok(historicLines.find(line => line.includes('"USD-0001"'))?.endsWith(`"${isolated}"`));
+
     type ExactSubtotal = { currency: string; clientId: string | null; engagementId: string | null; invoiceCount: number;
       originalAmount: string; appliedReceipts: string; outstanding: string };
     const snapshotTotals = (report: { clientCurrencySubtotals: ExactSubtotal[]; currencySubtotals: ExactSubtotal[] }) => [

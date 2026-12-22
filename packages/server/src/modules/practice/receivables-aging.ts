@@ -213,24 +213,26 @@ export async function agingForSnapshot(tx: Prisma.TransactionClient, actor: Staf
     engagement.serviceRoute !== null && engagement.periodStart && engagement.periodEnd
       ? `${engagement.serviceRoute} · ${day(engagement.periodStart)}–${day(engagement.periodEnd)}` : null]));
 
-  // Finance recipients: contacts valid on the as-of date whose free-text role names billing, finance or accounts.
-  const contacts = clientIds.length === 0 ? [] : await tx.clientContact.findMany({
-    where: {
-      firmId, clientId: { in: clientIds },
-      AND: [{ OR: [{ validFrom: null }, { validFrom: { lt: cutoff } }] }, { OR: [{ validTo: null }, { validTo: { gte: asOfStart } }] }],
-    },
-    select: { clientId: true, name: true, email: true, contactRole: true },
-  });
-  const recipients = new Map<string, string[]>();
+  // Source GetForLockedSnapshotAsync projects only the finance roles eligible at the as-of day.
+  // Keep unrelated contact details in the database; this read never authorizes delivery.
+  const contacts = clientIds.length === 0 ? [] : await tx.$queryRaw<{
+    clientId: string; name: string; email: string;
+  }[]>`
+    SELECT DISTINCT c."clientId", c.name, c.email
+    FROM "ClientContact" c
+    WHERE c."firmId" = ${firmId}::uuid
+      AND c."clientId" = ANY(ARRAY[${Prisma.join(clientIds)}]::uuid[])
+      AND (c."validFrom" IS NULL OR c."validFrom" < ${cutoff})
+      AND (c."validTo" IS NULL OR c."validTo" >= ${asOfStart})
+      AND upper(c."contactRole") LIKE ANY (ARRAY['%BILLING%', '%FINANCE%', '%ACCOUNTS%'])
+  `;
+  const byClient = new Map<string, Set<string>>();
   for (const contact of contacts) {
-    const role = (contact.contactRole ?? '').toUpperCase();
-    if (!role.includes('BILLING') && !role.includes('FINANCE') && !role.includes('ACCOUNTS')) continue;
-    const list = recipients.get(contact.clientId) ?? [];
-    const entry = `${contact.name} <${contact.email}>`;
-    if (!list.includes(entry)) list.push(entry);
-    recipients.set(contact.clientId, list);
+    const names = byClient.get(contact.clientId) ?? new Set<string>();
+    names.add(`${contact.name} <${contact.email}>`);
+    byClient.set(contact.clientId, names);
   }
-  for (const list of recipients.values()) list.sort(ordinal);
+  const recipients = new Map([...byClient].map(([id, names]) => [id, [...names].sort(ordinal)]));
 
   const rows: Row[] = invoices.map(invoice => {
     const account = accountById.get(invoice.billingAccountId)!;
