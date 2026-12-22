@@ -5,6 +5,7 @@ import { db } from '../../platform/db.js';
 import { hasCapability, requireCapability, requireStaffRole, type Scope } from '../../platform/authorization.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
+import { archiveContentState } from '../governance/public.js';
 import { readNativeControlledCatalogue } from './native-controlled-catalogue.js';
 import { UiError } from '../../platform/ui-errors.js';
 import {
@@ -122,6 +123,16 @@ async function workprogramEngagement(tx: Prisma.TransactionClient, engagementId:
     throw new UiError(409, 'ENGAGEMENT_HELD', 'Resolve the active engagement hold before modifying workprograms');
   }
   return engagement;
+}
+
+// Before final release, the authorized signature can already have closed assembly.
+async function withinAssemblyWindow(tx: Prisma.TransactionClient, scope: Scope, state: string) {
+  return state !== 'DELIVERABLE_RELEASE' || await archiveContentState(tx, scope) === 'WRITABLE';
+}
+
+async function requireAssemblyWindow(tx: Prisma.TransactionClient, scope: Scope, state: string) {
+  if (!await withinAssemblyWindow(tx, scope, state))
+    throw new UiError(409, 'protected-state.denied', 'The signed report assembly window is closed or cannot be verified.');
 }
 
 async function requireScopedWorkprogramAuthority(
@@ -336,6 +347,7 @@ export async function adoptAuditWorkprogram(
     if (latest && (!catalog || latest.catalogCode !== spec.code || latest.catalogVersion >= spec.version))
       throw new UiError(409, 'state.conflict', 'A different catalogue is already pinned to this engagement.');
 
+    await requireAssemblyWindow(tx, scope, engagement.state);
     const version = (latest?.version ?? 0) + 1;
     const adoptionId = randomUUID();
     const adoption = await tx.auditWorkprogramAdoption.create({
@@ -549,7 +561,7 @@ export async function procedurePaper(actorId: string, engagementId: string, code
     const proc = await resolveAdoptedProcedure(tx, engagement.id, code);
     const latest = proc.events[0];
     const status = latest?.status ?? 'OPEN';
-    const available = phaseAvailable(engagement.state, proc.duePhase);
+    const available = phaseAvailable(engagement.state, proc.duePhase) && await withinAssemblyWindow(tx, scope, engagement.state);
     const canSubmit = available && await mayCorrect(tx, proc, actorId);
     const canReview = available && status === 'SUBMITTED' && latest?.actorUserId !== actorId && ['REVIEWER', 'APPROVER'].includes(member.role);
     const draft = canSubmit || canReview ? await tx.auditProcedureDraft.findFirst({
@@ -571,9 +583,10 @@ export async function procedurePaper(actorId: string, engagementId: string, code
 
 async function checkSnapshot(tx: Prisma.TransactionClient, scope: Scope, actorId: string, state: string,
   proc: Awaited<ReturnType<typeof resolveAdoptedProcedure>>, expected: z.infer<typeof procedureSnapshot> | undefined) {
+  if (expected && !await hasCapability(tx, actorId, 'ENGAGEMENT_READ', scope)) throw new UiError(403, 'access.denied');
+  await requireAssemblyWindow(tx, scope, state);
   // Prior service callers submit unversioned events. The staff editor always pins a paper.
   if (!expected) return;
-  if (!await hasCapability(tx, actorId, 'ENGAGEMENT_READ', scope)) throw new UiError(403, 'access.denied');
   if (!phaseAvailable(state, proc.duePhase))
     throw new UiError(409, 'state.conflict', 'This procedure is unavailable in the current audit phase.');
   if (expected.procedureId !== proc.id || expected.revision !== (proc.events[0]?.revision ?? 0))
@@ -665,8 +678,8 @@ export async function setProcedureApplicability(
 
     const proc = await resolveAdoptedProcedure(tx, engagement.id, procedureCode);
     const latest = proc.events[0] ?? null;
+    await checkSnapshot(tx, scope, actorId, engagement.state, proc, body.expected);
     if (body.expected) {
-      await checkSnapshot(tx, scope, actorId, engagement.state, proc, body.expected);
       const required = body.applicability === 'NOT_APPLICABLE' ? 'OPEN' : 'NOT_APPLICABLE';
       if ((latest?.status ?? 'OPEN') !== required)
         throw new UiError(409, 'state.conflict', 'Only open procedures can be excluded and only excluded procedures can be restored.');

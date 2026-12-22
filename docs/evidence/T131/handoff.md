@@ -193,3 +193,9 @@ restores the misleading portal action. External custody and D02 remain open.
 [The two-approval PostgreSQL regression](../T129/handoff.md#2026-12-22--authorized-report-at-release)
 checks that a different approval of the same opinion cannot become the basis
 of a new deadline. Existing schedules remain unchanged pending D02 review.
+
+## 2026-12-22 · Post-signing workprogram
+
+[WF-20-10 cutoff checks](../T092/handoff.md#2026-12-22--post-signing-procedure-cutoff)
+cover the period after authorization and before scheduling. An overdue
+procedure remains readable without allowing further submission or review.

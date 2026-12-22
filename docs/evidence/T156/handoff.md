@@ -1248,3 +1248,9 @@ passed against isolated PostgreSQL, including SHA-256 comparison of two staff
 downloads. Automated Playwright covered the pending and countdown displays.
 Live signing, external delivery, historical deadline review and provider
 retention remain open. The traceability count stays at 283 of 314.
+
+## 2026-12-22 · M4-08 post-signing procedure
+
+[The workprogram regression](../T092/handoff.md#2026-12-22--post-signing-procedure-cutoff)
+verified refusal and readback at the assembly deadline before any worker run.
+D02 exception handling and external retention remain pending.

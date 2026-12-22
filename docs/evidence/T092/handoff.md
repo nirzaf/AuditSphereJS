@@ -82,3 +82,34 @@ Final verification on Bun 1.5.0 with the Node 26.15.0 Playwright fallback and sy
 ## 2026-12-21 — M2-07 retaining edits on plan refresh
 
 The parent plan uses the existing procedure editor guard on explicit refresh. Both exclusion and restoration preserve unfinished reasons. Closing the editor after a save refreshes the authorized procedure list. [Regression, task and browser results](../T087/handoff.md#2026-12-21--m2-07-refreshed-procedure-coverage).
+
+## 2026-12-22 · Post-signing procedure cutoff
+
+Base `bb3dd256` on main, R047, R055 and M4-08. In the PostgreSQL deadline
+fixture the partner authorized the report while WF-20-10 was still open. At
+the exact UTC cutoff an unversioned submission succeeded before the fix
+(`Missing expected rejection`). The worker had no scheduled deadline yet.
+
+`workprogram-service.ts` now checks the existing governance assembly policy
+under the engagement lock before changing a paper, including the path for
+older callers without an editor snapshot. It checks new catalogue adoptions
+after resolving an existing adoption. The authorized detail read keeps the
+work visible and stops offering submission, tailoring and independent review
+when the window closes or the authorization cannot be verified.
+
+The first corrected run returned HTTP 409. The new assertion expected the
+code on the exception itself. Checking the NestJS response body fixed the test.
+`bun scripts/run-bun-tests.ts --integration tests/compliance-archive-deadline.integration.ts`
+then passed. The clock is restored between cases so normal submission and
+independent review can proceed. Refusals preserved the paper revisions.
+
+No migration, contract or provider change. Reverting this application guard
+would reopen overdue writes. Retain existing papers and block such changes
+during recovery. D02 still needs a qualified owner for overdue unfinished
+work and historical exceptions. This change grants no override.
+
+Final checks on Bun 1.5.0 with disposable PostgreSQL 18.6
+
+- `RUN_ARCHIVE_CLOCK_BROWSER=1 bun --bun run verify:task -- T092` passed all three workprogram and release suites. Playwright with Node 26.15.0 checked the partner deadline in two stages. The exact paper permissions were tested at the service boundary.
+- `bun --bun run verify:task -- T131` passed six clock tests and four integration suites, including the billing user's 403, the authorized caller's 409, canonical derivation and isolated restore.
+- Lint, verify:affected (both Angular builds, types and 631 unit tests), contracts:check, traceability and CI workflow verification passed.

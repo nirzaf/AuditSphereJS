@@ -57,6 +57,9 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
         materialityInputHash,
         materialityPolicyVersion,
         recordAuditOpinion,
+        reviewProcedureWork,
+        setProcedureApplicability,
+        submitProcedureWork,
         createStaffSession,
         staffXsrfToken,
         STAFF_SESSION_COOKIE,
@@ -246,7 +249,7 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     });
     // Every adopted procedure is submitted by the reviewer and independently reviewed by the partner.
     await driveWorkprogram(await import('@auditsphere/server'), {
-      engagementId, preparerId: reviewerId, reviewerId: partnerId, through: 'POST_SIGNING_BEFORE_RELEASE',
+      engagementId, preparerId: reviewerId, reviewerId: partnerId, through: 'PRE_SIGNING_REVIEW',
     });
     await applyLifecycleCommand(engagementId, partnerId, {
       command: 'AUTHORIZE_FINAL_REPORT',
@@ -287,6 +290,45 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     assert.equal(atCutoff.freeze?.deadlineId, null);
     await checkPendingRelease(beforeCutoff, 0);
     await checkPendingRelease(expectedDue, 1);
+    // Leave the post-signing paper open until after the partner authorizes the report.
+    const { procedurePaper } = await import('../packages/server/src/modules/fieldwork/workprogram-service.js');
+    const { db: paperDb } = await import('../packages/server/src/platform/db.js');
+    disconnect = async () => { await paperDb.$disconnect(); await db.$disconnect(); };
+    const closedPaper = { status: 409, response: {
+      code: 'protected-state.denied', message: 'The signed report assembly window is closed or cannot be verified.',
+    } };
+    const paperCode = 'WF-20-10';
+    const paper = () => procedurePaper(partnerId, engagementId, paperCode);
+    const work = { workPerformed: 'Checked signed release evidence', evidenceReferences: ['WP-20'], conclusion: 'Ready for review' };
+    const review = { decision: 'ACCEPT', rationale: 'Independently checked the release evidence' };
+    const open = await paper();
+    assert.equal(open.canSubmit, true);
+    try {
+      setSystemTime(expectedDue);
+      await assert.rejects(submitProcedureWork(billingId, engagementId, paperCode, work), { status: 403 });
+      await assert.rejects(submitProcedureWork(reviewerId, engagementId, paperCode, work), closedPaper);
+      await assert.rejects(setProcedureApplicability(partnerId, engagementId, paperCode, {
+        applicability: 'NOT_APPLICABLE', rationale: 'The release step is outside scope.',
+      }), closedPaper);
+      const overdue = await paper();
+      assert.equal(overdue.canSubmit, false);
+      assert.equal(overdue.canTailor, false);
+      assert.equal(overdue.revision, open.revision);
+    } finally { setSystemTime(); }
+    await submitProcedureWork(reviewerId, engagementId, paperCode, work);
+    const submitted = await paper();
+    assert.equal(submitted.canReview, true);
+    try {
+      setSystemTime(expectedDue);
+      await assert.rejects(reviewProcedureWork(partnerId, engagementId, paperCode, {
+        ...review, expected: { procedureId: submitted.procedureId, revision: submitted.revision },
+      }), closedPaper);
+      const overdue = await paper();
+      assert.equal(overdue.canReview, false);
+      assert.equal(overdue.workPerformed, work.workPerformed);
+      assert.equal(overdue.revision, submitted.revision);
+    } finally { setSystemTime(); }
+    await reviewProcedureWork(partnerId, engagementId, paperCode, review);
     const receipt = await recordCommunication(manager, engagementId, note);
     try {
       setSystemTime(expectedDue);
