@@ -1030,15 +1030,22 @@ export async function nativeWorkflowPostReleaseSummary(
   if (!delivering && !pin) return null;
 
   const authorized = delivering ? await authorizedReportFilter(tx, scope) : null;
-  if (delivering && !authorized) return null;
-  const [authorizedSignature, release, deadline, openHolds, amendments] =
+  // Historical imports can retain a bundle without an authorization transition.
+  // Only expose a unique receipt. Never use it to override invalid transition evidence.
+  const legacy = delivering && !authorized;
+  if (legacy && await tx.engagementTransition.findFirst({
+    where: { engagementId: scope.engagementId, OR: [{ command: 'AUTHORIZE_FINAL_REPORT' }, { toState: 'DELIVERABLE_RELEASE' }] },
+    select: { id: true },
+  })) return null;
+  const [authorizedSignature, releases, deadline, openHolds, amendments] =
     await Promise.all([
       authorized ? tx.auditReportSignatureApproval.findFirst({
         where: { ...scope, ...authorized },
         select: { signedReportSha256: true },
       }) : null,
-      tx.auditDeliverableRelease.findFirst({
-        where: { ...scope, ...(pin ? { id: pin.releaseId } : { signatureApprovalId: authorized?.id }) },
+      tx.auditDeliverableRelease.findMany({
+        where: { ...scope, ...(pin ? { id: pin.releaseId } : authorized ? { signatureApprovalId: authorized.id } : {}) },
+        take: legacy ? 2 : 1,
         orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }],
         select: {
           id: true, bundleManifestSha256: true, portalUploadsFrozenAt: true,
@@ -1057,7 +1064,9 @@ export async function nativeWorkflowPostReleaseSummary(
       }),
     ]);
 
-  if (delivering && !authorizedSignature) return null;
+  if (authorized && !authorizedSignature) return null;
+  if (legacy && releases.length !== 1) return null;
+  const release = releases[0] ?? null;
   if (pin && !matchesWorkflowRelease(release, pin)) return null;
 
   const archive = release ? await tx.recordsArchive.findFirst({
@@ -1086,7 +1095,7 @@ export async function nativeWorkflowPostReleaseSummary(
         : 'REQUESTED';
 
   return {
-    signedReportSha256: (delivering ? authorizedSignature : release?.signatureApproval)?.signedReportSha256 ?? null,
+    signedReportSha256: (authorizedSignature ?? release?.signatureApproval)?.signedReportSha256 ?? null,
     releaseId: release?.id ?? null,
     bundleManifestSha256: release?.bundleManifestSha256 ?? null,
     portalUploadsFrozenAt: release?.portalUploadsFrozenAt.toISOString() ?? null,

@@ -273,6 +273,12 @@ An exact read returning `archive.copy-result-unverified` requires investigation.
 Keep the operation and obtain independent file and permission evidence.
 Do not edit the status to clear the warning.
 
+On 2026-12-22 the local AC-34 fixture exposed a missing workflow warning
+for a retained bundle without an authorization transition. A unique receipt
+can supply the archive copy status. If receipts conflict or an authorization
+transition is invalid, investigate the history before relying on a summary.
+No provider operation or permission change is authorized by this read.
+
 For `archive.copy-plan-invalid`, compare the original reviewed manifest,
 profile version, release, artifact and checkpoint references and client
 workspace. If the primary workspace changed, request a new plan after review.

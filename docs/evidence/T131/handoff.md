@@ -266,3 +266,29 @@ Local checks on Bun 1.5.0 with disposable PostgreSQL 18.6 and the pinned Node 26
 - `RUN_ARCHIVE_CLOCK_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts` passed direct assembly with a newer unrelated signature. Automated Playwright checked pending assembly and countdown at 390 and 1440 pixels. The service checks confirmed the original signing instant, certificate classification and signed digest through archive lock.
 - `bun --bun run lint`, `bun --bun run verify:affected` (both Angular builds, type checks and 631 unit tests), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
 - `bun --bun run verify:task -- T131` passed six clock tests and four integration suites, including mismatched scope, canonical state derivation, archive export and isolated restore. This does not resolve the restricted worker privileges described above.
+
+## 2026-12-22 · Retained release summary
+
+[CI run 50993525192](https://github.com/nirzaf/AuditSphereJS/actions/runs/50993525192)
+failed integration shard 7 on `7398c7a6`. The local AC-34 PostgreSQL suite
+reproduced the missing workflow summary. The fixture has a retained bundle
+and an unverified external copy but no authorization transition. Requiring
+the transition for the read hid the blocked copy warning.
+
+The pending workflow can read a unique scoped receipt in the absence of
+transition history. It uses the receipt's own signature. Invalid authorization
+history or ambiguous receipts still yield no summary. This exception is
+limited to readback. It cannot issue a release, calculate a new deadline,
+authorize editing or establish an external copy. T131 now runs the AC-34
+archive copy suite. No schema, access, provider or contract change. Reverting
+the read change would hide the warning for these records again.
+
+Type checking caught the new assertions before the summary declaration.
+After moving them to the readback, `RUN_ARCHIVE_COPY_BROWSER=1 bun --bun run verify:task -- T131`
+passed six clock tests and five isolated integration suites, including AC-34
+with the local copy browser checks. The unique receipt returned the blocked
+warning and no deadline. Two competing receipts and an inconsistent transition
+each produced no summary. The automated pending and countdown Playwright
+journeys also passed with `RUN_ARCHIVE_CLOCK_BROWSER=1` on the deliverables
+integration. Lint, verify:affected (types, Angular builds and 631 unit tests),
+contracts:check, traceability and CI workflow checks passed. No live copy was made.

@@ -1275,3 +1275,9 @@ and [completion readback](../T131/handoff.md#2026-12-22--report-identity-during-
 passed with competing approvals on isolated records. The certificate fixture
 and local browser journeys do not establish live signing or external custody.
 Worker access, D02, D06 and provider acceptance remain pending.
+
+## 2026-12-22 · AC-34 retained copy warning
+
+[CI regression and local verification](../T131/handoff.md#2026-12-22--retained-release-summary)
+cover unverified copy status for a retained bundle without transition history.
+The live SharePoint evidence gate remains open.

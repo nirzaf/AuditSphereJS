@@ -1144,6 +1144,29 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
       ['BLOCKED_EXTERNAL', 'BLOCKED_EXTERNAL', 409, 'archive.copy-result-unverified', 409, 'archive.copy-result-unverified']);
     assert.equal((await db.recordsArchiveCopyOperation.findUniqueOrThrow({ where: { id: unproven.id } })).operationStatus, 'OBSERVED');
 
+    assert.equal(summary?.releaseId, releaseId);
+    assert.equal(summary?.signedReportSha256, sha256(signedReportBytes));
+    assert.equal(summary?.archiveDeadline, null);
+    // No write authorization is inferred. Invalid or ambiguous history cannot select a bundle.
+    for (const scenario of ['invalid transition', 'ambiguous receipts']) {
+      const rollback = new Error('discard historical release fixture');
+      await assert.rejects(db.$transaction(async tx => {
+        if (scenario === 'invalid transition') {
+          await tx.engagementTransition.create({ data: {
+            engagementId, command: 'AUTHORIZE_FINAL_REPORT', fromState: 'PARTNER_APPROVAL',
+            toState: 'DELIVERABLE_RELEASE', actorId: partnerId, version: 1, evidence: {},
+          } });
+        } else {
+          const retained = await tx.auditDeliverableRelease.findUniqueOrThrow({ where: { id: releaseId } });
+          await tx.auditDeliverableRelease.create({ data: {
+            ...retained, id: randomUUID(), requestKey: randomUUID(), bundleManifestJson: retained.bundleManifestJson!,
+          } });
+        }
+        assert.equal(await nativeWorkflowPostReleaseSummary(tx, scope, 'DELIVERABLE_RELEASE'), null);
+        throw rollback;
+      }), error => error === rollback);
+    }
+
     if (process.env.RUN_ARCHIVE_COPY_BROWSER === '1') {
       await withReadOnlyUi(origin, [
         { name: STAFF_SESSION_COOKIE, value: revSession.sessionToken, url: origin, httpOnly: true },
