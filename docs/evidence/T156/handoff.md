@@ -1182,3 +1182,9 @@ D02 reconciliation and live retention remain open.
 [T131](../T131/handoff.md#2026-12-22--m4-08--engagement-task-creation)
 records the PostgreSQL outage and automated Chromium checks for task
 creation. No provider action or live archive acceptance.
+
+## 2026-12-22 · Deferred requests after release
+
+[T131](../T131/handoff.md#2026-12-22--m4-08--deferred-client-evidence-requests)
+records the single request and pack refusal checks. Only synthetic local
+engagement states were exercised.

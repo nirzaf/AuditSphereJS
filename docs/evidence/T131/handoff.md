@@ -89,3 +89,21 @@ review and live retention remain open. Application rollback restores the
 standalone task creation gap. Retain tasks, origin records and schedules.
 
 Lint, verify:affected (type checking, both Angular builds and 625 Bun tests), contracts:check, traceability and CI workflow checks passed.
+
+## 2026-12-22 · M4-08 · Deferred client evidence requests
+
+The source-only finding above now has PostgreSQL coverage. Starting from
+11884594, the fee integration fixture reviews an eligible deferred request
+and a request pack, then changes only the disposable engagement stage.
+During both countdown and archived read-only, previews and submissions
+using the previously reviewed digests returned HTTP 409 `gate.blocked`.
+Counts of links, task activity, drafts, draft communications, outbound mail
+and outbox events stayed unchanged. Restoring the active fixture allowed
+the same reviewed commands to succeed. No production service changes,
+schema changes, live delivery or external signing.
+
+- `RUN_DEFERRED_PBC_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/fee-payments-ui.integration.ts` passed before and after with Bun 1.5.0, PostgreSQL 18.6 and AUDITSPHERE_NODE_BIN set to pinned Node 26.15.0. Automated Chromium exercised active deferral without dispatch. API assertions exercised the two restricted states. This fixture simulates stages and does not prove release concurrency.
+- `bun --bun run verify:task -- T131` passed including release, isolated restore and restricted archive download. Lint, verify:affected (both Angular builds and 625 Bun tests), contracts:check, traceability and CI workflow checks passed.
+
+Removing these test cases would lose the regression coverage. Live SharePoint
+and retention evidence, historical D02 review and other write paths remain open.

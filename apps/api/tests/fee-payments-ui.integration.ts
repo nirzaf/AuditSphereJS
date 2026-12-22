@@ -5025,6 +5025,30 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
         await failure(await call(linkPath, pbcAuth, linkCommand), 403, 'scope.denied');
         await failure(await call(linkPath, planAuth, { ...linkCommand, expectedPreviewDigest: 'f'.repeat(64) }), 409, 'revision.stale');
         assert.equal(await db.workflowTaskPlanPbcDraftLink.count({ where: planLinkWhere }), 0);
+        // Simulate release after review. A captured preview must never authorize a later draft.
+        const checkClosedRequest = async (previewPath: string, input: object, command: object) => {
+          const original = await db.engagement.findUniqueOrThrow({ where: { id: engagementId }, select: { state: true } });
+          const effects = () => Promise.all([
+            db.workflowTaskPlanPbcDraftLink.count({ where: pbcScope }),
+            db.workflowTaskActivity.count({ where: pbcScope }),
+            db.nativePbcDraft.count({ where: pbcScope }),
+            db.nativePbcDraftCommunication.count({ where: pbcScope }),
+            db.outboundMessage.count({ where: { engagementId } }),
+            db.outboxEvent.count({ where: pbcScope }),
+          ]);
+          const before = await effects();
+          try {
+            for (const state of ['COMPLIANCE_COUNTDOWN', 'ARCHIVED_READ_ONLY']) {
+              await db.engagement.update({ where: { id: engagementId }, data: { state } });
+              await failure(await call(previewPath, planAuth, input), 409, 'gate.blocked');
+              await failure(await call(linkPath, planAuth, command), 409, 'gate.blocked');
+              assert.deepEqual(await effects(), before);
+            }
+          } finally {
+            await db.engagement.update({ where: { id: engagementId }, data: original });
+          }
+        };
+        await checkClosedRequest(planBase + '/preview', pendingLinkPlan, linkCommand);
         const contenders = await Promise.all([call(linkPath, planAuth, linkCommand), call(linkPath, planAuth, linkCommand)]);
         assert.deepEqual(contenders.map(response => response.status).sort(), [200, 409]);
         await failure(contenders.find(response => response.status === 409)!, 409, 'revision.stale');
@@ -5311,6 +5335,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
         assert.equal(await db.workflowTaskPlanPbcDraftLink.count({ where: packWhere }), 0);
         assert.equal(await db.nativePbcDraft.count({ where: pbcScope }), draftsBeforePack);
 
+        await checkClosedRequest(packPath, packBody, packCommand);
         const packed = await valueOf(await call(linkPath, planAuth, packCommand));
         assert.equal(packed.receiptId, packReceipt.receiptId);
         assert.deepEqual(packed.taskIds, [packTaskId]);
