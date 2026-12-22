@@ -1,10 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import { Wait } from 'testcontainers';
+import { Readable } from 'node:stream';
+import { GenericContainer, Wait, type StartedTestContainer } from 'testcontainers';
 
-// All paths, socket and identities belong exclusively to the release test's disposable container.
-async function run(container: StartedPostgreSqlContainer, script: string) {
+// All paths, socket and identities belong exclusively to the release test's disposable containers.
+async function run(container: StartedTestContainer, script: string) {
   const result = await container.exec(['sh', '-ec', script], { user: 'postgres' });
   assert.equal(result.exitCode, 0, result.output);
   return result.output.trim();
@@ -18,14 +19,18 @@ const sql = 'psql -XqAt -v ON_ERROR_STOP=1 -U test_owner -d ' + sourceDatabase;
 export class ArchiveRecoveryPostgreSql extends PostgreSqlContainer {
   constructor() {
     super('postgres:18.6');
-    // The secondary port only starts after WAL replay; primary startup still waits for database health.
-    this.withDatabase(sourceDatabase).withExposedPorts(recoveryPort).withWaitStrategy(Wait.forHealthCheck());
-    // Keep both ephemeral mappings on IPv4 loopback. A wildcard primary can
-    // collide with the loopback-only recovery listener on Linux Docker.
-    this.hostConfig.PortBindings = {
-      '5432/tcp': [{ HostIp: '127.0.0.1', HostPort: '0' }],
-      [`${recoveryPort}/tcp`]: [{ HostIp: '127.0.0.1', HostPort: '0' }],
-    };
+    this.withDatabase(sourceDatabase).withWaitStrategy(Wait.forHealthCheck());
+    this.hostConfig.PortBindings = { '5432/tcp': [{ HostIp: '127.0.0.1', HostPort: '0' }] };
+  }
+}
+
+// No primary data mount or initial database. Only copied backup material may supply this cluster.
+export class ArchiveRestoreTarget extends GenericContainer {
+  constructor() {
+    super('postgres:18.6');
+    this.withExposedPorts(recoveryPort).withCommand(['sh', '-ec', 'echo restore-ready; exec sleep infinity'])
+      .withWaitStrategy(Wait.forLogMessage('restore-ready'));
+    this.hostConfig.PortBindings = { [`${recoveryPort}/tcp`]: [{ HostIp: '127.0.0.1', HostPort: '0' }] };
   }
 }
 
@@ -37,7 +42,8 @@ export async function backupReviewedArchive(container: StartedPostgreSqlContaine
   `);
 }
 
-export async function recoverFrozenArchive(container: StartedPostgreSqlContainer) {
+export async function recoverFrozenArchive(container: StartedPostgreSqlContainer, target: StartedTestContainer) {
+  assert.notEqual(target.getId(), container.getId());
   const snapshot = `
     SELECT a.status, e.state, m.digest, r."bundleManifestSha256",
       (SELECT count(*) FROM "EngagementInvoice" WHERE "engagementId" = e.id),
@@ -46,10 +52,16 @@ export async function recoverFrozenArchive(container: StartedPostgreSqlContainer
       (SELECT sum(debit) FROM "PracticeJournalLine" WHERE "firmId" = a."firmId"),
       (SELECT sum(credit) FROM "PracticeJournalLine" WHERE "firmId" = a."firmId"),
       (SELECT json_agg(l ORDER BY l.id) FROM "PracticeJournalLine" l WHERE l."firmId" = a."firmId"),
-      (SELECT json_agg(i ORDER BY i.id) FROM "EngagementInvoice" i WHERE i."engagementId" = e.id)
+      (SELECT json_agg(i ORDER BY i.id) FROM "EngagementInvoice" i WHERE i."engagementId" = e.id),
+      a.id, m.id, r.id, s.id, s."partnerUserId", s."approvedAt", s."signedReportSha256", o.id, o."reportDigest"
     FROM "RecordsArchive" a JOIN "Engagement" e ON a."engagementId" = e.id
     JOIN "RecordsArchiveManifest" m ON m."archiveId" = a.id
-    JOIN "AuditDeliverableRelease" r ON r.id = a."releaseId";
+    JOIN "AuditDeliverableRelease" r ON r.id = a."releaseId"
+    JOIN "AuditReportSignatureApproval" s ON s.id = r."signatureApprovalId"
+    JOIN "AuditOpinionRecord" o ON o.id = s."opinionRecordId"
+    WHERE o."reportDigest" = encode(sha256(o."reportBytes"), $$hex$$)
+      AND s."reportSha256" = o."reportDigest"
+      AND s."signedReportSha256" = encode(sha256(s."signedReportBytes"), $$hex$$);
   `;
   const expected = await run(container, `${sql} -c '${snapshot}'`);
   assert.match(expected, /^FROZEN\|ARCHIVED_READ_ONLY\|[a-f0-9]{64}\|[a-f0-9]{64}\|2\|50000\.00\|4\|50000\.000000\|50000\.000000\|\[/);
@@ -65,12 +77,21 @@ export async function recoverFrozenArchive(container: StartedPostgreSqlContainer
     exit 1
   `);
   assert.equal(await run(container, `${sql} -c "SELECT to_regclass('public.after_target') IS NOT NULL"`), 't');
-  const start = performance.now();
-  const actual = await run(container, `
+  async function transfer(path: string) {
+    const stream = await container.copyArchiveFromContainer(path);
+    assert.ok(stream instanceof Readable);
+    await target.copyArchiveToContainer(stream, '/tmp/dr');
+  }
+  const transferStart = performance.now();
+  await run(target, 'mkdir -m 700 /tmp/dr');
+  await transfer('/tmp/dr/base');
+  await run(target, 'pg_verifybackup /tmp/dr/base');
+  const verifiedBaseMs = Math.round(performance.now() - transferStart);
+  const prepare = `
     cd /tmp/dr
     cp -a base recovered
     cat >> recovered/postgresql.auto.conf <<'CONFIG'
-restore_command = 'cp /tmp/wal/%f %p'
+restore_command = 'cp /tmp/dr/wal/%f %p'
 recovery_target_name = 'archive_locked'
 recovery_target_action = 'promote'
 listen_addresses = '*'
@@ -79,6 +100,18 @@ unix_socket_directories = '/tmp/dr'
 archive_mode = off
 CONFIG
     touch recovered/recovery.signal
+  `;
+  // Without archived WAL, the base must not silently promote at an earlier point.
+  await run(target, `
+    ${prepare}
+    if pg_ctl -D recovered -o '-c hot_standby=off' -l missing.log -w start >/dev/null 2>&1; then exit 1; fi
+    grep -q 'recovery ended before configured recovery target was reached' missing.log || { tail missing.log; exit 1; }
+    mv recovered incomplete
+  `);
+  const start = performance.now();
+  await transfer('/tmp/wal');
+  const actual = await run(target, `
+    ${prepare}
     pg_ctl -D recovered -l recovery.log -w start >/dev/null || { tail recovery.log; exit 1; }
     # pg_ctl can report startup while the server still accepts only standby reads.
     for i in $(seq 1 60); do
@@ -95,16 +128,17 @@ CONFIG
   assert.equal(debit, credit);
   const owner = new URL(container.getConnectionUri());
   assert.ok(['127.0.0.1', 'localhost'].includes(owner.hostname));
-  const mappedRecoveryPort = container.getMappedPort(recoveryPort);
+  assert.equal(target.getHost(), container.getHost());
+  const mappedRecoveryPort = target.getMappedPort(recoveryPort);
   assert.notEqual(mappedRecoveryPort, container.getPort(), 'the API must not connect to the primary mapped port');
   owner.port = String(mappedRecoveryPort);
-  console.log('AC-49 physical recovery on the separate promoted PostgreSQL endpoint', {
-    point, elapsedMs: Math.round(performance.now() - start), invoices, amount, lines, debit, credit,
+  console.log('AC-49 physical recovery on a fresh container after missing WAL blocked promotion', {
+    point, verifiedBaseMs, walThroughSqlMs: Math.round(performance.now() - start), invoices, amount, lines, debit, credit,
   });
-  return { manifest, release, owner, recoveryPort };
+  return { manifest, release, owner, recoveryPort, walTransferStartedAt: start };
 }
 
-export async function stopRecoveredArchive(container: StartedPostgreSqlContainer) {
+export async function stopRecoveredArchive(container: StartedTestContainer) {
   await run(container, 'pg_ctl -D /tmp/dr/recovered -m fast -w stop');
 }
 

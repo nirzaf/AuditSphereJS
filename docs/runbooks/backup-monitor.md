@@ -28,3 +28,15 @@ The repository does not configure a live scheduler or paging service. Staging ac
 ## Local verification
 
 On base `bffaa55c`, [`backup-monitor.integration.ts`](../../tests/backup-monitor.integration.ts) runs this CLI against disposable PostgreSQL 18.6. The fixture pauses a real archive command, leaves a completed WAL file pending and confirms PostgreSQL's failure counter is still zero. Archive statistics alone stay healthy; the configured one-second fixture limit reports the delay while an unexceeded limit does not. The same restricted login reports unavailable evidence before it receives the fixture-only function grant. An older success on a quiet primary does not trigger a pending alert, and allowing the command to finish clears it. No settings, running scheduler, real notification, or production target were changed. The one-second limit is a test input, not an operating target. OPS-04 remains partial.
+
+## Rehearse recovery locally
+
+With Docker and workspace dependencies available, run
+`bun --bun run verify:task -- T162`. It creates disposable fixtures for
+backup alerts, pending import recovery and archive recovery. The archive
+must fail to start at the requested point without archived WAL. With the
+WAL restored, check the reported timings and the final restricted API
+read-back. See [the drill evidence](../evidence/T162/handoff.md).
+
+Never use a local drill timestamp for `BACKUP_VERIFIED_AT`. An actual
+receipt must belong to the monitored primary and its verified backup.

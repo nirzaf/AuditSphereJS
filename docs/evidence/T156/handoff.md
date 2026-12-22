@@ -1382,3 +1382,9 @@ acceptance and D08 open.
 split and normalized evidence while reducing measured memory on sparse
 trial balances. The single-period and GL workload decisions and staging
 checks remain open.
+
+## 2026-12-22 — OPS-03 / AC-49 isolated recovery
+
+The [T162 local recipe](../T162/handoff.md) checked missing WAL, restored
+financial and approval records, API export bytes, backup alerts and queue
+recovery. Staging RPO/RTO and independent custody remain pending.

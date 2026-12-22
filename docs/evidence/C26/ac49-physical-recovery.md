@@ -42,3 +42,38 @@ The restricted API read the promoted archive and matched the export,
 two invoices, and four journal lines with debits and credits of 50000.000000.
 Lint, verify:affected (637 tests), contracts, traceability and workflow checks
 passed locally. Hosted Linux verification is separate. No production changes.
+
+## 2026-12-22 — Fresh container and missing WAL
+
+On base `6a01383d`, `bun --bun run verify:task -- T162` ran the physical
+restore on Bun 1.5.0 with two disposable PostgreSQL 18.6 containers on
+macOS arm64. The destination had a separate loopback port, no shared
+primary data mount and no pre-initialized cluster. It received a copy of
+the reviewed base backup and ran `pg_verifybackup` again.
+
+Before WAL transfer, startup from a copy of that backup failed specifically
+because recovery ended before reaching the configured target. An unrelated
+startup error would fail the test. The drill retained the failed directory
+separately, copied the archived WAL and started from another clean copy
+of the verified base. Recovery reached `archive_locked` at `0/6022798`.
+The destination contained the freeze and excluded the subsequent table
+creation. The primary still contained that table after API read-back.
+
+The two snapshots agreed on the archive, manifest, release, signature
+approval, approving Partner, approval time and opinion. PostgreSQL recomputed
+both report hashes from the stored bytes and checked the approval against
+the original report. The two invoices totalled 50000.00. Four journal lines
+balanced at 50000.000000 per side. The restricted API exported the exact
+original bytes, and the manifest and all four restored files matched.
+
+| Local interval | Observed |
+| --- | ---: |
+| Prepare destination directory, copy and verify base | 408 ms |
+| WAL transfer through promotion and SQL comparison | 3,548 ms |
+| WAL transfer through restricted API read-back and file verification | 5,039 ms |
+
+The last two intervals overlap. These exclude container provisioning, backup
+creation, waiting for archiving and the deliberate missing-WAL test. This
+proves the observed transaction boundary for the synthetic fixture. Both
+containers used one Docker host. Host loss, independent custody, real signing
+and identity recovery, and staging RPO/RTO remain unverified.

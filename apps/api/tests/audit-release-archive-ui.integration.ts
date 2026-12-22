@@ -9,7 +9,7 @@ import { deflateSync } from 'node:zlib';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { ArchiveRecoveryPostgreSql, backupReviewedArchive, recoverFrozenArchive, stopRecoveredArchive, verifyArchiveAlert } from './archive-pitr.js';
+import { ArchiveRecoveryPostgreSql, ArchiveRestoreTarget, backupReviewedArchive, recoverFrozenArchive, stopRecoveredArchive, verifyArchiveAlert } from './archive-pitr.js';
 import { driveWorkprogram } from '../../../tests/integration/workprogram.js';
 import { recordEqrApplicability } from '../../../tests/integration/eqr.js';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
@@ -57,6 +57,7 @@ test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, rel
     .withPassword(randomBytes(24).toString('hex'))
     .withCommand(['postgres', '-c', 'archive_mode=on', '-c', 'archive_command=test ! -f /tmp/dr/interrupt && mkdir -p /tmp/wal && cp %p /tmp/wal/%f'])
     .start();
+  let target: Awaited<ReturnType<ArchiveRestoreTarget['start']>> | undefined;
   let app: NestFastifyApplication | undefined;
   let disconnect: (() => Promise<void>) | undefined;
   const tempDirs: string[] = [];
@@ -1071,7 +1072,8 @@ test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, rel
       select: { actorId: true, payload: true } });
     assert.deepEqual(attempts, [{ actorId: partnerId, payload: { writeType: 'ENGAGEMENT_COMMUNICATION_NOTE' } }]);
 
-    const recovered = await recoverFrozenArchive(container);
+    target = await new ArchiveRestoreTarget().start();
+    const recovered = await recoverFrozenArchive(container, target);
     assert.equal(recovered.manifest, restored.manifestDigest);
     assert.equal(recovered.release, release.bundleManifestSha256);
     const recoveredDir = mkdtempSync(join(tmpdir(), 'auditsphere-pitr-'));
@@ -1108,7 +1110,10 @@ test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, rel
     const [primary] = await db.$queryRaw<{ laterTable: boolean }[]>`
       SELECT to_regclass('public.after_target') IS NOT NULL AS "laterTable"`;
     assert.equal(primary?.laterTable, true, 'the primary is still distinct after reading the promoted database');
-    await stopRecoveredArchive(container);
+    console.log('AC-49 verified WAL transfer through restricted API export and restored files', {
+      walThroughReadbackMs: Math.round(performance.now() - recovered.walTransferStartedAt),
+    });
+    await stopRecoveredArchive(target);
 
     await verifyArchiveAlert(container, backupVerifiedAt);
 
@@ -1210,6 +1215,6 @@ test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, rel
     for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
     await app?.close();
     await disconnect?.();
-    await container.stop();
+    await Promise.all([target?.stop(), container.stop()]);
   }
 });
