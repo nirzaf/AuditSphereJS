@@ -1240,3 +1240,11 @@ checks. External alert delivery and acknowledgement remain open.
 ## 2026-12-22 · Pending assembly review
 
 [Completion review checks](../T131/handoff.md#2026-12-22--m4-08--pending-assembly-review) distinguish the signed-report cutoff from a scheduled freeze. Live records acceptance remains outstanding.
+
+## 2026-12-22 · J and M4-08 signed release evidence
+
+[Release and bundle regressions](../T129/handoff.md#2026-12-22--authorized-report-at-release)
+passed against isolated PostgreSQL, including SHA-256 comparison of two staff
+downloads. Automated Playwright covered the pending and countdown displays.
+Live signing, external delivery, historical deadline review and provider
+retention remain open. The traceability count stays at 283 of 314.

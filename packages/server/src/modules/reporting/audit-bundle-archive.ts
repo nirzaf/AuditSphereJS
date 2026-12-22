@@ -1,24 +1,22 @@
 import { createHash } from 'node:crypto';
+import type { Prisma } from '../../generated/prisma/client.js';
 import { buildDeterministicZip } from '../../platform/zip-writer.js';
 
-export type AuditBundleSource = {
-  id: string;
-  firmId: string;
-  clientId: string;
-  engagementId: string;
-  signatureApprovalId: string;
-  representationScanVerificationId: string;
-  finalInvoiceId: string;
-  bundleManifestJson: unknown;
-  bundleManifestSha256: string;
-  portalUploadsFrozenAt: Date;
-  issuedByUserId: string;
-  issuedAt: Date;
-  signedReportBytes: Uint8Array;
-  signedReportSha256: string;
-  reportSha256: string;
-  opinionType?: string;
-};
+// Downloads and completion checksums must use the same release-bound PDF and opinion.
+export const auditBundleSelection = {
+  id: true, firmId: true, clientId: true, engagementId: true,
+  signatureApprovalId: true, representationScanVerificationId: true, finalInvoiceId: true,
+  bundleManifestJson: true, bundleManifestSha256: true, portalUploadsFrozenAt: true,
+  issuedByUserId: true, issuedAt: true,
+  signatureApproval: {
+    select: {
+      signedReportBytes: true, signedReportSha256: true, reportSha256: true,
+      opinionRecord: { select: { opinionType: true } },
+    },
+  },
+} satisfies Prisma.AuditDeliverableReleaseSelect;
+
+export type AuditBundleSource = Prisma.AuditDeliverableReleaseGetPayload<{ select: typeof auditBundleSelection }>;
 
 const jsonBytes = (value: unknown): Buffer => Buffer.from(JSON.stringify(value, null, 2), 'utf8');
 
@@ -43,7 +41,7 @@ export function buildAuditBundleZip(source: AuditBundleSource): {
   const bytes = buildDeterministicZip([
     {
       name: '01-auditors-report-and-statements.pdf',
-      bytes: source.signedReportBytes,
+      bytes: source.signatureApproval.signedReportBytes,
     },
     {
       name: '02-management-letter.json',
@@ -52,7 +50,7 @@ export function buildAuditBundleZip(source: AuditBundleSource): {
         engagementId: source.engagementId,
         bundleManifestSha256: source.bundleManifestSha256,
         part: 'MANAGEMENT_LETTER',
-        opinionType: source.opinionType ?? manifest['opinionType'] ?? null,
+        opinionType: source.signatureApproval.opinionRecord.opinionType ?? manifest['opinionType'] ?? null,
         managementLetterRefs: manifest['managementLetterRefs'] ?? manifest['part2ManagementLetter'] ?? [],
       }),
     },
@@ -62,8 +60,8 @@ export function buildAuditBundleZip(source: AuditBundleSource): {
         bundleId: source.id,
         engagementId: source.engagementId,
         representationScanVerificationId: source.representationScanVerificationId,
-        reportSha256: source.reportSha256,
-        signedReportSha256: source.signedReportSha256,
+        reportSha256: source.signatureApproval.reportSha256,
+        signedReportSha256: source.signatureApproval.signedReportSha256,
         signatureApprovalId: source.signatureApprovalId,
       }),
     },

@@ -443,6 +443,32 @@ export async function approveReportSignature(actorId: string, engagementId: stri
   });
 }
 
+// Multiple approvals can exist for one opinion. Only the approval recorded on entry
+// to DELIVERABLE_RELEASE may supply the delivered bytes and the assembly clock.
+async function matchesReportAuthorization(client: ReleaseClient, scope: Scope,
+  approval: { id: string; opinionRecordId: string; reportSha256: string; signedReportSha256: string }) {
+  const engagement = await client.engagement.findFirst({
+    where: { id: scope.engagementId, firmId: scope.firmId, clientId: scope.clientId },
+    select: {
+      state: true, version: true,
+      transitions: {
+        where: { toState: 'DELIVERABLE_RELEASE' },
+        orderBy: { version: 'desc' }, take: 2,
+        select: { version: true, command: true, fromState: true, evidence: true },
+      },
+    },
+  });
+  const [entry, prior] = engagement?.transitions ?? [];
+  if (!engagement || !entry || entry.version === prior?.version ||
+      entry.command !== 'AUTHORIZE_FINAL_REPORT' || entry.fromState !== 'PARTNER_APPROVAL') return false;
+  // Canonical state derivation also rechecks this gate after release and archive lock.
+  if (engagement.state === 'DELIVERABLE_RELEASE' && entry.version !== engagement.version - 1) return false;
+  const evidence = entry.evidence;
+  return !!evidence && typeof evidence === 'object' && !Array.isArray(evidence) &&
+    evidence['signatureApprovalId'] === approval.id && evidence['opinionRecordId'] === approval.opinionRecordId &&
+    evidence['reportDigest'] === approval.reportSha256 && evidence['signedReportSha256'] === approval.signedReportSha256;
+}
+
 /**
  * Assemble and freeze the final deliverable release bundle after report authorization,
  * verified signed management representation, and final 50% invoice evidence.
@@ -501,7 +527,8 @@ export async function issueAuditRelease(actorId: string, engagementId: string, i
     }) : null;
     if (!latestOpinion || !approval || approval.firmId !== engagement.firmId || approval.clientId !== engagement.clientId ||
         approval.engagementId !== engagement.id || approval.opinionRecordId !== latestOpinion.id ||
-        approval.reportSha256 !== latestOpinion.reportDigest || approval.signedReportSha256 !== body.expectedSignedReportSha256) {
+        approval.reportSha256 !== latestOpinion.reportDigest || approval.signedReportSha256 !== body.expectedSignedReportSha256 ||
+        !await matchesReportAuthorization(tx, scope, approval)) {
       throw new ConflictException('FINAL_BUNDLE_MISSING: Current signed report approval is required before release');
     }
 
@@ -719,7 +746,7 @@ export async function auditFinalReleaseEvidence(client: ReleaseClient, scope: Sc
     orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }],
     select: {
       id: true,
-      signatureApproval: { select: { id: true, approvedAt: true } },
+      signatureApproval: { select: { id: true, approvedAt: true, opinionRecordId: true, reportSha256: true, signedReportSha256: true } },
       representationScanVerificationId: true,
       finalInvoiceId: true,
       bundleManifestSha256: true,
@@ -727,8 +754,10 @@ export async function auditFinalReleaseEvidence(client: ReleaseClient, scope: Sc
     },
   }) : null;
 
-  return {
-    hasVerifiedRepresentation,
-    release: release && (!representation || release.representationScanVerificationId === representation.verificationId) ? release : null,
-  };
+  if (!release || (representation && release.representationScanVerificationId !== representation.verificationId) ||
+      !await matchesReportAuthorization(client, scope, release.signatureApproval)) {
+    return { hasVerifiedRepresentation, release: null };
+  }
+  const { id, approvedAt } = release.signatureApproval;
+  return { hasVerifiedRepresentation, release: { ...release, signatureApproval: { id, approvedAt } } };
 }

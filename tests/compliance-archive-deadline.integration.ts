@@ -44,6 +44,7 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
         approveFirmPostingPolicy,
         applyLifecycleCommand, runWithCorrelationId,
         approveReportSignature,
+        auditFinalReleaseEvidence,
         COMPLIANCE_ARCHIVE_LOCK_DAYS,
         COMPLIANCE_ARCHIVE_LOCK_EVENT,
         db,
@@ -233,6 +234,11 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
       basisOfOpinion: 'Financial statements present fairly under the approved materiality basis.',
     });
     await recordEqrApplicability(await import('@auditsphere/server'), { engagementId, partnerId });
+    const previousApproval = await approveReportSignature(partnerId, engagementId, {
+      opinionRecordId: opinion.id,
+      expectedReportSha256: opinion.reportDigest,
+      requestKey: randomUUID(),
+    });
     const signatureApproval = await approveReportSignature(partnerId, engagementId, {
       opinionRecordId: opinion.id,
       expectedReportSha256: opinion.reportDigest,
@@ -457,11 +463,33 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
       },
     });
 
+    // A second signature on the same opinion does not authorize both approvals.
+    await assert.rejects(issueAuditRelease(partnerId, engagementId, {
+      signatureApprovalId: previousApproval.id,
+      expectedSignedReportSha256: previousApproval.signedReportSha256,
+      requestKey: randomUUID(),
+    }), /FINAL_BUNDLE_MISSING/);
+    assert.equal(await db.auditDeliverableRelease.count({ where: scope }), 0);
+    assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'AUDIT_DELIVERABLE_RELEASED' } }), 0);
+
     const release = await issueAuditRelease(partnerId, engagementId, {
       signatureApprovalId: signatureApproval.id,
       expectedSignedReportSha256: signatureApproval.signedReportSha256,
       requestKey: randomUUID(),
     });
+
+    // A pre-existing mismatched bundle cannot supply the lifecycle clock either.
+    const rollback = new Error('discard historical bundle fixture');
+    await assert.rejects(db.$transaction(async tx => {
+      const issued = await tx.auditDeliverableRelease.findUniqueOrThrow({ where: { id: release.id } });
+      await tx.auditDeliverableRelease.create({ data: {
+        ...issued, id: randomUUID(), requestKey: randomUUID(), signatureApprovalId: previousApproval.id,
+        issuedAt: new Date(issued.issuedAt.getTime() + 1000), bundleManifestJson: issued.bundleManifestJson!,
+      } });
+      assert.equal((await auditFinalReleaseEvidence(tx, scope)).release, null);
+      throw rollback;
+    }), error => error === rollback);
+    assert.equal((await auditFinalReleaseEvidence(db, scope)).release?.signatureApproval.id, signatureApproval.id);
 
     // Seed a REVIEWED RecordsArchive container to verify automatic FROZEN transition when the 60-day timer enforces
     const archiveId = randomUUID();

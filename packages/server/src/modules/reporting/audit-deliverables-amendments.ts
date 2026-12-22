@@ -7,7 +7,7 @@ import { portalReleasedBundleSnapshot } from '../../platform/portal-auth.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { fieldworkCompletionSnapshot } from '../fieldwork/public.js';
 import { partnerAssignmentAt } from '../governance/public.js';
-import { buildAuditBundleZip } from './audit-bundle-archive.js';
+import { auditBundleSelection, buildAuditBundleZip } from './audit-bundle-archive.js';
 import { approveReportSignature, issueAuditRelease } from './audit-release.js';
 import { verifyReportSignature } from '../../platform/report-signing.js';
 
@@ -504,38 +504,11 @@ export async function dispatchHoldingLetter(actorId: string, engagementId: strin
 async function loadReleaseBundleArchive(tx: Prisma.TransactionClient, bundleId: string) {
   const release = await tx.auditDeliverableRelease.findUnique({
     where: { id: bundleId },
-    include: {
-      signatureApproval: {
-        select: {
-          signedReportBytes: true,
-          signedReportSha256: true,
-          reportSha256: true,
-          opinionRecord: { select: { opinionType: true } },
-        },
-      },
-    },
+    select: auditBundleSelection,
   });
   if (!release) throw new UiError(404, 'not.found', 'Deliverable bundle not found.');
 
-  const built = buildAuditBundleZip({
-    id: release.id,
-    firmId: release.firmId,
-    clientId: release.clientId,
-    engagementId: release.engagementId,
-    signatureApprovalId: release.signatureApprovalId,
-    representationScanVerificationId: release.representationScanVerificationId,
-    finalInvoiceId: release.finalInvoiceId,
-    bundleManifestJson: release.bundleManifestJson,
-    bundleManifestSha256: release.bundleManifestSha256,
-    portalUploadsFrozenAt: release.portalUploadsFrozenAt,
-    issuedByUserId: release.issuedByUserId,
-    issuedAt: release.issuedAt,
-    signedReportBytes: release.signatureApproval.signedReportBytes,
-    signedReportSha256: release.signatureApproval.signedReportSha256,
-    reportSha256: release.signatureApproval.reportSha256,
-    opinionType: release.signatureApproval.opinionRecord.opinionType,
-  });
-
+  const built = buildAuditBundleZip(release);
   return { release, built };
 }
 

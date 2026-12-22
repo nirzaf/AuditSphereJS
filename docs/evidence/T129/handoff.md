@@ -48,3 +48,46 @@ On main from `f426c255`. R024 and AC1 local coverage in `apps/api/tests/fee-paym
 - `bun --bun run verify:task -- T129` passed the server build, contracts, release, freeze and archive suites. Lint, verify:affected (617 Bun tests and both Angular production builds), contracts:check, traceability and CI workflow verification passed on Bun 1.5.0.
 
 Test and evidence only. The SQL barrier already excluded release-stage uploads. The test controls the stage in the fixture. It does not execute a live provider upload or issue a signed bundle concurrently with staging. The separate issue tests above cover real local issue transactions. External acceptance and end-to-end production timing remain open.
+
+## 2026-12-22 · Authorized report at release
+
+Base `2a620d4c` on main. R024, R065 and R079. The original PostgreSQL
+deadline suite passed. With two real approvals of the same opinion, issuing
+against the earlier approval then failed the new test with `Missing expected
+rejection`. The partner had authorized only the later approval.
+
+Reporting now checks the engagement's entry into DELIVERABLE_RELEASE against
+the approval ID, opinion ID, report digest and signed digest at issuance and
+during the final lifecycle check. A missing or ambiguous entry blocks release.
+An existing idempotent receipt still replays. No migration, contract change,
+historical rescheduling or provider action. To roll back, suspend issuance and
+revert this application change under change control.
+
+`bun scripts/run-bun-tests.ts --integration tests/compliance-archive-deadline.integration.ts`
+passed after rebuilding the server. The rejected approval left no release or
+release audit event. A disposable mismatched bundle failed the lifecycle read.
+After transaction rollback the authorized bundle advanced with its own deadline.
+
+The archived completion fixture also reproduced a different ZIP checksum for
+a second bundle with a different signed opinion. The download already used the
+correct report. The completion list used the latest signature for every row.
+Both reads now use the same scoped Prisma relation selection and deterministic
+ZIP builder in `audit-bundle-archive.ts`. The test hashes the returned bytes of
+both staff downloads independently and checks the matching completion rows.
+
+Local checks on Bun 1.5.0 with disposable PostgreSQL 18.6 passed both ZIP
+comparisons, the linked release, lock and amendment journey, and two automated
+Playwright checks of the partner deadline before and after release. Command
+`RUN_ARCHIVE_CLOCK_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts`
+used the local reference build and Node 26.15.0 for Playwright. No interactive
+provider session was used.
+
+`bun --bun run lint`, `bun --bun run verify:affected` (both Angular builds,
+type checks and 631 unit passes), `bun --bun run contracts:check`,
+`bun scripts/parity/traceability.ts --check` and
+`bun scripts/verify-ci-workflow.ts` passed.
+
+`bun --bun run verify:task -- T129` passed all three release suites, including
+upload freeze and isolated restore. `bun --bun run verify:task -- T131` passed
+six clock tests and four integration suites including canonical derivation
+across all 11 states. D02, D06 and live external delivery remain open.

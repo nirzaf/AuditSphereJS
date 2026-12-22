@@ -187,3 +187,9 @@ Reverting the API and UI change together removes the pending notice and
 restores the misleading portal action. External custody and D02 remain open.
 
 `bun --bun run verify:task -- T131` passed six clock tests and four PostgreSQL suites. The expanded fixture checked one millisecond before and at expiry, refused a caller without sibling scope, returned no date after authorized inspection of that sibling's mismatched approval, and cleared pending assembly on release. Recovery included restricted download from the isolated copy.
+
+## 2026-12-22 · Release approval and assembly
+
+[The two-approval PostgreSQL regression](../T129/handoff.md#2026-12-22--authorized-report-at-release)
+checks that a different approval of the same opinion cannot become the basis
+of a new deadline. Existing schedules remain unchanged pending D02 review.

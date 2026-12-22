@@ -16,7 +16,7 @@ import {
 } from '../fieldwork/public.js';
 import { archiveEnforcementAttempt, pendingReleaseCutoffs, approvedPeriodWorkprogramBasis, completionPlan, partnerAssignmentAt, planningBasis } from '../governance/public.js';
 import { archiveAssemblyClock } from './archive-assembly-clock.js';
-import { buildAuditBundleZip } from './audit-bundle-archive.js';
+import { auditBundleSelection, buildAuditBundleZip } from './audit-bundle-archive.js';
 import { canEditEqrApplicability, currentEqrApplicability, eqrIndependenceConflicts, eqrSigningEvidence, recordEqrApplicability } from './eqr-applicability.js';
 import { reportSigningSourceFromEnv, reportSigningStatus, verifyReportSignature } from '../../platform/report-signing.js';
 
@@ -1065,7 +1065,6 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
           opinionType: true,
           basisOfOpinion: true,
           reportDigest: true,
-          reportBytes: true,
           recordedByUserId: true,
           recordedAt: true,
           version: true,
@@ -1087,20 +1086,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
         where: scope,
         orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }],
         take: 100,
-        select: {
-          id: true,
-          firmId: true,
-          clientId: true,
-          engagementId: true,
-          signatureApprovalId: true,
-          representationScanVerificationId: true,
-          finalInvoiceId: true,
-          bundleManifestJson: true,
-          bundleManifestSha256: true,
-          portalUploadsFrozenAt: true,
-          issuedByUserId: true,
-          issuedAt: true,
-        },
+        select: auditBundleSelection,
       }),
       tx.auditReleaseCandidate.findMany({
         where: scope,
@@ -1427,24 +1413,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
     if (srm && !srmIsCurrent) bundleBlockers.push('The Summary Review Memorandum is stale; recompile it before releasing the final bundle.');
 
     const bundleEntries = releases.map((rel) => {
-      const built = buildAuditBundleZip({
-        id: rel.id,
-        firmId: rel.firmId,
-        clientId: rel.clientId,
-        engagementId: rel.engagementId,
-        signatureApprovalId: rel.signatureApprovalId,
-        representationScanVerificationId: rel.representationScanVerificationId,
-        finalInvoiceId: rel.finalInvoiceId,
-        bundleManifestJson: rel.bundleManifestJson,
-        bundleManifestSha256: rel.bundleManifestSha256,
-        portalUploadsFrozenAt: rel.portalUploadsFrozenAt,
-        issuedByUserId: rel.issuedByUserId,
-        issuedAt: rel.issuedAt,
-        signedReportBytes: signatureApproval?.signedReportBytes ?? opinion?.reportBytes ?? Buffer.alloc(0),
-        signedReportSha256: signatureApproval?.signedReportSha256 ?? opinion?.reportDigest ?? '',
-        reportSha256: signatureApproval?.reportSha256 ?? opinion?.reportDigest ?? '',
-        opinionType: opinion?.opinionType,
-      });
+      const built = buildAuditBundleZip(rel);
       return {
         id: rel.id,
         sha256: built.sha256,

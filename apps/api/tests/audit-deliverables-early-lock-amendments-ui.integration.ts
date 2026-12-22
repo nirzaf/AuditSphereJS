@@ -88,6 +88,7 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
       materialityPolicyVersion,
       recordAuditOpinion,
       getAuditCompletionWorkspace,
+      downloadDeliverableBundleForStaff,
       reportSigningDer: der,
       createStaffSession,
       createWorkflowTask,
@@ -971,6 +972,13 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
       idempotencyKey: randomUUID(), dueAt: deadline.dueAt, createdAt: later,
       correlationId: randomUUID(), payload: { engagementId, finalReleaseTransitionId: randomUUID() },
     } });
+
+    // Each displayed digest must identify the exact ZIP the partner can download.
+    const archivedCompletion = await getAuditCompletionWorkspace(partnerId, engagementId);
+    for (const id of [release.id, otherReleaseId]) {
+      const download = await downloadDeliverableBundleForStaff(partnerId, id);
+      assert.equal(archivedCompletion.bundles.bundles.find(bundle => bundle.id === id)?.sha256, sha256(download.bytes));
+    }
 
     // Native 7-phase workflow check at ARCHIVED_READ_ONLY
     const archivedWorkflowRes = await req(`/api/ui/engagements/${engagementId}/workflow`, partnerHeaders);
