@@ -948,3 +948,33 @@ contracts:check, traceability and CI workflow checks passed. With
 in 81.26 s including two automated Chromium checks using the pinned Node
 26.15.0 runner. The intercompany integration passed in 12.44 s. The mixed
 evidence cases ran in the calculation and offline recovery tests.
+
+## Rate observation consistency
+
+On 2026-12-22 at `2a4a8f5`, 11 existing calculation and offline restore
+tests passed. A new AC-38 test showed that a balanced manifest could reuse
+an observation ID with two different rates. The live translation builder
+reads one approved rate set per run. Its CurrencyObservation rows have
+unique IDs and a unique combination of configuration, date, source currency,
+target currency and rate type.
+
+The manifest calculator now checks both directions within a run. One ID
+must carry one currency pair, date, purpose and exact rate. A pair, date
+and purpose must identify one observation in the run's rate set. The
+reporting currency is fixed by the run. Repeated references across different
+component approvals remain valid. The checks reject invalid calendar dates,
+malformed IDs and the empty ID. Valid inputs retain their original manifest
+bytes and decimal arithmetic.
+
+On Bun 1.5.0, the two focused suites passed 12 tests and 100 assertions.
+The new case checks both input orders, a shared observation on leap day,
+conflicting rates, purposes, dates, currencies and IDs, and impossible
+dates. It verifies internal consistency only. The original observation
+still requires trusted source evidence. Reverting this guard would permit
+conflicting references again. No changes to D10, ownership or reserve rules.
+
+Lint, verify:affected (642 unit tests, strict checks and both Angular builds),
+contracts:check, traceability and CI workflow validation passed. On disposable
+PostgreSQL the period alignment integration passed in 77.72 s including two
+automated Chromium checks with RUN_TRANSLATION_BROWSER=maker. Intercompany
+checks passed in 13.01 s. The invalid observation cases ran as unit tests.

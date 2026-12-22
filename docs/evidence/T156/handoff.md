@@ -1452,3 +1452,9 @@ Staging recovery objectives and independent host loss remain open.
 [Calculation and offline replay](../C15/handoff.md#component-translation-consistency)
 reject different approved translations within one component. Line-specific
 rates remain supported. No change to D10 interim policy.
+
+## M3-08 rate observation consistency
+
+[Consolidation replay](../C15/handoff.md#rate-observation-consistency)
+checks observation identities and calendar dates across components.
+External custody and the remaining D10 decisions are open.

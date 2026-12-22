@@ -1,8 +1,11 @@
+import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { Decimal6 } from '../../platform/decimal6.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { foreignMethod } from './component-translation-evidence.js';
 
+const observationId = z.guid();
+const rateDate = z.iso.date();
 const emptyId = '00000000-0000-0000-0000-000000000000';
 const zero = '0.000000';
 const ordinal = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
@@ -47,6 +50,8 @@ export function calculateManifest(scope: Basis, balances: Balance[], elimination
     return Decimal6.from(value);
   };
   const sources = new Set<string>();
+  const observations = new Map<string, string>();
+  const rateKeys = new Map<string, string>();
   const componentTranslations = new Map<string, Balance['translation']>();
   const rows: { code: string; component: string; adjustment: string; source: string; fields: string[] }[] = [];
   let total = Decimal6.zero();
@@ -59,7 +64,8 @@ export function calculateManifest(scope: Basis, balances: Balance[], elimination
     if (foreign && b.taxonomyCode.toUpperCase() === 'CTA_RESERVE' && (!fx || b.sourceLineId !== 'CTA:' + fx.digest))
       throw blocked('Only a reviewed translation can supply the cumulative translation reserve.');
     if (fx && (!/^[a-f0-9]{64}$/.test(fx.digest) || !/^[A-Z]{3}$/.test(fx.fromCurrency) ||
-      fx.fromCurrency === reportingCurrency || !fx.observationId || !/^\d{4}-\d{2}-\d{2}$/.test(fx.rateDate) ||
+      fx.fromCurrency === reportingCurrency || fx.observationId === emptyId || !observationId.safeParse(fx.observationId).success ||
+      !rateDate.safeParse(fx.rateDate).success ||
       !['CLOSING', 'AVERAGE', 'HISTORICAL', 'TRANSACTION'].includes(fx.purpose) || !amount(fx.rate).isPositive()))
       throw blocked('Invalid translation evidence.');
     // A component pins one reviewed translation. Rate observations vary by line.
@@ -68,6 +74,17 @@ export function calculateManifest(scope: Basis, balances: Balance[], elimination
       const pinned = componentTranslations.get(b.componentId);
       if (pinned?.digest !== fx?.digest || pinned?.fromCurrency !== fx?.fromCurrency)
         throw blocked('Inconsistent component translation evidence.');
+    }
+    if (fx) {
+      // A run has one approved rate set and reporting currency. Mirror CurrencyObservation's unique key.
+      const id = fx.observationId.toLowerCase();
+      const rateKey = [fx.fromCurrency, fx.rateDate, fx.purpose].join('/');
+      const value = rateKey + '/' + fx.rate;
+      if ((observations.has(id) && observations.get(id) !== value) ||
+          (rateKeys.has(rateKey) && rateKeys.get(rateKey) !== id))
+        throw blocked('Conflicting translation observation evidence.');
+      observations.set(id, value);
+      rateKeys.set(rateKey, id);
     }
     sources.add(key);
     total = total.add(amount(b.amount));

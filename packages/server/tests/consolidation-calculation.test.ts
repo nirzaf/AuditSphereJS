@@ -95,3 +95,20 @@ test('reports distinct component identities even when their labels or the adjust
   expect(reportLines([...input].reverse(), new Map([...names].reverse()))).toEqual(rows);
   expect(() => reportLines([ar], new Map([[id(1), '']]))).toThrow('Missing component name.');
 });
+
+test('[AC-38] a rate observation retains one identity and one calendar date across components', () => {
+  const translated = { ...scope, method: 'CONTROLLED_FOREIGN_OPERATION_TRANSLATION_V1' };
+  const fx = { digest: 'a'.repeat(64), fromCurrency: 'USD', observationId: id(21),
+    rateDate: '2024-02-29', rate: '3.640000', purpose: 'CLOSING' };
+  const first = { ...ar, translation: fx };
+  const second = { ...ap, translation: { ...fx, digest: 'b'.repeat(64) } };
+  expect(calculateGroup(translated, [first, second], []).signedTotal).toBe('0.000000');
+  for (const patch of [{ rate: '3.640001' }, { purpose: 'AVERAGE' }, { rateDate: '2024-02-28' },
+    { fromCurrency: 'EUR' }, { observationId: id(22) }]) {
+    const changed = { ...second, translation: { ...second.translation, ...patch } };
+    expect(() => calculateGroup(translated, [first, changed], [])).toThrow(/observation/);
+    expect(() => calculateGroup(translated, [changed, first], [])).toThrow(/observation/);
+  }
+  for (const patch of [{ rateDate: '2025-02-29' }, { rateDate: '2024-02-30' }, { observationId: id(0) }, { observationId: 'missing' }])
+    expect(() => calculateGroup(translated, [{ ...ar, translation: { ...fx, ...patch } }, ap], [])).toThrow(/translation/);
+});
