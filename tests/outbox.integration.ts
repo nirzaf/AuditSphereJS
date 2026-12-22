@@ -6,11 +6,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { Readable } from 'node:stream';
 import { currentCorrelationId, runWithCorrelationId } from '../packages/server/src/platform/observability/correlation.js';
 import { Queue, Worker } from '../packages/server/tests/bullmq-test-adapter.js';
 import type { OutboxDispatch } from '../packages/server/src/platform/outbox.js';
-import { GenericContainer, Wait } from 'testcontainers';
-import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { GenericContainer, Wait, type StartedTestContainer } from 'testcontainers';
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 const redisImage = 'redis:8.10@sha256:6f81e8915c60b065a524e6967e0ad1c639ba6efa84d669f823683ea04d9150ee';
@@ -42,6 +43,8 @@ test('[AC-49] durable outbox survives enqueue gaps and worker loss using Postgre
   let queue: Queue | undefined;
   let worker: Worker | undefined;
   let crashedWorker: Worker | undefined;
+  let restoredPostgres: StartedPostgreSqlContainer | undefined;
+  let restoredRedis: StartedTestContainer | undefined;
   let db: typeof import('../packages/server/src/platform/db.js').db | undefined;
   let workerEvidence: string | Buffer = csv;
   let cancellationImportId: string | undefined;
@@ -292,7 +295,7 @@ test('[AC-49] durable outbox survives enqueue gaps and worker loss using Postgre
     assert.equal(externalBefore.inherited.state, 'RUNNING');
     const recoveryScanAt = new Date(inheritedStart.getTime() + 11 * 60_000);
 
-    // Start the recovered worker with a fresh Redis namespace, not a copy of the primary queue.
+    // Start recovery on clean PostgreSQL and Redis instances, without primary global roles or jobs.
     // The isolated logical backup contains one committed result and one durable, unpublished import.
     const pendingCsv = 'code,name,current,prior\n3000,Other assets,75.123456,70.00\n4000,Other payables,-75.123456,-70.00\n';
     const pendingDocument = randomUUID(), pendingImport = randomUUID();
@@ -307,14 +310,39 @@ test('[AC-49] durable outbox survives enqueue gaps and worker loss using Postgre
       select: { id: true, code: true, current: true, prior: true } });
     const restoredDatabase = 'auditsphere';
     const dump = '/tmp/auditsphere-local-import.dump';
-    for (const command of [
-      ['pg_dump', '-U', 'owner', '--format=custom', '--file=' + dump, 'outbox'],
-      ['createdb', '-U', 'owner', restoredDatabase],
-      ['pg_restore', '-U', 'owner', '--exit-on-error', '--no-owner', '--no-acl', '--dbname=' + restoredDatabase, dump],
-    ]) {
-      const result = await postgres.exec(command);
-      assert.equal(result.exitCode, 0, command[0] + ': ' + result.output);
+    const dumped = await postgres.exec(['pg_dump', '-U', 'owner', '--format=custom', '--file=' + dump, 'outbox']);
+    assert.equal(dumped.exitCode, 0, 'pg_dump failed in the synthetic primary');
+    restoredPostgres = await new PostgreSqlContainer('postgres:18.6').withDatabase(restoredDatabase)
+      .withUsername('restore_owner').withPassword(randomBytes(24).toString('hex')).start();
+    restoredRedis = await new GenericContainer(redisImage).withExposedPorts(6379)
+      .withCommand(['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction'])
+      .withWaitStrategy(Wait.forLogMessage('Ready to accept connections', 1)).start();
+    assert.notEqual(restoredPostgres.getId(), postgres.getId());
+    assert.notEqual(restoredRedis.getId(), redis.getId());
+    assert.notEqual(restoredRedis.getMappedPort(6379), redis.getMappedPort(6379));
+    const identifierQuery = 'SELECT system_identifier::text FROM pg_control_system()';
+    const primaryIdentity = await postgres.exec(['psql', '-XAt', '-v', 'ON_ERROR_STOP=1', '-U', 'owner', '-d', 'outbox', '-c', identifierQuery]);
+    const targetIdentity = await restoredPostgres.exec(['psql', '-XAt', '-v', 'ON_ERROR_STOP=1', '-U', 'restore_owner', '-d', restoredDatabase, '-c', identifierQuery]);
+    for (const identity of [primaryIdentity, targetIdentity]) {
+      assert.equal(identity.exitCode, 0);
+      assert.match(identity.output.trim(), /^\d+$/);
     }
+    assert.notEqual(targetIdentity.output.trim(), primaryIdentity.output.trim(), 'recovery must not reuse the source cluster');
+    const rolesBefore = await restoredPostgres.exec(['psql', '-XAt', '-v', 'ON_ERROR_STOP=1', '-U', 'restore_owner', '-d', restoredDatabase,
+      '-c', "SELECT count(*) FROM pg_roles WHERE rolname IN ('auditsphere_api', 'auditsphere_worker', 'auditsphere_report')"]);
+    assert.equal(rolesBefore.exitCode, 0);
+    assert.equal(rolesBefore.output.trim(), '0', 'the target starts without the application database roles');
+    const redisBefore = await restoredRedis.exec(['redis-cli', '--raw', 'DBSIZE']);
+    assert.equal(redisBefore.exitCode, 0);
+    assert.equal(redisBefore.output.trim(), '0', 'the recovered Redis instance starts empty');
+    const archive = await postgres.copyArchiveFromContainer(dump);
+    assert.ok(archive instanceof Readable);
+    const restoreStart = performance.now();
+    await restoredPostgres.copyArchiveToContainer(archive, '/tmp');
+    const imported = await restoredPostgres.exec(['pg_restore', '-U', 'restore_owner', '--exit-on-error', '--no-owner', '--no-acl',
+      '--dbname=' + restoredDatabase, dump]);
+    assert.equal(imported.exitCode, 0, 'pg_restore failed in the independent synthetic cluster: ' + imported.output);
+    const transferAndRestoreMs = Math.round(performance.now() - restoreStart);
     const directory = mkdtempSync(join(tmpdir(), 'auditsphere-outbox-restore-'));
     try {
       writeFileSync(join(directory, '.env'), '', { mode: 0o600 });
@@ -323,13 +351,13 @@ test('[AC-49] durable outbox survives enqueue gaps and worker loss using Postgre
         (_key, value: unknown) => typeof value === 'bigint' ? value.toString() : value), { mode: 0o600 });
       const evidence = join(directory, 'pending.csv');
       writeFileSync(evidence, pendingCsv, { mode: 0o600 });
-      const restoreOwner = new URL(databaseUrl);
-      restoreOwner.pathname = '/' + restoredDatabase;
+      const restoreOwner = new URL(restoredPostgres.getConnectionUri());
       const restoreWorker = new URL(restoreOwner);
       restoreWorker.username = 'auditsphere_worker';
       restoreWorker.password = randomBytes(32).toString('hex');
       const isolatedEnv = { PATH: process.env.PATH ?? '', NODE_ENV: 'test', SERVICE_NAME: 'outbox-restore-integration',
-        DATABASE_URL: restoreWorker.href, REDIS_URL: redisUrl + '/1', AUDITSPHERE_RESTORED_LOCAL_IMPORT: '1' };
+        DATABASE_URL: restoreWorker.href, REDIS_URL: `redis://${restoredRedis.getHost()}:${restoredRedis.getMappedPort(6379)}/0`,
+        AUDITSPHERE_RESTORED_LOCAL_IMPORT: '1' };
       execFileSync(process.execPath, [resolve('packages/server/scripts/provision-local-roles.ts')], { cwd: directory,
         env: { ...isolatedEnv, WORKER_DATABASE_URL: restoreWorker.href, MIGRATION_DATABASE_URL: restoreOwner.href }, timeout: 45_000, stdio: 'pipe' });
       const observed = execFileSync(process.execPath, [resolve('tests/integration/restored-local-import.ts'), event.operationId,
@@ -343,6 +371,7 @@ test('[AC-49] durable outbox survives enqueue gaps and worker loss using Postgre
       assert.equal(await db.tbRow.count({ where: { importId: pendingImport } }), 0);
       assert.deepEqual(await db.tbRow.findMany({ where: { importId }, orderBy: { id: 'asc' },
         select: { id: true, code: true, current: true, prior: true } }), originalRows);
+      console.log('AC-49 clean-cluster dump transfer and restore', { transferAndRestoreMs });
     } finally { rmSync(directory, { recursive: true, force: true }); }
   } finally {
     await crashedWorker?.close(true).catch(() => undefined);
@@ -354,6 +383,6 @@ test('[AC-49] durable outbox survives enqueue gaps and worker loss using Postgre
     await db?.$disconnect();
     if (previousRedisUrl === undefined) delete process.env.REDIS_URL;
     else process.env.REDIS_URL = previousRedisUrl;
-    await Promise.all([postgres.stop(), redis.stop()]);
+    await Promise.all([postgres.stop(), redis.stop(), restoredPostgres?.stop(), restoredRedis?.stop()]);
   }
 });

@@ -12,7 +12,7 @@ for (const url of [database, redis]) assert.ok(['localhost', '127.0.0.1'].includ
 assert.equal(database.pathname, '/auditsphere');
 assert.equal(database.username, 'auditsphere_worker');
 assert.equal(redis.protocol, 'redis:');
-assert.equal(redis.pathname, '/1');
+assert.equal(redis.pathname, '/0');
 const [completedId, pendingId, evidencePath] = process.argv.slice(2);
 for (const id of [completedId, pendingId]) assert.match(id ?? '', /^[0-9a-f-]{36}$/i);
 assert.ok(completedId && pendingId && evidencePath);
@@ -20,7 +20,7 @@ assert.ok(completedId && pendingId && evidencePath);
 const { db } = await import('../../packages/server/src/platform/db.js');
 const { dispatchPendingOutbox, listUnknownBackgroundOperations, parseTrialBalanceOutbox } = await import('../../packages/server/src/platform/outbox.js');
 const { createTrialBalanceImportProcessor } = await import('../../packages/server/src/modules/fieldwork/import-worker.js');
-const connection = { host: redis.hostname, port: Number(redis.port), db: 1, maxRetriesPerRequest: null };
+const connection = { host: redis.hostname, port: Number(redis.port), db: 0, maxRetriesPerRequest: null };
 const name = 'restored-local-import-' + pendingId;
 const queue = new Queue<TrialBalanceOutboxJob>(name, { connection });
 let worker: Worker<TrialBalanceOutboxJob> | undefined;
