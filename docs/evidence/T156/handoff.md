@@ -1228,3 +1228,7 @@ checks. External alert delivery and acknowledgement remain open.
 ## 2026-12-22 · M4-08 archive attempts
 
 [Archive deadline checks](../T131/handoff.md#2026-12-22--m4-08--archive-retry-deadlines) cover informational reminders, failed enforcement attempts, Partner retry, Chromium countdown and restricted local recovery. Historical and live provider review remain open.
+
+## 2026-12-22 · M4-08 pending release
+
+[Pending-release content checks](../T131/handoff.md#2026-12-22--m4-08--content-before-final-release) cover the day-60 boundary, retained receipt and task controls. Actual freeze and external custody remain distinct.

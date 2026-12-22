@@ -1,4 +1,4 @@
-import { archiveContentSelection, projectedArchiveContentState } from '../governance/public.js';
+import { archiveContentSelection, pendingReleaseCutoffs, projectedArchiveContentState } from '../governance/public.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -105,7 +105,8 @@ export async function nativeTimeWorkspace(actor: StaffSessionActor, q: NativeTim
     const moreEntries = own.length > myEntries.length, moreApprovals = approvals.length > awaitingApproval.length;
     // Keep history visible. Only the new task selector needs writable engagements.
     const now = new Date();
-    const writable = visible.filter(e => projectedArchiveContentState(e, now) === 'WRITABLE');
+    const cutoffs = await pendingReleaseCutoffs(tx, firmId, visible);
+    const writable = visible.filter(e => projectedArchiveContentState(e, now, cutoffs.get(e.id)) === 'WRITABLE');
     const workspace = {
       nativeNonbillableOnly: true, nativeEngagementTasks: true, nativeTimeChanges: true,
       firmWide: access.work.some(g => !g.clientId && !g.engagementId),

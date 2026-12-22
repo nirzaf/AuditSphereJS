@@ -3,7 +3,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { uiEngagementStatus } from '../../platform/ui-scope.js';
-import { archiveContentSelection, projectedArchiveContentState } from '../governance/public.js';
+import { archiveContentSelection, pendingReleaseCutoffs, projectedArchiveContentState } from '../governance/public.js';
 import { BillingRefusal } from './billing.js';
 import { covers, engagementScope, workAuthority, type Authority } from './native-work-authority.js';
 import { nativeWorkflowFacts } from './engagement-progress-query.js';
@@ -80,6 +80,7 @@ async function authorizedCandidates(tx: Tx, firmId: string, request: WorkflowQue
 
 async function nativeRows(tx: Tx, actor: StaffSessionActor, request: WorkflowQueueRequest, a: Authority, at: Date) {
   const { scoped, bindings } = await authorizedCandidates(tx, actor.firmId, request, a);
+  const cutoffs = await pendingReleaseCutoffs(tx, actor.firmId, scoped);
   const candidates = new Set(bindings.map(b => b.id));
   const result = [];
   for (const e of scoped) {
@@ -95,7 +96,7 @@ async function nativeRows(tx: Tx, actor: StaffSessionActor, request: WorkflowQue
     const done = new Set(facts.bindings.filter(b => taskById.get(b.workTaskId)?.status === 'COMPLETED').map(b => b.id));
     const completedDependents = new Set(edges.filter(d => done.has(d.successorBindingId)).map(d => d.predecessorBindingId));
     const state = uiEngagementStatus(e.state);
-    const writable = projectedArchiveContentState(e, at) === 'WRITABLE';
+    const writable = projectedArchiveContentState(e, at, cutoffs.get(e.id)) === 'WRITABLE';
     for (const b of facts.bindings) {
       const task = taskById.get(b.workTaskId);
       if (!task || !candidates.delete(b.id) || b.revision < 1n || b.revision > BigInt(Number.MAX_SAFE_INTEGER)) throw unsupported();

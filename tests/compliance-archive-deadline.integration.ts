@@ -1,3 +1,4 @@
+import { setSystemTime } from 'bun:test';
 import { sampleArchiveDeadlines } from '../packages/server/src/platform/observability/archive-deadlines.js';
 import { OperationalMetrics } from '../packages/server/src/platform/observability/metrics.js';
 import { checkCompletionEvent } from './integration/completion-telemetry.js';
@@ -247,6 +248,33 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
       idempotencyKey: randomUUID(),
     });
 
+    // With no release or worker, day 60 still closes content edits on the authorized report.
+    const { archiveContentState } = await import('../packages/server/src/modules/governance/public.js');
+    const { communicationInput, communicationRegister, recordCommunication } = await import('@auditsphere/server');
+    const signedAt = signatureApproval.approvedAt;
+    const expectedDue = new Date(Date.UTC(signedAt.getUTCFullYear(), signedAt.getUTCMonth(), signedAt.getUTCDate() + 60));
+    const manager = { firmId, userId: reviewerId };
+    await db.roleGrant.create({ data: { ...scope, userId: reviewerId, capability: 'REVIEW_RESOLVE',
+      grantedBy: partnerId, grantedAt: pastGrant, reason: 'Review internal register' } });
+    const note = communicationInput({ requestId: randomUUID(), kind: 'MEETING',
+      occurredOn: signedAt.toISOString().slice(0, 10), subject: 'Assembly', notes: 'Pending release' });
+    const beforeCutoff = new Date(expectedDue.getTime() - 1);
+    assert.equal(await archiveContentState(db, scope, beforeCutoff), 'WRITABLE');
+    assert.equal(await archiveContentState(db, { ...scope, clientId: randomUUID() }, beforeCutoff), 'UNVERIFIED');
+    const receipt = await recordCommunication(manager, engagementId, note);
+    try {
+      setSystemTime(expectedDue);
+      assert.equal((await communicationRegister(manager, engagementId, 0)).canRecord, false);
+      await assert.rejects(recordCommunication(manager, engagementId, { ...note, requestId: randomUUID() }),
+        { code: 'protected-state.denied' });
+      assert.deepEqual(await recordCommunication(manager, engagementId, note), receipt);
+    } finally { setSystemTime(); }
+    assert.equal(await archiveContentState(db, scope, expectedDue), 'OVERDUE');
+    assert.equal(await db.engagementCommunicationNote.count({ where: scope }), 1);
+    assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'OVERDUE_ENGAGEMENT_WRITE_REFUSED' } }), 1);
+    assert.equal(await db.scheduledDeadline.count({ where: scope }), 0);
+    assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: engagementId } })).state, 'DELIVERABLE_RELEASE');
+
     // LOR verification + FINAL_50 invoice
     const portalUserId = randomUUID();
     const portalMembershipId = randomUUID();
@@ -462,10 +490,8 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     });
     assert.equal(scheduled.classification, 'ENFORCEMENT');
     assert.equal(scheduled.state, 'SCHEDULED');
-    const signedAt = signatureApproval.approvedAt;
     assert.ok(releaseTransition.createdAt.getTime() >= signedAt.getTime() + 7 * 86_400_000);
     assert.equal(COMPLIANCE_ARCHIVE_LOCK_DAYS, 60);
-    const expectedDue = new Date(Date.UTC(signedAt.getUTCFullYear(), signedAt.getUTCMonth(), signedAt.getUTCDate() + 60));
     assert.equal(scheduled.dueAt.toISOString(), expectedDue.toISOString());
     const basis = { signatureApprovalId: signatureApproval.id, reportSignedAt: signedAt.toISOString(), archiveDueAt: expectedDue.toISOString() };
     for (const record of [releaseTransition.evidence, scheduled.payload]) {

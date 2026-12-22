@@ -4,7 +4,7 @@ export { partnerAssignmentAt } from './partner-authority.js';
 export { planningReadiness } from './lifecycle-risk-evidence.js';
 export { planningBasis } from './planning-basis.js';
 export { approvedPeriodWorkprogramBasis, completionPlan, requireCurrentCompletionPlan, workflowEvidenceGate } from './lifecycle.js';
-export { archiveEnforcementAttempt, archiveContentSelection, projectedArchiveContentState, archiveContentState, archiveDeadlineFromSignature, COMPLIANCE_ARCHIVE_LOCK_DAYS, COMPLIANCE_ARCHIVE_LOCK_EVENT, complianceArchiveDeadlineView } from './compliance-archive-deadline.js';
+export { archiveEnforcementAttempt, archiveContentSelection, pendingReleaseCutoffs, projectedArchiveContentState, archiveContentState, archiveDeadlineFromSignature, COMPLIANCE_ARCHIVE_LOCK_DAYS, COMPLIANCE_ARCHIVE_LOCK_EVENT, complianceArchiveDeadlineView } from './compliance-archive-deadline.js';
 export { planningTeam } from './planning-team.js';
 export { CANONICAL_AUDIT_STATES, canonicalStateDerivation, evaluateCanonicalStateDerivation } from './state-derivation.js';
 export type { CanonicalAuditState, CanonicalStateDerivationResult, CanonicalStateEvaluation } from './state-derivation.js';

@@ -133,3 +133,34 @@ After the server build, `bun scripts/run-bun-tests.ts --integration tests/compli
 - `bun --bun run verify:task -- T131` passed six clock tests and four PostgreSQL suites including local recovery and restricted archive download. Lint, verify:affected (630 tests, type checks and both Angular builds), contracts:check, traceability and CI workflow verification passed.
 
 Reverting the selection would restore the inconsistent deadline and retry behavior. Preserve existing records. Historical discrepancies, other write paths and live retention verification remain open.
+
+## 2026-12-22 · M4-08 · Content before final release
+
+Base `71d4e47e`, Bun 1.5.0 and disposable PostgreSQL. The existing
+`bun scripts/run-bun-tests.ts --integration tests/compliance-archive-deadline.integration.ts`
+passed in 13.49 s. With the isolated process clock advanced to the UTC
+day-60 cutoff after Partner authorization, the added test failed because the
+communications register still offered a new entry.
+
+The governance content guard now checks the current authorization transition
+and its pinned opinion, approval and report digests. The task queue and time
+workspace use one batch for their authorized pending releases. No date is
+inferred from a draft, a different approval or the passage of time alone.
+The scheduling transaction remains tied to release. No schema, contract,
+permission, provider or retention change.
+
+The focused regression passed after the server build in 27.67 s. The
+register was writable before expiry and rejected a new entry at the cutoff
+without losing the original receipt. The fixture had no scheduled deadline
+and remained in DELIVERABLE_RELEASE. The clock was restored before exercising
+the normal release, deferred enforcement, retry and committed freeze.
+
+- `bun --bun run verify:task -- T131` passed all six clock checks and four PostgreSQL suites, including the expanded wrong-client, single retained note and refusal audit assertions and isolated archive recovery.
+- `RUN_NATIVE_QUEUE_BROWSER=1 RUN_NATIVE_TIME_BROWSER=1 RUN_OVERDUE_REGISTER_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/workflow-tasks-ui.integration.ts apps/api/tests/communication-register-ui.integration.ts apps/api/tests/statutory-milestones-ui.integration.ts apps/api/tests/workflow-templates-ui.integration.ts` passed. HTTP assertions withheld task editing, due-date changes and time task creation on a release stage without authorization evidence. Automated Chromium covered active queue and time workflows and the overdue countdown register, not the simulated pre-release instant.
+- `RUN_NATIVE_TASK_REOPEN_READ_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/workflow-dependencies-ui.integration.ts` passed the separate Chromium reopening case skipped in the queue fixture. Playwright used pinned Node 26.15.0 via AUDITSPHERE_NODE_BIN.
+- Lint, verify:affected (both Angular builds, type checks and 630 Bun tests), contracts:check, traceability and CI workflow checks passed. The test project compiled again after the added audit assertions.
+
+Reverting the guard would reopen the pending-release window. Historical
+approvals lacking the transition evidence require review. This check does
+not establish a pre-release lifecycle lock, coverage of every other write
+path or external records acceptance.

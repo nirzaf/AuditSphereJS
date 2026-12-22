@@ -29,3 +29,9 @@ receipt recovery. A missing enforcement deadline during countdown blocks new
 edits, as does reaching the earliest scheduled deadline, even during a worker
 outage. Only the committed freeze proves archival. Keep that distinction in
 read models and user-facing messages.
+
+While final release is pending, the same content controls use the approval
+pinned by the current Partner authorization. A missing or mismatched
+authorization blocks edits. Task queue and time workspace queries batch
+the lookup over authorized engagements. The cutoff does not create a
+release, an enforcement job or a committed archive lock.

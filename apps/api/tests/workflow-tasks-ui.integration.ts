@@ -837,6 +837,10 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
         // A time-only task is still a new engagement WorkTask, even without a workflow binding.
         const otherScope = { firmId, clientId: otherClient, engagementId: otherEngagement };
         const createOther = () => taskCommand({ ...setup, engagementId: otherEngagement }, outsiderAuth);
+        // A release label alone cannot prove the signed approval date.
+        await db.engagement.update({ where: { id: otherEngagement }, data: { state: 'DELIVERABLE_RELEASE' } });
+        await failure(await createOther(), 400, 'protected-state.denied');
+        assert.deepEqual((await ok(await timeGet(outsiderAuth))).engagements, []);
         await db.engagement.update({ where: { id: otherEngagement }, data: { state: 'COMPLIANCE_COUNTDOWN' } });
         await failure(await createOther(), 400, 'protected-state.denied');
         assert.deepEqual((await ok(await timeGet(outsiderAuth))).engagements, []);
@@ -983,6 +987,10 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
       }
     };
     await checkQueue(true);
+    await db.engagement.update({ where: { id: engagementId }, data: { state: 'DELIVERABLE_RELEASE' } });
+    await checkQueue(false);
+    assert.equal((await task(pendingId)).canChangeDueDate, false);
+    await failure(await post(`/${pendingId}/due-date`, { dueDate: '2027-03-01', expectedRevision: pending.revision }), 400, 'protected-state.denied');
     // Completed work in a completed engagement stays completed.
     await db.$executeRawUnsafe('UPDATE "Engagement" SET state = $1 WHERE id = $2::uuid', 'COMPLIANCE_COUNTDOWN', engagementId)
       .catch(() => db.engagement.update({ where: { id: engagementId }, data: { state: 'COMPLIANCE_COUNTDOWN' } as never }));

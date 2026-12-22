@@ -35,12 +35,36 @@ export const archiveContentSelection = {
   scheduledDeadlines: { where: enforcement, orderBy: { dueAt: 'asc' }, take: 1, select: { dueAt: true } },
 } satisfies Prisma.EngagementSelect;
 
-export function projectedArchiveContentState(engagement: Prisma.EngagementGetPayload<{ select: typeof archiveContentSelection }>, at: Date) {
+/** The Partner has authorized a specific signed report but the package may not
+ * have been released yet. Resolve only that approval for already scoped rows. */
+export async function pendingReleaseCutoffs(client: Prisma.TransactionClient, firmId: string,
+  engagements: readonly { id: string; state: string }[]) {
+  const ids = engagements.filter(e => e.state === 'DELIVERABLE_RELEASE').map(e => Prisma.sql`${e.id}::uuid`);
+  if (!ids.length) return new Map<string, Date>();
+  const approvals = await client.$queryRaw<{ id: string; approvedAt: Date }[]>`
+    SELECT e.id, min(a."approvedAt") AS "approvedAt"
+      FROM "Engagement" e
+      JOIN "EngagementTransition" t ON t."engagementId" = e.id AND t.version = e.version - 1
+      JOIN "AuditReportSignatureApproval" a
+        ON (a."firmId", a."clientId", a."engagementId") = (e."firmId", e."clientId", e.id)
+       AND a.id::text = t.evidence->>'signatureApprovalId'
+       AND a."opinionRecordId"::text = t.evidence->>'opinionRecordId'
+       AND a."reportSha256" = t.evidence->>'reportDigest'
+       AND a."signedReportSha256" = t.evidence->>'signedReportSha256'
+     WHERE e."firmId" = ${firmId}::uuid AND e.id IN (${Prisma.join(ids)})
+       AND e.state = 'DELIVERABLE_RELEASE' AND t.command = 'AUTHORIZE_FINAL_REPORT'
+       AND t."fromState" = 'PARTNER_APPROVAL' AND t."toState" = e.state
+     GROUP BY e.id`;
+  return new Map(approvals.map(a => [a.id, archiveDeadlineFromSignature(a.approvedAt)]));
+}
+
+export function projectedArchiveContentState(engagement: Prisma.EngagementGetPayload<{ select: typeof archiveContentSelection }>,
+  at: Date, pendingCutoff: Date | undefined) {
   if (engagement.state === 'ARCHIVED_READ_ONLY') return 'ARCHIVED';
-  if (engagement.state !== 'COMPLIANCE_COUNTDOWN') return 'WRITABLE';
-  const deadline = engagement.scheduledDeadlines[0];
-  if (!deadline) return 'UNVERIFIED';
-  return deadline.dueAt <= at ? 'OVERDUE' : 'WRITABLE';
+  if (engagement.state !== 'COMPLIANCE_COUNTDOWN' && engagement.state !== 'DELIVERABLE_RELEASE') return 'WRITABLE';
+  const dueAt = engagement.state === 'DELIVERABLE_RELEASE' ? pendingCutoff : engagement.scheduledDeadlines[0]?.dueAt;
+  if (!dueAt) return 'UNVERIFIED';
+  return dueAt <= at ? 'OVERDUE' : 'WRITABLE';
 }
 
 /**
@@ -60,7 +84,10 @@ export async function archiveContentState(client: Prisma.TransactionClient,
         ...archiveContentSelection.scheduledDeadlines,
         where: { firmId, clientId, engagementId, ...enforcement },
       }) : [];
-  return projectedArchiveContentState({ ...engagement, scheduledDeadlines }, at ?? new Date());
+  const cutoff = engagement.state === 'DELIVERABLE_RELEASE'
+    ? (await pendingReleaseCutoffs(client, firmId, [{ id: engagementId, state: engagement.state }])).get(engagementId)
+    : undefined;
+  return projectedArchiveContentState({ ...engagement, scheduledDeadlines }, at ?? new Date(), cutoff);
 }
 
 export type ComplianceDeadlineRecord = {
