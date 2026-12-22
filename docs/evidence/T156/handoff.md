@@ -1440,3 +1440,9 @@ engagement and archive remain unchanged. Worker acceptance remains open.
 [Completed jobs without a committed freeze](../T131/handoff.md#completed-job-without-a-freeze)
 now have a distinct escalation and aggregate count. Restricted worker
 freeze authority and live alert delivery remain open.
+
+## AC-49 missing WAL
+
+[Physical recovery verification](../C26/ac49-physical-recovery.md#missing-wal-and-server-exit)
+now checks the server exit and refusal to promote before supplying WAL.
+Staging recovery objectives and independent host loss remain open.

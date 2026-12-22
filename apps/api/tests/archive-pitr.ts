@@ -104,8 +104,16 @@ CONFIG
   // Without archived WAL, the base must not silently promote at an earlier point.
   await run(target, `
     ${prepare}
-    if pg_ctl -D recovered -o '-c hot_standby=off' -l missing.log -w start >/dev/null 2>&1; then exit 1; fi
-    grep -q 'recovery ended before configured recovery target was reached' missing.log || { tail missing.log; exit 1; }
+    # Observe the postmaster's terminal result, independent of pg_ctl startup polling.
+    status=0
+    timeout --kill-after=5s 60s postgres -D recovered -c hot_standby=off >missing.log 2>&1 || status=$?
+    if [ "$status" -ne 1 ] || [ -e recovered/postmaster.pid ] ||
+       ! grep -q 'FATAL:.*recovery ended before configured recovery target was reached' missing.log ||
+       grep -q 'database system is ready to accept connections' missing.log; then
+      echo "Missing-WAL recovery did not fail safely (postgres exit $status)"
+      tail -n 20 missing.log
+      exit 1
+    fi
     mv recovered incomplete
   `);
   const start = performance.now();

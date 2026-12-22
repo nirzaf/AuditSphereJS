@@ -77,3 +77,26 @@ creation, waiting for archiving and the deliberate missing-WAL test. This
 proves the observed transaction boundary for the synthetic fixture. Both
 containers used one Docker host. Host loss, independent custody, real signing
 and identity recovery, and staging RPO/RTO remain unverified.
+
+## Missing WAL and server exit
+
+At `fc9e4ef`, [CI attempt 1](https://github.com/nirzaf/AuditSphereJS/actions/runs/51094434924/attempts/1)
+failed in the missing-WAL shell block with exit 1 and no diagnostics. The
+same commit passed on retry and the isolated local baseline passed in
+45.96 s. The evidence does not establish which process condition caused
+the original failure.
+
+The negative rehearsal now runs PostgreSQL 18.6 in the foreground on the
+disposable restore target. It requires exit 1, the fatal diagnostic for an
+unreached recovery target, no readiness message and no remaining postmaster
+PID file. A timeout or unrelated startup failure fails the test. Unexpected
+outcomes include the exit status and the last 20 lines of the local recovery
+log. The successful restore still starts from another copy of the verified
+base with archived WAL.
+
+The focused release integration passed in 66.42 s on Bun 1.5.0. PostgreSQL
+reached `archive_locked` at `0/6DC70B0` and excluded the subsequent table.
+Two invoices totalled 50000.00. Four journal lines balanced at 50000.000000
+on each side. Restricted API export and file verification passed. These
+whole-suite durations do not measure staging RTO. Reverting the test restores
+the earlier startup check and loses terminal process evidence.

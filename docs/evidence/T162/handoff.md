@@ -41,3 +41,12 @@ The sequential rerun passed `bun --bun run lint`, `bun --bun run verify:affected
 (640 tests, type checks and both Angular builds), `bun --bun run contracts:check`,
 `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts`.
 No browser interface changed.
+
+## AC-49 terminal recovery result
+
+[The isolated missing-WAL drill](../C26/ac49-physical-recovery.md#missing-wal-and-server-exit)
+passed twice after the change. The T162 repeat took 41.12 s for the release
+integration and recovered to `0/6027B98` with the same balanced totals.
+Lint, verify:affected (641 unit tests, type checks and both Angular builds),
+contracts:check, traceability, CI workflow validation and verify:task T162
+passed. This test-only change has no browser or production surface.
