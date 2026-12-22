@@ -1375,3 +1375,10 @@ membership does not establish current access or authorize automatic archival.
 covered stale locations, connection replacement and the administration
 overview at desktop and mobile widths. Simulated Graph leaves tenant
 acceptance and D08 open.
+
+## 2026-12-22 — OPS-02 sparse period intake
+
+[Local checks](../T044/handoff.md#2026-12-22--sparse-period-evidence) preserved
+split and normalized evidence while reducing measured memory on sparse
+trial balances. The single-period and GL workload decisions and staging
+checks remain open.

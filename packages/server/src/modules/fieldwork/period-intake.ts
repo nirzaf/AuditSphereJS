@@ -92,9 +92,16 @@ function parsePeriod(periodCode: string, header: string[], records: string[][]):
   let net = Decimal6.zero();
   let currency = '';
   const lines = [csv(header)];
+  let canonicalBytes = Buffer.byteLength(lines[0]);
   for (const record of records) {
     const n = rows.length + 1;
-    lines.push(csv(record));
+    // Missing trailing cells are empty in the split evidence. Count their separators before allocating them.
+    if (canonicalBytes <= MAX_BYTES) {
+      const line = csv(record);
+      const missing = header.length - record.length;
+      canonicalBytes += Buffer.byteLength(line) + missing;
+      if (canonicalBytes <= MAX_BYTES) lines.push(missing ? line.slice(0, -1) + ','.repeat(missing) + '\n' : line);
+    }
     const field = (key: string) => record[columns.indexOf(key)]?.trim() ?? '';
     const entity = field('entity'), accountCode = field('accountcode'), accountName = field('accountname');
     if (!accountCode || accountCode.length > 32) throw new IntakeRefusal(`Row ${n}: account code is required (max 32 characters).`);
@@ -115,8 +122,8 @@ function parsePeriod(periodCode: string, header: string[], records: string[][]):
     rows.push({ entity, accountCode, accountName, currency, mappingCode: field('mappingcode') || null, amount: amount.toFixed(),
       sourceDebit: debit?.toFixed() ?? null, sourceCredit: credit?.toFixed() ?? null });
   }
+  if (canonicalBytes > MAX_BYTES) throw new IntakeRefusal('Trial-balance file exceeds the 10 MB intake limit.');
   const canonicalCsv = lines.join('');
-  if (Buffer.byteLength(canonicalCsv) > MAX_BYTES) throw new IntakeRefusal('Trial-balance file exceeds the 10 MB intake limit.');
   return { periodCode, canonicalCsv, rawFileSha256Hex: sha(canonicalCsv), normalizedDatasetDigest: periodDatasetDigest(rows, layout),
     rows, currency, netTotal: net.toFixed(), layout, importProfileVersion: profile(layout) };
 }
@@ -140,7 +147,14 @@ export function splitIntake(header: string[], rows: string[][]): PeriodResult[] 
     if (!groups.has(code)) groups.set(code, group);
     if (groups.size > MAX_PERIODS) throw new IntakeRefusal('A multi-period file is limited to 24 periods.');
     // A single overflow marker lets the other periods retain their own review results.
-    if (group.length <= MAX_ROWS) group.push(keep.map(i => row[i] ?? ''));
+    if (group.length <= MAX_ROWS) {
+      const record: string[] = [];
+      for (const i of keep) {
+        if (i >= row.length) break;
+        record.push(row[i] ?? '');
+      }
+      group.push(record);
+    }
   }
   if (!groups.size) throw new IntakeRefusal('The file has no data rows.');
   return [...groups.keys()].sort().map(periodCode => {

@@ -91,3 +91,34 @@ the HTTP calls and response assertions. Generation and post-retry database
 checks were excluded. This sample does not establish sustained staging
 performance, peak memory or 250,000-line acceptance. Admission limits remain
 unchanged. Reverting the test and evidence changes requires no data migration.
+
+## 2026-12-22 — Sparse trial balance memory
+
+A short row under a wide header previously allocated a value for every
+omitted cell before checking the size of the split file. Period intake
+now keeps the supplied cells and adds missing delimiters only while the
+canonical evidence fits. It continues validating rows after the byte
+limit so a later row error retains its original precedence.
+
+Against `bea442dc` on macOS arm64, Bun 1.5.0, 12 logical CPUs and 24 GiB RAM,
+each value is the median of three fresh processes without warm-up. Time
+covers `parseIntakeCsv` only. Peak RSS is Bun's process-wide
+`process.resourceUsage().maxRSS` in KiB, including fixture construction.
+
+| Rows | Source bytes | Before ms | After ms | Before KiB | After KiB | Result on both |
+| ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 9,000 | 282,360 | 225 | 58 | 219,392 | 74,848 | Exact zero net and identical split and normalized hashes |
+| 10,000 | 312,860 | 244 | 54 | 251,648 | 58,928 | Split evidence exceeded 10 MB |
+
+To repeat, use the signed-net header from `packages/server/tests/period-intake.test.ts`
+with 1,000 additional columns named Extra0 through Extra999 in order.
+For each zero-based index i, emit `2026,A,i,Cash,amount,QAR` with i as
+unpadded decimal and amount alternating 1.000001 and -1.000001, positive
+first. Join header and rows with LF without a final newline, encode as UTF-8
+and run once per process. The 9,000-row split SHA-256 was
+`ab1360554db1c572d7754c939e105e19521b1645594efdba86a3f2f3cac714db`
+and normalized digest was
+`1d97a9db4d4d22dd0e7d4fd2b1ee9a4fabc35f8690b5b6c749b9af5ae658c853`.
+
+This measures a sparse input shape. Existing admission limits, the proposed
+single-period and GL targets, and staging acceptance remain unchanged.

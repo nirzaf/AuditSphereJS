@@ -19,6 +19,30 @@ describe('multi-period trial balance intake', () => {
     expect(other.periods[0].parsed!.rawFileSha256Hex).not.toBe(period.rawFileSha256Hex);
     expect(period.netTotal).toBe('0.000000');
   });
+  it('[OPS-02] preserves omitted trailing fields, unnamed gaps and quoted cells in split evidence', () => {
+    const columns = header.replace('Entity,', 'Entity,,') + ',Notes,Other';
+    const sparse = cash.replace('A,', 'A,,').slice(0, -1);
+    const parse = (line: string) => parseIntakeCsv(Buffer.from(columns + '\n' + line)).periods[0].parsed;
+    const result = parse(sparse);
+    expect(result?.canonicalCsv).toBe('Entity,AccountCode,AccountName,NetClosingBalance,Currency,MappingCode,Notes,Other\nA,001,"Cash, bank",1.25,QAR,,,\n');
+    expect(result).toEqual(parse(sparse + ',,,'));
+  });
+  it('[OPS-02] bounds sparse period evidence by UTF-8 bytes and preserves the other period', () => {
+    const extra = Array.from({ length: 9880 }, (_, i) => 'Extra' + i);
+    const columns = [...header.split(','), ...extra];
+    const rows = Array.from({ length: 1000 }, (_, i) => ['FY1', 'A', String(i), '銀行', '0', 'QAR']);
+    const size = Buffer.byteLength(columns.slice(1).join(',') + '\n')
+      + rows.reduce((n, row) => n + Buffer.byteLength(row.slice(1).join(',') + '\n') + columns.length - row.length, 0);
+    columns[columns.length - 1] += 'x'.repeat(10_000_000 - size);
+    rows.push(['FY2', 'A', '1', 'Cash', '0', 'QAR']);
+    expect(Buffer.byteLength(splitIntake(columns, rows)[0].parsed!.canonicalCsv)).toBe(10_000_000);
+    rows[0][3] += 'x';
+    const [large, small] = splitIntake(columns, rows);
+    expect(large.error).toContain('10 MB');
+    expect(small.parsed?.netTotal).toBe('0.000000');
+    rows.at(-2)![4] = '1.0000001';
+    expect(splitIntake(columns, rows)[0].error).toContain('Row 1000: amount exceeds 6 decimal places');
+  });
   it('keeps periods independent, including exact totals beyond binary float precision', () => {
     const result = read(' fy25 ,A,001,Asset,9999999999999.999999,QAR,', cash,
       'FY25,A,002,Liability,-9999999999999.999998,QAR,', income, '2024,A,003,Invalid,1.0000000,QAR,');
