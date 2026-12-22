@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { db } from '../../platform/db.js';
-import { latestQuotation, QUOTATION_APPROVED, requiredApprovalsStand, storedRequirements } from './quotation-evidence.js';
+import { latestQuotation, matchesOfferPrice, QUOTATION_APPROVED, requiredApprovalsStand, storedRequirements } from './quotation-evidence.js';
 
 type Client = Prisma.TransactionClient | typeof db;
 type Proposal = Prisma.OpportunityProposalGetPayload<object>;
 type Dispatch = Prisma.CommercialNotificationGetPayload<object>;
 type Response = Prisma.ProposalResponseRecordGetPayload<object>;
-type Quotation = { id: string; status: string; fee: Prisma.Decimal };
+type Quotation = { id: string; status: string; fee: Prisma.Decimal; currency: string };
 type Document = Prisma.CommercialDocumentGetPayload<object>;
 
 const CHANNELS = ['EMAIL', 'SIGNED_LETTER', 'IN_PERSON', 'PHONE'];
@@ -31,7 +31,7 @@ export function matchesAcceptedResponse(proposal: Proposal, dispatch: Dispatch |
       response.recipientRoutingId !== dispatch.recipientRoutingId || blank(dispatch.offerSha256) ||
       !sameText(response.offerSha256, dispatch.offerSha256) || !sameText(proposal.sentOfferSha256, dispatch.offerSha256) ||
       !sameText(proposal.responseOfferSha256, dispatch.offerSha256) ||
-      quotation === null || quotation.status !== QUOTATION_APPROVED || !quotation.fee.equals(proposal.fee) || quotation.id !== dispatch.quotationVersionId ||
+      quotation === null || quotation.status !== QUOTATION_APPROVED || !matchesOfferPrice(quotation, proposal) || quotation.id !== dispatch.quotationVersionId ||
       dispatch.documentId === null || document === null || document.id !== dispatch.documentId || document.proposalId !== proposal.id ||
       document.quotationVersionId !== quotation.id || document.kind !== 'QUOTATION' || document.bytes.length === 0 ||
       !sameText(document.sha256Hex, dispatch.offerSha256) || !sameText(document.sha256Hex, createHash('sha256').update(document.bytes).digest('hex')))

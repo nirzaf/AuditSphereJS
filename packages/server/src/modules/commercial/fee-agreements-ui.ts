@@ -14,7 +14,7 @@ import {
 import type { BillingInvoiceSummary } from '../practice/public.js';
 import { isCurrentAcceptedResponse, matchesAcceptedResponse } from './proposal-response-evidence.js';
 import { lockFirm } from './proposals-ui.js';
-import { advanceAmount, DEFAULT_ADVANCE_PERCENT, latestQuotation, QUOTATION_APPROVED } from './quotation-evidence.js';
+import { advanceAmount, DEFAULT_ADVANCE_PERCENT, latestQuotation, matchesOfferPrice, QUOTATION_APPROVED } from './quotation-evidence.js';
 
 /**
  * Fee agreements (source FeeAgreementService and FeeAgreementWorkspaceQuery, STE 4.1.3). One agreement per
@@ -185,7 +185,7 @@ export async function feeAgreementInSnapshot(tx: Prisma.TransactionClient, actor
   if (p.status !== 'ACCEPTED' || clientId === null)
     blockers.push('Record commercial acceptance and convert the proposal to a client before creating an agreement.');
   const quote = await latestQuotation(tx, actor.firmId, proposalId);
-  if (!quote || quote.status !== QUOTATION_APPROVED || !quote.fee.equals(p.fee))
+  if (!quote || quote.status !== QUOTATION_APPROVED || !matchesOfferPrice(quote, p))
     blockers.push('Approve the current quotation and match the accepted proposal fee.');
   if (p.status === 'ACCEPTED' && clientId !== null) {
     const dispatch = await tx.commercialNotification.findFirst({ where: { firmId: actor.firmId, proposalId, kind: 'PROPOSAL' } });
@@ -244,7 +244,7 @@ export async function ensureAgreement(tx: Prisma.TransactionClient, actor: Staff
   if (proposal.status !== 'ACCEPTED' || proposal.sentAt === null || proposal.responseAt === null || proposal.practiceClientId === null)
     throw refuse('gate.blocked', 'A fee agreement needs an accepted proposal that has been converted to a client.');
   const quotation = await latestQuotation(tx, actor.firmId, proposalId);
-  if (!quotation || quotation.status !== QUOTATION_APPROVED || !quotation.fee.equals(proposal.fee))
+  if (!quotation || quotation.status !== QUOTATION_APPROVED || !matchesOfferPrice(quotation, proposal))
     throw refuse('gate.blocked', 'The agreed fee must come from an approved quotation that matches the accepted proposal.');
   // A dispatched offer binds one quotation revision; a later approved revision needs a new dispatch and fresh acceptance.
   const dispatch = await tx.commercialNotification.findFirst({ where: { firmId: actor.firmId, proposalId, kind: 'PROPOSAL' } });

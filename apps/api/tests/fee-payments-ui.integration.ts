@@ -203,6 +203,10 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
     await ok(await post(`proposals/${proposalId}/response`, {
       decision: 'ACCEPTED', channel: 'EMAIL', offerSha256: offer, respondentName: 'Noor Haddad', respondentEmail: 'noor@gulf.example', evidenceReference: 'Signed email',
     }), 204);
+    const { isCurrentAcceptedResponse } = await import('../../../packages/server/dist/modules/commercial/proposal-response-evidence.js');
+    const accepted = await db.opportunityProposal.findUniqueOrThrow({ where: { id: proposalId } });
+    assert.equal(await isCurrentAcceptedResponse(db, firmId, { ...accepted, currency: 'qar' }), true);
+    assert.equal(await isCurrentAcceptedResponse(db, firmId, { ...accepted, currency: 'USD' }), false);
     await db.clientContact.create({ data: { firmId, clientId, name: 'Noor Haddad', email: 'noor@gulf.example', contactRole: 'Finance Director', clientPrimary: true, createdBy: fixtureUser } });
     const conversion = `proposals/${proposalId}/client-conversion`;
     const preview = (await ok(await post(`${conversion}/preview`, { requestId: randomUUID(), fields: { legalName: 'Gulf Trading WLL', commercialName: null, registrationNumber: null, jurisdiction: null, restrictedProfile: null } }))).value;

@@ -18,7 +18,7 @@ import { resolveClientRouting, type RecipientResolution } from './client-routing
 import { riskDecisionForPeriod } from './engagement-risk-evidence.js';
 import { isCurrentAcceptedResponse } from './proposal-response-evidence.js';
 import { field, lockFirm, proposalWorkspace, record } from './proposals-ui.js';
-import { DEFAULT_ADVANCE_PERCENT, matchesFeeSplit, type FeeSplit, QUOTATION_APPROVED } from './quotation-evidence.js';
+import { DEFAULT_ADVANCE_PERCENT, matchesFeeSplit, type FeeSplit, matchesOfferPrice, QUOTATION_APPROVED } from './quotation-evidence.js';
 
 type Client = Prisma.TransactionClient | typeof db;
 type Document = Prisma.CommercialDocumentGetPayload<object>;
@@ -78,7 +78,7 @@ async function resolveCurrentLetter(client: Client, firmId: string, proposalId: 
   const quotation = await client.quotationVersion.findFirst({
     where: { firmId, proposalId }, orderBy: [{ revision: 'desc' }, { id: 'desc' }], select: { id: true, revision: true, status: true, fee: true, currency: true },
   });
-  if (!quotation || quotation.status !== QUOTATION_APPROVED || !quotation.fee.equals(proposal.fee)
+  if (!quotation || quotation.status !== QUOTATION_APPROVED || !matchesOfferPrice(quotation, proposal)
       || proposal.sentAt === null || proposal.responseAt === null || !(await isCurrentAcceptedResponse(client, firmId, proposal))) return 'generation.stale';
   const document = await client.commercialDocument.findFirst({ where: { firmId, id: documentId, proposalId, kind: DOCUMENT_TYPE } });
   if (!document || document.quotationVersionId !== quotation.id || document.acceptanceDecisionId !== decision.id || document.bytes.length === 0

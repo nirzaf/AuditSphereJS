@@ -9,7 +9,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { isCurrentUnconditionalAcceptance } from './client-acceptance-ui.js';
 import { resolveClientRouting, type RecipientResolution } from './client-routing-ui.js';
-import { latestQuotation, QUOTATION_APPROVED, requiredApprovalsStand, storedRequirements } from './quotation-evidence.js';
+import { latestQuotation, matchesOfferPrice, QUOTATION_APPROVED, requiredApprovalsStand, storedRequirements } from './quotation-evidence.js';
 
 /**
  * Opportunity proposals in the source wire shape (source PracticeCrmService.ReviseProposalAsync and ApproveProposalAsync,
@@ -241,7 +241,7 @@ export async function reviewProposal(actor: StaffSessionActor, proposalId: strin
     if (!proposal.preparedByUserId || proposal.preparedByUserId === actor.userId) throw refuse('protected-state.denied');
     // A calculated quotation is authoritative for the fee: approved, every required approval standing, and equal to it.
     const quotation = await latestQuotation(tx, actor.firmId, proposal.id);
-    if (quotation && (quotation.status !== QUOTATION_APPROVED || !quotation.fee.equals(proposal.fee) ||
+    if (quotation && (quotation.status !== QUOTATION_APPROVED || !matchesOfferPrice(quotation, proposal) ||
         !(await requiredApprovalsStand(tx, actor.firmId, quotation.id, storedRequirements(quotation.requiredApprovals))))) throw refuse('gate.blocked');
     const approvedAt = new Date();
     await tx.opportunityProposal.update({
@@ -320,7 +320,7 @@ export async function sendProposal(actor: StaffSessionActor, proposalId: string)
       where: { firmId: actor.firmId, proposalId: proposal.id, kind: 'QUOTATION' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
     // The offer is the artifact of one approved quotation revision: a document of an older quotation is regenerated first.
-    if (!quotation || quotation.status !== QUOTATION_APPROVED) throw refuse('gate.blocked');
+    if (!quotation || quotation.status !== QUOTATION_APPROVED || !matchesOfferPrice(quotation, proposal)) throw refuse('gate.blocked');
     if (!document) throw refuse('gate.blocked');
     if (document.quotationVersionId !== quotation.id) throw refuse('revision.stale');
     if (document.bytes.length === 0 || document.sha256Hex.toLowerCase() !== sha256Hex(document.bytes)) throw refuse('gate.blocked');
@@ -446,6 +446,7 @@ export async function recordProposalResponse(actor: StaffSessionActor, proposalI
       if (!dispatch.documentId || !dispatch.quotationVersionId) throw refuse('generation.stale');
       const bound = await latestQuotation(tx, actor.firmId, proposal.id);
       if (!bound || bound.id !== dispatch.quotationVersionId || bound.status !== QUOTATION_APPROVED) throw refuse('crm.revoked-approval');
+      if (!matchesOfferPrice(bound, proposal)) throw refuse('generation.stale');
       if (bound.validUntil && bound.validUntil < new Date()) throw refuse('crm.expired-offer');
       if (!(await requiredApprovalsStand(tx, actor.firmId, bound.id, storedRequirements(bound.requiredApprovals)))) throw refuse('crm.revoked-approval');
       const document = await tx.commercialDocument.findFirst({
@@ -492,7 +493,7 @@ const RESOLUTION: Record<RecipientResolution['status'], string> = {
   Resolved: 'RESOLVED', NoRecipient: 'NO_RECIPIENT', Ambiguous: 'AMBIGUOUS', Overridden: 'OVERRIDDEN', Denied: 'DENIED',
 };
 
-async function dispatchPreview(client: Prisma.TransactionClient, actor: StaffSessionActor, proposal: { id: string; status: string },
+async function dispatchPreview(client: Prisma.TransactionClient, actor: StaffSessionActor, proposal: { id: string; status: string; fee: Prisma.Decimal; currency: string },
   clientId: string | null, lead: { legalName: string; contactName: string | null; contactEmail: string | null }, now: Date,
   hasDispatch: boolean): Promise<DispatchPreview> {
   let status: string, name: string | null, email: string | null, basis: string | null, message: string | null;
@@ -543,7 +544,7 @@ async function dispatchPreview(client: Prisma.TransactionClient, actor: StaffSes
     where: { firmId: actor.firmId, proposalId: proposal.id, kind: 'QUOTATION' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     select: { quotationVersionId: true, bytes: true, sha256Hex: true },
   });
-  const artifactStatus = !document ? 'NOT_GENERATED' : !quotation || document.quotationVersionId !== quotation.id ? 'STALE_QUOTATION'
+  const artifactStatus = !document ? 'NOT_GENERATED' : !quotation || !matchesOfferPrice(quotation, proposal) || document.quotationVersionId !== quotation.id ? 'STALE_QUOTATION'
     : document.bytes.length === 0 || document.sha256Hex.toLowerCase() !== createHash('sha256').update(document.bytes).digest('hex') ? 'INVALID_DIGEST'
       : 'CURRENT';
   const blockers: string[] = [];

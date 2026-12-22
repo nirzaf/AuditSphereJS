@@ -6,3 +6,24 @@ for the worker and API login tests, migration, authority checks and rollback.
 client-only exact proposal acceptance, plus 2 portal proposal and 24 module
 workspace Angular tests. No UI changed. Simulated dispatch does not verify a
 live mailbox or complete broader rendering and professional review gates.
+
+## 2026-12-23 — Proposal currency at acceptance
+
+The fee-payments PostgreSQL fixture dispatched a 20,000 QAR offer and recorded
+acceptance. Rechecking the same response with USD in the proposal projection
+returned true before this fix. The test changes only the in-memory projection.
+It also checks that lowercase qar still matches QAR.
+
+Commercial review, rendering, dispatch eligibility, response entry and
+revalidation, onboarding, letter terms and fee setup now compare the decimal
+fee and currency together. Declines do not bind terms. No stored record,
+permission, exchange rate or schema changed. Reverting this change reopens
+the equal-amount currency mismatch. Review inconsistent offers before retrying
+and retain their original dispatch and acceptance records.
+
+Lint, verify:affected (645 unit tests), T062 and T088 with
+RUN_PLAN_RENEWAL_BROWSER=1 passed. The fee-payments integration passed in
+153.77 s with RUN_ACTIVATION_BROWSER=1 and RUN_PERIOD_PLAN_BROWSER=1,
+including the USD refusal and case-insensitive match. Browser automation
+covered normal workflows. The currency discrepancy was exercised at the
+evidence boundary, without sending real mail.

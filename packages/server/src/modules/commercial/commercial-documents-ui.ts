@@ -14,7 +14,7 @@ import { ensureAgreement } from './fee-agreements-ui.js';
 import { isCurrentAcceptedResponse, matchesAcceptedResponse } from './proposal-response-evidence.js';
 import { field, lockFirm, netTrim, proposalWorkspace, record } from './proposals-ui.js';
 import { currentSignatureSpecimen, latestFirmSeal } from './signature-specimens-ui.js';
-import { latestQuotation, QUOTATION_APPROVED } from './quotation-evidence.js';
+import { latestQuotation, matchesOfferPrice, QUOTATION_APPROVED } from './quotation-evidence.js';
 import { readLines } from './quotations-ui.js';
 import { hasCurrentLetterAcceptance, letterTermsWorkspace } from './engagement-letter-terms-ui.js';
 import { AMENDMENT_FIELDS, type AmendmentField, amendmentBasis } from './letter-amendment-terms.js';
@@ -50,7 +50,6 @@ const blank = (value: string | null | undefined) => value === null || value === 
 const latestProfile = (client: Client, firmId: string) =>
   client.firmCommercialProfile.findFirst({ where: { firmId }, orderBy: { version: 'desc' } });
 /** Decimal(19,6) comparison by value, as the source compares decimals. */
-const sameAmount = (a: Prisma.Decimal, b: Prisma.Decimal) => a.equals(b);
 
 /** GET /proposals/{id}/documents: blockers per document kind and the metadata of every generated document. */
 export async function documentsWorkspace(actor: StaffSessionActor, proposalId: string) {
@@ -64,7 +63,7 @@ export async function documentsWorkspace(actor: StaffSessionActor, proposalId: s
   if (!(await authorized(actor))) throw denied();
 
   const common: string[] = [];
-  if (!quotation || quotation.status !== QUOTATION_APPROVED || !sameAmount(quotation.fee, proposal.fee))
+  if (!quotation || quotation.status !== QUOTATION_APPROVED || !matchesOfferPrice(quotation, proposal))
     common.push('Approve the current quotation and ensure its fee matches the proposal.');
   if (!profile) common.push('Configure the firm commercial profile before generating documents.');
   const letter = [...common];
@@ -135,7 +134,7 @@ export async function generateBriefQuotation(actor: StaffSessionActor, proposalI
       const proposal = await tx.opportunityProposal.findFirst({ where: { firmId: actor.firmId, id: proposalId } });
       if (!proposal) throw refuse('scope.denied');
       const quotation = await tx.quotationVersion.findFirst({ where: { firmId: actor.firmId, proposalId }, orderBy: [{ revision: 'desc' }] });
-      if (!quotation || quotation.status !== QUOTATION_APPROVED || !sameAmount(quotation.fee, proposal.fee)) throw refuse('gate.blocked');
+      if (!quotation || quotation.status !== QUOTATION_APPROVED || !matchesOfferPrice(quotation, proposal)) throw refuse('gate.blocked');
       const profile = await latestProfile(tx, actor.firmId);
       if (!profile) throw refuse('gate.blocked');
       if (input.quotationId !== quotation.id || input.profileVersion !== profile.version) throw refuse('revision.stale');
@@ -229,7 +228,7 @@ export async function generateEngagementLetter(actor: StaffSessionActor, proposa
       const proposal = await tx.opportunityProposal.findFirst({ where: { firmId: actor.firmId, id: proposalId } });
       if (!proposal) throw refuse('scope.denied');
       const quotation = await tx.quotationVersion.findFirst({ where: { firmId: actor.firmId, proposalId }, orderBy: [{ revision: 'desc' }] });
-      if (!quotation || quotation.status !== QUOTATION_APPROVED || !sameAmount(quotation.fee, proposal.fee)) throw refuse('gate.blocked');
+      if (!quotation || quotation.status !== QUOTATION_APPROVED || !matchesOfferPrice(quotation, proposal)) throw refuse('gate.blocked');
       const profile = await latestProfile(tx, actor.firmId);
       if (!profile) throw refuse('gate.blocked');
       if (input.quotationId !== quotation.id || input.profileVersion !== profile.version) throw refuse('revision.stale');
@@ -379,7 +378,7 @@ export async function amendEngagementLetter(actor: StaffSessionActor, proposalId
       if (proposal.status !== PROPOSAL_ACCEPTED || proposal.sentAt === null || proposal.responseAt === null || proposal.practiceClientId === null)
         throw refuse('gate.blocked');
       const quotation = await tx.quotationVersion.findFirst({ where: { firmId: actor.firmId, proposalId }, orderBy: [{ revision: 'desc' }, { id: 'desc' }] });
-      if (!quotation || quotation.status !== QUOTATION_APPROVED || !sameAmount(quotation.fee, proposal.fee)) throw refuse('gate.blocked');
+      if (!quotation || quotation.status !== QUOTATION_APPROVED || !matchesOfferPrice(quotation, proposal)) throw refuse('gate.blocked');
       const opportunity = await tx.opportunity.findFirst({ where: { firmId: actor.firmId, id: proposal.opportunityId } });
       if (!opportunity) throw refuse('scope.denied');
       const template = resolveEngagementLetterTemplate(opportunity.serviceRoute);
@@ -522,7 +521,7 @@ export async function generateTender(actor: StaffSessionActor, proposalId: strin
       const proposal = await tx.opportunityProposal.findFirst({ where: { firmId: actor.firmId, id: proposalId } });
       if (!proposal) throw refuse('scope.denied');
       const quotation = await tx.quotationVersion.findFirst({ where: { firmId: actor.firmId, proposalId }, orderBy: [{ revision: 'desc' }] });
-      if (!quotation || quotation.status !== QUOTATION_APPROVED || !sameAmount(quotation.fee, proposal.fee)) throw refuse('gate.blocked');
+      if (!quotation || quotation.status !== QUOTATION_APPROVED || !matchesOfferPrice(quotation, proposal)) throw refuse('gate.blocked');
       if (input.quotationId !== quotation.id) throw refuse('revision.stale');
       const profile = await latestProfile(tx, actor.firmId);
       if (profile?.version !== input.profileVersion) throw refuse('revision.stale');

@@ -6,6 +6,12 @@ type Client = Prisma.TransactionClient | typeof db;
 /** The accepted 50/50 split applies at agreement creation, activation and planning. */
 export const DEFAULT_ADVANCE_PERCENT = 50;
 
+type OfferPrice = { fee: Prisma.Decimal; currency: string };
+
+export function matchesOfferPrice(quotation: OfferPrice, proposal: OfferPrice): boolean {
+  return quotation.fee.equals(proposal.fee) && quotation.currency.toUpperCase() === proposal.currency.toUpperCase();
+}
+
 const CURRENCY_SCALE = 2;
 /** Source MoneyPolicy.Normalize(fee * 50 / 100, CurrencyScale): banker's rounding to the currency scale. */
 export const advanceAmount = (fee: Prisma.Decimal) =>

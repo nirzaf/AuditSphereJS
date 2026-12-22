@@ -8,7 +8,7 @@ import { hasCurrentLetterAcceptance } from './engagement-letter-terms-ui.js';
 import { coversOpportunity, latestEngagementRiskDecision } from './engagement-risk-evidence.js';
 import { feeAgreementInSnapshot, type FeeAgreementWorkspace } from './fee-agreements-ui.js';
 import { isCurrentAcceptedResponse } from './proposal-response-evidence.js';
-import { latestQuotation, QUOTATION_APPROVED } from './quotation-evidence.js';
+import { latestQuotation, matchesOfferPrice, QUOTATION_APPROVED } from './quotation-evidence.js';
 import { resolveEngagementLetterTemplate } from './service-routes.js';
 
 type Tx = Prisma.TransactionClient;
@@ -77,7 +77,7 @@ async function commercialCard(tx: Tx, proposal: OpportunityProposal | null, quot
     case 'ACCEPTED':
       if (await isCurrentAcceptedResponse(tx, sent.firmId, sent))
         return card('CURRENT', 'The client accepted the exact current offer.');
-      if (quote?.status !== QUOTATION_APPROVED || !quote.fee.equals(sent.fee))
+      if (quote?.status !== QUOTATION_APPROVED || !matchesOfferPrice(quote, sent))
         return card('QUOTATION_NOT_APPROVED', 'The current quotation is not approved for this fee.', 'QUOTATION_NOT_APPROVED',
           'Approve the current quotation and match the accepted fee before the offer can stand.');
       return card('STALE', "The client's acceptance cites a different offer or quotation revision.", 'CLIENT_ACCEPTANCE_STALE',

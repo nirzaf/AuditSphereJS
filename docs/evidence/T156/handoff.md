@@ -1576,3 +1576,9 @@ integration with activation and period-plan browsers. The revised
 activation capture also passed focused ESLint and tool type checking.
 Natural readiness captures retain small raster differences. D01 and
 D03 decisions, post-managerial recovery and live acceptance remain open.
+
+## 2026-12-23 — M2-07 commercial mandate
+
+[Proposal currency at acceptance](../T062/handoff.md#2026-12-23--proposal-currency-at-acceptance)
+covers the commercial evidence used by planning. Post-managerial recovery,
+service coverage, template reuse and D03 remain open.
