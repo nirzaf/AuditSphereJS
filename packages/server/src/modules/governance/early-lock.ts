@@ -238,21 +238,16 @@ export async function rearmComplianceArchiveDeadline(actorId: string, engagement
       throw new UiError(409, 'COMPLIANCE_DEADLINE_NOT_FAILED',
         `Only a terminal FAILED compliance archive deadline can be rearmed (current: ${latest.state}).`);
     }
-    const release = await tx.engagementTransition.findFirst({
-      where: {
-        engagementId: engagement.id, command: 'RELEASE_FINAL_PACKAGE',
-        fromState: 'DELIVERABLE_RELEASE', toState: 'COMPLIANCE_COUNTDOWN',
-      },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: { id: true },
-    });
+    if (!latest.releaseTransitionId) {
+      throw new UiError(409, 'state.conflict', 'A recorded final package release transition is required to rearm the archive deadline.');
+    }
     const rearmed = await scheduleDeadline(tx, {
       firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id,
       idempotencyKey, eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT, classification: 'ENFORCEMENT',
       dueAt: latest.dueAt,
       payload: {
         engagementId: engagement.id,
-        finalReleaseTransitionId: release?.id ?? null,
+        finalReleaseTransitionId: latest.releaseTransitionId,
         rearmOf: latest.id,
         requestKey: body.requestKey,
         rationale: body.rationale,

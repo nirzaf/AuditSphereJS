@@ -161,3 +161,9 @@ silently rewrite old jobs. If the schedule is missing, consistent retained
 release dates can explain overdue status but cannot supply an early-lock
 readiness digest. A timer alone never establishes a committed archive freeze
 or an observed secondary copy.
+
+A failed legacy deadline can still explain an overdue archive when the
+final release transition is missing. Keep the deadline visible, withhold
+rearm and refer the missing evidence to the Records owner. A new retry
+must reference the recorded release and preserve the original cutoff.
+A deadline payload alone cannot supply that release.

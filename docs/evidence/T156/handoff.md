@@ -1394,3 +1394,10 @@ recovery. Staging RPO/RTO and independent custody remain pending.
 [Local backup monitoring](../T162/handoff.md#2026-12-22--backup-identity-and-current-wal-configuration)
 detected disabled WAL archiving after historical success and rejected
 receipts from another cluster. No live scheduler or pager was changed.
+
+## 2026-12-22 — M4-08 archive retry evidence
+
+[The authenticated retry test](../T131/handoff.md#2026-12-22--archive-retry-without-a-recorded-release)
+refused a failed legacy deadline without a recorded release and preserved
+its due date after the release was recorded. Restricted worker permissions,
+historical reconciliation and live secondary retention remain open.

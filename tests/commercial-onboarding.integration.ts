@@ -494,6 +494,38 @@ test('[AC-54] the commercial onboarding spine enforces the dual-key and advance 
         assert.deepEqual(wrongStateOutcome, { outcome: 'STATE_NOT_ELIGIBLE', state: 'DELIVERABLE_RELEASE', version: 5 });
         assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: wrongStateEngagement } })).state, 'DELIVERABLE_RELEASE');
         assert.equal(await db.engagementTransition.count({ where: { engagementId: wrongStateEngagement } }), 0);
+
+        // A legacy failed schedule can explain an overdue clock without proving a package release.
+        const orphan = await archiveEngagement('AC-34 legacy deadline without release');
+        const orphanScope = { firmId, clientId, engagementId: orphan };
+        await db.membership.create({ data: { ...orphanScope, userId: partnerId, role: 'APPROVER' } });
+        await assignEngagementPartner(orphan, partnerId);
+        const failedAt = new Date(Date.now() - 86_400_000);
+        const failed = await db.scheduledDeadline.create({ data: { ...orphanScope,
+          eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT, classification: 'ENFORCEMENT', idempotencyKey: randomUUID(),
+          state: 'FAILED', payload: {}, dueAt: failedAt, queuedAt: failedAt, failedAt } });
+        const orphanPath = `${uiBase}${orphan}/early-lock`;
+        const before = await httpJson(orphanPath + '/readiness', 'GET', partnerHeaders);
+        assert.equal(before.status, 200);
+        const retryBody = { expectedRevision: 5, rationale: 'Retry the failed archive job', requestKey: randomUUID() };
+        const retry = () => httpJson(orphanPath + '/deadline/rearm', 'POST', partnerHeaders, retryBody);
+        const refused = await retry();
+        assert.equal(refused.status, 409);
+        assert.equal((refused.value as { code: string }).code, 'state.conflict');
+        const view = before.value as { rearmable: boolean; escalation: string; overdue: boolean; archiveReadinessDigest: string | null };
+        assert.equal(view.rearmable, false);
+        assert.equal(view.overdue, true);
+        assert.equal(view.archiveReadinessDigest, null);
+        assert.match(view.escalation, /release transition/i);
+        assert.equal(await db.scheduledDeadline.count({ where: orphanScope }), 1);
+        assert.equal(await db.auditEvent.count({ where: { engagementId: orphan } }), 0);
+        const recorded = await recordHumanRelease(orphan, partnerId);
+        const accepted = await retry();
+        assert.equal(accepted.status, 200);
+        const successor = await db.scheduledDeadline.findUniqueOrThrow({ where: { id: (accepted.value as { deadlineId: string }).deadlineId } });
+        assert.equal((successor.payload as { finalReleaseTransitionId: string }).finalReleaseTransitionId, recorded.id);
+        assert.equal(successor.dueAt.getTime(), failed.dueAt.getTime());
+
         console.log('AC-54 verified deadline evidence and authorization across early lock, lifecycle API and the archive worker.');
       } finally {
         await ac54App?.close();

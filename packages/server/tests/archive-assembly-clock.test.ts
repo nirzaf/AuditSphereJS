@@ -4,11 +4,20 @@ import { archiveAssemblyClock } from '../src/modules/reporting/archive-assembly-
 
 const opinion = { id: 'current-opinion', reportDigest: 'current-retained-report' };
 const approval = { opinionRecordId: opinion.id, reportSha256: opinion.reportDigest, approvedAt: new Date('2026-12-31T21:59:00-03:00') };
-const deadline = { id: 'existing-schedule', state: 'SCHEDULED', dueAt: new Date('2027-03-04T08:00:00Z'), failedAt: null, completedAt: null };
+const deadline = { id: 'existing-schedule', releaseTransitionId: 'committed-release', state: 'SCHEDULED', dueAt: new Date('2027-03-04T08:00:00Z'), failedAt: null, completedAt: null };
 const scope = { opinion, approval: null, deadline: null, now: new Date('2027-01-05T00:00:00Z'),
   frozen: false, engagementState: 'PARTNER_REVIEW', openHolds: 0 };
 
 describe('D02 truthful archive assembly clock readback', () => {
+  it('retains failed legacy schedules for review without offering a retry until release is recorded', () => {
+    const failed = { ...deadline, state: 'FAILED', failedAt: deadline.dueAt };
+    const countdown = { ...scope, engagementState: 'COMPLIANCE_COUNTDOWN', now: deadline.dueAt };
+    const missing = archiveAssemblyClock({ ...countdown, deadline: { ...failed, releaseTransitionId: null } });
+    expect(missing).toMatchObject({ deadlineId: failed.id, state: 'OVERDUE', rearmable: false });
+    expect(missing?.escalation).toContain('release transition is missing');
+    expect(archiveAssemblyClock({ ...countdown, deadline: failed })?.rearmable).toBe(true);
+  });
+
   it('uses only consistent retained signature evidence when the schedule is unavailable', () => {
     const basis = { reportSignedAt: '2024-01-01T23:59:59.999Z', archiveDueAt: '2024-03-01T00:00:00.000Z' };
     expect(retainedArchiveDueAt(basis)?.toISOString()).toBe(basis.archiveDueAt);

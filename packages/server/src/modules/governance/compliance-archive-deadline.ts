@@ -31,13 +31,14 @@ const enforcement = { eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT, classification: 
 
 // Legacy deadline objects can predate release references. An explicit
 // reference must match the same release used by archive readiness and retry.
-const currentRelease = Prisma.sql`jsonb_typeof(d.payload) = 'object' AND
-  (NOT (d.payload ? 'finalReleaseTransitionId') OR d.payload->>'finalReleaseTransitionId' = (
+const currentReleaseId = Prisma.sql`(
     SELECT t.id::text FROM "EngagementTransition" t
     WHERE t."engagementId" = d."engagementId" AND t.command = 'RELEASE_FINAL_PACKAGE'
       AND t."fromState" = 'DELIVERABLE_RELEASE' AND t."toState" = 'COMPLIANCE_COUNTDOWN'
     ORDER BY t."createdAt" DESC, t.id DESC LIMIT 1
-  ))`;
+  )`;
+const currentRelease = Prisma.sql`jsonb_typeof(d.payload) = 'object' AND
+  (NOT (d.payload ? 'finalReleaseTransitionId') OR d.payload->>'finalReleaseTransitionId' = ${currentReleaseId})`;
 
 /** The Partner has authorized a specific signed report but the package may not
  * have been released yet. Resolve only that approval for already scoped rows. */
@@ -104,6 +105,7 @@ export async function archiveContentState(client: Prisma.TransactionClient,
 }
 
 export type ComplianceDeadlineRecord = {
+  releaseTransitionId: string | null;
   id: string;
   state: string;
   dueAt: Date;
@@ -118,7 +120,8 @@ export async function archiveEnforcementAttempt(client: Prisma.TransactionClient
   const release = releaseTransitionId === undefined
     ? currentRelease : Prisma.sql`d.payload->>'finalReleaseTransitionId' = ${releaseTransitionId}`;
   const [attempt] = await client.$queryRaw<ComplianceDeadlineRecord[]>`
-    SELECT id, state, "failedAt", "completedAt", min("dueAt") OVER () AS "dueAt"
+    SELECT id, state, "failedAt", "completedAt", min("dueAt") OVER () AS "dueAt",
+           ${currentReleaseId} AS "releaseTransitionId"
       FROM scheduled_deadlines d
      WHERE "firmId" = ${scope.firmId}::uuid AND "clientId" = ${scope.clientId}::uuid
        AND "engagementId" = ${scope.engagementId}::uuid
@@ -157,9 +160,12 @@ export function complianceArchiveDeadlineView(
   const overdue = !options.frozen && dueAt !== null && options.now.getTime() >= dueAt.getTime();
   const daysOverdue = overdue && dueAt ? Math.max(0, Math.ceil((options.now.getTime() - dueAt.getTime()) / DAY_MS)) : 0;
   const holdDeferred = overdue && options.openHolds > 0;
-  const rearmable = !options.frozen && options.engagementState === 'COMPLIANCE_COUNTDOWN' && deadline?.state === 'FAILED';
-  const escalation = !options.frozen && deadline?.state === 'FAILED'
-    ? 'The 60-day compliance archive deadline is overdue and its automatic freeze FAILED. An authorized Engagement Partner must rearm the deadline.'
+  const failed = !options.frozen && deadline?.state === 'FAILED';
+  const rearmable = failed && options.engagementState === 'COMPLIANCE_COUNTDOWN' && !!deadline.releaseTransitionId;
+  const escalation = failed
+    ? !deadline.releaseTransitionId
+      ? 'The automatic freeze failed. The final package release transition is missing. Refer this to the Records owner before retrying.'
+      : 'The 60-day compliance archive deadline is overdue and its automatic freeze FAILED. An authorized Engagement Partner must rearm the deadline.'
     : overdue
       ? holdDeferred
         ? 'The 60-day compliance archive deadline is overdue; the automatic freeze is deferred by an active engagement hold.'

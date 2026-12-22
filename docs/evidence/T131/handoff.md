@@ -348,3 +348,26 @@ The release stayed writable on day 59 and became overdue at the cutoff.
 
 No production roles or schedules were changed. Restricted worker execution,
 historical reconciliation under D02 and live retention remain open.
+
+## 2026-12-22 — Archive retry without a recorded release
+
+On base `8fc0d358`, a scoped Partner could retry a failed legacy deadline
+in countdown without a recorded final package transition. The API returned
+HTTP 200 and wrote a null release reference. The worker requires a matching
+release before freezing.
+
+Governance now reads the release ID in the same snapshot as the enforcement
+attempt. The clock retains overdue evidence and refers the missing transition
+to the Records owner. Early lock withholds its readiness digest. A new retry
+returns HTTP 409 without scheduling another job or recording a rearm event.
+Previous receipt handling is unchanged. The local test then recorded a
+release and confirmed the same request could schedule a retry with that
+release ID and the original due date. No historical rows, role grants,
+contracts, migrations or professional defaults were changed.
+
+- `bun scripts/run-bun-tests.ts --integration tests/commercial-onboarding.integration.ts` reproduced the HTTP 200 on the old service and passed after the fix on disposable PostgreSQL 18.6. The synthetic staff session exercised the readiness and rearm routes.
+- `bun test packages/server/tests/archive-assembly-clock.test.ts` passed seven tests. `bun --bun run lint`, `bun --bun run verify:affected` (641 tests, type checks and both Angular builds), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed on Bun 1.5.0.
+- `RUN_ARCHIVE_COPY_BROWSER=1 bun --bun run verify:task -- T131` passed all seven clock checks and six integration suites, including valid Partner retries, archive restoration and workflow task restrictions.
+- `bun --bun run test:ui --include=apps/ui/src/app/features/audit/completion.spec.ts` passed 59 tests. `RUN_ARCHIVE_CLOCK_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts` passed both Chromium checks for pending and released signature deadlines using Node 26.15.0 for Playwright. The orphaned retry was exercised through the API and clock tests only.
+
+This does not establish restricted worker access or live retention. Reverting the governance guard would allow new retries without the necessary release evidence.
