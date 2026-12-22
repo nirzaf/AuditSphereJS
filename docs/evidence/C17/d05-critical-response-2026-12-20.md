@@ -7,3 +7,34 @@ The scoped completion and manager/holding-letter evidence now share the latest r
 The PostgreSQL completion fixture checks the existing Partner command rejects both missing and unreliable responses without recording a new clearance; it accepts an independently reviewed reliable difference and keeps the existing noncritical alternative-procedure behavior. This does not attest to external delivery, evidence origin, an actual report issue or a new professional decision. M3-06 remains partial.
 
 On the same base, using Bun 1.5.0 and disposable PostgreSQL 18.6, the build-first completion gates and adjacent release/bundle regression suites both passed (22.536s combined). verify:affected passed strict types, both production Angular builds and 596 unit tests. Lint, contract verification, fresh migrated TypedSQL and CI inventory also passed. No application update, configuration change or dispatch is required to reproduce these local tests.
+
+## Response review timing
+
+At `209786f` the original completion integration passed in 21.18 s. A
+new disposable PostgreSQL case recorded a reliable review while a critical
+request was still a draft. Approving that request changed Partner clearance
+to READY_TO_REQUEST with zero unresolved critical cases. The regression
+failed in 13.34 s.
+
+The response service now refuses reliable returned and reviewed-difference
+outcomes on a critical draft. The shared completion query also verifies
+that the latest response review was recorded strictly after the scoped
+APPROVE action. PostgreSQL compares both timestamps at stored precision.
+The unique approval is separate from later criticality edits. No earlier
+review can substitute for the latest one. A timestamp tie cannot establish
+chronology. No historical rows, role grants or professional defaults changed.
+
+On Bun 1.5.0 the completion integration passed in 15.97 s and the adjacent
+release and bundle integration passed in 10.03 s. Both premature commands
+were rejected without a review row. A synthetic retained review predating
+approval left the case unresolved and Partner clearance returned 409 with
+no new clearance. The existing later independent review and noncritical
+alternative procedures still passed. Preserve retained responses and obtain
+a current review where needed. Reverting the checks restores the early
+clearance risk. External confirmation delivery and D05 acceptance remain open.
+
+Lint, verify:affected (642 unit tests, type checking and both Angular builds),
+traceability, workflow validation and RUN_RELEASE_BROWSER=1 verify:task T129
+passed. The three release integrations covered candidate issue, upload freeze
+and archive recovery. Chromium exercised release checkpoints and issue.
+The chronology regression used the service and authenticated API.

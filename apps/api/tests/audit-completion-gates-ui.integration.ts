@@ -632,6 +632,14 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     assert.equal((await blockedByDraft.json()).code, 'CRITICAL_CONFIRMATIONS_PENDING');
 
     // Internal approval readies the request; it does not establish a returned response.
+    const premature = { outcome: 'RETURNED_RELIABLE', reliable: true,
+      rationale: 'Review recorded before the critical request was approved' } as const;
+    for (const outcome of ['RETURNED_RELIABLE', 'DIFFERENCE_REVIEWED']) {
+      await assert.rejects(recordConfirmationResponseReview(preparerId, managerId, engagementId, criticalCase.id,
+        { ...premature, outcome }), /Approve the critical confirmation request/);
+    }
+    assert.equal(await db.nativeConfirmationResponseReview.count({ where: { ...confirmationScope, caseId: criticalCase.id } }), 0);
+    const beforeApproval = await db.$queryRaw<{ at: Date }[]>`SELECT clock_timestamp() AS at`;
     const critCtx2 = await caseActionCtx(criticalCase.id, partnerId);
     await db.nativeManualConfirmationAction.create({
       data: {
@@ -658,6 +666,18 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     });
     assert.equal(withoutResponse.status, 409);
     assert.equal((await withoutResponse.json()).code, 'CRITICAL_CONFIRMATIONS_PENDING');
+    assert.equal(await db.auditPartnerClearance.count({ where: confirmationScope }), 0);
+
+    // A retained review from before approval cannot become current when the request is approved.
+    await db.nativeConfirmationResponseReview.create({ data: { ...confirmationScope, ...premature, id: randomUUID(),
+      caseId: criticalCase.id, revision: 1, preparerId, reviewerId: managerId, recordedAt: beforeApproval[0]!.at } });
+    const historical = await req(base, partnerHeaders);
+    assert.equal(historical.status, 200);
+    assert.equal((await historical.json()).partnerClearanceBasis.status, 'UNRESOLVED_CRITICAL');
+    assert.equal((await req(`${base}/clearance`, partnerHeaders, {
+      srmId: srm.id, keyRiskAreasComment: 'Review predates approval', notesComment: 'Pending reply',
+      criticalConfirmationsCleared: true,
+    })).status, 409);
     assert.equal(await db.auditPartnerClearance.count({ where: confirmationScope }), 0);
 
     await recordConfirmationResponseReview(preparerId, null, engagementId, criticalCase.id, {

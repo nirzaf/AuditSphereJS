@@ -19,7 +19,7 @@ export const latestConfirmationEvidence = Prisma.sql`
     LIMIT 1
   ) a ON true
   LEFT JOIN LATERAL (
-    SELECT rr.outcome, rr.reliable
+    SELECT rr.outcome, rr.reliable, rr."recordedAt"
     FROM "NativeConfirmationResponseReview" rr
     WHERE (rr."firmId", rr."clientId", rr."engagementId", rr."caseId") =
           (c."firmId", c."clientId", c."engagementId", c.id)
@@ -34,6 +34,12 @@ export const unresolvedCriticalConfirmation = Prisma.sql`
     COALESCE(a.snapshot->>'status', 'DRAFT') = 'APPROVED'
     AND COALESCE(r.outcome IN ('RETURNED_RELIABLE', 'DIFFERENCE_REVIEWED'), false)
     AND r.reliable IS TRUE
+    AND EXISTS (
+      SELECT 1 FROM "NativeManualConfirmationAction" approval
+      WHERE (approval."firmId", approval."clientId", approval."engagementId", approval."caseId") =
+            (c."firmId", c."clientId", c."engagementId", c.id)
+        AND approval.action = 'APPROVE' AND approval."createdAt" < r."recordedAt"
+    )
   )`;
 
 /** D05 requires a reliably returned, independently reviewed response for each critical case. */

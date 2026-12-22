@@ -1458,3 +1458,9 @@ rates remain supported. No change to D10 interim policy.
 [Consolidation replay](../C15/handoff.md#rate-observation-consistency)
 checks observation identities and calendar dates across components.
 External custody and the remaining D10 decisions are open.
+
+## M3-06 critical response chronology
+
+[The confirmation gate](../C17/d05-critical-response-2026-12-20.md#response-review-timing)
+requires a reliable review after request approval. The local workflow
+does not establish external dispatch, respondent identity or D05 acceptance.

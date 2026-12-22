@@ -131,6 +131,11 @@ export async function recordConfirmationResponseReview(
       );
     }
 
+    if (isCritical && body.reliable && (body.outcome === 'RETURNED_RELIABLE' || body.outcome === 'DIFFERENCE_REVIEWED')
+        && (latestSnapshot as Record<string, unknown>)['status'] !== 'APPROVED') {
+      throw new UiError(409, 'state.conflict', 'Approve the critical confirmation request before reviewing a reliable response');
+    }
+
     const latestReview = await tx.nativeConfirmationResponseReview.findFirst({
       where: { ...scope, caseId: confCase.id },
       orderBy: { revision: 'desc' },
