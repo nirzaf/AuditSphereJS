@@ -239,6 +239,13 @@ test('the technical library keeps versioned entries per audience, published by a
     assert.deepEqual((await searchLibrary(actor(sam), '%_')).map(hit => hit.code), ['LITERAL-21']);
     assert.deepEqual(await searchLibrary(actor(pia, otherFirm), '%_'), []);
 
+    // A published mixed-case match after the first 160 UTF-16 units must appear in the reader's snippet.
+    await publishFixtureEntry({ code: 'UNICODE-SNIPPET', title: 'Synthetic multilingual example', category: 'FIRM_GUIDANCE',
+      body: `${'a'.repeat(170)}𐐀${'b'.repeat(100)}`, sourceReference: 'Synthetic only' });
+    const unicodeHits = await ok(await get('/search?term=' + encodeURIComponent('𐐨')));
+    assert.deepEqual(unicodeHits.map((hit: { code: string; version: number; snippet: string }) => [hit.code, hit.version, hit.snippet]),
+      [['UNICODE-SNIPPET', 1, `…${'a'.repeat(60)}𐐀${'b'.repeat(98)}…`]]);
+
     // The database keeps entries unchanged and versions retained, published once and then superseded.
     const rejects = (work: Promise<unknown>) => assert.rejects(work, (error: unknown) => /retained|only published once|next draft/.test(String((error as Error).message)) || (console.error(error), false));
     await rejects(db.technicalLibraryDocument.update({ where: { id: isa }, data: { title: 'Renamed' } }));

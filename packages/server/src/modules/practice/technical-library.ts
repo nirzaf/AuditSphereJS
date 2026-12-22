@@ -46,27 +46,14 @@ const invalidContent = () => refusal('library.invalid', 'The content and its aut
 
 /** .NET string.Trim: Unicode white space at either end. */
 export const trimInvariant = (value: string) => value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
-/** .NET ToUpperInvariant: the simple, one-to-one upper-case mapping of each UTF-16 unit ("ß" stays "ß"). */
+/** A simple uppercase mapping that preserves each code point's UTF-16 length ("ß" stays "ß"). */
 export const upperInvariant = (value: string) => [...value].map(char => {
   const upper = char.toUpperCase();
   return upper.length === char.length ? upper : char;
 }).join('');
-const upperUnit = (unit: string) => {
-  const upper = unit.toUpperCase();
-  return upper.length === 1 ? upper : unit;
-};
-/** .NET IndexOf with StringComparison.OrdinalIgnoreCase over UTF-16 units. */
+/** Compare without expanding case mappings; keep UTF-16 offsets for the source's snippet window. */
 export function indexOfIgnoreCase(text: string, term: string): number {
-  if (term.length === 0) return 0;
-  const target = Array.from({ length: term.length }, (_, i) => upperUnit(term[i]!));
-  for (let start = 0; start + term.length <= text.length; start++) {
-    let matched = true;
-    for (let offset = 0; offset < term.length; offset++) {
-      if (upperUnit(text[start + offset]!) !== target[offset]) { matched = false; break; }
-    }
-    if (matched) return start;
-  }
-  return -1;
+  return upperInvariant(text).indexOf(upperInvariant(term));
 }
 const blank = (value: unknown): value is null | undefined => value === null || value === undefined || (typeof value === 'string' && trimInvariant(value).length === 0);
 const day = (value: Date) => value.toISOString().slice(0, 10);

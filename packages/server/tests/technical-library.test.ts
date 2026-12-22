@@ -12,6 +12,7 @@ describe('technical library (source TechnicalLibraryService)', () => {
     expect(indexOfIgnoreCase('Lease LIABILITY measurement', 'liability')).toBe(6);
     expect(indexOfIgnoreCase('Straße', 'SS')).toBe(-1);
     expect(indexOfIgnoreCase('abc', 'abcd')).toBe(-1);
+    expect(indexOfIgnoreCase('a🗂𐐀', '𐐨')).toBe(3);
   });
 
   test('a snippet keeps 160 units around the first match, else the start of the body', () => {
@@ -23,5 +24,7 @@ describe('technical library (source TechnicalLibraryService)', () => {
     expect(snippet).toBe(`…${'a'.repeat(60)}TARGET${'b'.repeat(94)}…`);
     expect(librarySnippet(`TARGET${'b'.repeat(10)}`, 'target')).toBe(`TARGET${'b'.repeat(10)}`);
     expect(librarySnippet(`${'a'.repeat(70)}TARGET`, 'target')).toBe(`…${'a'.repeat(60)}TARGET`);
+    expect(librarySnippet(`${'a'.repeat(170)}𐐀${'b'.repeat(100)}`, '𐐨'))
+      .toBe(`…${'a'.repeat(60)}𐐀${'b'.repeat(98)}…`);
   });
 });
