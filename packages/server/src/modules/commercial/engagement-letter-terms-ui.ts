@@ -155,10 +155,11 @@ export async function hasCurrentLetterAcceptance(tx: Client, firmId: string, pro
   return !!await acceptedLetterReference(tx, firmId, proposalId, documentId, decisionId);
 }
 
-type AgreementFee = { agreedFee: Prisma.Decimal; currency: string };
+type AgreementFee = { agreedFee: Prisma.Decimal; currency: string; advancePercent: Prisma.Decimal };
 
 function matchesQuotedFee(quotation: { fee: Prisma.Decimal; currency: string }, agreement: AgreementFee) {
-  return quotation.fee.equals(agreement.agreedFee) && sameIgnoringCase(quotation.currency, agreement.currency);
+  return agreement.advancePercent.equals(DEFAULT_ADVANCE_PERCENT) && quotation.fee.equals(agreement.agreedFee) &&
+    sameIgnoringCase(quotation.currency, agreement.currency);
 }
 
 async function acceptedLetterReference(tx: Client, firmId: string, proposalId: string, documentId: string,
@@ -250,7 +251,6 @@ export async function engagementLetterTermsState(client: Client, engagement: {
   });
   const agreement = agreements[0];
   if (agreements.length > 1 || (agreement && ((agreement.engagementId !== null && agreement.engagementId !== engagement.id)
-      || !agreement.advancePercent.equals(DEFAULT_ADVANCE_PERCENT)
       || agreement.proposalId !== letter.proposalId || agreement.quotationVersionId !== letter.quotationVersionId))) return 'not-accepted';
   const reference = await acceptedLetterReference(client, engagement.firmId, letter.proposalId, letter.id, letter.acceptanceDecisionId, agreement);
   if (!reference) return 'not-accepted';
@@ -613,8 +613,8 @@ export async function letterTermsWorkspace(actor: StaffSessionActor, proposal: P
  * Source HasAcceptedTermsForFeeAgreementAsync: the accepted terms pinned to a fee agreement's exact quotation. Unlike a
  * new letter, an existing agreement does not lose its terms when later client inputs make its risk decision stale.
  */
-export async function hasAcceptedTermsForFeeAgreement(client: Client, agreement: {
-  firmId: string; proposalId: string; quotationVersionId: string; practiceClientId: string; engagementId: string | null; agreedFee: Prisma.Decimal; currency: string;
+export async function hasAcceptedTermsForFeeAgreement(client: Client, agreement: AgreementFee & {
+  firmId: string; proposalId: string; quotationVersionId: string; practiceClientId: string; engagementId: string | null;
 }): Promise<boolean> {
   // An amendment adds a new linked version; only the newest letter in the chain can record the current terms.
   const documents = await client.commercialDocument.findMany({

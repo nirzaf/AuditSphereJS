@@ -1560,3 +1560,10 @@ install and audit before removal. Local frozen install and moderate audit
 passed (991 packages, zero findings), as did lint, affected builds,
 644 unit tests, 24 Angular tests, contract checks and T112 including
 the 11.4 s Chromium download workflow. No audit threshold changed.
+
+### M2-07 advance agreement consistency based on 43cdd5d
+
+[Billing and planning](../T088/handoff.md#billing-and-planning-advance-agreement)
+now compare the same exact advance percentage. Lint, affected builds,
+644 unit tests, T088, T147 and fee payments with period-plan Chromium
+checks passed. D01 and D03 remain pending. No production data changed.

@@ -1202,7 +1202,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
       const discardTerms = new Error('discard inconsistent fee terms');
       await assert.rejects(db.$transaction(async tx => {
         const agreement = await tx.engagementFeeAgreement.create({ data: { ...feeLink, ...mismatch } });
-        if (mismatch.currency) assert.equal(await server.hasAcceptedTermsForFeeAgreement(tx, agreement), false);
+        assert.equal(await server.hasAcceptedTermsForFeeAgreement(tx, agreement), false, JSON.stringify(mismatch));
         const current = await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } });
         for (const [command, actor] of [['START_FIELDWORK', partnerId], ['REAPPROVE_PLAN', partnerId],
           ['SUBMIT_FOR_REVIEW', preparerId], ['APPROVE_MANAGER_REVIEW', reviewerId]] as const) {
@@ -1220,6 +1220,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     const discardLink = new Error('discard fee link');
     await assert.rejects(db.$transaction(async tx => {
       const agreement = await tx.engagementFeeAgreement.create({ data: feeLink });
+      assert.equal(await server.hasAcceptedTermsForFeeAgreement(tx, agreement), true);
       const current = await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } });
       const mismatched = await evaluateEvidence(tx, { ...current, currency: 'USD' }, 'REAPPROVE_PLAN', partnerId);
       assert.deepEqual(mismatched.reportingBlocker, { revision: 5, reason: 'SCOPE_MISMATCH' });

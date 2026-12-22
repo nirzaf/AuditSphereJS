@@ -525,3 +525,21 @@ Planning now compares the stored Prisma Decimal with the 50% used for agreement 
 After rebuilding, the canonical state integration passed in 24.16 s. Advances of 49.9999% and 50.0001%, plus the existing currency mismatch, each produced CLIENT_ACCEPTANCE_STALE without a plan digest or approval at start, renewal, submission and managerial review. Completion required impact review. A matching 50% agreement still allowed review of the changed mandate. The fee agreement integration passed in 7.84 s. These are isolated database checks. Professional scope under D03 and recovery beyond managerial review remain open.
 
 Lint, verify:affected (641 unit tests, type checks and both Angular builds), contracts:check, traceability and CI workflow validation passed. The T088 integrations passed individually with the same build. Materiality persistence and lifecycle passed in 11.40 s and 12.30 s. With RUN_PLAN_RENEWAL_BROWSER=1 and the pinned Node 26.15.0 Playwright fallback, the canonical fixture passed all 11 states and 20 automated Chromium journeys in 70.85 s. The payment and signed-letter integrations passed in 143.80 s and 10.14 s. Browser journeys exercised normal planning and renewal. The percentage mismatch was tested directly in PostgreSQL.
+
+## Billing and planning advance agreement
+
+At 43cdd5d the canonical PostgreSQL regression failed in 10.56 s. The
+billing terms check accepted a 49.9999% advance even though the planning
+gate rejected the same agreement. The shared quotation comparison now
+uses Prisma Decimal equality against DEFAULT_ADVANCE_PERCENT for both.
+This uses the existing agreement fields and changes no stored agreement,
+invoice, milestone or D01 release policy.
+
+The canonical regression rejects 49.9999%, 50.0001% and a different
+currency, and accepts the matching 50% agreement. It exercises the
+billing predicate and planning lifecycle inside rolled-back fixture
+transactions. The regression does not issue an invalid invoice.
+RUN_PLAN_RENEWAL_BROWSER=1 with T088 passed (canonical suite 58.51 s).
+T147 passed receivables and billing. RUN_PERIOD_PLAN_BROWSER=1 with
+fee-payments-ui.integration.ts passed in 146.48 s including four browser
+runs. Reverting this change would restore inconsistent acceptance.
