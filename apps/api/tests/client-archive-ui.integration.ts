@@ -4,7 +4,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
@@ -22,7 +22,7 @@ test('client archive state is fenced by revision, reversible and recorded as app
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-archive-token', AUTH_PROVIDER: 'development' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController, updateClientProfile, exportClientArchiveSnapshot, verifyAndRestoreClientArchiveSnapshot } = await import('@auditsphere/server');
+    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController, PortfolioUiController, updateClientProfile, exportClientArchiveSnapshot, verifyAndRestoreClientArchiveSnapshot } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
     const firmId = randomUUID(), otherFirm = randomUUID();
@@ -45,7 +45,7 @@ test('client archive state is fenced by revision, reversible and recorded as app
 
     app = await NestFactory.create((() => {
       class ArchiveModule {}
-      Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController], providers: [StaffSessionGuard] })(ArchiveModule);
+      Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, PortfolioUiController], providers: [StaffSessionGuard] })(ArchiveModule);
       return ArchiveModule;
     })(), new FastifyAdapter(), { logger: false });
     app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'auth/{*splat}'] });
@@ -242,6 +242,18 @@ test('client archive state is fenced by revision, reversible and recorded as app
     assert.equal((await forbidden.json()).code, 'scope.denied');
     assert.equal((await put(foreign, { isArchived: true, expectedRevision: '0' })).status, 403);
 
+    // A profile edit cannot change archive state under a single engagement grant.
+    const betaProfile = (status: string) => updateClientProfile(fixtureUser, betaAudit, beta, {
+      idempotencyKey: randomUUID(), status, legalName: 'Should not change',
+    });
+    await assert.rejects(betaProfile('ARCHIVED'), { status: 403 });
+    assert.equal((await db.client.findUniqueOrThrow({ where: { id: beta } })).legalName, null);
+    assert.equal(await db.clientLifecycleEvent.count({ where: { clientId: beta } }), 0);
+    // A client archived before event recording may begin its history with a restore.
+    await db.client.update({ where: { id: beta }, data: { status: 'ARCHIVED' } });
+    for (const status of ['ACTIVE', 'SUSPENDED']) await assert.rejects(betaProfile(status), { status: 403 });
+    assert.equal(await db.clientLifecycleEvent.count({ where: { clientId: beta } }), 0);
+
     const archived = await put(alpha, { isArchived: true, expectedRevision: '0' });
     assert.equal(archived.status, 200);
     assert.equal(archived.headers.get('cache-control'), 'no-store');
@@ -340,6 +352,79 @@ test('client archive state is fenced by revision, reversible and recorded as app
     assert.equal(laterReceipt.lifecycleEventCount, 5);
     assert.equal(laterReceipt.offboardingRecordCount, restoredClient.offboardingRecordCount);
     assert.deepEqual(readFileSync(join(laterDir, 'client-archive-snapshot.json')), later.bytes);
+
+    // Hold a restore uncommitted until the profile writer waits on this client.
+    let profileWrite: ReturnType<typeof updateClientProfile> | undefined;
+    await db.$transaction(async tx => {
+      await tx.client.update({ where: { id: alpha }, data: { status: 'ACTIVE' } });
+      await tx.clientLifecycleEvent.create({ data: { firmId, clientId: alpha, actorId: fixtureUser,
+        revision: 6n, eventKind: 'RESTORED', occurredAt: new Date() } });
+      profileWrite = updateClientProfile(fixtureUser, alpha2025, alpha, { idempotencyKey: randomUUID(), status: 'ARCHIVED' });
+      for (let attempt = 0; attempt < 200; attempt++) {
+        const [waiting] = await tx.$queryRaw<{ pid: number }[]>`SELECT pid FROM pg_locks
+          WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`;
+        if (waiting) return;
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      throw new Error('Client profile writer did not wait for the restore');
+    }, { timeout: 10000 });
+    assert.equal((await profileWrite)?.status, 'ARCHIVED');
+    const afterRace = await db.clientLifecycleEvent.findMany({ where: { firmId, clientId: alpha },
+      orderBy: { revision: 'desc' }, take: 2, select: { revision: true, eventKind: true } });
+    assert.deepEqual(afterRace, [{ revision: 7n, eventKind: 'ARCHIVED' }, { revision: 6n, eventKind: 'RESTORED' }]);
+    assert.match((await exportClientArchiveSnapshot(staffActor, alpha)).fileName, /rev-7\.json$/);
+
+    // The supplied digest may match an internally incomplete export.
+    const snapshot = JSON.parse(exportedClient.bytes.toString('utf8'));
+    const [first, second, third] = snapshot.lifecycleEvents;
+    const [decision] = snapshot.offboardingRecords;
+    const refused = (bytes: Buffer) => {
+      assert.throws(() => verifyAndRestoreClientArchiveSnapshot(bytes, {
+        firmId, clientId: alpha, expectedSha256: createHash('sha256').update(bytes).digest('hex'),
+      }, badDir), /Client archive/);
+      assert.deepEqual(readdirSync(badDir), []);
+    };
+    for (const lifecycleEvents of [[first, third], [third], [first, { ...second, eventKind: 'ARCHIVED' }, third],
+      [first, { ...second, revision: '02' }, third], [first, second, { ...third, occurredAt: 'unknown' }]])
+      refused(Buffer.from(JSON.stringify({ ...snapshot, lifecycleEvents })));
+    for (const offboardingRecords of [[decision, { ...decision, id: randomUUID() }],
+      [decision, { ...decision, requestKey: randomUUID() }], [{ ...decision, status: 'APPROVED' }],
+      [{ ...decision, decidedAt: 'invalid' }], [{ ...decision, acknowledgedActionItems: ['OPEN_TASKS', 'OPEN_TASKS'] }]])
+      refused(Buffer.from(JSON.stringify({ ...snapshot, offboardingRecords })));
+    const invalidText = Buffer.from(exportedClient.bytes);
+    invalidText[invalidText.indexOf('Needs finance review.')] = 0xff;
+    refused(invalidText);
+
+    if (process.env.RUN_CLIENT_ARCHIVE_BROWSER === '1') {
+      // The separate progress panel requires exact work access. Keep commercial grants unchanged.
+      for (const clientId of [alpha, beta]) {
+        const engagementId = await existing(clientId, 'FinancialStatementAudit', '2028-01-01', '2028-12-31');
+        await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'FIELDWORK_WRITE',
+          firmId, clientId, engagementId, grantedBy: fixtureUser, reason: 'Client progress panel' } });
+      }
+      await new Promise<void>((done, reject) => {
+        const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'],
+          { env: { ...process.env, CLIENT_ARCHIVE_ORIGIN: origin, ARCHIVE_CLIENT: alpha, LIMITED_CLIENT: beta }, stdio: 'inherit' });
+        child.once('error', reject);
+        child.once('exit', code => code === 0 ? done() : reject(new Error('Client archive browser verification failed')));
+      });
+      assert.match((await exportClientArchiveSnapshot(staffActor, alpha)).fileName, /rev-9\.json$/);
+    }
+
+    await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'COMMERCIAL_MANAGE', firmId, clientId: beta,
+      grantedBy: fixtureUser, reason: 'Restore historical archive' } });
+    await betaProfile('ACTIVE');
+    await betaProfile('ARCHIVED');
+    const legacy = await exportClientArchiveSnapshot(staffActor, beta);
+    const legacyDir = mkdtempSync(join(tmpdir(), 'auditsphere-client-legacy-'));
+    tempDirs.push(legacyDir);
+    assert.equal(verifyAndRestoreClientArchiveSnapshot(legacy.bytes, {
+      firmId, clientId: beta, expectedSha256: legacy.sha256,
+    }, legacyDir).archiveRevision, '2');
+    // Even an archived client with a terminal ARCHIVED row cannot export a gap.
+    await db.clientLifecycleEvent.create({ data: { firmId, clientId: beta, actorId: fixtureUser,
+      revision: 5n, eventKind: 'ARCHIVED', occurredAt: new Date() } });
+    await assert.rejects(exportClientArchiveSnapshot(staffActor, beta), /inconsistent/);
   } finally {
     for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
     await app?.close();

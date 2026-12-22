@@ -87,7 +87,7 @@ The PostgreSQL 18.6 client archive integration suite covers cross-client exclusi
 - [ ] **U · Group approval and delivery** Verify live external delivery under the adopted D10 boundary.
 - [ ] **V · Group retention** [Local restore reconciles report lines to the retained run and preserves existing files](../evidence/C15/handoff.md#2026-12-21--group-report-restore-reconciliation). [Linked history recovery](../evidence/C15/handoff.md#2026-12-22--group-history-restore) verifies each predecessor and restores the original bytes. Verify live external custody, Purview retention and multi-period group archive policy.
 - [ ] **W · Offboarding** Complete the outstanding checks in the client offboarding section.
-- [ ] **X · Client archive and restore** [Isolated client snapshot recovery](../evidence/C04/client-archive-restore-2026-12-18.md#20-december-2026--preserve-each-restored-client-archive) retains separate archive revisions. External access revocation and live tenant exit remain open.
+- [ ] **X · Client archive and restore** [Isolated client snapshot recovery](../evidence/C04/client-archive-restore-2026-12-18.md#20-december-2026--preserve-each-restored-client-archive) retains separate archive revisions. [Profile transitions require client-wide authority and snapshots require continuous history](../evidence/C04/client-archive-restore-2026-12-18.md#2026-12-22--client-archive-authority-and-history). External access revocation and live tenant exit remain open.
 
 ## State derivation and exit evidence
 

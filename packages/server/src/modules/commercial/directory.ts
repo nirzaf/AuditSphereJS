@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { z } from 'zod';
-import { firmCommercialAuthority } from '../../platform/ui-scope.js';
+import { clientPreparationScope, firmCommercialAuthority } from '../../platform/ui-scope.js';
 import { db } from '../../platform/db.js';
 import { requireCapability, type Scope } from '../../platform/authorization.js';
 import { createClientSchema, setClientParentSchema, updateClientProfileSchema } from '@auditsphere/contracts';
@@ -50,16 +50,24 @@ export async function updateClientProfile(actorId: string, engagementId: string,
   const body = parse(updateClientProfileSchema, input);
   const engagement = await loadEngagement(db, engagementId);
   return db.$transaction(async tx => {
-    await requireCapability(tx, actorId, 'COMMERCIAL_MANAGE', scopeOf(engagement));
-    if (clientId !== engagement.clientId && !await firmCommercialAuthority({ userId: actorId, firmId: engagement.firmId }, new Date(), tx))
-      throw new NotFoundException('Client not found');
-    const client = await tx.client.findFirst({ where: { id: clientId, firmId: engagement.firmId } });
+    const authorize = async () => {
+      await requireCapability(tx, actorId, 'COMMERCIAL_MANAGE', scopeOf(engagement));
+      if (clientId !== engagement.clientId && !await firmCommercialAuthority({ userId: actorId, firmId: engagement.firmId }, new Date(), tx))
+        throw new NotFoundException('Client not found');
+    };
+    await authorize();
+    // Serialize status comparisons with the archive-state command and other profile writers.
+    const [client] = await tx.$queryRaw<{ status: string }[]>`
+      SELECT status FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${engagement.firmId}::uuid FOR UPDATE`;
     if (!client) throw new NotFoundException('Client not found');
+    await authorize();
     if (!Object.keys(body).some(key => key !== 'idempotencyKey' && body[key as keyof typeof body] !== undefined)) {
       throw new BadRequestException('At least one profile field is required');
     }
     // An archive or restore through the profile keeps the archive revision the UI fences on.
     if (body.status && body.status !== client.status && (body.status === 'ARCHIVED' || client.status === 'ARCHIVED')) {
+      const preparation = await clientPreparationScope({ userId: actorId, firmId: engagement.firmId }, new Date(), tx);
+      if (!preparation?.clientIds.has(clientId)) throw new ForbiddenException('Client-wide authority is required to archive or restore a client');
       await appendClientLifecycleEvent(tx, engagement.firmId, clientId, actorId, body.status === 'ARCHIVED');
     }
     const updated = await tx.client.update({

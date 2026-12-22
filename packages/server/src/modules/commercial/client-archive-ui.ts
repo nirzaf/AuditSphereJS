@@ -75,6 +75,7 @@ export async function setClientArchiveState(actor: StaffSessionActor, clientId: 
 const uuid = z.uuid().toLowerCase().refine((v) => v !== '00000000-0000-0000-0000-000000000000');
 const sha256Hex = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
 
+const instant = z.iso.datetime({ precision: 3 });
 const clientArchiveSnapshotSchema = z.strictObject({
   schemaVersion: z.literal('client-archive-snapshot.v1'),
   firmId: uuid,
@@ -89,18 +90,27 @@ const clientArchiveSnapshotSchema = z.strictObject({
     revision: z.string().regex(/^\d+$/),
     eventKind: z.enum(['ARCHIVED', 'RESTORED']),
     actorId: uuid,
-    occurredAt: z.string().min(1),
+    occurredAt: instant,
   })).min(1),
   offboardingRecords: z.array(z.strictObject({
     id: uuid,
-    status: z.string().min(1),
+    status: z.literal('BLOCKED_DECISION'),
     readinessDigest: z.string().regex(/^[a-f0-9]{64}$/),
-    dispositionNotes: z.string(),
-    acknowledgedActionItems: z.array(z.string()),
+    dispositionNotes: z.string().max(2000).refine(value => !!value.trim() && !value.includes('\0')),
+    acknowledgedActionItems: z.array(z.string().max(100).refine(item => !!item.trim())).max(200)
+      .refine(items => new Set(items).size === items.length),
     decidedByUserId: uuid,
-    decidedAt: z.string().min(1),
+    decidedAt: instant,
     requestKey: uuid,
   })),
+}).refine(({ lifecycleEvents, archiveRevision, offboardingRecords }) => {
+  // An older archived client can begin its recorded history with RESTORED.
+  // Once recording starts every transition advances exactly one revision.
+  return archiveRevision === String(lifecycleEvents.length) && lifecycleEvents.at(-1)?.eventKind === 'ARCHIVED' &&
+    lifecycleEvents.every((event, index) => event.revision === String(index + 1) &&
+      event.eventKind !== lifecycleEvents[index - 1]?.eventKind) &&
+    new Set(offboardingRecords.map(r => r.id)).size === offboardingRecords.length &&
+    new Set(offboardingRecords.map(r => r.requestKey)).size === offboardingRecords.length;
 });
 
 /**
@@ -164,6 +174,8 @@ export async function exportClientArchiveSnapshot(actor: StaffSessionActor, clie
         requestKey: rec.requestKey,
       })),
     };
+    if (!clientArchiveSnapshotSchema.safeParse(snapshot).success)
+      throw new UiError(409, 'gate.blocked', 'The retained client history or offboarding evidence is inconsistent.');
     const bytes = Buffer.from(JSON.stringify(snapshot, null, 2), 'utf8');
     return {
       bytes,
@@ -175,7 +187,7 @@ export async function exportClientArchiveSnapshot(actor: StaffSessionActor, clie
 
 /**
  * Isolated restore verifier for an exported client archive snapshot.
- * Verifies SHA-256, firm/client identity, monotonic lifecycle events, and archived
+ * Verifies SHA-256, firm/client identity, continuous lifecycle events and closeout receipts, and archived
  * status BEFORE writing any file to `targetDir`.
  */
 export function verifyAndRestoreClientArchiveSnapshot(
@@ -189,7 +201,7 @@ export function verifyAndRestoreClientArchiveSnapshot(
   }
   let rawJson: unknown;
   try {
-    rawJson = JSON.parse(Buffer.from(exportBytes).toString('utf8'));
+    rawJson = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(exportBytes));
   } catch {
     throw new Error('Client archive snapshot is not valid UTF-8 JSON');
   }
@@ -201,20 +213,9 @@ export function verifyAndRestoreClientArchiveSnapshot(
   if (doc.firmId !== expected.firmId.toLowerCase() || doc.clientId !== expected.clientId.toLowerCase()) {
     throw new Error('Client archive snapshot firm or client identity mismatch');
   }
-  let prevRevision = 0n;
-  for (const ev of doc.lifecycleEvents) {
-    const rev = BigInt(ev.revision);
-    if (rev <= prevRevision) {
-      throw new Error('Client archive lifecycle events are not strictly increasing');
-    }
-    prevRevision = rev;
-  }
-  if (prevRevision.toString() !== doc.archiveRevision || doc.lifecycleEvents.at(-1)?.eventKind !== 'ARCHIVED') {
-    throw new Error('Client archive snapshot does not end in an ARCHIVED revision');
-  }
-
   const root = resolve(targetDir);
-  mkdirSync(root, { recursive: true });
+  mkdirSync(root, { recursive: true, mode: 0o700 });
+  if (!lstatSync(root).isDirectory()) throw new Error('Client archive restore requires an isolated directory.');
   const destination = join(root, 'client-archive-snapshot.json');
   const staging = mkdtempSync(join(root, '.client-archive-'));
   try {
