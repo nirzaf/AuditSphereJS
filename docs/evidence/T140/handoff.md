@@ -82,3 +82,10 @@ Stop after this task; do not implement the next one without assignment.
 ## Decision update — D27 (2026-10-08)
 
 The delegated implementation-default decision confirms the phase set already enforced in migration `202610080007_practice_time_entries_t140`: `PLANNING`, `FIELDWORK`, `REVIEW`, and `REPORTING`. Historical entries may remain null. The migration and service contract are unchanged. The task remains IN_REVIEW for independent review; its timesheet screen remains unbuilt.
+
+## Exact stored charge-out amounts — 22 December 2026
+
+See [local precision and signed-in report evidence](../C22/unbilled-time-value-2026-12-22.md).
+The additive trigger revision retains the existing validation and compares
+large values without an intermediate scale loss. The report uses the same
+half-to-even rule as the existing writer. No historical rows were changed.

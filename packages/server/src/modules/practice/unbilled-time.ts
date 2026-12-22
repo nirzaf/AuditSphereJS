@@ -3,6 +3,7 @@ import { db } from '../../platform/db.js';
 import { Decimal6 } from '../../platform/decimal6.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { financeAuthority, normalizeMoney, refusal } from './billing.js';
+import { calculatePracticeChargeOutValue } from './rates.js';
 
 /**
  * GET /finance/unbilled-time (source FirmUnbilledTimeQuery): a current, read-only observation of approved billable time
@@ -82,7 +83,8 @@ type Subtotal = Pick<Row, 'currency' | 'bucket' | 'feeBasis'> & {
 function standardValue(entry: { minutes: number; currency: string; hourlyRateSnapshot: Prisma.Decimal | null }): Prisma.Decimal | null {
   const rate = entry.hourlyRateSnapshot;
   if (rate === null || !/^[A-Z]{3}$/.test(entry.currency) || rate.isNegative() || !normalizeMoney(rate).equals(rate)) return null;
-  return normalizeMoney(new Prisma.Decimal(entry.minutes).mul(rate).div(60));
+  // Reuse the write-side integer calculation; Decimal multiplication can round before dividing by 60.
+  return rate.isZero() ? rate : new Prisma.Decimal(calculatePracticeChargeOutValue(rate.toFixed(6), entry.minutes));
 }
 
 // Shared classification runs in the caller's transaction, including a locked closeout snapshot.

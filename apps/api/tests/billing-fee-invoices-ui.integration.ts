@@ -1128,6 +1128,38 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     }]);
     assert.deepEqual(preciseLast.subtotals, preciseFirst.subtotals);
 
+    // Calculate each row before accumulating the subtotal, without rounding the multiplication intermediate.
+    // The recorded values below are independently checked by the PostgreSQL snapshot guard.
+    const roundedRows = [
+      { workDate: '2026-12-04', minutes: 30, standardValue: '450000000000.000000' },
+      { workDate: '2026-12-05', minutes: 90, standardValue: '1350000000000.000002' },
+      { workDate: '2026-12-06', minutes: 1440, standardValue: '21600000000000.000024' },
+    ];
+    const roundedEntry = (row: typeof roundedRows[number]) => ({
+      firmId, clientId, engagementId: engagement, staffUserId: precisionStaff, gradeAssignmentId: precisionGrade,
+      rateCardId: precisionCard, workDate: new Date(`${row.workDate}T00:00:00Z`), minutes: row.minutes, grade: 'AUDIT_ASSOCIATE',
+      currency: 'QAR', hourlyRateSnapshot: precisionRate, chargeOutValueSnapshot: row.standardValue,
+    });
+    // The old guard accepted this truncated value after its own final numeric division rounded it again.
+    await assert.rejects(db.practiceTimeEntry.create({ data: {
+      ...roundedEntry(roundedRows[2]), chargeOutValueSnapshot: '21600000000000.000000',
+    } }), /Charge-out snapshot does not match the rate and duration/);
+    const retainedValues = await db.practiceTimeEntry.createManyAndReturn({
+      data: roundedRows.map(roundedEntry), select: { id: true, chargeOutValueSnapshot: true },
+    });
+    const persistedValues = new Map(retainedValues.map(row => [row.id, row.chargeOutValueSnapshot?.toFixed(6)]));
+    const roundedReport: { rows: { workDate: string; durationMinutes: number; standardValue: string | null;
+      bucket: string; timeEntryId: string }[]; subtotals: unknown } = await ok(await get(
+      `finance/unbilled-time?from=2026-12-04&to=2026-12-06&engagementId=${engagement}`, evidenceFixture.origin));
+    assert.deepEqual(roundedReport.rows.map(row => ({
+      workDate: row.workDate, minutes: row.durationMinutes, standardValue: row.standardValue,
+    })), roundedRows);
+    assert.ok(roundedReport.rows.every(row => row.bucket === 'UNALLOCATED' && row.standardValue === persistedValues.get(row.timeEntryId)));
+    assert.deepEqual(roundedReport.subtotals, [{
+      currency: 'QAR', bucket: 'UNALLOCATED', feeBasis: basis, entryCount: '3', minutes: '1560',
+      standardValue: '23400000000000.000026', unavailableValueCount: '0',
+    }]);
+
     // The invoice list needs one settlement result per selected invoice, not its full receipt history.
     const splitPrefix = 'SYN-WORKBENCH-SPLIT-';
     const many = workbenchDraft(`${splitPrefix}MANY`, account.id, '100.123456');
