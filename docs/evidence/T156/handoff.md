@@ -1605,3 +1605,9 @@ provider acceptance remain open.
 
 [Ledger measurements and browser checks](../C26/ac48-intake-envelope.md#incremental-ledger-fingerprints)
 cover the existing interactive import size. Larger staged imports remain open.
+
+## 2026-12-23 — OPS-02 staged ledger validation
+
+[Numbered ledger preflight](../C26/ac48-intake-envelope.md#numbered-ledger-preflight)
+checked 250,000 synthetic postings locally. Durable staged import, recovery
+and authorization remain open.

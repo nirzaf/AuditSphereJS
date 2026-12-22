@@ -162,3 +162,38 @@ six automated browser checks. The 5,000-line GL preview/import/retry took
 These are local samples. The 250,000-line GL target remains unverified.
 Reverting the parser change restores the prior allocation pattern and
 requires no migration or regeneration of stored digests.
+
+## Numbered ledger preflight
+
+At base 612c2eb on macOS arm64 with 12 logical CPUs, 24 GiB and Bun
+1.5.0, run `/usr/bin/time -l bun scripts/parity/ledger-stream.ts`.
+This synthetic, in-process check generates and reviews one logical ledger
+in 50 bounded CSV parts. It never creates a persisted batch. It does not
+change the interactive refusal for a single 250,000-line CSV.
+
+The reference ClientAccountingService.GeneralLedger.cs uses zero-based
+numbers and gl-import.stream.v2 with ordered number:digest lines. The
+review checks the declared counts against the source ceilings of 10,000
+parts, 100,000 journals and 500,000 postings. Each part stays inside the
+smaller interactive parser bounds. This local reader requires consecutive
+delivery of new parts, whole journals and identical bytes for retries.
+It retains identity sets and part hashes across the stream. Memory grows
+with the number and length of distinct identifiers. Abort is cooperative
+between parts. The caller must interrupt any pending source read.
+
+Three fresh processes took 2872, 2895 and 2868 ms including generation,
+initial digest computation, repeat parsing, validation, duplicate detection
+and totals. Whole-process peak RSS was 240025600, 275333120 and 273334272
+bytes respectively. Each run replayed part 24 once. There were 25,000
+journals and 250,000 postings, debit and credit each 125000.125000 QAR.
+A separate Python serialization of the synthetic journals in ordinal order
+produced the same stream SHA-256 as all three runs,
+`185fbc1df87884736abc9a4384e90e09a0d20fe11d4ab614b8a49c621e774036`.
+
+The 11 focused ledger tests cover changed retries, cross-part identity
+collisions, incomplete counts, late precision errors, metadata completeness
+and cancellation. Lint, verify:affected with 649 unit tests and the existing
+PostgreSQL period-intake integration passed. That integration still exercises
+5,000 GL lines. No UI or schema changed. Revert the helper, script and tests
+together. Authorized staged upload, persistent retry after process loss,
+atomic publication, read-back and staging acceptance remain open.

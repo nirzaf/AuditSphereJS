@@ -338,3 +338,9 @@ arbitrary transaction-pooling proxies, deployed data or live operation.
 [Incremental ledger fingerprints](../C26/ac48-intake-envelope.md#incremental-ledger-fingerprints)
 preserve the original digests while reducing peak allocations. Interactive
 limits and accounting rules stay unchanged.
+
+## 2026-12-23 — OPS-02 staged ledger validation
+
+[Numbered ledger preflight](../C26/ac48-intake-envelope.md#numbered-ledger-preflight)
+checked 250,000 synthetic postings locally. Durable staged import, recovery
+and authorization remain open.
