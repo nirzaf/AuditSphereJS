@@ -1414,7 +1414,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
     const released = engagement.state === 'COMPLIANCE_COUNTDOWN' || engagement.state === 'ARCHIVED_READ_ONLY';
     const archiveClock = archiveAssemblyClock({
       opinion: released ? signatureApproval?.opinionRecord ?? null : opinion,
-      approval: signatureApproval, deadline: complianceDeadline, now: at,
+      approval: signatureApproval, deadline: complianceDeadline, now: at, lockedAt: signatureApproval?.lockedAt ?? null,
       // A frozen records profile does not close the engagement's assembly window.
       frozen: engagement.state === 'ARCHIVED_READ_ONLY', engagementState: engagement.state, openHolds });
     const freezeObj = archiveClock ? {

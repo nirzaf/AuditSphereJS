@@ -203,7 +203,15 @@ if (process.env['ARCHIVE_CLOCK_ENGAGEMENT']) {
         await expect(records.locator('[data-assembly-policy-date] time')).toHaveAttribute('datetime', dueAt.toISOString());
         await expect(records.locator('[data-assembly-date-review]')).toHaveCount(0);
         await expect(records.locator('[data-freeze-overdue]')).toHaveCount(0);
-        await expect(page.getByRole('heading', { name: /Early compliance lock/ })).toBeVisible();
+        if (process.env['ARCHIVE_CLOCK_STAGE'] === 'frozen') {
+          await expect(records).toContainText('Local freeze recorded at');
+          await expect(records.locator('time').nth(2)).toHaveAttribute('datetime', process.env['ARCHIVE_CLOCK_LOCKED_AT']!);
+          await expect(records).toContainText('The original archive is terminal');
+          await expect(page.getByRole('heading', { name: /Early compliance lock/ })).toHaveCount(0);
+        } else {
+          await expect(records).not.toContainText('Local freeze recorded at');
+          await expect(page.getByRole('heading', { name: /Early compliance lock/ })).toBeVisible();
+        }
       }
       expect(errors).toEqual([]);
     } finally { await context.close(); }

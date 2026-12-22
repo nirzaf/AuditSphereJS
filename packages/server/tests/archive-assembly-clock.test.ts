@@ -6,7 +6,7 @@ const opinion = { id: 'current-opinion', reportDigest: 'current-retained-report'
 const approval = { opinionRecordId: opinion.id, reportSha256: opinion.reportDigest, approvedAt: new Date('2026-12-31T21:59:00-03:00') };
 const deadline = { id: 'existing-schedule', releaseTransitionId: 'committed-release', state: 'SCHEDULED', dueAt: new Date('2027-03-04T08:00:00Z'), failedAt: null, completedAt: null };
 const scope = { opinion, approval: null, deadline: null, now: new Date('2027-01-05T00:00:00Z'),
-  frozen: false, engagementState: 'PARTNER_REVIEW', openHolds: 0 };
+  frozen: false, lockedAt: null, engagementState: 'PARTNER_REVIEW', openHolds: 0 };
 
 describe('D02 truthful archive assembly clock readback', () => {
   it('retains failed legacy schedules for review without offering a retry until release is recorded', () => {
@@ -58,8 +58,13 @@ describe('D02 truthful archive assembly clock readback', () => {
     const historic = archiveAssemblyClock({ ...scope, frozen: true, engagementState: 'ARCHIVED_READ_ONLY' });
     expect(historic).toMatchObject({ state: 'FROZEN', reportSignedAt: null, dueAt: null, frozenAt: null, overdue: false });
     const completedAt = new Date('2027-03-04T07:12:00Z');
-    const confirmed = archiveAssemblyClock({ ...scope, frozen: true, engagementState: 'ARCHIVED_READ_ONLY',
-      deadline: { ...deadline, state: 'COMPLETED', completedAt } });
-    expect(confirmed).toMatchObject({ state: 'FROZEN', dueAt: deadline.dueAt.toISOString(), frozenAt: completedAt.toISOString(), overdue: false });
+    const completed = { ...deadline, state: 'COMPLETED', completedAt };
+    const archived = { ...scope, frozen: true, engagementState: 'ARCHIVED_READ_ONLY', deadline: completed };
+    expect(archiveAssemblyClock(archived)).toMatchObject({ frozenAt: null, deadlineCompletedAt: completedAt.toISOString() });
+    const lockedAt = new Date('2027-03-03T11:00:00Z');
+    expect(archiveAssemblyClock({ ...archived, lockedAt })).toMatchObject({ state: 'FROZEN', dueAt: deadline.dueAt.toISOString(),
+      frozenAt: lockedAt.toISOString(), deadlineCompletedAt: completedAt.toISOString(), overdue: false });
+    expect(archiveAssemblyClock({ ...archived, lockedAt, deadline: null })?.frozenAt).toBe(lockedAt.toISOString());
+    expect(archiveAssemblyClock({ ...scope, deadline, lockedAt })?.frozenAt).toBeNull();
   });
 });

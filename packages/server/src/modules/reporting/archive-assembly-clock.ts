@@ -11,6 +11,7 @@ export function archiveAssemblyClock(input: {
   deadline: Deadline;
   now: Date;
   frozen: boolean;
+  lockedAt: Date | null;
   engagementState: string;
   openHolds: number;
 }) {
@@ -27,7 +28,8 @@ export function archiveAssemblyClock(input: {
     dueAt: deadline?.dueAt.toISOString() ?? null,
     signaturePolicyDueAt: policyDueAt?.toISOString() ?? null,
     policyDueBeforeScheduled: !!policyDueAt && !!deadline && policyDueAt.getTime() < deadline.dueAt.getTime(),
-    frozenAt: frozen ? deadline?.completedAt?.toISOString() ?? null : null,
+    // Job completion can follow a manual lock, or record a no-op. Only the linked lock dates the freeze.
+    frozenAt: frozen ? input.lockedAt?.toISOString() ?? null : null,
     externalReadOnly: frozen ? 'BLOCKED_EXTERNAL' as const : deadline ? 'SCHEDULED' as const : 'NOT_OBSERVED' as const,
     daysRemaining: deadline ? Math.max(0, Math.ceil((deadline.dueAt.getTime() - now.getTime()) / 86_400_000)) : 0,
     ...deadlineView,

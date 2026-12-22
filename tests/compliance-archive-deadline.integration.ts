@@ -945,6 +945,7 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     assert.equal(lockTransitions.length, 1);
     assert.equal(lockTransitions[0]?.fromState, 'COMPLIANCE_COUNTDOWN');
     assert.equal(lockTransitions[0]?.toState, 'ARCHIVED_READ_ONLY');
+    assert.equal(frozenView.freeze?.frozenAt, lockTransitions[0]!.createdAt.toISOString());
 
     // 6. Replaying handler on already-archived engagement is a safe idempotent no-op
     const replayOutcome = await db.$transaction((tx) =>

@@ -371,3 +371,25 @@ contracts, migrations or professional defaults were changed.
 - `bun --bun run test:ui --include=apps/ui/src/app/features/audit/completion.spec.ts` passed 59 tests. `RUN_ARCHIVE_CLOCK_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts` passed both Chromium checks for pending and released signature deadlines using Node 26.15.0 for Playwright. The orphaned retry was exercised through the API and clock tests only.
 
 This does not establish restricted worker access or live retention. Reverting the governance guard would allow new retries without the necessary release evidence.
+
+## 2026-12-22 — Recorded archive lock time
+
+Base `70ac1a8b`, Bun 1.5.0 and disposable PostgreSQL 18.6. After a manual
+Partner lock, the old completion projection returned null for the freeze
+time although a committed lock transition existed. A scheduler completion
+can also record a later no-op.
+
+The reporting module now carries the existing linked transition's creation
+time from `records-archive.ts` through `audit-completion.ts` to
+`archive-assembly-clock.ts`. It keeps the scheduler timestamp separate.
+Without matching lock and release evidence, no freeze date is inferred.
+The engagement lifecycle remains authoritative for read-only state. No
+contract, database, write, permission, retention or provider behavior changed.
+
+- `bun test packages/server/tests/archive-assembly-clock.test.ts` passed seven tests covering missing evidence, a different job completion, a lock without a schedule and an unfrozen engagement.
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts` failed on the previous service with a null timestamp. With `RUN_ARCHIVE_CLOCK_BROWSER=1` and the pinned Node 26.15.0 Playwright runner, the corrected service passed in 86.57 s. Chromium checked pending release, countdown and manual lock at 390 and 1440 pixels. The exact lock time remained correct in the subsequent service read after amendments and an unrelated later release.
+- `bun --bun run lint`, `bun --bun run verify:affected` (641 tests, type checks and both Angular builds), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
+- Two T131 runs timed out during Prisma fixture setup, first in commercial onboarding and then in archive recovery. An additional run lost access to dependency and build files when the checkout moved. Neither the timeouts nor the tests were relaxed.
+- Applied the identical ten-file patch to a fresh `main` checkout at `dda3bfc2`. After `bun install --frozen-lockfile --ignore-scripts --no-cache` with isolated caches and disposable settings, all checks above passed again. `RUN_ARCHIVE_COPY_BROWSER=1 bun --bun run verify:task -- T131` passed seven clock tests and six integration suites. Automatic freeze read-back matched the lock transition timestamp. Manual lock and both preceding stages passed in Chromium.
+
+Restricted worker permission verification and live SharePoint retention remain open.

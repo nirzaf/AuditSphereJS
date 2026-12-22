@@ -1401,3 +1401,9 @@ receipts from another cluster. No live scheduler or pager was changed.
 refused a failed legacy deadline without a recorded release and preserved
 its due date after the release was recorded. Restricted worker permissions,
 historical reconciliation and live secondary retention remain open.
+
+## 2026-12-22 — M4-08 local freeze time
+
+[The completion clock](../T131/handoff.md#2026-12-22--recorded-archive-lock-time)
+uses the recorded lock linked to the release. Both scheduled and manual
+lock timestamps passed local verification. No external retention was tested.

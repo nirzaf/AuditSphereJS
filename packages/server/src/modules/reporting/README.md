@@ -123,6 +123,11 @@ New opinions, signature approvals, release candidates and final deliveries requi
 - `records-archive.ts` and `records-archive-ui-controller.ts` serve `GET /api/ui/engagements/:id/archive`, `POST /api/ui/records/archives`, `GET /api/ui/records/archives/:id`, `GET /api/ui/records/archives/:id/commercial-bundles`, `POST /api/ui/records/archives/:id/build`, `POST /api/ui/records/archives/:id/review` (independent reviewer required), and `GET /api/ui/records/archives/:id/export`, plus `verifyAndRestoreArchiveExport` for isolated SHA-256 restore verification.
 - See `docs/evidence/C20/audit-sign-release-archive-2026-12-18.md` and `apps/api/tests/audit-release-archive-ui.integration.ts` for bounded synthetic PostgreSQL 18.6 verification and remaining live custody/Purview/60-day scheduler limits.
 
+The completion workspace dates the local freeze from the recorded
+`LOCK_ARCHIVE` transition linked to the exact released package. If the
+link cannot be confirmed, leave the time unknown. The archive deadline,
+scheduler completion and individual profile status are separate facts.
+
 ### Layout receipt size and replay
 
 The API and Angular editor measure the same reviewed SAVE command using the contracts package's `layout-receipt` export. Keep the original JSON byte-for-byte whenever it fits. When it exceeds 120,000 characters, omit only null optional line fields that `layoutLines` restores to null. Parse receipt lines through that schema before comparing them to stored lines. Hash the actual retained command for replay and continue hashing the full normalized lines for review and publication. Reject any command still over the limit. The 500-line and receipt limits apply independently.

@@ -783,7 +783,7 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
     assert.equal(releaseWorkflow.postRelease?.readOnly, false);
     assert.ok(releaseWorkflow.auditContext.staffing.some((m) => m.name === 'Partner User'));
 
-    const checkArchiveScreen = async (stage: 'pending' | 'countdown') => {
+    const checkArchiveScreen = async (stage: 'pending' | 'countdown' | 'frozen', lockedAt?: Date) => {
       if (process.env['RUN_ARCHIVE_CLOCK_BROWSER'] !== '1') return;
       const { sessionToken } = await createStaffSession(partnerId);
       await new Promise<void>((done, reject) => {
@@ -792,7 +792,8 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
           '--output', 'dist/parity-archive-clock-' + stage], {
           stdio: 'inherit', env: { ...process.env, ADMIN_PROJECT_PROGRESS_ORIGIN: origin,
             ADMIN_PROJECT_PROGRESS_STAFF_COOKIE: `${STAFF_SESSION_COOKIE}=${sessionToken}`,
-            ARCHIVE_CLOCK_STAGE: stage, ARCHIVE_CLOCK_ENGAGEMENT: engagementId, ARCHIVE_CLOCK_APPROVAL: certifiedApproval.approvedAt.toISOString() },
+            ARCHIVE_CLOCK_STAGE: stage, ARCHIVE_CLOCK_LOCKED_AT: lockedAt?.toISOString(),
+            ARCHIVE_CLOCK_ENGAGEMENT: engagementId, ARCHIVE_CLOCK_APPROVAL: certifiedApproval.approvedAt.toISOString() },
         });
         child.once('error', reject);
         child.once('exit', code => code === 0 ? done() : reject(new Error('Archive clock Chromium check failed.')));
@@ -919,7 +920,7 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
     assert.equal(lockBody.frozenArchives, 1);
     const lockTransition = await db.engagementTransition.findFirstOrThrow({
       where: { engagementId, command: 'LOCK_ARCHIVE', version: readiness.revision },
-      select: { evidence: true },
+      select: { evidence: true, createdAt: true },
     });
     const lockAudit = await db.auditEvent.findFirstOrThrow({
       where: { engagementId, action: 'LIFECYCLE_LOCK_ARCHIVE' },
@@ -930,6 +931,7 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
       assert.equal(record['frozenArchives'], lockBody.frozenArchives);
     }
     assert.equal((await db.recordsArchive.findUniqueOrThrow({ where: { id: archiveId } })).status, 'FROZEN');
+    await checkArchiveScreen('frozen', lockTransition.createdAt);
     const afterFreeze = await req(deadlineReminders, reviewerHeaders);
     assert.equal(afterFreeze.status, 200, await afterFreeze.clone().text());
     const { asOfDateUtc, ...frozenReminders } = await afterFreeze.json() as { asOfDateUtc: string; engagementId: string; items: unknown[]; truncated: boolean };
@@ -1001,6 +1003,7 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
     checkSignedReport(archivedCompletion);
     assert.equal(archivedCompletion.freeze?.state, 'FROZEN');
     assert.equal(archivedCompletion.freeze?.deadlineId, deadlineId);
+    assert.equal(archivedCompletion.freeze?.frozenAt, lockTransition.createdAt.toISOString());
     for (const id of [release.id, otherReleaseId]) {
       const download = await downloadDeliverableBundleForStaff(partnerId, id);
       assert.equal(archivedCompletion.bundles.bundles.find(bundle => bundle.id === id)?.sha256, sha256(download.bytes));

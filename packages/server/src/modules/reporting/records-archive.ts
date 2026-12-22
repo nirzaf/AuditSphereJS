@@ -955,7 +955,7 @@ async function committedWorkflowRelease(tx: Prisma.TransactionClient, scope: Sco
     archived ? tx.engagementTransition.findFirst({
       where: { engagementId: scope.engagementId, command: 'LOCK_ARCHIVE', fromState: 'COMPLIANCE_COUNTDOWN', toState: 'ARCHIVED_READ_ONLY' },
       orderBy: [...latestRecordsOrder],
-      select: { evidence: true },
+      select: { evidence: true, createdAt: true },
     }) : null,
   ]);
   const releasePin = releaseEvidence.safeParse(releaseTransition?.evidence);
@@ -964,7 +964,7 @@ async function committedWorkflowRelease(tx: Prisma.TransactionClient, scope: Sco
     const lockPin = lockEvidence.safeParse(archiveLockTransition?.evidence);
     if (!lockPin.success || lockPin.data.finalReleaseTransitionId !== releaseTransition.id) return null;
   }
-  return { transitionId: releaseTransition.id, ...releasePin.data };
+  return { transitionId: releaseTransition.id, lockedAt: archiveLockTransition?.createdAt ?? null, ...releasePin.data };
 }
 
 function matchesWorkflowRelease(release: { bundleManifestSha256: string; portalUploadsFrozenAt: Date } | null,
@@ -975,6 +975,7 @@ function matchesWorkflowRelease(release: { bundleManifestSha256: string; portalU
 
 /** Resolve a signed report independently of the paged list of recent bundles. */
 export async function completionSignature(tx: Prisma.TransactionClient, scope: Scope, stage: string) {
+  let lockedAt: Date | null = null;
   let filter: Prisma.AuditReportSignatureApprovalWhereInput = {};
   if (stage === 'DELIVERABLE_RELEASE') {
     const authorized = await authorizedReportFilter(tx, scope);
@@ -983,10 +984,11 @@ export async function completionSignature(tx: Prisma.TransactionClient, scope: S
   } else if (stage === 'COMPLIANCE_COUNTDOWN' || stage === 'ARCHIVED_READ_ONLY') {
     const pin = await committedWorkflowRelease(tx, scope, stage === 'ARCHIVED_READ_ONLY');
     if (!pin) return null;
+    lockedAt = pin.lockedAt;
     filter = { releases: { some: { ...scope, id: pin.releaseId, bundleManifestSha256: pin.bundleManifestSha256,
       portalUploadsFrozenAt: new Date(pin.portalUploadsFrozenAt) } } };
   }
-  return tx.auditReportSignatureApproval.findFirst({
+  const approval = await tx.auditReportSignatureApproval.findFirst({
     where: { ...scope, ...filter },
     orderBy: [{ approvedAt: 'desc' }, { id: 'desc' }],
     select: {
@@ -994,6 +996,7 @@ export async function completionSignature(tx: Prisma.TransactionClient, scope: S
       approvedAt: true, opinionRecord: { select: { id: true, reportDigest: true } },
     },
   });
+  return approval && { ...approval, lockedAt };
 }
 
 /** Read-only file-freeze evidence for an already authorized caller. Never consult dates or a provider. */
