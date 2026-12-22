@@ -27,7 +27,7 @@ type Authorization = Prisma.EngagementLetterAuthorizationGetPayload<object>;
 type Acceptance = Prisma.EngagementLetterAcceptanceGetPayload<object>;
 type Verification = Prisma.EngagementLetterSignedPdfVerificationGetPayload<object>;
 type CurrentLetter = {
-  proposal: Prisma.OpportunityProposalGetPayload<object>; clientId: string; quotation: { id: string; revision: number | bigint };
+  proposal: Prisma.OpportunityProposalGetPayload<object>; clientId: string; quotation: { id: string; revision: number | bigint; fee: Prisma.Decimal; currency: string };
   riskDecisionId: string; document: Document;
 };
 
@@ -76,7 +76,7 @@ async function resolveCurrentLetter(client: Client, firmId: string, proposalId: 
   if (!practiceClient || !decision || decision.decision !== 'Accepted' || decision.decidedByUserId === null || decision.decidedAt === null
       || decision.generation !== practiceClient.inputGeneration) return 'generation.stale';
   const quotation = await client.quotationVersion.findFirst({
-    where: { firmId, proposalId }, orderBy: [{ revision: 'desc' }, { id: 'desc' }], select: { id: true, revision: true, status: true, fee: true },
+    where: { firmId, proposalId }, orderBy: [{ revision: 'desc' }, { id: 'desc' }], select: { id: true, revision: true, status: true, fee: true, currency: true },
   });
   if (!quotation || quotation.status !== QUOTATION_APPROVED || !quotation.fee.equals(proposal.fee)
       || proposal.sentAt === null || proposal.responseAt === null || !(await isCurrentAcceptedResponse(client, firmId, proposal))) return 'generation.stale';
@@ -155,9 +155,17 @@ export async function hasCurrentLetterAcceptance(tx: Client, firmId: string, pro
   return !!await acceptedLetterReference(tx, firmId, proposalId, documentId, decisionId);
 }
 
-async function acceptedLetterReference(tx: Client, firmId: string, proposalId: string, documentId: string, decisionId: string) {
+type AgreementFee = { agreedFee: Prisma.Decimal; currency: string };
+
+function matchesQuotedFee(quotation: { fee: Prisma.Decimal; currency: string }, agreement: AgreementFee) {
+  return quotation.fee.equals(agreement.agreedFee) && sameIgnoringCase(quotation.currency, agreement.currency);
+}
+
+async function acceptedLetterReference(tx: Client, firmId: string, proposalId: string, documentId: string,
+  decisionId: string, agreement?: AgreementFee) {
   const letter = await resolveCurrentLetter(tx, firmId, proposalId, documentId, null);
-  if (typeof letter === 'string' || letter.riskDecisionId !== decisionId) return null;
+  if (typeof letter === 'string' || letter.riskDecisionId !== decisionId ||
+      (agreement && !matchesQuotedFee(letter.quotation, agreement))) return null;
   const dispatches = await dispatchesFor(tx, firmId, letter);
   const current = dispatches.length === 1 ? await currentAcceptance(tx, firmId, letter, dispatches[0]) : null;
   if (!current || !letter.proposal.responseOfferSha256) return null;
@@ -238,12 +246,12 @@ export async function engagementLetterTermsState(client: Client, engagement: {
   const agreements = await client.engagementFeeAgreement.findMany({
     where: { firmId: engagement.firmId, practiceClientId: engagement.clientId,
       OR: [{ engagementId: engagement.id }, { proposalId: letter.proposalId }] },
-    select: { id: true, engagementId: true, proposalId: true, quotationVersionId: true }, take: 2,
+    select: { id: true, engagementId: true, proposalId: true, quotationVersionId: true, agreedFee: true, currency: true }, take: 2,
   });
   const agreement = agreements[0];
   if (agreements.length > 1 || (agreement && ((agreement.engagementId !== null && agreement.engagementId !== engagement.id)
       || agreement.proposalId !== letter.proposalId || agreement.quotationVersionId !== letter.quotationVersionId))) return 'not-accepted';
-  const reference = await acceptedLetterReference(client, engagement.firmId, letter.proposalId, letter.id, letter.acceptanceDecisionId);
+  const reference = await acceptedLetterReference(client, engagement.firmId, letter.proposalId, letter.id, letter.acceptanceDecisionId, agreement);
   if (!reference) return 'not-accepted';
   return agreement?.engagementId ? { ...reference, feeAgreementId: agreement.id, quotationVersionId: agreement.quotationVersionId } : reference;
 }
@@ -625,8 +633,8 @@ export async function hasAcceptedTermsForFeeAgreement(client: Client, agreement:
     select: { id: true, serviceRoute: true, opportunityId: true, engagementId: true },
   });
   if (!opportunity || !practiceClient || !quotation || !decision || decision.serviceRoute !== opportunity.serviceRoute
-      || (decision.opportunityId !== null && decision.opportunityId !== opportunity.id) || !quotation.fee.equals(agreement.agreedFee)
-      || !sameIgnoringCase(quotation.currency, agreement.currency) || (decision.engagementId !== null && decision.engagementId !== agreement.engagementId)) return false;
+      || (decision.opportunityId !== null && decision.opportunityId !== opportunity.id)
+      || !matchesQuotedFee(quotation, agreement) || (decision.engagementId !== null && decision.engagementId !== agreement.engagementId)) return false;
   const letter: CurrentLetter = { proposal, clientId: agreement.practiceClientId, quotation, riskDecisionId: decision.id, document };
   const dispatches = await dispatchesFor(client, agreement.firmId, letter);
   return dispatches.length === 1 && (await currentAcceptance(client, agreement.firmId, letter, dispatches[0])) !== null;
