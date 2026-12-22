@@ -107,3 +107,16 @@ schema changes, live delivery or external signing.
 
 Removing these test cases would lose the regression coverage. Live SharePoint
 and retention evidence, historical D02 review and other write paths remain open.
+
+## 2026-12-22 · M4-08 · Task queue
+
+On 239cb811 the workflow tasks integration and active queue browser journey passed. The added HTTP assertion then failed because the team queue allowed a due date change with no countdown deadline, while task details and commands already blocked it. The practice queue now selects the earliest scoped enforcement deadline with each authorized engagement and evaluates the shared governance rule at the queue request time. It retains rows and revisions. No per-task deadline query, migration, contract, financial calculation or lifecycle change.
+
+With Bun 1.5.0, PostgreSQL 18.6 and AUDITSPHERE_NODE_BIN pointing to Node 26.15.0:
+
+- `RUN_NATIVE_QUEUE_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/workflow-tasks-ui.integration.ts` passed. Authorized active and future-deadline tasks retained editing. Missing evidence, an overdue schedule alongside a future one and committed archival returned all seven mutation flags false. Chromium verified staff visibility, holds and exact task links on active work.
+- `RUN_NATIVE_TASK_REOPEN_READ_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/workflow-dependencies-ui.integration.ts` passed, including the separate Chromium reopening test skipped by the first fixture.
+
+Archive-specific results are HTTP assertions. Rollback restores the inaccurate queue flags. Existing command checks remain in place. Historical D02 reconciliation and external retention remain open.
+
+`bun --bun run verify:task -- T131`, `bun --bun run lint`, `bun --bun run verify:affected` (626 unit tests, both Angular builds), `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.

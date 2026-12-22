@@ -64,7 +64,7 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
 
     app = await NestFactory.create<NestFastifyApplication>((() => {
       class TasksModule {}
-      Module({ controllers: [StaffSessionController, StaffSignInController, WorkflowTasksUiController, WorkflowEvidenceSourcesController], providers: [StaffSessionGuard] })(TasksModule);
+      Module({ controllers: [StaffSessionController, StaffSignInController, WorkflowTaskQueueUiController, WorkflowTasksUiController, WorkflowEvidenceSourcesController], providers: [StaffSessionGuard] })(TasksModule);
       return TasksModule;
     })(), createFastifyAdapter(), { logger: false });
     await configureHttpSecurity(app as NestFastifyApplication, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
@@ -968,6 +968,21 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
     assert.equal(pending.canChangeDueDate, true);
     const dependencies = () => get(`/${pendingId}/dependencies`).then(ok);
     assert.equal((await dependencies()).canManage, true);
+    const checkQueue = async (writable: boolean) => {
+      const page = await ok(await get(`?view=TEAM&pageSize=100&engagementFilterId=${engagementId}`, 'work/tasks'));
+      const item = page.tasks.find((row: { taskId: string }) => row.taskId === pendingId);
+      assert.ok(item);
+      assert.equal(item.revision, pending.revision);
+      assert.equal(item.canChangeDueDate, writable);
+      if (!writable) {
+        for (const row of page.tasks) {
+          for (const action of ['canAssign', 'canCancel', 'canChangeDueDate', 'canComplete', 'canReopen', 'canResume', 'canSuspend']) {
+            assert.equal(row[action], false, action);
+          }
+        }
+      }
+    };
+    await checkQueue(true);
     // Completed work in a completed engagement stays completed.
     await db.$executeRawUnsafe('UPDATE "Engagement" SET state = $1 WHERE id = $2::uuid', 'COMPLIANCE_COUNTDOWN', engagementId)
       .catch(() => db.engagement.update({ where: { id: engagementId }, data: { state: 'COMPLIANCE_COUNTDOWN' } as never }));
@@ -1004,7 +1019,12 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
     assert.equal(Date.parse(creation[0].occurredAt) - Date.parse(creation[1].occurredAt), 1);
 
     assert.equal((await task(pendingId)).canChangeDueDate, false, 'missing countdown evidence blocks editing');
+    await checkQueue(false);
+    await db.scheduledDeadline.create({ data: { firmId, clientId, engagementId, eventType: 'compliance.archive_lock_60d',
+      classification: 'ENFORCEMENT', dueAt: new Date(Date.now() + 86_400_000), idempotencyKey: randomUUID(), payload: {} } });
+    await checkQueue(true);
     await overdueArchive(db, { firmId, clientId, engagementId });
+    await checkQueue(false);
     const protectedTask = await task(pendingId);
     assert.equal(protectedTask.canChangeDueDate, false);
     assert.equal(protectedTask.canAssign || protectedTask.canComplete || protectedTask.canCancel || protectedTask.canSuspend, false);
@@ -1019,6 +1039,9 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
       expectedRevision: pending.revision, expectedPredecessorRevision: (await task(first)).revision,
     }), 400, 'protected-state.denied');
     assert.equal((await task(pendingId)).revision, pending.revision);
+
+    await db.engagement.update({ where: { id: engagementId }, data: { state: 'ARCHIVED_READ_ONLY' } });
+    await checkQueue(false);
 
     // The database keeps tasks, bindings and activity: no delete, no rewrite and no skipped revision.
     await assert.rejects(db.$executeRawUnsafe('DELETE FROM "WorkTask" WHERE id = $1::uuid', first));

@@ -1204,3 +1204,7 @@ checks. External alert delivery and acknowledgement remain open.
 ## 2026-12-22 · Client-site staff review
 
 [Local identity, scope and concurrent confirmation checks](../C17/client-site-staff-review-2026-12-22.md) passed. External access disposition remains open.
+
+## 2026-12-22 · Queue archive boundaries
+
+[Task queue verification](../T131/handoff.md#2026-12-22--m4-08--task-queue) covers local action flags and related Chromium journeys. External retention remains open.
