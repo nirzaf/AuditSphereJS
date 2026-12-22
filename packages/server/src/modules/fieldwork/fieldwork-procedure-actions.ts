@@ -6,6 +6,7 @@ import { hasCapability, type Scope } from '../../platform/authorization.js';
 import { Decimal6 } from '../../platform/decimal6.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
+import { requireAssemblyWindow } from './assembly-window.js';
 import { UiError } from '../../platform/ui-errors.js';
 
 const uuid = z.uuid().toLowerCase().refine((v) => v !== '00000000-0000-0000-0000-000000000000');
@@ -106,8 +107,9 @@ export async function updateAdHocProcedureWording(
 
   return db.$transaction(async (tx) => {
     await requireStaffSession(tx, actor);
-    const { engagement } = await assertEditableEngagement(tx, actor, engId, 'FIELDWORK_WRITE');
+    const { engagement, scope } = await assertEditableEngagement(tx, actor, engId, 'FIELDWORK_WRITE');
 
+    await requireAssemblyWindow(tx, scope, engagement.state);
     const wpProc = await tx.auditWorkprogramProcedure.findFirst({
       where: { id: procId, firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id },
       include: { events: { orderBy: { revision: 'desc' }, take: 1 } },
@@ -284,7 +286,7 @@ export async function tailorAuditProcedure(
     const resolved = await resolveProcedureScope(tx, actor.firmId, procId);
     if (!resolved) throw new UiError(404, 'not.found', 'Audit procedure not found');
 
-    const { engagement } = await assertEditableEngagement(tx, actor, resolved.engagementId, 'FIELDWORK_WRITE');
+    const { engagement, scope } = await assertEditableEngagement(tx, actor, resolved.engagementId, 'FIELDWORK_WRITE');
 
     const prior = await tx.auditProcedureTailoring.findUnique({
       where: {
@@ -321,6 +323,7 @@ export async function tailorAuditProcedure(
       };
     }
 
+    await requireAssemblyWindow(tx, scope, engagement.state);
     const latest = await tx.auditProcedureTailoring.findFirst({
       where: { engagementId: engagement.id, procedureId: procId },
       orderBy: { definitionRevision: 'desc' },
@@ -397,8 +400,9 @@ export async function linkProcedureEvidence(
     const resolved = await resolveProcedureScope(tx, actor.firmId, procId);
     if (!resolved) throw new UiError(404, 'not.found', 'Audit procedure not found');
 
-    const { engagement } = await assertEditableEngagement(tx, actor, resolved.engagementId, 'FIELDWORK_WRITE');
+    const { engagement, scope } = await assertEditableEngagement(tx, actor, resolved.engagementId, 'FIELDWORK_WRITE');
 
+    await requireAssemblyWindow(tx, scope, engagement.state);
     const upload = await tx.documentUploadSession.findFirst({
       where: {
         id: body.uploadIntentId,
@@ -507,9 +511,10 @@ export async function recordSelectionItemSubsequentMatch(
     });
     if (!item) throw new UiError(404, 'not.found', 'Selection item not found');
 
-    const { engagement } = await assertEditableEngagement(tx, actor, item.engagementId, 'FIELDWORK_WRITE');
+    const { engagement, scope } = await assertEditableEngagement(tx, actor, item.engagementId, 'FIELDWORK_WRITE');
     if (engagement.clientId !== item.clientId) throw new UiError(403, 'access.denied');
 
+    await requireAssemblyWindow(tx, scope, engagement.state);
     const latest = await tx.auditSelectionSubsequentMatch.findFirst({
       where: { engagementId: engagement.id, selectionItemId: item.id },
       orderBy: { revision: 'desc' },

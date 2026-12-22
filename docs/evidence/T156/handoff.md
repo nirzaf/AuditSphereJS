@@ -1254,3 +1254,9 @@ retention remain open. The traceability count stays at 283 of 314.
 [The workprogram regression](../T092/handoff.md#2026-12-22--post-signing-procedure-cutoff)
 verified refusal and readback at the assembly deadline before any worker run.
 D02 exception handling and external retention remain pending.
+
+## 2026-12-22 · M4-08 fieldwork intake
+
+[The procedure and schedule intake regression](../T093/handoff.md#2026-12-22--pending-release-fieldwork)
+passed on disposable PostgreSQL. This covers local controls only. No live
+archive, tenant or provider action was taken.

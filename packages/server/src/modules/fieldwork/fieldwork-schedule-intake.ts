@@ -8,6 +8,7 @@ import { Decimal6 } from '../../platform/decimal6.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { retrieveBytes } from '../../platform/storage.js';
+import { requireAssemblyWindow } from './assembly-window.js';
 import { UiError } from '../../platform/ui-errors.js';
 import {
   AUDIT_SCHEDULE_CSV_PROFILE,
@@ -606,7 +607,7 @@ export async function executeScheduleIntakeCapture(actor: StaffSessionActor, eng
   const input = parseOrThrow(captureActionSchema, body);
 
   return db.$transaction(async (tx) => {
-    const { scope } = await authorizeScheduleEngagement(tx, actor, engId, 'MANAGE', true);
+    const { scope, engagement } = await authorizeScheduleEngagement(tx, actor, engId, 'MANAGE', true);
     const normalizedFields = normalizeCaptureFields(input.fields);
 
     const prior = await tx.fieldworkScheduleIntake.findUnique({
@@ -634,6 +635,7 @@ export async function executeScheduleIntakeCapture(actor: StaffSessionActor, eng
       return { value: { receipt: prior.receiptJson, receiptHash: prior.receiptHash } };
     }
 
+    await requireAssemblyWindow(tx, scope, engagement.state);
     const evalResult = await computeCaptureEvaluation(tx, scope, actor, input.requestId, input.fields);
     if (
       evalResult.manifestHash !== input.expectedManifestHash ||
@@ -1072,7 +1074,7 @@ export async function executeScheduleIntakeReview(
   const input = parseOrThrow(reviewActionSchema, body);
 
   return db.$transaction(async (tx) => {
-    const { scope } = await authorizeScheduleEngagement(tx, actor, engId, 'REVIEW', true);
+    const { scope, engagement } = await authorizeScheduleEngagement(tx, actor, engId, 'REVIEW', true);
 
     const prior = await tx.fieldworkScheduleIntakeReview.findUnique({
       where: {
@@ -1102,6 +1104,7 @@ export async function executeScheduleIntakeReview(
       return { value: { receipt: prior.receiptJson, receiptHash: prior.receiptHash } };
     }
 
+    await requireAssemblyWindow(tx, scope, engagement.state);
     const evalResult = await computeReviewEvaluation(tx, scope, actor, schedId, input.requestId, input.fields);
     if (evalResult.existingReview) {
       throw new UiError(409, 'state.conflict', 'This captured schedule already has a recorded review decision');

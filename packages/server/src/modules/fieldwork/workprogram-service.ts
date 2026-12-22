@@ -5,7 +5,7 @@ import { db } from '../../platform/db.js';
 import { hasCapability, requireCapability, requireStaffRole, type Scope } from '../../platform/authorization.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
-import { archiveContentState } from '../governance/public.js';
+import { requireAssemblyWindow, withinAssemblyWindow } from './assembly-window.js';
 import { readNativeControlledCatalogue } from './native-controlled-catalogue.js';
 import { UiError } from '../../platform/ui-errors.js';
 import {
@@ -123,16 +123,6 @@ async function workprogramEngagement(tx: Prisma.TransactionClient, engagementId:
     throw new UiError(409, 'ENGAGEMENT_HELD', 'Resolve the active engagement hold before modifying workprograms');
   }
   return engagement;
-}
-
-// Before final release, the authorized signature can already have closed assembly.
-async function withinAssemblyWindow(tx: Prisma.TransactionClient, scope: Scope, state: string) {
-  return state !== 'DELIVERABLE_RELEASE' || await archiveContentState(tx, scope) === 'WRITABLE';
-}
-
-async function requireAssemblyWindow(tx: Prisma.TransactionClient, scope: Scope, state: string) {
-  if (!await withinAssemblyWindow(tx, scope, state))
-    throw new UiError(409, 'protected-state.denied', 'The signed report assembly window is closed or cannot be verified.');
 }
 
 async function requireScopedWorkprogramAuthority(

@@ -66,3 +66,34 @@ The existing staff POST `workprogram/adopt` accepts the additional reviewed `fir
 - `bun --bun run verify:task -- T093` passed the compiled server, contracts, OpenAPI and adoption, editor and release suites (9.64s, 9.12s and 9.28s). The first build caught incompatible promise types for the two receipts. Returning the inferred union from the async editor command corrected it.
 - `bun --bun run test:ui` passed 2,653 tests across 262 files after the new form test waited for Angular to settle before clicking. `bun --bun run lint`, `bun --bun run verify:affected` (types, both production builds and 611 tests), `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed. No new endpoint identity or matrix count change.
 - `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed with pinned Node 26.15.0 for Playwright, 19 automated Chromium journeys and all 11 states (75.40s). At 390 × 844 the two-section template retained navigation edits, required explicit review, applied both rows, reloaded and revealed the linked wording only on demand. No interactive or live tenant check. Industry mapping, proprietary source equivalence and tenant acceptance remain open.
+
+## 2026-12-22 · Pending release fieldwork
+
+Base `8e88f7e7`. T093, R048 and M4-08. The baseline procedure and schedule
+intake suite passed. After correcting a test variable name, a disposable
+engagement in DELIVERABLE_RELEASE without a verifiable authorization transition
+accepted a new ad hoc revision with HTTP 200.
+
+The fieldwork module now shares its assembly check across workprogram edits,
+procedure wording, tailoring, evidence links, sample follow-up and schedule
+capture and review. The locked commands check scope and authority first.
+Tailoring and schedule commands compare existing receipts before checking the
+window for new work. The guard keeps the existing rules in other stages.
+
+`bun --bun run build:server` and
+`bun scripts/run-bun-tests.ts --integration apps/api/tests/fieldwork-procedures-intake-ui.integration.ts`
+passed. All six new actions returned HTTP 409 with `protected-state.denied`.
+Three exact replays returned the original results. Evidence and sample
+revision counts stayed unchanged. T093 now includes this suite.
+
+No migration, API contract, historical data or provider change. Revert the
+application change as one unit only with affected writes suspended. D02
+exception handling and live external retention remain open.
+
+`RUN_ARCHIVE_CLOCK_BROWSER=1 bun --bun run verify:task -- T093` passed all
+four suites, including two automated Playwright checks of the partner
+deadline. The six new refusal cases ran through the API.
+`bun --bun run verify:task -- T131` passed six clock tests and four integration
+suites, including archive restore. Lint, verify:affected (types, both Angular
+builds and 631 tests), contracts:check, traceability and CI workflow checks
+passed on Bun 1.5.0 with PostgreSQL 18.6 and the pinned Playwright fallback.

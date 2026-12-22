@@ -199,3 +199,8 @@ of a new deadline. Existing schedules remain unchanged pending D02 review.
 [WF-20-10 cutoff checks](../T092/handoff.md#2026-12-22--post-signing-procedure-cutoff)
 cover the period after authorization and before scheduling. An overdue
 procedure remains readable without allowing further submission or review.
+
+## 2026-12-22 · Pending release and fieldwork intake
+
+[Six fieldwork actions and three receipt replays](../T093/handoff.md#2026-12-22--pending-release-fieldwork)
+now exercise a missing authorization transition through authenticated local HTTP.

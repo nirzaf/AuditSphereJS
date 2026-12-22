@@ -1051,6 +1051,33 @@ test('[AC-20] [AC-21] Slice 7 fieldwork procedures (ad-hoc edit, tailor, evidenc
     assert.equal(duplicateCapture.body.code, 'request.invalid');
     assert.match(duplicateCapture.body.message, /Duplicate row identity/);
     assert.equal(await db.fieldworkScheduleIntake.count({ where: { pbcAcceptanceReceiptId: duplicateReceiptId } }), 0);
+
+    // Simulate a retained release stage without a verifiable authorization transition.
+    await db.engagement.update({ where: { id: engagementId }, data: { state: 'DELIVERABLE_RELEASE' } });
+    const fieldwork = `/api/ui/engagements/${engagementId}/fieldwork`;
+    const tailorPath = `/api/ui/procedures/${stdProc.id}/tailor`;
+    const capturePath = fieldwork + '/schedule-intake/capture/actions';
+    const reviewPath = fieldwork + `/schedule-intake/schedules/${scheduleId}/review/actions`;
+    assert.deepEqual(await api('POST', tailorPath, prepAuth, tailorPayload), tailorReplay);
+    assert.deepEqual(await api('POST', capturePath, prepAuth, capActionBody), capReplayRes);
+    assert.deepEqual(await api('POST', reviewPath, revAuth, revActionBody), revReplay);
+    const denied = (result: Awaited<ReturnType<typeof api>>) => {
+      assert.equal(result.status, 409);
+      assert.equal(result.body.code, 'protected-state.denied');
+    };
+    denied(await api('PUT', fieldwork + '/ad-hoc/' + adHocId, prepAuth, { wording: 'Late revision' }));
+    denied(await api('POST', tailorPath, prepAuth, {
+      ...tailorPayload, commandId: randomUUID(), expectedDefinitionRevision: 2,
+    }));
+    denied(await api('POST', `/api/ui/procedures/${adHocId}/evidence`, prepAuth, { uploadIntentId: uploadSessionId }));
+    denied(await api('POST', `/api/ui/selection-items/${sampleItemId}/subsequent-match`, prepAuth, {
+      matchedAmount: '125.000000', subsequentSourceReference: 'Late follow-up',
+      evidenceReference: 'WP-AR-SUB-03', expectedRevision: 2,
+    }));
+    denied(await api('POST', capturePath, prepAuth, { ...capActionBody, requestId: randomUUID() }));
+    denied(await api('POST', reviewPath, revAuth, { ...revActionBody, requestId: randomUUID() }));
+    assert.equal(await db.auditProcedureEvidence.count({ where: { engagementId, procedureId: adHocId } }), 0);
+    assert.equal(await db.auditSelectionSubsequentMatch.count({ where: { engagementId, selectionItemId: sampleItemId } }), 2);
   } finally {
     await app?.close();
     await disconnect?.();
