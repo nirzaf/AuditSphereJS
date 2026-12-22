@@ -17,3 +17,27 @@ previous test arrangement.
 T162 stays open for owner-approved schedules, recovery objectives, separate
 staging infrastructure, configuration and key recovery, and external
 provider reconciliation. The local recipe cannot authorize resuming delivery.
+
+## 2026-12-22 — Backup identity and current WAL configuration
+
+Base `3b61b615`, Bun 1.5.0, macOS arm64, disposable PostgreSQL 18.6.
+The original monitor returned `ok` after a successful archive followed
+by removal of the archive command with archive mode still on. The updated
+`scripts/check-backup.ts` checks for a configured command or library and
+compares the expected cluster, receipt and connected system identifiers
+when configured. The [runbook](../../runbooks/backup-monitor.md) and
+[external configuration](../../EXTERNAL-CONFIGURATION.md) cover setup.
+No migration, application contract, production permission or dependency changed.
+
+- `bun test tests/backup-monitor.test.ts` passed four tests. The first integration test edit declared a fixture variable twice. After correcting it, the old monitor failed the disabled destination case. The corrected monitor passed `bun scripts/run-bun-tests.ts --integration tests/backup-monitor.integration.ts` under a dedicated local login, including mismatched IDs that round to the same JavaScript number, unavailable permissions and stalled archiving.
+- `bun --bun run verify:task -- T162` passed four unit tests and all three integration suites. The final test combined a receipt mismatch with overdue WAL and unavailable backlog evidence. The physical drill used the exact system identifier from the verified backup manifest in `apps/api/tests/archive-pitr.ts`. Identity matched before, during and after the simulated archive failure. Restore point `0/6022318` passed restricted API read-back in 4,070 ms from WAL transfer.
+- The first overlapping build commands collided while generating Prisma Client. Run T162 and `verify:affected` sequentially in a shared checkout.
+
+A physical replica can have the same system identifier. The production
+scheduler, independently approved target, trusted receipt ingestion,
+timeline continuity and paging delivery remain external checks.
+
+The sequential rerun passed `bun --bun run lint`, `bun --bun run verify:affected`
+(640 tests, type checks and both Angular builds), `bun --bun run contracts:check`,
+`bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts`.
+No browser interface changed.

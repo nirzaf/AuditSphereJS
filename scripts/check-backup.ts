@@ -2,6 +2,11 @@ import { createRequire } from 'node:module';
 
 const { Client } = createRequire(new URL('../packages/server/package.json', import.meta.url))('pg') as typeof import('pg');
 
+// Compare exact decimal strings. PostgreSQL cluster identifiers exceed Number precision.
+function validSystemId(value: string | undefined): value is string {
+  return value !== undefined && /^[1-9]\d{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n;
+}
+
 export async function checkBackup(env: NodeJS.ProcessEnv, now = Date.now()) {
   const issues: string[] = [];
   let walBacklog: { pendingFiles: string; oldestPendingAt: string | null } | null = null;
@@ -19,6 +24,15 @@ export async function checkBackup(env: NodeJS.ProcessEnv, now = Date.now()) {
   const checkPending = Number.isSafeInteger(pendingLimit);
   if (pending !== undefined && !checkPending) issues.push('INVALID_WAL_PENDING_INTERVAL');
 
+  const expected = env['BACKUP_EXPECTED_SYSTEM_ID'];
+  const receipt = env['BACKUP_RECEIPT_SYSTEM_ID'];
+  const checkIdentity = expected !== undefined || receipt !== undefined;
+  let systemIdentity = checkIdentity ? 'unverified' : 'unchecked';
+  if (checkIdentity) {
+    if (!validSystemId(expected) || !validSystemId(receipt)) issues.push('INVALID_BACKUP_SYSTEM_ID');
+    else if (receipt !== expected) issues.push('BACKUP_RECEIPT_SYSTEM_MISMATCH');
+  }
+
   const url = env['BACKUP_MONITOR_DATABASE_URL'];
   if (!url) {
     issues.push('WAL_MONITOR_UNCONFIGURED');
@@ -31,8 +45,9 @@ export async function checkBackup(env: NodeJS.ProcessEnv, now = Date.now()) {
       }
       client = new Client({ connectionString: url, connectionTimeoutMillis: 5000, query_timeout: 5000 });
       await client.connect();
-      const { rows } = await client.query<{ enabled: boolean; archived: boolean; failed: boolean }>(`
+      const { rows } = await client.query<{ enabled: boolean; configured: boolean; archived: boolean; failed: boolean }>(`
         SELECT current_setting('archive_mode') IN ('on', 'always') AND NOT pg_is_in_recovery() AS enabled,
+          (btrim(current_setting('archive_command')) <> '' OR btrim(current_setting('archive_library')) <> '') AS configured,
           last_archived_time IS NOT NULL AS archived,
           last_failed_time IS NOT NULL AND
             (last_archived_time IS NULL OR last_failed_time >= last_archived_time) AS failed
@@ -40,8 +55,20 @@ export async function checkBackup(env: NodeJS.ProcessEnv, now = Date.now()) {
       `);
       const stats = rows[0];
       if (!stats.enabled) issues.push('WAL_ARCHIVE_NOT_ACTIVE_PRIMARY');
+      else if (!stats.configured) issues.push('WAL_ARCHIVE_UNCONFIGURED');
       if (stats.failed) issues.push('WAL_ARCHIVE_FAILED');
       else if (!stats.archived) issues.push('WAL_ARCHIVE_UNCONFIRMED');
+      if (validSystemId(expected)) {
+        try {
+          const { rows: [target] } = await client.query<{ id: string }>(
+            'SELECT system_identifier::text AS id FROM pg_catalog.pg_control_system()');
+          if (!validSystemId(target?.id)) issues.push('BACKUP_SYSTEM_UNAVAILABLE');
+          else if (target.id !== expected) issues.push('BACKUP_TARGET_SYSTEM_MISMATCH');
+          else if (receipt === expected) systemIdentity = 'verified';
+        } catch {
+          issues.push('BACKUP_SYSTEM_UNAVAILABLE');
+        }
+      }
       if (stats.enabled && checkPending) {
         try {
           // Keep names on the server. An empty verified backlog is distinct from unavailable evidence.
@@ -69,7 +96,7 @@ export async function checkBackup(env: NodeJS.ProcessEnv, now = Date.now()) {
   }
   return {
     status: issues.length ? 'alert' : 'ok', owner: 'database-operations',
-    runbook: 'docs/runbooks/backup-monitor.md', checkedAt: new Date(now).toISOString(), issues, walBacklog,
+    runbook: 'docs/runbooks/backup-monitor.md', checkedAt: new Date(now).toISOString(), issues, walBacklog, systemIdentity,
   };
 }
 

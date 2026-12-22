@@ -5,13 +5,12 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 
-test('[OPS-04] WAL monitoring reports a stuck archive before PostgreSQL counts a failure', { timeout: 90_000 }, async () => {
+test('[OPS-04] backup monitoring detects disabled and stalled WAL archiving and mismatched receipt identity', { timeout: 90_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6')
     .withDatabase('backup_monitor')
     .withUsername('test_owner')
     .withPassword(randomBytes(24).toString('hex'))
-    .withCommand(['postgres', '-c', 'archive_mode=on', '-c',
-      'archive_command=while test -f /tmp/backup-monitor-hold; do sleep 0.25; done; mkdir -p /tmp/backup-monitor-wal && cp %p /tmp/backup-monitor-wal/%f'])
+    .withCommand(['postgres', '-c', 'archive_mode=on'])
     .start();
   const run = async (args: string[]) => {
     const result = await container.exec(args, { user: 'postgres' });
@@ -19,6 +18,16 @@ test('[OPS-04] WAL monitoring reports a stuck archive before PostgreSQL counts a
     return result.output.trim();
   };
   const sql = (command: string) => run(['psql', '-XqAt', '-v', 'ON_ERROR_STOP=1', '-U', 'test_owner', '-d', 'backup_monitor', '-c', command]);
+  const configureArchive = async (enabled: boolean) => {
+    const command = 'while test -f /tmp/backup-monitor-hold; do sleep 0.25; done; mkdir -p /tmp/backup-monitor-wal && cp %p /tmp/backup-monitor-wal/%f';
+    await sql(enabled ? `ALTER SYSTEM SET archive_command = '${command}'` : 'ALTER SYSTEM RESET archive_command');
+    assert.equal(await sql('SELECT pg_reload_conf()'), 't');
+    for (let i = 0; i < 50; i++) {
+      if (await sql('SHOW archive_command') === (enabled ? command : '')) return;
+      await delay(100);
+    }
+    assert.fail('Archive command reload was not observed');
+  };
   const rotate = async () => {
     const segment = await sql("SELECT pg_walfile_name(pg_create_restore_point('backup_monitor_fixture'))");
     assert.match(segment, /^[0-9A-F]{24}$/);
@@ -34,6 +43,7 @@ test('[OPS-04] WAL monitoring reports a stuck archive before PostgreSQL counts a
   `, 'backup-monitor', segment, status]);
 
   try {
+    await configureArchive(true);
     await waitForStatus(await rotate(), 'done');
     const password = randomBytes(24).toString('hex');
     await sql(`CREATE ROLE backup_observer LOGIN PASSWORD '${password}'`);
@@ -42,6 +52,8 @@ test('[OPS-04] WAL monitoring reports a stuck archive before PostgreSQL counts a
     database.password = password;
     const env: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'test', BACKUP_MONITOR_DATABASE_URL: database.href,
       BACKUP_MAX_AGE_SECONDS: '600', BACKUP_VERIFIED_AT: new Date().toISOString() };
+    delete env.BACKUP_EXPECTED_SYSTEM_ID;
+    delete env.BACKUP_RECEIPT_SYSTEM_ID;
     const observe = (issues: string[], pendingSeconds?: string) => {
       const config = { ...env, BACKUP_WAL_MAX_PENDING_SECONDS: pendingSeconds };
       if (pendingSeconds === undefined) delete config.BACKUP_WAL_MAX_PENDING_SECONDS;
@@ -55,6 +67,28 @@ test('[OPS-04] WAL monitoring reports a stuck archive before PostgreSQL counts a
       return { report, output: outcome.stdout };
     };
     assert.equal(observe([]).report.walBacklog, null);
+    await configureArchive(false);
+    assert.equal(await sql('SELECT archived_count > 0 AND failed_count = 0 FROM pg_stat_archiver'), 't');
+    observe(['WAL_ARCHIVE_UNCONFIGURED']);
+    await configureArchive(true);
+    assert.equal(observe([]).report.systemIdentity, 'unchecked');
+    const id = await sql('SELECT system_identifier::text FROM pg_catalog.pg_control_system()');
+    const adjacent = BigInt(id) + 1n;
+    const other = (Number(adjacent) === Number(id) ? adjacent : BigInt(id) - 1n).toString();
+    assert.equal(Number(id), Number(other));
+    env.BACKUP_EXPECTED_SYSTEM_ID = id;
+    env.BACKUP_RECEIPT_SYSTEM_ID = other;
+    const mismatch = observe(['BACKUP_RECEIPT_SYSTEM_MISMATCH']);
+    assert.equal(mismatch.report.systemIdentity, 'unverified');
+    assert.ok(!mismatch.output.includes(id) && !mismatch.output.includes(other));
+    env.BACKUP_EXPECTED_SYSTEM_ID = other;
+    observe(['BACKUP_TARGET_SYSTEM_MISMATCH']);
+    env.BACKUP_EXPECTED_SYSTEM_ID = id;
+    env.BACKUP_RECEIPT_SYSTEM_ID = id;
+    assert.equal(observe([]).report.systemIdentity, 'verified');
+    await sql('REVOKE EXECUTE ON FUNCTION pg_catalog.pg_control_system() FROM PUBLIC');
+    observe(['BACKUP_SYSTEM_UNAVAILABLE']);
+    await sql('GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system() TO backup_observer');
     assert.equal(observe(['WAL_BACKLOG_UNAVAILABLE'], '1').report.walBacklog, null);
     await sql('GRANT EXECUTE ON FUNCTION pg_catalog.pg_ls_archive_statusdir() TO backup_observer');
     await delay(1_200);
@@ -79,7 +113,9 @@ test('[OPS-04] WAL monitoring reports a stuck archive before PostgreSQL counts a
     for (const segment of [delayed, second]) assert.ok(!overdue.output.includes(segment));
     // Simulate a clock anomaly in the disposable test cluster without changing any clock.
     await run(['sh', '-ec', 'touch -t 209001010000 "$PGDATA/pg_wal/archive_status/$1.ready"', 'backup-monitor', second]);
-    assert.equal(observe(['WAL_ARCHIVE_PENDING_OVERDUE', 'WAL_BACKLOG_UNAVAILABLE'], '1').report.walBacklog, null);
+    env.BACKUP_RECEIPT_SYSTEM_ID = other;
+    assert.equal(observe(['BACKUP_RECEIPT_SYSTEM_MISMATCH', 'WAL_ARCHIVE_PENDING_OVERDUE', 'WAL_BACKLOG_UNAVAILABLE'], '1').report.walBacklog, null);
+    env.BACKUP_RECEIPT_SYSTEM_ID = id;
     await run(['rm', '-f', '/tmp/backup-monitor-hold']);
     await waitForStatus(delayed, 'done');
     await waitForStatus(second, 'done');

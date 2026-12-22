@@ -36,3 +36,19 @@ test('[AC-48] WAL pending checks require an explicit positive integer limit', as
   }
   expect((await checkBackup({ ...env, BACKUP_WAL_MAX_PENDING_SECONDS: '1' }, now)).issues).toEqual(['WAL_MONITOR_UNCONFIGURED']);
 });
+
+test('[OPS-04] cluster identity requires both exact identifiers and a live match', async () => {
+  const id = '7251234567890123456';
+  const settings = { ...env, BACKUP_EXPECTED_SYSTEM_ID: id, BACKUP_RECEIPT_SYSTEM_ID: id };
+  for (const key of ['BACKUP_EXPECTED_SYSTEM_ID', 'BACKUP_RECEIPT_SYSTEM_ID']) {
+    for (const invalid of [undefined, '', '0', '-1', '01', '1e3', ' 1', '9223372036854775808']) {
+      const report = await checkBackup({ ...settings, [key]: invalid }, now);
+      expect(report.issues).toEqual(['INVALID_BACKUP_SYSTEM_ID', 'WAL_MONITOR_UNCONFIGURED']);
+      expect(report.systemIdentity).toBe('unverified');
+    }
+  }
+  const offline = await checkBackup(settings, now);
+  expect(offline.systemIdentity).toBe('unverified');
+  expect(offline.issues).toEqual(['WAL_MONITOR_UNCONFIGURED']);
+  expect(JSON.stringify(offline)).not.toContain(id);
+});

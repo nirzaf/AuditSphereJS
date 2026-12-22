@@ -144,18 +144,26 @@ export async function stopRecoveredArchive(container: StartedTestContainer) {
 
 // [AC-48] Exercise the operator command against a genuine archive_command failure.
 export async function verifyArchiveAlert(container: StartedPostgreSqlContainer, verifiedAt: string) {
+  // The verified backup manifest stores a JSON number outside JavaScript's safe integer range.
+  const header = await run(container, 'head -c 256 /tmp/dr/base/backup_manifest');
+  const receiptId = /"System-Identifier"\s*:\s*(\d+)\s*,/.exec(header)?.[1];
+  assert.ok(receiptId, 'The verified physical backup must identify its source cluster');
+  const expectedId = await run(container, `${sql} -c 'SELECT system_identifier::text FROM pg_catalog.pg_control_system()'`);
   function observe(expected: string[]) {
     const result = spawnSync(process.execPath, ['scripts/check-backup.ts'], {
       encoding: 'utf8', timeout: 15000,
       env: {
         ...process.env, BACKUP_MONITOR_DATABASE_URL: container.getConnectionUri(),
         BACKUP_MAX_AGE_SECONDS: '300', BACKUP_VERIFIED_AT: verifiedAt,
+        BACKUP_EXPECTED_SYSTEM_ID: expectedId, BACKUP_RECEIPT_SYSTEM_ID: receiptId,
       },
     });
     assert.equal(result.status, expected.length ? 1 : 0);
     const report = JSON.parse(result.stdout);
     assert.equal(report.owner, 'database-operations');
     assert.deepEqual(report.issues, expected);
+    assert.equal(report.systemIdentity, 'verified');
+    assert.ok(!result.stdout.includes(expectedId));
   }
   observe([]);
   await run(container, `

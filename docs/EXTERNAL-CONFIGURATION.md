@@ -77,7 +77,7 @@ Most operational controls need a production-shaped environment to measure agains
 
 1. Hosting and owners: choose the region and record the accountable owners for operations, security and records.
 2. Database roles: run `bun run db:migrate` then `bun run db:roles` so the API, worker and report roles get only their own rights. Set `WORKER_DATABASE_URL`, `REPORT_DATABASE_URL`, `MIGRATION_DATABASE_URL` and `DATABASE_TLS_CA_FILE`.
-3. Backups: turn on base backups and WAL archiving. Schedule `bun scripts/check-backup.ts` with `BACKUP_MONITOR_DATABASE_URL`, `BACKUP_VERIFIED_AT` and `BACKUP_MAX_AGE_SECONDS`, and page database operations on any failure ([Backup monitor](runbooks/backup-monitor.md)).
+3. Backups: turn on base backups and WAL archiving. Schedule `bun scripts/check-backup.ts` with `BACKUP_MONITOR_DATABASE_URL`, `BACKUP_VERIFIED_AT` and `BACKUP_MAX_AGE_SECONDS`, and page database operations on any failure. For physical backups, supply the independently pinned `BACKUP_EXPECTED_SYSTEM_ID` and the matching receipt’s `BACKUP_RECEIPT_SYSTEM_ID` together ([Backup monitor](runbooks/backup-monitor.md)).
 4. Recovery targets: agree RPO and RTO, then rehearse a point-in-time restore into an isolated environment with `bun scripts/parity/rehearse-upgrade.ts` and record the timing.
 5. Load: agree the workload (the plan proposes 25 concurrent users and 20 concurrent imports) and run it against staging, recording p95 latency and failures ([Recovery targets](guides/12-performance-and-recovery-targets.md)).
 6. Alerting: scrape the metrics listener (`OBSERVABILITY_METRICS_HOST`, `OBSERVABILITY_METRICS_PORT`) with `OBSERVABILITY_METRICS_TOKEN`, and alert on queue age and failed jobs ([Queue monitor](runbooks/queue-monitor.md)) and on signing failures.

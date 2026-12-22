@@ -4,8 +4,18 @@ Database operations owns investigation. The operations owner must assign an on-c
 
 - `BACKUP_MONITOR_DATABASE_URL` points to the intended primary using a dedicated login with read access to pg_catalog.pg_stat_archiver. Use verified TLS outside the disposable test. Do not grant business table access or administrative privileges.
 - `BACKUP_VERIFIED_AT` is the timestamp of the last successfully verified backup for this primary, in UTC ISO format with three fractional digits and Z. Refresh from the trusted backup system each run. Never use the monitor start time or the time of an attempted backup.
+- To check cluster identity, set both `BACKUP_EXPECTED_SYSTEM_ID` and `BACKUP_RECEIPT_SYSTEM_ID` as exact positive decimal strings. Pin the first in the scheduler from the approved cluster inventory. Supply the second from the same verified physical backup manifest as the timestamp. Preserve the original digits of `System-Identifier` without conversion through a floating-point number. Never populate the receipt from a live query.
 - `BACKUP_MAX_AGE_SECONDS` is the approved positive integer age limit. Exactly the limit is allowed.
 - `BACKUP_WAL_MAX_PENDING_SECONDS` is optional. Set it to the separately approved positive integer maximum wait for a completed WAL file to archive. There is no default; omitting it keeps the archive statistics checks but does not check the pending queue. When enabled, give the dedicated login permission to execute only [`pg_catalog.pg_ls_archive_statusdir()`](https://www.postgresql.org/docs/18/functions-admin.html), not broader monitoring or file access. The result never includes filenames.
+
+When either identifier is configured, the monitor requires both and compares
+them with `pg_catalog.pg_control_system().system_identifier` on the connected
+server. The login needs permission to execute that function. The monitor
+reports `systemIdentity` as `verified` for a three-way match, `unchecked`
+when both settings are absent, and `unverified` otherwise. A match alone
+does not prove receipt freshness, backup integrity, the correct timeline
+or independent custody. Physical copies can share the cluster identifier.
+Check primary routing and the target independently.
 
 Forward the single JSON result with the scheduler's target identifier. Page database operations on nonzero exit, invalid output or a missed check. Protect scheduler logs. Never forward credentials, backup contents or connection strings.
 
@@ -14,6 +24,11 @@ Use `walBacklog.pendingFiles` (an exact decimal string) and `walBacklog.oldestPe
 | Signal | Response |
 | --- | --- |
 | INVALID_BACKUP_INTERVAL, BACKUP_RECEIPT_UNVERIFIED | Check policy, clock, backup identity and verification receipt at the source. |
+| INVALID_BACKUP_SYSTEM_ID | Check both protected settings for missing, rounded or malformed identifiers. |
+| BACKUP_RECEIPT_SYSTEM_MISMATCH | Check the backup source and receipt mapping. Preserve the evidence and obtain a verified backup for the intended cluster. |
+| BACKUP_TARGET_SYSTEM_MISMATCH | Check scheduler routing against the approved cluster inventory before changing any pinned value. |
+| BACKUP_SYSTEM_UNAVAILABLE | Verify the observer can read the cluster identifier. Escalate missing access to database operations. |
+| WAL_ARCHIVE_UNCONFIGURED | The active primary has neither an archive command nor an archive library configured. Check the approved archive destination and reconcile outstanding WAL, even when old statistics show success. |
 | BACKUP_OVERDUE | Investigate the last job and storage capacity. An authorized operator should retry the backup and verify its contents before refreshing the receipt. |
 | WAL_MONITOR_UNCONFIGURED, WAL_MONITOR_UNAVAILABLE | Check the target, network, TLS and monitoring login. Treat unknown coverage as an incident. |
 | WAL_ARCHIVE_NOT_ACTIVE_PRIMARY, WAL_ARCHIVE_UNCONFIRMED | Confirm primary selection, archiver settings and successful segment delivery. Statistics resets can erase evidence. |

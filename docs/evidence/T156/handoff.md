@@ -1388,3 +1388,9 @@ checks remain open.
 The [T162 local recipe](../T162/handoff.md) checked missing WAL, restored
 financial and approval records, API export bytes, backup alerts and queue
 recovery. Staging RPO/RTO and independent custody remain pending.
+
+## 2026-12-22 — OPS-04 backup gap detection
+
+[Local backup monitoring](../T162/handoff.md#2026-12-22--backup-identity-and-current-wal-configuration)
+detected disabled WAL archiving after historical success and rejected
+receipts from another cluster. No live scheduler or pager was changed.
