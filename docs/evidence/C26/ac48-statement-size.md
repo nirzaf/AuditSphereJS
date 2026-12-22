@@ -19,3 +19,17 @@ The local renderers enforce the snapshot, row and file limits. The separate peri
 The previous large fixture checked every label and the total frequency of two repeated display amounts. That could not detect swapped rows, blank versus zero amounts, or a current value in the comparative column. The strengthened fixture on `00dddf98` uses distinct half-unit values and includes 228 explicit zero amounts and 193 missing comparatives. It checks **each** label with its ordered current and comparative amounts in all 2,500 rows: text on all 67 PDF pages, individual Word table cells, and typed Excel cells. An explicit zero is a dash in PDF and Word and a numeric zero with display formatting in Excel. Missing comparatives stay `Not available`. The existing 501st-row refusals are unchanged.
 
 This exercises the pinned original [whole-unit presentation policy](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/src/AuditSphereOps.Application/Accounting/FinancialStatementPresentation.cs#L6-L17) and [typed spreadsheet amount cell](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/src/AuditSphereOps.Application/Accounting/FinancialStatementPresentationRenderer.cs#L677-L686). This is a local content-integrity check, not a signing, approved statement delivery, or production workload rehearsal. AC-48 and OPS-02 stay partial until the agreed staging workload and operational evidence are verified.
+
+## 2026-12-22 · Wide whole-unit amounts in spreadsheet readers
+
+On base `0c717698`, two focused renderer tests (Bun 1.5.0, pinned local Chromium, ExcelJS 4.4.0) passed in 1.79 seconds. Both PDF text and DOCX cells retained the exact displayed current and comparative amounts, `9,007,199,254,740,993` and `(9,007,199,254,740,993)`. The XLSX worksheet XML also contained exact signed integers. Opening those numeric cells with ExcelJS returned `9007199254740992` and `-9007199254740992` instead. The signed 15-digit controls (`±999999999999999`) round-tripped exactly.
+
+The [pinned .NET export](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/src/AuditSphereOps.Application/Accounting/FinancialStatementPresentationRenderer.cs#L677-L686) likewise serializes rounded whole-unit amounts into numeric XLSX cells. That source was read, not run. [Microsoft documents a 15-digit numeric precision limit in Excel](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits); the test used ExcelJS, not desktop Excel, and does not predict its exact displayed value. A correct amount in worksheet XML is not proof that a spreadsheet reader preserves it for calculations.
+
+For whole-unit review outside the numeric range, the tested PDF and DOCX displays retain the digits; they do not substitute for source decimals. If wider spreadsheet amounts are required, define and verify a new versioned export that preserves them as exact text, clearly distinguishes nonnumeric cells, keeps existing artifacts and approvals valid, and documents formula behavior. Neither the renderer nor retained artifacts changed. AC-48 and OPS-02 still need their staging evidence.
+
+```sh
+bun test --tsconfig-override=tsconfig.tests.json --max-concurrency=1 \
+  --test-name-pattern='wide statement amounts|large statement exports preserve all rows' \
+  ./packages/server/tests/pdf-renderer.integration.ts
+```

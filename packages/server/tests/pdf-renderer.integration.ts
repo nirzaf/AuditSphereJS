@@ -202,3 +202,41 @@ test('[AC-48] large statement exports preserve all rows across PDF, DOCX and XLS
   assert.throws(() => renderStatementDocx(oversized, invalid));
   assert.throws(() => renderStatementXlsx(oversized, invalid));
 });
+
+test('[AC-48] wide statement amounts remain exact in printable exports and worksheet source', { timeout: 45000 }, async () => {
+  const { snapshot, identity } = statementFixture();
+  const source = JSON.parse(snapshot.toString());
+  source.statements = [{ code: 'POSITION', title: 'Statement of financial position', rows: [
+    { kind: 'LINE', depth: 0, label: 'Fifteen digits', noteReference: null,
+      current: '999999999999999.499999', prior: '-999999999999999.499999' },
+    { kind: 'LINE', depth: 0, label: 'Wide amounts', noteReference: null,
+      current: '9007199254740993.499999', prior: '-9007199254740993.499999' },
+  ] }];
+  const bytes = Buffer.from(JSON.stringify(source));
+  const input = { ...identity, snapshotHash: createHash('sha256').update(bytes).digest('hex') };
+  const pdf = await renderStatementDraftPdf(bytes, input);
+  const pdfText = (await textFromPdf(pdf.bytes)).replace(/\s+/g, ' ');
+  assert.ok(pdfText.includes('Wide amounts 9,007,199,254,740,993 (9,007,199,254,740,993)'));
+  const word = renderStatementDocx(bytes, input);
+  const wordXml = unzip(word.bytes)?.get('word/document.xml')?.toString();
+  assert.ok(wordXml);
+  const wideRow = Array.from(wordXml.matchAll(/<w:tr>([\s\S]*?)<\/w:tr>/g), ([, row]) => row)
+    .find(row => row.includes('Wide amounts'));
+  assert.ok(wideRow);
+  assert.deepEqual(Array.from(wideRow.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g), ([, value]) => value),
+    ['Wide amounts', '', '9,007,199,254,740,993', '(9,007,199,254,740,993)']);
+
+  const xlsx = renderStatementXlsx(bytes, input);
+  assert.equal(xlsx.provenance.renderer, 'auditspherejs.statement-xlsx.v1');
+  const worksheet = unzip(xlsx.bytes)?.get('xl/worksheets/sheet1.xml')?.toString();
+  assert.ok(worksheet);
+  assert.match(worksheet, /<c r="C3" s="2"><v>9007199254740993<\/v><\/c>/);
+  assert.match(worksheet, /<c r="D3" s="2"><v>-9007199254740993<\/v><\/c>/);
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(new Uint8Array(xlsx.bytes).buffer);
+  const [sheet] = workbook.worksheets;
+  assert.equal(sheet.getCell('C2').value, 999999999999999);
+  assert.equal(sheet.getCell('D2').value, -999999999999999);
+  // Evidence rather than a desired invariant: a numeric spreadsheet reader can lose digits beyond its precision.
+  console.log('AC-48 statement workbook numeric read-back', { current: sheet.getCell('C3').value, prior: sheet.getCell('D3').value });
+});
