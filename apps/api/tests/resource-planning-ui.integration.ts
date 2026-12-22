@@ -273,6 +273,33 @@ test('[AC-11] resource planning serves the capacity grid, reviewed planning comm
     }) => [w.weekStart, w.approvedActualMinutes, w.approvedBillableMinutes, w.capacityMinutes, w.actualUtilizationPercent]), [
       ['2026-12-13', 300, 300, 1440, '20.8'], ['2026-12-20', 30, 30, 2400, '1.2'],
     ]);
+    // The selector returns 200 active options after label sorting, not after taking arbitrary firm rows.
+    // Seed in reverse label order and include lifecycle states which sort before every eligible option.
+    const activeStates = ['PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW', 'PARTNER_APPROVAL', 'DELIVERABLE_RELEASE'];
+    const state = (index: number) => activeStates[index % activeStates.length];
+    const options = Array.from({ length: 205 }, (_, index) => ({
+      id: randomUUID(), firmId, clientId, name: `Reserve ${String(index).padStart(3, '0')}`,
+      // Two adjacent rows deliberately have the same label but distinct IDs and states.
+      serviceRoute: 'StatutoryAudit', periodEnd: new Date(Date.UTC(2028, 0, (index === 50 ? 49 : index) + 1)),
+      state: state(index),
+    }));
+    const inactiveStates = ['LEAD_INGESTION', 'COMPLIANCE_COUNTDOWN', 'ARCHIVED_READ_ONLY'];
+    const inactive = Array.from({ length: 240 }, (_, index) => ({
+      firmId, clientId, name: `Inactive option ${index}`, serviceRoute: 'StatutoryAudit',
+      periodEnd: new Date('2020-12-31T00:00:00Z'), state: inactiveStates[index % inactiveStates.length],
+    }));
+    assert.equal((await db.engagement.createMany({ data: [...inactive, ...options.toReversed()] })).count, 445);
+    assert.equal(await db.engagement.count({ where: { firmId } }), 447);
+    assert.equal(await db.engagement.count({ where: { firmId, state: { in: activeStates } } }), 206);
+    const byId = (a: { id: string }, b: { id: string }) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    const tied = options.slice(49, 51).sort(byId);
+    const expected = [{ id: engagementId, label: 'Client & Co · StatutoryAudit 2026-12-31' },
+      ...[...options.slice(0, 49), ...tied, ...options.slice(51, 199)]
+        .map(row => ({ id: row.id, label: `Client & Co · StatutoryAudit ${row.periodEnd.toISOString().slice(0, 10)}` }))];
+    const bounded = await ok(await get('?start=2026-12-13&weeks=2'));
+    assert.equal(expected.length, 200);
+    assert.deepEqual(bounded.engagements, expected);
+    assert.deepEqual(bounded.grid, timedGrid.grid);
   } finally {
     await app?.close();
     await disconnect?.();

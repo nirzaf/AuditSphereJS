@@ -3,7 +3,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { grantCoversScope, isActive } from '../../platform/authorization.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
-import { firmPartnerAuthority, uiEngagementStatus, uiServiceRoute } from '../../platform/ui-scope.js';
+import { ENGAGEMENT_WORK_OPEN_STATES, firmPartnerAuthority, uiServiceRoute } from '../../platform/ui-scope.js';
 import { denied, lockClient, lockFirm, refusal } from './billing.js';
 import { uuidv7 } from './firm-ledger.js';
 
@@ -440,8 +440,11 @@ export async function resourceGrid(actor: PlanningActor, firstWeek: number, week
 /** Source ResourcePlanningWorkspaceQuery: the grid and up to 200 active engagements offered for allocation. */
 export async function resourcePlanningWorkspace(actor: PlanningActor, firstWeek: number, weeks: number) {
   const grid = await resourceGrid(actor, firstWeek, weeks);
-  const engagements = (await db.engagement.findMany({ where: { firmId: actor.firmId }, select: LABEL_SELECT }))
-    .filter(e => uiEngagementStatus(e.state) === 'Active')
+  // Like the source, filter by current active state in PostgreSQL before reading labels.
+  const engagements = (await db.engagement.findMany({
+    where: { firmId: actor.firmId, state: { in: [...ENGAGEMENT_WORK_OPEN_STATES] } },
+    select: LABEL_SELECT,
+  }))
     .map(e => ({ id: e.id, label: engagementLabel(e) }))
     .sort((a, b) => ordinal(a.label, b.label) || ordinal(a.id, b.id))
     .slice(0, 200);
