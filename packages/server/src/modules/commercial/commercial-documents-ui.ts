@@ -76,7 +76,7 @@ export async function documentsWorkspace(actor: StaffSessionActor, proposalId: s
     letter.push('Client acceptance must cite the current dispatched offer; re-record acceptance against the exact current offer.');
   if (proposal.practiceClientId !== null) {
     const client = await db.client.findFirst({ where: { firmId: actor.firmId, id: proposal.practiceClientId }, select: { inputGeneration: true } });
-    const decision = await riskDecisionForPeriod(db, actor.firmId, proposal.practiceClientId, view.serviceRoute, proposal.periodStart, proposal.periodEnd);
+    const decision = await riskDecisionForPeriod(db, actor.firmId, proposal.practiceClientId, view.serviceRoute, proposal.periodStart, proposal.periodEnd, proposal.opportunityId);
     if (!client || !decision || decision.decision !== 'Accepted' || decision.generation !== client.inputGeneration
         || decision.decidedByUserId === null || decision.decidedAt === null)
       letter.push('Complete the current acceptance checklist and record unconditional Partner risk clearance for this service.');
@@ -244,7 +244,7 @@ export async function generateEngagementLetter(actor: StaffSessionActor, proposa
       // The client's guard row (source ClientSafetyState) is held so its input generation cannot move under the letter.
       const guard = await tx.$queryRaw<{ inputGeneration: bigint }[]>`
         SELECT "inputGeneration" FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${actor.firmId}::uuid FOR UPDATE`;
-      const risk = await riskDecisionForPeriod(tx, actor.firmId, clientId, opportunity.serviceRoute, proposal.periodStart, proposal.periodEnd);
+      const risk = await riskDecisionForPeriod(tx, actor.firmId, clientId, opportunity.serviceRoute, proposal.periodStart, proposal.periodEnd, proposal.opportunityId);
       if (guard.length !== 1 || !risk || risk.decision !== 'Accepted' || risk.decidedByUserId === null || risk.decidedAt === null) throw refuse('gate.blocked');
       if (risk.generation !== guard[0].inputGeneration) throw refuse('generation.stale');
       // The letter uses the exact accepted terms: the dispatch binds one quotation revision and the response cites it.

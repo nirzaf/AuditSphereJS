@@ -5,7 +5,7 @@ import { UiError } from '../../platform/ui-errors.js';
 import { firmCommercialAuthority, uiServiceRoute } from '../../platform/ui-scope.js';
 import { activationEligibleInSnapshot, canReviewActivation } from '../governance/public.js';
 import { hasCurrentLetterAcceptance } from './engagement-letter-terms-ui.js';
-import { latestEngagementRiskDecision } from './engagement-risk-evidence.js';
+import { coversOpportunity, latestEngagementRiskDecision } from './engagement-risk-evidence.js';
 import { feeAgreementInSnapshot, type FeeAgreementWorkspace } from './fee-agreements-ui.js';
 import { isCurrentAcceptedResponse } from './proposal-response-evidence.js';
 import { latestQuotation, QUOTATION_APPROVED } from './quotation-evidence.js';
@@ -88,7 +88,7 @@ async function commercialCard(tx: Tx, proposal: OpportunityProposal | null, quot
   }
 }
 
-async function partnerCard(tx: Tx, e: Engagement, decision: Decision, blockers: Blocker[]) {
+async function partnerCard(tx: Tx, e: Engagement, decision: Decision, proposal: OpportunityProposal | null, blockers: Blocker[]) {
   const { firmId, clientId } = e;
   const decider = decision?.decidedByUserId ? await tx.user.findFirst({
     where: { id: decision.decidedByUserId, OR: [{ grants: { some: { firmId } } }, { memberships: { some: { firmId } } }] },
@@ -116,6 +116,8 @@ async function partnerCard(tx: Tx, e: Engagement, decision: Decision, blockers: 
   const client = await tx.client.findFirst({ where: { firmId, id: clientId }, select: { inputGeneration: true } });
   if (!client) return card('UNAVAILABLE', 'Client safety state unavailable.', 'SAFETY_STATE_UNAVAILABLE',
     'The client safety state is unavailable, so the risk clearance cannot be confirmed.');
+  if (proposal && !coversOpportunity(decision, proposal.opportunityId))
+    return card('STALE', 'Partner clearance belongs to another opportunity.', 'PARTNER_ACCEPTANCE_STALE');
   if (decision.generation !== client.inputGeneration)
     return card('STALE', 'Partner clearance predates the current client inputs.', 'PARTNER_ACCEPTANCE_STALE',
       'The Partner risk clearance is stale: client inputs changed since it was given.');
@@ -202,7 +204,7 @@ async function snapshot(tx: Tx, actor: Actor, engagementId: string) {
     nextActions.push({ key: 'OPEN_PROPOSAL', label: 'Review the dispatched offer and client response', href });
 
   const decision = await latestEngagementRiskDecision(tx, firmId, e);
-  const partnerRisk = await partnerCard(tx, e, decision, blockers);
+  const partnerRisk = await partnerCard(tx, e, decision, proposal, blockers);
   if (partnerRisk.status !== 'CURRENT')
     nextActions.push({ key: 'OPEN_ACCEPTANCE', label: 'Review the acceptance checklist and risk clearance', href: partnerRisk.evidenceHref });
   const cleared = clientApproval.status === 'CURRENT' && partnerRisk.status === 'CURRENT';

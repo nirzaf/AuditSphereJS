@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { deflateSync } from 'node:zlib';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -60,7 +60,7 @@ test('[AC-03] a Partner authorizes, dispatches and records the client\'s signed 
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
     const server = await import('@auditsphere/server');
-    const { db, fixtureUser, opportunityBasisSha256, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController } = server;
+    const { db, fixtureUser, opportunityBasisSha256, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController, PortfolioUiController } = server;
     disconnect = () => db.$disconnect();
 
     const firmId = randomUUID(), colleague = randomUUID();
@@ -74,7 +74,7 @@ test('[AC-03] a Partner authorizes, dispatches and records the client\'s signed 
 
     app = await NestFactory.create<NestFastifyApplication>((() => {
       class EngagementLetterModule {}
-      Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController], providers: [StaffSessionGuard] })(EngagementLetterModule);
+      Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, PortfolioUiController], providers: [StaffSessionGuard] })(EngagementLetterModule);
       return EngagementLetterModule;
     })(), createFastifyAdapter(), { logger: false });
     await configureHttpSecurity(app as NestFastifyApplication, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
@@ -167,6 +167,28 @@ test('[AC-03] a Partner authorizes, dispatches and records the client\'s signed 
     // The readiness projection must use the exact 2026 offer before the agreement has been created.
     const period = { serviceRoute: 'FinancialStatementAudit', serviceProfileId: 'standard',
       periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31') };
+    // A newer clearance for another opportunity must not unlock this offer.
+    // Both opportunities have the same firm, client, service and period.
+    const prospect = await db.client.findUniqueOrThrow({ where: { id: gulf.clientId } });
+    const otherLead = await db.lead.create({ data: {
+      id: randomUUID(), firmId, source: 'EMAIL', legalName: prospect.name, status: 'QUALIFIED', createdBy: fixtureUser,
+    } });
+    const otherOffer = await db.opportunity.create({ data: {
+      id: randomUUID(), firmId, leadId: otherLead.id, acceptanceClientId: gulf.clientId, discoveryIdentitySha256: 'b'.repeat(64),
+      serviceRoute: period.serviceRoute, periodStart: period.periodStart, periodEnd: period.periodEnd, entityScope: 'Separate assignment',
+      entityScopeConfirmedByUserId: fixtureUser, entityScopeConfirmedAt: new Date(), ownerUserId: fixtureUser, stage: 'DISCOVERY',
+    } });
+    const clearOffer = async (opportunityId: string) => db.clientAcceptanceDecision.create({ data: {
+      id: randomUUID(), firmId, clientId: gulf.clientId, opportunityId, path: 'NEW_CLIENT', generation: prospect.inputGeneration,
+      serviceRoute: period.serviceRoute, decision: 'Accepted', decidedByUserId: colleague, decidedAt: new Date(),
+      opportunityBasisSha256: opportunityBasisSha256(await db.opportunity.findUniqueOrThrow({ where: { id: opportunityId } }), prospect),
+    } });
+    const clearanceBlocker = 'Complete the current acceptance checklist and record unconditional Partner risk clearance for this service.';
+    await clearOffer(otherOffer.id);
+    assert.ok((await blockers(gulf.proposalId)).includes(clearanceBlocker), 'before the engagement exists');
+    await clearOffer(gulf.opportunityId);
+    assert.ok(!(await blockers(gulf.proposalId)).includes(clearanceBlocker));
+
     const current = await db.engagement.create({ data: { firmId, clientId: gulf.clientId, name: 'Current audit', ...period } });
     const readinessPath = `engagements/${current.id}/onboarding-readiness`;
     const readiness = async () => ok(await get(readinessPath));
@@ -188,12 +210,35 @@ test('[AC-03] a Partner authorizes, dispatches and records the client\'s signed 
     await failure(await generate(gulf.proposalId, input(gulf.quotationId)), 400, 'gate.blocked');
     await server.registerFirmSeal(actor(fixtureUser), png(120, 120, { shade: 0x30 }));
     assert.deepEqual(await blockers(gulf.proposalId), []);
+    const checkLetterAction = async (action: 'letter-blocked' | 'letter-cleared') => {
+      if (process.env.RUN_LETTER_SCOPE_BROWSER !== '1') return;
+      await new Promise<void>((done, reject) => {
+        const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
+          env: { ...process.env, RUN_PLAN_RENEWAL_BROWSER: '1', PLAN_ACTION: action, PLAN_RENEWAL_ORIGIN: origin,
+            PLAN_RENEWAL_ID: current.id, PLAN_PROPOSAL: gulf.proposalId }, stdio: 'inherit',
+        });
+        child.once('error', reject);
+        child.once('exit', code => code === 0 ? done() : reject(new Error('Letter clearance browser verification failed')));
+      });
+    };
+    await clearOffer(otherOffer.id);
+    const unrelated = await readiness();
+    const wrongBlockers = await blockers(gulf.proposalId);
+    const deniedLetter = await generate(gulf.proposalId, input(gulf.quotationId));
+    assert.deepEqual([unrelated.partnerRisk.status, unrelated.canGenerateLetter, wrongBlockers.length, deniedLetter.status],
+      ['STALE', false, 1, 400]);
+    await failure(deniedLetter, 400, 'gate.blocked');
+    assert.equal(await db.commercialDocument.count({ where: { proposalId: gulf.proposalId, kind: 'ENGAGEMENT_LETTER' } }), 0);
+    await checkLetterAction('letter-blocked');
+    const matching = await clearOffer(gulf.opportunityId);
     const issuable = await readiness();
     assert.deepEqual([issuable.engagementLetter.status, issuable.canGenerateLetter, issuable.activation.status],
       ['ELIGIBLE', true, 'BLOCKED']);
     assert.equal(issuable.nextActions[0].key, 'OPEN_LETTER');
+    await checkLetterAction('letter-cleared');
     const { id: letterId } = await ok(await generate(gulf.proposalId, input(gulf.quotationId)));
     const letter = await db.commercialDocument.findFirstOrThrow({ where: { id: letterId } });
+    assert.equal(letter.acceptanceDecisionId, matching.id);
     const letterSha256 = letter.sha256Hex;
     const { engagementLetterTermsState, planningProposal } = await import('../../../packages/server/src/modules/commercial/public.js');
     const planningTerms = () => engagementLetterTermsState(db, current);

@@ -72,7 +72,7 @@ async function resolveCurrentLetter(client: Client, firmId: string, proposalId: 
   if (!opportunity || proposal.practiceClientId === null || proposal.status !== 'ACCEPTED') return 'gate.blocked';
   const clientId = proposal.practiceClientId;
   const practiceClient = await client.client.findFirst({ where: { firmId, id: clientId }, select: { inputGeneration: true } });
-  const decision = await riskDecisionForPeriod(client, firmId, clientId, opportunity.serviceRoute, proposal.periodStart, proposal.periodEnd);
+  const decision = await riskDecisionForPeriod(client, firmId, clientId, opportunity.serviceRoute, proposal.periodStart, proposal.periodEnd, proposal.opportunityId);
   if (!practiceClient || !decision || decision.decision !== 'Accepted' || decision.decidedByUserId === null || decision.decidedAt === null
       || decision.generation !== practiceClient.inputGeneration) return 'generation.stale';
   const quotation = await client.quotationVersion.findFirst({
@@ -514,7 +514,7 @@ async function staleMessage(client: Client, firmId: string, proposal: { id: stri
   if (MESSAGES[code]) return MESSAGES[code];
   const opportunity = await client.opportunity.findFirst({ where: { firmId, id: proposal.opportunityId }, select: { serviceRoute: true } });
   const practiceClient = await client.client.findFirst({ where: { firmId, id: proposal.practiceClientId! }, select: { inputGeneration: true } });
-  const decision = opportunity ? await riskDecisionForPeriod(client, firmId, proposal.practiceClientId!, opportunity.serviceRoute, proposal.periodStart, proposal.periodEnd) : null;
+  const decision = opportunity ? await riskDecisionForPeriod(client, firmId, proposal.practiceClientId!, opportunity.serviceRoute, proposal.periodStart, proposal.periodEnd, proposal.opportunityId) : null;
   if (!practiceClient || !decision || decision.decision !== 'Accepted' || decision.decidedByUserId === null || decision.decidedAt === null || decision.generation !== practiceClient.inputGeneration)
     return 'The current unconditional Partner clearance is missing or stale.';
   return 'Refresh the current engagement letter; its quotation, Partner clearance or immutable digest changed.';

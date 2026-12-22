@@ -35,7 +35,7 @@ const tasks: Record<string, string[]> = {
   T063: ['build:server', 'commercial-onboarding', 'billing-gates'],
   T064: ['build:server', 'acceptance-cases', 'directory-activation', 'workspace-provisioning'],
   T073: ['build:server', 'commercial-onboarding', 'portal-auth'],
-  T065: ['build:server', 'commercial-onboarding', 'billing-gates'],
+  T065: ['build:server', 'commercial-onboarding', 'billing-gates', 'planning-letter'],
   T070: ['build:server', 'commercial-onboarding', 'billing-gates'],
   T071: ['build:server', 'commercial-onboarding', 'billing-gates'],
   T072: ['build:server', 'commercial-onboarding', 'billing-gates'],

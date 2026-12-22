@@ -30,3 +30,22 @@ Base `39561135`. The amendment command already existed. The commercial workspace
 - `RUN_PERIOD_PLAN_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/fee-payments-ui.integration.ts` passed in 180.78s using pinned Node for Playwright, PostgreSQL 18.6 and the production Angular build. Chromium approved the initial plan, opened Commercial documents, changed the scope and removed exclusions. It then created a deliverables-only amendment with the revised scope and empty exclusions still present. Both forms fit at 390 and 1280 px, reset confirmation after editing, posted only the intended fields and returned to Generated. The synthetic fixture recorded each fresh authorization, dispatch and acceptance via the existing HTTP commands. Chromium then downloaded the final letter, checked its digest and approved the revised plan. No live correspondence or provider action took place.
 
 D03 framework and adoption decisions remain open. Historical issued letters are unchanged.
+
+## 2026-12-22 · Opportunity-specific clearance
+
+Base 1a54ba68. In the AC-03 fixture two opportunities shared a firm, client, service and period. After the second clearance the first proposal still showed CURRENT, could generate a letter, had zero letter blockers and returned HTTP 200. The new regression failed in 27.42 s.
+
+The commercial module now checks the opportunity after selecting the latest applicable risk decision. It retains the previous rules for a decision without an opportunity. Onboarding reports stale clearance for a different opportunity. The document preview, locked generation command and current letter lookup used by planning refuse it. T065 now runs the signed-letter fixture. There is no schema, API shape or role change. Removing this check would reopen cross-opportunity issuance. Historical decisions and letters remain immutable.
+
+The PostgreSQL fixture verified the blocker before engagement creation, then a 400 gate.blocked with no letter persisted after engagement creation. A matching replacement decision allowed the original workflow and was pinned on the letter. The initial automated Chromium check detected a 404 for workspace availability. The isolated Nest module now includes the existing guarded portfolio controller. Both journeys then passed at 390 and 1280 pixels, with no page, console or HTTP errors. Reviewing the generation basis left generation disabled for a different opportunity and enabled it for a matching clearance. The fixture exercised the writes through the API.
+
+Bun 1.5.0, PostgreSQL 18.6 Testcontainers, pinned Node 26.15.0 Playwright fallback. Passed checks included the following.
+
+- `RUN_LETTER_SCOPE_BROWSER=1 bun --bun run verify:task -- T065` covered onboarding, billing gates, the signed-letter integration and both new Chromium journeys.
+- `RUN_PLAN_RENEWAL_BROWSER=1 bun --bun run verify:task -- T088` covered materiality, lifecycle, signed letters and the canonical 11-state workflow with 20 Chromium journeys.
+- `bun --bun run test:ui --include=apps/ui/src/app/features/commercial/documents.spec.ts --include=apps/ui/src/app/features/engagements/engagement-workspace.spec.ts` passed 23 tests.
+- Lint, verify:affected (both production Angular builds, type checks and 637 unit tests), contracts:check, traceability and CI workflow verification passed.
+
+These local checks do not verify live provider signing, delivery or the D03 service decisions.
+
+After synchronizing the independent recovery tests at c049ad01, lint, verify:affected (637 unit tests), contracts:check, traceability and workflow verification passed again.

@@ -13,7 +13,8 @@ const firstSubmission = edit === 'first-submission';
 const procedure = edit?.startsWith('procedure-');
 const tailoring = edit === 'procedure-exclude' || edit === 'procedure-restore';
 const reviewing = edit === 'procedure-return' || edit === 'procedure-accept';
-test(edit === 'stale-plan' ? 'Partner sees changed plan before report authorization' : procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partner records completed procedures and sends fieldwork for review'
+const letterScope = edit === 'letter-blocked' || edit === 'letter-cleared';
+test(letterScope ? 'Partner reviews opportunity clearance ' + edit : edit === 'stale-plan' ? 'Partner sees changed plan before report authorization' : procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partner records completed procedures and sends fieldwork for review'
   : edit === 'currency' ? 'Partner compares engagement currency with the approved scope and trial balance'
   : edit === 'submission' ? 'Assigned Partner sends corrected fieldwork for manager review'
   : edit === 'rework' ? 'Partner returns a changed schedule for rework'
@@ -45,6 +46,26 @@ test(edit === 'stale-plan' ? 'Partner sees changed plan before report authorizat
     return file.startsWith(root + sep) ? route.fulfill({ path: file }) : route.abort();
   });
   expect((await page.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+  if (letterScope) {
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 850 });
+      await page.goto(origin + '/ui/app/practice/proposals/' + proposal);
+      await page.locator('#proposal-select-Documents').click();
+      const generate = page.getByRole('button', { name: 'Generate engagement letter' });
+      await expect(generate).toBeDisabled();
+      await page.getByRole('checkbox', { name: /I reviewed this quotation/ }).check();
+      const blocker = page.getByText(/record unconditional Partner risk clearance/);
+      if (edit === 'letter-blocked') {
+        await expect(blocker).toBeVisible();
+        await expect(generate).toBeDisabled();
+      } else {
+        await expect(blocker).toHaveCount(0);
+        await expect(generate).toBeEnabled();
+      }
+    }
+    expect(errors).toEqual([]);
+    return;
+  }
   if (edit === 'stale-plan') {
     await page.goto(origin + '/ui/app/engagements/' + id + '/completion');
     const gate = page.getByRole('row').filter({ hasText: 'Partner plan impact review' });

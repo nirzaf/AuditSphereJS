@@ -34,19 +34,29 @@ export async function latestEngagementRiskDecision(client: Client, firmId: strin
   return recurring && latest?.engagementId === null && latest.decision === 'Accepted' ? null : latest;
 }
 
+// Scope the latest decision only after selection. An older matching clearance
+// must never replace a later decision made for another opportunity.
+export function coversOpportunity(decision: { opportunityId: string | null }, opportunityId: string) {
+  return decision.opportunityId === null || decision.opportunityId === opportunityId;
+}
+
 /**
  * Source EngagementRiskEvidence.ForPeriodAsync: the decision that clears an engagement letter for one client, route and
  * financial period. With the period's engagement it is that engagement's evidence; before the first engagement exists
  * the client-level new-client decision stands, unless an earlier period of the route makes this a recurring letter.
  */
-export async function riskDecisionForPeriod(client: Client, firmId: string, clientId: string, serviceRoute: string, periodStart: Date, periodEnd: Date) {
+export async function riskDecisionForPeriod(client: Client, firmId: string, clientId: string, serviceRoute: string,
+  periodStart: Date, periodEnd: Date, opportunityId: string) {
   const matches = await client.engagement.findMany({
     where: { firmId, clientId, serviceRoute, periodStart, periodEnd }, take: 2,
     select: { id: true, firmId: true, clientId: true, serviceRoute: true, periodStart: true },
   });
   if (matches.length > 1) return null;
-  if (matches.length === 1) return latestEngagementRiskDecision(client, firmId, matches[0]);
-  const earlier = await client.engagement.count({ where: { firmId, clientId, serviceRoute, periodEnd: { not: null, lt: periodStart } } });
-  if (earlier > 0) return null;
-  return latestClientRiskDecision(client, firmId, clientId, serviceRoute);
+  if (!matches.length) {
+    const earlier = await client.engagement.count({ where: { firmId, clientId, serviceRoute, periodEnd: { not: null, lt: periodStart } } });
+    if (earlier > 0) return null;
+  }
+  const decision = matches.length ? await latestEngagementRiskDecision(client, firmId, matches[0])
+    : await latestClientRiskDecision(client, firmId, clientId, serviceRoute);
+  return decision && coversOpportunity(decision, opportunityId) ? decision : null;
 }
