@@ -1267,3 +1267,11 @@ archive, tenant or provider action was taken.
 confirmed that the local worker cannot read the scoped hold predicate or the
 release transition columns. This blocks restricted-role assurance even when
 the isolated owner-run workflow succeeds. No tenant or production test ran.
+
+## 2026-12-22 · Signed report through delivery and archive
+
+[Direct and candidate release](../T129/handoff.md#2026-12-22--approval-identity-in-direct-and-candidate-release)
+and [completion readback](../T131/handoff.md#2026-12-22--report-identity-during-assembly)
+passed with competing approvals on isolated records. The certificate fixture
+and local browser journeys do not establish live signing or external custody.
+Worker access, D02, D06 and provider acceptance remain pending.

@@ -445,8 +445,12 @@ export async function approveReportSignature(actorId: string, engagementId: stri
 
 // Multiple approvals can exist for one opinion. Only the approval recorded on entry
 // to DELIVERABLE_RELEASE may supply the delivered bytes and the assembly clock.
-async function matchesReportAuthorization(client: ReleaseClient, scope: Scope,
-  approval: { id: string; opinionRecordId: string; reportSha256: string; signedReportSha256: string }) {
+const authorizationEvidence = z.object({
+  signatureApprovalId: z.uuid(), opinionRecordId: z.uuid(),
+  reportDigest: z.string().regex(/^[a-f0-9]{64}$/), signedReportSha256: z.string().regex(/^[a-f0-9]{64}$/),
+});
+
+export async function authorizedReportFilter(client: ReleaseClient, scope: Scope) {
   const engagement = await client.engagement.findFirst({
     where: { id: scope.engagementId, firmId: scope.firmId, clientId: scope.clientId },
     select: {
@@ -460,13 +464,20 @@ async function matchesReportAuthorization(client: ReleaseClient, scope: Scope,
   });
   const [entry, prior] = engagement?.transitions ?? [];
   if (!engagement || !entry || entry.version === prior?.version ||
-      entry.command !== 'AUTHORIZE_FINAL_REPORT' || entry.fromState !== 'PARTNER_APPROVAL') return false;
+      entry.command !== 'AUTHORIZE_FINAL_REPORT' || entry.fromState !== 'PARTNER_APPROVAL') return null;
   // Canonical state derivation also rechecks this gate after release and archive lock.
-  if (engagement.state === 'DELIVERABLE_RELEASE' && entry.version !== engagement.version - 1) return false;
-  const evidence = entry.evidence;
-  return !!evidence && typeof evidence === 'object' && !Array.isArray(evidence) &&
-    evidence['signatureApprovalId'] === approval.id && evidence['opinionRecordId'] === approval.opinionRecordId &&
-    evidence['reportDigest'] === approval.reportSha256 && evidence['signedReportSha256'] === approval.signedReportSha256;
+  if (engagement.state === 'DELIVERABLE_RELEASE' && entry.version !== engagement.version - 1) return null;
+  const evidence = authorizationEvidence.safeParse(entry.evidence);
+  if (!evidence.success) return null;
+  const { signatureApprovalId, opinionRecordId, reportDigest, signedReportSha256 } = evidence.data;
+  return { id: signatureApprovalId, opinionRecordId, reportSha256: reportDigest, signedReportSha256 };
+}
+
+async function matchesReportAuthorization(client: ReleaseClient, scope: Scope,
+  approval: { id: string; opinionRecordId: string; reportSha256: string; signedReportSha256: string }) {
+  const pin = await authorizedReportFilter(client, scope);
+  return pin !== null && pin.id === approval.id && pin.opinionRecordId === approval.opinionRecordId &&
+    pin.reportSha256 === approval.reportSha256 && pin.signedReportSha256 === approval.signedReportSha256;
 }
 
 /**

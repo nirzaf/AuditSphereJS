@@ -6,7 +6,7 @@ import { hasCapability, requireCapability, requireStaffRole, type Scope } from '
 import { UiError } from '../../platform/ui-errors.js';
 import { completionPlan, partnerAssignmentAt, requireCurrentCompletionPlan } from '../governance/public.js';
 import { criticalConfirmationCompletionEvidence } from '../fieldwork/public.js';
-import { issueAuditRelease } from './audit-release.js';
+import { authorizedReportFilter, issueAuditRelease } from './audit-release.js';
 
 const sha256Hex = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
 const uuid = z.uuid().toLowerCase().refine((v) => v !== '00000000-0000-0000-0000-000000000000');
@@ -40,7 +40,7 @@ function parseOrThrow<T>(schema: z.ZodType<T>, input: unknown): T {
 }
 
 // Keep the v1 property order stable. The checkpoint authenticates the serialized bytes.
-async function currentManifest(tx: Prisma.TransactionClient, scope: Scope) {
+async function currentManifest(tx: Prisma.TransactionClient, scope: Scope, stage: string) {
   const pkg = await tx.financialPackage.findFirst({
     where: { build: scope },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -53,17 +53,18 @@ async function currentManifest(tx: Prisma.TransactionClient, scope: Scope) {
   if (!pkg) return null;
 
   const targetRevision = pkg.packageDecisions[0]?.sequence ?? 1;
+  const authorized = stage === 'DELIVERABLE_RELEASE' ? await authorizedReportFilter(tx, scope) : {};
   const [opinion, sigApproval, scanVerif] = await Promise.all([
     tx.auditOpinionRecord.findFirst({
       where: scope,
       orderBy: [{ version: 'desc' }],
       select: { id: true, reportDigest: true, version: true },
     }),
-    tx.auditReportSignatureApproval.findFirst({
-      where: scope,
+    authorized ? tx.auditReportSignatureApproval.findFirst({
+      where: { ...scope, ...authorized },
       orderBy: [{ approvedAt: 'desc' }, { id: 'desc' }],
       select: { id: true, opinionRecordId: true, reportSha256: true, signedReportSha256: true },
-    }),
+    }) : null,
     tx.nativeRepresentationScanVerification.findFirst({
       where: { ...scope, reviewed: true },
       orderBy: [{ verifiedAt: 'desc' }, { id: 'desc' }],
@@ -146,7 +147,7 @@ export async function createReleaseCandidate(actorId: string, engagementId: stri
     }
 
     await requireCurrentCompletionPlan(tx, engagement, actorId);
-    const manifest = await currentManifest(tx, scope);
+    const manifest = await currentManifest(tx, scope, engagement.state);
     if (!manifest || manifest.pkg.id !== body.packageId) {
       throw new UiError(404, 'not.found', 'Current financial package not found in engagement scope.');
     }
@@ -220,10 +221,11 @@ export async function getReleaseCandidate(actorId: string, candidateId: string) 
     }
 
     const issued = candidate.status === 'ISSUED';
+    const engagement = issued ? null : await tx.engagement.findUniqueOrThrow({ where: { id: scope.engagementId } });
     const [manifest, confirmations, plan] = await Promise.all([
-      issued ? null : currentManifest(tx, scope),
+      engagement ? currentManifest(tx, scope, engagement.state) : null,
       issued ? null : criticalConfirmationCompletionEvidence(tx, scope),
-      issued ? null : completionPlan(tx, await tx.engagement.findUniqueOrThrow({ where: { id: scope.engagementId } }), actorId),
+      engagement ? completionPlan(tx, engagement, actorId) : null,
     ]);
     const current = issued || (!plan?.blocked && manifest?.manifestDigest === candidate.manifestDigest);
     const sigApproval = issued ? candidate.release?.signatureApproval : manifest?.sigApproval;
@@ -307,7 +309,7 @@ export async function verifyReleaseCheckpoint(actorId: string, candidateId: stri
 
     const engagement = await lockEngagement(tx, scope);
     await requireCurrentCompletionPlan(tx, engagement, actorId);
-    const manifest = requireManifest(await currentManifest(tx, scope), actualDigest);
+    const manifest = requireManifest(await currentManifest(tx, scope, engagement.state), actualDigest);
     const authorizedKeyDigest = sha256Hex(body.authorizedReleaseKey);
     const requestKey = randomUUID();
     const checkpoint = await tx.auditReleaseCheckpoint.create({
@@ -380,7 +382,7 @@ export async function issueReleaseCandidate(actorId: string, candidateId: string
       throw new UiError(403, 'access.denied', err instanceof Error ? err.message : 'Authorization failed');
     }
 
-    await lockEngagement(tx, scope);
+    const engagement = await lockEngagement(tx, scope);
     if (!await partnerAssignmentAt(tx, scope, actorId, new Date())) {
       throw new UiError(403, 'access.denied', 'An active Engagement Partner assignment is required.');
     }
@@ -427,7 +429,7 @@ export async function issueReleaseCandidate(actorId: string, candidateId: string
     }
 
     if (historical.length) throw conflict();
-    const manifest = requireManifest(await currentManifest(tx, scope), candidate.manifestDigest);
+    const manifest = requireManifest(await currentManifest(tx, scope, engagement.state), candidate.manifestDigest);
     if (!manifest.sigApproval) {
       throw new UiError(409, 'PARTNER_IMAGE_APPROVAL_MISSING', 'Sign the audit report before issuing a release.');
     }

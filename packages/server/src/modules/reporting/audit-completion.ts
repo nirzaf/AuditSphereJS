@@ -15,6 +15,7 @@ import {
   unresolvedReviewNotes,
 } from '../fieldwork/public.js';
 import { archiveEnforcementAttempt, pendingReleaseCutoffs, approvedPeriodWorkprogramBasis, completionPlan, partnerAssignmentAt, planningBasis } from '../governance/public.js';
+import { completionSignature } from './records-archive.js';
 import { archiveAssemblyClock } from './archive-assembly-clock.js';
 import { auditBundleSelection, buildAuditBundleZip } from './audit-bundle-archive.js';
 import { canEditEqrApplicability, currentEqrApplicability, eqrIndependenceConflicts, eqrSigningEvidence, recordEqrApplicability } from './eqr-applicability.js';
@@ -1070,18 +1071,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
           version: true,
         },
       }),
-      tx.auditReportSignatureApproval.findFirst({
-        where: scope,
-        orderBy: [{ approvedAt: 'desc' }, { id: 'desc' }],
-        select: {
-          id: true,
-          opinionRecordId: true,
-          reportSha256: true,
-          signedReportBytes: true,
-          signedReportSha256: true,
-          approvedAt: true,
-        },
-      }),
+      completionSignature(tx, scope, engagement.state),
       tx.auditDeliverableRelease.findMany({
         where: scope,
         orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }],
@@ -1427,7 +1417,10 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
     const pendingReleaseAssembly = engagement.state !== 'DELIVERABLE_RELEASE' ? null
       : cutoff ? { status: cutoff <= at ? 'OVERDUE' : 'PENDING', dueAt: cutoff.toISOString() }
         : { status: 'UNVERIFIED', dueAt: null };
-    const archiveClock = archiveAssemblyClock({ opinion, approval: signatureApproval, deadline: complianceDeadline, now: at,
+    const released = engagement.state === 'COMPLIANCE_COUNTDOWN' || engagement.state === 'ARCHIVED_READ_ONLY';
+    const archiveClock = archiveAssemblyClock({
+      opinion: released ? signatureApproval?.opinionRecord ?? null : opinion,
+      approval: signatureApproval, deadline: complianceDeadline, now: at,
       frozen: engagement.state === 'ARCHIVED_READ_ONLY' || archive?.status === 'FROZEN', engagementState: engagement.state, openHolds });
     const freezeObj = archiveClock ? {
       ...archiveClock,

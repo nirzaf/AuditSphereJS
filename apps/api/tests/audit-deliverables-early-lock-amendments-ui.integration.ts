@@ -712,6 +712,16 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
       },
     });
 
+    // A later retained signature for another opinion cannot replace the authorized report.
+    const otherApproval = await db.auditReportSignatureApproval.findFirstOrThrow({
+      where: { ...scope, opinionRecordId: opinion.id },
+    });
+    assert.notEqual(otherApproval.signedReportSha256, certifiedApproval.signedReportSha256);
+    await db.auditReportSignatureApproval.create({ data: {
+      ...otherApproval, id: randomUUID(), requestKey: randomUUID(),
+      approvedAt: new Date(certifiedApproval.approvedAt.getTime() + 86_400_000),
+    } });
+
     // 3. Assemble 5-part bundle via HTTP
     const completionRequest = async (stage: string | null, path: string, body: unknown) => {
       const correlationId = randomUUID();
@@ -732,6 +742,14 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
     const bundleRes = await completionRequest(null, 'completion/bundle', bundle);
     assert.equal(bundleRes.status, 200, await bundleRes.clone().text());
     const release = (await bundleRes.json()) as { id: string };
+
+    const checkSignedReport = (workspace: typeof completion) => {
+      assert.equal(workspace.freeze?.reportSignedAt, certifiedApproval.approvedAt.toISOString());
+      const report = workspace.deliverables.find(d => d.id === certifiedOpinion.id);
+      assert.equal(report?.signatureKind, 'CERTIFICATE');
+      assert.equal(report?.contentSha256, certifiedApproval.signedReportSha256);
+    };
+    checkSignedReport(await getAuditCompletionWorkspace(partnerId, engagementId));
 
     // Seed REVIEWED RecordsArchive to confirm early-lock freezes it too
     const archiveId = randomUUID();
@@ -838,6 +856,9 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
       ...scope, eventType: deadline.eventType, classification: 'INFORMATIONAL', idempotencyKey: randomUUID(),
       dueAt: new Date(deadline.dueAt.getTime() + 86_400_000), payload: { fixture: 'archive reminder' },
     } });
+    const countdownCompletion = await getAuditCompletionWorkspace(partnerId, engagementId);
+    checkSignedReport(countdownCompletion);
+    assert.equal(countdownCompletion.freeze?.signaturePolicyDueAt, deadline.dueAt.toISOString());
     await checkArchiveScreen('countdown');
     const deadlineReminders = `/api/ui/engagements/${engagementId}/deadline-reminders`;
     const beforeFreeze = await req(deadlineReminders, reviewerHeaders);
@@ -948,11 +969,6 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
     // This disposable fixture holds another bundle/records set, but no final-release or
     // lock transition refers to it. Timestamps alone must never replace the retained evidence.
     const originalBundle = await db.auditDeliverableRelease.findUniqueOrThrow({ where: { id: release.id } });
-    const otherApproval = await db.auditReportSignatureApproval.findFirstOrThrow({
-      where: { ...scope, opinionRecordId: opinion.id },
-      select: { id: true, signedReportSha256: true },
-    });
-    assert.notEqual(otherApproval.signedReportSha256, certifiedApproval.signedReportSha256);
     const otherReleaseId = randomUUID();
     const otherManifest = { fixture: 'not selected by the final-release transition' };
     const later = new Date(Date.now() + 1_000);
@@ -975,6 +991,7 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
 
     // Each displayed digest must identify the exact ZIP the partner can download.
     const archivedCompletion = await getAuditCompletionWorkspace(partnerId, engagementId);
+    checkSignedReport(archivedCompletion);
     assert.equal(archivedCompletion.freeze?.deadlineId, deadlineId);
     for (const id of [release.id, otherReleaseId]) {
       const download = await downloadDeliverableBundleForStaff(partnerId, id);

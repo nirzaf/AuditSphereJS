@@ -8,7 +8,7 @@ import { UiError } from '../../platform/ui-errors.js';
 import { fieldworkCompletionSnapshot } from '../fieldwork/public.js';
 import { partnerAssignmentAt } from '../governance/public.js';
 import { auditBundleSelection, buildAuditBundleZip } from './audit-bundle-archive.js';
-import { approveReportSignature, issueAuditRelease } from './audit-release.js';
+import { approveReportSignature, authorizedReportFilter, issueAuditRelease } from './audit-release.js';
 import { verifyReportSignature } from '../../platform/report-signing.js';
 
 const sha256Hex = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
@@ -142,18 +142,18 @@ export async function verifyAuditDeliverableSignature(actorId: string, deliverab
 }
 
 /**
- * Assembles the final five-part deliverable release bundle from the latest verified Partner signature approval.
+ * Assembles the final five-part deliverable release bundle from the signature authorized by the Partner.
  */
 export async function assembleAuditBundle(actorId: string, engagementId: string, input: unknown) {
   parseOrThrow(assembleAuditBundleSchema, input);
   const idParsed = uuid.safeParse(engagementId);
   if (!idParsed.success) throw new UiError(400, 'request.invalid', 'Invalid engagement ID');
 
-  const approval = await db.auditReportSignatureApproval.findFirst({
-    where: { engagementId: idParsed.data },
-    orderBy: [{ approvedAt: 'desc' }, { id: 'desc' }],
-    select: { id: true, signedReportSha256: true },
+  const engagement = await db.engagement.findUnique({
+    where: { id: idParsed.data },
+    select: { firmId: true, clientId: true },
   });
+  const approval = engagement ? await authorizedReportFilter(db, { ...engagement, engagementId: idParsed.data }) : null;
   if (!approval) {
     throw new UiError(409, 'PARTNER_IMAGE_APPROVAL_MISSING', 'Sign the audit report before assembling the final five-part bundle.');
   }

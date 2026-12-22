@@ -91,3 +91,16 @@ type checks and 631 unit passes), `bun --bun run contracts:check`,
 upload freeze and isolated restore. `bun --bun run verify:task -- T131` passed
 six clock tests and four integration suites including canonical derivation
 across all 11 states. D02, D06 and live external delivery remain open.
+
+## 2026-12-22 · Approval identity in direct and candidate release
+
+Base `c96a3611`. The candidate suite passed before the new regression.
+A second approval of identical bytes changed the candidate manifest digest.
+A later signature on a different opinion also prevented direct assembly from
+reaching the bundle insert. Both paths now use the partner authorization
+before issuance. The existing transaction still checks authority, plan,
+representation, invoice and signature identity under lock. The v1 manifest
+format and idempotent receipt handling are unchanged.
+
+See [T131](../T131/handoff.md#2026-12-22--report-identity-during-assembly)
+for the completion regression, verification and rollback considerations.

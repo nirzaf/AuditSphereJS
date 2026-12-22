@@ -6,6 +6,7 @@ import {
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, posix, resolve } from 'node:path';
 import { z } from 'zod';
+import { authorizedReportFilter } from './audit-release.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { hasCapability, type Scope } from '../../platform/authorization.js';
@@ -972,6 +973,29 @@ function matchesWorkflowRelease(release: { bundleManifestSha256: string; portalU
     release.portalUploadsFrozenAt.toISOString() === pin.portalUploadsFrozenAt;
 }
 
+/** Resolve a signed report independently of the paged list of recent bundles. */
+export async function completionSignature(tx: Prisma.TransactionClient, scope: Scope, stage: string) {
+  let filter: Prisma.AuditReportSignatureApprovalWhereInput = {};
+  if (stage === 'DELIVERABLE_RELEASE') {
+    const authorized = await authorizedReportFilter(tx, scope);
+    if (!authorized) return null;
+    filter = authorized;
+  } else if (stage === 'COMPLIANCE_COUNTDOWN' || stage === 'ARCHIVED_READ_ONLY') {
+    const pin = await committedWorkflowRelease(tx, scope, stage === 'ARCHIVED_READ_ONLY');
+    if (!pin) return null;
+    filter = { releases: { some: { ...scope, id: pin.releaseId, bundleManifestSha256: pin.bundleManifestSha256,
+      portalUploadsFrozenAt: new Date(pin.portalUploadsFrozenAt) } } };
+  }
+  return tx.auditReportSignatureApproval.findFirst({
+    where: { ...scope, ...filter },
+    orderBy: [{ approvedAt: 'desc' }, { id: 'desc' }],
+    select: {
+      id: true, opinionRecordId: true, reportSha256: true, signedReportBytes: true, signedReportSha256: true,
+      approvedAt: true, opinionRecord: { select: { id: true, reportDigest: true } },
+    },
+  });
+}
+
 /** Read-only file-freeze evidence for an already authorized caller. Never consult dates or a provider. */
 export async function hasCommittedAuditFreeze(tx: Prisma.TransactionClient, scope: Scope): Promise<boolean> {
   const archived = await tx.engagement.findFirst({
@@ -1005,15 +1029,16 @@ export async function nativeWorkflowPostReleaseSummary(
   const pin = delivering ? null : await committedWorkflowRelease(tx, scope, stage === 'ARCHIVED_READ_ONLY');
   if (!delivering && !pin) return null;
 
-  const [latestSignature, release, deadline, openHolds, amendments] =
+  const authorized = delivering ? await authorizedReportFilter(tx, scope) : null;
+  if (delivering && !authorized) return null;
+  const [authorizedSignature, release, deadline, openHolds, amendments] =
     await Promise.all([
-      delivering ? tx.auditReportSignatureApproval.findFirst({
-        where: scope,
-        orderBy: [{ approvedAt: 'desc' }, { id: 'desc' }],
+      authorized ? tx.auditReportSignatureApproval.findFirst({
+        where: { ...scope, ...authorized },
         select: { signedReportSha256: true },
       }) : null,
       tx.auditDeliverableRelease.findFirst({
-        where: { ...scope, ...(pin ? { id: pin.releaseId } : {}) },
+        where: { ...scope, ...(pin ? { id: pin.releaseId } : { signatureApprovalId: authorized?.id }) },
         orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }],
         select: {
           id: true, bundleManifestSha256: true, portalUploadsFrozenAt: true,
@@ -1032,7 +1057,7 @@ export async function nativeWorkflowPostReleaseSummary(
       }),
     ]);
 
-  if (delivering && !latestSignature) return null;
+  if (delivering && !authorizedSignature) return null;
   if (pin && !matchesWorkflowRelease(release, pin)) return null;
 
   const archive = release ? await tx.recordsArchive.findFirst({
@@ -1061,7 +1086,7 @@ export async function nativeWorkflowPostReleaseSummary(
         : 'REQUESTED';
 
   return {
-    signedReportSha256: (delivering ? latestSignature : release?.signatureApproval)?.signedReportSha256 ?? null,
+    signedReportSha256: (delivering ? authorizedSignature : release?.signatureApproval)?.signedReportSha256 ?? null,
     releaseId: release?.id ?? null,
     bundleManifestSha256: release?.bundleManifestSha256 ?? null,
     portalUploadsFrozenAt: release?.portalUploadsFrozenAt.toISOString() ?? null,

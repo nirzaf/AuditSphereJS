@@ -824,6 +824,12 @@ test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, hold
     assert.equal((await req(`/api/ui/deliverables/${opinion.id}/sign`, partnerHeaders, {})).status, 200);
     await applyLifecycleCommand(engagementId, partnerId, { command: 'AUTHORIZE_FINAL_REPORT', expectedVersion: 3, idempotencyKey: randomUUID() });
 
+    const sigRow = await db.auditReportSignatureApproval.findFirstOrThrow({ where: { engagementId }, orderBy: { approvedAt: 'desc' } });
+    // Another retained approval of the same bytes must not replace the authorized identity.
+    await db.auditReportSignatureApproval.create({ data: {
+      ...sigRow, id: randomUUID(), requestKey: randomUUID(), approvedAt: new Date(sigRow.approvedAt.getTime() + 86_400_000),
+    } });
+
     // 4. Prepare Release Candidate -> Read /releases/:id -> Checkpoint (bad 409, good 200) -> Issue Release
     const rcCreate = await req(`/api/ui/engagements/${engagementId}/completion/release-candidate`, partnerHeaders, { packageId });
     assert.equal(rcCreate.status, 200, await rcCreate.clone().text());
@@ -846,7 +852,6 @@ test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, hold
     });
     assert.equal(badCkpt.status, 409);
 
-    const sigRow = await db.auditReportSignatureApproval.findFirstOrThrow({ where: { engagementId }, orderBy: { approvedAt: 'desc' } });
     const manifestBytes = Buffer.from(JSON.stringify({
       schemaVersion: 'release-candidate-manifest.v1',
       firmId, clientId, engagementId, packageId, targetRevision: 1,
@@ -1066,6 +1071,7 @@ test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, hold
     // AC-32: issuing the bundle queues a portal-link delivery notice; recipient authority is re-read at
     // dispatch and an ambiguous send becomes UNKNOWN, is never resent blind and is reconciled with evidence.
     const issuedRelease = await db.auditDeliverableRelease.findUniqueOrThrow({ where: { id: bundleId } });
+    assert.equal(issuedRelease.signatureApprovalId, sigRow.id);
     const queuedDelivery = await db.outboundMessage.findMany({ where: { engagementId } });
     assert.equal(queuedDelivery.length, 1);
     const delivery = queuedDelivery[0]!;

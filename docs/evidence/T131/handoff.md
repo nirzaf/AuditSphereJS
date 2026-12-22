@@ -241,3 +241,28 @@ decision and restricted-role execution evidence remain pending.
 - `bun --bun run verify:task -- T131` passed six clock tests and four PostgreSQL suites. A mismatched transition, firm, client, event or classification could not create a lock. A separate cancelled attempt did not replace the failed release in the partner and canonical reads or redirect the retry.
 - Lint, verify:affected (types, both Angular builds and 631 tests), contracts:check, traceability and CI workflow checks passed on Bun 1.5.0.
 - This change does not filter the independent engagement-wide operational metrics by transition. Reconcile mismatched historical rows under D02. To roll back, suspend affected jobs before reverting the application change and retain all deadlines, failures and release receipts.
+
+## 2026-12-22 · Report identity during assembly
+
+Base `c96a3611`, M4-08 and T131 AC3. The baseline PostgreSQL deliverables
+suite passed. Adding a newer retained signature from another opinion made
+the original signing instant disappear in completion. The separate workflow
+summary could also pair the new signature with an earlier bundle.
+
+During DELIVERABLE_RELEASE the completion workspace and workflow now resolve
+the authorization transition, including its version, approval ID, opinion ID
+and both report hashes. After release the workspace uses the approved bundle's
+own signature and opinion for the assembly clock. It checks the manifest
+digest, upload freeze instant and archive lock linkage through the retained
+workflow history. This read is independent of the recent bundle list.
+
+No migration, API shape change, recalculation of existing schedules or external
+operation. Reverting the reporting changes together would restore the risk
+of displaying an unrelated signature. Preserve all approvals and bundles.
+
+Local checks on Bun 1.5.0 with disposable PostgreSQL 18.6 and the pinned Node 26.15.0 Playwright runner
+
+- `RUN_RELEASE_BROWSER=1 bun --bun run verify:task -- T129` passed all three integration suites. The candidate journey rejected mismatched manifest bytes, verified the original digest, refreshed the checkpoint at mobile width and issued against the authorized approval ID.
+- `RUN_ARCHIVE_CLOCK_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts` passed direct assembly with a newer unrelated signature. Automated Playwright checked pending assembly and countdown at 390 and 1440 pixels. The service checks confirmed the original signing instant, certificate classification and signed digest through archive lock.
+- `bun --bun run lint`, `bun --bun run verify:affected` (both Angular builds, type checks and 631 unit tests), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
+- `bun --bun run verify:task -- T131` passed six clock tests and four integration suites, including mismatched scope, canonical state derivation, archive export and isolated restore. This does not resolve the restricted worker privileges described above.
