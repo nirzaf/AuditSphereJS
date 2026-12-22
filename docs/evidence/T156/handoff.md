@@ -1331,3 +1331,10 @@ remain open. No runtime, schema, contract or permission changes.
 produced five correlated warnings and five counter increments, including one
 after a partial commit. Production alert delivery and external reconciliation
 remain open.
+
+## 2026-12-22 — AC-46 selected-site connection identity
+
+[Replacement connection checks](../T064/handoff.md#2026-12-22--retain-the-tested-sharepoint-connection)
+blocked manual and automatic rechecks before simulated Graph access and
+protected prior evidence during publication. Live Microsoft 365 verification
+and D08 remain open.

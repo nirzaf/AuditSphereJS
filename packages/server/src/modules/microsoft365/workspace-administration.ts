@@ -7,7 +7,7 @@ import { SelectedSiteBlocked, SelectedSiteThrottled, type ProbeDependencies } fr
 import { TenantRefusal, addEvent, currentAdministrator, denied, fingerprint, type TenantActor } from './tenant-administration.js';
 import {
   ENGAGEMENTS_NODE_KEY, PBC_NODE_KEY, PROVISION_WORKSPACE, RETRY_AFTER_MS, ProvisioningRefused, activeSite, applyEngagementBinding, displayName, ensureTree, findNode,
-  folderName, hasPlaceholder, lockPublication, periodEndText, steClientName, steEngagementName, type ActiveSite,
+  folderName, hasPlaceholder, lockPublication, matchesBindingScope, periodEndText, steClientName, steEngagementName, type ActiveSite,
 } from './workspace-provisioning.js';
 
 /**
@@ -113,7 +113,11 @@ async function review(client: Client, actor: TenantActor, targetId: string, enga
   }) : null;
   const binding = target ? await client.m365RepositoryBinding.findFirst({ where: {
     firmId, engagementId: target.id, classification: 'working', capabilityProfile: 'selected-site' },
-    select: { id: true, rootFolderId: true, observedAccess: true, healthStatus: true, testedAt: true } }) : null;
+    select: { id: true, rootFolderId: true, observedAccess: true, healthStatus: true, testedAt: true,
+      clientWorkspaceId: true, connectionRevisionId: true, tenantId: true, siteId: true, driveId: true } }) : null;
+  const conflict = binding && active && !matchesBindingScope(binding, {
+    ...active.config, workspaceId: workspace.id, connectionId: active.connection.id,
+  });
   // Literal-name templates only (D-P58): the source accepts {{…}} names but never fills them in.
   const placeholders = (active !== null && hasPlaceholder(active.clientTemplate.manifestJson)) || (template !== null && hasPlaceholder(template.manifestJson));
   const waiting = await client.backgroundOperation.findFirst({
@@ -123,12 +127,13 @@ async function review(client: Client, actor: TenantActor, targetId: string, enga
   });
   const until = workspace.manualRetryAt && workspace.manualRetryAt > (waiting?.providerRetryAt ?? now)
     ? workspace.manualRetryAt : waiting?.providerRetryAt;
-  const eligible = !until && accepted && active !== null && !placeholders && (!engagement || (workspace.state === 'READY' && workspace.remoteItemId !== null
+  const eligible = !conflict && !until && accepted && active !== null && !placeholders && (!engagement || (workspace.state === 'READY' && workspace.remoteItemId !== null
     && workspace.connectionRevisionId === active.connection.id && workspace.driveId === active.config.driveId && template !== null
     && findNode(template.manifestJson, PBC_NODE_KEY) !== null));
   const requiredAction = !accepted ? 'Complete an Accepted client decision before provisioning.'
     : until ? waitMessage(until)
     : active === null ? 'An active, consent-verified working-site connection with an approved client template is required.'
+      : conflict ? 'A different working repository binding already exists for this engagement. Review it before provisioning.'
       : placeholders ? 'Approve folder templates whose folder names are literal text; name placeholders are not filled in.'
         : engagement && workspace.state !== 'READY' ? 'Provision the client workspace first.'
           : !eligible ? 'Review the active connection and approve an engagement template containing a PBC folder.'

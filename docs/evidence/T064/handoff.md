@@ -86,3 +86,26 @@ The new non-owner API scenario failed with PostgreSQL 42501 reading M365Connecti
 No interactive UI change. Existing development databases need the updated local role provisioner. A source revert does not revoke previously applied grants. Review any privilege rollback separately. No deployed account was changed. Live provider authorization, recovery and mail acceptance remain open.
 
 `bun --bun run verify:task -- T064` passed the acceptance questionnaire, fee payments and provisioning including the restricted service logins.
+
+## 2026-12-22 — Retain the tested SharePoint connection
+
+Base `9615f031`, Bun 1.5.0, disposable PostgreSQL 18.6 and a loopback Graph
+fixture. Before the fix, the new regression in
+`apps/api/tests/m365-workspace-provisioning.integration.ts` failed because
+the administrator review was eligible after replacing the connection and
+reprovisioning the client against the same library.
+
+`workspace-administration.ts` and `workspace-provisioning.ts` now reject a
+different connection revision, tenant, site, drive or client workspace before
+an engagement probe. Publication also compares the engagement and PBC folder
+IDs. The replacement case sent zero Graph calls during both rejected checks.
+Seven conflicting publication inputs left the binding and administration
+event count unchanged. The same suite retained successful original-scope
+rechecks and exercised restricted worker and API database logins.
+
+- `bun --bun run verify:task -- T064` passed acceptance cases, fee payments and workspace provisioning (19.64 seconds for the final provisioning suite).
+- `bun --bun run lint`, `bun --bun run verify:affected` (637 tests and both Angular builds), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
+
+No migration, grant or contract change. No tenant was contacted. See
+[recheck guidance](../../microsoft365/verification-and-troubleshooting.md#2026-12-22--rechecking-an-engagement-after-a-connection-change).
+Live tenant evidence and D08 remain pending. This does not authorize moving a binding.

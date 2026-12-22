@@ -315,3 +315,24 @@ refresh cannot restore a prior pass. A `selected-resource-verification-mismatch`
 requires checking the current connection, consent, Sites.Selected permission,
 probe result and observation time. Activation independently checks the bound
 resources and freshness. Live tenant acceptance and D08 remain open.
+
+## 2026-12-22 · Rechecking an engagement after a connection change
+
+A previous VERIFIED result belongs to the original engagement binding.
+Reviewing the client workspace on a replacement connection does not transfer
+that result, even when Microsoft returns the same drive and folder IDs.
+
+If the administrator review reports a different working repository binding
+or automatic provisioning reports `pbc.binding-conflict`, have the Microsoft
+365 administrator compare the retained workspace, connection revision,
+tenant, site and drive with the intended target. Known conflicts stop before
+the provider call. Publication also checks the engagement folder and PBC
+folder returned by the provider. Preserve the old evidence. Do not delete
+or edit the binding, widen permissions or retry against a substitute site.
+Escalate an intended change to the tenant and records owners for an approved
+transition. For an unchanged target, use the existing reviewed recheck and
+verify its new result.
+
+Local PostgreSQL and simulated Graph reproduced the replacement-connection
+case. The refused recheck left the prior evidence unchanged. No live
+credential rotation, site access or tenant approval was tested.

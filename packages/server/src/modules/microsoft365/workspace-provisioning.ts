@@ -155,6 +155,15 @@ export async function activeSite(client: Client, firmId: string): Promise<Active
   };
 }
 
+// Drive and item IDs alone cannot identify the credential or workspace that was tested.
+export function matchesBindingScope(
+  binding: { clientWorkspaceId: string; connectionRevisionId: string; tenantId: string; siteId: string; driveId: string },
+  target: Pick<BindingInput, 'workspaceId' | 'connectionId' | 'tenantId' | 'siteId' | 'driveId'>,
+): boolean {
+  return binding.clientWorkspaceId === target.workspaceId && binding.connectionRevisionId === target.connectionId
+    && binding.tenantId === target.tenantId && binding.siteId === target.siteId && binding.driveId === target.driveId;
+}
+
 type Plan = ActiveSite & {
   engagement: NamedEngagement & { firmId: string; clientId: string; version: number };
   client: NamedClient;
@@ -182,6 +191,11 @@ async function plan(client: Client, firmId: string, engagementId: string): Promi
   if (!accepted) throw new ProvisioningRefused('client-not-accepted');
   const active = await activeSite(client, firmId);
   if (!active) throw new ProvisioningWaits('workspace-site-not-active');
+  const binding = await client.m365RepositoryBinding.findFirst({ where: {
+    firmId, clientId: owner.id, engagementId, classification: 'working', capabilityProfile: 'selected-site',
+  }, select: { clientWorkspaceId: true, connectionRevisionId: true, tenantId: true, siteId: true, driveId: true } });
+  if (binding && !matchesBindingScope(binding, { ...active.config, workspaceId: workspace.id, connectionId: active.connection.id }))
+    throw new ProvisioningRefused('pbc.binding-conflict');
   const engagementTemplate = await client.m365FolderTemplateVersion.findFirst({
     where: { firmId, purpose: ENGAGEMENT_WORKSPACE, approvedAt: { not: null } }, orderBy: { version: 'desc' },
     select: { id: true, manifestJson: true, manifestDigest: true },
@@ -320,7 +334,8 @@ export async function applyEngagementBinding(tx: Prisma.TransactionClient, actor
   const existing = await tx.m365RepositoryBinding.findFirst({ where: {
     firmId: input.firmId, clientId: input.clientId, engagementId: input.engagementId, classification: 'working', capabilityProfile: 'selected-site',
   } });
-  if (existing && (existing.driveId !== input.driveId || existing.rootFolderId !== input.pbcFolderId))
+  if (existing && (!matchesBindingScope(existing, input) || existing.engagementFolderId !== input.engagementFolderId
+      || existing.rootFolderId !== input.pbcFolderId))
     throw new ProvisioningRefused('pbc.binding-conflict');
   const observedAccess = input.passed ? 'read-write' : 'none';
   const healthStatus = input.passed ? 'VERIFIED' as const : 'FAILED' as const;

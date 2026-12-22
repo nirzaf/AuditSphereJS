@@ -735,6 +735,37 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
       await run('rearm', final.id, clock);
       const rearmed = await db.backgroundOperation.findUniqueOrThrow({ where: { id: final.id } });
       assert.deepEqual([rearmed.state, rearmed.attemptCount, rearmed.operatorRevision], ['QUEUED', 0, final.operatorRevision + 1n]);
+
+      // Same library and folder IDs, different active connection. A fresh client
+      // review cannot transfer an engagement's original capability evidence.
+      const priorBinding = await db.m365RepositoryBinding.findFirstOrThrow({ where: { firmId, engagementId: restrictedAudit } });
+      const connection = await db.m365ConnectionRevision.findUniqueOrThrow({ where: { id: connectionId } });
+      const config = await db.m365FirmWorkspaceConfiguration.findUniqueOrThrow({ where: { connectionRevisionId: connectionId } });
+      const replacement = randomUUID();
+      await db.m365ConnectionRevision.create({ data: { ...connection, id: replacement, revision: 2n } });
+      await db.m365FirmWorkspaceConfiguration.create({ data: { ...config, id: randomUUID(), defaultForFutureClients: false, connectionRevisionId: replacement } });
+      await run('client', restricted.clientId, clock);
+      const beforeRecheck = graph.wireRequests;
+      const eventsBefore = await db.m365AdministrationEvent.count({ where: { firmId, targetObjectId: restrictedAudit } });
+      const conflict = await reviewWorkspaceTarget(admin, restrictedAudit, true, clock);
+      assert.equal(conflict.eligible, false, 'a replacement connection cannot refresh an older binding');
+      assert.match(conflict.requiredAction, /different working repository binding/i);
+      await refusedWith(provisionWorkspaceTarget(admin, { targetId: restrictedAudit, engagement: true,
+        reviewToken: conflict.reviewToken, reason: 'Recheck after connection change' }, env, {}, clock), 'gate.blocked');
+      const { provisionEngagementFolders, applyEngagementBinding } = await import('../../../packages/server/dist/modules/microsoft365/workspace-provisioning.js');
+      const { selectedSiteConfig } = await import('../../../packages/server/dist/platform/selected-site-config.js');
+      await assert.rejects(provisionEngagementFolders(firmId, restrictedAudit, selectedSiteConfig(env)!), { code: 'pbc.binding-conflict' });
+      assert.equal(graph.wireRequests, beforeRecheck);
+      const input = { firmId, clientId: restricted.clientId, engagementId: restrictedAudit, workspaceId: priorBinding.clientWorkspaceId,
+        connectionId, tenantId, siteId, driveId, engagementFolderId: priorBinding.engagementFolderId, pbcFolderId: priorBinding.rootFolderId,
+        passed: false, diagnostic: 'probe-upload-500', correlationId: null, reason: 'Late probe', now: clock };
+      for (const changed of [{ connectionId: replacement }, { tenantId: randomUUID() }, { siteId: 'another-site' },
+        { workspaceId: workspace.id }, { engagementFolderId: 'another-parent' }, { pbcFolderId: 'another-folder' }, { driveId: 'another-drive' }]) {
+        await assert.rejects(db.$transaction(tx => applyEngagementBinding(tx, admin, { ...input, ...changed })),
+          { code: 'pbc.binding-conflict' });
+      }
+      assert.deepEqual(await db.m365RepositoryBinding.findUniqueOrThrow({ where: { id: priorBinding.id } }), priorBinding);
+      assert.equal(await db.m365AdministrationEvent.count({ where: { firmId, targetObjectId: restrictedAudit } }), eventsBefore);
     } finally { rmSync(roleDir, { recursive: true, force: true }); }
   } finally {
     await disconnect?.();
