@@ -39,6 +39,12 @@ test('[AC-48] [OPS-04] the read-only monitor detects growth, space and inode pre
     const full = await observe(['STORAGE_SPACE_LOW', 'STORAGE_INODES_LOW', 'STORAGE_GROWTH_HIGH'], steady.output, limits);
     assert.equal(full.report.growth.deltaBytes, '2097152');
     assert.equal(full.report.sample.availableBytes, '6291456');
+    // Feed a previous report from a smaller capacity for the same target. Keep the actual mount unchanged.
+    const oldCapacity = JSON.stringify({ ...steady.report, sample: { ...steady.report.sample,
+      capacityBytes: '7340032', availableBytes: '7340032' } });
+    const changed = await observe(['STORAGE_SPACE_LOW', 'STORAGE_INODES_LOW', 'STORAGE_CAPACITY_CHANGED'], oldCapacity, limits);
+    assert.equal(changed.report.growth, null);
+    assert.equal(changed.report.sample.capacityBytes, '8388608');
     assert.deepEqual((await container.exec(['ls', '-A', path])).stdout.trim(), 'synthetic');
     assert.equal((await container.exec(['rm', file])).exitCode, 0);
     const recovered = await observe([], full.output, limits);

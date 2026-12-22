@@ -44,6 +44,22 @@ test('[OPS-04] capacity is still checked without a comparable prior observation'
   expect(checkStorage(bytesOnly, now, unavailable).issues).toEqual([]);
 });
 
+test('[OPS-04] a capacity change on the same device invalidates only the growth comparison', () => {
+  for (const capacityBytes of [disk.capacityBytes * 2n, disk.capacityBytes / 2n]) {
+    const resized = { ...disk, capacityBytes, availableBytes: 99n, freeInodes: 19n, usedBytes: disk.usedBytes + 61n };
+    const report = checkStorage(baseline, now, () => resized);
+    expect(report.issues).toEqual(['STORAGE_SPACE_LOW', 'STORAGE_INODES_LOW', 'STORAGE_CAPACITY_CHANGED']);
+    expect(report.growth).toBeNull();
+    expect(report.sample?.target).toBe(first.sample?.target);
+    expect(report.sample?.capacityBytes).toBe(capacityBytes.toString());
+    const verified = { ...baseline, STORAGE_PREVIOUS_REPORT: JSON.stringify(report) };
+    const next = checkStorage(verified, now + 30_000, () => ({ ...resized, availableBytes: 100n, freeInodes: 20n,
+      usedBytes: resized.usedBytes + 31n }));
+    expect(next.issues).toEqual(['STORAGE_GROWTH_HIGH']);
+    expect(next.growth).toEqual({ elapsedMs: 30000, deltaBytes: '31' });
+  }
+});
+
 test('[OPS-04] refuse malformed limits and impossible measurements without logging inputs', () => {
   for (const key of Object.keys(env).filter(k => k !== 'STORAGE_MONITOR_PATH')) {
     for (const value of ['0', '-1', '1e6', '0.5', '', '1'.repeat(41), ' 1']) {

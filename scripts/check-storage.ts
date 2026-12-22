@@ -41,7 +41,7 @@ function previousSample(raw: string) {
         typeof sample.checkedAt !== 'string') return null;
     const time = Date.parse(sample.checkedAt);
     if (!Number.isFinite(time) || new Date(time).toISOString() !== sample.checkedAt) return null;
-    return { target: sample.target, time, used: BigInt(sample.usedBytes) };
+    return { target: sample.target, time, capacity: BigInt(sample.capacityBytes), used: BigInt(sample.usedBytes) };
   } catch {
     return null;
   }
@@ -77,6 +77,8 @@ export function checkStorage(env: NodeJS.ProcessEnv, now = Date.now(), read = re
     else if (!prior || prior.time >= now) issues.push('STORAGE_BASELINE_INVALID');
     else if (prior.target !== current.target) issues.push('STORAGE_TARGET_CHANGED');
     else if (maxAge && BigInt(now - prior.time) > maxAge * 1000n) issues.push('STORAGE_BASELINE_OVERDUE');
+    // A same-device resize can change allocated filesystem metadata without new application writes.
+    else if (prior.capacity !== current.capacityBytes) issues.push('STORAGE_CAPACITY_CHANGED');
     else {
       const elapsedMs = now - prior.time;
       const delta = current.usedBytes - prior.used;

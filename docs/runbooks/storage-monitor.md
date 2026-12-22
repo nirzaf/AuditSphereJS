@@ -23,7 +23,7 @@ Use positive base-10 integers for limits. Equality is allowed. The monitor reads
 
 1. Verify the intended mount independently. Capture stdout even on exit 1. The first reading reports `STORAGE_BASELINE_MISSING`. After checking the target and resolving any configuration errors, store its report in protected scheduler state under the target's identifier.
 2. On each subsequent run, supply the last trusted report. Forward the new report with the scheduler's target and run identifiers. Expect one JSON line, exit 0 for `ok` and exit 1 for `alert`. Page on an alert, malformed output, timeout or missed run. Keep the scheduler state outside the monitored volume.
-3. Save a valid same-target reading after evaluating its alerts, including capacity alerts. Never advance the baseline for an unavailable or changed target. Investigate unexpected timestamps, invalid limits and gaps before deliberately re-establishing a baseline. Keep alert history independently.
+3. Save a valid same-target, same-size reading after evaluating its alerts, including capacity alerts. Never advance the growth baseline automatically for an unavailable or changed target or a change in total capacity. Verify an expected resize before setting a new baseline. Investigate unexpected timestamps, invalid limits and gaps before deliberately re-establishing a baseline. Keep alert history independently.
 4. Review all issues in a report. A low-space alert can coexist with incomplete growth coverage. Confirm recovery with another valid check and receipt from the on-call receiver.
 
 | Signal | Action |
@@ -32,6 +32,7 @@ Use positive base-10 integers for limits. Equality is allowed. The monitor reads
 | `STORAGE_GROWTH_HIGH` | Compare `growth.deltaBytes` over `growth.elapsedMs` with recent deployments, WAL, job queues, uploads and log rotation. Investigate accelerated growth even if space remains available. |
 | `STORAGE_BASELINE_MISSING`, `STORAGE_BASELINE_INVALID`, `STORAGE_BASELINE_OVERDUE` | Check scheduler state, clock, collection interval and last successful observation. Establish a new trusted pair if needed. |
 | `STORAGE_TARGET_CHANGED` | Verify mount identity and host changes. A disconnected volume can expose its parent filesystem. Never accept the replacement automatically. |
+| `STORAGE_CAPACITY_CHANGED` | Verify the same mount's resize or quota change and record a fresh growth baseline only after review. Space and inode checks still apply; the report does not compare growth across the change. |
 | `STORAGE_TARGET_UNCONFIGURED`, `STORAGE_INVALID_LIMITS` | Correct the target or approved thresholds and rerun. |
 | `STORAGE_UNAVAILABLE`, `STORAGE_INODES_UNAVAILABLE` | Investigate mount availability, directory access and filesystem telemetry. Escalate unsupported counters to infrastructure operations. |
 
