@@ -478,11 +478,12 @@ try {
     .withUsername(user).withPassword(randomBytes(24).toString('hex')).start();
   const url = postgres.getConnectionUri();
   assert.ok(['127.0.0.1', 'localhost'].includes(new URL(url).hostname));
-  const env = { ...process.env, NODE_ENV: 'test', DATABASE_URL: url, MIGRATION_DATABASE_URL: url,
+  const env = { ...process.env, NODE_ENV: 'test',
     WORKER_DATABASE_URL: '', REPORT_DATABASE_URL: '', DOTENV_CONFIG_PATH: join(work, '.env') };
-  const run = (label: string, ...args: string[]) => {
+  const runAgainst = (databaseUrl: string, label: string, ...args: string[]) => {
     const started = performance.now();
-    const result = spawnSync(process.execPath, args, { cwd: work, env, timeout: 240_000, encoding: 'utf8' });
+    const result = spawnSync(process.execPath, args, { cwd: work,
+      env: { ...env, DATABASE_URL: databaseUrl, MIGRATION_DATABASE_URL: databaseUrl }, timeout: 240_000, encoding: 'utf8' });
     if (result.status !== 0) {
       const diagnostic = (result.stderr || result.stdout || (result.error as NodeJS.ErrnoException | undefined)?.code || 'unknown error')
         .replace(/postgres(ql)?:\/\/\S+/gi, '[database]').slice(-600);
@@ -490,6 +491,7 @@ try {
     }
     console.log(`${label} passed (${Math.round(performance.now() - started)} ms)`);
   };
+  const run = (label: string, ...args: string[]) => runAgainst(url, label, ...args);
   const pg = async (...args: string[]) => {
     assert.ok(postgres);
     const started = performance.now();
@@ -786,8 +788,28 @@ try {
     assert.equal((await client.query(`SELECT to_regclass('"NativeTaskReminderRun"') AS receipt`)).rows[0].receipt, null);
     assert.equal((await client.query(`SELECT to_regclass('"EngagementDirectory"') AS receipt`)).rows[0].receipt, null);
   });
-  assert.deepEqual(await connect(url, checkpoint), after, 'neither restore may change the upgraded source database');
+
+  // Reapply releases to a separate copy so the rollback checkpoint remains inspectable.
+  await pg('createdb', '-U', user, 'rehearsal_reupgrade');
+  const reupgradeRestoreMs = await pg('pg_restore', '-U', user, '--exit-on-error', '-d', 'rehearsal_reupgrade', '/tmp/before.dump');
+  const reupgrade = new URL(url);
+  reupgrade.pathname = '/rehearsal_reupgrade';
+  assert.deepEqual(await connect(reupgrade.href, checkpoint), before, 'redeploy must start from the exact pre-upgrade restore');
+  runAgainst(reupgrade.href, 'Reapply migrations after pre-upgrade restore', prisma, 'migrate', 'deploy');
+  assert.deepEqual(await connect(reupgrade.href, checkpoint), after, 'redeploy must preserve the original records and reach the exact reviewed migration history');
+  runAgainst(reupgrade.href, 'Replay migrations after pre-upgrade restore', prisma, 'migrate', 'deploy');
+  await connect(reupgrade.href, async client => {
+    assert.deepEqual(await checkpoint(client), after, 'redeploy replay must preserve the reconciled records and migration history');
+    assert.deepEqual((await client.query('SELECT id FROM "NativeTaskReminderRun" WHERE id=$1', [reminder.operation])).rows, [],
+      'schema redeploy must not reconstruct a reminder receipt recorded after the backup');
+    assert.deepEqual((await client.query('SELECT "operationId" FROM "NativeTaskReminderOutcome" WHERE "operationId"=$1', [reminder.operation])).rows, [],
+      'schema redeploy must not copy a later workflow outcome');
+  });
+  assert.deepEqual(await connect(restored.href, checkpoint), before, 'redeploy must leave the rollback checkpoint intact');
+  assert.deepEqual(await connect(forwardRestore.href, checkpoint), after, 'redeploy must leave the forward checkpoint intact');
+  assert.deepEqual(await connect(url, checkpoint), after, 'restore and redeploy may not change the upgraded source database');
   console.log(`Pre-upgrade dump/restore: ${beforeDumpMs}/${beforeRestoreMs} ms; forward dump/restore: ${forwardDumpMs}/${forwardRestoreMs} ms.`);
+  console.log(`Isolated redeploy copy restore: ${reupgradeRestoreMs} ms; exact data and migration history matched without later reminder effects.`);
   console.log(`Verified ${split} -> ${ids.length} migrations, replay, dimension revision and member privileges, ledger, retained evidence, validator privileges, two scoped receivables and isolated restore of two synthetic firms.`);
 } finally {
   if (dirname(realpathSync(work)) === parent && basename(work).startsWith('upgrade-'))
