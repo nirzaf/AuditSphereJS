@@ -64,3 +64,30 @@ The test ran with RUN_LARGE_PERIOD_INTAKE=1 on Bun 1.5.0 and disposable PostgreS
 A multi-period rejection does not establish whether an earlier period committed. The source MultiPeriodTrialBalanceService.ImportAsync reports earlier imports on a subsequent failure. The target retains the metadata checkpoint and requires the staff member to read the original file's current receipts. It clears the stale preview on a definitive refusal. Staff must acknowledge the result and review again before retry. A single-period definitive refusal still clears its pending marker.
 
 Automated Chromium submitted a balanced synthetic CSV for 2021 and 2022 with the same split accounting rows in both periods. The real isolated API returned HTTP 400 with code import.duplicate. The previous preview was removed. Reading persisted receipts showed 2021 sealed and 2022 unimported. Acknowledgement enabled fresh review and left submission disabled. The duplicate content rule remains in force. Retrying identical conflicting content would still fail. This exercise does not establish an approved import workload or staging behavior.
+
+## 2026-12-22 interactive ledger persistence and retry
+
+On base `dc193006` with the new fixture, Bun 1.5.0 and disposable PostgreSQL 18.6, run
+`bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts`
+after `bun --bun run build:server`. The existing CI suite exercises this fixture by default.
+
+The authenticated API accepted a 548,614-byte synthetic CSV with 1,000 balanced
+journals and 5,000 postings. Each journal carried four debits of 1.000001 and
+one credit of 4.000004. The test checked the original file hash and exact totals
+during preview, import and replay. PostgreSQL held one sealed batch, 1,000
+journals, 5,000 lines, debits and credits of 4000.004000 each, a zero functional
+net and one seal event. The manifest matched every expected journal and line
+pair with explicit manual and year-end flags. Replaying the original review
+returned the same batch ID and normalized digest.
+
+Two balanced previews independently exceeded one limit. Splitting a debit
+produced 5,001 lines in 1,000 journals. A separate file contained 1,001 journals
+in 2,002 lines. Both returned HTTP 400 with the corresponding limit message.
+The batch count was unchanged after all previews.
+
+One local run measured 84 ms for preview including the batch count check,
+1,571 ms for import and 142 ms for retry, rounded up from elapsed time around
+the HTTP calls and response assertions. Generation and post-retry database
+checks were excluded. This sample does not establish sustained staging
+performance, peak memory or 250,000-line acceptance. Admission limits remain
+unchanged. Reverting the test and evidence changes requires no data migration.

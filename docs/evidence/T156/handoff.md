@@ -1316,3 +1316,11 @@ delivery remain outside this evidence.
 verified rejection of unrelated schedules in task and time reads and writes.
 Both Chromium journeys passed. This does not qualify the restricted worker,
 external copies or retention.
+
+## 2026-12-22 — OPS-02 and AC-48 interactive GL limit
+
+[Ledger intake evidence](../C26/ac48-intake-envelope.md#2026-12-22-interactive-ledger-persistence-and-retry)
+covers authenticated persistence and exact replay at 5,000 lines, independent
+row and journal refusals, and checks of totals, provenance and seal events in
+disposable PostgreSQL. The larger proposed file and staging qualification
+remain open. No runtime, schema, contract or permission changes.

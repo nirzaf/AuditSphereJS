@@ -1,3 +1,4 @@
+import { exerciseLedgerLoad } from './ledger-intake-load.js';
 import { exerciseMultiPeriodLoad } from './multi-period-load.js';
 import { exerciseStatementCandidate } from './statement-candidate-fixture.js';
 import { test } from 'node:test';
@@ -904,6 +905,8 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
         const all = await ok(await read(evidencePage('general-ledgers'), otherReviewer));
         assert.equal(all.totalCount, 3);
         assert.equal(all.items.some((b: { id: string }) => b.id === privateSource.importBatchId), true);
+        await exerciseLedgerLoad(other, glCsv.split('\n')[0]!, (action, file, review) =>
+          send(action, file, review, otherUrl, otherReviewer));
       } finally { await separate.application.close(); }
     } finally { await glServer.application.close(); }
     const acceptance = (id: string) => `${origin}/api/ui/datasets/${id}/source/acceptance`;

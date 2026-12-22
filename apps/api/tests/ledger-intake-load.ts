@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+
+type Review = { revision: string; fileSha256: string };
+type Upload = (action: string, file: string, review?: Review) => Promise<Response>;
+
+function ledgerCsv(header: string, journals: number, debits: 1 | 4, splitLast = false) {
+  const credit = debits === 4 ? '4.000004' : '1.000001';
+  const rows = [header];
+  for (let j = 1; j <= journals; j++) {
+    const prefix = `2025,HQ,QAR,LOAD-${j},`;
+    const suffix = `,DOC-${j},2025-05-01,ERP,Staff,`;
+    for (let i = 1; i <= debits; i++) {
+      if (splitLast && j === journals && i === debits) {
+        rows.push(`${prefix}SPLIT-A${suffix}001,1,0,QAR,1,1,QA,,true,false`,
+          `${prefix}SPLIT-B${suffix}001,0.000001,0,QAR,0.000001,0.000001,QA,,true,false`);
+        continue;
+      }
+      rows.push(`${prefix}D-${j}-${i}${suffix}001,1.000001,0,QAR,1.000001,1.000001,QA,,true,false`);
+    }
+    rows.push(`${prefix}C-${j}${suffix}003,0,${credit},QAR,-${credit},-${credit},QA,,true,false`);
+  }
+  return rows.join('\n');
+}
+
+export async function exerciseLedgerLoad(engagementId: string, header: string, upload: Upload) {
+  const { db } = await import('@auditsphere/server');
+  // Hit both interactive limits with balanced journals and explicit risk flags.
+  const file = ledgerCsv(header, 1000, 4);
+  const fileSha256 = createHash('sha256').update(file).digest('hex');
+  const before = await db.clientLedgerBatch.count({ where: { engagementId } });
+  for (const [csv, reason] of [[ledgerCsv(header, 1000, 4, true), /5,000 data rows/],
+    [ledgerCsv(header, 1001, 1), /1,000 journals/]] as const) {
+    const over = await upload('preview', csv);
+    assert.equal(over.status, 400);
+    assert.match(await over.text(), reason);
+  }
+  const request = async (action: string, review?: Review) => {
+    const response = await upload(action, file, review);
+    assert.equal(response.status, 200, await response.clone().text());
+    const { value } = await response.json();
+    assert.equal(value.fileSha256, fileSha256);
+    assert.deepEqual([value.journalCount, value.lineCount, value.debit, value.credit],
+      [1000, 5000, '4000.004000', '4000.004000']);
+    return value;
+  };
+  const start = performance.now();
+  const preview = await request('preview');
+  assert.equal(preview.canImport, true);
+  assert.equal(await db.clientLedgerBatch.count({ where: { engagementId } }), before);
+  const reviewed = performance.now();
+  const imported = await request('import', preview);
+  const sealed = performance.now();
+  assert.equal(imported.importState, 'SEALED');
+  const retry = await request('import', preview);
+  const retried = performance.now();
+  const batchId = imported.importBatchId;
+  assert.equal(retry.importBatchId, batchId);
+  assert.equal(retry.sourceHash, imported.sourceHash);
+  const batches = await db.clientLedgerBatch.findMany({ where: { engagementId, rawFileSha256: fileSha256 },
+    select: { id: true, importState: true, normalizedDatasetDigest: true } });
+  assert.deepEqual(batches, [{ id: batchId, importState: 'SEALED', normalizedDatasetDigest: imported.sourceHash }]);
+  const totals = await db.clientLedgerLine.aggregate({ where: { batchId }, _count: true,
+    _sum: { debit: true, credit: true, functionalAmount: true } });
+  assert.deepEqual([totals._count, totals._sum.debit?.toFixed(6), totals._sum.credit?.toFixed(6),
+    totals._sum.functionalAmount?.toFixed(6)], [5000, '4000.004000', '4000.004000', '0.000000']);
+  assert.equal(await db.clientLedgerJournal.count({ where: { batchId } }), 1000);
+  const proof = await db.clientLedgerRiskProvenance.findUniqueOrThrow({ where: { batchId } });
+  assert.ok(Array.isArray(proof.manifest));
+  const expected = new Map<string, string>();
+  for (let j = 1; j <= 1000; j++) {
+    expected.set(`C-${j}`, `LOAD-${j}`);
+    for (let i = 1; i <= 4; i++) expected.set(`D-${j}-${i}`, `LOAD-${j}`);
+  }
+  for (const entry of proof.manifest) {
+    assert.ok(entry && typeof entry === 'object' && !Array.isArray(entry));
+    assert.equal(entry.isManual, true);
+    assert.equal(entry.isYearEnd, false);
+    assert.ok(typeof entry.stableLineId === 'string' && expected.has(entry.stableLineId));
+    assert.equal(entry.stableJournalId, expected.get(entry.stableLineId));
+    expected.delete(entry.stableLineId);
+  }
+  assert.equal(expected.size, 0);
+  assert.equal(await db.auditEvent.count({ where: { engagementId, resourceId: batchId, action: 'CLIENT_LEDGER_SEALED' } }), 1);
+  console.log('AC-48 interactive GL', JSON.stringify({ bytes: Buffer.byteLength(file), previewMs: Math.ceil(reviewed - start),
+    importMs: Math.ceil(sealed - reviewed), retryMs: Math.ceil(retried - sealed) }));
+}
