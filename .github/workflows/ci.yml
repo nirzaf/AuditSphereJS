@@ -237,6 +237,7 @@ jobs:
         - files: |
             apps/api/tests/advanced-consolidation-ui.integration.ts
             apps/api/tests/audit-completion-releases-bundles-ui.integration.ts
+            apps/api/tests/confirmation-limit.integration.ts
             apps/api/tests/fieldwork-procedures-intake-ui.integration.ts
             apps/api/tests/accounting-maintenance-successors-ui.integration.ts
             apps/api/tests/admin-m365-pbc-records-copies-ui.integration.ts

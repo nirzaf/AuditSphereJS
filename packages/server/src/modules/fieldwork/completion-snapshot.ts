@@ -137,36 +137,36 @@ export async function fieldworkCompletionSnapshot(
     currency: string;
     status: string;
     critical: boolean;
-    unresolvedCritical: boolean;
+    outstanding: boolean;
+    openCount: number;
+    truncated: boolean;
     rationale: string | null;
     createdAt: Date;
   }[]>`
-    SELECT
-      c.id AS "caseId",
-      c."areaCode" AS "areaCode",
-      c.respondent,
-      c."bookedAmount"::text AS "bookedAmount",
-      c.currency,
-      COALESCE(a.snapshot->>'status', 'DRAFT') AS status,
-      ${criticalConfirmation} AS critical,
-      (${unresolvedCriticalConfirmation}) AS "unresolvedCritical",
-      COALESCE(a.rationale, a.snapshot->>'criticalityRationale') AS rationale,
-      c."createdAt" AS "createdAt"
-    FROM "NativeManualConfirmationCase" c
-    ${latestConfirmationEvidence}
-    WHERE (c."firmId", c."clientId", c."engagementId") =
-          (${firmId}::uuid, ${clientId}::uuid, ${engagementId}::uuid)
-    ORDER BY c.ordinal ASC, c.id ASC
-    LIMIT 2001`;
-  const confirmationListTruncated = confirmationRows.length > 2000;
-  if (confirmationListTruncated) confirmationRows.pop();
+    SELECT cases.*, (count(*) FILTER (WHERE outstanding) OVER ())::int AS "openCount",
+           count(*) OVER () > 2000 AS truncated
+    FROM (
+      SELECT c.id AS "caseId", c.ordinal, c."areaCode", c.respondent, c."bookedAmount"::text AS "bookedAmount",
+        c.currency, COALESCE(a.snapshot->>'status', 'DRAFT') AS status,
+        ${criticalConfirmation} AS critical,
+        CASE WHEN ${criticalConfirmation} THEN (${unresolvedCriticalConfirmation})
+             ELSE COALESCE(a.snapshot->>'status', 'DRAFT') NOT IN ('APPROVED', 'CONFIRMED', 'CLEARED')
+        END AS outstanding,
+        COALESCE(a.rationale, a.snapshot->>'criticalityRationale') AS rationale, c."createdAt"
+      FROM "NativeManualConfirmationCase" c
+      ${latestConfirmationEvidence}
+      WHERE (c."firmId", c."clientId", c."engagementId") =
+            (${firmId}::uuid, ${clientId}::uuid, ${engagementId}::uuid)
+    ) cases
+    ORDER BY ordinal ASC, "caseId" ASC
+    LIMIT 2000`;
+  // Window counts cover the full scope before the dashboard limit. Notices still require every case ID.
+  const confirmationListTruncated = confirmationRows[0]?.truncated ?? false;
 
   const nowMs = Date.now();
   const outstandingConfirmationIds: string[] = [];
   const confirmations: FieldworkCompletionConfirmationItem[] = confirmationRows.map((row) => {
-    const isResolved = row.critical
-      ? !row.unresolvedCritical
-      : row.status === 'APPROVED' || row.status === 'CONFIRMED' || row.status === 'CLEARED';
+    const isResolved = !row.outstanding;
     if (!isResolved) outstandingConfirmationIds.push(row.caseId);
     const days = Math.max(0, Math.floor((nowMs - row.createdAt.getTime()) / 86_400_000));
     return {
@@ -296,7 +296,7 @@ export async function fieldworkCompletionSnapshot(
     selectionsNeedingReview,
     unresolvedReviewThreads: unresolvedThreads.length,
     confirmationListTruncated,
-    openConfirmations: outstandingConfirmationIds.length,
+    openConfirmations: confirmationRows[0]?.openCount ?? 0,
     outstandingConfirmationIds,
     bankReconciliationsNeedingApproval,
     unevaluatedDifferences,

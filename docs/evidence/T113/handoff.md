@@ -62,7 +62,7 @@ This is a current review copy. No email, delivery event, signed document
 or immutable copy is created.
 
 A changed set, invalid digest, missing period, hold or release prevents
-download. A lookahead row detects more than 2,000 cases. Recording and
+download. The snapshot detects more than 2,000 cases. Recording and
 review-copy generation then stop to avoid representing a partial list as
 complete. The existing dashboard limit remains. Removing this change
 removes the download and incomplete-list protection. Existing notice
@@ -76,5 +76,38 @@ the synthetic file at 390 × 844. API checks covered plain text, scope,
 omitted internal data, cache controls, missing session, preparer, wrong
 engagement, foreign firm, unknown notice, resolved case and final issue.
 The truncation guard was unit tested with an incomplete snapshot. A
-2,001-case database fixture was not run. T129 passed including isolated
+2,001-case database fixture followed in the next milestone. T129 passed including isolated
 archive recovery (37.13 s). No external delivery was attempted.
+
+## Confirmation counts above the dashboard limit
+
+At 33b721f the new PostgreSQL 18.6 regression failed in 17.35 s.
+The review copy had 2,000 lines for 2,000 cases. After one further
+registration the API refused to record or download a partial notice,
+but Manager Review still reported 2,000 open confirmations for 2,001
+outstanding cases.
+
+The fieldwork query now determines each case's status once and counts
+open cases over the full scoped result before limiting the rows returned
+to the dashboard. The existing distinction between critical response
+evidence and ordinary approval remains. Both the manager summary and
+its blocker use that full count. A window count detects incomplete lists
+even when the number of open cases falls below the display limit.
+Returning to the old query would undercount cases outside the visible set.
+
+The [boundary test](../../../apps/api/tests/confirmation-limit.integration.ts)
+and the existing release test use the same [fixture](../../../apps/api/tests/audit-completion-release-fixture.ts)
+in separate processes and databases. The fixture registers batches through
+the normal database triggers. It checks review-copy size, a stale download,
+a refused second write, the retained notice count and the manager blocker.
+One ordinary approval leaves 2,000 open out of 2,001 registered. T113 and
+the CI integration matrix include both scenarios. No production records,
+permissions, migrations or delivery policies changed.
+
+Bun 1.5.0 lint, verify:affected (644 unit tests, strict type checks and
+both production Angular builds), workflow validation and traceability
+passed. With RUN_RELEASE_BROWSER=1, T113 passed completion (15.13 s),
+the isolated boundary suite (13.33 s) and release (16.60 s). T129 passed
+release, freeze and isolated archive recovery (11.68 s, 18.93 s, 49.08 s).
+The boundary assertions used HTTP and PostgreSQL. Automated Chromium
+covered the ordinary recording and download workflow.
