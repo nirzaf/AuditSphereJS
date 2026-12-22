@@ -142,25 +142,32 @@ test('[AC-28] statement PDF preserves saved values, references, warnings and an 
 test('[AC-48] large statement exports preserve all rows across PDF, DOCX and XLSX', { timeout: 45000 }, async () => {
   const { snapshot, identity } = statementFixture();
   const source: { statements: { code: string; title: string; rows: {
-    kind: string; depth: number; label: string; noteReference: null; current: string; prior: string;
+    kind: string; depth: number; label: string; noteReference: null; current: string; prior: string | null;
   }[] }[] } = JSON.parse(snapshot.toString());
-  const labels: string[] = [];
+  const displayed: [label: string, current: number, prior: number | null][] = [];
   source.statements.push({ code: 'SCHEDULE', title: 'Supporting schedule', rows: [] });
   for (const [index, statement] of source.statements.entries()) {
     statement.rows = Array.from({ length: 500 }, (_, row) => {
       const label = 'Ledger' + index + 'R' + String(row).padStart(3, '0');
-      labels.push(label);
-      return { kind: 'LINE', depth: 0, label, noteReference: null, current: '1234.500000', prior: '-1235.500000' };
+      const position = index * 500 + row;
+      const currentUnits = 1234 + position;
+      const priorUnits = 25135 + position;
+      const current = position % 11 === 0 ? '0.000000' : currentUnits + '.500000';
+      const prior = position % 13 === 0 ? null : '-' + priorUnits + '.500000';
+      // The approved source rounds .5 toward the even whole unit. Distinct values per label detect row and period swaps.
+      displayed.push([label, current === '0.000000' ? 0 : currentUnits + currentUnits % 2,
+        prior === null ? null : -(priorUnits + priorUnits % 2)]);
+      return { kind: 'LINE', depth: 0, label, noteReference: null, current, prior };
     });
   }
-  assert.equal(labels.length, 2500);
+  assert.equal(displayed.length, 2500);
   const bytes = Buffer.from(JSON.stringify(source));
   const input = { ...identity, snapshotHash: createHash('sha256').update(bytes).digest('hex') };
   const start = performance.now();
   const pdf = await renderStatementDraftPdf(bytes, input);
   const word = renderStatementDocx(bytes, input);
   const excel = renderStatementXlsx(bytes, input);
-  console.log('AC-48 statement render', { rows: labels.length, pages: pdf.pageCount, snapshot: bytes.length,
+  console.log('AC-48 statement render', { rows: displayed.length, pages: pdf.pageCount, snapshot: bytes.length,
     pdf: pdf.bytes.length, docx: word.bytes.length, xlsx: excel.bytes.length, elapsedMs: Math.ceil(performance.now() - start) });
   for (const file of [pdf, word, excel]) {
     assert.equal(file.sha256, createHash('sha256').update(file.bytes).digest('hex'));
@@ -169,18 +176,24 @@ test('[AC-48] large statement exports preserve all rows across PDF, DOCX and XLS
   const text = (await textFromPdf(pdf.bytes)).replace(/\s+/g, ' ');
   const xml = unzip(word.bytes)?.get('word/document.xml')?.toString();
   assert.ok(xml);
-  for (const content of [text, xml]) {
-    assert.deepEqual(content.match(/Ledger\dR\d{3}/g), labels);
-    assert.equal(content.match(/1,234/g)?.length, labels.length);
-    assert.equal(content.match(/\(1,236\)/g)?.length, labels.length);
-  }
+  const format = (amount: number | null) => amount === null ? 'Not available' : amount === 0 ? '–'
+    : amount < 0 ? '(' + Math.abs(amount).toLocaleString('en-US') + ')' : amount.toLocaleString('en-US');
+  const expectedText = displayed.map(([label, current, prior]) => [label, format(current), format(prior)]);
+  const pdfRows = Array.from(text.matchAll(/(Ledger\dR\d{3})\s+(Not available|[\d,()–]+)\s+(Not available|[\d,()–]+)/g),
+    ([, label, current, prior]) => [label, current, prior]);
+  assert.deepEqual(pdfRows, expectedText);
+  const wordRows = Array.from(xml.matchAll(/<w:tr>([\s\S]*?)<\/w:tr>/g), ([, row]) => {
+    const values = Array.from(row.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g), ([, value]) => value);
+    return [values[0], values[2], values[3]];
+  }).filter(([label]) => /^Ledger\dR\d{3}$/.test(label ?? ''));
+  assert.deepEqual(wordRows, expectedText);
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(new Uint8Array(excel.bytes).buffer);
-  for (const [i, label] of labels.entries()) {
+  for (const [i, [label, current, prior]] of displayed.entries()) {
     const row = workbook.worksheets[Math.floor(i / 500)].getRow(2 + i % 500);
     assert.equal(row.getCell(1).value, label);
-    assert.equal(row.getCell(3).value, 1234);
-    assert.equal(row.getCell(4).value, -1236);
+    assert.equal(row.getCell(3).value, current);
+    assert.equal(row.getCell(4).value, prior ?? 'Not available');
   }
   source.statements[0].rows.push(source.statements[0].rows[0]);
   const oversized = Buffer.from(JSON.stringify(source));
