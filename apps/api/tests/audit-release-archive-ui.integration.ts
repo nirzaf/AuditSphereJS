@@ -9,8 +9,7 @@ import { deflateSync } from 'node:zlib';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { PostgreSqlContainer } from '@testcontainers/postgresql';
-import { archiveReadbackDatabase, backupReviewedArchive, recoverFrozenArchive, verifyArchiveAlert } from './archive-pitr.js';
+import { ArchiveRecoveryPostgreSql, backupReviewedArchive, recoverFrozenArchive, stopRecoveredArchive, verifyArchiveAlert } from './archive-pitr.js';
 import { driveWorkprogram } from '../../../tests/integration/workprogram.js';
 import { recordEqrApplicability } from '../../../tests/integration/eqr.js';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
@@ -53,8 +52,7 @@ function png(width: number, height: number, shade = 0x5a): Buffer {
 }
 
 test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, release, records archive build/review/export and isolated restore', { timeout: 240_000 }, async () => {
-  const container = await new PostgreSqlContainer('postgres:18.6')
-    .withDatabase('auditsphere_release_archive')
+  const container = await new ArchiveRecoveryPostgreSql()
     .withUsername('test_owner')
     .withPassword(randomBytes(24).toString('hex'))
     .withCommand(['postgres', '-c', 'archive_mode=on', '-c', 'archive_command=test ! -f /tmp/dr/interrupt && mkdir -p /tmp/wal && cp %p /tmp/wal/%f'])
@@ -1082,9 +1080,8 @@ test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, rel
     tempDirs.push(readbackDir);
     const roleSetupDir = mkdtempSync(join(readbackDir, 'roles-'));
     writeFileSync(join(roleSetupDir, '.env'), '', { mode: 0o600, flag: 'wx' });
-    const restoreOwner = new URL(uri);
-    restoreOwner.pathname = '/' + archiveReadbackDatabase;
-    assert.ok(['localhost', '127.0.0.1'].includes(restoreOwner.hostname));
+    const restoreOwner = recovered.owner;
+    assert.notEqual(restoreOwner.port, new URL(uri).port);
     const restoreApi = new URL(restoreOwner);
     restoreApi.username = 'auditsphere_api';
     restoreApi.password = randomBytes(32).toString('hex');
@@ -1100,7 +1097,7 @@ test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, rel
       timeout: 45_000, stdio: 'pipe',
     });
     execFileSync(process.execPath, [resolve('apps/api/tests/restored-archive-readback.ts'), partnerId,
-      archiveId, built.manifestId, recovered.manifest], {
+      archiveId, built.manifestId, recovered.manifest, String(recovered.recoveryPort)], {
       cwd: readbackDir, env: readbackEnv, timeout: 45_000, stdio: ['ignore', 'inherit', 'inherit'],
     });
     const recoveredExport = readFileSync(join(readbackDir, 'restored-archive.json'));
@@ -1108,6 +1105,10 @@ test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, rel
     const recoveredFiles = verifyAndRestoreArchiveExport(recoveredExport, { firmId, archiveId }, recoveredDir);
     assert.equal(recoveredFiles.manifestDigest, recovered.manifest);
     assert.deepEqual(recoveredFiles.restoredFiles, restored.restoredFiles);
+    const [primary] = await db.$queryRaw<{ laterTable: boolean }[]>`
+      SELECT to_regclass('public.after_target') IS NOT NULL AS "laterTable"`;
+    assert.equal(primary?.laterTable, true, 'the primary is still distinct after reading the promoted database');
+    await stopRecoveredArchive(container);
 
     await verifyArchiveAlert(container, backupVerifiedAt);
 

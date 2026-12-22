@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import { Wait } from 'testcontainers';
 
 // All paths, socket and identities belong exclusively to the release test's disposable container.
 async function run(container: StartedPostgreSqlContainer, script: string) {
@@ -9,9 +10,22 @@ async function run(container: StartedPostgreSqlContainer, script: string) {
   return result.output.trim();
 }
 
-const sourceDatabase = 'auditsphere_release_archive';
-export const archiveReadbackDatabase = 'auditsphere';
+// The existing local role provisioner is restricted to this named, disposable database.
+const sourceDatabase = 'auditsphere';
+const recoveryPort = 5433;
 const sql = 'psql -XqAt -v ON_ERROR_STOP=1 -U test_owner -d ' + sourceDatabase;
+
+export class ArchiveRecoveryPostgreSql extends PostgreSqlContainer {
+  constructor() {
+    super('postgres:18.6');
+    // The secondary port only starts after WAL replay; primary startup still waits for database health.
+    this.withDatabase(sourceDatabase).withExposedPorts(recoveryPort).withWaitStrategy(Wait.forHealthCheck());
+    this.hostConfig.PortBindings = {
+      ...this.hostConfig.PortBindings,
+      [`${recoveryPort}/tcp`]: [{ HostIp: '127.0.0.1', HostPort: '0' }],
+    };
+  }
+}
 
 export async function backupReviewedArchive(container: StartedPostgreSqlContainer) {
   await run(container, `
@@ -57,33 +71,39 @@ export async function recoverFrozenArchive(container: StartedPostgreSqlContainer
 restore_command = 'cp /tmp/wal/%f %p'
 recovery_target_name = 'archive_locked'
 recovery_target_action = 'promote'
-listen_addresses = ''
+listen_addresses = '*'
+port = ${recoveryPort}
 unix_socket_directories = '/tmp/dr'
 archive_mode = off
 CONFIG
     touch recovered/recovery.signal
     pg_ctl -D recovered -l recovery.log -w start >/dev/null || { tail recovery.log; exit 1; }
-    trap 'pg_ctl -D recovered -m fast -w stop >/dev/null' EXIT
     # pg_ctl can report startup while the server still accepts only standby reads.
     for i in $(seq 1 60); do
-      ready=$(${sql} -h /tmp/dr -c 'SELECT NOT pg_is_in_recovery()')
+      ready=$(${sql} -h /tmp/dr -p ${recoveryPort} -c 'SELECT NOT pg_is_in_recovery()')
       [ "$ready" = t ] && break
       sleep 1
     done
     [ "$ready" = t ] || { tail recovery.log; exit 1; }
-    ${sql} -h /tmp/dr -c '${snapshot}'
-    ${sql} -h /tmp/dr -c "SELECT NOT pg_is_in_recovery(), to_regclass('public.after_target') IS NULL"
-    # Keep physical recovery socket-only. Copy recovered rows to a separate
-    # database on the fixture's existing mapped endpoint for the API read-back.
-    pg_dump -h /tmp/dr -U test_owner -Fc -f readback.dump ${sourceDatabase}
-    createdb -U test_owner ${archiveReadbackDatabase}
-    pg_restore -U test_owner --exit-on-error --no-owner --no-acl -d ${archiveReadbackDatabase} readback.dump
+    ${sql} -h /tmp/dr -p ${recoveryPort} -c '${snapshot}'
+    ${sql} -h /tmp/dr -p ${recoveryPort} -c "SELECT NOT pg_is_in_recovery(), to_regclass('public.after_target') IS NULL"
   `);
   assert.equal(actual, expected + '\nt|t');
   const [, , manifest, release, invoices, amount, lines, debit, credit] = expected.split('|');
   assert.equal(debit, credit);
-  console.log('AC-49 physical recovery and isolated read-back copy', { point, elapsedMs: Math.round(performance.now() - start), invoices, amount, lines, debit, credit });
-  return { manifest, release };
+  const owner = new URL(container.getConnectionUri());
+  assert.ok(['127.0.0.1', 'localhost'].includes(owner.hostname));
+  const mappedRecoveryPort = container.getMappedPort(recoveryPort);
+  assert.notEqual(mappedRecoveryPort, container.getPort(), 'the API must not connect to the primary mapped port');
+  owner.port = String(mappedRecoveryPort);
+  console.log('AC-49 physical recovery on the separate promoted PostgreSQL endpoint', {
+    point, elapsedMs: Math.round(performance.now() - start), invoices, amount, lines, debit, credit,
+  });
+  return { manifest, release, owner, recoveryPort };
+}
+
+export async function stopRecoveredArchive(container: StartedPostgreSqlContainer) {
+  await run(container, 'pg_ctl -D /tmp/dr/recovered -m fast -w stop');
 }
 
 // [AC-48] Exercise the operator command against a genuine archive_command failure.
