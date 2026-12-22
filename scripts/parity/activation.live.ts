@@ -49,7 +49,22 @@ test('Partner compares the review, activates and recovers a lost confirmation', 
         })).toBe(true);
       }
       const path = info.outputPath(`readiness-${index ? 'target' : 'source'}-${width}.png`);
-      images.push(await panel.screenshot({ path, animations: 'disabled', caret: 'hide' }));
+      // Keep the natural capture. As in intake.live.ts, isolate rasterization from the
+      // document offset of the surrounding workspace without shifting panel geometry.
+      await panel.screenshot({ path: path.replace('.png', '-natural.png'), animations: 'disabled', caret: 'hide' });
+      const before = await panel.boundingBox();
+      const previous = await panel.evaluate(element => {
+        const value = element.style.willChange;
+        element.style.willChange = 'transform';
+        return value;
+      });
+      try {
+        await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+        expect(await panel.boundingBox()).toEqual(before);
+        images.push(await panel.screenshot({ path, animations: 'disabled', caret: 'hide' }));
+      } finally {
+        await panel.evaluate((element, value) => { element.style.willChange = value; }, previous);
+      }
     }
     expect.soft(images[0].equals(images[1]), `onboarding readiness at ${width}px`).toBe(true);
   }

@@ -1567,3 +1567,12 @@ the 11.4 s Chromium download workflow. No audit threshold changed.
 now compare the same exact advance percentage. Lint, affected builds,
 644 unit tests, T088, T147 and fee payments with period-plan Chromium
 checks passed. D01 and D03 remain pending. No production data changed.
+
+### M2-07 scheduled fee amounts based on f2bc262
+
+[Fee milestone reconciliation](../T088/handoff.md#fee-milestone-reconciliation)
+passed lint, affected builds, 645 unit tests, T088, T147 and the payment
+integration with activation and period-plan browsers. The revised
+activation capture also passed focused ESLint and tool type checking.
+Natural readiness captures retain small raster differences. D01 and
+D03 decisions, post-managerial recovery and live acceptance remain open.

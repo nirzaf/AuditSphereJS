@@ -1,10 +1,27 @@
-import type { Prisma } from '../../generated/prisma/client.js';
+import { Prisma } from '../../generated/prisma/client.js';
 import type { db } from '../../platform/db.js';
 
 type Client = Prisma.TransactionClient | typeof db;
 
 /** The accepted 50/50 split applies at agreement creation, activation and planning. */
 export const DEFAULT_ADVANCE_PERCENT = 50;
+
+const CURRENCY_SCALE = 2;
+/** Source MoneyPolicy.Normalize(fee * 50 / 100, CurrencyScale): banker's rounding to the currency scale. */
+export const advanceAmount = (fee: Prisma.Decimal) =>
+  fee.mul(DEFAULT_ADVANCE_PERCENT).div(100).toDecimalPlaces(CURRENCY_SCALE, Prisma.Decimal.ROUND_HALF_EVEN);
+
+export type FeeSplit = { agreedFee: Prisma.Decimal; advancePercent: Prisma.Decimal;
+  milestones: readonly { kind: string; amount: Prisma.Decimal }[] };
+
+export function matchesFeeSplit({ agreedFee, advancePercent, milestones }: FeeSplit) {
+  if (!advancePercent.equals(DEFAULT_ADVANCE_PERCENT) || milestones.length !== 2) return false;
+  const advance = advanceAmount(agreedFee);
+  const balance = agreedFee.minus(advance);
+  return advance.gt(0) && balance.gt(0) &&
+    milestones.some(row => row.kind === 'ADVANCE' && row.amount.equals(advance)) &&
+    milestones.some(row => row.kind === 'BALANCE' && row.amount.equals(balance));
+}
 
 /** Quotation states (source QuotationStates). */
 export const QUOTATION_DRAFT = 'DRAFT';

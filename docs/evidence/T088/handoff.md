@@ -543,3 +543,35 @@ RUN_PLAN_RENEWAL_BROWSER=1 with T088 passed (canonical suite 58.51 s).
 T147 passed receivables and billing. RUN_PERIOD_PLAN_BROWSER=1 with
 fee-payments-ui.integration.ts passed in 146.48 s including four browser
 runs. Reverting this change would restore inconsistent acceptance.
+
+## Fee milestone reconciliation
+
+At f2bc262 a rolled-back PostgreSQL test accepted a QAR 50,000 agreement
+with 50% terms but milestones of 24,999.999999 and 25,000.000001. The
+new assertion failed in 10.59 s. The planning and billing checks now
+compare both scheduled amounts against the creation rule. Calculate the
+advance once with half-even rounding to two places and subtract it from
+the agreed fee to retain the full balance precision. Activation checks
+the same pair before treating the advance as paid.
+
+Preserve the prior terms-only check when no milestones exist. That
+case cannot establish payment. A partial schedule, a shifted split with
+the correct total, or an incorrect residual now fails. No invoice,
+agreement or payment is rewritten. Reverting the comparison reopens
+the mismatch. The D01 publication gate is unchanged.
+
+The fee-split unit test covers both half-cent directions and six-place
+remainders. The canonical fixture checks both loaded and separately
+queried schedules, planning refusal and absence of an approval digest.
+T088 and T147 passed. The fee-payments fixture with RUN_ACTIVATION_BROWSER
+and RUN_PERIOD_PLAN_BROWSER both set to 1 passed in 154.18 s including
+five Chromium scenarios.
+
+The natural readiness captures differed at rounded edges (10 pixels
+at 390 px and 49 at 1440 px in the first run). Both builds placed the
+panel at the same viewport coordinates, but document offsets differed
+by 104 and 52 pixels respectively. Following intake.live.ts the test
+retains natural captures and gives both panels a temporary independent
+paint layer, verifies unchanged bounds, compares exact PNGs and restores
+the original style. Both paired comparisons passed without pixel masks
+or tolerances. The original unaligned PNGs were not identical.

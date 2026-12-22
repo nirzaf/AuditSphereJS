@@ -1217,6 +1217,25 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
       }, { timeout: 20000 }), error => error === discardTerms);
     }
 
+    // A correct percentage and total do not establish the actual milestone split.
+    for (const [advance, balance] of [['24999.999999', '25000.000001'], ['25000', '24999.999999'], ['25000', null]] as const) {
+      const discard = new Error('discard inconsistent milestones');
+      await assert.rejects(db.$transaction(async tx => {
+        const termsOnly = await tx.engagementFeeAgreement.create({ data: feeLink });
+        const milestone = { firmId, agreementId: feeLink.id, createdAt: t5 };
+        await tx.feeMilestone.create({ data: { ...milestone, id: randomUUID(), kind: 'ADVANCE', amount: advance } });
+        if (balance) await tx.feeMilestone.create({ data: { ...milestone, id: randomUUID(), kind: 'BALANCE', amount: balance } });
+        const agreement = await tx.engagementFeeAgreement.findUniqueOrThrow({ where: { id: feeLink.id }, include: { milestones: true } });
+        assert.equal(await server.hasAcceptedTermsForFeeAgreement(tx, agreement), false, JSON.stringify({ advance, balance }));
+        assert.equal(await server.hasAcceptedTermsForFeeAgreement(tx, termsOnly), false);
+        const current = await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } });
+        const plan = await evaluateEvidence(tx, current, 'REAPPROVE_PLAN', partnerId);
+        assert.equal(plan.unmet[0]?.code, 'CLIENT_ACCEPTANCE_STALE');
+        assert.equal(plan.planDigest, undefined);
+        throw discard;
+      }), error => error === discard);
+    }
+
     const discardLink = new Error('discard fee link');
     await assert.rejects(db.$transaction(async tx => {
       const agreement = await tx.engagementFeeAgreement.create({ data: feeLink });

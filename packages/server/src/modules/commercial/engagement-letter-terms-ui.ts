@@ -18,7 +18,7 @@ import { resolveClientRouting, type RecipientResolution } from './client-routing
 import { riskDecisionForPeriod } from './engagement-risk-evidence.js';
 import { isCurrentAcceptedResponse } from './proposal-response-evidence.js';
 import { field, lockFirm, proposalWorkspace, record } from './proposals-ui.js';
-import { DEFAULT_ADVANCE_PERCENT, QUOTATION_APPROVED } from './quotation-evidence.js';
+import { DEFAULT_ADVANCE_PERCENT, matchesFeeSplit, type FeeSplit, QUOTATION_APPROVED } from './quotation-evidence.js';
 
 type Client = Prisma.TransactionClient | typeof db;
 type Document = Prisma.CommercialDocumentGetPayload<object>;
@@ -155,11 +155,12 @@ export async function hasCurrentLetterAcceptance(tx: Client, firmId: string, pro
   return !!await acceptedLetterReference(tx, firmId, proposalId, documentId, decisionId);
 }
 
-type AgreementFee = { agreedFee: Prisma.Decimal; currency: string; advancePercent: Prisma.Decimal };
+type AgreementFee = FeeSplit & { currency: string };
 
 function matchesQuotedFee(quotation: { fee: Prisma.Decimal; currency: string }, agreement: AgreementFee) {
-  return agreement.advancePercent.equals(DEFAULT_ADVANCE_PERCENT) && quotation.fee.equals(agreement.agreedFee) &&
-    sameIgnoringCase(quotation.currency, agreement.currency);
+  // Legacy terms can predate scheduling. Once a milestone exists both amounts must reconcile.
+  return quotation.fee.equals(agreement.agreedFee) && sameIgnoringCase(quotation.currency, agreement.currency) &&
+    (agreement.milestones.length ? matchesFeeSplit(agreement) : agreement.advancePercent.equals(DEFAULT_ADVANCE_PERCENT));
 }
 
 async function acceptedLetterReference(tx: Client, firmId: string, proposalId: string, documentId: string,
@@ -247,7 +248,8 @@ export async function engagementLetterTermsState(client: Client, engagement: {
   const agreements = await client.engagementFeeAgreement.findMany({
     where: { firmId: engagement.firmId, practiceClientId: engagement.clientId,
       OR: [{ engagementId: engagement.id }, { proposalId: letter.proposalId }] },
-    select: { id: true, engagementId: true, proposalId: true, quotationVersionId: true, agreedFee: true, currency: true, advancePercent: true }, take: 2,
+    select: { id: true, engagementId: true, proposalId: true, quotationVersionId: true, agreedFee: true, currency: true, advancePercent: true,
+      milestones: { select: { kind: true, amount: true } } }, take: 2,
   });
   const agreement = agreements[0];
   if (agreements.length > 1 || (agreement && ((agreement.engagementId !== null && agreement.engagementId !== engagement.id)
@@ -613,7 +615,8 @@ export async function letterTermsWorkspace(actor: StaffSessionActor, proposal: P
  * Source HasAcceptedTermsForFeeAgreementAsync: the accepted terms pinned to a fee agreement's exact quotation. Unlike a
  * new letter, an existing agreement does not lose its terms when later client inputs make its risk decision stale.
  */
-export async function hasAcceptedTermsForFeeAgreement(client: Client, agreement: AgreementFee & {
+export async function hasAcceptedTermsForFeeAgreement(client: Client, agreement: Omit<AgreementFee, 'milestones'> & {
+  milestones?: FeeSplit['milestones'];
   firmId: string; proposalId: string; quotationVersionId: string; practiceClientId: string; engagementId: string | null;
 }): Promise<boolean> {
   // An amendment adds a new linked version; only the newest letter in the chain can record the current terms.
@@ -633,9 +636,13 @@ export async function hasAcceptedTermsForFeeAgreement(client: Client, agreement:
     where: { firmId: agreement.firmId, id: document.acceptanceDecisionId!, clientId: agreement.practiceClientId, decision: 'Accepted', decidedByUserId: { not: null }, decidedAt: { not: null } },
     select: { id: true, serviceRoute: true, opportunityId: true, engagementId: true },
   });
+  const milestones = agreement.milestones ?? await client.feeMilestone.findMany({
+    where: { firmId: agreement.firmId, agreement: { proposalId: agreement.proposalId } },
+    select: { kind: true, amount: true },
+  });
   if (!opportunity || !practiceClient || !quotation || !decision || decision.serviceRoute !== opportunity.serviceRoute
       || (decision.opportunityId !== null && decision.opportunityId !== opportunity.id)
-      || !matchesQuotedFee(quotation, agreement) || (decision.engagementId !== null && decision.engagementId !== agreement.engagementId)) return false;
+      || !matchesQuotedFee(quotation, { ...agreement, milestones }) || (decision.engagementId !== null && decision.engagementId !== agreement.engagementId)) return false;
   const letter: CurrentLetter = { proposal, clientId: agreement.practiceClientId, quotation, riskDecisionId: decision.id, document };
   const dispatches = await dispatchesFor(client, agreement.firmId, letter);
   return dispatches.length === 1 && (await currentAcceptance(client, agreement.firmId, letter, dispatches[0])) !== null;
