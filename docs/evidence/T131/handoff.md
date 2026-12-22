@@ -393,3 +393,35 @@ contract, database, write, permission, retention or provider behavior changed.
 - Applied the identical ten-file patch to a fresh `main` checkout at `dda3bfc2`. After `bun install --frozen-lockfile --ignore-scripts --no-cache` with isolated caches and disposable settings, all checks above passed again. `RUN_ARCHIVE_COPY_BROWSER=1 bun --bun run verify:task -- T131` passed seven clock tests and six integration suites. Automatic freeze read-back matched the lock transition timestamp. Manual lock and both preceding stages passed in Chromium.
 
 Restricted worker permission verification and live SharePoint retention remain open.
+
+## 2026-12-22 — Archive retry receipts
+
+On `3f70072`, the Partner retry endpoint returned HTTP 200 for a stored
+request key and rationale belonging to a job linked to another release.
+The disposable PostgreSQL regression failed in 11.65 s. The normal attempt
+lookup already excluded the other release. The separate receipt lookup
+trusted the key, rationale and presence of a predecessor string.
+
+Governance now validates the stored enforcement job against the current
+release, engagement, request key, rationale and original cutoff. It reads
+the predecessor in the same firm, client and engagement to verify that the
+archive enforcement attempt actually failed. A legacy predecessor without
+a release ID remains eligible. An explicit reference must match.
+
+After the server build, `bun scripts/run-bun-tests.ts --integration tests/commercial-onboarding.integration.ts`
+passed in 9.40 s. The assigned Partner replayed a valid retry after a legacy
+failure. Nine conflicting receipts returned HTTP 409 with idempotency.conflict.
+The checks covered the current and previous release IDs, absent and nonfailed
+predecessors, deadline drift, engagement and request IDs, classification and
+event type. Only one rearm event existed and the conflicts added no jobs.
+
+No data repair, worker grants, retention changes or live provider operations
+were performed. Preserve inconsistent rows for Records review. Reverting this
+check would allow an unrelated job to be reported as the requested retry.
+
+Lint, verify:affected (641 unit tests, type checks and both Angular builds),
+traceability and CI workflow validation passed. On Bun 1.5.0,
+`RUN_ARCHIVE_COPY_BROWSER=1 bun --bun run verify:task -- T131` passed
+contract validation, seven clock tests and all six integration suites.
+The browser checks exercised archive-copy status with simulated providers.
+Retry behavior was verified through the authenticated API.

@@ -167,3 +167,9 @@ final release transition is missing. Keep the deadline visible, withhold
 rearm and refer the missing evidence to the Records owner. A new retry
 must reference the recorded release and preserve the original cutoff.
 A deadline payload alone cannot supply that release.
+
+A Partner retry receipt must match the current release, enforcement event,
+original cutoff, engagement, request key and rationale. Verify its failed
+predecessor in the same scope before returning a replay. A legacy predecessor
+may omit its release ID. An explicit ID for another release is a conflict.
+Do not replace conflicting jobs or append a second retry event.

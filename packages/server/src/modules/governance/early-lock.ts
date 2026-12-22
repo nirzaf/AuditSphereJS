@@ -174,7 +174,7 @@ export async function executeEarlyLock(actorId: string, engagementId: string, in
 
 /**
  * AC-34: an authorized Engagement Partner may rearm a terminal FAILED 60-day compliance archive
- * deadline. The failed deadline stays as append-only history; a new ENFORCEMENT deadline becomes
+ * deadline. The failed deadline stays as append-only history. A new ENFORCEMENT deadline
  * retains the elapsed deadline so a retry cannot reset the overdue duration.
  */
 export const rearmComplianceArchiveDeadlineSchema = z.strictObject({
@@ -225,13 +225,26 @@ export async function rearmComplianceArchiveDeadline(actorId: string, engagement
       where: { firmId_clientId_engagementId_idempotencyKey: { ...scope, idempotencyKey } },
     });
     if (existing) {
-      const payload = existing.payload as { rationale?: unknown; rearmOf?: unknown };
-      if (payload.rationale !== body.rationale || typeof payload.rearmOf !== 'string') {
-        throw new UiError(409, 'idempotency.conflict', 'This rearm request key was already used with different content');
-      }
+      const receipt = z.object({
+        engagementId: uuid, finalReleaseTransitionId: uuid, requestKey: uuid, rationale: z.string(), rearmOf: uuid,
+      }).safeParse(existing.payload);
+      const conflict = () => new UiError(409, 'idempotency.conflict', 'This rearm request key was already used with different content');
+      if (!receipt.success || existing.eventType !== COMPLIANCE_ARCHIVE_LOCK_EVENT || existing.classification !== 'ENFORCEMENT'
+          || existing.dueAt.getTime() !== latest.dueAt.getTime() || receipt.data.engagementId !== engagement.id
+          || receipt.data.finalReleaseTransitionId !== latest.releaseTransitionId || receipt.data.requestKey !== body.requestKey
+          || receipt.data.rationale !== body.rationale || receipt.data.rearmOf === existing.id) throw conflict();
+
+      // The response attests a failed predecessor. Legacy attempts can predate release IDs.
+      const previous = await tx.scheduledDeadline.findFirst({
+        where: { ...scope, id: receipt.data.rearmOf, state: 'FAILED', eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT,
+          classification: 'ENFORCEMENT' },
+        select: { payload: true },
+      });
+      const link = z.object({ finalReleaseTransitionId: z.literal(latest.releaseTransitionId).optional() }).safeParse(previous?.payload);
+      if (!link.success) throw conflict();
       return {
         deadlineId: existing.id, state: existing.state, dueAt: existing.dueAt.toISOString(),
-        previousDeadlineId: payload.rearmOf, previousState: 'FAILED', replayed: true,
+        previousDeadlineId: receipt.data.rearmOf, previousState: 'FAILED', replayed: true,
       };
     }
     if (latest.state !== 'FAILED') {

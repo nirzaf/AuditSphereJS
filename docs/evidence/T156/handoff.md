@@ -1413,3 +1413,10 @@ lock timestamps passed local verification. No external retention was tested.
 [Planning checks the agreement advance](../T088/handoff.md#2026-12-22--planning-advance-split)
 against the 50% used for activation. Both adjacent four-decimal values failed
 closed in PostgreSQL. This does not resolve D01 or D03.
+
+## 2026-12-22 — M4-08 retry evidence
+
+[Partner retry receipts](../T131/handoff.md#2026-12-22--archive-retry-receipts)
+require a matching release and a failed predecessor. A valid legacy retry
+and nine conflicting receipts passed the local API regression. Restricted
+worker verification and external retention remain open.

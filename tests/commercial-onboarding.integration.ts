@@ -525,6 +525,40 @@ test('[AC-54] the commercial onboarding spine enforces the dual-key and advance 
         const successor = await db.scheduledDeadline.findUniqueOrThrow({ where: { id: (accepted.value as { deadlineId: string }).deadlineId } });
         assert.equal((successor.payload as { finalReleaseTransitionId: string }).finalReleaseTransitionId, recorded.id);
         assert.equal(successor.dueAt.getTime(), failed.dueAt.getTime());
+        const replay = await retry();
+        assert.equal(replay.status, 200);
+        assert.deepEqual(replay.value, { ...(accepted.value as object), replayed: true });
+
+        // A matching key and rationale cannot turn an unrelated job into a retry receipt.
+        const receipt = { engagementId: orphan, finalReleaseTransitionId: recorded.id, rearmOf: failed.id };
+        const otherRelease = await db.scheduledDeadline.create({ data: { ...orphanScope,
+          eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT, classification: 'ENFORCEMENT', idempotencyKey: randomUUID(),
+          state: 'FAILED', payload: { finalReleaseTransitionId: randomUUID() }, dueAt: failedAt, queuedAt: failedAt, failedAt } });
+        const collisions = [
+          { payload: { ...receipt, rearmOf: otherRelease.id } },
+          { payload: receipt, dueAt: new Date(failedAt.getTime() + 1) },
+          { payload: { ...receipt, finalReleaseTransitionId: randomUUID() } },
+          { payload: { ...receipt, rearmOf: randomUUID() } },
+          { payload: { ...receipt, rearmOf: successor.id } },
+          { payload: { ...receipt, engagementId: randomUUID() } },
+          { payload: { ...receipt, requestKey: randomUUID() } },
+          { payload: receipt, classification: 'INFORMATIONAL' },
+          { payload: receipt, eventType: 'other.event' },
+        ] as const;
+        for (const collision of collisions) {
+          const requestKey = randomUUID();
+          await db.scheduledDeadline.create({ data: { ...orphanScope,
+            eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT, classification: 'ENFORCEMENT', dueAt: failedAt, ...collision,
+            idempotencyKey: `compliance-archive-lock-60d:${orphan}:rearm:${requestKey}`,
+            state: 'CANCELLED', cancelledAt: new Date(),
+            payload: { requestKey, rationale: retryBody.rationale, ...collision.payload },
+          } });
+          const result = await httpJson(orphanPath + '/deadline/rearm', 'POST', partnerHeaders, { ...retryBody, requestKey });
+          assert.equal(result.status, 409);
+          assert.equal((result.value as { code: string }).code, 'idempotency.conflict');
+        }
+        assert.equal(await db.scheduledDeadline.count({ where: orphanScope }), 3 + collisions.length);
+        assert.equal(await db.auditEvent.count({ where: { engagementId: orphan, action: 'COMPLIANCE_ARCHIVE_DEADLINE_REARMED' } }), 1);
 
         console.log('AC-54 verified deadline evidence and authorization across early lock, lifecycle API and the archive worker.');
       } finally {
