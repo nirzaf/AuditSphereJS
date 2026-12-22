@@ -13,7 +13,8 @@ record a direct reply, a forwarded copy or nonresponse. Record the
 dispatch reference, channel, reference to the retained original or
 nonresponse evidence, authenticity assessment and any confirmed amount.
 Never enter passwords, access tokens or signed download URLs. The
-application retains references and does not fetch external content.
+application never follows a free-text reference. Only linked, finalized
+uploads support verified download.
 
 A different staff member with NATIVE_CONFIRMATION_APPROVE can inspect
 the observation, check the original and independent contact details,
@@ -82,8 +83,7 @@ Previous response revisions to inspect earlier source assessments,
 dispatch references, amounts, decisions and actor IDs. These entries
 cannot be acted on. Earlier records without structured evidence do not
 acquire inferred references. The register and release checks still use
-the latest response alone. This view does not page through older entries
-or retrieve original files. Deploy the API and UI together. No additional
+the latest response alone. This view does not page through older entries. Deploy the API and UI together. No additional
 migration or grant is required for history.
 
 ## Reminder evidence
@@ -147,11 +147,33 @@ is returned. Editing the receipt requires fresh acknowledgement.
 This is a metadata check. It does not fetch bytes, authenticate a
 respondent or establish that the document belongs to this specific
 inquiry. Independently inspect the retained original using existing
-authorized access. The confirmation form does not upload or download
-files. Direct delivery and live custody verification remain open.
+authorized access. The confirmation form does not upload files. Direct delivery and live custody verification remain open.
 
 Deploy the compatible API reader before the UI. Keep the updated reader
 if rolling back after new entries because older strict readers reject the
 optional original field. The Prisma upload default now matches the
 existing 15,000,000-byte database default, check and service limit.
 No database migration or access change is required for this increment.
+
+## Verified original downloads
+
+Choose Download original file on the current assessment, or expand
+Previous response revisions and select a linked revision. Only staff
+with current confirmation preparation or review access and the required
+engagement access can retrieve a file. A criticality grant alone is
+insufficient. Refresh the case if its latest response has changed.
+
+The CSRF-protected request binds the displayed case token, head revision,
+selected revision, document version and digest. The server resolves the
+link from the scoped response and verifies the finalized upload receipt.
+The platform stages the file, checks byte count and SHA-256, and audits
+access. Before streaming, the server checks the case and receipt again
+and confirms the staff session. A failed check discards staged content.
+The browser checks the selected case, revision, document version, digest
+header and session before saving. No storage locator is sent to the UI.
+
+Deploy API and UI together. No migration or new grant is required.
+Removing the download controls does not change retained evidence.
+T034 covers the shared download service. T112 covers local storage
+simulation and the staff register. Neither establishes live provider
+custody, respondent identity or actual delivery.

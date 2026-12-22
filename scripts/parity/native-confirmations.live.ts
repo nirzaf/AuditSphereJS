@@ -1,4 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 
 test('A staff preparer records an unsent confirmation and an independent reviewer approves it', async ({ browser }) => {
@@ -33,6 +35,10 @@ test('A staff preparer records an unsent confirmation and an independent reviewe
       if (request.url() === base + '/bank-sources' || address.pathname.startsWith(new URL(base).pathname + '/bank-sources'))
         throw new Error('Unsupported source picker requested.');
       if (request.method() !== 'GET') {
+        if (person === 'approve' && id && request.method() === 'POST' && request.url() === base + '/' + id + '/original') {
+          expect(request.postDataJSON()).toMatchObject({ ...receipt, reviewToken, revision: 3 });
+          return route.continue();
+        }
         const isCreate = person === 'prepare' && request.url() === base;
         const isAction = person !== 'prepare' && id && request.url() === base + '/' + id + '/actions';
         const isResponse = person !== 'criticality' && id && request.url() === base + '/' + id + '/response-assessments';
@@ -207,6 +213,12 @@ test('A staff preparer records an unsent confirmation and an independent reviewe
     await expect(original).toContainText(receipt.sha256);
     await expect(original).toContainText('2025-12-02 UTC · Courier · Reminder receipt');
     await expect(original).toContainText('-0.000001 QAR');
+    const verifyDownload = async (button: ReturnType<Page['getByRole']>) => {
+      const [file] = await Promise.all([reviewer.waitForEvent('download'), button.click()]);
+      expect(file.suggestedFilename()).toBe('reply.csv');
+      expect(createHash('sha256').update(await readFile(await file.path())).digest('hex')).toBe(receipt.sha256);
+    };
+    await verifyDownload(original.getByRole('button', { name: 'Download original file' }));
     await verification.getByLabel('Case action').selectOption('ASSESS');
     await verification.getByLabel('Reliability decision').selectOption('RELIABLE');
     await verification.getByLabel('Independent conclusion and difference review').fill('Verified original and reviewed the difference');
@@ -229,7 +241,8 @@ test('A staff preparer records an unsent confirmation and an independent reviewe
     await expect(history).toContainText(receipt.sha256);
     await expect(history).toContainText('Reminder receipt');
     await expect(history).toContainText('-0.000001 QAR');
-    await expect(history.getByRole('button')).toHaveCount(0);
+    await expect(history.getByRole('button')).toHaveCount(1);
+    await verifyDownload(history.getByRole('button', { name: 'Download original for revision 3' }));
     expect(writes).toEqual(['prepare:POST:' + base, 'approve:POST:' + base + '/' + id + '/actions',
       'prepare:POST:' + base + '/' + id + '/response-assessments',
       'approve:POST:' + base + '/' + id + '/response-assessments',

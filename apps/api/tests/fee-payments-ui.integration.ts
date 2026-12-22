@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { approveNativePlanningBasisFixture, verifyPeriodPlanApproval } from './native-planning-basis-fixture.js';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
@@ -2884,7 +2885,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
           assert.deepEqual(await ok(await populationRpc(populationPath)),view);
           assert.deepEqual(await db.nativeAuditPopulation.findUniqueOrThrow({where:{id:populationId}}),retained);
         });
-        // 144: typed manual confirmation preparation/approval only, no email, evidence or provider action.
+        // 144: scoped confirmation review and verified downloads against synthetic storage only.
         await withPbcDraftListener(async confirmationOrigin => {
           const origin = confirmationOrigin + '/api/ui/engagements/';
           const confirm = (suffix='', actor:Record<string,string>=pbcAuth, body?:object, scopedEngagement=engagementId) =>
@@ -2899,7 +2900,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
           assert.equal(preexisting.canPrepare,false);
           await failure(await confirm('',pbcAuth,{...request,reviewToken:preexisting.createReviewToken}),403,'scope.denied');
           const prep=await db.roleGrant.create({data:{...pbcScope,userId:pbcPreparerId,capability:'NATIVE_CONFIRMATION_PREPARE',grantedBy:fixtureUser}});
-          const approve=await db.roleGrant.create({data:{...pbcScope,userId:pbcReviewerId,capability:'NATIVE_CONFIRMATION_APPROVE',grantedBy:fixtureUser}});
+          let approve=await db.roleGrant.create({data:{...pbcScope,userId:pbcReviewerId,capability:'NATIVE_CONFIRMATION_APPROVE',grantedBy:fixtureUser}});
           const critical=await db.roleGrant.create({data:{...pbcScope,userId:planManagerId,capability:'NATIVE_CONFIRMATION_CRITICALITY',grantedBy:fixtureUser}});
           const preparer=await list();
           assert.deepEqual([preparer.engagementId,preparer.page,preparer.canPrepare,preparer.canReview,preparer.canSetCriticality],
@@ -3044,17 +3045,66 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
           assert.equal(reopened.history[2].source.origin,'FORWARDED');
           assert.equal(reopened.hasOlder,false);
           assert.equal((await list()).outstandingCritical,1);
-          if(process.env['RUN_NATIVE_CONFIRMATIONS_BROWSER']==='1'){
-            await new Promise<void>((done,reject)=>{
-              const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
-                stdio:'inherit',env:{...process.env,NATIVE_CONFIRMATIONS_ORIGIN:confirmationOrigin,
-                  NATIVE_CONFIRMATIONS_DOCUMENT_VERSION:version.id,NATIVE_CONFIRMATIONS_DOCUMENT_HASH:digest,
-                  NATIVE_CONFIRMATIONS_ENGAGEMENT_ID:engagementId,NATIVE_CONFIRMATIONS_PREPARER_COOKIE:pbcAuth.cookie.split(';')[0],
-                  NATIVE_CONFIRMATIONS_APPROVER_COOKIE:pbcReviewerAuth.cookie.split(';')[0],
-                  NATIVE_CONFIRMATIONS_CRITICALITY_COOKIE:planAuth.cookie.split(';')[0]}});
-              child.once('error',reject);
-              child.once('exit',code=>code===0?done():reject(new Error('Native confirmations browser check failed.')));
-            });
+          const download={...originalReceipt,revision:4,headRevision:5,reviewToken:(await detail(pbcReviewerAuth)).reviewToken};
+          const originalPath=path+'/original';
+          await failure(await confirm(originalPath,{cookie:pbcReviewerAuth.cookie},download),403,'csrf.invalid');
+          await failure(await confirm(originalPath,planAuth,download),403,'scope.denied');
+          await failure(await confirm(originalPath,pbcReviewerAuth,download,engagement),403,'scope.denied');
+          await failure(await confirm(originalPath,pbcReviewerAuth,{...download,headRevision:4}),409,'revision.stale');
+          await failure(await confirm(originalPath,pbcReviewerAuth,{...download,revision:1}),409,'revision.stale');
+          await failure(await confirm(originalPath,pbcReviewerAuth,{...download,documentVersionId:randomUUID()}),409,'revision.stale');
+          await failure(await confirm(originalPath,pbcReviewerAuth,{...download,sha256:'a'.repeat(64)}),409,'revision.stale');
+          let corrupt=true, revokeDuringRead=false;
+          const storage=createServer(async(req,res)=>{
+            if(req.method!=='GET'||req.url?.split('?')[0]!=='/evidence/'+storageReference){res.writeHead(404).end();return;}
+            if(revokeDuringRead){
+              revokeDuringRead=false;
+              await db.roleGrant.update({where:{id:approve.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+            }
+            res.writeHead(200,{'content-length':content.length}).end(corrupt?Buffer.alloc(content.length):content);
+          });
+          await new Promise<void>((resolve,reject)=>storage.once('error',reject).listen(0,'127.0.0.1',resolve));
+          const address=storage.address();
+          assert.ok(address&&typeof address==='object');
+          const settings={STORAGE_PROVIDER:'local-s3',S3_BUCKET:'evidence',S3_ENDPOINT:'http://127.0.0.1:'+address.port,
+            S3_ACCESS_KEY:'synthetic',S3_SECRET_KEY:'synthetic',SHAREPOINT_DRIVE_ID:'fixture',SHAREPOINT_FOLDER_ID:'fixture'};
+          const previous=new Map(Object.keys(settings).map(name=>[name,process.env[name]]));
+          Object.assign(process.env,settings);
+          try{
+            const damaged=await confirm(originalPath,pbcReviewerAuth,download);
+            assert.equal(damaged.status,500);
+            assert.equal(damaged.headers.get('content-disposition'),null);
+            assert.equal(await db.auditEvent.count({where:{engagementId,actorId:pbcReviewerId,resourceId:version.id,action:'DOCUMENT_VERSION_DOWNLOAD_FAILED'}}),1);
+            corrupt=false;
+            const saved=await confirm(originalPath,pbcReviewerAuth,download);
+            assert.equal(saved.status,200);
+            assert.equal(saved.headers.get('x-confirmation-revision'),'4');
+            assert.equal(saved.headers.get('x-document-version-id'),version.id);
+            assert.equal(saved.headers.get('x-auditsphere-document-sha256'),digest);
+            assert.match(saved.headers.get('cache-control')??'',/no-store/);
+            assert.deepEqual(Buffer.from(await saved.arrayBuffer()),content);
+            if(process.env['RUN_NATIVE_CONFIRMATIONS_BROWSER']==='1'){
+              await withPbcDraftListener(browserOrigin=>new Promise<void>((done,reject)=>{
+                const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                  stdio:'inherit',env:{...process.env,NATIVE_CONFIRMATIONS_ORIGIN:browserOrigin,
+                    NATIVE_CONFIRMATIONS_DOCUMENT_VERSION:version.id,NATIVE_CONFIRMATIONS_DOCUMENT_HASH:digest,
+                    NATIVE_CONFIRMATIONS_ENGAGEMENT_ID:engagementId,NATIVE_CONFIRMATIONS_PREPARER_COOKIE:pbcAuth.cookie.split(';')[0],
+                    NATIVE_CONFIRMATIONS_APPROVER_COOKIE:pbcReviewerAuth.cookie.split(';')[0],
+                    NATIVE_CONFIRMATIONS_CRITICALITY_COOKIE:planAuth.cookie.split(';')[0]}});
+                child.once('error',reject);
+                child.once('exit',code=>code===0?done():reject(new Error('Native confirmations browser check failed.')));
+              }));
+            }
+            revokeDuringRead=true;
+            const revoked=await confirm(originalPath,pbcReviewerAuth,{...download,reviewToken:(await detail(pbcReviewerAuth)).reviewToken});
+            await failure(revoked,403,'scope.denied');
+            assert.equal(revoked.headers.get('content-disposition'),null);
+            assert.equal(await db.auditEvent.count({where:{engagementId,actorId:pbcReviewerId,resourceId:version.id,
+              action:'DOCUMENT_VERSION_DOWNLOAD_RESPONSE_ABORTED'}}),1);
+            approve=await db.roleGrant.create({data:{...pbcScope,userId:pbcReviewerId,capability:'NATIVE_CONFIRMATION_APPROVE',grantedBy:fixtureUser}});
+          }finally{
+            storage.close();
+            for(const [name,value] of previous)if(value===undefined)delete process.env[name];else process.env[name]=value;
           }
           const dual=await db.roleGrant.create({data:{...pbcScope,userId:pbcReviewerId,
             capability:'NATIVE_CONFIRMATION_PREPARE',grantedBy:fixtureUser}});
@@ -3102,6 +3152,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
           assert.equal((await list(pbcReviewerAuth)).canReview,false);
           assert.equal((await list(planAuth)).canSetCriticality,false);
           assert.equal((await detail()).assessment,null);
+          await failure(await confirm(originalPath,pbcReviewerAuth,download),403,'scope.denied');
           await failure(await assess({...observation,revision:12},pbcAuth),403,'scope.denied');
         });
         // 145: register real unlinked synthetic custody and retain location history only.

@@ -1,4 +1,5 @@
-import { recordManualAssessment, confirmationList, confirmationDetail, createConfirmation, createConfirmationBatch, recordConfirmationAction, recordSourceConfirmationCriticality } from './native-manual-confirmations.js';
+import { streamDocumentDownload, type DownloadReply } from '../../platform/document-downloads-controller.js';
+import { confirmationOriginal, recordManualAssessment, confirmationList, confirmationDetail, createConfirmation, createConfirmationBatch, recordConfirmationAction, recordSourceConfirmationCriticality } from './native-manual-confirmations.js';
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -29,6 +30,23 @@ export class ManualConfirmationsUiController {
   confirmationDetail(@Req() request: Request, @Param('id') key: string, @Param('caseId') caseId: string,
     @Query() input: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => confirmationDetail(request.staffActor, key, caseId, input));
+  }
+
+  @Post('engagements/:id/confirmations/:caseId/original')
+  @HttpCode(200)
+  async original(@Req() request: Request, @Param('id') key: string, @Param('caseId') caseId: string,
+    @Body() input: unknown, @Res({ passthrough: true }) reply: Reply & DownloadReply) {
+    const { file, revision } = await confirmationOriginal(request.staffActor, key, caseId, input);
+    try {
+      await staffStillSignedIn(request, request.staffActor);
+      reply.header('X-Confirmation-Revision', String(revision));
+      reply.header('X-Document-Version-Id', file.documentVersionId);
+      return streamDocumentDownload(file, reply);
+    } catch (error) {
+      file.stream.destroy();
+      await file.finish(false);
+      throw error;
+    }
   }
 
   @Post('engagements/:id/confirmations')

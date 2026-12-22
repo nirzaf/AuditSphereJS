@@ -505,6 +505,8 @@ type BankSourceSelection = {
                   @if (source.original; as original) {
                     <dt>Finalized upload version</dt><dd>{{ original.documentVersionId }}</dd>
                     <dt>Original SHA-256</dt><dd style="overflow-wrap:anywhere">{{ original.sha256 }}</dd>
+                    <dt>Retained file</dt><dd><button matButton type="button" [disabled]="busy()"
+                      (click)="downloadOriginal(assessment.revision, original)">Download original file</button></dd>
                   }
                   @if (source.alternative; as alternative) {
                     <dt>Alternative procedures</dt><dd>{{ alternative.procedure }}</dd>
@@ -537,6 +539,8 @@ type BankSourceSelection = {
                       <p>{{ evidence.origin }} · {{ evidence.channel }} · Case revision {{ evidence.caseRevision }}</p>
                       <p>Dispatch reference: {{ evidence.dispatchReference }}</p>
                       @if (evidence.original; as original) {
+                        <button matButton type="button" [disabled]="busy()" (click)="downloadOriginal(prior.revision, original)">
+                          Download original for revision {{ prior.revision }}</button>
                         <p style="overflow-wrap:anywhere">Finalized upload version: {{ original.documentVersionId }} · SHA-256: {{ original.sha256 }}</p>
                       }
                       @if (evidence.alternative; as alternative) {
@@ -1587,6 +1591,25 @@ export class Confirmations {
     );
   }
 
+  async downloadOriginal(revision: number, receipt: { documentVersionId: string; sha256: string }) {
+    const detail = this.detail.data();
+    if (this.busy() || !detail?.nativeManualPreDispatchOnly || !detail.assessment || detail.case.id !== this.selected()) return;
+    const url = this.base() + '/' + detail.case.id + '/original';
+    this.busy.set(true);
+    try {
+      const result = await this.api.download(url, {
+        reviewToken: detail.reviewToken, headRevision: detail.assessment.revision, revision, ...receipt,
+      }, ({ headers, byteCount, contentType }) => this.detail.data() === detail && detail.case.id === this.selected() &&
+        byteCount > 0 && contentType === 'application/octet-stream' &&
+        headers['x-confirmation-revision'] === String(revision) && headers['x-document-version-id'] === receipt.documentVersionId &&
+        headers['x-auditsphere-document-sha256'] === receipt.sha256);
+      if (this.detail.data() !== detail) return;
+      this.failed.set(!result.ok);
+      this.message.set(result.ok ? 'Original file download started.' : result.message);
+    } finally {
+      this.busy.set(false);
+    }
+  }
   private base() {
     return '/api/ui/engagements/' + this.id() + '/confirmations';
   }

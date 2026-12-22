@@ -1535,3 +1535,17 @@ provider locator injection. Chromium (14.9 s) checked partial receipt
 entry, independent review and mobile history. Release integration passed
 in 18.62 s. See [T112](../T112/handoff.md#original-upload-receipts) for
 the boundary between a receipt check and live original-file custody.
+
+### M3-06 verified original downloads based on 93365a1
+
+Lint, affected builds, 644 unit tests, 24 Angular tests and T034 passed.
+The combined fixture first hit HTTP 429 after Chromium finished. The
+browser scenario now uses a separate test listener with the same
+security controls and disposable PostgreSQL database. No limits changed.
+T112 passed on rerun (146.53 s fee fixture and 11.01 s release fixture).
+Mobile Chromium downloaded current and historical CSV files and compared
+both saved digests to the receipt (11.5 s). The API rejected missing CSRF,
+wrong scope, criticality-only access, stale revisions and wrong version
+or hash. Equal-length corrupt bytes failed verification. Revoking review
+access during retrieval prevented attachment and recorded an abort.
+See [T112](../T112/handoff.md#verified-original-downloads) for limits.

@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { criticalConfirmation, latestConfirmationEvidence, outstandingConfirmation } from './completion-confirmations-evidence.js';
+import { matchesFieldworkReceipt } from '../../platform/fieldwork-receipt.js';
+import { prepareDocumentVersionDownload } from '../../platform/document-downloads.js';
 import { db } from '../../platform/db.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { blocked, completionAuthority, completionRead, completionWrite, conflict, denied,
@@ -250,4 +252,38 @@ export function recordManualAssessment(actor: Actor, key: string, caseKey: strin
     if (detail.reviewToken !== input.reviewToken) throw stale();
     return appendAssessment(tx, actor, ctx, row, detail.current, input);
   });
+}
+
+const downloadRequest = z.strictObject({
+  reviewToken: token, revision: z.int().positive(), headRevision: z.int().positive(), documentVersionId: guid, sha256: token,
+});
+
+export async function confirmationOriginal(actor: Actor, key: string, caseKey: string, raw: unknown) {
+  const engagementId = parse(guid, key), caseId = parse(guid, caseKey), input = parse(downloadRequest, raw);
+  const resolve = () => fresh(actor, engagementId, async (tx, ctx, access) => {
+    if (!access.canPrepare && !access.canReview) throw denied();
+    const { detail } = await exactCase(tx, actor, ctx, caseId);
+    if (detail.reviewToken !== input.reviewToken) throw stale();
+    const view = await assessmentView(tx, actor, ctx, caseId, detail.current, access);
+    if (!view || view.revision !== input.headRevision) throw stale();
+    const entry = [view, ...view.history].find(item => item.revision === input.revision);
+    const receipt = entry?.source?.original;
+    if (!receipt || !entry?.preparerId || receipt.documentVersionId !== input.documentVersionId ||
+        receipt.sha256 !== input.sha256 || !await matchesFieldworkReceipt(tx, ctx.scope, entry.preparerId, receipt)) throw stale();
+    const version = await tx.documentVersion.findFirst({
+      where: { id: receipt.documentVersionId, engagementId, sha256: receipt.sha256 }, select: { documentId: true },
+    });
+    if (!version) throw stale();
+    return { caseId, caseToken: detail.reviewToken, data: version.documentId };
+  });
+  const documentId = await resolve();
+  const file = await prepareDocumentVersionDownload(actor.userId, documentId, input.documentVersionId);
+  try {
+    if (file.engagementId !== engagementId || file.sha256 !== input.sha256 || await resolve() !== documentId) throw stale();
+    return { file, revision: input.revision };
+  } catch (error) {
+    file.stream.destroy();
+    await file.finish(false);
+    throw error;
+  }
 }
