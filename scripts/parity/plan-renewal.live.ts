@@ -49,12 +49,15 @@ test(edit === 'stale-plan' ? 'Partner sees changed plan before report authorizat
     await page.goto(origin + '/ui/app/engagements/' + id + '/completion');
     const gate = page.getByRole('row').filter({ hasText: 'Partner plan impact review' });
     await expect(gate).toContainText(/stale/i);
+    await expect(gate).toContainText(/engagement scope/i);
+    await expect(gate).not.toContainText('Unreviewed service amendment');
     await expect(page.locator('[data-report-signing]')).toContainText('Partner impact review is required');
     await expect(page.locator('[data-record-opinion]')).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Assemble five-part bundle (Partner)' })).toBeDisabled();
     for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 850 });
       await expect(gate).toBeVisible();
+      expect(await gate.getByRole('cell').first().evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       expect(await page.locator('[data-report-signing]').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     }
     expect(errors).toEqual([]);

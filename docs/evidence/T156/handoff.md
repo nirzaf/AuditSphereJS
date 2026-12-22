@@ -1188,3 +1188,9 @@ creation. No provider action or live archive acceptance.
 [T131](../T131/handoff.md#2026-12-22--m4-08--deferred-client-evidence-requests)
 records the single request and pack refusal checks. Only synthetic local
 engagement states were exercised.
+
+## 2026-12-22 · Completion gate explanations
+
+[T088](../T088/handoff.md#2026-12-22--completion-gate-explanations)
+covers changed plan sections at Partner approval and delivery, incomplete
+comparisons and the automated Chromium review. Later reopening remains gated.

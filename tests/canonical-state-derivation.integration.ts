@@ -1454,13 +1454,18 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     const stalePlan = /PLANNING_IMPACT_REVIEW_REQUIRED/;
     const checkTransition = async (command: 'AUTHORIZE_FINAL_REPORT' | 'RELEASE_FINAL_PACKAGE') => {
       const workspace = await server.getAuditCompletionWorkspace(partnerId, engagementId);
-      assert.equal(workspace.gates.find(g => g.name === 'Partner plan impact review')?.status, 'STALE');
+      const impact = workspace.gates.find(g => g.name === 'Partner plan impact review');
+      assert.equal(impact?.status, 'STALE');
+      assert.match(impact?.detail ?? '', /engagement scope/i);
+      assert.doesNotMatch(impact?.detail ?? '', /Unreviewed service amendment|milestone schedule/i);
+      assert.equal(workspace.reportSigning.message, impact?.detail);
       assert.equal(workspace.canPrepareRelease, false);
       assert.deepEqual(workspace.opinionTypes, []);
       assert.equal(workspace.reportSigning.ready, false);
       assert.match(workspace.bundles.blockers[0]!, /Partner impact review/);
       const gate = (await server.lifecycleGates(engagementId, partnerId)).commands.find(c => c.command === command);
       assert.equal(gate?.unmet[0]?.code, 'PLANNING_IMPACT_REVIEW_REQUIRED');
+      assert.equal(gate?.unmet[0]?.message, impact?.detail);
       const idempotencyKey = randomUUID();
       await assert.rejects(applyLifecycleCommand(engagementId, partnerId, {
         command, expectedVersion: version, idempotencyKey,
@@ -1468,6 +1473,31 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
       assert.equal(await db.commandReceipt.count({ where: { key: idempotencyKey } }), 0);
       assert.equal(await db.engagementTransition.count({ where: { engagementId, command } }), 0);
     };
+    // Compare multiple changes under Partner review, then invalidate the accepted terms.
+    // Once a reliable comparison is impossible, do not suggest a partial list of changed sections.
+    const discardComparison = new Error('discard comparison fixture');
+    await assert.rejects(db.$transaction(async tx => {
+      const amended = await tx.engagement.update({ where: { id: engagementId }, data: { serviceProfileId: 'Private amendment' } });
+      const schedule = await tx.engagementMilestonePlan.findFirstOrThrow({ where: scope, orderBy: { revision: 'desc' } });
+      await tx.engagementMilestonePlan.create({ data: { ...schedule, id: randomUUID(), warnings: [],
+        revision: schedule.revision + 1n, draftReportDate: new Date('2027-02-11'), scheduledAt: new Date() } });
+      const reason = async () => (await evaluateEvidence(tx, amended, 'AUTHORIZE_FINAL_REPORT', partnerId))
+        .unmet.find(item => item.code === 'PLANNING_IMPACT_REVIEW_REQUIRED')?.message ?? '';
+      const detail = await reason();
+      assert.match(detail, /engagement scope.*milestone schedule/);
+      assert.doesNotMatch(detail, /Private amendment/);
+      const original = await tx.commercialDocument.findUniqueOrThrow({ where: { id: letterDocId } });
+      const bytes = Buffer.from('%PDF-1.7\n% changed letter\n%%EOF\n', 'ascii');
+      await tx.commercialDocument.create({ data: {
+        ...original, id: randomUUID(), bytes, sha256Hex: sha256(bytes), createdAt: new Date(t5.getTime() + 1000),
+        supersedesDocumentId: original.id, amendmentReason: 'Updated terms during Partner review',
+      } });
+      const incomplete = await reason();
+      assert.match(incomplete, /could not be verified/);
+      assert.doesNotMatch(incomplete, /milestone schedule|engagement scope|Updated terms/);
+      throw discardComparison;
+    }, { timeout: 20000 }), error => error === discardComparison);
+
     const opinionInput = {
       opinionType: 'UNMODIFIED',
       basisOfOpinion: 'Financial statements present fairly under the approved materiality basis.',

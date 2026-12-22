@@ -290,13 +290,29 @@ async function compareApprovedPlan(client: LifecycleClient, engagement: Planning
   return { previous, prior, candidate, comparison: { plan, current, previousSource, changedPlanSections } };
 }
 
+// Only section names are safe to share in gate messages. Keep evidence values in the plan review.
+const impactSections: Record<keyof ReturnType<typeof planningSections>, string> = {
+  scope: 'engagement scope, currency or reporting period',
+  reporting: 'audit reporting profile',
+  terms: 'accepted engagement terms',
+  source: 'trial balance or mapping',
+  materiality: 'materiality assessment',
+  staffing: 'team assignments',
+  milestones: 'milestone schedule',
+  risks: 'risk assessments, ownership or clearance',
+  procedures: 'procedure definitions, applicability or risk links',
+};
+
 // A versioned plan must still match at signing and delivery. Earlier engagements
 // without a versioned approval retain their existing completion checks.
 export async function completionPlan(client: LifecycleClient, engagement: PlanningEngagement, actorId?: string, locked = false) {
   const approval = await compareApprovedPlan(client, engagement, actorId, locked);
   if (!approval) return null;
   if (!approval.comparison || approval.comparison.changedPlanSections.length) {
-    return { blocked: true as const, message: 'The approved audit plan no longer matches the current evidence. Partner impact review is required.' };
+    const reason = approval.comparison
+      ? 'Review changes to ' + approval.comparison.changedPlanSections.map(key => impactSections[key]).join(', ') + '.'
+      : 'The current evidence could not be verified against the approved plan.';
+    return { blocked: true as const, message: 'Partner impact review is required. ' + reason };
   }
   return { blocked: false as const, id: approval.previous.id };
 }

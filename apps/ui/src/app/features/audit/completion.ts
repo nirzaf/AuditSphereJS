@@ -21,7 +21,7 @@ export const decodeSignatureCheck = obj({ signatureKind: oneOf('VISUAL', 'CERTIF
 export const decodeCompletion = obj({ engagementId: guid,
   serviceRouteAvailability: obj({ serviceRoute: nullable(text), requiredServiceRoute: text, supported: bool,
     status: oneOf('AVAILABLE', 'UNAVAILABLE'), code: nullable(text), message: nullable(text) }),
-  gates: arr(obj({ name: text, status: text, tone: text, authority: nullable(text), date: nullable(instant) }), 50),
+  gates: arr(obj({ name: text, status: text, tone: text, authority: nullable(text), date: nullable(instant), detail: nullable(text) }), 50),
   representations: arr(obj({ id: guid, code: text, title: text, narrative: text, obtained: bool, obtainedAt: nullable(instant), signatoryName: nullable(text) }), 500),
   packageId: nullable(guid), packageStatus: text, packageEvidence: nullable(obj({ current: bool, message: text })),
   packageReviews: arr(obj({ id: guid, financialPackageId: guid, packageRevision: nat, packageGeneration: nat, packageHash: text,
@@ -148,7 +148,9 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
           <p>Gates reflect recorded evidence; applicability and issuance are determined by the authoritative commands. A paid invoice cannot clear any professional gate.</p>
           <div class="table-scroll" role="region" tabindex="0" aria-label="Scrollable completion gates"><table>
             <thead><tr><th scope="col">Gate</th><th scope="col">Status</th><th scope="col">Authority</th><th scope="col">Date</th></tr></thead>
-            <tbody>@for (g of w.gates; track g.name) { <tr><td>{{ g.name }}</td><td><audit-status [value]="g.status" /></td><td>{{ g.authority ?? '—' }}</td><td>@if (g.date) { <time [attr.datetime]="g.date" [attr.title]="g.date">{{ g.date | utcTime }}</time> } @else { — }</td></tr> }</tbody>
+            <tbody>@for (g of w.gates; track g.name) { <tr>
+              <td>{{ g.name }} @if (g.detail) { <p class="hint">{{ g.detail }}</p> }</td>
+              <td><audit-status [value]="g.status" /></td><td>{{ g.authority ?? '—' }}</td><td>@if (g.date) { <time [attr.datetime]="g.date" [attr.title]="g.date">{{ g.date | utcTime }}</time> } @else { — }</td></tr> }</tbody>
           </table></div>
         </section>
       }

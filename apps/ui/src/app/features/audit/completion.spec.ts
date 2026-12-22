@@ -273,6 +273,20 @@ describe('Early compliance lock panel (STE 4.4.3)', () => {
     TestBed.resetTestingModule();
   });
 
+  it('shows each gate explanation as text and keeps legacy gates without a detail readable', () => {
+    const detail = 'Review <em>engagement scope</em> with the Partner.';
+    const f = load(setup(), { ...validPayload, gates: [
+      ...validPayload.gates,
+      { name: 'Partner plan impact review', status: 'STALE', tone: 'warning', authority: null, date: null, detail },
+    ] });
+    const rows = (f.nativeElement as HTMLElement).querySelectorAll('[aria-label="Scrollable completion gates"] tbody tr');
+    expect(rows.length).toBe(2);
+    expect(rows[0].textContent).toContain('Partner Review');
+    expect(rows[0].textContent).not.toContain(detail);
+    expect(rows[1].textContent).toContain(detail);
+    expect(rows[1].querySelector('em')).toBeNull();
+  });
+
   it('does not create an EQR case or request reviewer-only evidence when no case is assigned', () => {
     const http = setup();
     const f = load(http, validPayload);

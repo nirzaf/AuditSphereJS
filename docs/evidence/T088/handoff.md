@@ -468,3 +468,28 @@ Fieldwork `workprogram-readiness.ts` and `public.ts` project the adopted catalog
 - `bun --bun run verify:task -- T088` passed the server build, contracts, materiality persistence and lifecycle tests.
 - `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed in 125.96s with pinned Node 26.15.0 for the Playwright runner. Twenty local Chromium journeys included expanding the catalogue details for sign-off and renewal, checking one and two linked procedures on separate versions, absence of restricted text and 390/1280 px panel fit.
 - `RUN_PERIOD_PLAN_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/fee-payments-ui.integration.ts` passed in 196.41s including four Chromium journeys on the restored reporting-period fixture. Initial approval and amendment renewal showed the adopted programme. The application checks used synthetic local services. No live workspace, post-managerial reopening rule or D03 approval is established by these tests.
+
+## 2026-12-22 · Completion gate explanations
+
+At 62e6242d the 11-state lifecycle suite and 54 completion tests passed.
+A new scope-change assertion reproduced a generic message at Partner
+approval. The component test reproduced the missing explanation in the
+gate row. Governance now names only the sections in the existing comparison.
+An incomplete comparison gives a verification warning without attributing a
+change to any section. Angular decodes the existing nullable detail and
+renders it as text next to the corresponding gate. Missing details from
+earlier payloads remain supported.
+
+- `bun --bun run test:ui --include=apps/ui/src/app/features/audit/completion.spec.ts` passed 55 tests, including literal markup and a gate with no explanation.
+- `bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed on disposable PostgreSQL 18.6. Scope and milestone changes appeared together. An amendment invalidating accepted terms removed the partial list. Approval and delivery gates agreed with the signing warning without disclosing the new service profile value. Refused commands left no receipt or transition.
+- `RUN_PLAN_RENEWAL_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/canonical-state-derivation.integration.ts` passed 20 automated Chromium journeys with AUDITSPHERE_NODE_BIN set to pinned Node 26.15.0. At 390 and 1280 pixels the stale row explained scope impact without disclosing the amended value. Opinion recording and bundle assembly stayed disabled.
+- `bun --bun run verify:task -- T088` and `bun --bun run verify:task -- T028` passed materiality, lifecycle and API contract checks.
+
+No schema, permissions, command or approval changes. Reverting the message and
+display restores generic explanations. The approved return remains limited to
+managerial review. Later reopening authority, repeated approvals, signed report
+supersession and D03 profile scope still require owner decisions.
+
+Bun 1.5.0 lint, verify:affected (both Angular builds, type checks and
+625 Bun tests), contracts:check, traceability and CI workflow checks passed.
+`bun scripts/run-bun-tests.ts --integration apps/api/tests/audit-completion-gates-ui.integration.ts apps/api/tests/audit-completion-releases-bundles-ui.integration.ts apps/api/tests/audit-release-archive-ui.integration.ts apps/api/tests/acceptance-reporting-profiles-freeze-ui.integration.ts tests/compliance-archive-deadline.integration.ts` passed all five suites.
