@@ -1156,3 +1156,9 @@ operator acknowledgement remain unverified. No browser surface changed.
 covers a simulated control-site failure, blocked activation and successful
 recheck in a disposable installation. Live provider acceptance and the D08
 scope decision remain open.
+
+## 2026-12-22 · OPS-04 release and freeze failures
+
+[T041 evidence](../T041/handoff.md#2026-12-22--ops-04-release-and-freeze-failures)
+records local PostgreSQL rollback, event redaction and recovery. AC-48 remains
+partial pending staging load and independent alert delivery.

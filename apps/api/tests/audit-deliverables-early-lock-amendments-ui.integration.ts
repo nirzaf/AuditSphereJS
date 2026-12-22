@@ -1,3 +1,4 @@
+import { checkCompletionEvent } from '../../../tests/integration/completion-telemetry.js';
 import { test } from 'node:test';
 import { spyOn } from 'bun:test';
 import assert from 'node:assert/strict';
@@ -52,7 +53,7 @@ function png(width: number, height: number, shade = 0x5c): Buffer {
   ]);
 }
 
-test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compliance lock, linked post-archive amendments, and fieldwork program routes', { timeout: 240_000 }, async () => {
+test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compliance lock, linked post-archive amendments, and fieldwork program routes', { timeout: 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6')
     .withDatabase('auditsphere_deliverables_early_lock')
     .withUsername('test_owner')
@@ -711,8 +712,23 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
     });
 
     // 3. Assemble 5-part bundle via HTTP
-    assert.equal((await req(`/api/ui/engagements/${engagementId}/completion/bundle`, partnerHeaders, { statementsReviewed: false })).status, 400);
-    const bundleRes = await req(`/api/ui/engagements/${engagementId}/completion/bundle`, partnerHeaders, { statementsReviewed: true });
+    const completionRequest = async (stage: string | null, path: string, body: unknown) => {
+      const correlationId = randomUUID();
+      const response = await checkCompletionEvent(stage, correlationId, () =>
+        req(`/api/ui/engagements/${engagementId}/${path}`, { ...partnerHeaders, 'x-correlation-id': correlationId }, body));
+      assert.equal(response.headers.get('x-correlation-id'), correlationId);
+      return response;
+    };
+    assert.equal((await completionRequest(null, 'completion/bundle', { statementsReviewed: false })).status, 400);
+    const bundle = { statementsReviewed: true };
+    await db.$executeRaw`ALTER TABLE "AuditDeliverableRelease" ADD CONSTRAINT fixture_refuse_bundle CHECK (false) NOT VALID`;
+    const failedBundle = await completionRequest('bundle', 'completion/bundle', bundle);
+    assert.equal(failedBundle.status, 500);
+    assert.equal((await failedBundle.json()).code, 'outcome.unknown');
+    assert.equal(await db.auditDeliverableRelease.count({ where: { engagementId } }), 0);
+    assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'AUDIT_DELIVERABLE_RELEASED' } }), 0);
+    await db.$executeRaw`ALTER TABLE "AuditDeliverableRelease" DROP CONSTRAINT fixture_refuse_bundle`;
+    const bundleRes = await completionRequest(null, 'completion/bundle', bundle);
     assert.equal(bundleRes.status, 200, await bundleRes.clone().text());
     const release = (await bundleRes.json()) as { id: string };
 
@@ -817,7 +833,7 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
     assert.ok(readiness.archiveReadinessDigest);
 
     // Stale digest refused
-    const staleLockRes = await req(`/api/ui/engagements/${engagementId}/early-lock`, partnerHeaders, {
+    const staleLockRes = await completionRequest(null, 'early-lock', {
       expectedRevision: String(readiness.revision),
       partnerConfirmed: true,
       rationale: 'Lock early',
@@ -826,12 +842,21 @@ test('[AC-30] [AC-35] deliverables sign/signature, bundle assembly, early compli
     assert.equal(staleLockRes.status, 409);
     assert.equal((await staleLockRes.json()).code, 'generation.stale');
 
-    const lockRes = await req(`/api/ui/engagements/${engagementId}/early-lock`, partnerHeaders, {
+    const lockRequest = {
       expectedRevision: String(readiness.revision),
       partnerConfirmed: true,
       rationale: 'Partner early compliance lock after complete file assembly',
       archiveReadinessDigest: readiness.archiveReadinessDigest,
-    });
+    };
+    await db.$executeRaw`ALTER TABLE "RecordsArchive" ADD CONSTRAINT fixture_refuse_freeze CHECK (status <> 'FROZEN') NOT VALID`;
+    const failedLock = await completionRequest('manual-freeze', 'early-lock', lockRequest);
+    assert.equal(failedLock.status, 500);
+    assert.equal((await failedLock.json()).code, 'outcome.unknown');
+    assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: engagementId } })).state, 'COMPLIANCE_COUNTDOWN');
+    assert.equal((await db.recordsArchive.findUniqueOrThrow({ where: { id: archiveId } })).status, 'REVIEWED');
+    assert.equal(await db.engagementTransition.count({ where: { engagementId, command: 'LOCK_ARCHIVE' } }), 0);
+    await db.$executeRaw`ALTER TABLE "RecordsArchive" DROP CONSTRAINT fixture_refuse_freeze`;
+    const lockRes = await completionRequest(null, 'early-lock', lockRequest);
     assert.equal(lockRes.status, 200, await lockRes.clone().text());
     const lockBody = (await lockRes.json()) as { state: string; version: number; frozenArchives: number };
     assert.equal(lockBody.state, 'ARCHIVED_READ_ONLY');

@@ -168,3 +168,25 @@ together and remove dependent scrape rules on rollback.
 - `bun --bun run build:server` and `bun scripts/parity/rehearse-worker-monitor.ts` passed with the compiled worker, restricted login, PostgreSQL, Redis and RustFS. Missing or incorrect scrape credentials received empty 401 responses. Consecutive one-minute permission failures affected each query separately. The uncertainty sample recovered at 120.00 seconds. The binding sample retained its original observation during its own failure and advanced again at the next scheduled check. SIGTERM exited cleanly.
 
 No tenant or production action. Monitoring cannot certify a current remote grant. D08 operations thresholds, live tenant checks, independent scraping and production alert acknowledgement remain open.
+
+## 2026-12-22 · OPS-04 release and freeze failures
+
+Started at `5fdfe35a` and synced through `7ac9110c`. Bun 1.5.0, isolated
+PostgreSQL 18.6, synthetic staff and local signing. The unmodified deliverables
+and deadline suites passed. A forced release insert failure originally emitted
+no stage event. The first deadline injection used the Prisma model name and
+was corrected to the mapped table in the disposable database.
+
+Reporting bundle assembly, governance release, manual lock, scheduled freeze
+and the separate post-lock transaction identify their failure stage and
+correlation ID. [Operations guidance](../../runbooks/queue-monitor.md#release-and-freeze-failures)
+covers reconciliation. Ordinary HTTP refusals retain their original errors.
+No migration, new permission, changed business rule or new response field.
+Revert this application commit and remove dependent alert routing to roll back.
+
+- `bun test packages/server/tests/observability.test.ts` passed 10 tests. The post-lock event was tested at the logging boundary only. No post-commit failure was forced.
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts tests/compliance-archive-deadline.integration.ts` passed both fixtures. Temporary database checks forced failures at bundle insert, deadline insert and both freeze paths. Each emitted one event matching the exact allowed fields. Failed writes rolled back. Partner retry and authorized deadline rearm recovered. A stale digest returned 409 without an infrastructure event.
+- `bun --bun run verify:task -- T041`, `bun --bun run lint`, `bun --bun run verify:affected` (624 unit tests, type checks, server and both Angular builds), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
+
+No browser surface changed. Production routing, acknowledgement, external
+provider failures and staging load remain open. No deployment or live action.

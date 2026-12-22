@@ -1,3 +1,4 @@
+import { completionFailure } from '../../platform/observability/completion.js';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -621,7 +622,7 @@ export async function issueAuditRelease(actorId: string, engagementId: string, i
 
     return release;
   };
-  return transaction ? issue(transaction) : db.$transaction(issue);
+  return (transaction ? issue(transaction) : db.$transaction(issue)).catch(error => completionFailure('bundle', error));
 }
 
 /**

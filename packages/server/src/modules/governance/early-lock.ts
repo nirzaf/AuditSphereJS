@@ -1,3 +1,4 @@
+import { completionFailure } from '../../platform/observability/completion.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { db } from '../../platform/db.js';
@@ -163,7 +164,7 @@ export async function executeEarlyLock(actorId: string, engagementId: string, in
       engagementId,
     });
     return alreadyFrozen + extraFrozen;
-  });
+  }).catch(error => completionFailure('post-lock', error));
 
   const lockedObj = (locked && typeof locked === 'object' && !Array.isArray(locked) ? locked : {}) as Record<string, unknown>;
   return {

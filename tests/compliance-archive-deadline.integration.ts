@@ -1,3 +1,4 @@
+import { checkCompletionEvent } from './integration/completion-telemetry.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -11,7 +12,7 @@ import { recordEqrApplicability } from './integration/eqr.js';
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 const sha256 = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
 
-test('[AC-34] 60-day compliance archive deadline schedules on RELEASE_FINAL_PACKAGE, defers on hold, locks to ARCHIVED_READ_ONLY, and freezes reviewed archives', { timeout: 240_000 }, async () => {
+test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FINAL_PACKAGE, defers on hold, locks to ARCHIVED_READ_ONLY, and freezes reviewed archives', { timeout: 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6')
     .withDatabase('auditsphere_compliance_deadline')
     .withUsername('test_owner')
@@ -38,7 +39,7 @@ test('[AC-34] 60-day compliance archive deadline schedules on RELEASE_FINAL_PACK
     const [
       {
         approveFirmPostingPolicy,
-        applyLifecycleCommand,
+        applyLifecycleCommand, runWithCorrelationId,
         approveReportSignature,
         COMPLIANCE_ARCHIVE_LOCK_DAYS,
         COMPLIANCE_ARCHIVE_LOCK_EVENT,
@@ -428,11 +429,20 @@ test('[AC-34] 60-day compliance archive deadline schedules on RELEASE_FINAL_PACK
     });
 
     // 1. RELEASE_FINAL_PACKAGE schedules 60-day enforcement deadline atomically
-    const released = await applyLifecycleCommand(engagementId, partnerId, {
+    const releaseCommand = {
       command: 'RELEASE_FINAL_PACKAGE',
       expectedVersion: 2,
       idempotencyKey: randomUUID(),
-    });
+    };
+    const releaseCorrelation = randomUUID();
+    const attemptRelease = () => runWithCorrelationId(releaseCorrelation, () =>
+      applyLifecycleCommand(engagementId, partnerId, releaseCommand));
+    await db.$executeRaw`ALTER TABLE "scheduled_deadlines" ADD CONSTRAINT fixture_refuse_deadline CHECK (false) NOT VALID`;
+    await checkCompletionEvent('release', releaseCorrelation, () => assert.rejects(attemptRelease(), /fixture_refuse_deadline/));
+    assert.equal(await db.engagementTransition.count({ where: { engagementId, command: 'RELEASE_FINAL_PACKAGE' } }), 0);
+    assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: engagementId } })).state, 'DELIVERABLE_RELEASE');
+    await db.$executeRaw`ALTER TABLE "scheduled_deadlines" DROP CONSTRAINT fixture_refuse_deadline`;
+    const released = await checkCompletionEvent(null, releaseCorrelation, attemptRelease);
     assert.deepEqual(released, { state: 'COMPLIANCE_COUNTDOWN', version: 3 });
 
     const releaseTransition = await db.engagementTransition.findFirstOrThrow({
@@ -505,13 +515,13 @@ test('[AC-34] 60-day compliance archive deadline schedules on RELEASE_FINAL_PACK
     const holdScan = await enqueueDueDeadlines({ now: day61, batchSize: 10 });
     assert.equal(holdScan.scanned, 1);
     assert.deepEqual(holdScan.operationIds, [scheduled.id]);
-    const deferringProcessor = createScheduledDeadlineProcessor(
+    const deadlineProcessor = createScheduledDeadlineProcessor(
       { [COMPLIANCE_ARCHIVE_LOCK_EVENT]: enforceComplianceArchiveDeadline },
       () => day61,
     );
     const deferredDispatch = await dispatchPendingOutbox(async (dispatch) => {
       assert.equal(dispatch.queue, 'scheduled-deadlines');
-      await deferringProcessor({ id: dispatch.jobId, data: dispatch.data, attemptsMade: 0, opts: { attempts: 1 } });
+      await deadlineProcessor({ id: dispatch.jobId, data: dispatch.data, attemptsMade: 0, opts: { attempts: 1 } });
     });
     assert.deepEqual(deferredDispatch, { claimed: 1, published: 1, failed: 0 });
     assert.equal((await db.scheduledDeadline.findUniqueOrThrow({ where: { id: scheduled.id } })).state, 'CANCELLED');
@@ -564,14 +574,17 @@ test('[AC-34] 60-day compliance archive deadline schedules on RELEASE_FINAL_PACK
     const queuedView = await readCompletion(day61);
     assert.equal(queuedView.freeze?.state, 'OVERDUE');
     assert.equal(queuedView.freeze?.deadlineState, 'QUEUED');
-    const failingProcessor = createScheduledDeadlineProcessor(
-      { [COMPLIANCE_ARCHIVE_LOCK_EVENT]: async () => { throw new Error('Simulated archive freeze failure'); } },
-      () => day61,
-    );
-    const failedDispatch = await dispatchPendingOutbox(async (dispatch) => {
-      assert.equal(dispatch.queue, 'scheduled-deadlines');
-      await failingProcessor({ id: dispatch.jobId, data: dispatch.data, attemptsMade: 0, opts: { attempts: 1 } });
-    });
+    await db.$executeRaw`ALTER TABLE "RecordsArchive" ADD CONSTRAINT fixture_refuse_freeze CHECK (status <> 'FROZEN') NOT VALID`;
+    assert.ok(deferredSuccessor.correlationId);
+    const failedDispatch = await checkCompletionEvent('scheduled-freeze', deferredSuccessor.correlationId, () =>
+      dispatchPendingOutbox(async (dispatch) => {
+        assert.equal(dispatch.queue, 'scheduled-deadlines');
+        await runWithCorrelationId(dispatch.data.correlationId, () =>
+          deadlineProcessor({ id: dispatch.jobId, data: dispatch.data, attemptsMade: 0, opts: { attempts: 1 } }));
+      }));
+    assert.equal((await db.recordsArchive.findUniqueOrThrow({ where: { id: archiveId } })).status, 'REVIEWED');
+    assert.equal(await db.engagementTransition.count({ where: { engagementId, command: 'LOCK_ARCHIVE' } }), 0);
+    await db.$executeRaw`ALTER TABLE "RecordsArchive" DROP CONSTRAINT fixture_refuse_freeze`;
     assert.deepEqual(failedDispatch, { claimed: 1, published: 0, failed: 1 });
     assert.equal((await db.scheduledDeadline.findUniqueOrThrow({ where: { id: deferredSuccessor.id } })).state, 'FAILED');
     assert.equal((await db.backgroundOperation.findUniqueOrThrow({ where: { id: deferredSuccessor.id } })).state, 'FAILED');

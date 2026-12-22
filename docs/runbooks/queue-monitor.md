@@ -153,3 +153,26 @@ verify the external scraper, missed-sample rule, on-call delivery and
 acknowledgement before accepting production monitoring. The per-minute
 schedule is real, so this command runs separately from the fast unit
 tests and normal integration shards.
+
+## Release and freeze failures
+
+Route `audit.completion_failed` to `application-operations`. Use the correlation
+ID with authorized API or worker records to find the attempt. Keep client,
+actor, archive and document details in the restricted system. Do not forward
+request bodies, database errors, credentials or signed bytes to the alert sink.
+
+| Stage | Check before retry or escalation |
+| --- | --- |
+| `bundle` | Check for a committed release, its manifest, approval and portal notice. Ask the assigned Partner to reconcile the existing result before considering another issue request. |
+| `release` | Check the release transition, receipt and enforcement deadline together. Resolve the infrastructure fault. The authorized actor can replay the original command with its original key and payload. |
+| `manual-freeze` | Check engagement state, lock transition, reviewed archives and audit record. If still pending, the assigned Partner must refresh readiness and review all blockers before another lock. |
+| `post-lock` | The manual lock already returned from its transaction. Check the committed lock and archive counts before taking any action. Escalate inconsistencies to the records owner. Never unlock or repeat a committed transition. |
+| `scheduled-freeze` | Inspect the scheduled deadline, operation, holds and queue attempt. Allow a pending retry to finish. For a terminal failure, the assigned Partner can review and rearm through the deadline action. Retain the original failed attempt. |
+
+These events report an exception at the named stage. Confirm the durable
+outcome separately, particularly for an outer transaction or a connection loss.
+A worker may also emit a queue failure for the same attempt. Group related
+signals by correlation ID. A synthetic fallback ID cannot establish a missing
+upstream link. Expected authorization refusals, stale reviews and ordinary
+hold deferrals do not trigger this infrastructure alert. Support cannot
+change evidence, release a hold or grant approval to resolve an incident.

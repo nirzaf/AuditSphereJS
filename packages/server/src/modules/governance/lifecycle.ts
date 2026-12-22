@@ -1,3 +1,4 @@
+import { completionFailure } from '../../platform/observability/completion.js';
 import { normalizedRequestHash } from '../../platform/idempotency.js';
 import { accountingBasis, planningScope, priorSourceForComparison } from './plan-source.js';
 import { planReportingProfile, previousReportingProfile, type PlanReportingProfile, type ReportingBlocker } from './plan-reporting.js';
@@ -998,6 +999,10 @@ export async function applyLifecycleCommand(engagementId: string, actorId: strin
     const result = { state: definition.to, version: engagement.version + 1, ...(definition.terminalOutcome ? { terminalOutcome: definition.terminalOutcome } : {}) };
     await tx.commandReceipt.create({ data: { key: body.idempotencyKey, engagementId, actorId, hash, result } });
     return result;
+  }).catch(error => {
+    if (body.command === 'RELEASE_FINAL_PACKAGE') completionFailure('release', error);
+    if (body.command === 'LOCK_ARCHIVE') completionFailure('manual-freeze', error);
+    throw error;
   });
 }
 
@@ -1017,6 +1022,10 @@ export async function lifecycleHistory(engagementId: string) {
  * EngagementTransition and AuditEvent, and freezes any REVIEWED RecordsArchive containers.
  */
 export async function enforceComplianceArchiveDeadline(context: ScheduledDeadlineContext) {
+  return freezeDueArchive(context).catch(error => completionFailure('scheduled-freeze', error, context.deadline.correlationId));
+}
+
+async function freezeDueArchive(context: ScheduledDeadlineContext) {
   const { client: tx, deadline, now } = context;
   await tx.$queryRaw`SELECT id FROM "Engagement" WHERE id = ${deadline.engagementId}::uuid FOR UPDATE`;
   const engagement = await tx.engagement.findUnique({

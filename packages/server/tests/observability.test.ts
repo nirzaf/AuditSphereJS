@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it, mock } from 'bun:test';
+import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
+import { ConflictException, ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
+import { completionFailure } from '../src/platform/observability/completion.js';
 import { currentCorrelationId, createCorrelationId, runWithCorrelationId, validCorrelationId } from '../src/platform/observability/correlation.js';
 import { sampleRepositoryBindings } from '../src/platform/observability/repository-bindings.js';
 import { sampleUncertainOutcomes } from '../src/platform/observability/uncertain-outcomes.js';
@@ -10,6 +12,26 @@ import { db } from '../src/platform/db.js';
 
 describe('operational observability', () => {
   afterEach(() => mock.restore());
+
+  it('preserves completion refusals and logs only bounded operational fields on failure', () => {
+    const log = spyOn(console, 'error').mockImplementation(() => {});
+    for (const error of [new ConflictException('private condition'), new ForbiddenException('private authority')]) {
+      expect(() => completionFailure('manual-freeze', error)).toThrow(error);
+    }
+    expect(log).not.toHaveBeenCalled();
+    const error = new ServiceUnavailableException('private provider detail');
+    expect(() => runWithCorrelationId('request-42', () => completionFailure('post-lock', error))).toThrow(error);
+    expect(() => completionFailure('scheduled-freeze', error, 'deadline-42')).toThrow(error);
+    expect(() => completionFailure('scheduled-freeze', error, 'invalid fallback')).toThrow(error);
+    const events = log.mock.calls.map(args => JSON.parse(args[0]));
+    const common = { event: 'audit.completion_failed', owner: 'application-operations',
+      runbook: 'docs/runbooks/queue-monitor.md#release-and-freeze-failures' };
+    expect(events).toEqual([
+      { ...common, stage: 'post-lock', correlationId: 'request-42' },
+      { ...common, stage: 'scheduled-freeze', correlationId: 'deadline-42' },
+      { ...common, stage: 'scheduled-freeze', correlationId: expect.stringMatching(/^[a-f0-9-]{36}$/u) },
+    ]);
+  });
 
   it('publishes only complete binding observations and removes absent verification timestamps', async () => {
     const metrics = new OperationalMetrics(false);
