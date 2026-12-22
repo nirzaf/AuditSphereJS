@@ -134,3 +134,20 @@ with `revision.stale`. No Graph calls occurred during these reads or refusal.
 No schema, grant or response shape changes. The status is derived at read
 time. See [stale status guidance](../../microsoft365/verification-and-troubleshooting.md#2026-12-22--stale-workspace-and-repository-status).
 Live grant verification and D08 remain open.
+
+## 2026-12-22 — Engagement repository pagination
+
+Base `fea92dd5`, Bun 1.5.0, PostgreSQL 18.6 Testcontainers, simulated Graph.
+The Microsoft 365 workspace controller and service now support an optional
+`clientId` for bounded engagement pages. Per-client lookahead replaces a
+shared 2,500-row scan. The Angular workspace component and decoder support
+the additive `hasMoreEngagements` field, preserve the client page and clear
+the selected review when changing pages. No migration or permission changes.
+
+- `RUN_WORKSPACE_PAGES_BROWSER=1 bun --bun run verify:task -- T064` after the UI build with the pinned Node fallback passed acceptance, payments and provisioning. The API exercised 2,501 equal-timestamp engagements, checked IDs on pages 0, 1, 100 and 101, retained another client's visibility and refused malformed, signed-out, unknown-client and non-administrator requests.
+- The existing Playwright harness ran two authenticated Chromium tests at 1440 and 390 pixels. Each opened engagement 26 by its exact ID, checked the disabled provisioning action, moved forward and back, confirmed the review closed and returned to the overview without horizontal document overflow. No page errors or failed UI API responses were observed. No provider calls were made by the paging scenarios.
+- `bun --bun run test:ui --include=apps/ui/src/app/features/admin/workspaces.spec.ts` passed nine tests including mismatched response rejection and return to a later client page.
+- `bun --bun run lint`, `bun --bun run verify:affected` (637 tests, type checking and both Angular builds), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
+
+See [workspace navigation](../../microsoft365/verification-and-troubleshooting.md#2026-12-22--finding-later-engagement-repositories).
+The disposable session does not establish live Microsoft access or D08 acceptance.

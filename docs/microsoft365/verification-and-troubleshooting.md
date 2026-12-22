@@ -358,3 +358,24 @@ Do not transfer a capability result to a replacement connection.
 
 The local integration fixture uses simulated Graph and a disposable
 database. No live tenant configuration was changed.
+
+## 2026-12-22 · Finding later engagement repositories
+
+In **Client and engagement workspaces**, the administrator overview shows up
+to 25 clients and the first 25 engagements for each client. **More engagements**
+opens the second page for that client. Use **Previous engagement page** or
+**Next engagement page** to browse the history. **Back to client workspaces**
+returns to the original client page. Changing pages closes the selected review.
+After a lost provisioning response, refresh persisted status before navigating
+or retrying.
+
+The administrator endpoint accepts an optional client ID. Without it, the
+zero-based page selects clients. With it, the page selects engagements for
+one primary workspace in the administrator's firm. Every page orders
+engagements by creation time and then ID. Listing and reviewing do not make
+Graph calls or change access. An earlier server without the new pagination
+metadata cannot offer the extra pages. Update the API and UI together.
+
+The local test used 2,501 synthetic engagements for one client and checked
+that another client's rows remained available. Automated Chromium opened
+a later review on desktop and mobile widths. No live tenant was used.

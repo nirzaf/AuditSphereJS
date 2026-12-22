@@ -196,3 +196,38 @@ if (process.env['ARCHIVE_CLOCK_ENGAGEMENT']) {
     } finally { await context.close(); }
   });
 }
+
+if (process.env['WORKSPACE_PAGE_TARGET']) {
+  for (const width of [1440, 390]) test('Workspace engagement pages at ' + width, async ({ browser }) => {
+    const context = await actor(browser, 'ADMIN', width);
+    try {
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on('pageerror', error => errors.push(error.name));
+      page.on('response', response => {
+        if (response.url().startsWith(origin + '/api/ui/') && response.status() >= 400)
+          errors.push(response.status() + ' ' + new URL(response.url()).pathname);
+      });
+      await page.goto(origin + '/ui/app/administration/microsoft365/tenant-connection');
+      const more = page.getByRole('button', { name: 'More engagements for Early history' });
+      await more.click();
+      const pages = page.getByRole('navigation', { name: 'Engagement pages' });
+      await expect(pages).toContainText('Engagement page 2');
+      const rows = page.getByRole('table', { name: 'Engagement repositories' }).locator('tbody tr');
+      await expect(rows).toHaveCount(25);
+      await rows.first().getByRole('button', { name: 'Review engagement repository' }).click();
+      const review = page.getByRole('region', { name: 'Workspace provisioning review' });
+      await expect(review).toContainText(process.env['WORKSPACE_PAGE_TARGET']!);
+      await expect(review.getByRole('button', { name: 'Provision reviewed workspace' })).toBeDisabled();
+      await pages.getByRole('button', { name: 'Next engagement page' }).click();
+      await expect(pages).toContainText('Engagement page 3');
+      await expect(review).toHaveCount(0);
+      await pages.getByRole('button', { name: 'Previous engagement page' }).click();
+      await expect(pages).toContainText('Engagement page 2');
+      await page.getByRole('button', { name: 'Back to client workspaces' }).click();
+      await expect(more).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect(errors).toEqual([]);
+    } finally { await context.close(); }
+  });
+}

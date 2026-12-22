@@ -33,6 +33,46 @@ describe('Workspace provisioning review',()=>{
     expect(fixture.nativeElement.textContent).toContain('blocked tenant consent');
     expect(fixture.nativeElement.textContent).toContain('not running');
     return {fixture,c:fixture.componentInstance,http}; }
+  it('opens a later repository, clears its review on navigation and returns to the original client page',()=>{
+    const {fixture,c,http}=open();
+    const client={...page.workspace.clients[0]!,hasMoreEngagements:true};
+    const next={...page,workspace:{page:1,hasMore:false,clients:[client]}};
+    c.move(1);TestBed.tick();
+    http.expectOne(prefix+'workspaces?page=1').flush(next);TestBed.tick();
+    const button=(name:string)=>Array.from<HTMLButtonElement>(fixture.nativeElement.querySelectorAll('button'))
+      .find(b=>b.textContent?.trim()===name)!;
+    button('More engagements').click();TestBed.tick();
+    const engagementId='22222222-2222-4222-8222-222222222222';
+    http.expectOne(prefix+'workspaces?page=1&clientId='+id).flush({...page,workspace:{page:1,hasMore:false,
+      clients:[{...client,hasMoreEngagements:false,engagements:[{engagementId,label:'Later audit',bindingState:'STALE',testedAt:null}]}]}});
+    TestBed.tick();
+    expect(fixture.nativeElement.textContent).toContain('Later audit');
+    expect(button('Next engagement page').disabled).toBe(true);
+    button('Review engagement repository').click();TestBed.tick();
+    http.expectOne(prefix+'workspaces/engagements/'+engagementId+'/review').flush({...review,kind:'ENGAGEMENT',targetId:engagementId});
+    TestBed.tick();
+    expect(c.review.data()?.targetId).toBe(engagementId);
+    button('Previous engagement page').click();TestBed.tick();
+    http.expectOne(prefix+'workspaces?page=0&clientId='+id).flush({...page,workspace:{page:0,hasMore:true,clients:[client]}});
+    TestBed.tick();
+    expect(c.review.data()).toBeNull();
+    expect(button('Previous engagement page').disabled).toBe(true);
+    button('Back to client workspaces').click();TestBed.tick();
+    http.expectOne(prefix+'workspaces?page=1').flush(next);TestBed.tick();
+    expect(c.page()).toBe(1);
+  });
+  it('refuses a different client in a focused response and permits return after the error',()=>{
+    const {c,http}=open();
+    c.showEngagements(id,1);TestBed.tick();
+    http.expectOne(prefix+'workspaces?page=1&clientId='+id).flush({...page,workspace:{page:1,hasMore:false,
+      clients:[{...page.workspace.clients[0],clientId:'22222222-2222-4222-8222-222222222222'}]}});
+    TestBed.tick();
+    expect(c.ws.data()).toBeNull();
+    expect(c.ws.error()).toContain('Unsupported response');
+    c.showClients();TestBed.tick();
+    http.expectOne(prefix+'workspaces?page=0').flush(page);TestBed.tick();
+    expect(c.ws.error()).toBe('');
+  });
   function select(c:WorkspaceAdministration,http:HttpTestingController){c.select(id,false);TestBed.tick();http.expectOne(prefix+'workspaces/clients/'+id+'/review').flush(review);TestBed.tick();}
   it('requires exact current target review and a reason and distinguishes failed capability from HTTP success',async()=>{
     const {fixture,c,http}=open();select(c,http);expect(c.canProvision()).toBe(false);c.form.setValue({reason:'Approved folder setup',reviewed:true});

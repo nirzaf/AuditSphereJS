@@ -13,6 +13,9 @@ const prefix = '/api/ui/administration/microsoft365/';
   <section class="panel" aria-labelledby="workspace-heading"><h2 id="workspace-heading">Client and engagement workspaces</h2>
     <p>Only an accepted client has a workspace intent. Folder provisioning uses the approved selected resource and templates. Client folders being ready does not verify PBC upload or read-back.</p>
     <button matButton (click)="refresh()" [disabled]="busy()">Refresh workspace status</button>
+    @if(history()) {
+      <button matButton type="button" (click)="showClients()" [disabled]="busy() || uncertain()">Back to client workspaces</button>
+    }
     <audit-state [loading]="ws.loading()" [error]="ws.error()" label="Client workspaces" />
     @if(ws.data(); as w) {
       @if(!w.providerConfigured) { <p role="status">BLOCKED_EXTERNAL: the selected-site provider is not configured. A Microsoft SharePoint administrator must grant the exact approved site to the document application; the server needs its approved credential.</p> }
@@ -21,13 +24,26 @@ const prefix = '/api/ui/administration/microsoft365/';
         <h3><a [routerLink]="['/app/clients',c.clientId]">{{ c.clientName }}</a></h3>
         <p>Client workspace: <audit-status [value]="c.workspaceState" /> · last verification {{ c.lastVerifiedAt ?? 'Never' }} · {{ c.lastErrorCode ?? 'No recorded failure' }}</p>
         <button matButton="outlined" (click)="select(c.clientId,false)" [disabled]="busy() || uncertain()">Review client workspace</button>
-        <div class="table-scroll"><table><caption>Engagement repositories (up to 25 per client)</caption><thead><tr><th>Engagement</th><th>PBC capability</th><th>Last test</th><th>Action</th></tr></thead><tbody>
+        <div class="table-scroll"><table><caption>Engagement repositories</caption><thead><tr><th>Engagement</th><th>PBC capability</th><th>Last test</th><th>Action</th></tr></thead><tbody>
           @for(e of c.engagements; track e.engagementId) { <tr><td><a [routerLink]="['/app/engagements',e.engagementId]">{{ e.label }}</a></td><td><audit-status [value]="e.bindingState" /></td><td>{{ e.testedAt ?? 'Never' }}</td>
             <td><button matButton (click)="select(e.engagementId,true)" [disabled]="busy() || uncertain()">Review engagement repository</button></td></tr> }
+          @empty { <tr><td colspan="4">No engagement repositories on this page.</td></tr> }
         </tbody></table></div>
+        @if(history(); as h) {
+          <nav aria-label="Engagement pages">
+            <button matButton type="button" (click)="showEngagements(c.clientId,h.page-1)" [disabled]="!h.page || busy() || uncertain()">Previous engagement page</button>
+            <span aria-live="polite">Engagement page {{ h.page+1 }}</span>
+            <button matButton type="button" (click)="showEngagements(c.clientId,h.page+1)" [disabled]="!w.workspace.hasMore || busy() || uncertain()">Next engagement page</button>
+          </nav>
+        } @else if(c.hasMoreEngagements) {
+          <button matButton type="button" (click)="showEngagements(c.clientId,1)" [disabled]="busy() || uncertain()"
+            [attr.aria-label]="'More engagements for '+c.clientName">More engagements</button>
+        }
       </section> }
+      @if(!history()) {
       <nav aria-label="Workspace pages"><button matButton (click)="move(-1)" [disabled]="page() === 0 || busy() || uncertain()">Previous workspace page</button>
         <span>Page {{ page()+1 }}</span><button matButton (click)="move(1)" [disabled]="!w.workspace.hasMore || busy() || uncertain()">Next workspace page</button></nav>
+      }
     }
     <audit-state [loading]="review.loading()" [error]="review.error()" label="Exact workspace review" />
     @if(review.data(); as r) { <section class="panel" aria-label="Workspace provisioning review"><h3>Review {{ r.kind === 'CLIENT' ? 'client workspace' : 'engagement repository' }}</h3>
@@ -91,7 +107,17 @@ const prefix = '/api/ui/administration/microsoft365/';
 export class WorkspaceAdministration {
   private readonly api = inject(Api); readonly session = inject(SessionService); private readonly fb = inject(FormBuilder).nonNullable;
   readonly page = signal(0); private readonly target = signal<{id:string;engagement:boolean}|null>(null);
-  readonly ws = this.api.resource(() => prefix+'workspaces?page='+this.page(), workspacePage, 'Current firm-wide Administrator access is required.');
+  readonly history = signal<{clientId:string;page:number}|null>(null);
+  readonly ws = this.api.resource(() => {
+    const h = this.history();
+    return prefix+'workspaces?page='+(h?.page ?? this.page())+(h ? '&clientId='+h.clientId : '');
+  }, raw => {
+    const h = this.history(), result = decode(workspacePage,raw);
+    if(result.workspace.page !== (h?.page ?? this.page()) ||
+        (h && (result.workspace.clients.length !== 1 || result.workspace.clients[0]?.clientId !== h.clientId)))
+      throw new Error('Workspace page does not match the requested client or page');
+    return result;
+  }, 'Current firm-wide Administrator access is required.');
   readonly sites = this.api.resource(() => prefix+'client-sites',clientSites,'Current firm-wide Administrator access is required.');
   readonly review = this.api.resource(() => { const t=this.target(); return t ? prefix+'workspaces/'+(t.engagement ? 'engagements/' : 'clients/')+t.id+'/review' : null; },workspaceReview);
   readonly intentMode = signal<{clientId:string;reconcileOnly:boolean}|null>(null);
@@ -108,11 +134,21 @@ export class WorkspaceAdministration {
   constructor() {
     effect(() => { this.review.data(); this.form.reset(); });
     effect(() => { const w=this.ws.data(); if(w && this.refreshing) { this.refreshing=false; this.uncertain.set(false); this.message.set('Persisted state refreshed. Select the target and review it again.'); } });
-    effect(() => { this.session.invalidation(); this.target.set(null); this.message.set(''); this.failed.set(false); this.uncertain.set(false);
+    effect(() => { this.session.invalidation(); this.history.set(null); this.page.set(0); this.target.set(null); this.message.set(''); this.failed.set(false); this.uncertain.set(false);
       this.intentMode.set(null); this.intentForm.reset(); this.intentMessage.set(''); this.intentFailed.set(false); this.intentUnknown.set(false); });
   }
   select(id:string,engagement:boolean):void { if(this.busy() || this.uncertain()) return; this.form.reset(); this.target.set({id,engagement}); }
   closeReview():void { if(!this.busy()) this.target.set(null); }
+  showEngagements(clientId:string,page:number):void {
+    if(this.busy() || this.uncertain() || page < 0 || !this.ws.data()?.workspace.clients.some(c => c.clientId===clientId)) return;
+    this.closeReview();
+    this.history.set({clientId,page});
+  }
+  showClients():void {
+    if(this.busy() || this.uncertain()) return;
+    this.closeReview();
+    this.history.set(null);
+  }
   move(change:number):void { if(this.busy() || this.uncertain()) return; this.closeReview(); this.page.update(p=>Math.max(0,p+change)); }
   refresh():void { if(this.busy()) return; this.target.set(null); this.form.reset(); this.refreshing=true; this.ws.reload(); this.sites.reload(); }
   reviewClientSiteIntent(clientId:string,reconcileOnly:boolean):void {

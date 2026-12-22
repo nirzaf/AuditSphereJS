@@ -19,12 +19,11 @@ import {
 type Client = Prisma.TransactionClient | typeof db;
 const PAGE_SIZE = 25;
 const ENGAGEMENTS_PER_CLIENT = 25;
-const ENGAGEMENT_SCAN_LIMIT = 2500;
 
 export type EngagementRepositoryRow = { engagementId: string; label: string; bindingState: string; testedAt: Date | null };
 export type ClientWorkspaceRow = {
   clientId: string; clientName: string; workspaceState: string; lastErrorCode: string | null; lastVerifiedAt: Date | null;
-  engagements: EngagementRepositoryRow[];
+  hasMoreEngagements: boolean; engagements: EngagementRepositoryRow[];
 };
 export type WorkspaceAdministrationPage = { page: number; hasMore: boolean; clients: ClientWorkspaceRow[] };
 export type WorkspaceTargetReview = {
@@ -69,40 +68,56 @@ function repositoryStatus(binding: Binding | null | undefined, workspace: Worksp
 }
 
 /** One bounded page of primary client workspaces with their engagement repositories. */
-export async function workspaceAdministration(actor: TenantActor, page: number, env: NodeJS.ProcessEnv = process.env)
+export async function workspaceAdministration(actor: TenantActor, page: number, env: NodeJS.ProcessEnv = process.env, clientId?: string)
   : Promise<{ workspace: WorkspaceAdministrationPage; providerConfigured: boolean }> {
   await administrator(actor);
   if (!Number.isSafeInteger(page) || page < 0 || page > 100_000) throw new TenantRefusal('request.invalid', 'Use a bounded workspace page.');
   const workspaces = await db.clientWorkspace.findMany({
-    where: { firmId: actor.firmId, purpose: 'PRIMARY' },
+    where: { firmId: actor.firmId, purpose: 'PRIMARY', clientId },
     orderBy: [{ client: { legalName: { sort: 'asc', nulls: 'last' } } }, { client: { name: 'asc' } }, { clientId: 'asc' }],
-    skip: page * PAGE_SIZE, take: PAGE_SIZE,
+    skip: clientId ? 0 : page * PAGE_SIZE, take: clientId ? 1 : PAGE_SIZE + 1,
     select: { ...workspaceTarget, clientId: true, lastErrorCode: true, lastVerifiedAt: true,
       client: { select: { id: true, name: true, legalName: true, commercialName: true } } },
   });
-  const clientIds = workspaces.map(workspace => workspace.clientId);
-  const engagements = clientIds.length === 0 ? [] : await db.engagement.findMany({
-    where: { firmId: actor.firmId, clientId: { in: clientIds } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: ENGAGEMENT_SCAN_LIMIT,
-    select: { id: true, clientId: true, serviceRoute: true, periodEnd: true },
-  });
+  if (clientId && !workspaces.length) throw denied();
+  const clientIds = workspaces.slice(0, PAGE_SIZE).map(workspace => workspace.clientId);
+  // Each client gets its own lookahead. A large history must not crowd another client out of the page.
+  const engagements = clientIds.length === 0 ? [] : await db.$queryRaw<{
+    id: string; clientId: string; serviceRoute: string | null; periodEnd: Date | null;
+  }[]>`
+    SELECT e.id, e."clientId", e."serviceRoute", e."periodEnd"
+    FROM unnest(ARRAY[${Prisma.join(clientIds)}]::uuid[]) AS c(id)
+    CROSS JOIN LATERAL (
+      SELECT id, "clientId", "serviceRoute", "periodEnd", "createdAt"
+      FROM "Engagement"
+      WHERE "firmId" = ${actor.firmId}::uuid AND "clientId" = c.id
+      ORDER BY "createdAt", id
+      LIMIT ${ENGAGEMENTS_PER_CLIENT + 1} OFFSET ${clientId ? page * ENGAGEMENTS_PER_CLIENT : 0}
+    ) e
+    ORDER BY e."clientId", e."createdAt", e.id`;
   const bindings = engagements.length === 0 ? [] : await db.m365RepositoryBinding.findMany({
     where: { firmId: actor.firmId, clientId: { in: clientIds }, engagementId: { in: engagements.map(engagement => engagement.id) },
       classification: 'working', capabilityProfile: 'selected-site' },
     select: { ...bindingTarget, engagementId: true },
   });
   const active = workspaces.length ? await activeSite(db, actor.firmId) : null;
-  const total = await db.clientWorkspace.count({ where: { firmId: actor.firmId, purpose: 'PRIMARY' } });
   await administrator(actor);
-  const clients = workspaces.map(workspace => ({
-    clientId: workspace.clientId, clientName: displayName(workspace.client), workspaceState: workspaceStatus(workspace, active),
-    lastErrorCode: workspace.lastErrorCode, lastVerifiedAt: workspace.lastVerifiedAt,
-    engagements: engagements.filter(engagement => engagement.clientId === workspace.clientId).slice(0, ENGAGEMENTS_PER_CLIENT).map(engagement => {
-      const binding = bindings.find(candidate => candidate.engagementId === engagement.id);
-      return { engagementId: engagement.id, label: engagementLabel(engagement), bindingState: repositoryStatus(binding, workspace, active),
-        testedAt: binding?.testedAt ?? null };
-    }),
-  })).sort((a, b) => a.clientName < b.clientName ? -1 : a.clientName > b.clientName ? 1 : 0);
-  return { workspace: { page, hasMore: total > (page + 1) * PAGE_SIZE, clients }, providerConfigured: configured(env) !== null };
+  const byEngagement = new Map(bindings.map(binding => [binding.engagementId, binding]));
+  const clients = workspaces.slice(0, PAGE_SIZE).map(workspace => {
+    const rows = engagements.filter(row => row.clientId === workspace.clientId);
+    return {
+      clientId: workspace.clientId, clientName: displayName(workspace.client), workspaceState: workspaceStatus(workspace, active),
+      lastErrorCode: workspace.lastErrorCode, lastVerifiedAt: workspace.lastVerifiedAt,
+      hasMoreEngagements: rows.length > ENGAGEMENTS_PER_CLIENT,
+      engagements: rows.slice(0, ENGAGEMENTS_PER_CLIENT).map(engagement => {
+        const binding = byEngagement.get(engagement.id);
+        return { engagementId: engagement.id, label: engagementLabel(engagement), bindingState: repositoryStatus(binding, workspace, active),
+          testedAt: binding?.testedAt ?? null };
+      }),
+    };
+  }).sort((a, b) => a.clientName < b.clientName ? -1 : a.clientName > b.clientName ? 1 : 0);
+  const hasMore = clientId ? engagements.length > ENGAGEMENTS_PER_CLIENT : workspaces.length > PAGE_SIZE;
+  return { workspace: { page, hasMore, clients }, providerConfigured: configured(env) !== null };
 }
 
 type Reviewed = {

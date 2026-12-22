@@ -2,7 +2,7 @@ import { arr, bool, guid, instant, nat, nullable, obj, oneOf, sha256, str, text 
 
 export const workspacePage = obj({ providerConfigured: bool, workspace: obj({ page: nat, hasMore: bool,
   clients: arr(obj({ clientId: guid, clientName: text, workspaceState: text, lastErrorCode: nullable(text), lastVerifiedAt: nullable(instant),
-    engagements: arr(obj({ engagementId: guid, label: text, bindingState: text, testedAt: nullable(instant) }), 25) }), 25) }) });
+    hasMoreEngagements: nullable(bool), engagements: arr(obj({ engagementId: guid, label: text, bindingState: text, testedAt: nullable(instant) }), 25) }), 25) }) });
 export const workspaceReview = obj({ targetId: guid, kind: oneOf('CLIENT', 'ENGAGEMENT'), name: text, currentState: text,
   reviewToken: sha256, eligible: bool, requiredAction: text, tenantId: nullable(guid), siteId: nullable(str(2000)),
   driveId: nullable(str(2000)), rootFolderId: nullable(str(2000)), clientTemplateId: nullable(guid), engagementTemplateId: nullable(guid) });

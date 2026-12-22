@@ -134,14 +134,15 @@ export class SelectedResourcesUiController {
   }
 
   @Get('workspaces')
-  async workspaces(@Req() request: UiRequest, @Query('page') page: unknown, @Res({ passthrough: true }) reply: UiReply) {
+  async workspaces(@Req() request: UiRequest, @Query('page') page: unknown, @Query('clientId') clientId: unknown,
+    @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     const actor = actorOf(request);
     try {
       await administrator(actor);
       const parsed = page === undefined ? 0 : typeof page === 'string' && /^-?[0-9]{1,10}$/.test(page) ? Number(page) : Number.NaN;
       if (!Number.isSafeInteger(parsed)) throw new TenantRefusal('request.invalid', 'Use a bounded workspace page.');
-      const view = await workspaceAdministration(actor, parsed);
+      const view = await workspaceAdministration(actor, parsed, process.env, clientId === undefined ? undefined : guid(clientId));
       await stillSignedIn(request, actor);
       return view;
     } catch (error) { throw refused(error); }

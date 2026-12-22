@@ -446,7 +446,11 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
     const xsrf = staffXsrfToken(sessionToken);
     const headers = { cookie: 'auditsphere_session=' + sessionToken + '; XSRF-TOKEN=' + xsrf, 'x-xsrf-token': xsrf };
     class ProvisioningHttpModule {}
-    Module({ controllers: [SelectedResourcesUiController], providers: [StaffSessionGuard] })(ProvisioningHttpModule);
+    const { StaffSessionController, StaffSignInController, InstallationSetupController, PortfolioUiController,
+      AdministrationController, TenantAdministrationUiController, TenantConsentCallbackController } = await import('@auditsphere/server');
+    Module({ controllers: [SelectedResourcesUiController, StaffSessionController, StaffSignInController, InstallationSetupController,
+      PortfolioUiController, AdministrationController, TenantAdministrationUiController, TenantConsentCallbackController],
+      providers: [StaffSessionGuard] })(ProvisioningHttpModule);
     const api = await NestFactory.create<NestFastifyApplication>(ProvisioningHttpModule, createFastifyAdapter(), { logger: false });
     try {
       await configureHttpSecurity(api, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
@@ -470,6 +474,37 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
       const engagementReviewPath = '/engagements/' + provisionHttpEngagement + '/review';
       const body = (targetId: string, reviewToken: string) => ({ targetId, reviewToken, reviewed: true, reason: 'Synthetic exact reviewed HTTP workspace' });
       const noProviderCalls = graph.wireRequests;
+      // One client's early history used to exhaust the entire 2,500-row scan.
+      const history = await seedClient('Early history');
+      const ids = Array.from({ length: 2501 }, () => randomUUID()).sort();
+      await db.engagement.createMany({ data: ids.map(id => ({ id, firmId, clientId: history.clientId,
+        name: 'Historical engagement', serviceRoute: 'Historical review', createdAt: new Date('2020-01-01') })) });
+      const overview: Awaited<ReturnType<typeof workspaceAdministration>> = await okay(await get('?page=0'));
+      const firstPage = overview.workspace.clients.find(c => c.clientId === history.clientId)!;
+      assert.equal(firstPage.hasMoreEngagements, true);
+      assert.deepEqual(firstPage.engagements.map(row => row.engagementId), ids.slice(0, 25));
+      assert.equal(overview.workspace.clients.find(c => c.clientId === acme.clientId)?.engagements[0]?.engagementId, audit);
+      const historyPath = '?clientId=' + history.clientId + '&page=';
+      for (const page of [1, 100, 101]) {
+        const result: typeof overview = await okay(await get(historyPath + page));
+        assert.equal(result.workspace.page, page);
+        assert.equal(result.workspace.hasMore, page === 1);
+        assert.deepEqual(result.workspace.clients.map(c => c.clientId), [history.clientId]);
+        assert.deepEqual(result.workspace.clients[0]!.engagements.map(row => row.engagementId), ids.slice(page * 25, (page + 1) * 25));
+      }
+      await rejected(await get(historyPath + '1', {}), 401);
+      await rejected(await get(historyPath + '-1'), 400);
+      await rejected(await get('?clientId=bad'), 400);
+      await rejected(await get('?clientId=' + randomUUID()), 403);
+      await refusedWith(workspaceAdministration(partner, 1, env, history.clientId), 'scope.denied');
+      if (process.env['RUN_WORKSPACE_PAGES_BROWSER'] === '1') {
+        const child = await promisify(execFile)(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
+          'scripts/parity/admin-project-progress.config.ts', '--grep', 'Workspace engagement pages', '--output', 'dist/parity-workspace-pages'],
+          { timeout: 75000, env: { ...process.env, ADMIN_PROJECT_PROGRESS_ORIGIN: new URL(endpoint).origin,
+            ADMIN_PROJECT_PROGRESS_ADMIN_COOKIE: 'auditsphere_session=' + sessionToken, WORKSPACE_PAGE_TARGET: ids[25] } });
+        console.log(child.stdout);
+      }
+      assert.equal(graph.wireRequests, noProviderCalls);
       await rejected(await get(clientReviewPath, {}), 401, 'session.unavailable');
       await rejected(await get('/unknown/' + provisionHttpClient.clientId + '/review'), 404);
       await rejected(await post('/unknown/provision', {}), 404);
