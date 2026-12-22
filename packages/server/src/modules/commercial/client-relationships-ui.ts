@@ -3,6 +3,7 @@ import { db } from '../../platform/db.js';
 import { clientPreparationScope } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
+import { commercialReportingDate as calendarDate } from './commercial-reporting-date.js';
 
 /**
  * Client organization relationships for the ported UI (source PracticeCrmService.Relationships and
@@ -42,7 +43,6 @@ export type ClientRelationshipCandidates = { items: { id: string; name: string }
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
-const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const INTEGER = /^[+-]?\d{1,10}$/;
 const MAX_TEXT = 2000;
 const PAGE_SIZES = [10, 25, 50];
@@ -53,13 +53,6 @@ const requestInvalid = (message?: string) => new UiError(400, 'request.invalid',
 const displayName = (client: { legalName: string | null; name: string }) => client.legalName ?? client.name;
 const dateText = (value: Date | null) => value ? value.toISOString().slice(0, 10) : null;
 const today = () => calendarDate(new Date().toISOString().slice(0, 10))!;
-
-function calendarDate(value: string): Date | null {
-  const match = DATE.exec(value);
-  if (!match) return null;
-  const at = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
-  return at.toISOString().slice(0, 10) === value && Number(match[1]) >= 1 ? at : null;
-}
 
 /** An optional integer query value as the source's int? binding reads it: absent means the default. */
 function queryInteger(value: unknown, fallback: number): number {

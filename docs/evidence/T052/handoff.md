@@ -49,3 +49,10 @@ Keep immutable receipts for investigation if blocked. Reverting the service
 checks would allow contradictory receipts again. No external tenant tested.
 
 `bun scripts/run-bun-tests.ts --integration apps/api/tests/billing-fee-invoices-ui.integration.ts apps/api/tests/fee-payments-ui.integration.ts` passed both isolated suites (36.79 s and 129.72 s).
+
+## Calendar-only relationship and routing dates — 22 December 2026
+
+[Signed-in PostgreSQL evidence](../C04/commercial-calendar-dates-2026-12-22.md)
+covers historical ISO dates, retention and effective boundaries. Verification
+included the existing T052 CRM and archive regression. No archive behavior,
+recipient permission or provider delivery changed.

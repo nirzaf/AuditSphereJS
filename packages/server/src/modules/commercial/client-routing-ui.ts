@@ -2,6 +2,7 @@ import { db } from '../../platform/db.js';
 import { clientPreparationScope } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
+import { commercialReportingDate as calendarDate } from './commercial-reporting-date.js';
 
 /**
  * Purpose-specific correspondence routing for the ported UI (source PracticeCrmService.Routing and
@@ -33,7 +34,6 @@ export type RecipientResolution = {
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
-const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MAX_REASON = 2000;
 
 const trim = (value: string) => value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
@@ -45,13 +45,6 @@ async function authorized(actor: StaffSessionActor, clientId: string) {
   return !!scope?.clientIds.has(clientId);
 }
 
-/** A calendar date in yyyy-MM-dd (what the UI's date inputs send), or null when it is not one. */
-function calendarDate(value: string): Date | null {
-  const match = DATE.exec(value);
-  if (!match) return null;
-  const at = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
-  return at.toISOString().slice(0, 10) === value && Number(match[1]) >= 1 ? at : null;
-}
 const dateText = (value: Date | null) => value ? value.toISOString().slice(0, 10) : null;
 
 /** GET /clients/{id}/routings: the client's current routings, purpose first, primary first, newest first. */

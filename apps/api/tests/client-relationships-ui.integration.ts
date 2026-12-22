@@ -205,6 +205,15 @@ test('[AC-07] client organization relationships page, create, revoke and hide un
     const outsider = (await db.client.create({ data: { firmId: otherFirm, name: 'Outsider' } })).id;
     await assert.rejects(db.clientRelationship.create({ data: { firmId, primaryClientId: alpha, relatedClientId: outsider, relationshipKind: 'AFFILIATE', createdBy: fixtureUser } }));
 
+    // The ISO string round-trips without Date.UTC's special 1900-based years.
+    const historical = await create(alpha, { relatedClientId: beta, relationshipKind: 'AFFILIATE',
+      effectiveFrom: '0001-01-01', effectiveTo: '0099-12-31' });
+    const item = (await pages(alpha)).affiliates.items.find(row => row.id === historical);
+    assert.deepEqual([item?.effectiveFrom, item?.effectiveTo, item?.effectiveStatus], ['0001-01-01', '0099-12-31', 'EXPIRED']);
+    const persisted = await db.clientRelationship.findUniqueOrThrow({ where: { id: historical } });
+    assert.equal(persisted.effectiveFrom?.toISOString(), '0001-01-01T00:00:00.000Z');
+    assert.equal(persisted.effectiveTo?.toISOString(), '0099-12-31T00:00:00.000Z');
+
     // Revoking the firm-wide grant closes the hierarchy.
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: 'COMMERCIAL_MANAGE' }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     await failure(await get(ui(alpha, 'hierarchy-pages')), 403, 'scope.denied');

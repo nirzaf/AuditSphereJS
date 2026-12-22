@@ -177,6 +177,31 @@ test('client correspondence routing assigns, revokes and resolves recipients by 
     await assert.rejects(db.clientContactRouting.update({ where: { id: third }, data: { purpose: 'FINANCE' } }));
     await assert.rejects(db.clientContactRouting.create({ data: { firmId, clientId: alpha, clientContactId: betaContact, purpose: 'FINANCE', isPrimaryForPurpose: false, createdBy: fixtureUser } }), 'another client\'s contact');
 
+    // A valid retained civil date must not fall back to today's recipient.
+    const historical = await db.clientContactRouting.create({ data: {
+      firmId, clientId: alpha, clientContactId: mona, createdBy: fixtureUser, purpose: 'AUDIT_FIELDWORK',
+      effectiveFrom: new Date('0001-01-01T00:00:00Z'), effectiveTo: new Date('0099-12-31T00:00:00Z'),
+      isPrimaryForPurpose: false,
+    } });
+    const modern = await assign({ clientContactId: omar, purpose: 'AUDIT_FIELDWORK', effectiveFrom: '2026-01-01' });
+    for (const asOfDate of ['0001-01-01', '0099-12-31']) {
+      const asOf = await resolveFor('AUDIT_FIELDWORK', { asOfDate });
+      assert.deepEqual([asOf.status, asOf.routingId, asOf.clientContactId], ['Resolved', historical.id, mona]);
+    }
+    assert.equal((await resolveFor('AUDIT_FIELDWORK', { asOfDate: '0100-01-01' })).status, 'NoRecipient');
+    assert.equal((await resolveFor('AUDIT_FIELDWORK', { asOfDate: 'not-a-date' })).routingId, modern,
+      'the established default for malformed as-of dates still uses today');
+
+    const bounded = await assign({ clientContactId: mona, purpose: 'FINANCE',
+      effectiveFrom: '0096-02-29', effectiveTo: '0099-12-31', isPrimaryForPurpose: false });
+    const boundedRow = (await list()).find(r => r.id === bounded);
+    assert.deepEqual([boundedRow?.effectiveFrom, boundedRow?.effectiveTo], ['0096-02-29', '0099-12-31']);
+    for (const effectiveFrom of ['0000-01-01', '0099-02-29']) {
+      const response = await send('POST', base(), { clientContactId: mona, purpose: 'FINANCE', effectiveFrom });
+      assert.equal(response.status, 400);
+      assert.equal((await response.json()).code, 'request.invalid');
+    }
+
     // Revoking the client-wide grant closes routing.
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: 'COMMERCIAL_MANAGE' }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     assert.equal((await get(base())).status, 403);
