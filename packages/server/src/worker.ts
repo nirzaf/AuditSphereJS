@@ -127,11 +127,14 @@ export async function runWorker() {
     for (const [target, name] of entries) {
       try {
         const sampledAtMs = Date.now();
-        const counts = await target.getJobCounts('waiting', 'active', 'delayed', 'failed');
+        const [counts, paused] = await Promise.all([
+          target.getJobCounts('waiting', 'active', 'delayed', 'failed'),
+          target.isPaused(),
+        ]);
         const waiting = await target.getWaiting(0, 99);
         const oldestTimestamp = waiting.reduce((oldest, job) => Math.min(oldest, job.timestamp), Number.POSITIVE_INFINITY);
         metrics.setQueueSnapshot(name, {
-          sampledAtMs,
+          sampledAtMs, paused,
           waiting: counts.waiting ?? 0,
           active: counts.active ?? 0,
           delayed: counts.delayed ?? 0,

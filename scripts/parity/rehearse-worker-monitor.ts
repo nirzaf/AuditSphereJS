@@ -11,6 +11,8 @@ import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { GenericContainer, Wait, type StartedTestContainer } from 'testcontainers';
+import { Queue } from '../../packages/server/tests/bullmq-test-adapter.js';
+import { redisConnectionOptions } from '../../packages/server/src/platform/queue-runtime.js';
 
 const { Client } = createRequire(resolve('packages/server/package.json'))('pg') as typeof import('pg');
 const prisma = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
@@ -68,7 +70,10 @@ async function rehearse() {
   services.push(store);
   const db = new Client({ connectionString: url });
   await db.connect();
+  const redisUrl = `redis://${redis.getHost()}:${redis.getMappedPort(6379)}`;
+  const controlQueue = new Queue('tb-import', { connection: redisConnectionOptions(redisUrl, 'producer') });
   try {
+    await controlQueue.pause();
     const firm = randomUUID(), client = randomUUID(), engagement = randomUUID();
     await db.query('INSERT INTO "Firm" (id,name) VALUES ($1, $2)', [firm, 'Synthetic firm']);
     await db.query('INSERT INTO "Client" (id,"firmId",name) VALUES ($1,$2,$3)', [client, firm, 'Synthetic client']);
@@ -90,7 +95,7 @@ async function rehearse() {
     const worker = spawn(process.execPath, ['--no-env-file', resolve('apps/worker/dist/main.js')], {
       cwd: work, stdio: ['ignore', 'pipe', 'pipe'], env: {
         ...isolated, DATABASE_URL: role.href, WORKER_DATABASE_URL: role.href,
-        REDIS_URL: `redis://${redis.getHost()}:${redis.getMappedPort(6379)}`,
+        REDIS_URL: redisUrl,
         STORAGE_PROVIDER: 'local-s3', S3_ENDPOINT: `http://${store.getHost()}:${store.getMappedPort(9000)}`,
         S3_ACCESS_KEY: access, S3_SECRET_KEY: key, S3_BUCKET: 'monitor-fixture', NOTIFICATION_PROVIDER: 'disabled',
         OBSERVABILITY_METRICS_HOST: host, OBSERVABILITY_METRICS_PORT: String(port), OBSERVABILITY_METRICS_TOKEN: token,
@@ -133,7 +138,10 @@ async function rehearse() {
       const unverified = Number(/^auditsphere_archive_pending_release\{condition="unverified"\} (\d+)$/m.exec(text)?.[1]);
       const idleQueues = ['tb-import', 'scheduled-deadlines'].every(queue =>
         text.split('\n').includes(`auditsphere_queue_oldest_active_age_seconds{queue="${queue}"} 0`));
-      return { time, count, bindingTime, bindings, archiveTime, missing, unverified, idleQueues };
+      const importPaused = Number(/^auditsphere_queue_is_paused\{queue="tb-import"\} ([01])$/m.exec(text)?.[1]);
+      const deadlinePaused = Number(/^auditsphere_queue_is_paused\{queue="scheduled-deadlines"\} ([01])$/m.exec(text)?.[1]);
+      const importQueueTime = Number(/^auditsphere_queue_snapshot_timestamp_seconds\{queue="tb-import"\} (\S+)$/m.exec(text)?.[1]);
+      return { time, count, bindingTime, bindings, archiveTime, missing, unverified, idleQueues, importPaused, deadlinePaused, importQueueTime };
     };
     try {
       await until(async () => {
@@ -151,6 +159,9 @@ async function rehearse() {
           initial.bindings === 0 && Number.isFinite(initial.bindingTime) && initial.idleQueues;
       }, 'first successful sample', 15_000);
       const first = await sample();
+      assert.equal(first.importPaused, 1, 'A paused but empty queue must not look like an open and idle queue');
+      assert.equal(first.deadlinePaused, 0, 'The other queue remains independently open');
+      assert.ok(Number.isFinite(first.importQueueTime));
       const started = performance.now();
       assert.ok(Number.isFinite(first.time));
       console.log('Protected startup scrape passed. Waiting for a failed database observation.');
@@ -164,7 +175,8 @@ async function rehearse() {
       await until(async () => (await sample()).bindingTime > first.bindingTime, 'independent binding sample', 10_000);
       await until(async () => archiveFailed, 'archive sample failure event', 10_000);
       const second = await sample();
-      assert.deepEqual(second, { ...first, bindingTime: second.bindingTime });
+      assert.deepEqual(second, { ...first, bindingTime: second.bindingTime, importQueueTime: second.importQueueTime });
+      assert.ok(second.importQueueTime > first.importQueueTime, 'Redis queue sampling advances independently of failed database reads');
       await db.query('REVOKE SELECT ON "M365RepositoryBinding" FROM auditsphere_worker');
       console.log('Failed sample retained its count and timestamp. Waiting for recovery.');
       await db.query('GRANT SELECT ("releasedAt") ON "EngagementHold" TO auditsphere_worker');
@@ -186,6 +198,14 @@ async function rehearse() {
       await until(async () => (await sample()).bindingTime > recovered.bindingTime, 'binding sample recovery');
       assert.equal((await sample()).bindings, 0);
       console.log('Binding metrics retained the last observation during access loss and recovered independently.');
+      const paused = await sample();
+      assert.equal(paused.importPaused, 1, 'The monitor must not resume a queue');
+      await controlQueue.resume();
+      await until(async () => {
+        const open = await sample();
+        return open.importPaused === 0 && open.deadlinePaused === 0 && open.importQueueTime > paused.importQueueTime;
+      }, 'new queue observation after resuming the synthetic import queue', 25_000);
+      console.log('Queue sample distinguished paused idle and open idle, and reported resumption.');
       worker.kill('SIGTERM');
       await until(async () => worker.exitCode !== null || worker.signalCode !== null, 'graceful shutdown', 20_000);
       assert.equal(worker.exitCode, 0);
@@ -195,7 +215,7 @@ async function rehearse() {
       if (worker.exitCode === null && worker.signalCode === null) worker.kill('SIGKILL');
       await exited;
     }
-  } finally { await db.end(); }
+  } finally { await Promise.all([controlQueue.close(), db.end()]); }
 }
 
 try { await rehearse(); }

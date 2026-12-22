@@ -129,12 +129,13 @@ describe('operational observability', () => {
       metrics.recordHttp('get', `/api/v1/engagements/${privateId}/imports`, 200, 23);
       metrics.recordHttp('GET', '/api/v1/system/version?email=private@example.test', 200, 4);
       metrics.recordQueueOutcome('tb-import', 'failed');
-      metrics.setQueueSnapshot('tb-import', { sampledAtMs: Date.now(), waiting: 1, active: 2, delayed: 0, failed: 3,
+      metrics.setQueueSnapshot('tb-import', { sampledAtMs: Date.now(), paused: false, waiting: 1, active: 2, delayed: 0, failed: 3,
         oldestWaitingAgeSeconds: 12, oldestActiveAgeSeconds: 4.125 });
       metrics.recordProvider('graph', 'download', false);
       const rendered = metrics.render({ total: 5, idle: 2, waiting: 1, max: 10 });
       expect(rendered).toContain('route="/api/v1/engagements/:id/imports"');
       expect(rendered).toContain('auditsphere_http_request_duration_seconds');
+      expect(rendered).toContain('auditsphere_queue_is_paused{queue="tb-import"} 0');
       expect(rendered).toContain('auditsphere_queue_oldest_waiting_age_seconds');
       expect(rendered).toContain('auditsphere_queue_oldest_active_age_seconds{queue="tb-import"} 4.125');
       expect(rendered).toContain('auditsphere_queue_jobs_total{queue="tb-import",outcome="failed"} 1');
@@ -150,24 +151,31 @@ describe('operational observability', () => {
   it('keeps queue samples dated through failures and late responses until a newer sample succeeds', () => {
     const metrics = new OperationalMetrics(false);
     try {
-      const sample = { sampledAtMs: 12_345, waiting: 4, active: 1, delayed: 0, failed: 0,
+      const sample = { sampledAtMs: 12_345, paused: true, waiting: 4, active: 1, delayed: 0, failed: 0,
         oldestWaitingAgeSeconds: 3, oldestActiveAgeSeconds: 7 };
       const timestamp = 'auditsphere_queue_snapshot_timestamp_seconds{queue="tb-import"}';
       const activeAge = 'auditsphere_queue_oldest_active_age_seconds{queue="tb-import"}';
+      const paused = 'auditsphere_queue_is_paused{queue="tb-import"}';
+      expect(metrics.render()).not.toContain(paused);
       expect(metrics.render()).not.toContain(timestamp);
       expect(metrics.render()).not.toContain(activeAge);
       metrics.setQueueSnapshot('tb-import', sample);
       metrics.recordQueueOutcome('tb-import', 'error');
       metrics.setQueueSnapshot('scheduled-deadlines', { ...sample, sampledAtMs: 24_000 });
       for (const sampledAtMs of [10_000, Number.NaN, Number.POSITIVE_INFINITY]) {
-        metrics.setQueueSnapshot('tb-import', { ...sample, sampledAtMs, waiting: 0 });
+        metrics.setQueueSnapshot('tb-import', { ...sample, sampledAtMs, paused: false, waiting: 0 });
       }
+      expect(() => metrics.setQueueSnapshot('tb-import', {
+        ...sample, sampledAtMs: 25_000, paused: undefined as never,
+      })).toThrow('Invalid queue pause sample');
       const stale = metrics.render();
+      expect(stale).toContain(`${paused} 1\n`);
       expect(stale).toContain(`${timestamp} 12.345\n`);
       expect(stale).toContain('auditsphere_queue_jobs{queue="tb-import",state="waiting"} 4');
       expect(stale).toContain('auditsphere_queue_snapshot_timestamp_seconds{queue="scheduled-deadlines"} 24');
       expect(stale).toContain(`${activeAge} 7\n`);
-      metrics.setQueueSnapshot('tb-import', { ...sample, sampledAtMs: 30_000, waiting: 0, oldestActiveAgeSeconds: null });
+      metrics.setQueueSnapshot('tb-import', { ...sample, sampledAtMs: 30_000, paused: false, waiting: 0, oldestActiveAgeSeconds: null });
+      expect(metrics.render()).toContain(`${paused} 0\n`);
       expect(metrics.render()).toContain(`${timestamp} 30\n`);
       expect(metrics.render()).not.toContain(activeAge);
       expect(metrics.render()).toContain('auditsphere_queue_jobs{queue="tb-import",state="waiting"} 0');

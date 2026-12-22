@@ -258,3 +258,26 @@ showed one unverified release. Failed reads preserved the counts and sample
 time. Recovery at 120.00 seconds cleared the pending count and identified
 one missing countdown schedule. The independent binding sample recovered
 and SIGTERM shut the worker down cleanly.
+
+## 2026-12-22 — Global queue pause visibility
+
+Revision 2.3 OPS-04 and AC-48 require useful queue monitoring without granting
+an operator new control. BullMQ moves waiting jobs into a separate list while
+globally paused; zero waiting and active jobs did not establish that a queue
+was open. The same protected worker snapshot now includes the observed global
+pause state for each existing named queue. An invalid observation preserves the
+last sample. Neither a zero pause flag nor the existing counts establish
+end-to-end worker health or permission to resume.
+
+On the initial `695a8e0bca91577824ef692368b5726842230c09` base, the compiled
+worker without the change failed the new authenticated scrape assertion in
+33.65 seconds. With the change, the isolated PostgreSQL, Redis and RustFS
+rehearsal passed in 213.03 seconds: a paused empty import queue was distinct
+from the open empty deadlines queue, the queue sample advanced while separate
+database samples failed, and both queues were observed open after the fixture
+resumed its disposable import queue. Missing and incorrect credentials still
+returned empty 401s; stale database reads, subsequent recovery and worker
+shutdown remained covered. The existing Redis queue-runtime integration
+passed in 8.41 seconds, with strict and both production builds and 631 Bun
+tests also green. No deployment settings, pause/resume control, threshold, or
+staging/on-call acceptance changed.

@@ -9,7 +9,7 @@ export type DependencyState = 'up' | 'down' | 'unknown';
 export type ArchiveCounts = { pendingUnverified: bigint; pendingOverdue: bigint; missing: bigint; overdue: bigint; failed: bigint; held: bigint; oldestDue: number | null };
 export type BindingCounts = { total: bigint; failed: bigint; drifted: bigint; future: bigint; oldestVerified: number | null };
 export type UncertainCounts = { operations: bigint; engagement: bigint; commercial: bigint };
-export type QueueSnapshot = { sampledAtMs: number; waiting: number; active: number; delayed: number; failed: number;
+export type QueueSnapshot = { sampledAtMs: number; paused: boolean; waiting: number; active: number; delayed: number; failed: number;
   oldestWaitingAgeSeconds: number; oldestActiveAgeSeconds: number | null };
 export type PoolSnapshot = { total: number; idle: number; waiting: number; max: number };
 
@@ -128,8 +128,9 @@ export class OperationalMetrics {
   setQueueSnapshot(queue: QueueName, snapshot: QueueSnapshot): void {
     // A delayed Redis response must not replace a newer observation.
     if (!Number.isSafeInteger(snapshot.sampledAtMs) || snapshot.sampledAtMs <= (this.queueSnapshots.get(queue)?.sampledAtMs ?? 0)) return;
+    if (typeof snapshot.paused !== 'boolean') throw new Error('Invalid queue pause sample');
     this.queueSnapshots.set(queue, {
-      sampledAtMs: snapshot.sampledAtMs,
+      sampledAtMs: snapshot.sampledAtMs, paused: snapshot.paused,
       waiting: this.count(snapshot.waiting), active: this.count(snapshot.active), delayed: this.count(snapshot.delayed),
       failed: this.count(snapshot.failed), oldestWaitingAgeSeconds: this.gauge(snapshot.oldestWaitingAgeSeconds),
       oldestActiveAgeSeconds: snapshot.oldestActiveAgeSeconds !== null && Number.isFinite(snapshot.oldestActiveAgeSeconds) &&
@@ -164,6 +165,11 @@ export class OperationalMetrics {
     for (const item of this.queueJobs.values()) lines.push(`auditsphere_queue_jobs_total${labels({ queue: item.queue, outcome: item.outcome })} ${item.count}`);
     lines.push('# HELP auditsphere_queue_snapshot_timestamp_seconds Unix start time of the last successful queue sample.', '# TYPE auditsphere_queue_snapshot_timestamp_seconds gauge');
     for (const [queue, snapshot] of this.queueSnapshots) lines.push(`auditsphere_queue_snapshot_timestamp_seconds${labels({ queue })} ${snapshot.sampledAtMs / 1_000}`);
+    lines.push('# HELP auditsphere_queue_is_paused Global BullMQ pause state in the last successful queue sample.',
+      '# TYPE auditsphere_queue_is_paused gauge');
+    for (const [queue, snapshot] of this.queueSnapshots) {
+      lines.push(`auditsphere_queue_is_paused${labels({ queue })} ${snapshot.paused ? 1 : 0}`);
+    }
     lines.push('# HELP auditsphere_queue_jobs Queue snapshot by state.', '# TYPE auditsphere_queue_jobs gauge');
     for (const [queue, snapshot] of this.queueSnapshots) {
       for (const state of ['waiting', 'active', 'delayed', 'failed'] as const) lines.push(`auditsphere_queue_jobs${labels({ queue, state })} ${snapshot[state]}`);

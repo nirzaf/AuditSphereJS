@@ -35,6 +35,16 @@ connectivity. Escalate to application operations and confirm a fresh sample for
 both queues after recovery. A successful scrape alone cannot establish that the
 queues are empty.
 
+A fresh `auditsphere_queue_is_paused{queue="..."}` sample distinguishes a
+globally paused queue (1) from one that is open (0), even when there are no
+waiting or active jobs. Check planned maintenance and the responsible
+operator before treating a pause as unintended. Jobs held by a global pause
+are not represented by the existing waiting count or waiting age. The state
+is observed separately from counts, so a concurrent pause/resume can take one
+refresh to settle. A missing or stale series is unknown, not open. This signal
+does not detect a locally paused individual worker, authorize resumption or
+change alert thresholds.
+
 Use `auditsphere_queue_jobs_total` for outcome trends,
 `auditsphere_queue_jobs` for the sampled failed and waiting counts and
 `auditsphere_queue_oldest_waiting_age_seconds` for backlog age. A failed
@@ -212,7 +222,11 @@ or tenant settings.
 The first authenticated scrape must show one unresolved operation and one
 pending release with unverified authorization. The worker login must be
 denied direct reads of transition evidence and signed report bytes.
-Missing and incorrect credentials must return an empty 401 response.
+Missing and incorrect credentials must return an empty 401 response. The
+rehearsal starts with only the disposable Redis import queue globally paused.
+The authenticated worker marks it paused even when idle and distinguishes the
+open deadlines queue; after the fixture resumes it, a newer sample reports
+both open. Neither the application nor the metric changes queue state.
 Inside the disposable database only, the rehearsal removes read access to
 commercial delivery state and hold release time. It creates a second unknown
 operation and simulates a countdown with no enforcement schedule. Both failed
