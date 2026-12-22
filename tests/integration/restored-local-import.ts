@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Queue, Worker } from '../../packages/server/tests/bullmq-test-adapter.js';
+import { assertUncertainOutcomes } from '../../packages/server/tests/uncertain-outcomes.js';
 import type { TrialBalanceOutboxJob } from '../../packages/server/src/platform/outbox.js';
 
 assert.equal(process.env.NODE_ENV, 'test');
@@ -17,7 +18,7 @@ for (const id of [completedId, pendingId]) assert.match(id ?? '', /^[0-9a-f-]{36
 assert.ok(completedId && pendingId && evidencePath);
 
 const { db } = await import('../../packages/server/src/platform/db.js');
-const { dispatchPendingOutbox, parseTrialBalanceOutbox } = await import('../../packages/server/src/platform/outbox.js');
+const { dispatchPendingOutbox, listUnknownBackgroundOperations, parseTrialBalanceOutbox } = await import('../../packages/server/src/platform/outbox.js');
 const { createTrialBalanceImportProcessor } = await import('../../packages/server/src/modules/fieldwork/import-worker.js');
 const connection = { host: redis.hostname, port: Number(redis.port), db: 1, maxRetriesPerRequest: null };
 const name = 'restored-local-import-' + pendingId;
@@ -38,6 +39,20 @@ try {
   const retained = await rows(completed.importId);
   assert.deepEqual(JSON.parse(JSON.stringify(retained)), JSON.parse(readFileSync('completed.json', 'utf8')));
   const beforeOperation = await db.backgroundOperation.findUniqueOrThrow({ where: { id: completedId } });
+  type ExternalRecord = Record<string, unknown> & { id: string; state: string };
+  const external = JSON.parse(readFileSync('external.json', 'utf8')) as {
+    unknown: ExternalRecord; inherited: ExternalRecord; outbox: unknown[]; recoveryScanAt: string;
+  };
+  const compareJson = (value: unknown) => JSON.parse(JSON.stringify(value,
+    (_key, field: unknown) => typeof field === 'bigint' ? field.toString() : field));
+  const operationIds = [external.unknown.id, external.inherited.id];
+  const externalOperation = (id: string) => db.backgroundOperation.findUniqueOrThrow({ where: { id } });
+  const externalOutboxes = () => db.outboxEvent.findMany({ where: { operationId: { in: operationIds } }, orderBy: { id: 'asc' } });
+  assert.equal(external.unknown.state, 'UNKNOWN');
+  assert.equal(external.inherited.state, 'RUNNING');
+  assert.deepEqual(compareJson(await externalOperation(external.unknown.id)), external.unknown);
+  assert.deepEqual(compareJson(await externalOperation(external.inherited.id)), external.inherited);
+  assert.deepEqual(compareJson(await externalOutboxes()), external.outbox);
   const publish = (data: TrialBalanceOutboxJob) => queue.add('parse', data, { jobId: data.operationId,
     attempts: 1, removeOnComplete: true, removeOnFail: true });
   const dispatched = await dispatchPendingOutbox(async job => {
@@ -45,7 +60,7 @@ try {
     if (job.queue !== 'tb-import') throw new Error('Unexpected restored queue');
     assert.equal(job.jobId, pendingId);
     await publish(job.data);
-  });
+  }, { now: new Date(external.recoveryScanAt) });
   assert.deepEqual(dispatched, { claimed: 1, published: 1, failed: 0 });
   assert.equal(await queue.getJob(completedId), undefined);
   let loads = 0;
@@ -91,7 +106,15 @@ try {
   assert.deepEqual(result.result, { status: 'MAPPING_REQUIRED', rowCount: 2 });
   assert.equal(result.state, 'COMPLETED');
   assert.ok((await db.outboxEvent.findUniqueOrThrow({ where: { operationId: pendingId } })).completedAt);
+  assert.deepEqual(compareJson(await externalOperation(external.unknown.id)), external.unknown);
+  assert.deepEqual(compareJson(await externalOperation(external.inherited.id)), { ...external.inherited,
+    state: 'UNKNOWN', unknownCode: 'OPERATION_LEASE_EXPIRED', updatedAt: external.recoveryScanAt });
+  assert.deepEqual(compareJson(await externalOutboxes()), external.outbox, 'recovery must not claim, finish or redispatch either external outbox');
+  assert.deepEqual((await listUnknownBackgroundOperations()).map(row => row.id).sort(), operationIds.sort());
+  await assertUncertainOutcomes(db, { operations: 2, engagement: 0, commercial: 0 });
+  for (const id of operationIds) assert.equal(await queue.getJob(id), undefined);
   console.log('AC-49 restored local queue completed once; retained import and retries unchanged');
+  console.log('AC-49 existing unknown retained; inherited external attempt isolated without redispatch');
 } finally {
   try { await worker?.close(true); } finally {
     try { await queue.close(); } finally { await db.$disconnect(); }

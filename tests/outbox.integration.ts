@@ -269,6 +269,29 @@ test('[AC-49] durable outbox survives enqueue gaps and worker loss using Postgre
     assert.equal(unknown.unknownCode, 'OPERATION_LEASE_EXPIRED');
     assert.ok((await outbox.listUnknownBackgroundOperations(10)).some(item => item.id === unknownOperationId));
 
+    // The backup also contains an in-flight operation with an external effect we cannot certify.
+    // Only database records are seeded; no provider or sender participates in the rehearsal.
+    const inheritedOperationId = randomUUID();
+    const inheritedStart = new Date();
+    const externalType = 'external.notification';
+    const inheritedCorrelation = 'restore-in-flight-outcome';
+    await db.$transaction(async tx => {
+      await tx.backgroundOperation.create({ data: { id: inheritedOperationId, ...scope, type: externalType,
+        correlationId: inheritedCorrelation, state: 'RUNNING', attemptCount: 1, startedAt: inheritedStart, updatedAt: inheritedStart } });
+      await tx.outboxEvent.create({ data: { id: inheritedOperationId, operationId: inheritedOperationId, ...scope,
+        type: externalType, correlationId: inheritedCorrelation, payloadVersion: 1, payload: {},
+        createdAt: inheritedStart, publishedAt: inheritedStart, dispatchAttempts: 1 } });
+    });
+    const externalEvidence = async () => ({
+      unknown: await db!.backgroundOperation.findUniqueOrThrow({ where: { id: unknownOperationId } }),
+      inherited: await db!.backgroundOperation.findUniqueOrThrow({ where: { id: inheritedOperationId } }),
+      outbox: await db!.outboxEvent.findMany({ where: { operationId: { in: [unknownOperationId, inheritedOperationId] } }, orderBy: { id: 'asc' } }),
+    });
+    const externalBefore = await externalEvidence();
+    assert.deepEqual(externalBefore.unknown, unknown);
+    assert.equal(externalBefore.inherited.state, 'RUNNING');
+    const recoveryScanAt = new Date(inheritedStart.getTime() + 11 * 60_000);
+
     // Start the recovered worker with a fresh Redis namespace, not a copy of the primary queue.
     // The isolated logical backup contains one committed result and one durable, unpublished import.
     const pendingCsv = 'code,name,current,prior\n3000,Other assets,75.123456,70.00\n4000,Other payables,-75.123456,-70.00\n';
@@ -296,6 +319,8 @@ test('[AC-49] durable outbox survives enqueue gaps and worker loss using Postgre
     try {
       writeFileSync(join(directory, '.env'), '', { mode: 0o600 });
       writeFileSync(join(directory, 'completed.json'), JSON.stringify(originalRows), { mode: 0o600 });
+      writeFileSync(join(directory, 'external.json'), JSON.stringify({ ...externalBefore, recoveryScanAt },
+        (_key, value: unknown) => typeof value === 'bigint' ? value.toString() : value), { mode: 0o600 });
       const evidence = join(directory, 'pending.csv');
       writeFileSync(evidence, pendingCsv, { mode: 0o600 });
       const restoreOwner = new URL(databaseUrl);
@@ -310,6 +335,8 @@ test('[AC-49] durable outbox survives enqueue gaps and worker loss using Postgre
       const observed = execFileSync(process.execPath, [resolve('tests/integration/restored-local-import.ts'), event.operationId,
         pendingOperation, evidence], { cwd: directory, env: isolatedEnv, encoding: 'utf8', timeout: 45_000 });
       assert.match(observed, /AC-49 restored local queue completed once; retained import and retries unchanged/);
+      assert.match(observed, /AC-49 existing unknown retained; inherited external attempt isolated without redispatch/);
+      assert.deepEqual(await externalEvidence(), externalBefore, 'the recovery scan must not change either external operation or its primary outbox');
       assert.equal((await db.backgroundOperation.findUniqueOrThrow({ where: { id: pendingOperation } })).state, 'QUEUED');
       assert.equal((await db.outboxEvent.findUniqueOrThrow({ where: { operationId: pendingOperation } })).publishedAt, null);
       assert.equal(await queue.getJob(pendingOperation), undefined);
