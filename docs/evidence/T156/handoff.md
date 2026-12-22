@@ -1517,3 +1517,21 @@ direct reply and mobile inspection of the earlier conclusion. The
 completion gates and release suites passed with the interim D05 policy.
 See [T112](../T112/handoff.md#alternative-procedures-for-a-nonresponse).
 No live provider or owner acceptance is inferred.
+
+### M3-06 finalized upload receipts based on 247504a
+
+The first PostgreSQL fixture exposed a Prisma upload default of 15,728,640
+against the existing SQL limit of 15,000,000. The corrected default passed
+without a fixture override. Chromium initially timed out after editing
+alternative evidence. The test now waits for the visible acknowledgement
+reset before checking it again.
+
+Final local lint, affected builds, 644 unit tests and 24 Angular tests
+passed. Document upload integration (11.55 s) used synthetic PDF bytes
+and simulated Graph storage to verify finalization, uploader, engagement
+and digest checks. The T112 fee fixture (200.96 s) used synthetic upload
+metadata to exercise missing records, incorrect hash, invalid source and
+provider locator injection. Chromium (14.9 s) checked partial receipt
+entry, independent review and mobile history. Release integration passed
+in 18.62 s. See [T112](../T112/handoff.md#original-upload-receipts) for
+the boundary between a receipt check and live original-file custody.

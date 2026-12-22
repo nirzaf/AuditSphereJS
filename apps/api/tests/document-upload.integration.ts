@@ -128,7 +128,7 @@ test('[AC-47] document upload sessions validate bytes and recheck authorization/
     const uri = container.getConnectionUri();
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env: { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri }, timeout: 45_000, stdio: 'pipe' });
     Object.assign(process.env, { NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, STORAGE_PROVIDER: 'graph', M365_TENANT_ID: testTenant, M365_CLIENT_ID: 'synthetic-client', M365_CLIENT_SECRET: 'synthetic-secret', AUTH_PROVIDER: 'development', DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'document-upload-integration-token', CLAMAV_HOST: '127.0.0.1', CLAMAV_PORT: String(testScanner.port) });
-    const { db, initiateDocumentUpload, receiveDocumentUpload, finalizeDocumentUpload, sweepUnreferencedUploads, decodeGraphReference, DocumentUploadsController, InternalIdentityGuard } = await import('@auditsphere/server');
+    const { db, matchesFieldworkReceipt, initiateDocumentUpload, receiveDocumentUpload, finalizeDocumentUpload, sweepUnreferencedUploads, decodeGraphReference, DocumentUploadsController, InternalIdentityGuard } = await import('@auditsphere/server');
     try {
       await db.firm.create({ data: { id: firmId, name: 'Upload session firm' } });
       await db.client.createMany({ data: [{ id: clientId, firmId, name: 'Upload client' }, { id: otherClientId, firmId, name: 'Other client' }] });
@@ -222,6 +222,11 @@ test('[AC-47] document upload sessions validate bytes and recheck authorization/
       const version = await db.documentVersion.findFirstOrThrow({ where: { id: finalized.documentVersionId, engagementId, documentId: document.id } });
       assert.equal(finalized.sha256, createHash('sha256').update(pdfBytes).digest('hex'));
       assert.equal(finalized.sizeBytes, pdfBytes.byteLength);
+      const scope = { firmId, clientId, engagementId };
+      assert.equal(await matchesFieldworkReceipt(db, scope, actorId, finalized), true);
+      assert.equal(await matchesFieldworkReceipt(db, scope, otherActorId, finalized), false);
+      assert.equal(await matchesFieldworkReceipt(db, { firmId, clientId: otherClientId, engagementId: otherEngagementId }, actorId, finalized), false);
+      assert.equal(await matchesFieldworkReceipt(db, scope, actorId, { ...finalized, sha256: '0'.repeat(64) }), false);
       assert.equal(version.storageReference.startsWith('graph:'), true);
       assert.equal((await db.documentUploadSession.findUniqueOrThrow({ where: { id: frozen.id } })).status, 'FINALIZED');
       assert.deepEqual(await finalizeDocumentUpload(actorId, frozen.id), finalized, 'a same-actor retry returns the immutable finalized result');

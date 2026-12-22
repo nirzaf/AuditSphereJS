@@ -44,6 +44,7 @@ export * from './platform/report-signing.js';
 export * from './platform/pdf-signature-field.js';
 export { persistRenderedPdfVersion } from './platform/rendered-documents.js';
 export type { PersistedRenderedPdfVersion, RenderedPdfAuthorizer } from './platform/rendered-documents.js';
+export { matchesFieldworkReceipt } from './platform/fieldwork-receipt.js';
 export { initiateDocumentUpload, receiveDocumentUpload, finalizeDocumentUpload, getDocumentUploadSession } from './platform/document-uploads.js';
 export { issuePortalInvitation, issuePortalPasswordReset, redeemPortalInvitation, loginPortalUser, completePortalPasswordReset, completePortalFirstLogin, resolvePortalSession, logoutPortalSession, assertPortalUploadAllowed, PORTAL_SESSION_COOKIE, PORTAL_SOCKET_SESSION_COOKIE, portalSessionTokenFromCookieHeader, portalSocketSessionTokenFromCookieHeader } from './platform/portal-auth.js';
 export { requireCapability, hasCapability, anyCapability, grantCoversScope, revokeGrant } from './platform/authorization.js';

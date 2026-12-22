@@ -128,3 +128,30 @@ designation cannot rely on this work to meet the interim D05 gate.
 No new grants or database migration are needed. Keep the compatible API
 reader during rollback because older strict evidence readers do not
 recognize the optional alternative object. Retain all original evidence.
+
+## Original upload receipts
+
+For a direct or forwarded response, the preparer may copy the document
+version ID and SHA-256 from their finalized fieldwork upload receipt.
+Provide both values or leave both blank. No-response observations cannot
+include an original reply. A forwarded copy remains a forwarded copy.
+
+On submission and independent review the server matches the receipt
+against the original preparer, firm, client, engagement, fieldwork
+category, finalized upload, immutable document version and referenced
+storage object. It checks the recorded byte count, storage reference and
+digest across the corresponding records. Staff can compare the version
+and hash on the latest observation and its history. No provider locator
+is returned. Editing the receipt requires fresh acknowledgement.
+
+This is a metadata check. It does not fetch bytes, authenticate a
+respondent or establish that the document belongs to this specific
+inquiry. Independently inspect the retained original using existing
+authorized access. The confirmation form does not upload or download
+files. Direct delivery and live custody verification remain open.
+
+Deploy the compatible API reader before the UI. Keep the updated reader
+if rolling back after new entries because older strict readers reject the
+optional original field. The Prisma upload default now matches the
+existing 15,000,000-byte database default, check and service limit.
+No database migration or access change is required for this increment.

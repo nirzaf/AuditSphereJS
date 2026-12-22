@@ -23,6 +23,12 @@ describe('Native pre-dispatch confirmations', () => {
         assessment: 'Original checked', caseRevision: '2' }, confirmedAmount: '1.000000', differenceAmount: null, conclusion: null };
     const approved = { ...detail, canApprove: false, case: { ...row, status: 'APPROVED' }, assessment };
     expect(confirmationDetail(approved, 'detail')).toEqual(approved);
+    const receipt = { documentVersionId: id, sha256: token };
+    const withOriginal = (original: unknown) => ({ ...approved, assessment: { ...assessment,
+      source: { ...assessment.source, original } } });
+    expect(confirmationDetail(withOriginal(receipt), 'detail')).toEqual(withOriginal(receipt));
+    for (const invalid of [null, { documentVersionId: id }, { ...receipt, sha256: 'bad' }, { ...receipt, documentVersionId: 'bad' }])
+      expect(() => confirmationDetail(withOriginal(invalid), 'detail')).toThrow();
     const reminder = { sentOn: '2026-01-05', channel: 'Courier', reference: 'Receipt' };
     const withReminder = (value: unknown) => ({ ...approved, assessment: { ...assessment,
       source: { ...assessment.source, reminder: value } } });

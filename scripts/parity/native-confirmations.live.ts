@@ -8,6 +8,7 @@ test('A staff preparer records an unsent confirmation and an independent reviewe
   if (!origin || !/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(origin) || !engagementId || !prepareCookie || !approveCookie ||
       prepareCookie === approveCookie || (criticalityCookie && [prepareCookie, approveCookie].includes(criticalityCookie)))
     throw new Error('Synthetic scoped confirmation fixture required.');
+  const receipt = { documentVersionId: env('DOCUMENT_VERSION') ?? '', sha256: env('DOCUMENT_HASH') ?? '' };
   const confirmationDate = env('DATE') ?? '2026-07-15';
   const fields = { procedureId: null, areaCode: 'LEGAL', sourceRecordId: 'browser-native-confirmation-144', bookedAmount: '-10.000001',
     currency: 'QAR', confirmationDate, respondent: 'Synthetic Browser Confirmation', contactValidationSource: 'Declared internal roster',
@@ -47,7 +48,7 @@ test('A staff preparer records an unsent confirmation and an independent reviewe
           conclusion: 'Agreed to bank statement' }) : isResponse ? (person === 'prepare' ? {
           action: 'OBSERVE', reviewToken, reviewed: true, revision: 2, origin: 'DIRECT', channel: 'Secure mail',
           reference: 'Retained original', dispatchReference: 'Dispatch receipt', assessment: 'Verified independent address',
-          confirmedAmount: '-10.000002',
+          confirmedAmount: '-10.000002', original: receipt,
           reminder: { sentOn: '2025-12-02', channel: 'Courier', reference: 'Reminder receipt' },
         } : { action: 'ASSESS', reviewToken, reviewed: true, revision: 3, reliable: true,
           conclusion: 'Verified original and reviewed the difference' }) : isCreate ? { ...fields, reviewToken } :
@@ -142,6 +143,7 @@ test('A staff preparer records an unsent confirmation and an independent reviewe
     await noReply.getByRole('checkbox', { name: /I reviewed this exact case/ }).check();
     await expect(noReply.getByRole('button', { name: 'Record response evidence' })).toBeDisabled();
     await noReply.getByLabel('Alternative evidence reference').fill('Receipt 18');
+    await expect(noReply.getByRole('checkbox', { name: /I reviewed this exact case/ })).not.toBeChecked();
     await noReply.getByRole('checkbox', { name: /I reviewed this exact case/ }).check();
     await noReply.getByRole('button', { name: 'Record response evidence' }).click();
     await expect(noReply.getByRole('region', { name: 'Current response evidence' })).toContainText('Receipt 18');
@@ -177,7 +179,16 @@ test('A staff preparer records an unsent confirmation and an independent reviewe
     await expect(submit).toBeDisabled();
     await entry.getByRole('checkbox', { name: /I reviewed this exact case/ }).check();
     await expect(submit).toBeEnabled();
+    await entry.getByLabel('Document version ID').fill(receipt.documentVersionId);
+    await expect(entry.getByRole('checkbox', { name: /I reviewed this exact case/ })).not.toBeChecked();
+    await entry.getByRole('checkbox', { name: /I reviewed this exact case/ }).check();
+    await expect(submit).toBeDisabled();
+    await entry.getByLabel('File SHA-256').fill(receipt.sha256);
+    await expect(entry.getByRole('checkbox', { name: /I reviewed this exact case/ })).not.toBeChecked();
+    await entry.getByRole('checkbox', { name: /I reviewed this exact case/ }).check();
+    await expect(submit).toBeEnabled();
     await entry.getByLabel('Reminder date (UTC)').fill('2025-12-02');
+    await expect(entry.getByRole('checkbox', { name: /I reviewed this exact case/ })).not.toBeChecked();
     await entry.getByRole('checkbox', { name: /I reviewed this exact case/ }).check();
     await expect(submit).toBeDisabled();
     await entry.getByLabel('Reminder channel').fill('Courier');
@@ -192,6 +203,8 @@ test('A staff preparer records an unsent confirmation and an independent reviewe
     const verification = await openCase(reviewer);
     const original = verification.getByRole('region', { name: 'Current response evidence' });
     await expect(original).toContainText('Retained original');
+    await expect(original).toContainText(receipt.documentVersionId);
+    await expect(original).toContainText(receipt.sha256);
     await expect(original).toContainText('2025-12-02 UTC · Courier · Reminder receipt');
     await expect(original).toContainText('-0.000001 QAR');
     await verification.getByLabel('Case action').selectOption('ASSESS');
@@ -213,6 +226,7 @@ test('A staff preparer records an unsent confirmation and an independent reviewe
     await expect(history).toContainText('ALTERNATIVE_PROCEDURES_REVIEWED');
     await expect(history).toContainText('Agreed to bank statement');
     await expect(history).toContainText('Retained original');
+    await expect(history).toContainText(receipt.sha256);
     await expect(history).toContainText('Reminder receipt');
     await expect(history).toContainText('-0.000001 QAR');
     await expect(history.getByRole('button')).toHaveCount(0);

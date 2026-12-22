@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { Prisma } from '../../generated/prisma/client.js';
+import { matchesFieldworkReceipt } from '../../platform/fieldwork-receipt.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { hasIssuedAuditRelease } from '../reporting/public.js';
 import { blocked, denied, stale, type CompletionActor, type CompletionAuthority, type CompletionTx } from './completion-authority.js';
 
 const text = (limit: number) => z.string().trim().min(1).max(limit).refine(value => !/[\p{Cs}\p{Cc}]/u.test(value.replace(/[\r\n\t]/g, '')));
 const evidenceFields = {
+  original: z.strictObject({ documentVersionId: z.uuid().toLowerCase(), sha256: z.string().regex(/^[a-f0-9]{64}$/i).toLowerCase() }).optional(),
   alternative: z.strictObject({ procedure: text(2000).refine(value => value.length >= 5), reference: text(500) }).optional(),
   reminder: z.strictObject({ sentOn: z.iso.date(), channel: text(40), reference: text(500) }).optional(),
   origin: z.enum(['DIRECT', 'FORWARDED', 'NO_RESPONSE']), channel: text(40),
@@ -71,6 +73,9 @@ export async function appendAssessment(tx: CompletionTx, actor: CompletionActor,
   let data;
   if (observing) {
     const { origin, channel, reference, dispatchReference, assessment, confirmedAmount } = input;
+    if (input.original && origin === 'NO_RESPONSE') throw new UiError(400, 'request.invalid');
+    if (input.original && !await matchesFieldworkReceipt(tx, ctx.scope, actor.userId, input.original))
+      throw blocked('Check the finalized fieldwork upload version and SHA-256.');
     if (input.alternative && origin !== 'NO_RESPONSE') throw new UiError(400, 'request.invalid');
     if (input.alternative && current.critical) throw blocked('Alternative procedures require a non-critical case.');
     if (input.reminder && input.reminder.sentOn > new Date().toISOString().slice(0, 10))
@@ -83,6 +88,7 @@ export async function appendAssessment(tx: CompletionTx, actor: CompletionActor,
       preparerId: actor.userId, reviewerId: null, confirmedAmount: amount, differenceAmount: difference,
       alternativeEvidenceRef: input.alternative?.reference ?? null,
       rationale: assessment, responseEvidence: { origin, channel, reference, dispatchReference, assessment,
+        ...(input.original ? { original: input.original } : {}),
         ...(input.alternative ? { alternative: input.alternative } : {}),
         ...(input.reminder ? { reminder: input.reminder } : {}), caseRevision: current.revision } };
   } else {
@@ -92,6 +98,8 @@ export async function appendAssessment(tx: CompletionTx, actor: CompletionActor,
     if (prior.preparerId === actor.userId) throw denied();
     const source = evidence.parse(prior.responseEvidence);
     if (source.caseRevision !== current.revision) throw stale();
+    if (source.original && !await matchesFieldworkReceipt(tx, ctx.scope, prior.preparerId, source.original))
+      throw blocked('The original upload receipt no longer matches.');
     if (alternative) {
       if (current.critical || source.origin !== 'NO_RESPONSE' || !source.alternative ||
           prior.alternativeEvidenceRef !== source.alternative.reference) throw blocked();

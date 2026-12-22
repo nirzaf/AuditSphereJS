@@ -11,6 +11,7 @@ import { form, FormField, required, maxLength, applyEach } from '@angular/forms/
 import { RouterLink } from '@angular/router';
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
 import { firstValueFrom } from 'rxjs';
+import { guidPattern } from '../../core/contracts';
 import { TabDrafts, DraftRead, DraftScope } from '../../core/tab-drafts';
 import { UnsavedChangesDialog } from '../../core/unsaved-changes';
 import {
@@ -501,6 +502,10 @@ type BankSourceSelection = {
                   @if (assessment.reviewerId) { <dt>Reviewed by</dt><dd><code>{{ assessment.reviewerId }}</code></dd> }
                   <dt>Source and channel</dt><dd>{{ source.origin }} · {{ source.channel }}</dd>
                   <dt>Dispatch reference</dt><dd>{{ source.dispatchReference }}</dd>
+                  @if (source.original; as original) {
+                    <dt>Finalized upload version</dt><dd>{{ original.documentVersionId }}</dd>
+                    <dt>Original SHA-256</dt><dd style="overflow-wrap:anywhere">{{ original.sha256 }}</dd>
+                  }
                   @if (source.alternative; as alternative) {
                     <dt>Alternative procedures</dt><dd>{{ alternative.procedure }}</dd>
                     <dt>Alternative evidence reference</dt><dd>{{ alternative.reference }}</dd>
@@ -531,6 +536,9 @@ type BankSourceSelection = {
                     @if (prior.source; as evidence) {
                       <p>{{ evidence.origin }} · {{ evidence.channel }} · Case revision {{ evidence.caseRevision }}</p>
                       <p>Dispatch reference: {{ evidence.dispatchReference }}</p>
+                      @if (evidence.original; as original) {
+                        <p style="overflow-wrap:anywhere">Finalized upload version: {{ original.documentVersionId }} · SHA-256: {{ original.sha256 }}</p>
+                      }
                       @if (evidence.alternative; as alternative) {
                         <p>Alternative procedures: {{ alternative.procedure }} · {{ alternative.reference }}</p>
                       }
@@ -675,6 +683,14 @@ type BankSourceSelection = {
                   <option value="FORWARDED">Forwarded copy</option>
                   <option value="NO_RESPONSE">No response</option>
                 </select></label>
+                @if (actionModel().origin === 'DIRECT' || actionModel().origin === 'FORWARDED') {
+                  <fieldset>
+                    <legend>Link original file (optional)</legend>
+                    <p>Copy both values from your finalized fieldwork upload receipt. A file match does not verify the sender.</p>
+                    <label>Document version ID<input [formField]="originalForm.documentVersionId" /></label>
+                    <label>File SHA-256<input [formField]="originalForm.sha256" /></label>
+                  </fieldset>
+                }
                 <label>Observed dispatch reference<input [formField]="actionForm.purpose" /></label>
                 <label>Communication channel<input [formField]="actionForm.channel" /></label>
                 <label>Original response or nonresponse reference<input [formField]="actionForm.reference" /></label>
@@ -924,6 +940,14 @@ export class Confirmations {
   private currentCase = '';
   private leaveDialog: MatDialogRef<UnsavedChangesDialog> | null = null;
 
+  readonly original = signal({ documentVersionId: '', sha256: '' });
+  readonly originalForm = form(this.original);
+  private originalReceipt() {
+    if (!['DIRECT', 'FORWARDED'].includes(this.actionModel().origin)) return undefined;
+    const documentVersionId = this.original().documentVersionId.trim().toLowerCase();
+    const sha256 = this.original().sha256.trim().toLowerCase();
+    return documentVersionId || sha256 ? { documentVersionId, sha256 } : undefined;
+  }
   readonly reminder = signal({ sentOn: '', channel: '', reference: '' });
   readonly reminderForm = form(this.reminder, p => {
     maxLength(p.channel, 40);
@@ -1039,7 +1063,7 @@ export class Confirmations {
   }
   private value(kind: DraftKind) {
     if (kind === 'action' && this.action() === 'OBSERVE')
-      return { ...intent(this.actionModel()), reminder: this.recordedReminder() };
+      return { ...intent(this.actionModel()), original: this.originalReceipt(), reminder: this.recordedReminder() };
     return intent(
       kind === 'create'
         ? this.createModel()
@@ -1077,6 +1101,7 @@ export class Confirmations {
     else this.actionForm.reviewed().reset(false);
   }
   private reset(kind: DraftKind) {
+    if (kind === 'action') this.original.set({ documentVersionId: '', sha256: '' });
     if (kind === 'action') this.reminder.set({ sentOn: '', channel: '', reference: '' });
     if (kind === 'create') this.createModel.set(emptyCreate());
     else if (kind === 'batch') this.batchModel.set(emptyBatch());
@@ -1706,6 +1731,8 @@ export class Confirmations {
       m.conclusion.trim().length >= 5 && m.conclusion.length <= 2000;
     if (a === 'OBSERVE' && m.origin === 'NO_RESPONSE' && (m.rationale.trim() || m.evidence.trim()) &&
         (m.rationale.trim().length < 5 || m.rationale.length > 2000 || !m.evidence.trim() || m.evidence.length > 500)) return false;
+    const original = this.originalReceipt();
+    if (a === 'OBSERVE' && original && (!guidPattern.test(original.documentVersionId) || !/^[a-f0-9]{64}$/.test(original.sha256))) return false;
     const reminder = this.recordedReminder();
     if (a === 'OBSERVE') return (!reminder || (!!reminder.sentOn && !!reminder.channel && !!reminder.reference &&
       !this.reminderForm().invalid() && reminder.sentOn <= new Date().toISOString().slice(0, 10))) && !!m.origin && !!m.channel.trim() && !!m.reference.trim() &&
@@ -1751,7 +1778,7 @@ export class Confirmations {
       a = this.action();
     if (d.nativeManualPreDispatchOnly && d.assessment && this.isAssessment()) {
       const command = { action: a, reviewToken: d.reviewToken, revision: d.assessment.revision, reviewed: true };
-      const assessment = a === 'OBSERVE' ? { ...command, reminder: this.recordedReminder(), origin: m.origin, channel: m.channel.trim(),
+      const assessment = a === 'OBSERVE' ? { ...command, original: this.originalReceipt(), reminder: this.recordedReminder(), origin: m.origin, channel: m.channel.trim(),
         ...(m.origin === 'NO_RESPONSE' && m.evidence.trim() ? { alternative: {
           procedure: m.rationale.trim(), reference: m.evidence.trim() } } : {}),
         reference: m.reference.trim(), dispatchReference: m.purpose.trim(), assessment: m.authenticityAssessment.trim(),

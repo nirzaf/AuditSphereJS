@@ -1166,7 +1166,7 @@ model DocumentUploadSession {
   originalFilename    String
   declaredContentType String
   declaredSizeBytes   Int
-  maxSizeBytes        Int              @default(15728640)
+  maxSizeBytes        Int              @default(15000000)
   expectedSha256      String?
   status              String           @default("INITIATED")
   storageKey          String           @unique

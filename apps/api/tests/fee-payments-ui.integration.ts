@@ -2990,8 +2990,30 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
           await failure(await assess(examine,pbcReviewerAuth),409,'gate.blocked');
           assert.deepEqual(await ok(await assess({...examine,reliable:false,conclusion:'Forwarded copy rejected.'},pbcReviewerAuth)),{value:true});
           assert.equal((await list()).outstandingCritical,1);
-          assert.deepEqual(await ok(await assess({...observation,revision:2},pbcAuth)),{value:true});
+          // Synthetic finalized metadata only. document-upload.integration exercises actual byte ingestion.
+          const content=Buffer.from('respondent,balance\nSynthetic,12.345679\n');
+          const digest=sha256(content), category='03_Fieldwork & Testing', storageKey=randomUUID();
+          const storageReference='synthetic-receipt-'+storageKey;
+          const document=await db.document.create({data:{engagementId,category,key:storageReference,sha256:digest,filename:'reply.csv'}});
+          const version=await db.documentVersion.create({data:{engagementId,documentId:document.id,sequence:1,provider:'local-s3',
+            storageReference,versionId:storageReference,sha256:digest,sizeBytes:content.length,createdBy:pbcPreparerId}});
+          const originalReceipt={documentVersionId:version.id,sha256:digest};
+          const pinned={...observation,revision:2,original:originalReceipt};
+          await failure(await assess(pinned,pbcAuth),409,'gate.blocked');
+          await db.documentUploadSession.create({data:{...pbcScope,actorId:pbcPreparerId,category,originalFilename:'reply.csv',
+            declaredContentType:'text/csv',declaredSizeBytes:content.length,storageKey,storageReference,actualSha256:digest,
+            actualSizeBytes:content.length,status:'FINALIZED',documentId:document.id,documentVersionId:version.id,
+            uploadedAt:new Date(),finalizedAt:new Date(),expiresAt:new Date(Date.now()+60000)}});
+          await failure(await assess(pinned,pbcAuth),409,'gate.blocked');
+          await db.storedObject.create({data:{engagementId,key:storageKey,reference:storageReference,sha256:digest,
+            status:'REFERENCED',documentId:document.id,resolvedAt:new Date()}});
+          await failure(await assess({...pinned,original:{...originalReceipt,sha256:'0'.repeat(64)}},pbcAuth),409,'gate.blocked');
+          await failure(await assess({...pinned,origin:'NO_RESPONSE',confirmedAmount:null},pbcAuth),400,'request.invalid');
+          await failure(await assess({...pinned,original:{...originalReceipt,storageReference}},pbcAuth),400,'request.invalid');
+          assert.deepEqual(await ok(await assess(pinned,pbcAuth)),{value:true});
           const pending=(await detail(pbcReviewerAuth)).assessment;
+          assert.deepEqual(pending.source.original,originalReceipt);
+          assert.ok(!JSON.stringify(pending).includes(storageReference));
           assert.deepEqual([pending.outcome,pending.canReview,pending.differenceAmount],['PENDING_REVIEW',true,'0.000001']);
           assert.equal((await list()).outstandingCritical,1);
           await failure(await assess(examine,pbcReviewerAuth),409,'generation.stale');
@@ -3016,6 +3038,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
           assert.equal(reopened.outcome,'NO_RESPONSE');
           assert.deepEqual(reopened.source.reminder,reminder);
           assert.deepEqual(reopened.history.map((entry:{revision:number})=>entry.revision),[4,3,2,1]);
+          assert.deepEqual(reopened.history[0].source.original,originalReceipt);
           assert.equal(reopened.history[0].differenceAmount,'0.000001');
           assert.equal(reopened.history[2].conclusion,'Forwarded copy rejected.');
           assert.equal(reopened.history[2].source.origin,'FORWARDED');
@@ -3025,6 +3048,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
             await new Promise<void>((done,reject)=>{
               const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
                 stdio:'inherit',env:{...process.env,NATIVE_CONFIRMATIONS_ORIGIN:confirmationOrigin,
+                  NATIVE_CONFIRMATIONS_DOCUMENT_VERSION:version.id,NATIVE_CONFIRMATIONS_DOCUMENT_HASH:digest,
                   NATIVE_CONFIRMATIONS_ENGAGEMENT_ID:engagementId,NATIVE_CONFIRMATIONS_PREPARER_COOKIE:pbcAuth.cookie.split(';')[0],
                   NATIVE_CONFIRMATIONS_APPROVER_COOKIE:pbcReviewerAuth.cookie.split(';')[0],
                   NATIVE_CONFIRMATIONS_CRITICALITY_COOKIE:planAuth.cookie.split(';')[0]}});
