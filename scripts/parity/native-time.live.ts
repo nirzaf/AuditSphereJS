@@ -52,6 +52,12 @@ test('Native nonbillable time uses separate staff and independent manager sessio
     const { page: manager, actor: reviewer } = await setup(managerContext, parsed[1]);
     expect(author.staff === true && reviewer.staff === true && author.firmId === reviewer.firmId &&
       author.userId !== reviewer.userId).toBe(true);
+    const overdueId = process.env['NATIVE_TIME_OVERDUE_ID'];
+    if (!overdueId || !uuid.test(overdueId)) throw new Error('Missing overdue engagement fixture.');
+    const choices = manager.getByRole('region', { name: 'Create engagement task', exact: true })
+      .getByRole('combobox', { name: 'Engagement', exact: true });
+    await expect(choices.locator(`option[value="${engagementId}"]`)).toHaveCount(1);
+    await expect(choices.locator(`option[value="${overdueId}"]`)).toHaveCount(0);
     const creation = staff.getByRole('region', { name: 'Create engagement task', exact: true });
     const engagement = creation.getByRole('combobox', { name: 'Engagement', exact: true });
     await expect(engagement).toHaveValue('');

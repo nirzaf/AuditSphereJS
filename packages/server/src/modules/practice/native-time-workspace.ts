@@ -1,3 +1,4 @@
+import { archiveContentSelection, projectedArchiveContentState } from '../governance/public.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -67,7 +68,7 @@ export async function nativeTimeWorkspace(actor: StaffSessionActor, q: NativeTim
     if (!access) throw denied();
     const firmId = actor.firmId;
     const visible = await tx.engagement.findMany({ where: { firmId, ...engagementScope(access.work) },
-      select: { id: true, clientId: true, name: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: MAX_OPTIONS + 1 });
+      select: { id: true, clientId: true, name: true, ...archiveContentSelection }, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: MAX_OPTIONS + 1 });
     if (!visible.length) throw denied();
     if (visible.length > MAX_OPTIONS) throw unavailable();
     const mapping = new Map(visible.map(e => [e.id, e.clientId]));
@@ -102,12 +103,15 @@ export async function nativeTimeWorkspace(actor: StaffSessionActor, q: NativeTim
     const awaitingApproval = approvals.slice(0, q.approvalPageSize);
     const last = myEntries.at(-1), review = awaitingApproval.at(-1);
     const moreEntries = own.length > myEntries.length, moreApprovals = approvals.length > awaitingApproval.length;
+    // Keep history visible. Only the new task selector needs writable engagements.
+    const now = new Date();
+    const writable = visible.filter(e => projectedArchiveContentState(e, now) === 'WRITABLE');
     const workspace = {
       nativeNonbillableOnly: true, nativeEngagementTasks: true, nativeTimeChanges: true,
       firmWide: access.work.some(g => !g.clientId && !g.engagementId),
       isApprover: visible.some(e => access.management.some(g => covers(g, { engagementId: e.id, clientId: e.clientId }))),
       // No unsupported period or FSLI is selectable in this mode.
-      periods: [], engagements: visible.map(e => ({ id: e.id, clientId: e.clientId, label: e.name,
+      periods: [], engagements: writable.map(e => ({ id: e.id, clientId: e.clientId, label: e.name,
         mappingVersionId: null, fsliCodes: [] })),
       openTasks, myEntries, awaitingApproval,
       approvalPage: { pageSize: q.approvalPageSize, hasMore: moreApprovals,

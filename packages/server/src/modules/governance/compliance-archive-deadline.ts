@@ -27,6 +27,22 @@ export function retainedArchiveDueAt(evidence: unknown): Date | null {
   return expected.toISOString() === evidence.archiveDueAt ? expected : null;
 }
 
+const enforcement = { eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT, classification: 'ENFORCEMENT' };
+
+/** Project the earliest scoped deadline with a list of authorized engagements. */
+export const archiveContentSelection = {
+  state: true,
+  scheduledDeadlines: { where: enforcement, orderBy: { dueAt: 'asc' }, take: 1, select: { dueAt: true } },
+} satisfies Prisma.EngagementSelect;
+
+export function projectedArchiveContentState(engagement: Prisma.EngagementGetPayload<{ select: typeof archiveContentSelection }>, at: Date) {
+  if (engagement.state === 'ARCHIVED_READ_ONLY') return 'ARCHIVED';
+  if (engagement.state !== 'COMPLIANCE_COUNTDOWN') return 'WRITABLE';
+  const deadline = engagement.scheduledDeadlines[0];
+  if (!deadline) return 'UNVERIFIED';
+  return deadline.dueAt <= at ? 'OVERDUE' : 'WRITABLE';
+}
+
 /**
  * Call after authorization and, for writes, after locking the engagement and
  * resolving any existing receipt. A deferred or failed job cannot reopen editing.
@@ -39,14 +55,12 @@ export async function archiveContentState(client: Prisma.TransactionClient,
     where: { id: engagementId, firmId, clientId }, select: { state: true },
   });
   if (!engagement) return 'UNVERIFIED';
-  if (engagement.state === 'ARCHIVED_READ_ONLY') return 'ARCHIVED';
-  if (engagement.state !== 'COMPLIANCE_COUNTDOWN') return 'WRITABLE';
-  const deadline = await client.scheduledDeadline.findFirst({
-    where: { firmId, clientId, engagementId, eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT, classification: 'ENFORCEMENT' },
-    orderBy: { dueAt: 'asc' }, select: { dueAt: true },
-  });
-  if (!deadline) return 'UNVERIFIED';
-  return deadline.dueAt <= (at ?? new Date()) ? 'OVERDUE' : 'WRITABLE';
+  const scheduledDeadlines = engagement.state === 'COMPLIANCE_COUNTDOWN'
+    ? await client.scheduledDeadline.findMany({
+        ...archiveContentSelection.scheduledDeadlines,
+        where: { firmId, clientId, engagementId, ...enforcement },
+      }) : [];
+  return projectedArchiveContentState({ ...engagement, scheduledDeadlines }, at ?? new Date());
 }
 
 export type ComplianceDeadlineRecord = {

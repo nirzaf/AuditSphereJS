@@ -419,13 +419,18 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
     {
       class NativeTimeTestModule {}
       Module({ controllers: [NativeTimeUiController, StaffSessionController, PortfolioUiController], providers: [StaffSessionGuard] })(NativeTimeTestModule);
-      const timeApp = await NestFactory.create<NestFastifyApplication>(NativeTimeTestModule, createFastifyAdapter(), { logger: false });
-      try {
+      const timeListener = () => NestFactory.create<NestFastifyApplication>(NativeTimeTestModule, createFastifyAdapter(), { logger: false });
+      let timeApp = await timeListener();
+      const listenTime = async () => {
         await configureHttpSecurity(timeApp, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
         timeApp.setGlobalPrefix('api/v1', { exclude: ['api/ui/{*splat}'] });
         await timeApp.listen(0, '127.0.0.1');
         const address = timeApp.getHttpServer().address();
         assert.ok(address && typeof address === 'object');
+        return address;
+      };
+      try {
+        let address = await listenTime();
         const issue = async (userId: string) => {
           const { sessionToken } = await server.createStaffSession(userId);
           const token = server.staffXsrfToken(sessionToken);
@@ -825,12 +830,38 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
         }
 
 
+        // Give the archive and browser scenarios their own secured listener and full rate-limit window.
+        await timeApp.close();
+        timeApp = await timeListener();
+        address = await listenTime();
+        // A time-only task is still a new engagement WorkTask, even without a workflow binding.
+        const otherScope = { firmId, clientId: otherClient, engagementId: otherEngagement };
+        const createOther = () => taskCommand({ ...setup, engagementId: otherEngagement }, outsiderAuth);
+        await db.engagement.update({ where: { id: otherEngagement }, data: { state: 'COMPLIANCE_COUNTDOWN' } });
+        await failure(await createOther(), 400, 'protected-state.denied');
+        assert.deepEqual((await ok(await timeGet(outsiderAuth))).engagements, []);
+        await db.scheduledDeadline.create({ data: { ...otherScope, eventType: 'compliance.archive_lock_60d',
+          classification: 'ENFORCEMENT', dueAt: new Date(Date.now() + 86_400_000), idempotencyKey: randomUUID(), payload: {} } });
+        assert.deepEqual((await ok(await timeGet(outsiderAuth))).engagements.map((e: { id: string }) => e.id), [otherEngagement]);
+        assert.ok(await value(await createOther()));
+        const beforeTasks = await db.workTask.count({ where: otherScope });
+        const beforeOrigins = await db.nativePracticeTimeTask.count({ where: otherScope });
+        await overdueArchive(db, otherScope);
+        await failure(await createOther(), 400, 'protected-state.denied');
+        const expiredTime = await ok(await timeGet(outsiderAuth));
+        assert.deepEqual(expiredTime.engagements, []);
+        assert.deepEqual(expiredTime.myEntries.map((row: { id: string }) => row.id), [otherDraft]);
+        await failure(await taskCommand({ ...setup, engagementId: otherEngagement }), 403, 'scope.denied');
+        assert.equal(await db.workTask.count({ where: otherScope }), beforeTasks);
+        assert.equal(await db.nativePracticeTimeTask.count({ where: otherScope }), beforeOrigins);
+        assert.deepEqual((await ok(await timeGet(staffAuth))).engagements, staffTime.engagements);
+
         if (process.env.RUN_NATIVE_TIME_BROWSER === '1') {
           await new Promise<void>((done, reject) => {
             const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
               'scripts/parity/visual.config.ts'], { env: { ...process.env, NATIVE_TIME_ORIGIN: `http://127.0.0.1:${address.port}`,
               NATIVE_TIME_STAFF_COOKIE: staffAuth.cookie.split(';')[0], NATIVE_TIME_MANAGER_COOKIE: cookie.split(';')[0],
-              NATIVE_TIME_ENGAGEMENT_ID: engagementId }, stdio: 'inherit' });
+              NATIVE_TIME_ENGAGEMENT_ID: engagementId, NATIVE_TIME_OVERDUE_ID: otherEngagement }, stdio: 'inherit' });
             child.once('error', reject);
             child.once('exit', code => code === 0 ? done() : reject(new Error('Native time browser verification failed')));
           });
@@ -846,6 +877,9 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
             ['DRAFT_CREATED', staff], ['SUBMITTED', staff], ['RETURNED', fixtureUser], ['SUBMITTED', staff], ['APPROVED', fixtureUser],
           ]);
         }
+        await db.engagement.update({ where: { id: otherEngagement }, data: { state: 'ARCHIVED_READ_ONLY' } });
+        await failure(await createOther(), 400, 'protected-state.denied');
+        assert.deepEqual((await ok(await timeGet(outsiderAuth))).engagements, []);
       } finally {
         await timeApp.close();
       }

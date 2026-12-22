@@ -1,3 +1,4 @@
+import { archiveContentState } from '../governance/public.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -56,8 +57,11 @@ export function createNativeTimeTask(actor: Actor, request: NativeTimeTaskInput)
     await lockClient(tx, firmId, before.clientId);
     const scope = { firmId, clientId: before.clientId, engagementId };
     await authorizeTime(tx, actor, scope, false);
-    if (!await tx.engagement.findFirst({ where: { firmId, id: engagementId, clientId: before.clientId }, select: { id: true } }))
-      throw denied();
+    const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Engagement" WHERE "firmId" = ${firmId}::uuid
+      AND "clientId" = ${scope.clientId}::uuid AND id = ${engagementId}::uuid FOR UPDATE`;
+    if (!locked.length) throw denied();
+    if (await archiveContentState(tx, scope) !== 'WRITABLE')
+      throw protectedState('Tasks cannot be created in a read-only engagement archive.');
     const id = uuidv7(), createdAt = new Date();
     await tx.workTask.create({ data: { id, ...scope, title, createdAt, assigneeUserId: userId, status: 'IN_PROGRESS',
       phase: 'UNASSIGNED', dueDate: dueDate === null ? null : new Date(dueDate + 'T00:00:00.000Z') } });

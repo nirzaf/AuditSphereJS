@@ -69,3 +69,23 @@ would restore the outage gap. Preserve all deadlines, receipts and audits.
 `bun --bun run verify:task -- T131` passed the archive clock, compliance
 deadline, commercial onboarding, canonical state, release, archive export
 and isolated restore checks, including restricted API read-back.
+
+## 2026-12-22 · M4-08 · Engagement task creation
+
+On 4d96869a the existing workflow task test passed. A new simulated outage
+then returned HTTP 200 and created an engagement task from the unpriced time
+screen after expiry. The practice service now locks the scoped engagement and
+checks the governance deadline after authorization. The workspace applies
+the same rule to task creation options while keeping prior time history
+readable. No change to booked hours, approval, pricing, grants or schemas.
+
+- With Bun 1.5.0 and disposable PostgreSQL 18.6, `RUN_NATIVE_TIME_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/workflow-tasks-ui.integration.ts` passed with AUDITSPHERE_NODE_BIN pointing to Node 26.15.0. A missing deadline, overdue deadline despite a later schedule, and archived state deny creation. A future schedule allows it. Cross-client denial remains 403. The failed overdue request added neither a task nor its origin. Chromium checked the manager's choices and completed the staff and independent review journey for the active engagement. The archive and browser scenario uses a fresh secured listener after the combined fixture hit HTTP 429.
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/workflow-templates-ui.integration.ts` passed. A previously executable plan became unavailable after expiry. Direct execution with a fresh digest was refused, task count stayed unchanged and the earlier receipt replayed. The statutory milestone and communications register suites also passed, including the injected before/at/after deadline assertions.
+- `bun --bun run verify:task -- T131` passed, including archive export, physical recovery and restricted API read-back.
+
+The deferred client request path was inspected in source only. It requires
+an active pre-release engagement. Wider write coverage, historical D02
+review and live retention remain open. Application rollback restores the
+standalone task creation gap. Retain tasks, origin records and schedules.
+
+Lint, verify:affected (type checking, both Angular builds and 625 Bun tests), contracts:check, traceability and CI workflow checks passed.

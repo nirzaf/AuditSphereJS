@@ -1176,3 +1176,9 @@ write protection during outages and secondary archive acceptance remain open.
 revisions and task actions, dependencies and evidence rules with no worker.
 The release and isolated recovery regression passed. Other content paths,
 D02 reconciliation and live retention remain open.
+
+## 2026-12-22 · Standalone and template engagement tasks
+
+[T131](../T131/handoff.md#2026-12-22--m4-08--engagement-task-creation)
+records the PostgreSQL outage and automated Chromium checks for task
+creation. No provider action or live archive acceptance.

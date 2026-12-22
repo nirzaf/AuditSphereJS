@@ -21,8 +21,9 @@ The public advance evidence reader returns a single non-void advance with its co
 
 ### Engagement content during the archive countdown
 
-The internal register, statutory milestones, workflow task commands, dependency
-changes and task evidence rules use governance's published `archiveContentState`.
+The internal register, statutory milestones, workflow task commands, standalone
+time task creation, dependency changes and task evidence rules use
+governance's published `archiveContentState`.
 Check the scoped engagement under lock for mutations. Preserve authorized
 receipt recovery. A missing enforcement deadline during countdown blocks new
 edits, as does reaching the earliest scheduled deadline, even during a worker

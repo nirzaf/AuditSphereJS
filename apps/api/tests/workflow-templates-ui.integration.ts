@@ -1096,7 +1096,17 @@ test('workflow templates move from a Partner draft through independent review to
       assert.equal(closedEvidence.canManage, false);
       await failure(await onSecond({ ...additional, idempotencyKey: randomUUID(), expectedRevision: closedEvidence.taskRevision }),
         400, 'protected-state.denied');
+      // A published plan can no longer create tasks during an outage. Its earlier receipts remain readable.
+      const availablePlan = await value(await preview(engagementId, chainInput));
+      assert.equal(availablePlan.canExecute, true);
+      const taskCount = await db.workTask.count({ where: materialityScope });
       await overdueArchive(db, materialityScope);
+      const expired = await value(await preview(engagementId, chainInput));
+      assert.equal(expired.canExecute, false);
+      await failure(await execute({ ...chainInput, expectedPreviewDigest: expired.previewDigest,
+        idempotencyKey: randomUUID() }, engagementId), 400, 'gate.blocked');
+      assert.deepEqual(await value(await execute(executeInput, engagementId)), { ...result, replayed: true });
+      assert.equal(await db.workTask.count({ where: materialityScope }), taskCount);
       const overdueEvidence = await evidenceGet();
       assert.equal(overdueEvidence.canManage, false);
       assert.deepEqual(await value(await sendEvidence(request)), withdrawn);
