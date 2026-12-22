@@ -1020,7 +1020,6 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
       releases,
       candidates,
       pkgBuild,
-      archive,
       amendments,
       holdingLetter,
       specimens,
@@ -1116,11 +1115,6 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
             },
           },
         },
-      }),
-      tx.recordsArchive.findFirst({
-        where: scope,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        select: { id: true, status: true, createdAt: true },
       }),
       tx.auditArchiveAmendment.findMany({
         where: scope,
@@ -1421,7 +1415,8 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
     const archiveClock = archiveAssemblyClock({
       opinion: released ? signatureApproval?.opinionRecord ?? null : opinion,
       approval: signatureApproval, deadline: complianceDeadline, now: at,
-      frozen: engagement.state === 'ARCHIVED_READ_ONLY' || archive?.status === 'FROZEN', engagementState: engagement.state, openHolds });
+      // A frozen records profile does not close the engagement's assembly window.
+      frozen: engagement.state === 'ARCHIVED_READ_ONLY', engagementState: engagement.state, openHolds });
     const freezeObj = archiveClock ? {
       ...archiveClock,
       amendments: amendments.map((a) => {

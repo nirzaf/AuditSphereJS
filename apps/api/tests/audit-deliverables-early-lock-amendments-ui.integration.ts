@@ -856,8 +856,15 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
       ...scope, eventType: deadline.eventType, classification: 'INFORMATIONAL', idempotencyKey: randomUUID(),
       dueAt: new Date(deadline.dueAt.getTime() + 86_400_000), payload: { fixture: 'archive reminder' },
     } });
+    // A sealed records profile is not a successful engagement lock.
+    await db.recordsArchive.create({ data: {
+      ...scope, id: randomUUID(), releaseId: release.id, profileId: 'FSA_STATUTORY_ARCHIVE',
+      profileVersion: 3, status: 'FROZEN', createdByUserId: partnerId, createdAt: new Date(),
+    } });
     const countdownCompletion = await getAuditCompletionWorkspace(partnerId, engagementId);
     checkSignedReport(countdownCompletion);
+    assert.equal(countdownCompletion.freeze?.state, 'SCHEDULED');
+    assert.equal(countdownCompletion.freeze?.frozenAt, null);
     assert.equal(countdownCompletion.freeze?.signaturePolicyDueAt, deadline.dueAt.toISOString());
     await checkArchiveScreen('countdown');
     const deadlineReminders = `/api/ui/engagements/${engagementId}/deadline-reminders`;
@@ -992,6 +999,7 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
     // Each displayed digest must identify the exact ZIP the partner can download.
     const archivedCompletion = await getAuditCompletionWorkspace(partnerId, engagementId);
     checkSignedReport(archivedCompletion);
+    assert.equal(archivedCompletion.freeze?.state, 'FROZEN');
     assert.equal(archivedCompletion.freeze?.deadlineId, deadlineId);
     for (const id of [release.id, otherReleaseId]) {
       const download = await downloadDeliverableBundleForStaff(partnerId, id);

@@ -292,3 +292,24 @@ each produced no summary. The automated pending and countdown Playwright
 journeys also passed with `RUN_ARCHIVE_CLOCK_BROWSER=1` on the deliverables
 integration. Lint, verify:affected (types, Angular builds and 631 unit tests),
 contracts:check, traceability and CI workflow checks passed. No live copy was made.
+
+## 2026-12-22 — Records profiles and the engagement lock
+
+On 695a8e0b the disposable PostgreSQL deliverables fixture returned FROZEN
+instead of SCHEDULED during COMPLIANCE_COUNTDOWN when a second records
+profile was frozen. The completion read in audit-completion.ts now uses
+the engagement state for the engagement lock. Individual profile statuses,
+portal upload restrictions, enforcement, permissions and D02 are unchanged.
+No migration or transport change.
+
+The first retry loaded the prior compiled server while the build was still
+running and repeated the failure. After the server build completed,
+`RUN_ARCHIVE_CLOCK_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts`
+passed on Bun 1.5.0. The countdown had no freeze timestamp, the committed
+lock remained FROZEN despite a newer open profile, and both automated
+Chromium journeys passed at 390 and 1440 pixels. Lint, verify:affected
+(both Angular builds and 631 unit tests), contracts:check, traceability
+and workflow verification passed. This does not attest provider retention.
+
+`RUN_ARCHIVE_COPY_BROWSER=1 bun --bun run verify:task -- T131` also
+passed all six clock tests and five isolated integration suites.
