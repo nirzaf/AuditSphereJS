@@ -1,4 +1,4 @@
-import { coversOutstandingCases } from './holding-letter.js';
+import { coversOutstandingCases, latestHoldingNotice, verifiedHoldingNotice } from './holding-letter.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { AuditWorkprogramSubmission, Prisma } from '../../generated/prisma/client.js';
@@ -1123,11 +1123,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
         take: 500,
         include: { events: true },
       }),
-      tx.auditHoldingLetter.findFirst({
-        where: scope,
-        orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }],
-        select: { id: true, deliverableId: true, issuedAt: true, outstandingCount: true, confirmationCaseIds: true },
-      }),
+      latestHoldingNotice(tx, scope),
       tx.signatureSpecimen.findFirst({
         where: { firmId: scope.firmId, revokedAt: null },
         orderBy: [{ registeredAt: 'desc' }],
@@ -1429,11 +1425,14 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
     } : null;
 
     const noticeCurrent = holdingLetter && coversOutstandingCases(holdingLetter.confirmationCaseIds, fw.outstandingConfirmationIds);
-    const canRecordLetter = routeSupported && fw.openConfirmations > 0 && !noticeCurrent &&
+    const canManageLetter = routeSupported && !fw.confirmationListTruncated && fw.openConfirmations > 0 &&
       !releases.length && engagement.state !== 'COMPLIANCE_COUNTDOWN' && engagement.state !== 'ARCHIVED_READ_ONLY' &&
       engagement.client.status !== 'ARCHIVED' && member.user.role !== 'ADMIN' && ['REVIEWER', 'APPROVER'].includes(member.role) &&
       await hasCapability(tx, actorId, 'LIFECYCLE_COMMAND', scope, at) &&
       !await tx.engagementHold.findFirst({ where: { ...scope, releasedAt: null }, select: { id: true } });
+    const canRecordLetter = canManageLetter && !noticeCurrent;
+    const canDownload = canManageLetter && !!holdingLetter && !!engagement.periodStart && !!engagement.periodEnd &&
+      engagement.periodStart <= engagement.periodEnd && verifiedHoldingNotice(engagement.id, holdingLetter, fw);
     const locks = releases.map((rel) => ({
       id: rel.id,
       documentKey: 'PORTAL_UPLOADS_FROZEN',
@@ -1511,17 +1510,21 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
             // Legacy wire value identifies a notice row only. No provider operation occurred.
             state: 'DISPATCHED',
             canRecord: canRecordLetter,
-            message: 'Sending and receipt are unverified.' +
+            canDownload,
+            message: fw.confirmationListTruncated ? 'The case list is incomplete. A review copy is unavailable.' :
+              'Sending and receipt are unverified.' +
               (noticeCurrent ? '' : ` The outstanding list has changed. Current count is ${fw.openConfirmations}.`),
           }
-        : fw.openConfirmations > 0
+        : fw.openConfirmations > 0 || fw.confirmationListTruncated
           ? {
               deliverableId: null,
               issuedAt: null,
               outstandingCount: fw.openConfirmations,
               state: 'PENDING',
               canRecord: canRecordLetter,
-              message: `${fw.openConfirmations} open confirmation(s). Recording a notice does not send it.`,
+              canDownload: false,
+              message: fw.confirmationListTruncated ? 'The case list is incomplete. Recording is unavailable.' :
+                `${fw.openConfirmations} open confirmation(s). Recording a notice does not send it.`,
             }
           : null,
       workprogramApproval: {

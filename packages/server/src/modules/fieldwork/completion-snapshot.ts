@@ -24,6 +24,7 @@ export type FieldworkCompletionSnapshot = {
   itemTestsNeedingReview: number;
   selectionsNeedingReview: number;
   unresolvedReviewThreads: number;
+  confirmationListTruncated: boolean;
   openConfirmations: number;
   outstandingConfirmationIds: string[];
   bankReconciliationsNeedingApproval: number;
@@ -156,7 +157,9 @@ export async function fieldworkCompletionSnapshot(
     WHERE (c."firmId", c."clientId", c."engagementId") =
           (${firmId}::uuid, ${clientId}::uuid, ${engagementId}::uuid)
     ORDER BY c.ordinal ASC, c.id ASC
-    LIMIT 2000`;
+    LIMIT 2001`;
+  const confirmationListTruncated = confirmationRows.length > 2000;
+  if (confirmationListTruncated) confirmationRows.pop();
 
   const nowMs = Date.now();
   const outstandingConfirmationIds: string[] = [];
@@ -292,6 +295,7 @@ export async function fieldworkCompletionSnapshot(
     itemTestsNeedingReview,
     selectionsNeedingReview,
     unresolvedReviewThreads: unresolvedThreads.length,
+    confirmationListTruncated,
     openConfirmations: outstandingConfirmationIds.length,
     outstandingConfirmationIds,
     bankReconciliationsNeedingApproval,

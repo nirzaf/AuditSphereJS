@@ -753,7 +753,7 @@ test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, hold
     const letterView = async (headers: typeof reviewerHeaders) => {
       const response = await req(completionUrl, headers);
       assert.equal(response.status, 200);
-      return (await response.json() as { holdingLetter: { canRecord: boolean; message: string } }).holdingLetter;
+      return (await response.json() as { holdingLetter: { canRecord: boolean; message: string; deliverableId: string | null; canDownload: boolean } }).holdingLetter;
     };
     assert.equal((await letterView(reviewerHeaders)).canRecord, true);
     assert.equal((await letterView(preparerHeaders)).canRecord, false);
@@ -776,6 +776,11 @@ test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, hold
         await expect(record).toHaveCount(0);
         await page.reload();
         await expect(panel).toContainText('Latest notice recorded');
+        const downloaded = page.waitForEvent('download', { timeout: 10000 });
+        await panel.getByRole('link', { name: 'Download management review copy' }).click();
+        const letter = await downloaded;
+        assert.equal(letter.suggestedFilename(), 'pending-confirmations.txt');
+        assert.match(readFileSync(await letter.path(), 'utf8'), /Gulf Trading Co[.]/);
         await expect(panel).not.toContainText(/dispatched|queued/i);
         await expect(record).toHaveCount(0);
       });
@@ -794,6 +799,26 @@ test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, hold
     assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'AUDIT_HOLDING_LETTER_RECORDED' } }), 1);
     const recorded = await letterView(reviewerHeaders);
     assert.equal(recorded.canRecord, false);
+    assert.equal(recorded.canDownload, true);
+    assert.equal((await letterView(preparerHeaders)).canDownload, false);
+    const copyUrl = `${completionUrl}/holding-letter/${recorded.deliverableId}`;
+    assert.equal((await req(copyUrl, {})).status, 401);
+    assert.equal((await req(copyUrl.replace(engagementId, otherEngagementId), reviewerHeaders)).status, 403);
+    const deniedCopy = await req(copyUrl, preparerHeaders);
+    assert.equal(deniedCopy.status, 403);
+    assert.equal(deniedCopy.headers.get('content-disposition'), null);
+    assert.equal((await deniedCopy.json() as { code: string }).code, 'access.denied');
+    assert.equal((await req(`${completionUrl}/holding-letter/${randomUUID()}`, reviewerHeaders)).status, 404);
+    const copy = await req(copyUrl, reviewerHeaders);
+    assert.equal(copy.status, 200);
+    assert.match(copy.headers.get('content-type') ?? '', /^text\/plain/);
+    assert.match(copy.headers.get('cache-control') ?? '', /no-store/);
+    const letterText = await copy.text();
+    assert.match(letterText, /To the management of Completion Client WLL/);
+    assert.match(letterText, /2026-01-01 to 2026-12-31/);
+    assert.match(letterText, /1[.] RECEIVABLES — Gulf Trading Co[.]/);
+    assert.doesNotMatch(letterText, /Commercial Registry|AR-001|25000/);
+    for (const id of [clientId, engagementId, reviewerId, caseId]) assert.ok(!letterText.includes(id));
     assert.match(recorded.message, /Sending and receipt are unverified/);
 
     const confirmationContext = async () => (await db.$queryRaw<{
@@ -830,6 +855,10 @@ test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, hold
     });
     assert.equal((await req(`/api/ui/engagements/${engagementId}/holding-letter/dispatch`, reviewerHeaders, {})).status, 409);
 
+    assert.equal((await letterView(reviewerHeaders)).canDownload, false);
+    const staleCopy = await req(copyUrl, reviewerHeaders);
+    assert.equal(staleCopy.status, 409);
+    assert.equal((await staleCopy.json() as { code: string }).code, 'HOLDING_LETTER_STALE');
     // 3. Advance workflow to DELIVERABLE_RELEASE with signed opinion
     const uploadPng = async (path: string, bytes: Buffer) => {
       const form = new FormData();
@@ -1182,6 +1211,9 @@ test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, hold
     const releasedAfterNotification = await db.auditDeliverableRelease.findUniqueOrThrow({ where: { id: bundleId } });
     assert.deepEqual(releasedAfterNotification, issuedRelease, 'the released bundle record is unchanged by delivery outcomes');
 
+    const frozenCopy = await req(copyUrl, reviewerHeaders);
+    assert.equal(frozenCopy.status, 409);
+    assert.equal((await frozenCopy.json() as { code: string }).code, 'HOLDING_LETTER_UNAVAILABLE');
     const frozenLetter = await req(letterUrl, reviewerHeaders, {});
     assert.equal(frozenLetter.status, 409);
     assert.equal((await frozenLetter.json() as { code: string }).code, 'HOLDING_LETTER_FROZEN');
@@ -1224,6 +1256,7 @@ test('[AC-25] [AC-31] [AC-32] [AC-43] manager-review, completion workspace, hold
       data: { userId: otherFirmPartnerId, capability: 'ENGAGEMENT_READ', firmId: otherFirmId, grantedBy: otherFirmPartnerId, grantedAt: pastGrant, reason: 'ac43-other-firm' },
     });
     const otherFirmHeaders = await sessionHeadersFor(otherFirmPartnerId);
+    assert.equal((await req(copyUrl, otherFirmHeaders)).status, 403);
     const crossFirmDl = await req(`/api/deliverable-bundles/${bundleId}/download`, otherFirmHeaders);
     const crossFirmDlBytes = Buffer.from(await crossFirmDl.arrayBuffer());
     assert.equal(crossFirmDl.status, 403);

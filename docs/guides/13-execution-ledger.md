@@ -116,7 +116,7 @@
 | T110 | [Clear completed workprograms without self-review or stale evidence](../tasks/09-review/T110-manager-clearance.md) | CORE | NOT_STARTED | — | — |
 | T111 | [Implement all required third-party confirmation categories](../tasks/09-review/T111-confirmation-register.md) | CORE | NOT_STARTED | — | — |
 | T112 | [Dispatch, remind and verify confirmation responses](../tasks/09-review/T112-confirmation-dispatch.md) | CORE | NOT_STARTED | — | — |
-| T113 | [Enforce critical confirmation blockers and holding-letter idempotency](../tasks/09-review/T113-holding-letters.md) | CORE | IN_PROGRESS | [Local holding notices and critical clearance](../evidence/T113/handoff.md) | Management letter rendering, authorized follow-up delivery and D05 remain open. |
+| T113 | [Enforce critical confirmation blockers and holding-letter idempotency](../tasks/09-review/T113-holding-letters.md) | CORE | IN_PROGRESS | [Local holding notices and critical clearance](../evidence/T113/handoff.md) | Management review copy available. Authorized follow-up delivery and D05 remain open. |
 | T114 | [Compile the SRM from authoritative versioned module queries](../tasks/09-review/T114-srm-snapshot.md) | CORE | NOT_STARTED | — | — |
 | T115 | [Approve the manager recommendation and submit SRM to partner](../tasks/09-review/T115-srm-manager.md) | CORE | NOT_STARTED | — | — |
 | T116 | [Implement mandatory Red-area review and partner SRM clearance](../tasks/09-review/T116-partner-clearance.md) | CORE | NOT_STARTED | — | — |

@@ -1,4 +1,4 @@
-import { coversOutstandingCases } from './holding-letter.js';
+import { coversOutstandingCases, holdingNoticeDigest } from './holding-letter.js';
 import { hasIssuedAuditRelease } from './public.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -464,6 +464,7 @@ export async function dispatchHoldingLetter(actorId: string, engagementId: strin
       throw new UiError(409, 'HOLDING_LETTER_FROZEN', 'Holding letters cannot be recorded after release.');
     }
     const snapshot = await fieldworkCompletionSnapshot(tx, scope);
+    if (snapshot.confirmationListTruncated) throw new UiError(409, 'HOLDING_LETTER_INCOMPLETE');
     if (snapshot.openConfirmations === 0) {
       throw new UiError(409, 'HOLDING_LETTER_NOT_REQUIRED', 'No outstanding external confirmations require a holding letter.');
     }
@@ -476,11 +477,7 @@ export async function dispatchHoldingLetter(actorId: string, engagementId: strin
       });
       if (latest && coversOutstandingCases(latest.confirmationCaseIds, snapshot.outstandingConfirmationIds)) return latest.id;
     }
-    const contentSha256 = sha256Hex(JSON.stringify({
-      engagementId: engagement.id,
-      outstandingConfirmationIds: snapshot.outstandingConfirmationIds,
-      outstandingCount: snapshot.openConfirmations,
-    }));
+    const contentSha256 = holdingNoticeDigest(engagement.id, snapshot.outstandingConfirmationIds);
 
     const letter = await tx.auditHoldingLetter.create({
       data: {

@@ -53,7 +53,7 @@ export const decodeCompletion = obj({ engagementId: guid,
     amendments: arr(obj({ id: guid, reason: text, openedAt: nullable(instant), closedAt: nullable(instant) }), 500) })),
   freezeDays: nat, trail: nullable(arr(obj({ at: instant, kind: text, actor: text, description: text, entityId: guid }), 20000)), trailCoverageNote: text,
   locks: arr(obj({ id: guid, documentKey: text, lockedBy: text, lockedAt: instant }), 500),
-  holdingLetter: nullable(obj({ deliverableId: nullable(guid), issuedAt: nullable(instant), outstandingCount: nat, state: text, canRecord: bool, message: text })),
+  holdingLetter: nullable(obj({ deliverableId: nullable(guid), issuedAt: nullable(instant), outstandingCount: nat, state: text, canRecord: bool, canDownload: bool, message: text })),
   workprogramApproval: nullable(obj({ hasApproval: bool, isCurrent: bool, approvedAt: nullable(instant), canApprove: bool })),
   reportSigning: obj({ mode: oneOf('VISUAL', 'CERTIFICATE'), required: bool, ready: bool, subject: nullable(text), notAfter: nullable(instant), message: text }) });
 /** Archive readiness reviewed before an early compliance lock (STE 4.4.3). */
@@ -319,6 +319,10 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
                 for {{ h.outstandingCount }} outstanding confirmation(s).</p>
             }
             <p>{{ h.message }}</p>
+            @if (h.canDownload && h.deliverableId) {
+              <a [href]="base() + '/holding-letter/' + h.deliverableId" download>Download management review copy</a>
+              <p class="hint">Text file for review only. Downloading does not send the letter.</p>
+            }
             @if (h.canRecord) {
               <button matButton="filled" (click)="recordHoldingLetter()" [disabled]="cmd.busy() || cmd.uncertain()">Record holding letter</button>
             }

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Header, Param, Post, Req, UseFilters, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Header, Param, Post, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-session-controller.js';
@@ -14,7 +14,10 @@ import {
   submitAuditWorkprogram,
 } from './audit-completion.js';
 import { recordAuditOpinion } from './audit-release.js';
+import { managementReviewCopy } from './holding-letter-copy.js';
 import { getEqrApplicability } from './eqr-applicability.js';
+
+type Reply = { header(name: string, value: string): Reply; send(data: string): unknown };
 
 type StaffRequest = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor };
 
@@ -51,6 +54,18 @@ function normalizeOpinionInput(body: unknown): unknown {
 @UseGuards(StaffSessionGuard)
 @Controller('api/ui/engagements/:id/completion')
 export class AuditCompletionUiController {
+  @Get('holding-letter/:noticeId')
+  @Header('Cache-Control', 'private, no-store')
+  async holdingLetter(@Req() request: StaffRequest, @Param('id') id: string, @Param('noticeId') noticeId: string,
+    @Res() reply: Reply) {
+    const actor = actorOf(request);
+    const copy = await runWithSessionCheck(request, actor, managementReviewCopy(actor.userId, id, noticeId));
+    return reply.header('Content-Type', 'text/plain; charset=utf-8')
+      .header('Content-Disposition', 'attachment; filename="pending-confirmations.txt"')
+      .header('X-Content-Type-Options', 'nosniff')
+      .send(copy);
+  }
+
   @Get()
   @Header('Cache-Control', 'no-store')
   completion(@Req() request: StaffRequest, @Param('id') engagementId: string) {
