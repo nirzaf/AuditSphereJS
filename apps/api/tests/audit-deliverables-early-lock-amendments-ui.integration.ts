@@ -975,6 +975,7 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
 
     // Each displayed digest must identify the exact ZIP the partner can download.
     const archivedCompletion = await getAuditCompletionWorkspace(partnerId, engagementId);
+    assert.equal(archivedCompletion.freeze?.deadlineId, deadlineId);
     for (const id of [release.id, otherReleaseId]) {
       const download = await downloadDeliverableBundleForStaff(partnerId, id);
       assert.equal(archivedCompletion.bundles.bundles.find(bundle => bundle.id === id)?.sha256, sha256(download.bytes));

@@ -102,7 +102,15 @@ export type ComplianceDeadlineRecord = {
  * A release-specific workflow must never borrow evidence from another transition. */
 export async function archiveEnforcementAttempt(client: Prisma.TransactionClient,
   scope: { firmId: string; clientId: string; engagementId: string }, releaseTransitionId?: string) {
-  const release = releaseTransitionId === undefined ? Prisma.empty
+  // Legacy deadlines may predate the release reference. An explicit reference
+  // must match the committed transition used by early lock and rearm.
+  const release = releaseTransitionId === undefined
+    ? Prisma.sql`AND (NOT (payload ? 'finalReleaseTransitionId') OR payload->>'finalReleaseTransitionId' = (
+        SELECT t.id::text FROM "EngagementTransition" t
+        WHERE t."engagementId" = ${scope.engagementId}::uuid AND t.command = 'RELEASE_FINAL_PACKAGE'
+          AND t."fromState" = 'DELIVERABLE_RELEASE' AND t."toState" = 'COMPLIANCE_COUNTDOWN'
+        ORDER BY t."createdAt" DESC, t.id DESC LIMIT 1
+      ))`
     : Prisma.sql`AND payload->>'finalReleaseTransitionId' = ${releaseTransitionId}`;
   const [attempt] = await client.$queryRaw<ComplianceDeadlineRecord[]>`
     SELECT id, state, "failedAt", "completedAt", min("dueAt") OVER () AS "dueAt"

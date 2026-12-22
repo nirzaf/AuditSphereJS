@@ -1070,6 +1070,10 @@ async function freezeDueArchive(context: ScheduledDeadlineContext) {
   if (!engagement) {
     return { outcome: 'ENGAGEMENT_MISSING' };
   }
+  if (deadline.firmId !== engagement.firmId || deadline.clientId !== engagement.clientId ||
+      deadline.eventType !== COMPLIANCE_ARCHIVE_LOCK_EVENT || deadline.classification !== 'ENFORCEMENT') {
+    throw new ConflictException('ARCHIVE_RELEASE_MISMATCH: Invalid archive enforcement scope');
+  }
   if (engagement.state === 'ARCHIVED_READ_ONLY') {
     return { outcome: 'ALREADY_ARCHIVED', state: engagement.state, version: engagement.version };
   }
@@ -1104,6 +1108,14 @@ async function freezeDueArchive(context: ScheduledDeadlineContext) {
     return { outcome: 'RELEASE_TRANSITION_MISSING' };
   }
 
+  // Older deadlines had no transition ID. Never substitute a different release
+  // when a deadline identifies one, or take the approving actor from the payload.
+  const payload = deadline.payload;
+  if (payload && typeof payload === 'object' && !Array.isArray(payload) &&
+      'finalReleaseTransitionId' in payload && payload['finalReleaseTransitionId'] !== release.id) {
+    throw new ConflictException('ARCHIVE_RELEASE_MISMATCH: Deadline does not match the committed package release');
+  }
+
   const changed = await tx.engagement.updateMany({
     where: { id: engagement.id, state: 'COMPLIANCE_COUNTDOWN', version: engagement.version },
     data: { state: 'ARCHIVED_READ_ONLY', version: { increment: 1 } },
@@ -1119,6 +1131,7 @@ async function freezeDueArchive(context: ScheduledDeadlineContext) {
     finalReleaseTransitionId: release.id,
   };
   await tx.engagementTransition.create({
+    select: { id: true },
     data: {
       engagementId: engagement.id,
       command: 'LOCK_ARCHIVE',

@@ -204,3 +204,40 @@ procedure remains readable without allowing further submission or review.
 
 [Six fieldwork actions and three receipt replays](../T093/handoff.md#2026-12-22--pending-release-fieldwork)
 now exercise a missing authorization transition through authenticated local HTTP.
+
+## 2026-12-22 · Release-specific archive attempts
+
+Base `81f97eb4`. The existing deadline and archive fixtures passed on the
+preceding milestone. The new PostgreSQL regressions showed that a worker
+could apply a deadline naming another transition and that completion selected
+the wrong deadline after an unrelated schedule was inserted.
+
+Governance now checks the enforcement event, classification and scope, then
+compares any explicit release ID to the recorded human release before a
+scheduled lock. A mismatch throws so the scheduler can record a failure.
+The database transition supplies the actor. Completion, readiness, canonical
+state and rearm ignore attempts explicitly linked to another release. Legacy
+untagged rows remain supported for AC-54. No records are changed retroactively.
+No historical dates or retention rules are reinterpreted.
+
+The first corrected run reached the receipt count assertion. The added
+cancelled fixture brings the retained count to six. The regression still
+checks the one rearm event, the original cutoff and the exact prior ID.
+
+### Restricted worker verification
+
+On a separate disposable PostgreSQL 18.6 database, the local role provisioner
+ran in an isolated temporary directory after migration. A connection as
+`auditsphere_worker` could read `pending_release_approval_days`. Read-only
+column probes for the scoped hold predicate and release lookup both returned
+SQLSTATE 42501. Reading transition evidence was also denied. The service
+fixtures use a test owner, so their success does not prove the provisioned
+worker can perform the freeze. No live role was changed. A worker permission
+decision and restricted-role execution evidence remain pending.
+
+### Local verification
+
+- `RUN_ARCHIVE_CLOCK_BROWSER=1 bun --bun run verify:task -- T093` passed four suites, including the archived completion deadline ID and two automated Playwright views.
+- `bun --bun run verify:task -- T131` passed six clock tests and four PostgreSQL suites. A mismatched transition, firm, client, event or classification could not create a lock. A separate cancelled attempt did not replace the failed release in the partner and canonical reads or redirect the retry.
+- Lint, verify:affected (types, both Angular builds and 631 tests), contracts:check, traceability and CI workflow checks passed on Bun 1.5.0.
+- This change does not filter the independent engagement-wide operational metrics by transition. Reconcile mismatched historical rows under D02. To roll back, suspend affected jobs before reverting the application change and retain all deadlines, failures and release receipts.

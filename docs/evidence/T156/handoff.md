@@ -1260,3 +1260,10 @@ D02 exception handling and external retention remain pending.
 [The procedure and schedule intake regression](../T093/handoff.md#2026-12-22--pending-release-fieldwork)
 passed on disposable PostgreSQL. This covers local controls only. No live
 archive, tenant or provider action was taken.
+
+## 2026-12-22 · Archive worker privileges
+
+[An isolated provisioned role probe](../T131/handoff.md#restricted-worker-verification)
+confirmed that the local worker cannot read the scoped hold predicate or the
+release transition columns. This blocks restricted-role assurance even when
+the isolated owner-run workflow succeeds. No tenant or production test ran.

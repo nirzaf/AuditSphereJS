@@ -662,6 +662,17 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     // 3. Active legal hold defers automatic lock even past day 60; overdue stays visible and the
     // hold deferral is explicit, not a fabricated SCHEDULED state or a lifecycle state change.
     const day61 = new Date(scheduled.dueAt.getTime() + 24 * 60 * 60 * 1000);
+    // A scheduled job must not apply another release's deadline to this engagement.
+    const unrelatedPayload = { engagementId, finalReleaseTransitionId: randomUUID() };
+    for (const invalid of [
+      { payload: unrelatedPayload }, { firmId: randomUUID() }, { clientId: randomUUID() },
+      { classification: 'INFORMATIONAL' }, { eventType: 'archive.reminder' },
+    ]) {
+      await assert.rejects(db.$transaction(tx => enforceComplianceArchiveDeadline({
+        client: tx, deadline: { ...scheduled, ...invalid }, now: day61,
+      })), /ARCHIVE_RELEASE_MISMATCH/);
+    }
+    assert.equal(await db.engagementTransition.count({ where: { engagementId, command: 'LOCK_ARCHIVE' } }), 0);
     const holdId = randomUUID();
     await db.engagementHold.create({
       data: { id: holdId, ...scope, kind: 'LEGAL', reason: 'Regulatory hold during countdown', createdAt: new Date() },
@@ -823,6 +834,11 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
       cancelledAt: day59, dueAt: day59,
     } });
     await checkArchiveSample(expectedDue, 1, 0, 1);
+    // A later cancelled attempt for another release cannot hide this release's failure.
+    await db.scheduledDeadline.create({ data: {
+      ...attempt, payload: unrelatedPayload, classification: 'ENFORCEMENT', state: 'CANCELLED',
+      idempotencyKey: randomUUID(), dueAt: day61, cancelledAt: day61,
+    } });
     const { evaluateCanonicalStateDerivation } = await import('../packages/server/src/modules/governance/public.js');
     const state = await evaluateCanonicalStateDerivation(db, engagementId, partnerId, expectedDue);
     const readiness = await readReadiness(expectedDue);
@@ -858,7 +874,7 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     const replayRes = await postRearm(await sessionFor(partnerId), rearmBody);
     assert.equal(replayRes.status, 200, await replayRes.clone().text());
     assert.deepEqual(await replayRes.json(), { ...rearmed, replayed: true });
-    assert.equal(await db.scheduledDeadline.count({ where: { ...scope, eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT } }), 5);
+    assert.equal(await db.scheduledDeadline.count({ where: { ...scope, eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT } }), 6);
     assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'COMPLIANCE_ARCHIVE_DEADLINE_REARMED' } }), 1);
     const duplicateRearm = await postRearm(await sessionFor(partnerId), { ...rearmBody, requestKey: randomUUID() });
     assert.equal(duplicateRearm.status, 409, await duplicateRearm.clone().text());
