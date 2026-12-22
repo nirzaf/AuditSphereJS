@@ -58,3 +58,24 @@ Lint, affected type checks and builds, 642 unit tests, contract checks and
 all three T129 suites passed (12.28 s, 10.36 s and 45.47 s). Automated
 Chromium covered release checkpoint and issue. The attribution assertions
 used the service and database directly. D05 and live delivery remain open.
+
+## Independent reviewer identity
+
+At a7a61dc the disposable PostgreSQL completion test supplied one manager
+UUID in lower and upper case. The service missed self-review and the
+database refused the insert with SQLSTATE 23514 (13.67 s). No self-review
+was saved. A second run against the same compiled baseline reached
+PostgreSQL with an invalid reviewer UUID (22P02, 11.46 s).
+
+The service now parses both actor identifiers with the existing case UUID
+validator before membership, capability and independence checks. The
+regression expects 400 for either malformed actor, 403 for equivalent
+identities, and a stored independent reviewer and matching audit event for
+distinct uppercase identifiers. Reverting restores database-level errors
+for these invalid inputs. No changes to database constraints or roles.
+
+Bun 1.5.0 lint and verify:affected passed with 642 unit tests and both
+Angular builds. After rebuilding the server, the completion integration
+passed in 13.25 s. T129 with RUN_RELEASE_BROWSER=1 passed all three suites
+(11.90 s, 9.58 s, 38.10 s). The service test checked actor identity.
+Automated Chromium exercised release. D05 and live delivery remain open.

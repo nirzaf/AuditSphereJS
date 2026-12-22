@@ -42,18 +42,22 @@ const REVIEWED_OUTCOMES = new Set<string>([
  * alternative procedures, and every reviewed outcome requires an independent reviewer.
  */
 export async function recordConfirmationResponseReview(
-  preparerId: string,
-  reviewerId: string | null,
+  preparer: string,
+  reviewer: string | null,
   engagementId: string,
   caseId: string,
   input: unknown,
 ) {
+  const parsedPreparer = uuid.safeParse(preparer);
+  const parsedReviewer = uuid.nullable().safeParse(reviewer);
   const parsedEng = uuid.safeParse(engagementId);
   const parsedCase = uuid.safeParse(caseId);
   const parsed = recordConfirmationResponseReviewSchema.safeParse(input);
-  if (!parsedEng.success || !parsedCase.success || !parsed.success) {
+  if (!parsedPreparer.success || !parsedReviewer.success || !parsedEng.success || !parsedCase.success || !parsed.success) {
     throw new UiError(400, 'request.invalid', parsed.success ? 'Invalid confirmation identifier' : parsed.error.issues.map((i) => i.message).join('; '));
   }
+  const preparerId = parsedPreparer.data;
+  const reviewerId = parsedReviewer.data;
   const body = parsed.data;
   const requiresReviewer = REVIEWED_OUTCOMES.has(body.outcome);
   if (requiresReviewer) {

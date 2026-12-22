@@ -718,14 +718,20 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
         return typeof res === 'object' && res !== null && (res as { code?: string }).code === 'CRITICAL_ALTERNATIVE_FORBIDDEN';
       },
     );
-    // Self-review refused.
-    await assert.rejects(
-      recordConfirmationResponseReview(managerId, managerId, engagementId, criticalCase.id, {
-        outcome: 'DIFFERENCE_REVIEWED', reliable: true, confirmedAmount: '125000.000000', differenceAmount: '0.000000',
-        rationale: 'Self-review attempt must fail',
-      }),
-      /independent|own/i,
-    );
+    for (const [preparer, reviewer] of [[preparerId, 'invalid'], ['invalid', managerId]] as const) {
+      await assert.rejects(recordConfirmationResponseReview(preparer, reviewer, engagementId, criticalCase.id, premature),
+        { status: 400, message: 'Invalid confirmation identifier' });
+    }
+    // PostgreSQL UUID identity is independent of letter case.
+    for (const reviewer of [managerId, managerId.toUpperCase()]) {
+      await assert.rejects(
+        recordConfirmationResponseReview(managerId, reviewer, engagementId, criticalCase.id, {
+          outcome: 'DIFFERENCE_REVIEWED', reliable: true, confirmedAmount: '125000.000000', differenceAmount: '0.000000',
+          rationale: 'Self-review attempt must fail',
+        }),
+        { status: 403, message: /independent|own/i },
+      );
+    }
 
     // Reviewing a discrepancy does not establish reliable third-party evidence on its own.
     await recordConfirmationResponseReview(preparerId, managerId, engagementId, criticalCase.id, {
@@ -743,7 +749,7 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     })).status, 409);
 
     // Independently reviewed resolution of critical difference unblocks Partner clearance.
-    const resolvedDifference = await recordConfirmationResponseReview(preparerId, managerId, engagementId, criticalCase.id, {
+    const resolvedDifference = await recordConfirmationResponseReview(preparerId.toUpperCase(), managerId.toUpperCase(), engagementId, criticalCase.id, {
       outcome: 'DIFFERENCE_REVIEWED', reliable: true, confirmedAmount: '125000.000000', differenceAmount: '0.000000',
       rationale: 'Re-sent via verified registry contact; confirmed balance agreed 125,000.000000 with zero difference',
     });
