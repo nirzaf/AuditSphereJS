@@ -38,6 +38,16 @@ test('[AC-38] translated runs bind approved rate evidence even for a zero reserv
     rateDate: '2026-06-30', rate: '3.640000', purpose: 'CLOSING' };
   const rows = [ar, ap].map(row => ({ ...row, translation }));
   const base = calculateGroup(translated, rows, []);
+  const sameComponent = { ...ap, componentId: ar.componentId, packageHash: ar.packageHash };
+  const otherRate = { ...translation, observationId: id(22), purpose: 'AVERAGE', rate: '3.630000' };
+  const first = { ...ar, translation };
+  expect(calculateGroup(translated, [first, { ...sameComponent, translation: otherRate }], []).signedTotal).toBe('0.000000');
+  for (const second of [sameComponent, { ...sameComponent, translation: { ...otherRate, digest: 'e'.repeat(64) } },
+    { ...sameComponent, translation: { ...otherRate, fromCurrency: 'EUR' } }]) {
+    expect(() => calculateGroup(translated, [first, second], [])).toThrow(/translation/);
+    expect(() => calculateGroup(translated, [second, first], [])).toThrow(/translation/);
+  }
+  expect(calculateGroup(translated, [first, { ...ap, translation: { ...otherRate, digest: 'e'.repeat(64) } }], []).signedTotal).toBe('0.000000');
   const prior = { ...translated, openingBasis: 'APPROVED_PRIOR_SCOPE', priorScopeVersionId: id(10), openingRunHash: 'a'.repeat(64) };
   const carried = calculateGroup(prior, rows, []);
   expect(carried.engineVersion).toBe('auditsphere.consolidation-engine.fx.opening.v1');

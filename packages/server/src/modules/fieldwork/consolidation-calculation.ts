@@ -47,6 +47,7 @@ export function calculateManifest(scope: Basis, balances: Balance[], elimination
     return Decimal6.from(value);
   };
   const sources = new Set<string>();
+  const componentTranslations = new Map<string, Balance['translation']>();
   const rows: { code: string; component: string; adjustment: string; source: string; fields: string[] }[] = [];
   let total = Decimal6.zero();
   for (const b of balances) {
@@ -61,6 +62,13 @@ export function calculateManifest(scope: Basis, balances: Balance[], elimination
       fx.fromCurrency === reportingCurrency || !fx.observationId || !/^\d{4}-\d{2}-\d{2}$/.test(fx.rateDate) ||
       !['CLOSING', 'AVERAGE', 'HISTORICAL', 'TRANSACTION'].includes(fx.purpose) || !amount(fx.rate).isPositive()))
       throw blocked('Invalid translation evidence.');
+    // A component pins one reviewed translation. Rate observations vary by line.
+    if (foreign) {
+      if (!componentTranslations.has(b.componentId)) componentTranslations.set(b.componentId, fx);
+      const pinned = componentTranslations.get(b.componentId);
+      if (pinned?.digest !== fx?.digest || pinned?.fromCurrency !== fx?.fromCurrency)
+        throw blocked('Inconsistent component translation evidence.');
+    }
     sources.add(key);
     total = total.add(amount(b.amount));
     rows.push({ code: b.taxonomyCode, component: b.componentId, adjustment: '', source: b.sourceLineId,

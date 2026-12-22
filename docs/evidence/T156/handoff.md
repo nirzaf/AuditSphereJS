@@ -1446,3 +1446,9 @@ freeze authority and live alert delivery remain open.
 [Physical recovery verification](../C26/ac49-physical-recovery.md#missing-wal-and-server-exit)
 now checks the server exit and refusal to promote before supplying WAL.
 Staging recovery objectives and independent host loss remain open.
+
+## M3-08 component translation consistency
+
+[Calculation and offline replay](../C15/handoff.md#component-translation-consistency)
+reject different approved translations within one component. Line-specific
+rates remain supported. No change to D10 interim policy.

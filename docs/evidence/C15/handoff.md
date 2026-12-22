@@ -916,3 +916,35 @@ V, base 2529b693, Bun 1.5.0. The single-report restore verified a prior run refe
 No migration, financial calculation, role, approval or live provider change. Rollback removes the new command and history export. Preserve original reports and receipts. Unverified items include external custody, calendar and policy continuity outside the v1 bytes, Purview and owner approval of multi-period retention.
 
 Final checks passed with `bun --bun run lint`, `bun --bun run verify:affected` (629 unit tests, type checking and both production Angular builds), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check`, `bun scripts/verify-ci-workflow.ts` and `bun scripts/run-bun-tests.ts --integration apps/api/tests/intercompany-ui.integration.ts` (16.82 s).
+
+## Component translation consistency
+
+At `a422f10` on 2026-12-22, 11 existing calculation and recovery tests
+passed. Two expanded cases reproduced a gap. A balanced component could
+combine translated and domestic lines, and offline recovery published a
+report containing two different translation digests for one component
+when both the run and report hashes were recomputed. These synthetic
+fixtures exercise internal consistency. They do not replace independently
+trusted custody receipts.
+
+The manifest calculator now compares each component's translation digest
+and source currency across its lines, including the absence of translation.
+This matches the single reviewed translation used by the live run builder.
+Observations, rate purposes and rates may differ between lines. Independent
+components may use different translations. The check changes no amount,
+rounding, journal, manifest format, permission or ownership policy.
+
+On Bun 1.5.0, `bun test packages/server/tests/{group-restore,consolidation-calculation}.test.ts`
+passed all 11 tests with 85 assertions. Both row orders rejected mixed
+evidence. Recovery rejected the inconsistent report before publishing files.
+Valid domestic, translated and linked history cases passed. Preserve any
+inconsistent retained report for review. Reverting the check would permit
+mixed evidence again. D10 nonzero opening reserves and combined foreign
+partial ownership remain open.
+
+Lint, verify:affected (641 tests, strict checks and both Angular builds),
+contracts:check, traceability and CI workflow checks passed. With
+`RUN_TRANSLATION_BROWSER=maker`, the period alignment integration passed
+in 81.26 s including two automated Chromium checks using the pinned Node
+26.15.0 runner. The intercompany integration passed in 12.44 s. The mixed
+evidence cases ran in the calculation and offline recovery tests.

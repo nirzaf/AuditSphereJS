@@ -125,6 +125,13 @@ test('translated history cannot roll a nonzero component reserve into a successo
   const root = mkdtempSync(join(tmpdir(), 'group-translated-'));
   try {
     const nonzero = retained(undefined, true), zero = retained(undefined, false);
+    // Recompute both hashes so the component evidence itself must reject the mixed approvals.
+    const mixed = zero.bytes.toString().replace('|USD|' + 'c'.repeat(64), '|USD|' + 'd'.repeat(64));
+    const runHash = createHash('sha256').update(JSON.parse(mixed).inputManifest).digest('hex');
+    expect(runHash).not.toBe(zero.runHash);
+    const bytes = Buffer.from(mixed.replace(zero.runHash, runHash));
+    const expectedSha256 = createHash('sha256').update(bytes).digest('hex');
+    expect(() => verifyAndRestoreGroupHistory(identity, [{ ...zero, bytes, expectedSha256 }], root)).toThrow('translation');
     expect(() => verifyAndRestoreGroupHistory(identity, [nonzero, retained(nonzero, false)], root)).toThrow('nonzero');
     expect(() => verifyAndRestoreGroupHistory(identity, [zero, retained(zero)], root)).toThrow('retained opening');
     expect(readdirSync(root)).toEqual([]);
