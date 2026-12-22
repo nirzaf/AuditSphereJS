@@ -44,12 +44,14 @@ const nativeRegisterRow = (raw: unknown, path: string) => {
 };
 const nativeConfirmationPage = obj({ engagementId: guid, page: nat, hasMore: bool, outstandingCritical: nat, createReviewToken: sha256, currency: str(3),
   canPrepare: bool, canReview: bool, canSetCriticality: bool, items: arr(nativeRegisterRow, 25), areaCodes: arr(nativeConfirmationArea, 3) });
+const reminderEvidence = obj({ sentOn: date, channel: str(40), reference: str(500) });
 const responseFields = {
   revision: nat,
   recordedAt: nullable(instant), preparerId: nullable(guid), reviewerId: nullable(guid),
   outcome: nullable(oneOf('PENDING_REVIEW','RETURNED_RELIABLE','DIFFERENCE_REVIEWED','RETURNED_UNRELIABLE','NO_RESPONSE','ALTERNATIVE_PROCEDURES_REVIEWED')),
   source: nullable(obj({ origin: oneOf('DIRECT','FORWARDED','NO_RESPONSE'), channel: str(40),
-    reference: str(500), dispatchReference: str(500), assessment: str(2000), caseRevision: str(40) })),
+    reference: str(500), dispatchReference: str(500), assessment: str(2000), caseRevision: str(40),
+    reminder: (value: unknown, path: string) => value === undefined ? undefined : reminderEvidence(value, path) })),
   confirmedAmount: nullable(exactDeclaredAmount), differenceAmount: nullable(exactDeclaredAmount), conclusion: nullable(str(2000)),
 };
 const assessment = obj({ ...responseFields, canPrepare: bool, canReview: bool,

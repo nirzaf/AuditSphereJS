@@ -501,6 +501,9 @@ type BankSourceSelection = {
                   @if (assessment.reviewerId) { <dt>Reviewed by</dt><dd><code>{{ assessment.reviewerId }}</code></dd> }
                   <dt>Source and channel</dt><dd>{{ source.origin }} · {{ source.channel }}</dd>
                   <dt>Dispatch reference</dt><dd>{{ source.dispatchReference }}</dd>
+                  @if (source.reminder; as reminder) {
+                    <dt>Recorded reminder</dt><dd>{{ reminder.sentOn }} UTC · {{ reminder.channel }} · {{ reminder.reference }}</dd>
+                  }
                   <dt>Original evidence reference</dt><dd>{{ source.reference }}</dd>
                   <dt>Preparer assessment</dt><dd>{{ source.assessment }}</dd>
                   @if (assessment.confirmedAmount !== null) {
@@ -524,6 +527,9 @@ type BankSourceSelection = {
                     @if (prior.source; as evidence) {
                       <p>{{ evidence.origin }} · {{ evidence.channel }} · Case revision {{ evidence.caseRevision }}</p>
                       <p>Dispatch reference: {{ evidence.dispatchReference }}</p>
+                      @if (evidence.reminder; as reminder) {
+                        <p>Recorded reminder: {{ reminder.sentOn }} UTC · {{ reminder.channel }} · {{ reminder.reference }}</p>
+                      }
                       <p>Evidence reference: {{ evidence.reference }}</p>
                       <p>Preparer assessment: {{ evidence.assessment }}</p>
                     }
@@ -665,6 +671,13 @@ type BankSourceSelection = {
                 <label>Observed dispatch reference<input [formField]="actionForm.purpose" /></label>
                 <label>Communication channel<input [formField]="actionForm.channel" /></label>
                 <label>Original response or nonresponse reference<input [formField]="actionForm.reference" /></label>
+                <fieldset>
+                  <legend>Previously sent reminder (optional)</legend>
+                  <p>Record one reminder with this observation. Complete all three fields or leave all blank. This does not send a message.</p>
+                  <label>Reminder date (UTC)<input type="date" [formField]="reminderForm.sentOn" /></label>
+                  <label>Reminder channel<input [formField]="reminderForm.channel" /></label>
+                  <label>Reminder evidence reference<input [formField]="reminderForm.reference" /></label>
+                </fieldset>
                 <label>Confirmed amount if applicable<input [formField]="actionForm.confirmedAmount" inputmode="decimal" /></label>
                 <label>Assessment of source and authenticity<textarea [formField]="actionForm.authenticityAssessment"></textarea></label>
               }
@@ -888,6 +901,16 @@ export class Confirmations {
   private currentCase = '';
   private leaveDialog: MatDialogRef<UnsavedChangesDialog> | null = null;
 
+  readonly reminder = signal({ sentOn: '', channel: '', reference: '' });
+  readonly reminderForm = form(this.reminder, p => {
+    maxLength(p.channel, 40);
+    maxLength(p.reference, 500);
+  });
+  private recordedReminder() {
+    const { sentOn, channel, reference } = this.reminder();
+    return sentOn || channel.trim() || reference.trim()
+      ? { sentOn, channel: channel.trim(), reference: reference.trim() } : undefined;
+  }
   readonly actionModel = signal(emptyAction());
   readonly actionForm = form(this.actionModel, (p) => {
     maxLength(p.reference, 500);
@@ -963,13 +986,7 @@ export class Confirmations {
     });
     for (const kind of this.draftKinds)
       effect(() => {
-        const model =
-          kind === 'create'
-            ? this.createModel()
-            : kind === 'batch'
-              ? this.batchModel()
-              : this.actionModel();
-        const signature = JSON.stringify(intent(model));
+        const signature = JSON.stringify(this.value(kind));
         const base = this.scope(kind)?.baseRevision;
         if (signature !== this.signatures[kind])
           untracked(() => {
@@ -998,6 +1015,8 @@ export class Confirmations {
       : null;
   }
   private value(kind: DraftKind) {
+    if (kind === 'action' && this.action() === 'OBSERVE')
+      return { ...intent(this.actionModel()), reminder: this.recordedReminder() };
     return intent(
       kind === 'create'
         ? this.createModel()
@@ -1032,9 +1051,10 @@ export class Confirmations {
   private unreview(kind: DraftKind) {
     if (kind === 'create') this.createModel.update((m) => ({ ...m, reviewed: false }));
     else if (kind === 'batch') this.batchModel.update((m) => ({ ...m, reviewed: false }));
-    else this.actionModel.update((m) => ({ ...m, reviewed: false }));
+    else this.actionForm.reviewed().reset(false);
   }
   private reset(kind: DraftKind) {
+    if (kind === 'action') this.reminder.set({ sentOn: '', channel: '', reference: '' });
     if (kind === 'create') this.createModel.set(emptyCreate());
     else if (kind === 'batch') this.batchModel.set(emptyBatch());
     else
@@ -1658,7 +1678,9 @@ export class Confirmations {
       this.uncertain()
     )
       return false;
-    if (a === 'OBSERVE') return !!m.origin && !!m.channel.trim() && !!m.reference.trim() &&
+    const reminder = this.recordedReminder();
+    if (a === 'OBSERVE') return (!reminder || (!!reminder.sentOn && !!reminder.channel && !!reminder.reference &&
+      !this.reminderForm().invalid() && reminder.sentOn <= new Date().toISOString().slice(0, 10))) && !!m.origin && !!m.channel.trim() && !!m.reference.trim() &&
       !!m.purpose.trim() && m.purpose.trim().length <= 500 && m.authenticityAssessment.trim().length >= 5 &&
       m.authenticityAssessment.length <= 2000 && (!m.confirmedAmount.trim() ||
         (m.origin !== 'NO_RESPONSE' && nativeConfirmationAmount(m.confirmedAmount) !== null));
@@ -1701,7 +1723,7 @@ export class Confirmations {
       a = this.action();
     if (d.nativeManualPreDispatchOnly && d.assessment && this.isAssessment()) {
       const command = { action: a, reviewToken: d.reviewToken, revision: d.assessment.revision, reviewed: true };
-      const assessment = a === 'OBSERVE' ? { ...command, origin: m.origin, channel: m.channel.trim(),
+      const assessment = a === 'OBSERVE' ? { ...command, reminder: this.recordedReminder(), origin: m.origin, channel: m.channel.trim(),
         reference: m.reference.trim(), dispatchReference: m.purpose.trim(), assessment: m.authenticityAssessment.trim(),
         confirmedAmount: m.confirmedAmount.trim() ? nativeConfirmationAmount(m.confirmedAmount) : null } :
         { ...command, reliable: m.decision === 'RELIABLE', conclusion: m.conclusion.trim() };

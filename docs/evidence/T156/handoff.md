@@ -1491,3 +1491,16 @@ revocation. Mobile Chromium expanded read-only history after reload
 (8.5 s browser run). Release integration passed in 16.71 s. Synthetic
 data only. See [T112](../T112/handoff.md#previous-response-revisions)
 for scope and remaining limits.
+
+### M3-06 recorded reminder evidence based on 086623b
+
+After local storage recovery, the first T112 browser run found that
+editing reminder evidence could leave the review checkbox checked.
+Resetting the Angular signal form field cleared the visible acknowledgement.
+The same browser assertion passed on rerun (10.2 s), including incomplete
+entry, independent review and mobile history after reload. The fee
+integration (188.01 s) covered invalid dates, future reminders, blank
+fields, actor override, nonresponse and preservation of previous evidence.
+Release and bundle integration passed in 31.43 s. These tests used
+synthetic data and disposable PostgreSQL. No external reminder was sent.
+See [T112](../T112/handoff.md#reminder-evidence) for compatibility limits.

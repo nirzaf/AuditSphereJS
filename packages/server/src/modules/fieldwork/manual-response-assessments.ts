@@ -7,6 +7,7 @@ import { blocked, denied, stale, type CompletionActor, type CompletionAuthority,
 
 const text = (limit: number) => z.string().trim().min(1).max(limit).refine(value => !/[\p{Cs}\p{Cc}]/u.test(value.replace(/[\r\n\t]/g, '')));
 const evidenceFields = {
+  reminder: z.strictObject({ sentOn: z.iso.date(), channel: text(40), reference: text(500) }).optional(),
   origin: z.enum(['DIRECT', 'FORWARDED', 'NO_RESPONSE']), channel: text(40),
   reference: text(500), dispatchReference: text(500), assessment: text(2000).refine(value => value.length >= 5),
 };
@@ -67,13 +68,16 @@ export async function appendAssessment(tx: CompletionTx, actor: CompletionActor,
   let data;
   if (observing) {
     const { origin, channel, reference, dispatchReference, assessment, confirmedAmount } = input;
+    if (input.reminder && input.reminder.sentOn > new Date().toISOString().slice(0, 10))
+      throw new UiError(400, 'request.invalid', 'A recorded reminder cannot be in the future.');
     if (origin === 'NO_RESPONSE' && confirmedAmount !== null) throw new UiError(400, 'request.invalid');
     const amount = confirmedAmount === null ? null : new Prisma.Decimal(confirmedAmount);
     const difference = amount?.minus(item.bookedAmount) ?? null;
     if (difference && difference.abs().gte('10000000000000')) throw new UiError(400, 'request.invalid', 'Difference exceeds the supported precision.');
     data = { outcome: origin === 'NO_RESPONSE' ? 'NO_RESPONSE' : 'PENDING_REVIEW', reliable: false,
       preparerId: actor.userId, reviewerId: null, confirmedAmount: amount, differenceAmount: difference,
-      rationale: assessment, responseEvidence: { origin, channel, reference, dispatchReference, assessment, caseRevision: current.revision } };
+      rationale: assessment, responseEvidence: { origin, channel, reference, dispatchReference, assessment,
+        ...(input.reminder ? { reminder: input.reminder } : {}), caseRevision: current.revision } };
   } else {
     if (!prior || prior.outcome !== 'PENDING_REVIEW') throw stale();
     if (prior.preparerId === actor.userId) throw denied();

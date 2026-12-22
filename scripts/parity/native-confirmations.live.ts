@@ -42,6 +42,7 @@ test('A staff preparer records an unsent confirmation and an independent reviewe
           action: 'OBSERVE', reviewToken, reviewed: true, revision: 0, origin: 'DIRECT', channel: 'Secure mail',
           reference: 'Retained original', dispatchReference: 'Dispatch receipt', assessment: 'Verified independent address',
           confirmedAmount: '-10.000002',
+          reminder: { sentOn: '2025-12-02', channel: 'Courier', reference: 'Reminder receipt' },
         } : { action: 'ASSESS', reviewToken, reviewed: true, revision: 1, reliable: true,
           conclusion: 'Verified original and reviewed the difference' }) : isCreate ? { ...fields, reviewToken } :
           person === 'approve' ? { action: 'APPROVE', reviewToken, reviewed: true } :
@@ -145,6 +146,14 @@ test('A staff preparer records an unsent confirmation and an independent reviewe
     const submit = entry.getByRole('button', { name: 'Record response evidence' });
     await expect(submit).toBeDisabled();
     await entry.getByRole('checkbox', { name: /I reviewed this exact case/ }).check();
+    await expect(submit).toBeEnabled();
+    await entry.getByLabel('Reminder date (UTC)').fill('2025-12-02');
+    await entry.getByRole('checkbox', { name: /I reviewed this exact case/ }).check();
+    await expect(submit).toBeDisabled();
+    await entry.getByLabel('Reminder channel').fill('Courier');
+    await entry.getByLabel('Reminder evidence reference').fill('Reminder receipt');
+    await expect(entry.getByRole('checkbox', { name: /I reviewed this exact case/ })).not.toBeChecked();
+    await entry.getByRole('checkbox', { name: /I reviewed this exact case/ }).check();
     await submit.click();
     await expect(entry.getByRole('heading', { name: /Response assessment.*revision 1/ })).toBeVisible();
     await expect(entry.getByRole('option', { name: 'Assess current response' })).toHaveCount(0);
@@ -153,6 +162,7 @@ test('A staff preparer records an unsent confirmation and an independent reviewe
     const verification = await openCase(reviewer);
     const original = verification.getByRole('region', { name: 'Current response evidence' });
     await expect(original).toContainText('Retained original');
+    await expect(original).toContainText('2025-12-02 UTC · Courier · Reminder receipt');
     await expect(original).toContainText('-0.000001 QAR');
     await verification.getByLabel('Case action').selectOption('ASSESS');
     await verification.getByLabel('Reliability decision').selectOption('RELIABLE');
@@ -171,6 +181,7 @@ test('A staff preparer records an unsent confirmation and an independent reviewe
     const history = restored.locator('details').filter({ hasText: 'Previous response revisions' });
     await expect(history.getByRole('heading', { name: /Revision 1.*PENDING_REVIEW/ })).toBeVisible();
     await expect(history).toContainText('Retained original');
+    await expect(history).toContainText('Reminder receipt');
     await expect(history).toContainText('-0.000001 QAR');
     await expect(history.getByRole('button')).toHaveCount(0);
     expect(writes).toEqual(['prepare:POST:' + base, 'approve:POST:' + base + '/' + id + '/actions',

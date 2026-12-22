@@ -3004,9 +3004,14 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
             ['PENDING_REVIEW',pbcPreparerId,null],['RETURNED_UNRELIABLE',pbcPreparerId,pbcReviewerId],
             ['PENDING_REVIEW',pbcPreparerId,null],['DIFFERENCE_REVIEWED',pbcPreparerId,pbcReviewerId],
           ]);
-          assert.deepEqual(await ok(await assess({...observation,revision:4,origin:'NO_RESPONSE',confirmedAmount:null},pbcAuth)),{value:true});
+          const reminder={sentOn:'2025-12-02',channel:'Courier',reference:'Retained delivery receipt'};
+          const noReply={...observation,revision:4,origin:'NO_RESPONSE',confirmedAmount:null,reminder};
+          for(const invalid of [{reference:''},{sentOn:'2025-02-29'},{sentOn:'9999-12-31'},{channel:' '},{actorId:pbcReviewerId}])
+            await failure(await assess({...noReply,reminder:{...reminder,...invalid}},pbcAuth),400,'request.invalid');
+          assert.deepEqual(await ok(await assess(noReply,pbcAuth)),{value:true});
           const reopened=(await detail(pbcReviewerAuth)).assessment;
           assert.equal(reopened.outcome,'NO_RESPONSE');
+          assert.deepEqual(reopened.source.reminder,reminder);
           assert.deepEqual(reopened.history.map((entry:{revision:number})=>entry.revision),[4,3,2,1]);
           assert.equal(reopened.history[0].differenceAmount,'0.000001');
           assert.equal(reopened.history[2].conclusion,'Forwarded copy rejected.');
@@ -3040,6 +3045,8 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
           }
           const capped=(await detail(pbcReviewerAuth)).assessment;
           assert.equal(capped.hasOlder,true);
+          assert.deepEqual(capped.history[6].source.reminder,reminder);
+          assert.equal(capped.source.reminder,undefined);
           assert.deepEqual(capped.history.map((entry:{revision:number})=>entry.revision),[11,10,9,8,7,6,5,4,3,2]);
           assert.equal(await db.nativeConfirmationResponseReview.count({where:{...pbcScope,caseId}}),12);
           for(const grant of [prep,approve,critical,dual]){

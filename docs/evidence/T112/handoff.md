@@ -60,7 +60,7 @@ disposable PostgreSQL 18.6 databases.
 Build the UI before running
 `RUN_NATIVE_CONFIRMATIONS_BROWSER=1 RUN_RELEASE_BROWSER=1 bun --bun run verify:task -- T112`.
 Use T113 for the holding notice and critical clearance checks. External
-routing, reminders, original-file custody, provider acceptance and D05
+routing, original-file custody, provider acceptance and D05
 professional approval remain open. This evidence does not establish live
 respondent identity.
 
@@ -85,3 +85,26 @@ acquire inferred references. The register and release checks still use
 the latest response alone. This view does not page through older entries
 or retrieve original files. Deploy the API and UI together. No additional
 migration or grant is required for history.
+
+## Reminder evidence
+
+When documenting a nonresponse or reply, a preparer can include one
+previously sent reminder per observation. Enter the UTC calendar date,
+channel and retained evidence reference together. Leave all three blank
+when no reminder is being recorded. For repeated follow-ups without a
+reply, record each as a new nonresponse observation. This supersedes the
+current assessment and keeps the case outstanding. Do not overwrite a
+reviewed reply merely to add historical correspondence.
+
+A reviewer sees the recorded reminder alongside the dispatch and response
+references. Review copies the observation without modifying the reminder.
+The existing response revision, actor, access, review and audit controls
+apply. A reminder does not dispatch mail, prove delivery, schedule future
+work or clear a case. Automatic routing and original evidence custody
+remain open.
+
+The existing JSON evidence field stores the optional reminder. No schema
+migration is needed beyond 202612220003. Deploy compatible API readers
+before enabling reminder entry. Older strict readers reject the added
+field. Keep the updated reader during rollback once entries exist and
+preserve all append-only records.

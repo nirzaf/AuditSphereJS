@@ -344,6 +344,21 @@ describe('Confirmation evidence controls', () => {
     expect(c.actionModel().reviewed).toBe(false);
     f.destroy();
   });
+  it('requires fresh acknowledgement after reminder edits and keeps evidence out of tab drafts', () => {
+    const { f, c, http } = open();
+    select(c, http);
+    c.action.set('OBSERVE');
+    c.reminder.set({ sentOn: '2025-12-02', channel: 'Courier', reference: 'Receipt' });
+    TestBed.tick();
+    c.actionModel.update(m => ({ ...m, reviewed: true }));
+    TestBed.tick();
+    expect(c.actionModel().reviewed).toBe(true);
+    c.reminder.update(m => ({ ...m, reference: 'Corrected receipt' }));
+    TestBed.tick();
+    expect(c.actionModel().reviewed).toBe(false);
+    expect(c.scope('action')).toBeNull();
+    f.destroy();
+  });
   it('clears reviewed action on new evidence and invalidates protected content on session change', () => {
     const { f, c, http } = open();
     select(c, http);
