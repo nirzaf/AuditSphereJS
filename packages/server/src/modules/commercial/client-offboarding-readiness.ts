@@ -11,24 +11,22 @@ import { clientPreparationScope, readableUiScope, uiEngagementStatus } from '../
 import { unresolvedClientRequests } from '../fieldwork/public.js';
 import { issuedNativeRequestReader, financeAuthority, offboardingFinance, offboardingTaskPage } from '../practice/public.js';
 import { canViewDetails } from './engagement-lifecycle-ui.js';
+import { aggregate, findingState, type State } from './client-offboarding-evidence.js';
 import { clientArchiveHistory } from './client-archive-ui.js';
 import { feeSettlementSnapshot } from './fee-settlements-ui.js';
 
 type Tx = Prisma.TransactionClient;
-type State = 'UNKNOWN' | 'ACTION_REQUIRED' | 'NO_FINDINGS';
 type Observation = { count: number | null; detail: string | null };
 type Item = Observation & { key: string; label: string; state: State };
 type FeeFact = { kind: 'MILESTONE' | 'RECONCILIATION'; agreementId: string; milestoneId: string; currency: string;
   state: string; amount: string; invoiceNumber: string | null; invoiceStatus: string | null };
 const Sum = Prisma.Decimal.clone({ precision: 30 });
-const aggregate = (entries: { state: State }[]): State => entries.some(e => e.state === 'ACTION_REQUIRED') ? 'ACTION_REQUIRED'
-  : entries.some(e => e.state === 'UNKNOWN') ? 'UNKNOWN' : 'NO_FINDINGS';
 const unavailable = (detail: string): Observation => ({ count: null, detail });
 const counted = (count: number, detail: string | null = null): Observation => ({ count, detail });
 function item(key: string, label: string, observation: Observation): Item {
   const { count, detail } = observation;
   if (detail && detail.length > 2000) return item(key, label, unavailable('The result exceeds the supported assessment limit.'));
-  return { key, label, state: count === null ? 'UNKNOWN' : count > 0 ? 'ACTION_REQUIRED' : 'NO_FINDINGS', count, detail };
+  return { key, label, state: findingState(count), count, detail };
 }
 function section(key: string, title: string, ownerRoute: string | null, ...items: Item[]) {
   return { key, title, state: aggregate(items), ownerRoute, items };

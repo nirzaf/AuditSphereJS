@@ -7,6 +7,7 @@ import { db } from '../../platform/db.js';
 import { clientPreparationScope } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
+import { acknowledgedActions, matchesReviewHistory, reviewedEvidence } from './client-offboarding-evidence.js';
 
 /**
  * Reversible client archive state for the ported UI (source PracticeCrmService.SetClientArchivedAsync).
@@ -84,7 +85,7 @@ const clientArchiveSnapshotSchema = z.strictObject({
   name: z.string().min(1),
   legalName: z.string().nullable(),
   commercialStatus: z.string().min(1),
-  inputGeneration: z.string().regex(/^\d+$/),
+  inputGeneration: z.string().regex(/^[1-9]\d{0,18}$/).refine(value => value.length < 19 || value <= '9223372036854775807'),
   archiveRevision: z.string().regex(/^\d+$/),
   lifecycleEvents: z.array(z.strictObject({
     revision: z.string().regex(/^\d+$/),
@@ -97,8 +98,7 @@ const clientArchiveSnapshotSchema = z.strictObject({
     status: z.literal('BLOCKED_DECISION'),
     readinessDigest: z.string().regex(/^[a-f0-9]{64}$/),
     dispositionNotes: z.string().max(2000).refine(value => !!value.trim() && !value.includes('\0')),
-    acknowledgedActionItems: z.array(z.string().max(100).refine(item => !!item.trim())).max(200)
-      .refine(items => new Set(items).size === items.length),
+    acknowledgedActionItems: acknowledgedActions,
     decidedByUserId: uuid,
     decidedAt: instant,
     requestKey: uuid,
@@ -135,7 +135,7 @@ export async function exportClientArchiveSnapshot(actor: StaffSessionActor, clie
       tx.clientOffboardingRecord.findMany({
         where: { firmId: actor.firmId, clientId },
         orderBy: [{ decidedAt: 'asc' }, { id: 'asc' }],
-        select: { id: true, status: true, readinessDigest: true, dispositionNotes: true, acknowledgedActionItems: true, decidedByUserId: true, decidedAt: true, requestKey: true },
+        select: { id: true, clientId: true, readinessSnapshot: true, status: true, readinessDigest: true, dispositionNotes: true, acknowledgedActionItems: true, decidedByUserId: true, decidedAt: true, requestKey: true },
       }),
     ]);
 
@@ -147,6 +147,13 @@ export async function exportClientArchiveSnapshot(actor: StaffSessionActor, clie
     }
 
     const archiveRevision = events.at(-1)!.revision.toString();
+    for (const record of offboardingRecords) {
+      const review = reviewedEvidence(record);
+      if (!review || BigInt(review.archiveRevision) > events.at(-1)!.revision)
+        throw new UiError(409, 'gate.blocked', 'The retained offboarding review receipt is inconsistent.');
+      if (!matchesReviewHistory(review, events[Math.max(0, Number(review.archiveRevision) - 1)]))
+        throw new UiError(409, 'gate.blocked', 'The retained offboarding review does not match the client history.');
+    }
     const snapshot = {
       schemaVersion: 'client-archive-snapshot.v1' as const,
       firmId: client.firmId,

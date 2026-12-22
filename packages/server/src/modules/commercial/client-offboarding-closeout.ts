@@ -1,3 +1,4 @@
+import { matchesReviewHistory, reviewedEvidence } from './client-offboarding-evidence.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import type { ClientOffboardingRecord } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
@@ -36,19 +37,16 @@ function parse(body: unknown, recovery: boolean) {
 type Intent = ReturnType<typeof parse>;
 
 function receipt(record: ClientOffboardingRecord, actor: StaffSessionActor, intent: Intent) {
-  const view = record.readinessSnapshot;
-  if (!view || typeof view !== 'object' || Array.isArray(view) || record.status !== 'BLOCKED_DECISION' ||
-      view['readinessDigest'] !== record.readinessDigest || view['clientId'] !== record.clientId ||
-      typeof view['isArchived'] !== 'boolean' || typeof view['overallState'] !== 'string' || typeof view['archiveRevision'] !== 'string')
-    throw unreadable();
+  const view = reviewedEvidence(record);
+  if (!view) throw unreadable();
   if (record.decidedByUserId !== actor.userId || record.readinessDigest !== intent.digest || record.dispositionNotes !== intent.notes ||
-      view['archiveRevision'] !== intent.revision.toString() || JSON.stringify(record.acknowledgedActionItems) !== JSON.stringify(intent.items))
+      view.archiveRevision !== intent.revision.toString() || JSON.stringify(record.acknowledgedActionItems) !== JSON.stringify(intent.items))
     throw conflict();
   return {
-    recordId: record.id, clientId: record.clientId, status: record.status, readinessOverallState: view['overallState'],
+    recordId: record.id, clientId: record.clientId, status: record.status, readinessOverallState: view.overallState,
     readinessDigest: record.readinessDigest, dispositionNotes: record.dispositionNotes, acknowledgedActionItems: record.acknowledgedActionItems,
-    decidedByUserId: record.decidedByUserId, decidedAt: record.decidedAt.toISOString(), isArchived: view['isArchived'],
-    archiveRevision: view['archiveRevision'], requestKey: record.requestKey,
+    decidedByUserId: record.decidedByUserId, decidedAt: record.decidedAt.toISOString(), isArchived: view.isArchived,
+    archiveRevision: view.archiveRevision, requestKey: record.requestKey,
   };
 }
 
@@ -56,11 +54,17 @@ async function review(tx: Prisma.TransactionClient, actor: StaffSessionActor, cl
   const { firmId, userId } = actor;
   await requirePreparation(tx, actor, clientId);
   // Same lock as archive/restore. Recovery can prove absence only after a later revision has committed.
-  const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${firmId}::uuid FOR UPDATE`;
+  const rows = await tx.$queryRaw<{ status: string }[]>`SELECT status FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${firmId}::uuid FOR UPDATE`;
   if (!rows.length) throw new UiError(403, 'scope.denied', 'Client unavailable.');
   const key = { firmId, clientId, requestKey: intent.requestKey };
   const existing = await tx.clientOffboardingRecord.findUnique({ where: { firmId_clientId_requestKey: key } });
   const retained = existing ? receipt(existing, actor, intent) : null;
+  if (retained) {
+    const event = await tx.clientLifecycleEvent.findFirst({
+      where: { firmId, clientId, revision: intent.revision || 1n }, select: { eventKind: true },
+    });
+    if (!matchesReviewHistory(retained, event, rows[0]?.status)) throw unreadable();
+  }
   if (recovery) {
     const { revision } = await clientArchiveHistory(tx, firmId, clientId);
     if (!retained && revision <= intent.revision) throw stale();

@@ -36,3 +36,11 @@ Baseline 0c717698, synchronized to d47724b2, Bun 1.5.0 and disposable PostgreSQL
 `bun --bun run verify:task -- T052`, `bun scripts/run-bun-tests.ts --integration apps/api/tests/engagement-creation-ui.integration.ts` and `bun --bun run test:ui --include=apps/ui/src/app/features/clients/client-workspace.spec.ts --include=apps/ui/src/app/features/clients/client-offboarding-readiness.spec.ts` passed (41 Angular tests). No migration or API shape change. Preserve previously retained evidence. Reverting the checks would reintroduce the authority and history gaps. External access revocation and tenant exit remain unverified.
 
 Final `bun --bun run lint`, `bun --bun run verify:affected` (type checking, both production Angular builds, 629 unit tests), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check`, `bun scripts/verify-ci-workflow.ts` and `bun scripts/run-bun-tests.ts --integration apps/api/tests/client-archive-ui.integration.ts` (19.57 s) passed.
+
+## 2026-12-22 — Retained offboarding evidence
+
+At 09731a19 a disposable PostgreSQL record with a structurally valid envelope acknowledged EXTERNAL_ACCESS even though the retained assessment said UNKNOWN. Replay and recovery both returned HTTP 200 and the archive export succeeded. This was a fixture inserted directly into the test database. The ordinary creation path already rejected this input. Main advanced to 0c12997c during the investigation.
+
+Replay, recovery and export now check findings against counts, section and overall states, distinct finding keys, and acknowledged actions. They compare the reviewed archive state with the event at that revision. For a review before recorded history, the first event distinguishes an ordinary client from a legacy archive. Valid receipts remain recoverable after later status changes. No existing receipt is rewritten. A contradictory receipt blocks the operation for investigation.
+
+The v1 file contains summary fields only. Restore rejects unknown action names, administrative or external access acknowledgements and generation values outside the canonical positive PostgreSQL bigint range, even if the supplied digest matches. It cannot reconstruct omitted assessment facts. This is local consistency evidence only. Tenant revocation, provider retention and external access disposition remain open.

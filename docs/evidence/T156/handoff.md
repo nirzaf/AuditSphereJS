@@ -1288,3 +1288,10 @@ The live SharePoint evidence gate remains open.
 reproduced a premature freeze indicator and verified the corrected countdown
 and committed lock in disposable PostgreSQL. Automated browser checks covered
 the pending and countdown views. Live retention and D02 remain open.
+
+## 2026-12-22 — Client offboarding and archive evidence
+
+[T052](../T052/handoff.md#2026-12-22--offboarding-review-consistency) passed
+the local replay, recovery, export and isolated restore checks. Chromium
+covered authorized and restricted archive controls. The v1 summary does not
+contain underlying findings. Live access disposition and tenant exit remain open.

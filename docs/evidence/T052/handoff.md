@@ -23,3 +23,29 @@ The CRM directory now limits nested contacts and profiles to the authorized clie
 ## 2026-12-22 · Client archive authority and history
 
 [Step X regression evidence](../C04/client-archive-restore-2026-12-18.md#2026-12-22--client-archive-authority-and-history) covers profile access, concurrent restore, snapshot continuity and Chromium reloads. External revocation remains open.
+
+## 2026-12-22 — Offboarding review consistency
+
+[Failure and scope](../C04/client-archive-restore-2026-12-18.md#2026-12-22--retained-offboarding-evidence).
+The commercial readiness, closeout and archive services share evidence checks.
+The T052 recipe now includes client-archive-ui.integration.ts. No database
+migration, access change, new API field or archive format change.
+
+On 0c12997c plus this change, Bun 1.5.0, PostgreSQL 18.6 Testcontainers
+and the pinned Node 26.15.0 Playwright fallback, the following passed.
+
+- `RUN_CLIENT_ARCHIVE_BROWSER=1 bun --bun run verify:task -- T052` ran CRM
+  and client archive integrations. Automated Chromium verified the restricted
+  client, authorized restore and re-archive with reloads at 1280 and 390 px.
+  The API tests also observed 409 gate.blocked for inconsistent historical
+  status and impossible access acknowledgements on replay and recovery.
+- `bun --bun run test:ui --include=apps/ui/src/app/features/clients/client-workspace.spec.ts --include=apps/ui/src/app/features/clients/client-offboarding-readiness.spec.ts` passed 41 tests.
+- `bun --bun run lint`, `bun --bun run verify:affected` (634 tests including
+  three new evidence checks, both Angular builds and type checks),
+  `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check`
+  and `bun scripts/verify-ci-workflow.ts` passed.
+
+Keep immutable receipts for investigation if blocked. Reverting the service
+checks would allow contradictory receipts again. No external tenant tested.
+
+`bun scripts/run-bun-tests.ts --integration apps/api/tests/billing-fee-invoices-ui.integration.ts apps/api/tests/fee-payments-ui.integration.ts` passed both isolated suites (36.79 s and 129.72 s).

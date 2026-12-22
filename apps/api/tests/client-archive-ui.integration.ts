@@ -421,6 +421,36 @@ test('client archive state is fenced by revision, reversible and recorded as app
     assert.equal(verifyAndRestoreClientArchiveSnapshot(legacy.bytes, {
       firmId, clientId: beta, expectedSha256: legacy.sha256,
     }, legacyDir).archiveRevision, '2');
+    // This review claims the client was active at revision one, an archive.
+    const wrongRevision = { ...request, requestKey: randomUUID(), expectedRevision: '1' };
+    await db.clientOffboardingRecord.create({ data: {
+      firmId, clientId: alpha, requestKey: wrongRevision.requestKey, decidedByUserId: fixtureUser,
+      decidedAt: new Date(), readinessDigest: view.readinessDigest, readinessSnapshot: { ...view, archiveRevision: '1' },
+      dispositionNotes: receipt.dispositionNotes, acknowledgedActionItems: [...request.acknowledgedActionItems].sort(),
+    } });
+    for (const result of [await review(wrongRevision), await recover(wrongRevision)]) {
+      assert.equal(result.status, 409);
+      assert.equal((await result.json()).code, 'gate.blocked');
+    }
+    await assert.rejects(exportClientArchiveSnapshot(staffActor, alpha), /does not match the client history/);
+
+    // A retained acknowledgement must describe an action in its own review.
+    // PostgreSQL enforces the envelope but cannot infer this from the digest.
+    const invalidReview = { ...request, requestKey: randomUUID(), acknowledgedActionItems: ['EXTERNAL_ACCESS'] };
+    await db.clientOffboardingRecord.create({ data: {
+      firmId, clientId: alpha, requestKey: invalidReview.requestKey, decidedByUserId: fixtureUser,
+      decidedAt: new Date(), readinessDigest: view.readinessDigest, readinessSnapshot: view,
+      dispositionNotes: receipt.dispositionNotes, acknowledgedActionItems: invalidReview.acknowledgedActionItems,
+    } });
+    const replay = await review(invalidReview);
+    const recovery = await recover(invalidReview);
+    assert.deepEqual([replay.status, recovery.status], [409, 409]);
+    for (const result of [replay, recovery]) assert.equal((await result.json()).code, 'gate.blocked');
+    for (const key of ['ACTIVE_GRANTS', 'EXTERNAL_ACCESS', 'UNRECOGNIZED'])
+      refused(Buffer.from(JSON.stringify({ ...snapshot, offboardingRecords: [{ ...decision, acknowledgedActionItems: [key] }] })));
+    for (const inputGeneration of ['0', '01', '9223372036854775808'])
+      refused(Buffer.from(JSON.stringify({ ...snapshot, inputGeneration })));
+
     // Even an archived client with a terminal ARCHIVED row cannot export a gap.
     await db.clientLifecycleEvent.create({ data: { firmId, clientId: beta, actorId: fixtureUser,
       revision: 5n, eventKind: 'ARCHIVED', occurredAt: new Date() } });
