@@ -1,10 +1,12 @@
+import { spawnSync } from 'node:child_process';
 import { expect, test } from 'bun:test';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { calculateGroup } from '../src/modules/fieldwork/consolidation-calculation.js';
-import { verifyAndRestoreGroupDeliverable } from '../src/modules/fieldwork/group-restore.js';
+import { calculateGroup, reportLines } from '../src/modules/fieldwork/consolidation-calculation.js';
+import { foreignMethod } from '../src/modules/fieldwork/component-translation-evidence.js';
+import { verifyAndRestoreGroupDeliverable, verifyAndRestoreGroupHistory } from '../src/modules/fieldwork/group-restore.js';
 
 const identity = { firmId: randomUUID(), groupId: randomUUID(), scopeVersionId: randomUUID() };
 const basis = { reportingCurrency: 'QAR', method: 'FULLY_OWNED_SAME_CURRENCY', openingBasis: 'APPROVED_PRIOR_SCOPE',
@@ -67,6 +69,97 @@ test('retry after an interrupted restore publishes the missing receipt only for 
     const restored = restore(root);
     expect(JSON.parse(readFileSync(join(root, 'retention-manifest.json'), 'utf8')).runHash).toBe(restored.runHash);
     expect(restore(root)).toEqual(restored);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+function retained(prior?: { scopeVersionId: string; runHash: string }, fxReserve?: boolean) {
+  const scopeVersionId = randomUUID();
+  const translated = fxReserve !== undefined;
+  const method = translated ? foreignMethod : basis.method;
+  const opening = prior ? { openingBasis: 'APPROVED_PRIOR_SCOPE', priorScopeVersionId: prior.scopeVersionId,
+    openingRunHash: prior.runHash } : { openingBasis: 'INITIAL_CONSOLIDATION' };
+  const translation = { digest: 'c'.repeat(64), fromCurrency: 'USD', observationId: randomUUID(),
+    rateDate: '2026-12-31', rate: '3.640000', purpose: 'CLOSING' };
+  const row = { ...pin, ...(translated && { translation }) };
+  const result = calculateGroup({ ...opening, method, reportingCurrency: 'QAR', groupRevision: 2 }, [
+    { ...row, taxonomyCode: 'ASSET', sourceLineId: randomUUID(), amount: '5.000000' },
+    { ...row, taxonomyCode: 'CAPITAL', sourceLineId: randomUUID(), amount: fxReserve ? '-4.000000' : '-5.000000' },
+    ...(fxReserve ? [{ ...row, taxonomyCode: 'CTA_RESERVE', sourceLineId: 'CTA:' + translation.digest, amount: '-1.000000' }] : []),
+  ], []);
+  const bytes = Buffer.from(JSON.stringify({ ...identity, scopeVersionId, formatVersion: 'GROUP_DELIVERABLE_V1',
+    method, openingBasis: opening.openingBasis, reportingCurrency: 'QAR', groupRevision: 2, runId: randomUUID(),
+    inputManifest: result.inputManifest, runHash: result.runHash,
+    components: [{ ...pin, currency: translated ? 'USD' : 'QAR', sourceType: 'EXTERNAL_PACK', clientId: randomUUID(),
+      clientName: 'Example', ownershipPercent: '100.000000', controlMethod: 'CONTROLLED' }],
+    lines: reportLines(result.lines, new Map([[pin.componentId, 'Example']])),
+  }).replace(/"(-?\d+\.\d{6})"/g, '$1'));
+  return { bytes, scopeVersionId, expectedSha256: createHash('sha256').update(bytes).digest('hex'), runHash: result.runHash };
+}
+
+test('history restore validates every link before publishing and never replaces another history', () => {
+  const root = mkdtempSync(join(tmpdir(), 'group-chain-'));
+  try {
+    const first = retained(), second = retained(first), third = retained(second);
+    const restoreChain = (...items: ReturnType<typeof retained>[]) => verifyAndRestoreGroupHistory(identity, items, root);
+    expect(() => restoreChain()).toThrow('at least one');
+    expect(() => restoreChain(second, third)).toThrow('retained opening');
+    expect(() => restoreChain(first, third)).toThrow('retained opening');
+    expect(() => restoreChain(first, second, first)).toThrow('Duplicate');
+    expect(() => restoreChain(first, second, { ...third, expectedSha256: first.expectedSha256 })).toThrow('SHA-256');
+    expect(() => verifyAndRestoreGroupHistory({ ...identity, firmId: randomUUID() }, [first, second], root)).toThrow('identity');
+    expect(readdirSync(root)).toEqual([]);
+    const chain = restoreChain(first, second, third);
+    expect(chain.periods.map(p => p.runHash)).toEqual([first.runHash, second.runHash, third.runHash]);
+    expect(restoreChain(first, second, third)).toEqual(chain);
+    expect(() => restoreChain(first, second, retained(second))).toThrow('different evidence');
+    expect(readdirSync(root).length).toBe(4);
+    expect(JSON.parse(readFileSync(join(root, 'retention-history.json'), 'utf8'))).toEqual(chain);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('translated history cannot roll a nonzero component reserve into a successor', () => {
+  const root = mkdtempSync(join(tmpdir(), 'group-translated-'));
+  try {
+    const nonzero = retained(undefined, true), zero = retained(undefined, false);
+    expect(() => verifyAndRestoreGroupHistory(identity, [nonzero, retained(nonzero, false)], root)).toThrow('nonzero');
+    expect(() => verifyAndRestoreGroupHistory(identity, [zero, retained(zero)], root)).toThrow('retained opening');
+    expect(readdirSync(root)).toEqual([]);
+    const chain = verifyAndRestoreGroupHistory(identity, [zero, retained(zero, true)], root);
+    expect(chain.periods).toHaveLength(2);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('offline restore command requires independently pinned local files and an isolated destination', () => {
+  const root = mkdtempSync(join(tmpdir(), 'group-offline-'));
+  try {
+    const first = retained(), second = retained(first);
+    const index = join(root, 'trusted.json'), target = join(root, 'output');
+    const reports = [first, second].map(({ scopeVersionId, expectedSha256, bytes }, i) => {
+      const file = 'group-' + i + '.json';
+      writeFileSync(join(root, file), bytes);
+      return { scopeVersionId, expectedSha256, file };
+    });
+    const runRestore = (out: string, file = reports[1]!.file) => {
+      writeFileSync(index, JSON.stringify({ firmId: identity.firmId, groupId: identity.groupId,
+        reports: [reports[0], { ...reports[1], file }] }));
+      return spawnSync(process.execPath, ['--no-env-file', 'packages/server/scripts/restore-group-history.ts', index, root, out],
+        { env: { PATH: process.env.PATH }, encoding: 'utf8' });
+    };
+    expect(runRestore(root).status).toBe(1);
+    expect(runRestore(target, '../private.json').status).toBe(1);
+    expect(runRestore(target, reports[0]!.file).status).toBe(1);
+    expect(readdirSync(root)).not.toContain('output');
+    const restored = runRestore(target);
+    expect(restored.stderr).toBe('');
+    expect(restored.status).toBe(0);
+    expect(readdirSync(target)).toHaveLength(3);
+    expect(runRestore(target).status).toBe(0);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -904,3 +904,15 @@ Chromium via the pinned Node 26.15.0 Playwright runner.
 - With `RUN_TRANSLATION_BROWSER=maker` the same suite passed in 81.39s. At 390 px Chromium selected USD on the second policy page, retained the approved opening across rate set pages, rejected the alternative policy for that opening, restored the original correction settings and verified the new scope after reload. The API also refused altered settings.
 - `RUN_OPENING_CORRECTION_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/consolidation-scope-correction-ui.integration.ts` passed domestic correction, response recovery and isolated restore in 27.75s.
 - `bun --bun run lint`, `bun --bun run verify:affected` (622 Bun tests, type checks, server and both Angular builds), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check` and `bun scripts/verify-ci-workflow.ts` passed.
+
+## 2026-12-22 · Group history restore
+
+V, base 2529b693, Bun 1.5.0. The single-report restore verified a prior run reference syntactically but could not compare it with a supplied predecessor. [Offline recovery instructions](../../../packages/server/src/modules/fieldwork/README.md#restoring-a-linked-group-history) cover the new ordered inventory, isolated output and receipt. Existing single-report output stays compatible.
+
+- Baseline `bun --bun run build:server`, `bun test packages/server/tests/group-restore.test.ts` (three passed) and `bun scripts/run-bun-tests.ts --integration apps/api/tests/intercompany-ui.integration.ts` passed with disposable PostgreSQL 18.6.
+- Six focused tests passed after the change, including exact decimal replay, three linked reports, an omitted predecessor, duplicate scope, foreign firm, mismatched digest, conflicting destination, retry, translated reserve and offline command checks.
+- The first optional browser comparison lacked the retained reference path. With AUDITSPHERE_REFERENCE_BUILD pointing at the AC-37 build and AUDITSPHERE_NODE_BIN at Node 26.15.0, `RUN_MATCH_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/intercompany-ui.integration.ts` passed in 102.75 s. Chromium exercised match review, run approval and roll-forward. The fixture then built the H2 report through the API. Restoring it with an otherwise valid H1 report from a different run left the destination empty. The actual H1 predecessor and H2 restored byte for byte with the expected run hashes and opening reference.
+
+No migration, financial calculation, role, approval or live provider change. Rollback removes the new command and history export. Preserve original reports and receipts. Unverified items include external custody, calendar and policy continuity outside the v1 bytes, Purview and owner approval of multi-period retention.
+
+Final checks passed with `bun --bun run lint`, `bun --bun run verify:affected` (629 unit tests, type checking and both production Angular builds), `bun --bun run contracts:check`, `bun scripts/parity/traceability.ts --check`, `bun scripts/verify-ci-workflow.ts` and `bun scripts/run-bun-tests.ts --integration apps/api/tests/intercompany-ui.integration.ts` (16.82 s).

@@ -98,6 +98,10 @@ function reconcile(doc: z.infer<typeof payload>) {
   const names = new Map(doc.components.map(c => [c.componentId, c.clientName]));
   if (!isDeepStrictEqual(reportLines([...balances, ...adjustments], names), doc.lines))
     throw new Error('Group report does not match the retained run');
+  return {
+    opening: prior ? { scopeVersionId: prior[1], runHash: prior[2] } : null,
+    hasReserve: balances.some(b => b.translation && b.taxonomyCode === 'CTA_RESERVE' && b.amount !== '0.000000'),
+  };
 }
 
 // A retry can finish an interrupted restore of the same bytes. Publish the receipt last.
@@ -131,27 +135,72 @@ function publish(root: string, files: [string, Uint8Array][]) {
   }
 }
 
-export function verifyAndRestoreGroupDeliverable(
-  deliverableBytes: Uint8Array,
-  expected: { firmId: string; groupId: string; scopeVersionId: string; expectedSha256: string },
-  targetDir: string,
-) {
+type ExpectedGroup = { firmId: string; groupId: string };
+type ExpectedReport = { scopeVersionId: string; expectedSha256: string };
+
+function verifyReport(deliverableBytes: Uint8Array, expected: ExpectedGroup & ExpectedReport) {
   const actualSha = createHash('sha256').update(deliverableBytes).digest('hex');
   if (actualSha !== expected.expectedSha256.toLowerCase()) throw new Error('Group deliverable SHA-256 verification failed');
   const doc = parse(deliverableBytes);
   if (doc.firmId !== expected.firmId.toLowerCase() || doc.groupId !== expected.groupId.toLowerCase() ||
       doc.scopeVersionId !== expected.scopeVersionId.toLowerCase())
     throw new Error('Group deliverable firm, group, or scope identity mismatch');
-  reconcile(doc);
+  const link = reconcile(doc);
   const manifest = {
     schemaVersion: 'group-retention-manifest.v1',
     firmId: doc.firmId, groupId: doc.groupId, scopeVersionId: doc.scopeVersionId,
     runId: doc.runId, runHash: doc.runHash, deliverableSha256: actualSha,
     componentCount: doc.components.length, lineCount: doc.lines.length,
   };
+  return { manifest, ...link, method: doc.method, groupRevision: doc.groupRevision, currency: doc.reportingCurrency };
+}
+
+export function verifyAndRestoreGroupDeliverable(
+  deliverableBytes: Uint8Array,
+  expected: ExpectedGroup & ExpectedReport,
+  targetDir: string,
+) {
+  const { manifest } = verifyReport(deliverableBytes, expected);
   publish(resolve(targetDir), [
     ['group-deliverable.json', deliverableBytes],
     ['retention-manifest.json', Buffer.from(JSON.stringify(manifest, null, 2))],
   ]);
   return { ...manifest, restoredFiles: ['group-deliverable.json', 'retention-manifest.json'] as const };
+}
+
+// Oldest first. The archived v1 bytes identify prior scopes and runs, but do
+// not independently establish calendar dates, approval authority or custody.
+export function verifyAndRestoreGroupHistory(
+  expected: ExpectedGroup,
+  reports: readonly (ExpectedReport & { bytes: Uint8Array })[],
+  targetDir: string,
+) {
+  if (!reports.length) throw new Error('Group history requires at least one report');
+  const scopes = new Set<string>();
+  const runs = new Set<string>();
+  const files: [string, Uint8Array][] = [];
+  const periods = [];
+  let previous: ReturnType<typeof verifyReport> | undefined;
+  for (const { bytes, scopeVersionId, expectedSha256 } of reports) {
+    const current = verifyReport(bytes, { ...expected, scopeVersionId, expectedSha256 });
+    const { manifest, opening } = current;
+    if (scopes.has(manifest.scopeVersionId) || runs.has(manifest.runId))
+      throw new Error('Duplicate group history scope or run');
+    if (previous ? !opening || opening.scopeVersionId !== previous.manifest.scopeVersionId ||
+        opening.runHash !== previous.manifest.runHash || previous.method !== current.method ||
+        previous.currency !== current.currency || previous.groupRevision !== current.groupRevision :
+        opening !== null)
+      throw new Error('Group history does not match the retained opening');
+    if (previous?.hasReserve) throw new Error('Group history has a nonzero translated opening reserve');
+    scopes.add(manifest.scopeVersionId);
+    runs.add(manifest.runId);
+    const file = 'group-deliverable-' + manifest.scopeVersionId + '.json';
+    files.push([file, bytes]);
+    periods.push({ file, ...manifest, opening });
+    previous = current;
+  }
+  const receipt = { schemaVersion: 'group-retention-history.v1', periods };
+  files.push(['retention-history.json', Buffer.from(JSON.stringify(receipt, null, 2))]);
+  publish(resolve(targetDir), files);
+  return receipt;
 }

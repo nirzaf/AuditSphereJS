@@ -205,3 +205,11 @@ The standard 165 procedures remain mandatory. Added steps enter the existing pla
 ### Confirmation response review after issue
 
 A response review takes the engagement lock and checks the actor's scope before consulting reporting's `hasIssuedAuditRelease`. If the review commits first, issue sees the updated reliability assessment. If issue commits first, the review returns `CONFIRMATION_REVIEW_FROZEN` without changing evidence. Later information belongs in the amendment process. This check applies even while the engagement still awaits countdown.
+
+### Restoring a linked group history
+
+Use `bun --no-env-file packages/server/scripts/restore-group-history.ts INVENTORY SOURCE_DIRECTORY RESTORE_DIRECTORY` from the workspace root. Keep the trusted JSON inventory separate from the reports. Supply the firm's `firmId`, the `groupId` and a `reports` array in opening order, starting with the initial consolidation. Each entry needs a local JSON basename (`file`), `scopeVersionId` and the independently retained `expectedSha256`. Use plain filenames with letters, digits, dots, underscores and hyphens, starting with a letter or digit. Do not calculate expected values from files under investigation.
+
+Use a private isolated destination, separate from the source. The command verifies every report and its link to the preceding scope and run before publishing any report. The reporting currency, method and group revision must stay consistent. A nonzero translation reserve on any predecessor component prevents roll-forward. The terminal report can carry a reserve. Keep alternate revisions in separate histories. Read `retention-history.json` for the ordered report files and their opening references. Retry interrupted writes with the same inputs. Never remove or replace conflicting records.
+
+This procedure verifies the links recorded in v1 report bytes. Obtain the authorized terminal scope, calendar continuity, underlying approvals and translation policy evidence separately. The procedure cannot establish whether the supplied history reaches the latest reporting period, whether retention labels are effective or who has custody. It never issues reports, posts entries or changes retention policy.

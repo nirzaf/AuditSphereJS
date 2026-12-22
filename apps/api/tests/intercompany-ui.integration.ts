@@ -383,6 +383,8 @@ test('[AC-37][AC-38] intercompany matches preserve signed differences, gross exp
       method: opening.method, reportingCurrency: 'QAR', groupRevision: 4, version: 2, openingBasis: opening.openingBasis,
       priorScopeVersionId: scopeId, openingRunHash: current.runHash, createdByUserId: maker.id, translationRateType: '' } }),
       /approved adjacent domestic opening/);
+    const independentBuild = (await maker.ok(buildPath, { ...build, runId: peerRun, expectedRunHash: finalReport.runHash,
+      requestKey: randomUUID() })).value;
     if (browser) {
       // The browser fixture has a fresh request window for the second full period.
       const path = '/scopes/' + successor.id;
@@ -397,9 +399,26 @@ test('[AC-37][AC-38] intercompany matches preserve signed differences, gross exp
       assert.equal(nextReport.lines.length, 2);
       assert.ok(nextReport.lines.every((l: { eliminationAmount: string }) => l.eliminationAmount === '0.000000'));
       assert.deepEqual(await report(), finalReport);
+      const second = (await maker.ok(path + '/deliverables/build', { runId: nextRun, expectedRunHash: stored.runHash,
+        expectedGroupRevision: 4, requestKey: randomUUID() })).value;
+      const { verifyAndRestoreGroupHistory } = await import('@auditsphere/server');
+      const historyDir = mkdtempSync(join(tmpdir(), 'auditsphere-group-history-'));
+      tempDirs.push(historyDir);
+      const retained = (scopeVersionId: string, artifact: { deliverableJson: string; deliverableSha256: string }) =>
+        ({ scopeVersionId, expectedSha256: artifact.deliverableSha256, bytes: Buffer.from(artifact.deliverableJson) });
+      const laterReport = retained(successor.id, second);
+      // The originally issued H1 report is valid in isolation but H2 uses its reviewed successor.
+      assert.throws(() => verifyAndRestoreGroupHistory({ firmId, groupId },
+        [retained(scopeId, built), laterReport], historyDir), /retained opening/);
+      assert.deepEqual(readdirSync(historyDir), []);
+      const chain = [retained(scopeId, independentBuild), laterReport];
+      const receipt = verifyAndRestoreGroupHistory({ firmId, groupId }, chain, historyDir);
+      assert.deepEqual(receipt.periods.map(p => p.runHash), [finalReport.runHash, stored.runHash]);
+      assert.deepEqual(receipt.periods[1]!.opening, { scopeVersionId: scopeId, runHash: finalReport.runHash });
+      for (const [index, period] of receipt.periods.entries())
+        assert.deepEqual(readFileSync(join(historyDir, period.file)), chain[index]!.bytes);
+      assert.deepEqual(JSON.parse(readFileSync(join(historyDir, 'retention-history.json'), 'utf8')), receipt);
     }
-    const independentBuild = (await maker.ok(buildPath, { ...build, runId: peerRun, expectedRunHash: finalReport.runHash,
-      requestKey: randomUUID() })).value;
     assert.equal((await peer.request(deliveries + '/' + independentBuild.deliverableId + '/issue', { ...issue,
       expectedDeliverableSha256: independentBuild.deliverableSha256, requestKey: randomUUID() })).status, 400);
     await assert.rejects(db.groupDeliverable.create({ data: { scopeId, runId: peerRun, runHash: finalReport.runHash,

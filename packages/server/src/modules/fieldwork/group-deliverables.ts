@@ -133,4 +133,4 @@ export const readDelivery = (a: Actor, scopeId: string, id: string | null) => sc
   return receipt(row, ctx.scope.groupId);
 });
 
-export { verifyAndRestoreGroupDeliverable } from './group-restore.js';
+export { verifyAndRestoreGroupDeliverable, verifyAndRestoreGroupHistory } from './group-restore.js';
