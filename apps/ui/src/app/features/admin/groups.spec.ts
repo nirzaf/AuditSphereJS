@@ -19,6 +19,26 @@ describe('Managed group change review', () => {
     TestBed.inject(SessionService).current.set({ userId: user, firmId: group, generation: '0', staff: true });
   });
   afterEach(() => { TestBed.inject(HttpTestingController).verify(); TestBed.resetTestingModule(); });
+  it('withholds empty-list and nonmember claims when Microsoft membership is unavailable', async () => {
+    const fixture = TestBed.createComponent(ManagedGroupsDialog), c = fixture.componentInstance, http = TestBed.inject(HttpTestingController);
+    c.change.setValue({ groupId: group, userId: user, action: 'REMOVE', reason: 'Offboarding membership review' });
+    for (const action of ['members', 'preview']) {
+      const reading = action === 'members' ? c.loadMembers(null) : c.preview();
+      http.expectOne('/api/ui/administration/groups/' + group + '/' + action).flush(
+        { code: 'external.unconfigured', message: 'Membership could not be verified.' }, { status: 409, statusText: 'Conflict' });
+      await reading;
+      fixture.detectChanges();
+      expect(c.failed()).toBe(true);
+      expect(c.message()).toBeTruthy();
+      expect(fixture.nativeElement.textContent).not.toContain('No members in this page.');
+      expect(fixture.nativeElement.textContent).not.toContain('Not a member');
+      expect(c.review()).toBeNull();
+    }
+    c.reviewed.setValue(true);
+    await c.save();
+    http.expectNone('/api/ui/administration/groups/change');
+    fixture.destroy();
+  });
   it('sends the reviewed membership state and clears the review after a stale-state refusal', async () => {
     const fixture = TestBed.createComponent(ManagedGroupsDialog), c = fixture.componentInstance, http = TestBed.inject(HttpTestingController);
     c.change.setValue({ groupId: group, userId: user, action: 'ADD', reason: 'Approved collaboration access' });

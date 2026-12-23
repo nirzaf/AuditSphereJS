@@ -7,7 +7,7 @@ import { mailAddress } from '../../platform/mail-address.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { addEvent, currentAdministrator, tenantOptions, type TenantActor } from './tenant-administration.js';
-import { catalogue } from './administration.js';
+import { catalogue, directoryTenant } from './administration.js';
 
 const NIL = '00000000-0000-0000-0000-000000000000';
 const guid = z.string().trim().pipe(z.guid()).transform((v) => v.toLowerCase()).refine((v) => v !== NIL, 'Non-nil UUID required.');
@@ -98,14 +98,8 @@ async function requireAdmin(actor: TenantActor) {
 
 async function resolveConfiguredTenant(firmId: string, override?: string): Promise<string> {
   if (override) return override;
-  const fromEnv = tenantOptions().tenantId;
-  if (fromEnv) return fromEnv;
-  const revision = await db.m365ConnectionRevision.findFirst({
-    where: { firmId },
-    orderBy: { revision: 'desc' },
-    select: { tenantId: true },
-  });
-  if (revision?.tenantId) return revision.tenantId.toLowerCase();
+  const tenant = await directoryTenant(firmId);
+  if (tenant) return tenant;
   throw new UiError(409, 'external.unconfigured', 'BLOCKED_EXTERNAL: No Microsoft 365 tenant is configured for this firm.');
 }
 
@@ -698,14 +692,35 @@ export async function listManagedGroupMembers(actor: StaffSessionActor, groupIdR
     throw new UiError(400, 'request.invalid', 'Provide a valid managed group ID and pagination cursor.');
   }
   const group = await db.m365ManagedGroup.findFirst({
-    where: { firmId: actor.firmId, id: parsedId.data },
+    where: { firmId: actor.firmId, id: parsedId.data, tenantId: await resolveConfiguredTenant(actor.firmId) },
     include: { retirement: true },
   });
   if (!group) throw new UiError(404, 'group.not-found', 'Managed group not found in this firm.');
   if (group.retirement) throw new UiError(409, 'group.retired', 'Retired managed groups cannot be administered.');
 
-  // Without live Microsoft Graph GroupMember.Read.All credentials, return an empty observed page rather than fabricating members.
-  return { members: [] as { objectId: string; displayName: string; userPrincipalName: string }[], nextPageToken: null };
+  throw membershipUnavailable();
+}
+
+function membershipUnavailable() {
+  return new UiError(409, 'external.unconfigured',
+    'BLOCKED_EXTERNAL: Microsoft group membership could not be verified. Check membership in Microsoft Entra.');
+}
+
+async function groupIdentity(client: Prisma.TransactionClient, firmId: string, tenantId: string, userId: string) {
+  const binding = await client.firmIdentityBinding.findFirst({
+    where: { firmId, tenantId, userId },
+    orderBy: [{ boundAt: 'desc' }, { id: 'desc' }],
+    select: { objectId: true, email: true },
+  });
+  if (binding) return binding;
+  const user = await client.user.findFirst({
+    where: { id: userId, tenantId, entraObjectId: { not: null }, grants: { some: { firmId } } },
+    select: { entraObjectId: true, email: true },
+  });
+  if (!user?.entraObjectId) {
+    throw new UiError(409, 'user.unbound', 'The selected user must have a Microsoft identity in this firm and group tenant.');
+  }
+  return { objectId: user.entraObjectId, email: user.email };
 }
 
 /**
@@ -720,40 +735,14 @@ export async function previewManagedGroupChange(actor: StaffSessionActor, groupI
     throw new UiError(400, 'request.invalid', 'Provide a valid managed group ID and bound userId.');
   }
   const group = await db.m365ManagedGroup.findFirst({
-    where: { firmId: actor.firmId, id: parsedId.data },
+    where: { firmId: actor.firmId, id: parsedId.data, tenantId: await resolveConfiguredTenant(actor.firmId) },
     include: { retirement: true },
   });
   if (!group) throw new UiError(404, 'group.not-found', 'Managed group not found in this firm.');
   if (group.retirement) throw new UiError(409, 'group.retired', 'Retired managed groups cannot be administered.');
 
-  const binding = await db.firmIdentityBinding.findFirst({
-    where: { firmId: actor.firmId, userId: parsedBody.data.userId },
-    orderBy: [{ boundAt: 'desc' }, { id: 'desc' }],
-    include: { user: { select: { id: true, displayName: true, email: true, entraObjectId: true } } },
-  });
-  const fallbackUser = binding
-    ? null
-    : await db.user.findFirst({
-      where: { id: parsedBody.data.userId, entraObjectId: { not: null }, grants: { some: { firmId: actor.firmId } } },
-      select: { id: true, displayName: true, email: true, entraObjectId: true },
-    });
-  const userObjectId = binding?.objectId ?? fallbackUser?.entraObjectId ?? null;
-  const userName = binding?.displayName ?? fallbackUser?.displayName ?? fallbackUser?.email ?? null;
-  if (!userObjectId || !userName) {
-    throw new UiError(409, 'user.unbound', 'The selected user must have a verified Microsoft identity binding in this firm.');
-  }
-
-  return {
-    managedGroupId: group.id,
-    groupName: group.displayName,
-    groupObjectId: group.groupObjectId,
-    userId: parsedBody.data.userId,
-    userName,
-    userObjectId: userObjectId.toLowerCase(),
-    tenantId: group.tenantId.toLowerCase(),
-    existingMembership: false,
-    observedAt: new Date().toISOString(),
-  };
+  await groupIdentity(db, actor.firmId, group.tenantId, parsedBody.data.userId);
+  throw membershipUnavailable();
 }
 
 /**
@@ -767,38 +756,33 @@ export async function changeManagedGroupMembership(actor: StaffSessionActor, bod
     throw new UiError(400, 'request.invalid', 'Provide a complete reviewed group membership change request.');
   }
   const req = parsed.data.request;
+  const tenantId = await resolveConfiguredTenant(actor.firmId);
 
   return db.$transaction(async (tx) => {
     const group = await tx.m365ManagedGroup.findFirst({
-      where: { firmId: actor.firmId, id: req.managedGroupId },
+      where: { firmId: actor.firmId, tenantId, id: req.managedGroupId },
       include: { retirement: true },
     });
     if (!group) throw new UiError(404, 'group.not-found', 'Managed group not found in this firm.');
     if (group.retirement) throw new UiError(409, 'group.retired', 'Retired managed groups cannot be administered.');
 
-    const binding = await tx.firmIdentityBinding.findFirst({
-      where: { firmId: actor.firmId, userId: req.userId },
-      orderBy: [{ boundAt: 'desc' }, { id: 'desc' }],
-      select: { objectId: true, email: true },
-    });
-    const fallbackUser = binding
-      ? null
-      : await tx.user.findFirst({
-        where: { id: req.userId, entraObjectId: { not: null }, grants: { some: { firmId: actor.firmId } } },
-        select: { entraObjectId: true, email: true },
-      });
-    const userObjectId = binding?.objectId ?? fallbackUser?.entraObjectId ?? null;
-    const targetEmail = binding?.email ?? fallbackUser?.email ?? null;
-    if (!userObjectId || !targetEmail) {
-      throw new UiError(409, 'user.unbound', 'The selected user must have a verified Microsoft identity binding in this firm.');
-    }
-
+    const { objectId: userObjectId, email: targetEmail } = await groupIdentity(tx, actor.firmId, group.tenantId, req.userId);
+    const expectation = req.expectedExistingMembership ? 'MEMBER' : 'NOT_MEMBER';
+    const oldState = 'UNVERIFIED_EXPECTED_' + expectation;
     const kind = req.add ? 'ADD_GROUP_MEMBER' : 'REMOVE_GROUP_MEMBER';
     const replay = await tx.m365ExternalOperation.findUnique({
       where: { firmId_idempotencyKey: { firmId: actor.firmId, idempotencyKey: req.idempotencyKey } },
     });
     if (replay) {
-      if (replay.kind !== kind || replay.managedGroupId !== group.id || replay.objectId !== userObjectId.toLowerCase()) {
+      // Earlier blocked intents stored the caller's expectation without the unverified label.
+      const events = replay.correlationId ? await tx.m365AdministrationEvent.findMany({
+        where: { firmId: actor.firmId, actorUserId: actor.userId, operation: kind, providerCorrelationId: replay.correlationId,
+          targetTenantId: group.tenantId, targetObjectId: userObjectId, newState: 'BLOCKED_EXTERNAL' },
+        select: { oldState: true }, take: 2,
+      }) : [];
+      if (replay.kind !== kind || replay.managedGroupId !== group.id || replay.objectId !== userObjectId.toLowerCase() ||
+          replay.tenantId !== group.tenantId || replay.boundUserId !== req.userId || replay.requestedByUserId !== actor.userId ||
+          replay.reason !== req.reason || events.length !== 1 || ![oldState, expectation].includes(events[0].oldState)) {
         throw new UiError(409, 'idempotency.conflict', 'This idempotency key was already used for a different group membership change.');
       }
       return {
@@ -813,7 +797,7 @@ export async function changeManagedGroupMembership(actor: StaffSessionActor, bod
     const now = new Date();
     const operationId = randomUUID();
     const correlationId = randomUUID();
-    const message = 'BLOCKED_EXTERNAL: Microsoft Graph GroupMember.ReadWrite.All credentials are not configured; Microsoft group membership was not modified.';
+    const message = 'BLOCKED_EXTERNAL: Microsoft group membership was neither verified nor modified. The recorded expectation came from the request.';
 
     await tx.m365ExternalOperation.create({
       data: {
@@ -841,7 +825,7 @@ export async function changeManagedGroupMembership(actor: StaffSessionActor, bod
     });
 
     await addEvent(tx, actor, kind, now, {
-      oldState: req.expectedExistingMembership ? 'MEMBER' : 'NOT_MEMBER',
+      oldState,
       newState: 'BLOCKED_EXTERNAL',
       reason: req.reason,
       result: 'BLOCKED_EXTERNAL',

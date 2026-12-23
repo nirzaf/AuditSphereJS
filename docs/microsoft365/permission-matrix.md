@@ -149,3 +149,29 @@ integration and the Angular directory.spec.ts suite to reproduce.
 These are local identities. The directory UI remains gated by provider
 configuration. No live directory search, external revocation, new Microsoft
 permission or commercial authority is established by this test.
+
+## Managed group observation during offboarding
+
+The administrator access workspace lists active local approvals for its
+firm and configured tenant. Retirement removes an approval from that list.
+Neither approval nor retirement establishes Microsoft membership.
+
+At 707a465 the member endpoint returned 200 with an empty page without
+observing Graph. The preview also supplied a negative membership and a
+local observation time. Both now return 409 external.unconfigured when
+the reader is unavailable. Do not use that refusal as evidence of removal.
+The Angular dialog test checks that neither an empty page nor a nonmember
+claim appears and that saving without a preview sends no request.
+
+Direct reviewed requests still record BLOCKED_EXTERNAL without contacting
+Microsoft. The response boolean repeats the caller's expectation. New audit
+events label that expectation as unverified. Replays match the actor, scoped
+target, action, reason and original expectation, including older event labels.
+The PostgreSQL API test covers denied reviewers, foreign identities and
+groups, retirement, blocked adds and removals, exact retries and conflicts.
+Pagination uses a separate test listener with the same security policy to
+avoid consuming the archive fixture's rate budget.
+
+Live Graph observation, external disposition and an authorized tenant
+rehearsal remain open. The group dialog was component-tested. The browser
+portion of the administration integration covers archive copies.

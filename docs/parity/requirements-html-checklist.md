@@ -38,7 +38,7 @@ After normalizing punctuation, spacing and case, the HTML contains all 50 contro
 - [x] [Check retained acknowledgements and the reviewed client revision on replay, recovery and export](../evidence/C04/client-archive-restore-2026-12-18.md#2026-12-22--retained-offboarding-evidence). Commercial receipts cannot acknowledge administrator grants or external access.
 - [x] [Review local staff memberships by engagement](../microsoft365/permission-matrix.md#staff-engagement-memberships-during-offboarding), including assignments remaining after grant revocation. Keep direct Microsoft access verification separate.
 - [x] [Reject incomplete retained review sections and unsupported commercial access findings](../evidence/C04/client-archive-restore-2026-12-18.md#retained-review-coverage) on replay, recovery and export.
-- [ ] Verify external access disposition. A review cannot authorize automatic client archival.
+- [ ] [Managed group observation](../microsoft365/permission-matrix.md#managed-group-observation-during-offboarding) distinguishes unavailable reads from empty membership. Verify external access disposition. A review cannot authorize automatic client archival.
 
 The PostgreSQL 18.6 client archive integration suite covers cross-client exclusions, revoked grants, non-actionable and duplicate acknowledgments, stale digest rejection, restricted legal findings and append-only closeout recovery.
 

@@ -54,6 +54,7 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
       WorkspaceUiController,
       StaffSignInController,
       StaffSessionGuard,
+      AdministrationController,
       AdminDirectoryGroupsM365UiController,
       SelectedResourcesUiController,
       RecordsArchiveUiController,
@@ -68,6 +69,7 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
         PortfolioUiController,
         WorkspaceUiController,
         StaffSignInController,
+        AdministrationController,
         AdminDirectoryGroupsM365UiController,
         SelectedResourcesUiController,
         RecordsArchiveUiController,
@@ -598,15 +600,16 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
       method: 'GET' | 'POST',
       path: string,
       body?: unknown,
+      requestOrigin = origin,
     ) => {
       const xsrf = staffXsrfToken(session.sessionToken);
       const headers: Record<string, string> = {
         cookie: `${STAFF_SESSION_COOKIE}=${session.sessionToken}; ${STAFF_XSRF_COOKIE}=${xsrf}`,
-        origin,
+        origin: requestOrigin,
         'x-xsrf-token': xsrf,
       };
       if (body !== undefined) headers['content-type'] = 'application/json';
-      const response = await fetch(`${origin}${path}`, {
+      const response = await fetch(`${requestOrigin}${path}`, {
         method,
         headers,
         body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -647,43 +650,52 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
       { ...directoryPeople[100], id: randomUUID(), entraObjectId: randomUUID(), email: 'unassigned@pages.test' }] });
     await db.roleGrant.createMany({ data: [...directoryPeople, foreignIdentity].map(person => ({ userId: person.id, firmId,
       capability: 'PRACTICE_READ' as const, grantedBy: adminId, grantedAt: past, reason: 'directory page fixture' })) });
-    const directory = (prefix: string, pageToken: string | null = null, session = adminSession, browse = false) =>
-      req(session, 'POST', '/api/ui/administration/directory/search', { prefix, domain: 'pages.test', browse, pageToken });
-    const firstPage = await directory('zu');
-    assert.equal(firstPage.status, 200);
-    assert.equal(firstPage.json.value.users.length, 25);
-    const token = firstPage.json.value.nextPageToken;
-    assert.ok(typeof token === 'string' && token.length > 0);
-    const lastPage = await directory('zu', token);
-    assert.equal(lastPage.status, 200);
-    assert.equal(lastPage.json.value.nextPageToken, null);
-    const ids = [...firstPage.json.value.users, ...lastPage.json.value.users].map(u => u.objectId).sort();
-    assert.deepEqual(ids, directoryPeople.slice(100, 126).map(u => u.entraObjectId).sort());
-    assert.equal((await directory('zu', token + 'x')).status, 400);
-    const tampered = token.slice(0, -1) + (token.endsWith('x') ? 'y' : 'x');
-    assert.equal((await directory('zu', tampered)).status, 400);
-    assert.equal((await directory('zu', token, adminSession, true)).status, 400);
-    assert.equal((await directory('ze', token)).status, 400);
-    assert.equal((await directory('zu', token, await createStaffSession(adminId, now))).status, 400);
-    assert.equal((await directory('zu', token, revSession)).status, 403);
-    assert.deepEqual((await directory('Z%_')).json.value.users.map((u: { objectId: string }) => u.objectId), [directoryPeople[126].entraObjectId]);
-    assert.equal((await directory('person125@')).json.value.users[0].accountEnabled, false);
-    let browsePage = await directory('', null, adminSession, true);
-    const browsed: string[] = [];
-    for (let i = 0; i < 6; i++) {
-      assert.equal(browsePage.status, 200);
-      browsed.push(...browsePage.json.value.users.map((u: { objectId: string }) => u.objectId));
-      const next = browsePage.json.value.nextPageToken;
-      if (!next) break;
-      browsePage = await directory('', next, adminSession, true);
-    }
-    assert.equal(browsePage.json.value.nextPageToken, null);
-    assert.deepEqual(browsed.sort(), directoryPeople.filter(p => p.active).map(p => p.entraObjectId).sort());
+    // Keep the pagination workload separate from archive-copy requests under the same rate policy.
+    const paging = await NestFactory.create<NestFastifyApplication>(Slice9TestModule, createFastifyAdapter(), { logger: false });
+    try {
+      await configureHttpSecurity(paging, { NODE_ENV: 'test', WEB_ORIGIN: 'http://127.0.0.1:4200' });
+      await paging.listen(0, '127.0.0.1');
+      const directoryOrigin = await paging.getUrl();
+      const directory = (prefix: string, pageToken: string | null = null, session = adminSession, browse = false) =>
+        req(session, 'POST', '/api/ui/administration/directory/search', { prefix, domain: 'pages.test', browse, pageToken }, directoryOrigin);
+      const firstPage = await directory('zu');
+      assert.equal(firstPage.status, 200);
+      assert.equal(firstPage.json.value.users.length, 25);
+      const token = firstPage.json.value.nextPageToken;
+      assert.ok(typeof token === 'string' && token.length > 0);
+      const lastPage = await directory('zu', token);
+      assert.equal(lastPage.status, 200);
+      assert.equal(lastPage.json.value.nextPageToken, null);
+      const ids = [...firstPage.json.value.users, ...lastPage.json.value.users].map(u => u.objectId).sort();
+      assert.deepEqual(ids, directoryPeople.slice(100, 126).map(u => u.entraObjectId).sort());
+      assert.equal((await directory('zu', token + 'x')).status, 400);
+      const tampered = token.slice(0, -1) + (token.endsWith('x') ? 'y' : 'x');
+      assert.equal((await directory('zu', tampered)).status, 400);
+      assert.equal((await directory('zu', token, adminSession, true)).status, 400);
+      assert.equal((await directory('ze', token)).status, 400);
+      assert.equal((await directory('zu', token, await createStaffSession(adminId, now))).status, 400);
+      assert.equal((await directory('zu', token, revSession)).status, 403);
+      assert.deepEqual((await directory('Z%_')).json.value.users.map((u: { objectId: string }) => u.objectId), [directoryPeople[126].entraObjectId]);
+      assert.equal((await directory('person125@')).json.value.users[0].accountEnabled, false);
+      let browsePage = await directory('', null, adminSession, true);
+      const browsed: string[] = [];
+      for (let i = 0; i < 6; i++) {
+        assert.equal(browsePage.status, 200);
+        browsed.push(...browsePage.json.value.users.map((u: { objectId: string }) => u.objectId));
+        const next = browsePage.json.value.nextPageToken;
+        if (!next) break;
+        browsePage = await directory('', next, adminSession, true);
+      }
+      assert.equal(browsePage.json.value.nextPageToken, null);
+      assert.deepEqual(browsed.sort(), directoryPeople.filter(p => p.active).map(p => p.entraObjectId).sort());
 
-    const boundary = firstPage.json.value.users[24].objectId;
-    await db.user.update({ where: { tenantId_entraObjectId: { tenantId, entraObjectId: boundary } },
-      data: { displayName: 'Moved outside the search' } });
-    assert.equal((await directory('zu', token)).status, 409);
+      const boundary = firstPage.json.value.users[24].objectId;
+      await db.user.update({ where: { tenantId_entraObjectId: { tenantId, entraObjectId: boundary } },
+        data: { displayName: 'Moved outside the search' } });
+      assert.equal((await directory('zu', token)).status, 409);
+    } finally {
+      await paging.close();
+    }
 
     const unboundCheck = await req(
       adminSession,
@@ -772,45 +784,79 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     assert.equal(approveGroupRes.status, 200);
     const managedGroupId = approveGroupRes.json.value.id;
 
+    const accessPath = '/api/ui/administration/access';
+    assert.equal((await req(revSession, 'GET', accessPath)).status, 403);
+    const foreignGroup = await db.m365ManagedGroup.create({ data: {
+      id: randomUUID(), firmId, tenantId: randomUUID(), groupObjectId: randomUUID(), displayName: 'Other tenant',
+      purpose: 'Other collaboration group', reason: 'Different tenant scope', approvedByUserId: adminId,
+    } });
+    const listed = await req(adminSession, 'GET', accessPath);
+    assert.equal(listed.status, 200);
+    assert.equal(listed.json.groups.length, 1);
+    assert.equal(listed.json.groups[0].id, managedGroupId);
+    assert.equal(listed.json.groups[0].groupObjectId, groupObjId);
+    assert.equal(listed.json.groups[0].approvedBy, 'Admin Nine');
+    assert.equal(listed.json.groups[0].reason, undefined);
+
     const membersRes = await req(adminSession, 'POST', `/api/ui/administration/groups/${managedGroupId}/members`, {
       pageToken: null,
     });
-    assert.equal(membersRes.status, 200);
-    assert.deepEqual(membersRes.json.value.members, []);
+    assert.equal(membersRes.status, 409);
+    assert.equal(membersRes.json.code, 'external.unconfigured');
+    assert.equal(membersRes.json.value, undefined);
+    const groupPath = `/api/ui/administration/groups/${managedGroupId}`;
+    assert.equal((await req(revSession, 'POST', groupPath + '/members', {})).status, 403);
+    assert.equal((await req(adminSession, 'POST', `/api/ui/administration/groups/${randomUUID()}/members`, {})).status, 404);
 
     const previewGroupRes = await req(adminSession, 'POST', `/api/ui/administration/groups/${managedGroupId}/preview`, {
       userId: boundStaffId,
     });
-    assert.equal(previewGroupRes.status, 200);
-    assert.equal(previewGroupRes.json.value.managedGroupId, managedGroupId);
-    assert.equal(previewGroupRes.json.value.userObjectId, boundStaffObjId);
-    assert.equal(previewGroupRes.json.value.existingMembership, false);
+    assert.equal(previewGroupRes.status, 409);
+    assert.equal(previewGroupRes.json.code, 'external.unconfigured');
+    assert.equal(previewGroupRes.json.value, undefined);
+    assert.equal((await req(revSession, 'POST', groupPath + '/preview', { userId: boundStaffId })).status, 403);
+    const foreignPreview = await req(adminSession, 'POST', groupPath + '/preview', { userId: foreignIdentity.id });
+    assert.equal(foreignPreview.json.code, 'user.unbound');
 
-    const changeGroupRes = await req(adminSession, 'POST', '/api/ui/administration/groups/change', {
-      request: {
-        idempotencyKey: `slice9-grp-${randomUUID()}`,
-        managedGroupId,
-        userId: boundStaffId,
-        add: true,
-        reason: 'Grant collaboration membership for fieldwork',
-        expectedExistingMembership: false,
-      },
-      reviewed: true,
-    });
-    assert.equal(changeGroupRes.status, 200);
-    assert.equal(changeGroupRes.json.value.state, 'BLOCKED_EXTERNAL');
+    const groupRequest = {
+      idempotencyKey: `slice9-grp-${randomUUID()}`, managedGroupId, userId: boundStaffId, add: true,
+      reason: 'Grant collaboration membership for fieldwork', expectedExistingMembership: false,
+    };
+    const changeGroup = (request: typeof groupRequest) =>
+      req(adminSession, 'POST', '/api/ui/administration/groups/change', { request, reviewed: true });
+    assert.equal((await changeGroup({ ...groupRequest, managedGroupId: foreignGroup.id })).status, 404);
+    assert.equal((await req(adminSession, 'POST', `/api/ui/administration/groups/${foreignGroup.id}/members`, {})).status, 404);
+    assert.equal((await changeGroup({ ...groupRequest, userId: foreignIdentity.id })).json.code, 'user.unbound');
+    for (const add of [true, false]) {
+      const request = add ? groupRequest : { ...groupRequest, idempotencyKey: randomUUID(), add, expectedExistingMembership: true };
+      const result = await changeGroup(request);
+      assert.equal(result.status, 200);
+      assert.equal(result.json.value.state, 'BLOCKED_EXTERNAL');
+      assert.deepEqual((await changeGroup(request)).json.value, result.json.value);
+      assert.equal((await changeGroup({ ...request, expectedExistingMembership: add })).json.code, 'idempotency.conflict');
+      assert.equal((await changeGroup({ ...request, reason: 'Different change reason' })).json.code, 'idempotency.conflict');
+      const events = await db.m365AdministrationEvent.findMany({
+        where: { firmId, providerCorrelationId: result.json.value.correlationId },
+        select: { oldState: true, newState: true, operation: true },
+      });
+      assert.deepEqual(events, [{ oldState: add ? 'UNVERIFIED_EXPECTED_NOT_MEMBER' : 'UNVERIFIED_EXPECTED_MEMBER',
+        newState: 'BLOCKED_EXTERNAL', operation: add ? 'ADD_GROUP_MEMBER' : 'REMOVE_GROUP_MEMBER' }]);
+    }
 
     const retireGroupRes = await req(adminSession, 'POST', `/api/ui/administration/groups/${managedGroupId}/retire`, {
       reason: 'Retire allowlist entry after engagement completion',
       reviewed: true,
     });
     assert.equal(retireGroupRes.status, 200);
+    assert.deepEqual((await req(adminSession, 'GET', accessPath)).json.groups, []);
 
     // Retired group refuses further member reads
     const membersAfterRetire = await req(adminSession, 'POST', `/api/ui/administration/groups/${managedGroupId}/members`, {
       pageToken: null,
     });
     assert.equal(membersAfterRetire.status, 409);
+    assert.equal(membersAfterRetire.json.code, 'group.retired');
+    assert.equal((await req(adminSession, 'POST', groupPath + '/preview', { userId: boundStaffId })).json.code, 'group.retired');
 
     // 11–17. M365 Client Sites, Operations Recovery, Mail Auth Evidence, Secondary Archive Resource
     const siteReviewRes = await req(adminSession, 'GET', `/api/ui/administration/microsoft365/client-sites/${clientId}/review`);

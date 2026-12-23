@@ -1,6 +1,6 @@
 import { db } from '../../platform/db.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { currentAdministrator, tenantWorkspace, type TenantActor } from './tenant-administration.js';
+import { currentAdministrator, tenantOptions, tenantWorkspace, type TenantActor } from './tenant-administration.js';
 import { workspaceReadiness } from './workspace-administration.js';
 import { selectedResourceWorkspace } from './selected-resources.js';
 import { invitationState, latestInvitations } from './access-invitation-state.js';
@@ -26,8 +26,21 @@ export function runtime(firmId: string, env: NodeJS.ProcessEnv = process.env,
     simulationAdaptersAllowed: environment !== 'Production' && env.DEV_AUTH_ENABLED === 'true' };
 }
 
+export async function directoryTenant(firmId: string) {
+  const fromEnv = tenantOptions().tenantId;
+  if (fromEnv) return fromEnv;
+  const revision = await db.m365ConnectionRevision.findFirst({
+    where: { firmId },
+    orderBy: { revision: 'desc' },
+    select: { tenantId: true },
+  });
+  if (revision?.tenantId) return revision.tenantId.toLowerCase();
+  return null;
+}
+
 export async function access(firmId: string, now = new Date()) {
-  const [users, clients, engagements, clientGroups, revoked, portal] = await db.$transaction([
+  const tenantId = await directoryTenant(firmId);
+  const [users, clients, engagements, clientGroups, revoked, portal, groups] = await db.$transaction([
     db.user.findMany({ where: { OR: [{ grants: { some: { firmId } } }, { firmIdentityBindings: { some: { firmId } } }] },
       orderBy: [{ displayName: 'asc' }, { id: 'asc' }], take: 2001,
       select: { id: true, displayName: true, email: true, active: true, role: true, tenantId: true, entraObjectId: true,
@@ -44,9 +57,14 @@ export async function access(firmId: string, now = new Date()) {
     // A disabled account or archived engagement does not itself revoke a membership.
     // Aggregate in PostgreSQL so the review never loads portal identities or credentials.
     db.portalMembership.groupBy({ by: ['clientId', 'engagementId'], where: { firmId, revokedAt: null }, _count: true }),
+    db.m365ManagedGroup.findMany({
+      where: { firmId, ...(tenantId ? { tenantId } : { id: { in: [] } }), retirement: null },
+      orderBy: [{ displayName: 'asc' }, { id: 'asc' }], take: 2001,
+      select: { id: true, displayName: true, groupObjectId: true, purpose: true, approvedAt: true, approvedByUserId: true },
+    }),
   ], { isolationLevel: 'RepeatableRead' });
   if (users.length > 2000 || users.some(u => u.grants.length > 500) || clients.length > 2000 ||
-      engagements.length > 5000 || clientGroups.length > 2000) throw new UiError(409, 'access.limit', 'Access records exceed the review window.');
+      engagements.length > 5000 || clientGroups.length > 2000 || groups.length > 2000) throw new UiError(409, 'access.limit', 'Access records exceed the review window.');
   const actors = new Map(users.map(u => [u.id, u.displayName || u.email]));
   const name = (id: string | null) => id && actors.get(id) || 'Unavailable';
   const invitations = await latestInvitations(firmId, users.map(u => u.id));
@@ -110,7 +128,7 @@ export async function access(firmId: string, now = new Date()) {
     clients: clients.map(c => ({ ...c, parentId: null })), clientGroups: clientGroups.map(c => ({ ...c, parentId: null })),
     engagements: engagements.map(e => ({ id: e.id, name: e.name, parentId: e.clientId, staffMemberships: e._count.memberships,
       unrevokedPortalMemberships: byEngagement.get(e.id) ?? 0 })),
-    operations: [], groups: [], history: [] };
+    operations: [], groups: groups.map(({ approvedByUserId, ...group }) => ({ ...group, approvedBy: name(approvedByUserId) })), history: [] };
 }
 
 export async function overview(actor: TenantActor) {
