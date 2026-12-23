@@ -794,6 +794,10 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
     await assert.rejects(server.issuePortalInvitation(staged.id), /Portal credentials are invalid or expired/);
     await assert.rejects(server.assertPortalUploadAllowed(portal.id, engagementId), /Portal uploads are not available for this engagement/);
     assert.equal(await db.portalCredentialToken.count({ where: { portalMembershipId: staged.id } }), 0);
+    await db.portalMembership.update({ where: { id: staged.id }, data: { advanceClearedAt: new Date(Date.now() + 60_000) } });
+    assert.equal((await portalStatus()).contactHasClientAccess, false);
+    await assert.rejects(server.issuePortalInvitation(staged.id), /Portal credentials are invalid or expired/);
+    await assert.rejects(server.assertPortalUploadAllowed(portal.id, engagementId), /Portal uploads are not available/);
     await db.portalMembership.update({ where: { id: staged.id }, data: { advanceClearedAt: new Date() } });
     const invited = await portalStatus();
     assert.deepEqual([invited.state, invited.contactHasClientAccess], ['INVITED', true]);
@@ -1056,6 +1060,10 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
     assert.deepEqual(bill.receipts.map((r: { receiptId: string; appliedAmount: string; downloadUrl: string }) =>
       [r.receiptId, r.appliedAmount, r.downloadUrl]), [[paid.id, '0.010000', download], [first.id, '9999.990000', download]]);
     const receiptsPath = '/api/ui/portal/finance/agreements/' + agreement.id + '/receipts?pageSize=1';
+    const { advanceClearedAt } = await db.portalMembership.findUniqueOrThrow({ where: { id: staged.id } });
+    await db.portalMembership.update({ where: { id: staged.id }, data: { advanceClearedAt: new Date(Date.now() + 60_000) } });
+    await failure(await portalGet(clientToken, receiptsPath), 403, 'scope.denied');
+    await db.portalMembership.update({ where: { id: staged.id }, data: { advanceClearedAt } });
     const newest = await ok(await portalGet(clientToken, receiptsPath));
     assert.equal(newest.hasMore, true);
     assert.deepEqual(newest.receipts, [bill.receipts[0]]);

@@ -1436,6 +1436,11 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
       cookie: `${PORTAL_SESSION_COOKIE}=${encodeURIComponent(portalSessionSecret)}; auditsphere_portal_csrf=${portalCsrfSecret}`,
       'x-csrf-token': portalCsrfSecret,
     };
+    await db.portalMembership.update({ where: { id: portalMembershipId }, data: { advanceClearedAt: new Date(Date.now() + 60_000) } });
+    const premature = await req(`/api/deliverable-bundles/${bundleId}/download`, portalHeaders);
+    assert.equal(premature.status, 403);
+    assert.equal(premature.headers.get('content-disposition'), null);
+    await db.portalMembership.update({ where: { id: portalMembershipId }, data: { advanceClearedAt: pastGrant } });
     const portalDl = await req(`/api/deliverable-bundles/${bundleId}/download`, portalHeaders);
     assert.equal(portalDl.status, 200);
     assert.equal(sha256(new Uint8Array(await portalDl.arrayBuffer())), bundleSha256);

@@ -96,13 +96,13 @@ async function invitationMembership(tx: TransactionClient, portalMembershipId: s
     include: { portalUser: { select: { active: true } } },
   });
   if (!membership?.portalUser.active || membership.releasedAt || membership.revokedAt || membership.archivedAt) throw credentialError();
-  if (!membership.advanceClearedAt) {
+  if (!membership.advanceClearedAt || membership.advanceClearedAt > now) {
     const proposalCredential = await tx.portalCredentialToken.findFirst({ where: {
       portalMembershipId: membership.id, portalUserId: membership.portalUserId, purpose: 'PROPOSAL_ACCEPTANCE',
       consumedAt: null, expiresAt: { gt: now }, proposal: { status: 'PRESENTED' },
     }, select: { id: true } });
     if (!proposalCredential) throw credentialError();
-  } else if (!await commercialOnboardingCleared(tx, membership)) {
+  } else if (!await commercialOnboardingCleared(tx, membership, now)) {
     throw credentialError();
   }
   return membership;
@@ -237,7 +237,7 @@ export function hasOperationalPortalAccess(portalUserId: string, engagementId: s
   return db.$transaction(async tx => {
     const membership = await tx.portalMembership.findFirst({
       where: {
-        portalUserId, engagementId, engagement: operationalEngagement, advanceClearedAt: { not: null },
+        portalUserId, engagementId, engagement: operationalEngagement, advanceClearedAt: { lte: new Date() },
         releasedAt: null, archivedAt: null, revokedAt: null,
         portalUser: { active: true, mustChangePassword: false },
       },
@@ -301,9 +301,10 @@ export async function requirePortalCsrf(token: string, csrf: string) {
 
 async function releasedBundleIdentity(tx: TransactionClient, token: string) {
   if (!token) throw credentialError();
+  const now = new Date();
   const session = await tx.portalSession.findFirst({
     where: {
-      tokenHash: digest(token), revokedAt: null, expiresAt: { gt: new Date() },
+      tokenHash: digest(token), revokedAt: null, expiresAt: { gt: now },
       mustChangePassword: false, portalUser: { active: true, mustChangePassword: false },
     },
     select: { id: true, portalUserId: true, expiresAt: true, createdAt: true },
@@ -317,11 +318,11 @@ async function releasedBundleIdentity(tx: TransactionClient, token: string) {
       archivedAt: null,
       engagement: { client: { status: { not: 'ARCHIVED' } } },
     },
-    select: { id: true, version: true, firmId: true, clientId: true, engagementId: true },
+    select: { id: true, version: true, firmId: true, clientId: true, engagementId: true, advanceClearedAt: true },
     orderBy: { id: 'asc' },
   });
   if (new Set(grants.map(g => g.firmId)).size > 1) throw new ForbiddenException('Released deliverables unavailable.');
-  return { session, grants };
+  return { session, grants: grants.filter(g => g.advanceClearedAt && g.advanceClearedAt <= now) };
 }
 
 /**

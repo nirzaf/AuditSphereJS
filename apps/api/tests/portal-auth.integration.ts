@@ -12,7 +12,7 @@ import { png } from './question-file-fixture.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
-test('client portal invitation, first reset, session isolation and payment gate use real PostgreSQL and Fastify', { timeout: process.platform === 'win32' ? 360_000 : 120_000 }, async () => {
+test('[AC-06] client portal invitation, first reset, session isolation and payment gate use real PostgreSQL and Fastify', { timeout: process.platform === 'win32' ? 360_000 : 120_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_portal_auth').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -23,7 +23,7 @@ test('client portal invitation, first reset, session isolation and payment gate 
     Object.assign(process.env, env);
     const {
       db, InternalIdentityController, InternalIdentityGuard, PortalAuthController, PortalBrandingController, authorizeRealtimeJoin, resolvePortalSession,
-      assertPortalUploadAllowed, completePortalPasswordReset, issuePortalInvitation, issuePortalPasswordReset,
+      assertPortalUploadAllowed, completePortalPasswordReset, issuePortalInvitation, issuePortalPasswordReset, redeemPortalInvitation,
     } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
@@ -38,6 +38,14 @@ test('client portal invitation, first reset, session isolation and payment gate 
     const membership = await db.portalMembership.create({ data: { portalUserId, firmId, clientId, engagementId } });
     await assert.rejects(issuePortalInvitation(membership.id), /invalid or expired/, 'an unpaid engagement cannot receive an active invitation');
     await assert.rejects(assertPortalUploadAllowed(portalUserId, engagementId), /not available/);
+    const clearance = new Date(Date.now() + 60_000);
+    const beforeClearance = new Date(clearance.getTime() - 1);
+    await db.portalMembership.update({ where: { id: membership.id }, data: { advanceClearedAt: clearance } });
+    await assert.rejects(issuePortalInvitation(membership.id, beforeClearance), /invalid or expired/);
+    const scheduled = await issuePortalInvitation(membership.id, clearance);
+    await assert.rejects(redeemPortalInvitation(scheduled.token, beforeClearance), /invalid or expired/);
+    assert.equal(await db.portalCredentialToken.count({ where: { portalMembershipId: membership.id, consumedAt: null } }), 1);
+    assert.equal(await db.portalSession.count({ where: { portalUserId } }), 0);
     await db.portalMembership.update({ where: { id: membership.id }, data: { advanceClearedAt: new Date() } });
     const invite = await issuePortalInvitation(membership.id);
     const invitationRow = await db.portalCredentialToken.findUniqueOrThrow({ where: { tokenHash: await (async () => {
@@ -250,6 +258,11 @@ test('client portal invitation, first reset, session isolation and payment gate 
     const identity = await resolvePortalSession(loginSession.split(';', 1)[0].split('=', 2)[1]);
     const unpaid = await db.engagement.create({ data: { firmId, clientId, name: 'Unactivated client period' } });
     await db.portalMembership.create({ data: { firmId, clientId, portalUserId, engagementId: unpaid.id } });
+    await assert.rejects(assertPortalUploadAllowed(identity.identity.id, unpaid.id), /not available/);
+    await assert.rejects(authorizeRealtimeJoin({ kind: 'portal', userId: identity.identity.id },
+      { engagementId: unpaid.id, resource: { type: 'engagement' } }), /Realtime room access denied/);
+    await db.portalMembership.updateMany({ where: { portalUserId, engagementId: unpaid.id },
+      data: { advanceClearedAt: new Date(Date.now() + 60_000) } });
     await assert.rejects(assertPortalUploadAllowed(identity.identity.id, unpaid.id), /not available/);
     await assert.rejects(authorizeRealtimeJoin({ kind: 'portal', userId: identity.identity.id },
       { engagementId: unpaid.id, resource: { type: 'engagement' } }), /Realtime room access denied/);

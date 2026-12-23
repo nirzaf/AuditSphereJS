@@ -117,7 +117,9 @@ async function onboardingCleared(tx: Tx, firmId: string, clientId: string, engag
  * Conversion binds operational access to one engagement and one accepted proposal.
  * Older portal memberships have no conversion intent and keep the original payment gate.
  */
-export async function commercialOnboardingCleared(tx: Tx, scope: { firmId: string; clientId: string; engagementId: string }) {
+export async function commercialOnboardingCleared(tx: Tx, scope: { firmId: string; clientId: string; engagementId: string; advanceClearedAt?: Date | null }, now = new Date()) {
+  // Staff scope checks lack a membership. Portal grants must already be effective.
+  if (scope.advanceClearedAt !== undefined && (!scope.advanceClearedAt || scope.advanceClearedAt > now)) return false;
   const { firmId, clientId, engagementId } = scope;
   const intent = await tx.clientPortalIntent.findUnique({
     where: { firmId_clientId: { firmId, clientId } },
@@ -135,7 +137,7 @@ export async function portalIntentView(tx: Tx, firmId: string, clientId: string)
   // Membership is engagement-specific here. A proposal-only invitation, a different period or
   // a closed operational membership cannot establish access to the newly activated engagement.
   const contactHasClientAccess = cleared && !!activatedEngagementId && !!await tx.portalMembership.findFirst({
-    where: { firmId, clientId, engagementId: activatedEngagementId, advanceClearedAt: { not: null },
+    where: { firmId, clientId, engagementId: activatedEngagementId, advanceClearedAt: { lte: new Date() },
       releasedAt: null, revokedAt: null, archivedAt: null,
       portalUser: { active: true, email: { equals: recipientEmail, mode: 'insensitive' } } }, select: { id: true },
   });

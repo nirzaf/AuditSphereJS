@@ -62,3 +62,19 @@ The focused integration failed before the change and passed afterward.
 Lint, verify:affected (645 unit tests and both Angular builds) and T062
 (six integrations and 26 Angular tests) passed. This was a server change
 verified with synthetic sessions. No interactive browser or live provider run.
+
+## Effective advance clearance
+
+AC-06 treats a scheduled advance as unpaid until its clearance time. A valid
+proposal credential still permits acceptance-only sign-in. Multi-firm checks
+run before filtering grants so a future timestamp cannot hide a conflicting firm.
+
+- `portal-auth.integration.ts` checks invitation issuance one millisecond before
+  and exactly at clearance, failed redemption without consuming the token or
+  creating a session, and upload and realtime denial for a signed-in client.
+- `fee-payments-ui.integration.ts` checks the contact access projection and
+  receipt authorization before clearance and after restoring an effective grant.
+- `audit-completion-release-fixture.ts` checks that a future grant cannot download
+  a released bundle and that restoring clearance returns the expected file hash.
+
+Live SharePoint provisioning and external SMTP delivery still require separate evidence.
