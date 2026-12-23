@@ -76,7 +76,7 @@ Check: sign a test report and verify the signature in a PDF reader. The app make
 Most operational controls need a production-shaped environment to measure against. You need PostgreSQL 18, Redis, the API, the worker and the static `apps/ui` build behind HTTPS.
 
 1. Hosting and owners: choose the region and record the accountable owners for operations, security and records.
-2. Database roles: run `bun run db:migrate` then `bun run db:roles` so the API, worker and report roles get only their own rights. Set `WORKER_DATABASE_URL`, `REPORT_DATABASE_URL`, `MIGRATION_DATABASE_URL` and `DATABASE_TLS_CA_FILE`.
+2. Database roles: run `bun run db:migrate` then `bun run db:roles` so the API, worker and report roles get only their own rights. Use the [service-specific database settings](#service-specific-database-settings).
 3. Backups: turn on base backups and WAL archiving. Schedule `bun scripts/check-backup.ts` with `BACKUP_MONITOR_DATABASE_URL`, `BACKUP_VERIFIED_AT` and `BACKUP_MAX_AGE_SECONDS`, and page database operations on any failure. For physical backups, supply the independently pinned `BACKUP_EXPECTED_SYSTEM_ID` and the matching receipt’s `BACKUP_RECEIPT_SYSTEM_ID` together ([Backup monitor](runbooks/backup-monitor.md)).
 4. Agree RPO and RTO with the recovery owner. Use the staging backup provider’s approved procedure to restore a verified physical base and replay archived WAL to the agreed point on an isolated target. Keep outbound effects disabled. Match the independently recorded cluster identity to the backup and promoted server. Verify a committed transaction before the target and exclusion of one after it. Reconcile invoice and journal totals, document versions and hashes, access restrictions and pending operations. Record observed data loss and elapsed time from incident declaration through service verification in T162, including provisioning and transfer. The [local physical drill](evidence/C26/ac49-physical-recovery.md) uses synthetic containers. `bun scripts/parity/rehearse-upgrade.ts` exercises logical dump and restore during upgrades and cannot establish point-in-time recovery.
 5. Load: agree the workload (the plan proposes 25 concurrent users and 20 concurrent imports) and run it against staging, recording p95 latency and failures ([Recovery targets](guides/12-performance-and-recovery-targets.md)).
@@ -99,3 +99,19 @@ Check: the client's portal sign-in is refused, its folders carry the approved la
 1. Run its check and keep the redacted result under `docs/evidence/`.
 2. Ask for the register entry to move from partial to verified, quoting the evidence file.
 3. Update [Current tenant inventory](microsoft365/current-tenant.md) with the date and scope, never the secret values.
+
+## Service-specific database settings
+
+Supply `DATABASE_URL` to the API and `WORKER_DATABASE_URL` to the worker.
+Use separate least-privilege PostgreSQL logins. Keep `MIGRATION_DATABASE_URL`
+with the migration process and `REPORT_DATABASE_URL` with the report process.
+The production worker no longer needs an API credential. Only development
+and tests retain the worker fallback to `DATABASE_URL`.
+
+Before rolling out, provision the worker setting and verify the effective
+login and grants in staging. Specify the database host and name. Use
+`DATABASE_TLS_CA_FILE` for a private CA. Omit URL TLS overrides or use
+`sslmode=verify-full`. The pool and startup validation use the same URL.
+The container smoke checks that missing worker configuration and disabled
+TLS stop startup without printing connection secrets. It cannot establish
+that the deployed accounts are distinct or have appropriate grants.

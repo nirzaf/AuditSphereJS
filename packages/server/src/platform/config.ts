@@ -1,3 +1,4 @@
+import { runtimeDatabaseUrl } from './database-url.js';
 import { z } from 'zod';
 import { staffOidcConfig } from './staff-oidc-config.js';
 import { selectedSiteConfig } from './selected-site-config.js';
@@ -28,13 +29,11 @@ const schema = z.object({
   HOST: z.string().default('127.0.0.1'),
 });
 export function readConfiguration(env = process.env) {
-  const parsed = schema.safeParse(env);
+  const parsed = schema.safeParse({ ...env, DATABASE_URL: runtimeDatabaseUrl(env) });
   if (!parsed.success) throw new Error(`Invalid configuration keys: ${parsed.error.issues.map(i => i.path.join('.')).join(', ')}`);
   const config = parsed.data;
   if (config.DEV_AUTH_ENABLED === 'true' && (!env.DEV_AUTH_TOKEN || env.DEV_AUTH_TOKEN.startsWith('replace-'))) throw new Error('Development authentication requires a generated local token');
   if (config.NODE_ENV === 'production') {
-    const database = new URL(config.DATABASE_URL);
-    if (database.searchParams.has('sslmode') && database.searchParams.get('sslmode') !== 'verify-full') throw new Error('Production database TLS must verify the server certificate');
     if (config.DEV_AUTH_ENABLED === 'true' || env.DEV_AUTH_TOKEN) throw new Error('Development authentication is forbidden in production');
     if (config.AUTH_PROVIDER !== 'entra' || config.STORAGE_PROVIDER !== 'graph') throw new Error('Production requires Entra identity and Graph storage');
     if (new URL(config.WEB_ORIGIN).protocol !== 'https:') throw new Error('Production WEB_ORIGIN requires HTTPS');

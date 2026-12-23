@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { runtimeDatabaseUrl } from './database-url.js';
 import { PrismaClient } from '../generated/prisma/client.js';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool, type Client, type PoolConfig } from 'pg';
@@ -15,7 +16,7 @@ const poolConfig = {
   onConnect: async (client: Client) => {
     await client.query("SET TIME ZONE 'UTC'");
   },
-  connectionString: process.env.SERVICE_NAME === 'auditsphere-worker' ? process.env.WORKER_DATABASE_URL || process.env.DATABASE_URL : process.env.DATABASE_URL,
+  connectionString: runtimeDatabaseUrl(process.env),
   max: poolMax,
   connectionTimeoutMillis: 5_000,
   idleTimeoutMillis: 30_000,

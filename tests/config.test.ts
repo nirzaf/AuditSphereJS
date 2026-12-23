@@ -33,3 +33,31 @@ it('accepts only an exact HTTP(S) web origin for the credentialed CORS allowlist
   expect(() => readConfiguration({ ...base, WEB_ORIGIN: 'ftp://auditsphere.example.test' })).toThrow('WEB_ORIGIN');
   expect(readConfiguration({ ...base, WEB_ORIGIN: 'https://auditsphere.example.test' }).WEB_ORIGIN).toBe('https://auditsphere.example.test');
 });
+
+it('[OPS-01] requires and validates the production worker connection without an API credential', () => {
+  const worker = { ...base, NODE_ENV: 'production', SERVICE_NAME: 'auditsphere-worker' };
+  const url = 'postgresql://worker:private-value@localhost/jobs';
+  for (const WORKER_DATABASE_URL of [undefined, '', ' ', 'invalid-private-value', 'https://localhost/jobs']) {
+    expect(() => readConfiguration({ ...worker, WORKER_DATABASE_URL })).toThrow('WORKER_DATABASE_URL');
+  }
+  for (const query of ['sslmode=disable', 'sslmode=verify-full&sslmode=no-verify', 'ssl=0', 'ssl=false']) {
+    for (const settings of [
+      { ...worker, WORKER_DATABASE_URL: url + '?' + query },
+      { ...base, NODE_ENV: 'production', DATABASE_URL: url + '?' + query },
+    ]) {
+      expect(() => readConfiguration(settings)).toThrow(/^Production database TLS must verify the server certificate$/);
+    }
+  }
+  const settings = { ...worker, DATABASE_URL: undefined, WORKER_DATABASE_URL: url + '?sslmode=verify-full' };
+  const ready = readConfiguration({ ...settings, AUTH_PROVIDER: 'entra', STORAGE_PROVIDER: 'graph',
+    WEB_ORIGIN: 'https://app.example.test', OBSERVABILITY_METRICS_TOKEN: 'x'.repeat(32),
+    M365_TENANT_ID: 'fixture', M365_CLIENT_ID: 'fixture', M365_CLIENT_SECRET: 'synthetic',
+    ENTRA_API_AUDIENCE: 'fixture', ENTRA_API_SCOPE: 'fixture', ENTRA_BROWSER_CLIENT_ID: 'fixture',
+    ENTRA_BROWSER_API_SCOPE: 'fixture', ENTRA_BROWSER_REDIRECT_URI: 'https://app.example.test/auth',
+    SHAREPOINT_DRIVE_ID: 'fixture', SHAREPOINT_FOLDER_ID: 'fixture', ONEDRIVE_DRIVE_ID: 'fixture',
+    ONEDRIVE_FOLDER_ID: 'fixture', CLAMAV_HOST: 'clamav', CLAMAV_PORT: '3310' });
+  expect(ready.DATABASE_URL).toBe(settings.WORKER_DATABASE_URL);
+  expect(readConfiguration({ ...worker, NODE_ENV: 'test' }).DATABASE_URL).toBe(base.DATABASE_URL);
+  expect(readConfiguration({ ...worker, NODE_ENV: 'test', WORKER_DATABASE_URL: url }).DATABASE_URL).toBe(url);
+  expect(readConfiguration({ ...base, WORKER_DATABASE_URL: url }).DATABASE_URL).toBe(base.DATABASE_URL);
+});

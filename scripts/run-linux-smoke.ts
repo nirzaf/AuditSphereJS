@@ -6,6 +6,18 @@ import { randomUUID } from 'node:crypto';
 import { sourceFingerprint } from './source-fingerprint.ts';
 const identity = spawnSync('docker', ['image', 'inspect', 'auditsphere-local:compatibility', '--format', '{{index .Config.Labels "org.auditsphere.source"}}'], { encoding: 'utf8' });
 if (identity.status !== 0 || identity.stdout.trim() !== sourceFingerprint()) throw new Error('Linux image differs from current source: run bun run build:linux first');
+// Exercise the compiled production worker before injecting the test-mode service URLs.
+for (const [workerUrl, expected] of [
+  ['', 'Invalid configuration keys: WORKER_DATABASE_URL'],
+  ['postgresql://worker:synthetic-marker@localhost/jobs?sslmode=disable', 'Production database TLS must verify the server certificate'],
+] as const) {
+  const probe = spawnSync('docker', ['run', '--rm', '--network', 'none',
+    '-e', 'DATABASE_URL=postgresql://api@localhost/app', '-e', 'REDIS_URL=redis://localhost',
+    '-e', 'WORKER_DATABASE_URL=' + workerUrl, 'auditsphere-local:compatibility', 'bun', 'apps/worker/dist/main.js'],
+  { encoding: 'utf8', timeout: 30_000 });
+  if (probe.status !== 1 || !probe.stderr.includes(expected) || (probe.stdout + probe.stderr).includes('synthetic-marker'))
+    throw new Error('Production worker database configuration rejection failed');
+}
 const local = parse(readFileSync('.env'));
 const database = new URL(local.DATABASE_URL);
 const redis = new URL(local.REDIS_URL);
