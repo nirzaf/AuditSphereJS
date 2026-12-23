@@ -16,6 +16,11 @@ if (
 ) {
   throw new Error('A test path is outside the test roots');
 }
+// Requests and worker jobs in an integration suite run with the rights of the deployed logins, not the owner's.
+const loginRights = './packages/server/tests/deployed-login-rights.ts';
+// `auditsphere_api` deliberately has no Microsoft 365 setup writes (docs/microsoft365/permission-matrix.md), so these keep the owner's.
+const microsoft365Setup = ['admin-m365-pbc-records-copies-ui', 'm365-installation-bootstrap', 'm365-selected-resources', 'm365-tenant-connection']
+  .map((name) => `apps/api/tests/${name}.integration.ts`);
 // Each integration file gets a fresh process, matching the isolation of the prior runner.
 const groups = integration ? files.map((file) => [file]) : [files];
 let failed = false;
@@ -30,6 +35,7 @@ for (const group of groups) {
     [
       process.execPath,
       'test',
+      ...(integration && !microsoft365Setup.includes(group[0]!) ? ['--preload', loginRights] : []),
       '--tsconfig-override=tsconfig.tests.json',
       '--max-concurrency=1',
       ...(hostedFeeJob ? ['--timeout', '0'] : []),

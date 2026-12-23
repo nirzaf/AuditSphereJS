@@ -244,6 +244,27 @@ Verified on 2026-12-23 against PostgreSQL 18.6 with synthetic records and the
 was used. Deployed databases need migration `202612230010_quality_partner`,
 `bun --bun run db:roles`, and an administrator to assign the role.
 
+### 2026-12-23: Microsoft 365 setup under the API login
+
+Four suites were run with their requests limited to the `auditsphere_api`
+rights. Installation, tenant connection and selected-site setup were refused
+at the first read of `M365AdministratorBootstrap`. Operation enrolment was
+refused at the first write of `M365SetupDraft`. This is the existing design:
+the login holds no setup writes. The screens work only for a login that has
+them, so the owner must decide between granting them to the API and leaving
+setup to an operator. No grant, tenant setting or permission changed.
+`login-table-rights.integration.ts` lists each withheld right.
+
+### 2026-12-23: Recipients of queued mail
+
+Migration `202612230011_outbound_recipient_check` lets only the worker execute
+`public.outbound_recipients_current(uuid, timestamptz)`. For one queued message
+it answers whether every frozen recipient is still an active, routed contact
+with the same address. The worker may record the outcome of its delivery
+attempt, and the API may record the outcome a person confirms for an unknown
+one. The worker still has no direct reads of contacts, routing, commercial
+document bytes or signed PDFs. Graph permissions are unchanged.
+
 ## Tenant isolation for operation recovery
 
 On 4b8af9d the local administrator API returned HTTP 200 for an operation

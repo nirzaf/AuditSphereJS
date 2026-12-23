@@ -884,3 +884,9 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 - From `096541f0`, [the quality partner decides on quality reviews and appoints the reviewer](../evidence/C19/quality-partner-2026-12-23.md). D09 and M2-03 are verified locally.
 - M2-06 returns to verified. Its remaining condition, the partner-approved profit normalisation under D04, was completed on 2026-12-23 but the crosswalk had not been updated.
 - The verified count is 275 of 314.
+
+## 2026-12-23 — Suites under the deployed logins
+
+- From `0f07ad35`, every integration suite serves requests and runs worker jobs with the [rights of the deployed logins](../evidence/T156/handoff.md#2026-12-23--restricted-logins-remaining-refusals). That exposed refused flows, among them client portal terms, issuing a completed release and queued mail, which now work.
+- Open: Microsoft 365 setup under the API login is an owner decision, and automatic fee-invoice drafting (off by default) waits for D01.
+- The verified count is unchanged at 275 of 314.

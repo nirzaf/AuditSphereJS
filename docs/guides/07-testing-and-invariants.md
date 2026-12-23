@@ -35,6 +35,16 @@ Pure calculation/state tests cover approved golden examples. Compiled Nest/Fasti
 | INV-23 | Realtime privacy | Room joins and broadcasts are scoped; client reconnection reloads current state and revocation is enforced. | [T038](../tasks/03-platform/T038-realtime.md), [T158](../tasks/14-production/T158-security-review.md) |
 | INV-24 | Recoverable release | Restore preserves DB-object hash/version links, financial reconciliation and archive protection. | [T162](../tasks/14-production/T162-backup-restore.md), [T166](../tasks/14-production/T166-rolling-deploy.md) |
 
+## Database rights in integration tests
+
+A suite that connects as the database owner cannot see that a deployed login lacks a right. `scripts/run-bun-tests.ts --integration` therefore preloads `packages/server/tests/deployed-login-rights.ts`. Connections used while an HTTP request is served take the rights of `auditsphere_api`. Connections used by a job that `worker.ts` calls take those of `auditsphere_worker`. Fixture code keeps the owner's rights.
+
+- The rights come from `packages/server/scripts/login-role-grants.ts`, the same list that `db:roles` applies. Add a new table, column or function there in the change that first uses it.
+- A refusal is logged as `Database right refused: …`, because the application usually returns only a general error.
+- `login-table-rights.integration.ts` also compares every table, row lock and database function named in the source with those rights. It finds uses that no suite runs. A right left out on purpose needs a reason in its list.
+- Check a new right against the exclusions in `docs/microsoft365/permission-matrix.md` first. If the login may not see the data, give it a database function that returns only the answer. `scripts/parity/rehearse-upgrade.ts` tests those exclusions.
+- Add a new worker job to `WORKER_JOBS` in the preload file. The four Microsoft 365 setup suites are opted out in the runner, because the API login has no setup rights.
+
 ## Race-test protocol
 
 Use independent database connections/principals and a deterministic barrier to arrange the conflicting operations. Assert both the HTTP/job outcomes and final rows/events. Do not simulate concurrency by calling two functions serially. Required pairs include batch edit/edit, TB finalize/remap, approval/child edit, journal posting/line change, release/upload finalize, archive deadline/background processor and double payment submit.

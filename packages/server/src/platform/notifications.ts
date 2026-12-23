@@ -20,10 +20,6 @@ const inboxKind: Record<NotificationEvent, string> = {
   INVOICE: 'INVOICE', PAYMENT_RECEIPT: 'PAYMENT_RECEIPT', FEE_NOTE: 'FEE_NOTE', PBC_REQUEST: 'PBC_REQUEST', CONFIRMATION: 'CONFIRMATION',
 };
 
-/** The correspondence-routing purpose and stored contact role that authorize each dispatch role. */
-const routedPurpose: Record<ContactRole, string> = { MD_GM: 'COMMERCIAL', CFO_FD: 'FINANCE', AUDIT_LIAISON: 'AUDIT_FIELDWORK' };
-const routedContactRole: Record<ContactRole, string> = { MD_GM: 'MANAGING_DIRECTOR', CFO_FD: 'CFO_FD', AUDIT_LIAISON: 'AUDIT_LIAISON' };
-
 /** Select recipients only from server-resolved, active, verified contact-role records. */
 export function snapshotAuthorizedRecipients(eventType: NotificationEvent, contacts: readonly AuthorizedContact[]): RecipientSnapshot[] {
   const role = routedRole[eventType];
@@ -58,38 +54,13 @@ export function snapshotRecipients(value: Prisma.JsonValue): RecipientSnapshot[]
  * Source mail handlers recheck the recipient immediately before delivery. The frozen snapshot is only a
  * prior choice: every snapshotted contact must still be an active contact in the same firm and client,
  * still carry the mapped dispatch role, still match the frozen email and still hold an active routing
- * for the mapped purpose on the day of the attempt. Contact and routing rows are locked FOR SHARE so a
- * revocation racing this check either commits first (and is seen) or waits for the dispatch decision.
+ * for the mapped purpose on the day of the attempt. The database function locks those rows FOR SHARE, so a
+ * revocation racing this check either commits first (and is seen) or waits for the dispatch decision. It answers
+ * only yes or no, because the worker may not read contacts.
  */
-export async function recipientSnapshotsCurrent(engagementId: string, recipients: readonly RecipientSnapshot[], now: Date): Promise<boolean> {
-  if (!recipients.length) return false;
-  const engagement = await db.engagement.findUnique({ where: { id: engagementId }, select: { firmId: true, clientId: true } });
-  if (!engagement) return false;
-  const { firmId, clientId } = engagement;
-  const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  const ordered = [...recipients].sort((a, b) => a.contactId.localeCompare(b.contactId));
-  return db.$transaction(async tx => {
-    for (const recipient of ordered) {
-      await tx.$queryRaw`SELECT c.id FROM "ClientContact" c WHERE c.id = ${recipient.contactId}::uuid AND c."firmId" = ${firmId}::uuid AND c."clientId" = ${clientId}::uuid FOR SHARE`;
-      await tx.$queryRaw`SELECT r.id FROM "ClientContactRouting" r WHERE r."firmId" = ${firmId}::uuid AND r."clientId" = ${clientId}::uuid AND r."clientContactId" = ${recipient.contactId}::uuid AND r.purpose = ${routedPurpose[recipient.role]} FOR SHARE`;
-    }
-    const contacts = await tx.clientContact.findMany({
-      where: { firmId, clientId, id: { in: ordered.map(recipient => recipient.contactId) } },
-      select: { id: true, email: true, role: true, isActive: true, validFrom: true, validTo: true },
-    });
-    const routes = await tx.clientContactRouting.findMany({
-      where: { firmId, clientId, clientContactId: { in: ordered.map(recipient => recipient.contactId) }, revokedAt: null,
-        AND: [{ OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: day } }] }, { OR: [{ effectiveTo: null }, { effectiveTo: { gte: day } }] }] },
-      select: { clientContactId: true, purpose: true },
-    });
-    return ordered.every(recipient => {
-      const contact = contacts.find(candidate => candidate.id === recipient.contactId);
-      return !!contact && contact.isActive && contact.role === routedContactRole[recipient.role] &&
-        contact.email.trim().toLowerCase() === recipient.email &&
-        (!contact.validFrom || contact.validFrom <= now) && (!contact.validTo || contact.validTo >= now) &&
-        routes.some(route => route.clientContactId === recipient.contactId && route.purpose === routedPurpose[recipient.role]);
-    });
-  });
+export async function recipientSnapshotsCurrent(messageId: string, now: Date): Promise<boolean> {
+  const rows = await db.$queryRaw<{ current: boolean | null }[]>`SELECT public.outbound_recipients_current(${messageId}::uuid, ${now}::timestamptz) AS current`;
+  return rows[0]?.current === true;
 }
 
 export type CreateRoutedNotification = {
@@ -273,7 +244,7 @@ export async function dispatchPendingNotifications(provider: GraphMailProvider |
       if (!engagement || !(await hasCapability(db, message.createdBy, 'EXTERNAL_COMMUNICATION_SEND', { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: message.engagementId })))
         throw Object.assign(new Error('The requester no longer holds external communication authority'), { code: 'MAIL_REQUESTER_AUTHORITY_CHANGED', definite: true });
       const recipients = snapshotRecipients(message.recipientSnapshot);
-      if (!recipients || !(await recipientSnapshotsCurrent(message.engagementId, recipients, new Date())))
+      if (!recipients || !(await recipientSnapshotsCurrent(message.id, new Date())))
         throw Object.assign(new Error('A snapshot recipient no longer holds the routed contact authority'), { code: 'MAIL_RECIPIENT_AUTHORITY_CHANGED', definite: true });
       const result = await provider.send({ recipients, subject: message.subject, textBody: message.textBody });
       outcome = 'SENT'; status = result.status; receipt = result.receipt;

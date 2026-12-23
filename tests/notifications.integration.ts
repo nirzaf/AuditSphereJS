@@ -382,6 +382,30 @@ test('[AC-44] [AC-45] role-routed notifications use durable snapshots, explicit 
         const failedRow = await db.outboundMessage.findUniqueOrThrow({ where: { id: queued.id } });
         assert.deepEqual([failedRow.status, failedRow.failureCode], ['FAILED', 'MAIL_RECIPIENT_AUTHORITY_CHANGED']);
       }
+      // Each condition of the recipient check alone makes the frozen recipient stale, and undoing it makes it current again.
+      const at = new Date(), later = new Date(at.getTime() + 86_400_000 * 2), earlier = new Date(at.getTime() - 86_400_000 * 2);
+      const liaison = contacts[1]!, routing = await db.clientContactRouting.findFirstOrThrow({ where: { clientContactId: liaison.id, purpose: 'AUDIT_FIELDWORK', revokedAt: null } });
+      await db.clientContact.update({ where: { id: liaison.id }, data: { isActive: true } });
+      await create(approverId, 'ac44:conditions', 'CONFIRMATION');
+      const probe = await db.outboundMessage.findFirstOrThrow({ where: { eventKey: 'ac44:conditions' } });
+      const current = () => notificationModule.recipientSnapshotsCurrent(probe.id, at);
+      const original = await db.clientContact.findUniqueOrThrow({ where: { id: liaison.id }, select: { email: true, role: true, isPrimary: true, isActive: true, validFrom: true, validTo: true } });
+      assert.equal(await current(), true);
+      for (const change of [{ email: 'someone.else@example.test' }, { role: 'CFO_FD', isPrimary: false }, { isActive: false }, { validFrom: later }, { validTo: earlier }]) {
+        await db.clientContact.update({ where: { id: liaison.id }, data: change });
+        assert.equal(await current(), false, JSON.stringify(change));
+        await db.clientContact.update({ where: { id: liaison.id }, data: original });
+        assert.equal(await current(), true);
+      }
+      // The routing keeps its dates, so the check itself is asked for another day.
+      await db.clientContactRouting.update({ where: { id: routing.id }, data: { revokedAt: at, revokedBy: approverId, revocationReason: 'Replaced by a dated routing' } });
+      assert.equal(await current(), false);
+      await db.clientContactRouting.create({ data: { id: randomUUID(), firmId, clientId, clientContactId: liaison.id, purpose: 'AUDIT_FIELDWORK',
+        isPrimaryForPurpose: true, createdBy: approverId, effectiveFrom: at, effectiveTo: at } });
+      assert.equal(await current(), true);
+      assert.equal(await notificationModule.recipientSnapshotsCurrent(probe.id, later), false);
+      assert.equal(await notificationModule.recipientSnapshotsCurrent(probe.id, earlier), false);
+      assert.equal(await notificationModule.recipientSnapshotsCurrent(randomUUID(), at), false, 'an unknown message has no current recipient');
       await assert.rejects(notificationModule.reconcileUnknownOutbound(preparerId, engagementId, unknown.id, reconciled.version, 'NOT_SENT', 'ticket:synthetic-mail-trace-002', 'Not authorized for reconciliation'), /not granted/);
     } finally { await db.$disconnect(); }
   } finally { await container.stop(); }

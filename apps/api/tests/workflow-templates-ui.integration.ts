@@ -567,6 +567,7 @@ test('workflow templates move from a Partner draft through independent review to
     // ran after the first WorkTask row existed, even though the plan transaction rolled back.
     const failing = operation(resumedPreview.previewDigest);
     await db.$executeRawUnsafe('CREATE SEQUENCE task_plan_rollback_test_hit');
+    await db.$executeRawUnsafe('GRANT USAGE ON SEQUENCE task_plan_rollback_test_hit TO PUBLIC');
     try {
       await db.$executeRawUnsafe(`CREATE FUNCTION task_plan_rollback_test_probe() RETURNS trigger LANGUAGE plpgsql AS $probe$
         BEGIN

@@ -1669,3 +1669,98 @@ completion and Microsoft 365 setup writes. It is a text search, so each needs
 an execution under the restricted login before it is fixed or dismissed.
 Deployed databases need `bun --bun run db:roles` or equivalent grants. None
 was changed.
+
+## 2026-12-23 · Restricted logins, remaining refusals
+
+Base `0f07ad35`, Bun 1.5.0, disposable PostgreSQL 18.6, synthetic data. This
+follows up the refusals listed in the section above.
+
+### What failed
+
+Integration suites connected as the database owner, so they passed although
+the deployed logins had no right to the data. With those rights applied, these
+flows were refused:
+
+| Login | Flow |
+| --- | --- |
+| `auditsphere_api` | Engagement budgets, milestone plans, client merges, invoice payment terms, adjustment dispositions |
+| `auditsphere_api` | Marking an invoice paid or void, and the ledger posting that locks its payments |
+| `auditsphere_api` | Billing account, receipt and allocation locks, expense settlement, certification review, confirmation response review |
+| `auditsphere_api` | Reading the signed representation at completion, release and archive |
+| `auditsphere_api` | Fee agreement state after the letter terms are accepted |
+| `auditsphere_api` | A client's acceptance of the portal terms at first sign-in |
+| `auditsphere_api` | Reconciling mail with an unknown outcome |
+| `auditsphere_worker` | Sending queued mail: the recipient check and the delivery result |
+| `auditsphere_worker` | Removing unfinished template asset uploads |
+| `auditsphere_worker` | Automatic fee-invoice drafting, which is off by default. **Still refused**, see below |
+
+### What changed
+
+- `packages/server/scripts/login-role-grants.ts` now holds the rights that
+  `db:roles` applies. The new ones name single columns where the flow updates
+  or reads only part of a row. PostgreSQL needs an update right on one column
+  to lock a row. Those columns are creation or receipt times, and a guard on
+  each table refuses a real update of them.
+- Migration `202612230011_outbound_recipient_check` adds
+  `outbound_recipients_current`. Before sending queued mail the worker asks it
+  whether the frozen recipients of that message are still current. It locks the
+  contact and routing rows as before and answers only yes or no, so the worker
+  still cannot read contacts. The suite changes each condition on its own:
+  address, role, active state, validity dates, routing dates and revocation.
+- The portal terms receipt is inserted with only the columns the login may set.
+  The database supplies the identity path and the completion time. The narrow
+  right was correct and the service was wrong.
+- The Partner authority check reads only the grant columns it uses.
+- Every integration suite now serves HTTP requests with the rights of
+  `auditsphere_api` and runs worker jobs with those of `auditsphere_worker`.
+  See [the testing guide](../../guides/07-testing-and-invariants.md#database-rights-in-integration-tests).
+- `login-table-rights.integration.ts` compares the source with the granted
+  rights and lists the ones withheld on purpose.
+
+### Still withheld
+
+- The API login has no Microsoft 365 setup writes. The installation, tenant
+  connection, selected-site and folder-template screens therefore fail in a
+  deployment that uses that login. Four suites cover them as the owner.
+  Whether the API login may write that setup or an operator does it stays an
+  owner decision.
+- Automatic fee-invoice drafting does not work under the worker login. It
+  checks the bytes of the engagement letter and the signed PDF, which that
+  login may not read. It is off by default. Finance can draft the invoice by
+  hand. The D01 work must give it a check that does not expose the documents.
+
+### Checks
+
+- 155 of the 161 integration suites ran locally with the login rights; 151
+  passed. `document-version` and `document-templates` need the PDF renderer,
+  whose browser sandbox does not start in this container.
+  `audit-completion-releases-bundles-ui` found a missing update right on the
+  release issue key: issuing a completed audit release would have failed. It
+  passes with the right. `fee-payments-ui` found the drafting gap above.
+- The source comparison had checked tables only. It now also checks the columns
+  that Prisma writes name, and lists each withheld right with its reason.
+- The first version of these grants was too wide. It let the worker read
+  contact addresses, stored commercial documents and signed PDFs, which the
+  [permission matrix](../../microsoft365/permission-matrix.md#commercial-dispatch-and-operator-review)
+  excludes. `rehearse-upgrade.ts` refused it before anything was committed. The
+  function above replaced those grants. The rehearsal now also checks routing
+  rows, signed PDFs and the new function.
+- `scheduler` failed once, because granting the rights one statement at a time
+  (1,233 ms) outlasted Prisma's limit for starting a transaction on a busy
+  machine. They are now sent as one batch (127 ms) and the suite passes. No
+  limit was raised.
+- Rerun on the final code: `notifications`, `audit-release-archive-ui` (89 s),
+  `commercial-mail-delivery` (122 s), `fee-payments-ui` (580 s here, 258 s in
+  the last CI run), `scheduler` and `login-table-rights` passed. In
+  `fee-payments-ui` the automatic drafting step runs with the owner's rights.
+- `verify:affected`, `lint`, `contracts:check`, `verify-ci-workflow`, both type
+  checks of tests and tools, the upgrade rehearsal (108 to 344 migrations) and
+  the worker monitor rehearsal passed.
+- Not run to completion locally: `period-intake-ui`, `pdf-renderer`, `clamav`,
+  `foundation` and `local-services`. CI runs them.
+- The `permission denied` refusals that remain in the logs of `audit-chain`
+  and `audit-write` are the ones those suites expect.
+
+Deployed databases need this migration and `bun --bun run db:roles` or
+equivalent grants. None was changed. Rolling back the code needs no database
+change, because the function and the added rights can stay.

@@ -166,6 +166,7 @@ jobs:
             tests/compliance-archive-deadline.integration.ts
             tests/database.integration.ts
             tests/tb-validation-progress.integration.ts
+            packages/server/tests/login-table-rights.integration.ts
           id: 4
         - files: |
             apps/api/tests/acceptance-scoring-ui.integration.ts

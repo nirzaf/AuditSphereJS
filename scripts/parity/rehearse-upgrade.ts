@@ -552,13 +552,17 @@ try {
         const review = 'SELECT public.lock_commercial_mail_review(gen_random_uuid(), gen_random_uuid())';
         if (role === 'auditsphere_api') await client.query(review);
         else await expectReminderSqlDenied(client, review);
+        const recipients = 'SELECT public.outbound_recipients_current(gen_random_uuid(), now()) AS current';
         if (role === 'auditsphere_worker') {
           for (const sql of dispatch) await client.query(sql);
+          assert.deepEqual((await client.query(recipients)).rows, [{ current: false }]);
+          await expectReminderSqlDenied(client, 'SELECT "clientContactId" FROM "ClientContactRouting" LIMIT 0');
+          await expectReminderSqlDenied(client, 'SELECT content FROM "EngagementLetterSignedPdf" LIMIT 0');
           await expectReminderSqlDenied(client, 'SELECT bytes FROM "CommercialDocument" LIMIT 0');
           await expectReminderSqlDenied(client, 'SELECT email FROM "ClientContact" LIMIT 0');
           await expectReminderSqlDenied(client, 'SELECT * FROM "CommercialMailDeliveryAttempt" LIMIT 0');
         } else {
-          for (const sql of [expire, ...dispatch]) await expectReminderSqlDenied(client, sql);
+          for (const sql of [expire, recipients, ...dispatch]) await expectReminderSqlDenied(client, sql);
         }
       });
     const migrated = await history(client);

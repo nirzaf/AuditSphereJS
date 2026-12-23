@@ -100,10 +100,12 @@ export async function nativeAcceptPortalTerms(token:string, csrf:string, body:un
       if (!state.same) throw unavailable();
       return {value:true as const};
     }
-    const {id:receiptId}=await tx.portalFirstSignInReceipt.create({data:{
-      id:randomUUID(),firmId:fresh.firmId,clientId:fresh.clientId,engagementId:fresh.engagementId,membershipId:fresh.id,
-      portalUserId,termsVersion:policy.version,
-    },select:{id:true}});
+    // Names only the columns the API login may insert: the database sets the identity path and the completion time.
+    const receiptId=randomUUID();
+    await tx.$executeRaw`
+      INSERT INTO "PortalFirstSignInReceipt" (id, "firmId", "clientId", "engagementId", "membershipId", "portalUserId", "termsVersion")
+      VALUES (${receiptId}::uuid, ${fresh.firmId}::uuid, ${fresh.clientId}::uuid, ${fresh.engagementId}::uuid, ${fresh.id}::uuid,
+        ${portalUserId}::uuid, ${policy.version})`;
     await tx.nativePortalTermsConsent.create({data:{receiptId,portalUserId,portalSessionId:live.session.id,
       membershipVersion:fresh.version,termsDigest:policy.sha}});
     return {value:true as const};

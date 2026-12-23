@@ -26,6 +26,7 @@
     "scripts/run-bun-tests.ts",
     "scripts/dependency-evidence.ts",
     "scripts/verify-tooling.ts",
-    "packages/server/scripts/benchmark-runtime.ts"
+    "packages/server/scripts/benchmark-runtime.ts",
+    "packages/server/tests/deployed-login-rights.ts"
   ]
 }
