@@ -116,3 +116,33 @@ Apply `202612230012_service_separation` and run `bun --bun run db:roles`. The
 migration adds a table and one nullable column, and fills that column for
 existing engagements. To return to the previous version, redeploy it; the table,
 column and trigger can stay.
+
+## Correction: the panel was too wide for a phone
+
+CI run 51413756566 for `aa10dd6e` failed one check, `screen-render-ui`: the
+engagement page was wider than a 390 px phone. A dropdown is as wide as its
+longest option, and the grid around the two new dropdowns could not shrink
+below that.
+
+The local run had passed for two reasons. The fonts here are narrower than the
+ones in CI, and the test compared the page with the full 390 px, although the
+scrollbar leaves 375 px. The page was already 385 px wide here.
+
+- The panel's columns can now shrink to the space available.
+- The width check now uses the space left beside the scrollbar, so it catches
+  this defect with either set of fonts. When a page is too wide, it names the
+  elements that cause it and ignores those inside a scrolling area.
+
+Measured at a 390 px window, before and after the change:
+
+| Extra letter spacing | Page width before | Page width after |
+| --- | --- | --- |
+| None | 385 px | 375 px |
+| 0.2 px | 393 px | 375 px |
+| 0.4 px | 401 px | 375 px |
+| 0.7 px | 412 px | 375 px |
+| 1 px | 424 px | 375 px |
+
+The extra spacing stands in for wider fonts. After the change all 66 checked
+screens pass the stricter check. The portfolio overview is still reported as
+pending because of its known source gate.

@@ -177,11 +177,15 @@ async function renderScreens(origin: string, root: string, sessions: Sessions, s
       await page.screenshot({ path: resolve(out, `${name}-1440.png`), fullPage: true }).catch(() => undefined);
       await page.setViewportSize({ width: 390, height: 844 });
       await page.waitForTimeout(250);
-      if (!await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1).catch(() => true)) {
+      // The usable width excludes the scrollbar. Comparing with the full 390 px hid a page that wider fonts pushed over the edge in CI.
+      if (!await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1).catch(() => true)) {
         // Name the innermost elements that cross the right edge, so a width problem can be traced to its markup.
         const culprits = await page.evaluate(() => {
-          const edge = window.innerWidth + 1;
-          const wide = [...document.body.querySelectorAll<HTMLElement>('*')].filter(el => el.getBoundingClientRect().right > edge);
+          const edge = document.documentElement.clientWidth + 1;
+          // Content inside a scrolling container may cross the edge without widening the page.
+          const scrolls = (el: HTMLElement | null): boolean => !!el && el !== document.body &&
+            (getComputedStyle(el).overflowX !== 'visible' || scrolls(el.parentElement));
+          const wide = [...document.body.querySelectorAll<HTMLElement>('*')].filter(el => el.getBoundingClientRect().right > edge && !scrolls(el.parentElement));
           return wide.filter(el => !wide.some(other => other !== el && el.contains(other))).slice(0, 4).map(el =>
             `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${[...el.classList].slice(0, 2).map(c => '.' + c).join('')} ${Math.round(el.getBoundingClientRect().right)}px`);
         }).catch(() => [] as string[]);

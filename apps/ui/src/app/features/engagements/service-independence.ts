@@ -21,8 +21,10 @@ type Intent = { requestKey: string; serviceEngagementId: string; expectedVersion
   selector: 'audit-service-independence',
   imports: [DatePipe, FormsModule, MatButtonModule, ...SHARED],
   styles: `
-    .fields { display: grid; gap: .75rem; }
-    .fields > label { display: grid; gap: .25rem; min-width: 0; }
+    /* A select is as wide as its longest option, so the columns must be allowed to shrink on a phone. */
+    .fields, .fields > label { display: grid; grid-template-columns: minmax(0, 1fr); }
+    .fields { gap: .75rem; }
+    .fields > label { gap: .25rem; min-width: 0; }
     .fields > .confirmed { display: flex; align-items: flex-start; gap: .5rem; }
     select, textarea { max-width: 100%; }
     .fields > button { justify-self: start; max-width: 100%; }
