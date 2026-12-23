@@ -5,7 +5,14 @@ if (!process.send || process.env.NODE_ENV !== 'test' || process.env.SERVICE_NAME
     process.env.WORKER_DATABASE_URL !== process.env.DATABASE_URL || process.env.MIGRATION_DATABASE_URL)
   throw new Error('Expected isolated intake worker');
 
-const { db, calculatePendingPackages, renderPendingStatement } = await import('@auditsphere/server');
+const { db, Readiness, operationalMetrics, calculatePendingPackages, renderPendingStatement } = await import('@auditsphere/server');
+// Run the production role check on the existing disposable worker pool.
+process.env.NODE_ENV = 'production';
+try {
+  await new Readiness(db, operationalMetrics, { ping: async () => true, close() {} }).assertRequired();
+} finally {
+  process.env.NODE_ENV = 'test';
+}
 process.on('message', async command => {
   if (command === 'close') {
     await db.$disconnect();

@@ -49,7 +49,7 @@ export class Readiness implements OnModuleDestroy {
   private redisCheck?: Promise<boolean>;
 
   constructor(
-    @Inject(DATABASE) private readonly database: typeof db,
+    @Inject(DATABASE) private readonly database: Pick<typeof db, '$queryRaw'>,
     @Inject(OPERATIONAL_METRICS) private readonly metrics: typeof operationalMetrics,
     @Inject(REDIS_HEALTH_PROBE) private readonly redisProbe: RedisHealthProbe,
   ) {}
@@ -60,7 +60,21 @@ export class Readiness implements OnModuleDestroy {
     try {
       await this.database.$queryRaw`SELECT 1`;
       if (process.env.NODE_ENV === 'production') {
-        const rows = await this.database.$queryRaw<Array<{ privileged: boolean }>>`SELECT (rolsuper OR rolcreatedb OR rolcreaterole OR has_schema_privilege(current_user, 'public', 'CREATE')) AS privileged FROM pg_roles WHERE rolname = current_user`;
+        // A restricted current role can still reset to the login or SET ROLE through a membership.
+        // PostgreSQL checks the SET options along the entire membership chain.
+        const rows = await this.database.$queryRaw<Array<{ privileged: boolean }>>`
+          SELECT EXISTS (
+            SELECT 1 FROM pg_catalog.pg_roles r
+            WHERE (r.rolname IN (current_user, session_user) OR pg_catalog.pg_has_role(session_user, r.oid, 'SET'))
+              AND (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls
+                OR pg_catalog.has_database_privilege(r.oid, current_database(), 'CREATE')
+                OR pg_catalog.has_schema_privilege(r.oid, 'public', 'CREATE')
+                OR pg_catalog.pg_has_role(r.oid, 'pg_read_all_data', 'USAGE')
+                OR pg_catalog.pg_has_role(r.oid, 'pg_write_all_data', 'USAGE')
+                OR pg_catalog.pg_has_role(r.oid, 'pg_read_server_files', 'USAGE')
+                OR pg_catalog.pg_has_role(r.oid, 'pg_write_server_files', 'USAGE')
+                OR pg_catalog.pg_has_role(r.oid, 'pg_execute_server_program', 'USAGE'))
+          ) AS privileged`;
         if (rows[0]?.privileged !== false) {
           postgres = 'down';
           postgresAlert = { code: 'DATABASE_ROLE_OVERPRIVILEGED', action: 'Replace the runtime database role with the reviewed least-privilege role before accepting traffic.' };

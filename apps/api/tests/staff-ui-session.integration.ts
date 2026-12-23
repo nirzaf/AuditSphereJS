@@ -48,7 +48,7 @@ test('the ported UI cookie session signs in, reports identity, enforces XSRF, ho
       rmdirSync(roleDir);
     }
     Object.assign(process.env, { ...env, DATABASE_URL: apiUrl.href, MIGRATION_DATABASE_URL: '' });
-    const { db, fixtureUser, StaffRootController, StaffSessionController, StaffSignInController, StaffSessionGuard, UiErrorFilter } = await import('@auditsphere/server');
+    const { db, Readiness, operationalMetrics, fixtureUser, StaffRootController, StaffSessionController, StaffSignInController, StaffSessionGuard, UiErrorFilter } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
     const [runtime] = await db.$queryRaw<{ account: string; superuser: boolean; reassign: boolean; remove: boolean }[]>`
       SELECT current_user::text AS account, rolsuper AS superuser,
@@ -56,6 +56,15 @@ test('the ported UI cookie session signs in, reports identity, enforces XSRF, ho
         has_table_privilege(current_user, 'public."UserAccessInvitation"', 'DELETE,TRUNCATE') AS remove
       FROM pg_roles WHERE rolname = current_user`;
     assert.deepEqual(runtime, { account: 'auditsphere_api', superuser: false, reassign: false, remove: false });
+
+    // Run the production role check on the existing disposable API pool.
+    process.env.NODE_ENV = 'production';
+    try {
+      const probe = new Readiness(db, operationalMetrics, { ping: async () => true, close() {} });
+      assert.equal((await probe.assertRequired()).status, 'ready');
+    } finally {
+      process.env.NODE_ENV = 'test';
+    }
 
     const firmId = randomUUID();
     await db.firm.create({ data: { id: firmId, name: 'UI session firm' } });

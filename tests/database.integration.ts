@@ -26,7 +26,7 @@ test('empty disposable PostgreSQL 18.6 database migrates, keeps monetary precisi
     const workerUrl = new URL(uri);
     workerUrl.searchParams.set('options', '-c TimeZone=America/New_York -c statement_timeout=60000');
     Object.assign(process.env, { NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: applicationUrl.href, MIGRATION_DATABASE_URL: uri });
-    const { db } = await import('@auditsphere/server');
+    const { db, Readiness, operationalMetrics } = await import('@auditsphere/server');
     try {
       const version = await db.$queryRaw<Array<{ version: string }>>`SELECT current_setting('server_version') AS version`;
       assert.match(version[0].version, /^18\.6(?:\.|\s)/, 'integration database must match the PostgreSQL 18.6 service line');
@@ -47,6 +47,51 @@ test('empty disposable PostgreSQL 18.6 database migrates, keeps monetary precisi
       ].join(' ')], { timeout: 20_000, stdio: 'pipe', encoding: 'utf8', env: { ...process.env,
         SERVICE_NAME: 'auditsphere-worker', WORKER_DATABASE_URL: workerUrl.href, DATABASE_URL: '', MIGRATION_DATABASE_URL: '' } });
       assert.equal(worker.trim(), 'UTC 2026-12-16T12:00:00.123Z');
+
+      // Exercise the production readiness query on disposable, non-login identities.
+      // Session authorization and role changes expire at the transaction boundary.
+      await db.$executeRaw`CREATE ROLE readiness_runtime NOLOGIN NOINHERIT`;
+      await db.$executeRaw`CREATE ROLE readiness_elevated NOLOGIN BYPASSRLS`;
+      const verifyRuntime = async (blocked: boolean, restrictedSession = true) => db.$transaction(async tx => {
+        if (restrictedSession) await tx.$executeRaw`SET LOCAL SESSION AUTHORIZATION readiness_runtime`;
+        else await tx.$executeRaw`SET LOCAL ROLE readiness_runtime`;
+        const probe = new Readiness(tx, operationalMetrics, { ping: async () => true, close() {} });
+        if (blocked) {
+          await assert.rejects(probe.assertRequired(), /DATABASE_ROLE_OVERPRIVILEGED/);
+        } else {
+          assert.equal((await probe.assertRequired()).status, 'ready');
+        }
+      });
+      process.env.NODE_ENV = 'production';
+      try {
+        await verifyRuntime(false);
+        await verifyRuntime(true, false); // RESET ROLE could restore the fixture owner's authority.
+        await db.$executeRaw`GRANT CREATE ON DATABASE auditsphere_test TO readiness_runtime`;
+        await verifyRuntime(true);
+        await db.$executeRaw`REVOKE CREATE ON DATABASE auditsphere_test FROM readiness_runtime`;
+        await db.$executeRaw`GRANT pg_read_all_data TO readiness_runtime WITH INHERIT TRUE, SET FALSE`;
+        await verifyRuntime(true);
+        await db.$executeRaw`REVOKE pg_read_all_data FROM readiness_runtime`;
+        await verifyRuntime(false);
+        await db.$executeRaw`ALTER ROLE readiness_runtime REPLICATION`;
+        await verifyRuntime(true);
+        await db.$executeRaw`ALTER ROLE readiness_runtime NOREPLICATION BYPASSRLS`;
+        await verifyRuntime(true);
+        await db.$executeRaw`ALTER ROLE readiness_runtime NOBYPASSRLS`;
+        await db.$executeRaw`GRANT readiness_elevated TO readiness_runtime WITH SET FALSE`;
+        await verifyRuntime(false);
+        await db.$executeRaw`GRANT readiness_elevated TO readiness_runtime WITH SET TRUE`;
+        await verifyRuntime(true);
+        await db.$executeRaw`REVOKE readiness_elevated FROM readiness_runtime`;
+        await db.$executeRaw`CREATE ROLE readiness_intermediate NOLOGIN NOINHERIT`;
+        await db.$executeRaw`GRANT readiness_elevated TO readiness_intermediate`;
+        await db.$executeRaw`GRANT readiness_intermediate TO readiness_runtime`;
+        await verifyRuntime(true);
+        await db.$executeRaw`REVOKE readiness_intermediate FROM readiness_runtime`;
+        await verifyRuntime(false);
+      } finally {
+        process.env.NODE_ENV = 'test';
+      }
 
       const migrations = await db.$queryRaw<Array<{ count: number }>>`SELECT count(*)::int AS count FROM _prisma_migrations WHERE finished_at IS NOT NULL`;
       assert.equal(migrations[0].count, reviewedMigrations, 'every reviewed migration must be applied');

@@ -115,3 +115,24 @@ login and grants in staging. Specify the database host and name. Use
 The container smoke checks that missing worker configuration and disabled
 TLS stop startup without printing connection secrets. It cannot establish
 that the deployed accounts are distinct or have appropriate grants.
+
+### PostgreSQL readiness checks
+
+The API and worker refuse production startup with
+`DATABASE_ROLE_OVERPRIVILEGED` if the current role, login or a role
+reachable through PostgreSQL `SET ROLE` has any of these privileges.
+
+- Superuser, database or role creation, replication, or row-security bypass
+- Creation in the current database or its public schema
+- Effective membership in the predefined roles for reading or writing all
+  data, reading or writing server files, or running server programs
+
+Review the login, membership chain and grants with the database owner.
+Use the dedicated service account and rerun readiness. Do not grant the
+service migration authority to resolve missing application permissions.
+
+The PostgreSQL 18.6 tests run the production query against disposable API
+and worker pools with a simulated Redis health response. They also cover
+session-role reset, inherited data access and indirect role switching.
+They do not verify staging credentials, TLS, per-table grants, ownership
+or the behavior of custom privileged functions.
