@@ -180,3 +180,7 @@ unique. The composite foreign key in migration 202612150019 ties each hold
 to that engagement, firm and client. Check only for an unreleased hold by
 engagement ID using the worker's existing column access. Never use a job
 payload to infer the release actor when transition access is unavailable.
+
+## Nest composition
+
+`governance.module.ts` registers this module's controllers. Providers belong there too; `AppModule` only imports the module.

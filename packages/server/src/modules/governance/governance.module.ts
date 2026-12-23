@@ -1,0 +1,15 @@
+import { Module } from '@nestjs/common';
+import { GovernanceController } from './controller.js';
+import { EarlyLockUiController } from './early-lock-ui-controller.js';
+import { MaterialityController } from './materiality-controller.js';
+import { PlanningUiController } from './planning-ui-controller.js';
+import { RiskController } from './risk-controller.js';
+
+@Module({ controllers: [
+  MaterialityController,
+  PlanningUiController,
+  RiskController,
+  GovernanceController,
+  EarlyLockUiController,
+] })
+export class GovernanceModule {}
