@@ -187,6 +187,10 @@ test('manual identity binding and reviewed access with invitation keep exact ide
     // Manual binding records one exact staff identity from an approved roster; it grants nothing.
     const tenantId = randomUUID(), objectId = randomUUID();
     const roster = { tenantId, subject: objectId, email: 'nina@example.test', displayName: 'Nina New', userKind: 'Staff', source: 'APPROVED_ROSTER' };
+    const nil = '00000000-0000-0000-0000-000000000000';
+    for (const invalid of [{ tenantId: nil }, { subject: nil }]) {
+      await failure(await post('access/bind-manual', { ...roster, ...invalid }), 400, 'roles.invalid');
+    }
     await failure(await post('access/bind-manual', { ...roster, source: 'SPREADSHEET' }), 400, 'roles.invalid',
       'Record whether this exact identity came from an approved roster or a verified sign-in.');
     await failure(await post('access/bind-manual', { ...roster, subject: 'not-an-object-id' }), 400, 'roles.invalid');

@@ -14,7 +14,7 @@ import { currentAdministrator } from './tenant-administration.js';
  * that it can be reviewed and given access. The binding grants nothing; access still needs a reviewed assignment.
  */
 const INVALID = 'Tenant, immutable subject, email, user kind and approved identity source are required.';
-const guid = z.string().trim().pipe(z.guid()).transform(value => value.toLowerCase());
+const guid = z.string().trim().pipe(z.guid().toLowerCase()).refine(value => value !== '00000000-0000-0000-0000-000000000000');
 const text = (max: number) => z.string().trim().min(1).max(max);
 const binding = z.object({
   tenantId: guid, subject: guid, email: text(320), displayName: text(200),

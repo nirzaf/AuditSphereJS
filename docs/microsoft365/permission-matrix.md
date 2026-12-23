@@ -256,3 +256,13 @@ lookup paths supplied no Microsoft observation. Four integration suites,
 20 Angular directory tests and 661 backend tests passed. The browser
 fixture covers archive copies. Live directory binding and the restricted
 API role remain open.
+
+## Manual roster identity validation
+
+Manual binding rejects an all-zero tenant ID or subject with HTTP 400
+(`roles.invalid`) before any identity write. The disposable access invitation
+test reproduced HTTP 200 for an empty tenant before the fix. It checks both
+fields, a valid roster entry, a repeat verified sign-in for the same user,
+and the absence of grants until reviewed assignment. The staff table's
+`internal_role_check` excludes client accounts. This change leaves existing
+records and database permissions unchanged.
