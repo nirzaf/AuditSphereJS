@@ -239,3 +239,9 @@ Bun-only API inventory for `packages/server/src`, `apps/api/src`, `apps/worker/s
 ## Correction after CI
 
 CI on the Phase 4 commit `8e052e41` failed one suite, `apps/api/tests/screen-render-ui.integration.ts`, which composes every controller exported by the server package without the new services modules. Nest exits without output on a missing provider when logging is off, so the log showed only exit code 1. After Phase 5 the same suite would also have missed the split controllers, because only their list was exported. The suite now imports the services modules, the ten controllers are exported, and `module-composition.test.ts` checks that every domain controller is exported. The suite passes locally with the preinstalled Chromium standing in for the pinned revision. `period-intake-ui.integration.ts` still stops at its first PDF export locally, because the renderer requires Chromium's sandbox and this container runs as root; the Phase 5 run otherwise covers it up to there, and CI runs it in full.
+
+## Final verification
+
+CI run 51364139365 on `a689856e` passed all 16 jobs on 2026-12-23: static, unit, three UI shards, all integration shards including the browser shard, e2e, the compatibility image, `node-fallback` and the web asset. It contains every hardening phase. `verify:all` was not run as one local command, because the pinned browser revision and Chromium's sandbox are unavailable in the development container; the same suites ran as separate CI jobs.
+
+Open: `CLAUDE.md` still says Node is only the Playwright runner's fallback, while `AGENTS.md` carries the current policy. Some portal routes keep their in-handler session check, because the global guard would answer 401 where they now answer 400 or 404.
