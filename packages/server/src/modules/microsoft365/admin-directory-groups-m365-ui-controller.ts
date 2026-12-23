@@ -32,7 +32,7 @@ import {
   previewPbcStorageCommand,
 } from './pbc-storage-admin.js';
 
-type StaffRequest = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor };
+type StaffRequest = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor; staffSessionToken?: string };
 
 function actorOf(request: StaffRequest): StaffSessionActor {
   if (!request.staffActor) throw new UiError(401, 'session.unavailable', 'Sign in again.');
@@ -73,7 +73,7 @@ export class AdminDirectoryGroupsM365UiController {
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
   directorySearch(@Req() request: StaffRequest, @Body() body: unknown) {
-    return runCommand(request, (actor) => searchDirectory(actor, body));
+    return runCommand(request, (actor) => searchDirectory(actor, body, request.staffSessionToken!));
   }
 
   @Post('directory/bind')

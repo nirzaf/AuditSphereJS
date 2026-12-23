@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { Prisma } from '../../generated/prisma/client.js';
 import { recordSecurityEvent } from '../../platform/audit.js';
@@ -194,7 +194,7 @@ export async function getDirectoryBinding(actor: StaffSessionActor, query: unkno
  * Fails closed when no tenant is configured or in production without Graph directory credentials.
  * In local/test verification with a configured tenant, returns bounded matching tenant identities.
  */
-export async function searchDirectory(actor: StaffSessionActor, body: unknown) {
+export async function searchDirectory(actor: StaffSessionActor, body: unknown, sessionSecret: string) {
   await requireAdmin(actor);
   const parsed = directorySearchSchema.safeParse(body);
   if (!parsed.success) {
@@ -215,45 +215,57 @@ export async function searchDirectory(actor: StaffSessionActor, body: unknown) {
     throw new UiError(409, 'external.unconfigured', 'BLOCKED_EXTERNAL: Microsoft Graph User.Read.All directory credentials are not configured.');
   }
 
+  const scope = JSON.stringify(['directory.v1', actor.firmId, actor.userId, actor.generation, tenantId, browse, prefix, domain]);
+  const mac = (body: string) => createHmac('sha256', sessionSecret).update(scope).update(body).digest('base64url');
+  const token = parsed.data.pageToken;
+  let anchor: string | undefined;
+  if (token != null) {
+    const match = /^([0-9a-f-]{36})\.(\d{13})\.([\w-]{43})$/i.exec(token);
+    if (!match || !guid.safeParse(match[1]).success || Number(match[2]) <= Date.now() ||
+        !timingSafeEqual(Buffer.from(match[3]), Buffer.from(mac(match[1] + '.' + match[2])))) {
+      throw new UiError(400, 'request.invalid', 'Restart the directory search.');
+    }
+    anchor = match[1];
+  }
+
+  // Prisma translates startsWith to LIKE. Treat directory input as literal text.
+  const startsWith = prefix.replace(/[\\%_]/g, '\\$&');
   const users = await db.user.findMany({
     where: {
       tenantId,
       entraObjectId: { not: null },
-      ...(browse ? { active: true } : {}),
+      ...(browse ? { active: true } : { AND: [{ OR: [
+        { displayName: { startsWith, mode: 'insensitive' } },
+        { email: { startsWith, mode: 'insensitive' } },
+      ] }] }),
+      ...(domain && { email: { endsWith: '@' + domain, mode: 'insensitive' } }),
       OR: [
         { grants: { some: { firmId: actor.firmId } } },
         { firmIdentityBindings: { some: { firmId: actor.firmId } } },
       ],
     },
     orderBy: [{ displayName: 'asc' }, { id: 'asc' }],
-    take: 100,
-    select: { id: true, tenantId: true, entraObjectId: true, displayName: true, email: true, active: true, role: true },
+    ...(anchor && { cursor: { tenantId_entraObjectId: { tenantId, entraObjectId: anchor } } }),
+    take: anchor ? 27 : 26,
+    select: { tenantId: true, entraObjectId: true, displayName: true, email: true, active: true, role: true },
   });
-
-  const prefixLower = prefix.toLowerCase();
-  const filtered = users
-    .filter((u) => {
-      if (!u.entraObjectId || !u.tenantId) return false;
-      if (browse && !u.active) return false;
-      if (domain && !u.email.toLowerCase().endsWith(`@${domain}`)) return false;
-      if (!browse && prefixLower) {
-        const nameMatch = (u.displayName || '').toLowerCase().startsWith(prefixLower);
-        const upnMatch = u.email.toLowerCase().startsWith(prefixLower);
-        if (!nameMatch && !upnMatch) return false;
-      }
-      return true;
-    })
-    .slice(0, 25)
-    .map((u) => ({
-      tenantId: u.tenantId!.toLowerCase(),
-      objectId: u.entraObjectId!.toLowerCase(),
-      displayName: (u.displayName || u.email).trim(),
-      userPrincipalName: u.email.trim(),
-      accountEnabled: u.active,
-      userType: u.role === 'CLIENT' ? 'Guest' : 'Member',
-    }));
-
-  return { users: filtered, nextPageToken: null };
+  if (anchor && users.shift()?.entraObjectId !== anchor) {
+    throw new UiError(409, 'scope.changed', 'Directory results changed. Restart the search.');
+  }
+  const filtered = users.slice(0, 25).map((u) => ({
+    tenantId: u.tenantId!.toLowerCase(),
+    objectId: u.entraObjectId!.toLowerCase(),
+    displayName: (u.displayName || u.email).trim(),
+    userPrincipalName: u.email.trim(),
+    accountEnabled: u.active,
+    userType: u.role === 'CLIENT' ? 'Guest' : 'Member',
+  }));
+  let nextPageToken: string | null = null;
+  if (users.length > 25) {
+    const body = users[24].entraObjectId + '.' + (Date.now() + 10 * 60_000);
+    nextPageToken = body + '.' + mac(body);
+  }
+  return { users: filtered, nextPageToken };
 }
 
 /**

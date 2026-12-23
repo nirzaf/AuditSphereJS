@@ -81,7 +81,7 @@ The PostgreSQL 18.6 client archive integration suite covers cross-client exclusi
 
 ## Lifecycle checks
 
-- [ ] **A · Firm and access** Live Microsoft Entra ID / Graph directory & managed-group provider acceptance
+- [ ] **A · Firm and access** [Local directory search pages](../microsoft365/permission-matrix.md#local-directory-search-pages) verified through the administration API. Live Microsoft Entra ID / Graph directory & managed-group provider acceptance
 - [ ] **F · Activation and portal** Live Microsoft 365 SharePoint workspace creation and external SMTP delivery
 - [ ] **H · Fieldwork** [Local PDF upload and staging honor the release boundary](../evidence/T129/handoff.md#2026-12-21--pending-pdf-upload-at-release). Live SharePoint provider-backed PBC uploads remain open.
 - [ ] **J · Sign and release** [Direct assembly and candidate checkpoints use the authorized signature](../evidence/T129/handoff.md#2026-12-22--approval-identity-in-direct-and-candidate-release). [Completion checksums use each bundle’s signed report](../evidence/T129/handoff.md#2026-12-22--authorized-report-at-release). [Local manifest review and checkpoint readback](../evidence/UI/release-checkpoint-2026-12-20.md), [atomic candidate issuance and immediate upload freeze](../evidence/T129/handoff.md). Live PAdES/HSM legal signing (D06) and live external SMTP/client delivery

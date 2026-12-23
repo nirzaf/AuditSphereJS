@@ -126,3 +126,26 @@ authority. Database permissions do not enable a provider or grant Graph scopes.
 2026-12-22 · Local administrator review only (D-P59). The API counts distinct active local users with preparer, reviewer or approver memberships in the selected firm and client. A missing or foreign tenant identity, a ready workspace in another tenant, or more than 500 staff blocks the entire review. Refresh after changes to the roster, workspace target, connection revision or latest receipt.
 
 The production policy remains disabled. Synthetic requests record only `BLOCKED_EXTERNAL`. Membership here describes intended staff, never observed Microsoft access. Offboarding still requires separate evidence of external access disposition. No new Graph permission, commercial authority or live tenant operation is involved.
+
+## Local directory search pages
+
+The administrator search endpoint applies firm and tenant scope, prefix,
+domain and browse eligibility before taking 25 results. Browse excludes
+disabled accounts. Explicit search can find disabled identities for review.
+The continuation includes the last returned Microsoft object ID and expiry.
+A session-keyed MAC binds it to the administrator, firm, tenant, generation
+and query for ten minutes. Each request checks current administrator access.
+Restart if the boundary identity leaves the result set. This is a live query
+and concurrent directory changes can reorder results.
+
+At 00c772f the disposable administration API test returned zero of 26
+matches after 100 earlier names. With the fix it returned 25 then one,
+and six browse pages covered all 126 eligible fixture accounts exactly
+once. The test excluded foreign-tenant and unassigned identities, checked
+literal wildcard handling and refused altered, cross-session, changed-query
+and stale-boundary continuations. Run the admin-m365-pbc-records-copies-ui
+integration and the Angular directory.spec.ts suite to reproduce.
+
+These are local identities. The directory UI remains gated by provider
+configuration. No live directory search, external revocation, new Microsoft
+permission or commercial authority is established by this test.

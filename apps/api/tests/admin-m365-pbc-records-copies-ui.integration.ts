@@ -635,6 +635,56 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     assert.equal(searchRes.json.value.users.length, 1);
     assert.equal(searchRes.json.value.users[0].objectId, boundStaffObjId);
 
+    // Matching identities after the first hundred and duplicate display names must remain reachable.
+    const directoryPeople = Array.from({ length: 127 }, (_, i) => ({
+      id: randomUUID(), tenantId, entraObjectId: randomUUID(), role: 'PREPARER' as const,
+      email: `person${i}@pages.test`, active: i !== 125,
+      displayName: i < 100 ? 'A Directory' : i === 126 ? 'Z%_Literal' : 'Zulu Staff',
+    }));
+    const foreignIdentity = { ...directoryPeople[100], id: randomUUID(), tenantId: randomUUID(),
+      entraObjectId: randomUUID(), email: 'foreign@pages.test' };
+    await db.user.createMany({ data: [...directoryPeople, foreignIdentity,
+      { ...directoryPeople[100], id: randomUUID(), entraObjectId: randomUUID(), email: 'unassigned@pages.test' }] });
+    await db.roleGrant.createMany({ data: [...directoryPeople, foreignIdentity].map(person => ({ userId: person.id, firmId,
+      capability: 'PRACTICE_READ' as const, grantedBy: adminId, grantedAt: past, reason: 'directory page fixture' })) });
+    const directory = (prefix: string, pageToken: string | null = null, session = adminSession, browse = false) =>
+      req(session, 'POST', '/api/ui/administration/directory/search', { prefix, domain: 'pages.test', browse, pageToken });
+    const firstPage = await directory('zu');
+    assert.equal(firstPage.status, 200);
+    assert.equal(firstPage.json.value.users.length, 25);
+    const token = firstPage.json.value.nextPageToken;
+    assert.ok(typeof token === 'string' && token.length > 0);
+    const lastPage = await directory('zu', token);
+    assert.equal(lastPage.status, 200);
+    assert.equal(lastPage.json.value.nextPageToken, null);
+    const ids = [...firstPage.json.value.users, ...lastPage.json.value.users].map(u => u.objectId).sort();
+    assert.deepEqual(ids, directoryPeople.slice(100, 126).map(u => u.entraObjectId).sort());
+    assert.equal((await directory('zu', token + 'x')).status, 400);
+    const tampered = token.slice(0, -1) + (token.endsWith('x') ? 'y' : 'x');
+    assert.equal((await directory('zu', tampered)).status, 400);
+    assert.equal((await directory('zu', token, adminSession, true)).status, 400);
+    assert.equal((await directory('ze', token)).status, 400);
+    assert.equal((await directory('zu', token, await createStaffSession(adminId, now))).status, 400);
+    assert.equal((await directory('zu', token, revSession)).status, 403);
+    assert.deepEqual((await directory('Z%_')).json.value.users.map((u: { objectId: string }) => u.objectId), [directoryPeople[126].entraObjectId]);
+    assert.equal((await directory('person125@')).json.value.users[0].accountEnabled, false);
+    let browsePage = await directory('', null, adminSession, true);
+    const browsed: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      assert.equal(browsePage.status, 200);
+      browsed.push(...browsePage.json.value.users.map((u: { objectId: string }) => u.objectId));
+      const next = browsePage.json.value.nextPageToken;
+      if (!next) break;
+      browsePage = await directory('', next, adminSession, true);
+    }
+    assert.equal(browsePage.json.value.nextPageToken, null);
+    assert.deepEqual(browsed.sort(), directoryPeople.filter(p => p.active).map(p => p.entraObjectId).sort());
+
+    const boundary = firstPage.json.value.users[24].objectId;
+    await db.user.update({ where: { tenantId_entraObjectId: { tenantId, entraObjectId: boundary } },
+      data: { displayName: 'Moved outside the search' } });
+    assert.equal((await directory('zu', token)).status, 409);
+
     const unboundCheck = await req(
       adminSession,
       'GET',
