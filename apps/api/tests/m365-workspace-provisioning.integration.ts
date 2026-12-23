@@ -401,6 +401,25 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
     assert.equal((await provisionWorkspaceTarget(admin, { targetId: beacon.clientId, engagement: false, reviewToken: clientReview.reviewToken, reason: 'Again' }, env)).message,
       'The client workspace is already provisioned.');
 
+    const beforeArchive = await reviewWorkspaceTarget(admin, beaconAudit, true);
+    const wireBeforeArchive = graph.wireRequests;
+    await db.client.update({ where: { id: beacon.clientId }, data: { status: 'ARCHIVED',
+      lifecycleEvents: { create: { revision: 1n, eventKind: 'ARCHIVED', actorId: adminId, occurredAt: clock } } } });
+    for (const prior of [clientReview, beforeArchive]) {
+      const engagement = prior.kind === 'ENGAGEMENT';
+      const targetId = prior.targetId;
+      const blocked = await reviewWorkspaceTarget(admin, targetId, engagement);
+      assert.equal(blocked.eligible, false);
+      assert.match(blocked.requiredAction, /archived/i);
+      const confirm = (reviewToken: string) => provisionWorkspaceTarget(admin, { targetId, engagement, reviewToken, reason: 'Review' }, env);
+      await refusedWith(confirm(prior.reviewToken), 'revision.stale');
+      await refusedWith(confirm(blocked.reviewToken), 'gate.blocked');
+    }
+    await db.client.update({ where: { id: beacon.clientId }, data: { status: 'ACTIVE',
+      lifecycleEvents: { create: { revision: 2n, eventKind: 'RESTORED', actorId: adminId, occurredAt: clock } } } });
+    await refusedWith(provisionWorkspaceTarget(admin, { targetId: beaconAudit, engagement: true,
+      reviewToken: beforeArchive.reviewToken, reason: 'Review' }, env), 'revision.stale');
+    assert.equal(graph.wireRequests, wireBeforeArchive);
     const engagementReview = await reviewWorkspaceTarget(admin, beaconAudit, true);
     assert.deepEqual([engagementReview.eligible, engagementReview.engagementTemplateId], [true, engagementTemplateId]);
     const verified = await provisionWorkspaceTarget(admin, { targetId: beaconAudit, engagement: true, reviewToken: engagementReview.reviewToken, reason: 'PBC intake' }, env);
@@ -476,6 +495,7 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
       const noProviderCalls = graph.wireRequests;
       // One client's early history used to exhaust the entire 2,500-row scan.
       const history = await seedClient('Early history');
+      await db.client.update({ where: { id: history.clientId }, data: { status: 'ARCHIVED' } });
       const ids = Array.from({ length: 2501 }, () => randomUUID()).sort();
       await db.engagement.createMany({ data: ids.map(id => ({ id, firmId, clientId: history.clientId,
         name: 'Historical engagement', serviceRoute: 'Historical review', createdAt: new Date('2020-01-01') })) });
@@ -562,6 +582,16 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
 
     // AC-44: revoking the activation actor's grants after queueing stops the real worker before any Microsoft call.
     const { discoverPendingWorkspaces } = await import('../../../packages/server/src/modules/microsoft365/workspace-provisioning.js');
+    const archivedClient = await seedClient('Archived before dispatch');
+    const archivedEngagement = await seedEngagement(archivedClient, 'Statutory audit', t1);
+    assert.equal(await discoverPendingWorkspaces(clock), 1);
+    await db.client.update({ where: { id: archivedClient.clientId }, data: { status: 'ARCHIVED' } });
+    const archivedWire = graph.wireRequests;
+    assert.deepEqual(await provisionPendingWorkspaces(env, {}, () => clock), { queued: 0, completed: 0, failed: 1, retried: 0 });
+    assert.equal(graph.wireRequests, archivedWire);
+    const archivedOperation = await db.backgroundOperation.findFirstOrThrow({ where: { firmId, engagementId: archivedEngagement, type: PROVISION_WORKSPACE } });
+    assert.deepEqual([archivedOperation.state, archivedOperation.errorCode, archivedOperation.result], ['FAILED', 'workspace-provisioning-authority-changed', null]);
+
     const revokedPartnerId = randomUUID();
     await db.user.create({ data: { id: revokedPartnerId, email: `revoked-partner-${revokedPartnerId}@example.test`, role: 'APPROVER' } });
     const revokedClient = await seedClient('Revoked Authority Client');
@@ -622,6 +652,26 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
     const midWorkspace = await db.clientWorkspace.findFirstOrThrow({ where: { firmId, clientId: midClient.clientId } });
     assert.deepEqual([midWorkspace.state, midWorkspace.lastErrorCode, midWorkspace.remoteItemId], ['WAITING_FOR_INTEGRATION', 'workspace-provisioning-authority-changed', null]);
     assert.equal(await db.m365RepositoryBinding.count({ where: { firmId, engagementId: midEngagement } }), 0, 'no repository binding is published after revocation');
+
+    const closingClient = await seedClient('Archived during provisioning');
+    const closingEngagement = await seedEngagement(closingClient, 'Statutory audit', t1);
+    let notifyStarted!: () => void;
+    const started = new Promise<void>(resolve => { notifyStarted = resolve; });
+    let resume!: () => void;
+    const release = new Promise<void>(resolve => { resume = resolve; });
+    leaseHold = { entered: notifyStarted, release };
+    const closingWorker = provisionPendingWorkspaces(env, {}, () => clock);
+    await started;
+    try {
+      await db.client.update({ where: { id: closingClient.clientId }, data: { status: 'ARCHIVED' } });
+    } finally {
+      resume();
+    }
+    assert.deepEqual(await closingWorker, { queued: 1, completed: 0, failed: 1, retried: 0 });
+    assert.equal(await db.m365RepositoryBinding.count({ where: { firmId, engagementId: closingEngagement } }), 0);
+    const closingWorkspace = await db.clientWorkspace.findFirstOrThrow({ where: { firmId, clientId: closingClient.clientId } });
+    assert.equal(closingWorkspace.remoteItemId, null);
+    assert.equal(closingWorkspace.lastErrorCode, 'workspace-provisioning-authority-changed');
 
     // AC-44: an old worker whose lease expired resumes after a successor published; its late result cannot overwrite the successor.
     const leaseClient = await seedClient('Lease Race Client');

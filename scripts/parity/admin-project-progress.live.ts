@@ -249,6 +249,9 @@ if (process.env['WORKSPACE_PAGE_TARGET']) {
       await rows.first().getByRole('button', { name: 'Review engagement repository' }).click();
       const review = page.getByRole('region', { name: 'Workspace provisioning review' });
       await expect(review).toContainText(process.env['WORKSPACE_PAGE_TARGET']!);
+      await expect(review).toContainText('Workspace provisioning is unavailable for archived clients.');
+      await review.getByRole('textbox', { name: 'Reason' }).fill('Review historical repository');
+      await review.getByRole('checkbox').check();
       await expect(review.getByRole('button', { name: 'Provision reviewed workspace' })).toBeDisabled();
       await pages.getByRole('button', { name: 'Next engagement page' }).click();
       await expect(pages).toContainText('Engagement page 3');

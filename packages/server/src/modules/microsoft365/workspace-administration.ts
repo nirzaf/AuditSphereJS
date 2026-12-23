@@ -157,7 +157,10 @@ async function review(client: Client, actor: TenantActor, targetId: string, enga
     select: { id: true, clientId: true, serviceRoute: true, periodEnd: true, createdAt: true, version: true } }) : null;
   if (engagement && !target) throw denied();
   const clientId = target?.clientId ?? targetId;
-  const owner = await client.client.findFirst({ where: { firmId, id: clientId }, select: { id: true, name: true, legalName: true, commercialName: true } });
+  const owner = await client.client.findFirst({ where: { firmId, id: clientId }, select: {
+    id: true, name: true, legalName: true, commercialName: true, status: true,
+    lifecycleEvents: { orderBy: { revision: 'desc' }, take: 1, select: { revision: true } },
+  } });
   const workspace = await client.clientWorkspace.findFirst({ where: { firmId, clientId, purpose: 'PRIMARY' },
     select: { ...workspaceTarget, revision: true, manualRetryAt: true, acceptanceDecisionId: true } });
   if (!owner || !workspace) throw denied();
@@ -184,9 +187,10 @@ async function review(client: Client, actor: TenantActor, targetId: string, enga
   const until = workspace.manualRetryAt && workspace.manualRetryAt > (waiting?.providerRetryAt ?? now)
     ? workspace.manualRetryAt : waiting?.providerRetryAt;
   const workspaceState = workspaceStatus(workspace, active);
-  const eligible = !conflict && !until && accepted && active !== null && !placeholders && (!engagement || (workspaceState === 'READY' && template !== null
+  const eligible = owner.status !== 'ARCHIVED' && !conflict && !until && accepted && active !== null && !placeholders && (!engagement || (workspaceState === 'READY' && template !== null
     && findNode(template.manifestJson, PBC_NODE_KEY) !== null));
-  const requiredAction = !accepted ? 'Complete an Accepted client decision before provisioning.'
+  const requiredAction = owner.status === 'ARCHIVED' ? 'Workspace provisioning is unavailable for archived clients.'
+    : !accepted ? 'Complete an Accepted client decision before provisioning.'
     : until ? waitMessage(until)
     : active === null ? 'An active, consent-verified working-site connection with an approved client template is required.'
       : conflict ? 'A different working repository binding already exists for this engagement. Review it before provisioning.'
@@ -199,6 +203,7 @@ async function review(client: Client, actor: TenantActor, targetId: string, enga
   const targetFolderName = target ? steEngagementName(target, siblings) : null;
   const config = active?.config ?? null, connection = active?.connection ?? null, clientTemplate = active?.clientTemplate ?? null;
   const reviewToken = fingerprint(firmId, targetId, engagement ? 'True' : 'False', workspace.id, workspace.revision.toString(),
+    owner.status, String(owner.lifecycleEvents[0]?.revision ?? 0n),
     workspace.connectionRevisionId, workspace.tenantId, workspace.siteId, workspace.driveId, workspace.rootFolderId,
     workspace.acceptanceDecisionId, accepted ? 'True' : 'False', workspace.remoteItemId, workspace.state, owner.legalName ?? owner.name,
     owner.commercialName, target ? String(target.version) : null, target ? periodEndText(target) : null, target?.serviceRoute,
@@ -231,6 +236,7 @@ const providerCode = (error: unknown) => error instanceof SelectedSiteBlocked ? 
 async function stillReviewed(tx: Prisma.TransactionClient, actor: TenantActor, reviewed: Reviewed, engagement: boolean, token: string, now: Date) {
   await lockPublication(tx, reviewed.active!.config.tenantId, reviewed.active!.config.driveId);
   await administrator(actor, tx);
+  await tx.$queryRaw`SELECT id FROM "Client" WHERE id = ${reviewed.client.id}::uuid AND "firmId" = ${actor.firmId}::uuid FOR UPDATE`;
   const [locked] = await tx.$queryRaw<{ revision: bigint }[]>`
     SELECT "revision" FROM "ClientWorkspace" WHERE "id" = ${reviewed.workspace.id}::uuid AND "firmId" = ${actor.firmId}::uuid FOR UPDATE`;
   if (!locked || locked.revision !== reviewed.workspace.revision) return false;

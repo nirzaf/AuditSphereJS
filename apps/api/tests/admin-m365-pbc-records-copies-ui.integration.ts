@@ -1513,6 +1513,40 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     assert.equal(changedPlan.status, 200);
     assert.notEqual(changedPlan.json.expectedPermissionsSha256, distinctPlan.json.expectedPermissionsSha256);
     const staffPreview = () => req(adminSession, 'GET', sitePath + '/staff-review');
+    const boundary = await listener();
+    try {
+      const changeArchiveState = (revision: bigint, archived: boolean) => db.client.update({
+        where: { id: clientId },
+        data: { status: archived ? 'ARCHIVED' : 'ACTIVE', lifecycleEvents: { create: {
+          revision, actorId: adminId, eventKind: archived ? 'ARCHIVED' : 'RESTORED', occurredAt: new Date(),
+        } } },
+      });
+      const boundaryOrigin = await boundary.getUrl();
+      const staffPreview = () => req(adminSession, 'GET', sitePath + '/staff-review', undefined, boundaryOrigin);
+      const sitePreview = () => req(adminSession, 'GET', sitePath + '/review', undefined, boundaryOrigin);
+      const activeReviews = [await sitePreview(), await staffPreview()];
+      const operationCount = await db.m365ExternalOperation.count({ where: { firmId, clientId } });
+      await changeArchiveState(1n, true);
+      const confirmSite = (reviewToken: string, reconcileOnly: boolean) => req(adminSession, 'POST', sitePath + '/request', {
+        reviewToken, reconcileOnly, reviewed: true, reason: 'Verify offboarding boundary',
+      }, boundaryOrigin);
+      for (const [index, review] of activeReviews.entries()) {
+        assert.equal(review.json.eligible, true);
+        const archived = await (index ? staffPreview() : sitePreview());
+        assert.equal(archived.status, 200);
+        assert.equal(archived.json.eligible, false);
+        assert.match(archived.json.requiredAction, /archived/i);
+        assert.equal((await confirmSite(review.json.reviewToken, index === 1)).json.code, 'revision.stale');
+        assert.equal((await confirmSite(archived.json.reviewToken, index === 1)).json.code, 'client-site.ineligible');
+      }
+      await changeArchiveState(2n, false);
+      for (const [index, review] of activeReviews.entries()) {
+        assert.equal((await confirmSite(review.json.reviewToken, index === 1)).json.code, 'revision.stale');
+      }
+      assert.equal(await db.m365ExternalOperation.count({ where: { firmId, clientId } }), operationCount);
+    } finally {
+      await boundary.close();
+    }
     const preview = await staffPreview();
     assert.equal(preview.json.eligible, true);
     const submitStaff = () => req(adminSession, 'POST', sitePath + '/request', {

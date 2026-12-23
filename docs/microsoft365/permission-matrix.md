@@ -328,3 +328,22 @@ recipient cards at 390px. It checks the copy action without writing to the
 clipboard. These tests use synthetic users and the disposable database
 owner. Restricted API access to recipientEmail and deliveryState, live
 onboarding and D08 remain open.
+
+### Workspace provisioning during offboarding
+
+Archived clients retain their workspace history. Administrators cannot request
+dedicated site creation, staff reconciliation, client folders or engagement
+repositories while the client is archived. A review includes the client status
+and latest archive or restore revision. After restoration, refresh and review
+the target again. A pre-archive approval cannot be reused.
+
+The selected-site worker checks the client when planning and again before
+publishing the repository binding. An archived client fails with
+`workspace-provisioning-authority-changed`. If Microsoft already received a
+request, reconcile any folders it created separately. The application does
+not delete those folders or claim that external access has been revoked.
+
+The disposable PostgreSQL scenarios in
+`admin-m365-pbc-records-copies-ui.integration.ts` and
+`m365-workspace-provisioning.integration.ts` cover the local checks with
+simulated Microsoft responses. Live tenant exit still needs provider evidence.

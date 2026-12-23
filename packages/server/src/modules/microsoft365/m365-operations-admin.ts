@@ -97,16 +97,21 @@ export async function reviewClientSiteIntent(actor: StaffSessionActor, clientIdR
   return db.$transaction(tx => clientSiteReview(tx, actor, clientIdRaw, reconcileOnly), { isolationLevel: 'RepeatableRead' });
 }
 
-async function clientSiteReview(tx: Prisma.TransactionClient, actor: StaffSessionActor, clientIdRaw: string, reconcileOnly: boolean) {
+async function clientSiteReview(tx: Prisma.TransactionClient, actor: StaffSessionActor, clientIdRaw: string, reconcileOnly: boolean, confirming = false) {
   if (!await currentAdministrator(actor, tx)) throw new UiError(403, 'scope.denied');
   const maxStaff = 500;
   const parsedId = guid.safeParse(clientIdRaw);
   if (!parsedId.success) throw new UiError(400, 'request.invalid', 'Valid client ID is required.');
   const clientId = parsedId.data;
 
+  if (confirming) {
+    // Archive and restore lock the same client before advancing its lifecycle revision.
+    await tx.$queryRaw`SELECT id FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${actor.firmId}::uuid FOR UPDATE`;
+  }
   const client = await tx.client.findFirst({
     where: { firmId: actor.firmId, id: clientId },
-    select: { id: true, name: true, createdAt: true },
+    select: { status: true, createdAt: true,
+      lifecycleEvents: { orderBy: { revision: 'desc' }, take: 1, select: { revision: true } } },
   });
   if (!client) throw new UiError(404, 'client.not-found', 'The current client-site intent is unavailable in the authenticated firm scope.');
 
@@ -155,8 +160,11 @@ async function clientSiteReview(tx: Prisma.TransactionClient, actor: StaffSessio
   const dedicatedEnabled = process.env.M365_CLIENT_SITES_ENABLED === 'true';
   const state = workspace?.state ?? 'NOT_PROVISIONED';
   const membershipState = staffObjectIds.length > 0 ? 'PENDING_RECONCILIATION' : 'NOT_APPLICABLE';
-  const eligible = dedicatedEnabled && (!reconcileOnly || state === 'READY');
-  const requiredAction = !dedicatedEnabled
+  const archived = client.status === 'ARCHIVED';
+  const eligible = !archived && dedicatedEnabled && (!reconcileOnly || state === 'READY');
+  const requiredAction = archived
+    ? 'This client is archived. Site provisioning and staff reconciliation are unavailable.'
+    : !dedicatedEnabled
     ? 'Dedicated client SharePoint sites are disabled (D-P59); clients remain on the selected working site.'
     : reconcileOnly && state !== 'READY'
       ? 'Provision and verify the dedicated client site before reconciling staff membership.'
@@ -169,6 +177,7 @@ async function clientSiteReview(tx: Prisma.TransactionClient, actor: StaffSessio
     actor.firmId,
     clientId,
     tenantId,
+    client.status, String(client.lifecycleEvents[0]?.revision ?? 0n),
     reconcileOnly ? 'STAFF' : 'SITE',
     state,
     JSON.stringify([connection?.id, workspace?.id, workspace?.connectionRevisionId, workspace?.tenantId,
@@ -215,7 +224,7 @@ export async function requestClientSiteIntent(actor: StaffSessionActor, clientId
     // Serialize confirmation before reading the latest receipt, using the same lock order as archive activation.
     await tx.$queryRaw`SELECT id FROM "Firm" WHERE id = ${actor.firmId}::uuid FOR UPDATE`;
     await lockStaffSession(tx, actor);
-    const current = await clientSiteReview(tx, actor, clientIdRaw, reconcileOnly);
+    const current = await clientSiteReview(tx, actor, clientIdRaw, reconcileOnly, true);
 
     if (current.reviewToken !== reviewToken) {
       throw new UiError(409, 'revision.stale', 'Client-site review state changed since preview. Refresh and review again.');

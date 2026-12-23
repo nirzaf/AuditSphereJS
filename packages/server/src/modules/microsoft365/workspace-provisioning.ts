@@ -181,7 +181,8 @@ async function plan(client: Client, firmId: string, engagementId: string): Promi
   const activation = await client.engagementActivation.findFirst({ where: { firmId, engagementId }, select: { actorId: true } });
   if (!activation) throw new ProvisioningRefused('engagement-not-activated');
   const owner = await client.client.findFirstOrThrow({ where: { firmId, id: engagement.clientId },
-    select: { id: true, name: true, legalName: true, commercialName: true } });
+    select: { id: true, name: true, legalName: true, commercialName: true, status: true } });
+  if (owner.status === 'ARCHIVED') throw new ProvisioningRefused('workspace-provisioning-authority-changed');
   const workspace = await client.clientWorkspace.findFirst({ where: { firmId, clientId: owner.id, purpose: 'PRIMARY' },
     select: { id: true, state: true, acceptanceDecisionId: true, remoteItemId: true, driveId: true } });
   if (!workspace) throw new ProvisioningRefused('client-workspace-missing');
