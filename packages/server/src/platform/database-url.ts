@@ -17,5 +17,14 @@ export function runtimeDatabaseUrl(env: NodeJS.ProcessEnv): string | undefined {
   if (url.searchParams.getAll('sslmode').some(mode => mode !== 'verify-full') ||
       url.searchParams.getAll('ssl').some(flag => flag !== 'true' && flag !== '1'))
     throw new Error('Production database TLS must verify the server certificate');
+  // pg replaces the pool's TLS object when the URL contains TLS options.
+  // Keep the same trust root when the driver builds that replacement.
+  const ca = env.DATABASE_TLS_CA_FILE;
+  if (ca && url.searchParams.getAll('sslrootcert').some(path => path !== ca))
+    throw new Error('Production database TLS has conflicting certificate authorities');
+  if (ca && ['ssl', 'sslmode', 'sslcert', 'sslkey', 'sslnegotiation'].some(key => url.searchParams.has(key))) {
+    url.searchParams.set('sslrootcert', ca);
+    return url.href;
+  }
   return value;
 }

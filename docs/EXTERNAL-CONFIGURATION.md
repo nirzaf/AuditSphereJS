@@ -116,6 +116,24 @@ The container smoke checks that missing worker configuration and disabled
 TLS stop startup without printing connection secrets. It cannot establish
 that the deployed accounts are distinct or have appropriate grants.
 
+### PostgreSQL certificate verification
+
+The [node-postgres TLS configuration](https://node-postgres.com/features/ssl)
+explains how connection-string options can replace the pool's TLS object.
+When the driver rebuilds that object the production connection URL now
+includes the configured CA path as `sslrootcert`. If you supply both
+`DATABASE_TLS_CA_FILE` and `sslrootcert`, use the same path. Conflicting
+paths stop startup. Avoid logging connection strings.
+
+The disposable PostgreSQL 18.6 test in `tests/database.integration.ts`
+reproduced a certificate rejection with `sslmode=verify-full` and a trusted
+fixture CA before the fix. The production-mode API and worker pools now
+connect with different logins and report TLS through `pg_stat_ssl`. The
+worker refuses both an untrusted certificate and a trusted certificate
+for a different hostname. Redis health is simulated. These are synthetic
+logins and certificates. Confirm the deployed trust chain, effective roles
+and rotation procedure during staging.
+
 ### PostgreSQL readiness checks
 
 The API and worker refuse production startup with

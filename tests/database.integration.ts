@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
@@ -146,4 +147,67 @@ test('empty disposable PostgreSQL 18.6 database migrates, keeps monetary precisi
       console.log('empty database migrated; exact 0.30; six-decimal precision and firm/client scope enforced');
     } finally { await db.$disconnect(); }
   } finally { await container.stop(); }
+});
+
+test('[OPS-01] production API and worker pools authenticate separate PostgreSQL logins over verified TLS', { timeout: 90_000 }, async () => {
+  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('runtime_tls')
+    .withUsername('fixture_owner').withPassword(randomBytes(24).toString('hex')).start();
+  const directory = mkdtempSync(resolve(tmpdir(), 'runtime-tls-'));
+  const ca = resolve(directory, 'fixture.crt');
+  try {
+    const api = new URL(container.getConnectionUri());
+    assert.ok(['localhost', '127.0.0.1'].includes(api.hostname));
+    api.hostname = 'localhost';
+    api.username = 'fixture_api';
+    api.password = randomBytes(24).toString('hex');
+    const worker = new URL(api);
+    worker.username = 'fixture_worker';
+    worker.password = randomBytes(24).toString('hex');
+    const setup = await container.exec(['psql', '-Xq', '-v', 'ON_ERROR_STOP=1', '-U', 'fixture_owner', '-d', 'runtime_tls',
+      '-c', `CREATE ROLE fixture_api LOGIN PASSWORD '${api.password}'`,
+      '-c', `CREATE ROLE fixture_worker LOGIN PASSWORD '${worker.password}'`,
+      '-c', 'ALTER SYSTEM SET ssl = on'], { user: 'postgres' });
+    assert.equal(setup.exitCode, 0, 'Could not initialize disposable TLS server');
+    const certificate = async (name: 'localhost' | 'other.example.test') => {
+      const result = await container.exec(['sh', '-ec', `
+        cd "$PGDATA"
+        umask 077
+        openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=${name} -addext subjectAltName=DNS:${name} \
+          -keyout server.key -out server.crt 2>/dev/null
+        pg_ctl reload >/dev/null
+        cat server.crt
+      `], { user: 'postgres' });
+      assert.equal(result.exitCode, 0, 'Could not load disposable certificate');
+      writeFileSync(ca, result.output, { mode: 0o600 });
+    };
+    await certificate('localhost');
+    const probe = (service: 'api' | 'worker', trusted: boolean) => {
+      const result = execFileSync(process.execPath, ['-e', `
+        import { databasePool, db, Readiness, operationalMetrics } from '@auditsphere/server';
+        try {
+          const { rows } = await databasePool.query('SELECT current_user AS login, ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()');
+          const readiness = new Readiness(db, operationalMetrics, { ping: async () => true, close() {} });
+          console.log(JSON.stringify({ ...rows[0], status: (await readiness.assertRequired()).status }));
+        } catch (error) {
+          console.log(JSON.stringify({ code: error.code ?? 'UNKNOWN' }));
+        } finally { await db.$disconnect(); }
+      `], { encoding: 'utf8', stdio: 'pipe', timeout: 15_000, env: { ...process.env,
+        NODE_ENV: 'production', SERVICE_NAME: 'auditsphere-' + service, DATABASE_URL: api.href,
+        WORKER_DATABASE_URL: worker.href, DATABASE_TLS_CA_FILE: trusted ? ca : '', MIGRATION_DATABASE_URL: '' } });
+      return JSON.parse(result);
+    };
+    const expected = (login: string) => ({ login, ssl: true, status: 'ready' });
+    assert.deepEqual(probe('api', true), expected(api.username));
+    assert.match(probe('worker', false).code, /SELF_SIGNED|CERT_UNTRUSTED/);
+    worker.searchParams.set('sslmode', 'verify-full');
+    assert.deepEqual(probe('worker', true), expected(worker.username));
+    api.searchParams.set('ssl', 'true');
+    assert.deepEqual(probe('api', true), expected(api.username));
+    await certificate('other.example.test');
+    assert.equal(probe('worker', true).code, 'ERR_TLS_CERT_ALTNAME_INVALID');
+  } finally {
+    await container.stop();
+    if (readdirSync(directory).includes('fixture.crt')) unlinkSync(ca);
+    rmdirSync(directory);
+  }
 });

@@ -61,3 +61,12 @@ it('[OPS-01] requires and validates the production worker connection without an 
   expect(readConfiguration({ ...worker, NODE_ENV: 'test', WORKER_DATABASE_URL: url }).DATABASE_URL).toBe(url);
   expect(readConfiguration({ ...base, WORKER_DATABASE_URL: url }).DATABASE_URL).toBe(base.DATABASE_URL);
 });
+
+it('[OPS-01] keeps the configured trust root across pg TLS options and rejects conflicts', () => {
+  const ca = '/run/private/database ca.pem';
+  const settings = { ...base, NODE_ENV: 'production', DATABASE_TLS_CA_FILE: ca };
+  for (const query of ['sslrootcert=other', 'sslrootcert=other&sslrootcert=' + encodeURIComponent(ca)]) {
+    expect(() => readConfiguration({ ...settings, DATABASE_URL: base.DATABASE_URL + '?' + query }))
+      .toThrow(/^Production database TLS has conflicting certificate authorities$/);
+  }
+});
