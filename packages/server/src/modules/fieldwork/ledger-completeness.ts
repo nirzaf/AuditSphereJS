@@ -6,20 +6,43 @@ type Journal = Readonly<{ postingDate: string; lines: readonly Balance[] }>;
 type Population = Readonly<{
   closing: readonly Balance[];
   opening: readonly Balance[] | null;
-  journals: readonly Journal[];
+  journals: readonly Journal[] | JournalTotals;
   periodStart: string;
   periodEnd: string;
   expectedCounts?: Readonly<{ transactions: number; lines: number }>;
 }>;
 
+function addAmount(totals: Map<string, Decimal6>, row: Balance) {
+  if (!row.accountCode.trim()) throw new Error('Blank account in sealed source.');
+  const amount = Decimal6.fromInput(row.amount);
+  totals.set(row.accountCode, (totals.get(row.accountCode) ?? Decimal6.zero()).add(amount));
+  return amount;
+}
+
 function aggregate(rows: readonly Balance[]) {
   const totals = new Map<string, Decimal6>();
-  for (const row of rows) {
-    if (!row.accountCode.trim()) throw new Error('Blank account in sealed source.');
-    const previous = totals.get(row.accountCode) ?? Decimal6.zero();
-    totals.set(row.accountCode, previous.add(Decimal6.fromInput(row.amount)));
-  }
+  for (const row of rows) addAmount(totals, row);
   return totals;
+}
+
+// Each journal arrives complete. Only account totals and proof statistics survive a page.
+export class JournalTotals {
+  readonly movements = new Map<string, Decimal6>();
+  journalCount = 0;
+  lineCount = 0;
+  journalExceptionCount = 0;
+  coverageStart = '';
+  coverageEnd = '';
+
+  add({ postingDate, lines }: Journal) {
+    if (!this.journalCount || postingDate < this.coverageStart) this.coverageStart = postingDate;
+    if (!this.journalCount || postingDate > this.coverageEnd) this.coverageEnd = postingDate;
+    this.journalCount++;
+    this.lineCount += lines.length;
+    let balance = Decimal6.zero();
+    for (const line of lines) balance = balance.add(addAmount(this.movements, line));
+    if (lines.length < 2 || !balance.isZero()) this.journalExceptionCount++;
+  }
 }
 
 function total(values: Iterable<Decimal6>) {
@@ -32,11 +55,11 @@ function total(values: Iterable<Decimal6>) {
 export function ledgerCompleteness(input: Population) {
   const { closing, opening, journals, expectedCounts } = input;
   const tb = aggregate(closing);
-  const gl = aggregate(journals.flatMap(j => j.lines));
+  const totals = journals instanceof JournalTotals ? journals : new JournalTotals();
+  if (!(journals instanceof JournalTotals)) for (const journal of journals) totals.add(journal);
+  const { movements: gl, journalCount, lineCount, journalExceptionCount, coverageStart, coverageEnd } = totals;
   const prior = aggregate(opening ?? []);
-  if (!tb.size || !gl.size || !journals.length) throw new Error('Both sources must contain at least one account and the GL batch must contain a journal.');
-  const dates = journals.map(j => j.postingDate).sort();
-  const coverageStart = dates[0]!, coverageEnd = dates[dates.length - 1]!;
+  if (!tb.size || !gl.size || !journalCount) throw new Error('Both sources must contain at least one account and the GL batch must contain a journal.');
   if (coverageStart < input.periodStart || coverageEnd > input.periodEnd)
     throw new Error('The GL batch extends outside the selected reporting period.');
   const codes = [...new Set([...tb.keys(), ...gl.keys(), ...prior.keys()])].sort();
@@ -59,13 +82,6 @@ export function ledgerCompleteness(input: Population) {
     return { accountCode, opening: start?.toFixed() ?? null, movement: movement.toFixed(), closing: end.toFixed(),
       movementClosingDifference: difference?.toFixed() ?? null, openingMovementDifference: difference?.negate().toFixed() ?? null };
   });
-  let journalExceptionCount = 0, lineCount = 0;
-  for (const j of journals) {
-    lineCount += j.lines.length;
-    let balance = Decimal6.zero();
-    for (const l of j.lines) balance = balance.add(Decimal6.fromInput(l.amount));
-    if (j.lines.length < 2 || !balance.isZero()) journalExceptionCount++;
-  }
   const disclosure = [];
   if (opening === null) disclosure.push('OPENING_DATASET_NOT_PROVIDED');
   else {
@@ -74,7 +90,7 @@ export function ledgerCompleteness(input: Population) {
   }
   if (journalExceptionCount) disclosure.push('MALFORMED_JOURNAL_GROUPS');
   if (expectedCounts && expectedCounts.transactions > 0 &&
-      (expectedCounts.transactions !== journals.length || expectedCounts.lines !== lineCount))
+      (expectedCounts.transactions !== journalCount || expectedCounts.lines !== lineCount))
     disclosure.push('INCOMPLETE_BATCH_COUNTS');
   return {
     residuals, calculationVersion: 2, accountResidualDigest: accountHash.digest('hex'),

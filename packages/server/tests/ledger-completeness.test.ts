@@ -1,6 +1,6 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
-import { ledgerCompleteness } from '../src/modules/fieldwork/ledger-completeness.js';
+import { JournalTotals, ledgerCompleteness } from '../src/modules/fieldwork/ledger-completeness.js';
 
 const row = (accountCode: string, amount: string) => ({ accountCode, amount });
 const period = { periodStart: '2025-01-01', periodEnd: '2025-12-31' };
@@ -51,4 +51,28 @@ test('C09 zero is distinct from missing opening and a balanced result can still 
   assert.equal(incomplete.coverageEnd, period.periodEnd);
   assert.throws(() => ledgerCompleteness({ ...period, closing, opening, journals: [] }));
   assert.throws(() => ledgerCompleteness({ ...period, closing, opening, journals, periodEnd: '2025-03-31' }));
+});
+
+test('C09 paged proof retains exact movement, coverage and exception disclosures across journal boundaries', () => {
+  const journals = new JournalTotals();
+  const closing = [row('A', '0.001000'), row('B', '-0.001000')];
+  const opening = [row('A', '0'), row('B', '0')];
+  for (let i = 0; i < 1000; i++) {
+    journals.add({ postingDate: period.periodEnd, lines: [row('A', '0.000001'), row('B', '-0.000001')] });
+  }
+  // Offsetting journal errors still count independently even when their account totals cancel.
+  journals.add({ postingDate: period.periodStart, lines: [row('A', '99999999999999.999999'), row('B', '0')] });
+  journals.add({ postingDate, lines: [row('A', '-99999999999999.999999'), row('B', '0')] });
+  journals.add({ postingDate, lines: [] });
+  const input = { ...period, closing, opening, journals, expectedCounts: { transactions: 1003, lines: 2004 } };
+  const result = ledgerCompleteness(input);
+  assert.deepEqual(result.residuals.map(r => r.movement), ['0.001000', '-0.001000']);
+  assert.equal(result.absoluteResidual, '0.000000');
+  assert.equal(result.journalExceptionCount, 3);
+  assert.equal(result.completenessDisclosure, 'MALFORMED_JOURNAL_GROUPS');
+  assert.equal(result.coverageStart, period.periodStart);
+  assert.equal(result.coverageEnd, period.periodEnd);
+  assert.throws(() => ledgerCompleteness({ ...input, periodStart: postingDate }), /outside/);
+  assert.throws(() => new JournalTotals().add({ postingDate, lines: [row(' ', '0')] }), /Blank account/);
+  assert.throws(() => new JournalTotals().add({ postingDate, lines: [row('A', 'invalid')] }));
 });

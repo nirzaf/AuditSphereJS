@@ -2,22 +2,30 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { hasCapability } from '../../platform/authorization.js';
 import { uiDate } from '../../platform/ui-scope.js';
-import { ledgerCompleteness } from './ledger-completeness.js';
+import { JournalTotals, ledgerCompleteness } from './ledger-completeness.js';
 import { canEditTrialBalance } from './trial-balance-state.js';
 
 export const BUILD_PROOF = 'BuildGeneralLedgerCompleteness.v1';
 
 // Prisma uses the composite journal keys to load lines. Bound each IN list even for streamed batches.
 export async function proofJournals(tx: Prisma.TransactionClient, batchId: string) {
-  const journals: { postingDate: string; lines: { accountCode: string; amount: string }[] }[] = [];
+  const journals = new JournalTotals();
   let after: string | undefined;
   for (;;) {
     const page = await tx.clientLedgerJournal.findMany({
       where: { batchId, ...(after && { id: { gt: after } }) }, orderBy: { id: 'asc' }, take: 1000,
       select: { id: true, postingDate: true, lines: { select: { accountCode: true, functionalAmount: true } } },
     });
-    for (const journal of page) journals.push({ postingDate: uiDate(journal.postingDate),
-      lines: journal.lines.map(line => ({ accountCode: line.accountCode, amount: line.functionalAmount.toFixed(6) })) });
+    for (const journal of page) {
+      const postingDate = uiDate(journal.postingDate);
+      const lines = journal.lines.map(line => ({ accountCode: line.accountCode, amount: line.functionalAmount.toFixed(6) }));
+      try {
+        journals.add({ postingDate, lines });
+      } catch {
+        // Invalid sealed amounts or accounts are terminal. Database failures still propagate.
+        return null;
+      }
+    }
     if (page.length < 1000) return journals;
     after = page[page.length - 1]!.id;
   }
@@ -60,6 +68,7 @@ async function calculateOne() {
     const closing = await source(proof.closingId);
     const opening = proof.openingId ? await source(proof.openingId) : null;
     const journals = await proofJournals(tx, batch.id);
+    if (!journals) return refuse('completeness.invalid-population');
     let result: ReturnType<typeof ledgerCompleteness>;
     try {
       result = ledgerCompleteness({

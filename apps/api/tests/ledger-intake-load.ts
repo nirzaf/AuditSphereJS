@@ -135,8 +135,12 @@ export async function exerciseStagedLedgerLoad(engagementId: string, header: str
   assert.deepEqual((await (await publish(streamId, value.revision)).json()).value, receipt);
   const { proofJournals } = await import('../../../packages/server/dist/modules/fieldwork/ledger-proof-worker.js');
   const journals = await db.$transaction(tx => proofJournals(tx, batchId), { timeout: 60000 });
-  assert.equal(journals.length, 50000);
-  assert.equal(journals.reduce((sum, journal) => sum + journal.lines.length, 0), 250000);
+  assert.ok(journals);
+  assert.equal(journals.journalCount, 50000);
+  assert.equal(journals.lineCount, 250000);
+  assert.equal(journals.journalExceptionCount, 0);
+  assert.equal(journals.movements.get('001')?.toFixed(), '200000.200000');
+  assert.equal(journals.movements.get('003')?.toFixed(), '-200000.200000');
   const totals = await db.clientLedgerPart.aggregate({ where: { engagementId, streamId }, _count: true,
     _sum: { byteCount: true, journalCount: true, lineCount: true } });
   assert.deepEqual(totals, { _count: 50, _sum: { byteCount: bytes, journalCount: 50000, lineCount: 250000 } });

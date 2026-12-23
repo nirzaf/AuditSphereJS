@@ -392,3 +392,42 @@ Migration rehearsal passed from 108 through 336 with role checks, replay
 and restore. Apply the migration before upgrading writers. On rollback
 retain the schema, immutable proofs, batches and parts. Stop new attested
 stream submissions until compatible readers and writers are restored.
+
+## Incremental completeness proof
+
+The worker now folds each complete journal into exact six-place account
+movements, date bounds and exception counts while reading 1,000-journal
+pages. It retains one page and the distinct account totals instead of
+keeping all postings and a flattened copy. Memory still depends on page
+width, account cardinality and trial balance size. The original transaction,
+authority recheck, Decimal6 arithmetic and v2 digest ordering remain in place.
+Reverting the worker and calculation together requires no data changes.
+
+Local Bun 1.5.0, macOS arm64, 12 logical CPUs and 24 GiB RAM. Three fresh
+processes per version called the compiled proofJournals and ledgerCompleteness
+with a synthetic page reader, 50,000 journals dated 2025-05-01, each with four
+1.000001 debits to 001 and one -4.000004 credit to 003, matching closing
+balances and no opening balance. Timing includes page construction through
+calculation. The SHA-256 of JSON.stringify(result) was identical in all six
+runs (80d8c82c8325f2089826e33dbc7e7ccec5db445e7c73fe88a90026a923686320).
+
+| Version | Elapsed ms | Median process peak RSS in bytes (/usr/bin/time -l) |
+| --- | --- | ---: |
+| 160d26e | 79, 77, 74 | 596623360 |
+| Incremental | 43, 43, 44 | 575373312 |
+
+These measurements include process startup in RSS and exclude database I/O.
+The separate disposable PostgreSQL integration ran as follows after server build.
+
+```sh
+RUN_STAGED_GL=1 RUN_LARGE_PERIOD_INTAKE=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts
+```
+
+The 50-part ledger took 277,289 ms through publication including rate waits.
+The subsequent proof read verified 50,000 journals, 250,000 lines, zero journal
+exceptions and account movements of 200000.200000 and -200000.200000 QAR.
+Proof read-back and replay are outside the publication timer. The five-period
+100,000-row trial balance took 5,984 ms through validation and 291 ms to retry.
+The entire integration passed in 340.15 seconds. Lint, affected builds, 659
+unit tests and contract checks passed. Staging concurrency, single-period
+100,000-row admission and single-file interactive ledger limits remain open.
