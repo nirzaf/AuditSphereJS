@@ -49,7 +49,8 @@ try {
   const cases = [
     { name: 'public', url: '/api/v1/system/version', cookie: '' },
     { name: 'staff read', url: '/api/ui/session', cookie: `${STAFF_SESSION_COOKIE}=${staff}` },
-    { name: 'portal read', url: '/api/ui/portal/branding', cookie: `auditsphere_portal_session=${portal}` },
+    { name: 'portal read, service-checked', url: '/api/ui/portal/branding', cookie: `auditsphere_portal_session=${portal}` },
+    { name: 'portal read, guarded', url: '/api/ui/portal/session', cookie: `auditsphere_portal_session=${portal}` },
   ];
   let call = 0;
   for (const { name, url, cookie } of cases) {

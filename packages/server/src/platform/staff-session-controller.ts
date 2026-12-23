@@ -12,6 +12,7 @@ import {
   staffOidcConfig, staffOidcStateCookie,
 } from './staff-oidc.js';
 import { SETUP_ROUTE, clearedSetupTicketCookie, issueSetupTicket, setupTicketCookie } from './setup-identity.js';
+import { Public, SelfChecked } from './access-policy.js';
 
 type UiRequest = { method?: string; headers: Record<string, string | string[] | undefined>; actorId?: string; staffActor?: StaffSessionActor; staffSessionToken?: string };
 type UiReply = {
@@ -97,6 +98,7 @@ async function endStaffSession(request: UiRequest, reply: UiReply, redirect: boo
 @Controller('/')
 export class StaffRootController {
   @Get()
+  @Public('Redirects to the UI entry and reads nothing.')
   home(@Res() reply: UiReply) {
     return reply.header('cache-control', 'no-store').redirect(STAFF_ENTRY, 302);
   }
@@ -107,6 +109,7 @@ export class StaffRootController {
 @Controller('api/ui')
 export class StaffSessionController {
   @Get('session')
+  @SelfChecked('staff-session', 'Resolves the session in the handler, which also issues the XSRF cookie.')
   async session(@Req() request: UiRequest, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     const token = cookieFromHeader(header(request, 'cookie'), STAFF_SESSION_COOKIE);
@@ -121,6 +124,7 @@ export class StaffSessionController {
   }
 
   @Post('sign-out')
+  @SelfChecked('staff-session', 'Requires the session and XSRF token before revoking.')
   async signOut(@Req() request: UiRequest, @Res() reply: UiReply) {
     return endStaffSession(request, reply, false);
   }
@@ -131,6 +135,7 @@ export class StaffSessionController {
 @Controller('auth')
 export class StaffSignInController {
   @Get('landing')
+  @Public('Reads any session itself and redirects to the entry or the refusal page.')
   async landing(@Req() request: UiRequest, @Res() reply: UiReply) {
     reply.header('cache-control', 'no-store');
     const token = cookieFromHeader(header(request, 'cookie'), STAFF_SESSION_COOKIE);
@@ -140,6 +145,7 @@ export class StaffSignInController {
   }
 
   @Post('sign-out')
+  @SelfChecked('staff-session', 'Requires the session and XSRF token before revoking.')
   async staffSignOut(@Req() request: UiRequest, @Res() reply: UiReply) {
     return endStaffSession(request, reply, true);
   }
@@ -150,6 +156,7 @@ export class StaffSignInController {
    * the OIDC authorization code flow; with neither, it answers 503 rather than pretending to work.
    */
   @Get('sign-in')
+  @Public('Starts staff sign-in.')
   async signIn(@Query('returnUrl') returnUrl: unknown, @Res() reply: UiReply) {
     reply.header('cache-control', 'no-store');
     if (!developmentIdentityEnabled()) {
@@ -168,6 +175,7 @@ export class StaffSignInController {
 
   /** Microsoft returns here with the authorization code; the one-time state cookie is always cleared. */
   @Get('signin-oidc')
+  @Public('Microsoft sign-in return; verifies the one-time state cookie.')
   async signInCallback(@Req() request: UiRequest, @Query() query: Record<string, unknown>, @Res() reply: UiReply) {
     reply.header('cache-control', 'no-store');
     const config = developmentIdentityEnabled() ? null : staffOidcConfig();
@@ -188,6 +196,7 @@ export class StaffSignInController {
   }
 
   @Get('access-not-assigned')
+  @Public('Static refusal page.')
   accessNotAssigned(@Res() reply: UiReply) {
     return reply.header('cache-control', 'no-store').code(403).header('content-type', 'text/html; charset=utf-8').send(ACCESS_NOT_ASSIGNED_PAGE);
   }

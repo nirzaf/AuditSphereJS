@@ -13,6 +13,9 @@ import { guid } from './native-audit-differences-ui-controller.js';
 import { letterMime,nativeLetterDraft,nativeLetterDisclose,nativeLetterResolve,nativeLetterStaffList,nativeLetterStaffReceipt,
  nativeLetterStaffDownload,nativePortalLetterDocuments,nativePortalLetterDownload,nativePortalLetterComment,
  nativePortalLetterCommentReceipt,nativePortalLetterAck } from './native-management-letter.js';
+import { SelfChecked } from '../../platform/access-policy.js';
+
+const INPUT_FIRST = 'The service checks its input before the session, then resolves the portal session and client scope.';
 
 type StaffRequest={headers:Record<string,string|string[]|undefined>;staffActor:StaffSessionActor};
 type ClientRequest={headers:{cookie?:string;origin?:string;'x-csrf-token'?:string}};
@@ -102,14 +105,18 @@ export class NativeManagementLetterArtifactController {
 export class NativeManagementLetterPortalController {
  @Get()
  @Header('cache-control','no-store')
+ @SelfChecked('portal-session', INPUT_FIRST)
  list(@Req() r:ClientRequest,@Query() q:unknown){return nativePortalLetterDocuments(token(r),q);}
  @Get(':id/download')
+ @SelfChecked('portal-session', INPUT_FIRST)
  async binary(@Req() r:ClientRequest,@Param('id') id:string,@Res() res:Reply){return download(res,await nativePortalLetterDownload(token(r),guid(id)));}
  @Post(':id/comment')
  @HttpCode(200)
  @Header('cache-control','no-store')
+ @SelfChecked('portal-session', INPUT_FIRST)
  comment(@Req() r:ClientRequest,@Param('id') id:string,@Body() body:unknown){return nativePortalLetterComment(token(r),csrf(r),guid(id),body);}
  @Get(':id/comment-receipts/:requestId')
+ @SelfChecked('portal-session', INPUT_FIRST)
  async receipt(@Req() r:ClientRequest,@Param('id') id:string,@Param('requestId') k:string,@Query() q:unknown,@Res() res:Reply){
   const value=await nativePortalLetterCommentReceipt(token(r),guid(id),guid(k),q);
   return res.header('content-type','application/json; charset=utf-8').header('cache-control','no-store').send(JSON.stringify(value));
@@ -117,5 +124,6 @@ export class NativeManagementLetterPortalController {
  @Post(':id/acknowledge')
  @HttpCode(200)
  @Header('cache-control','no-store')
+ @SelfChecked('portal-session', INPUT_FIRST)
  ack(@Req() r:ClientRequest,@Param('id') id:string,@Body() body:unknown){return nativePortalLetterAck(token(r),csrf(r),guid(id),body);}
 }

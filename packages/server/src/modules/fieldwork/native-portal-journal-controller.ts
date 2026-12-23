@@ -9,8 +9,12 @@ import {
   nativePortalJournalCommand, nativePortalJournalDetail, nativePortalJournalQueue, nativePortalJournalReceipt,
   nativeStaffPublicationCommand, nativeStaffPublicationReceipt, nativeStaffPublicationState,
 } from './native-portal-journal.js';
+import { SelfChecked } from '../../platform/access-policy.js';
+import { PortalSession } from '../../platform/portal-session-guard.js';
 
-type PortalRequest={headers:{cookie?:string;origin?:string;'x-csrf-token'?:string}};
+const INPUT_FIRST = 'The service checks its input before the session, then resolves the portal session and client scope.';
+
+type PortalRequest={portalToken?:string;headers:{cookie?:string;origin?:string;'x-csrf-token'?:string}};
 type StaffRequest={headers:Record<string,string|string[]|undefined>;staffActor:StaffSessionActor};
 const portalToken=(req:PortalRequest)=>portalSessionTokenFromCookieHeader(req.headers.cookie)??'';
 async function portalWrite(req:PortalRequest) {
@@ -67,18 +71,21 @@ export class NativePortalJournalPublicationController {
 export class NativePortalJournalController {
   @Get()
   @Header('cache-control','no-store')
+  @SelfChecked('portal-session', INPUT_FIRST)
   queue(@Req() req:PortalRequest,@Query() query:unknown) {
     return nativePortalJournalQueue(portalToken(req),query);
   }
 
   @Get(':id')
   @Header('cache-control','no-store')
+  @SelfChecked('portal-session', INPUT_FIRST)
   detail(@Req() req:PortalRequest,@Param('id') id:string,@Query() query:unknown) {
     return nativePortalJournalDetail(portalToken(req),id,query);
   }
 
   @Get(':id/receipts/:requestId')
   @Header('cache-control','no-store')
+  @SelfChecked('portal-session', INPUT_FIRST)
   receipt(@Req() req:PortalRequest,@Param('id') id:string,@Param('requestId') requestId:string,@Query() query:unknown) {
     return nativePortalJournalReceipt(portalToken(req),id,requestId,query);
   }
@@ -86,14 +93,16 @@ export class NativePortalJournalController {
   @Post(':id/preview')
   @HttpCode(200)
   @Header('cache-control','no-store')
-  async preview(@Req() req:PortalRequest,@Param('id') id:string,@Body() body:unknown) {
-    return nativePortalJournalCommand(await portalWrite(req),id,body,false);
+  @PortalSession(portalWrite)
+  preview(@Req() req:PortalRequest,@Param('id') id:string,@Body() body:unknown) {
+    return nativePortalJournalCommand(req.portalToken!,id,body,false);
   }
 
   @Post(':id')
   @HttpCode(200)
   @Header('cache-control','no-store')
-  async execute(@Req() req:PortalRequest,@Param('id') id:string,@Body() body:unknown) {
-    return nativePortalJournalCommand(await portalWrite(req),id,body,true);
+  @PortalSession(portalWrite)
+  execute(@Req() req:PortalRequest,@Param('id') id:string,@Body() body:unknown) {
+    return nativePortalJournalCommand(req.portalToken!,id,body,true);
   }
 }

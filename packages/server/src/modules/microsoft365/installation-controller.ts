@@ -9,6 +9,7 @@ import {
   STAFF_SESSION_COOKIE, STAFF_XSRF_COOKIE, STAFF_XSRF_HEADER, cookieFromHeader, resolveStaffSession, staffXsrfToken,
 } from '../../platform/staff-session.js';
 import { bootstrapInstallation, installationStatus, SCOPE_DENIED, type InstallationIdentity, type InstallationRefusal } from './installation.js';
+import { SelfChecked } from '../../platform/access-policy.js';
 
 type SetupRequest = { id?: string; headers: Record<string, string | string[] | undefined>; log?: { error(value: unknown, message: string): void } };
 type SetupReply = { code(status: number): SetupReply; header(name: string, value: string | string[]): SetupReply; send(value?: unknown): unknown };
@@ -73,6 +74,7 @@ export class InstallationSetupController {
   }
 
   @Get('session')
+  @SelfChecked('setup', 'Accepts the setup ticket or a staff session and checks the approved identity.')
   session(@Req() request: SetupRequest, @Res() reply: SetupReply) {
     return this.run(request, reply, async ({ identity, xsrf }) => {
       const result = await installationStatus(installationOptions(), identity.tenantId, identity.objectId);
@@ -83,6 +85,7 @@ export class InstallationSetupController {
   }
 
   @Post('bootstrap')
+  @SelfChecked('setup', 'Accepts the setup ticket or a staff session and checks the approved identity.')
   bootstrap(@Req() request: SetupRequest, @Body() body: unknown, @Res() reply: SetupReply) {
     return this.run(request, reply, async ({ identity, xsrf }) => {
       const json = (status: number, value: unknown) => reply.code(status).header('content-type', 'application/json; charset=utf-8').send(value);

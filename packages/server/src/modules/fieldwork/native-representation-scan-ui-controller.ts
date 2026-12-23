@@ -9,6 +9,9 @@ import { assertRepresentationMultipartEnvelope,readRepresentationMultipart,type 
 import { NATIVE_REPRESENTATION_SCAN_TEST_POLICY,type NativeRepresentationScanTestPolicy,
  nativeRepresentationScanPortalState,nativeRepresentationScanUpload,nativeRepresentationScanStaffState,
  nativeRepresentationScanDownload,nativeRepresentationScanVerify } from './native-representation-scan.js';
+import { SelfChecked } from '../../platform/access-policy.js';
+
+const TEST_POLICY = 'The service answers for the test-only representation policy before the session, then checks the session and scope.';
 
 type StaffReq={headers:Record<string,string|string[]|undefined>;staffActor?:StaffSessionActor};
 type ClientReq=RepresentationMultipartRequest&{headers:{cookie?:string;origin?:string;'x-csrf-token'?:string;'sec-fetch-site'?:string}};
@@ -42,11 +45,13 @@ function origin(r:ClientReq){
 export class NativeRepresentationScanPortalUiController{
  constructor(@Optional() @Inject(NATIVE_REPRESENTATION_SCAN_TEST_POLICY) private readonly fixture?:NativeRepresentationScanTestPolicy){}
  @Get('native-representations/:deliverableId/native-scan') @Header('Cache-Control','no-store')
+ @SelfChecked('portal-session', TEST_POLICY)
  state(@Req() r:ClientReq,@Param('deliverableId') d:string,@Query() query:unknown){
   origin(r);return nativeRepresentationScanPortalState(token(r),this.fixture,d,query);
  }
  @Post('documents/:deliverableId/signed-representation') @HttpCode(200)
  @Header('Cache-Control','no-store') @Header('X-Content-Type-Options','nosniff')
+ @SelfChecked('portal-session', TEST_POLICY)
  async upload(@Req() r:ClientReq,@Param('deliverableId') d:string,@Query() query:unknown){
   origin(r);const session=token(r),csrfToken=csrf(r);
   assertRepresentationMultipartEnvelope(r);

@@ -7,9 +7,13 @@ import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-sess
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { nativeSharedPbcStaffWorkspace,nativeSharedPbcStaffAction,nativeSharedPbcStaffReceipt,
   nativeSharedPbcDetail,nativeSharedPbcHistory,nativeSharedPbcReplyReceipt,nativeSharedPbcReplyCommand } from './native-shared-pbc.js';
+import { SelfChecked } from '../../platform/access-policy.js';
+import { PortalSession } from '../../platform/portal-session-guard.js';
+
+const INPUT_FIRST = 'The service checks its input before the session, then resolves the portal session and client scope.';
 
 type StaffRequest={headers:Record<string,string|string[]|undefined>;staffActor:StaffSessionActor};
-type ClientRequest={headers:{cookie?:string;origin?:string;'x-csrf-token'?:string}};
+type ClientRequest={portalToken?:string;headers:{cookie?:string;origin?:string;'x-csrf-token'?:string}};
 const token=(req:ClientRequest)=>portalSessionTokenFromCookieHeader(req.headers.cookie)??'';
 async function csrf(req:ClientRequest){
   requireSameOrigin(req);
@@ -92,18 +96,21 @@ export class NativeSharedPbcStaffController {
 export class NativeSharedPbcPortalController {
   @Get(':id')
   @Header('cache-control','no-store')
+  @SelfChecked('portal-session', INPUT_FIRST)
   detail(@Req() req:ClientRequest,@Param('id') id:string,@Query() query:unknown){
     return nativeSharedPbcDetail(token(req),id,query);
   }
 
   @Get(':id/history')
   @Header('cache-control','no-store')
+  @SelfChecked('portal-session', INPUT_FIRST)
   history(@Req() req:ClientRequest,@Param('id') id:string,@Query() query:unknown){
     return nativeSharedPbcHistory(token(req),id,query);
   }
 
   @Get(':id/reply-receipts/:requestId')
   @Header('cache-control','no-store')
+  @SelfChecked('portal-session', INPUT_FIRST)
   receipt(@Req() req:ClientRequest,@Param('id') id:string,@Param('requestId') requestId:string,@Query() query:unknown){
     return nativeSharedPbcReplyReceipt(token(req),id,requestId,query);
   }
@@ -111,14 +118,16 @@ export class NativeSharedPbcPortalController {
   @Post(':id/reply/preview')
   @HttpCode(200)
   @Header('cache-control','no-store')
-  async preview(@Req() req:ClientRequest,@Param('id') id:string,@Body() body:unknown){
-    return nativeSharedPbcReplyCommand(await csrf(req),id,body,false);
+  @PortalSession(csrf)
+  preview(@Req() req:ClientRequest,@Param('id') id:string,@Body() body:unknown){
+    return nativeSharedPbcReplyCommand(req.portalToken!,id,body,false);
   }
 
   @Post(':id/reply')
   @HttpCode(200)
   @Header('cache-control','no-store')
-  async reply(@Req() req:ClientRequest,@Param('id') id:string,@Body() body:unknown){
-    return nativeSharedPbcReplyCommand(await csrf(req),id,body,true);
+  @PortalSession(csrf)
+  reply(@Req() req:ClientRequest,@Param('id') id:string,@Body() body:unknown){
+    return nativeSharedPbcReplyCommand(req.portalToken!,id,body,true);
   }
 }

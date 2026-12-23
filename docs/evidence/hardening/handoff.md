@@ -76,3 +76,61 @@ Behaviour that is not a 401 or 403, recorded as it is:
 ### Rollback
 
 Phase 0 adds tests, fixtures, one measurement script and this file. Reverting the commit removes them.
+
+## Phase 1 · deny by default
+
+### Delivered
+
+- `AccessPolicyGuard` is the one `APP_GUARD`. A route with no policy is refused with 403 before its handler runs, and
+  the log line holds the controller and handler names only.
+- `@Public(reason)`, `@SelfChecked(access, reason)` and `@PortalSession(check)` in
+  `platform/access-policy.ts` and `platform/portal-session-guard.ts`. A declared staff or internal guard is itself the
+  policy, so no staff controller changed and no session is resolved by two guards.
+- 16 portal handlers are now checked before they run: three reads, and every write whose check was already the first
+  thing its handler did. Those writes moved their existing check function into the guard unchanged.
+- 38 restricted handlers keep their own check, listed in `apps/api/tests/route-access.ts`.
+
+### Why some portal routes are not guarded
+
+Most portal reads validate query or path input before they resolve the session, and a few writes validate the body
+first. A guard in front would turn those 400 or 404 answers into 401 for a caller without a session. The refusal
+baseline gained malformed-request variants, captured before any code change, to show this. Guarding them needs an
+owner decision to accept that change of status code.
+
+The guard attaches the verified session token (`request.portalToken`). Portal session checks read only; nothing is
+consumed or rotated by them.
+
+### Verification
+
+| Check | Result |
+| :--- | :--- |
+| `route-refusals.integration.ts` against the pre-change answers | Passes; every status, code, message and cookie name is identical |
+| Route inventory against the Phase 0 baseline | Passes; no method, path, handler or access class changed |
+| `contracts:check` (includes OpenAPI) | Passes, no drift |
+| `test` | 675 pass, 0 fail |
+| `lint`, `boundaries`, `typecheck:built` | Pass |
+| Integration: portal-auth, client-acceptance-ui, cross-firm-ids-ui, security-hardening, contracts, fee-payments-ui | Pass |
+| Integration: period-intake-ui | Passes only with local workarounds, see below |
+
+`period-intake-ui.integration.ts` renders PDFs. In this container the pinned Chromium revision is absent and its
+sandbox cannot run as root, so `pdf-renderer.integration.ts` fails here as well. For this one run the sandbox was
+turned off in the built output, the installed revision was linked in place of the pinned one, and the suite's 180 s
+limit was raised. All three were undone afterwards. CI runs it unmodified.
+
+### Cost after Phase 1
+
+Same script, two runs before (Phase 1 sources stashed) and two after:
+
+| Request | Median ms before → after | Queries before → after |
+| :--- | :--- | :--- |
+| Public | 0.40, 0.45 → 0.46, 0.61 | 0 → 0 |
+| Staff read | 5.37, 5.15 → 5.10, 5.11 | 5 → 5 |
+| Portal read, self-checked | 3.32, 3.17 → 3.11, 3.11 | 3 → 3 |
+| Portal read, guarded (no grant, 403) | 4.51, 4.64 → 6.10, 6.14 | 5 → 7 |
+
+The three guarded portal reads cost two more queries, about 1.5 ms here: the guard resolves the session and the service
+still resolves it inside its own snapshot. Guarded writes run the same checks as before.
+
+### Rollback
+
+Revert the Phase 1 commit. No migration, data or contract changed.

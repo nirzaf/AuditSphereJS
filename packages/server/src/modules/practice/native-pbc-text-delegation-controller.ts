@@ -6,8 +6,12 @@ import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-sess
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { nativePbcPermitCommand,nativePbcPermitReceipt,nativePbcOwnerDelegationCommand,nativePbcOwnerDelegationReceipt } from './native-pbc-text-delegation.js';
+import { SelfChecked } from '../../platform/access-policy.js';
+import { PortalSession } from '../../platform/portal-session-guard.js';
+
+const REFUSAL = 'The service resolves the portal session and answers with this route\'s own refusal.';
 type StaffRequest={headers:Record<string,string|string[]|undefined>;staffActor:StaffSessionActor};
-type ClientRequest={headers:{cookie?:string;origin?:string;'x-csrf-token'?:string}};
+type ClientRequest={portalToken?:string;headers:{cookie?:string;origin?:string;'x-csrf-token'?:string}};
 const token=(r:ClientRequest)=>portalSessionTokenFromCookieHeader(r.headers.cookie)??'';
 async function signed(r:ClientRequest){
   requireSameOrigin(r);
@@ -57,33 +61,38 @@ export class NativePbcTextDelegationController {
   @Post('preview')
   @HttpCode(200)
   @Header('cache-control','no-store')
-  async preview(@Req() r:ClientRequest,@Param('id') id:string,@Body() body:unknown){
-    return nativePbcOwnerDelegationCommand(await signed(r),id,null,body,false);
+  @PortalSession(signed)
+  preview(@Req() r:ClientRequest,@Param('id') id:string,@Body() body:unknown){
+    return nativePbcOwnerDelegationCommand(r.portalToken!,id,null,body,false);
   }
 
   @Post()
   @HttpCode(200)
   @Header('cache-control','no-store')
-  async grant(@Req() r:ClientRequest,@Param('id') id:string,@Body() body:unknown){
-    return nativePbcOwnerDelegationCommand(await signed(r),id,null,body,true);
+  @PortalSession(signed)
+  grant(@Req() r:ClientRequest,@Param('id') id:string,@Body() body:unknown){
+    return nativePbcOwnerDelegationCommand(r.portalToken!,id,null,body,true);
   }
 
   @Post(':delegationId/revoke/preview')
   @HttpCode(200)
   @Header('cache-control','no-store')
-  async revokePreview(@Req() r:ClientRequest,@Param('id') id:string,@Param('delegationId') delegationId:string,@Body() body:unknown){
-    return nativePbcOwnerDelegationCommand(await signed(r),id,delegationId,body,false);
+  @PortalSession(signed)
+  revokePreview(@Req() r:ClientRequest,@Param('id') id:string,@Param('delegationId') delegationId:string,@Body() body:unknown){
+    return nativePbcOwnerDelegationCommand(r.portalToken!,id,delegationId,body,false);
   }
 
   @Post(':delegationId/revoke')
   @HttpCode(200)
   @Header('cache-control','no-store')
-  async revoke(@Req() r:ClientRequest,@Param('id') id:string,@Param('delegationId') delegationId:string,@Body() body:unknown){
-    return nativePbcOwnerDelegationCommand(await signed(r),id,delegationId,body,true);
+  @PortalSession(signed)
+  revoke(@Req() r:ClientRequest,@Param('id') id:string,@Param('delegationId') delegationId:string,@Body() body:unknown){
+    return nativePbcOwnerDelegationCommand(r.portalToken!,id,delegationId,body,true);
   }
 
   @Get('receipts/:requestId')
   @Header('cache-control','no-store')
+  @SelfChecked('portal-session', REFUSAL)
   recover(@Req() r:ClientRequest,@Param('id') id:string,@Param('requestId') requestId:string,@Query() query:unknown){
     return nativePbcOwnerDelegationReceipt(token(r),id,requestId,query);
   }

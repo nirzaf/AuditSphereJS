@@ -25,6 +25,7 @@ import {
   redeemPortalInvitation,
   resolvePortalSession,
 } from './portal-auth.js';
+import { Public, SelfChecked } from './access-policy.js';
 
 type PortalRequest = { headers: { cookie?: string; origin?: string; 'x-csrf-token'?: string } };
 type PortalReply = { header: (name: string, value: string | string[]) => PortalReply };
@@ -91,6 +92,7 @@ export class PortalAuthController {
   @Post('invitations/redeem')
   @ApiCreatedResponse({ standardSchema: portalAuthResultSchema })
   @SerializeOptions({ schema: portalAuthResultSchema })
+  @Public('Exchanges a one-time invitation for a session; same origin only.')
   async redeem(@Body({ schema: portalInvitationRedeemRequestSchema }) body: PortalInvitationRedeemRequest, @Req() request: PortalRequest, @Res({ passthrough: true }) reply: PortalReply) {
     requireSameOrigin(request);
     const credentials = await redeemPortalInvitation(body.token);
@@ -101,6 +103,7 @@ export class PortalAuthController {
   @Post('login')
   @ApiCreatedResponse({ standardSchema: portalAuthResultSchema })
   @SerializeOptions({ schema: portalAuthResultSchema })
+  @Public('Exchanges portal credentials for a session; same origin only.')
   async login(@Body({ schema: portalLoginRequestSchema }) body: PortalLoginRequest, @Req() request: PortalRequest, @Res({ passthrough: true }) reply: PortalReply) {
     requireSameOrigin(request);
     const credentials = await loginPortalUser(body.email, body.password);
@@ -111,6 +114,7 @@ export class PortalAuthController {
   @Get('me')
   @ApiOkResponse({ standardSchema: portalIdentitySchema })
   @SerializeOptions({ schema: portalIdentitySchema })
+  @SelfChecked('portal-session', 'Allows a session that still has to set its first password.')
   async me(@Req() request: PortalRequest) {
     const sessionToken = cookieValue(request, 'auditsphere_portal_session');
     if (!sessionToken) throw new UnauthorizedException('Portal authentication required');
@@ -121,6 +125,7 @@ export class PortalAuthController {
   @Post('first-password')
   @ApiCreatedResponse({ standardSchema: portalAuthResultSchema })
   @SerializeOptions({ schema: portalAuthResultSchema })
+  @SelfChecked('portal-session', 'Allows the first-password state; checks origin, session and CSRF in the handler.')
   async firstPassword(@Body({ schema: portalFirstPasswordRequestSchema }) body: PortalFirstPasswordRequest, @Req() request: PortalRequest, @Res({ passthrough: true }) reply: PortalReply) {
     requireSameOrigin(request);
     const sessionToken = cookieValue(request, 'auditsphere_portal_session');
@@ -133,6 +138,7 @@ export class PortalAuthController {
   @Post('password-reset/complete')
   @ApiCreatedResponse({ standardSchema: portalPasswordResetResultSchema })
   @SerializeOptions({ schema: portalPasswordResetResultSchema })
+  @Public('Spends a one-time reset token; same origin only.')
   async completePasswordReset(@Body({ schema: portalPasswordResetRequestSchema }) body: PortalPasswordResetRequest, @Req() request: PortalRequest) {
     requireSameOrigin(request);
     await completePortalPasswordReset(body.token, body.password);
@@ -142,6 +148,7 @@ export class PortalAuthController {
   @Post('logout')
   @ApiCreatedResponse({ standardSchema: portalLogoutResultSchema })
   @SerializeOptions({ schema: portalLogoutResultSchema })
+  @SelfChecked('portal-session', 'Checks origin and session in the handler; the service verifies the CSRF token.')
   async logout(@Req() request: PortalRequest, @Res({ passthrough: true }) reply: PortalReply) {
     requireSameOrigin(request);
     const sessionToken = cookieValue(request, 'auditsphere_portal_session');

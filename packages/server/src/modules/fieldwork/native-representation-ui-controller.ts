@@ -8,6 +8,9 @@ import { UiError,UiErrorFilter } from '../../platform/ui-errors.js';
 import { NATIVE_REPRESENTATION_TEST_POLICY,type NativeRepresentationTestPolicy,representationMime,
  nativeRepresentationState,nativeRepresentationDraft,nativeRepresentationShare,nativeRepresentationReceipt,
  nativeRepresentationStaffDownload,nativeRepresentationClientList,nativeRepresentationClientDownload,nativeRepresentationAck } from './native-representation.js';
+import { SelfChecked } from '../../platform/access-policy.js';
+
+const TEST_POLICY = 'The service answers for the test-only representation policy before the session, then checks the session and scope.';
 
 type StaffReq={headers:Record<string,string|string[]|undefined>;staffActor?:StaffSessionActor};
 type ClientReq={headers:{cookie?:string;origin?:string;'x-csrf-token'?:string;'sec-fetch-site'?:string}};
@@ -74,6 +77,7 @@ export class NativeRepresentationPortalUiController{
  constructor(@Optional() @Inject(NATIVE_REPRESENTATION_TEST_POLICY) private readonly fixture?:NativeRepresentationTestPolicy,
    @Optional() @Inject(NATIVE_REPRESENTATION_SCAN_TEST_POLICY) private readonly scanFixture?:NativeRepresentationScanTestPolicy){}
  @Get() @Header('Cache-Control','no-store')
+ @SelfChecked('portal-session', TEST_POLICY)
  async list(@Req() r:ClientReq,@Query() q:unknown){
  const token=portalToken(r);
  const preIssue=await nativeRepresentationClientList(token,this.fixture,q);
@@ -92,13 +96,16 @@ export class NativeRepresentationPortalUiController{
  return {...preIssue,documents};
  }
  @Get(':reviewId/download')
+ @SelfChecked('portal-session', TEST_POLICY)
  async download(@Req() r:ClientReq,@Param('reviewId') id:string,@Query() q:unknown,@Res() res:Reply){
   return attachment(res,await nativeRepresentationClientDownload(portalToken(r),this.fixture,id,q));
  }
  @Post(':reviewId/acknowledge') @HttpCode(200) @Header('Cache-Control','no-store')
+ @SelfChecked('portal-session', TEST_POLICY)
  ack(@Req() r:ClientReq,@Param('reviewId') id:string,@Body() b:unknown,@Query() q:unknown){
   return nativeRepresentationAck(portalToken(r),portalCsrf(r),this.fixture,id,b,q);
  }
 }
 
 import { NATIVE_REPRESENTATION_SCAN_TEST_POLICY,type NativeRepresentationScanTestPolicy,nativeRepresentationScanPortalState } from './native-representation-scan.js';
+

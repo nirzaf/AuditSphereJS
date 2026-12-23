@@ -5,7 +5,6 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
-import { accessOf } from './route-access.js';
 import { inventoryOf, startedApi } from './route-inventory.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
@@ -74,7 +73,7 @@ test('every route refuses callers it must refuse, with the recorded answer', { t
     for (const route of inventory.routes) {
       // Readiness needs Redis and is covered by the shell suite.
       if (route.path === '/health/ready') continue;
-      const access = accessOf(route);
+      const access = route.access!;
       const staffSide = access === 'staff-session' || access === 'internal-identity' || access === 'internal-engagement';
       const portalSide = access === 'portal-session' || access === 'portal-upload';
       const unsafe = route.method !== 'GET';
@@ -93,11 +92,17 @@ test('every route refuses callers it must refuse, with the recorded answer', { t
         callers.push(['expired', portalHeaders(expired)], ['revoked', portalHeaders(revoked)]);
         if (unsafe) callers.push(['no-csrf', portalHeaders(live, false)]);
       }
+      // Guarded staff routes refuse before reading input; elsewhere the order of input and session checks matters.
+      if (!staffSide && access !== 'public') callers.push(['anonymous-malformed', {}], ['forged-malformed', forged(ORIGIN, unknown.csrf)]);
       const url = route.path.replaceAll(':chunkIndex', '0').replace(/:[A-Za-z]+/g, ID);
+      const malformedUrl = route.path.replace(/:[A-Za-z]+/g, 'not-an-id') + '?page=x&pageSize=-1&unexpected=1';
       const answers: string[] = [];
       for (const [caller, headers] of callers) {
         call += 1;
-        const response = await server.inject({ method: route.method as 'GET', url, headers,
+        const malformed = caller.endsWith('-malformed');
+        const response = await server.inject({ method: route.method as 'GET', url: malformed ? malformedUrl : url,
+          headers: malformed && unsafe ? { ...headers, 'content-type': 'application/json' } : headers,
+          ...(malformed && unsafe ? { payload: '{"unexpected":1}' } : {}),
           remoteAddress: `10.${call >> 16 & 255}.${call >> 8 & 255}.${call & 255}` });
         const type = String(response.headers['content-type'] ?? '');
         const body = /json/.test(type) && response.body ? response.json() as Record<string, unknown> : {};

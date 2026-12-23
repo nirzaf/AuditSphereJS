@@ -39,6 +39,19 @@ This reusable `packages/server` arrangement replaces the older plan's assumption
 
 Client audit adjustments are not the audit firm's journal entries. Commercial/Reporting call Practice's invoice/posting facade under the caller's transaction where appropriate. They never create an alternative financial ledger. Reports read canonical postings and snapshot source versions when signed.
 
+## Route access
+
+Every HTTP route resolves to one access policy, and `AccessPolicyGuard` (the application's `APP_GUARD`) refuses a route that declares none. It only checks that a policy exists. Authentication stays with what the route declares, and domain commands still recheck authority inside their transactions.
+
+| Declaration | Use |
+| :--- | :--- |
+| `@UseGuards(StaffSessionGuard)`, `InternalIdentityGuard`, `InternalGuard` | The guard is the policy. |
+| `@PortalSession()` or `@PortalSession(check)` | A portal route checked before its handler. `check` holds the route's origin, CSRF and session checks in the order it answers them; the handler reads `request.portalToken`. |
+| `@SelfChecked(access, reason)` | The handler or service checks access, because a guard would change what the route answers. |
+| `@Public(reason)` | Anyone may call it. |
+
+Public and self-checked handlers are listed in `apps/api/tests/route-access.ts`, and `apps/api/tests/route-baseline.txt` holds every route with its access class. `route-refusals.integration.ts` records what each refused caller is told. A new or changed route updates these files in the same change. The realtime gateway is not an HTTP route and authenticates when a client joins.
+
 ## Mutation transaction
 
 ```text

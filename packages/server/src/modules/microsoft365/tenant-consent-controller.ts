@@ -3,6 +3,7 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import { STAFF_SESSION_COOKIE, cookieFromHeader, resolveStaffSession } from '../../platform/staff-session.js';
 import { identityChallenge, tenantConsentConfig } from '../../platform/tenant-consent-config.js';
 import { beginIdentityVerification, completeConsentCallback, completeIdentityVerification, verifyCapabilities } from './tenant-consent.js';
+import { Public } from '../../platform/access-policy.js';
 
 type ConsentRequest = { headers: Record<string, string | string[] | undefined>; log?: { warn(value: unknown, message: string): void } };
 type ConsentReply = {
@@ -32,6 +33,7 @@ const single = (query: Record<string, unknown>, name: string): string | null | u
 @Controller('auth/m365-consent')
 export class TenantConsentCallbackController {
   @Get('callback')
+  @Public('Microsoft consent return: checks the staff session and consent state itself and answers with a redirect or an empty refusal.')
   async callback(@Req() request: ConsentRequest, @Query() query: Record<string, unknown>, @Res() reply: ConsentReply) {
     reply.header('cache-control', 'no-store').header('referrer-policy', 'no-referrer');
     const config = tenantConsentConfig();
@@ -53,6 +55,7 @@ export class TenantConsentCallbackController {
   }
 
   @Get('identity-callback')
+  @Public('Microsoft consent return: checks the staff session and consent state itself and answers with a redirect or an empty refusal.')
   async identityCallback(@Req() request: ConsentRequest, @Query() query: Record<string, unknown>, @Res() reply: ConsentReply) {
     reply.header('cache-control', 'no-store').header('referrer-policy', 'no-referrer');
     const config = tenantConsentConfig();

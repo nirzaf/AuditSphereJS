@@ -22,6 +22,7 @@ import {
   issueReleaseCandidate,
   verifyReleaseCheckpoint,
 } from './audit-release-candidates.js';
+import { SelfChecked } from '../../platform/access-policy.js';
 
 type StaffRequest = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor };
 type RawRequest = { headers: Record<string, string | string[] | undefined> };
@@ -147,6 +148,7 @@ function cookieHeaderOf(request: RawRequest): string | undefined {
 @Controller('api/deliverable-bundles')
 export class DeliverableBundlesDownloadController {
   @Get(':bundleId/download')
+  @SelfChecked('staff-or-portal', 'A staff cookie is judged as staff only; otherwise the portal session and bundle grant.')
   async download(@Req() request: RawRequest, @Param('bundleId') bundleId: string, @Res() reply: Reply) {
     const cookie = cookieHeaderOf(request);
     const staffToken = cookieFromHeader(cookie, STAFF_SESSION_COOKIE);

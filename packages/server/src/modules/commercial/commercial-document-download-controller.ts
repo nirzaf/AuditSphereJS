@@ -6,6 +6,7 @@ import { portalReceiptDownload } from './portal-finance.js';
 import { STAFF_SESSION_COOKIE, cookieFromHeader, type StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { commercialDocumentDownload } from './commercial-documents-ui.js';
+import { SelfChecked } from '../../platform/access-policy.js';
 
 type DownloadRequest = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor; receiptToken?: string };
 type DownloadReply = { header(name: string, value: string): DownloadReply; send(payload: Buffer): unknown };
@@ -41,6 +42,7 @@ class DownloadGuard extends StaffSessionGuard {
 @Controller('api/commercial')
 export class CommercialDocumentDownloadController {
   @Get('documents/:id/download')
+  @SelfChecked('staff-or-portal', 'DownloadGuard: a staff cookie is judged as staff only; otherwise the service checks the portal grant.')
   async download(@Req() request: DownloadRequest, @Param('id') id: string, @Res() reply: DownloadReply) {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new UiError(404, 'not.found');
     const document = request.receiptToken

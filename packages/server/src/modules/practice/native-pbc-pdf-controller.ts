@@ -7,8 +7,12 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { nativePbcPdfStart,nativePbcPdfResume,nativePbcPdfChunk,nativePbcPdfComplete,nativePbcPdfDownload,
   PDF_TRANSPORT_COOKIE,PDF_TRANSPORT_PATH } from './native-pbc-pdf.js';
+import { SelfChecked } from '../../platform/access-policy.js';
+import { PortalSession } from '../../platform/portal-session-guard.js';
 
-type PortalRequest={headers:{cookie?:string;origin?:string;'x-csrf-token'?:string;'x-upload-offset'?:string;'x-content-sha256'?:string;
+const UPLOAD = 'The portal session cookie is not sent to this path: origin, CSRF, the upload transport cookie and the upload capability.';
+
+type PortalRequest={portalToken?:string;headers:{cookie?:string;origin?:string;'x-csrf-token'?:string;'x-upload-offset'?:string;'x-content-sha256'?:string;
   'x-pbc-upload-capability'?:string;'content-type'?:string;'content-length'?:string}};
 type StaffRequest={headers:Record<string,string|string[]|undefined>;staffActor:StaffSessionActor};
 type Reply={header(name:string,value:string):Reply};
@@ -40,8 +44,9 @@ export class NativePbcPdfPortalController {
   @Post()
   @HttpCode(200)
   @Header('cache-control','no-store')
+  @PortalSession(clientToken)
   async start(@Req() req:PortalRequest,@Param('id') id:string,@Body() body:unknown,@Res({passthrough:true}) reply:Reply){
-    const r=await nativePbcPdfStart(await clientToken(req),id,body);
+    const r=await nativePbcPdfStart(req.portalToken!,id,body);
     setTransport(reply,r.transport);
     return {value:r.value};
   }
@@ -49,9 +54,10 @@ export class NativePbcPdfPortalController {
   @Post(':uploadId/resume')
   @HttpCode(200)
   @Header('cache-control','no-store')
+  @PortalSession(clientToken)
   async resume(@Req() req:PortalRequest,@Param('id') id:string,@Param('uploadId') uploadId:string,@Body() body:unknown,
     @Res({passthrough:true}) reply:Reply){
-    const r=await nativePbcPdfResume(await clientToken(req),id,uploadId,body);
+    const r=await nativePbcPdfResume(req.portalToken!,id,uploadId,body);
     setTransport(reply,r.transport);
     return {value:r.value};
   }
@@ -65,6 +71,7 @@ export class NativePbcPdfTransferController {
   @HttpCode(200)
   @Header('cache-control','no-store')
   @Header('x-content-type-options','nosniff')
+  @SelfChecked('portal-upload', UPLOAD)
   chunk(@Req() req:PortalRequest,@Param('uploadId') id:string,@Param('chunkIndex') index:string,@Body() bytes:unknown){
     const csrf=requireCsrf(req);
     if(req.headers['content-type']!=='application/octet-stream')throw new UiError(415,'request.invalid');
