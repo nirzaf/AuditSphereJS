@@ -978,3 +978,11 @@ contracts:check, traceability and CI workflow validation passed. On disposable
 PostgreSQL the period alignment integration passed in 77.72 s including two
 automated Chromium checks with RUN_TRANSLATION_BROWSER=maker. Intercompany
 checks passed in 13.01 s. The invalid observation cases ran as unit tests.
+
+## UUID identity in calculation and history restore
+
+At base `c35f711`, two new AC-38 regressions reproduced duplicate accounting evidence. The calculator accepted a balanced pair with one source UUID in two letter cases. A two-period offline history could also reuse one run UUID by changing its case.
+
+Source uniqueness and approved translation comparisons now use case-insensitive identity within each component. The same source ID on a distinct component remains valid. Offline restore checks component, client and internal package uniqueness per report and run uniqueness across periods. Serialized identifiers, manifest hashes and receipt bytes retain their original spelling. The checks do not alter the D10 scope or establish external custody.
+
+The focused calculator and restore suites passed 17 tests and 124 assertions. The fixtures check conflicting approvals, separately duplicated component, client and package IDs, and a reused run ID. Rejected histories and reports publish no files. Distinct two-period histories and two-package reports still restore successfully.

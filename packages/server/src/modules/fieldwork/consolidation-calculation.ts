@@ -56,7 +56,9 @@ export function calculateManifest(scope: Basis, balances: Balance[], elimination
   const rows: { code: string; component: string; adjustment: string; source: string; fields: string[] }[] = [];
   let total = Decimal6.zero();
   for (const b of balances) {
-    const key = b.componentId + '/' + b.sourceLineId;
+    // Compare database identities without rewriting the retained manifest.
+    const componentKey = b.componentId.toLowerCase();
+    const key = componentKey + '/' + b.sourceLineId.toLowerCase();
     if (!b.sourceLineId || b.sourceLineId === emptyId || sources.has(key) || b.currency !== reportingCurrency ||
         !/^[a-f0-9]{64}$/.test(b.packageHash) || !b.periodBasis || !b.taxonomyVersion || !b.mappingVersion)
       throw blocked('Each approved component needs unique source lines and current package metadata.');
@@ -70,8 +72,8 @@ export function calculateManifest(scope: Basis, balances: Balance[], elimination
       throw blocked('Invalid translation evidence.');
     // A component pins one reviewed translation. Rate observations vary by line.
     if (foreign) {
-      if (!componentTranslations.has(b.componentId)) componentTranslations.set(b.componentId, fx);
-      const pinned = componentTranslations.get(b.componentId);
+      if (!componentTranslations.has(componentKey)) componentTranslations.set(componentKey, fx);
+      const pinned = componentTranslations.get(componentKey);
       if (pinned?.digest !== fx?.digest || pinned?.fromCurrency !== fx?.fromCurrency)
         throw blocked('Inconsistent component translation evidence.');
     }

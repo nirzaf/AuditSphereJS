@@ -133,3 +133,19 @@ test('[AC-37] overall balance cannot conceal incomplete or inconsistent match pa
   expect(calculateGroup(scope, [ar, ap], zero).signedTotal).toBe('0.000000');
   expect(calculateGroup(scope, [ar, ap], [otherBuyer, seller, buyer, otherSeller]).signedTotal).toBe('0.000000');
 });
+
+test('[AC-38] UUID spelling cannot duplicate a source or split one component across translation approvals', () => {
+  const componentId = 'abcdefab-0000-4000-8000-000000000001';
+  const sourceLineId = 'abcdefab-0000-4000-8000-000000000002';
+  const first = { ...ar, componentId, sourceLineId };
+  const second = { ...first, amount: ap.amount, sourceLineId: sourceLineId.toUpperCase() };
+  expect(() => calculateGroup(scope, [first, second], [])).toThrow(/unique source/);
+  expect(() => calculateGroup(scope, [first, { ...second, componentId: componentId.toUpperCase() }], [])).toThrow(/unique source/);
+  expect(calculateGroup(scope, [first, { ...second, componentId: ap.componentId }], []).signedTotal).toBe('0.000000');
+
+  const translation = { digest: 'a'.repeat(64), fromCurrency: 'USD', observationId: id(21),
+    rateDate: '2026-12-31', rate: '3.640000', purpose: 'CLOSING' };
+  const foreign = { ...scope, method: 'CONTROLLED_FOREIGN_OPERATION_TRANSLATION_V1' };
+  expect(() => calculateGroup(foreign, [{ ...first, translation }, { ...second, componentId: componentId.toUpperCase(),
+    sourceLineId: ap.sourceLineId, translation: { ...translation, digest: 'b'.repeat(64) } }], [])).toThrow(/translation/);
+});

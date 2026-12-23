@@ -47,9 +47,9 @@ function parse(bytes: Uint8Array) {
 
 function reconcile(doc: z.infer<typeof payload>) {
   const components = new Map(doc.components.map(c => [c.componentId, c]));
-  const packages = doc.components.flatMap(c => c.sourceType === 'INTERNAL_PACKAGE' ? [c.packageId] : []);
-  if (components.size !== doc.components.length || new Set(packages).size !== packages.length ||
-      new Set(doc.components.map(c => c.clientId)).size !== components.size)
+  const packages = doc.components.flatMap(c => c.sourceType === 'INTERNAL_PACKAGE' ? [c.packageId.toLowerCase()] : []);
+  if (new Set(doc.components.map(c => c.componentId.toLowerCase())).size !== doc.components.length || new Set(packages).size !== packages.length ||
+      new Set(doc.components.map(c => c.clientId.toLowerCase())).size !== components.size)
     throw new Error('Duplicate group component evidence');
   const rows = doc.inputManifest.split('\n').slice(5);
   const prior = doc.openingBasis === 'APPROVED_PRIOR_SCOPE' ? rows.shift()?.split('|') : undefined;
@@ -184,7 +184,8 @@ export function verifyAndRestoreGroupHistory(
   for (const { bytes, scopeVersionId, expectedSha256 } of reports) {
     const current = verifyReport(bytes, { ...expected, scopeVersionId, expectedSha256 });
     const { manifest, opening } = current;
-    if (scopes.has(manifest.scopeVersionId) || runs.has(manifest.runId))
+    const runKey = manifest.runId.toLowerCase();
+    if (scopes.has(manifest.scopeVersionId) || runs.has(runKey))
       throw new Error('Duplicate group history scope or run');
     if (previous ? !opening || opening.scopeVersionId !== previous.manifest.scopeVersionId ||
         opening.runHash !== previous.manifest.runHash || previous.method !== current.method ||
@@ -193,7 +194,7 @@ export function verifyAndRestoreGroupHistory(
       throw new Error('Group history does not match the retained opening');
     if (previous?.hasReserve) throw new Error('Group history has a nonzero translated opening reserve');
     scopes.add(manifest.scopeVersionId);
-    runs.add(manifest.runId);
+    runs.add(runKey);
     const file = 'group-deliverable-' + manifest.scopeVersionId + '.json';
     files.push([file, bytes]);
     periods.push({ file, ...manifest, opening });

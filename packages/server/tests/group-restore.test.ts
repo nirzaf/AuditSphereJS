@@ -193,3 +193,55 @@ test('[AC-37] offline replay rejects a balanced report with unrelated match side
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('[AC-38] case variants of a run ID cannot occupy two periods in a restored history', () => {
+  const root = mkdtempSync(join(tmpdir(), 'group-run-'));
+  try {
+    const runId = 'abcdefab-0000-4000-8000-000000000001';
+    const withRun = (item: ReturnType<typeof retained>, value: string) => {
+      const bytes = Buffer.from(item.bytes.toString().replace(JSON.parse(item.bytes.toString()).runId, value));
+      return { ...item, bytes, expectedSha256: createHash('sha256').update(bytes).digest('hex') };
+    };
+    const first = withRun(retained(), runId);
+    const second = retained(first);
+    expect(() => verifyAndRestoreGroupHistory(identity, [first, withRun(second, runId.toUpperCase())], root))
+      .toThrow('Duplicate group history');
+    expect(readdirSync(root)).toEqual([]);
+    expect(verifyAndRestoreGroupHistory(identity, [first, second], root).periods.length).toBe(2);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('[AC-38] restore checks component, client and internal package UUIDs independently of case', () => {
+  const root = mkdtempSync(join(tmpdir(), 'group-pins-'));
+  try {
+    const first = { ...pin, sourceType: 'INTERNAL_PACKAGE', clientName: 'Example',
+      componentId: 'abcdefab-0000-4000-8000-000000000001', clientId: 'abcdefab-0000-4000-8000-000000000002',
+      packageId: 'abcdefab-0000-4000-8000-000000000003', partnerDecisionId: randomUUID(),
+      compositionId: randomUUID(), compositionManifestDigest: 'c'.repeat(64),
+      ownershipPercent: '100.000000', controlMethod: 'CONTROLLED' };
+    const second = { ...first, componentId: randomUUID(), clientId: randomUUID(), packageId: randomUUID(),
+      partnerDecisionId: randomUUID(), compositionId: randomUUID(), clientName: 'Other' };
+    const report = (other: typeof first) => {
+      const components = [first, other];
+      const balances = components.flatMap(c => ['1.000000', '-1.000000'].map((value, index) => ({
+        ...c, sourceLineId: `PACKAGE:${c.packageId}:${c.partnerDecisionId}:${index + 1}`,
+        amount: value, taxonomyCode: index ? 'CAPITAL' : 'ASSET',
+      })));
+      const result = calculateGroup(basis, balances, []);
+      return Buffer.from(JSON.stringify({ ...identity, ...basis, formatVersion: 'GROUP_DELIVERABLE_V1', runId: randomUUID(),
+        components, inputManifest: result.inputManifest, runHash: result.runHash,
+        lines: reportLines(result.lines, new Map(components.map(c => [c.componentId, c.clientName]))),
+      }).replace(/"(-?\d+\.\d{6})"/g, '$1'));
+    };
+    for (const key of ['componentId', 'clientId', 'packageId'] as const) {
+      const bytes = report({ ...second, [key]: first[key].toUpperCase() });
+      expect(() => restore(root, bytes)).toThrow('Duplicate group component evidence');
+    }
+    expect(readdirSync(root)).toEqual([]);
+    expect(restore(root, report(second)).componentCount).toBe(2);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
