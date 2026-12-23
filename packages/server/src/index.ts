@@ -466,3 +466,4 @@ export { validateRepresentationAlignment } from './modules/reporting/audit-relea
 export { recordSupplementaryArchiveDocument } from './modules/reporting/audit-deliverables-amendments.js';
 export { retrieveVerifiedBytes } from './platform/storage.js';
 export { recordAuditReportingProfile } from './modules/governance/audit-reporting-profile.js';
+export { Microsoft365Module } from './modules/microsoft365/microsoft365.module.js';

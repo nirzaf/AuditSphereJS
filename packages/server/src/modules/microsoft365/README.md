@@ -1,0 +1,15 @@
+# Microsoft 365
+
+Purpose: tenant setup and consent, administrator bootstrap, directory identities and access, and the SharePoint workspaces and selected resources the other domains store into.
+
+Owned tables: the `M365*` models in `prisma/schema.prisma`.
+
+Public services: `public.ts` exports `verifiedArchiveResource`, used by Reporting's archive copies. Add an export there before another module needs one.
+
+Nest composition: `microsoft365.module.ts` registers this module's controllers. Providers belong there too.
+
+Allowed dependencies: platform services, Prisma and shared contracts. This module imports no other domain.
+
+Critical rules: tenant, Graph, permission, credential or acceptance changes update `docs/microsoft365/` in the same change; secret values are never documented or returned. Live tenant acceptance is an external gate and is not part of CI.
+
+Relevant tests: `apps/api/tests/m365-*.integration.ts`, `access-invitations-ui.integration.ts`, `tests/live/m365-storage.acceptance.ts` (real tenant).
