@@ -1,11 +1,12 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { reconcileLedgerParts } from './ledger-stage.js';
 import { LedgerRefusal } from './ledger-csv.js';
-import { assessLedgerPart } from './ledger-upload.js';
+import { assessLedgerPart, insertLedgerRows } from './ledger-upload.js';
 import { parseLedgerUpload } from './period-parser.js';
 import { lockIntake, requireIntakeScope, type IntakeForm } from './period-ui.js';
 
@@ -97,31 +98,49 @@ export async function ledgerStageProgress(actor: StaffSessionActor, id: string, 
     expectedLines: last.expectedLines, expectedJournals: last.expectedJournals, lastFileSha256: last.fileSha256 } };
 }
 
-// Keep database reads short. The parser worker runs outside any open database transaction.
-export async function reviewStagedLedger(actor: StaffSessionActor, id: string, streamId: string, signal: AbortSignal) {
-  const scope = await requireIntakeScope(db, actor, id, true, 'general-ledger');
+// Preview uses short reads. Publication repeats the same checks under the intake lock.
+type Publication = { tx: Prisma.TransactionClient; batchId: string; revision: string;
+  rawFileSha256: string; normalizedDatasetDigest: string };
+
+async function reconcileStored(actor: StaffSessionActor, id: string, streamId: string, signal: AbortSignal,
+  publication?: Publication) {
+  const client = publication?.tx ?? db;
+  const scope = await requireIntakeScope(client, actor, id, true, 'general-ledger');
   const stream = { ...scope, actorId: actor.userId, streamId };
-  const first = await db.clientLedgerPart.findFirst({ where: { ...stream, partNumber: 0 },
+  const first = await client.clientLedgerPart.findFirst({ where: { ...stream, partNumber: 0 },
     select: { expectedParts: true, expectedJournals: true, expectedLines: true, contextHash: true } });
   if (!first) throw new UiError(403, 'scope.denied', 'Access denied.');
   const { expectedParts, expectedJournals, expectedLines, contextHash } = first;
   const expected = { expectedParts, expectedJournals, expectedLines };
-  if (await db.clientLedgerPart.count({ where: stream }) !== expectedParts) throw stale();
+  if (await client.clientLedgerPart.count({ where: stream }) !== expectedParts) throw stale();
 
   async function* checkedParts() {
     for (let number = 0; number < expectedParts; number++) {
       signal.throwIfAborted();
-      await requireIntakeScope(db, actor, id, true, 'general-ledger');
-      const row = await db.clientLedgerPart.findFirst({ where: { ...stream, partNumber: number } });
+      await requireIntakeScope(client, actor, id, true, 'general-ledger');
+      const row = await client.clientLedgerPart.findFirst({ where: { ...stream, partNumber: number } });
       if (!row || row.expectedParts !== expectedParts || row.expectedJournals !== expectedJournals ||
           row.expectedLines !== expectedLines || row.contextHash !== contextHash || row.byteCount !== row.content.length) throw stale();
       const file = await parseLedgerUpload('part.csv', row.content, signal);
       if (file.fileSha256 !== row.fileSha256 || file.chunkDigest !== row.chunkDigest) throw stale();
-      const { binding, review } = await db.$transaction(tx => assessLedgerPart(tx, actor, scope, file),
+      const { binding, review, chartId } = publication ? await assessLedgerPart(publication.tx, actor, scope, file)
+        : await db.$transaction(tx => assessLedgerPart(tx, actor, scope, file),
         { isolationLevel: 'RepeatableRead', timeout: 30000 });
       if (!review.canImport || review.revision !== row.reviewRevision || review.lineCount !== row.lineCount ||
           review.journalCount !== row.journalCount || contextDigest(binding, file.entity, expected) !== contextHash) throw stale();
+      if (publication && number === 0) {
+        await publication.tx.clientLedgerBatch.create({ data: {
+          ...scope, id: publication.batchId, chartId, periodId: review.periodId, bookId: review.bookId,
+          entity: file.entity, currency: file.currency, stagedStreamId: streamId,
+          rawFileSha256: publication.rawFileSha256, normalizedDatasetDigest: publication.normalizedDatasetDigest,
+          profileVersion: 'gl-stream-v2', parserVersion: file.explicitRiskMetadata ? 'gl-stream-v2-explicit' : 'gl-stream-v2',
+          reviewRevision: publication.revision, journalCount: expectedJournals, rowCount: expectedLines,
+          importedAt: new Date(), importedByUserId: actor.userId,
+        } });
+      }
       yield { number, file, count: review.lineCount };
+      // The consumer has checked cross-part identities before it asks for another part.
+      if (publication) await insertLedgerRows(publication.tx, publication.batchId, file, signal);
     }
   }
 
@@ -129,11 +148,59 @@ export async function reviewStagedLedger(actor: StaffSessionActor, id: string, s
     const { parts, ...summary } = await reconcileLedgerParts({ chunks: expectedParts, journals: expectedJournals,
       lines: expectedLines }, checkedParts(), signal);
     const revision = createHash('sha256').update(JSON.stringify({ stream, contextHash, parts, summary })).digest('hex');
-    await requireIntakeScope(db, actor, id, true, 'general-ledger');
+    await requireIntakeScope(client, actor, id, true, 'general-ledger');
     signal.throwIfAborted();
     return { value: { streamId, ...summary, revision, receivedParts: parts.length } };
   } catch (error) {
     if (error instanceof LedgerRefusal) throw new UiError(400, 'import.rejected', error.message);
     throw error;
   }
+}
+
+export function reviewStagedLedger(actor: StaffSessionActor, id: string, streamId: string, signal: AbortSignal) {
+  return reconcileStored(actor, id, streamId, signal);
+}
+
+const publishInput = z.strictObject({ reviewed: z.literal(true), revision: z.string().regex(/^[0-9a-f]{64}$/) });
+
+export async function publishStagedLedger(actor: StaffSessionActor, id: string, streamId: string, body: unknown, signal: AbortSignal) {
+  const scope = await requireIntakeScope(db, actor, id, true, 'general-ledger');
+  const input = publishInput.safeParse(body);
+  if (!input.success) throw new UiError(400, 'request.invalid', 'Confirm the reviewed GL stream revision.');
+  const { revision } = input.data;
+  const identity = { ...scope, importedByUserId: actor.userId, stagedStreamId: streamId };
+  const receipt = (batchId: string, sourceHash: string) => ({ importBatchId: batchId, sourceHash, revision, importState: 'SEALED' });
+  const value = await db.$transaction(async tx => {
+    await tx.$executeRawUnsafe("SET LOCAL statement_timeout = '90s'");
+    await lockIntake(tx, actor, scope);
+    await requireIntakeScope(tx, actor, id, true, 'general-ledger');
+    signal.throwIfAborted();
+    const previous = await tx.clientLedgerBatch.findFirst({ where: identity });
+    if (previous) {
+      if (previous.reviewRevision !== revision || previous.importState !== 'SEALED') throw stale();
+      return receipt(previous.id, previous.normalizedDatasetDigest);
+    }
+    const parts = await tx.clientLedgerPart.findMany({ where: { ...scope, actorId: actor.userId, streamId },
+      orderBy: { partNumber: 'asc' }, select: { partNumber: true, fileSha256: true, chunkDigest: true } });
+    if (!parts.length) throw new UiError(403, 'scope.denied', 'Access denied.');
+    const digest = (prefix: string, key: 'fileSha256' | 'chunkDigest') => createHash('sha256')
+      .update(prefix + '\n' + parts.map(p => p.partNumber + ':' + p[key]).join('\n')).digest('hex');
+    const rawFileSha256 = digest('gl-import.files.v2', 'fileSha256');
+    const normalizedDatasetDigest = digest('gl-import.stream.v2', 'chunkDigest');
+    if (await tx.clientLedgerBatch.findFirst({ where: { ...scope, OR: [{ rawFileSha256 }, { normalizedDatasetDigest }] },
+      select: { id: true } })) throw new UiError(409, 'idempotency.conflict', 'This ledger stream already has a retained source.');
+    const batchId = randomUUID();
+    const { value: checked } = await reconcileStored(actor, id, streamId, signal,
+      { tx, batchId, revision, rawFileSha256, normalizedDatasetDigest });
+    if (checked.revision !== revision || checked.normalizedDatasetDigest !== normalizedDatasetDigest) throw stale();
+    await tx.clientLedgerBatch.update({ where: { id: batchId }, data: { importState: 'SEALED' } });
+    await requireIntakeScope(tx, actor, id, true, 'general-ledger');
+    await tx.auditEvent.create({ data: { engagementId: id, actorId: actor.userId, action: 'CLIENT_LEDGER_SEALED',
+      resourceType: 'ClientLedgerBatch', resourceId: batchId, resourceVersion: 1,
+      payload: { ...checked, clientId: scope.clientId, rawFileSha256, sourceHash: normalizedDatasetDigest } } });
+    signal.throwIfAborted();
+    return receipt(batchId, normalizedDatasetDigest);
+  }, { timeout: 180000 });
+  await requireIntakeScope(db, actor, id, true, 'general-ledger');
+  return { value };
 }

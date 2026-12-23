@@ -359,3 +359,24 @@ ClientLedgerPart and its audit events. No automatic purge or publication.
 use the restricted API role. Review only reads existing staged evidence.
 Rollback removes the review endpoint and retains all staged parts. There
 is no new migration, accounting publication or retention policy.
+
+## 2026-12-23 — Atomic stream publication
+
+[OPS-02 measured ledger publication](../C26/ac48-intake-envelope.md#atomic-stream-publication)
+uses 202612230002_ledger_stream_seal. Deploy the migration before the new
+API. PostgreSQL verifies ordered file and normalized manifests against
+the staged uploader, engagement, client and firm, and validates balance
+by journal. The API inserts rows, marks the batch sealed and records the
+audit event within the same intake transaction. Source acceptance remains
+independent. The stream profile does not confer journal-risk authority.
+
+Rollback must preserve the new schema, staged parts, immutable batches
+and audit events. Stop new stream submissions and retain compatible
+readers for published streams. Restoring the old row limit over existing
+large batches would fail. No production migration ran.
+
+Lint, verify:affected (649 unit tests and both Angular builds), contracts:check,
+traceability and migration:rehearse (108 to 335, replay, grants and restore)
+passed. The separate RUN_INTAKE_BROWSER=1 RUN_DIMENSION_BROWSER=1 period
+intake suite passed in 119.83 seconds with six automated Chromium checks
+of existing workflows. New publication cases ran through authenticated HTTP.

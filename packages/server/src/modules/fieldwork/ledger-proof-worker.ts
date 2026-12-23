@@ -1,3 +1,4 @@
+import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { hasCapability } from '../../platform/authorization.js';
 import { uiDate } from '../../platform/ui-scope.js';
@@ -5,6 +6,22 @@ import { ledgerCompleteness } from './ledger-completeness.js';
 import { canEditTrialBalance } from './trial-balance-state.js';
 
 export const BUILD_PROOF = 'BuildGeneralLedgerCompleteness.v1';
+
+// Prisma uses the composite journal keys to load lines. Bound each IN list even for streamed batches.
+export async function proofJournals(tx: Prisma.TransactionClient, batchId: string) {
+  const journals: { postingDate: string; lines: { accountCode: string; amount: string }[] }[] = [];
+  let after: string | undefined;
+  for (;;) {
+    const page = await tx.clientLedgerJournal.findMany({
+      where: { batchId, ...(after && { id: { gt: after } }) }, orderBy: { id: 'asc' }, take: 1000,
+      select: { id: true, postingDate: true, lines: { select: { accountCode: true, functionalAmount: true } } },
+    });
+    for (const journal of page) journals.push({ postingDate: uiDate(journal.postingDate),
+      lines: journal.lines.map(line => ({ accountCode: line.accountCode, amount: line.functionalAmount.toFixed(6) })) });
+    if (page.length < 1000) return journals;
+    after = page[page.length - 1]!.id;
+  }
+}
 
 // A worker crash before the transaction commits leaves a queued operation. The result and the
 // service audit record commit together. Stale authority is terminal and requires investigation.
@@ -42,14 +59,12 @@ async function calculateOne() {
     };
     const closing = await source(proof.closingId);
     const opening = proof.openingId ? await source(proof.openingId) : null;
-    const journals = await tx.clientLedgerJournal.findMany({ where: { batchId: batch.id },
-      select: { postingDate: true, lines: { select: { accountCode: true, functionalAmount: true } } } });
+    const journals = await proofJournals(tx, batch.id);
     let result: ReturnType<typeof ledgerCompleteness>;
     try {
       result = ledgerCompleteness({
         closing: closing.rows, opening: opening?.rows ?? null,
-        journals: journals.map(j => ({ postingDate: uiDate(j.postingDate),
-          lines: j.lines.map(l => ({ accountCode: l.accountCode, amount: l.functionalAmount.toFixed(6) })) })),
+        journals,
         periodStart: uiDate(batch.period.startDate), periodEnd: uiDate(batch.period.endDate),
         expectedCounts: { transactions: batch.journalCount, lines: batch.rowCount },
       });

@@ -830,10 +830,23 @@ export async function exerciseStatementCandidate(f: Fixture) {
       const orderBy = { id: 'asc' } as const;
       const imports = await db.tbImport.findMany({ where, orderBy, include: { rows: { orderBy } } });
       const adjustments = await db.adjustmentJournal.findMany({ where, orderBy, include: { lines: { orderBy } } });
-      const batches = await db.clientLedgerBatch.findMany({ where, orderBy,
-        include: { journals: { orderBy, include: { lines: { orderBy } } } } });
+      const batches = await db.clientLedgerBatch.findMany({ where, orderBy });
+      // Hash every journal and line without constructing one unbounded relation query.
+      const population = createHash('sha256');
+      for (const batch of batches) {
+        let after: string | undefined;
+        for (;;) {
+          const page = await db.clientLedgerJournal.findMany({
+            where: { batchId: batch.id, ...(after && { id: { gt: after } }) }, orderBy, take: 1000,
+            include: { lines: { orderBy } },
+          });
+          for (const journal of page) population.update(JSON.stringify(journal) + '\n');
+          if (page.length < 1000) break;
+          after = page[page.length - 1]!.id;
+        }
+      }
       const pack = await db.externalPack.findUniqueOrThrow({ where: { id: packId } });
-      return { digest: sha(JSON.stringify({ imports, adjustments, batches, pack })), packDigest: pack.packDigest,
+      return { digest: sha(JSON.stringify({ imports, adjustments, batches, population: population.digest('hex'), pack })), packDigest: pack.packDigest,
         versions: imports.map(i => [i.version, ...i.rows.map(r => r.version)]),
         adjustments: adjustments.map(j => j.version), batches: batches.length };
     };

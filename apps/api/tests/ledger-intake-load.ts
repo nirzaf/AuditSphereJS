@@ -88,7 +88,7 @@ export async function exerciseLedgerLoad(engagementId: string, header: string, u
 }
 
 export async function exerciseStagedLedgerLoad(engagementId: string, header: string, upload: Upload,
-  review: (streamId: string) => Promise<Response>) {
+  review: (streamId: string) => Promise<Response>, publish: (streamId: string, revision: string) => Promise<Response>) {
   const { db } = await import('@auditsphere/server');
   const streamId = randomUUID();
   const started = performance.now();
@@ -97,7 +97,7 @@ export async function exerciseStagedLedgerLoad(engagementId: string, header: str
   for (let number = 0; number < 50; number++) {
     // Each ten parts use the entire 20-upload minute. Keep one listener and include waiting in elapsed time.
     if (number && number % 10 === 0) await delay(60500);
-    const csv = ledgerCsv(header, 1000, 4, false, number * 1000);
+    const csv = ledgerCsv(header, 1000, 4, false, (number + 1) * 1000);
     bytes += Buffer.byteLength(csv);
     const preview = await upload('preview', csv);
     assert.equal(preview.status, 200, 'preview part ' + number);
@@ -116,12 +116,28 @@ export async function exerciseStagedLedgerLoad(engagementId: string, header: str
   assert.deepEqual([value.journals, value.lines, value.debit, value.credit, value.explicitRiskMetadata],
     [50000, 250000, '200000.200000', '200000.200000', true]);
   assert.equal(value.normalizedDatasetDigest, createHash('sha256').update('gl-import.stream.v2\n' + hashes.join('\n')).digest('hex'));
+  const reviewed = performance.now();
+  const publication = await publish(streamId, value.revision);
+  assert.equal(publication.status, 200, await publication.clone().text());
+  const { value: receipt } = await publication.json();
   const end = performance.now();
+  assert.equal(receipt.sourceHash, value.normalizedDatasetDigest);
+  const batchId = receipt.importBatchId;
+  const sealed = await db.clientLedgerLine.aggregate({ where: { batchId }, _count: true, _sum: { debit: true, credit: true, functionalAmount: true } });
+  assert.deepEqual([sealed._count, sealed._sum.debit?.toFixed(6), sealed._sum.credit?.toFixed(6), sealed._sum.functionalAmount?.toFixed(6)],
+    [250000, value.debit, value.credit, '0.000000']);
+  assert.equal(await db.clientLedgerJournal.count({ where: { batchId } }), 50000);
+  assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'CLIENT_LEDGER_SEALED', resourceId: batchId } }), 1);
+  assert.deepEqual((await (await publish(streamId, value.revision)).json()).value, receipt);
+  const { proofJournals } = await import('../../../packages/server/dist/modules/fieldwork/ledger-proof-worker.js');
+  const journals = await db.$transaction(tx => proofJournals(tx, batchId), { timeout: 60000 });
+  assert.equal(journals.length, 50000);
+  assert.equal(journals.reduce((sum, journal) => sum + journal.lines.length, 0), 250000);
   const totals = await db.clientLedgerPart.aggregate({ where: { engagementId, streamId }, _count: true,
     _sum: { byteCount: true, journalCount: true, lineCount: true } });
   assert.deepEqual(totals, { _count: 50, _sum: { byteCount: bytes, journalCount: 50000, lineCount: 250000 } });
   assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'CLIENT_LEDGER_PART_STAGED', resourceId: streamId } }), 50);
-  assert.equal(await db.clientLedgerBatch.count({ where: { engagementId } }), 0);
+  assert.equal(await db.clientLedgerBatch.count({ where: { engagementId, stagedStreamId: streamId, importState: 'SEALED' } }), 1);
   console.log('AC-48 staged GL', JSON.stringify({ bytes, stagedMs: Math.ceil(staged - started),
-    reviewMs: Math.ceil(end - staged), totalMs: Math.ceil(end - started), withinProposedBudget: end - started <= 300000 }));
+    reviewMs: Math.ceil(reviewed - staged), publishMs: Math.ceil(end - reviewed), totalMs: Math.ceil(end - started), withinProposedBudget: end - started <= 300000 }));
 }

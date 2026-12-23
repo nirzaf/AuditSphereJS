@@ -269,3 +269,47 @@ the independent in-memory fixture and traceability passed. The intake
 suite passed again in 119.39 seconds with RUN_INTAKE_BROWSER=1 and
 RUN_DIMENSION_BROWSER=1, including six automated Chromium checks of
 existing workflows. The new review endpoint was exercised over HTTP.
+
+## Atomic stream publication
+
+The numbered ledger exercise now includes publication. Reproduce on an
+isolated host after a server build with the RUN_STAGED_GL command above.
+The same restricted API role and production upload limits apply. The large
+fixture uses a separate engagement and distinct journal numbers from the
+single-file test. Four 60.5-second pauses are included. The timer starts
+before generation and stops after the publication receipt. SQL population
+checks, the repeat request and downstream reads are separate.
+
+At base a7d096d the first trial exceeded five minutes. PostgreSQL planned
+a nested loop with the batch as its only inner index condition and journal
+identity as a join filter. The disposable update was canceled after more
+than three minutes in the seal statement and the test failed with HTTP 500.
+The replacement counts balanced nonempty journal groups once. The composite
+batch/journal foreign key and checked journal count exclude missing journals.
+The test sends both an empty journal and two individually unbalanced journals
+with zero overall net through the database guard.
+
+A second run published in 277,148 ms but the suite subsequently failed with
+Prisma P2029 in a consolidation fixture that expanded all journal keys at once.
+Both the fixture and the completeness worker now page 1,000 journals at a
+time. The fixture still hashes every journal and line, and the worker still
+checks population counts. Paging limits query parameters. The worker retains
+the projected population for its calculation.
+
+The final local suite passed in 333.23 seconds with PostgreSQL 18.6,
+Bun 1.5.0 and the same 12 logical CPUs and 24 GiB RAM as above.
+The 28,875,965-byte workload comprised 50 parts, 50,000 journals and
+250,000 lines. Upload and staging took 248,591 ms, review 2,690 ms and
+publication 25,763 ms. Total time through the receipt was **277,042 ms**
+before rounding the individual intervals. This met the proposed five-minute
+target for one locally staged stream. It does not measure an unpartitioned
+CSV, production infrastructure or a concurrent client mix.
+
+PostgreSQL held one sealed batch with the reviewed source digest, 50,000
+journals, 250,000 postings, equal debit and credit of 200000.200000 QAR,
+zero functional net and one seal event. An exact retry returned the same
+receipt. The completeness reader returned every journal and posting.
+The separate smaller case verified rollback when the audit insert failed,
+concurrent publication retries, missing manifest refusal, immutability,
+a rejected stale revision, and evidence counts before source acceptance.
+No single-file validation or size limit was relaxed.

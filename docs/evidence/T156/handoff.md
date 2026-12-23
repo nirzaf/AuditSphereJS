@@ -1622,3 +1622,9 @@ passed locally. Full-size persistence, final publication and D02 remain open.
 [Full-size staged persistence and API process recovery](../C26/ac48-intake-envelope.md#stored-ledger-review-and-process-recovery)
 passed in separate local scenarios. Atomic publication, production-scale
 load and external acceptance remain open.
+
+## 2026-12-23 — OPS-02 and AC-48 stream publication
+
+[250,000-line ledger through atomic publication](../C26/ac48-intake-envelope.md#atomic-stream-publication)
+passed locally. Staging, concurrent load, professional acceptance, the
+separate stream journal-risk attestation and the upload UI remain open.

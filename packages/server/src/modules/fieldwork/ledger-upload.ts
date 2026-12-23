@@ -98,17 +98,7 @@ export async function assessLedgerPart(tx: Tx, actor: StaffSessionActor, scope: 
   } };
 }
 
-async function persist(tx: Tx, actor: StaffSessionActor, scope: IntakeScope, file: LedgerFile,
-  plan: Awaited<ReturnType<typeof assessLedgerPart>>, signal: AbortSignal) {
-  signal.throwIfAborted();
-  const { chartId, review, parserVersion } = plan;
-  const id = randomUUID();
-  await tx.clientLedgerBatch.create({ data: {
-    ...scope, id, chartId, periodId: review.periodId, bookId: review.bookId, entity: file.entity, currency: file.currency,
-    rawFileSha256: file.fileSha256, normalizedDatasetDigest: file.normalizedDatasetDigest,
-    profileVersion: GL_PROFILE, parserVersion, reviewRevision: review.revision,
-    journalCount: review.journalCount, rowCount: review.lineCount, importedAt: new Date(), importedByUserId: actor.userId,
-  } });
+export async function insertLedgerRows(tx: Tx, id: string, file: LedgerFile, signal: AbortSignal) {
   const lines: Prisma.ClientLedgerLineCreateManyInput[] = [];
   const journals = file.transactions.map(({ lines: postings, postingDate, documentDate, serviceDate, ...header }) => {
     const journalId = randomUUID();
@@ -121,6 +111,20 @@ async function persist(tx: Tx, actor: StaffSessionActor, scope: IntakeScope, fil
     signal.throwIfAborted();
     await tx.clientLedgerLine.createMany({ data: lines.slice(start, start + 500) });
   }
+}
+
+async function persist(tx: Tx, actor: StaffSessionActor, scope: IntakeScope, file: LedgerFile,
+  plan: Awaited<ReturnType<typeof assessLedgerPart>>, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const { chartId, review, parserVersion } = plan;
+  const id = randomUUID();
+  await tx.clientLedgerBatch.create({ data: {
+    ...scope, id, chartId, periodId: review.periodId, bookId: review.bookId, entity: file.entity, currency: file.currency,
+    rawFileSha256: file.fileSha256, normalizedDatasetDigest: file.normalizedDatasetDigest,
+    profileVersion: GL_PROFILE, parserVersion, reviewRevision: review.revision,
+    journalCount: review.journalCount, rowCount: review.lineCount, importedAt: new Date(), importedByUserId: actor.userId,
+  } });
+  await insertLedgerRows(tx, id, file, signal);
   if (parserVersion === GL_EXPLICIT_FLAGS) {
     const manifest = file.transactions.flatMap(({ stableJournalId, isManual, isYearEnd, lines: rows }) =>
       rows.map(({ stableLineId }) => ({ stableLineId, stableJournalId, isManual, isYearEnd })));

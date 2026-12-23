@@ -4183,6 +4183,8 @@ model ClientLedgerPart {
 
 /// External client GL evidence. Row content is immutable after the single staging-to-sealed transition.
 model ClientLedgerBatch {
+  stagedStreamId String? @db.Uuid
+  @@unique([engagementId, importedByUserId, stagedStreamId], map: "client_gl_stream_owner")
   riskFlags RetainedJournalRisk[]
   riskProvenance ClientLedgerRiskProvenance?
   packageLinks PackageCashLineage[]

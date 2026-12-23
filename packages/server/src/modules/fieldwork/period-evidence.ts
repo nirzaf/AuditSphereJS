@@ -231,16 +231,28 @@ export async function periodEvidence(actor: StaffSessionActor, periodId: string,
     }
     const rows = await tx.clientLedgerBatch.findMany({ where: source, ...paging, orderBy: { id: 'asc' },
       include: { decision: { select: { id: true } } } });
-    return result(await tx.clientLedgerBatch.count({ where: source }), rows.map(b => ({
-      id: b.id, engagementId: b.engagementId, bookId: b.bookId, sourceKind: 'GL',
-      profileVersion: b.profileVersion, parserVersion: b.parserVersion, rawFileSha256Hex: b.rawFileSha256,
-      normalizedDatasetDigest: b.normalizedDatasetDigest, legalEntityKey: b.entity, currency: b.currency, rowCount: b.rowCount,
-      // The single-file profile does not submit chunks. Its row count is separate from chunk counters.
-      expectedChunkCount: 0, expectedTransactionCount: 0, expectedLineCount: 0,
-      acceptedChunkCount: 0, acceptedTransactionCount: 0, acceptedLineCount: 0, status: b.importState,
-      receiptReference: 'GL CSV v1 file SHA-256 ' + b.rawFileSha256, latestAcceptanceReceiptId: b.decision?.id ?? null,
-      createdByUserId: b.importedByUserId, createdAt: b.importedAt.toISOString(),
-    })));
+    const streams = rows.flatMap(b => b.stagedStreamId ? [{
+      firmId: b.firmId, clientId: b.clientId, engagementId: b.engagementId, actorId: b.importedByUserId,
+      streamId: b.stagedStreamId, partNumber: 0,
+    }] : []);
+    const parts = streams.length ? await tx.clientLedgerPart.findMany({ where: { OR: streams },
+      select: { engagementId: true, actorId: true, streamId: true, expectedParts: true } }) : [];
+    const counts = new Map(parts.map(p => [p.engagementId + ':' + p.actorId + ':' + p.streamId, p.expectedParts]));
+    return result(await tx.clientLedgerBatch.count({ where: source }), rows.map(b => {
+      const chunks = b.stagedStreamId ? counts.get(b.engagementId + ':' + b.importedByUserId + ':' + b.stagedStreamId) : 0;
+      if (chunks === undefined) throw new UiError(400, 'gate.blocked');
+      return {
+        id: b.id, engagementId: b.engagementId, bookId: b.bookId, sourceKind: 'GL',
+        profileVersion: b.profileVersion, parserVersion: b.parserVersion, rawFileSha256Hex: b.rawFileSha256,
+        normalizedDatasetDigest: b.normalizedDatasetDigest, legalEntityKey: b.entity, currency: b.currency, rowCount: b.rowCount,
+        // Sealing verifies the declared counts. Single-file imports have no chunk counters.
+        expectedChunkCount: chunks, expectedTransactionCount: chunks ? b.journalCount : 0, expectedLineCount: chunks ? b.rowCount : 0,
+        acceptedChunkCount: chunks, acceptedTransactionCount: chunks ? b.journalCount : 0, acceptedLineCount: chunks ? b.rowCount : 0,
+        status: b.importState, latestAcceptanceReceiptId: b.decision?.id ?? null,
+        receiptReference: (chunks ? 'GL stream file manifest SHA-256 ' : 'GL CSV v1 file SHA-256 ') + b.rawFileSha256,
+        createdByUserId: b.importedByUserId, createdAt: b.importedAt.toISOString(),
+      };
+    }));
   }, { isolationLevel: 'RepeatableRead', timeout: 15000 });
   const current = await resolveScope(db, actor, periodId, kind);
   if (JSON.stringify(scope) !== JSON.stringify(current)) throw new UiError(409, 'generation.stale');

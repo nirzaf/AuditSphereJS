@@ -57,9 +57,10 @@ async function sourceContext(actor: StaffSessionActor, scope: IntakeScope, batch
   const load = () => db.$transaction(async tx => {
     const context = await ledgerContext(tx, scope, batchId);
     const explicit = context.parserVersion === GL_EXPLICIT_FLAGS;
+    const explicitStream = context.parserVersion === 'gl-stream-v2-explicit';
     const permissions = explicit ? await journalRiskPermissions(tx, actor, scope, batchId)
       : { canAnalyzeJournalRisk: false, nativeJournalRiskReadOnly: true };
-    return { ...context, ...permissions, unavailableMetadata: explicit ? [] :
+    return { ...context, ...permissions, unavailableMetadata: explicit ? [] : explicitStream ? ['Staged journal flags are retained. Risk analysis requires a separate flag attestation.'] :
       ['The original import does not prove explicit manual and year-end flags on every line.'] };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   const first = await load();
@@ -139,8 +140,8 @@ export function ledgerJournal(actor: StaffSessionActor, engagementId: string, ba
     const { totalCount, ...sums } = await totals(where);
     return { context, journalLineLimit, journal: { stableJournalId: record.stableJournalId, postingDate: uiDate(record.postingDate),
       documentNumber: record.documentNumber, currency: context.currency,
-      isManual: context.parserVersion === GL_EXPLICIT_FLAGS || record.isManual ? record.isManual : null,
-      isYearEnd: context.parserVersion === GL_EXPLICIT_FLAGS || record.isYearEnd ? record.isYearEnd : null,
+      isManual: context.parserVersion === GL_EXPLICIT_FLAGS || context.parserVersion === 'gl-stream-v2-explicit' || record.isManual ? record.isManual : null,
+      isYearEnd: context.parserVersion === GL_EXPLICIT_FLAGS || context.parserVersion === 'gl-stream-v2-explicit' || record.isYearEnd ? record.isYearEnd : null,
       reversalReference: record.reversalReference, lines: lines.map(amounts), lineCount: totalCount, ...sums } };
   });
 }

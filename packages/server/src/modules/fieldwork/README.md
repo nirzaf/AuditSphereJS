@@ -239,3 +239,21 @@ identities and balances. The response contains the ordered stream digest,
 review revision, counts, debit, credit and explicit risk metadata status.
 No raw rows or file bytes are returned. A review is a point-in-time preview.
 Any later publication must revalidate it under the write lock.
+
+### Publishing a reviewed stream
+
+POST `/api/ui/engagements/:id/general-ledger/stage/:streamId/publish` with
+the staff session, CSRF header and JSON fields `reviewed: true` and
+`revision` from the complete review. The uploader must still hold write
+authority. The service locks intake, rechecks every part and context, writes
+the ledger rows, seals once and records the audit event in one transaction.
+A stale review, invalid population or failed audit rolls the transaction back.
+Retry the same stream and revision after a lost response to recover its
+batch ID and source hash. Independent source acceptance is still required.
+
+For gl-stream-v2 the raw hash identifies the ordered manifest of part file
+hashes. The normalized hash identifies numbered canonical chunk digests.
+Retain the immutable ClientLedgerPart rows. Do not treat the manifest hash
+as a hash of a single CSV. An explicit stream preserves manual and year-end
+flags in the journal records. It does not satisfy the separate single-file
+journal-risk attestation. Analysis stays unavailable without that evidence.

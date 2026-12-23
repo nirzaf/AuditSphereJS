@@ -872,21 +872,13 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
         assert.equal((await write(reviewUrl.replace(streamId, duplicate), {})).status, 400);
         assert.equal(await db.clientLedgerBatch.count({ where: { engagementId } }), 0);
       } finally { await resumed.close(); }
-      if (process.env['RUN_STAGED_GL'] === '1') {
-        const large = await ledgerListener();
-        const largeRoot = root.replace(glServer.origin, large.origin);
-        try {
-          await exerciseStagedLedgerLoad(engagementId, glHeader!,
-            (action, file, receipt) => send(action, file, receipt, largeRoot),
-            stream => write(largeRoot + '/stage/' + stream + '/review', {}));
-        } finally { await large.close(); }
-      }
       const before = (await ok(await send('preview'))).value;
       assert.equal(before.sample[0].lineId, 'B');
       assert.equal(before.debit, '100000000000000.000000');
       assert.equal(before.canImport, true);
       assert.equal((await write(dims, { dimensions: [{ ...dimension, code: 'UAE' }] })).status, 204);
       assert.equal((await write(root + '/stage/' + streamId + '/review', {})).status, 409);
+      assert.equal((await write(root + '/stage/' + streamId + '/publish', { revision: '0'.repeat(64) })).status, 409);
       assert.equal((await send('import', glCsv, before)).status, 409);
       const refreshed = (await ok(await send('reconcile'))).value;
       assert.notEqual(before.revision, refreshed.revision);
@@ -993,6 +985,80 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
         assert.equal(all.items.some((b: { id: string }) => b.id === privateSource.importBatchId), true);
         await exerciseLedgerLoad(other, glCsv.split('\n')[0]!, (action, file, review) =>
           send(action, file, review, otherUrl, otherReviewer));
+        const publisher = await ledgerListener();
+        const target = otherUrl.replace(separate.origin, publisher.origin);
+        try {
+          const staged = randomUUID();
+          const upload = (action: string, file: string, receipt?: { revision: string; fileSha256: string }) =>
+            send(action, file, receipt, target, otherReviewer);
+          const review = (key: string) => write(target + '/stage/' + key + '/review', {}, otherReviewer);
+          const publish = (key: string, revision: string) => write(target + '/stage/' + key + '/publish', { revision }, otherReviewer);
+          for (const [number, csv] of [one, two].entries()) {
+            const file = csv.replaceAll(',J-', ',SEALED-');
+            const preview = (await ok(await upload('preview', file))).value;
+            await ok(await upload(stage(number).replace(streamId, staged), file, preview));
+          }
+          const checked = (await ok(await review(staged))).value;
+          assert.equal((await write(target + '/stage/' + staged + '/publish', { revision: checked.revision })).status, 403);
+          assert.equal((await publish(staged, '0'.repeat(64))).status, 409);
+          assert.equal(await db.clientLedgerBatch.count({ where: { stagedStreamId: staged } }), 0);
+          await db.$executeRawUnsafe(`CREATE FUNCTION fail_stream_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN IF NEW.action = 'CLIENT_LEDGER_SEALED' THEN RAISE EXCEPTION 'Injected seal failure'; END IF; RETURN NEW; END $$`);
+          await db.$executeRawUnsafe('CREATE TRIGGER fail_stream_audit BEFORE INSERT ON "AuditEvent" FOR EACH ROW EXECUTE FUNCTION fail_stream_audit()');
+          try {
+            assert.equal((await publish(staged, checked.revision)).status, 500);
+            assert.equal(await db.clientLedgerBatch.count({ where: { stagedStreamId: staged } }), 0);
+            assert.equal(await db.clientLedgerPart.count({ where: { streamId: staged } }), 2);
+          } finally {
+            await db.$executeRawUnsafe('DROP TRIGGER fail_stream_audit ON "AuditEvent"');
+            await db.$executeRawUnsafe('DROP FUNCTION fail_stream_audit()');
+          }
+          const sealed = await Promise.all([0, 1].map(async () => (await ok(await publish(staged, checked.revision))).value));
+          assert.deepEqual(sealed[0], sealed[1]);
+          assert.equal(sealed[0].sourceHash, checked.normalizedDatasetDigest);
+          const publishedId = sealed[0].importBatchId;
+          assert.equal(await db.auditEvent.count({ where: { action: 'CLIENT_LEDGER_SEALED', resourceId: publishedId } }), 1);
+          const stored = await db.clientLedgerBatch.findUniqueOrThrow({ where: { id: publishedId } });
+          await assert.rejects(db.clientLedgerBatch.create({ data: { ...stored, id: randomUUID(), importState: 'STAGING',
+            stagedStreamId: randomUUID(), rawFileSha256: 'a'.repeat(64), normalizedDatasetDigest: 'b'.repeat(64) } }),
+            /GL stream requires complete reviewed parts/);
+          await assert.rejects(db.clientLedgerPart.updateMany({ where: { streamId: staged }, data: { contextHash: 'a'.repeat(64) } }));
+          // Keep the batch net and both declared counts correct. Only journal-level checks can reject these.
+          const sourceJournals = await db.clientLedgerJournal.findMany({ where: { batchId: publishedId } });
+          const sourceLines = await db.clientLedgerLine.findMany({ where: { batchId: publishedId } });
+          for (const scenario of ['empty', 'unbalanced']) {
+            await assert.rejects(db.$transaction(async tx => {
+              const batchId = randomUUID();
+              await tx.clientLedgerBatch.create({ data: { ...stored, id: batchId, importState: 'STAGING', stagedStreamId: null,
+                profileVersion: 'gl-csv-v1', parserVersion: 'gl-csv-v1', rawFileSha256: 'c'.repeat(64), normalizedDatasetDigest: 'd'.repeat(64) } });
+              const ids = [randomUUID(), randomUUID()];
+              await tx.clientLedgerJournal.createMany({ data: sourceJournals.map((row, i) => ({ ...row, batchId, id: ids[i]! })) });
+              await tx.clientLedgerLine.createMany({ data: sourceLines.map(row => ({ ...row, batchId, id: randomUUID(),
+                journalId: ids[scenario === 'empty' || row.debit.gt(0) ? 0 : 1]! })) });
+              await tx.clientLedgerBatch.update({ where: { id: batchId }, data: { importState: 'SEALED' } });
+            }), /Unbalanced, incomplete or invalid client ledger/);
+          }
+          const detail = await ok(await read(target + '/' + publishedId, otherReviewer));
+          assert.equal(detail.context.profileVersion, 'gl-stream-v2');
+          assert.equal(detail.context.canAnalyzeJournalRisk, false);
+          assert.equal(detail.rows.totalCount, 4);
+          const evidence = (await ok(await read(evidencePage('general-ledgers'), otherReviewer))).items
+            .find((b: { id: string }) => b.id === publishedId);
+          assert.equal(evidence.acceptedChunkCount, 2);
+          assert.equal(evidence.acceptedLineCount, 4);
+          assert.equal(evidence.latestAcceptanceReceiptId, null);
+          assert.equal((await publish(staged, '1'.repeat(64))).status, 409);
+        } finally { await publisher.close(); }
+        if (process.env['RUN_STAGED_GL'] === '1') {
+          const large = await ledgerListener();
+          const largeRoot = otherUrl.replace(separate.origin, large.origin);
+          try {
+            await exerciseStagedLedgerLoad(other, glHeader!,
+              (action, file, receipt) => send(action, file, receipt, largeRoot, otherReviewer),
+              stream => write(largeRoot + '/stage/' + stream + '/review', {}, otherReviewer),
+              (stream, revision) => write(largeRoot + '/stage/' + stream + '/publish', { revision }, otherReviewer));
+          } finally { await large.close(); }
+        }
       } finally { await separate.application.close(); }
     } finally { await glServer.application.close(); }
     const acceptance = (id: string) => `${origin}/api/ui/datasets/${id}/source/acceptance`;
