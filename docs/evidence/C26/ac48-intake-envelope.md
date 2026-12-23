@@ -313,3 +313,18 @@ The separate smaller case verified rollback when the audit insert failed,
 concurrent publication retries, missing manifest refusal, immutability,
 a rejected stale revision, and evidence counts before source acceptance.
 No single-file validation or size limit was relaxed.
+
+## Multi-part browser recovery
+
+The Angular GL upload page accepts pre-split CSV parts. Save the upload
+ID before leaving the page. Resume with the same staff account and
+engagement, compare the last stored file hash and continue with the next
+part. Leaving retains saved data. Automatic disposal awaits D02.
+
+The local Chromium intake test saved one part, reloaded, resumed by ID,
+saved a second part and reviewed 8.000002 QAR per side. It dropped the
+successful publish response and retried the reviewed revision, receiving
+the same sealed batch ID. The initial fixture reused line IDs across
+parts and was refused during review. The passing fixture uses distinct
+IDs. The 250,000-line measurement above was through HTTP. Browser scale,
+staging concurrency and independent journal-risk attestation remain open.

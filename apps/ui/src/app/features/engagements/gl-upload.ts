@@ -1,3 +1,4 @@
+import { GlStream } from './gl-stream';
 import {
   Component,
   DestroyRef,
@@ -25,7 +26,7 @@ import { decodeGlUpload, glUploadCheckpoint, GlUploadReview } from './gl-upload-
 
 @Component({
   selector: 'audit-gl-upload',
-  imports: [...SHARED, FormField, RouterLink, MatButtonModule],
+  imports: [...SHARED, GlStream, FormField, RouterLink, MatButtonModule],
   templateUrl: './gl-upload.html',
   styles: [
     `
@@ -96,6 +97,7 @@ export class GeneralLedgerUpload implements NavigationProtected {
     },
   );
   readonly review = signal<GlUploadReview | null>(null);
+  readonly streamActive = signal(false);
   readonly busy = signal(false);
   readonly activeImport = signal<AbortController | null>(null);
   readonly uncertain = signal(false);
@@ -186,6 +188,7 @@ export class GeneralLedgerUpload implements NavigationProtected {
     }
   }
   private clear() {
+    this.streamActive.set(false);
     this.request++;
     this.activeImport()?.abort();
     this.activeImport.set(null);
@@ -221,7 +224,7 @@ export class GeneralLedgerUpload implements NavigationProtected {
       : '';
   }
   async pick(e: Event) {
-    if (this.busy() || !this.scopeReady() || !this.catalogue.data()) return;
+    if (this.streamActive() || this.busy() || !this.scopeReady() || !this.catalogue.data()) return;
     const input = e.target as HTMLInputElement,
       file = input.files?.[0];
     if (!file) return;

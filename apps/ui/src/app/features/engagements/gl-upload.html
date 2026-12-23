@@ -11,6 +11,9 @@
   <audit-state [error]="catalogue.error()" />
 }
 @if (catalogue.data(); as c) {
+  @if (scopeReady() && !uncertain() && !availableDraft() && !hasFile()) {
+    <audit-gl-stream [engagement]="c.engagementId" [client]="c.clientId" (activeChange)="streamActive.set($event)" />
+  }
   <section aria-labelledby="profile-heading">
     <h2 id="profile-heading">GL CSV v1 profile</h2>
     <p>
@@ -21,7 +24,7 @@
     </p>
     <p>
       UTF-8 CSV, up to 10,000,000 bytes, 5,000 rows and 1,000 journals. Larger sources use the
-      existing approved chunk importer. XLSX is not supported by this GL profile.
+      multi-part upload below. XLSX is not supported by this GL profile.
     </p>
     <details>
       <summary>Required and optional columns</summary>
@@ -51,7 +54,7 @@
         type="file"
         accept=".csv"
         (change)="pick($event)"
-        [disabled]="busy() || !scopeReady()"
+        [disabled]="busy() || !scopeReady() || streamActive()"
     /></label>
     @if (!scopeReady() && !scopeError()) {
       <p role="status">Preparing secure tab checkpoint; file selection will be available shortly.</p>

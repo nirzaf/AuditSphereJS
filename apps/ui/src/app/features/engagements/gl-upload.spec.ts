@@ -1,3 +1,5 @@
+import { By } from '@angular/platform-browser';
+import { GlStream } from './gl-stream';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -109,6 +111,54 @@ describe('Native exact GL upload', () => {
     c.model.set({ reviewed: true });
     c.assent({ target: { checked: true } } as unknown as Event);
   }
+  it('rejects impossible totals and mismatched progress, and fences the single-file form', async () => {
+    const { f, c, http } = await open();
+    f.detectChanges();
+    const stream = f.debugElement.query(By.directive(GlStream)).injector.get(GlStream);
+    stream.start(2, 1, 2);
+    expect(stream.stream()).toBeNull();
+    const resume = stream.resume(id);
+    http.expectOne(root + '/stage/' + id).flush({value: {
+      streamId: other, receivedParts: 1, expectedParts: 2, expectedLines: 4,
+      expectedJournals: 2, lastFileSha256: review.fileSha256,
+    }});
+    await resume;
+    expect(stream.stream()).toBeNull();
+    stream.start(2, 2, 4);
+    expect(c.streamActive()).toBe(true);
+    await stream.review();
+    expect(stream.totals()).toBeNull();
+    stream.close();
+    expect(c.streamActive()).toBe(false);
+  });
+  it('rejects mismatched totals and a sealed receipt for a different dataset', async () => {
+    const { f, http } = await open();
+    f.detectChanges();
+    const stream = f.debugElement.query(By.directive(GlStream)).injector.get(GlStream);
+    const url = root + '/stage/' + id;
+    const resume = stream.resume(id);
+    http.expectOne(url).flush({value: {
+      streamId: id, receivedParts: 2, expectedParts: 2, expectedLines: 4,
+      expectedJournals: 2, lastFileSha256: review.fileSha256,
+    }});
+    await resume;
+    for (const lines of [3, 4]) {
+      const check = stream.review();
+      http.expectOne(url + '/review').flush({value: {
+        streamId: id, receivedParts: 2, journals: 2, lines, debit: '1', credit: '1',
+        explicitRiskMetadata: true, normalizedDatasetDigest: review.fileSha256, revision: review.revision,
+      }});
+      await check;
+      expect(!!stream.totals()).toBe(lines === 4);
+    }
+    const publish = stream.publish();
+    const request = http.expectOne(url + '/publish');
+    expect(request.request.body).toEqual({reviewed: true, revision: review.revision});
+    request.flush({value: persisted});
+    await publish;
+    expect(stream.batch()).toBeNull();
+    expect(stream.message()).toContain('Unexpected publication receipt');
+  });
   it('cancels an in-flight import and requires a new receipt check even after an earlier refresh', async () => {
     const { f, c, http } = await open();
     await pick(c, http);

@@ -380,3 +380,13 @@ traceability and migration:rehearse (108 to 335, replay, grants and restore)
 passed. The separate RUN_INTAKE_BROWSER=1 RUN_DIMENSION_BROWSER=1 period
 intake suite passed in 119.83 seconds with six automated Chromium checks
 of existing workflows. New publication cases ran through authenticated HTTP.
+
+## 2026-12-23 — Multi-part Angular upload
+
+[Resume and lost publication response](../C26/ac48-intake-envelope.md#multi-part-browser-recovery)
+passed in the disposable period intake integration (119.77 seconds,
+six automated Chromium cases). Ten focused Angular tests passed, including
+wrong stream, mismatched totals and wrong digest refusals. Lint,
+verify:affected (649 tests and both builds) and contract checks passed.
+Rollback can remove the Angular entry point while retaining the API,
+stored parts and sealed batches. The single-file flow remains available.

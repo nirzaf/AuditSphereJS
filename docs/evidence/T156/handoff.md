@@ -1628,3 +1628,8 @@ load and external acceptance remain open.
 [250,000-line ledger through atomic publication](../C26/ac48-intake-envelope.md#atomic-stream-publication)
 passed locally. Staging, concurrent load, professional acceptance, the
 separate stream journal-risk attestation and the upload UI remain open.
+
+## 2026-12-23 — Angular recovery
+
+[Two-part browser recovery](../C26/ac48-intake-envelope.md#multi-part-browser-recovery)
+passed locally. Large browser runs and staging acceptance are still pending.

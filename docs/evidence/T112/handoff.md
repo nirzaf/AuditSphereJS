@@ -177,3 +177,11 @@ Removing the download controls does not change retained evidence.
 T034 covers the shared download service. T112 covers local storage
 simulation and the staff register. Neither establishes live provider
 custody, respondent identity or actual delivery.
+
+## 2026-12-23 — Response grant regression check
+
+The disposable PostgreSQL fee-payments-ui integration passed. Its
+response-assessments cases exercise preparer entry and separate reviewer
+assessment, reject the reverse grant uses and wrong engagement with 403,
+and reject stale observations. No role expansion was required. External
+delivery, live custody and D05 remain pending.

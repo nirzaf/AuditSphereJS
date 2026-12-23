@@ -222,6 +222,44 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
     await page.evaluate(() => document.fonts.ready.then(() => true));
   }
   await compareLedger('Retained acceptance decision', 'gl-decision');
+  {
+    const page = target.page;
+    await page.goto(ledger + '/upload');
+    await page.getByText('Multi-part GL upload', { exact: true }).click();
+    await page.getByLabel('Total parts').fill('2');
+    await page.getByLabel('Total journals').fill('2');
+    await page.getByLabel('Total posting lines').fill('4');
+    await page.getByRole('button', { name: 'Start multi-part upload' }).click();
+    const panel = page.locator('audit-gl-stream');
+    const key = await panel.locator('code').first().innerText();
+    for (const index of [1, 2]) {
+      await panel.getByLabel('CSV part ' + index).setInputFiles({
+        name: 'part.csv', mimeType: 'text/csv', buffer: Buffer.from(data.replaceAll('GL-2027,', 'STREAM-' + index + ',P' + index + '-')),
+      });
+      await panel.getByRole('button', { name: 'Confirm and save part ' + index }).click();
+      await expect(panel).toContainText(index + ' of 2 parts saved');
+      if (index === 1) {
+        await page.reload();
+        await page.getByText('Multi-part GL upload', { exact: true }).click();
+        await panel.getByLabel('Saved upload ID').fill(key);
+        await panel.getByRole('button', { name: 'Resume upload' }).click();
+      }
+    }
+    await panel.getByRole('button', { name: 'Review complete ledger' }).click();
+    await expect(panel).toContainText('8.000002');
+    const publish = panel.getByRole('button', { name: 'Confirm and publish reviewed ledger' });
+    let sealed = '';
+    await page.route(api + '/stage/' + key + '/publish', async route => {
+      const response = await route.fetch();
+      sealed = (await response.json()).value.importBatchId;
+      await route.abort();
+    }, { times: 1 });
+    await publish.click();
+    await expect(panel.getByRole('alert')).toContainText('Check saved progress');
+    expect(sealed).toMatch(/^[0-9a-f-]{36}$/i);
+    await publish.click();
+    await expect(panel).toContainText('Sealed batch ' + sealed);
+  }
   const complete = process.env['INTAKE_COMPLETE_GL'];
   expect(complete).toMatch(/^[0-9a-f-]{36}$/i);
   for (const { page } of pages) {

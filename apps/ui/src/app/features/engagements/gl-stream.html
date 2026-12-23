@@ -1,0 +1,93 @@
+<details>
+  <summary>Multi-part GL upload</summary>
+  <p>
+    Split CSVs at journal boundaries. Journal IDs and line IDs must be unique across parts. Use the same period, book, entity, currency and risk columns
+    throughout. Each part must meet the GL CSV limits below. Staged data is retained, including
+    unfinished uploads. The combined limit is 100 MB per uploader and engagement.
+  </p>
+  @if (stream(); as s) {
+    <p>
+      Save this upload ID to resume under the same account and engagement:
+      <code>{{ s.streamId }}</code>
+    </p>
+    <p>
+      {{ s.receivedParts }} of {{ s.expectedParts }} parts saved · expecting
+      {{ s.expectedJournals }} journals and {{ s.expectedLines }} lines.
+    </p>
+    @if (s.lastFileSha256) {
+      <p>
+        Last saved SHA-256: <code>{{ s.lastFileSha256 }}</code>
+      </p>
+    }
+    @if (batch(); as b) {
+      <p role="status">Sealed batch {{ b.importBatchId }} · source {{ b.sourceHash }}</p>
+      <a matButton [routerLink]="['/app/accounting/gl-sources', b.importBatchId, 'acceptance']"
+        >Review imported GL source acceptance</a
+      >
+    } @else {
+      <button matButton [disabled]="!!pending()" (click)="resume(s.streamId)">
+        Check saved progress
+      </button>
+      @if (s.receivedParts < s.expectedParts) {
+        <label
+          >CSV part {{ s.receivedParts + 1
+          }}<input #csv type="file" accept=".csv" [disabled]="!!pending()" (change)="pick(csv)"
+        /></label>
+        @if (part(); as p) {
+          <p>
+            {{ p.entity }} · {{ p.periodCode }} / {{ p.bookCode }} · {{ p.journalCount }} journals ·
+            {{ p.lineCount }} lines · {{ p.currency }} debit {{ p.debit }} / credit {{ p.credit }}
+          </p>
+          <p>
+            File SHA-256: <code>{{ p.fileSha256 }}</code>
+          </p>
+          <button matButton [disabled]="!!pending()" (click)="stage()">
+            Confirm and save part {{ s.receivedParts + 1 }}
+          </button>
+        }
+      } @else {
+        <button matButton [disabled]="!!pending()" (click)="review()">
+          Review complete ledger
+        </button>
+        @if (totals(); as t) {
+          <p>
+            {{ t.journals }} journals · {{ t.lines }} lines · debit {{ t.debit }} / credit
+            {{ t.credit }} · explicit risk metadata: {{ t.explicitRiskMetadata ? 'yes' : 'no' }}
+          </p>
+          <p>
+            Dataset SHA-256: <code>{{ t.normalizedDatasetDigest }}</code>
+          </p>
+          <p>
+            Review revision: <code>{{ t.revision }}</code>
+          </p>
+          <button matButton [disabled]="!!pending()" (click)="publish()">
+            Confirm and publish reviewed ledger
+          </button>
+        }
+      }
+    }
+    <button matButton [disabled]="!!pending()" (click)="close()">
+      Leave upload and retain saved parts
+    </button>
+  } @else {
+    <label>Total parts <input #parts type="number" min="1" max="10000" /></label>
+    <label>Total journals <input #journals type="number" min="1" max="100000" /></label>
+    <label>Total posting lines <input #lines type="number" min="1" max="500000" /></label>
+    <button
+      matButton
+      [disabled]="!!pending()"
+      (click)="start(parts.valueAsNumber, journals.valueAsNumber, lines.valueAsNumber)"
+    >
+      Start multi-part upload
+    </button>
+    <label>Saved upload ID <input #key /></label>
+    <button matButton [disabled]="!!pending()" (click)="resume(key.value)">Resume upload</button>
+  }
+  @if (pending(); as request) {
+    <p role="status">Processing ledger request…</p>
+    <button matButton (click)="request.abort()">Stop waiting</button>
+  }
+  @if (message()) {
+    <p role="alert">{{ message() }}</p>
+  }
+</details>
