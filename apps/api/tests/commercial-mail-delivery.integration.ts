@@ -314,6 +314,9 @@ test('[AC-32] [AC-44] [AC-45] [AC-50] queued commercial emails are sent once, on
     assert.equal((await deliverPendingCommercialMail(accepting)).claimed, 0);
     assert.deepEqual((await attempts(historical.notification.id)).map(a => [a.state, a.code]), [['REJECTED', 'GRAPH_HTTP_307']]);
 
+    // The two UNKNOWN messages and the legacy redirect need review. Definite refusals do not.
+    await assertUncertainOutcomes(db, { operations: 0, engagement: 0, commercial: 3 });
+
     // The database holds the same line: no re-arm of an uncertain attempt, no repeat without a re-arm, no second re-arm.
     await assert.rejects(db.commercialMailRearm.create({ data: { id: randomUUID(), firmId, notificationId: wakra.notification.id, afterSequence: 1, requestedByUserId: admin, createdAt: new Date() } }), /refused/);
     await assert.rejects(db.commercialMailDeliveryAttempt.create({ data: { id: randomUUID(), firmId, notificationId: khor.notification.id, sequence: 2,

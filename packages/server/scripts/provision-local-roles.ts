@@ -405,7 +405,8 @@ try {
   await client.query('GRANT SELECT, INSERT, UPDATE ("status", "approvedAt", "validUntil") ON "QuotationVersion" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "QuotationApproval", "QuotationApprovalRevocation" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "CommercialDocument" TO auditsphere_api');
-  // OPS-04 samples only current delivery state, never recipient or message content.
+  // OPS-04 reads delivery state and aggregate uncertainty without accessing attempt rows.
+  await client.query('GRANT SELECT ON public.ambiguous_commercial_mail_count TO auditsphere_worker');
   await client.query('GRANT EXECUTE ON FUNCTION public.lock_commercial_mail_review(uuid,uuid) TO auditsphere_api');
   await client.query('GRANT SELECT ON "CommercialMailDeliveryAttempt" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "CommercialMailRearm" TO auditsphere_api');

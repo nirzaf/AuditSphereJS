@@ -526,8 +526,10 @@ try {
     await asReminderRole(client, 'auditsphere_worker', async () => {
       const counts = await client.query(`
         SELECT (SELECT count(*) FROM background_operations WHERE state = 'UNKNOWN') AS operations,
-               (SELECT count(*) FROM "OutboundMessage" WHERE status = 'UNKNOWN') AS engagement,
-               (SELECT count(*) FROM "CommercialNotification" WHERE "deliveryState" = 'UNKNOWN') AS commercial`);
+               (SELECT count(*) FROM "OutboundMessage" WHERE status = 'UNKNOWN'
+             OR (status = 'FAILED' AND "failureCode" ~ '^GRAPH_HTTP_[23][0-9]{2}$')) AS engagement,
+               (SELECT count(*) FROM "CommercialNotification" WHERE "deliveryState" = 'UNKNOWN')
+             + (SELECT unresolved FROM public.ambiguous_commercial_mail_count) AS commercial`);
       assert.deepEqual(counts.rows, [{ operations: '0', engagement: '0', commercial: '0' }]);
       for (const field of ['recipient', 'subject', 'body'])
         await expectReminderSqlDenied(client, `SELECT ${field} FROM "CommercialNotification" LIMIT 0`);
@@ -538,6 +540,7 @@ try {
       assert.deepEqual((await client.query(expire)).rows, [{ expired: 0 }]);
     });
     const dispatch = [
+      'SELECT unresolved FROM public.ambiguous_commercial_mail_count',
       'SELECT public.next_commercial_mail()',
       'SELECT * FROM public.lock_commercial_mail(gen_random_uuid())',
       'SELECT public.start_commercial_mail(gen_random_uuid(), gen_random_uuid(), now(), NULL)',

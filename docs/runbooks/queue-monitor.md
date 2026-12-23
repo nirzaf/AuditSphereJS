@@ -89,8 +89,9 @@ counts.
 2. Route `auditsphere_uncertain_outcomes > 0` to application operations with
    the source and deployment. Every worker observes the same database.
    Do not sum replicas or infer unique incidents across sources. The gauge
-   counts current UNKNOWN records across firms. It excludes resolved history
-   and definite failures. No firm or recipient identifier is a metric label.
+   counts current UNKNOWN records across firms and historical Graph submissions
+   whose unexpected 2xx or 3xx responses were classified as failures. It excludes
+   resolved history and definite failures. No firm or recipient identifier is a metric label.
 3. Use the authorized review for the affected firm. Preserve the operation
    ID, correlation ID, artifact version and provider receipt where available
    in restricted incident evidence. Never infer permission to resend from
@@ -102,13 +103,22 @@ counts.
 | `engagement_mail` | Check the outbound message and provider trace. An authorized reviewer records the reconciliation outcome and evidence against the current version. |
 | `commercial_mail` | Check the original notification and delivery attempt with the commercial owner. Uncertain delivery cannot be rearmed. Escalate unresolved cases without creating another message. |
 
+Migration `202612230005_uncertain_mail_monitor` must precede the updated worker.
+The commercial gauge adds one aggregate from `ambiguous_commercial_mail_count`.
+Only a queued or rejected notification whose latest attempt is a rejection
+with the ambiguous code qualifies. The worker has no direct access to
+commercial attempt rows. An engagement failure with that code counts once,
+including after transition to UNKNOWN. A historical failure may need
+[operator escalation](../microsoft365/verification-and-troubleshooting.md#graph-mail-retry-decisions).
+Do not dismiss an increased count after upgrading as new provider activity.
+
 Verify recovery with a fresh reading and the retained reconciliation evidence.
 The gauge is a periodic observation. Keep existing audit history for outcomes
 that change between samples. Independently test paging and acknowledgement.
 
 For a local upgrade, rerun the local role provisioner in the development
 environment. The monitoring query needs read access to commercial
-`deliveryState` only, alongside existing background operation and outbound
+`deliveryState` and the aggregate view, alongside existing background operation and outbound
 message reads. Validate equivalent access separately before deployment.
 Check query latency at the target volume and check that the worker emits
 fresh samples. A role check does not establish mail-sending authority.

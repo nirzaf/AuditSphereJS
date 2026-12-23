@@ -6,8 +6,10 @@ export async function sampleUncertainOutcomes(db: Pick<Prisma.TransactionClient,
   const sampledAtMs = Date.now();
   const [counts] = await db.$queryRaw<UncertainCounts[]>`
     SELECT (SELECT count(*) FROM background_operations WHERE state = 'UNKNOWN') AS operations,
-           (SELECT count(*) FROM "OutboundMessage" WHERE status = 'UNKNOWN') AS engagement,
-           (SELECT count(*) FROM "CommercialNotification" WHERE "deliveryState" = 'UNKNOWN') AS commercial`;
+           (SELECT count(*) FROM "OutboundMessage" WHERE status = 'UNKNOWN'
+             OR (status = 'FAILED' AND "failureCode" ~ '^GRAPH_HTTP_[23][0-9]{2}$')) AS engagement,
+           (SELECT count(*) FROM "CommercialNotification" WHERE "deliveryState" = 'UNKNOWN')
+             + (SELECT unresolved FROM public.ambiguous_commercial_mail_count) AS commercial`;
   if (!counts) throw new Error('Missing uncertainty sample');
   metrics.setUncertainSnapshot(sampledAtMs, counts);
 }

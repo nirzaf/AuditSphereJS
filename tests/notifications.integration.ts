@@ -306,6 +306,9 @@ test('[AC-44] [AC-45] role-routed notifications use durable snapshots, explicit 
         'Cannot prove rejection'), /definitively failed/);
       assert.equal((await notificationModule.dispatchPendingNotifications(acceptedProvider)).claimed, 0);
 
+      // Include the earlier expired lease and the ambiguous historical failure once each.
+      await assertUncertainOutcomes(db, { operations: 0, engagement: 2, commercial: 0 });
+
       // A retry already queued by an older build must not reach the provider.
       await db.outboundMessage.update({ where: { id: historical.id },
         data: { status: 'QUEUED', failureCode: null, version: { increment: 1 } } });
@@ -314,8 +317,11 @@ test('[AC-44] [AC-45] role-routed notifications use durable snapshots, explicit 
       assert.equal(sentCount, beforeLegacyRetry);
       const held = await db.outboundMessage.findUniqueOrThrow({ where: { id: historical.id } });
       assert.deepEqual([held.status, held.failureCode], ['UNKNOWN', 'GRAPH_HTTP_204']);
+      await assertUncertainOutcomes(db, { operations: 0, engagement: 2, commercial: 0 });
       await notificationModule.reconcileUnknownOutbound(approverId, engagementId, held.id, held.version,
         'SENT', 'ticket:historical', 'Provider confirms the original submission');
+
+      await assertUncertainOutcomes(db, { operations: 0, engagement: 1, commercial: 0 });
 
       // AC-44: revoking the routed contact after queueing fails the send definitively, before the provider call.
       await create(approverId, 'recipient:event:001', 'DELIVERABLES');

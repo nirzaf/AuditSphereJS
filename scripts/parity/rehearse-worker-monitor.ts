@@ -83,6 +83,9 @@ async function rehearse() {
     const restricted = new Client({ connectionString: role.href });
     await restricted.connect();
     try {
+      const legacy = await restricted.query('SELECT * FROM public.ambiguous_commercial_mail_count');
+      assert.deepEqual(legacy.rows, [{ unresolved: '0' }]);
+      await assert.rejects(restricted.query('SELECT code FROM "CommercialMailDeliveryAttempt" LIMIT 0'), { code: '42501' });
       const days = await restricted.query('SELECT * FROM public.pending_release_approval_days');
       assert.deepEqual(days.rows, [{ approved_day: null, engagements: '1' }]);
       await assert.rejects(restricted.query('SELECT evidence FROM "EngagementTransition" LIMIT 0'), { code: '42501' });
