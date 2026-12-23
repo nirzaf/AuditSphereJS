@@ -2,7 +2,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { currentAdministrator } from '../microsoft365/tenant-administration.js';
+import { firmAdministrator } from '../../platform/authorization.js';
 import { workflowExperienceConfigurable } from './workflow-templates.js';
 import { workflowReminderRuleDigest } from './workflow-reminder-rules.js';
 
@@ -75,7 +75,7 @@ const authorizedConfig = (actor: Actor) => workflowExperienceConfigurable(actor)
 async function requireConfig(actor: Actor, allowAdmin = false) {
   if (!nativeTaskReminderEnabled()) throw unavailable();
   if (await authorizedConfig(actor)) return;
-  if (allowAdmin && await currentAdministrator(actor)) return;
+  if (allowAdmin && await firmAdministrator(actor)) return;
   throw denied();
 }
 const initial = (x: Row) => ({ ...flag, operationId:x.id, ruleId:x.ruleId, taskId:x.taskId, requestId:x.requestId,

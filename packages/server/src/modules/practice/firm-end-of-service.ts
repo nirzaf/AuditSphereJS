@@ -4,10 +4,8 @@ import { Decimal6 } from '../../platform/decimal6.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { firmPartnerAuthority } from '../../platform/ui-scope.js';
 import { denied, financeAuthority, isUniqueViolation, lockFirm, refusal } from './billing.js';
-import {
-  END_OF_SERVICE_ACCRUAL_PURPOSE, END_OF_SERVICE_CONFIRMED, END_OF_SERVICE_RECORDED, END_OF_SERVICE_UNCONFIRMED, MAX_JOURNAL_EVIDENCE_BYTES,
-  PERIOD_OPEN, createFirmJournalDraft, latestEndOfServiceTreatment, uuidv7, type JournalEvidence,
-} from './firm-ledger.js';
+import { END_OF_SERVICE_ACCRUAL_PURPOSE, END_OF_SERVICE_CONFIRMED, END_OF_SERVICE_RECORDED, END_OF_SERVICE_UNCONFIRMED, MAX_JOURNAL_EVIDENCE_BYTES, PERIOD_OPEN, createFirmJournalDraft, latestEndOfServiceTreatment, type JournalEvidence } from './firm-ledger.js';
+import { uuidv7 } from '../../platform/uuid.js';
 
 /**
  * End-of-service provision (source LedgerService.EndOfService and EndOfServiceWorkspaceQuery, docs/parity D-P27). A

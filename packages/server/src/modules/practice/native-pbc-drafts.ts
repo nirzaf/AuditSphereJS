@@ -9,7 +9,7 @@ import { UiError } from '../../platform/ui-errors.js';
 import { commercialOnboardingCleared } from '../commercial/public.js';
 import { denied, lockClient, lockFirm } from './billing.js';
 import { canReadEngagement, canWorkOnEngagement, MANAGEMENT_ROLES, WORK_ROLES } from './engagement-authority.js';
-import { uuidv7 } from './firm-ledger.js';
+import { uuidv7 } from '../../platform/uuid.js';
 
 type Tx = Prisma.TransactionClient;
 type Actor = StaffSessionActor;

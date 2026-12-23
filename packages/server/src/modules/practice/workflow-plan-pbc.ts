@@ -2,7 +2,7 @@ import type { Prisma, WorkflowTemplateStep } from '../../generated/prisma/client
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { denied, refusal } from './billing.js';
 import { canManageEngagement, type EngagementActor } from './engagement-authority.js';
-import { uuidv7 } from './firm-ledger.js';
+import { uuidv7 } from '../../platform/uuid.js';
 import { nativePbcDraftAuthority } from './native-pbc-drafts.js';
 
 type Selection = { stepKey: string; clientOwnerUserId: string; firmOwnerUserId: string; reviewerUserId: string };

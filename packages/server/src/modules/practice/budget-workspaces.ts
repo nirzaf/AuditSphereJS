@@ -6,7 +6,7 @@ import {
   BUDGET_DRAFT, BUDGET_PHASES, BUDGET_UNASSIGNED, approveBudgetIn, approvedBudgetCards, budgetEngagement, forecastCostMinor,
   holdsBudgetAuthority, moneyText, parseVersion, reviseBudgetIn, sumText, totalText, type BudgetLineRequest,
 } from './engagement-budgets.js';
-import { uuidv7 } from './firm-ledger.js';
+import { uuidv7 } from '../../platform/uuid.js';
 
 /**
  * Reviewed budget preparation and approval (source BudgetPreparationWorkspace and BudgetApprovalWorkspace, docs/parity

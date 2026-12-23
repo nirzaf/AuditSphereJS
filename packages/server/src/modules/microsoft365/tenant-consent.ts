@@ -3,7 +3,7 @@ import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import type { TenantConsentConfig } from '../../platform/tenant-consent-config.js';
-import { uuidv7 } from '../practice/firm-ledger.js';
+import { uuidv7 } from '../../platform/uuid.js';
 import {
   PERMISSION_MATRIX, TenantRefusal, addEvent, capabilityEnabled, capabilityStatuses, currentAdministrator, currentConnectionId,
   currentConsentAttemptId, tenantOptions, type TenantActor,

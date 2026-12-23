@@ -135,10 +135,8 @@ export { reviewInvoicePaymentTerms, submitInvoicePaymentTerms } from './modules/
 export { invoiceWorkbench, invoiceWorkspace } from './modules/practice/invoice-workspace.js';
 export { agingBucket, daysOverdue, parseAsOfDate, receivablesAging, receivablesAgingExport, receivablesAgingView } from './modules/practice/receivables-aging.js';
 export { unbilledTime, unbilledTimeRequest } from './modules/practice/unbilled-time.js';
-export {
-  approveFirmJournal, closeFirmPeriod, createFirmAccount, createFirmJournalDraft, createFirmPeriod, firmFinanceWorkspace, firmJournalEvidence,
-  postFirmJournal, reopenFirmPeriod, reverseFirmPosting, submitFirmJournal, safeEvidenceFileName, validPeriodCode, uuidv7,
-} from './modules/practice/firm-ledger.js';
+export { approveFirmJournal, closeFirmPeriod, createFirmAccount, createFirmJournalDraft, createFirmPeriod, firmFinanceWorkspace, firmJournalEvidence, postFirmJournal, reopenFirmPeriod, reverseFirmPosting, submitFirmJournal, safeEvidenceFileName, validPeriodCode } from './modules/practice/firm-ledger.js';
+export { uuidv7 } from './platform/uuid.js';
 export type { FirmAccountRequest, JournalDraftRequest, JournalEvidence, JournalLineRequest } from './modules/practice/firm-ledger.js';
 export { readJournalForm } from './modules/practice/firm-ledger-input.js';
 export { confirmationInput, readAccrualForm, treatmentInput } from './modules/practice/firm-end-of-service-input.js';

@@ -5,7 +5,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
 import { denied, lockClient, lockFirm, refusal } from './billing.js';
 import { canManageEngagement, canWorkOnEngagement } from './engagement-authority.js';
-import { uuidv7 } from './firm-ledger.js';
+import { uuidv7 } from '../../platform/uuid.js';
 import type { NativeTimeDraftInput, NativeTimeTaskInput } from './native-time-input.js';
 
 type Tx = Prisma.TransactionClient;

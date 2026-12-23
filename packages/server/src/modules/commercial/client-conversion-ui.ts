@@ -9,7 +9,8 @@ import { UiError } from '../../platform/ui-errors.js';
 import { firmCommercialAuthority } from '../../platform/ui-scope.js';
 import { isCurrentUnconditionalAcceptance } from './client-acceptance-ui.js';
 import { isCurrentAcceptedResponse } from './proposal-response-evidence.js';
-import { lockFirm, netTrim } from './proposals-ui.js';
+import { lockFirm } from './proposals-ui.js';
+import { netTrim } from './net-trim.js';
 
 /**
  * Reviewed conversion of an accepted proposal into the canonical client (source ClientConversionWorkspace with

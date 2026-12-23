@@ -7,6 +7,8 @@ import {
   isCurrentAnnualTemplate, isoDay, lockAnnualTemplateRoot, type AnnualTemplateReference, type EngagementScope, type MilestonePlanView,
 } from '../practice/public.js';
 import { engagementCreationState, type EngagementCreationFields } from './engagement-creation-ui.js';
+import { ANNUAL_SOURCE_SELECT, suggestAnnualFields, unavailable, type AnnualSource } from './annual-engagement-reference.js';
+export { suggestAnnualFields, type AnnualSource };
 
 /**
  * Annual engagement preparation (source AnnualEngagementPreparationWorkspace, docs/parity D-P49).
@@ -21,7 +23,6 @@ import { engagementCreationState, type EngagementCreationFields } from './engage
  * The source engagement's applied task plans supply references only. Any current-period application,
  * schedule, approval and professional work remain independently reviewed.
  */
-type Reader = Prisma.TransactionClient | typeof db;
 
 export type AnnualContactReference = { id: string; name: string; role: string; primary: boolean };
 export type AnnualMappingReference = { id: string; version: string; taxonomyVersion: string; periodStart: string; periodEnd: string };
@@ -39,15 +40,7 @@ export type AnnualEngagementPreparationState = {
   milestoneSuggestions: AnnualMilestoneSuggestion[]; milestoneSuggestionState: AnnualMilestoneSuggestionState;
 };
 
-export type AnnualSource = {
-  id: string; serviceRoute: string | null; serviceProfileId: string | null; periodStart: Date | null; periodEnd: Date | null;
-};
-
-const unavailable = () => new UiError(403, 'scope.denied', 'Annual preparation unavailable.');
 const UNSUPPORTED = 'This source is not a supported 365- or 366-day engagement with a service profile. Prepare and review the period manually.';
-const SOURCE_STALE = 'The annual reference or suggested fields changed. Refresh the source and review again.';
-const TEMPLATE_CHANGED = 'The selected annual template changed. Refresh and review again.';
-const TEMPLATE_NOT_CURRENT = 'The selected annual template is no longer a current published reference. Refresh and review again.';
 const REVIEW_AGAIN = 'Historical dates need review; no automatic date was proposed.';
 const INTERNAL_TARGET = 'Suggested internal target only. Confirm current-year commitments in the planning workspace.';
 const CUTOFF_NOTICE = 'Enter a separately verified current-year statutory cutoff; the previous deadline is not reused.';
@@ -55,38 +48,6 @@ const REQUIRES_FRESH_WORK = [
   'Reviewed task template and current-period schedule', 'Current-period mapping review', 'Client commercial consent',
   'Partner continuance', 'Materiality', 'Fieldwork', 'Independent review', 'Opinion', 'Signature', 'Fee agreement and advance',
 ];
-
-/** .NET string.Trim: char.IsWhiteSpace at both ends. */
-const trim = (value: string) => value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
-const leap = (year: number) => (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-const utcDay = (year: number, month: number, day: number) => {
-  const date = new Date(0);
-  date.setUTCFullYear(year, month - 1, day);
-  return dayOf(date);
-};
-
-/** DateOnly.AddYears(1): Feb 29 becomes Feb 28 in a common year; null past 9999-12-31. */
-function addOneYear(day: number): number | null {
-  const date = new Date(day * 86_400_000);
-  const year = date.getUTCFullYear() + 1, month = date.getUTCMonth() + 1;
-  if (year > 9999) return null;
-  const dayOfMonth = month === 2 && date.getUTCDate() === 29 && !leap(year) ? 28 : date.getUTCDate();
-  return utcDay(year, month, dayOfMonth);
-}
-
-/** Source Suggest: the next one-year period for the same route and profile, or null for an unsupported source. */
-export function suggestAnnualFields(source: AnnualSource): EngagementCreationFields | null {
-  if (!source.periodStart || !source.periodEnd || source.serviceRoute === null || source.serviceProfileId === null) return null;
-  const start = dayOf(source.periodStart), end = dayOf(source.periodEnd);
-  const length = end - start + 1;
-  const route = trim(source.serviceRoute), profile = trim(source.serviceProfileId);
-  if (length < 365 || length > 366 || route === '' || profile === '') return null;
-  const next = end + 1;
-  if (next > MAX_DAY) return null;
-  const following = addOneYear(next);
-  if (following === null) return null;
-  return { serviceRoute: route, serviceProfile: profile, periodStart: isoDay(next), periodEnd: isoDay(following - 1), annualSourceEngagementId: source.id };
-}
 
 const dayOfIso = (value: string) => dayOf(new Date(`${value}T00:00:00Z`));
 
@@ -126,7 +87,6 @@ async function canReadMappings(actor: StaffSessionActor, scope: EngagementScope)
     || await holdsEngagementAuthority(db, actor, scope, READ_ROLES, 'FIELDWORK_FINALIZE');
 }
 
-const ANNUAL_SOURCE_SELECT = { id: true, serviceRoute: true, serviceProfileId: true, periodStart: true, periodEnd: true } as const;
 
 /** Source StateAsync: the scoped source-engagement context for preparing the subsequent engagement. */
 export async function annualPreparationState(actor: StaffSessionActor, clientId: string, sourceId: string): Promise<AnnualEngagementPreparationState> {
@@ -199,33 +159,4 @@ export async function annualPreparationState(actor: StaffSessionActor, clientId:
     historicalMappingState: mappingsReadable ? 'AVAILABLE' : 'RESTRICTED', historicalMappings,
     taskTemplateSuggestions: templates, milestoneSuggestions, milestoneSuggestionState,
   };
-}
-
-const sameFields = (left: EngagementCreationFields, right: EngagementCreationFields) =>
-  left.serviceRoute === right.serviceRoute && left.serviceProfile === right.serviceProfile && left.periodStart === right.periodStart &&
-  left.periodEnd === right.periodEnd && left.annualSourceEngagementId === right.annualSourceEngagementId;
-
-/**
- * Source ValidateAsync: an annual request must still match the suggestion for its source engagement. While creating,
- * the source engagement and the chosen template root are locked FOR SHARE so the reviewed reference stays stable.
- */
-export async function validateAnnualReference(reader: Reader, actor: StaffSessionActor, clientId: string,
-  fields: EngagementCreationFields, lock: boolean): Promise<void> {
-  const sourceId = fields.annualSourceEngagementId;
-  if (!sourceId) return;
-  if (lock) {
-    await (reader as Prisma.TransactionClient).$queryRaw`SELECT id FROM "Engagement" WHERE "firmId" = ${actor.firmId}::uuid AND "clientId" = ${clientId}::uuid AND id = ${sourceId}::uuid FOR SHARE`;
-  }
-  const source = await reader.engagement.findFirst({ where: { firmId: actor.firmId, clientId, id: sourceId }, select: ANNUAL_SOURCE_SELECT });
-  if (!source) throw unavailable();
-  const suggested = suggestAnnualFields(source);
-  if (!suggested || !sameFields(suggested, fields)) throw new UiError(409, 'generation.stale', SOURCE_STALE);
-  const revisionId = fields.annualTemplateRevisionId;
-  if (!revisionId) return;
-  if (lock && !await lockAnnualTemplateRoot(reader, actor.firmId, revisionId)) {
-    throw new UiError(409, 'generation.stale', TEMPLATE_CHANGED);
-  }
-  if (!await isCurrentAnnualTemplate(reader, { firmId: actor.firmId, clientId, engagementId: sourceId }, source.serviceRoute!, revisionId)) {
-    throw new UiError(409, 'generation.stale', TEMPLATE_NOT_CURRENT);
-  }
 }

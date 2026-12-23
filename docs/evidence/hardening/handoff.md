@@ -134,3 +134,32 @@ still resolves it inside its own snapshot. Guarded writes run the same checks as
 ### Rollback
 
 Revert the Phase 1 commit. No migration, data or contract changed.
+
+## Phase 2: module boundaries
+
+Base: `c69c8fc`. No route, contract, schema or migration change.
+
+Findings re-verified: the checker omitted `microsoft365`, which imported `uuidv7` and `firmAdministrator` from Practice;
+Practice imported Microsoft 365's `tenant-administration.js`; two platform files imported modules.
+
+| Change | Detail |
+| :--- | :--- |
+| Checker | Covers `microsoft365`, re-exports, dynamic imports and `require`; keeps `platform` free of modules; refuses new load-time cycles |
+| Moved to platform | `uuidv7` to `platform/uuid.ts`; `firmAdministrator` and `ACTIVE_GRANT` to `platform/authorization.ts`. Microsoft 365 and Practice no longer import each other |
+| Cycles broken by moving ownership | annual preparation and reviewed creation (`annual-engagement-reference.ts`); two trial-balance files (`native-tb-power.ts`); document renderer and proposals (`net-trim.ts`) |
+| Platform exceptions | `portal-auth.ts` to Commercial, `ui-profile-controller.ts` to Practice, one named export each, tested |
+
+One cycle remains and is listed in `KNOWN_CYCLES`: `governance/lifecycle.ts`, `practice/statutory-milestones.ts` and
+Reporting's `audit-completion.ts`, `audit-release.ts` and `records-archive.ts`. Release authorization needs the Partner's
+completion plan, which the same gate function judges while reading release evidence. Breaking it means splitting that
+approval gate, which this behaviour-preserving task does not do. A file-level import graph shows a much larger cycle
+because each `public.ts` re-exports many files; the checker follows symbols instead.
+
+| Command | Result |
+| :--- | :--- |
+| `verify:affected` | 679 pass, 0 fail; boundaries pass |
+| `lint`, `contracts:check` | Pass |
+| Integration: staff session, renewals, engagement creation, annual engagement, firm ledger, workflow templates, access invitations, four Microsoft 365 suites, fee payments, Microsoft 365 records copies, acceptance-to-planning | Pass |
+| Integration: client conversion, commercial documents, four proposal suites, route refusals | Pass |
+
+Rollback: revert the Phase 2 commit.

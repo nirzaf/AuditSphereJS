@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { jsonText } from '../../platform/dotnet-json.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { denied, lockFirm, refusal } from './billing.js';
-import { uuidv7 } from './firm-ledger.js';
+import { uuidv7 } from '../../platform/uuid.js';
 import { workflowExperienceConfigurable as canConfigure, workflowExperienceReadable as canRead } from './workflow-templates.js';
 
 /**

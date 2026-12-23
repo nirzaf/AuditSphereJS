@@ -12,7 +12,8 @@ import { renderDeliverableDocx, type DeliverableSection } from '../../platform/d
 import { riskDecisionForPeriod } from './engagement-risk-evidence.js';
 import { ensureAgreement } from './fee-agreements-ui.js';
 import { isCurrentAcceptedResponse, matchesAcceptedResponse } from './proposal-response-evidence.js';
-import { field, lockFirm, netTrim, proposalWorkspace, record } from './proposals-ui.js';
+import { field, lockFirm, proposalWorkspace, record } from './proposals-ui.js';
+import { netTrim } from './net-trim.js';
 import { currentSignatureSpecimen, latestFirmSeal } from './signature-specimens-ui.js';
 import { latestQuotation, matchesOfferPrice, QUOTATION_APPROVED } from './quotation-evidence.js';
 import { readLines } from './quotations-ui.js';

@@ -7,7 +7,7 @@ import { uiEngagementStatus } from '../../platform/ui-scope.js';
 import { denied, lockClient, lockFirm, refusal } from './billing.js';
 import { grantCoversScope, isActive } from '../../platform/authorization.js';
 import { WORK_ROLES, canManageEngagement, canWorkOnEngagement } from './engagement-authority.js';
-import { uuidv7 } from './firm-ledger.js';
+import { uuidv7 } from '../../platform/uuid.js';
 import { hasCompletedDependent, taskPrerequisites } from './workflow-dependencies.js';
 import { dateOfDay, dayOf, isoDay, trimText } from './resource-planning.js';
 

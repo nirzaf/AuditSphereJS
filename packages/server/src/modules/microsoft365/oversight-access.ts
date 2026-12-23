@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { uuidv7 } from '../practice/firm-ledger.js';
+import { uuidv7 } from '../../platform/uuid.js';
 import { currentAdministrator } from './tenant-administration.js';
 
 /**

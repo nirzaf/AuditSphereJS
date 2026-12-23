@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { mailAddress } from '../../platform/mail-address.js';
+import { netTrim } from './net-trim.js';
 import { n2 } from './commercial-document-renderer.js';
 import { firmCommercialAuthority } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -33,10 +34,6 @@ const MAX_TIMELINE = 4000;
 const GUID_D = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
 const MAX_LONG = 9223372036854775807n;
-/** .NET string.Trim(): Unicode white space at both ends. */
-const WS = '\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000';
-const EDGES = new RegExp(`^[${WS}]+|[${WS}]+$`, 'g');
-export const netTrim = (value: string) => value.replace(EDGES, '');
 const blank = (value: string | null | undefined) => value === null || value === undefined || netTrim(value).length === 0;
 const day = (date: Date) => date.toISOString().slice(0, 10);
 

@@ -3,7 +3,7 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { dotnetJsonHash } from '../../platform/dotnet-json.js';
 import { denied, lockClient, lockFirm, refusal } from './billing.js';
-import { uuidv7 } from './firm-ledger.js';
+import { uuidv7 } from '../../platform/uuid.js';
 import type { workflowEvidenceChangeInput } from './workflow-tasks-input.js';
 import { canManageEngagement, canWorkOnEngagement, type EngagementActor } from './engagement-authority.js';
 import { currentTaskMateriality } from './workflow-plan-evidence.js';

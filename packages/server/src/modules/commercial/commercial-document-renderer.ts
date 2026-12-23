@@ -1,5 +1,5 @@
 import { renderDocx, type DocxBlock, type DocxCustomProperty, type DocxParagraph } from '../../platform/docx.js';
-import { netTrim } from './proposals-ui.js';
+import { netTrim } from './net-trim.js';
 
 /**
  * Branded commercial documents as Word files (source CommercialDocumentRenderer): the firm's approved profile supplies

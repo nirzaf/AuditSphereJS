@@ -6,7 +6,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { denied, lockClient, lockFirm, refusal } from './billing.js';
 import { canManageEngagement, canWorkOnEngagement, type EngagementScope } from './engagement-authority.js';
 import { workflowTaskEvidence } from './workflow-task-evidence.js';
-import { uuidv7 } from './firm-ledger.js';
+import { uuidv7 } from '../../platform/uuid.js';
 import { trimText } from './resource-planning.js';
 
 /**

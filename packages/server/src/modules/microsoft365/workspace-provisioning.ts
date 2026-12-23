@@ -3,7 +3,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { hasCapability } from '../../platform/authorization.js';
 import { selectedSiteConfig, type SelectedSiteConfig } from '../../platform/selected-site-config.js';
-import { uuidv7 } from '../practice/firm-ledger.js';
+import { uuidv7 } from '../../platform/uuid.js';
 import { CLIENT_WORKSPACE, ENGAGEMENT_WORKSPACE } from './folder-templates.js';
 import {
   SelectedSiteDrive, SelectedSiteUnavailable, type RemoteCapabilityTest, type RemoteFolder,

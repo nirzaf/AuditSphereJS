@@ -5,8 +5,8 @@ import { SELECTED_SITE_CREDENTIAL_REFERENCE } from '../../platform/selected-site
 import { approvedSetupIdentity, installationOptions } from '../../platform/setup-identity.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { tenantConsentConfig } from '../../platform/tenant-consent-config.js';
-import { uuidv7 } from '../practice/firm-ledger.js';
-import { firmAdministrator } from '../practice/resource-planning.js';
+import { uuidv7 } from '../../platform/uuid.js';
+import { firmAdministrator } from '../../platform/authorization.js';
 
 /**
  * Microsoft 365 tenant administration (source TenantAdministrationWorkspaceQuery, TenantConnectionQuery,

@@ -1,4 +1,4 @@
-import { exactTbPower } from './native-tb-account-schedules.js';
+import { exactTbPower } from './native-tb-power.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { db } from '../../platform/db.js';

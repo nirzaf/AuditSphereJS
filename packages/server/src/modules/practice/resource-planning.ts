@@ -1,11 +1,11 @@
 import { staffRoles } from '@auditsphere/contracts';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
-import { grantCoversScope, isActive } from '../../platform/authorization.js';
+import { ACTIVE_GRANT, firmAdministrator, grantCoversScope, isActive } from '../../platform/authorization.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { ENGAGEMENT_WORK_OPEN_STATES, firmPartnerAuthority, uiServiceRoute } from '../../platform/ui-scope.js';
 import { denied, lockClient, lockFirm, refusal } from './billing.js';
-import { uuidv7 } from './firm-ledger.js';
+import { uuidv7 } from '../../platform/uuid.js';
 
 /**
  * Practice resource planning (source ResourcePlanningService, ResourceGridCalculator and ResourcePlanningWorkspaceQuery):
@@ -88,22 +88,8 @@ export function normalizeSkills(value: string | null): string {
 
 // ---------------------------------------------------------------- authority
 
-export const ACTIVE_GRANT = (firmId: string, at: Date) =>
-  ({ firmId, capability: { notIn: ['CURRENCY_CONFIGURE', 'CONSOLIDATION_CREATE'] }, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: at } }] }) satisfies Prisma.RoleGrantWhereInput;
-
 /** Source planning roles with RequireFirmWide (D-P30): a firm-wide Partner. */
 export const firmPlanner = (actor: PlanningActor, client: Client = db) => firmPartnerAuthority(actor, true, new Date(), client);
-
-/** Source "Administrator" with RequireFirmWide: an active ADMIN holding a current grant naming no client or engagement. */
-export async function firmAdministrator(actor: PlanningActor, client: Client = db): Promise<boolean> {
-  const at = new Date();
-  const [identity, grants] = await Promise.all([
-    client.user.findUnique({ where: { id: actor.userId }, select: { active: true, role: true } }),
-    client.roleGrant.findMany({ where: { userId: actor.userId, ...ACTIVE_GRANT(actor.firmId, at) } }),
-  ]);
-  return !!identity?.active && identity.role === 'ADMIN' &&
-    grants.some(grant => isActive(grant, at) && grant.clientId === null && grant.engagementId === null);
-}
 
 /** Readers of the grid: the planner, or the firm-wide Administrator who reviews certifications from it (D-P30). */
 export const planningReader = async (actor: PlanningActor, client: Client = db) =>

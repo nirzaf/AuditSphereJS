@@ -4,8 +4,8 @@ import { db } from '../../platform/db.js';
 import { isActive } from '../../platform/authorization.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { refusal } from './billing.js';
-import { uuidv7 } from './firm-ledger.js';
-import { ACTIVE_GRANT } from './resource-planning.js';
+import { uuidv7 } from '../../platform/uuid.js';
+import { ACTIVE_GRANT } from '../../platform/authorization.js';
 
 /**
  * Permission-aware, versioned technical library (source TechnicalLibraryService and TechnicalLibraryWorkspaceQuery,

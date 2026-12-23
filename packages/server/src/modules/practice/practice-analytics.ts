@@ -9,7 +9,8 @@ import { calculateContractContribution, standardChargeOutValue } from './analyti
 import { practicePreviewPolicy } from './practice-preview-policy.js';
 import { BUDGET_APPROVED } from './engagement-budgets.js';
 import { financeAuthority, normalizeMoney, refusal } from './billing.js';
-import { dailyCapacityMinutes, dayOf, dayOfWeek, firmAdministrator, firmPlanner } from './resource-planning.js';
+import { dailyCapacityMinutes, dayOf, dayOfWeek, firmPlanner } from './resource-planning.js';
+import { firmAdministrator } from '../../platform/authorization.js';
 import { WORKFLOW_TASK_PHASES } from './workflow-tasks.js';
 
 /**

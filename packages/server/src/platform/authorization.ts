@@ -2,6 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { db } from './db.js';
 import { recordSecurityEvent } from './audit.js';
 import { capabilities, staffRoles } from '@auditsphere/contracts';
+import type { Prisma } from '../generated/prisma/client.js';
 
 export type Capability = (typeof capabilities)[number];
 /** The scope every grant is evaluated against: one engagement inside one client inside one firm. */
@@ -127,6 +128,21 @@ export async function requireCapability(client: AuthClient, userId: string, capa
     }
     throw new ForbiddenException(`${capability} is not granted for this engagement`);
   }
+}
+
+/** Grants of the firm that are live at the given time, leaving out the two single-purpose capabilities. */
+export const ACTIVE_GRANT = (firmId: string, at: Date) =>
+  ({ firmId, capability: { notIn: ['CURRENCY_CONFIGURE', 'CONSOLIDATION_CREATE'] }, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: at } }] }) satisfies Prisma.RoleGrantWhereInput;
+
+/** Source "Administrator" with RequireFirmWide: an active ADMIN holding a current grant naming no client or engagement. */
+export async function firmAdministrator(actor: { userId: string; firmId: string }, client: AuthClient = db): Promise<boolean> {
+  const at = new Date();
+  const [identity, grants] = await Promise.all([
+    client.user.findUnique({ where: { id: actor.userId }, select: { active: true, role: true } }),
+    client.roleGrant.findMany({ where: { userId: actor.userId, ...ACTIVE_GRANT(actor.firmId, at) } }),
+  ]);
+  return !!identity?.active && identity.role === 'ADMIN' &&
+    grants.some(grant => isActive(grant, at) && grant.clientId === null && grant.engagementId === null);
 }
 
 export async function revokeGrant(id: string, revokedBy: string, reason: string) {

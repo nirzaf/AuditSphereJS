@@ -4,7 +4,7 @@ import { db } from '../../platform/db.js';
 import { mailAddress } from '../../platform/mail-address.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { uuidv7 } from '../practice/firm-ledger.js';
+import { uuidv7 } from '../../platform/uuid.js';
 import { withGrantLock } from './access-revocation.js';
 import { currentAdministrator } from './tenant-administration.js';
 

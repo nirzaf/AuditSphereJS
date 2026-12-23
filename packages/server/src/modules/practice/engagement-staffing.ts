@@ -6,9 +6,10 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { lockClient, lockFirm, refusal } from './billing.js';
 import { canManageEngagement } from './engagement-authority.js';
-import { uuidv7 } from './firm-ledger.js';
+import { uuidv7 } from '../../platform/uuid.js';
 import { certificationApplicable } from './resource-certification-reviews.js';
-import { ACTIVE_GRANT, todayDay } from './resource-planning.js';
+import { todayDay } from './resource-planning.js';
+import { ACTIVE_GRANT } from '../../platform/authorization.js';
 
 /**
  * Engagement staffing (source StaffingService and StaffingChangeWorkspace, docs/parity D-P61). The source staffs a Staff

@@ -3,7 +3,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { denied } from './billing.js';
-import { uuidv7 } from './firm-ledger.js';
+import { uuidv7 } from '../../platform/uuid.js';
 import { authorizeTime, timeTaskForUpdate } from './native-time.js';
 import { nativeTimeChangeRequestDigest, type NativeTimeChangeInput } from './native-time-change-input.js';
 

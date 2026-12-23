@@ -4,7 +4,7 @@ import { recordSecurityEvent } from '../../platform/audit.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { uuidv7 } from '../practice/firm-ledger.js';
+import { uuidv7 } from '../../platform/uuid.js';
 import { currentRecipient } from './access-invitation-state.js';
 import { assignReviewed } from './access-assignment.js';
 import { withGrantLock } from './access-revocation.js';

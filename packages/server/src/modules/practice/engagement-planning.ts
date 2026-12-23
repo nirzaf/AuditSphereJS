@@ -9,7 +9,7 @@ import { canManageEngagement, canReadEngagement, canWorkOnEngagement } from './e
 import { BUDGET_APPROVED, BUDGET_DRAFT, BUDGET_PHASES, BUDGET_UNASSIGNED, minorOf, sumText, totalText } from './engagement-budgets.js';
 import { staffedTeamRows } from './engagement-staffing.js';
 import { planningStaff } from './planning-staff.js';
-import { ACTIVE_GRANT } from './resource-planning.js';
+import { ACTIVE_GRANT } from '../../platform/authorization.js';
 
 /**
  * The engagement planning workspace (source EngagementPlanningQuery.GetAsync, StaffingService.ListAsync and

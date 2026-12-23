@@ -1,4 +1,5 @@
 import { nativeTbItemLimitationViews } from './native-tb-item-limitation.js';
+import { exactTbPower } from './native-tb-power.js';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
@@ -23,12 +24,6 @@ const sampling=z.strictObject({requestId:id,procedureId:id,scheduleId:id,method:
   interval:z.null().optional(),sampleSize:z.null().optional(),seed:z.null().optional(),attributeFields:z.null().optional(),
   expectedPreviewDigest:digest.optional(),reviewed:z.literal(true).optional()});
 
-export async function exactTbPower(tx:Tx,actor:Actor,ctx:Context,capability:string,at:Date){
-  const {firmId,clientId,engagementId}=ctx.scope;
-  const grant=await tx.roleGrant.findFirst({where:{firmId,clientId,engagementId,userId:actor.userId,capability,
-    grantedAt:{lte:at},revokedAt:null,OR:[{expiresAt:null},{expiresAt:{gt:at}}]},select:{id:true}});
-  return !!grant;
-}
 async function can(tx:Tx,actor:Actor,ctx:Context,action:Action){
   const review=action==='APPROVE', at=new Date();
   if(ctx.staffRole!==(review?'APPROVER':'PREPARER'))return false;

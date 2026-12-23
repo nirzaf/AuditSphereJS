@@ -9,7 +9,7 @@ import { denied, lockClient, lockFirm, refusal } from './billing.js';
 import {
   type EngagementActor, type EngagementScope, WORK_ROLES, canManageEngagement, canReadEngagement, canWorkOnEngagement,
 } from './engagement-authority.js';
-import { uuidv7 } from './firm-ledger.js';
+import { uuidv7 } from '../../platform/uuid.js';
 import { MAX_DAY, dateOfDay, dayOf, dayOfWeek, isoDay, todayDay, trimText } from './resource-planning.js';
 
 /**

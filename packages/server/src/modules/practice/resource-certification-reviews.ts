@@ -3,8 +3,9 @@ import { db } from '../../platform/db.js';
 import { jsonText } from '../../platform/dotnet-json.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { denied, lockFirm, refusal } from './billing.js';
-import { uuidv7 } from './firm-ledger.js';
-import { dayOf, firmAdministrator, firmStaff, isoDay, planningReader, todayDay, trimText } from './resource-planning.js';
+import { uuidv7 } from '../../platform/uuid.js';
+import { dayOf, firmStaff, isoDay, planningReader, todayDay, trimText } from './resource-planning.js';
+import { firmAdministrator } from '../../platform/authorization.js';
 import type { Tx } from './resource-planning.js';
 
 /**

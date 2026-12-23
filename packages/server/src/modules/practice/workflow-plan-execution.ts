@@ -5,7 +5,7 @@ import { dotnetJsonHash } from '../../platform/dotnet-json.js';
 import { z } from 'zod';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { denied, lockClient, lockFirm, refusal } from './billing.js';
-import { uuidv7 } from './firm-ledger.js';
+import { uuidv7 } from '../../platform/uuid.js';
 import { parseDay } from './resource-planning.js';
 import { executeInput, inspectWorkflowPlan, pbcOwner, planManagement, planScope, previewEngagementWorkflowPlan } from './workflow-plan-preview.js';
 import { nativePbcPack, reviewNativePbcPack } from './workflow-pbc-pack.js';

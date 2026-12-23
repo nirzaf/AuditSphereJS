@@ -4,7 +4,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { uiEngagementStatus } from '../../platform/ui-scope.js';
 import { lockFirm, refusal } from './billing.js';
-import { uuidv7 } from './firm-ledger.js';
+import { uuidv7 } from '../../platform/uuid.js';
 import {
   ASSIGNABLE_PHASES, AVAILABILITY_KINDS, LABEL_SELECT, MAX_DAY, MIN_DAY, UNASSIGNED, addStaffAvailabilityIn, addStaffCertificationIn,
   buildWeekCells, dateOfDay, dayOf, engagementLabel, firmPlanner, hasControl, isoDay, lockPublication, normalizeSkills, parseDay,

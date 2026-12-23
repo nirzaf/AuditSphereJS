@@ -5,7 +5,7 @@ import { db } from '../../platform/db.js';
 import { clientPreparationScope } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { validateAnnualReference } from './annual-engagement-preparation.js';
+import { validateAnnualReference } from './annual-engagement-reference.js';
 
 /**
  * Reviewed engagement creation for the ported UI (source EngagementCreationWorkspace).

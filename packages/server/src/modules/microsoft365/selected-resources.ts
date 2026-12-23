@@ -1,7 +1,7 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { selectedSiteConfig, sharePointSiteUrl } from '../../platform/selected-site-config.js';
-import { uuidv7 } from '../practice/firm-ledger.js';
+import { uuidv7 } from '../../platform/uuid.js';
 import {
   CLIENT_WORKSPACE, ENGAGEMENT_WORKSPACE, defaultManifest, steManifest, validateFolderTemplate,
 } from './folder-templates.js';

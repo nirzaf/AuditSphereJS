@@ -6,9 +6,10 @@ import { db } from '../../platform/db.js';
 import { recordAuditEvent } from '../../platform/audit.js';
 import { hasCommittedAuditFreeze } from '../reporting/public.js';
 import { refusal } from './billing.js';
-import { uuidv7 } from './firm-ledger.js';
+import { uuidv7 } from '../../platform/uuid.js';
 import { canManageEngagement, type EngagementActor } from './engagement-authority.js';
-import { ACTIVE_GRANT, dateOfDay, dayOf, hasControl, isoDay, parseDay, todayDay, trimText } from './resource-planning.js';
+import { dateOfDay, dayOf, hasControl, isoDay, parseDay, todayDay, trimText } from './resource-planning.js';
+import { ACTIVE_GRANT } from '../../platform/authorization.js';
 
 /**
  * Engagement communication register (source EngagementCommunicationRegister, docs/parity D-P53): an internal,

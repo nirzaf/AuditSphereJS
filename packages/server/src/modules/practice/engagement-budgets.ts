@@ -5,7 +5,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { BillingRefusal, lockClient, lockFirm, refusal } from './billing.js';
 import { canManageEngagement } from './engagement-authority.js';
-import { uuidv7 } from './firm-ledger.js';
+import { uuidv7 } from '../../platform/uuid.js';
 import { RATE_APPROVED, steCanonicalRole } from './rate-cards-ui.js';
 
 /**

@@ -11,7 +11,8 @@ import { steCanonicalRole } from '../practice/public.js';
 import { isCurrentUnconditionalAcceptance } from './client-acceptance-ui.js';
 import { activeApprovalRules } from './commercial-settings-ui.js';
 import { activePricingPolicy } from './pricing-policy-ui.js';
-import { field, lockFirm, longText, netTrim, PROPOSAL_DRAFT, proposalWorkspace, record } from './proposals-ui.js';
+import { field, lockFirm, longText, PROPOSAL_DRAFT, proposalWorkspace, record } from './proposals-ui.js';
+import { netTrim } from './net-trim.js';
 import {
   calculateQuotation, quotationInputHash, requiredApprovals, validateQuotation,
   type QuotationLineInput, type QuotationPricingInput, type QuotationPricingResult,

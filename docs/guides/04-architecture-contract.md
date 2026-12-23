@@ -39,6 +39,16 @@ This reusable `packages/server` arrangement replaces the older plan's assumption
 
 Client audit adjustments are not the audit firm's journal entries. Commercial/Reporting call Practice's invoice/posting facade under the caller's transaction where appropriate. They never create an alternative financial ledger. Reports read canonical postings and snapshot source versions when signed.
 
+## Module boundaries
+
+`bun --bun run boundaries` (`scripts/check-boundaries.ts`, covered by `tests/boundaries.test.ts`) enforces:
+
+- A module imports another only through `../<module>/public.js`. This covers all six modules, `microsoft365` included, and counts imports, re-exports, dynamic imports and `require`.
+- `platform` does not import modules. `PLATFORM_EXCEPTIONS` names the two files that may, and exactly what each may import: portal grants use Commercial's advance-clearance rule, and global search uses Practice's technical library.
+- No new load-time import cycle. The check follows each symbol through a facade to the file that declares it. One cycle remains in `KNOWN_CYCLES`: the gate evaluation in `governance/lifecycle.ts` reads release evidence from Reporting, which reads the Partner's completion plan back from that evaluation. Splitting the gate is a separate change. The list may only shrink.
+
+Domains still depend on each other in both directions through their facades (Commercial and Governance, for example). The check does not restrict that.
+
 ## Route access
 
 Every HTTP route resolves to one access policy, and `AccessPolicyGuard` (the application's `APP_GUARD`) refuses a route that declares none. It only checks that a policy exists. Authentication stays with what the route declares, and domain commands still recheck authority inside their transactions.
