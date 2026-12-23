@@ -250,6 +250,15 @@ test('[AC-46] Microsoft 365 administration prepares only the configured tenant a
       { firmId: outsiderFirm.id, clientId: outsideClient.id, engagementId: external.id, userId: unlisted.id },
       ...history.map(row => ({ firmId, clientId: futureClient.id, engagementId: row.id, userId: unlisted.id })),
     ] });
+    for (const name of ['Current', 'Changed']) {
+      const email = name.toLowerCase() + '-invite@example.test';
+      const recipient = await db.user.create({ data: { displayName: name + ' recipient', email, role: 'PREPARER' } });
+      const issued = await db.roleGrant.create({ data: { firmId, userId: recipient.id, capability: 'ENGAGEMENT_READ', grantedBy: preparer.id } });
+      const now = new Date();
+      await db.userAccessInvitation.create({ data: { id: randomUUID(), firmId, userId: recipient.id, roleGrantId: issued.id,
+        recipientEmail: name === 'Current' ? email : 'prior-address@example.test', destinationPath: '/auth/landing',
+        deliveryState: 'NOT_SENT', createdAt: now, updatedAt: now } });
+    }
     const reviewResponse = await administration('administration/access');
     assert.equal(reviewResponse.status, 200);
     assert.equal(reviewResponse.headers.get('cache-control'), 'no-store');

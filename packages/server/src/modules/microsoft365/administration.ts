@@ -89,7 +89,7 @@ export async function access(firmId: string, now = new Date()) {
     return { userId: user.id, displayName: user.displayName || user.email, microsoftIdentity: user.email,
       tenantId: user.tenantId ?? 'Unbound', objectId: user.entraObjectId ?? 'Unbound', accountType: 'Staff (' + user.role + ')',
       directoryStatus: 'NOT_VERIFIED', auditSphereStatus: !user.active ? 'DISABLED' : current.length ? 'ACTIVE' : 'NO_ACCESS',
-      access, ...invitationState(invitation, current.map(a => a.grantId), scheduled), lastMicrosoftVerification: null, lastAuditSphereAccess: null,
+      access, ...invitationState(invitation, current.map(a => a.grantId), scheduled, user), lastMicrosoftVerification: null, lastAuditSphereAccess: null,
       createdBy: name(first.by), createdDate: first.at, revoked: user.grants.some(g => g.revokedAt) };
   });
   const revocationReasons = new Map<string, string>();

@@ -278,3 +278,25 @@ address. It now checks HTTP 409 for both kinds of prior association,
 no local binding or success event, and denial of access preview. A case-only
 match preserves the shared profile and creates no local grant. Existing
 historical bindings are unchanged.
+
+## Reviewed invitation recipients
+
+The reviewed account includes the normalized address, identity, role and
+active status. Changing those details invalidates a pending review and its
+retry receipt. After this change, a preview produced by an older build
+requires fresh review. A case-only address change preserves retry behavior.
+
+The disposable invitation integration reproduced a successful assignment
+after the address changed between preview and publication. It now expects
+HTTP 409 and checks that no grant or invitation was added. After publication,
+a changed address or disabled account prevents replay and copying. The
+workspace shows Review required for these outstanding invitations. First
+access also stops copying. A conditional update prevents a copy event if
+first access wins the race. The test exercises sequential acceptance and
+copy denial, without forcing a concurrent race.
+
+The admin project progress Chromium fixture compares changed and current
+recipient cards at 390px. It checks the copy action without writing to the
+clipboard. These tests use synthetic users and the disposable database
+owner. Restricted API access to recipientEmail and deliveryState, live
+onboarding and D08 remain open.

@@ -27,7 +27,7 @@ async function evaluate(tx: Prisma.TransactionClient, actor: StaffSessionActor, 
   const { firmId } = actor;
   const target = await tx.user.findFirst({ where: { id: p.userId,
     OR: [{ grants: { some: { firmId } } }, { firmIdentityBindings: { some: { firmId } } }] },
-    select: { role: true, active: true, tenantId: true, entraObjectId: true,
+    select: { email: true, role: true, active: true, tenantId: true, entraObjectId: true,
       grants: { where: { firmId }, orderBy: { id: 'asc' }, take: 501 } } });
   if (!target) throw new UiError(403, 'scope.denied');
   if (target.grants.length >= 500) throw new UiError(409, 'access.limit');
@@ -86,8 +86,11 @@ async function evaluate(tx: Prisma.TransactionClient, actor: StaffSessionActor, 
     addedCapabilities: capability && !active.some(g => g.capability === capability) ? [capability] : [],
     removedCapabilities: [], independenceImpact, blockingReasons,
     warnings: ['Local grants only. Microsoft directory status is unverified. Engagement membership is unchanged.'] };
-  const key = fingerprint(actor.sessionId, actor.generation, actor.userId, firmId, JSON.stringify(p));
-  const digest = fingerprint(key, JSON.stringify({ target, review, capability }));
+  // Bind both publication and receipt replay to the reviewed account, independently of grant changes.
+  const { grants, ...identity } = target;
+  const recipient = { ...identity, email: identity.email.trim().toLowerCase() };
+  const key = fingerprint(actor.sessionId, actor.generation, actor.userId, firmId, JSON.stringify(p), JSON.stringify(recipient));
+  const digest = fingerprint(key, JSON.stringify({ grants, review, capability }));
   return { key, digest, capability, prior, now, review: { ...review, proposed: {
     grantId: '00000000-0000-0000-0000-000000000000', role: p.role + ' · ' + (capability ?? 'Unsupported'),
     scopeKind: p.scopeKind, clientId: p.clientId, engagementId: p.engagementId, groupId: p.groupId,

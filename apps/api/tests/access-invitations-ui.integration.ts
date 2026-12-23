@@ -82,6 +82,14 @@ test('manual identity binding and reviewed access with invitation keep exact ide
     assert.equal((await post('access/assign-invitation', body, false)).status, 403);
     assert.equal(await db.userAccessInvitation.count(), 0);
 
+    // The recipient can change between review and publication.
+    const changeRecipient = (email: string, active = true) => db.user.update({ where: { id: sam }, data: { email, active } });
+    await changeRecipient('replacement@example.test');
+    await failure(await post('access/assign-invitation', body), 409, 'revision.stale');
+    assert.equal(await db.userAccessInvitation.count(), 0);
+    assert.equal(await db.roleGrant.count({ where: { userId: sam } }), 1);
+    await changeRecipient(' Sam@Example.test ');
+
     // The grant and its invitation intent are saved together; the address is the identity's, trimmed.
     const assigned = (await ok(await post('access/assign-invitation', body))).value;
     assert.equal(assigned.userId, sam);
@@ -109,6 +117,22 @@ test('manual identity binding and reviewed access with invitation keep exact ide
     let row = workspace.users.find((u: { userId: string }) => u.userId === sam);
     assert.deepEqual([row.invitationId, row.invitationStatus], [assigned.invitationId, 'NOT_SENT']);
     assert.equal(workspace.users.find((u: { userId: string }) => u.userId === other).invitationStatus, 'NONE');
+
+    // A retry must not redirect an invitation or restore copying for a disabled account.
+    for (const active of [true, false]) {
+      await changeRecipient(active ? 'replacement@example.test' : ' Sam@Example.test ', active);
+      await failure(await post('access/assign-invitation', body), 409, 'revision.stale');
+      await failure(await get(`access/invitations/${assigned.invitationId}`), 403, 'scope.denied');
+      await failure(await post(`access/invitations/${assigned.invitationId}/copied`), 403, 'scope.denied');
+      const access = await ok(await get('access'));
+      const unavailable = (active ? access.users : access.disabledOrRevoked).find((u: { userId: string }) => u.userId === sam);
+      assert.deepEqual([unavailable.invitationId, unavailable.invitationStatus], [null, 'REVIEW_REQUIRED']);
+      assert.deepEqual(await db.userAccessInvitation.findUniqueOrThrow({ where: { id: assigned.invitationId } }), stored);
+      assert.equal(await db.securityEvent.count({ where: { action: 'ROLE_INVITATION_COPIED' } }), 0);
+    }
+    await changeRecipient('sam@example.test');
+    assert.deepEqual((await ok(await post('access/assign-invitation', body))).value, assigned);
+    await changeRecipient(' Sam@Example.test ');
 
     // Copying is recorded on the invitation and as security evidence; nothing is sent.
     await failure(await post('access/invitations/not-a-guid/copied'), 400, 'invitation.invalid');
@@ -139,6 +163,9 @@ test('manual identity binding and reviewed access with invitation keep exact ide
     assert.equal(resolved?.userId, sam);
     const accepted = await db.userAccessInvitation.findUniqueOrThrow({ where: { id: assigned.invitationId } });
     assert.ok(accepted.firstAccessAt);
+    await failure(await get(`access/invitations/${assigned.invitationId}`), 403, 'scope.denied');
+    await failure(await post(`access/invitations/${assigned.invitationId}/copied`), 403, 'scope.denied');
+    assert.equal(await db.securityEvent.count({ where: { action: 'ROLE_INVITATION_COPIED' } }), 2);
     await resolveStaffSession(sessionToken);
     assert.equal((await db.userAccessInvitation.findUniqueOrThrow({ where: { id: assigned.invitationId } })).firstAccessAt?.getTime(), accepted.firstAccessAt.getTime());
     workspace = await ok(await get('access'));
