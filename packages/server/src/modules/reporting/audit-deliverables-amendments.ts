@@ -1,3 +1,4 @@
+import { requireCommittedAuditFreeze } from './records-archive.js';
 import { coversOutstandingCases, holdingNoticeDigest } from './holding-letter.js';
 import { hasIssuedAuditRelease } from './public.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -198,6 +199,7 @@ export async function requestArchiveAmendment(actorId: string, engagementId: str
       throw new UiError(403, 'access.denied', err instanceof Error ? err.message : 'Authorization failed');
     }
 
+    await requireCommittedAuditFreeze(tx, scope);
     const amendment = await tx.auditArchiveAmendment.create({
       data: {
         id: randomUUID(),
@@ -248,7 +250,8 @@ async function requireAmendmentPartner(tx: Prisma.TransactionClient, amendmentId
   if (!user?.active || user.role !== 'APPROVER' || !partner) {
     throw new UiError(403, 'access.denied', 'An active Engagement Partner assignment is required.');
   }
-  return existing;
+  const freeze = await requireCommittedAuditFreeze(tx, scope);
+  return { ...existing, freeze };
 }
 
 /**
@@ -369,6 +372,10 @@ export async function recordSupplementaryArchiveDocument(
     }
     if (existingEvents.some((e) => e.kind === 'CLOSED')) {
       throw new UiError(409, 'state.conflict', 'Cannot attach documents to a closed archive amendment.');
+    }
+    if (body.originalArtifactId !== amendment.freeze.releaseId ||
+        body.originalArtifactSha256 !== amendment.freeze.bundleManifestSha256) {
+      throw new UiError(409, 'archive.original-mismatch', 'Reference the verified frozen release and its manifest digest.');
     }
     const documentId = randomUUID();
     const auditEvent = await tx.auditEvent.create({

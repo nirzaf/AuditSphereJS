@@ -738,9 +738,7 @@ export async function exportRecordsArchive(actor: StaffSessionActor, archiveId: 
       },
     });
     const review = latest?.reviews[0];
-    if (!latest || !review || latest.completenessStatus !== 'COMPLETE' ||
-        review.manifestDigest !== latest.digest || review.reviewedByUserId === latest.builtByUserId ||
-        (archive.status !== 'REVIEWED' && archive.status !== 'FROZEN')) {
+    if (!latest || !review || !hasVerifiedArchiveReview(archive, latest)) {
       throw new UiError(409, 'gate.blocked', 'An independently reviewed complete archive manifest is required before export.');
     }
 
@@ -749,20 +747,6 @@ export async function exportRecordsArchive(actor: StaffSessionActor, archiveId: 
         throw new UiError(409, 'gate.blocked', 'Archive entry payload failed SHA-256 integrity check.');
       }
     }
-    const recomputedDigest = manifestDigestFor({
-      archiveId: archive.id,
-      firmId: archive.firmId,
-      clientId: archive.clientId,
-      engagementId: archive.engagementId,
-      manifestVersion: latest.manifestVersion,
-      releaseId: archive.releaseId,
-      commercialBundleId: latest.commercialBundleId,
-      entries: latest.entries,
-    });
-    if (recomputedDigest !== latest.digest) {
-      throw new UiError(409, 'gate.blocked', 'Archive manifest digest verification failed.');
-    }
-
     const payload = {
       schemaVersion: 'records-archive-export.v1' as const,
       firmId: archive.firmId,
@@ -944,18 +928,19 @@ async function committedWorkflowRelease(tx: Prisma.TransactionClient, scope: Sco
     tx.engagementTransition.findFirst({
       where: { engagementId: scope.engagementId, command: 'RELEASE_FINAL_PACKAGE', fromState: 'DELIVERABLE_RELEASE', toState: 'COMPLIANCE_COUNTDOWN' },
       orderBy: [...latestRecordsOrder],
-      select: { id: true, evidence: true },
+      select: { id: true, version: true, evidence: true },
     }),
     archived ? tx.engagementTransition.findFirst({
       where: { engagementId: scope.engagementId, command: 'LOCK_ARCHIVE', fromState: 'COMPLIANCE_COUNTDOWN', toState: 'ARCHIVED_READ_ONLY' },
       orderBy: [...latestRecordsOrder],
-      select: { evidence: true, createdAt: true },
+      select: { version: true, evidence: true, createdAt: true },
     }) : null,
   ]);
   const releasePin = releaseEvidence.safeParse(releaseTransition?.evidence);
   if (!releaseTransition || !releasePin.success) return null;
   if (archived) {
-    const lockPin = lockEvidence.safeParse(archiveLockTransition?.evidence);
+    if (!archiveLockTransition || archiveLockTransition.version <= releaseTransition.version) return null;
+    const lockPin = lockEvidence.safeParse(archiveLockTransition.evidence);
     if (!lockPin.success || lockPin.data.finalReleaseTransitionId !== releaseTransition.id) return null;
   }
   return { transitionId: releaseTransition.id, lockedAt: archiveLockTransition?.createdAt ?? null, ...releasePin.data };
@@ -994,19 +979,33 @@ export async function completionSignature(tx: Prisma.TransactionClient, scope: S
 }
 
 /** Read-only file-freeze evidence for an already authorized caller. Never consult dates or a provider. */
-export async function hasCommittedAuditFreeze(tx: Prisma.TransactionClient, scope: Scope): Promise<boolean> {
+async function committedAuditFreeze(tx: Prisma.TransactionClient, scope: Scope) {
   const archived = await tx.engagement.findFirst({
     where: { id: scope.engagementId, firmId: scope.firmId, clientId: scope.clientId, state: 'ARCHIVED_READ_ONLY' },
     select: { id: true },
   });
-  if (!archived) return false;
+  if (!archived) return null;
   const pin = await committedWorkflowRelease(tx, scope, true);
-  if (!pin) return false;
+  if (!pin) return null;
   const release = await tx.auditDeliverableRelease.findFirst({
     where: { ...scope, id: pin.releaseId },
     select: { bundleManifestSha256: true, portalUploadsFrozenAt: true },
   });
-  return matchesWorkflowRelease(release, pin);
+  return matchesWorkflowRelease(release, pin) ? pin : null;
+}
+
+export async function hasCommittedAuditFreeze(tx: Prisma.TransactionClient, scope: Scope): Promise<boolean> {
+  return !!await committedAuditFreeze(tx, scope);
+}
+
+/** Call after checking the reader or amendment actor in this engagement. */
+export async function requireCommittedAuditFreeze(tx: Prisma.TransactionClient, scope: Scope) {
+  const pin = await committedAuditFreeze(tx, scope);
+  if (!pin) {
+    throw new UiError(409, 'archive.freeze-unverified',
+      'The file remains read-only. Ask Records to verify the archive lock against the final release.');
+  }
+  return pin;
 }
 
 /**

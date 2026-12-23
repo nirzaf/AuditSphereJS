@@ -16,7 +16,7 @@ import {
   unresolvedReviewNotes,
 } from '../fieldwork/public.js';
 import { archiveEnforcementAttempt, pendingReleaseCutoffs, approvedPeriodWorkprogramBasis, completionPlan, partnerAssignmentAt, planningBasis } from '../governance/public.js';
-import { completionSignature } from './records-archive.js';
+import { completionSignature, requireCommittedAuditFreeze } from './records-archive.js';
 import { archiveAssemblyClock } from './archive-assembly-clock.js';
 import { auditBundleSelection, buildAuditBundleZip } from './audit-bundle-archive.js';
 import { canEditEqrApplicability, currentEqrApplicability, eqrIndependenceConflicts, eqrSigningEvidence, recordEqrApplicability } from './eqr-applicability.js';
@@ -1409,6 +1409,9 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
       : cutoff ? { status: cutoff <= at ? 'OVERDUE' : 'PENDING', dueAt: cutoff.toISOString() }
         : { status: 'UNVERIFIED', dueAt: null };
     const released = engagement.state === 'COMPLIANCE_COUNTDOWN' || engagement.state === 'ARCHIVED_READ_ONLY';
+    if (engagement.state === 'ARCHIVED_READ_ONLY' && !signatureApproval?.lockedAt) {
+      await requireCommittedAuditFreeze(tx, scope);
+    }
     const archiveClock = archiveAssemblyClock({
       opinion: released ? signatureApproval?.opinionRecord ?? null : opinion,
       approval: signatureApproval, deadline: complianceDeadline, now: at, lockedAt: signatureApproval?.lockedAt ?? null,

@@ -555,7 +555,7 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
         createdAt: past,
       },
     });
-    async function seedManifest(manifestVersion: number, fault?: 'digest' | 'review' | 'self' | 'count', entryCount = 2) {
+    async function seedManifest(manifestVersion: number, fault?: 'digest' | 'review' | 'self' | 'count' | 'version' | 'scope', entryCount = 2) {
       const manifestId = randomUUID();
       const entries = Array.from({ length: entryCount }, (_, index) => {
         const payloadBytes = Buffer.from(index === 0 ? '%PDF-1.4 signed report' : '{"manifest":"audit-trail"}');
@@ -582,6 +582,8 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
       });
       await db.recordsArchiveManifestReview.create({ data: {
         id: randomUUID(), ...scope, archiveId, manifestId, manifestVersion,
+        ...(fault === 'version' ? { manifestVersion: manifestVersion + 1 } : {}),
+        ...(fault === 'scope' ? { clientId: randomUUID() } : {}),
         manifestDigest: fault === 'review' ? sha256('wrong review') : digest,
         reviewedByUserId: fault === 'self' ? adminId : reviewerId, reviewedAt: past, requestKey: randomUUID(),
       } });
@@ -1014,9 +1016,10 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     assert.equal((await requestCopy()).status, 409, 'archive still BUILT');
     await db.recordsArchive.update({ where: { id: archiveId }, data: { status: 'REVIEWED' } });
     let version = 1;
-    for (const fault of ['digest', 'review', 'self', 'count'] as const) {
+    for (const fault of ['digest', 'review', 'self', 'count', 'version', 'scope'] as const) {
       await seedManifest(++version, fault);
       assert.equal((await requestCopy()).status, 409, fault);
+      assert.equal((await req(revSession, 'GET', `/api/ui/records/archives/${archiveId}/export`)).status, 409, fault);
     }
     await seedManifest(++version, undefined, 1001);
     assert.equal((await requestCopy()).status, 409, 'never truncate an oversized plan');

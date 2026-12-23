@@ -1187,12 +1187,23 @@ test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, rel
       /Approve the archive amendment/,
     );
     await approveArchiveAmendment(partnerId, amendmentReq.id);
+    const issued = () => db.auditEvent.count({ where: { engagementId, action: 'AUDIT_ARCHIVE_SUPPLEMENTARY_ISSUED' } });
+    const initialCount = await issued();
+    for (const wrong of [{ originalArtifactId: randomUUID() }, { originalArtifactSha256: sha256('wrong release') }]) {
+      await assert.rejects(recordSupplementaryArchiveDocument(partnerId, amendmentReq.id, {
+        kind: 'SUPPLEMENTARY', title: 'Mismatched original', originalArtifactId: release.id,
+        originalArtifactSha256: release.bundleManifestSha256, documentSha256: sha256(originalBytes),
+        byteSize: originalBytes.byteLength, note: 'A different original must be rejected.', ...wrong,
+      }), /verified frozen release/);
+    }
+    assert.equal(await issued(), initialCount);
     const supplement = await recordSupplementaryArchiveDocument(partnerId, amendmentReq.id, {
       kind: 'REISSUED', title: 'Reissued Note 14 Disclosure Supplement',
       originalArtifactId: release.id, originalArtifactSha256: release.bundleManifestSha256,
       documentSha256: sha256(originalBytes), byteSize: originalBytes.byteLength,
       note: 'Linked correction referencing frozen original release manifest without altering archived bytes',
     });
+    assert.equal(await issued(), initialCount + 1);
     assert.equal(supplement.originalArtifactId, release.id);
     assert.equal(supplement.originalArtifactSha256, release.bundleManifestSha256);
     assert.equal((await db.recordsArchive.findUniqueOrThrow({ where: { id: archiveId } })).status, 'FROZEN');

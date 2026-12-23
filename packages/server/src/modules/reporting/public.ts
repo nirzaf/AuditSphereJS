@@ -31,7 +31,7 @@ export { comparativeOptions } from './package-comparative.js';
 export { externalDraftPackagePins, visibleExternalPackageApprovalBlocker } from './external-package-pins.js';
 export { auditFinalReleaseEvidence, auditReportAuthorizationEvidence } from './audit-release.js';
 export { auditManagerReviewEvidence, auditWorkprogramSubmissionEvidence, prepareWorkprogramSubmission, submitAuditWorkprogram } from './audit-completion.js';
-export { freezeReviewedArchivesForEngagement, offboardingArchivePage, nativeWorkflowPostReleaseSummary, hasCommittedAuditFreeze } from './records-archive.js';
+export { freezeReviewedArchivesForEngagement, offboardingArchivePage, nativeWorkflowPostReleaseSummary, hasCommittedAuditFreeze, requireCommittedAuditFreeze } from './records-archive.js';
 export { eqrSigningEvidence } from './eqr-applicability.js';
 export { componentReviewDecision } from './final-statement-export.js';
 export { reviewedPackageLines } from './component-balances.js';

@@ -521,3 +521,36 @@ suite checks unsupported results in canonical state and the existing
 Chromium archive detail and verification plan. Live provider receipts,
 restricted worker final freeze and historical reconciliation remain open.
 Rolling back the report would restore both misleading readings.
+
+## Freeze receipts, amendments and exports
+
+At d6eec2d an engagement marked ARCHIVED_READ_ONLY without a lock
+returned HTTP 200 for Partner readiness, completion and an amendment
+request. The workflow already refused it. The original export also
+accepted a mismatch between declared and actual entry counts. The
+supplementary document command accepted an unrelated original ID.
+
+The release and lock must match and the lock version must advance.
+An inconsistent archived file remains read-only. Readiness and completion
+refuse an unverified freeze with 409 archive.freeze-unverified. Returning
+an empty clock would offer the workpaper editing action. Records must
+reconcile the history. Amendment requests, approval, closure and document
+issuance check the committed freeze under the engagement lock. Issuance
+checks the original release ID and bundle manifest digest before recording
+the reference. It does not verify the contents of a new external document.
+
+Export still permits a reviewed archive before final freeze. It checks
+the same scoped independent review, entry count, version and digest as
+copy planning, then verifies each payload before building the export.
+No archive data, deadlines, provider configuration or role grants changed.
+A rollback would reopen the false receipt and incorrect reference paths.
+
+Bun lint, verify:affected (649 unit tests and both Angular builds),
+contract and OpenAPI checks passed. Disposable PostgreSQL suites covered
+early lock and amendments, release/export and isolated restore, archive
+copies, compliance deadline, canonical state, commercial onboarding,
+communications and audit completion. RUN_ARCHIVE_CLOCK_BROWSER=1 and
+RUN_ARCHIVE_COPY_BROWSER=1 exercised the existing Chromium clock and
+copy views. The new refusal cases ran through HTTP and service tests.
+The restricted worker final freeze, historical D02 decisions and live
+secondary archive verification remain open.

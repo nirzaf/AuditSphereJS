@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { db } from '../../platform/db.js';
 import { hasCapability, type Scope } from '../../platform/authorization.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { freezeReviewedArchivesForEngagement } from '../reporting/public.js';
+import { freezeReviewedArchivesForEngagement, requireCommittedAuditFreeze } from '../reporting/public.js';
 import { scheduleDeadline } from '../../platform/scheduler.js';
 import { applyLifecycleCommand, COMPLIANCE_ARCHIVE_LOCK_EVENT } from './lifecycle.js';
 import { archiveEnforcementAttempt, complianceArchiveDeadlineView, retainedArchiveDueAt } from './compliance-archive-deadline.js';
@@ -67,6 +67,7 @@ export async function getEarlyLockReadiness(actorId: string, engagementId: strin
 
     const blockers: string[] = [];
     if (engagement.state === 'ARCHIVED_READ_ONLY') {
+      await requireCommittedAuditFreeze(tx, scope);
       blockers.push('The audit file is already locked read-only.');
     } else if (engagement.state !== 'COMPLIANCE_COUNTDOWN') {
       blockers.push('The engagement is not currently in COMPLIANCE_COUNTDOWN.');

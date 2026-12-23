@@ -876,6 +876,25 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
     assert.deepEqual(await calendarPage(0), { ids: [dueTaskId, ...nextPageTasks.slice(0, 24)], hasMore: true });
     assert.deepEqual(await calendarPage(1), { ids: nextPageTasks.slice(24), hasMore: false });
 
+    const checkUnverifiedFreeze = async () => {
+      const readiness = await req(`/api/ui/engagements/${engagementId}/early-lock/readiness`, partnerHeaders);
+      const completion = await req(`/api/ui/engagements/${engagementId}/completion`, partnerHeaders);
+      const workflow = await req(`/api/ui/engagements/${engagementId}/workflow`, partnerHeaders);
+      const before = await db.auditArchiveAmendment.count({ where: scope });
+      const request = await req(`/api/ui/engagements/${engagementId}/amendments`, reviewerHeaders, {
+        reason: 'Supplementary record without a verified freeze.',
+      });
+      assert.deepEqual([readiness.status, completion.status, workflow.status, request.status], [409, 409, 400, 409]);
+      for (const response of [readiness, completion, request]) assert.equal((await response.json()).code, 'archive.freeze-unverified');
+      assert.equal((await workflow.json()).code, 'gate.blocked');
+      assert.equal(await db.auditArchiveAmendment.count({ where: scope }), before);
+      assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: engagementId } })).state, 'ARCHIVED_READ_ONLY');
+    };
+    // A state-only import cannot establish a freeze receipt.
+    await db.engagement.update({ where: { id: engagementId }, data: { state: 'ARCHIVED_READ_ONLY' } });
+    try { await checkUnverifiedFreeze(); }
+    finally { await db.engagement.update({ where: { id: engagementId }, data: { state: 'COMPLIANCE_COUNTDOWN' } }); }
+
     // 4. Early lock readiness & execution
     assert.equal((await req(`/api/ui/engagements/${engagementId}/early-lock/readiness`, reviewerHeaders)).status, 403);
     const readinessRes = await req(`/api/ui/engagements/${engagementId}/early-lock/readiness`, partnerHeaders);
@@ -1027,6 +1046,29 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
     assert.equal(archivedWorkflow.postRelease?.amendmentCount, 2);
     // partnerSelfAmend is the most recently requested amendment (self-approval rejected).
     assert.equal(archivedWorkflow.postRelease?.latestAmendmentStatus, 'REQUESTED');
+
+    const pending = [];
+    for (const reason of ['Supplementary report appendix.', 'Supplementary evidence reference.']) {
+      const response = await req(`/api/ui/engagements/${engagementId}/amendments`, reviewerHeaders, { reason });
+      assert.equal(response.status, 200);
+      pending.push((await response.json()).id as string);
+    }
+    assert.equal((await req(`/api/ui/amendments/${pending[1]}/approve`, partnerHeaders, {})).status, 200);
+    const currentRelease = await db.engagementTransition.findFirstOrThrow({
+      where: { engagementId, command: 'RELEASE_FINAL_PACKAGE' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+    // An inconsistent latest receipt must not fall back to the older valid lock.
+    await db.engagementTransition.create({ data: { engagementId, actorId: partnerId, command: 'LOCK_ARCHIVE',
+      fromState: 'COMPLIANCE_COUNTDOWN', toState: 'ARCHIVED_READ_ONLY', version: currentRelease.version,
+      evidence: { finalReleaseTransitionId: currentRelease.id }, createdAt: new Date(lockTransition.createdAt.getTime() + 1000) } });
+    await checkUnverifiedFreeze();
+
+    for (const [index, action] of ['approve', 'close'].entries()) {
+      const response = await req(`/api/ui/amendments/${pending[index]}/${action}`, partnerHeaders, {});
+      assert.equal(response.status, 409);
+      assert.equal((await response.json()).code, 'archive.freeze-unverified');
+    }
+    assert.equal(await db.auditArchiveAmendmentEvent.count({ where: { amendmentId: { in: pending } } }), 1);
 
     // 6. Append-only DB immutability triggers
     await assert.rejects(
