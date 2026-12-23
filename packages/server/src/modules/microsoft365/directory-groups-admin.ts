@@ -1,12 +1,11 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { Prisma } from '../../generated/prisma/client.js';
-import { recordSecurityEvent } from '../../platform/audit.js';
 import { db } from '../../platform/db.js';
 import { mailAddress } from '../../platform/mail-address.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { addEvent, currentAdministrator, tenantOptions, type TenantActor } from './tenant-administration.js';
+import { addEvent, currentAdministrator, type TenantActor } from './tenant-administration.js';
 import { catalogue, directoryTenant } from './administration.js';
 
 const NIL = '00000000-0000-0000-0000-000000000000';
@@ -105,12 +104,9 @@ async function resolveConfiguredTenant(firmId: string, override?: string): Promi
   throw new UiError(409, 'external.unconfigured', 'BLOCKED_EXTERNAL: No Microsoft 365 tenant is configured for this firm.');
 }
 
-function externalGraphDirectoryConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
-  return Boolean(
-    tenantOptions(env).tenantId &&
-    env.M365_DIRECTORY_CLIENT_ID &&
-    env.M365_DIRECTORY_CLIENT_SECRET,
-  );
+function directoryUnavailable() {
+  return new UiError(409, 'external.unconfigured',
+    'BLOCKED_EXTERNAL: Microsoft directory verification is unavailable. Use an approved roster for staff or the client portal for guests.');
 }
 
 /**
@@ -128,66 +124,25 @@ export async function getDirectoryBinding(actor: StaffSessionActor, query: unkno
   const tenantId = await resolveConfiguredTenant(actor.firmId, parsedTenant.data);
   const objectId = parsedObject.data;
 
-  const binding = await db.firmIdentityBinding.findFirst({
-    where: { firmId: actor.firmId, tenantId, objectId },
-    orderBy: [{ boundAt: 'desc' }, { id: 'desc' }],
-    include: { user: { select: { id: true, active: true, role: true } } },
+  // Local role and binding timestamps cannot attest a Microsoft directory observation.
+  const user = await db.user.findFirst({
+    where: { tenantId, entraObjectId: objectId, OR: [
+      { grants: { some: { firmId: actor.firmId } } },
+      { firmIdentityBindings: { some: { firmId: actor.firmId, tenantId, objectId } } },
+    ] },
+    select: { id: true, active: true, role: true },
   });
-
-  if (!binding) {
-    const user = await db.user.findFirst({
-      where: { tenantId, entraObjectId: objectId, grants: { some: { firmId: actor.firmId } } },
-      select: {
-        id: true,
-        active: true,
-        role: true,
-        grants: { where: { firmId: actor.firmId }, orderBy: { grantedAt: 'asc' }, take: 1, select: { grantedAt: true } },
-      },
-    });
-    if (!user) {
-      return {
-        tenantId,
-        objectId,
-        bound: false,
-        userId: null,
-        userKind: null,
-        localDisabled: null,
-        verificationStartedAt: null,
-        directoryEnabledState: null,
-        directoryUserType: null,
-      };
-    }
-    const isClient = user.role === 'CLIENT';
-    return {
-      tenantId,
-      objectId,
-      bound: true,
-      userId: user.id,
-      userKind: isClient ? 'Client' : 'Staff',
-      localDisabled: !user.active,
-      verificationStartedAt: user.grants[0]?.grantedAt.toISOString() ?? null,
-      directoryEnabledState: user.active ? 'ENABLED' : 'DISABLED',
-      directoryUserType: isClient ? 'Guest' : 'Member',
-    };
-  }
-
-  const isClient = binding.user.role === 'CLIENT';
   return {
-    tenantId,
-    objectId,
-    bound: true,
-    userId: binding.user.id,
-    userKind: isClient ? 'Client' : 'Staff',
-    localDisabled: !binding.user.active,
-    verificationStartedAt: binding.boundAt.toISOString(),
-    directoryEnabledState: binding.user.active ? 'ENABLED' : 'DISABLED',
-    directoryUserType: isClient ? 'Guest' : 'Member',
+    tenantId, objectId, bound: !!user, userId: user?.id ?? null,
+    userKind: user ? (user.role === 'CLIENT' ? 'Client' : 'Staff') : null,
+    localDisabled: user ? !user.active : null,
+    verificationStartedAt: null, directoryEnabledState: null, directoryUserType: null,
   };
 }
 
 /**
  * Search Microsoft directory identities (`POST /api/ui/administration/directory/search`).
- * Fails closed when no tenant is configured or in production without Graph directory credentials.
+ * Credential strings alone cannot enable the directory reader in production.
  * In local/test verification with a configured tenant, returns bounded matching tenant identities.
  */
 export async function searchDirectory(actor: StaffSessionActor, body: unknown, sessionSecret: string) {
@@ -207,9 +162,7 @@ export async function searchDirectory(actor: StaffSessionActor, body: unknown, s
   }
 
   const tenantId = await resolveConfiguredTenant(actor.firmId);
-  if (process.env.NODE_ENV === 'production' && !externalGraphDirectoryConfigured()) {
-    throw new UiError(409, 'external.unconfigured', 'BLOCKED_EXTERNAL: Microsoft Graph User.Read.All directory credentials are not configured.');
-  }
+  if (process.env.NODE_ENV === 'production') throw directoryUnavailable();
 
   const scope = JSON.stringify(['directory.v1', actor.firmId, actor.userId, actor.generation, tenantId, browse, prefix, domain]);
   const mac = (body: string) => createHmac('sha256', sessionSecret).update(scope).update(body).digest('base64url');
@@ -264,89 +217,16 @@ export async function searchDirectory(actor: StaffSessionActor, body: unknown, s
   return { users: filtered, nextPageToken };
 }
 
-/**
- * Bind an immutable Microsoft identity locally without granting any AuditSphere role (`POST /api/ui/administration/directory/bind`).
- * Returns the bound local `userId` UUID (matching `decode(guid, result.value)` in `directory.ts`).
- */
+// The directory reader is disabled. A submitted object ID cannot replace an independent
+// read of the exact enabled identity and its member/guest type. Manual binding is separate.
 export async function bindDirectoryIdentity(actor: StaffSessionActor, body: unknown): Promise<string> {
   await requireAdmin(actor);
   const parsed = directoryBindSchema.safeParse(body);
   if (!parsed.success) {
     throw new UiError(400, 'request.invalid', 'Review the exact Microsoft objectId and account type before binding.');
   }
-  const { objectId, guest } = parsed.data;
-  const tenantId = await resolveConfiguredTenant(actor.firmId, parsed.data.tenantId);
-
-  return db.$transaction(async (tx) => {
-    const now = new Date();
-    const existing = await tx.user.findFirst({
-      where: { tenantId, entraObjectId: objectId },
-      select: { id: true, email: true, displayName: true, role: true, active: true },
-    });
-    if (existing?.id === actor.userId) {
-      throw new UiError(400, 'roles.self-admin-change', 'Another administrator must bind your identity.');
-    }
-    let userId: string;
-    let email: string;
-    let displayName: string;
-    let created = false;
-    if (existing) {
-      const existingGuest = existing.role === 'CLIENT';
-      if (existingGuest !== guest) {
-        throw new UiError(409, 'roles.identity-conflict', 'The existing local identity kind does not match the requested directory userType.');
-      }
-      userId = existing.id;
-      email = existing.email;
-      displayName = existing.displayName || existing.email;
-    } else {
-      email = `entra-${objectId}@bound.auditsphere.local`;
-      displayName = guest ? `Guest ${objectId.slice(0, 8)}` : `Member ${objectId.slice(0, 8)}`;
-      const createdUser = await tx.user.create({
-        data: {
-          email,
-          displayName,
-          role: guest ? 'CLIENT' : 'PREPARER',
-          tenantId,
-          entraObjectId: objectId,
-          active: true,
-        },
-        select: { id: true },
-      });
-      userId = createdUser.id;
-      created = true;
-    }
-
-    await tx.firmIdentityBinding.create({
-      data: {
-        id: randomUUID(),
-        firmId: actor.firmId,
-        userId,
-        tenantId,
-        objectId,
-        email,
-        displayName,
-        source: 'VERIFIED_SIGN_IN',
-        created,
-        boundByUserId: actor.userId,
-        boundAt: now,
-      },
-    });
-
-    await addEvent(tx, actor, 'DIRECTORY_IDENTITY_BOUND', now, {
-      oldState: created ? 'UNBOUND' : 'EXISTING',
-      newState: 'BOUND_LOCAL',
-      reason: `Bound Microsoft identity ${objectId} (${guest ? 'Guest' : 'Member'}) without granting local access.`,
-      result: 'BOUND',
-      targetTenantId: tenantId,
-      targetObjectId: objectId,
-    });
-    await recordSecurityEvent(tx, {
-      actorId: actor.userId,
-      action: 'DIRECTORY_IDENTITY_BOUND',
-      detail: { firmId: actor.firmId, targetUserId: userId, tenantId, objectId, guest, created },
-    });
-    return userId;
-  });
+  await resolveConfiguredTenant(actor.firmId, parsed.data.tenantId);
+  throw directoryUnavailable();
 }
 
 async function verifyProvisioningScope(

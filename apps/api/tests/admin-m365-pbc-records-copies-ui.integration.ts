@@ -693,37 +693,56 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
       await db.user.update({ where: { tenantId_entraObjectId: { tenantId, entraObjectId: boundary } },
         data: { displayName: 'Moved outside the search' } });
       assert.equal((await directory('zu', token)).status, 409);
+
+      const bindingStatus = (objectId: string) => req(adminSession, 'GET',
+        `/api/ui/administration/directory/binding?tenantId=${tenantId}&objectId=${objectId}`, undefined, directoryOrigin);
+      const unboundCheck = await bindingStatus(newBindObjId);
+      assert.equal(unboundCheck.status, 200);
+      assert.equal(unboundCheck.json.bound, false);
+      assert.equal(unboundCheck.json.userId, null);
+
+      // An object ID and a review checkbox do not establish a sign-in.
+      const bindPath = '/api/ui/administration/directory/bind';
+      const candidate = { objectId: newBindObjId, guest: false, reviewed: true };
+      const bind = (input: typeof candidate, session = adminSession) => req(session, 'POST', bindPath, input, directoryOrigin);
+      const bindingCount = await db.firmIdentityBinding.count({ where: { firmId } });
+      const beforeUsers = await db.user.count();
+      assert.equal((await bind(candidate, revSession)).status, 403);
+      assert.equal((await bind({ ...candidate, reviewed: false })).status, 400);
+      for (const input of [candidate, { ...candidate, guest: true }, { ...candidate, objectId: boundStaffObjId }]) {
+        const blocked = await bind(input);
+        assert.equal(blocked.status, 409);
+        assert.equal(blocked.json.code, 'external.unconfigured');
+      }
+      assert.equal(await db.user.count(), beforeUsers);
+      assert.equal(await db.firmIdentityBinding.count({ where: { firmId } }), bindingCount);
+      assert.equal(await db.m365AdministrationEvent.count({ where: { firmId, operation: 'DIRECTORY_IDENTITY_BOUND' } }), 0);
+      assert.equal(await db.securityEvent.count({ where: { actorId: adminId, action: 'DIRECTORY_IDENTITY_BOUND' } }), 0);
+
+      const bindRes = await req(adminSession, 'POST', '/api/ui/administration/access/bind-manual', {
+        tenantId, subject: newBindObjId, email: 'roster@firm.test', displayName: 'Roster Staff',
+        userKind: 'Staff', source: 'APPROVED_ROSTER',
+      }, directoryOrigin);
+      assert.equal(bindRes.status, 200);
+      const rosterId = bindRes.json.value.userId;
+      assert.match(rosterId, /^[0-9a-f-]{36}$/);
+      assert.equal(await db.roleGrant.count({ where: { userId: rosterId } }), 0);
+      assert.equal((await db.firmIdentityBinding.findFirstOrThrow({ where: { firmId, userId: rosterId } })).source, 'APPROVED_ROSTER');
+      for (const [objectId, userId, disabled] of [[newBindObjId, rosterId, false], [directoryPeople[125].entraObjectId,
+        directoryPeople[125].id, true], [boundStaffObjId, boundStaffId, false]] as const) {
+        const local = await bindingStatus(objectId);
+        assert.equal(local.status, 200);
+        assert.equal(local.json.bound, true);
+        assert.equal(local.json.userId, userId);
+        assert.equal(local.json.userKind, 'Staff');
+        assert.equal(local.json.localDisabled, disabled);
+        assert.equal(local.json.verificationStartedAt, null);
+        assert.equal(local.json.directoryEnabledState, null);
+        assert.equal(local.json.directoryUserType, null);
+      }
     } finally {
       await paging.close();
     }
-
-    const unboundCheck = await req(
-      adminSession,
-      'GET',
-      `/api/ui/administration/directory/binding?tenantId=${tenantId}&objectId=${newBindObjId}`,
-    );
-    assert.equal(unboundCheck.status, 200);
-    assert.equal(unboundCheck.json.bound, false);
-    assert.equal(unboundCheck.json.userId, null);
-
-    const bindRes = await req(adminSession, 'POST', '/api/ui/administration/directory/bind', {
-      objectId: newBindObjId,
-      guest: false,
-      reviewed: true,
-    });
-    assert.equal(bindRes.status, 200);
-    assert.match(bindRes.json.value, /^[0-9a-f-]{36}$/);
-
-    const boundCheck = await req(
-      adminSession,
-      'GET',
-      `/api/ui/administration/directory/binding?tenantId=${tenantId}&objectId=${newBindObjId}`,
-    );
-    assert.equal(boundCheck.status, 200);
-    assert.equal(boundCheck.json.bound, true);
-    assert.equal(boundCheck.json.userId, bindRes.json.value);
-    assert.equal(boundCheck.json.userKind, 'Staff');
-    assert.equal(boundCheck.json.localDisabled, false);
 
     const createKey = `slice9-create-${randomUUID()}`;
     const createBody = {

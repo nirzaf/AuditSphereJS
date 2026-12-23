@@ -228,3 +228,31 @@ recovery. The authentication boundary and tenant connection suites passed.
 The directory and operations contract suites passed 23 Angular tests.
 These are local HTTP and component results. No live identity was bound,
 no provider operation was dispatched and no database grants changed.
+
+## Directory binding evidence
+
+At 876f869 the directory bind endpoint returned 200 for an unknown object
+ID. It could create an active placeholder and label it VERIFIED_SIGN_IN
+without observing a sign-in. The reference DirectoryUserBindingService
+requires a fresh Microsoft read of the exact enabled member or guest.
+The approved directory reader is disabled. The endpoint now returns 409
+external.unconfigured for a valid reviewed request until that verification
+is implemented. Credential strings alone cannot enable production search.
+
+Use the existing approved-roster path for staff and the client portal for
+client identities. Local binding lookup reports the matching local account
+and disabled flag. Its verification timestamp, directory enabled state and
+directory user type stay null without an independent Microsoft observation.
+No earlier account or audit record was rewritten. An authorized administrator
+should review historical DIRECTORY_IDENTITY_BOUND records against independent
+identity evidence before relying on them, including existing identities
+without placeholder email addresses.
+
+The disposable administration integration checked reviewer denial, missing
+review, unknown member and guest IDs and a known identity. Refusal created
+no user, binding or success event. The separate approved roster request
+retained its source and created zero grants. Active, disabled and roster
+lookup paths supplied no Microsoft observation. Four integration suites,
+20 Angular directory tests and 661 backend tests passed. The browser
+fixture covers archive copies. Live directory binding and the restricted
+API role remain open.
