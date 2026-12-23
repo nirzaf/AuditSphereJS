@@ -11,6 +11,10 @@
     "./observability/metrics": {
       "types": "./dist/platform/observability/metrics.d.ts",
       "import": "./dist/platform/observability/metrics.js"
+    },
+    "./worker": {
+      "types": "./dist/worker.d.ts",
+      "import": "./dist/worker.js"
     }
   },
   "dependencies": {

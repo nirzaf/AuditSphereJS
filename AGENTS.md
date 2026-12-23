@@ -18,7 +18,7 @@ Token budget: quote the `CURRENT.md` line ranges the task cites instead of loadi
 
 | Path | Role |
 | :--- | :--- |
-| `apps/api/src/main.ts`, `apps/worker/src/main.ts` | Process composition. The API wires controllers, global prefix, helmet, correlation id, log redaction, error filter and Swagger here; no business logic. |
+| `apps/api/src/main.ts`, `apps/worker/src/main.ts` | Process composition. The API imports the domain and platform modules and wires global prefix, helmet, correlation id, log redaction, error filter and Swagger here; no business logic. |
 | `apps/web/src/main.ts` | Angular bootstrap with lazy routes `''` workspace, `'portal'` client portal, `**` redirect. |
 | `apps/web/src/module-catalog.ts`, `module-workspace.ts`, `line-editor.ts` | The five modules' workspace screens and the shared repeating-line editor; per-screen connectivity boundary in `docs/evidence/UI-MODULES.md`. |
 | `packages/server/src/modules/<module>/` | Domain services plus `*-controller.ts` for `commercial`, `governance`, `fieldwork`, `reporting`, `practice`. |

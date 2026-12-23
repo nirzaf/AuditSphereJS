@@ -49,6 +49,10 @@ Client audit adjustments are not the audit firm's journal entries. Commercial/Re
 
 Domains still depend on each other in both directions through their facades (Commercial and Governance, for example). The check does not restrict that.
 
+## Nest composition
+
+`AppModule` only imports modules and registers no controller or provider: one module per domain (`modules/<domain>/<domain>.module.ts`), `IdentityModule`, `DocumentsModule`, `PlatformHttpModule` and `AccessModule` from `platform`, and `OperationsModule` (probes, metrics, service and identity descriptions) in `apps/api`. A new controller is added to its domain module; `module-composition.test.ts` fails otherwise. The worker loads `@auditsphere/server/worker`, which brings in no controller.
+
 ## Route access
 
 Every HTTP route resolves to one access policy, and `AccessPolicyGuard` (the application's `APP_GUARD`) refuses a route that declares none. It only checks that a policy exists. Authentication stays with what the route declares, and domain commands still recheck authority inside their transactions.

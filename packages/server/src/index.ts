@@ -472,3 +472,7 @@ export { CommercialModule } from './modules/commercial/commercial.module.js';
 export { ReportingModule } from './modules/reporting/reporting.module.js';
 export { PracticeModule } from './modules/practice/practice.module.js';
 export { FieldworkModule } from './modules/fieldwork/fieldwork.module.js';
+export { IdentityModule } from './platform/identity.module.js';
+export { DocumentsModule } from './platform/documents.module.js';
+export { PlatformHttpModule } from './platform/platform-http.module.js';
+export { AccessModule } from './platform/access.module.js';

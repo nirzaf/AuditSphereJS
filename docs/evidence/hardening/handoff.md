@@ -163,3 +163,28 @@ because each `public.ts` re-exports many files; the checker follows symbols inst
 | Integration: client conversion, commercial documents, four proposal suites, route refusals | Pass |
 
 Rollback: revert the Phase 2 commit.
+
+## Phase 3: a Nest module per domain
+
+Base: `b4119f8`. No route, contract, schema or migration change.
+
+- Preparation: the OpenAPI document is ordered by name. The committed file changed in order only; its parsed content is
+  identical, and it stayed byte-identical through every module move.
+- One commit per domain moved its controllers into `<domain>.module.ts`; platform controllers went to `IdentityModule`,
+  `DocumentsModule` and `PlatformHttpModule`, the global guard to `AccessModule`, and the four operational controllers
+  to `OperationsModule`. `AppModule` now registers nothing itself.
+- After each move: route inventory, access-policy and shell tests, `contracts:check`, boundaries and the route refusal
+  suite all passed unchanged. Static and parameterised paths cannot shadow each other by order: Fastify matches static
+  segments first and rejects duplicates at start-up.
+- The worker now imports `@auditsphere/server/worker` instead of the package root, so it loads no controller.
+  `module-composition.test.ts` pins this and the module registrations.
+
+| Command | Result |
+| :--- | :--- |
+| `verify:affected` | 682 pass, 0 fail |
+| `lint`, `contracts:check`, `verify-ci-workflow.ts` | Pass |
+| Integration: route refusals, edit leases, realtime, outbox, queue runtime, scheduler | Pass |
+
+Not run locally: the compiled worker against live services and the browser journeys. CI does both.
+
+Rollback: revert the Phase 3 commits in reverse order.
