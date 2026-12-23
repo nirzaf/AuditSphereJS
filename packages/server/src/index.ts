@@ -471,3 +471,4 @@ export { GovernanceModule } from './modules/governance/governance.module.js';
 export { CommercialModule } from './modules/commercial/commercial.module.js';
 export { ReportingModule } from './modules/reporting/reporting.module.js';
 export { PracticeModule } from './modules/practice/practice.module.js';
+export { FieldworkModule } from './modules/fieldwork/fieldwork.module.js';

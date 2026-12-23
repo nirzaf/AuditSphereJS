@@ -267,3 +267,7 @@ the existing grants and at most 5,000 journals. Larger streams retain
 the proof without enabling interactive analysis. Streams missing explicit
 flags and historical gl-stream-v2-explicit batches cannot acquire proof
 after sealing. No historical values are inferred.
+
+## Nest composition
+
+`fieldwork.module.ts` registers this module's controllers. Providers belong there too; `AppModule` only imports the module.
