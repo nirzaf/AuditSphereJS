@@ -1,4 +1,4 @@
-import { matchesGraphApplication } from '../../platform/graph-application.js';
+import { graphTokenExpiry, matchesGraphApplication } from '../../platform/graph-application.js';
 import { sharePointSiteUrl, type SelectedSiteConfig } from '../../platform/selected-site-config.js';
 
 /**
@@ -35,8 +35,6 @@ export type ProbeDependencies = { fetch?: typeof fetch };
 export type SelectedSiteToken = { accessToken: string; tenantId: string; roles: string[] };
 export type BoundaryTarget = { tenantId: string; credentialReference: string; siteUrl: string; siteId: string; driveId: string; rootFolderId: string };
 
-const GRAPH_AUDIENCES = ['https://graph.microsoft.com', '00000003-0000-0000-c000-000000000000'];
-
 function claimsOf(token: string): Record<string, unknown> {
   const parts = token.split('.');
   if (parts.length !== 3) throw new SelectedSiteBlocked('selected-resource-token-invalid');
@@ -68,12 +66,9 @@ export async function selectedSiteToken(config: SelectedSiteConfig, tenantId: st
   const body = await response.json().catch(() => null) as { access_token?: unknown } | null;
   if (!body || typeof body.access_token !== 'string' || body.access_token.trim() === '') throw new SelectedSiteBlocked('selected-resource-token-missing');
   const claims = claimsOf(body.access_token);
-  const now = Math.floor(Date.now() / 1000);
   const roles = Array.isArray(claims.roles) ? claims.roles.filter((role): role is string => typeof role === 'string') : null;
   if (typeof claims.tid !== 'string' || claims.tid.toLowerCase() !== config.tenantId
-    || typeof claims.aud !== 'string' || !GRAPH_AUDIENCES.includes(claims.aud)
-    || typeof claims.exp !== 'number' || !Number.isSafeInteger(claims.exp) || claims.exp <= now
-    || (claims.nbf !== undefined && (typeof claims.nbf !== 'number' || !Number.isSafeInteger(claims.nbf) || claims.nbf > now))
+    || graphTokenExpiry(claims) === null
     || !matchesGraphApplication(claims, config.clientId)
     || !roles || roles.length !== (claims.roles as unknown[]).length || roles.length !== 1 || roles[0] !== 'Sites.Selected')
     throw new SelectedSiteBlocked('selected-resource-token-invalid');

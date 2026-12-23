@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { ConflictException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client.js';
-import { matchesGraphApplication } from './graph-application.js';
+import { graphTokenExpiry, matchesGraphApplication } from './graph-application.js';
 import { db } from './db.js';
 import { hasCapability, requireCapability, type Scope } from './authorization.js';
 
@@ -129,16 +129,18 @@ export async function createRoutedNotification(tx: Prisma.TransactionClient, inp
  * token. A token for another tenant or application, or one that carries any application role, means the application
  * holds a tenant-wide grant, so nothing is sent: a definite refusal that never reaches sendMail.
  */
-export function mailTokenGate(token: string, config: { tenantId: string; clientId: string }): void {
+export function mailTokenGate(token: string, config: { tenantId: string; clientId: string }): number {
   let claims: Record<string, unknown> = {};
   try { claims = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as Record<string, unknown>; } catch { /* refused below */ }
-  if (typeof claims?.tid !== 'string' || claims.tid.toLowerCase() !== config.tenantId.toLowerCase()
+  const expires = claims && graphTokenExpiry(claims);
+  if (expires === null || typeof claims?.tid !== 'string' || claims.tid.toLowerCase() !== config.tenantId.toLowerCase()
     || !matchesGraphApplication(claims, config.clientId)) {
-    throw Object.assign(new Error('Graph mail token is not for the configured tenant and application'), { code: 'GRAPH_MAIL_TOKEN_MISMATCH', definite: true });
+    throw Object.assign(new Error('Graph mail token is not valid for the configured application, tenant, audience or time'), { code: 'GRAPH_MAIL_TOKEN_MISMATCH', definite: true });
   }
   if (claims.roles !== undefined && !(Array.isArray(claims.roles) && claims.roles.length === 0)) {
     throw Object.assign(new Error('The mail application holds a tenant-wide permission; scope Mail.Send to the sender in Exchange instead'), { code: 'GRAPH_MAIL_TENANT_WIDE', definite: true });
   }
+  return expires;
 }
 
 export type GraphSendResult = { accepted: true; status: number; receipt: string | null };
@@ -172,10 +174,10 @@ export class GraphMailProvider {
     }
     if (!response.ok) throw Object.assign(new Error('Graph authentication rejected'), { code: `GRAPH_AUTH_${response.status}`, definite: true });
     const payload = await response.json().catch(() => null) as { access_token?: string; expires_in?: number } | null;
-    if (typeof payload?.access_token !== 'string' || !payload.access_token || !Number.isFinite(payload.expires_in))
+    if (typeof payload?.access_token !== 'string' || !payload.access_token || typeof payload.expires_in !== 'number' || !Number.isSafeInteger(payload.expires_in) || payload.expires_in <= 0)
       throw Object.assign(new Error('Graph authentication response invalid'), { code: 'GRAPH_AUTH_RESPONSE_INVALID', definite: true });
-    mailTokenGate(payload.access_token, this.config);
-    this.token = { value: payload.access_token, expires: Date.now() + Number(payload.expires_in) * 1000 };
+    const expires = mailTokenGate(payload.access_token, this.config);
+    this.token = { value: payload.access_token, expires: Math.min(expires, Date.now() + payload.expires_in * 1000) };
     return this.token.value;
   }
   /** Acquire and gate the mail token before a caller commits a dispatch, so a local authorization failure never reads as a send. */

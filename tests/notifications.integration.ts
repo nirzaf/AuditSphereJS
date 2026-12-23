@@ -9,7 +9,9 @@ import { PostgreSqlContainer } from '@testcontainers/postgresql';
 
 const MAIL = { tenantId: randomUUID(), clientId: randomUUID(), clientSecret: 'private-test-secret', sender: 'notifications@example.test' };
 const jwt = (claims: Record<string, unknown>) => `e30.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.sig`;
-const MAIL_TOKEN = jwt({ tid: MAIL.tenantId, appid: MAIL.clientId, aud: 'https://graph.microsoft.com' });
+const mailClaims = () => ({ tid: MAIL.tenantId, appid: MAIL.clientId, aud: 'https://graph.microsoft.com',
+  exp: Math.floor(Date.now() / 1000) + 3600 });
+const MAIL_TOKEN = jwt(mailClaims());
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
 test('[AC-44] [AC-45] role-routed notifications use durable snapshots, explicit retries and UNKNOWN reconciliation', { timeout: 120_000 }, async () => {
@@ -214,6 +216,8 @@ test('[AC-44] [AC-45] role-routed notifications use durable snapshots, explicit 
       // A failure before sendMail cannot have submitted a message. Retain the attempt and require explicit retry.
       for (const [kind, failureCode] of [
         ['timeout', 'GRAPH_AUTH_TIMEOUT'], ['network', 'GRAPH_AUTH_UNAVAILABLE'],
+        ['audience', 'GRAPH_MAIL_TOKEN_MISMATCH'], ['expired', 'GRAPH_MAIL_TOKEN_MISMATCH'],
+        ['lifetime', 'GRAPH_AUTH_RESPONSE_INVALID'],
         ['malformed', 'GRAPH_AUTH_RESPONSE_INVALID'], ['incomplete', 'GRAPH_AUTH_RESPONSE_INVALID'],
       ] as const) {
         const eventKey = 'pbc:preflight:' + kind;
@@ -223,6 +227,9 @@ test('[AC-44] [AC-45] role-routed notifications use durable snapshots, explicit 
           if (!String(input).includes('/oauth2/')) { submissions++; return new Response(null, { status: 202 }); }
           if (kind === 'timeout') throw new DOMException('Simulated timeout', 'TimeoutError');
           if (kind === 'network') throw new Error('Private transport detail');
+          if (kind === 'audience') return Response.json({ access_token: jwt({ ...mailClaims(), aud: randomUUID() }), expires_in: 3600 });
+          if (kind === 'expired') return Response.json({ access_token: jwt({ ...mailClaims(), exp: Math.floor(Date.now() / 1000) }), expires_in: 3600 });
+          if (kind === 'lifetime') return Response.json({ access_token: MAIL_TOKEN, expires_in: 0 });
           return new Response(kind === 'malformed' ? '{' : '{}');
         });
         const result = await notificationModule.dispatchPendingNotifications(unavailable);
@@ -411,7 +418,7 @@ test('recipient snapshot routing validates role, consent and email before it is 
   ] as const) {
     const sends: string[] = [];
     const gated = new GraphMailProvider(MAIL, async input => {
-      if (String(input).includes('/oauth2/')) return new Response(JSON.stringify({ access_token: jwt(claims), expires_in: 3600 }), { status: 200 });
+      if (String(input).includes('/oauth2/')) return new Response(JSON.stringify({ access_token: jwt({ aud: mailClaims().aud, exp: mailClaims().exp, ...claims }), expires_in: 3600 }), { status: 200 });
       sends.push(String(input));
       return new Response(null, { status: 202 });
     });
@@ -419,6 +426,25 @@ test('recipient snapshot routing validates role, consent and email before it is 
     assert.deepEqual(sends, []);
   }
   const scoped = new GraphMailProvider(MAIL, async input =>
-    String(input).includes('/oauth2/') ? new Response(JSON.stringify({ access_token: jwt({ tid: MAIL.tenantId.toUpperCase(), azp: MAIL.clientId, roles: [] }), expires_in: 3600 }), { status: 200 }) : new Response(null, { status: 202 }));
+    String(input).includes('/oauth2/') ? new Response(JSON.stringify({ access_token: jwt({ aud: '00000003-0000-0000-c000-000000000000', exp: mailClaims().exp, tid: MAIL.tenantId.toUpperCase(), azp: MAIL.clientId, roles: [] }), expires_in: 3600 }), { status: 200 }) : new Response(null, { status: 202 }));
   assert.equal((await scoped.send({ recipients, subject: 'Scoped', textBody: 'Exchange-scoped sender' })).status, 202);
+});
+
+test('Graph mail preflight bounds cached authorization by both supplied lifetimes', async () => {
+  const { GraphMailProvider } = await import('../packages/server/src/platform/notifications.js');
+  for (const [claimSeconds, expiresIn, expectedCalls] of [[30, 3600, 2], [3600, 30, 2], [3600, 3600, 1]] as const) {
+    let exchanges = 0;
+    const provider = new GraphMailProvider(MAIL, async () => {
+      exchanges++;
+      return Response.json({ access_token: jwt({ ...mailClaims(), exp: Math.floor(Date.now() / 1000) + claimSeconds }), expires_in: expiresIn });
+    });
+    await provider.preflight();
+    await provider.preflight();
+    assert.equal(exchanges, expectedCalls);
+  }
+  for (const patch of [{ exp: undefined }, { nbf: mailClaims().exp }, { nbf: 'invalid' }, { aud: undefined }]) {
+    const provider = new GraphMailProvider(MAIL, async () =>
+      Response.json({ access_token: jwt({ ...mailClaims(), ...patch }), expires_in: 3600 }));
+    await assert.rejects(provider.preflight(), { code: 'GRAPH_MAIL_TOKEN_MISMATCH', definite: true });
+  }
 });

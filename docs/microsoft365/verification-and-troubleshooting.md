@@ -416,3 +416,9 @@ Both the selected-site and mail adapters inspect the application identity on the
 The selected-site adapter requires exactly the Sites.Selected role and checks both the resource token and the separate control token. Mail retains its separate Exchange-scoped policy and rejects application roles. Do not add roles to remedy a blocked check.
 
 On base `c665455` a synthetic conflicting application identity returned HTTP 200 during boundary verification and the simulated mail send did not reject it. Local regression tests check rejection before resource reads or mail submission. A conflicting control token stops after the site, drive and root reads, before a control read or passing evidence. Matching identifiers and a single authorized identifier remain supported. This is simulated evidence only. Live grant and unrelated-site denial verification remain outstanding.
+
+## Graph mail authorization lifetime
+
+For a new mail attempt, `GRAPH_MAIL_TOKEN_MISMATCH` may indicate a missing or incorrect Graph audience, an invalid or expired `exp`, or a future or malformed `nbf`. Check the configured application, clock and token endpoint. The mail adapter requires a positive integer `expires_in` in seconds. It uses the earlier of that lifetime and the token expiry and refreshes cached authorization within 60 seconds of that limit. A failed authorization check occurs before submission. Do not change permissions or forward token contents to diagnose it.
+
+The selected-site and mail adapters accept the same Graph audiences and validity window. Each retains its own role checks. These checks apply to direct application token responses only. They do not authenticate staff sessions or prove mailbox delivery.

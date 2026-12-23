@@ -1325,7 +1325,7 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
     assert.equal(await db.outboundMessageAction.count({ where: { outboundMessageId: delivery.id, action: 'CREATED' } }), 1);
 
     const mailConfig = { tenantId: randomUUID(), clientId: randomUUID(), clientSecret: 'private-test-secret', sender: 'notifications@example.test' };
-    const mailToken = `e30.${Buffer.from(JSON.stringify({ tid: mailConfig.tenantId, appid: mailConfig.clientId, aud: 'https://graph.microsoft.com' })).toString('base64url')}.sig`;
+    const mailToken = `e30.${Buffer.from(JSON.stringify({ tid: mailConfig.tenantId, appid: mailConfig.clientId, aud: 'https://graph.microsoft.com', exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url')}.sig`;
     let mailSends = 0; let mailAmbiguous = false;
     const mailFetch = (async (input: unknown) => {
       const url = String(input);
