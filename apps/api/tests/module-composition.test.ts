@@ -42,6 +42,14 @@ describe('module composition', () => {
     }
   });
 
+  // Test hosts compose controllers from the package root, so a controller missing there goes untested.
+  it('exports every domain controller from the package root', () => {
+    for (const name of Object.values(domains)) {
+      for (const controller of Reflect.getMetadata('controllers', server[name]!) as Array<{ name: string }>)
+        expect((server as Record<string, unknown>)[controller.name], controller.name).toBeDefined();
+    }
+  });
+
   it('starts the worker from its own entry, which loads no HTTP controller', () => {
     const loaded = loadedBy(source('worker.ts'));
     expect(loaded.length).toBeGreaterThan(50);

@@ -270,6 +270,16 @@ export { approveRateCard, initializeSteRateBaseline, rateCardWorkspace, saveRate
 export { createTrialBalanceImportProcessor } from './modules/fieldwork/import-worker.js';
 export { createTrialBalanceImportOutbox } from './platform/outbox.js';
 export { PERIOD_UI_CONTROLLERS } from './modules/fieldwork/period-ui-controllers.js';
+export { ConsolidationUiController } from './modules/fieldwork/consolidation-ui-controller.js';
+export { NativeInvoiceUiController } from './modules/fieldwork/native-invoice-ui-controller.js';
+export { NativeLedgerUiController } from './modules/fieldwork/native-ledger-ui-controller.js';
+export { AccountingPeriodUiController } from './modules/fieldwork/accounting-period-ui-controller.js';
+export { AccountingSetupUiController } from './modules/fieldwork/accounting-setup-ui-controller.js';
+export { LedgerIntakeUiController } from './modules/fieldwork/ledger-intake-ui-controller.js';
+export { PreparationUiController } from './modules/fieldwork/preparation-ui-controller.js';
+export { AdjustmentJournalUiController } from './modules/fieldwork/adjustment-journal-ui-controller.js';
+export { MappingStatementUiController } from './modules/fieldwork/mapping-statement-ui-controller.js';
+export { WorkpaperUiController } from './modules/fieldwork/workpaper-ui-controller.js';
 export { calculatePendingProofs } from './modules/fieldwork/ledger-proof-worker.js';
 export { validatePendingPeriods } from './modules/fieldwork/period-validation.js';
 export { PortalFinanceController } from './modules/commercial/portal-finance-controller.js';

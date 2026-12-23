@@ -238,8 +238,10 @@ test('ported Angular screens render against a seeded fixture for the role that m
 
     const controllers = Object.entries(server).filter(([name, value]) => name.endsWith('Controller') && typeof value === 'function').map(([, value]) => value as new (...args: never[]) => unknown);
     const application = await NestFactory.create<NestFastifyApplication>((() => {
+      // Controllers take their injected services from the domain services modules, as in the application.
+      const services = Object.entries(server).filter(([name]) => name.endsWith('ServicesModule')).map(([, value]) => value as new () => unknown);
       class ScreensModule {}
-      Module({ controllers, providers: [StaffSessionGuard] })(ScreensModule);
+      Module({ imports: services, controllers, providers: [StaffSessionGuard] })(ScreensModule);
       return ScreensModule;
     })(), new FastifyAdapter({ bodyLimit: 16_000_000 }), { logger: false });
     // The API's own multipart limits; its per-address rate limits are left out because one browser opens every screen.

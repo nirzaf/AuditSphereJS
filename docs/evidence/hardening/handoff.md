@@ -235,3 +235,7 @@ Bun-only API inventory for `packages/server/src`, `apps/api/src`, `apps/worker/s
 ## Phase 7: parity triage (report only)
 
 `docs/parity/backlog-2026-12-23.md` counts the 970 matrix rows (604 Partial, 324 Unverified, 1 Blocked, 41 with other wording) and ranks the open rows: security and client isolation, financial correctness, audit approval and archive integrity, go-live workflow. No row status changed.
+
+## Correction after CI
+
+CI on the Phase 4 commit `8e052e41` failed one suite, `apps/api/tests/screen-render-ui.integration.ts`, which composes every controller exported by the server package without the new services modules. Nest exits without output on a missing provider when logging is off, so the log showed only exit code 1. After Phase 5 the same suite would also have missed the split controllers, because only their list was exported. The suite now imports the services modules, the ten controllers are exported, and `module-composition.test.ts` checks that every domain controller is exported. The suite passes locally with the preinstalled Chromium standing in for the pinned revision. `period-intake-ui.integration.ts` still stops at its first PDF export locally, because the renderer requires Chromium's sandbox and this container runs as root; the Phase 5 run otherwise covers it up to there, and CI runs it in full.
