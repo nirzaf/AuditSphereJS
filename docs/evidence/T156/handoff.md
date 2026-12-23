@@ -1638,3 +1638,10 @@ passed locally. Large browser runs and staging acceptance are still pending.
 
 [Chromium recovered the 250,000-line upload](../C26/ac48-intake-envelope.md#full-size-browser-recovery).
 Concurrent staging acceptance remains pending.
+
+## 2026-12-23 — Explicit staged flags
+
+[Stream flag verification](../C26/ac48-intake-envelope.md#stream-flag-proof)
+passed at 250,000 lines. A separately accepted two-journal stream passed
+both browser permission scenarios. Interactive analysis above 5,000
+journals and staging acceptance remain outside this evidence.

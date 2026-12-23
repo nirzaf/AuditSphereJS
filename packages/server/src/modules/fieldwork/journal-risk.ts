@@ -8,7 +8,7 @@ import type { StaffSessionActor as Actor } from '../../platform/staff-session.js
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { uiDate } from '../../platform/ui-scope.js';
-import { GL_EXPLICIT_FLAGS, GL_PROFILE } from './ledger-csv.js';
+import { GL_EXPLICIT_FLAGS, GL_PROFILE, GL_STREAM_FLAGS } from './ledger-csv.js';
 import { accountingGeneration, selectedLedger } from './period-acceptance.js';
 import { lockPeriodWork, requireIntakeScope, type IntakeScope } from './period-ui.js';
 import { canEditTrialBalance } from './trial-balance-state.js';
@@ -41,9 +41,12 @@ async function eligible(tx: Tx, scope: IntakeScope, batchId: string) {
       rawFileSha256: true, normalizedDatasetDigest: true, reviewRevision: true, importedByUserId: true, periodId: true,
       period: { select: { startDate: true, endDate: true, currency: true, revision: true, status: true } } } });
   if (!batch) throw denied();
-  if (batch.parserVersion !== GL_EXPLICIT_FLAGS || batch.profileVersion !== GL_PROFILE ||
+  const strict = (batch.parserVersion === GL_EXPLICIT_FLAGS && batch.profileVersion === GL_PROFILE) ||
+    (batch.parserVersion === GL_STREAM_FLAGS && batch.profileVersion === 'gl-stream-v2');
+  if (!strict ||
       batch.period.currency !== batch.currency || !['DRAFT', 'ACTIVE'].includes(batch.period.status) ||
-      batch.journalCount < 1 || batch.journalCount > 5000 || batch.rowCount < batch.journalCount || batch.rowCount > 5000) return null;
+      batch.journalCount < 1 || batch.journalCount > 5000 || batch.rowCount < batch.journalCount ||
+      batch.rowCount > (batch.parserVersion === GL_STREAM_FLAGS ? 500000 : 5000)) return null;
   const { firmId, clientId, engagementId } = scope;
   const engagement = await tx.engagement.findFirst({ where: { id: engagementId, firmId, clientId,
     holds: { none: { releasedAt: null } } }, select: { version: true, state: true } });
@@ -53,7 +56,7 @@ async function eligible(tx: Tx, scope: IntakeScope, batchId: string) {
   const selected = await selectedLedger(tx, scope, batch.periodId, inputGeneration);
   if (!selected || selected.importBatchId !== batchId || selected.acceptedByUserId === batch.importedByUserId ||
       selected.sourceIdentityHash !== batch.normalizedDatasetDigest) return null;
-  const proof = await tx.clientLedgerRiskProvenance.findFirst({ where: { ...scope, batchId, parserVersion: GL_EXPLICIT_FLAGS,
+  const proof = await tx.clientLedgerRiskProvenance.findFirst({ where: { ...scope, batchId, parserVersion: batch.parserVersion,
     rawFileSha256: batch.rawFileSha256, normalizedDatasetDigest: batch.normalizedDatasetDigest,
     reviewRevision: batch.reviewRevision, journalCount: batch.journalCount, rowCount: batch.rowCount }, select: { batchId: true } });
   return proof ? { batch, selected, engagement } : null;

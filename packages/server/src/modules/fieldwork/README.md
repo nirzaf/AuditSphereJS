@@ -254,6 +254,16 @@ batch ID and source hash. Independent source acceptance is still required.
 For gl-stream-v2 the raw hash identifies the ordered manifest of part file
 hashes. The normalized hash identifies numbered canonical chunk digests.
 Retain the immutable ClientLedgerPart rows. Do not treat the manifest hash
-as a hash of a single CSV. An explicit stream preserves manual and year-end
-flags in the journal records. It does not satisfy the separate single-file
-journal-risk attestation. Analysis stays unavailable without that evidence.
+as a hash of a single CSV. New streams with explicit manual and year-end
+flags on every row use gl-stream-v2-attested. The parser hashes each
+journal ID, NUL, line ID, NUL and the two ASCII flag digits in that order
+using UTF-8 and SHA-256. It hashes the concatenated sorted lowercase hex
+digests. PostgreSQL recomputes this root from the stored lines and journals
+before sealing. The immutable proof also binds the scope, batch, counts,
+file and dataset hashes, parser version and review revision.
+
+Analysis requires independent source acceptance, current selection,
+the existing grants and at most 5,000 journals. Larger streams retain
+the proof without enabling interactive analysis. Streams missing explicit
+flags and historical gl-stream-v2-explicit batches cannot acquire proof
+after sealing. No historical values are inferred.

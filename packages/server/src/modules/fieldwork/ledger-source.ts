@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { isDeepStrictEqual } from 'node:util';
-import { GL_EXPLICIT_FLAGS } from './ledger-csv.js';
+import { GL_EXPLICIT_FLAGS, GL_STREAM_FLAGS } from './ledger-csv.js';
 import { journalRiskPermissions } from './journal-risk.js';
 import { Prisma, type ClientLedgerLine } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
@@ -56,11 +56,14 @@ export function ledgerCatalogue(actor: StaffSessionActor, engagementId: string, 
 async function sourceContext(actor: StaffSessionActor, scope: IntakeScope, batchId: string) {
   const load = () => db.$transaction(async tx => {
     const context = await ledgerContext(tx, scope, batchId);
-    const explicit = context.parserVersion === GL_EXPLICIT_FLAGS;
+    const explicit = context.parserVersion === GL_EXPLICIT_FLAGS || context.parserVersion === GL_STREAM_FLAGS;
     const explicitStream = context.parserVersion === 'gl-stream-v2-explicit';
-    const permissions = explicit ? await journalRiskPermissions(tx, actor, scope, batchId)
+    const tooLarge = context.parserVersion === GL_STREAM_FLAGS && (await tx.clientLedgerBatch.findFirstOrThrow({
+      where: { ...scope, id: batchId }, select: { journalCount: true },
+    })).journalCount > 5000;
+    const permissions = explicit && !tooLarge ? await journalRiskPermissions(tx, actor, scope, batchId)
       : { canAnalyzeJournalRisk: false, nativeJournalRiskReadOnly: true };
-    return { ...context, ...permissions, unavailableMetadata: explicit ? [] : explicitStream ? ['Staged journal flags are retained. Risk analysis requires a separate flag attestation.'] :
+    return { ...context, ...permissions, unavailableMetadata: tooLarge ? ['Flag evidence retained. Interactive risk analysis supports up to 5,000 journals.'] : explicit ? [] : explicitStream ? ['Staged journal flags are retained. Risk analysis requires a separate flag attestation.'] :
       ['The original import does not prove explicit manual and year-end flags on every line.'] };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   const first = await load();
@@ -138,10 +141,11 @@ export function ledgerJournal(actor: StaffSessionActor, engagementId: string, ba
       take: journalLineLimit + 1 });
     if (lines.length > journalLineLimit) throw new UiError(400, 'gate.blocked', 'This journal exceeds the interactive drill-down limit.');
     const { totalCount, ...sums } = await totals(where);
+    const explicitFlags = [GL_EXPLICIT_FLAGS, GL_STREAM_FLAGS, 'gl-stream-v2-explicit'].includes(context.parserVersion);
     return { context, journalLineLimit, journal: { stableJournalId: record.stableJournalId, postingDate: uiDate(record.postingDate),
       documentNumber: record.documentNumber, currency: context.currency,
-      isManual: context.parserVersion === GL_EXPLICIT_FLAGS || context.parserVersion === 'gl-stream-v2-explicit' || record.isManual ? record.isManual : null,
-      isYearEnd: context.parserVersion === GL_EXPLICIT_FLAGS || context.parserVersion === 'gl-stream-v2-explicit' || record.isYearEnd ? record.isYearEnd : null,
+      isManual: explicitFlags || record.isManual ? record.isManual : null,
+      isYearEnd: explicitFlags || record.isYearEnd ? record.isYearEnd : null,
       reversalReference: record.reversalReference, lines: lines.map(amounts), lineCount: totalCount, ...sums } };
   });
 }

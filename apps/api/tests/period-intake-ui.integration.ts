@@ -777,6 +777,7 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
     assert.equal((await ok(await read(dims)))[0].status, 'ACTIVE');
     await db.roleGrant.update({ where: { id: reviewPower.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     // A separate listener keeps the test within the production per-IP upload limit.
+    let streamRiskBatch: string | undefined;
     const glServer = await listen();
     try {
       const root = `${glServer.origin}/api/ui/engagements/${engagementId}/general-ledger`;
@@ -1013,12 +1014,30 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
             await db.$executeRawUnsafe('DROP TRIGGER fail_stream_audit ON "AuditEvent"');
             await db.$executeRawUnsafe('DROP FUNCTION fail_stream_audit()');
           }
+          // A balanced ledger with an altered manual flag must still fail before sealing.
+          await db.$executeRawUnsafe(`CREATE FUNCTION flip_stream_flag() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN NEW."isManual" := NOT NEW."isManual"; RETURN NEW; END $$`);
+          await db.$executeRawUnsafe('CREATE TRIGGER flip_stream_flag BEFORE INSERT ON "ClientLedgerJournal" FOR EACH ROW EXECUTE FUNCTION flip_stream_flag()');
+          try {
+            assert.equal((await publish(staged, checked.revision)).status, 500);
+            assert.equal(await db.clientLedgerBatch.count({ where: { stagedStreamId: staged } }), 0);
+          } finally {
+            await db.$executeRawUnsafe('DROP TRIGGER flip_stream_flag ON "ClientLedgerJournal"');
+            await db.$executeRawUnsafe('DROP FUNCTION flip_stream_flag()');
+          }
           const sealed = await Promise.all([0, 1].map(async () => (await ok(await publish(staged, checked.revision))).value));
           assert.deepEqual(sealed[0], sealed[1]);
           assert.equal(sealed[0].sourceHash, checked.normalizedDatasetDigest);
           const publishedId = sealed[0].importBatchId;
           assert.equal(await db.auditEvent.count({ where: { action: 'CLIENT_LEDGER_SEALED', resourceId: publishedId } }), 1);
           const stored = await db.clientLedgerBatch.findUniqueOrThrow({ where: { id: publishedId } });
+          const flagProof = await db.clientLedgerRiskProvenance.findUniqueOrThrow({ where: { batchId: publishedId } });
+          assert.equal(flagProof.parserVersion, 'gl-stream-v2-attested');
+          assert.equal(flagProof.reviewRevision, checked.revision);
+          assert.equal(flagProof.normalizedDatasetDigest, checked.normalizedDatasetDigest);
+          assert.deepEqual(flagProof.manifest, [{ flagRoot: createHash('sha256').update(
+            ['J-2,B,10', 'J-2,A,10', 'J-1,D,00', 'J-1,C,00'].map(row =>
+              createHash('sha256').update(row.replace('J-', 'SEALED-').replaceAll(',', '\0')).digest('hex')).sort().join('')).digest('hex') }]);
           await assert.rejects(db.clientLedgerBatch.create({ data: { ...stored, id: randomUUID(), importState: 'STAGING',
             stagedStreamId: randomUUID(), rawFileSha256: 'a'.repeat(64), normalizedDatasetDigest: 'b'.repeat(64) } }),
             /GL stream requires complete reviewed parts/);
@@ -1060,6 +1079,21 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
           } finally { await large.close(); }
         }
       } finally { await separate.application.close(); }
+      if (process.env['RUN_STREAM_RISK'] === '1') {
+        const server = await ledgerListener();
+        try {
+          const target = root.replace(glServer.origin, server.origin);
+          const key = randomUUID();
+          for (const [number, file] of [one, two].entries()) {
+            const preview = (await ok(await send('preview', file, undefined, target))).value;
+            await ok(await send(stage(number).replace(streamId, key), file, preview, target));
+          }
+          const path = target + '/stage/' + key;
+          const { revision } = (await ok(await write(path + '/review', {}))).value;
+          streamRiskBatch = (await ok(await write(path + '/publish', { revision }))).value.importBatchId;
+          assert.ok(streamRiskBatch);
+        } finally { await server.close(); }
+      }
     } finally { await glServer.application.close(); }
     const acceptance = (id: string) => `${origin}/api/ui/datasets/${id}/source/acceptance`;
     const readReview = (id = sourceId, headers = reviewer) => fetch(acceptance(id), { headers });
@@ -1091,7 +1125,7 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
       select: { sourceLine: true, accountCode: true, amount: true } }).then((rows) => rows.map((r) => [r.sourceLine, r.accountCode, r.amount.toFixed(6)])),
       [[2, '001', '9999999999999.999999'], [3, '002', '-9999999999999.999999']]);
     assert.deepEqual((await ok(await upload('import', csv, review))).value, observed);
-    const ledgerBatch = await db.clientLedgerBatch.findFirstOrThrow({ where: { engagementId, bookId: null } });
+    const ledgerBatch = await db.clientLedgerBatch.findFirstOrThrow({ where: { engagementId, bookId: null, id: streamRiskBatch } });
     const ledgerDecision = `${origin}/api/ui/gl-sources/${ledgerBatch.id}/acceptance`;
     const inspectGL = (headers = reviewer) => read(ledgerDecision, headers).then(ok);
     const approveGL = (revision: string, headers = reviewer, extra = {}) =>
@@ -2026,12 +2060,12 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
         assert.equal(response.status, status, await response.clone().text());
         assert.equal((await response.json()).code, code);
       };
-      assert.equal(ledgerBatch.parserVersion, 'gl-csv-v1-explicit-journal-metadata.v1');
+      assert.equal(ledgerBatch.parserVersion, streamRiskBatch ? 'gl-stream-v2-attested' : 'gl-csv-v1-explicit-journal-metadata.v1');
       const proof = await db.clientLedgerRiskProvenance.findUniqueOrThrow({ where: { batchId: ledgerBatch.id } });
       assert.deepEqual([proof.rawFileSha256, proof.normalizedDatasetDigest, proof.journalCount, proof.rowCount, proof.reviewRevision],
         [ledgerBatch.rawFileSha256, ledgerBatch.normalizedDatasetDigest, 2, 4, ledgerBatch.reviewRevision]);
       assert.ok(Array.isArray(proof.manifest));
-      assert.equal(proof.manifest.length, 4);
+      assert.equal(proof.manifest.length, streamRiskBatch ? 1 : 4);
       await assert.rejects(db.clientLedgerRiskProvenance.update({ where: { batchId: ledgerBatch.id }, data: { manifest: [] } }));
       await assert.rejects(db.clientLedgerRiskProvenance.delete({ where: { batchId: ledgerBatch.id } }));
       await assert.rejects(db.$executeRaw`TRUNCATE TABLE "ClientLedgerRiskProvenance"`);
@@ -2084,7 +2118,7 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
           assert.match(riskStaffCookie, /^auditsphere_session=.+$/);
           await new Promise<void>((done, reject) => {
             const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
-              env: { ...process.env, JOURNAL_RISK_ORIGIN: riskServer.origin, JOURNAL_RISK_STAFF_COOKIE: riskStaffCookie,
+              env: { ...process.env, RUN_JOURNAL_RISK_FLAG_BROWSER: '0', JOURNAL_RISK_ORIGIN: riskServer.origin, JOURNAL_RISK_STAFF_COOKIE: riskStaffCookie,
                 JOURNAL_RISK_ENGAGEMENT_ID: engagementId, JOURNAL_RISK_BATCH_ID: ledgerBatch.id, JOURNAL_RISK_CLIENT_ID: clientId },
               stdio: 'inherit',
             });

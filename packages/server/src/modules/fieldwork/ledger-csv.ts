@@ -3,6 +3,7 @@ import { Decimal6 } from '../../platform/decimal6.js';
 import { jsonText } from '../../platform/dotnet-json.js';
 
 // External audit-client ledger only. The firm's practice journals use a different chart and authority.
+export const GL_STREAM_FLAGS = 'gl-stream-v2-attested';
 export const GL_PROFILE = 'gl-csv-v1';
 export const GL_EXPLICIT_FLAGS = 'gl-csv-v1-explicit-journal-metadata.v1';
 export const GL_COLUMNS = 'PeriodCode,Entity,Currency,JournalId,LineId,DocumentNumber,PostingDate,SourceSystem,SourceUser,AccountCode,Debit,Credit,OriginalCurrency,OriginalAmount,FunctionalAmount';

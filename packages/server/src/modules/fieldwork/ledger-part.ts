@@ -5,7 +5,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { reconcileLedgerParts } from './ledger-stage.js';
-import { LedgerRefusal } from './ledger-csv.js';
+import { GL_STREAM_FLAGS, LedgerRefusal } from './ledger-csv.js';
 import { assessLedgerPart, insertLedgerRows } from './ledger-upload.js';
 import { parseLedgerUpload } from './period-parser.js';
 import { lockIntake, requireIntakeScope, type IntakeForm } from './period-ui.js';
@@ -114,6 +114,9 @@ async function reconcileStored(actor: StaffSessionActor, id: string, streamId: s
   const expected = { expectedParts, expectedJournals, expectedLines };
   if (await client.clientLedgerPart.count({ where: stream }) !== expectedParts) throw stale();
 
+  // Derive the compact flag proof from the reviewed CSV bytes, independently
+  // of the database trigger's reconstruction from the stored rows.
+  const leaves: string[] = [];
   async function* checkedParts() {
     for (let number = 0; number < expectedParts; number++) {
       signal.throwIfAborted();
@@ -133,20 +136,37 @@ async function reconcileStored(actor: StaffSessionActor, id: string, streamId: s
           ...scope, id: publication.batchId, chartId, periodId: review.periodId, bookId: review.bookId,
           entity: file.entity, currency: file.currency, stagedStreamId: streamId,
           rawFileSha256: publication.rawFileSha256, normalizedDatasetDigest: publication.normalizedDatasetDigest,
-          profileVersion: 'gl-stream-v2', parserVersion: file.explicitRiskMetadata ? 'gl-stream-v2-explicit' : 'gl-stream-v2',
+          profileVersion: 'gl-stream-v2', parserVersion: file.explicitRiskMetadata ? GL_STREAM_FLAGS : 'gl-stream-v2',
           reviewRevision: publication.revision, journalCount: expectedJournals, rowCount: expectedLines,
           importedAt: new Date(), importedByUserId: actor.userId,
         } });
       }
       yield { number, file, count: review.lineCount };
       // The consumer has checked cross-part identities before it asks for another part.
-      if (publication) await insertLedgerRows(publication.tx, publication.batchId, file, signal);
+      if (publication) {
+        if (file.explicitRiskMetadata) {
+          for (const journal of file.transactions) {
+            const flags = Number(journal.isManual).toString() + Number(journal.isYearEnd);
+            for (const line of journal.lines) leaves.push(createHash('sha256')
+              .update(journal.stableJournalId).update('\0').update(line.stableLineId).update('\0').update(flags).digest('hex'));
+          }
+        }
+        await insertLedgerRows(publication.tx, publication.batchId, file, signal);
+      }
     }
   }
 
   try {
     const { parts, ...summary } = await reconcileLedgerParts({ chunks: expectedParts, journals: expectedJournals,
       lines: expectedLines }, checkedParts(), signal);
+    if (publication && summary.explicitRiskMetadata) {
+      if (leaves.length !== expectedLines) throw stale();
+      const flagRoot = createHash('sha256').update(leaves.sort().join('')).digest('hex');
+      const { batchId, rawFileSha256, normalizedDatasetDigest, revision } = publication;
+      await publication.tx.clientLedgerRiskProvenance.create({ data: { ...scope, batchId, parserVersion: GL_STREAM_FLAGS,
+        rawFileSha256, normalizedDatasetDigest, reviewRevision: revision, journalCount: expectedJournals,
+        rowCount: expectedLines, manifest: [{ flagRoot }] } });
+    }
     const revision = createHash('sha256').update(JSON.stringify({ stream, contextHash, parts, summary })).digest('hex');
     await requireIntakeScope(client, actor, id, true, 'general-ledger');
     signal.throwIfAborted();

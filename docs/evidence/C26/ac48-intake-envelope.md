@@ -355,3 +355,40 @@ RUN_INTAKE_BROWSER=1 RUN_STAGED_GL_BROWSER=1 bun scripts/run-bun-tests.ts --inte
 
 The full integration passed in 462.28 seconds including five Chromium
 cases. Default browser runs keep the two-part recovery fixture.
+
+## Stream flag proof
+
+Migration 202612230003 adds a compact flag manifest for newly reviewed
+explicit streams. The parser and PostgreSQL independently compute the
+same root over journal IDs, line IDs and explicit manual and year-end
+flags. See the [encoding and eligibility rules](../../../packages/server/src/modules/fieldwork/README.md#publishing-a-reviewed-stream).
+An injected manual-flag reversal prevented publication of a balanced
+ledger. A valid retry created one immutable proof and one seal. No old
+stream was upgraded. This check establishes the recorded values only.
+Professional judgment and independent acceptance remain separate.
+
+The first large run returned HTTP 500 during proof insertion. EXPLAIN for
+an unseen batch estimated one row and chose a nested loop with only the
+batch key in the inner index condition. With nested loops discouraged
+inside the trigger, EXPLAIN used a merge on journal ID. The same 250,000
+line, 50,000 journal explicit HTTP workload passed in 277.843 s including
+rate waits, with 2.722 s review and 26.285 s publication. The integration
+checked proof shape, revision, counts, dataset digest, totals, exact retry,
+one seal and completeness read-back. This population exceeds the existing
+5,000-journal interactive risk limit. Staging concurrency remains open.
+
+The separate two-journal stream ran through independent acceptance,
+analysis and recording. Chromium exercised calculation-only access and
+separate recording authority. The test harness now isolates those modes
+when both are requested. Reproduce in the disposable integration setup
+with these two runs.
+
+```sh
+RUN_STAGED_GL=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts
+RUN_STREAM_RISK=1 RUN_JOURNAL_RISK_BROWSER=1 RUN_JOURNAL_RISK_FLAG_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts
+```
+
+Migration rehearsal passed from 108 through 336 with role checks, replay
+and restore. Apply the migration before upgrading writers. On rollback
+retain the schema, immutable proofs, batches and parts. Stop new attested
+stream submissions until compatible readers and writers are restored.

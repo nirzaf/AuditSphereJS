@@ -123,6 +123,10 @@ export async function exerciseStagedLedgerLoad(engagementId: string, header: str
   const end = performance.now();
   assert.equal(receipt.sourceHash, value.normalizedDatasetDigest);
   const batchId = receipt.importBatchId;
+  const proof = await db.clientLedgerRiskProvenance.findUniqueOrThrow({ where: { batchId } });
+  assert.deepEqual([proof.parserVersion, proof.journalCount, proof.rowCount, proof.normalizedDatasetDigest, proof.reviewRevision],
+    ['gl-stream-v2-attested', 50000, 250000, value.normalizedDatasetDigest, value.revision]);
+  assert.match(JSON.stringify(proof.manifest), /^\[\{"flagRoot":"[a-f0-9]{64}"\}\]$/);
   const sealed = await db.clientLedgerLine.aggregate({ where: { batchId }, _count: true, _sum: { debit: true, credit: true, functionalAmount: true } });
   assert.deepEqual([sealed._count, sealed._sum.debit?.toFixed(6), sealed._sum.credit?.toFixed(6), sealed._sum.functionalAmount?.toFixed(6)],
     [250000, value.debit, value.credit, '0.000000']);
