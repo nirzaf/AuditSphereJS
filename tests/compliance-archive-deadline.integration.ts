@@ -928,6 +928,12 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     assert.equal(rearmed.replayed, false);
     assert.notEqual(rearmed.deadlineId, scheduled.id);
     assert.equal(rearmed.dueAt, expectedDue.toISOString());
+    const retry = await db.scheduledDeadline.findUniqueOrThrow({ where: { id: rearmed.deadlineId } });
+    assert.ok(retry.payload && typeof retry.payload === 'object' && !Array.isArray(retry.payload));
+    for (const [key, value] of Object.entries(signedPayload)) assert.equal(retry.payload[key], value, key);
+    await assert.rejects(db.$transaction(tx => enforceComplianceArchiveDeadline({
+      client: tx, deadline: { ...retry, dueAt: day59 }, now: day59,
+    })), /ARCHIVE_RELEASE_MISMATCH/);
     const replayRes = await postRearm(await sessionFor(partnerId), rearmBody);
     assert.equal(replayRes.status, 200, await replayRes.clone().text());
     assert.deepEqual(await replayRes.json(), { ...rearmed, replayed: true });

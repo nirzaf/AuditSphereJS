@@ -7,7 +7,7 @@ import { UiError } from '../../platform/ui-errors.js';
 import { freezeReviewedArchivesForEngagement, requireCommittedAuditFreeze } from '../reporting/public.js';
 import { scheduleDeadline } from '../../platform/scheduler.js';
 import { applyLifecycleCommand, COMPLIANCE_ARCHIVE_LOCK_EVENT } from './lifecycle.js';
-import { archiveEnforcementAttempt, complianceArchiveDeadlineView, retainedArchiveDueAt } from './compliance-archive-deadline.js';
+import { archiveEnforcementAttempt, archiveRetryClock, complianceArchiveDeadlineView, retainedArchiveDueAt } from './compliance-archive-deadline.js';
 import { partnerAssignmentAt } from './partner-authority.js';
 
 const sha256Hex = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -255,6 +255,14 @@ export async function rearmComplianceArchiveDeadline(actorId: string, engagement
     if (!latest.releaseTransitionId) {
       throw new UiError(409, 'state.conflict', 'A recorded final package release transition is required to rearm the archive deadline.');
     }
+    const release = await tx.engagementTransition.findFirst({
+      where: { id: latest.releaseTransitionId, engagementId: engagement.id, command: 'RELEASE_FINAL_PACKAGE' },
+      select: { evidence: true },
+    });
+    const clock = archiveRetryClock(release?.evidence, latest.dueAt);
+    if (!clock) {
+      throw new UiError(409, 'state.conflict', 'The archive deadline does not match the signed release evidence.');
+    }
     const rearmed = await scheduleDeadline(tx, {
       firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id,
       idempotencyKey, eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT, classification: 'ENFORCEMENT',
@@ -262,6 +270,7 @@ export async function rearmComplianceArchiveDeadline(actorId: string, engagement
       payload: {
         engagementId: engagement.id,
         finalReleaseTransitionId: latest.releaseTransitionId,
+        ...clock,
         rearmOf: latest.id,
         requestKey: body.requestKey,
         rationale: body.rationale,

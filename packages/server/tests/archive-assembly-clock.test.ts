@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { consistentArchiveSchedule, retainedArchiveDueAt } from '../src/modules/governance/compliance-archive-deadline.js';
+import { archiveRetryClock, consistentArchiveSchedule, retainedArchiveDueAt } from '../src/modules/governance/compliance-archive-deadline.js';
 import { archiveAssemblyClock } from '../src/modules/reporting/archive-assembly-clock.js';
 
 const opinion = { id: 'current-opinion', reportDigest: 'current-retained-report' };
@@ -89,4 +89,14 @@ it('checks signed deadline evidence without recasting legacy schedules or Partne
     expect(consistentArchiveSchedule(payload, engagementId, due)).toBe(false);
   for (const delta of [-1, 1])
     expect(consistentArchiveSchedule(clock, engagementId, new Date(due.getTime() + delta))).toBe(false);
+});
+
+it('keeps only committed signature evidence on retries and rejects conflicting or incomplete dates', () => {
+  const due = new Date('2024-03-01T00:00:00.000Z');
+  const clock = { signatureApprovalId: crypto.randomUUID(), reportSignedAt: '2024-01-01T22:00:00.000Z', archiveDueAt: due.toISOString() };
+  expect(archiveRetryClock({ ...clock, actorId: crypto.randomUUID(), rationale: 'private' }, due)).toEqual(clock);
+  expect(archiveRetryClock({ legacy: true }, due)).toEqual({});
+  expect(archiveRetryClock(clock, new Date('2024-02-29T00:00:00.000Z'))).toBeNull();
+  for (const evidence of [undefined, null, [], { reportSignedAt: clock.reportSignedAt }, { ...clock, signatureApprovalId: null }])
+    expect(archiveRetryClock(evidence, due)).toBeNull();
 });

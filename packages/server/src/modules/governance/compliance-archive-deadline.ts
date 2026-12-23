@@ -28,17 +28,29 @@ export function retainedArchiveDueAt(evidence: unknown): Date | null {
   return expected.toISOString() === evidence.archiveDueAt ? expected : null;
 }
 
-const signedDeadline = z.object({
-  signatureApprovalId: z.uuid(), finalReleaseTransitionId: z.uuid(), engagementId: z.uuid(),
-  reportSignedAt: z.string(), archiveDueAt: z.string(),
+const signatureClock = z.object({
+  signatureApprovalId: z.uuid(), reportSignedAt: z.string(), archiveDueAt: z.string(),
 });
+const signedDeadline = signatureClock.extend({ finalReleaseTransitionId: z.uuid(), engagementId: z.uuid() });
+
+function hasSignatureClock(value: object) {
+  return 'signatureApprovalId' in value || 'reportSignedAt' in value || 'archiveDueAt' in value;
+}
+
+// Copy only the committed clock fields. A partial clock cannot become an unsigned retry.
+export function archiveRetryClock(evidence: unknown, dueAt: Date) {
+  if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence)) return null;
+  if (!hasSignatureClock(evidence)) return {};
+  const clock = signatureClock.safeParse(evidence);
+  return clock.success && retainedArchiveDueAt(clock.data)?.getTime() === dueAt.getTime() ? clock.data : null;
+}
 
 // Legacy and Partner-rearmed jobs may omit the signature clock. If supplied,
 // the complete clock must agree with the scheduled instant before any deferral or freeze.
 export function consistentArchiveSchedule(payload: unknown, engagementId: string, dueAt: Date) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;
   if ('engagementId' in payload && payload.engagementId !== engagementId) return false;
-  if (!('signatureApprovalId' in payload || 'reportSignedAt' in payload || 'archiveDueAt' in payload)) return true;
+  if (!hasSignatureClock(payload)) return true;
   const signed = signedDeadline.safeParse(payload);
   return signed.success && retainedArchiveDueAt(signed.data)?.getTime() === dueAt.getTime();
 }

@@ -517,6 +517,27 @@ test('[AC-54] the commercial onboarding spine enforces the dual-key and advance 
         assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: wrongStateEngagement } })).state, 'DELIVERABLE_RELEASE');
         assert.equal(await db.engagementTransition.count({ where: { engagementId: wrongStateEngagement } }), 0);
 
+        // A failed day-59 job cannot be rearmed as an unsigned replacement for a day-60 release.
+        const skewed = await archiveEngagement('AC-34 conflicting retry cutoff');
+        const skewedScope = { firmId, clientId, engagementId: skewed };
+        await db.membership.create({ data: { ...skewedScope, userId: partnerId, role: 'APPROVER' } });
+        await assignEngagementPartner(skewed, partnerId);
+        const signedRelease = await db.engagementTransition.create({ data: {
+          engagementId: skewed, command: 'RELEASE_FINAL_PACKAGE', fromState: 'DELIVERABLE_RELEASE', toState: 'COMPLIANCE_COUNTDOWN',
+          actorId: partnerId, version: 4, evidence: { signatureApprovalId: randomUUID(),
+            reportSignedAt: '2024-01-01T22:00:00.000Z', archiveDueAt: '2024-03-01T00:00:00.000Z' },
+        } });
+        const premature = new Date('2024-02-29T00:00:00.000Z');
+        await db.scheduledDeadline.create({ data: { ...skewedScope, classification: 'ENFORCEMENT',
+          eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT, idempotencyKey: randomUUID(), state: 'FAILED',
+          payload: { finalReleaseTransitionId: signedRelease.id }, dueAt: premature, queuedAt: premature, failedAt: premature } });
+        const rejected = await httpJson(`${uiBase}${skewed}/early-lock/deadline/rearm`, 'POST', partnerHeaders,
+          { expectedRevision: 5, rationale: 'Retry the failed archive job', requestKey: randomUUID() });
+        assert.equal(rejected.status, 409);
+        assert.equal((rejected.value as { code: string }).code, 'state.conflict');
+        assert.equal(await db.scheduledDeadline.count({ where: skewedScope }), 1);
+        assert.equal(await db.auditEvent.count({ where: { engagementId: skewed } }), 0);
+
         // A legacy failed schedule can explain an overdue clock without proving a package release.
         const orphan = await archiveEngagement('AC-34 legacy deadline without release');
         const orphanScope = { firmId, clientId, engagementId: orphan };

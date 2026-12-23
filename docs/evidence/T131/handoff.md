@@ -575,3 +575,21 @@ after hold removal with SQLSTATE 42501 on EngagementTransition. Restricted
 release lookup requires a reviewed authority decision. D02 and external
 custody remain open. No grants or stored schedules changed. Reverting this
 guard would reopen the early freeze risk.
+
+## Partner retry signature evidence
+
+At 15bc89d the disposable AC-34 test found no signature approval ID on a
+Partner retry of a signed release. The API now reads the committed transition
+for that engagement and carries only its approval ID, signing timestamp and
+archive cutoff into the retry alongside the existing retry receipt. It checks
+the original enforcement cutoff against the 60-day calculation. Legacy
+release objects with no clock fields remain eligible. Partial or conflicting
+clocks require review and return a conflict before scheduling.
+
+Lint, verify:affected (658 unit tests), contracts:check and T131 with
+RUN_ARCHIVE_COPY_BROWSER=1 passed. The AC-54 API fixture received 409 for
+a day-59 cutoff with one failed job and no audit event. The AC-34 fixture
+verified the signed retry payload, rejected a shifted due date and exercised
+replay and successful freeze under fixture authority. Existing jobs are
+unchanged. Reverting would drop clock evidence from future retries.
+Restricted post-hold execution, D02 and live archive custody remain open.
