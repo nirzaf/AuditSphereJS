@@ -73,6 +73,17 @@ export async function recoverFrozenArchive(container: StartedPostgreSqlContainer
   `;
   const expected = await run(container, `${sql} -c '${snapshot}'`);
   assert.match(expected, /^FROZEN\|ARCHIVED_READ_ONLY\|[a-f0-9]{64}\|[a-f0-9]{64}\|2\|50000\.00\|4\|50000\.000000\|50000\.000000\|\[/);
+  // Force two post-backup segments before the target so a gap is distinct from an empty archive.
+  const switchSegment = async (name: 'before_gap' | 'withheld') => {
+    const segment = await run(container, `
+      ${sql} -c "SELECT pg_walfile_name(pg_create_restore_point('${name}'))"
+      ${sql} -c 'SELECT pg_switch_wal()' >/dev/null
+    `);
+    assert.match(segment, /^[0-9A-F]{24}$/);
+    return segment;
+  };
+  const before = await switchSegment('before_gap');
+  const withheld = await switchSegment('withheld');
   const point = await run(container, `
     ${sql} -c "SELECT pg_create_restore_point('archive_locked')"
     ${sql} -c 'CREATE TABLE public.after_target (id int)'
@@ -85,6 +96,10 @@ export async function recoverFrozenArchive(container: StartedPostgreSqlContainer
     exit 1
   `);
   assert.equal(await run(container, `${sql} -c "SELECT to_regclass('public.after_target') IS NOT NULL"`), 't');
+  assert.match(point, /^[0-9A-F]+\/[0-9A-F]+$/);
+  const after = await run(container, `${sql} -c "SELECT pg_walfile_name('${point}'::pg_lsn)"`);
+  assert.match(after, /^[0-9A-F]{24}$/);
+  assert.ok(before < withheld && withheld < after);
   async function transfer(path: string) {
     const stream = await container.copyArchiveFromContainer(path);
     assert.ok(stream instanceof Readable);
@@ -113,11 +128,11 @@ export async function recoverFrozenArchive(container: StartedPostgreSqlContainer
     fi
     pg_verifybackup base
   `);
-  const prepare = `
+  const prepare = (directory: 'wal' | 'partial') => `
     cd /tmp/dr
     cp -a base recovered
     cat >> recovered/postgresql.auto.conf <<'CONFIG'
-restore_command = 'cp /tmp/dr/wal/%f %p'
+restore_command = 'cp /tmp/dr/${directory}/%f %p'
 recovery_target_name = 'archive_locked'
 recovery_target_action = 'promote'
 listen_addresses = '*'
@@ -127,9 +142,8 @@ archive_mode = off
 CONFIG
     touch recovered/recovery.signal
   `;
-  // Without archived WAL, the base must not silently promote at an earlier point.
-  await run(target, `
-    ${prepare}
+  const requireFailure = (directory: 'wal' | 'partial') => run(target, `
+    ${prepare(directory)}
     # Observe the postmaster's terminal result, independent of pg_ctl startup polling.
     status=0
     timeout --kill-after=5s 60s postgres -D recovered -c hot_standby=off >missing.log 2>&1 || status=$?
@@ -140,12 +154,33 @@ CONFIG
       tail -n 20 missing.log
       exit 1
     fi
-    mv recovered incomplete
+    mv recovered incomplete-${directory}
   `);
+  await requireFailure('wal');
+  // Copy a separate archive view. The complete source and timed transfer remain untouched.
+  await run(container, `
+    cd /tmp/dr
+    cp -al /tmp/wal partial
+    test -s partial/${before}
+    test -s partial/${withheld}
+    test -s partial/${after}
+    mv partial/${withheld} withheld-segment
+  `);
+  await transfer('/tmp/dr/partial');
+  await requireFailure('partial');
+  await run(target, `
+    cd /tmp/dr
+    test -s partial/${after}
+    test ! -e partial/${withheld}
+    grep -Fq 'restored log file "${before}" from archive' missing.log
+    grep -Fq '/tmp/dr/partial/${withheld}' missing.log
+    if grep -Fq 'restored log file "${after}" from archive' missing.log; then exit 1; fi
+  `);
+  console.log('AC-49 refused promotion after replay reached a gap before the available target segment');
   const start = performance.now();
   await transfer('/tmp/wal');
   const actual = await run(target, `
-    ${prepare}
+    ${prepare('wal')}
     pg_ctl -D recovered -l recovery.log -w start >/dev/null || { tail recovery.log; exit 1; }
     # pg_ctl can report startup while the server still accepts only standby reads.
     for i in $(seq 1 60); do
@@ -154,6 +189,8 @@ CONFIG
       sleep 1
     done
     [ "$ready" = t ] || { tail recovery.log; exit 1; }
+    grep -Fq 'restored log file "${withheld}" from archive' recovery.log
+    grep -Fq 'restored log file "${after}" from archive' recovery.log
     ${sql} -h /tmp/dr -p ${recoveryPort} -c '${snapshot}'
     ${sql} -h /tmp/dr -p ${recoveryPort} -c "SELECT NOT pg_is_in_recovery(), to_regclass('public.after_target') IS NULL"
   `);

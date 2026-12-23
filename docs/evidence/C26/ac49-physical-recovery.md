@@ -124,3 +124,25 @@ Both containers used one host. The timing excludes backup creation, host
 provisioning and deliberate failure tests. Independent backup custody,
 staging recovery time and tolerable loss still require operator evidence.
 The separate logical migration rehearsal cannot establish these targets.
+
+## Missing middle WAL segment
+
+The PostgreSQL 18.6 drill creates two completed segments after the base
+backup and places the named recovery target in a third. In a separate
+archive copy it withholds only the middle segment. The clean target must
+restore the earlier segment, request the missing file and stop with exit 1
+before reaching the named point. The later file must be present and must
+not be replayed. The drill rejects a ready server, a surviving postmaster
+or an unrelated fatal error. The original empty-archive test remains.
+
+The first local run on base d3c27d2 refused both incomplete archives.
+With the complete archive, recovery reached 0/8000090 and excluded the
+post-target table. Two invoices totalled 50000.00 and four journal lines
+balanced at 50000.000000 per side. The restricted API read and downloaded
+the archive and the restored file comparisons passed. Base verification
+including transfer took 386 ms. WAL transfer through SQL took 3411 ms and
+through restricted read-back took 4737 ms. Those intervals overlap and
+exclude the deliberate failure drills.
+
+Run `bun --bun run verify:task -- T162` with disposable Docker resources.
+These same-host measurements do not establish staging RPO, RTO or custody.
