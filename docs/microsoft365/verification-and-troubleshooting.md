@@ -110,7 +110,12 @@ before asking an authorized sender to retry.
 | Observed result | Operator action |
 | --- | --- |
 | `FAILED` with `GRAPH_AUTH_TIMEOUT`, `GRAPH_AUTH_UNAVAILABLE` or `GRAPH_AUTH_RESPONSE_INVALID` | Authorization failed before the mail request began. Resolve the provider issue, then record the reason for a manual retry of the existing message. |
+| `UNKNOWN` with an unexpected `GRAPH_HTTP_2xx` or `GRAPH_HTTP_3xx` | Only HTTP 202 records acceptance. Check the provider trace and reconcile the existing attempt before considering another submission. A request ID alone cannot establish acceptance. |
 | `UNKNOWN` after a submission timeout, ambiguous provider response or expired sending lease | Check provider evidence and reconcile the existing attempt. Do not create a replacement message or retry blindly. |
+
+For older `FAILED` or `REJECTED` entries with unexpected 2xx or 3xx submission
+codes, withhold manual retry and escalate for provider evidence review. The
+adapter change leaves historical records and their retry controls unchanged.
 
 The commercial mail worker separately defers a failed preliminary authorization
 check before it starts a delivery attempt. Existing unknown records still

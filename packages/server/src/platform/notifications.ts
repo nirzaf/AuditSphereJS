@@ -191,7 +191,10 @@ export class GraphMailProvider {
       redirect: 'error', signal: AbortSignal.timeout(30_000),
     });
     if (response.status === 202) return { accepted: true, status: 202, receipt: (response.headers.get('request-id') ?? correlationId).slice(0, 500) };
-    if (response.status >= 500) throw Object.assign(new Error('Graph notification outcome is ambiguous'), { code: `GRAPH_HTTP_${response.status}`, definite: false });
+    // Only an explicit client error establishes rejection. Unexpected success and
+    // redirect responses after submission require reconciliation before any resend.
+    if (response.status < 400 || response.status >= 500)
+      throw Object.assign(new Error('Graph notification outcome is ambiguous'), { code: `GRAPH_HTTP_${response.status}`, definite: false });
     throw Object.assign(new Error('Graph rejected the notification'), { code: `GRAPH_HTTP_${response.status}`, definite: true });
   }
 }

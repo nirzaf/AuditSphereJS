@@ -146,3 +146,9 @@ The provider was simulated. Production Graph acceptance remains open.
 Apply the migration before the API and worker. On rollback disable sending,
 restore the prior application and retain attempts, receipts and re-arms for
 reconciliation. The prior application cannot dispatch with these restricted logins.
+
+## Unexpected Graph submission responses
+
+On base `7ad6ea9`, the simulated sendMail HTTP 200 response recorded a definite failure and allowed the manual retry path. The shared adapter now recognizes 202 as acceptance and treats unexpected success or redirect responses as uncertain. The existing 4xx rejection and 5xx reconciliation paths remain unchanged.
+
+The PostgreSQL notification test injected HTTP 200, 201, 204 and 307 with request IDs. Each resulted in one submission, UNKNOWN on the message and attempt, refusal of manual retry, no automatic retry and evidence-based reconciliation to RECONCILED_SENT. The commercial mail suite separately verified its existing simulated refusal and uncertain outcome paths. No live mailbox was used. Historical statuses remain unchanged. See [operator guidance](../../microsoft365/verification-and-troubleshooting.md#graph-mail-retry-decisions) before retrying older messages.

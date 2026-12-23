@@ -250,6 +250,31 @@ test('[AC-44] [AC-45] role-routed notifications use durable snapshots, explicit 
         'Delivery not confirmed'), /definitively failed/);
       assert.equal((await notificationModule.dispatchPendingNotifications(acceptedProvider)).claimed, 0);
 
+      // A proxy's unexpected success or redirect cannot establish rejection of a submission.
+      for (const status of [200, 201, 204, 307]) {
+        const eventKey = `pbc:submission:unexpected:${status}`;
+        await create(approverId, eventKey, 'PBC_REQUEST');
+        let submissions = 0;
+        const unexpected = new notificationModule.GraphMailProvider(MAIL, async (input, init) => {
+          if (String(input).includes('/oauth2/')) return Response.json({ access_token: MAIL_TOKEN, expires_in: 3600 });
+          assert.equal(init?.redirect, 'error');
+          submissions++;
+          return new Response(null, { status, headers: { 'request-id': 'synthetic-unconfirmed' } });
+        });
+        assert.deepEqual(await notificationModule.dispatchPendingNotifications(unexpected),
+          { claimed: 1, accepted: 0, failed: 0, unknown: 1, disabled: false });
+        const message = await db.outboundMessage.findFirstOrThrow({ where: { engagementId, eventKey }, include: { attempts: true } });
+        assert.deepEqual([message.status, message.failureCode, message.attempts.map(a => a.state)],
+          ['UNKNOWN', `GRAPH_HTTP_${status}`, ['UNKNOWN']]);
+        await assert.rejects(notificationModule.retryFailedOutbound(approverId, engagementId, message.id, message.version,
+          'Unconfirmed submission'), /definitively failed/);
+        assert.equal((await notificationModule.dispatchPendingNotifications(unexpected)).claimed, 0);
+        const resolved = await notificationModule.reconcileUnknownOutbound(approverId, engagementId, message.id, message.version,
+          'SENT', `ticket:synthetic-confirmed-${status}`, 'Independent provider trace confirms acceptance');
+        assert.equal(resolved.status, 'RECONCILED_SENT');
+        assert.equal(submissions, 1);
+      }
+
       // AC-44: revoking the routed contact after queueing fails the send definitively, before the provider call.
       await create(approverId, 'recipient:event:001', 'DELIVERABLES');
       await db.clientContact.update({ where: { id: contacts[0]!.id }, data: { isActive: false } });
