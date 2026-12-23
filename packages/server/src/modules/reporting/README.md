@@ -163,3 +163,7 @@ New references persist as SHA-256 digests. A firm-wide unique index protects iss
 Copy verification plans also recompute the records profile and version, released artifact and archive/manifest checkpoint references. The workspace reference must still match the archived client's primary workspace, including when no workspace existed at request time. A change requires a new request. Local references are deterministic identifiers only.
 
 The local copy register contains requests without provider receipts. Neither an operation status nor a result digest proves remote custody. Unverified results appear blocked on the archive and workflow summaries. Exact result and plan reads return `archive.copy-result-unverified` after authorization. Preserve those rows for investigation. Adding provider observations requires checking the file and permission receipts before exposing success.
+
+## Nest composition
+
+`reporting.module.ts` registers this module's controllers. Providers belong there too; `AppModule` only imports the module.
