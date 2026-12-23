@@ -674,8 +674,19 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     // 3. Active legal hold defers automatic lock even past day 60; overdue stays visible and the
     // hold deferral is explicit, not a fabricated SCHEDULED state or a lifecycle state change.
     const day61 = new Date(scheduled.dueAt.getTime() + 24 * 60 * 60 * 1000);
+    // A job cannot advance the freeze by moving dueAt ahead of its retained signature clock.
+    await assert.rejects(db.$transaction(tx => enforceComplianceArchiveDeadline({
+      client: tx, deadline: { ...scheduled, dueAt: day59 }, now: day59,
+    })), /ARCHIVE_RELEASE_MISMATCH/);
+    const signedPayload = { ...basis, engagementId, finalReleaseTransitionId: releaseTransition.id };
     // A scheduled job must not apply another release's deadline to this engagement.
     for (const invalid of [
+      { payload: { ...signedPayload, engagementId: randomUUID() } },
+      { payload: { ...signedPayload, archiveDueAt: day59.toISOString() } },
+      { payload: { ...signedPayload, reportSignedAt: 'invalid' } },
+      { payload: { ...signedPayload, signatureApprovalId: null } },
+      { payload: { ...signedPayload, finalReleaseTransitionId: null } },
+      { payload: { ...signedPayload, reportSignedAt: day59.toISOString() } },
       { payload: unrelatedPayload }, { firmId: randomUUID() }, { clientId: randomUUID() },
       { classification: 'INFORMATIONAL' }, { eventType: 'archive.reminder' },
     ]) {
@@ -705,6 +716,8 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
       enforceAsWorker({ client: tx, deadline, now: day61 }));
     await assert.rejects(asWorker({ ...scheduled, firmId: randomUUID() }), /ARCHIVE_RELEASE_MISMATCH/);
     await assert.rejects(asWorker({ ...scheduled, clientId: randomUUID() }), /ARCHIVE_RELEASE_MISMATCH/);
+    await assert.rejects(asWorker({ ...scheduled, dueAt: day59 }), /ARCHIVE_RELEASE_MISMATCH/);
+    await assert.rejects(asWorker({ ...scheduled, payload: { ...signedPayload, engagementId: randomUUID() } }), /ARCHIVE_RELEASE_MISMATCH/);
     assert.deepEqual(await asWorker(scheduled), deferredOutcome);
     assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: engagementId } })).state, 'COMPLIANCE_COUNTDOWN');
     assert.equal((await db.recordsArchive.findUniqueOrThrow({ where: { id: archiveId } })).status, 'REVIEWED');

@@ -36,7 +36,7 @@ import {
   freezeReviewedArchivesForEngagement,
 } from '../reporting/public.js';
 import { scheduleDeadline, type ScheduledDeadlineContext } from '../../platform/scheduler.js';
-import { archiveDeadlineFromSignature, COMPLIANCE_ARCHIVE_LOCK_EVENT } from './compliance-archive-deadline.js';
+import { archiveDeadlineFromSignature, COMPLIANCE_ARCHIVE_LOCK_EVENT, consistentArchiveSchedule } from './compliance-archive-deadline.js';
 
 export { COMPLIANCE_ARCHIVE_LOCK_DAYS, COMPLIANCE_ARCHIVE_LOCK_EVENT } from './compliance-archive-deadline.js';
 
@@ -1079,6 +1079,9 @@ async function freezeDueArchive(context: ScheduledDeadlineContext) {
   }
   if (engagement.state !== 'COMPLIANCE_COUNTDOWN') {
     return { outcome: 'STATE_NOT_ELIGIBLE', state: engagement.state, version: engagement.version };
+  }
+  if (!consistentArchiveSchedule(deadline.payload, engagement.id, deadline.dueAt)) {
+    throw new ConflictException('ARCHIVE_RELEASE_MISMATCH: Inconsistent archive deadline evidence');
   }
   if (now.getTime() < deadline.dueAt.getTime()) {
     return { outcome: 'NOT_YET_DUE', dueAt: deadline.dueAt.toISOString(), deferred: true };

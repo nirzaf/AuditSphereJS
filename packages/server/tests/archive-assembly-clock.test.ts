@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { retainedArchiveDueAt } from '../src/modules/governance/compliance-archive-deadline.js';
+import { consistentArchiveSchedule, retainedArchiveDueAt } from '../src/modules/governance/compliance-archive-deadline.js';
 import { archiveAssemblyClock } from '../src/modules/reporting/archive-assembly-clock.js';
 
 const opinion = { id: 'current-opinion', reportDigest: 'current-retained-report' };
@@ -71,4 +71,22 @@ describe('D02 truthful archive assembly clock readback', () => {
     expect(archiveAssemblyClock({ ...archived, lockedAt, deadline: null })?.frozenAt).toBe(lockedAt.toISOString());
     expect(archiveAssemblyClock({ ...scope, deadline, lockedAt })?.frozenAt).toBeNull();
   });
+});
+
+it('checks signed deadline evidence without recasting legacy schedules or Partner retries', () => {
+  const engagementId = crypto.randomUUID();
+  const finalReleaseTransitionId = crypto.randomUUID();
+  const clock = { engagementId, finalReleaseTransitionId, signatureApprovalId: crypto.randomUUID(),
+    reportSignedAt: '2024-01-01T22:00:00.000Z', archiveDueAt: '2024-03-01T00:00:00.000Z' };
+  const due = new Date(clock.archiveDueAt);
+  for (const payload of [{}, { engagementId }, { engagementId, finalReleaseTransitionId, rearmOf: crypto.randomUUID() }, clock])
+    expect(consistentArchiveSchedule(payload, engagementId, due)).toBe(true);
+  for (const key of Object.keys(clock)) {
+    const partial = Object.fromEntries(Object.entries(clock).filter(([name]) => name !== key));
+    expect(consistentArchiveSchedule(partial, engagementId, due)).toBe(false);
+  }
+  for (const payload of [null, [], 'invalid', { ...clock, engagementId: crypto.randomUUID() }, { ...clock, reportSignedAt: 'invalid' }])
+    expect(consistentArchiveSchedule(payload, engagementId, due)).toBe(false);
+  for (const delta of [-1, 1])
+    expect(consistentArchiveSchedule(clock, engagementId, new Date(due.getTime() + delta))).toBe(false);
 });

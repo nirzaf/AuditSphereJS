@@ -554,3 +554,24 @@ RUN_ARCHIVE_COPY_BROWSER=1 exercised the existing Chromium clock and
 copy views. The new refusal cases ran through HTTP and service tests.
 The restricted worker final freeze, historical D02 decisions and live
 secondary archive verification remain open.
+
+## Signed schedule consistency
+
+On c9f3c68 the disposable AC-34 fixture moved the scheduled instant to day 59
+while retaining the signed day-60 deadline. The expected rejection failed.
+The handler now checks the engagement and complete signed schedule against
+the UTC 60-day calculation before deferral or freeze. Legacy schedules and
+Partner retries without a signature clock retain their previous behavior.
+This checks internal consistency only. It does not independently authenticate
+the signature approval against the committed release.
+
+Lint, verify:affected (657 passing unit tests), contracts:check and T131
+with RUN_ARCHIVE_COPY_BROWSER=1 passed. Coverage includes a leap year,
+one-millisecond offsets, partial evidence, a conflicting engagement, the
+early freeze regression and held jobs. Commercial onboarding also passed.
+
+The separate RUN_RESTRICTED_ARCHIVE_FREEZE=1 integration run still failed
+after hold removal with SQLSTATE 42501 on EngagementTransition. Restricted
+release lookup requires a reviewed authority decision. D02 and external
+custody remain open. No grants or stored schedules changed. Reverting this
+guard would reopen the early freeze risk.

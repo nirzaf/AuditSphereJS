@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { Prisma } from '../../generated/prisma/client.js';
 import { AccountingDate, deadlineAfterCalendarDays } from '../../platform/clock.js';
 
@@ -25,6 +26,21 @@ export function retainedArchiveDueAt(evidence: unknown): Date | null {
   if (!Number.isFinite(signedAt.getTime()) || signedAt.toISOString() !== evidence.reportSignedAt) return null;
   const expected = archiveDeadlineFromSignature(signedAt);
   return expected.toISOString() === evidence.archiveDueAt ? expected : null;
+}
+
+const signedDeadline = z.object({
+  signatureApprovalId: z.uuid(), finalReleaseTransitionId: z.uuid(), engagementId: z.uuid(),
+  reportSignedAt: z.string(), archiveDueAt: z.string(),
+});
+
+// Legacy and Partner-rearmed jobs may omit the signature clock. If supplied,
+// the complete clock must agree with the scheduled instant before any deferral or freeze.
+export function consistentArchiveSchedule(payload: unknown, engagementId: string, dueAt: Date) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;
+  if ('engagementId' in payload && payload.engagementId !== engagementId) return false;
+  if (!('signatureApprovalId' in payload || 'reportSignedAt' in payload || 'archiveDueAt' in payload)) return true;
+  const signed = signedDeadline.safeParse(payload);
+  return signed.success && retainedArchiveDueAt(signed.data)?.getTime() === dueAt.getTime();
 }
 
 const enforcement = { eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT, classification: 'ENFORCEMENT' };
