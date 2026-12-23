@@ -2,7 +2,7 @@
 // loads the service with exactly one non-owner database login.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { db, operatorCommandPreview, operatorCommandExecute, provisionPendingWorkspaces, provisionWorkspaceTarget, reviewWorkspaceTarget } from '@auditsphere/server';
+import { db, operatorCommandPreview, operatorCommandExecute, WorkspaceProvisioningService, microsoftGraph, provisionWorkspaceTarget, reviewWorkspaceTarget } from '@auditsphere/server';
 
 const [action, firmId, userId, targetId, instant] = process.argv.slice(2);
 assert.ok(action && firmId && userId && targetId && instant);
@@ -29,7 +29,7 @@ try {
     privileged: false, rewrite: false, history: false, setup: false, template: false, manual: action !== 'worker',
     retarget: false, reassign: false, activate: false });
   if (action === 'worker') {
-    const result = await provisionPendingWorkspaces(process.env, {}, () => now);
+    const result = await new WorkspaceProvisioningService(db, { now: () => now }, microsoftGraph).provisionPending(process.env);
     console.log(JSON.stringify(result));
   } else if (action === 'rearm') {
     const requestId = randomUUID(), input = { action: 'RETRY', operationId: targetId };

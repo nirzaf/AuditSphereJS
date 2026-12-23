@@ -1,5 +1,5 @@
 import { it, expect } from 'bun:test';
-import { cycleViolations, importCycles, KNOWN_CYCLES, PLATFORM_EXCEPTIONS, platformViolations, violations } from '../scripts/check-boundaries.ts';
+import { cycleViolations, databaseImporters, databaseImportViolations, importCycles, KNOWN_CYCLES, PLATFORM_EXCEPTIONS, platformViolations, violations } from '../scripts/check-boundaries.ts';
 it('rejects browser persistence and private cross-module imports', () => {
   expect(violations("import { db } from '@auditsphere/server'", 'web')).toContain('browser imports server persistence');
   expect(violations("import { db } from '../../packages/server/src/platform/db.js'", 'web')).toContain('browser imports server persistence');
@@ -59,4 +59,20 @@ it('lets a known import cycle shrink but not grow or gain a sibling', () => {
   expect(cycleViolations([known!.slice(0, 2)])).toEqual([]);
   expect(cycleViolations([[...known!, 'modules/reporting/other.ts']])).toHaveLength(1);
   expect(cycleViolations([['modules/a/x.ts', 'modules/a/y.ts']])).toHaveLength(1);
+});
+
+it('lets the list of direct database imports shrink but never grow', () => {
+  const importers = databaseImporters(new Map([
+    ['platform/db.ts', 'export const db = 1;'],
+    ['platform/a.ts', "import { db } from './db.js';"],
+    ['platform/b.ts', "import type { db } from './db.js'; type X = typeof db;"],
+    ['modules/x/c.ts', "import { type db } from '../../platform/db.js';"],
+    ['modules/x/d.ts', "const { db } = await import('../../platform/db.js');"],
+    ['modules/x/e.ts', "export { db } from '../../platform/db.js';"],
+    ['modules/x/f.ts', "import { db } from './db.js';"],
+  ]));
+  expect(importers).toEqual(['modules/x/d.ts', 'modules/x/e.ts', 'platform/a.ts']);
+  expect(databaseImportViolations(importers, importers)).toEqual([]);
+  expect(databaseImportViolations(importers, importers.slice(1))[0]).toContain('imports the database client directly');
+  expect(databaseImportViolations(importers, [...importers, 'platform/gone.ts'])[0]).toContain('remove it from');
 });

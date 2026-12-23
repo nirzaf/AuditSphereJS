@@ -188,3 +188,31 @@ Base: `b4119f8`. No route, contract, schema or migration change.
 Not run locally: the compiled worker against live services and the browser journeys. CI does both.
 
 Rollback: revert the Phase 3 commits in reverse order.
+
+## Phase 4: targeted dependency injection
+
+Base: `61df67bc`. No route, contract, schema or migration change.
+
+| Domain | Injected service | Why this one |
+| :--- | :--- | :--- |
+| Governance | `EarlyLockService` (database, clock) | Time-dependent Partner lock and recovery |
+| Commercial | `CommercialMailDeliveryService` (database, clock) | Sends through an external mail provider |
+| Fieldwork | `UploadSweepService` (database, clock, store) | Deletes from the evidence store |
+| Reporting | `StatementRenderService` (database, PDF renderer) | Depends on a browser-based renderer |
+| Practice | `ExpenseReceiptService` (database, clock, store) | Scans and stores receipt files |
+| Microsoft 365 | `WorkspaceProvisioningService` (database, clock, Graph) | Calls Microsoft Graph |
+
+- New tokens `DOCUMENT_STORAGE` and `MICROSOFT_GRAPH`; `DATABASE` moved to `platform/data.module.ts`.
+- Each domain's `<domain>-services.module.ts` holds no controller; the API and worker import it.
+- The function exports these classes replace are gone. Test call sites construct the service; assertions are unchanged.
+- The pass clock of mail delivery and provisioning, formerly a parameter, is now the injected clock.
+- `scripts/database-import-baseline.txt` (273 files) is enforced by the boundary check in both directions.
+
+| Command | Result |
+| :--- | :--- |
+| `verify:affected` | 685 pass, 0 fail; includes new injected-service tests with stand-in database, renderer and store |
+| `lint`, `contracts:check` | Pass |
+| Integration: early lock, commercial mail, document upload, upload race, XLSX upload, provisioning, route refusals, onboarding, archive deadline, notifications, expense receipts | Pass |
+| Integration: `period-intake-ui` (drives the statement renderer through the worker) | Not run for this change: the pinned browser revision is absent here. CI runs it |
+
+Rollback: revert the Phase 4 commit.

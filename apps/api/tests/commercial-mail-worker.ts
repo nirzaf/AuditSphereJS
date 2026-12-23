@@ -1,7 +1,7 @@
 // Spawned only against the disposable commercial mail integration database.
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
-import { db, deliverPendingCommercialMail } from '@auditsphere/server';
+import { CommercialMailDeliveryService, SystemClock, db } from '@auditsphere/server';
 
 assert.equal(process.env.NODE_ENV, 'test');
 assert.ok(['localhost', '127.0.0.1'].includes(new URL(process.env.DATABASE_URL!).hostname));
@@ -15,7 +15,7 @@ try {
   assert.deepEqual(role, { login: 'auditsphere_worker', privileged: false, recipient: false, mutation: false, attempts: false });
   const action = process.argv[2];
   const sent: string[] = [];
-  const pass = await deliverPendingCommercialMail(action === 'disabled' ? null : {
+  const pass = await new CommercialMailDeliveryService(db, new SystemClock()).deliver(action === 'disabled' ? null : {
     async preflight() { if (action === 'preflight') throw new Error('Unavailable'); },
     async send(message) {
       const hash = createHash('sha256').update(JSON.stringify([message.recipients, message.subject, message.textBody]));

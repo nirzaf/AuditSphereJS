@@ -64,7 +64,8 @@ test('Practice receipt versions are firm-scoped, scanned, immutable and provider
       throw new Error(`Unexpected Graph request ${init?.method ?? 'GET'} ${url.pathname}`);
     }) as typeof fetch;
 
-    const { db, approveFirmPostingPolicy, createPracticeAccount, createPracticePeriod, createPracticeExpenseDraft, postPracticeJournal, attachPracticeExpenseReceipt, listPracticeExpenseReceipts, practiceLedger } = await import('@auditsphere/server');
+    const { db, approveFirmPostingPolicy, createPracticeAccount, createPracticePeriod, createPracticeExpenseDraft, postPracticeJournal, ExpenseReceiptService, SystemClock, documentStorage, practiceLedger } = await import('@auditsphere/server');
+    const receipts = new ExpenseReceiptService(db, new SystemClock(), documentStorage);
     try {
       const firmId = randomUUID(), clientId = randomUUID(), engagementId = randomUUID(), actorId = randomUUID();
       await db.firm.create({ data: { id: firmId, name: 'Private receipt test firm' } });
@@ -85,11 +86,11 @@ test('Practice receipt versions are firm-scoped, scanned, immutable and provider
       const draft = await createPracticeExpenseDraft(actorId, engagementId, { periodId: period.id, accountingDate: '2026-10-04', category: 'OFFICE_RENT_FACILITIES', reference: 'EXP-RECEIPT-1', description: 'Synthetic rent receipt test', amount: '100.25', debitAccountId: expenseAccount.id, creditAccountId: payable.id, idempotencyKey: randomUUID() });
 
       const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0xff, 0xd9]);
-      await assert.rejects(attachPracticeExpenseReceipt(actorId, engagementId, draft.id, randomUUID(), { filename: 'spoof.png', mimetype: 'image/png', file: (async function* () { yield jpeg; })() }), /must match/);
+      await assert.rejects(receipts.attach(actorId, engagementId, draft.id, randomUUID(), { filename: 'spoof.png', mimetype: 'image/png', file: (async function* () { yield jpeg; })() }), /must match/);
       assert.equal(await db.practiceExpenseReceipt.count({ where: { firmId } }), 0, 'mismatched signature is never attached');
 
       const uploadKey = randomUUID();
-      const attached = await attachPracticeExpenseReceipt(actorId, engagementId, draft.id, uploadKey, { filename: 'rent.jpg', mimetype: 'image/jpeg', file: (async function* () { yield jpeg.subarray(0, 3); yield jpeg.subarray(3); })() });
+      const attached = await receipts.attach(actorId, engagementId, draft.id, uploadKey, { filename: 'rent.jpg', mimetype: 'image/jpeg', file: (async function* () { yield jpeg.subarray(0, 3); yield jpeg.subarray(3); })() });
       assert.equal(attached.sequence, 1);
       assert.equal(attached.filename, 'rent.jpg');
       assert.equal(attached.contentType, 'image/jpeg');
@@ -100,8 +101,8 @@ test('Practice receipt versions are firm-scoped, scanned, immutable and provider
       assert.equal(record.driveId, driveId);
       assert.equal(record.sha256, createHash('sha256').update(jpeg).digest('hex'));
       assert.equal(record.storageReference.startsWith('graph:'), true);
-      assert.deepEqual(await listPracticeExpenseReceipts(actorId, engagementId, draft.id), [attached]);
-      const replay = await attachPracticeExpenseReceipt(actorId, engagementId, draft.id, uploadKey, { filename: 'rent.jpg', mimetype: 'image/jpeg', file: (async function* () { yield jpeg; })() });
+      assert.deepEqual(await receipts.list(actorId, engagementId, draft.id), [attached]);
+      const replay = await receipts.attach(actorId, engagementId, draft.id, uploadKey, { filename: 'rent.jpg', mimetype: 'image/jpeg', file: (async function* () { yield jpeg; })() });
       assert.deepEqual(replay, attached, 'same-key retry returns the original immutable version without another provider write');
       assert.equal(objects.size, 1);
       assert.deepEqual((await practiceLedger(actorId, engagementId)).expenses.find(item => item.journalId === draft.id)?.receipts, [attached]);
@@ -116,7 +117,7 @@ test('Practice receipt versions are firm-scoped, scanned, immutable and provider
       const forbiddenActor = randomUUID();
       await db.user.create({ data: { id: forbiddenActor, email: `ungranted-${forbiddenActor}@example.test`, role: 'BILLING' } });
       await db.membership.create({ data: { userId: forbiddenActor, firmId, clientId, engagementId, role: 'BILLING' } });
-      await assert.rejects(attachPracticeExpenseReceipt(forbiddenActor, engagementId, draft.id, randomUUID(), { filename: 'denied.jpg', mimetype: 'image/jpeg', file: (async function* () { yield jpeg; })() }), /not granted|firm-wide/);
+      await assert.rejects(receipts.attach(forbiddenActor, engagementId, draft.id, randomUUID(), { filename: 'denied.jpg', mimetype: 'image/jpeg', file: (async function* () { yield jpeg; })() }), /not granted|firm-wide/);
       assert.equal(objects.size, 1, 'unauthorized receipt attempts never reach Graph');
 
       const posted = await postPracticeJournal(actorId, engagementId, draft.id, { expectedVersion: 1, idempotencyKey: randomUUID() });

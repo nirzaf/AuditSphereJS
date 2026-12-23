@@ -6,10 +6,13 @@ import { Queue, Worker } from 'bullmq';
 import { db } from './platform/db.js';
 import { ensureBucket, retrieveBytes } from './platform/storage.js';
 import { resolveClientRepository } from './platform/repository.js';
-import { sweepUnreferencedUploads } from './modules/fieldwork/uploads.js';
-import { sweepPracticeExpenseReceiptUploads } from './modules/practice/expense-receipts.js';
+import { UploadSweepService } from './modules/fieldwork/uploads.js';
+import { FieldworkServicesModule } from './modules/fieldwork/fieldwork-services.module.js';
+import { ExpenseReceiptService } from './modules/practice/expense-receipts.js';
+import { PracticeServicesModule } from './modules/practice/practice-services.module.js';
 import { sweepUnfinishedDocumentTemplateAssetUploads } from './platform/document-templates.js';
-import { renderPendingStatement } from './modules/reporting/statement-render-worker.js';
+import { StatementRenderService } from './modules/reporting/statement-render-worker.js';
+import { ReportingServicesModule } from './modules/reporting/reporting-services.module.js';
 import { calculatePendingPackages } from './modules/reporting/package-worker.js';
 import { calculatePendingProofs } from './modules/fieldwork/ledger-proof-worker.js';
 import { processNativeTaskReminderPass } from './modules/practice/native-local-task-reminder-worker.js';
@@ -19,10 +22,12 @@ import { dispatchPendingOutbox } from './platform/outbox.js';
 import { createScheduledDeadlineProcessor, enqueueDueDeadlines } from './platform/scheduler.js';
 import { COMPLIANCE_ARCHIVE_LOCK_DAYS, COMPLIANCE_ARCHIVE_LOCK_EVENT, enforceComplianceArchiveDeadline } from './modules/governance/lifecycle.js';
 import { configuredGraphMailProvider, dispatchPendingNotifications } from './platform/notifications.js';
-import { deliverPendingCommercialMail } from './modules/commercial/commercial-mail-delivery.js';
+import { CommercialMailDeliveryService } from './modules/commercial/commercial-mail-delivery.js';
+import { CommercialServicesModule } from './modules/commercial/commercial-services.module.js';
 import { feeInvoiceAutomationPolicy } from './platform/fee-invoice-automation-config.js';
 import { feeInvoiceDiscovery, runFeeInvoiceDrafts } from './modules/commercial/fee-invoice-drafting.js';
-import { provisionPendingWorkspaces } from './modules/microsoft365/workspace-provisioning.js';
+import { WorkspaceProvisioningService } from './modules/microsoft365/workspace-provisioning.js';
+import { Microsoft365ServicesModule } from './modules/microsoft365/microsoft365-services.module.js';
 import { selectedSiteConfig } from './platform/selected-site-config.js';
 import { RuntimeModule, Readiness, OPERATIONAL_METRICS } from './platform/runtime.js';
 import { CLOCK } from './platform/clock.js';
@@ -47,7 +52,9 @@ import {
   trialBalanceWorkerOptions,
 } from './platform/queue-runtime.js';
 
-@Module({ imports: [RuntimeModule] })
+@Module({ imports: [
+  RuntimeModule, CommercialServicesModule, FieldworkServicesModule, ReportingServicesModule, PracticeServicesModule, Microsoft365ServicesModule,
+] })
 class WorkerModule {}
 
 export async function runWorker() {
@@ -254,7 +261,7 @@ export async function runWorker() {
   let commercialMailInFlight: Promise<void> | undefined;
   const deliverCommercialMail = async () => {
     try {
-      const result = await deliverPendingCommercialMail(notificationProvider);
+      const result = await app.get(CommercialMailDeliveryService).deliver(notificationProvider);
       if (result.claimed || result.unknown) console.log('Commercial mail delivery', JSON.stringify(result));
     } catch {
       // Never log a provider body, recipient, message body, token, or credential.
@@ -278,7 +285,7 @@ export async function runWorker() {
   void validateOnce();
 
   let renderInFlight: Promise<void> | undefined;
-  const renderOnce = () => renderInFlight ??= renderPendingStatement().then(() => undefined)
+  const renderOnce = () => renderInFlight ??= app.get(StatementRenderService).renderNext().then(() => undefined)
     .catch(() => { console.error('Statement rendering pass failed. Queued requests remain available.'); })
     .finally(() => { renderInFlight = undefined; });
   const renderTimer = setInterval(() => { void renderOnce(); }, 2000);
@@ -286,7 +293,7 @@ export async function runWorker() {
 
   // Microsoft 365 folders for activated engagements (docs/parity C03 and D-P58), only once the selected-site check is configured.
   let workspaceInFlight: Promise<void> | undefined;
-  const provisionWorkspacesOnce = () => workspaceInFlight ??= provisionPendingWorkspaces().then(pass => {
+  const provisionWorkspacesOnce = () => workspaceInFlight ??= app.get(WorkspaceProvisioningService).provisionPending().then(pass => {
     if (pass.queued || pass.completed || pass.failed || pass.retried) console.log('Microsoft 365 workspaces', JSON.stringify(pass));
   }).catch(() => { console.error('Microsoft 365 workspace provisioning pass failed; queued operations remain available for the next pass'); })
     .finally(() => { workspaceInFlight = undefined; });
@@ -312,8 +319,8 @@ export async function runWorker() {
   // Unreferenced uploads are cleaned only after a grace period, and Graph evidence is never deleted.
   const sweepOnce = () => {
     sweepInFlight ??= Promise.all([
-      sweepUnreferencedUploads({ olderThanMinutes: 60 }),
-      sweepPracticeExpenseReceiptUploads({ staleCleaningMinutes: 60 }),
+      app.get(UploadSweepService).sweep({ olderThanMinutes: 60 }),
+      app.get(ExpenseReceiptService).sweep({ staleCleaningMinutes: 60 }),
       sweepUnfinishedDocumentTemplateAssetUploads({ olderThanMinutes: 60 }),
     ])
       .then(([fieldwork, practice, templates]) => {

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
-import type { deliverPendingCommercialMail } from '@auditsphere/server';
+import type { CommercialMailDeliveryService } from '@auditsphere/server';
 
 export function commercialWorker(uri: string) {
   const api = new URL(uri);
@@ -28,7 +28,7 @@ export function commercialWorker(uri: string) {
       cwd: tmpdir(), timeout: 30_000, env: { PATH: process.env.PATH, NODE_ENV: 'test', DOTENV_CONFIG_PATH: resolve(roleDir, 'empty.env'),
         DATABASE_URL: worker.href, NOTIFICATION_PROVIDER: 'disabled' },
     });
-    return JSON.parse(stdout.trim()) as Awaited<ReturnType<typeof deliverPendingCommercialMail>> & { sent: string[] };
+    return JSON.parse(stdout.trim()) as Awaited<ReturnType<CommercialMailDeliveryService['deliver']>> & { sent: string[] };
   };
   const rearm = async (firmId: string, userId: string, notification: string) => {
     const { stdout } = await promisify(execFile)(process.execPath, ['--no-env-file', resolve('apps/api/tests/commercial-mail-review.ts'),

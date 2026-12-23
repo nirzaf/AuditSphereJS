@@ -103,7 +103,11 @@ test('[AC-32] [AC-44] [AC-45] [AC-50] queued commercial emails are sent once, on
     const render = async (proposalId: string, quotationId: string) =>
       (await ok(await post(`proposals/${proposalId}/documents/quotation`, { quotationId, profileVersion: '1', reviewed: true, teamCvs: null, timeline: null }))).id as string;
 
-    const { deliverPendingCommercialMail, expireStaleCommercialMail, COMMERCIAL_MAIL_LEASE_MS, revokeClientRouting } = server;
+    const { CommercialMailDeliveryService, SystemClock, COMMERCIAL_MAIL_LEASE_MS, revokeClientRouting } = server;
+    const delivery = (now?: () => Date) => new CommercialMailDeliveryService(server.db, now ? { now } : new SystemClock());
+    const deliverPendingCommercialMail = (provider: Parameters<InstanceType<typeof CommercialMailDeliveryService>['deliver']>[0], options: { now?: () => Date } = {}) =>
+      delivery(options.now).deliver(provider);
+    const expireStaleCommercialMail = (now: Date, batchSize?: number) => delivery().expireStale(now, batchSize);
     type Sent = { recipients: readonly { email: string }[]; subject: string; textBody: string; attachments?: readonly { name: string; contentType: string; bytes: Uint8Array }[] };
     const sent: Sent[] = [];
     let preflights = 0;

@@ -25,8 +25,9 @@ import { WorkflowEvidenceSourcesController } from './workflow-evidence-sources-c
 import { WorkflowReminderRulesUiController } from './workflow-reminder-rules-ui-controller.js';
 import { WorkflowTasksUiController, WorkflowTaskQueueUiController } from './workflow-tasks-ui-controller.js';
 import { EngagementWorkflowPlanUiController, WorkflowTemplatesUiController } from './workflow-templates-ui-controller.js';
+import { PracticeServicesModule } from './practice-services.module.js';
 
-@Module({ controllers: [
+@Module({ imports: [PracticeServicesModule], controllers: [
   NativeSharedPbcStaffController,
   NativeSharedPbcPortalController,
   NativePbcPdfPortalController,

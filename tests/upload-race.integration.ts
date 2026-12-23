@@ -19,7 +19,8 @@ test('[AC-14] concurrent identical uploads produce one authoritative import and 
     const uri = container.getConnectionUri();
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env: { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri }, timeout: 45_000, stdio: 'pipe' });
     Object.assign(process.env, { NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, STORAGE_PROVIDER: 'local-s3', S3_BUCKET: 'evidence-upload-race' });
-    const { db, upload, retrieve, sweepUnreferencedUploads } = await import('@auditsphere/server');
+    const { db, upload, retrieve, UploadSweepService, SystemClock, documentStorage } = await import('@auditsphere/server');
+    const sweeper = new UploadSweepService(db, new SystemClock(), documentStorage);
     try {
       await db.firm.create({ data: { id: firmId, name: 'Upload firm' } });
       await db.client.create({ data: { id: clientId, firmId, name: 'Upload client' } });
@@ -85,7 +86,7 @@ test('[AC-14] concurrent identical uploads produce one authoritative import and 
       assert.equal(await retrieve(document.key), csv, 'the winning evidence is readable');
 
       // The grace-period sweep removes only unreferenced objects and leaves the evidence intact.
-      const sweep = await sweepUnreferencedUploads({ olderThanMinutes: 0 });
+      const sweep = await sweeper.sweep({ olderThanMinutes: 0 });
       assert.equal(sweep.cleaned, 2);
       assert.equal(sweep.reviewRequired, 0);
       assert.equal(await db.storedObject.count({ where: { engagementId, status: 'CLEANED' } }), 2);
@@ -97,7 +98,7 @@ test('[AC-14] concurrent identical uploads produce one authoritative import and 
       assert.notEqual(other.id, document.id);
       const secondEngagementImport = await upload(secondEngagementId, actorId, { filename: 'second-engagement.csv', csv: 'code,name,current,prior\n500,Other,-7.00,0.00\n600,Offset,7.00,0.00' }) as { id: string };
       assert.equal(await db.outboxEvent.count({ where: { type: 'tb.import', firmId, clientId, engagementId: secondEngagementId, importId: secondEngagementImport.id } }), 1);
-      const secondSweep = await sweepUnreferencedUploads({ olderThanMinutes: 0 });
+      const secondSweep = await sweeper.sweep({ olderThanMinutes: 0 });
       assert.equal(secondSweep.cleaned, 0);
       assert.equal(await db.tbImport.count({ where: { engagementId } }), 2);
       assert.equal(await db.storedObject.count({ where: { engagementId, status: 'REFERENCED' } }), 2);

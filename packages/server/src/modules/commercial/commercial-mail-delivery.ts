@@ -9,10 +9,14 @@
 // ambiguous outcome or an attempt whose lease expired (a crash mid-send) is UNKNOWN: nothing is resent blind.
 import { createHash, randomUUID } from 'node:crypto';
 import type { Prisma } from '../../generated/prisma/client.js';
-import { db } from '../../platform/db.js';
 import { mailAddress } from '../../platform/mail-address.js';
 import { errorClassification, MAX_INLINE_ATTACHMENT_BYTES, type GraphSendResult, type MailAttachment } from '../../platform/notifications.js';
 import { paymentRecipient } from './fee-payments-ui.js';
+import { Inject, Injectable } from '@nestjs/common';
+import { DATABASE } from '../../platform/data.module.js';
+import type { Database } from '../../platform/data.module.js';
+import { CLOCK } from '../../platform/clock.js';
+import type { Clock } from '../../platform/clock.js';
 
 type Tx = Prisma.TransactionClient;
 type Notification = Prisma.CommercialNotificationGetPayload<object>;
@@ -111,63 +115,72 @@ export async function commercialMailAuthority(tx: Tx, firmId: string, notificati
   return 'refused' in decision ? decision : { attachmentSha256: decision.attachment ? sha256(decision.attachment.bytes) : null };
 }
 
-/** An attempt whose lease ran out may or may not have reached the provider: it becomes UNKNOWN, never a resend. */
-export async function expireStaleCommercialMail(now: Date, batchSize = 20): Promise<number> {
-  const [row] = await db.$queryRaw<{ expired: number }[]>`
-    SELECT public.expire_commercial_mail(${now}::timestamptz, ${batchSize}::integer) AS expired`;
-  return row!.expired;
-}
-
 type Plan = { attemptId: string; mail: Facts['mail']; attachment: MailAttachment | null };
 
-/**
- * One bounded pass: expire stale attempts, then authorize and send the oldest queued commercial email that has
- * never been attempted or that an operator re-armed. Only one email is claimed per pass so a slow provider cannot outlive the lease of others.
- */
-export async function deliverPendingCommercialMail(provider: CommercialMailProvider | null, options: { now?: () => Date } = {}): Promise<CommercialMailPass> {
-  const clock = options.now ?? (() => new Date());
-  const pass: CommercialMailPass = { claimed: 0, accepted: 0, rejected: 0, unknown: 0, blocked: 0, deferred: 0, disabled: !provider };
-  pass.unknown += await expireStaleCommercialMail(clock());
-  if (!provider) return pass;
-  // A never-attempted queued email, or one whose latest refused attempt an operator re-armed (source
-  // OperationCommandWorkspace Retry); a refused attempt without a re-arm is never repeated by itself.
-  const [candidate] = await db.$queryRaw<{ id: string | null }[]>`SELECT public.next_commercial_mail() AS id`;
-  const id = candidate?.id;
-  if (!id) return pass;
-  // A local token or authorization failure proves no sendMail request was made: nothing is written, the email
-  // stays queued and the next pass tries again.
-  try { await provider.preflight(); } catch { pass.deferred++; return pass; }
+/** Delivery of queued commercial email through the provider it is handed. */
+@Injectable()
+export class CommercialMailDeliveryService {
+  constructor(
+    @Inject(DATABASE) private readonly database: Database,
+    @Inject(CLOCK) private readonly clock: Clock,
+  ) {}
 
-  const plan = await db.$transaction(async (tx): Promise<Plan | 'blocked' | null> => {
-    const startedAt = clock();
-    const [facts] = await tx.$queryRaw<Facts[]>`SELECT * FROM public.lock_commercial_mail(${id}::uuid)`;
-    if (!facts) return null;
-    const decision = authorize(facts);
-    const attemptId = randomUUID();
-    const refusal = 'refused' in decision ? decision.refused : null;
-    const [result] = await tx.$queryRaw<{ started: boolean }[]>`
-      SELECT public.start_commercial_mail(${id}::uuid, ${attemptId}::uuid, ${startedAt}::timestamptz, ${refusal}::text) AS started`;
-    if (!result?.started) return null;
-    return 'refused' in decision ? 'blocked' : { attemptId, mail: facts.mail, attachment: decision.attachment };
-  });
-  if (plan === null) return pass;
-  pass.claimed++;
-  if (plan === 'blocked') { pass.blocked++; return pass; }
-
-  let outcome: 'ACCEPTED' | 'REJECTED' | 'UNKNOWN'; let receipt: string | null = null; let code: string | null = null;
-  try {
-    const result = await provider.send({ recipients: [{ email: plan.mail.recipient }], subject: plan.mail.subject, textBody: plan.mail.body,
-      ...(plan.attachment ? { attachments: [plan.attachment] } : {}) });
-    outcome = 'ACCEPTED'; receipt = result.receipt;
-  } catch (error) {
-    const classified = errorClassification(error);
-    outcome = classified.definite ? 'REJECTED' : 'UNKNOWN'; code = classified.code;
+  /** An attempt whose lease ran out may or may not have reached the provider: it becomes UNKNOWN, never a resend. */
+  async expireStale(now: Date, batchSize = 20): Promise<number> {
+    const [row] = await this.database.$queryRaw<{ expired: number }[]>`
+      SELECT public.expire_commercial_mail(${now}::timestamptz, ${batchSize}::integer) AS expired`;
+    return row!.expired;
   }
-  const completedAt = clock();
-  const [result] = await db.$queryRaw<{ recorded: boolean }[]>`
-    SELECT public.finish_commercial_mail(${plan.attemptId}::uuid, ${outcome}::text, ${receipt}::text,
-      ${code}::text, ${completedAt}::timestamptz) AS recorded`;
-  if (!result?.recorded) return pass; // expiry won the race
-  if (outcome === 'ACCEPTED') pass.accepted++; else if (outcome === 'REJECTED') pass.rejected++; else pass.unknown++;
-  return pass;
+
+  /**
+   * One bounded pass: expire stale attempts, then authorize and send the oldest queued commercial email that has
+   * never been attempted or that an operator re-armed. Only one email is claimed per pass so a slow provider cannot outlive the lease of others.
+   */
+  async deliver(provider: CommercialMailProvider | null): Promise<CommercialMailPass> {
+    const clock = () => this.clock.now();
+    const pass: CommercialMailPass = { claimed: 0, accepted: 0, rejected: 0, unknown: 0, blocked: 0, deferred: 0, disabled: !provider };
+    pass.unknown += await this.expireStale(clock());
+    if (!provider) return pass;
+    // A never-attempted queued email, or one whose latest refused attempt an operator re-armed (source
+    // OperationCommandWorkspace Retry); a refused attempt without a re-arm is never repeated by itself.
+    const [candidate] = await this.database.$queryRaw<{ id: string | null }[]>`SELECT public.next_commercial_mail() AS id`;
+    const id = candidate?.id;
+    if (!id) return pass;
+    // A local token or authorization failure proves no sendMail request was made: nothing is written, the email
+    // stays queued and the next pass tries again.
+    try { await provider.preflight(); } catch { pass.deferred++; return pass; }
+
+    const plan = await this.database.$transaction(async (tx): Promise<Plan | 'blocked' | null> => {
+      const startedAt = clock();
+      const [facts] = await tx.$queryRaw<Facts[]>`SELECT * FROM public.lock_commercial_mail(${id}::uuid)`;
+      if (!facts) return null;
+      const decision = authorize(facts);
+      const attemptId = randomUUID();
+      const refusal = 'refused' in decision ? decision.refused : null;
+      const [result] = await tx.$queryRaw<{ started: boolean }[]>`
+        SELECT public.start_commercial_mail(${id}::uuid, ${attemptId}::uuid, ${startedAt}::timestamptz, ${refusal}::text) AS started`;
+      if (!result?.started) return null;
+      return 'refused' in decision ? 'blocked' : { attemptId, mail: facts.mail, attachment: decision.attachment };
+    });
+    if (plan === null) return pass;
+    pass.claimed++;
+    if (plan === 'blocked') { pass.blocked++; return pass; }
+
+    let outcome: 'ACCEPTED' | 'REJECTED' | 'UNKNOWN'; let receipt: string | null = null; let code: string | null = null;
+    try {
+      const result = await provider.send({ recipients: [{ email: plan.mail.recipient }], subject: plan.mail.subject, textBody: plan.mail.body,
+        ...(plan.attachment ? { attachments: [plan.attachment] } : {}) });
+      outcome = 'ACCEPTED'; receipt = result.receipt;
+    } catch (error) {
+      const classified = errorClassification(error);
+      outcome = classified.definite ? 'REJECTED' : 'UNKNOWN'; code = classified.code;
+    }
+    const completedAt = clock();
+    const [result] = await this.database.$queryRaw<{ recorded: boolean }[]>`
+      SELECT public.finish_commercial_mail(${plan.attemptId}::uuid, ${outcome}::text, ${receipt}::text,
+        ${code}::text, ${completedAt}::timestamptz) AS recorded`;
+    if (!result?.recorded) return pass; // expiry won the race
+    if (outcome === 'ACCEPTED') pass.accepted++; else if (outcome === 'REJECTED') pass.rejected++; else pass.unknown++;
+    return pass;
+  }
 }

@@ -5,7 +5,7 @@ if (!process.send || process.env.NODE_ENV !== 'test' || process.env.SERVICE_NAME
     process.env.WORKER_DATABASE_URL !== process.env.DATABASE_URL || process.env.MIGRATION_DATABASE_URL)
   throw new Error('Expected isolated intake worker');
 
-const { db, Readiness, operationalMetrics, calculatePendingPackages, renderPendingStatement } = await import('@auditsphere/server');
+const { db, Readiness, operationalMetrics, calculatePendingPackages, StatementRenderService, renderStatementDraftPdf } = await import('@auditsphere/server');
 // Run the production role check on the existing disposable worker pool.
 process.env.NODE_ENV = 'production';
 try {
@@ -20,6 +20,6 @@ process.on('message', async command => {
     return;
   }
   if (command !== 'render' && command !== 'packages') throw new Error('Unexpected intake command');
-  const result = command === 'render' ? await renderPendingStatement() : await calculatePendingPackages();
+  const result = command === 'render' ? await new StatementRenderService(db, renderStatementDraftPdf).renderNext() : await calculatePendingPackages();
   process.send!(command === 'render' ? Boolean(result) : result);
 });

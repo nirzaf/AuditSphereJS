@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Header, Headers, Param, Post, Put, Query, Req, SerializeOptions, StandardSchemaSerializerInterceptor, UseGuards, UseInterceptors, UsePipes, StandardSchemaValidationPipe } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Header, Headers, Param, Post, Put, Query, Req, SerializeOptions, StandardSchemaSerializerInterceptor, UseGuards, UseInterceptors, UsePipes, StandardSchemaValidationPipe, Inject } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiCreatedResponse, ApiDefaultResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   apiProblemSchema, invoiceReceiptSchema, invoiceIssuedResultSchema, invoicePaymentResultSchema,
@@ -17,7 +17,7 @@ import { InternalGuard } from '../../platform/auth.js';
 import { ReqActor } from '../../platform/request-actor.js';
 import { approveFirmPostingPolicy, createPracticeAccount, createPracticePeriod, createPracticeJournal, createPracticeExpenseDraft, settlePracticeExpense, postPracticeJournal, reversePracticeJournal, closePracticePeriod, reopenPracticePeriod, practiceLedger } from './ledger.js';
 import { issueInvoice, issueInvoiceReceipt, listInvoices, recordInvoicePayment, voidInvoice } from './invoices.js';
-import { attachPracticeExpenseReceipt, listPracticeExpenseReceipts } from './expense-receipts.js';
+import { ExpenseReceiptService } from './expense-receipts.js';
 import { firmTrialBalance, firmTrialBalanceAccount } from './trial-balance.js';
 import { firmProfitLoss, firmProfitLossAccount } from './profit-loss.js';
 import type { UploadFilePart } from '../../platform/document-uploads.js';
@@ -28,6 +28,8 @@ type MultipartRequest = { file: (options?: { limits?: { fileSize?: number; files
 @ApiTags('Practice ledger') @ApiBearerAuth() @ApiDefaultResponse({ standardSchema: apiProblemSchema }) @UseGuards(InternalGuard) @UsePipes(new StandardSchemaValidationPipe()) @UseInterceptors(StandardSchemaSerializerInterceptor)
 @Controller('engagements/:engagementId/practice')
 export class PracticeLedgerController {
+  constructor(@Inject(ExpenseReceiptService) private readonly expenseReceipts: ExpenseReceiptService) {}
+
   @Get('reports/trial-balance')
   @Header('Deprecation', 'true')
   @Header('Link', '</api/v1/firm/practice/reports/trial-balance>; rel="successor-version"')
@@ -72,7 +74,7 @@ export class PracticeLedgerController {
   @ApiOkResponse({ standardSchema: practiceExpenseReceiptViewSchema, isArray: true })
   @SerializeOptions({ schema: practiceExpenseReceiptViewSchema })
   receipts(@ReqActor() actorId: string, @Param('engagementId') engagementId: string, @Param('journalId') journalId: string) {
-    return listPracticeExpenseReceipts(actorId, engagementId, journalId);
+    return this.expenseReceipts.list(actorId, engagementId, journalId);
   }
 
   @Put('expenses/:journalId/receipts')
@@ -83,7 +85,7 @@ export class PracticeLedgerController {
   async attachReceipt(@ReqActor() actorId: string, @Param('engagementId') engagementId: string, @Param('journalId') journalId: string, @Headers('idempotency-key') idempotencyKey: string | undefined, @Req() request: MultipartRequest) {
     const part = await request.file({ limits: { fileSize: 15_000_000, files: 1, fields: 0, parts: 1 }, throwFileSizeLimit: false });
     if (!part) throw new BadRequestException('A single receipt file part is required.');
-    return attachPracticeExpenseReceipt(actorId, engagementId, journalId, idempotencyKey ?? '', part);
+    return this.expenseReceipts.attach(actorId, engagementId, journalId, idempotencyKey ?? '', part);
   }
 
   @Get()

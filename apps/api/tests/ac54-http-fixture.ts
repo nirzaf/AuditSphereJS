@@ -10,9 +10,9 @@ import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fa
  * created from the ambient environment. No production code is changed or replaced.
  */
 export async function createAc54HttpApp(): Promise<{ app: NestFastifyApplication; origin: string }> {
-  const { EarlyLockUiController, GovernanceController, StaffSessionGuard, InternalGuard } = await import('@auditsphere/server');
+  const { EarlyLockUiController, GovernanceController, GovernanceServicesModule, StaffSessionGuard, InternalGuard } = await import('@auditsphere/server');
   class Ac54HttpModule {}
-  Module({ controllers: [EarlyLockUiController, GovernanceController], providers: [StaffSessionGuard, InternalGuard] })(Ac54HttpModule);
+  Module({ imports: [GovernanceServicesModule], controllers: [EarlyLockUiController, GovernanceController], providers: [StaffSessionGuard, InternalGuard] })(Ac54HttpModule);
   const app = await NestFactory.create<NestFastifyApplication>(Ac54HttpModule, new FastifyAdapter(), { logger: false });
   app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'auth/{*splat}'] });
   await app.listen(0, '127.0.0.1');

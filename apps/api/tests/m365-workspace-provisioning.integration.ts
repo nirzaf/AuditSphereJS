@@ -120,8 +120,12 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
     };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    const { db, provisionPendingWorkspaces, folderName, steClientName, steEngagementName, PROVISION_WORKSPACE, workspaceAdministration, reviewWorkspaceTarget,
+    const { db, WorkspaceProvisioningService, SystemClock, microsoftGraph, folderName, steClientName, steEngagementName, PROVISION_WORKSPACE, workspaceAdministration, reviewWorkspaceTarget,
       provisionWorkspaceTarget, SelectedResourcesUiController, StaffSessionGuard, createStaffSession, staffXsrfToken, operationStatus } = await import('@auditsphere/server');
+    const provisioning = (now?: () => Date, transport?: typeof fetch) =>
+      new WorkspaceProvisioningService(db, now ? { now } : new SystemClock(), transport ? { fetch: transport } : microsoftGraph);
+    const provisionPendingWorkspaces = (environment: NodeJS.ProcessEnv, dependencies: { fetch?: typeof fetch } = {}, now?: () => Date) =>
+      provisioning(now, dependencies.fetch).provisionPending(environment);
     disconnect = () => db.$disconnect();
 
     // Folder names follow the source rules exactly.
@@ -581,7 +585,7 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
     }
 
     // AC-44: revoking the activation actor's grants after queueing stops the real worker before any Microsoft call.
-    const { discoverPendingWorkspaces } = await import('../../../packages/server/src/modules/microsoft365/workspace-provisioning.js');
+    const discoverPendingWorkspaces = (now: Date) => provisioning().discover(now);
     const archivedClient = await seedClient('Archived before dispatch');
     const archivedEngagement = await seedEngagement(archivedClient, 'Statutory audit', t1);
     assert.equal(await discoverPendingWorkspaces(clock), 1);
@@ -874,9 +878,9 @@ test('[AC-44] [AC-46] Microsoft 365 folders are provisioned once for each activa
       assert.match(conflict.requiredAction, /different working repository binding/i);
       await refusedWith(provisionWorkspaceTarget(admin, { targetId: restrictedAudit, engagement: true,
         reviewToken: conflict.reviewToken, reason: 'Recheck after connection change' }, env, {}, clock), 'gate.blocked');
-      const { provisionEngagementFolders, applyEngagementBinding } = await import('../../../packages/server/dist/modules/microsoft365/workspace-provisioning.js');
+      const { applyEngagementBinding } = await import('../../../packages/server/dist/modules/microsoft365/workspace-provisioning.js');
       const { selectedSiteConfig } = await import('../../../packages/server/dist/platform/selected-site-config.js');
-      await assert.rejects(provisionEngagementFolders(firmId, restrictedAudit, selectedSiteConfig(env)!), { code: 'pbc.binding-conflict' });
+      await assert.rejects(provisioning().folders(firmId, restrictedAudit, selectedSiteConfig(env)!), { code: 'pbc.binding-conflict' });
       assert.equal(graph.wireRequests, beforeRecheck);
       const input = { firmId, clientId: restricted.clientId, engagementId: restrictedAudit, workspaceId: priorBinding.clientWorkspaceId,
         connectionId, tenantId, siteId, driveId, engagementFolderId: priorBinding.engagementFolderId, pbcFolderId: priorBinding.rootFolderId,

@@ -1,10 +1,10 @@
 import { Injectable, Inject, Module, type OnModuleDestroy } from '@nestjs/common';
 import { Redis } from 'ioredis';
-import { db } from './db.js';
-import { ClockModule } from './clock.js';
+import { DATABASE, DataModule } from './data.module.js';
+import type { Database } from './data.module.js';
 import { operationalMetrics, type DependencyState } from './observability/metrics.js';
 import { safeOperationalCode } from './observability/logging.js';
-export const DATABASE = Symbol('DATABASE');
+export { DATABASE };
 export const OPERATIONAL_METRICS = Symbol('OPERATIONAL_METRICS');
 export const REDIS_HEALTH_PROBE = Symbol('REDIS_HEALTH_PROBE');
 
@@ -49,7 +49,7 @@ export class Readiness implements OnModuleDestroy {
   private redisCheck?: Promise<boolean>;
 
   constructor(
-    @Inject(DATABASE) private readonly database: Pick<typeof db, '$queryRaw'>,
+    @Inject(DATABASE) private readonly database: Pick<Database, '$queryRaw'>,
     @Inject(OPERATIONAL_METRICS) private readonly metrics: typeof operationalMetrics,
     @Inject(REDIS_HEALTH_PROBE) private readonly redisProbe: RedisHealthProbe,
   ) {}
@@ -127,10 +127,9 @@ export class Readiness implements OnModuleDestroy {
   }
 }
 
-@Module({ imports: [ClockModule], providers: [
-  { provide: DATABASE, useValue: db },
+@Module({ imports: [DataModule], providers: [
   { provide: OPERATIONAL_METRICS, useValue: operationalMetrics },
   { provide: REDIS_HEALTH_PROBE, useFactory: () => createRedisHealthProbe(process.env.REDIS_URL ?? 'redis://127.0.0.1:6379') },
   Readiness,
-], exports: [DATABASE, OPERATIONAL_METRICS, Readiness, ClockModule] })
+], exports: [DataModule, OPERATIONAL_METRICS, Readiness] })
 export class RuntimeModule {}

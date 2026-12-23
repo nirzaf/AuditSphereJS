@@ -1,9 +1,9 @@
-import { Body, Controller, Get, Header, HttpCode, Param, Post, Req, UseFilters, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Inject, Param, Post, Req, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-session-controller.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
-import { executeEarlyLock, getEarlyLockReadiness, rearmComplianceArchiveDeadline } from './early-lock.js';
+import { EarlyLockService } from './early-lock.js';
 
 type StaffRequest = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor };
 
@@ -23,11 +23,13 @@ async function runWithSessionCheck<T>(request: StaffRequest, actor: StaffSession
 @UseGuards(StaffSessionGuard)
 @Controller('api/ui/engagements/:id/early-lock')
 export class EarlyLockUiController {
+  constructor(@Inject(EarlyLockService) private readonly earlyLock: EarlyLockService) {}
+
   @Get('readiness')
   @Header('Cache-Control', 'no-store')
   readiness(@Req() request: StaffRequest, @Param('id') engagementId: string) {
     const actor = actorOf(request);
-    return runWithSessionCheck(request, actor, getEarlyLockReadiness(actor.userId, engagementId));
+    return runWithSessionCheck(request, actor, this.earlyLock.readiness(actor.userId, engagementId));
   }
 
   @Post()
@@ -35,7 +37,7 @@ export class EarlyLockUiController {
   @Header('Cache-Control', 'no-store')
   lock(@Req() request: StaffRequest, @Param('id') engagementId: string, @Body() body: unknown) {
     const actor = actorOf(request);
-    return runWithSessionCheck(request, actor, executeEarlyLock(actor.userId, engagementId, body));
+    return runWithSessionCheck(request, actor, this.earlyLock.lock(actor.userId, engagementId, body));
   }
 
   @Post('deadline/rearm')
@@ -43,6 +45,6 @@ export class EarlyLockUiController {
   @Header('Cache-Control', 'no-store')
   rearmDeadline(@Req() request: StaffRequest, @Param('id') engagementId: string, @Body() body: unknown) {
     const actor = actorOf(request);
-    return runWithSessionCheck(request, actor, rearmComplianceArchiveDeadline(actor.userId, engagementId, body));
+    return runWithSessionCheck(request, actor, this.earlyLock.rearm(actor.userId, engagementId, body));
   }
 }

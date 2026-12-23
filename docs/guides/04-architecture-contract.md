@@ -53,6 +53,26 @@ Domains still depend on each other in both directions through their facades (Com
 
 `AppModule` only imports modules and registers no controller or provider: one module per domain (`modules/<domain>/<domain>.module.ts`), `IdentityModule`, `DocumentsModule`, `PlatformHttpModule` and `AccessModule` from `platform`, and `OperationsModule` (probes, metrics, service and identity descriptions) in `apps/api`. A new controller is added to its domain module; `module-composition.test.ts` fails otherwise. The worker loads `@auditsphere/server/worker`, which brings in no controller.
 
+## Injected services
+
+A service that reaches an external system or depends on the time takes what it needs as constructor arguments, under the typed tokens `DATABASE`, `CLOCK`, `DOCUMENT_STORAGE` and `MICROSOFT_GRAPH`. It is provided by `<domain>-services.module.ts`, which holds no controller, so the API and the worker can both import it. `EarlyLockService` is the pattern to follow:
+
+```ts
+@Injectable()
+export class EarlyLockService {
+  constructor(
+    @Inject(DATABASE) private readonly database: Database,
+    @Inject(CLOCK) private readonly clock: Clock,
+  ) {}
+  // this.database.$transaction(async tx => ...) and this.clock.now()
+}
+```
+
+- Inside a transaction, pass the transaction client on as an argument. Never go back to the injected pooled client there.
+- Calculators and validators stay pure functions.
+- A test constructs the service with a `FixedClock` or its own transport or store; no container is needed.
+- `scripts/database-import-baseline.txt` lists the files that still import the database client. The boundary check refuses a new one, and a listed file that stops importing it must be removed, so the list only shrinks.
+
 ## Route access
 
 Every HTTP route resolves to one access policy, and `AccessPolicyGuard` (the application's `APP_GUARD`) refuses a route that declares none. It only checks that a policy exists. Authentication stays with what the route declares, and domain commands still recheck authority inside their transactions.

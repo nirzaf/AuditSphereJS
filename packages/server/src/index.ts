@@ -1,5 +1,5 @@
 export { db, databasePool } from './platform/db.js';
-export { deliverPendingCommercialMail, expireStaleCommercialMail, commercialMailAuthority, COMMERCIAL_MAIL_LEASE_MS } from './modules/commercial/commercial-mail-delivery.js';
+export { CommercialMailDeliveryService, commercialMailAuthority, COMMERCIAL_MAIL_LEASE_MS } from './modules/commercial/commercial-mail-delivery.js';
 export type { CommercialMailProvider, CommercialMailPass } from './modules/commercial/commercial-mail-delivery.js';
 export { CommercialController } from './modules/commercial/commercial-controller.js';
 export { PortalProposalController } from './modules/commercial/portal-proposal-controller.js';
@@ -84,7 +84,7 @@ export { parseTrialBalance, parseTrialBalanceStream, TrialBalanceValidationError
 export { upload, importFromDocument, mapBatch, finalize, supersede, statementSummary } from './modules/fieldwork/service.js';
 export { AdjustmentController } from './modules/fieldwork/adjustments-controller.js';
 export { createAdjustmentJournal, postAdjustmentJournal, reverseAdjustmentJournal, listAdjustmentJournals, adjustmentJournalDetail, adjustedBalances, markAdjustmentIncorporated, recordManagementRefusal, unadjustedDifferencesSchedule } from './modules/fieldwork/adjustments.js';
-export { sweepUnreferencedUploads } from './modules/fieldwork/uploads.js';
+export { UploadSweepService } from './modules/fieldwork/uploads.js';
 export { PublicationController } from './modules/fieldwork/publication-controller.js';
 export { DocumentLinksController } from './modules/fieldwork/document-links-controller.js';
 export { listDocumentLinks, linkDocument, revokeDocumentLink } from './modules/fieldwork/document-links.js';
@@ -97,7 +97,7 @@ export { runWorker } from './worker.js';
 export { ensureBucket, store, storeBytes, retrieve, retrieveBytes, retrieveToFile, removeObject, storageProvider } from './platform/storage.js';
 export { resolveClientRepository } from './platform/repository.js';
 export { resolveFirmPracticeRepository } from './platform/repository.js';
-export { attachPracticeExpenseReceipt, listPracticeExpenseReceipts, sweepPracticeExpenseReceiptUploads } from './modules/practice/expense-receipts.js';
+export { ExpenseReceiptService } from './modules/practice/expense-receipts.js';
 export { GraphStorage, configuredGraphStorage, decodeGraphReference } from './platform/graph-storage.js';
 export { RuntimeModule, Readiness, OPERATIONAL_METRICS, REDIS_HEALTH_PROBE, createRedisHealthProbe } from './platform/runtime.js';
 export type { ReadinessResult, RedisHealthProbe } from './platform/runtime.js';
@@ -176,7 +176,7 @@ export { TenantAdministrationUiController } from './modules/microsoft365/tenant-
 export { SelectedResourcesUiController } from './modules/microsoft365/selected-resources-controller.js';
 export { provisionWorkspaceTarget, reviewWorkspaceTarget, workspaceAdministration } from './modules/microsoft365/workspace-administration.js';
 export { TenantConsentCallbackController } from './modules/microsoft365/tenant-consent-controller.js';
-export { provisionPendingWorkspaces, folderName, steClientName, steEngagementName, PROVISION_WORKSPACE } from './modules/microsoft365/workspace-provisioning.js';
+export { WorkspaceProvisioningService, folderName, steClientName, steEngagementName, PROVISION_WORKSPACE } from './modules/microsoft365/workspace-provisioning.js';
 export { installationOptions, readSetupTicket, issueSetupTicket, setupXsrfToken, SETUP_COOKIE } from './platform/setup-identity.js';
 export { canonicalCommunication, communicationInput, communicationReceipt, communicationRegister, recordCommunication } from './modules/practice/communication-register.js';
 export { createLibraryEntry, draftLibraryVersion, indexOfIgnoreCase, libraryCatalogue, librarySnippet, openLibraryEntry, publishLibraryVersion, searchLibrary, upperInvariant } from './modules/practice/technical-library.js';
@@ -276,7 +276,7 @@ export { PortalFinanceController } from './modules/commercial/portal-finance-con
 export { PortalBrandingController } from './modules/commercial/portal-branding-controller.js';
 export { StatementLayoutController } from './modules/reporting/layout-controller.js';
 export { FinancialPackageController } from './modules/reporting/package-controller.js';
-export { renderPendingStatement } from './modules/reporting/statement-render-worker.js';
+export { StatementRenderService, STATEMENT_PDF_RENDERER } from './modules/reporting/statement-render-worker.js';
 export { calculatePendingPackages } from './modules/reporting/package-worker.js';
 export { createGroupProfile, acceptGroupProfile } from './modules/fieldwork/group-capability.js';
 export { PortalPackageController } from './modules/reporting/portal-package-controller.js';
@@ -360,7 +360,7 @@ export {
   submitProcedureWork,
 } from './modules/fieldwork/workprogram-service.js';
 export { EarlyLockUiController } from './modules/governance/early-lock-ui-controller.js';
-export { executeEarlyLock, getEarlyLockReadiness } from './modules/governance/early-lock.js';
+export { EarlyLockService } from './modules/governance/early-lock.js';
 export {
   AuditDeliverablesAndAmendmentsUiController,
   DeliverableBundlesDownloadController,
@@ -476,3 +476,17 @@ export { IdentityModule } from './platform/identity.module.js';
 export { DocumentsModule } from './platform/documents.module.js';
 export { PlatformHttpModule } from './platform/platform-http.module.js';
 export { AccessModule } from './platform/access.module.js';
+export { CommercialServicesModule } from './modules/commercial/commercial-services.module.js';
+export { GovernanceServicesModule } from './modules/governance/governance-services.module.js';
+export { FieldworkServicesModule } from './modules/fieldwork/fieldwork-services.module.js';
+export { ReportingServicesModule } from './modules/reporting/reporting-services.module.js';
+export { PracticeServicesModule } from './modules/practice/practice-services.module.js';
+export { Microsoft365ServicesModule } from './modules/microsoft365/microsoft365-services.module.js';
+export { DataModule } from './platform/data.module.js';
+export type { Database } from './platform/data.module.js';
+export { ExternalSystemsModule } from './platform/external-systems.module.js';
+export { DOCUMENT_STORAGE, documentStorage } from './platform/document-storage.js';
+export type { DocumentStorage } from './platform/document-storage.js';
+export { MICROSOFT_GRAPH, microsoftGraph } from './platform/microsoft-graph.js';
+export type { MicrosoftGraph } from './platform/microsoft-graph.js';
+export { renderStatementDraftPdf } from './modules/reporting/statement-pdf.js';

@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
-import { db } from '../../platform/db.js';
 import { hasCapability } from '../../platform/authorization.js';
 import { selectedSiteConfig, type SelectedSiteConfig } from '../../platform/selected-site-config.js';
 import { uuidv7 } from '../../platform/uuid.js';
@@ -8,8 +7,15 @@ import { CLIENT_WORKSPACE, ENGAGEMENT_WORKSPACE } from './folder-templates.js';
 import {
   SelectedSiteDrive, SelectedSiteUnavailable, type RemoteCapabilityTest, type RemoteFolder,
 } from './selected-site-drive.js';
-import { SelectedSiteBlocked, SelectedSiteThrottled, type ProbeDependencies } from './selected-site-probe.js';
+import { SelectedSiteBlocked, SelectedSiteThrottled } from './selected-site-probe.js';
 import { addEvent, fingerprint, type TenantActor } from './tenant-administration.js';
+import { Inject, Injectable } from '@nestjs/common';
+import { DATABASE } from '../../platform/data.module.js';
+import type { Database } from '../../platform/data.module.js';
+import { CLOCK } from '../../platform/clock.js';
+import type { Clock } from '../../platform/clock.js';
+import { MICROSOFT_GRAPH } from '../../platform/microsoft-graph.js';
+import type { MicrosoftGraph } from '../../platform/microsoft-graph.js';
 
 /**
  * Automatic Microsoft 365 folder provisioning when the Partner activates an engagement (source
@@ -27,7 +33,7 @@ const REASON = 'Provisioned automatically on Partner engagement activation';
 export const RETRY_AFTER_MS = 5 * 60 * 1000;
 const MAX_ATTEMPTS = 10;
 const DISCOVERY_BATCH = 25;
-type Client = Prisma.TransactionClient | typeof db;
+type Client = Prisma.TransactionClient | Database;
 
 /** A refusal the operation cannot outlive (source OperationBlockedException). */
 export class ProvisioningRefused extends Error {
@@ -231,35 +237,6 @@ export type RemoteResult = {
   testPassed: boolean; diagnostic: string; correlationId: string | null; planDigest: string;
 };
 
-async function execute(current: Plan, siteConfig: SelectedSiteConfig, dependencies: ProbeDependencies): Promise<RemoteResult> {
-  const drive = new SelectedSiteDrive(siteConfig, {
-    tenantId: current.config.tenantId, siteId: current.config.siteId, driveId: current.config.driveId,
-    credentialReference: current.connection.runtimeCredentialReference,
-  }, dependencies);
-  const display = displayName(current.client);
-  let clientName = current.ste ? steClientName(current.client) : folderName(display, current.client.id);
-  let clientFolder = await drive.ensureFolder(current.config.rootFolderId, clientName);
-  if (current.ste && await folderOwnedByAnotherClient(db, current, clientFolder.itemId)) {
-    // Another client already owns a folder of this name: use the stable disambiguated name instead of merging clients.
-    clientName = folderName(display, current.client.id);
-    clientFolder = await drive.ensureFolder(current.config.rootFolderId, clientName);
-  }
-  await ensureTree(drive, clientFolder.itemId, current.clientTemplate.manifestJson);
-  let parent = clientFolder.itemId;
-  if (!current.ste) parent = (await drive.ensureFolder(clientFolder.itemId, findNode(current.clientTemplate.manifestJson, ENGAGEMENTS_NODE_KEY)!)).itemId;
-  const label = [periodEndText(current.engagement), current.engagement.serviceRoute ?? ''].filter(part => part.trim()).join(' ');
-  const engagementName = current.ste ? steEngagementName(current.engagement, current.siblings)
-    : folderName(label.length > 0 ? label : 'Engagement', current.engagement.id);
-  const engagementFolder = await drive.ensureFolder(parent, engagementName);
-  const created = await ensureTree(drive, engagementFolder.itemId, current.engagementTemplate.manifestJson);
-  const pbc = created.get(PBC_NODE_KEY)!;
-  const test: RemoteCapabilityTest = await drive.testReadWrite(pbc.itemId);
-  return {
-    clientFolderId: clientFolder.itemId, clientFolderName: clientName, engagementFolderId: engagementFolder.itemId, pbcFolderId: pbc.itemId,
-    testPassed: test.passed, diagnostic: test.diagnosticCode, correlationId: test.correlationId, planDigest: planDigest(current),
-  };
-}
-
 // ---- Publication (source PublishAsync and ApplyEngagementBindingAsync) ----
 
 /** Source RepositoryBindingDigest.Compute: any change to the tested target invalidates its test. */
@@ -368,12 +345,6 @@ export async function applyEngagementBinding(tx: Prisma.TransactionClient, actor
   return { bindingId: identity.id, healthStatus };
 }
 
-/** Runs the Microsoft work for one engagement from a fresh plan; refusals and waits are raised, never swallowed. */
-export async function provisionEngagementFolders(firmId: string, engagementId: string, siteConfig: SelectedSiteConfig,
-  dependencies: ProbeDependencies = {}): Promise<RemoteResult> {
-  return execute(await plan(db, firmId, engagementId), siteConfig, dependencies);
-}
-
 /** Whether a Microsoft failure may clear on its own (throttling, an unavailable service or a token that could not be fetched). */
 export const retryableProviderFault = (error: unknown) => error instanceof SelectedSiteThrottled || error instanceof SelectedSiteUnavailable
   || error instanceof ProvisioningWaits || (error instanceof SelectedSiteBlocked && error.code === 'selected-resource-token-rejected');
@@ -381,49 +352,7 @@ export const refusalCode = (error: unknown): string | null => error instanceof P
 
 // ---- Durable operation (source DurableOperation with EngagementWorkspaceDiscovery) ----
 
-/**
- * Queues one operation for each activated engagement that has none and no working binding, while the firm has an active
- * working site. The unique operation index makes a concurrent pass harmless.
- */
-export async function discoverPendingWorkspaces(now = new Date()): Promise<number> {
-  const queued = await db.$queryRaw<{ id: string }[]>`
-    INSERT INTO background_operations ("id", "firmId", "clientId", "engagementId", "type", "state", "startedAt", "updatedAt")
-    SELECT gen_random_uuid(), a."firmId", a."clientId", a."engagementId", ${PROVISION_WORKSPACE}, 'QUEUED', ${now}, ${now}
-    FROM "EngagementActivation" a
-    WHERE NOT EXISTS (SELECT 1 FROM background_operations o WHERE o."firmId" = a."firmId" AND o."engagementId" = a."engagementId" AND o."type" = ${PROVISION_WORKSPACE})
-      AND NOT EXISTS (SELECT 1 FROM "M365RepositoryBinding" b WHERE b."firmId" = a."firmId" AND b."engagementId" = a."engagementId"
-        AND b."classification" = 'working' AND b."capabilityProfile" = 'selected-site')
-      AND EXISTS (SELECT 1 FROM "M365ConnectionRevision" c JOIN "M365FirmWorkspaceConfiguration" f ON f."connectionRevisionId" = c."id" AND f."tenantId" = c."tenantId"
-        WHERE c."firmId" = a."firmId" AND c."state" = 'ACTIVE' AND c."consentState" = 'VERIFIED')
-    ORDER BY a."activatedAt", a."id"
-    LIMIT ${DISCOVERY_BATCH}
-    ON CONFLICT ("firmId", "engagementId") WHERE "type" = 'ProvisionEngagementWorkspace.v1' DO NOTHING
-    RETURNING "id"::text AS "id"`;
-  return queued.length;
-}
-
 type Claim = { id: string; firmId: string; engagementId: string; attemptCount: number; operatorRevision: bigint };
-
-/** Claims one queued operation whose lease has run out; the claim itself is the attempt. */
-async function claim(now: Date): Promise<Claim | null> {
-  return db.$transaction(async tx => {
-    const [row] = await tx.$queryRaw<Claim[]>`
-      SELECT o."id"::text AS "id", o."firmId"::text AS "firmId", o."engagementId"::text AS "engagementId", o."attemptCount" AS "attemptCount", o."operatorRevision"
-      FROM background_operations o
-      WHERE o."type" = ${PROVISION_WORKSPACE} AND o."state" = 'QUEUED'
-        AND (o."providerRetryAt" IS NULL OR o."providerRetryAt" <= ${now})
-        AND (o."attemptCount" = 0 OR o."updatedAt" <= ${new Date(now.getTime() - RETRY_AFTER_MS)})
-        AND NOT EXISTS (SELECT 1 FROM "ClientWorkspace" w
-          WHERE w."firmId" = o."firmId" AND w."clientId" = o."clientId"
-            AND w."purpose" = 'PRIMARY' AND w."manualRetryAt" > ${now})
-        -- A firm in recovery quarantine makes no provider calls until its restart is approved (D-P68).
-        AND NOT EXISTS (SELECT 1 FROM "FirmOperationSafety" s WHERE s."firmId" = o."firmId" AND s."operatingMode" <> 'LOCAL_ONLY')
-      ORDER BY o."updatedAt", o."id" LIMIT 1 FOR UPDATE OF o SKIP LOCKED`;
-    if (!row) return null;
-    await tx.$executeRaw`UPDATE background_operations SET "attemptCount" = "attemptCount" + 1, "providerRetryAt" = NULL, "updatedAt" = ${now} WHERE "id" = ${row.id}::uuid`;
-    return { ...row, attemptCount: row.attemptCount + 1 };
-  });
-}
 
 /** The operation is still this attempt's: queued, with the attempt count the claim set. */
 async function ownClaim(tx: Prisma.TransactionClient, claimed: Claim): Promise<boolean> {
@@ -450,69 +379,155 @@ async function activationAuthorityCurrent(client: Client, firmId: string, engage
     && await hasCapability(client, activation.actorId, 'LIFECYCLE_COMMAND', scope, at);
 }
 
-async function fail(claimed: Claim, code: string, now: Date, providerRetryAt: Date | null = null) {
-  await db.$transaction(async tx => {
-    if (!await ownClaim(tx, claimed)) return;
-    await tx.backgroundOperation.update({ where: { id: claimed.id }, data: { state: 'FAILED', errorCode: code, failedAt: now, providerRetryAt } });
-    await tx.clientWorkspace.updateMany({ where: { firmId: claimed.firmId, purpose: 'PRIMARY',
-      client: { engagements: { some: { id: claimed.engagementId } } } }, data: { lastErrorCode: code } });
-  });
-}
-
 export type ProvisioningPass = { queued: number; completed: number; failed: number; retried: number };
 
-/** One worker pass: queue newly activated engagements, then provision up to five of them. */
-export async function provisionPendingWorkspaces(env: NodeJS.ProcessEnv = process.env, dependencies: ProbeDependencies = {},
-  clock: () => Date = () => new Date()): Promise<ProvisioningPass> {
-  const pass: ProvisioningPass = { queued: 0, completed: 0, failed: 0, retried: 0 };
-  const siteConfig = selectedSiteConfig(env);
-  if (!siteConfig) return pass;
-  pass.queued = await discoverPendingWorkspaces(clock());
-  for (let index = 0; index < 5; index++) {
-    const claimed = await claim(clock());
-    if (!claimed) break;
-    try {
-      if (!await activationAuthorityCurrent(db, claimed.firmId, claimed.engagementId, clock())) {
-        await fail(claimed, 'workspace-provisioning-authority-changed', clock());
-        pass.failed++;
-        continue;
-      }
-      const remote = await provisionEngagementFolders(claimed.firmId, claimed.engagementId, siteConfig, dependencies);
-      const published = await db.$transaction(async tx => {
-        if (!await ownClaim(tx, claimed)) return false;
-        const now = clock();
-        await publishResult(tx, claimed.firmId, claimed.engagementId, remote, now);
-        await tx.backgroundOperation.update({ where: { id: claimed.id }, data: {
-          state: 'COMPLETED', completedAt: now, result: remote as unknown as Prisma.InputJsonValue,
-        } });
-        return true;
-      }, { timeout: 30_000 });
-      if (published) pass.completed++;
-    } catch (error) {
-      const code = refusalCode(error);
-      if (code !== null && !retryableProviderFault(error)) {
-        await fail(claimed, code, clock());
-        pass.failed++;
-      } else if (claimed.attemptCount >= MAX_ATTEMPTS) {
-        const now = clock();
-        await fail(claimed, 'workspace-provisioning-retries-exhausted', now,
-          error instanceof SelectedSiteThrottled ? error.retryAt(now, RETRY_AFTER_MS) : null);
-        pass.failed++;
-      } else if (error instanceof SelectedSiteThrottled) {
-        const now = clock();
-        // A late response must not defer a successor or an operator-rearmed attempt.
-        const deferred = await db.backgroundOperation.updateMany({
-          where: { id: claimed.id, firmId: claimed.firmId, state: 'QUEUED',
-            attemptCount: claimed.attemptCount, operatorRevision: claimed.operatorRevision },
-          data: { updatedAt: now, providerRetryAt: error.retryAt(now, RETRY_AFTER_MS) },
-        });
-        pass.retried += deferred.count;
-      } else if (retryableProviderFault(error)) {
-        pass.retried++;
-      } else {
-        throw error;
+/** Automatic Microsoft 365 folders and bindings for activated engagements. */
+@Injectable()
+export class WorkspaceProvisioningService {
+  constructor(
+    @Inject(DATABASE) private readonly database: Database,
+    @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(MICROSOFT_GRAPH) private readonly graph: MicrosoftGraph,
+  ) {}
+
+  private async execute(current: Plan, siteConfig: SelectedSiteConfig): Promise<RemoteResult> {
+    const drive = new SelectedSiteDrive(siteConfig, {
+      tenantId: current.config.tenantId, siteId: current.config.siteId, driveId: current.config.driveId,
+      credentialReference: current.connection.runtimeCredentialReference,
+    }, this.graph);
+    const display = displayName(current.client);
+    let clientName = current.ste ? steClientName(current.client) : folderName(display, current.client.id);
+    let clientFolder = await drive.ensureFolder(current.config.rootFolderId, clientName);
+    if (current.ste && await folderOwnedByAnotherClient(this.database, current, clientFolder.itemId)) {
+      // Another client already owns a folder of this name: use the stable disambiguated name instead of merging clients.
+      clientName = folderName(display, current.client.id);
+      clientFolder = await drive.ensureFolder(current.config.rootFolderId, clientName);
+    }
+    await ensureTree(drive, clientFolder.itemId, current.clientTemplate.manifestJson);
+    let parent = clientFolder.itemId;
+    if (!current.ste) parent = (await drive.ensureFolder(clientFolder.itemId, findNode(current.clientTemplate.manifestJson, ENGAGEMENTS_NODE_KEY)!)).itemId;
+    const label = [periodEndText(current.engagement), current.engagement.serviceRoute ?? ''].filter(part => part.trim()).join(' ');
+    const engagementName = current.ste ? steEngagementName(current.engagement, current.siblings)
+      : folderName(label.length > 0 ? label : 'Engagement', current.engagement.id);
+    const engagementFolder = await drive.ensureFolder(parent, engagementName);
+    const created = await ensureTree(drive, engagementFolder.itemId, current.engagementTemplate.manifestJson);
+    const pbc = created.get(PBC_NODE_KEY)!;
+    const test: RemoteCapabilityTest = await drive.testReadWrite(pbc.itemId);
+    return {
+      clientFolderId: clientFolder.itemId, clientFolderName: clientName, engagementFolderId: engagementFolder.itemId, pbcFolderId: pbc.itemId,
+      testPassed: test.passed, diagnostic: test.diagnosticCode, correlationId: test.correlationId, planDigest: planDigest(current),
+    };
+  }
+
+  /** Runs the Microsoft work for one engagement from a fresh plan; refusals and waits are raised, never swallowed. */
+  async folders(firmId: string, engagementId: string, siteConfig: SelectedSiteConfig): Promise<RemoteResult> {
+    return this.execute(await plan(this.database, firmId, engagementId), siteConfig);
+  }
+
+  /**
+   * Queues one operation for each activated engagement that has none and no working binding, while the firm has an active
+   * working site. The unique operation index makes a concurrent pass harmless.
+   */
+  async discover(now = this.clock.now()): Promise<number> {
+    const queued = await this.database.$queryRaw<{ id: string }[]>`
+      INSERT INTO background_operations ("id", "firmId", "clientId", "engagementId", "type", "state", "startedAt", "updatedAt")
+      SELECT gen_random_uuid(), a."firmId", a."clientId", a."engagementId", ${PROVISION_WORKSPACE}, 'QUEUED', ${now}, ${now}
+      FROM "EngagementActivation" a
+      WHERE NOT EXISTS (SELECT 1 FROM background_operations o WHERE o."firmId" = a."firmId" AND o."engagementId" = a."engagementId" AND o."type" = ${PROVISION_WORKSPACE})
+        AND NOT EXISTS (SELECT 1 FROM "M365RepositoryBinding" b WHERE b."firmId" = a."firmId" AND b."engagementId" = a."engagementId"
+          AND b."classification" = 'working' AND b."capabilityProfile" = 'selected-site')
+        AND EXISTS (SELECT 1 FROM "M365ConnectionRevision" c JOIN "M365FirmWorkspaceConfiguration" f ON f."connectionRevisionId" = c."id" AND f."tenantId" = c."tenantId"
+          WHERE c."firmId" = a."firmId" AND c."state" = 'ACTIVE' AND c."consentState" = 'VERIFIED')
+      ORDER BY a."activatedAt", a."id"
+      LIMIT ${DISCOVERY_BATCH}
+      ON CONFLICT ("firmId", "engagementId") WHERE "type" = 'ProvisionEngagementWorkspace.v1' DO NOTHING
+      RETURNING "id"::text AS "id"`;
+    return queued.length;
+  }
+
+  /** Claims one queued operation whose lease has run out; the claim itself is the attempt. */
+  private async claim(now: Date): Promise<Claim | null> {
+    return this.database.$transaction(async tx => {
+      const [row] = await tx.$queryRaw<Claim[]>`
+        SELECT o."id"::text AS "id", o."firmId"::text AS "firmId", o."engagementId"::text AS "engagementId", o."attemptCount" AS "attemptCount", o."operatorRevision"
+        FROM background_operations o
+        WHERE o."type" = ${PROVISION_WORKSPACE} AND o."state" = 'QUEUED'
+          AND (o."providerRetryAt" IS NULL OR o."providerRetryAt" <= ${now})
+          AND (o."attemptCount" = 0 OR o."updatedAt" <= ${new Date(now.getTime() - RETRY_AFTER_MS)})
+          AND NOT EXISTS (SELECT 1 FROM "ClientWorkspace" w
+            WHERE w."firmId" = o."firmId" AND w."clientId" = o."clientId"
+              AND w."purpose" = 'PRIMARY' AND w."manualRetryAt" > ${now})
+          -- A firm in recovery quarantine makes no provider calls until its restart is approved (D-P68).
+          AND NOT EXISTS (SELECT 1 FROM "FirmOperationSafety" s WHERE s."firmId" = o."firmId" AND s."operatingMode" <> 'LOCAL_ONLY')
+        ORDER BY o."updatedAt", o."id" LIMIT 1 FOR UPDATE OF o SKIP LOCKED`;
+      if (!row) return null;
+      await tx.$executeRaw`UPDATE background_operations SET "attemptCount" = "attemptCount" + 1, "providerRetryAt" = NULL, "updatedAt" = ${now} WHERE "id" = ${row.id}::uuid`;
+      return { ...row, attemptCount: row.attemptCount + 1 };
+    });
+  }
+
+  private async fail(claimed: Claim, code: string, now: Date, providerRetryAt: Date | null = null) {
+    await this.database.$transaction(async tx => {
+      if (!await ownClaim(tx, claimed)) return;
+      await tx.backgroundOperation.update({ where: { id: claimed.id }, data: { state: 'FAILED', errorCode: code, failedAt: now, providerRetryAt } });
+      await tx.clientWorkspace.updateMany({ where: { firmId: claimed.firmId, purpose: 'PRIMARY',
+        client: { engagements: { some: { id: claimed.engagementId } } } }, data: { lastErrorCode: code } });
+    });
+  }
+
+  /** One worker pass: queue newly activated engagements, then provision up to five of them. */
+  async provisionPending(env: NodeJS.ProcessEnv = process.env): Promise<ProvisioningPass> {
+    const clock = () => this.clock.now();
+    const pass: ProvisioningPass = { queued: 0, completed: 0, failed: 0, retried: 0 };
+    const siteConfig = selectedSiteConfig(env);
+    if (!siteConfig) return pass;
+    pass.queued = await this.discover(clock());
+    for (let index = 0; index < 5; index++) {
+      const claimed = await this.claim(clock());
+      if (!claimed) break;
+      try {
+        if (!await activationAuthorityCurrent(this.database, claimed.firmId, claimed.engagementId, clock())) {
+          await this.fail(claimed, 'workspace-provisioning-authority-changed', clock());
+          pass.failed++;
+          continue;
+        }
+        const remote = await this.folders(claimed.firmId, claimed.engagementId, siteConfig);
+        const published = await this.database.$transaction(async tx => {
+          if (!await ownClaim(tx, claimed)) return false;
+          const now = clock();
+          await publishResult(tx, claimed.firmId, claimed.engagementId, remote, now);
+          await tx.backgroundOperation.update({ where: { id: claimed.id }, data: {
+            state: 'COMPLETED', completedAt: now, result: remote as unknown as Prisma.InputJsonValue,
+          } });
+          return true;
+        }, { timeout: 30_000 });
+        if (published) pass.completed++;
+      } catch (error) {
+        const code = refusalCode(error);
+        if (code !== null && !retryableProviderFault(error)) {
+          await this.fail(claimed, code, clock());
+          pass.failed++;
+        } else if (claimed.attemptCount >= MAX_ATTEMPTS) {
+          const now = clock();
+          await this.fail(claimed, 'workspace-provisioning-retries-exhausted', now,
+            error instanceof SelectedSiteThrottled ? error.retryAt(now, RETRY_AFTER_MS) : null);
+          pass.failed++;
+        } else if (error instanceof SelectedSiteThrottled) {
+          const now = clock();
+          // A late response must not defer a successor or an operator-rearmed attempt.
+          const deferred = await this.database.backgroundOperation.updateMany({
+            where: { id: claimed.id, firmId: claimed.firmId, state: 'QUEUED',
+              attemptCount: claimed.attemptCount, operatorRevision: claimed.operatorRevision },
+            data: { updatedAt: now, providerRetryAt: error.retryAt(now, RETRY_AFTER_MS) },
+          });
+          pass.retried += deferred.count;
+        } else if (retryableProviderFault(error)) {
+          pass.retried++;
+        } else {
+          throw error;
+        }
       }
     }
+    return pass;
   }
-  return pass;
 }

@@ -130,6 +130,39 @@ export const cycleViolations = (cycles: string[][]) => cycles
   .filter(cycle => !KNOWN_CYCLES.some(known => cycle.every(file => known.includes(file))))
   .map(cycle => `import cycle: ${cycle.join(', ')}`);
 
+/** The one module that creates the pooled database client, and the committed list of files that still import it. */
+const DATABASE_MODULE = 'platform/db.ts';
+export const DATABASE_IMPORT_BASELINE = 'scripts/database-import-baseline.txt';
+
+/** Server files that take the client straight from its module. Type-only imports take nothing and are ignored. */
+export function databaseImporters(files: ReadonlyMap<string, string>): string[] {
+  const loads = (file: string, specifier: ts.Expression | undefined) => !!specifier && ts.isStringLiteral(specifier) &&
+    specifier.text.startsWith('.') && posix.join(posix.dirname(file), specifier.text).replace(/\.js$/, '.ts') === DATABASE_MODULE;
+  return [...files].filter(([file, source]) => {
+    let found = false;
+    const visit = (node: ts.Node) => {
+      if (ts.isImportDeclaration(node) && loads(file, node.moduleSpecifier)) {
+        const clause = node.importClause;
+        const bindings = clause?.namedBindings;
+        const onlyTypes = clause?.phaseModifier === ts.SyntaxKind.TypeKeyword ||
+          (!!bindings && ts.isNamedImports(bindings) && !clause.name && bindings.elements.every(element => element.isTypeOnly));
+        found ||= !onlyTypes;
+      } else if (ts.isExportDeclaration(node) && !node.isTypeOnly && loads(file, node.moduleSpecifier)) found = true;
+      else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && loads(file, node.arguments[0])) found = true;
+      ts.forEachChild(node, visit);
+    };
+    visit(ts.createSourceFile(file, source, ts.ScriptTarget.Latest));
+    return found;
+  }).map(([file]) => file).sort();
+}
+
+export function databaseImportViolations(importers: string[], baseline: string[]) {
+  return [
+    ...importers.filter(file => !baseline.includes(file)).map(file => `${file} imports the database client directly; take it by injection (DATABASE) or as a transaction argument`),
+    ...baseline.filter(file => !importers.includes(file)).map(file => `${file} no longer imports the database client; remove it from ${DATABASE_IMPORT_BASELINE}`),
+  ];
+}
+
 export function check() {
   const errors: string[] = [];
   const sources = (base: string) => readdirSync(base, { recursive: true, encoding: 'utf8' })
@@ -141,8 +174,10 @@ export function check() {
   const platform = 'packages/server/src/platform';
   for (const [file, source] of sources(platform)) for (const message of platformViolations(source, file)) errors.push(`${platform}/${file}: ${message}`);
   const server = 'packages/server/src';
-  errors.push(...cycleViolations(importCycles(new Map(sources(server).filter(([file]) => !file.startsWith('generated/'))))));
+  const serverFiles = new Map(sources(server).filter(([file]) => !file.startsWith('generated/')));
+  errors.push(...cycleViolations(importCycles(serverFiles)));
+  errors.push(...databaseImportViolations(databaseImporters(serverFiles), readFileSync(DATABASE_IMPORT_BASELINE, 'utf8').split('\n').filter(Boolean)));
   if (errors.length) throw new Error(errors.join('\n'));
-  console.log('Module, platform, cycle and browser import boundaries passed');
+  console.log('Module, platform, cycle, database and browser import boundaries passed');
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) check();

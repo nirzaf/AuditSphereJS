@@ -128,7 +128,7 @@ test('[AC-47] document upload sessions validate bytes and recheck authorization/
     const uri = container.getConnectionUri();
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env: { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri }, timeout: 45_000, stdio: 'pipe' });
     Object.assign(process.env, { NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, STORAGE_PROVIDER: 'graph', M365_TENANT_ID: testTenant, M365_CLIENT_ID: 'synthetic-client', M365_CLIENT_SECRET: 'synthetic-secret', AUTH_PROVIDER: 'development', DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'document-upload-integration-token', CLAMAV_HOST: '127.0.0.1', CLAMAV_PORT: String(testScanner.port) });
-    const { db, matchesFieldworkReceipt, initiateDocumentUpload, receiveDocumentUpload, finalizeDocumentUpload, sweepUnreferencedUploads, decodeGraphReference, DocumentUploadsController, InternalIdentityGuard } = await import('@auditsphere/server');
+    const { db, matchesFieldworkReceipt, initiateDocumentUpload, receiveDocumentUpload, finalizeDocumentUpload, UploadSweepService, SystemClock, documentStorage, decodeGraphReference, DocumentUploadsController, InternalIdentityGuard } = await import('@auditsphere/server');
     try {
       await db.firm.create({ data: { id: firmId, name: 'Upload session firm' } });
       await db.client.createMany({ data: [{ id: clientId, firmId, name: 'Upload client' }, { id: otherClientId, firmId, name: 'Other client' }] });
@@ -239,7 +239,7 @@ test('[AC-47] document upload sessions validate bytes and recheck authorization/
       await receiveDocumentUpload(actorId, abandoned.id, { filename: 'abandoned.pdf', mimetype: 'application/pdf', file: (async function* () { yield abandonedBytes; })() });
       const abandonedRow = await db.storedObject.findFirstOrThrow({ where: { engagementId, status: 'PENDING', documentId: null, sha256: createHash('sha256').update(abandonedBytes).digest('hex') } });
       await db.$executeRaw`UPDATE "StoredObject" SET "createdAt" = now() - interval '2 hours' WHERE id = ${abandonedRow.id}::uuid`;
-      const sweep = await sweepUnreferencedUploads({ olderThanMinutes: 60 });
+      const sweep = await new UploadSweepService(db, new SystemClock(), documentStorage).sweep({ olderThanMinutes: 60 });
       assert.equal(sweep.cleaned, 1, 'an expired, unreferenced Graph stage is recycled');
       assert.deepEqual(recycledItemIds, [decodeGraphReference(abandonedRow.reference!).itemId]);
       assert.equal((await db.storedObject.findUniqueOrThrow({ where: { id: abandonedRow.id } })).status, 'CLEANED');

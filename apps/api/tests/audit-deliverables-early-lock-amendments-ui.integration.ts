@@ -102,6 +102,7 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
       WorkspaceUiController, PortfolioUiController, AuditCompletionUiController, PeriodIntakeController,
       FieldworkProgramUiController,
       EarlyLockUiController,
+      GovernanceServicesModule,
       PlanningUiController,
       StatutoryMilestonesUiController,
       AuditDeliverablesAndAmendmentsUiController,
@@ -260,6 +261,7 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
     app = await NestFactory.create<NestFastifyApplication>((() => {
       class DeliverablesLockModule {}
       Module({
+        imports: [GovernanceServicesModule],
         controllers: [
           StaffSessionController,
           StaffSignInController,

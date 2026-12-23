@@ -62,7 +62,8 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
         Decimal6,
         enforceComplianceArchiveDeadline,
         getAuditCompletionWorkspace,
-        getEarlyLockReadiness,
+        EarlyLockService,
+        SystemClock,
         issueAuditRelease,
         issueInvoice,
         materialityInputHash,
@@ -607,7 +608,7 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     // AC-34: the completion and early-lock reads accept the same deadline instant so the overdue
     // boundary can be observed without mutating the database clock.
     const readCompletion = (at: Date) => getAuditCompletionWorkspace(partnerId, engagementId, at);
-    const readReadiness = (at: Date) => getEarlyLockReadiness(partnerId, engagementId, at);
+    const readReadiness = (at: Date) => new EarlyLockService(db, new SystemClock()).readiness(partnerId, engagementId, at);
 
     const unrelatedPayload = { engagementId, finalReleaseTransitionId: randomUUID() };
     const checkArchiveSample = async (at: Date, overdue: number, held = 0, failed = 0, releaseConflict = 0) => {
