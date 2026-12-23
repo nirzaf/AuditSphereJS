@@ -1,3 +1,4 @@
+import { matchesGraphApplication } from '../../platform/graph-application.js';
 import { sharePointSiteUrl, type SelectedSiteConfig } from '../../platform/selected-site-config.js';
 
 /**
@@ -67,11 +68,13 @@ export async function selectedSiteToken(config: SelectedSiteConfig, tenantId: st
   const body = await response.json().catch(() => null) as { access_token?: unknown } | null;
   if (!body || typeof body.access_token !== 'string' || body.access_token.trim() === '') throw new SelectedSiteBlocked('selected-resource-token-missing');
   const claims = claimsOf(body.access_token);
+  const now = Math.floor(Date.now() / 1000);
   const roles = Array.isArray(claims.roles) ? claims.roles.filter((role): role is string => typeof role === 'string') : null;
   if (typeof claims.tid !== 'string' || claims.tid.toLowerCase() !== config.tenantId
     || typeof claims.aud !== 'string' || !GRAPH_AUDIENCES.includes(claims.aud)
-    || typeof claims.exp !== 'number' || claims.exp <= Math.floor(Date.now() / 1000)
-    || !((typeof claims.appid === 'string' && claims.appid.toLowerCase() === config.clientId) || (typeof claims.azp === 'string' && claims.azp.toLowerCase() === config.clientId))
+    || typeof claims.exp !== 'number' || !Number.isSafeInteger(claims.exp) || claims.exp <= now
+    || (claims.nbf !== undefined && (typeof claims.nbf !== 'number' || !Number.isSafeInteger(claims.nbf) || claims.nbf > now))
+    || !matchesGraphApplication(claims, config.clientId)
     || !roles || roles.length !== (claims.roles as unknown[]).length || roles.length !== 1 || roles[0] !== 'Sites.Selected')
     throw new SelectedSiteBlocked('selected-resource-token-invalid');
   return { accessToken: body.access_token, tenantId: claims.tid.toLowerCase(), roles };

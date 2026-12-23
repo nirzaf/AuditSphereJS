@@ -402,6 +402,10 @@ test('recipient snapshot routing validates role, consent and email before it is 
   const { GraphMailProvider } = await import('../packages/server/src/platform/notifications.js');
   for (const [claims, code] of [
     [{ tid: MAIL.tenantId, appid: MAIL.clientId, roles: ['Mail.Send'] }, 'GRAPH_MAIL_TENANT_WIDE'],
+    [{ tid: MAIL.tenantId, appid: MAIL.clientId, azp: randomUUID() }, 'GRAPH_MAIL_TOKEN_MISMATCH'],
+    [{ tid: MAIL.tenantId, appid: null, azp: MAIL.clientId }, 'GRAPH_MAIL_TOKEN_MISMATCH'],
+    [{ tid: MAIL.tenantId, appid: MAIL.clientId, scp: 'Mail.Send' }, 'GRAPH_MAIL_TOKEN_MISMATCH'],
+    [{ tid: MAIL.tenantId, appid: MAIL.clientId, idtyp: 'user' }, 'GRAPH_MAIL_TOKEN_MISMATCH'],
     [{ tid: randomUUID(), appid: MAIL.clientId }, 'GRAPH_MAIL_TOKEN_MISMATCH'],
     [{ tid: MAIL.tenantId, appid: randomUUID() }, 'GRAPH_MAIL_TOKEN_MISMATCH'],
   ] as const) {

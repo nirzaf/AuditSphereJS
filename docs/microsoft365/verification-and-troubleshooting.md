@@ -408,3 +408,11 @@ a connection change, even an unchanged folder can show as stale. Compare
 the current site and folder before provisioning. Refresh the overview if
 provisioning finished while it was open. The totals read local records
 and do not test live access or grant permissions.
+
+## Application identity at the Graph boundary
+
+Both the selected-site and mail adapters inspect the application identity on the response from their configured token endpoint. At least one of `appid` or `azp` must be present. Every supplied identifier must name the configured application. Delegated scopes and an explicit identity type other than `app` block use. Selected-site checks also reject an expired or invalid expiry and an invalid or future `nbf`. Check the configured application and clock before requesting a fresh verification. Never copy a token into an incident record.
+
+The selected-site adapter requires exactly the Sites.Selected role and checks both the resource token and the separate control token. Mail retains its separate Exchange-scoped policy and rejects application roles. Do not add roles to remedy a blocked check.
+
+On base `c665455` a synthetic conflicting application identity returned HTTP 200 during boundary verification and the simulated mail send did not reject it. Local regression tests check rejection before resource reads or mail submission. A conflicting control token stops after the site, drive and root reads, before a control read or passing evidence. Matching identifiers and a single authorized identifier remain supported. This is simulated evidence only. Live grant and unrelated-site denial verification remain outstanding.

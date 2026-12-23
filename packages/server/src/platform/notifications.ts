@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { ConflictException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client.js';
+import { matchesGraphApplication } from './graph-application.js';
 import { db } from './db.js';
 import { hasCapability, requireCapability, type Scope } from './authorization.js';
 
@@ -131,9 +132,8 @@ export async function createRoutedNotification(tx: Prisma.TransactionClient, inp
 export function mailTokenGate(token: string, config: { tenantId: string; clientId: string }): void {
   let claims: Record<string, unknown> = {};
   try { claims = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as Record<string, unknown>; } catch { /* refused below */ }
-  const tenant = typeof claims.tid === 'string' ? claims.tid.toLowerCase() : '';
-  const app = typeof claims.appid === 'string' ? claims.appid.toLowerCase() : typeof claims.azp === 'string' ? claims.azp.toLowerCase() : '';
-  if (tenant !== config.tenantId.toLowerCase() || app !== config.clientId.toLowerCase()) {
+  if (typeof claims?.tid !== 'string' || claims.tid.toLowerCase() !== config.tenantId.toLowerCase()
+    || !matchesGraphApplication(claims, config.clientId)) {
     throw Object.assign(new Error('Graph mail token is not for the configured tenant and application'), { code: 'GRAPH_MAIL_TOKEN_MISMATCH', definite: true });
   }
   if (claims.roles !== undefined && !(Array.isArray(claims.roles) && claims.roles.length === 0)) {

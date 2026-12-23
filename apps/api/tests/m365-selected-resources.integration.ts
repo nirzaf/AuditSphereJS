@@ -49,6 +49,8 @@ test('[AC-46] Microsoft 365 selected site checks the exact resources and an unre
     const siteId = `contoso.sharepoint.com,${randomUUID()},${randomUUID()}`, driveId = `b!${randomBytes(12).toString('base64url')}`, rootFolderId = `01${randomBytes(10).toString('hex').toUpperCase()}`;
     // How the stand-in Microsoft answers the selected-site check.
     const graph = { roles: ['Sites.Selected'], control: 403, site: 200, requests: [] as string[], tokenTenant: tenantId };
+    let tokenClaims: Record<string, unknown> = {};
+    let controlClaims: Record<string, unknown> = {};
     let origin = '';
     issuer = createServer(async (request, response) => {
       const url = new URL(request.url ?? '/', 'http://issuer');
@@ -63,7 +65,8 @@ test('[AC-46] Microsoft 365 selected site checks the exact resources and an unre
         if (form.get('grant_type') === 'client_credentials') {
           if (form.get('client_id') !== runtimeClientId || form.get('client_secret') !== runtimeSecret || form.get('scope') !== 'https://graph.microsoft.com/.default')
             return json(401, { error: 'invalid_client' });
-          return json(200, { access_token: accessToken({ tid: graph.tokenTenant, aud: 'https://graph.microsoft.com', appid: runtimeClientId, roles: graph.roles, exp: now + 600 }), token_type: 'Bearer' });
+          return json(200, { access_token: accessToken({ tid: graph.tokenTenant, aud: 'https://graph.microsoft.com', appid: runtimeClientId, roles: graph.roles,
+            exp: now + 600, ...tokenClaims, ...(graph.requests.length === 3 && controlClaims) }), token_type: 'Bearer' });
         }
         const pending = codes.get(form.get('code') ?? '');
         const identityLeg = form.get('client_id') === runtimeClientId;
@@ -292,6 +295,21 @@ test('[AC-46] Microsoft 365 selected site checks the exact resources and an unre
     graph.roles = ['Sites.Selected', 'Sites.Read.All'];
     await refusal(await post('/resources/verify', verify), 400, 'gate.blocked', blockedMessage);
     graph.roles = ['Sites.Selected'];
+    graph.requests.length = 0;
+    for (const claims of [
+      { azp: randomUUID() }, { appid: randomUUID(), azp: runtimeClientId }, { appid: null, azp: runtimeClientId },
+      { scp: 'Sites.Read.All' }, { idtyp: 'user' }, { nbf: Math.floor(Date.now() / 1000) + 300 },
+      { nbf: 'invalid' }, { exp: Number.MAX_SAFE_INTEGER + 1 },
+    ]) {
+      tokenClaims = claims;
+      await refusal(await post('/resources/verify', verify), 400, 'gate.blocked', blockedMessage);
+      assert.deepEqual(graph.requests, [], 'Invalid application evidence must stop before any resource read');
+    }
+    tokenClaims = {};
+    controlClaims = { azp: randomUUID() };
+    await refusal(await post('/resources/verify', verify), 400, 'gate.blocked', blockedMessage);
+    assert.deepEqual(graph.requests, [`/sites/${siteId}`, `/sites/${siteId}/drives`, `/drives/${driveId}/items/${rootFolderId}`]);
+    controlClaims = {};
     graph.control = 200;
     await refusal(await post('/resources/verify', verify), 400, 'gate.blocked', blockedMessage);
     graph.control = 404;
@@ -311,7 +329,11 @@ test('[AC-46] Microsoft 365 selected site checks the exact resources and an unre
 
     // 6. The exact read and the unrelated-site denial record evidence and move the connection and draft to verified.
     graph.requests.length = 0;
+    tokenClaims = { appid: undefined, azp: runtimeClientId.toUpperCase(), idtyp: 'app', nbf: Math.floor(Date.now() / 1000) - 1 };
+    controlClaims = { appid: runtimeClientId };
     assert.equal(await value(await post('/resources/verify', verify)), true);
+    tokenClaims = {};
+    controlClaims = {};
     assert.deepEqual(graph.requests, [`/sites/${siteId}`, `/sites/${siteId}/drives`, `/drives/${driveId}/items/${rootFolderId}`, '/sites/contoso.sharepoint.com:/sites/Unrelated']);
     view = await resources();
     assert.deepEqual([view.workspace.draft.state, view.workspace.draft.connectionState, view.workspace.verification.state, view.workspace.verification.diagnosticCode],
