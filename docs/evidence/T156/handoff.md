@@ -1633,3 +1633,8 @@ separate stream journal-risk attestation and the upload UI remain open.
 
 [Two-part browser recovery](../C26/ac48-intake-envelope.md#multi-part-browser-recovery)
 passed locally. Large browser runs and staging acceptance are still pending.
+
+## 2026-12-23 — Full-size local browser run
+
+[Chromium recovered the 250,000-line upload](../C26/ac48-intake-envelope.md#full-size-browser-recovery).
+Concurrent staging acceptance remains pending.

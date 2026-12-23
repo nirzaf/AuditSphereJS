@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { resolve, sep } from 'node:path';
@@ -37,8 +38,20 @@ async function cancelReviewedImport(page: Page, panel: Locator, endpoint: string
 
 // Run only from the period-intake integration fixture. Both Angular builds use the same
 // isolated NestJS + PostgreSQL service. Only static Angular files are served from disk.
+function browserLedgerPart(header: string, part: number) {
+  const rows = [header];
+  for (let j = (part - 1) * 1000 + 1; j <= part * 1000; j++) {
+    const row = (line: number, amounts: string) =>
+      `2027,HQ,QAR,STREAM-${j},L-${j}-${line},DOC-${j},2027-01-01,ERP,Accountant,001,${amounts},QA`;
+    for (let line = 1; line <= 4; line++) rows.push(row(line, '1.000001,0,QAR,1.000001,1.000001'));
+    rows.push(row(5, '0,4.000004,QAR,-4.000004,-4.000004'));
+  }
+  return rows.join('\n');
+}
+
 test('Compare intake and recover a reviewed import in both Angular builds', async ({ browser }, info) => {
-  test.setTimeout(150_000);
+  const scale = process.env['RUN_STAGED_GL_BROWSER'] === '1';
+  test.setTimeout(scale ? 600_000 : 150_000);
   const origin = process.env['INTAKE_FIXTURE_ORIGIN'];
   const engagementId = process.env['INTAKE_FIXTURE_ID'];
   const source = process.env['AUDITSPHERE_REFERENCE_BUILD'];
@@ -226,19 +239,27 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
     const page = target.page;
     await page.goto(ledger + '/upload');
     await page.getByText('Multi-part GL upload', { exact: true }).click();
-    await page.getByLabel('Total parts').fill('2');
-    await page.getByLabel('Total journals').fill('2');
-    await page.getByLabel('Total posting lines').fill('4');
+    const parts = scale ? 50 : 2;
+    const started = performance.now();
+    let bytes = 0;
+    await page.getByLabel('Total parts').fill(String(parts));
+    await page.getByLabel('Total journals').fill(scale ? '50000' : '2');
+    await page.getByLabel('Total posting lines').fill(scale ? '250000' : '4');
     await page.getByRole('button', { name: 'Start multi-part upload' }).click();
     const panel = page.locator('audit-gl-stream');
     const key = await panel.locator('code').first().innerText();
-    for (const index of [1, 2]) {
+    for (let index = 1; index <= parts; index++) {
+      // Earlier single-file and TB cases share this listener. Start each 20-upload window fresh.
+      if (scale && (index - 1) % 10 === 0) await delay(60500);
+      const buffer = Buffer.from(scale ? browserLedgerPart(data.split('\n')[0]!, index)
+        : data.replaceAll('GL-2027,', 'STREAM-' + index + ',P' + index + '-'));
+      bytes += buffer.length;
       await panel.getByLabel('CSV part ' + index).setInputFiles({
-        name: 'part.csv', mimeType: 'text/csv', buffer: Buffer.from(data.replaceAll('GL-2027,', 'STREAM-' + index + ',P' + index + '-')),
+        name: 'part.csv', mimeType: 'text/csv', buffer,
       });
       await panel.getByRole('button', { name: 'Confirm and save part ' + index }).click();
-      await expect(panel).toContainText(index + ' of 2 parts saved');
-      if (index === 1) {
+      await expect(panel).toContainText(index + ' of ' + parts + ' parts saved');
+      if (index === parts / 2) {
         await page.reload();
         await page.getByText('Multi-part GL upload', { exact: true }).click();
         await panel.getByLabel('Saved upload ID').fill(key);
@@ -246,7 +267,8 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
       }
     }
     await panel.getByRole('button', { name: 'Review complete ledger' }).click();
-    await expect(panel).toContainText('8.000002');
+    const amount = scale ? '200000.200000' : '8.000002';
+    await expect(panel).toContainText('debit ' + amount + ' / credit ' + amount, { timeout: 32000 });
     const publish = panel.getByRole('button', { name: 'Confirm and publish reviewed ledger' });
     let sealed = '';
     await page.route(api + '/stage/' + key + '/publish', async route => {
@@ -255,10 +277,11 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
       await route.abort();
     }, { times: 1 });
     await publish.click();
-    await expect(panel.getByRole('alert')).toContainText('Check saved progress');
+    await expect(panel.getByRole('alert')).toContainText('Check saved progress', { timeout: 32000 });
     expect(sealed).toMatch(/^[0-9a-f-]{36}$/i);
     await publish.click();
     await expect(panel).toContainText('Sealed batch ' + sealed);
+    if (scale) console.log('AC-48 browser GL', JSON.stringify({ parts, bytes, elapsedMs: Math.round(performance.now() - started) }));
   }
   const complete = process.env['INTAKE_COMPLETE_GL'];
   expect(complete).toMatch(/^[0-9a-f-]{36}$/i);

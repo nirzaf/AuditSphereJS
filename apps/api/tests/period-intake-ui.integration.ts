@@ -18,7 +18,7 @@ import { configureHttpSecurity, createFastifyAdapter } from '../src/http-securit
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
-test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods and reconciles durable exact sources', { timeout: (process.platform === 'win32' ? 420_000 : 180_000) + (process.env['RUN_STAGED_GL'] === '1' ? 360_000 : 0) }, async () => {
+test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current periods and reconciles durable exact sources', { timeout: (process.platform === 'win32' ? 420_000 : 180_000) + (process.env['RUN_STAGED_GL'] === '1' ? 360_000 : 0) + (process.env['RUN_STAGED_GL_BROWSER'] === '1' ? 450_000 : 0) }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6')
     .withStartupTimeout(process.platform === 'win32' ? 240_000 : 120_000)
     .withDatabase('auditsphere').withUsername('test_owner')
@@ -4609,6 +4609,20 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
             child.once('exit', code => code === 0 ? done() : reject(new Error('Intake browser verification failed')));
           });
           await runBrowser().finally(() => { if (worker.exitCode === null) worker.kill(); });
+          if (process.env['RUN_STAGED_GL_BROWSER'] === '1') {
+            const batches = await db.clientLedgerBatch.findMany({ where: { engagementId, importState: 'SEALED',
+              profileVersion: 'gl-stream-v2', rowCount: 250000 }, select: { id: true, stagedStreamId: true } });
+            assert.equal(batches.length, 1);
+            const { id: batchId, stagedStreamId } = batches[0]!;
+            assert.ok(stagedStreamId);
+            assert.equal(await db.clientLedgerPart.count({ where: { streamId: stagedStreamId } }), 50);
+            assert.equal(await db.clientLedgerJournal.count({ where: { batchId } }), 50000);
+            const lines = await db.clientLedgerLine.aggregate({ where: { batchId }, _count: true,
+              _sum: { debit: true, credit: true, functionalAmount: true } });
+            assert.deepEqual([lines._count, lines._sum.debit?.toFixed(6), lines._sum.credit?.toFixed(6),
+              lines._sum.functionalAmount?.toFixed(6)], [250000, '200000.200000', '200000.200000', '0.000000']);
+            assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'CLIENT_LEDGER_SEALED', resourceId: batchId } }), 1);
+          }
           assert.equal(await finished, 0);
           assert.ok(independentPackageId);
           const member = { userId_engagementId: { userId: fixtureUser, engagementId } };

@@ -328,3 +328,30 @@ the same sealed batch ID. The initial fixture reused line IDs across
 parts and was refused during review. The passing fixture uses distinct
 IDs. The 250,000-line measurement above was through HTTP. Browser scale,
 staging concurrency and independent journal-risk attestation remain open.
+
+## Full-size browser recovery
+
+On 2026-12-23, automated Chromium uploaded 50 pre-split 5,000-line
+CSV files (27,692,160 bytes) to one local API listener. The test reloaded
+after part 25, resumed by ID, reviewed both totals, dropped the successful
+publication response and obtained the same sealed batch ID on retry.
+Disposable PostgreSQL contained one matching sealed batch, 50 retained
+parts, 50,000 journals, 250,000 lines, debit and credit of 200000.200000
+QAR each, zero functional net and one seal event.
+
+From entry of the expected counts through the recovered receipt, elapsed
+time was 344.310 seconds. Five 60.5-second waits included an initial
+fresh rate window after earlier uploads. The remaining time includes
+browser interactions, generation, upload, review and publication. This
+is a single local user with synthetic data and no risk columns. Staging
+concurrency, representative client data and risk attestation remain open.
+
+With the Angular and server builds, reference bundle, pinned browser
+runtime and disposable integration environment available, reproduce with
+
+```sh
+RUN_INTAKE_BROWSER=1 RUN_STAGED_GL_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts
+```
+
+The full integration passed in 462.28 seconds including five Chromium
+cases. Default browser runs keep the two-part recovery fixture.
