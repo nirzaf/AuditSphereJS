@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { calculateGroup, reportLines } from '../src/modules/fieldwork/consolidation-calculation.js';
+import { calculateGroup, reportLines, type Elimination } from '../src/modules/fieldwork/consolidation-calculation.js';
 import { foreignMethod } from '../src/modules/fieldwork/component-translation-evidence.js';
 import { verifyAndRestoreGroupDeliverable, verifyAndRestoreGroupHistory } from '../src/modules/fieldwork/group-restore.js';
 
@@ -74,7 +74,7 @@ test('retry after an interrupted restore publishes the missing receipt only for 
   }
 });
 
-function retained(prior?: { scopeVersionId: string; runHash: string }, fxReserve?: boolean) {
+function retained(prior?: { scopeVersionId: string; runHash: string }, fxReserve?: boolean, adjustments: Elimination[] = []) {
   const scopeVersionId = randomUUID();
   const translated = fxReserve !== undefined;
   const method = translated ? foreignMethod : basis.method;
@@ -87,7 +87,7 @@ function retained(prior?: { scopeVersionId: string; runHash: string }, fxReserve
     { ...row, taxonomyCode: 'ASSET', sourceLineId: randomUUID(), amount: '5.000000' },
     { ...row, taxonomyCode: 'CAPITAL', sourceLineId: randomUUID(), amount: fxReserve ? '-4.000000' : '-5.000000' },
     ...(fxReserve ? [{ ...row, taxonomyCode: 'CTA_RESERVE', sourceLineId: 'CTA:' + translation.digest, amount: '-1.000000' }] : []),
-  ], []);
+  ], adjustments);
   const bytes = Buffer.from(JSON.stringify({ ...identity, scopeVersionId, formatVersion: 'GROUP_DELIVERABLE_V1',
     method, openingBasis: opening.openingBasis, reportingCurrency: 'QAR', groupRevision: 2, runId: randomUUID(),
     inputManifest: result.inputManifest, runHash: result.runHash,
@@ -167,6 +167,28 @@ test('offline restore command requires independently pinned local files and an i
     expect(restored.status).toBe(0);
     expect(readdirSync(target)).toHaveLength(3);
     expect(runRestore(target).status).toBe(0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('[AC-37] offline replay rejects a balanced report with unrelated match sides before publication', () => {
+  const root = mkdtempSync(join(tmpdir(), 'group-match-'));
+  try {
+    const id = randomUUID();
+    const seller: Elimination = { id, intercompanyMatchId: id, journalId: null, kind: 'RECEIVABLE_PAYABLE',
+      side: 'SELLER', taxonomyCode: 'AR', amount: '-1.000000', currency: 'QAR' };
+    const valid = retained(undefined, undefined, [seller, { ...seller, side: 'BUYER', taxonomyCode: 'AP', amount: '1.000000' }]);
+    const doc = JSON.parse(valid.bytes.toString());
+    const manifest = doc.inputManifest.split('\n').map((line: string) =>
+      line.includes('|BUYER|') ? line.replaceAll(id, randomUUID()) : line).join('\n');
+    const hash = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
+    const bytes = Buffer.from(valid.bytes.toString().replace(JSON.stringify(doc.inputManifest), JSON.stringify(manifest))
+      .replace(valid.runHash, hash(manifest)));
+    const broken = { ...valid, bytes, expectedSha256: hash(bytes) };
+    expect(() => verifyAndRestoreGroupHistory(identity, [broken], root)).toThrow(/match pair/);
+    expect(readdirSync(root)).toEqual([]);
+    expect(verifyAndRestoreGroupHistory(identity, [valid], root).periods[0]?.runHash).toBe(valid.runHash);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

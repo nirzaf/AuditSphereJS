@@ -59,3 +59,13 @@ With Bun 1.5.0, PostgreSQL 18.6 and the compiled Fastify application:
 
 D10 retains the supported profiles. Foreign-currency perimeter approval still
 requires verified translation inputs and results under group-capability.ts.
+
+## Match pairs in calculation and offline restore
+
+At base `e80f425`, two new regressions demonstrated that unrelated seller and buyer IDs could offset in a balanced run. An offline fixture changed both occurrences of the buyer ID, recalculated the manifest and file hashes, and still published the report. This tests internal consistency with a supplied digest. It does not establish independent custody.
+
+The shared calculator now requires one seller and one buyer per automatic match with the same account nature and absolute six-place amount. It compares IDs case-insensitively without changing serialized values. Tests cover reversed input order, a one-millionth discrepancy offset by another match, duplicate IDs in mixed case, zero amounts and valid multiple pairs. The restore test checks that no files are published on rejection and the original report restores successfully. The existing .NET hash fixture remains unchanged.
+
+Journal lines retain their separate validation because they may be split and the v1 manifest omits the parent journal ID. The check does not infer source approvals, change signed balance rules or authorize new D10 cases.
+
+Local verification passed lint, affected builds and type checks, 651 unit tests, contract checks and five PostgreSQL integration suites (intercompany, consolidation, period alignment, scope correction and advanced consolidation). With RUN_MATCH_BROWSER=1 and RUN_TRANSLATION_BROWSER=maker, five Chromium runs covered match history, group roll-forward and component translation. The malformed pair cases were exercised in the calculator and offline restore tests.

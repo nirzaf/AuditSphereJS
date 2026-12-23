@@ -112,3 +112,24 @@ test('[AC-38] a rate observation retains one identity and one calendar date acro
   for (const patch of [{ rateDate: '2025-02-29' }, { rateDate: '2024-02-30' }, { observationId: id(0) }, { observationId: 'missing' }])
     expect(() => calculateGroup(translated, [{ ...ar, translation: { ...fx, ...patch } }, ap], [])).toThrow(/translation/);
 });
+
+test('[AC-37] overall balance cannot conceal incomplete or inconsistent match pairs', () => {
+  const buyer = adjustments[1]!;
+  const otherSeller = { ...seller, id: id(7), intercompanyMatchId: id(7) };
+  const otherBuyer = { ...buyer, id: id(7), intercompanyMatchId: id(7) };
+  for (const lines of [
+    [seller, otherBuyer],
+    [seller, { ...buyer, kind: 'DIVIDEND' }],
+    [seller, { ...buyer, amount: '1200.000001' }, otherSeller, { ...otherBuyer, amount: '1199.999999' }],
+  ]) {
+    for (const order of [lines, [...lines].reverse()])
+      expect(() => calculateGroup(scope, [ar, ap], order)).toThrow(/match pair/);
+  }
+  const matchId = 'abcdefab-0000-4000-8000-000000000001';
+  const repeated = [matchId, matchId.toUpperCase()].flatMap(value =>
+    [seller, buyer].map(line => ({ ...line, id: value, intercompanyMatchId: value })));
+  expect(() => calculateGroup(scope, [ar, ap], repeated)).toThrow(/duplicate elimination/);
+  const zero = [buyer, seller].map(line => ({ ...line, amount: '0.000000' }));
+  expect(calculateGroup(scope, [ar, ap], zero).signedTotal).toBe('0.000000');
+  expect(calculateGroup(scope, [ar, ap], [otherBuyer, seller, buyer, otherSeller]).signedTotal).toBe('0.000000');
+});

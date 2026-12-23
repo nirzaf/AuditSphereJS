@@ -95,19 +95,32 @@ export function calculateManifest(scope: Basis, balances: Balance[], elimination
           : [b.currency, emptyId, emptyId, emptyId, '', '', '', zero])] });
   }
   const sides = new Set<string>();
+  const unmatched = new Map<string, { kind: string; magnitude: bigint }>();
   for (const e of eliminations) {
-    const key = e.id + '/' + e.side;
+    const adjustmentId = e.id.toLowerCase();
+    const key = adjustmentId + '/' + e.side;
     if (foreign && e.taxonomyCode.toUpperCase() === 'CTA_RESERVE')
       throw blocked('The cumulative translation reserve cannot be an elimination.');
     if (e.currency !== reportingCurrency || sides.has(key) || (e.journal
       ? e.kind !== 'GROUP_JOURNAL' || e.side !== ''
-      : !e.side || !['RECEIVABLE_PAYABLE', 'REVENUE_EXPENSE', 'DIVIDEND', 'INVESTMENT_EQUITY'].includes(e.kind)))
+      : (e.side !== 'SELLER' && e.side !== 'BUYER') || !['RECEIVABLE_PAYABLE', 'REVENUE_EXPENSE', 'DIVIDEND', 'INVESTMENT_EQUITY'].includes(e.kind)))
       throw blocked('Invalid or duplicate elimination.');
     sides.add(key);
-    total = total.add(amount(e.amount));
+    const signed = amount(e.amount);
+    // Automatic eliminations come from one approved matched amount. Journal lines can be split.
+    if (!e.journal) {
+      const first = unmatched.get(adjustmentId);
+      const magnitude = signed.abs().minor;
+      if (!first) unmatched.set(adjustmentId, { kind: e.kind, magnitude });
+      else if (first.kind !== e.kind || first.magnitude !== magnitude)
+        throw blocked('Inconsistent intercompany match pair.');
+      else unmatched.delete(adjustmentId);
+    }
+    total = total.add(signed);
     rows.push({ code: e.taxonomyCode, component: '', adjustment: e.id, source: '',
       fields: ['', e.id, e.taxonomyCode, '', zero, e.amount, e.currency, e.id, e.side, e.kind, ...Array<string>(12).fill('')] });
   }
+  if (unmatched.size) throw blocked('Incomplete intercompany match pair.');
   if (total.minor !== 0n) throw blocked('The consolidated working trial balance is not balanced.');
   const header = [engineVersion, method, openingBasis, reportingCurrency, String(groupRevision)];
   if (prior) header.push(`PRIOR|${scope.priorScopeVersionId}|${scope.openingRunHash}`);
