@@ -10,7 +10,7 @@ test('[AC-48] backup age includes the exact limit and fails closed on unknown or
   for (const stamp of ['', 'invalid', '2026-12-20T04:00:00.001Z', '2026-02-31T00:00:00.000Z']) {
     expect((await checkBackup({ ...env, BACKUP_VERIFIED_AT: stamp }, now)).issues).toContain('BACKUP_RECEIPT_UNVERIFIED');
   }
-  for (const limit of ['', '0', '-1', '1.5', 'Infinity']) {
+  for (const limit of ['', '0', '-1', '1.5', 'Infinity', '1e6', '0x100', ' 60', '60 ', '+60', '60.0', '9007199254740992']) {
     expect((await checkBackup({ ...env, BACKUP_MAX_AGE_SECONDS: limit }, now)).issues).toContain('INVALID_BACKUP_INTERVAL');
   }
 });

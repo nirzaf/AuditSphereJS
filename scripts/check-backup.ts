@@ -7,21 +7,25 @@ function validSystemId(value: string | undefined): value is string {
   return value !== undefined && /^[1-9]\d{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n;
 }
 
+function intervalSeconds(value: string | undefined) {
+  return value && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : null;
+}
+
 export async function checkBackup(env: NodeJS.ProcessEnv, now = Date.now()) {
   const issues: string[] = [];
   let walBacklog: { pendingFiles: string; oldestPendingAt: string | null } | null = null;
   const verified = env['BACKUP_VERIFIED_AT'] ?? '';
-  const limit = Number(env['BACKUP_MAX_AGE_SECONDS']);
+  const limit = intervalSeconds(env['BACKUP_MAX_AGE_SECONDS']);
   const time = Date.parse(verified);
-  if (!Number.isSafeInteger(limit) || limit <= 0) issues.push('INVALID_BACKUP_INTERVAL');
+  if (limit === null) issues.push('INVALID_BACKUP_INTERVAL');
   if (!Number.isFinite(time) || new Date(time).toISOString() !== verified || time > now) {
     issues.push('BACKUP_RECEIPT_UNVERIFIED');
-  } else if ((now - time) / 1000 > limit) {
+  } else if (limit !== null && (now - time) / 1000 > limit) {
     issues.push('BACKUP_OVERDUE');
   }
   const pending = env['BACKUP_WAL_MAX_PENDING_SECONDS'];
-  const pendingLimit = /^[1-9]\d*$/.test(pending ?? '') ? Number(pending) : NaN;
-  const checkPending = Number.isSafeInteger(pendingLimit);
+  const pendingLimit = intervalSeconds(pending);
+  const checkPending = pendingLimit !== null;
   if (pending !== undefined && !checkPending) issues.push('INVALID_WAL_PENDING_INTERVAL');
 
   const expected = env['BACKUP_EXPECTED_SYSTEM_ID'];
@@ -47,7 +51,8 @@ export async function checkBackup(env: NodeJS.ProcessEnv, now = Date.now()) {
       await client.connect();
       const { rows } = await client.query<{ enabled: boolean; configured: boolean; archived: boolean; failed: boolean }>(`
         SELECT current_setting('archive_mode') IN ('on', 'always') AND NOT pg_is_in_recovery() AS enabled,
-          (btrim(current_setting('archive_command')) <> '' OR btrim(current_setting('archive_library')) <> '') AS configured,
+          (current_setting('archive_command') ~ '[^[:space:]]' OR
+           current_setting('archive_library') ~ '[^[:space:]]') AS configured,
           last_archived_time IS NOT NULL AS archived,
           last_failed_time IS NOT NULL AND
             (last_archived_time IS NULL OR last_failed_time >= last_archived_time) AS failed

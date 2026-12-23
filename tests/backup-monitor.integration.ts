@@ -18,12 +18,12 @@ test('[OPS-04] backup monitoring detects disabled and stalled WAL archiving and 
     return result.output.trim();
   };
   const sql = (command: string) => run(['psql', '-XqAt', '-v', 'ON_ERROR_STOP=1', '-U', 'test_owner', '-d', 'backup_monitor', '-c', command]);
-  const configureArchive = async (enabled: boolean) => {
-    const command = 'while test -f /tmp/backup-monitor-hold; do sleep 0.25; done; mkdir -p /tmp/backup-monitor-wal && cp %p /tmp/backup-monitor-wal/%f';
+  const configureArchive = async (enabled: boolean, override?: string) => {
+    const command = override ?? 'while test -f /tmp/backup-monitor-hold; do sleep 0.25; done; mkdir -p /tmp/backup-monitor-wal && cp %p /tmp/backup-monitor-wal/%f';
     await sql(enabled ? `ALTER SYSTEM SET archive_command = '${command}'` : 'ALTER SYSTEM RESET archive_command');
     assert.equal(await sql('SELECT pg_reload_conf()'), 't');
     for (let i = 0; i < 50; i++) {
-      if (await sql('SHOW archive_command') === (enabled ? command : '')) return;
+      if (await sql(`SELECT current_setting('archive_command') = '${enabled ? command : ''}'`) === 't') return;
       await delay(100);
     }
     assert.fail('Archive command reload was not observed');
@@ -67,8 +67,14 @@ test('[OPS-04] backup monitoring detects disabled and stalled WAL archiving and 
       return { report, output: outcome.stdout };
     };
     assert.equal(observe([]).report.walBacklog, null);
+    env.BACKUP_MAX_AGE_SECONDS = '1e6';
+    observe(['INVALID_BACKUP_INTERVAL']);
+    env.BACKUP_MAX_AGE_SECONDS = '600';
     await configureArchive(false);
     assert.equal(await sql('SELECT archived_count > 0 AND failed_count = 0 FROM pg_stat_archiver'), 't');
+    observe(['WAL_ARCHIVE_UNCONFIGURED']);
+    // Old successful statistics must not mask a blank command after a reload.
+    await configureArchive(true, ' \t ');
     observe(['WAL_ARCHIVE_UNCONFIGURED']);
     await configureArchive(true);
     assert.equal(observe([]).report.systemIdentity, 'unchecked');
