@@ -510,6 +510,7 @@
               <label>Method <select name="sm" [(ngModel)]="sampling.s.method" (ngModelChange)="sampling.inputsChanged()">@for (m of w.samplingMethods; track m) { <option [value]="m">{{ sampling.methodLabel(m) }}</option> }</select></label>
               @if (sampling.s.method === 'MUS') { <label>Interval <input name="si" inputmode="decimal" [(ngModel)]="sampling.s.interval" (ngModelChange)="sampling.inputsChanged()" /></label> }
               @if (sampling.s.method === 'KEY_ITEM' || sampling.s.method === 'STRATIFIED') { <label>Key-item threshold <input name="sk" inputmode="decimal" [(ngModel)]="sampling.s.key" (ngModelChange)="sampling.inputsChanged()" /></label> }
+              @if (sampling.s.method === 'KEY_ITEM') { <label>Tolerable misstatement <input name="stm" inputmode="decimal" [(ngModel)]="sampling.s.tolerable" (ngModelChange)="sampling.inputsChanged()" /></label> }
               @if (sampling.countBased()) {
                 <label>Sample size <input name="sz" type="number" min="1" [(ngModel)]="sampling.s.size" (ngModelChange)="sampling.inputsChanged()" /></label>
                 <label>Seed <input name="sd" type="number" [(ngModel)]="sampling.s.seed" (ngModelChange)="sampling.inputsChanged()" /></label>

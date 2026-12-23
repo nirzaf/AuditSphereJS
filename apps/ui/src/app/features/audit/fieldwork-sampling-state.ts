@@ -26,7 +26,7 @@ export class FieldworkSamplingState {
   readonly cmd: CommandState;
   private readonly acquireCommand: FieldworkCommandAcquire;
   private readonly captureOwner: () => () => boolean;
-  s = { procedure: '', schedule: '', method: 'MUS', interval: '', key: '', size: null as number | null, seed: null as number | null,
+  s = { procedure: '', schedule: '', method: 'MUS', interval: '', key: '', tolerable: '', size: null as number | null, seed: null as number | null,
     attributeFields: [] as string[], rationale: '' };
   readonly attributeFields = [
     { value: 'ACCOUNT', label: 'Account code' }, { value: 'CURRENCY', label: 'Currency' },
@@ -48,7 +48,7 @@ export class FieldworkSamplingState {
     this.samplingBusy.set(false); this.sampleSetLoading.set(false); this.sampleActionBusy.set(false);
     this.samplingPreview.set(null); this.previewInputFingerprint = '';
     this.sampleSet.set(null); this.sampleSetError.set(''); this.sampleDrafts.clear(); this.evidenceDrafts.clear();
-    this.s = { procedure: '', schedule: '', method: 'MUS', interval: '', key: '', size: null, seed: null, attributeFields: [], rationale: '' };
+    this.s = { procedure: '', schedule: '', method: 'MUS', interval: '', key: '', tolerable: '', size: null, seed: null, attributeFields: [], rationale: '' };
     this.selectionReviewComment = '';
   }
   inputsChanged(): void {
@@ -111,6 +111,7 @@ export class FieldworkSamplingState {
       interval: s.method === 'MUS' ? (s.interval.trim() ? decimalInput(s.interval, 6) : null) : null,
       keyItemThreshold: ['KEY_ITEM', 'STRATIFIED'].includes(s.method) ? (s.key.trim() ? decimalInput(s.key, 6) : null) : null,
       sampleSize: this.countBased() ? s.size : null, seed: this.countBased() ? s.seed : null,
+      ...(s.method === 'KEY_ITEM' ? { tolerableMisstatement: s.tolerable.trim() } : {}),
       rationale: s.rationale.trim(), attributeFields: s.method === 'ATTRIBUTE_STRATA' ? [...s.attributeFields].sort() : null });
   }
   private samplingInput(): Record<string, unknown> | null {
@@ -126,6 +127,10 @@ export class FieldworkSamplingState {
     if (['KEY_ITEM', 'STRATIFIED'].includes(s.method) && (!s.key.trim() || keyItemThreshold === null)) {
       this.invalid('Enter a valid key-item threshold.'); return null;
     }
+    const tolerableMisstatement = s.method === 'KEY_ITEM' && s.tolerable.trim() ? decimalInput(s.tolerable, 6) : null;
+    if (s.method === 'KEY_ITEM' && tolerableMisstatement === null) {
+      this.invalid('Enter the tolerable misstatement for this sample.'); return null;
+    }
     if (this.countBased() && (!Number.isInteger(s.size) || (s.size ?? 0) < 1 || !Number.isInteger(s.seed))) {
       this.invalid('Enter a positive whole-number sample size and an integer seed.'); return null;
     }
@@ -133,6 +138,7 @@ export class FieldworkSamplingState {
       this.invalid('Choose at least one attribute field for stratified attribute sampling.'); return null;
     }
     return { procedureId: s.procedure, scheduleId: s.schedule, method: s.method, interval, keyItemThreshold,
+      ...(tolerableMisstatement === null ? {} : { tolerableMisstatement }),
       sampleSize: this.countBased() ? s.size : null, seed: this.countBased() ? s.seed : null, rationale: s.rationale.trim(),
       attributeFields: s.method === 'ATTRIBUTE_STRATA' ? [...s.attributeFields].sort() : null };
   }

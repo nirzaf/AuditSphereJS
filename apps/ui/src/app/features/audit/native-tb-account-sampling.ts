@@ -9,7 +9,7 @@ import { allActions,approveFields,exactOutcome,fullTbSampleSet,positiveFixed,pre
  sampleAck,sampleInfo,scheduleLookup,schedulePreview,text,type ExactOutcome,type ScheduleAction,type ScheduleRow } from './native-tb-account-sampling-contracts';
 type Fields=Record<string,string>;
 type ScheduleProof={kind:'schedule';data:ReturnType<typeof schedulePreview>;fields:Fields};
-type SampleFields={scheduleId:string;procedureId:string;method:'KEY_ITEM';keyItemThreshold:string;rationale:string;requestId:string};
+type SampleFields={scheduleId:string;procedureId:string;method:'KEY_ITEM';keyItemThreshold:string;tolerableMisstatement:string;rationale:string;requestId:string};
 type SampleProof={kind:'sample';fields:SampleFields;sourceDigest:string;previewDigest:string;reviewBasis:string;outcome:ExactOutcome};
 type Proof=ScheduleProof|SampleProof;
 const reference=obj({action:allActions,requestId:guid,requestHash:sha256,reviewBasis:sha256,scheduleId:nullable(guid),procedureId:nullable(guid)});
@@ -57,9 +57,11 @@ const equal=(x:unknown,fields:Fields)=>x!==null&&typeof x==='object'&&Object.key
            @for(item of w.procedures;track item.procedureId){<option [value]="item.procedureId">{{item.code}} · {{item.title}}</option>}
          </select></label>
          <label>Absolute amount threshold<input #t aria-label="Absolute amount threshold" type="text" inputmode="decimal" maxlength="23" [value]="threshold()" (input)="threshold.set(t.value);reset()" /></label>
+         <label>Tolerable misstatement<input #m aria-label="Tolerable misstatement" type="text" inputmode="decimal" maxlength="23" [value]="tolerable()" (input)="tolerable.set(m.value);reset()" /></label>
+         <p>Set for this sample. It cannot exceed performance materiality.</p>
          <label>Selection rationale<textarea #r aria-label="Selection rationale" maxlength="4000" [value]="sampleRationale()" (input)="sampleRationale.set(r.value);reset()"></textarea></label>
         </fieldset>
-        <button matButton type="submit" [disabled]="!ready()||busy()||!schedule()||!procedure()||!threshold().trim()||!sampleRationale().trim()">Preview exact key-item account selection</button>
+        <button matButton type="submit" [disabled]="!ready()||busy()||!schedule()||!procedure()||!threshold().trim()||!tolerable().trim()||!sampleRationale().trim()">Preview exact key-item account selection</button>
        </form>
      </section>
    }
@@ -74,7 +76,7 @@ const equal=(x:unknown,fields:Fields)=>x!==null&&typeof x==='object'&&Object.key
        <p>{{p.fields['rationale']||p.fields['conclusion']}}</p>
      }@else{
        <h2>Review exact selected account rows</h2>
-       <p>{{p.outcome.selectedCount}} selected of {{p.outcome.populationCount}} account rows · threshold {{p.fields.keyItemThreshold}} · selected absolute amount {{p.outcome.selectedAbsoluteTotal}} · population absolute amount {{p.outcome.populationAbsoluteTotal}}.</p>
+       <p>{{p.outcome.selectedCount}} selected of {{p.outcome.populationCount}} account rows · threshold {{p.fields.keyItemThreshold}} · tolerable misstatement {{p.fields.tolerableMisstatement}} · selected absolute amount {{p.outcome.selectedAbsoluteTotal}} · population absolute amount {{p.outcome.populationAbsoluteTotal}}.</p>
        <p>This verifies the deterministic selection only. No tests are recorded or reviewed.</p>
        <ul>@for(r of p.outcome.items;track r.stableRowId){<li>{{r.stableRowId}} · signed balance {{r.signedAmount}} · absolute amount {{r.absoluteAmount}}</li>}</ul>
      }
@@ -91,7 +93,7 @@ const equal=(x:unknown,fields:Fields)=>x!==null&&typeof x==='object'&&Object.key
    @if(sampleSet();as result){
      <section class="panel" aria-label="Retained trial balance account selection">
        <h2>Recorded account selection</h2>
-       <p>{{result.selectedCount}} account rows · signed total {{result.selectedSignedTotal}}. Item tests, cut-off and subsequent matching are not available here.</p>
+       <p>{{result.selectedCount}} account rows · signed total {{result.selectedSignedTotal}}@if(result.tolerableMisstatement;as tm){ · tolerable misstatement {{tm}}}. Item tests, cut-off and subsequent matching are not available here.</p>
        <ul>@for(r of result.items;track r.selectionItemId){<li [attr.data-source-row-id]="r.sourceRowId">{{r.stableRowId}} · {{r.signedAmount}} {{r.currency}}</li>}</ul>
      </section>
    }
@@ -112,7 +114,7 @@ export class NativeTbAccountSampling {
   const x=readTbSchedule(v,p);if(x.engagementId!==this.id())throw new Error('Wrong engagement');return x;
  });
  readonly scheduleRationale=signal('');readonly approvalConclusion=signal('');readonly approving=signal('');
- readonly schedule=signal('');readonly procedure=signal('');readonly threshold=signal('');readonly sampleRationale=signal('');
+ readonly schedule=signal('');readonly procedure=signal('');readonly threshold=signal('');readonly tolerable=signal('');readonly sampleRationale=signal('');
  readonly ready=signal(false);readonly busy=signal(false);readonly reviewed=signal(false);
  readonly pending=signal<Reference|null>(null);readonly proof=signal<Proof|null>(null);readonly notice=signal('');
  readonly selection=signal<{selectionId:string;scheduleId:string;procedureId:string}|null>(null);
@@ -121,7 +123,7 @@ export class NativeTbAccountSampling {
  constructor(){
   effect(()=>{const s=this.scope();untracked(()=>{this.key=null;this.pending.set(null);this.notice.set('');this.busy.set(false);this.ready.set(false);
    this.reset();this.selection.set(null);this.sampleSet.set(null);this.scheduleRationale.set('');this.approvalConclusion.set('');
-   this.approving.set('');this.schedule.set('');this.procedure.set('');this.threshold.set('');this.sampleRationale.set('');if(s)void this.restore(s);
+   this.approving.set('');this.schedule.set('');this.procedure.set('');this.threshold.set('');this.tolerable.set('');this.sampleRationale.set('');if(s)void this.restore(s);
   });});
   effect(()=>{this.view.data();untracked(()=>this.reset());});
  }
@@ -167,17 +169,17 @@ export class NativeTbAccountSampling {
   finally{if(this.scope()===scope)this.busy.set(false);}
  }
  async prepareSample(){
-  const scope=this.scope(),w=this.view.data(),scheduleId=this.schedule(),procedureId=this.procedure(),threshold=this.threshold().trim(),rationale=this.sampleRationale().trim();
+  const scope=this.scope(),w=this.view.data(),scheduleId=this.schedule(),procedureId=this.procedure(),threshold=this.threshold().trim(),tolerable=this.tolerable().trim(),rationale=this.sampleRationale().trim();
   const row=w?.schedules.find(x=>x.scheduleId===scheduleId&&x.status==='APPROVED');
   if(!scope||!w?.canSample||!row||!w.procedures.some(x=>x.procedureId===procedureId)||!this.ready()||this.busy()||this.pending())return;
   let fields:SampleFields;
-  try{fields={procedureId,scheduleId,method:'KEY_ITEM',keyItemThreshold:positiveFixed(threshold,'absolute threshold'),rationale:text(4000)(rationale,'selection rationale'),requestId:crypto.randomUUID()};}
-  catch{this.notice.set('Enter a positive amount with exactly six decimals and the selection rationale.');return;}
+  try{fields={procedureId,scheduleId,method:'KEY_ITEM',keyItemThreshold:positiveFixed(threshold,'absolute threshold'),tolerableMisstatement:positiveFixed(tolerable,'tolerable misstatement'),rationale:text(4000)(rationale,'selection rationale'),requestId:crypto.randomUUID()};}
+  catch{this.notice.set('Enter positive amounts with exactly six decimals and the selection rationale.');return;}
   this.reset();this.busy.set(true);this.notice.set('');
   try{
    const r=await this.api.command(this.root()+'/fieldwork/sampling/preview',fields);
    if(this.scope()!==scope||this.view.data()!==w||this.schedule()!==scheduleId||this.procedure()!==procedureId||
-    this.threshold().trim()!==threshold||this.sampleRationale().trim()!==rationale)return;
+    this.threshold().trim()!==threshold||this.tolerable().trim()!==tolerable||this.sampleRationale().trim()!==rationale)return;
    if(!r.ok)throw new Error();
    const p=sampleInfo(r.value,'selected account preview');
    if(p.sourceDigest!==row.sourceDigest)throw new Error();

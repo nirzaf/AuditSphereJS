@@ -19,7 +19,7 @@ const amount=z.string().regex(/^(0|[1-9][0-9]{0,12})\.[0-9]{6}$/).refine(v=>v!==
 const wording=z.string().trim().min(1).max(4000);
 const scopeFields=z.strictObject({requestId:id,action:z.enum(['PREPARE','APPROVE']),expectedRevision:revision,fields:z.unknown(),
   reviewBasis:digest.optional(),expectedRequestHash:digest.optional(),reviewed:z.literal(true).optional()});
-const sampling=z.strictObject({requestId:id,procedureId:id,scheduleId:id,method:z.literal('KEY_ITEM'),keyItemThreshold:amount,rationale:wording,
+const sampling=z.strictObject({requestId:id,procedureId:id,scheduleId:id,method:z.literal('KEY_ITEM'),keyItemThreshold:amount,tolerableMisstatement:amount,rationale:wording,
   interval:z.null().optional(),sampleSize:z.null().optional(),seed:z.null().optional(),attributeFields:z.null().optional(),
   expectedPreviewDigest:digest.optional(),reviewed:z.literal(true).optional()});
 
@@ -105,7 +105,7 @@ export function nativeTbKeyItemCommand(actor:Actor,g:string,body:unknown,execute
   const v=parsed.data;
   if(execute?!v.expectedPreviewDigest||!v.reviewed:v.expectedPreviewDigest!==undefined||v.reviewed!==undefined)throw invalid();
   return command(actor,g,{requestId:v.requestId,action:'SAMPLE',expectedRevision:'2',expectedRequestHash:v.expectedPreviewDigest,
-    fields:{procedureId:v.procedureId,scheduleId:v.scheduleId,keyItemThreshold:v.keyItemThreshold,rationale:v.rationale}},execute);
+    fields:{procedureId:v.procedureId,scheduleId:v.scheduleId,keyItemThreshold:v.keyItemThreshold,tolerableMisstatement:v.tolerableMisstatement,rationale:v.rationale}},execute);
 }
 export async function nativeTbScheduleReceipt(actor:Actor,g:string,k:string,query:unknown){
   const hash=requestLookup(query);
@@ -175,8 +175,8 @@ export async function nativeTbSampleSet(actor:Actor,selectionId:string,input:unk
     if(!reviewAccess&&!await can(tx,actor,ctx,'SAMPLE'))throw denied();
     if(!await currentDifferencePlanning(tx,ctx))throw blocked('Current accepted source and planning are required.');
     const {firmId,clientId,engagementId}=ctx.scope;
-    const [set]=await tx.$queryRaw<{scheduleId:string;procedureId:string;rationale:string;inputGeneration:string;selectedCount:number;selectedSignedTotal:string;totalCount:number; sourceDigest:string; canReview:boolean; selectionReview:{id:string;decision:string;comment:string|null;revision:string;reviewedAt:string}|null}[]>`
-      SELECT s."scheduleId",s."procedureId",s.fields->>'rationale' AS rationale,s."sourceDigest",
+    const [set]=await tx.$queryRaw<{scheduleId:string;procedureId:string;rationale:string;tolerableMisstatement:string|null;inputGeneration:string;selectedCount:number;selectedSignedTotal:string;totalCount:number; sourceDigest:string; canReview:boolean; selectionReview:{id:string;decision:string;comment:string|null;revision:string;reviewedAt:string}|null}[]>`
+      SELECT s."scheduleId",s."procedureId",s.fields->>'rationale' AS rationale,s.fields->>'tolerableMisstatement' AS "tolerableMisstatement",s."sourceDigest",
         (${reviewAccess} AND rv.id IS NULL AND s."actorUserId"<>${actor.userId}::uuid AND
          coalesce((native_qualitative_risk_staff(s."firmId",s."clientId",s."engagementId",${actor.userId}::uuid)->>'rank')::int,0)>=3) AS "canReview",
         CASE WHEN rv.id IS NOT NULL THEN jsonb_build_object('id',rv.id,'decision',rv.decision,

@@ -58,7 +58,7 @@ function schedule(raw: unknown, p: string, preview: boolean) {
 }
 function selection(raw: unknown, p: string, preview: boolean) {
   const x = obj({ selectionId: preview ? nullable(guid) : guid, scheduleId: guid, procedureId: guid, status: oneOf('SUBMITTED', 'REVIEWED'),
-    sourceDigest: sha256, selectedCount: nat, canReview: maybePermission,
+    sourceDigest: sha256, selectedCount: nat, canReview: maybePermission, tolerableMisstatement: nullable(str(32)),
     items: arr(obj({ ...rowShape, ...dates, evidenceReferences:arr(str(500),1), selectionItemId: preview ? nullable(guid) : guid, canRecordCutOff: maybePermission, cutOff: nullable(cutOffAck) }), 500),
   })(raw,p);
   requireRows(x.items, p);

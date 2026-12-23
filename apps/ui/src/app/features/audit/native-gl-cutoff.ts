@@ -73,8 +73,9 @@ type Editor = { selection: Selection; item: Txn; work: string };
               </select>
             </label>
             <label>Absolute amount threshold <input [(ngModel)]="threshold" inputmode="decimal" maxlength="21"></label>
+            <label>Tolerable misstatement <input [(ngModel)]="tolerable" inputmode="decimal" maxlength="21"></label>
             <label>Transaction selection rationale <textarea [(ngModel)]="rationale" maxlength="4000"></textarea></label>
-            <p>Enter an exact positive amount with six decimals. The preview contains every row whose absolute signed value meets the threshold.</p>
+            <p>Enter exact positive amounts with six decimals. The preview contains every row whose absolute signed value meets the threshold. Tolerable misstatement is set for this sample and cannot exceed performance materiality.</p>
             <button type="button" [disabled]="!scheduleChoice() || !procedureChoice()" (click)="sample()">Preview key-item GL selection</button>
           </fieldset>
         }
@@ -84,6 +85,7 @@ type Editor = { selection: Selection; item: Txn; work: string };
           @for (s of ws.selections; track s.selectionId) {
             <section [attr.data-selection-id]="s.selectionId">
               <h3>Selection {{ s.status }} · {{ s.selectedCount }} transactions</h3>
+              @if (s.tolerableMisstatement; as tm) { <p>Tolerable misstatement {{ tm }}</p> }
               @if (s.canReview && ws.canReview) {
                 <label>Independent transaction selection review conclusion
                   <textarea maxlength="4000" [disabled]="locked()" [ngModel]="note(s.selectionId)" (ngModelChange)="setNote(s.selectionId, $event)"></textarea>
@@ -137,6 +139,7 @@ type Editor = { selection: Selection; item: Txn; work: string };
                 }</tbody></table>
             }
             @if (chosen.fields['conclusion'] ?? chosen.fields['workPerformed'] ?? chosen.fields['rationale']; as text) { <p>{{ text }}</p> }
+            @if (chosen.fields['tolerableMisstatement']; as tm) { <p>Tolerable misstatement {{ tm }}</p> }
             <label><input type="checkbox" [checked]="assent()" (change)="assent.set($any($event.target).checked)">
               I reviewed this exact GL source, action and its limitations.</label>
             <button type="button" [disabled]="busy() || !assent()" (click)="execute()">{{ actionLabel(chosen.action) }}</button>
@@ -172,6 +175,7 @@ export class NativeGlCutoff {
   protected readonly proceduresReady = computed(() => !!this.approvedSchedules().length && !!this.workspace.data()?.procedures.length);
   protected threshold = '';
   protected rationale = '';
+  protected tolerable = '';
   protected readonly editor = signal<Editor | null>(null);
   protected readonly busy = signal(false);
   protected readonly assent = signal(false);
@@ -201,13 +205,14 @@ export class NativeGlCutoff {
   protected sample() {
     const s = this.approvedSchedules().find(s => s.scheduleId === this.scheduleChoice());
     const p = this.workspace.data()?.procedures.find(p => p.procedureId === this.procedureChoice());
-    const threshold = this.threshold.trim(), rationale = this.rationale.trim();
-    if (!s?.scheduleId || !p || !/^(?:0|[1-9]\d{0,12})\.\d{6}$/.test(threshold) || threshold === '0.000000' ||
+    const threshold = this.threshold.trim(), tolerableMisstatement = this.tolerable.trim(), rationale = this.rationale.trim();
+    const exact = (value: string) => /^(?:0|[1-9]\d{0,12})\.\d{6}$/.test(value) && value !== '0.000000';
+    if (!s?.scheduleId || !p || !exact(threshold) || !exact(tolerableMisstatement) ||
         !rationale || rationale.length > 4000) {
-      this.notice.set('Select an exact current scope, positive six-decimal threshold and rationale.');
+      this.notice.set('Select an exact current scope, positive six-decimal threshold and tolerable misstatement, and a rationale.');
       return;
     }
-    return this.prepare('SAMPLE', {scheduleId:s.scheduleId,procedureId:p.procedureId,keyItemThreshold:threshold,rationale}, s);
+    return this.prepare('SAMPLE', {scheduleId:s.scheduleId,procedureId:p.procedureId,keyItemThreshold:threshold,tolerableMisstatement,rationale}, s);
   }
   protected reviewSelection(s: Selection) {
     const approved = this.approvedSchedules().find(candidate => candidate.scheduleId === s.scheduleId);

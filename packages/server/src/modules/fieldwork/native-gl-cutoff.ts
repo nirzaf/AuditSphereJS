@@ -22,7 +22,7 @@ const dates={periodEndDate:date,transactionDate:date,documentDate:date,shipRecei
 const forms={
  PREPARE_SCHEDULE:z.strictObject({periodId:id,accountCode:z.string().regex(/^[A-Za-z0-9_.-]{1,32}$/),asOfDate:date}),
  APPROVE_SCHEDULE:z.strictObject({scheduleId:id,conclusion:text(4000)}),
- SAMPLE:z.strictObject({procedureId:id,scheduleId:id,keyItemThreshold:f6,rationale:text(4000)}),
+ SAMPLE:z.strictObject({procedureId:id,scheduleId:id,keyItemThreshold:f6,tolerableMisstatement:f6,rationale:text(4000)}),
  REVIEW_SELECTION:z.strictObject({selectionId:id,decision:z.literal('REVIEWED'),conclusion:text(4000)}),
  RECORD_CUTOFF:z.strictObject({selectionItemId:id,...dates}),
 };
@@ -141,15 +141,15 @@ export function nativeGlCutOffState(a:Actor,g:string,q:unknown){
     const sr=await tx.$queryRawUnsafe<{p:Obj|null}[]>(
       'SELECT native_gl_cutoff_schedule(x."firmId",x."clientId",x."engagementId",x.id) AS p FROM "NativeGlCutOffEvent" x WHERE (x."firmId",x."clientId",x."engagementId",x."activationId",x.action)=($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5) ORDER BY x."createdAt",x.id LIMIT 101',
       ...coords(ctx),ctx.activationId,'PREPARE_SCHEDULE');
-    const se=await tx.$queryRawUnsafe<{p:Obj|null}[]>(
-      'SELECT native_gl_cutoff_selection(x."firmId",x."clientId",x."engagementId",x.id) AS p FROM "NativeGlCutOffEvent" x WHERE (x."firmId",x."clientId",x."engagementId",x."activationId",x.action)=($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5) ORDER BY x."createdAt",x.id LIMIT 101',
+    const se=await tx.$queryRawUnsafe<{p:Obj|null;tolerableMisstatement:string|null}[]>(
+      'SELECT native_gl_cutoff_selection(x."firmId",x."clientId",x."engagementId",x.id) AS p,x.fields->>\'tolerableMisstatement\' AS "tolerableMisstatement" FROM "NativeGlCutOffEvent" x WHERE (x."firmId",x."clientId",x."engagementId",x."activationId",x.action)=($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5) ORDER BY x."createdAt",x.id LIMIT 101',
       ...coords(ctx),ctx.activationId,'SAMPLE');
     const proc=await tx.$queryRawUnsafe<{p:Obj}[]>(
       'SELECT p FROM (SELECT native_tb_schedule_procedure(q."firmId",q."clientId",q."engagementId",q."activationId",q.id) AS p FROM "NativeManualProcedureDefinition" q WHERE (q."firmId",q."clientId",q."engagementId",q."activationId")=($1::uuid,$2::uuid,$3::uuid,$4::uuid) ORDER BY q.code,q.id) t WHERE p IS NOT NULL LIMIT 101',
       ...coords(ctx),ctx.activationId);
     if(sr.length>100||se.length>100||proc.length>100)throw blocked('GL cut-off workspace exceeds the safe supported scope.');
     const schedules=sr.flatMap(({p})=>p?[{...clean(p),canApprove:can.judge&&p['status']==='DRAFT'&&p['__makerId']!==a.userId}]:[]);
-    const selections=se.flatMap(({p})=>p?[{...clean(p),canReview:can.judge&&p['status']==='SUBMITTED'&&p['__makerId']!==a.userId,
+    const selections=se.flatMap(({p,tolerableMisstatement})=>p?[{...clean(p),tolerableMisstatement,canReview:can.judge&&p['status']==='SUBMITTED'&&p['__makerId']!==a.userId,
       items:(p['items'] as Obj[]).map(i=>({...i,canRecordCutOff:can.make&&p['status']==='REVIEWED'&&i['cutOff']===null}))}]:[]);
     return {...marker,canPrepare:can.make&&eligibleSources.length>0,canReview:can.judge,eligibleSources,schedules,selections,
       procedures:proc.map(({p})=>({procedureId:p['procedureId'],title:p['title'],code:p['code']}))};

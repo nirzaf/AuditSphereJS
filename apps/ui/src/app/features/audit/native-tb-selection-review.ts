@@ -24,7 +24,7 @@ const digestText=async(s:string)=>Array.from(new Uint8Array(await crypto.subtle.
      <h2>{{x.status}}</h2>
      <p>{{x.selectedCount}} selected account rows · signed total {{x.selectedSignedTotal}}. General item testing, cut-off and subsequent matching are unavailable. Any separately listed limitation is a recorded scope restriction only.</p>
      <p>Procedure <code>{{x.procedureId}}</code> · accepted schedule <code>{{x.scheduleId}}</code>.</p>
-     <p>{{x.rationale}}</p>
+     <p>{{x.rationale}}</p>@if(x.tolerableMisstatement;as tm){<p>Tolerable misstatement {{tm}}</p>}
      <ul>@for(row of x.items;track row.selectionItemId){
        <li [attr.data-source-row-id]="row.sourceRowId" [attr.data-selection-item-id]="row.selectionItemId">{{row.stableRowId}} · {{row.signedAmount}} {{row.currency}}
          @if(row.nativeTbItemLimitationOnly && x.status==='REVIEWED'){

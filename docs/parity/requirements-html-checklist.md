@@ -11,7 +11,7 @@ See the [adoption record](../decisions/R23-owner-adoption-2026-12-23.md). Each i
 - [ ] D01: statements release, balance invoice draft, finance posting and bundle (awaits signature).
 - [ ] D02: report date, Doha time, 60-day close, ten-year retention.
 - [ ] D03: confirm the four services and their reporting outputs.
-- [ ] D04 [planning and fieldwork terminology](../evidence/C20/materiality-finance-controls-2026-12-20.md#r23-d04-planning-terminology) updated. Per-sample tolerable misstatement and partner-approved profit normalisation remain open.
+- [ ] D04 [planning and fieldwork terminology](../evidence/C20/materiality-finance-controls-2026-12-20.md#r23-d04-planning-terminology) and [per-sample tolerable misstatement](../evidence/T088/handoff.md) updated. Partner-approved profit normalisation remains open.
 - [ ] D05: modified opinion with a missing Critical reply after quality review.
 - [ ] D06: PAdES certificate signing, timestamp and revocation checks in live use.
 - [ ] D07: dated VAT settings and income entry on release.

@@ -575,3 +575,28 @@ retains natural captures and gives both panels a temporary independent
 paint layer, verifies unchanged bounds, compares exact PNGs and restores
 the original style. Both paired comparisons passed without pixel masks
 or tolerances. The original unaligned PNGs were not identical.
+
+## 2026-12-23 · R23-D04 sample tolerable misstatement
+
+The adopted rule is `R23-D04` in the [decision register](../../decisions/register.json).
+The planning and fieldwork terminology is recorded in the
+[C20 evidence](../C20/materiality-finance-controls-2026-12-20.md#r23-d04-planning-terminology).
+This change adds the materiality service messages, the `apps/web` materiality
+list and the sample rule.
+
+- Every new account-balance and ledger cut-off sample states a tolerable
+  misstatement. PostgreSQL refuses a missing or zero value and any value above
+  the performance materiality of the assessment the population was planned
+  under (`202612230006_sample_tolerable_misstatement`).
+- Request change: both sampling commands now require `tolerableMisstatement`
+  as a fixed six-decimal string. Earlier selections are unchanged and show none.
+- The bands, the 50–75% and 3–5% ranges and the ±5% rounding rule are unchanged.
+
+Open: the planning screen offers no profit-before-tax normalisation. The
+materiality service API accepts recorded one-off adjustments naming a second
+person with materiality approval authority, but that person takes no action of
+their own on the adjustment. The `apps/web` sampling form records a note only.
+The sampling screens have no browser run in this change.
+
+Rollback: revert the commit and restore the two preview functions from
+migrations `202612170174` and `202612170183`.

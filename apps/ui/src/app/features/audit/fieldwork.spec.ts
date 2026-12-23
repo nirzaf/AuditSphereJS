@@ -855,10 +855,14 @@ describe('Audit fieldwork decimal inputs (T005)', () => {
     expect(api.command.mock.calls[0][1]).toMatchObject({ interval: '12.345678', keyItemThreshold: null });
     expect(page.sampling.previewMatchesInputs()).toBe(true);
 
-    Object.assign(page.sampling.s, { method: 'KEY_ITEM', interval: '', key: '0.123456' });
+    Object.assign(page.sampling.s, { method: 'KEY_ITEM', interval: '', key: '0.123456', tolerable: '' });
+    await page.sampling.sample();
+    expect(api.command).toHaveBeenCalledTimes(1); // R23-D04: a key-item sample needs its own tolerable misstatement.
+
+    Object.assign(page.sampling.s, { tolerable: '0.000001' });
     api.command.mockResolvedValueOnce({ ok: true, value: preview('KEY_ITEM', null, '0.123456') });
     await page.sampling.sample();
-    expect(api.command.mock.calls[1][1]).toMatchObject({ interval: null, keyItemThreshold: '0.123456' });
+    expect(api.command.mock.calls[1][1]).toMatchObject({ interval: null, keyItemThreshold: '0.123456', tolerableMisstatement: '0.000001' });
     expect(page.sampling.previewMatchesInputs()).toBe(true);
 
     page.sampling.inputsChanged();

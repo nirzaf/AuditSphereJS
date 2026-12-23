@@ -111,7 +111,7 @@ const sampleRow:Decoder<ReturnType<typeof sampleRowCore>&ReturnType<typeof readI
 };
 const selectionReview=obj({id:guid,decision:selectionDecision,comment:nullable(text(4000)),revision:oneOf('2'),reviewedAt:instant});
 const set=obj({nativeTbAccountSamplingOnly:trueOnly,engagementId:guid,scheduleId:guid,sourceDigest:sha256,canReview:bool,selectionReview:nullable(selectionReview),
- selectionId:guid,procedureId:guid,method,rationale:text(4000),status:selectionStatus,selectedCount:nat,selectedSignedTotal:fixed,
+ selectionId:guid,procedureId:guid,method,rationale:text(4000),tolerableMisstatement:nullable(positiveFixed),status:selectionStatus,selectedCount:nat,selectedSignedTotal:fixed,
  inputGeneration:generation,testedCount:nil,exceptionCount:nil,cutOffRecordedCount:nil,subsequentMatchedCount:nil,items:arr(sampleRow,100),
  totalCount:nat,page:nat,pageSize:nat});
 export function fullTbSampleSet(v:unknown,p:string,selectionId:string,scheduleId:string){

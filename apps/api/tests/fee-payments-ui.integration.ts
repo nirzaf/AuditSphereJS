@@ -4163,7 +4163,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
                     assert.equal((await nativeLookup(draft.requestId,preview.requestHash,pbcAuth)).found,true);
                     assert.deepEqual(await nativeLookup(draft.requestId,preview.requestHash,planAuth),{found:false,receipt:null});
 
-                    const sampleDraft={requestId:randomUUID(),procedureId:samplingProcedureId,scheduleId,method:'KEY_ITEM',keyItemThreshold:'100000.000000',
+                    const sampleDraft={requestId:randomUUID(),procedureId:samplingProcedureId,scheduleId,method:'KEY_ITEM',keyItemThreshold:'100000.000000',tolerableMisstatement:'1.000000',
                       rationale:'Test exact high-exposure account balances, not transaction-level evidence or population completeness.'};
                     assert.ok([400,409].includes((await sampleHttp(sampleScope+'/preview',pbcAuth,sampleDraft)).status));
                     const approval={requestId:randomUUID(),action:'APPROVE',expectedRevision:'1',
@@ -4181,6 +4181,15 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
                       assert.ok([400,409].includes(response.status),await response.clone().text());
                     }
                     assert.equal((await sampleHttp(sampleScope+'/preview',pbcAuth,{...sampleDraft,method:'RANDOM',seed:1,sampleSize:1})).status,400);
+                    // R23-D04: a sample states its tolerable misstatement, above zero and never above performance materiality.
+                    const performance=(await db.materialityAssessment.findFirstOrThrow({where:{...pbcScope,status:'APPROVED'},
+                      orderBy:{approvedAt:'desc'}})).tolerableError;
+                    assert.equal((await sampleHttp(sampleScope+'/preview',pbcAuth,{...sampleDraft,tolerableMisstatement:undefined})).status,400);
+                    for(const tolerableMisstatement of ['0.000000',performance.plus('0.000001').toFixed(6)]){
+                      const response=await sampleHttp(sampleScope+'/preview',pbcAuth,{...sampleDraft,requestId:randomUUID(),tolerableMisstatement});
+                      assert.ok([400,409].includes(response.status),await response.clone().text());
+                    }
+                    await ok(await sampleHttp(sampleScope+'/preview',pbcAuth,{...sampleDraft,requestId:randomUUID(),tolerableMisstatement:performance.toFixed(6)}));
                     await failure(await sampleHttp(sampleScope+'/preview',pbcAuth,{...sampleDraft,procedureId:randomUUID()}),403,'scope.denied');
                     await failure(await sampleHttp(sampleScope+'/preview',planAuth,sampleDraft),403,'scope.denied');
                     const rendered=(await ok(await sampleHttp(sampleScope+'/preview',pbcAuth,sampleDraft))).value;
@@ -4208,6 +4217,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
                     assert.equal((await nativeLookup(sampleDraft.requestId,rendered.previewDigest,pbcAuth)).found,true);
                     assert.deepEqual(await nativeLookup(sampleDraft.requestId,rendered.previewDigest,planAuth),{found:false,receipt:null});
                     const sampleSetPath='/selections/'+selected.selectionId+'/sample-set';
+                    assert.equal((await ok(await sampleHttp(sampleSetPath,planAuth))).tolerableMisstatement,'1.000000');
                     await failure(await sampleHttp(sampleSetPath.replace(selected.selectionId,randomUUID()),planAuth),403,'scope.denied');
                     const pageOne=await ok(await sampleHttp(sampleSetPath+'?page=1&pageSize=1',planAuth));
                     const pageTwo=await ok(await sampleHttp(sampleSetPath+'?page=2&pageSize=1',planAuth));
@@ -6826,11 +6836,16 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
             assert.equal(approvedState.schedules.find((row:{scheduleId:string})=>row.scheduleId===cutoffScheduleId).status,'APPROVED');
 
             const createSample=async(procedureId:string)=>{
-              const sample=cutoffIntent('SAMPLE',{scheduleId:cutoffScheduleId,procedureId,keyItemThreshold:'99999.000000',
+              const sample=cutoffIntent('SAMPLE',{scheduleId:cutoffScheduleId,procedureId,keyItemThreshold:'99999.000000',tolerableMisstatement:'1.000000',
                 rationale:'Choose exact key item from independently approved transaction date population.'});
               const above=cutoffIntent('SAMPLE',{...sample.fields,keyItemThreshold:'99999.000001'});
               const zero=await bankCall(glCutoff+'/preview',pbcAuth,above);
               assert.ok(!zero.ok||!(await ok(zero)).value.canProceed);
+              // R23-D04: the cut-off sample needs its own tolerable misstatement, within performance materiality.
+              for(const tolerableMisstatement of [undefined,'0.000000','999999999999.000000']){
+                const refused=await bankCall(glCutoff+'/preview',pbcAuth,cutoffIntent('SAMPLE',{...sample.fields,tolerableMisstatement}));
+                assert.ok(!refused.ok||!(await ok(refused)).value.canProceed);
+              }
               const proof=await cutoffPreview(sample);
               const receipt=await executeCutoff(sample,proof);
               assert.ok(receipt.selectionId);

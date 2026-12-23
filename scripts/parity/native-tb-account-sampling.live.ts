@@ -22,7 +22,7 @@ test('deterministic key-item selection uses the exact independently approved TB 
     if(req.method()==='POST'){
      expect([sample+'/preview',sample]).toContain(path);posts.push(path);
      const body=req.postDataJSON();
-     expect(body).toMatchObject({scheduleId,procedureId,method:'KEY_ITEM',keyItemThreshold:'100000.000000',rationale:'Synthetic account balance key item check'});
+     expect(body).toMatchObject({scheduleId,procedureId,method:'KEY_ITEM',keyItemThreshold:'100000.000000',tolerableMisstatement:'1.000000',rationale:'Synthetic account balance key item check'});
      const response=await route.fetch({maxRetries:0,maxRedirects:0});expect(response.ok()).toBe(true);
      const d=(await response.json()).value;
      if(path===sample+'/preview'){
@@ -67,6 +67,7 @@ test('deterministic key-item selection uses the exact independently approved TB 
   await page.getByLabel('Approved account schedule').selectOption(scheduleId);
   await page.getByLabel('Current applicable procedure').selectOption(procedureId);
   await page.getByLabel('Absolute amount threshold').fill('100000.000000');
+  await page.getByLabel('Tolerable misstatement').fill('1.000000');
   await page.getByLabel('Selection rationale').fill('Synthetic account balance key item check');
   await page.getByRole('button',{name:'Preview exact key-item account selection'}).click();
   await page.getByRole('checkbox',{name:'I reviewed the exact source, rows and action.'}).check();
