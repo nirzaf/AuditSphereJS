@@ -638,6 +638,15 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     assert.equal(blockedByDraft.status, 409);
     assert.equal((await blockedByDraft.json()).code, 'CRITICAL_CONFIRMATIONS_PENDING');
 
+    // Ordinary engagement read access does not confer either response grant.
+    const missingGrant = { outcome: 'NO_RESPONSE', reliable: false, rationale: 'Check response authority.' };
+    await assert.rejects(recordConfirmationResponseReview(preparerId, managerId, engagementId, criticalCase.id,
+      missingGrant), { status: 403 });
+    await assert.rejects(recordConfirmationResponseReview(managerId, partnerId, engagementId, criticalCase.id,
+      missingGrant), { status: 403 });
+    await db.roleGrant.create({ data: { ...confirmationScope, userId: managerId, capability: 'NATIVE_CONFIRMATION_APPROVE',
+      grantedBy: partnerId, grantedAt: pastGrant, reason: 'Independent response assessment' } });
+
     // Internal approval readies the request; it does not establish a returned response.
     const premature = { outcome: 'RETURNED_RELIABLE', reliable: true,
       rationale: 'Review recorded before the critical request was approved' } as const;

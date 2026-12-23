@@ -1,3 +1,4 @@
+import { setSystemTime } from 'bun:test';
 import { withReadOnlyUi, withSinglePostUi } from './read-only-ui.js';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -85,6 +86,7 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
       materialityPolicyVersion,
       recordAuditOpinion,
       recordConfirmationResponseReview,
+      dispatchHoldingLetter,
       createStaffSession,
       staffXsrfToken,
       STAFF_SESSION_COOKIE,
@@ -821,6 +823,35 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
       assert.ok(afterApproval.blockers.some(b => b.code === 'open-confirmations' && b.count === 2000));
       return;
     }
+    // A stale completion page must not create a new notice after a move into
+    // pending release without verifiable signed-report evidence.
+    const pendingWithoutApproval = async (check: () => Promise<void>) => {
+      const original = await db.engagement.findUniqueOrThrow({ where: { id: engagementId }, select: { state: true } });
+      await db.engagement.update({ where: { id: engagementId }, data: { state: 'DELIVERABLE_RELEASE' } });
+      try { await check(); }
+      finally { await db.engagement.update({ where: { id: engagementId }, data: original }); }
+    };
+    await pendingWithoutApproval(async () => {
+      const view = await letterView(reviewerHeaders);
+      const stale = await req(letterUrl, reviewerHeaders, { requestKey: randomUUID() });
+      assert.deepEqual([view.canRecord, stale.status], [false, 409]);
+      assert.equal((await stale.json()).code, 'protected-state.denied');
+      assert.match(view.message, /assembly window is closed or cannot be verified/);
+      if (process.env.RUN_RELEASE_BROWSER === '1') {
+        const { sessionToken } = await createStaffSession(reviewerId);
+        await withReadOnlyUi(origin, [
+          { name: STAFF_SESSION_COOKIE, value: sessionToken, url: origin, httpOnly: true },
+          { name: STAFF_XSRF_COOKIE, value: staffXsrfToken(sessionToken), url: origin },
+        ], async (page, expect) => {
+          await page.goto(origin + '/ui/app/engagements/' + engagementId + '/completion');
+          const panel = page.getByRole('region', { name: 'Holding letter' });
+          await expect(panel).toContainText('assembly window is closed or cannot be verified');
+          await expect(panel.getByRole('button', { name: 'Record holding letter' })).toHaveCount(0);
+        });
+      }
+      assert.equal(await db.auditHoldingLetter.count({ where: scope }), 0);
+      assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'AUDIT_HOLDING_LETTER_RECORDED' } }), 0);
+    });
     if (process.env.RUN_RELEASE_BROWSER === '1') {
       const { sessionToken } = await createStaffSession(reviewerId);
       await withSinglePostUi(origin, [
@@ -865,6 +896,18 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
     assert.equal(recorded.canDownload, true);
     assert.equal((await letterView(preparerHeaders)).canDownload, false);
     const copyUrl = `${completionUrl}/holding-letter/${recorded.deliverableId}`;
+    await pendingWithoutApproval(async () => {
+      const original = await db.auditHoldingLetter.findUniqueOrThrow({ where: { id: hlPayload.value } });
+      const replay = await req(letterUrl, reviewerHeaders, { requestKey: original.requestKey });
+      assert.equal(replay.status, 200);
+      assert.deepEqual(await replay.json(), hlPayload);
+      const unkeyed = await req(letterUrl, reviewerHeaders, {});
+      assert.equal(unkeyed.status, 200);
+      assert.deepEqual(await unkeyed.json(), hlPayload);
+      assert.equal((await req(letterUrl, reviewerHeaders, { requestKey: randomUUID() })).status, 409);
+      assert.equal((await req(copyUrl, reviewerHeaders)).status, 200);
+      assert.equal(await db.auditHoldingLetter.count({ where: scope }), 1);
+    });
     assert.equal((await req(copyUrl, {})).status, 401);
     assert.equal((await req(copyUrl.replace(engagementId, otherEngagementId), reviewerHeaders)).status, 403);
     const deniedCopy = await req(copyUrl, preparerHeaders);
@@ -1196,6 +1239,25 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
     assert.equal((await blockedIssue.json()).code, 'CRITICAL_CONFIRMATIONS_PENDING');
     assert.equal(await db.auditDeliverableRelease.count({ where: scope }), 0);
     assert.equal(await db.outboundMessage.count({ where: { engagementId } }), 0);
+
+    // The review reopened a critical item before issue. Neither a new notice
+    // nor a revised assessment may enter the file at the signed-report cutoff.
+    const { archiveDeadlineFromSignature } = await import('../../../packages/server/src/modules/governance/public.js');
+    const atCutoff = archiveDeadlineFromSignature(sigRow.approvedAt);
+    const priorReviews = await db.nativeConfirmationResponseReview.count({ where: { ...scope, caseId } });
+    try {
+      setSystemTime(atCutoff);
+      const closed = { status: 409, response: { code: 'protected-state.denied',
+        message: 'The signed report assembly window is closed or cannot be verified.' } };
+      await assert.rejects(dispatchHoldingLetter(reviewerId, engagementId, { requestKey: randomUUID() }), closed);
+      await assert.rejects(recordConfirmationResponseReview(preparerId, reviewerId, engagementId, caseId, {
+        outcome: 'RETURNED_RELIABLE', reliable: true, confirmedAmount: '25000.000000',
+        rationale: 'A late assessment must not clear the critical release blocker.',
+      }), closed);
+    } finally { setSystemTime(); }
+    assert.equal(await db.nativeConfirmationResponseReview.count({ where: { ...scope, caseId } }), priorReviews);
+    assert.equal(await db.auditHoldingLetter.count({ where: scope }), 1);
+    assert.equal((await register('OUTSTANDING')).outstandingCritical, 1);
 
     await recordConfirmationResponseReview(preparerId, reviewerId, engagementId, caseId, {
       outcome: 'RETURNED_RELIABLE', reliable: true, confirmedAmount: '25000.000000',

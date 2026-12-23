@@ -1433,7 +1433,10 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
       engagement.client.status !== 'ARCHIVED' && member.user.role !== 'ADMIN' && ['REVIEWER', 'APPROVER'].includes(member.role) &&
       await hasCapability(tx, actorId, 'LIFECYCLE_COMMAND', scope, at) &&
       !await tx.engagementHold.findFirst({ where: { ...scope, releasedAt: null }, select: { id: true } });
-    const canRecordLetter = canManageLetter && !noticeCurrent;
+    const assemblyBlocked = pendingReleaseAssembly && pendingReleaseAssembly.status !== 'PENDING';
+    const canRecordLetter = canManageLetter && !noticeCurrent && !assemblyBlocked;
+    const recordingWarning = assemblyBlocked && !noticeCurrent && fw.openConfirmations > 0
+      ? ' Recording is unavailable because the signed report assembly window is closed or cannot be verified.' : '';
     const canDownload = canManageLetter && !!holdingLetter && !!engagement.periodStart && !!engagement.periodEnd &&
       engagement.periodStart <= engagement.periodEnd && verifiedHoldingNotice(engagement.id, holdingLetter, fw);
     const locks = releases.map((rel) => ({
@@ -1516,7 +1519,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
             canDownload,
             message: fw.confirmationListTruncated ? 'The case list is incomplete. A review copy is unavailable.' :
               'Sending and receipt are unverified.' +
-              (noticeCurrent ? '' : ` The outstanding list has changed. Current count is ${fw.openConfirmations}.`),
+              (noticeCurrent ? '' : ` The outstanding list has changed. Current count is ${fw.openConfirmations}.`) + recordingWarning,
           }
         : fw.openConfirmations > 0 || fw.confirmationListTruncated
           ? {
@@ -1527,7 +1530,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
               canRecord: canRecordLetter,
               canDownload: false,
               message: fw.confirmationListTruncated ? 'The case list is incomplete. Recording is unavailable.' :
-                `${fw.openConfirmations} open confirmation(s). Recording a notice does not send it.`,
+                `${fw.openConfirmations} open confirmation(s). Recording a notice does not send it.` + recordingWarning,
             }
           : null,
       workprogramApproval: {

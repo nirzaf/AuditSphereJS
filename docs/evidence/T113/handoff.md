@@ -146,3 +146,9 @@ filter and case detail at 390 × 844. The fee integration with
 RUN_NATIVE_CONFIRMATIONS_BROWSER=1 passed in 160.06 s, including the
 existing Playwright preparation, approval and criticality workflow
 (5.4 s). All identities and cases were synthetic.
+
+## Response authority and assembly cutoff
+
+The owner selected the existing preparation and approval grants. Direct response entry requires active membership, read access and NATIVE_CONFIRMATION_PREPARE. A supplied independent reviewer also needs active reviewer or approver membership, read access and NATIVE_CONFIRMATION_APPROVE. The completion gates integration reproduced a write without approval permission before the fix and now rejects either missing grant with 403.
+
+The release fixture exercised the unavailable holding-letter action in Chromium and verified HTTP 409 with no new notice or audit when the signed report cannot be verified. Existing keyed and unkeyed receipts and review copies remain available. At the exact signature-based deadline, both a new notice and a reliable assessment were refused under the engagement lock. Counts stayed unchanged and the critical case remained outstanding. These local checks do not establish external dispatch, custody or D05 approval.

@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
-import { hasCapability, type Scope } from '../../platform/authorization.js';
+import { hasCapability, planningCapability, type Scope } from '../../platform/authorization.js';
 import { UiError } from '../../platform/ui-errors.js';
+import { requireAssemblyWindow } from './assembly-window.js';
 import { hasIssuedAuditRelease } from '../reporting/public.js';
 
 const uuid = z.uuid().toLowerCase().refine((v) => v !== '00000000-0000-0000-0000-000000000000');
@@ -80,8 +81,8 @@ export async function recordConfirmationResponseReview(
 
   return db.$transaction(async (tx) => {
     // Serialize the current response evidence with Partner clearance and final issue.
-    const [engagement] = await tx.$queryRaw<{ id: string; firmId: string; clientId: string }[]>`
-      SELECT id, "firmId", "clientId" FROM "Engagement" WHERE id = ${parsedEng.data}::uuid FOR UPDATE`;
+    const [engagement] = await tx.$queryRaw<{ id: string; firmId: string; clientId: string; state: string }[]>`
+      SELECT id, "firmId", "clientId", state FROM "Engagement" WHERE id = ${parsedEng.data}::uuid FOR UPDATE`;
     if (!engagement) throw new UiError(404, 'not.found', 'Engagement not found');
     const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
 
@@ -89,22 +90,24 @@ export async function recordConfirmationResponseReview(
       where: { ...scope, userId: preparerId, user: { active: true } },
       select: { userId: true },
     });
-    if (!preparerMember || !await hasCapability(tx, preparerId, 'ENGAGEMENT_READ', scope)) {
-      throw new UiError(403, 'access.denied', 'Preparer must hold active engagement access');
+    if (!preparerMember || !await hasCapability(tx, preparerId, 'ENGAGEMENT_READ', scope) ||
+        !await planningCapability(tx, preparerId, 'NATIVE_CONFIRMATION_PREPARE', scope)) {
+      throw new UiError(403, 'access.denied', 'Preparer must hold active engagement access and confirmation preparation permission');
     }
     if (reviewerId) {
       const reviewerMember = await tx.membership.findFirst({
         where: { ...scope, userId: reviewerId, role: { in: ['REVIEWER', 'APPROVER'] }, user: { active: true } },
         select: { userId: true },
       });
-      if (!reviewerMember || !await hasCapability(tx, reviewerId, 'ENGAGEMENT_READ', scope)) {
-        throw new UiError(403, 'access.denied', 'Reviewer must hold an active REVIEWER or APPROVER engagement role');
+      if (!reviewerMember || !await hasCapability(tx, reviewerId, 'ENGAGEMENT_READ', scope) ||
+          !await planningCapability(tx, reviewerId, 'NATIVE_CONFIRMATION_APPROVE', scope)) {
+        throw new UiError(403, 'access.denied', 'Reviewer must hold an active REVIEWER or APPROVER engagement role and confirmation approval permission');
       }
     }
 
     // Re-read after taking the same engagement lock as issue. Later evidence
     // belongs to the amendment workflow, never the released case revision.
-    if (await hasIssuedAuditRelease(tx, scope)) {
+    if (engagement.state === 'COMPLIANCE_COUNTDOWN' || engagement.state === 'ARCHIVED_READ_ONLY' || await hasIssuedAuditRelease(tx, scope)) {
       throw new UiError(409, 'CONFIRMATION_REVIEW_FROZEN');
     }
 
@@ -147,6 +150,7 @@ export async function recordConfirmationResponseReview(
     });
     const revision = (latestReview?.revision ?? 0) + 1;
 
+    await requireAssemblyWindow(tx, scope, engagement.state);
     const record = await tx.nativeConfirmationResponseReview.create({
       data: {
         id: randomUUID(),

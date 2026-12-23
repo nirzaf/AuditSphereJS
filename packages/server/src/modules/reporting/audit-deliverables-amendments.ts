@@ -8,7 +8,7 @@ import { db } from '../../platform/db.js';
 import { hasCapability, requireCapability, requireStaffRole, type Scope } from '../../platform/authorization.js';
 import { portalReleasedBundleSnapshot } from '../../platform/portal-auth.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { fieldworkCompletionSnapshot } from '../fieldwork/public.js';
+import { fieldworkCompletionSnapshot, requireAssemblyWindow } from '../fieldwork/public.js';
 import { partnerAssignmentAt } from '../governance/public.js';
 import { auditBundleSelection, buildAuditBundleZip } from './audit-bundle-archive.js';
 import { approveReportSignature, authorizedReportFilter, issueAuditRelease } from './audit-release.js';
@@ -484,6 +484,7 @@ export async function dispatchHoldingLetter(actorId: string, engagementId: strin
       });
       if (latest && coversOutstandingCases(latest.confirmationCaseIds, snapshot.outstandingConfirmationIds)) return latest.id;
     }
+    await requireAssemblyWindow(tx, scope, engagement.state);
     const contentSha256 = holdingNoticeDigest(engagement.id, snapshot.outstandingConfirmationIds);
 
     const letter = await tx.auditHoldingLetter.create({
