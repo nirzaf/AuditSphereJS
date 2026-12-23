@@ -34,6 +34,14 @@ export class ArchiveRestoreTarget extends GenericContainer {
   }
 }
 
+async function backupSystemId(container: StartedTestContainer) {
+  // The verified backup manifest stores a JSON number outside JavaScript's safe integer range.
+  const header = await run(container, 'head -c 256 /tmp/dr/base/backup_manifest');
+  const receiptId = /"System-Identifier"\s*:\s*(\d+)\s*,/.exec(header)?.[1];
+  assert.ok(receiptId, 'The verified physical backup must identify its source cluster');
+  return receiptId;
+}
+
 export async function backupReviewedArchive(container: StartedPostgreSqlContainer) {
   await run(container, `
     mkdir -m 700 /tmp/dr
@@ -82,11 +90,29 @@ export async function recoverFrozenArchive(container: StartedPostgreSqlContainer
     assert.ok(stream instanceof Readable);
     await target.copyArchiveToContainer(stream, '/tmp/dr');
   }
+  const identitySql = 'SELECT system_identifier::text FROM pg_catalog.pg_control_system()';
+  const sourceId = await run(container, `${sql} -c '${identitySql}'`);
   const transferStart = performance.now();
   await run(target, 'mkdir -m 700 /tmp/dr');
   await transfer('/tmp/dr/base');
   await run(target, 'pg_verifybackup /tmp/dr/base');
   const verifiedBaseMs = Math.round(performance.now() - transferStart);
+  assert.ok(await backupSystemId(target) === sourceId, 'Transferred backup must belong to the source cluster');
+  // Change one byte on a separate copy. A size check alone cannot detect this corruption.
+  await run(target, `
+    cd /tmp/dr
+    cp -a base damaged
+    printf X | dd of=damaged/postgresql.conf bs=1 count=1 conv=notrunc status=none
+    test "$(wc -c < damaged/postgresql.conf)" = "$(wc -c < base/postgresql.conf)"
+    status=0
+    LC_ALL=C pg_verifybackup damaged >damaged.log 2>&1 || status=$?
+    if [ "$status" -ne 1 ] || ! grep -Fq 'checksum mismatch for file "postgresql.conf"' damaged.log; then
+      echo "Unexpected damaged backup result (pg_verifybackup exit $status)"
+      tail -n 10 damaged.log
+      exit 1
+    fi
+    pg_verifybackup base
+  `);
   const prepare = `
     cd /tmp/dr
     cp -a base recovered
@@ -132,6 +158,8 @@ CONFIG
     ${sql} -h /tmp/dr -p ${recoveryPort} -c "SELECT NOT pg_is_in_recovery(), to_regclass('public.after_target') IS NULL"
   `);
   assert.equal(actual, expected + '\nt|t');
+  const promotedId = await run(target, `${sql} -h /tmp/dr -p ${recoveryPort} -c '${identitySql}'`);
+  assert.ok(promotedId === sourceId, 'Promoted database must belong to the source cluster');
   const [, , manifest, release, invoices, amount, lines, debit, credit] = expected.split('|');
   assert.equal(debit, credit);
   const owner = new URL(container.getConnectionUri());
@@ -152,10 +180,7 @@ export async function stopRecoveredArchive(container: StartedTestContainer) {
 
 // [AC-48] Exercise the operator command against a genuine archive_command failure.
 export async function verifyArchiveAlert(container: StartedPostgreSqlContainer, verifiedAt: string) {
-  // The verified backup manifest stores a JSON number outside JavaScript's safe integer range.
-  const header = await run(container, 'head -c 256 /tmp/dr/base/backup_manifest');
-  const receiptId = /"System-Identifier"\s*:\s*(\d+)\s*,/.exec(header)?.[1];
-  assert.ok(receiptId, 'The verified physical backup must identify its source cluster');
+  const receiptId = await backupSystemId(container);
   const expectedId = await run(container, `${sql} -c 'SELECT system_identifier::text FROM pg_catalog.pg_control_system()'`);
   function observe(expected: string[]) {
     const result = spawnSync(process.execPath, ['scripts/check-backup.ts'], {

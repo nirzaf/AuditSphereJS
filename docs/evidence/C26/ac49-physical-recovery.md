@@ -100,3 +100,27 @@ Two invoices totalled 50000.00. Four journal lines balanced at 50000.000000
 on each side. Restricted API export and file verification passed. These
 whole-suite durations do not measure staging RTO. Reverting the test restores
 the earlier startup check and loses terminal process evidence.
+
+## Corrupt base and cluster identity
+
+On base 127beb1 the physical rehearsal now compares the source system
+identifier, the transferred manifest identifier and the promoted cluster
+identifier as decimal strings. The identifiers stay out of the test report.
+A separate copy inside the disposable target receives a one-byte change to
+postgresql.conf without changing its size. The drill requires pg_verifybackup
+exit 1 and a checksum mismatch naming that file. It rechecks the intact base
+before the missing-WAL and successful recovery cases.
+
+Run `bun scripts/run-bun-tests.ts --integration apps/api/tests/audit-release-archive-ui.integration.ts`
+after building the server. The local PostgreSQL 18.6 integration passed
+in 18.97 seconds. Recovery reached archive_locked at 0/6021638, excluded
+the later table and matched two invoices totalling 50000.00 and four journal
+lines with 50000.000000 on each side. The restricted API read the archive
+and export from the promoted server and restored file comparisons passed.
+Base transfer and verification took 394 ms. WAL transfer through SQL took
+875 ms and through restricted read-back took 2197 ms, overlapping intervals.
+
+Both containers used one host. The timing excludes backup creation, host
+provisioning and deliberate failure tests. Independent backup custody,
+staging recovery time and tolerable loss still require operator evidence.
+The separate logical migration rehearsal cannot establish these targets.
