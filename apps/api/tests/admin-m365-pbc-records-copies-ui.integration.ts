@@ -1144,6 +1144,11 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
       ['BLOCKED_EXTERNAL', 'BLOCKED_EXTERNAL', 409, 'archive.copy-result-unverified', 409, 'archive.copy-result-unverified']);
     assert.equal((await db.recordsArchiveCopyOperation.findUniqueOrThrow({ where: { id: unproven.id } })).operationStatus, 'OBSERVED');
 
+    const { canonicalStateDerivation } = await import('@auditsphere/server');
+    const canonical = await canonicalStateDerivation(engagementId, partnerId);
+    assert.equal(canonical.secondarySharePointObservation.status, 'BLOCKED_EXTERNAL');
+    assert.equal(canonical.archiveLock.locked, false);
+
     assert.equal(summary?.releaseId, releaseId);
     assert.equal(summary?.signedReportSha256, sha256(signedReportBytes));
     assert.equal(summary?.archiveDeadline, null);
@@ -1180,11 +1185,14 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
         await expect(copy).not.toContainText('OBSERVED');
       });
     }
-    for (const changed of [{ operationStatus: 'OBSERVED' }, { operationResultDigest: sha256('digest alone') }]) {
+    for (const [index, changed] of [{ operationStatus: 'OBSERVED' }, { operationResultDigest: sha256('digest alone') },
+      { operationStatus: 'REQUESTED', operationResultDigest: sha256('unsupported result') }].entries()) {
       const unsupported: { id: string } = await db.recordsArchiveCopyOperation.create({ data: {
-        ...current, filesJson: current.filesJson, ...changed, id: randomUUID(),
+        ...current, filesJson: current.filesJson, ...changed, id: randomUUID(), createdAt: new Date(unproven.createdAt.getTime() + index + 1),
       } });
       assert.equal((await readPlan(unsupported.id)).json.code, 'archive.copy-result-unverified');
+      assert.equal((await canonicalStateDerivation(engagementId, partnerId)).secondarySharePointObservation.status,
+        'BLOCKED_EXTERNAL');
     }
 
     for (const changed of [{ recordsProfileId: randomUUID() }, { recordsProfileVersion: original.recordsProfileVersion + 1 },

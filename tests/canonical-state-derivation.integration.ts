@@ -1780,6 +1780,26 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     assert.equal(terminal.archiveLock.amendmentCount, 1);
     assert.equal(terminal.secondarySharePointObservation.status, 'NOT_CONFIGURED');
     assert.equal(terminal.secondarySharePointObservation.inferredFromTimer, false);
+    // Replay inconsistent historical rows in isolation. The latest lock must identify this release.
+    const lock = await db.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'LOCK_ARCHIVE' } });
+    const rollback = new Error('discard inconsistent historical lock');
+    const finalRelease = completed.find(step => step.command === 'RELEASE_FINAL_PACKAGE')!;
+    for (const [evidence, lockVersion] of [
+      [{}, lock.version + 1],
+      [{ finalReleaseTransitionId: randomUUID() }, lock.version + 1],
+      [{ finalReleaseTransitionId: finalRelease.id }, finalRelease.version],
+    ] as const) {
+      await assert.rejects(db.$transaction(async tx => {
+        await tx.engagementTransition.create({ data: { ...lock, id: randomUUID(), evidence,
+          version: lockVersion, createdAt: new Date(lock.createdAt.getTime() + 1000) } });
+        const inconsistent = await server.evaluateCanonicalStateDerivation(tx, engagementId, partnerId);
+        assert.equal(inconsistent.archiveLock.locked, false);
+        assert.equal(inconsistent.derivedState, 'COMPLIANCE_COUNTDOWN');
+        assert.equal(inconsistent.driftDetected, true);
+        assert.equal(inconsistent.states.find(row => row.state === 'COMPLIANCE_COUNTDOWN')?.exitSatisfied, false);
+        throw rollback;
+      }), error => error === rollback);
+    }
     assert.equal(terminal.states.length, 11);
     for (const s of terminal.states) {
       assert.equal(s.exitSatisfied, true, `expected ${s.state} exitSatisfied`);

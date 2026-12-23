@@ -971,6 +971,9 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     assert.equal((await db.scheduledDeadline.findUniqueOrThrow({ where: { id: rearmed.deadlineId } })).state, 'COMPLETED');
     assert.equal((await db.recordsArchive.findUniqueOrThrow({ where: { id: archiveId } })).status, 'FROZEN');
     await checkArchiveSample(day61, 0);
+    const frozenState = await evaluateCanonicalStateDerivation(db, engagementId, partnerId, day61);
+    assert.equal(frozenState.archiveLock.locked, true);
+    assert.equal(frozenState.archiveLock.deadline?.overdue, false);
     const frozenView = await readCompletion(day61);
     assert.equal(frozenView.freeze?.state, 'FROZEN');
     assert.equal(frozenView.freeze?.overdue, false);

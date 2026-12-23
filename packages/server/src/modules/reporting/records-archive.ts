@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  localArchiveCopyStatus,
   archiveEnforcementAttempt,
   complianceArchiveDeadlineView,
 } from '../governance/public.js';
@@ -13,13 +14,6 @@ import { hasCapability, type Scope } from '../../platform/authorization.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
-
-// Only local requests are persisted. A status or digest without independently
-// verified file and permission receipts cannot establish a provider outcome.
-export function localArchiveCopyStatus(copy: { operationStatus: string; operationResultDigest: string | null }) {
-  if (copy.operationResultDigest !== null) return null;
-  return copy.operationStatus === 'REQUESTED' || copy.operationStatus === 'BLOCKED_EXTERNAL' ? copy.operationStatus : null;
-}
 
 const APPROVED_RECORDS_PROFILE = { profileId: 'FSA_STATUTORY_ARCHIVE', profileVersion: 1 } as const;
 const uuid = z.uuid().toLowerCase().refine((v) => v !== '00000000-0000-0000-0000-000000000000');

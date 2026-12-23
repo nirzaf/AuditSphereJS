@@ -500,3 +500,24 @@ suite (15.97 s) checked zero through ordinary processing and committed lock.
 The automated browser checks covered archive-copy status. The new warning
 was exercised at the API and metric boundaries. Restricted worker final
 freeze and production alert delivery remain unverified.
+
+## Canonical archive evidence
+
+At 594db57 the canonical report accepted a later lock with no release
+reference and surfaced OBSERVED from a stored status plus an unsupported
+digest. Both new regression tests failed against that revision.
+
+Canonical reporting now checks that the latest lock transition has a
+later engagement version than the current release and names that release
+transition. An inconsistent lock remains visible in history but cannot
+satisfy the countdown exit. The report shares the archive and workflow
+rule for interpreting local copy requests. Unsupported results display
+BLOCKED_EXTERNAL. No history, grants, deadlines or provider data change.
+
+The disposable canonical state suite covers missing and unrelated release
+references, a non-advancing version and an ordinary Partner lock. The
+compliance deadline suite checks a scheduled freeze. The archive-copy
+suite checks unsupported results in canonical state and the existing
+Chromium archive detail and verification plan. Live provider receipts,
+restricted worker final freeze and historical reconciliation remain open.
+Rolling back the report would restore both misleading readings.

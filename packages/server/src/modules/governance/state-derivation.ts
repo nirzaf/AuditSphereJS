@@ -1,3 +1,4 @@
+import { localArchiveCopyStatus } from './archive-copy-status.js';
 import { NotFoundException } from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
@@ -103,7 +104,7 @@ export async function evaluateCanonicalStateDerivation(
     client.engagementTransition.findMany({
       where: { engagementId: engagement.id },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      select: { id: true, command: true, fromState: true, toState: true, createdAt: true },
+      select: { id: true, command: true, version: true, fromState: true, toState: true, createdAt: true },
     }),
     client.recordsArchive.findMany({
       where: scope,
@@ -112,7 +113,7 @@ export async function evaluateCanonicalStateDerivation(
     client.recordsArchiveCopyOperation.findFirst({
       where: scope,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: { operationStatus: true },
+      select: { operationStatus: true, operationResultDigest: true },
     }),
     client.auditArchiveAmendment.count({ where: scope }),
     archiveEnforcementAttempt(client, scope),
@@ -121,14 +122,20 @@ export async function evaluateCanonicalStateDerivation(
 
   const frozenArchiveCount = archives.filter((a) => a.status === 'FROZEN').length;
   const unfrozenArchiveCount = archives.length - frozenArchiveCount;
-  const committedLock = transitions.some(
+  const latestLock = transitions.findLast(
     (t) => t.command === 'LOCK_ARCHIVE' && t.fromState === 'COMPLIANCE_COUNTDOWN' && t.toState === 'ARCHIVED_READ_ONLY',
   );
-  const archiveLocked = committedLock && unfrozenArchiveCount === 0;
-  const latestRelease = [...transitions].reverse().find(
+  const latestRelease = transitions.findLast(
     (t) => t.command === 'RELEASE_FINAL_PACKAGE' && t.fromState === 'DELIVERABLE_RELEASE' && t.toState === 'COMPLIANCE_COUNTDOWN',
   );
 
+  // Keep the historical transition visible, but never borrow a lock from another release.
+  const committedLock = !!latestRelease && !!latestLock && latestLock.version > latestRelease.version &&
+    !!await client.engagementTransition.findFirst({
+      where: { id: latestLock.id, engagementId, evidence: { path: ['finalReleaseTransitionId'], equals: latestRelease.id } },
+      select: { id: true },
+    });
+  const archiveLocked = committedLock && unfrozenArchiveCount === 0;
   const fallbackDueAt = latestRelease && !deadline ? retainedArchiveDueAt((await client.engagementTransition.findUnique({
     where: { id: latestRelease.id }, select: { evidence: true },
   }))?.evidence) : null;
@@ -162,7 +169,7 @@ export async function evaluateCanonicalStateDerivation(
       if (!committedLock) {
         unmet.push({
           code: 'ARCHIVE_DEADLINE_OR_PARTNER_LOCK_REQUIRED',
-          message: 'A committed LOCK_ARCHIVE transition is required to enter ARCHIVED_READ_ONLY (never inferred from the 60-day timer or secondary SharePoint observation).',
+          message: 'A committed LOCK_ARCHIVE transition for the current release is required to enter ARCHIVED_READ_ONLY (never inferred from the 60-day timer or secondary SharePoint observation).',
         });
       }
       if (unfrozenArchiveCount > 0) {
@@ -171,7 +178,7 @@ export async function evaluateCanonicalStateDerivation(
           message: `${unfrozenArchiveCount} local archive container(s) remain unfrozen.`,
         });
       }
-      exitSatisfied = committedLock && unfrozenArchiveCount === 0;
+      exitSatisfied = archiveLocked;
     } else {
       // Pass locked = true so APPROVE_MANAGER_REVIEW evaluates native completion predicates accurately.
       const evaluation = await evaluateEvidence(client, engagement, forward.command, actorId, true);
@@ -202,7 +209,7 @@ export async function evaluateCanonicalStateDerivation(
     terminalOutcome: outcome,
     driftDetected: engagement.state !== derivedState,
     secondarySharePointObservation: {
-      status: secondaryCopy?.operationStatus ?? 'NOT_CONFIGURED',
+      status: secondaryCopy ? localArchiveCopyStatus(secondaryCopy) ?? 'BLOCKED_EXTERNAL' : 'NOT_CONFIGURED',
       inferredFromTimer: false,
     },
     archiveLock: {

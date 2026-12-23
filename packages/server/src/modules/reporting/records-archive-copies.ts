@@ -8,7 +8,8 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { verifiedArchiveResource } from '../microsoft365/public.js';
-import { archiveReviewSelect, hasVerifiedArchiveReview, localArchiveCopyStatus } from './records-archive.js';
+import { localArchiveCopyStatus } from '../governance/public.js';
+import { archiveReviewSelect, hasVerifiedArchiveReview } from './records-archive.js';
 
 const NIL = '00000000-0000-0000-0000-000000000000';
 const uuid = z.string().trim().pipe(z.guid()).transform((v) => v.toLowerCase()).refine((v) => v !== NIL, 'Non-nil UUID required.');
