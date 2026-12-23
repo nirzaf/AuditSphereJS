@@ -126,6 +126,7 @@ jobs:
             tests/tb-validation.integration.ts
           id: 2
         - files: |
+            apps/api/tests/route-refusals.integration.ts
             apps/api/tests/client-routing-ui.integration.ts
             apps/api/tests/consolidation-ui.integration.ts
             apps/api/tests/consolidation-period-alignment-ui.integration.ts
