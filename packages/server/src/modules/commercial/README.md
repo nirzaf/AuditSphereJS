@@ -43,3 +43,7 @@ Profile updates that enter or leave ARCHIVED require the same client preparation
 An exported v1 snapshot must contain every recorded revision from 1 through the terminal archive, with alternating events. A client archived before recording began can have RESTORED as its first event. Export and isolated restore reject inconsistent history and duplicate closeout receipts. Preserve the source evidence for review if verification fails. Never fill in missing events. A local archive does not revoke external access or establish offboarding completion.
 
 When replaying or exporting an offboarding review, compare its acknowledged actions with the retained findings and its archived flag with the lifecycle event at the reviewed revision. For revision zero, use the first recorded transition or the locked client status if no events exist. Do not recalculate the review from today's obligations. A v1 isolated restore has only the receipt summary, so it can check the acknowledgement vocabulary and uniqueness but cannot attest the underlying findings. Administrator grant review and external access disposition remain separate.
+
+## Nest composition
+
+`commercial.module.ts` registers this module's controllers. Providers belong there too; `AppModule` only imports the module.

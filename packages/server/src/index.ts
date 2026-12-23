@@ -468,3 +468,4 @@ export { retrieveVerifiedBytes } from './platform/storage.js';
 export { recordAuditReportingProfile } from './modules/governance/audit-reporting-profile.js';
 export { Microsoft365Module } from './modules/microsoft365/microsoft365.module.js';
 export { GovernanceModule } from './modules/governance/governance.module.js';
+export { CommercialModule } from './modules/commercial/commercial.module.js';
