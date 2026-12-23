@@ -40,7 +40,7 @@ export async function directoryTenant(firmId: string) {
 
 export async function access(firmId: string, now = new Date()) {
   const tenantId = await directoryTenant(firmId);
-  const [users, clients, engagements, clientGroups, revoked, portal, groups] = await db.$transaction([
+  const [users, clients, engagements, clientGroups, revoked, portal, groups, receipts] = await db.$transaction([
     db.user.findMany({ where: { OR: [{ grants: { some: { firmId } } }, { firmIdentityBindings: { some: { firmId } } }] },
       orderBy: [{ displayName: 'asc' }, { id: 'asc' }], take: 2001,
       select: { id: true, displayName: true, email: true, active: true, role: true, tenantId: true, entraObjectId: true,
@@ -61,6 +61,12 @@ export async function access(firmId: string, now = new Date()) {
       where: { firmId, ...(tenantId ? { tenantId } : { id: { in: [] } }), retirement: null },
       orderBy: [{ displayName: 'asc' }, { id: 'asc' }], take: 2001,
       select: { id: true, displayName: true, groupObjectId: true, purpose: true, approvedAt: true, approvedByUserId: true },
+    }),
+    db.m365ExternalOperation.findMany({
+      where: { firmId, ...(tenantId ? { tenantId } : { id: { in: [] } }) },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 200,
+      select: { id: true, kind: true, state: true, target: true, reason: true, correlationId: true,
+        reconciliation: true, requestedByUserId: true, createdAt: true },
     }),
   ], { isolationLevel: 'RepeatableRead' });
   if (users.length > 2000 || users.some(u => u.grants.length > 500) || clients.length > 2000 ||
@@ -92,13 +98,30 @@ export async function access(firmId: string, now = new Date()) {
         typeof detail.grantId === 'string' && typeof detail.reason === 'string')
       revocationReasons.set(detail.grantId, detail.reason);
   }
-  const grantHistory = users.flatMap(u => u.grants.flatMap(g => {
+  const evidence = users.flatMap(u => u.grants.flatMap(g => {
     const role = g.capability;
-    return [{ grantId: g.id, at: g.grantedAt, action: 'GRANTED', priorRole: 'None', newRole: role,
+    const target = name(u.id);
+    return [{ target, grantId: g.id, at: g.grantedAt, action: 'GRANTED', priorRole: 'None', newRole: role,
       reason: g.reason, actor: name(g.grantedBy), source: 'RoleGrant' },
-    ...(g.revokedAt ? [{ grantId: g.id, at: g.revokedAt, action: 'REVOKED', priorRole: role, newRole: 'None',
+    ...(g.revokedAt ? [{ target, grantId: g.id, at: g.revokedAt, action: 'REVOKED', priorRole: role, newRole: 'None',
       reason: revocationReasons.get(g.id) ?? null, actor: name(g.revokedBy), source: 'RoleGrant' }] : [])];
   })).sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, 4000);
+  const grantHistory = evidence.map(({ target: _target, ...grant }) => grant);
+  // These immutable local receipts have no separate update time or provider result object.
+  const operations = receipts.map(({ requestedByUserId, ...receipt }) => ({
+    ...receipt, requestedBy: name(requestedByUserId), updatedAt: receipt.createdAt, resultObjectId: null, resultCode: null,
+  }));
+  const history = [
+    ...evidence.slice(0, 300).map(g => ({
+      at: g.at, operation: 'ROLE_' + g.action, target: g.target,
+      change: g.priorRole + ' → ' + g.newRole, reason: g.reason || g.source, actor: g.actor,
+      result: g.source, microsoftOperation: null,
+    })),
+    ...operations.map(op => ({
+      at: op.createdAt, operation: op.kind, target: op.target, change: op.state, reason: op.reason,
+      actor: op.requestedBy, result: op.state, microsoftOperation: op.id,
+    })),
+  ].sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, 400);
   // Source UserAccessWorkspaceQuery: every enabled identity is listed; the second view adds disabled, unassigned and revoked.
   // Count grant holders, not sessions or grants. Disabled users can still have
   // unrevoked assignments that need explicit disposition during offboarding.
@@ -128,7 +151,7 @@ export async function access(firmId: string, now = new Date()) {
     clients: clients.map(c => ({ ...c, parentId: null })), clientGroups: clientGroups.map(c => ({ ...c, parentId: null })),
     engagements: engagements.map(e => ({ id: e.id, name: e.name, parentId: e.clientId, staffMemberships: e._count.memberships,
       unrevokedPortalMemberships: byEngagement.get(e.id) ?? 0 })),
-    operations: [], groups: groups.map(({ approvedByUserId, ...group }) => ({ ...group, approvedBy: name(approvedByUserId) })), history: [] };
+    operations, history, groups: groups.map(({ approvedByUserId, ...group }) => ({ ...group, approvedBy: name(approvedByUserId) })) };
 }
 
 export async function overview(actor: TenantActor) {

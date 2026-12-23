@@ -848,7 +848,30 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
       reviewed: true,
     });
     assert.equal(retireGroupRes.status, 200);
-    assert.deepEqual((await req(adminSession, 'GET', accessPath)).json.groups, []);
+    const foreignFirmId = randomUUID();
+    await db.firm.create({ data: { id: foreignFirmId, name: 'Independent administration' } });
+    const operation = await db.m365ExternalOperation.findUniqueOrThrow({ where: { id: createOpId } });
+    await db.m365ExternalOperation.createMany({ data: [
+      { ...operation, id: randomUUID(), firmId: foreignFirmId, target: 'other-firm@fixture.test' },
+      { ...operation, id: randomUUID(), tenantId: foreignIdentity.tenantId, idempotencyKey: randomUUID(), target: 'other-tenant@fixture.test' },
+    ] });
+    const workspace = await req(adminSession, 'GET', accessPath);
+    assert.equal(workspace.status, 200);
+    assert.deepEqual(workspace.json.groups, []);
+    const { operations: adminOperations, history } = workspace.json;
+    assert.equal(adminOperations.length, 4);
+    assert.equal(adminOperations[0].kind, 'REMOVE_GROUP_MEMBER');
+    assert.equal(adminOperations[0].resultObjectId, null, 'input object IDs are not provider results');
+    assert.equal(adminOperations[0].requestedBy, 'Admin Nine');
+    assert.equal(adminOperations[0].state, 'BLOCKED_EXTERNAL');
+    assert.equal(adminOperations.at(-1).id, createOpId);
+    assert.ok(history.some((row: { operation: string; target: string }) =>
+      row.operation === 'ROLE_GRANTED' && row.target === 'Alice Staff'));
+    for (const op of adminOperations) {
+      assert.equal(history.filter((row: { microsoftOperation: string }) => row.microsoftOperation === op.id).length, 1);
+    }
+    assert.doesNotMatch(JSON.stringify({ adminOperations, history }), /other-(firm|tenant)@fixture|idempotencyKey|temporaryPassword/);
+    assert.ok(!JSON.stringify(workspace.json).includes(createKey));
 
     // Retired group refuses further member reads
     const membersAfterRetire = await req(adminSession, 'POST', `/api/ui/administration/groups/${managedGroupId}/members`, {

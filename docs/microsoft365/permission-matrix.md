@@ -175,3 +175,33 @@ avoid consuming the archive fixture's rate budget.
 Live Graph observation, external disposition and an authorized tenant
 rehearsal remain open. The group dialog was component-tested. The browser
 portion of the administration integration covers archive copies.
+
+## Administrator operation receipts and access history
+
+At 49cc0f4 the administrator workspace returned zero operations after the
+fixture recorded four. The workspace now returns up to 200 immutable
+operation receipts for the firm and current tenant, newest first. The
+receipt creation time supplies both time fields. A target identity is
+not a provider result. Result ID and result code remain null. The merged
+history takes the most recent 400 rows from those receipts and up to 300
+local grant and revocation records. It excludes raw setup events. The
+provider outcome still requires independent verification.
+
+New blocked group receipts retain the unverified expectation in their
+reconciliation message. Exact replay checks the saved expectation without
+requiring raw administration-event access. Older receipts can be matched
+against the original event with table read authority. If that evidence is
+unavailable the request conflicts. Never infer membership from a retry.
+
+The disposable administrator API test verified four receipts, matching
+history IDs, no idempotency keys, foreign firm and tenant exclusion,
+and blocked group replay. The invitation integration verified revocation
+actor, subject, capability and reason. These fixtures use the database owner.
+The Angular history and group tests exercise components separately.
+
+A separate access() probe in the workspace provisioning fixture under the
+provisioned auditsphere_api login failed on FirmIdentityBinding SELECT.
+The local invitation query also selects deliveryState, outside the current
+column list for UserAccessInvitation. The ordinary provisioning test does
+not exercise this workspace. Keep restricted API acceptance open pending
+a local role decision. No grants or external identities changed.

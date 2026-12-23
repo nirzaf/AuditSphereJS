@@ -774,15 +774,23 @@ export async function changeManagedGroupMembership(actor: StaffSessionActor, bod
       where: { firmId_idempotencyKey: { firmId: actor.firmId, idempotencyKey: req.idempotencyKey } },
     });
     if (replay) {
-      // Earlier blocked intents stored the caller's expectation without the unverified label.
-      const events = replay.correlationId ? await tx.m365AdministrationEvent.findMany({
-        where: { firmId: actor.firmId, actorUserId: actor.userId, operation: kind, providerCorrelationId: replay.correlationId,
-          targetTenantId: group.tenantId, targetObjectId: userObjectId, newState: 'BLOCKED_EXTERNAL' },
-        select: { oldState: true }, take: 2,
-      }) : [];
+      // The restricted API can read the immutable receipt but cannot inspect raw audit history.
+      let matches = replay.reconciliation?.endsWith('[' + oldState + ']') ?? false;
+      if (!matches && replay.correlationId && !replay.reconciliation?.includes('[UNVERIFIED_EXPECTED_')) {
+        const [access] = await tx.$queryRaw<{ allowed: boolean }[]>`
+          SELECT has_table_privilege(current_user, '"M365AdministrationEvent"', 'SELECT') AS allowed`;
+        if (access?.allowed) {
+          const events = await tx.m365AdministrationEvent.findMany({
+            where: { firmId: actor.firmId, actorUserId: actor.userId, operation: kind, providerCorrelationId: replay.correlationId,
+              targetTenantId: group.tenantId, targetObjectId: userObjectId, newState: 'BLOCKED_EXTERNAL' },
+            select: { oldState: true }, take: 2,
+          });
+          matches = events.length === 1 && [oldState, expectation].includes(events[0].oldState);
+        }
+      }
       if (replay.kind !== kind || replay.managedGroupId !== group.id || replay.objectId !== userObjectId.toLowerCase() ||
           replay.tenantId !== group.tenantId || replay.boundUserId !== req.userId || replay.requestedByUserId !== actor.userId ||
-          replay.reason !== req.reason || events.length !== 1 || ![oldState, expectation].includes(events[0].oldState)) {
+          replay.reason !== req.reason || !matches) {
         throw new UiError(409, 'idempotency.conflict', 'This idempotency key was already used for a different group membership change.');
       }
       return {
@@ -797,7 +805,7 @@ export async function changeManagedGroupMembership(actor: StaffSessionActor, bod
     const now = new Date();
     const operationId = randomUUID();
     const correlationId = randomUUID();
-    const message = 'BLOCKED_EXTERNAL: Microsoft group membership was neither verified nor modified. The recorded expectation came from the request.';
+    const message = 'BLOCKED_EXTERNAL: Microsoft group membership was neither verified nor modified. The recorded expectation came from the request. [' + oldState + ']';
 
     await tx.m365ExternalOperation.create({
       data: {

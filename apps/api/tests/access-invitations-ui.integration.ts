@@ -159,6 +159,12 @@ test('manual identity binding and reviewed access with invitation keep exact ide
     await failure(await get(`access/invitations/${assigned.invitationId}`), 403, 'scope.denied');
     await failure(await post(`access/invitations/${assigned.invitationId}/copied`), 403, 'scope.denied', 'The invitation no longer has an active access grant.');
 
+    const revocations = (await ok(await get('access'))).history.filter((entry: { operation: string }) =>
+      entry.operation === 'ROLE_REVOKED');
+    assert.ok(revocations.some((entry: { target: string; actor: string; change: string; reason: string }) =>
+      entry.target === 'Sam Staff' && entry.actor === 'Ada Admin' &&
+      entry.change === 'ENGAGEMENT_READ → None' && entry.reason === 'Left the audit team'));
+
     // A non-administrator cannot read or copy invitations.
     await db.user.update({ where: { id: fixtureUser }, data: { role: 'REVIEWER' } });
     await failure(await get(`access/invitations/${assigned.invitationId}`), 403, 'scope.denied');
