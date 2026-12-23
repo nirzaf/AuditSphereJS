@@ -23,3 +23,27 @@ bun scripts/run-bun-tests.ts --integration tests/practice-expense-receipts.integ
 ```
 
 The API suites use Fastify HTTP. No interactive browser or production tenant was used.
+
+## R23-D04 planning terminology
+
+The Angular calculation form, manager rounding form, review preview, risk bands
+and full fieldwork risk details now use overall materiality, performance
+materiality and the clearly trivial threshold. Existing data keys and calculation
+rules are unchanged. The limited procedure register shows the risk link and band.
+The plan supplies the financial statement line item thresholds.
+
+With Bun 1.5.0, Angular 22.3.3 and disposable PostgreSQL, the planning and fieldwork
+component suites passed 113 tests. The rounding test initially found the old
+label. The materiality persistence and risk integration suites passed.
+Run the two Chromium journeys together with
+
+```sh
+RUN_NATIVE_MATERIALITY_BROWSER=1 RUN_NATIVE_PROCEDURE_RISK_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts
+```
+
+The browser checked the 75% and 5% inputs, preview labels, confirmed calculation
+and persisted rationale. After saving and reopening the procedure risk link,
+the plan displayed performance materiality of 75000000000.000000 QAR and
+overall materiality of 101000000000.000000 QAR in the synthetic fixture.
+Per-sample tolerable misstatement and partner approval of documented profit
+normalisation remain open.

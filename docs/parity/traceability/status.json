@@ -596,8 +596,10 @@
     },
     "D04": {
       "status": "Partial",
-      "note": "Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D04). This repository record is not a qualified audit, legal or finance sign-off. Still open: Screens and records use PM, TE and SAD and samples carry no tolerable misstatement.",
+      "note": "Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D04). This repository record is not a qualified audit, legal or finance sign-off. Planning, practical rounding, reviewed outcomes and procedure risk displays use overall materiality, performance materiality and the clearly trivial threshold where applicable. Stored field names remain compatible. Per-sample tolerable misstatement and the partner-approved normalisation workflow remain open.",
       "evidence": [
+        "apps/ui/src/app/features/audit/plan.spec.ts",
+        "scripts/parity/intake.live.ts",
         "tests/materiality-persistence.integration.ts",
         "tests/risk.integration.ts",
         "docs/decisions/R23-owner-adoption-2026-12-23.md"

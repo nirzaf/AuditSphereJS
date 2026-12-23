@@ -17,17 +17,21 @@ import { PlanningPreview, planningPayloadKey } from './planning-command-contract
         }
         @if (p.state.materiality; as m) {
           <dt>Current materiality assessment</dt><dd>{{ m.assessmentId }} · {{ m.state }} · {{ m.currency }}</dd>
-          <dt>Current PM / TE / SAD</dt><dd>{{ m.planningMateriality }} / {{ m.tolerableError }} / {{ m.sadThreshold }}</dd>
-          <dt>Computed PM / TE / SAD</dt><dd>{{ m.computedPlanningMateriality }} / {{ m.computedTolerableError }} / {{ m.computedSadThreshold }}</dd>
+          <dt>Current overall materiality</dt><dd>{{ m.planningMateriality }} {{ m.currency }}</dd>
+          <dt>Current performance materiality</dt><dd>{{ m.tolerableError }} {{ m.currency }}</dd>
+          <dt>Current clearly trivial threshold</dt><dd>{{ m.sadThreshold }} {{ m.currency }}</dd>
+          <dt>Computed overall materiality</dt><dd>{{ m.computedPlanningMateriality }} {{ m.currency }}</dd>
+          <dt>Computed performance materiality</dt><dd>{{ m.computedTolerableError }} {{ m.currency }}</dd>
+          <dt>Computed clearly trivial threshold</dt><dd>{{ m.computedSadThreshold }} {{ m.currency }}</dd>
           <dt>Materiality rationale</dt><dd>{{ m.rationale }}</dd><dt>Qualitative considerations</dt><dd>{{ m.qualitativeConsiderations || 'None recorded' }}</dd>
           <dt>Rounding rationale</dt><dd>{{ m.roundingRationale || 'No rounding recorded' }}</dd>
           <dt>Prepared by</dt><dd>{{ m.preparedByUserId }}</dd><dt>Policy</dt><dd>{{ m.policyVersion }}</dd>
         }
         @if (p.materialityOutcome; as outcome) {
           <dt>Preview benchmark</dt><dd>{{ outcome.benchmarkAmount }} {{ outcome.currency }}</dd>
-          <dt>Resulting planning materiality</dt><dd>{{ outcome.planningMateriality }} {{ outcome.currency }}</dd>
-          <dt>Resulting tolerable error</dt><dd>{{ outcome.tolerableError }} {{ outcome.currency }}</dd>
-          <dt>Resulting SAD threshold</dt><dd>{{ outcome.sadThreshold }} {{ outcome.currency }}</dd>
+          <dt>Resulting overall materiality</dt><dd>{{ outcome.planningMateriality }} {{ outcome.currency }}</dd>
+          <dt>Resulting performance materiality</dt><dd>{{ outcome.tolerableError }} {{ outcome.currency }}</dd>
+          <dt>Resulting clearly trivial threshold</dt><dd>{{ outcome.sadThreshold }} {{ outcome.currency }}</dd>
         }
         @if (p.state.risk; as risk) {
           <dt>Risk</dt><dd>{{ risk.area }} · {{ risk.assertion }} · {{ risk.riskId }}</dd><dt>Description</dt><dd>{{ risk.description }}</dd>

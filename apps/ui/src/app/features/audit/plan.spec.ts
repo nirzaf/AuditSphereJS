@@ -860,6 +860,10 @@ describe('Practical rounding form (STE 3.2)', () => {
     f.detectChanges();
     const host = f.nativeElement as HTMLElement;
     const pm = host.querySelector<HTMLInputElement>('input[name="roundPm"]');
+    expect(pm?.labels?.[0]?.textContent?.trim()).toBe('Overall materiality');
+    expect(host.querySelector<HTMLInputElement>('input[name="roundTe"]')?.labels?.[0]?.textContent?.trim()).toBe('Performance materiality');
+    expect(host.querySelector<HTMLInputElement>('input[name="roundSad"]')?.labels?.[0]?.textContent?.trim()).toBe('Clearly trivial threshold');
+    expect(host.textContent).not.toMatch(/\b(?:PM|TE|SAD)\b/);
     expect(pm).not.toBeNull();
     expect(pm?.value).toBe('100000.00');
     expect(host.querySelector<HTMLInputElement>('input[name="roundTe"]')?.value).toBe('75000.00');

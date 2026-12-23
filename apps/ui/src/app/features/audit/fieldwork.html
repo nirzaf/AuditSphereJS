@@ -921,7 +921,7 @@
                             <p>Mapped FSLI balance: {{ linkedRisk.balance | money }} {{ linkedRisk.currency }}</p>
                           }
                           @if (linkedRisk.tolerableError !== null && linkedRisk.planningMateriality !== null && linkedRisk.currency) {
-                            <p>TE {{ linkedRisk.tolerableError | money }} {{ linkedRisk.currency }} · PM {{ linkedRisk.planningMateriality | money }} {{ linkedRisk.currency }}</p>
+                            <p>Performance materiality {{ linkedRisk.tolerableError | money }} {{ linkedRisk.currency }} · Overall materiality {{ linkedRisk.planningMateriality | money }} {{ linkedRisk.currency }}</p>
                           }
                           @if (linkedRisk.explanation) { <p>{{ linkedRisk.explanation }}</p> }
                           <details>
@@ -943,7 +943,7 @@
                         @if (linkedRisk.blocker) { <p role="alert" class="error-text">{{ linkedRisk.blocker }}</p> }
                         @if (linkedRisk.balance !== null && linkedRisk.currency) { <p>Mapped FSLI balance: {{ linkedRisk.balance | money }} {{ linkedRisk.currency }}</p> }
                         @if (linkedRisk.tolerableError !== null && linkedRisk.planningMateriality !== null && linkedRisk.currency) {
-                          <p>TE {{ linkedRisk.tolerableError | money }} {{ linkedRisk.currency }} · PM {{ linkedRisk.planningMateriality | money }} {{ linkedRisk.currency }}</p>
+                          <p>Performance materiality {{ linkedRisk.tolerableError | money }} {{ linkedRisk.currency }} · Overall materiality {{ linkedRisk.planningMateriality | money }} {{ linkedRisk.currency }}</p>
                         }
                         @if (linkedRisk.explanation) { <p>{{ linkedRisk.explanation }}</p> }
                         <details><summary>Risk and planning source revision</summary>

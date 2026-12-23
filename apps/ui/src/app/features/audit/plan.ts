@@ -399,16 +399,16 @@ function benchmarkRateUnits(value: string): bigint | null {
 
       <section class="panel" aria-labelledby="materiality-engine-heading">
         <h2 id="materiality-engine-heading">Materiality calculator</h2>
-        <p>PM means planning materiality: the selected benchmark amount multiplied by the base rate. TE (tolerable error) is 50–75% of PM; SAD (clearly trivial threshold) is 3–5% of PM. The benchmark-rate ranges follow the active STE policy. Profit before tax is currently derived from mapped balances excluding tax and has no normalization-adjustment workflow; do not treat it as normalized when adjustments are needed.</p>
+        <p>Multiply the selected benchmark by the base rate to calculate overall materiality. Performance materiality is 50–75% of overall materiality. The clearly trivial threshold is 3–5% of overall materiality. The benchmark-rate ranges follow the active STE policy. Profit before tax is currently derived from mapped balances excluding tax and has no normalization-adjustment workflow; do not treat it as normalized when adjustments are needed.</p>
         @if (p.latestCalculation; as c) {
           @if (calculationContextMatches(p)) {
           <p><audit-status [value]="c.state" /> {{ c.route }}</p>
           <dl class="facts" aria-label="Materiality thresholds">
-            <dt>Planning materiality (PM)</dt><dd>{{ c.planningMateriality | money }} {{ c.currency }}</dd>
-            <dt>Tolerable error (TE)</dt><dd>{{ c.tolerableError | money }} {{ c.currency }}</dd>
-            <dt>SAD threshold</dt><dd>{{ c.sadThreshold | money }} {{ c.currency }}</dd>
+            <dt>Overall materiality</dt><dd>{{ c.planningMateriality | money }} {{ c.currency }}</dd>
+            <dt>Performance materiality</dt><dd>{{ c.tolerableError | money }} {{ c.currency }}</dd>
+            <dt>Clearly trivial threshold</dt><dd>{{ c.sadThreshold | money }} {{ c.currency }}</dd>
           </dl>
-          <p><small>{{ c.benchmarkKind }}{{ c.destinationCode ? ' (' + c.destinationCode + ')' : '' }} of {{ c.benchmarkAmount | money }} {{ c.currency }} from {{ c.sourceLineCount }} mapped line(s), mapping version {{ c.mappingVersionNumber ?? 'unavailable' }}; rate {{ c.ratePercent }}%, TE {{ c.performancePercent }}% of PM, SAD {{ c.trivialPercent }}% of PM ({{ c.policyVersion }}).</small></p>
+          <p><small>{{ c.benchmarkKind }}{{ c.destinationCode ? ' (' + c.destinationCode + ')' : '' }} of {{ c.benchmarkAmount | money }} {{ c.currency }} from {{ c.sourceLineCount }} mapped line(s), mapping version {{ c.mappingVersionNumber ?? 'unavailable' }}; rate {{ c.ratePercent }}%, performance materiality {{ c.performancePercent }}% of overall materiality, clearly trivial threshold {{ c.trivialPercent }}% of overall materiality ({{ c.policyVersion }}).</small></p>
           @if (c.state === 'DRAFT' && p.canApproveMateriality && approvalContextMatches(p)) { <button matButton="outlined" (click)="approveMateriality(c.assessmentId)" [disabled]="cmd.busy() || !planning.canPrepare('APPROVE_MATERIALITY')">Preview materiality approval</button> }
           @if (c.rounding; as r) {
             <h3>Practical rounding (STE 3.2)</h3>
@@ -416,20 +416,20 @@ function benchmarkRateUnits(value: string): bigint | null {
             <table aria-label="Computed and rounded thresholds">
               <thead><tr><th scope="col">Threshold</th><th scope="col">Computed</th><th scope="col">Effective (rounded)</th><th scope="col">Delta</th></tr></thead>
               <tbody>
-                <tr><th scope="row">Planning materiality (PM)</th><td>{{ c.planningMateriality | money }}</td><td>{{ r.adjustedPlanningMateriality | money }}</td><td>{{ r.planningDeltaPercent }}%</td></tr>
-                <tr><th scope="row">Tolerable error (TE)</th><td>{{ c.tolerableError | money }}</td><td>{{ r.adjustedTolerableError | money }}</td><td>{{ r.tolerableDeltaPercent }}%</td></tr>
-                <tr><th scope="row">SAD threshold</th><td>{{ c.sadThreshold | money }}</td><td>{{ r.adjustedSadThreshold | money }}</td><td>{{ r.sadDeltaPercent }}%</td></tr>
+                <tr><th scope="row">Overall materiality</th><td>{{ c.planningMateriality | money }}</td><td>{{ r.adjustedPlanningMateriality | money }}</td><td>{{ r.planningDeltaPercent }}%</td></tr>
+                <tr><th scope="row">Performance materiality</th><td>{{ c.tolerableError | money }}</td><td>{{ r.adjustedTolerableError | money }}</td><td>{{ r.tolerableDeltaPercent }}%</td></tr>
+                <tr><th scope="row">Clearly trivial threshold</th><td>{{ c.sadThreshold | money }}</td><td>{{ r.adjustedSadThreshold | money }}</td><td>{{ r.sadDeltaPercent }}%</td></tr>
               </tbody>
             </table>
             <p><small>Each effective threshold stays within ±5% of its computed value. The computed calculation is kept unchanged.</small></p>
           }
           @if (p.canApplyPracticalRounding && c.state === 'DRAFT' && calculationContextMatches(p)) {
             <h3>Apply practical rounding (STE 3.2)</h3>
-            <p><small>Round each threshold within ±5% of its computed value, keeping SAD ≤ TE ≤ PM. Partner approval then applies to the rounded values. Leave a field blank to keep its computed value.</small></p>
+            <p><small>Round each threshold within ±5% of its computed value, keeping the clearly trivial threshold at or below performance materiality and performance materiality at or below overall materiality. Partner approval then applies to the rounded values. Leave a field blank to keep its computed value.</small></p>
             <div class="inline-form">
-              <label>Planning materiality <input name="roundPm" inputmode="decimal" placeholder="{{ c.planningMateriality }}" [(ngModel)]="round.pm" /></label>
-              <label>Tolerable error <input name="roundTe" inputmode="decimal" placeholder="{{ c.tolerableError }}" [(ngModel)]="round.te" /></label>
-              <label>SAD threshold <input name="roundSad" inputmode="decimal" placeholder="{{ c.sadThreshold }}" [(ngModel)]="round.sad" /></label>
+              <label>Overall materiality <input name="roundPm" inputmode="decimal" placeholder="{{ c.planningMateriality }}" [(ngModel)]="round.pm" /></label>
+              <label>Performance materiality <input name="roundTe" inputmode="decimal" placeholder="{{ c.tolerableError }}" [(ngModel)]="round.te" /></label>
+              <label>Clearly trivial threshold <input name="roundSad" inputmode="decimal" placeholder="{{ c.sadThreshold }}" [(ngModel)]="round.sad" /></label>
             </div>
             <label>Rationale for the rounding <textarea name="roundRationale" [(ngModel)]="round.rationale" maxlength="2000" rows="2"></textarea></label>
             <button matButton="outlined" (click)="applyRounding(c)" [disabled]="cmd.busy() || !planning.canPrepare('ROUND_MATERIALITY')">Preview practical rounding</button>
@@ -458,12 +458,12 @@ function benchmarkRateUnits(value: string): bigint | null {
               @for (o of s.options; track o.kind + (o.destinationCode ?? '')) { @if (o.amount !== null) { <option [value]="o.kind + '|' + (o.destinationCode ?? '')">{{ o.label }} — {{ o.amount | money }}</option> } }</select></label>
             <label>Base rate % <input name="rate" inputmode="decimal" [ngModel]="benchmarkRateInput(p)" (ngModelChange)="calc.rate = $event"
               aria-describedby="benchmark-rate-guidance" [attr.aria-invalid]="calc.rate !== null && !validBenchmarkRate(p) ? 'true' : null" /></label>
-            <label>TE % of PM <input name="te" inputmode="decimal" [(ngModel)]="calc.performance" /></label>
-            <label>SAD % of PM <input name="sad" inputmode="decimal" [(ngModel)]="calc.trivial" /></label>
+            <label>Performance materiality (% of overall) <input name="te" inputmode="decimal" [(ngModel)]="calc.performance" /></label>
+            <label>Clearly trivial threshold (% of overall) <input name="sad" inputmode="decimal" [(ngModel)]="calc.trivial" /></label>
           </div>
           <p id="benchmark-rate-guidance">
             @if (range(p); as r) {
-              <small>Policy range for this benchmark: {{ r.minRatePercent }}%–{{ r.maxRatePercent }}%; TE {{ p.performanceMin }}–{{ p.performanceMax }}% of PM; SAD {{ p.trivialMin }}–{{ p.trivialMax }}% of PM.</small>
+              <small>Policy range for this benchmark: {{ r.minRatePercent }}%–{{ r.maxRatePercent }}%; performance materiality {{ p.performanceMin }}–{{ p.performanceMax }}% of overall materiality; clearly trivial threshold {{ p.trivialMin }}–{{ p.trivialMax }}% of overall materiality.</small>
               @if (!validBenchmarkRate(p)) { <br /><small>Enter a base rate within the policy range before previewing.</small> }
               @else if (calc.rate === null) { <br /><small>The suggested entry is a starting point, not an approved assessment.</small> }
             } @else { <small>No policy rate range is available for this benchmark.</small> }
@@ -523,7 +523,7 @@ function benchmarkRateUnits(value: string): bigint | null {
       <section class="panel" aria-labelledby="risk-routing-heading">
         <h2 id="risk-routing-heading">Risk routing</h2>
         @if (p.limitedPlanning) {
-          <p><small>Significant risks, fraud risks, critical estimates and balances at or above planning materiality are red. Other balances at or above tolerable error are amber. Smaller balances are green. ({{ p.riskRuleVersion }})</small></p>
+          <p><small>Significant risks, fraud risks, critical estimates and balances at or above overall materiality are red. Other balances at or above performance materiality are amber. Smaller balances are green. ({{ p.riskRuleVersion }})</small></p>
         } @else {
         <p><small>Green: a Staff Associate may perform. Amber: Senior Auditor or above performs, Manager reviews. Red (any significant or fraud risk, a recorded critical accounting estimate, or likelihood × magnitude ≥ 6): Audit Manager or above performs and the Engagement Partner must review before completion. ({{ p.riskRuleVersion }})</small></p>
         }
@@ -603,11 +603,11 @@ function benchmarkRateUnits(value: string): bigint | null {
       @if (p.fsliStratification[0]; as firstLine) {
         <section class="panel" aria-labelledby="fsli-stratification-heading">
           <h2 id="fsli-stratification-heading">FSLI Risk Stratification</h2>
-          <p><small>Risk uses the absolute balance before display rounding. Green is below tolerable error.
-            Amber starts at tolerable error and ends below planning materiality. Red starts at planning materiality.
+          <p><small>Risk uses the absolute balance before display rounding. Green is below performance materiality.
+            Amber starts at performance materiality and ends below overall materiality. Red starts at overall materiality.
             Significant risk, fraud risk, critical estimates or high inherent risk also require red review.</small></p>
-          <p>Tolerable error {{ firstLine.tolerableError }} {{ firstLine.currency }} ·
-            Planning materiality {{ firstLine.planningMateriality }} {{ firstLine.currency }}</p>
+          <p>Performance materiality {{ firstLine.tolerableError }} {{ firstLine.currency }} ·
+            Overall materiality {{ firstLine.planningMateriality }} {{ firstLine.currency }}</p>
           <div class="table-scroll"><table>
             <thead><tr><th scope="col">Code</th><th scope="col">Section</th><th scope="col">Area</th><th scope="col" class="number">Balance</th><th scope="col">Band</th><th scope="col">Execution</th><th scope="col">Review</th><th scope="col">Explanation</th></tr></thead>
             <tbody>@for (row of p.fsliStratification; track row) {

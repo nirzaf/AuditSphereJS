@@ -1344,6 +1344,11 @@ if (process.env['PLANNING_FIXTURE']) test('Review procedure risk links', async (
         }
       }
       await page.goto(origin + '/ui/app/engagements/' + id + '/audit-plan');
+      if (area === 'النقد') {
+        const basis = page.getByRole('region', { name: 'FSLI Risk Stratification' });
+        await expect(basis).toContainText('Performance materiality 75000000000.000000 QAR');
+        await expect(basis).toContainText('Overall materiality 101000000000.000000 QAR');
+      }
       const significant = page.locator('article[data-risk="النقد"]');
       const cash = page.locator('article[data-risk="Cash deposits"]');
       await expect(significant).toContainText('Proposed reviewer · Planning Partner');
@@ -2374,9 +2379,14 @@ if (process.env['PLANNING_FIXTURE']) test('Native reviewed period materiality re
     expect((await selected).status()).toBe(200);
     await expect(picker).toHaveValue(mapping);
     await page.locator('select[name="option"]').selectOption('TOTAL_ASSETS|');
+    await expect(page.getByLabel('Performance materiality (% of overall)')).toHaveValue('75');
+    await expect(page.getByLabel('Clearly trivial threshold (% of overall)')).toHaveValue('5');
     await page.getByLabel('Rationale for the benchmark').fill('Native reviewed period context');
     await page.getByRole('button', { name: 'Preview materiality calculation' }).click();
     const preview = page.getByRole('region', { name: 'Exact planning preview' });
+    for (const term of ['overall materiality', 'performance materiality', 'clearly trivial threshold']) {
+      await expect(preview.getByText('Resulting ' + term, { exact: true })).toBeVisible();
+    }
     await expect(preview).toContainText('100000000000.000000 QAR');
     await expect(preview).toContainText(mapping);
     const commit = preview.getByRole('button', { name: 'Confirm reviewed planning action' });
