@@ -97,8 +97,10 @@ async function requireAdmin(actor: TenantActor) {
 }
 
 async function resolveConfiguredTenant(firmId: string, override?: string): Promise<string> {
-  if (override) return override;
   const tenant = await directoryTenant(firmId);
+  if (tenant && override && tenant !== override) {
+    throw new UiError(409, 'directory.tenant-mismatch', 'Refresh the configured directory before reviewing this identity.');
+  }
   if (tenant) return tenant;
   throw new UiError(409, 'external.unconfigured', 'BLOCKED_EXTERNAL: No Microsoft 365 tenant is configured for this firm.');
 }
@@ -123,7 +125,7 @@ export async function getDirectoryBinding(actor: StaffSessionActor, query: unkno
   if (!parsedTenant.success || !parsedObject.success) {
     throw new UiError(400, 'request.invalid', 'Valid tenantId and objectId query parameters are required.');
   }
-  const tenantId = parsedTenant.data;
+  const tenantId = await resolveConfiguredTenant(actor.firmId, parsedTenant.data);
   const objectId = parsedObject.data;
 
   const binding = await db.firmIdentityBinding.findFirst({
@@ -406,6 +408,7 @@ export async function createDirectoryUser(actor: StaffSessionActor, body: unknow
     if (replay) {
       if (
         replay.kind !== 'CREATE_TENANT_USER' ||
+        replay.tenantId !== tenantId || replay.requestedByUserId !== actor.userId || replay.reason !== req.reason ||
         replay.target.toLowerCase() !== req.userPrincipalName.toLowerCase() ||
         replay.role !== req.role ||
         replay.scopeKind !== req.scopeKind ||
@@ -504,6 +507,7 @@ export async function inviteDirectoryGuest(actor: StaffSessionActor, body: unkno
     if (replay) {
       if (
         replay.kind !== 'INVITE_GUEST' ||
+        replay.tenantId !== tenantId || replay.requestedByUserId !== actor.userId || replay.reason !== req.reason ||
         replay.target.toLowerCase() !== req.email.toLowerCase() ||
         replay.clientId !== req.clientId ||
         replay.engagementId !== req.engagementId

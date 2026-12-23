@@ -205,3 +205,26 @@ The local invitation query also selects deliveryState, outside the current
 column list for UserAccessInvitation. The ordinary provisioning test does
 not exercise this workspace. Keep restricted API acceptance open pending
 a local role decision. No grants or external identities changed.
+
+## Tenant isolation for operation recovery
+
+On 4b8af9d the local administrator API returned HTTP 200 for an operation
+from another tenant in the same firm. Operation detail and reviewed recovery
+now require the current firm and configured tenant. Unknown, foreign-firm
+and previous-tenant IDs return the same 404. Recovery locks the staff
+session and rechecks administrator authority before recording a review.
+A receipt from a previous tenant cannot replace the current client-site
+operation or change its review token.
+
+The directory binding endpoints reject a submitted tenant that differs
+from the configured directory. Creation and invitation retries check the
+tenant, requesting administrator and reason in addition to the original
+target and scope. A mismatch leaves the existing receipt untouched.
+
+The disposable admin-m365-pbc-records-copies-ui integration verified the
+404 responses, reviewer denial, unchanged review-event count, rejected
+foreign binding and retries, stable client-site review and current operation
+recovery. The authentication boundary and tenant connection suites passed.
+The directory and operations contract suites passed 23 Angular tests.
+These are local HTTP and component results. No live identity was bound,
+no provider operation was dispatched and no database grants changed.

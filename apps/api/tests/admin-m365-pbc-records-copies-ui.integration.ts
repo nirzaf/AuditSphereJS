@@ -79,12 +79,14 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     })
     class Slice9TestModule {}
 
-    app = await NestFactory.create<NestFastifyApplication>(Slice9TestModule, createFastifyAdapter(), { logger: false });
-    await configureHttpSecurity(app, { NODE_ENV: 'test', WEB_ORIGIN: 'http://127.0.0.1:4200' });
-    await app.listen(0, '127.0.0.1');
-    const address = app.getHttpServer().address();
-    assert.ok(address && typeof address === 'object');
-    const origin = `http://127.0.0.1:${address.port}`;
+    async function listener() {
+      const server = await NestFactory.create<NestFastifyApplication>(Slice9TestModule, createFastifyAdapter(), { logger: false });
+      await configureHttpSecurity(server, { NODE_ENV: 'test', WEB_ORIGIN: 'http://127.0.0.1:4200' });
+      await server.listen(0, '127.0.0.1');
+      return server;
+    }
+    app = await listener();
+    const origin = await app.getUrl();
     process.env.WEB_ORIGIN = origin;
 
     const firmId = randomUUID();
@@ -651,10 +653,8 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     await db.roleGrant.createMany({ data: [...directoryPeople, foreignIdentity].map(person => ({ userId: person.id, firmId,
       capability: 'PRACTICE_READ' as const, grantedBy: adminId, grantedAt: past, reason: 'directory page fixture' })) });
     // Keep the pagination workload separate from archive-copy requests under the same rate policy.
-    const paging = await NestFactory.create<NestFastifyApplication>(Slice9TestModule, createFastifyAdapter(), { logger: false });
+    const paging = await listener();
     try {
-      await configureHttpSecurity(paging, { NODE_ENV: 'test', WEB_ORIGIN: 'http://127.0.0.1:4200' });
-      await paging.listen(0, '127.0.0.1');
       const directoryOrigin = await paging.getUrl();
       const directory = (prefix: string, pageToken: string | null = null, session = adminSession, browse = false) =>
         req(session, 'POST', '/api/ui/administration/directory/search', { prefix, domain: 'pages.test', browse, pageToken }, directoryOrigin);
@@ -848,11 +848,11 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
       reviewed: true,
     });
     assert.equal(retireGroupRes.status, 200);
-    const foreignFirmId = randomUUID();
+    const foreignFirmId = randomUUID(), foreignOperationId = randomUUID();
     await db.firm.create({ data: { id: foreignFirmId, name: 'Independent administration' } });
     const operation = await db.m365ExternalOperation.findUniqueOrThrow({ where: { id: createOpId } });
     await db.m365ExternalOperation.createMany({ data: [
-      { ...operation, id: randomUUID(), firmId: foreignFirmId, target: 'other-firm@fixture.test' },
+      { ...operation, id: foreignOperationId, firmId: foreignFirmId, target: 'other-firm@fixture.test' },
       { ...operation, id: randomUUID(), tenantId: foreignIdentity.tenantId, idempotencyKey: randomUUID(), target: 'other-tenant@fixture.test' },
     ] });
     const workspace = await req(adminSession, 'GET', accessPath);
@@ -916,6 +916,66 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     assert.equal(await db.m365ExternalOperation.count({ where: { firmId, clientId, kind: 'PROVISION_CLIENT_SITE' } }), 1);
     assert.equal(siteReqRes.json.value.clientId, clientId);
     assert.equal(siteReqRes.json.value.state, 'BLOCKED_EXTERNAL');
+
+    // A previous tenant's receipt cannot be inspected, reconciled or reused in the current tenant.
+    const priorId = randomUUID(), priorKey = randomUUID(), priorInviteKey = randomUUID();
+    const invitation = await db.m365ExternalOperation.findUniqueOrThrow({ where: { id: inviteRes.json.value.operationId } });
+    await db.m365ExternalOperation.createMany({ data: [
+      { ...operation, id: priorId, tenantId: foreignIdentity.tenantId, idempotencyKey: priorKey },
+      { ...invitation, id: randomUUID(), tenantId: foreignIdentity.tenantId, idempotencyKey: priorInviteKey },
+    ] });
+    const recovery = await listener();
+    try {
+      const recoveryOrigin = await recovery.getUrl();
+      const operationPath = '/api/ui/administration/microsoft365/operations/';
+      const reviews = () => db.m365AdministrationEvent.count({ where: { firmId, operation: 'EXTERNAL_OPERATION_RECONCILE_REVIEWED' } });
+      const before = await reviews();
+      for (const id of [priorId, foreignOperationId, randomUUID()]) {
+        const detail = await req(adminSession, 'GET', operationPath + id, undefined, recoveryOrigin);
+        assert.equal(detail.status, 404);
+        assert.equal(detail.json.code, 'operation.not-found');
+        const reconcile = await req(adminSession, 'POST', operationPath + id + '/resume', { reviewed: true }, recoveryOrigin);
+        assert.equal(reconcile.status, 404);
+        assert.equal(reconcile.json.code, 'operation.not-found');
+      }
+      assert.equal((await req(revSession, 'POST', operationPath + createOpId + '/resume', { reviewed: true }, recoveryOrigin)).status, 403);
+      assert.equal(await reviews(), before);
+      const wrongDirectory = { tenantId: foreignIdentity.tenantId, objectId: foreignIdentity.entraObjectId };
+      const binding = await req(adminSession, 'GET', '/api/ui/administration/directory/binding?' +
+        new URLSearchParams(wrongDirectory), undefined, recoveryOrigin);
+      assert.equal(binding.json.code, 'directory.tenant-mismatch');
+      const bind = await req(adminSession, 'POST', '/api/ui/administration/directory/bind',
+        { ...wrongDirectory, guest: false, reviewed: true }, recoveryOrigin);
+      assert.equal(bind.json.code, 'directory.tenant-mismatch');
+      assert.equal(await db.firmIdentityBinding.count({ where: { firmId, ...wrongDirectory } }), 0);
+      const changedReason = await req(adminSession, 'POST', '/api/ui/administration/directory/create', {
+        ...createBody, request: { ...createBody.request, reason: 'A different purpose for the same account' },
+      }, recoveryOrigin);
+      assert.equal(changedReason.json.code, 'idempotency.conflict');
+      const priorCreate = await req(adminSession, 'POST', '/api/ui/administration/directory/create', {
+        ...createBody, request: { ...createBody.request, idempotencyKey: priorKey },
+      }, recoveryOrigin);
+      assert.equal(priorCreate.status, 409);
+      assert.equal(priorCreate.json.code, 'idempotency.conflict');
+      const priorInvite = await req(adminSession, 'POST', '/api/ui/administration/directory/invite', {
+        request: { idempotencyKey: priorInviteKey, email: invitation.target, clientId, engagementId, reason: invitation.reason },
+        reviewed: true, reviewedPasswordHandling: false,
+      }, recoveryOrigin);
+      assert.equal(priorInvite.status, 409);
+      assert.equal(priorInvite.json.code, 'idempotency.conflict');
+
+      const site = await db.m365ExternalOperation.findUniqueOrThrow({ where: { id: siteReqRes.json.value.operationId } });
+      const sitePath = `/api/ui/administration/microsoft365/client-sites/${clientId}/review`;
+      const review = await req(adminSession, 'GET', sitePath, undefined, recoveryOrigin);
+      assert.equal(review.json.operationId, site.id);
+      await db.m365ExternalOperation.create({ data: { ...site, id: randomUUID(), tenantId: foreignIdentity.tenantId,
+        createdAt: new Date(site.createdAt.getTime() + 1000) } });
+      const refreshed = await req(adminSession, 'GET', sitePath, undefined, recoveryOrigin);
+      assert.equal(refreshed.json.operationId, site.id);
+      assert.equal(refreshed.json.reviewToken, review.json.reviewToken);
+    } finally {
+      await recovery.close();
+    }
 
     const getOpRes = await req(adminSession, 'GET', `/api/ui/administration/microsoft365/operations/${createOpId}`);
     assert.equal(getOpRes.status, 200);

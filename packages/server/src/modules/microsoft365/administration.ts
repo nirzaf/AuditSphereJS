@@ -26,10 +26,10 @@ export function runtime(firmId: string, env: NodeJS.ProcessEnv = process.env,
     simulationAdaptersAllowed: environment !== 'Production' && env.DEV_AUTH_ENABLED === 'true' };
 }
 
-export async function directoryTenant(firmId: string) {
+export async function directoryTenant(firmId: string, client: Pick<typeof db, 'm365ConnectionRevision'> = db) {
   const fromEnv = tenantOptions().tenantId;
   if (fromEnv) return fromEnv;
-  const revision = await db.m365ConnectionRevision.findFirst({
+  const revision = await client.m365ConnectionRevision.findFirst({
     where: { firmId },
     orderBy: { revision: 'desc' },
     select: { tenantId: true },

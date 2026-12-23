@@ -5,6 +5,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { lockStaffSession } from '../../platform/staff-session-lock.js';
 import { lockConnection, lockDraft, selectedResourceProof } from './selected-resources.js';
+import { directoryTenant } from './administration.js';
 import { UiError } from '../../platform/ui-errors.js';
 import {
   addEvent,
@@ -109,7 +110,7 @@ async function clientSiteReview(tx: Prisma.TransactionClient, actor: StaffSessio
   });
   if (!client) throw new UiError(404, 'client.not-found', 'The current client-site intent is unavailable in the authenticated firm scope.');
 
-  const [workspace, connection, staff, latestOp] = await Promise.all([
+  const [workspace, connection, staff] = await Promise.all([
     tx.clientWorkspace.findFirst({
       where: { firmId: actor.firmId, clientId, purpose: 'PRIMARY' },
       select: { id: true, state: true, connectionRevisionId: true, tenantId: true, siteId: true, driveId: true, rootFolderId: true, remoteItemId: true },
@@ -128,14 +129,6 @@ async function clientSiteReview(tx: Prisma.TransactionClient, actor: StaffSessio
       orderBy: { id: 'asc' },
       take: maxStaff + 1,
     }),
-    tx.m365ExternalOperation.findFirst({
-      where: {
-        firmId: actor.firmId,
-        clientId,
-        kind: { in: ['PROVISION_CLIENT_SITE', 'RECONCILE_CLIENT_SITE_STAFF'] },
-      },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    }),
   ]);
 
   const tenantId = tenantOptions().tenantId || connection?.tenantId?.toLowerCase() || 'UNCONFIGURED';
@@ -151,6 +144,12 @@ async function clientSiteReview(tx: Prisma.TransactionClient, actor: StaffSessio
     }
     return person.entraObjectId.toLowerCase();
   }).sort();
+
+  const latestOp = tenantId === 'UNCONFIGURED' ? null : await tx.m365ExternalOperation.findFirst({
+    where: { firmId: actor.firmId, tenantId, clientId, kind: { in: ['PROVISION_CLIENT_SITE', 'RECONCILE_CLIENT_SITE_STAFF'] } },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: { id: true, state: true },
+  });
 
   const staffAuthorizationDigest = fingerprint('client-site-staff', actor.firmId, clientId, ...staffObjectIds);
   const dedicatedEnabled = process.env.M365_CLIENT_SITES_ENABLED === 'true';
@@ -278,6 +277,13 @@ export async function requestClientSiteIntent(actor: StaffSessionActor, clientId
   });
 }
 
+async function scopedOperation(client: Prisma.TransactionClient, firmId: string, id: string) {
+  const tenantId = await directoryTenant(firmId, client);
+  const operation = tenantId && await client.m365ExternalOperation.findFirst({ where: { firmId, tenantId, id } });
+  if (!operation) throw new UiError(404, 'operation.not-found', 'Microsoft operation was not found in this firm.');
+  return operation;
+}
+
 /**
  * Inspect a persisted Microsoft external operation (`GET /api/ui/administration/microsoft365/operations/:id`).
  * Matches `operationReview` in `apps/ui/src/app/features/admin/operations-contracts.ts`.
@@ -287,10 +293,7 @@ export async function getExternalOperation(actor: StaffSessionActor, operationId
   const parsedId = guid.safeParse(operationIdRaw);
   if (!parsedId.success) throw new UiError(400, 'request.invalid', 'Valid operation ID is required.');
 
-  const op = await db.m365ExternalOperation.findFirst({
-    where: { firmId: actor.firmId, id: parsedId.data },
-  });
-  if (!op) throw new UiError(404, 'operation.not-found', 'Microsoft operation was not found in this firm.');
+  const op = await scopedOperation(db, actor.firmId, parsedId.data);
 
   return {
     operationId: op.id,
@@ -325,10 +328,9 @@ export async function resumeExternalOperation(actor: StaffSessionActor, operatio
   }
 
   return db.$transaction(async (tx) => {
-    const op = await tx.m365ExternalOperation.findFirst({
-      where: { firmId: actor.firmId, id: parsedId.data },
-    });
-    if (!op) throw new UiError(404, 'operation.not-found', 'Microsoft operation was not found in this firm.');
+    await lockStaffSession(tx, actor);
+    if (!await currentAdministrator(actor, tx)) throw new UiError(403, 'scope.denied');
+    const op = await scopedOperation(tx, actor.firmId, parsedId.data);
 
     const now = new Date();
     const message = op.state === 'BLOCKED_EXTERNAL'
