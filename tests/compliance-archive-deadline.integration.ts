@@ -706,10 +706,14 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     const enforceAsWorker: typeof enforceComplianceArchiveDeadline = async context => {
       const tx = context.client;
       await tx.$executeRaw`SET LOCAL ROLE auditsphere_worker`;
-      const [role] = await tx.$queryRaw<{ account: string; canReadReason: boolean }[]>`
+      const [role] = await tx.$queryRaw<Record<string, unknown>[]>`
         SELECT current_user::text AS account,
-               has_column_privilege(current_user, 'public."EngagementHold"', 'reason', 'SELECT') AS "canReadReason"`;
-      assert.deepEqual(role, { account: 'auditsphere_worker', canReadReason: false });
+               has_column_privilege(current_user, 'public."EngagementHold"', 'reason', 'SELECT') AS "holdReason",
+               has_column_privilege(current_user, 'public."EngagementTransition"', 'evidence', 'SELECT') AS "releaseEvidence",
+               has_column_privilege(current_user, 'public."EngagementTransition"', 'reason', 'SELECT') AS "releaseReason",
+               has_table_privilege(current_user, 'public."EngagementTransition"', 'UPDATE,DELETE') AS "rewriteTransition"`;
+      assert.deepEqual(role, { account: 'auditsphere_worker', holdReason: false,
+        releaseEvidence: false, releaseReason: false, rewriteTransition: false });
       return enforceComplianceArchiveDeadline(context);
     };
     const asWorker = (deadline: typeof scheduled) => db.$transaction(tx =>
@@ -956,8 +960,7 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     assert.equal(retryScan.scanned, 1);
     assert.deepEqual(retryScan.operationIds, [rearmed.deadlineId]);
     const processor = createScheduledDeadlineProcessor(
-      { [COMPLIANCE_ARCHIVE_LOCK_EVENT]: process.env.RUN_RESTRICTED_ARCHIVE_FREEZE === '1'
-        ? enforceAsWorker : enforceComplianceArchiveDeadline },
+      { [COMPLIANCE_ARCHIVE_LOCK_EVENT]: enforceAsWorker },
       () => day61,
     );
     let freezeError: unknown;

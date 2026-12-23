@@ -593,3 +593,32 @@ verified the signed retry payload, rejected a shifted due date and exercised
 replay and successful freeze under fixture authority. Existing jobs are
 unchanged. Reverting would drop clock evidence from future retries.
 Restricted post-hold execution, D02 and live archive custody remain open.
+
+## 2026-12-23 · Restricted worker final freeze
+
+Base `6e17248`, Bun 1.5.0, disposable PostgreSQL 18.6 from the existing
+deadline fixture, synthetic data.
+
+The provisioned `auditsphere_worker` login could not read the committed package
+release, so the automatic 60-day freeze failed with SQLSTATE 42501 on
+`EngagementTransition`. The local role provisioner now grants SELECT on `id`,
+`actorId`, `engagementId`, `command`, `fromState`, `toState` and `createdAt`
+only. Release evidence, reason text, updates and deletes stay denied. No
+service code, schema, migration or deadline record changed.
+
+The deadline integration now always runs the post-hold retry under the worker
+role. The `RUN_RESTRICTED_ARCHIVE_FREEZE` switch is removed. It froze the
+engagement and the reviewed archive and completed the rearmed deadline. It
+also asserts the four denied privileges.
+
+- `bun scripts/run-bun-tests.ts --integration tests/compliance-archive-deadline.integration.ts`: 1 pass, 0 fail.
+- `bun --bun run verify:task -- T131`: exit 0.
+- `bun --bun run verify:affected`: exit 0, 667 pass, 0 fail.
+- `bun --bun run lint`, `bun --bun run typecheck`, `bun scripts/verify-ci-workflow.ts`: passed.
+
+Deployment action: rerun `bun --bun run db:roles` (or apply the same column
+grant) on every environment that uses these roles. None was changed here.
+The test sets the role inside the fixture's transaction. It does not sign in
+with a separate worker password or exercise a deployed database. Historical
+D02 discrepancies, other write paths and live secondary archive retention
+remain open, so M4-08 stays Partial.

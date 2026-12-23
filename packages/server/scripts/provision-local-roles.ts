@@ -444,6 +444,9 @@ try {
   await client.query('GRANT SELECT, INSERT ON "AuditEqrApplicability" TO auditsphere_api');
   await client.query('GRANT UPDATE (state, version) ON "Engagement" TO auditsphere_worker');
   await client.query('GRANT INSERT ON "EngagementTransition", "AuditEvent" TO auditsphere_worker');
+  // The automatic archive freeze binds its lock to the committed package release and that actor.
+  // Release evidence and reason text stay unreadable to the worker.
+  await client.query('GRANT SELECT (id, "actorId", "engagementId", command, "fromState", "toState", "createdAt") ON "EngagementTransition" TO auditsphere_worker');
   await client.query('GRANT SELECT ("firmId", "clientId", "engagementId", status), UPDATE (status) ON "RecordsArchive" TO auditsphere_worker');
   await client.query('GRANT SELECT, INSERT, UPDATE (version, "workPerformed", "referenceText", conclusion, notes) ON "AuditProcedureDraft" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "AuditWorkprogramAdoption", "AuditWorkprogramProcedure", "AuditWorkprogramProcedureEvent" TO auditsphere_api');

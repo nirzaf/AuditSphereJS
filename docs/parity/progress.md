@@ -859,3 +859,7 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 ## 2026-12-21 — M2-05
 
 - From `292f82f1` with upstream `68150d41`, [complete published firm templates](../evidence/T093/handoff.md#2026-12-21--m2-05-complete-firm-templates) supplement the mandatory programme. Verified on synthetic data with PostgreSQL and Chromium. Industry variations and live workspace checks remain open.
+
+## 2026-12-23 — M4-08 restricted worker freeze
+
+- From `6e17248`, the local worker role can read only the release columns the [automatic archive freeze](../evidence/T131/handoff.md#2026-12-23--restricted-worker-final-freeze) needs. The PostgreSQL deadline suite now runs the final freeze under that role. M4-08 stays partial and the 283 of 314 count is unchanged.
