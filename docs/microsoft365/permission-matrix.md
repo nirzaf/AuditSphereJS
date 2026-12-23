@@ -228,6 +228,22 @@ Microsoft 365 setup writes, groups and operation commands were not exercised
 under that login. Live Graph, tenant and D08 acceptance remain open. Deployed
 databases need `bun --bun run db:roles` or equivalent grants; none was changed.
 
+### 2026-12-23: quality partner role
+
+The access screen can assign the Microsoft role name `QualityPartner` to an
+active staff member of partner grade (`APPROVER`). It creates one firm-wide
+local grant, `EQR_DECIDE`. A client or engagement scope is refused, and so is a
+person of any other grade. No Entra group, directory role or tenant permission
+changes. The quality partner's reviewer appointments create `EQR_REVIEW` and
+engagement read grants limited to one engagement; replacement or withdrawal
+revokes them.
+
+Verified on 2026-12-23 against PostgreSQL 18.6 with synthetic records and the
+`auditsphere_api` login
+([C19 evidence](../evidence/C19/quality-partner-2026-12-23.md)). No live tenant
+was used. Deployed databases need migration `202612230010_quality_partner`,
+`bun --bun run db:roles`, and an administrator to assign the role.
+
 ## Tenant isolation for operation recovery
 
 On 4b8af9d the local administrator API returned HTTP 200 for an operation

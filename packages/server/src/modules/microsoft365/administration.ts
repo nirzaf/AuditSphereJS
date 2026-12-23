@@ -6,7 +6,7 @@ import { selectedResourceWorkspace } from './selected-resources.js';
 import { invitationState, latestInvitations } from './access-invitation-state.js';
 
 export const catalogue = ['Administrator', 'Partner', 'Manager', 'Senior', 'Staff', 'RelationshipManager',
-  'FinanceManager', 'FinanceReviewer', 'AccountingPreparer', 'AccountingReviewer', 'ClientUser'] as const;
+  'FinanceManager', 'FinanceReviewer', 'QualityPartner', 'AccountingPreparer', 'AccountingReviewer', 'ClientUser'] as const;
 
 export async function administratorRead<T>(actor: TenantActor, read: () => Promise<T>): Promise<T> {
   if (!await currentAdministrator(actor)) throw new UiError(403, 'scope.denied');

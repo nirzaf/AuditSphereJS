@@ -4,6 +4,7 @@ import { AuditDeliverablesAndAmendmentsUiController, DeliverableBundlesDownloadC
 import { StatementLayoutController } from './layout-controller.js';
 import { FinancialPackageController } from './package-controller.js';
 import { PortalPackageController } from './portal-package-controller.js';
+import { QualityReviewsUiController } from './quality-reviews-ui-controller.js';
 import { RecordsArchiveCopiesUiController } from './records-archive-copies-ui-controller.js';
 import { RecordsArchiveUiController } from './records-archive-ui-controller.js';
 
@@ -16,5 +17,6 @@ import { RecordsArchiveUiController } from './records-archive-ui-controller.js';
   AuditDeliverablesAndAmendmentsUiController,
   DeliverableBundlesDownloadController,
   RecordsArchiveCopiesUiController,
+  QualityReviewsUiController,
 ] })
 export class ReportingModule {}

@@ -9,6 +9,7 @@ import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { qualityPartner } from '../../../tests/integration/eqr.js';
 import { driveWorkprogram } from '../../../tests/integration/workprogram.js';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
 
@@ -96,6 +97,9 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
       WorkspaceUiController,
       AuditCompletionUiController,
       AuditDeliverablesAndAmendmentsUiController,
+      GovernanceServicesModule,
+      PublicInterestUiController,
+      QualityReviewsUiController,
     } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
@@ -163,8 +167,9 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
         { userId: partnerId, capability: 'MATERIALITY_APPROVE', ...scope, grantedBy: managerId, grantedAt: pastGrant, reason: 'materiality' },
         { userId: partnerId, capability: 'REVIEW_RESOLVE', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'resolve' },
         { userId: eqrId, capability: 'PRACTICE_READ', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'session' },
-        { userId: eqrId, capability: 'ENGAGEMENT_READ', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'read' },
-        { userId: eqrId, capability: 'LIFECYCLE_COMMAND', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'eqr' },
+        // A firm partner with firm-wide authority; working authority on this engagement would put them on its team.
+        { userId: eqrId, capability: 'ENGAGEMENT_READ', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'read' },
+        { userId: eqrId, capability: 'LIFECYCLE_COMMAND', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'eqr' },
         { userId: billingId, capability: 'PRACTICE_MANAGE', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'billing manage' },
         { userId: billingId, capability: 'PRACTICE_POST', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'billing post' },
         { userId: outsiderId, capability: 'PRACTICE_READ', firmId: otherFirmId, grantedBy: outsiderId, grantedAt: pastGrant, reason: 'outsider' },
@@ -173,9 +178,9 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     });
 
     const partnerAssignmentId = randomUUID();
-    await db.practiceStaffGradeAssignment.create({
-      data: { firmId, userId: partnerId, grade: 'ENGAGEMENT_PARTNER', effectiveFrom: new Date('2020-01-01'), assignedBy: partnerId },
-    });
+    await db.practiceStaffGradeAssignment.createMany({ data: [partnerId, eqrId].map(userId => (
+      { firmId, userId, grade: 'ENGAGEMENT_PARTNER', effectiveFrom: new Date('2020-01-01'), assignedBy: partnerId })) });
+    const qualityId = await qualityPartner({ db }, firmId, adminId);
     await db.engagementStaffAssignment.create({
       data: {
         id: partnerAssignmentId,
@@ -265,7 +270,8 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     app = await NestFactory.create<NestFastifyApplication>((() => {
       class CompletionGatesModule {}
       Module({
-        controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, AuditCompletionUiController, AuditDeliverablesAndAmendmentsUiController],
+        imports: [GovernanceServicesModule],
+        controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, AuditCompletionUiController, AuditDeliverablesAndAmendmentsUiController, PublicInterestUiController, QualityReviewsUiController],
         providers: [StaffSessionGuard],
       })(CompletionGatesModule);
       return CompletionGatesModule;
@@ -289,6 +295,7 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     const partnerHeaders = await sessionHeadersFor(partnerId);
     const eqrHeaders = await sessionHeadersFor(eqrId);
     const outsiderHeaders = await sessionHeadersFor(outsiderId);
+    const qualityHeaders = await sessionHeadersFor(qualityId);
 
     const req = (path: string, headers: Record<string, string>, body?: unknown) =>
       fetch(`${origin}${path}`, {
@@ -1038,7 +1045,7 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     };
     await completionEqrState('NOT_ASSIGNED', /Record whether an engagement quality review is required/);
 
-    // AC-10: an EQR decision needs the Partner's applicability decision naming an eligible reviewer.
+    // AC-10: an EQR decision needs the quality partner's applicability decision naming an eligible reviewer.
     const eqrBody = (status: string, findingsDiscussed: boolean) => ({
       status,
       notes: 'Independent EQR review in progress.',
@@ -1055,23 +1062,35 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     const initialApplicabilityRationale = 'Public-interest entity under firm EQR policy criteria.';
     const applicabilityBody = (reviewerUserId: string | null, expectedVersion = 0) => ({
       required: reviewerUserId !== null,
+      criteria: reviewerUserId === null ? [] : ['PUBLIC_INTEREST_CLIENT'],
       rationale: initialApplicabilityRationale,
       reviewerUserId,
+      reviewerBasis: reviewerUserId === null ? null : 'FIRM_PARTNER',
       requestKey: randomUUID(),
       expectedVersion,
     });
     const reviewerSetsOwn = await req(`${base}/eqr-applicability`, eqrHeaders, applicabilityBody(eqrId));
     assert.equal(reviewerSetsOwn.status, 403);
-    const ineligible = await req(`${base}/eqr-applicability`, partnerHeaders, applicabilityBody(managerId));
+    // R23-D09: the engagement Partner no longer decides; the quality partner does, after classifying the client.
+    const partnerDecides = await req(`${base}/eqr-applicability`, partnerHeaders, applicabilityBody(eqrId));
+    assert.equal(partnerDecides.status, 403);
+    assert.match((await partnerDecides.json() as { message: string }).message, /Only the quality partner/);
+    const unclassified = await req(`${base}/eqr-applicability`, qualityHeaders, applicabilityBody(eqrId));
+    assert.deepEqual([unclassified.status, (await unclassified.json() as { code: string }).code], [409, 'PUBLIC_INTEREST_UNCLASSIFIED']);
+    const marked = await req(`/api/ui/quality-reviews/clients/${clientId}/public-interest`, qualityHeaders, { publicInterest: true, category: 'BANK',
+      rationale: 'Licensed bank under firm EQR policy.', requestKey: randomUUID(), expectedVersion: 0 });
+    assert.equal(marked.status, 200, await marked.clone().text());
+    const ineligible = await req(`${base}/eqr-applicability`, qualityHeaders, applicabilityBody(managerId));
     assert.equal(ineligible.status, 409);
     const ineligibleBody = (await ineligible.json()) as { code: string; message: string };
     assert.equal(ineligibleBody.code, 'EQR_REVIEWER_INELIGIBLE');
     assert.match(ineligibleBody.message, /approved the workprogram as Manager reviewer/);
-    // Existing Partner command is discoverable only in the current completion workspace.
     const partnerCompletion = await req(base, partnerHeaders);
     assert.equal(partnerCompletion.status, 200, await partnerCompletion.clone().text());
-    assert.equal((await partnerCompletion.json()).canRecordEqrApplicability, true);
-    const partnerOptions = await req(`${base}/eqr-applicability`, partnerHeaders);
+    assert.equal((await partnerCompletion.json()).canRecordEqrApplicability, false);
+    // The quality partner is not on the engagement, so they work from the decision, not the audit file.
+    assert.equal((await req(base, qualityHeaders)).status, 403);
+    const partnerOptions = await req(`${base}/eqr-applicability`, qualityHeaders);
     assert.equal(partnerOptions.status, 200, await partnerOptions.clone().text());
     const edit = await partnerOptions.json() as { current: unknown; canRecord: boolean; reviewersAvailable: boolean; reviewers: Array<{ userId: string; name: string }> };
     assert.deepEqual([edit.current, edit.canRecord, edit.reviewersAvailable], [null, true, true]);
@@ -1080,13 +1099,13 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     const reviewerCompletion = await req(base, eqrHeaders);
     assert.equal(reviewerCompletion.status, 200, await reviewerCompletion.clone().text());
     assert.equal((await reviewerCompletion.json()).canRecordEqrApplicability, false);
-    const required = await req(`${base}/eqr-applicability`, partnerHeaders, applicabilityBody(eqrId));
+    const required = await req(`${base}/eqr-applicability`, qualityHeaders, applicabilityBody(eqrId));
     assert.equal(required.status, 200, await required.clone().text());
     assert.equal(((await required.json()) as { version: number }).version, 1);
     const firstRevisionBasis = await req(`${base}/eqr-review-basis`, eqrHeaders);
     assert.equal(firstRevisionBasis.status, 200, await firstRevisionBasis.clone().text());
     basis = await firstRevisionBasis.json() as typeof basis;
-    const staleApplicability = await req(`${base}/eqr-applicability`, partnerHeaders, applicabilityBody(null));
+    const staleApplicability = await req(`${base}/eqr-applicability`, qualityHeaders, applicabilityBody(null));
     assert.equal(staleApplicability.status, 409);
     assert.equal((await staleApplicability.json()).code, 'EQR_APPLICABILITY_STALE');
     const applicabilityView = await req(`${base}/eqr-applicability`, eqrHeaders);
@@ -1095,8 +1114,8 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     assert.deepEqual([view.current.version, view.current.required, view.current.reviewerUserId], [1, true, eqrId]);
     assert.deepEqual([view.canRecord, view.reviewersAvailable, view.reviewers], [false, false, []]);
     assert.deepEqual([view.signingGate.ready, view.signingGate.code], [false, 'EQR_INCOMPLETE']);
-    const rereviewRationale = 'Revision two records the same quality review requirement after the Partner reviewed the current policy.';
-    const revised = await req(`${base}/eqr-applicability`, partnerHeaders, { ...applicabilityBody(eqrId, 1), rationale: rereviewRationale });
+    const rereviewRationale = 'Revision two records the same quality review requirement after the quality partner reviewed the current policy.';
+    const revised = await req(`${base}/eqr-applicability`, qualityHeaders, { ...applicabilityBody(eqrId, 1), rationale: rereviewRationale });
     assert.equal(revised.status, 200, await revised.clone().text());
     const retainedApplicability = await req(`${base}/eqr-applicability`, eqrHeaders);
     assert.equal(retainedApplicability.status, 200, await retainedApplicability.clone().text());

@@ -124,6 +124,7 @@ jobs:
             tests/storage-monitor.integration.ts
             tests/tb-fixtures.integration.ts
             tests/tb-validation.integration.ts
+            apps/api/tests/quality-partner-ui.integration.ts
           id: 2
         - files: |
             apps/api/tests/route-refusals.integration.ts

@@ -1,7 +1,8 @@
 export { localArchiveCopyStatus } from './archive-copy-status.js';
 export { activateDirect, activationEligibleInSnapshot, activationState, canReviewActivation, executeActivation, lookupActivation, previewActivation } from './engagement-activation.js';
 export { ensureEngagementDirectory } from './engagement-directory.js';
-export { partnerAssignmentAt } from './partner-authority.js';
+export { isQualityPartner, partnerAssignmentAt, qualityPartnerUntil } from './partner-authority.js';
+export { currentPublicInterest, PUBLIC_INTEREST_CATEGORIES } from './public-interest.js';
 export { planningReadiness } from './lifecycle-risk-evidence.js';
 export { planningBasis } from './planning-basis.js';
 export { approvedPeriodWorkprogramBasis, completionPlan, requireCurrentCompletionPlan, workflowEvidenceGate } from './lifecycle.js';

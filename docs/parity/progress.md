@@ -878,3 +878,9 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 - [D02 to D10 are recorded as adopted](../decisions/R23-owner-adoption-2026-12-23.md) under `R23-` ids in the decision register. D01 is `PENDING_SIGNATURE`: both of its approver blocks still read Pending. Five legal and firm checks stay open.
 - Adoption changed the rules the software must meet. D01 to D07, D09 and D10, plus M2-03, M2-06, M4-06, M5-02 and M5-04, move to Partial until implemented or confirmed. D08 was already Partial. The verified count is 269 of 314, down from 283.
 - D04: [every new sample states a tolerable misstatement](../evidence/T088/handoff.md). The partner-approved profit normalisation workflow remains open, so D04 and M2-06 stay partial.
+
+## 2026-12-23: R23-D09 quality partner
+
+- From `096541f0`, [the quality partner decides on quality reviews and appoints the reviewer](../evidence/C19/quality-partner-2026-12-23.md). D09 and M2-03 are verified locally.
+- M2-06 returns to verified. Its remaining condition, the partner-approved profit normalisation under D04, was completed on 2026-12-23 but the crosswalk had not been updated.
+- The verified count is 275 of 314.

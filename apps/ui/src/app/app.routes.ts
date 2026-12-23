@@ -137,6 +137,8 @@ export const routes: Routes = [
     loadComponent: () => import('./features/accounting/external-period-maintenance').then(m => m.ExternalPeriodMaintenance) },
   { path: 'app/accounting/rollforward', canActivate: [staffGuard], title: 'Period roll-forward · AuditSphere',
     loadComponent: () => import('./features/accounting/rollforward').then(m => m.PeriodRollforward) },
+  { path: 'app/quality-reviews', canActivate: [staffGuard], title: 'Quality reviews · AuditSphere',
+    loadComponent: () => import('./features/audit/quality-reviews').then(m => m.QualityReviews) },
   { path: 'app/accounting/restatements', canActivate: [staffGuard], title: 'Period restatements · AuditSphere',
     loadComponent: () => import('./features/accounting/restatements').then(m => m.PeriodRestatements) },
   { path: 'app/accounting/packages/:id', canActivate: [staffGuard], title: 'Financial statement package · AuditSphere',

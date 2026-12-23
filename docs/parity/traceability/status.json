@@ -188,9 +188,10 @@
     },
     "AC-10": {
       "status": "Implemented and verified",
-      "note": "apps/api/tests/audit-completion-gates-ui.integration.ts (real completion services on PostgreSQL): an EQR decision is refused until the Partner records applicability; the reviewer cannot set it; the Manager reviewer is rejected as an ineligible engagement-team member; signing is blocked with no decision, after changes are requested and when the concurrence was for an earlier report version, and succeeds only after the assigned independent reviewer concurs with the current report. audit-release-archive-ui shows signing and AUTHORIZE_FINAL_REPORT waiting for the applicability decision. The Angular completion screen has no applicability control yet (UX parity tracked separately).",
+      "note": "apps/api/tests/audit-completion-gates-ui.integration.ts and quality-partner-ui.integration.ts (real completion services on PostgreSQL): no EQR decision is accepted until the quality partner has recorded the client's public-interest marker and the applicability; the Engagement Partner, the reviewer and anyone without the firm-wide grant cannot set it; a team member or a recent Engagement Partner cannot be appointed; signing is blocked with no decision, after changes are requested, when a later criterion overtakes a not-required decision and when the concurrence was for an earlier report version, and succeeds only after the appointed independent reviewer concurs with the current report. The Quality reviews page and completion screen carry the controls.",
       "evidence": [
-        "apps/api/tests/audit-completion-gates-ui.integration.ts"
+        "apps/api/tests/audit-completion-gates-ui.integration.ts",
+        "apps/api/tests/quality-partner-ui.integration.ts"
       ]
     },
     "AC-11": {
@@ -656,10 +657,13 @@
       ]
     },
     "D09": {
-      "status": "Partial",
-      "note": "Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D09). This repository record is not a qualified audit, legal or finance sign-off. Still open: The engagement partner decides and names the reviewer and there is no cooling-off check.",
+      "status": "Implemented and verified",
+      "note": "Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D09). This repository record is not a qualified audit, legal or finance sign-off. A quality partner who has never led the engagement decides whether a quality review is needed and appoints a reviewer outside the team, with a two-year cooling-off; a public-interest marker comes first and any firm criterion makes the review mandatory; four criteria are detected from the file and five are the quality partner's own declarations; the report date cannot precede the concurrence. The firm must still name its quality partner.",
       "evidence": [
+        "apps/api/tests/quality-partner-ui.integration.ts",
         "apps/api/tests/audit-completion-gates-ui.integration.ts",
+        "docs/evidence/C19/quality-partner-2026-12-23.md",
+        "prisma/migrations/202612230010_quality_partner/migration.sql",
         "docs/decisions/R23-owner-adoption-2026-12-23.md"
       ]
     },

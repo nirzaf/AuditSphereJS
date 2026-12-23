@@ -182,7 +182,7 @@ test('[AC-52] unsupported service routes stay unavailable and never reach a stat
       assert.match(completion.reportSigning.message, /unavailable/i);
       await refused(await post(`engagements/${id}/completion/clearance`, { srmId: randomUUID(), keyRiskAreasComment: 'Attempted clearance.', notesComment: 'Attempted clearance.' }),
         409, 'AUDIT_SERVICE_ROUTE_REQUIRED');
-      await refused(await post(`engagements/${id}/completion/eqr-applicability`, { required: false, rationale: 'Not a public-interest entity.', reviewerUserId: null, requestKey: randomUUID(), expectedVersion: 0 }),
+      await refused(await post(`engagements/${id}/completion/eqr-applicability`, { required: false, criteria: [], rationale: 'Not a public-interest entity.', reviewerUserId: null, reviewerBasis: null, requestKey: randomUUID(), expectedVersion: 0 }),
         409, 'AUDIT_SERVICE_ROUTE_REQUIRED');
       // No progress percentage is invented for a route without supported evidence.
       await refused(await get(`engagements/${id}/progress`), 409, 'progress.evidence-unsupported');

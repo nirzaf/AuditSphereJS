@@ -622,7 +622,7 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
         <section class="panel" aria-labelledby="eqr-unassigned-heading">
           <h2 id="eqr-unassigned-heading">Independent EQR review</h2>
           @if (w.eqrStatus === 'NOT_ASSIGNED') {
-            <p>No EQR case is assigned. Applicability is not established here until the assigned Engagement Partner records a decision.</p>
+            <p>No EQR case is assigned. Whether one is needed is not established until the quality partner records a decision.</p>
           } @else if (!w.eqrStatusDetail) {
             <p>No independent review action is available from this workspace.</p>
           }

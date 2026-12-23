@@ -10,10 +10,11 @@ const reviewerId = '22222222-2222-4222-8222-222222222222';
 const receiptId = '33333333-3333-4333-8333-333333333333';
 const actor = { userId: '44444444-4444-4444-8444-444444444444', firmId: '55555555-5555-4555-8555-555555555555', generation: '1', staff: true };
 const url = (id = engagementId) => `/api/ui/engagements/${id}/completion/eqr-applicability`;
-const rationale = 'The assigned Partner reviewed the engagement against the applicable quality policy.';
-const editors = { current: null, canRecord: true, reviewersAvailable: true, reviewers: [{ userId: reviewerId, name: 'Independent Reviewer' }] };
+const rationale = 'The quality partner reviewed the engagement against the applicable quality policy.';
+const editors = { current: null, canRecord: true, reviewersAvailable: true, reviewers: [{ userId: reviewerId, name: 'Independent Reviewer', basis: 'FIRM_PARTNER' }],
+  publicInterest: { publicInterest: false, category: null } as { publicInterest: boolean; category: string | null } | null, recordedCriteria: [] as string[] };
 const recorded = (version: number, required: boolean) => ({ id: receiptId, version, required, reviewerUserId: required ? reviewerId : null });
-const retained = (version: number, required: boolean) => ({ ...recorded(version, required), rationale, decidedAt: '2026-12-20T09:00:00.000Z' });
+const retained = (version: number, required: boolean) => ({ ...recorded(version, required), criteria: [] as string[], reviewerBasis: required ? 'FIRM_PARTNER' : null, byQualityPartner: true, rationale, decidedAt: '2026-12-20T09:00:00.000Z' });
 
 async function settle(fixture: ReturnType<typeof setup>['fixture']) {
   await fixture.whenStable();
@@ -50,15 +51,16 @@ function setup() {
     await settle(fixture);
   };
   const assent = async () => {
-    const input = field<HTMLInputElement>('input[type="checkbox"]');
+    const input = field<HTMLInputElement>('.reviewed input');
     input.checked = true;
     input.dispatchEvent(new Event('change', { bubbles: true }));
     await settle(fixture);
   };
-  return { fixture, session, http, host, field, get, post, btn, load, enter, assent };
+  const tick = async (criterion: string) => { field<HTMLInputElement>(`[data-criterion="${criterion}"]`).click(); await settle(fixture); };
+  return { fixture, session, http, host, field, get, post, btn, load, enter, assent, tick };
 }
 
-describe('assigned Partner applicability panel', () => {
+describe('quality partner applicability panel', () => {
   afterEach(() => {
     TestBed.inject(HttpTestingController).verify({ ignoreCancelled: true });
     TestBed.resetTestingModule();
@@ -81,7 +83,7 @@ describe('assigned Partner applicability panel', () => {
     save.click();
     save.click();
     const request = page.post();
-    expect(request.request.body).toEqual({ required: true, rationale, reviewerUserId: reviewerId, expectedVersion: 3, requestKey: expect.any(String) });
+    expect(request.request.body).toEqual({ required: true, criteria: [], rationale, reviewerUserId: reviewerId, reviewerBasis: 'FIRM_PARTNER', expectedVersion: 3, requestKey: expect.any(String) });
     request.flush(recorded(4, true));
     await settle(page.fixture);
     await page.load({ ...editors, current: retained(4, true) });
@@ -102,11 +104,52 @@ describe('assigned Partner applicability panel', () => {
     await page.assent();
     page.btn('Record applicability decision').click();
     const request = page.post();
-    expect(request.request.body).toMatchObject({ required: false, reviewerUserId: null, expectedVersion: 0, rationale });
+    expect(request.request.body).toMatchObject({ required: false, criteria: [], reviewerUserId: null, reviewerBasis: null, expectedVersion: 0, rationale });
     request.flush(recorded(1, false));
     await settle(page.fixture);
     await page.load({ ...editors, current: retained(1, false) });
     expect(page.host.textContent).toContain('revision 1: Review not required');
+  });
+
+  it('makes the review mandatory while any firm criterion applies, including those the file already records', async () => {
+    const page = setup();
+    await page.load({ ...editors, recordedCriteria: ['MODIFIED_OPINION'], reviewers: [{ userId: reviewerId, name: 'Outside Auditor', basis: 'EXTERNAL_REGISTERED_AUDITOR' }] });
+    const recordedBox = page.field<HTMLInputElement>('[data-criterion="MODIFIED_OPINION"]');
+    expect([recordedBox.checked, recordedBox.disabled]).toEqual([true, true]);
+    expect(page.host.textContent).toContain('so the review is mandatory');
+    expect(page.field<HTMLOptionElement>('option[value="notRequired"]').disabled).toBe(true);
+    await page.tick('FEE_CONCENTRATION');
+    await page.enter('required', reviewerId);
+    expect(page.field<HTMLSelectElement>('#eqr-applicability-reviewer').selectedOptions[0]?.textContent).toBe('Outside Auditor (external registered auditor)');
+    await page.assent();
+    page.btn('Record applicability decision').click();
+    const request = page.post();
+    expect(request.request.body).toMatchObject({ required: true, criteria: ['MODIFIED_OPINION', 'FEE_CONCENTRATION'], reviewerBasis: 'EXTERNAL_REGISTERED_AUDITOR' });
+    request.flush(recorded(1, true));
+    await settle(page.fixture);
+    await page.load({ ...editors, current: { ...retained(1, true), criteria: ['MODIFIED_OPINION', 'FEE_CONCENTRATION'], reviewerBasis: 'EXTERNAL_REGISTERED_AUDITOR' } });
+    expect(page.host.textContent).toContain('Firm criteria that apply: Modified opinion; Client above 15% of the firm’s total fees.');
+    expect(page.host.textContent).toContain('Independent Reviewer (external registered auditor)');
+  });
+
+  it('withdraws a not-required choice and the assent when a criterion is ticked', async () => {
+    const page = setup();
+    await page.load();
+    await page.enter('notRequired');
+    await page.assent();
+    expect(page.btn('Record applicability decision').disabled).toBe(false);
+    await page.tick('HIGH_RISK_FIRST_YEAR');
+    expect(page.field<HTMLSelectElement>('#eqr-applicability-choice').value).toBe('');
+    expect(page.field<HTMLInputElement>('.reviewed input').checked).toBe(false);
+    expect(page.btn('Record applicability decision').disabled).toBe(true);
+  });
+
+  it('asks for the client marker first and flags a decision the Engagement Partner recorded', async () => {
+    const page = setup();
+    await page.load({ ...editors, publicInterest: null, current: { ...retained(1, false), byQualityPartner: false } });
+    expect(page.host.textContent).toContain('Record first whether this client is a public-interest entity.');
+    expect(page.host.textContent).toContain('The quality partner must decide again before signing.');
+    expect(page.btn('Record applicability decision')).toBeUndefined();
   });
 
   it('does not present a command without authority or complete candidate data', async () => {

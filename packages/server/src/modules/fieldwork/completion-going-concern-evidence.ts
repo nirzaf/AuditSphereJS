@@ -60,3 +60,13 @@ export async function nativeGoingConcernCompletionEvidence(tx: Prisma.Transactio
     periodCoveredTo:value.periodCoveredTo, minimumHorizon:context.data.minimumHorizon, evidenceIdentityHash:head.evidenceIdentityHash,
   }} as const;
 }
+
+/** Whether the latest version of any retained assessment concludes that there is material uncertainty (R23-D09). */
+export async function recordedMaterialUncertainty(tx: Prisma.TransactionClient, { firmId, clientId, engagementId }: Scope) {
+  const [row] = await tx.$queryRaw<{ found: boolean }[]>`SELECT EXISTS (
+    SELECT FROM (SELECT DISTINCT ON ("assessmentId") "resultJson"->>'conclusion' AS conclusion FROM "NativeGoingConcernRevision"
+      WHERE ("firmId","clientId","engagementId")=(${firmId}::uuid,${clientId}::uuid,${engagementId}::uuid)
+      ORDER BY "assessmentId",revision DESC) latest
+    WHERE conclusion IN ('MATERIAL_UNCERTAINTY_DISCLOSED','INADEQUATE_DISCLOSURE')) AS found`;
+  return row?.found === true;
+}

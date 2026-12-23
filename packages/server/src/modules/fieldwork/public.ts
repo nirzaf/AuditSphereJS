@@ -24,7 +24,7 @@ export { qualitativeRiskAvailable, qualitativeRiskPlanDigest } from './native-qu
 export { nativePortalJournalWorkspaceHint } from './native-portal-journal.js';
 export { unresolvedReviewNotes } from './review-note-evidence.js';
 export { nativeDifferenceCompletionEvidence } from './completion-difference-evidence.js';
-export { nativeGoingConcernCompletionEvidence } from './completion-going-concern-evidence.js';
+export { nativeGoingConcernCompletionEvidence, recordedMaterialUncertainty } from './completion-going-concern-evidence.js';
 export { nativeBankCompletionEvidence } from './completion-bank-evidence.js';
 export { criticalConfirmationCompletionEvidence } from './completion-confirmations-evidence.js';
 export { fieldworkCompletionSnapshot } from './completion-snapshot.js';

@@ -349,7 +349,10 @@ export {
   recordPartnerClearance,
   submitAuditWorkprogram,
 } from './modules/reporting/audit-completion.js';
-export { getEqrApplicability } from './modules/reporting/eqr-applicability.js';
+export { getEqrApplicability, qualityReviewList } from './modules/reporting/eqr-applicability.js';
+export { QualityReviewsUiController } from './modules/reporting/quality-reviews-ui-controller.js';
+export { PublicInterestService } from './modules/governance/public-interest.js';
+export { PublicInterestUiController } from './modules/governance/public-interest-ui-controller.js';
 export { verifyAndRestoreArchiveExport } from './modules/reporting/records-archive.js';
 export { verifyAndRestoreGroupDeliverable, verifyAndRestoreGroupHistory } from './modules/fieldwork/group-deliverables.js';
 export { exportClientArchiveSnapshot, verifyAndRestoreClientArchiveSnapshot } from './modules/commercial/client-archive-ui.js';

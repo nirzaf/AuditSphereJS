@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { capabilities, explicitWorkflowCapabilities, staffRoles } from '@auditsphere/contracts';
+import { capabilities, explicitWorkflowCapabilities, qualityReviewCapabilities, staffRoles } from '@auditsphere/contracts';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { type Capability, roleCapabilityAllowed } from '../../platform/authorization.js';
 import { db } from '../../platform/db.js';
@@ -34,7 +34,7 @@ export const STAFFING_LEVELS: Readonly<Record<string, Level>> = Object.freeze({
   STAFF_ASSOCIATE: { rank: 1, label: 'Staff Associate', role: 'Staff', membershipRole: 'PREPARER', identities: ['PREPARER', 'REVIEWER', 'APPROVER'] },
 });
 /** Firm configuration and firm-wide commercial work never come from an engagement staffing grant. */
-const EXPLICIT_WORKFLOW_GRANTS = new Set<string>(explicitWorkflowCapabilities);
+const EXPLICIT_WORKFLOW_GRANTS = new Set<string>([...explicitWorkflowCapabilities, ...qualityReviewCapabilities]);
 const FIRM_ONLY: readonly string[] = ['CURRENCY_CONFIGURE', 'CONSOLIDATION_CREATE', 'COMMERCIAL_MANAGE', 'DOCUMENT_TEMPLATE_MANAGE'];
 /** Source ActorRankAsync over the actor's role: a Partner staffs any level, a Manager up to Audit Manager. */
 const ACTOR_RANK: Readonly<Record<string, number>> = Object.freeze({ APPROVER: 4, REVIEWER: 3 });

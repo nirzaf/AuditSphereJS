@@ -90,6 +90,7 @@ model Client {
   children             Client[]             @relation("ClientHierarchy")
   createdAt            DateTime             @default(now())
   firm                 Firm                 @relation(fields: [firmId], references: [id])
+  publicInterestClassifications ClientPublicInterestClassification[]
   engagements          Engagement[]
   repositories         ClientRepository[]
   mappingMemoryEntries MappingMemoryEntry[]
@@ -10636,12 +10637,38 @@ model AuditEqrApplicability {
   required         Boolean
   rationale        String
   reviewerUserId   String?  @db.Uuid
+  /// Firm review criteria that apply (R23-D09). The database holds NULL only on decisions recorded before the quality
+  /// partner took over; Prisma reads those as an empty list, so publicInterestId is the marker of a current decision.
+  criteria         String[]
+  reviewerBasis    String?  @db.VarChar(32)
+  publicInterestId String?  @db.Uuid
   decidedByUserId  String   @db.Uuid
   decidedAt        DateTime @default(now()) @db.Timestamptz(6)
   engagement       Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict)
+  publicInterest   ClientPublicInterestClassification? @relation(fields: [firmId, clientId, publicInterestId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction, map: "AuditEqrApplicability_public_interest_fkey")
 
   @@unique([engagementId, version])
   @@index([firmId, clientId, engagementId, version])
+}
+
+/// Append-only, versioned public-interest marker of a client, recorded by the quality partner (R23-D09).
+model ClientPublicInterestClassification {
+  id              String   @id @db.Uuid
+  firmId          String   @db.Uuid
+  clientId        String   @db.Uuid
+  version         Int
+  requestKey      String   @unique @db.Uuid
+  publicInterest  Boolean
+  category        String?  @db.VarChar(16)
+  rationale       String
+  decidedByUserId String   @db.Uuid
+  decidedAt       DateTime @default(now()) @db.Timestamptz(6)
+  client          Client   @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict)
+  eqrDecisions    AuditEqrApplicability[]
+
+  @@unique([clientId, version])
+  @@unique([firmId, clientId, id])
+  @@index([firmId, clientId, version])
 }
 
 /// Append-only adoption record pinning the Revision 2.3 20-area / 165-procedure workprogram catalog.

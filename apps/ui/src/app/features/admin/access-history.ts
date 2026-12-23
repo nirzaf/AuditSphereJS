@@ -33,7 +33,7 @@ const TAG_LABELS: Record<string, string> = {
 };
 // Role order used by Users & Access role assignment; unknown roles follow alphabetically.
 const ROLE_ORDER = ['Administrator', 'Partner', 'Manager', 'Senior', 'Staff', 'RelationshipManager', 'FinanceManager',
-  'FinanceReviewer', 'ClientUser'];
+  'FinanceReviewer', 'QualityPartner', 'ClientUser'];
 const roleRank = (role: string) => { const i = ROLE_ORDER.indexOf(role); return i < 0 ? ROLE_ORDER.length : i; };
 const HASH = /\b[0-9a-f]{64}\b/gi;
 const GUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;

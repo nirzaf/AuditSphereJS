@@ -43,6 +43,7 @@ const routes: readonly ScreenRoute[] = [
   { path: 'app/practice/resources', as: 'partner' }, { path: 'app/practice/analytics', as: 'partner' },
   { path: 'app/practice/commercial-settings', as: 'partner' }, { path: 'app/practice/pipeline', as: 'partner' },
   { path: 'app/practice/leads', as: 'partner' },
+  { path: 'app/quality-reviews', as: 'quality' },
 ];
 
 /** Matrix routes that open a record, filled with the fixture's own ids. */
@@ -85,7 +86,7 @@ const recordRoutes = (ids: RecordIds): ScreenRoute[] => [
   { path: 'app/accounting/clients/:clientId/native-sources/new', url: `app/accounting/clients/${ids.nativeClientId}/native-sources/new`, as: 'partner' },
 ];
 
-type Role = 'admin' | 'partner' | 'finance';
+type Role = 'admin' | 'partner' | 'finance' | 'quality';
 type Sessions = Record<Role, { session: string; xsrf: string }>;
 
 /**
@@ -140,6 +141,18 @@ async function renderScreens(origin: string, root: string, sessions: Sessions, s
           problems.push('missing empty library state');
         if (await page.locator('audit-program-library form, audit-program-library a[href$="/independent-catalogue"]').count())
           problems.push('catalogue actions visible without an active policy');
+      }
+      if (route.path === 'app/quality-reviews') {
+        await page.getByRole('button', { name: 'Open Statutory audit 2026 for Pearl Trading WLL', exact: true }).click();
+        await page.getByLabel('Is this client a public-interest entity?').selectOption({ label: 'Yes: bank' });
+        await page.getByLabel('What this was checked against').fill('Central bank licence register.');
+        await page.getByRole('button', { name: 'Record marker', exact: true }).click();
+        await page.getByText('Marker version 1 recorded.').waitFor({ timeout: 15_000 }).catch(() => problems.push('marker not recorded'));
+        const derived = page.getByRole('checkbox', { name: /^Listed company, bank, insurer/ });
+        await derived.waitFor({ timeout: 15_000 }).catch(() => undefined);
+        if (!await page.getByRole('navigation', { name: 'Workspace navigation' }).getByRole('link', { name: 'Quality reviews', exact: true }).isVisible())
+          problems.push('no navigation entry');
+        if (!await derived.isChecked().catch(() => false) || !await derived.isDisabled().catch(() => false)) problems.push('recorded criterion not fixed');
       }
       for (const message of await page.locator('.state-error').allInnerTexts()) problems.push('error state: ' + message.trim().slice(0, 160));
       const at = new URL(page.url()).pathname;
@@ -213,10 +226,10 @@ test('ported Angular screens render against a seeded fixture for the role that m
     const server = await import('@auditsphere/server') as Record<string, unknown> & typeof import('@auditsphere/server');
     const { db, fixtureUser, createStaffSession, staffXsrfToken, StaffSessionGuard } = server;
     disconnect = () => db.$disconnect();
-    const { capabilities } = await import('@auditsphere/contracts');
+    const { capabilities, qualityReviewCapabilities } = await import('@auditsphere/contracts');
 
-    // One firm with an administrator and a firm-wide Partner holding every capability, a client and an engagement.
-    const firmId = randomUUID(), admin = randomUUID(), colleague = randomUUID(), finance = randomUUID();
+    // One firm with an administrator and a firm-wide Partner holding every capability except the quality partner's, a client and an engagement.
+    const firmId = randomUUID(), admin = randomUUID(), colleague = randomUUID(), finance = randomUUID(), quality = randomUUID();
     await db.firm.create({ data: { id: firmId, name: 'Screens & Partners' } });
     await db.user.create({ data: { id: fixtureUser, email: 'pat@screens.example', displayName: 'Pat Partner', role: 'APPROVER' } });
     await db.user.create({ data: { id: admin, email: 'ada@screens.example', displayName: 'Ada Admin', role: 'ADMIN' } });
@@ -226,7 +239,10 @@ test('ported Angular screens render against a seeded fixture for the role that m
     for (const capability of ['ENGAGEMENT_READ', 'PRACTICE_READ', 'PRACTICE_MANAGE', 'PRACTICE_POST', 'EXTERNAL_COMMUNICATION_READ'])
       await db.roleGrant.create({ data: { userId: finance, capability, firmId, grantedBy: colleague, reason: 'firm-wide finance' } });
     await db.roleGrant.create({ data: { userId: admin, capability: 'ENGAGEMENT_READ', firmId, grantedBy: fixtureUser, reason: 'firm administrator' } });
-    for (const capability of capabilities)
+    // R23-D09: the quality partner decides from outside the engagement, so this is a separate person.
+    await db.user.create({ data: { id: quality, email: 'quinn@screens.example', displayName: 'Quinn Quality', role: 'APPROVER' } });
+    await db.roleGrant.create({ data: { userId: quality, capability: 'EQR_DECIDE', firmId, grantedBy: admin, reason: 'quality partner' } });
+    for (const capability of capabilities.filter(item => !(qualityReviewCapabilities as readonly string[]).includes(item)))
       await db.roleGrant.create({ data: { userId: fixtureUser, capability, firmId, grantedBy: colleague, reason: 'firm-wide Partner' } });
     const clientId = randomUUID(), engagementId = randomUUID();
     await db.client.create({ data: { id: clientId, firmId, name: 'Pearl Trading WLL' } as never });
@@ -253,8 +269,8 @@ test('ported Angular screens render against a seeded fixture for the role that m
     assert.ok(address && typeof address === 'object');
     const origin = `http://127.0.0.1:${address.port}`;
 
-    const sessions = Object.fromEntries(await Promise.all((['admin', 'partner', 'finance'] as const).map(async role => {
-      const { sessionToken } = await createStaffSession(role === 'admin' ? admin : role === 'finance' ? finance : fixtureUser);
+    const sessions = Object.fromEntries(await Promise.all((['admin', 'partner', 'finance', 'quality'] as const).map(async role => {
+      const { sessionToken } = await createStaffSession(role === 'admin' ? admin : role === 'finance' ? finance : role === 'quality' ? quality : fixtureUser);
       return [role, { session: sessionToken, xsrf: staffXsrfToken(sessionToken) }] as const;
     }))) as Sessions;
     // The fixture itself is sound: both sessions read the session endpoint.

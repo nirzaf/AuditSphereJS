@@ -21,6 +21,7 @@ type Proposal = z.infer<typeof proposal>;
 const mappings = new Map<string, Capability>([
   ['ADMIN:Administrator', 'ENGAGEMENT_READ'], ['PREPARER:Staff', 'ENGAGEMENT_READ'],
   ['BILLING:FinanceManager', 'PRACTICE_MANAGE'], ['BILLING:FinanceReviewer', 'PRACTICE_POST'],
+  ['APPROVER:QualityPartner', 'EQR_DECIDE'],
 ]);
 
 async function evaluate(tx: Prisma.TransactionClient, actor: StaffSessionActor, p: Proposal) {
@@ -62,6 +63,7 @@ async function evaluate(tx: Prisma.TransactionClient, actor: StaffSessionActor, 
     blockingReasons.push('Expiry must be more than five minutes away.');
   if (p.replacesGrantId && (!prior || prior.engagementId || prior.capability !== capability))
     blockingReasons.push('Replace an active local grant for the same capability.');
+  if (p.role === 'QualityPartner' && p.clientId) blockingReasons.push('Quality partner access requires firm-wide scope.');
   if (p.role === 'Administrator') {
     if (p.clientId) blockingReasons.push('Administrator access requires firm-wide scope.');
     if (p.expiresAt && !await tx.roleGrant.findFirst({ where: { firmId, userId: actor.userId,

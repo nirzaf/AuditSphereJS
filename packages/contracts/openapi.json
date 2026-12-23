@@ -10268,7 +10268,7 @@
                             "type": "boolean"
                           },
                           "unmet": {
-                            "maxItems": 42,
+                            "maxItems": 43,
                             "type": "array",
                             "items": {
                               "type": "object",
@@ -10317,6 +10317,7 @@
                                     "WORKPROGRAM_NOT_ACCOUNTED",
                                     "WORKPROGRAM_PLANNING_INCOMPLETE",
                                     "EQR_APPLICABILITY_MISSING",
+                                    "EQR_REVIEW_MANDATORY",
                                     "EQR_INCOMPLETE"
                                   ]
                                 },
@@ -25330,7 +25331,7 @@
                   },
                   "capabilities": {
                     "minItems": 1,
-                    "maxItems": 107,
+                    "maxItems": 109,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -25441,7 +25442,9 @@
                         "DOCUMENT_TEMPLATE_MANAGE",
                         "EXTERNAL_COMMUNICATION_READ",
                         "EXTERNAL_COMMUNICATION_SEND",
-                        "EXTERNAL_COMMUNICATION_RECONCILE"
+                        "EXTERNAL_COMMUNICATION_RECONCILE",
+                        "EQR_DECIDE",
+                        "EQR_REVIEW"
                       ]
                     }
                   },
@@ -25608,7 +25611,9 @@
                           "DOCUMENT_TEMPLATE_MANAGE",
                           "EXTERNAL_COMMUNICATION_READ",
                           "EXTERNAL_COMMUNICATION_SEND",
-                          "EXTERNAL_COMMUNICATION_RECONCILE"
+                          "EXTERNAL_COMMUNICATION_RECONCILE",
+                          "EQR_DECIDE",
+                          "EQR_REVIEW"
                         ]
                       }
                     },

@@ -19,7 +19,7 @@ import { archiveEnforcementAttempt, pendingReleaseCutoffs, approvedPeriodWorkpro
 import { completionSignature, requireCommittedAuditFreeze } from './records-archive.js';
 import { archiveAssemblyClock } from './archive-assembly-clock.js';
 import { auditBundleSelection, buildAuditBundleZip } from './audit-bundle-archive.js';
-import { canEditEqrApplicability, currentEqrApplicability, eqrIndependenceConflicts, eqrSigningEvidence, recordEqrApplicability } from './eqr-applicability.js';
+import { canEditEqrApplicability, currentEqrApplicability, eqrDecisionClosed, eqrIndependenceConflicts, eqrSigningEvidence, recordEqrApplicability } from './eqr-applicability.js';
 import { reportSigningSourceFromEnv, reportSigningStatus, verifyReportSignature } from '../../platform/report-signing.js';
 
 type CompletionClient = typeof db | Prisma.TransactionClient;
@@ -534,7 +534,7 @@ export async function getEqrReviewBasis(actorId: string, engagementId: string) {
       where: { ...scope, userId: actorId, role: { in: ['REVIEWER', 'APPROVER'] }, user: { active: true } },
       select: { userId: true },
     });
-    if (!membership || !await hasCapability(tx, actorId, 'LIFECYCLE_COMMAND', scope)) {
+    if (!membership || !await canOpenEqrBasis(tx, scope, actorId)) {
       throw new UiError(403, 'access.denied', 'An authorized independent reviewer membership is required to inspect the EQR review basis');
     }
     const applicability = await currentEqrApplicability(tx, scope);
@@ -542,12 +542,14 @@ export async function getEqrReviewBasis(actorId: string, engagementId: string) {
   });
 }
 
-/**
- * Records the Partner's Revision 2.3 M2-03 EQR applicability decision for the completion screen.
- */
+/** The appointed reviewer's EQR_REVIEW grant, or the team's LIFECYCLE_COMMAND, which reads the basis but can never decide. */
+async function canOpenEqrBasis(tx: Prisma.TransactionClient, scope: Scope, actorId: string) {
+  return await hasCapability(tx, actorId, 'EQR_REVIEW', scope) || await hasCapability(tx, actorId, 'LIFECYCLE_COMMAND', scope);
+}
+
+/** Records the quality partner's EQR applicability decision (Revision 2.3 M2-03, R23-D09). */
 export function recordEqrApplicabilityDecision(actorId: string, engagementId: string, input: unknown) {
-  return recordEqrApplicability(actorId, engagementId, input, lockAuditCompletionEngagement,
-    (tx, scope, actor) => requireScopedAuthorization(tx, scope, actor, ['APPROVER'], 'RECORD_EQR_APPLICABILITY'));
+  return recordEqrApplicability(actorId, engagementId, input, lockAuditCompletionEngagement);
 }
 
 /**
@@ -567,7 +569,9 @@ export async function recordEqrDecision(actorId: string, engagementId: string, i
   return db.$transaction(async (tx) => {
     const engagement = await lockAuditCompletionEngagement(tx, engagementId);
     const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
-    await requireScopedAuthorization(tx, scope, actorId, ['REVIEWER', 'APPROVER'], 'RECORD_EQR_DECISION');
+    if (!await hasCapability(tx, actorId, 'EQR_REVIEW', scope)) {
+      await requireScopedAuthorization(tx, scope, actorId, ['REVIEWER', 'APPROVER'], 'RECORD_EQR_DECISION');
+    }
 
     const existing = await tx.auditEqrDecision.findUnique({
       where: { requestKey: body.requestKey },
@@ -597,12 +601,12 @@ export async function recordEqrDecision(actorId: string, engagementId: string, i
     // Revision 2.3 M2-03: decisions belong to a required review and only its assigned reviewer records them.
     const applicability = await currentEqrApplicability(tx, scope);
     if (!applicability) {
-      throw new UiError(409, 'EQR_APPLICABILITY_MISSING', 'The engagement Partner must record that an engagement quality review is required and assign its reviewer first');
+      throw new UiError(409, 'EQR_APPLICABILITY_MISSING', 'The quality partner must record that an engagement quality review is required and appoint its reviewer first');
     }
     if (!applicability.required) {
       throw new UiError(409, 'EQR_NOT_REQUIRED', 'The current applicability decision records that no engagement quality review is required');
     }
-    if (applicability.reviewerUserId !== actorId) {
+    if (applicability.reviewerUserId !== actorId || !await hasCapability(tx, actorId, 'EQR_REVIEW', scope)) {
       throw new UiError(403, 'EQR_REVIEWER_NOT_ASSIGNED', 'Only the assigned engagement quality reviewer records EQR decisions');
     }
 
@@ -1158,13 +1162,15 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
     const eqrEvidence = routeSupported ? await eqrSigningEvidence(tx, scope, opinion?.reportDigest ?? null, at) : null;
     const currentConcurrence = eqrEvidence !== null && eqrEvidence.required === true && eqrEvidence.unmet === null &&
       eqr?.status === 'CONCURRED' && eqr.id === eqrEvidence.decisionId;
-    const eqrStatus = !routeSupported ? 'UNAVAILABLE' : eqrEvidence?.required === false ? 'NOT_REQUIRED'
+    // Once the report is authorized the recorded decision stands; before that an overtaken "not required" needs a new one.
+    const notRequired = eqrEvidence?.required === false && (!eqrEvidence.unmet || eqrDecisionClosed(engagement.state));
+    const eqrStatus = !routeSupported ? 'UNAVAILABLE' : notRequired ? 'NOT_REQUIRED'
       : eqrEvidence?.required !== true ? 'NOT_ASSIGNED' : currentConcurrence ? 'CONCURRED'
       : eqr?.status === 'CONCURRED' ? 'RECORDED_CONCURRENCE_NOT_CURRENT' : 'REVIEW_PENDING';
     const eqrStatusDetail = currentConcurrence
       ? 'The recorded concurrence covers the current report. Other approval gates still apply.'
-      : eqrEvidence?.required === false
-        ? 'The current Partner applicability decision records that an independent review is not required.'
+      : notRequired
+        ? 'The recorded decision says an independent quality review is not required.'
         : eqrEvidence?.unmet?.message ?? (eqrStatus === 'REVIEW_PENDING' || eqrStatus === 'RECORDED_CONCURRENCE_NOT_CURRENT'
           ? 'Current concurrence is not established. Refresh and review the exact report basis.' : null);
 
@@ -1245,7 +1251,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
           {
             name: 'Engagement Quality Review',
             status: eqrStatus,
-            tone: currentConcurrence ? 'positive' : eqrEvidence?.unmet ? 'warning' : 'neutral',
+            tone: currentConcurrence ? 'positive' : eqrEvidence?.unmet && !notRequired ? 'warning' : 'neutral',
             authority: eqrEvidence?.reviewerUserId ?? null,
             date: currentConcurrence ? eqr?.decidedAt.toISOString() ?? null : null,
             detail: eqrStatusDetail,
@@ -1470,7 +1476,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
       partnerClearanceBasis,
       eqrStatus,
       eqrStatusDetail,
-      canRecordEqrApplicability: await canEditEqrApplicability(tx, scope, actorId, member.role, {
+      canRecordEqrApplicability: await canEditEqrApplicability(tx, scope, actorId, {
         state: engagement.state, serviceRoute: engagement.serviceRoute, clientStatus: engagement.client.status, openHolds,
       }, at),
       releaseCandidateId: latestCandidate?.id ?? null,

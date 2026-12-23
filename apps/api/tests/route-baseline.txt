@@ -949,6 +949,8 @@ POST /api/ui/proposals/:id/quotation/preview WorkspaceUiController.previewQuotat
 POST /api/ui/proposals/:id/response WorkspaceUiController.recordProposalResponse staff-session
 POST /api/ui/proposals/:id/review WorkspaceUiController.reviewProposal staff-session
 POST /api/ui/proposals/:id/sent WorkspaceUiController.sendProposal staff-session
+GET /api/ui/quality-reviews QualityReviewsUiController.list staff-session
+POST /api/ui/quality-reviews/clients/:id/public-interest PublicInterestUiController.record staff-session
 POST /api/ui/quotations/:id/approve WorkspaceUiController.approveQuotation staff-session
 POST /api/ui/quotations/:id/submit WorkspaceUiController.submitQuotation staff-session
 POST /api/ui/quotations/approvals/:id/revoke WorkspaceUiController.revokeQuotationApproval staff-session

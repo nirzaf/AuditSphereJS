@@ -458,7 +458,10 @@ try {
   await client.query('GRANT SELECT, INSERT ON "ClientReportingPeriodEvent", "ClientPeriodRollforwardReceipt" TO auditsphere_api');
   await client.query('GRANT UPDATE ("status", "revision") ON "ClientReportingPeriod" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "AuditWorkprogramSubmission", "AuditWorkprogramApproval", "SummaryReviewMemorandum", "AuditPartnerClearance", "AuditEqrDecision" TO auditsphere_api');
-  await client.query('GRANT SELECT, INSERT ON "AuditEqrApplicability" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "AuditEqrApplicability", "ClientPublicInterestClassification" TO auditsphere_api');
+  // Partner, manager and quality-review checks read the staffing record; a staffing change only ever adds its one revocation.
+  await client.query('GRANT SELECT, INSERT ON "EngagementStaffAssignment", "EngagementStaffingChange" TO auditsphere_api');
+  await client.query('GRANT UPDATE ("revokedAt", "revokedByUserId") ON "EngagementStaffAssignment" TO auditsphere_api');
   await client.query('GRANT UPDATE (state, version) ON "Engagement" TO auditsphere_worker');
   await client.query('GRANT INSERT ON "EngagementTransition", "AuditEvent" TO auditsphere_worker');
   // The automatic archive freeze binds its lock to the committed package release and that actor.

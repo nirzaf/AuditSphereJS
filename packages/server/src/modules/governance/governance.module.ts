@@ -3,6 +3,7 @@ import { GovernanceController } from './controller.js';
 import { EarlyLockUiController } from './early-lock-ui-controller.js';
 import { MaterialityController } from './materiality-controller.js';
 import { PlanningUiController } from './planning-ui-controller.js';
+import { PublicInterestUiController } from './public-interest-ui-controller.js';
 import { RiskController } from './risk-controller.js';
 import { GovernanceServicesModule } from './governance-services.module.js';
 
@@ -12,5 +13,6 @@ import { GovernanceServicesModule } from './governance-services.module.js';
   RiskController,
   GovernanceController,
   EarlyLockUiController,
+  PublicInterestUiController,
 ] })
 export class GovernanceModule {}

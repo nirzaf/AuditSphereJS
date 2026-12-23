@@ -10,7 +10,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { driveWorkprogram } from '../../../tests/integration/workprogram.js';
-import { recordEqrApplicability } from '../../../tests/integration/eqr.js';
+import { completeModifiedOpinionReview, recordEqrApplicability } from '../../../tests/integration/eqr.js';
 import { primaryStatements } from '../../../packages/server/src/modules/reporting/primary-statements.js';
 import { layoutLines } from '../../../packages/server/src/modules/reporting/statement-layout.js';
 import primaryFixture from '../../../packages/server/tests/fixtures/primary-statements.json' with { type: 'json' };
@@ -272,7 +272,6 @@ test(
         reviewerId: partnerId,
         through: 'POST_SIGNING_BEFORE_RELEASE',
       });
-      await recordEqrApplicability(server, { engagementId, partnerId });
 
       // ────────────────────────────────────────────────────────────────────────
       // [AC-26] Complete primary statements cross-cast + modified QUALIFIED opinion
@@ -325,6 +324,9 @@ test(
       });
       assert.equal(opinion.opinionType, 'QUALIFIED');
       assert.match(opinion.reportDigest, /^[a-f0-9]{64}$/);
+      // R23-D09: a modified opinion makes the quality review mandatory, so it cannot be waived and must finish before signing.
+      await assert.rejects(recordEqrApplicability(server, { engagementId, partnerId }), /modified/);
+      await completeModifiedOpinionReview(server, { engagementId, partnerId });
       const storedOpinion = await db.auditOpinionRecord.findUniqueOrThrow({ where: { id: opinion.id } });
       assert.equal(storedOpinion.basisOfOpinion, qualifiedBasis);
       // Zero fictitious FSLI/balance or adjustment rows created for the non-numeric qualification matter

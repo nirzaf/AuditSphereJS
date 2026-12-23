@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
-import { assignEngagementStaffSchema, revokeEngagementStaffSchema } from '@auditsphere/contracts';
+import { assignEngagementStaffSchema, qualityReviewCapabilities, revokeEngagementStaffSchema } from '@auditsphere/contracts';
 import { db } from './db.js';
 import { requireCapability, requireStaffRole, roleCapabilityAllowed, type Scope } from './authorization.js';
 import { clientPreparationScope } from './ui-scope.js';
@@ -90,6 +90,9 @@ export async function assignEngagementStaff(actorId: string, engagementId: strin
       if (!target?.active) throw new NotFoundException('Active internal staff identity not found');
       const forbidden = sortedCapabilities.find((capability) => !roleCapabilityAllowed(body.role, capability, target.role));
       if (forbidden) throw new BadRequestException(`${forbidden} is outside the ${body.role} role ceiling`);
+      // R23-D09: the engagement team cannot name its own quality partner or quality reviewer.
+      const quality = sortedCapabilities.find((capability) => (qualityReviewCapabilities as readonly string[]).includes(capability));
+      if (quality) throw new BadRequestException(`${quality} is not given by engagement staffing`);
 
       const existing = await tx.membership.findUnique({
         where: { userId_engagementId: { userId: body.userId, engagementId } },

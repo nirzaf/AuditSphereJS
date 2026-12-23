@@ -28,6 +28,7 @@ const canonicalNavigation = [
   ] },
   { id: 'review-delivery', title: 'Review, Reporting & Close', icon: 'clipboard-check', items: [
     { id: 'reviews', label: 'Audit file review', path: '/app/accounting/reviews', icon: 'clipboard-check' },
+    { id: 'quality-reviews', label: 'Quality reviews', path: '/app/quality-reviews', icon: 'shield-check' },
     { id: 'roll-forward', label: 'Roll-forward', path: '/app/accounting/rollforward', icon: 'calendar-sync' },
     { id: 'restatements', label: 'Restatements', path: '/app/accounting/restatements', icon: 'history' },
   ] },
@@ -73,7 +74,7 @@ const sidebarGroups: readonly (Omit<SidebarGroup, 'items'> & { items: readonly D
   { id: 'accounting', title: 'Client Accounting', icon: 'calculator',
     items: ['accounting', 'mappings', 'adjustments', 'differences', 'evidence', 'fx-policies', 'fx-remeasurement'] },
   { id: 'consolidation', title: 'Group Consolidation', icon: 'layers', items: ['consolidation'] },
-  { id: 'review', title: 'Review & Reporting', icon: 'clipboard-check', items: ['reviews', 'roll-forward', 'restatements'] },
+  { id: 'review', title: 'Review & Reporting', icon: 'clipboard-check', items: ['reviews', 'quality-reviews', 'roll-forward', 'restatements'] },
   { id: 'finance', title: 'Firm Finance & Time', icon: 'book-open',
     items: ['time', 'firm-ledger', 'firm-books', 'firm-invoices', 'fee-settlements', 'analytics'] },
   { id: 'library', title: 'Knowledge Library', icon: 'book-open-text', utility: true,

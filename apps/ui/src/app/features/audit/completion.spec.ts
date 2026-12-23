@@ -290,7 +290,7 @@ describe('Early compliance lock panel (STE 4.4.3)', () => {
   it('does not create an EQR case or request reviewer-only evidence when no case is assigned', () => {
     const http = setup();
     const f = load(http, validPayload);
-    expect((f.nativeElement as HTMLElement).textContent).toContain('No EQR case is assigned. Applicability is not established here');
+    expect((f.nativeElement as HTMLElement).textContent).toContain('No EQR case is assigned. Whether one is needed is not established until the quality partner');
     expect((f.nativeElement as HTMLElement).querySelector('audit-eqr-decision')).toBeNull();
     http.expectNone(`/api/ui/engagements/${id1}/completion/eqr-review-basis`);
   });
@@ -298,10 +298,10 @@ describe('Early compliance lock panel (STE 4.4.3)', () => {
   it('distinguishes explicit Partner EQR not-required evidence and does not load an unneeded reviewer form', () => {
     const http = setup();
     const f = load(http, { ...validPayload, eqrStatus: 'NOT_REQUIRED',
-      eqrStatusDetail: 'The current Partner applicability decision records that an independent review is not required.' });
+      eqrStatusDetail: 'The recorded decision says an independent quality review is not required.' });
     const host = f.nativeElement as HTMLElement;
     expect(host.querySelector('[data-eqr-status-detail]')?.getAttribute('role')).toBe('status');
-    expect(host.querySelector('[data-eqr-status-detail]')?.textContent).toContain('current Partner applicability decision');
+    expect(host.querySelector('[data-eqr-status-detail]')?.textContent).toContain('independent quality review is not required');
     expect(host.querySelector('audit-eqr-decision')).toBeNull();
     http.expectNone(`/api/ui/engagements/${id1}/completion/eqr-review-basis`);
   });
@@ -363,9 +363,9 @@ describe('Early compliance lock panel (STE 4.4.3)', () => {
     toggle.click();
     f.detectChanges();
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    const current = { id: id3, version: 1, required: false, reviewerUserId: null,
+    const current = { id: id3, version: 1, required: false, reviewerUserId: null, criteria: [], reviewerBasis: null, byQualityPartner: true,
       decidedAt: '2026-12-20T09:00:00Z', rationale: 'A retained Partner decision for this engagement.' };
-    http.expectOne({ method: 'GET', url }).flush({ current, history: [current], canRecord: false, reviewersAvailable: false, reviewers: [] });
+    http.expectOne({ method: 'GET', url }).flush({ current, history: [current], canRecord: false, publicInterest: null, recordedCriteria: [], reviewersAvailable: false, reviewers: [] });
     await f.whenStable();
     f.detectChanges();
     expect(host.querySelector('audit-eqr-applicability')?.textContent).toContain(current.rationale);

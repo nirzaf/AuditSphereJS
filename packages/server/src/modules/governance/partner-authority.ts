@@ -25,3 +25,19 @@ export async function isPlanningReviewer(tx: Prisma.TransactionClient, scope: Sc
       select: { id: true } })) return true;
   return false;
 }
+
+/**
+ * R23-D09: the quality partner is an active partner-level identity with a current firm-wide EQR_DECIDE grant.
+ * The grant covers every engagement of the firm, so no engagement membership is needed.
+ */
+export async function isQualityPartner(tx: Pick<Prisma.TransactionClient, 'roleGrant'>, firmId: string, userId: string, at = new Date()) {
+  return await qualityPartnerUntil(tx, firmId, userId, at) !== null;
+}
+
+/** When that authority ends in epoch milliseconds, Infinity without an end date, or null for anyone else. */
+export async function qualityPartnerUntil(tx: Pick<Prisma.TransactionClient, 'roleGrant'>, firmId: string, userId: string, at = new Date()) {
+  const grants = await tx.roleGrant.findMany({ where: { firmId, userId, capability: 'EQR_DECIDE', clientId: null, engagementId: null,
+    grantedAt: { lte: at }, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: at } }],
+    user: { active: true, role: 'APPROVER' } }, select: { expiresAt: true } });
+  return grants.length ? Math.max(...grants.map(row => row.expiresAt?.getTime() ?? Infinity)) : null;
+}

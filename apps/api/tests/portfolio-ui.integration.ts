@@ -261,6 +261,15 @@ test('the ported UI portfolio and workspace availability show only the current r
     assert.equal(deniedClientPage.status, 403);
     assert.equal((await deniedClientPage.json()).code, 'scope.denied');
     assert.deepEqual((await (await get('/api/ui/workspace-availability')).json()).destinations, []);
+    // R23-D09: the quality partner has no engagement, so their page is a destination of its own while the grant lasts.
+    const decide = await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'EQR_DECIDE', firmId, grantedBy: fixtureUser, reason: 'fixture', expiresAt: new Date(Date.now() + 9_000) } });
+    assert.deepEqual((await (await get('/api/ui/workspace-availability')).json()).destinations, [], 'the grant alone is not enough without partner grade');
+    await db.user.update({ where: { id: fixtureUser }, data: { role: 'APPROVER' } });
+    const quality = await (await get('/api/ui/workspace-availability')).json();
+    assert.deepEqual([quality.destinations, quality.validForMs <= 9_000], [['quality-reviews'], true]);
+    await db.roleGrant.update({ where: { id: decide.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+    await db.user.update({ where: { id: fixtureUser }, data: { role: 'PREPARER' } });
+    assert.deepEqual((await (await get('/api/ui/workspace-availability')).json()).destinations, []);
 
     if (process.env.RUN_NATIVE_PORTFOLIO_BROWSER === '1') {
       // All expiry and revocation assertions are finished. Restore only the three synthetic scopes used in the browser.
