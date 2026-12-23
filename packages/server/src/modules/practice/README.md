@@ -40,3 +40,7 @@ The queue and time workspace use the same scoped archive deadlines as task
 commands. A countdown row that names another release cannot grant editing
 or shorten the current assembly window. Keep previously authorized receipts
 readable when no applicable schedule remains.
+
+## Nest composition
+
+`practice.module.ts` registers this module's controllers. Providers belong there too; `AppModule` only imports the module.

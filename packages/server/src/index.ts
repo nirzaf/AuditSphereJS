@@ -470,3 +470,4 @@ export { Microsoft365Module } from './modules/microsoft365/microsoft365.module.j
 export { GovernanceModule } from './modules/governance/governance.module.js';
 export { CommercialModule } from './modules/commercial/commercial.module.js';
 export { ReportingModule } from './modules/reporting/reporting.module.js';
+export { PracticeModule } from './modules/practice/practice.module.js';
