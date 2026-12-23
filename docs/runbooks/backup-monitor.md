@@ -32,6 +32,7 @@ Use `walBacklog.pendingFiles` (an exact decimal string) and `walBacklog.oldestPe
 | BACKUP_OVERDUE | Investigate the last job and storage capacity. An authorized operator should retry the backup and verify its contents before refreshing the receipt. |
 | WAL_MONITOR_UNCONFIGURED, WAL_MONITOR_UNAVAILABLE | Check the target, network, TLS and monitoring login. Treat unknown coverage as an incident. |
 | WAL_ARCHIVE_NOT_ACTIVE_PRIMARY, WAL_ARCHIVE_UNCONFIRMED | Confirm primary selection, archiver settings and successful segment delivery. Statistics resets can erase evidence. |
+| WAL_ARCHIVE_NOOP | Treat the archive chain as potentially broken. Preserve all available WAL and backups. Restore the approved archive command, reconcile every affected segment against independent copies, and verify a restore. If continuity cannot be established, escalate the recovery gap and arrange a new verified base backup. |
 | WAL_ARCHIVE_FAILED | Check destination capacity and permissions, repair the transfer path and observe PostgreSQL retry. Preserve the WAL and existing backups. |
 | INVALID_WAL_PENDING_INTERVAL, WAL_BACKLOG_UNAVAILABLE | Check the configured wait limit and the dedicated login's permission to read archive status. Treat unavailable pending coverage as unresolved. |
 | WAL_ARCHIVE_PENDING_OVERDUE | A completed WAL file has remained `.ready` longer than the approved limit, even if PostgreSQL has not counted a failure. Check whether the archive command is still running or waiting and inspect the destination before retrying. |
@@ -43,6 +44,24 @@ The repository does not configure a live scheduler or paging service. Staging ac
 ## Local verification
 
 On base `bffaa55c`, [`backup-monitor.integration.ts`](../../tests/backup-monitor.integration.ts) runs this CLI against disposable PostgreSQL 18.6. The fixture pauses a real archive command, leaves a completed WAL file pending and confirms PostgreSQL's failure counter is still zero. Archive statistics alone stay healthy; the configured one-second fixture limit reports the delay while an unexceeded limit does not. The same restricted login reports unavailable evidence before it receives the fixture-only function grant. An older success on a quiet primary does not trigger a pending alert, and allowing the command to finish clears it. No settings, running scheduler, real notification, or production target were changed. The one-second limit is a test input, not an operating target. OPS-04 remains partial.
+
+## Successful commands that discard WAL
+
+[PostgreSQL 18 archive settings](https://www.postgresql.org/docs/18/runtime-config-wal.html#GUC-ARCHIVE-COMMAND)
+warn that a command returning success without archiving breaks recovery.
+With no archive library, the monitor flags standalone `true`, `/bin/true`,
+`/usr/bin/true`, `:`, `exit 0` and `REM` commands, allowing surrounding
+whitespace and one trailing semicolon. PostgreSQL checks the setting locally.
+The report excludes the command. This check cannot evaluate arbitrary
+shell scripts, wrappers, library behavior or destination integrity.
+
+The disposable PostgreSQL 18.6 integration forced a segment switch with
+`/bin/true`. PostgreSQL marked the segment done, the queue was empty and
+the archive file was absent. The original monitor exited successfully.
+The updated monitor exited 1 with `WAL_ARCHIVE_NOOP`. After genuine copying
+resumed, the next segment reached the destination and the current alert
+cleared. The earlier segment was still absent. Keep the incident open until
+the recovery window has been independently verified.
 
 ## Rehearse recovery locally
 

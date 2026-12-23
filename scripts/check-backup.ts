@@ -49,10 +49,12 @@ export async function checkBackup(env: NodeJS.ProcessEnv, now = Date.now()) {
       }
       client = new Client({ connectionString: url, connectionTimeoutMillis: 5000, query_timeout: 5000 });
       await client.connect();
-      const { rows } = await client.query<{ enabled: boolean; configured: boolean; archived: boolean; failed: boolean }>(`
+      const { rows } = await client.query<{ enabled: boolean; configured: boolean; noop: boolean; archived: boolean; failed: boolean }>(`
         SELECT current_setting('archive_mode') IN ('on', 'always') AND NOT pg_is_in_recovery() AS enabled,
           (current_setting('archive_command') ~ '[^[:space:]]' OR
            current_setting('archive_library') ~ '[^[:space:]]') AS configured,
+          current_setting('archive_library') !~ '[^[:space:]]' AND
+            current_setting('archive_command') ~ '^[[:space:]]*((/usr)?/bin/true|true|:|exit[[:space:]]+0|[Rr][Ee][Mm])[[:space:]]*;?[[:space:]]*$' AS noop,
           last_archived_time IS NOT NULL AS archived,
           last_failed_time IS NOT NULL AND
             (last_archived_time IS NULL OR last_failed_time >= last_archived_time) AS failed
@@ -61,6 +63,7 @@ export async function checkBackup(env: NodeJS.ProcessEnv, now = Date.now()) {
       const stats = rows[0];
       if (!stats.enabled) issues.push('WAL_ARCHIVE_NOT_ACTIVE_PRIMARY');
       else if (!stats.configured) issues.push('WAL_ARCHIVE_UNCONFIGURED');
+      else if (stats.noop) issues.push('WAL_ARCHIVE_NOOP');
       if (stats.failed) issues.push('WAL_ARCHIVE_FAILED');
       else if (!stats.archived) issues.push('WAL_ARCHIVE_UNCONFIRMED');
       if (validSystemId(expected)) {

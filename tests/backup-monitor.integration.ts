@@ -126,6 +126,26 @@ test('[OPS-04] backup monitoring detects disabled and stalled WAL archiving and 
     await waitForStatus(delayed, 'done');
     await waitForStatus(second, 'done');
     assert.deepEqual(observe([], '1').report.walBacklog, { pendingFiles: '0', oldestPendingAt: null });
+
+    // A successful archiver exit and empty backlog can hide a discarded segment.
+    await configureArchive(true, '/bin/true');
+    const discarded = await rotate();
+    await waitForStatus(discarded, 'done');
+    await run(['sh', '-ec', 'test ! -e "/tmp/backup-monitor-wal/$1"', 'backup-monitor', discarded]);
+    assert.equal(await sql('SELECT archived_count > 0 AND failed_count = 0 FROM pg_stat_archiver'), 't');
+    const noop = observe(['WAL_ARCHIVE_NOOP'], '60');
+    assert.equal(noop.report.walBacklog.pendingFiles, '0');
+    assert.ok(!noop.output.includes('/bin/true') && !noop.output.includes(discarded));
+    for (const command of [' true ', '/usr/bin/true;', ':', 'exit 0', 'REM']) {
+      await configureArchive(true, command);
+      observe(['WAL_ARCHIVE_NOOP']);
+    }
+    await configureArchive(true);
+    const resumed = await rotate();
+    await waitForStatus(resumed, 'done');
+    await run(['sh', '-ec', 'test -s "/tmp/backup-monitor-wal/$1" && test ! -e "/tmp/backup-monitor-wal/$2"',
+      'backup-monitor', resumed, discarded]);
+    observe([], '60');
   } finally {
     try { await run(['rm', '-f', '/tmp/backup-monitor-hold']); } finally { await container.stop(); }
   }
