@@ -382,6 +382,14 @@ try {
   // Every current staff session reconciles first access against its active invitation (D-P62).
   // The session callback only reads scope/order and stamps two timestamps; no invitation administration is granted here.
   await client.query('GRANT SELECT (id, "firmId", "userId", "roleGrantId", "createdAt", "firstAccessAt", "updatedAt"), UPDATE ("firstAccessAt", "updatedAt") ON "UserAccessInvitation" TO auditsphere_api');
+  // Reviewed administrator access (D-P62 to D-P64): the access workspace, manual identity binding, copyable
+  // invitations and oversight evidence. Bindings and oversight rows are append-only.
+  await client.query('GRANT SELECT, INSERT ON "FirmIdentityBinding", "AdministratorOversightAccessEvent" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "UserAccessInvitation" TO auditsphere_api');
+  await client.query('GRANT UPDATE ("recipientEmail", "deliveryState", "attemptCount", "lastAttemptAt") ON "UserAccessInvitation" TO auditsphere_api');
+  // The administration overview reads setup progress. Setup writes are not granted here.
+  // These rows hold identifiers and credential reference names, never secret values.
+  await client.query('GRANT SELECT ON "M365SetupDraft", "M365TenantConsentAttempt", "M365TenantCapabilityVerification", "M365IntegrationVerificationEvidence", "M365ConnectionRevision", "M365FirmWorkspaceConfiguration", "M365FolderTemplateVersion", "M365RepositoryBinding" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT, UPDATE ON "UserProfile" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "EngagementCreation" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "ClientLifecycleEvent" TO auditsphere_api');

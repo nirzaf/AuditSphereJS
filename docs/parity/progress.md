@@ -863,3 +863,8 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 ## 2026-12-23 — M4-08 restricted worker freeze
 
 - From `6e17248`, the local worker role can read only the release columns the [automatic archive freeze](../evidence/T131/handoff.md#2026-12-23--restricted-worker-final-freeze) needs. The PostgreSQL deadline suite now runs the final freeze under that role. M4-08 stays partial and the 283 of 314 count is unchanged.
+
+## 2026-12-23 — Administrator access under the restricted API login
+
+- From `c3ac373`, [administrator access review, binding, invitations and oversight history](../microsoft365/permission-matrix.md#2026-12-23-administrator-access-under-the-api-login) pass under the provisioned `auditsphere_api` password login. Lifecycle step A stays partial and the count is unchanged.
+- A static comparison of service database calls with the provisioned grants found further refusals outside the administrator screens, including budgets, engagement staffing, the technical library and invoice payment terms. Most integration suites connect as the database owner and cannot detect this. Each needs verification under the API or worker login.

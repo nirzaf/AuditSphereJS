@@ -206,6 +206,28 @@ column list for UserAccessInvitation. The ordinary provisioning test does
 not exercise this workspace. Keep restricted API acceptance open pending
 a local role decision. No grants or external identities changed.
 
+### 2026-12-23: administrator access under the API login
+
+Run against a disposable PostgreSQL 18.6 database with a password login as
+`auditsphere_api`, five operations returned SQLSTATE 42501: the access
+workspace, the overview, identity binding and both oversight history calls.
+
+The local role provisioner now grants that role SELECT and INSERT on
+`FirmIdentityBinding`, `AdministratorOversightAccessEvent` and
+`UserAccessInvitation`, UPDATE on the invitation's recipient and delivery
+columns, and SELECT on the setup, consent, capability, connection, template,
+workspace configuration and repository binding tables. Those rows hold
+identifiers and credential reference names, not secret values. No setup or
+connection write was added. Database guards on the append-only tables are
+unchanged.
+
+`access-invitations-ui.integration.ts` now repeats the workspace, overview,
+binding, preview, assignment with invitation, copy, revoke and oversight calls
+in a child process that holds only the API login. It passed locally. The
+Microsoft 365 setup writes, groups and operation commands were not exercised
+under that login. Live Graph, tenant and D08 acceptance remain open. Deployed
+databases need `bun --bun run db:roles` or equivalent grants; none was changed.
+
 ## Tenant isolation for operation recovery
 
 On 4b8af9d the local administrator API returned HTTP 200 for an operation
