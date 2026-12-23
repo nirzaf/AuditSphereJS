@@ -8,7 +8,7 @@ import { AccountingDate } from '../../platform/clock.js';
 import { currentCorrelationId } from '../../platform/observability/correlation.js';
 import { hasCapability, requireCapability, requireStaffRole, type Scope } from '../../platform/authorization.js';
 import { criticalConfirmationCompletionEvidence, unresolvedReviewNotes } from '../fieldwork/public.js';
-import { partnerAssignmentAt, planningBasis, requireCurrentCompletionPlan } from '../governance/public.js';
+import { partnerAssignmentAt, planningBasis, requireCurrentCompletionPlan, serviceIndependenceBlockers } from '../governance/public.js';
 import { finalInvoiceEvidence } from '../practice/public.js';
 import { eqrSigningEvidence } from './eqr-applicability.js';
 import { reportCertificateEvidence, reportSigningSourceFromEnv, resolveReportSigning, verifyReportSignature } from '../../platform/report-signing.js';
@@ -374,6 +374,9 @@ export async function approveReportSignature(actorId: string, engagementId: stri
     // Revision 2.3 M2-03 / AC-10: a required engagement quality review concurs with this exact report first.
     const eqr = await eqrSigningEvidence(tx, { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id }, latestOpinion.reportDigest);
     if (eqr.unmet) throw new ConflictException(`${eqr.unmet.code}: ${eqr.unmet.message}`);
+    // R23-D03: no report is signed while another service to this client impairs the firm's independence.
+    const independence = await serviceIndependenceBlockers(tx, scope);
+    if (independence.length) throw new ConflictException(`SERVICE_INDEPENDENCE_UNRESOLVED: ${independence.map(item => item.message).join(' ')}`);
     const reportDate = await resolveReportDate(tx, scope, body.reportDate, now, eqr.concurredAt);
     const datedReport = datedReportBytes(latestOpinion, reportDate);
 

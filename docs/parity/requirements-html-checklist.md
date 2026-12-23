@@ -10,7 +10,7 @@ See the [adoption record](../decisions/R23-owner-adoption-2026-12-23.md). Each i
 
 - [ ] D01: statements release, balance invoice draft, finance posting and bundle (awaits signature).
 - [x] D02 [report date, Doha 60-day close, administrative assembly and ten-year retention](../evidence/T131/handoff.md#2026-12-23--r23-d02-report-date-doha-clock-assembly-and-retention) verified locally. The start of the ten years awaits the legal check.
-- [ ] D03: confirm the four services and their reporting outputs.
+- [ ] D03: confirm the four services and their reporting outputs. [All four can be contracted, and independence for audit clients is enforced](../evidence/C06/service-independence-2026-12-23.md). Open: the firm's approved report wording for the three services without an opinion.
 - [x] D04 [planning and fieldwork terminology](../evidence/C20/materiality-finance-controls-2026-12-20.md#r23-d04-planning-terminology) and [per-sample tolerable misstatement](../evidence/T088/handoff.md) updated. [Partner review of published profit adjustments](../evidence/C20/materiality-finance-controls-2026-12-20.md#r23-d04-partner-review-of-profit-adjustments) verified locally. [Reporting-period adjustments](../evidence/C20/materiality-finance-controls-2026-12-20.md#r23-d04-reporting-period-profit-adjustments) verified through rounding and partner approval.
 - [ ] D05: modified opinion with a missing Critical reply after quality review.
 - [ ] D06: PAdES certificate signing, timestamp and revocation checks in live use.

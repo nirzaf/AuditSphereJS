@@ -347,6 +347,18 @@ test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, rel
     );
     await recordEqrApplicability(await import('@auditsphere/server'), { engagementId, partnerId });
 
+    // R23-D03: the report is neither signed nor authorized while the firm is also this client's internal auditor.
+    const internalAudit = await db.engagement.create({ data: { firmId, clientId, name: 'Internal audit', serviceRoute: 'InternalAudit', state: 'PARTNER_APPROVAL' } });
+    await db.membership.create({ data: { firmId, clientId, engagementId: internalAudit.id, userId: partnerId, role: 'APPROVER' } });
+    const independenceGate = async () => (await lifecycleGates(engagementId, partnerId)).commands.find((c) => c.command === 'AUTHORIZE_FINAL_REPORT')?.unmet.map((u) => u.code).includes('SERVICE_INDEPENDENCE_UNRESOLVED');
+    assert.equal(await independenceGate(), true);
+    await assert.rejects(
+      approveReportSignature(partnerId, engagementId, { opinionRecordId: opinion.id, expectedReportSha256: opinion.reportDigest, requestKey: randomUUID() }),
+      /SERVICE_INDEPENDENCE_UNRESOLVED: The firm cannot audit a client's financial statements and also provide its internal audit/,
+    );
+    await db.engagement.update({ where: { id: internalAudit.id }, data: { state: 'LEAD_INGESTION' } });
+    assert.equal(await independenceGate(), false);
+
     // D08 image-signature + seal approval bound to exact report bytes
     const sigRequestKey = randomUUID();
     const signatureApproval = await approveReportSignature(partnerId, engagementId, {

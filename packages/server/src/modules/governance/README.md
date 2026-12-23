@@ -1,7 +1,7 @@
 # Governance
 Purpose: own firm/client/engagement lifecycle commands, materiality, risk and the governance domain described in the architecture plan.
 Owned use cases: guarded engagement lifecycle commands; pure materiality/risk-band rules; persisted version-bound materiality assessments with segregated approval; persisted risk bands with database-derived colour and Partner clearance; owner assignments bound to the exact assessment and risk. Partner activation of UI drafts uses the commercial facade for the current offer, fee allocation, signed letter and acceptance evidence. The original onboarding command path remains separate.
-Owned tables: EngagementActivation (immutable), EngagementHold, EngagementTransition, MaterialityAssessment (append-only, frozen when approved), RiskItem, RiskBandAssessment (append-only), RiskPartnerClearance (append-only), RiskOwnerAssignment (append-only), ClientPublicInterestClassification (append-only, versioned per client, recorded only by the quality partner through `PublicInterestService`). Engagement itself is platform-scoped ownership.
+Owned tables: EngagementActivation (immutable), EngagementHold, EngagementTransition, MaterialityAssessment (append-only, frozen when approved), RiskItem, RiskBandAssessment (append-only), RiskPartnerClearance (append-only), RiskOwnerAssignment (append-only), ClientPublicInterestClassification (append-only, versioned per client, recorded only by the quality partner through `PublicInterestService`), ServiceIndependenceApproval (append-only, versioned per audit and accounts-preparation engagement, recorded only by the audit's Engagement Partner through `ServiceIndependenceService`). Engagement itself is platform-scoped ownership.
 Public services: activationState, previewActivation, executeActivation, lookupActivation, activateDirect, applyLifecycleCommand, lifecycleHistory, permittedCommands; deriveBenchmark, validateMateriality, calculateMateriality, riskBand, riskRoute; calculateMaterialityAssessment, approveMaterialityAssessment, latestMaterialityAssessment; createRisk, assessRiskBand, clearRiskBand, currentRisks.
 Published events: none yet; audit events and history rows are written in the same transaction.
 Consumed events: none.
@@ -191,3 +191,7 @@ payload to infer the release actor when transition access is unavailable.
 ## Nest composition
 
 `governance.module.ts` registers this module's controllers. Providers belong there too; `AppModule` only imports the module.
+
+### Other services to an audit client (R23-D03)
+
+`serviceIndependenceBlockers` is the one rule for services beside an audit. It refuses internal audit, and refuses accounts preparation unless the client is marked as not a public-interest entity, the audit's Engagement Partner approved independence on that marker, and no person is on both teams. Activation, report signing and report authorization call it. Agreed-upon procedures are not restricted. The pairing of engagements and the team comparison live in `platform/team-separation.ts`, because staffing in other modules uses them too.

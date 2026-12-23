@@ -1,4 +1,4 @@
-import { arr, bool, decode, guid, instant, nat, nullable, obj, str } from '../../core/decode';
+import { arr, bool, decode, guid, instant, nat, nullable, obj, oneOf, str } from '../../core/decode';
 export interface EngagementLocation {
   holdPage: number;
   holdPageSize: number;
@@ -19,12 +19,24 @@ const revision = (v: unknown): string => {
     throw new Error('Invalid exact generation');
   return v;
 };
+const EDITIONS = {
+  ISA_2024_REVISIONS: 'ISAs, with the revised fraud and going-concern standards (periods from 15 December 2026)',
+  ISA_BEFORE_2024_REVISIONS: 'ISAs, before the revised fraud and going-concern standards',
+  ISRS_4400_REVISED: 'ISRS 4400 (Revised)',
+  IIA_GLOBAL_2024: 'IIA Global Internal Audit Standards (2024)',
+  ISRS_4410_REVISED: 'ISRS 4410 (Revised)',
+} as const;
+type Edition = keyof typeof EDITIONS;
+export const standardsEditionText = (edition: Edition | null) => edition ? EDITIONS[edition] : 'Not recorded';
+const edition = nullable(oneOf<Edition>(...(Object.keys(EDITIONS) as Edition[])));
 const decoder = obj({
   id: guid,
   clientId: guid,
   clientName: str(2000),
   serviceRoute: str(200),
   financialAuditWorkflowApplies: (value: unknown, path: string) => value === undefined ? null : nullable(bool)(value, path),
+  standardsEdition: (value: unknown, path: string) => value === undefined ? null : edition(value, path),
+  servicesToAuditClient: (value: unknown, path: string) => value === undefined ? false : bool(value, path),
   serviceProfileId: str(200),
   status: str(100),
   periodStart: str(100),

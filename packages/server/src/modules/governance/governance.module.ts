@@ -5,6 +5,7 @@ import { MaterialityController } from './materiality-controller.js';
 import { PlanningUiController } from './planning-ui-controller.js';
 import { PublicInterestUiController } from './public-interest-ui-controller.js';
 import { RiskController } from './risk-controller.js';
+import { ServiceIndependenceUiController } from './service-independence-ui-controller.js';
 import { GovernanceServicesModule } from './governance-services.module.js';
 
 @Module({ imports: [GovernanceServicesModule], controllers: [
@@ -14,5 +15,6 @@ import { GovernanceServicesModule } from './governance-services.module.js';
   GovernanceController,
   EarlyLockUiController,
   PublicInterestUiController,
+  ServiceIndependenceUiController,
 ] })
 export class GovernanceModule {}

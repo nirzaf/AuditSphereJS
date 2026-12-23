@@ -3,6 +3,7 @@ export { activateDirect, activationEligibleInSnapshot, activationState, canRevie
 export { ensureEngagementDirectory } from './engagement-directory.js';
 export { isQualityPartner, partnerAssignmentAt, qualityPartnerUntil } from './partner-authority.js';
 export { currentPublicInterest, PUBLIC_INTEREST_CATEGORIES } from './public-interest.js';
+export { serviceIndependenceBlockers } from './service-independence.js';
 export { planningReadiness } from './lifecycle-risk-evidence.js';
 export { planningBasis } from './planning-basis.js';
 export { approvedPeriodWorkprogramBasis, completionPlan, requireCurrentCompletionPlan, workflowEvidenceGate } from './lifecycle.js';

@@ -750,6 +750,9 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         assignedAt: new Date(), assignedByUserId: reviewerId } });
       // The Partner's EQR applicability decision (no review required) isolates report evidence below.
       await recordEqrApplicability(await import('@auditsphere/server'), { engagementId: reportId, partnerId: approverId });
+      // R23-D03: the internal audit opened above for the same client also blocks the report. It is returned to draft here.
+      assert.deepEqual(await reportGate(approverId), ['APPROVED_MATERIALITY_MISSING', 'REPORT_OPINION_MISSING', 'PARTNER_IMAGE_APPROVAL_MISSING', 'SERVICE_INDEPENDENCE_UNRESOLVED']);
+      await db.engagement.update({ where: { id: otherService.id }, data: { state: 'LEAD_INGESTION' } });
       assert.deepEqual(await reportGate(approverId), ['APPROVED_MATERIALITY_MISSING', 'REPORT_OPINION_MISSING', 'PARTNER_IMAGE_APPROVAL_MISSING'],
         'the assigned Partner cannot use the other engagement’s materiality approval');
       await assert.rejects(applyLifecycleCommand(reportId, approverId, authorizeReport), /APPROVED_MATERIALITY_MISSING/);

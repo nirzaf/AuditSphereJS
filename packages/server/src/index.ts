@@ -353,6 +353,7 @@ export { getEqrApplicability, qualityReviewList } from './modules/reporting/eqr-
 export { QualityReviewsUiController } from './modules/reporting/quality-reviews-ui-controller.js';
 export { PublicInterestService } from './modules/governance/public-interest.js';
 export { PublicInterestUiController } from './modules/governance/public-interest-ui-controller.js';
+export { ServiceIndependenceUiController } from './modules/governance/service-independence-ui-controller.js';
 export { verifyAndRestoreArchiveExport } from './modules/reporting/records-archive.js';
 export { verifyAndRestoreGroupDeliverable, verifyAndRestoreGroupHistory } from './modules/fieldwork/group-deliverables.js';
 export { exportClientArchiveSnapshot, verifyAndRestoreClientArchiveSnapshot } from './modules/commercial/client-archive-ui.js';

@@ -6,6 +6,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { lockClient, lockFirm, refusal } from './billing.js';
 import { canManageEngagement } from './engagement-authority.js';
+import { onSeparatedTeam } from '../../platform/team-separation.js';
 import { uuidv7 } from '../../platform/uuid.js';
 import { certificationApplicable } from './resource-certification-reviews.js';
 import { todayDay } from './resource-planning.js';
@@ -159,6 +160,8 @@ async function previewIn(client: Client, a: Actor, engagement: Engagement, reque
     const membership = await client.membership.findUnique({ where: { userId_engagementId: { userId: fields.userId, engagementId: id } }, select: { role: true } });
     if (membership && membership.role !== level.membershipRole)
       throw refusal('staffing.conflict', 'This person already holds another engagement assignment; change it there first.');
+    if (await onSeparatedTeam(client, { firmId: a.firmId, clientId: engagement.clientId, engagementId: id }, fields.userId))
+      throw refusal('staffing.independence', 'The audit and the accounts preparation of one client need separate teams. This person works or worked on the other one.');
   }
   const certifications = await certified(client, a.firmId, fields.userId);
   if (fields.action === 'ASSIGN' && level.rank >= 3 && !certifications.any)

@@ -195,6 +195,14 @@ test('engagement staffing assigns and revokes reviewed source levels with retain
     const again = await value(await post('/staffing-change/preview', { requestId: randomUUID(), fields: assign(sam, 'STAFF_ASSOCIATE') }));
     assert.equal(again.targetEpoch, '2');
 
+    // R23-D03: once Sam prepares this client's accounts, Sam cannot be staffed on its audit.
+    const accountsId = (await db.engagement.create({ data: { firmId, clientId, name: 'FY26 accounts', serviceRoute: 'AccountsPreparation', state: 'PARTNER_APPROVAL',
+      periodStart: new Date('2026-01-01T00:00:00Z'), periodEnd: new Date('2026-12-31T00:00:00Z') } })).id;
+    await db.membership.create({ data: { firmId, clientId, engagementId: accountsId, userId: sam, role: 'PREPARER' } });
+    await grant(sam, 'ENGAGEMENT_READ', { clientId, engagementId: accountsId });
+    await failure(await post('/staffing-change/preview', { requestId: randomUUID(), fields: assign(sam, 'STAFF_ASSOCIATE') }), 400, 'staffing.independence',
+      'The audit and the accounts preparation of one client need separate teams. This person works or worked on the other one.');
+
     // The plain revoke: a Manager cannot revoke the Engagement Partner; the Partner can, and a repeat is quiet.
     await assert.rejects(revokeStaffing(actor(rita), engagementId, pamAssignment), refused('scope.denied'));
     const unstaff = await post(`/staffing/${pamAssignment}/revoke`, {});

@@ -97,7 +97,8 @@ test('the ported UI client, engagement and context-choice reads stay inside the 
     assert.deepEqual({ ...engagementView, createdAt: 'x' }, {
       id: active, clientId, clientName: 'Harbour Logistics', serviceRoute: 'StatutoryAudit', serviceProfileId: 'statutory-audit', status: 'Active',
       periodStart: '2026-01-01', periodEnd: '2026-12-31', createdAt: 'x', generation: '1', professionalWorkBlocked: false,
-      financialAuditWorkflowApplies: false, canActivate: false, canViewClientProfile: true, canPrepareAccounting: false,
+      financialAuditWorkflowApplies: false, standardsEdition: null, servicesToAuditClient: false,
+      canActivate: false, canViewClientProfile: true, canPrepareAccounting: false,
       holdMetrics: { total: 0, active: 0, released: 0 }, paging: { holdPage: 0, holdPageSize: 10 }, holds: [],
     });
     assert.equal((await get(`/api/ui/engagements/${ungranted}`)).status, 403);

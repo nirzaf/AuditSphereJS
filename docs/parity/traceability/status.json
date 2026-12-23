@@ -539,9 +539,10 @@
     },
     "AC-52": {
       "status": "Implemented and verified",
-      "note": "apps/api/tests/acceptance-unsupported-route-ui.integration.ts (PostgreSQL): bookkeeping is absent from the route list and discovery refuses it; an unlisted-service approval records a decision only. Agreed-upon procedures and internal audit engagements are refused by every audit lifecycle command, workprogram adoption, partner clearance and EQR applicability with AUDIT_SERVICE_ROUTE_REQUIRED, progress gives no percentage, and no opinion, clearance, signature, release or transition exists. The completion read returns serviceRouteAvailability UNAVAILABLE with AUDIT_SERVICE_ROUTE_REQUIRED. apps/ui/src/app/features/audit/completion.ts + completion.spec.ts verify the dedicated unavailable completion screen (data-service-route-unavailable) renders without financial-statement audit gates.",
+      "note": "apps/api/tests/acceptance-unsupported-route-ui.integration.ts (PostgreSQL): bookkeeping is absent from the route list and discovery refuses it; an unlisted-service approval records a decision only. Agreed-upon procedures, internal audit and accounts preparation engagements are refused by every audit lifecycle command, workprogram adoption, partner clearance and EQR applicability with AUDIT_SERVICE_ROUTE_REQUIRED, progress gives no percentage, and no opinion, clearance, signature, release or transition exists. The completion read returns serviceRouteAvailability UNAVAILABLE with AUDIT_SERVICE_ROUTE_REQUIRED. apps/ui/src/app/features/audit/completion.ts + completion.spec.ts verify the dedicated unavailable completion screen (data-service-route-unavailable) renders without financial-statement audit gates. apps/api/tests/service-independence-ui.integration.ts adds the R23-D03 independence checks between these services and an audit of the same client.",
       "evidence": [
-        "apps/api/tests/acceptance-unsupported-route-ui.integration.ts"
+        "apps/api/tests/acceptance-unsupported-route-ui.integration.ts",
+        "apps/api/tests/service-independence-ui.integration.ts"
       ]
     },
     "AC-53": {
@@ -591,10 +592,13 @@
     },
     "D03": {
       "status": "Partial",
-      "note": "Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D03). This repository record is not a qualified audit, legal or finance sign-off. Still open: Current service and reporting behaviour is not yet confirmed against the adopted rule.",
+      "note": "Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D03). This repository record is not a qualified audit, legal or finance sign-off. All four launch services can be contracted and only the statutory audit reaches an opinion. An audit client gets no internal audit, and accounts preparation only when it is not a public-interest entity, its Engagement Partner approved independence and a separate team does the work; activation, staffing, reviewer appointment, signing and report authorization check this. Each engagement records the edition of the standards it follows. Still open: owner-approved report templates for agreed-upon procedures, internal audit and accounts preparation, and the firm's confirmation of the listed interpretations.",
       "evidence": [
+        "apps/api/tests/service-independence-ui.integration.ts",
         "apps/api/tests/acceptance-reporting-profiles-freeze-ui.integration.ts",
         "apps/api/tests/acceptance-unsupported-route-ui.integration.ts",
+        "docs/evidence/C06/service-independence-2026-12-23.md",
+        "prisma/migrations/202612230012_service_separation/migration.sql",
         "docs/decisions/R23-owner-adoption-2026-12-23.md"
       ]
     },

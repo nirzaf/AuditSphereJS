@@ -182,6 +182,7 @@ describe('Engagement read and command lifetime', () => {
   it.each([
     ['AgreedUponProcedures', 'Agreed Upon Procedures'],
     ['InternalAudit', 'Internal Audit'],
+    ['AccountsPreparation', 'Accounts Preparation'],
   ])('keeps shared work and removes statutory audit links and progress for %s', (serviceRoute, label) => {
     const f = open();
     read().flush({ ...payload, serviceRoute, financialAuditWorkflowApplies: false, professionalWorkBlocked: false,

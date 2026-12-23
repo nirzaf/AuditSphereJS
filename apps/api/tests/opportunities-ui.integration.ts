@@ -90,6 +90,7 @@ test('discovery opens opportunities on prospect clients and the lead workspace s
       id: gulf, name: 'Gulf Trading', status: 'NEW', source: 'Email', ownerUserId: fixtureUser, ownerName: 'Pat Partner', createdAt: undefined,
       opportunities: [], history: undefined, historyHasMore: false, hasLegacyHistoryGap: false, opportunitiesHasMore: false,
       serviceRoutes: [
+        { id: 'EL-COMPILATION-ISRS4410-v1', serviceRoute: 'AccountsPreparation', heading: 'Accounts preparation engagement — ISRS 4410', entityScopeTemplate: 'Preparation of the financial statements of {clientName} from its own records.' },
         { id: 'EL-AUP-ISRS4400-v1', serviceRoute: 'AgreedUponProcedures', heading: 'Agreed-upon procedures engagement — ISRS 4400', entityScopeTemplate: 'Agreed-upon procedures for {clientName}.' },
         { id: 'EL-STATUTORY-AUDIT-ISA210-v1', serviceRoute: 'FinancialStatementAudit', heading: 'Statutory audit engagement — ISA 210', entityScopeTemplate: 'Audit of the standalone financial statements of {clientName}.' },
         { id: 'EL-INTERNAL-AUDIT-v1', serviceRoute: 'InternalAudit', heading: 'Internal audit engagement — agreed service terms', entityScopeTemplate: 'Internal audit services for {clientName}.' },

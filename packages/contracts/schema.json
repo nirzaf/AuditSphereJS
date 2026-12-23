@@ -4749,7 +4749,7 @@
               "type": "boolean"
             },
             "unmet": {
-              "maxItems": 43,
+              "maxItems": 44,
               "type": "array",
               "items": {
                 "type": "object",
@@ -4799,7 +4799,8 @@
                       "WORKPROGRAM_PLANNING_INCOMPLETE",
                       "EQR_APPLICABILITY_MISSING",
                       "EQR_REVIEW_MANDATORY",
-                      "EQR_INCOMPLETE"
+                      "EQR_INCOMPLETE",
+                      "SERVICE_INDEPENDENCE_UNRESOLVED"
                     ]
                   },
                   "message": {

@@ -6,6 +6,7 @@ import { priorLetterForComparison } from './plan-mandate.js';
 import { planningBasis } from './planning-basis.js';
 import { lifecycleRiskEvidence } from './lifecycle-risk-evidence.js';
 import { partnerAssignmentAt } from './partner-authority.js';
+import { serviceIndependenceBlockers } from './service-independence.js';
 import {
   acceptedPeriodBalance, supplementalPlanning,
   describeGate,
@@ -813,6 +814,9 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: Plan
       values.eqrRequired = eqr.required;
       if (eqr.decisionId) values.eqrDecisionId = eqr.decisionId;
     }
+    // R23-D03: another service to this audit client must not impair independence when the report is authorized.
+    const independence = await serviceIndependenceBlockers(client, scope);
+    if (independence.length) fail('SERVICE_INDEPENDENCE_UNRESOLVED', independence.map(item => item.message).join(' '));
   }
   if (command === 'RELEASE_FINAL_PACKAGE') {
     await checkCompletionPlan();

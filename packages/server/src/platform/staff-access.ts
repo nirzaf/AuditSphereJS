@@ -4,6 +4,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import { assignEngagementStaffSchema, qualityReviewCapabilities, revokeEngagementStaffSchema } from '@auditsphere/contracts';
 import { db } from './db.js';
 import { requireCapability, requireStaffRole, roleCapabilityAllowed, type Scope } from './authorization.js';
+import { onSeparatedTeam } from './team-separation.js';
 import { clientPreparationScope } from './ui-scope.js';
 
 type AssignmentResult = {
@@ -93,6 +94,9 @@ export async function assignEngagementStaff(actorId: string, engagementId: strin
       // R23-D09: the engagement team cannot name its own quality partner or quality reviewer.
       const quality = sortedCapabilities.find((capability) => (qualityReviewCapabilities as readonly string[]).includes(capability));
       if (quality) throw new BadRequestException(`${quality} is not given by engagement staffing`);
+      if (await onSeparatedTeam(tx, scope, body.userId)) {
+        throw new ConflictException('The audit and the accounts preparation of one client need separate teams. This person works or worked on the other one.');
+      }
 
       const existing = await tx.membership.findUnique({
         where: { userId_engagementId: { userId: body.userId, engagementId } },

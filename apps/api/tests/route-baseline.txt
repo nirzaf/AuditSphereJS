@@ -678,6 +678,8 @@ POST /api/ui/engagements/:id/reconciliation-preparation PreparationUiController.
 POST /api/ui/engagements/:id/reconciliation-preparation/preview PreparationUiController.previewReconciliation staff-session
 GET /api/ui/engagements/:id/reconciliation-preparation/receipts/:requestId PreparationUiController.lookupReconciliation staff-session
 GET /api/ui/engagements/:id/reconciliation-preparation/state PreparationUiController.reconciliationState staff-session
+GET /api/ui/engagements/:id/service-independence ServiceIndependenceUiController.view staff-session
+POST /api/ui/engagements/:id/service-independence ServiceIndependenceUiController.record staff-session
 GET /api/ui/engagements/:id/specialist-preparation PreparationUiController.specialistContext staff-session
 POST /api/ui/engagements/:id/specialist-preparation PreparationUiController.saveSpecialist staff-session
 POST /api/ui/engagements/:id/specialist-preparation/preview PreparationUiController.previewSpecialist staff-session

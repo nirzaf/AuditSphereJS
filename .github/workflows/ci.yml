@@ -147,18 +147,20 @@ jobs:
             tests/tb-statutory-period.integration.ts
           id: 3
         - files: |
-            apps/api/tests/intercompany-ui.integration.ts
             apps/api/tests/auth-boundary.integration.ts
             apps/api/tests/client-archive-ui.integration.ts
             apps/api/tests/client-profile-maintenance-ui.integration.ts
             apps/api/tests/currency-configuration-ui.integration.ts
             apps/api/tests/firm-trial-balance-ui.integration.ts
+            apps/api/tests/intercompany-ui.integration.ts
             apps/api/tests/opportunities-ui.integration.ts
             apps/api/tests/portal-auth.integration.ts
             apps/api/tests/proposal-acceptance.integration.ts
             apps/api/tests/proposal-dispatch-ui.integration.ts
             apps/api/tests/proposal-quotation-guards.integration.ts
+            apps/api/tests/service-independence-ui.integration.ts
             apps/api/tests/signature-specimens-ui.integration.ts
+            packages/server/tests/login-table-rights.integration.ts
             tests/adjustments.integration.ts
             tests/audit-chain.integration.ts
             tests/authorization.integration.ts
@@ -166,7 +168,6 @@ jobs:
             tests/compliance-archive-deadline.integration.ts
             tests/database.integration.ts
             tests/tb-validation-progress.integration.ts
-            packages/server/tests/login-table-rights.integration.ts
           id: 4
         - files: |
             apps/api/tests/acceptance-scoring-ui.integration.ts

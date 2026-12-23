@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { hasCapability, type Scope } from '../../platform/authorization.js';
+import { onSeparatedTeam } from '../../platform/team-separation.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { currentPublicInterest, isQualityPartner, partnerAssignmentAt } from '../governance/public.js';
 import { recordedMaterialUncertainty } from '../fieldwork/public.js';
@@ -147,10 +148,10 @@ async function coolingOffEnds(client: EqrClient, scope: Scope, userId: string, a
  * Reasons the user cannot act as the independent quality reviewer: the engagement Partner, anyone on the
  * engagement team, a former engagement Partner of this client inside the cooling-off time, anyone who prepared,
  * tailored or reviewed workprogram procedures, submitted or approved the workprogram, compiled the SRM, recorded
- * the Partner clearance or authored the opinion. Empty means eligible.
+ * the Partner clearance, authored the opinion or prepares the client's accounts. Empty means eligible.
  */
 export async function eqrIndependenceConflicts(client: EqrClient, scope: Scope, userId: string, at = new Date()) {
-  const [partner, staffed, working, coolingOff, adoption, procedureWork, submission, approval, srm, clearance, opinion] = await Promise.all([
+  const [partner, staffed, working, coolingOff, adoption, procedureWork, submission, approval, srm, clearance, opinion, accounts] = await Promise.all([
     partnerAssignmentAt(client, scope, userId, at),
     client.engagementStaffAssignment.count({ where: { ...scope, userId } }),
     client.roleGrant.count({ where: { ...scope, userId, capability: { notIn: [...APPOINTMENT_CAPABILITIES] },
@@ -163,6 +164,7 @@ export async function eqrIndependenceConflicts(client: EqrClient, scope: Scope, 
     client.summaryReviewMemorandum.count({ where: { ...scope, compiledByUserId: userId } }),
     client.auditPartnerClearance.count({ where: { ...scope, partnerUserId: userId } }),
     client.auditOpinionRecord.count({ where: { ...scope, recordedByUserId: userId } }),
+    onSeparatedTeam(client, scope, userId),
   ]);
   const reasons: string[] = [];
   if (partner) reasons.push('is the engagement Partner');
@@ -176,6 +178,7 @@ export async function eqrIndependenceConflicts(client: EqrClient, scope: Scope, 
   if (srm) reasons.push('compiled the summary review memorandum');
   if (clearance) reasons.push('recorded the Partner clearance');
   if (opinion) reasons.push('authored the audit opinion');
+  if (accounts) reasons.push("prepares or prepared this client's accounts");
   return reasons;
 }
 

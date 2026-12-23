@@ -612,7 +612,7 @@ describe('Practical rounding form (STE 3.2)', () => {
     http.expectNone(r => r.method === 'POST');
   });
 
-  it.each([['AgreedUponProcedures', 'Agreed Upon Procedures'], ['InternalAudit', 'Internal Audit']])(
+  it.each([['AgreedUponProcedures', 'Agreed Upon Procedures'], ['InternalAudit', 'Internal Audit'], ['AccountsPreparation', 'Accounts Preparation']])(
     'shows %s as an unavailable professional plan without requesting fieldwork or commands', (serviceRoute, label) => {
       const f = render({ engagementId: id1, auditPlanningAvailability: 'UNAVAILABLE_FOR_SERVICE', serviceRoute }, null);
       const host = f.nativeElement as HTMLElement;

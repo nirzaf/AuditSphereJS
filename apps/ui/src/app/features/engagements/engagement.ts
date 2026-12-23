@@ -11,6 +11,7 @@ import { EngagementPlanning } from './planning';
 import { EngagementTaskPlan } from './engagement-task-plan';
 import { EngagementCommunicationsPanel } from './engagement-communications';
 import { EngagementActivity } from './engagement-activity';
+import { ServiceIndependence } from './service-independence';
 import { PageSection, SectionTabs } from '../../core/section-tabs';
 import { WorkspaceNavigationIcon } from '../../core/workspace-navigation-icon';
 import { EngagementProgressTracker } from '../practice/engagement-progress';
@@ -24,6 +25,7 @@ import {
   EngagementLocation,
   decodeEngagement,
   engagementLocation,
+  standardsEditionText,
 } from './engagement-contracts';
 export { decodeEngagement } from './engagement-contracts';
 
@@ -49,6 +51,7 @@ export function engagementWorkflowAvailable(requiresAccountingPreparation: boole
     EngagementTaskPlan,
     EngagementCommunicationsPanel,
     EngagementActivity,
+    ServiceIndependence,
     RouterLink,
     MatButtonModule,
     MatProgressBarModule,
@@ -92,6 +95,7 @@ export class EngagementDetail {
   ];
   readonly portfolioNavigation = inject(PortfolioNavigation);
   readonly utcTime = clientUtcTime;
+  readonly standardsText = standardsEditionText;
   readonly planning = viewChild(EngagementPlanning);
   readonly location = signal<EngagementLocation | null>(null);
   private readonly http = inject(HttpClient);

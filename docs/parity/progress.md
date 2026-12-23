@@ -890,3 +890,7 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 - From `0f07ad35`, every integration suite serves requests and runs worker jobs with the [rights of the deployed logins](../evidence/T156/handoff.md#2026-12-23--restricted-logins-remaining-refusals). That exposed refused flows, among them client portal terms, issuing a completed release and queued mail, which now work.
 - Open: Microsoft 365 setup under the API login is an owner decision, and automatic fee-invoice drafting (off by default) waits for D01.
 - The verified count is unchanged at 275 of 314.
+
+## 2026-12-23 — Four services and independence (D03)
+
+- From `7fc05504`, accounts preparation is the fourth contracted service, and [another service to an audit client is checked](../evidence/C06/service-independence-2026-12-23.md) at activation, staffing, reviewer appointment, signing and report authorization. D03 stays Partial: the firm has not approved report wording for the three services without an opinion.

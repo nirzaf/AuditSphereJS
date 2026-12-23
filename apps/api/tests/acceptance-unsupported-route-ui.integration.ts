@@ -13,9 +13,9 @@ import { configureHttpSecurity, createFastifyAdapter } from '../src/http-securit
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 /**
  * Revision 2.3 AC-52 (M1-04, M2-07, M4-04): a bookkeeping, agreed-upon procedures or internal audit service without an
- * approved applicable profile is clearly unavailable on the audit route. Bookkeeping is not a catalogue route at all and
- * can only be recorded as an unlisted service request; agreed-upon procedures and internal audit engagements can be
- * discovered and contracted, but every financial-statement audit planning, completion, opinion and release gate refuses
+ * approved applicable profile is clearly unavailable on the audit route. Open-ended bookkeeping is not a catalogue route
+ * and can only be recorded as an unlisted service request; the other services of R23-D03 (accounts preparation,
+ * agreed-upon procedures and internal audit) can be discovered and contracted, but every financial-statement audit planning, completion, opinion and release gate refuses
  * them, so no statutory opinion, signature or release exists and no gate is bypassed.
  */
 test('[AC-52] unsupported service routes stay unavailable and never reach a statutory audit opinion', { timeout: 240_000 }, async () => {
@@ -46,7 +46,7 @@ test('[AC-52] unsupported service routes stay unavailable and never reach a stat
     for (const [userId, capability] of [[fixtureUser, 'COMMERCIAL_MANAGE'], [fixtureUser, 'LIFECYCLE_COMMAND'], [fixtureUser, 'FIELDWORK_WRITE'],
       [fixtureUser, 'REVIEW_RESOLVE'], [fixtureUser, 'ENGAGEMENT_READ'], [reviewer, 'COMMERCIAL_MANAGE']] as const)
       await db.roleGrant.create({ data: { userId, capability, firmId, grantedBy: fixtureUser, reason: 'AC-52 staffing' } as never });
-    const routes = ['AgreedUponProcedures', 'InternalAudit'] as const;
+    const routes = ['AgreedUponProcedures', 'InternalAudit', 'AccountsPreparation'] as const;
     const engagements = new Map<string, { id: string; version: number }>();
     for (const serviceRoute of routes) {
       const created = await db.engagement.create({ data: {
@@ -89,7 +89,7 @@ test('[AC-52] unsupported service routes stay unavailable and never reach a stat
     // Bookkeeping is not offered: the lead workspace lists only the approved routes and discovery refuses it.
     const workspace = await ok(await get(`leads/${lead.id}`));
     assert.deepEqual(workspace.serviceRoutes.map((r: { serviceRoute: string }) => r.serviceRoute),
-      ['AgreedUponProcedures', 'FinancialStatementAudit', 'InternalAudit']);
+      ['AccountsPreparation', 'AgreedUponProcedures', 'FinancialStatementAudit', 'InternalAudit']);
     const discovery = (serviceRoute: string) => ({
       requestId: randomUUID(), serviceRoute, entityScope: 'Prospect Trading WLL standalone records.', periodStart: '2026-01-01', periodEnd: '2026-12-31',
       prospectiveLegalName: 'Prospect Trading WLL', prospectiveRegistrationNumber: null, prospectiveJurisdiction: 'Qatar', entityScopeConfirmed: true,
@@ -115,7 +115,9 @@ test('[AC-52] unsupported service routes stay unavailable and never reach a stat
     assert.equal(await db.opportunity.count({ where: { firmId } }), 0);
     assert.equal(await db.engagement.count({ where: { firmId } }), routes.length);
 
-    // Agreed-upon procedures and internal audit can be discovered commercially.
+    // The services other than the audit can be discovered commercially. Services outside the launch scope cannot.
+    for (const outside of ['ReviewEngagement', 'Compilation']) await refused(await post(`leads/${lead.id}/opportunities`, discovery(outside)), 400, 'crm.invalid');
+    await ok(await post(`leads/${lead.id}/opportunities`, discovery('AccountsPreparation')));
     await ok(await post(`leads/${lead.id}/opportunities`, discovery('AgreedUponProcedures')));
     assert.equal(await db.opportunity.count({ where: { firmId, serviceRoute: 'AgreedUponProcedures' } }), 1);
 

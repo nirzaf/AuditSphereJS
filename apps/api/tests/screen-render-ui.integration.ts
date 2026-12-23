@@ -20,8 +20,9 @@ const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules
  * The routes the parity matrix listed without rendered-workflow evidence that open without a record id. `redirect`
  * is the source's own redirect (AuditSphereOps.Ui app.routes.ts). `pending` names what the fixture does not seed
  * yet: those routes are opened and reported but do not fail the test, and they stay unverified in the register.
+ * `gate` is the one source gate message a page shows by design for this fixture; any other error state still fails.
  */
-type ScreenRoute = { path: string; as: Role; redirect?: string; pending?: string; url?: string; label?: string };
+type ScreenRoute = { path: string; as: Role; redirect?: string; pending?: string; gate?: string; url?: string; label?: string };
 const routes: readonly ScreenRoute[] = [
   { path: 'app/administration', as: 'admin' },
   { path: 'app/administration/users', as: 'admin' },
@@ -78,6 +79,7 @@ const recordRoutes = (ids: RecordIds): ScreenRoute[] => [
       ...(recordPending[tail] ? { pending: recordPending[tail] } : {}) })),
   { path: 'app/practice/proposals/:id', url: `app/practice/proposals/${ids.proposalId}`, as: 'partner' },
   { path: 'app/practice/proposals/:id/client-conversion', url: `app/practice/proposals/${ids.proposalId}/client-conversion`, as: 'partner' },
+  { path: 'app/engagements/:id', url: `app/engagements/${ids.engagementId}`, as: 'partner', gate: 'Progress requires supported task and lifecycle evidence. No percentage is available.' },
   { path: 'app/completion/:id', url: `app/completion/${ids.engagementId}`, as: 'partner' },
   { path: 'app/audit/plans/:id', url: `app/audit/plans/${ids.engagementId}`, as: 'partner' },
   { path: 'app/clients/:id/engagements/new', url: `app/clients/${ids.clientId}/engagements/new`, as: 'partner' },
@@ -154,7 +156,21 @@ async function renderScreens(origin: string, root: string, sessions: Sessions, s
           problems.push('no navigation entry');
         if (!await derived.isChecked().catch(() => false) || !await derived.isDisabled().catch(() => false)) problems.push('recorded criterion not fixed');
       }
-      for (const message of await page.locator('.state-error').allInnerTexts()) problems.push('error state: ' + message.trim().slice(0, 160));
+      if (route.path === 'app/engagements/:id') {
+        // R23-D03: the quality reviews step above marked this client as a bank, so its accounts cannot be approved.
+        const panel = page.getByRole('region', { name: 'Other services to this audit client' });
+        await panel.getByText('This client: public-interest entity (bank).').waitFor({ timeout: 15_000 }).catch(() => problems.push('no service independence panel'));
+        if (!await panel.getByText('The firm prepares no accounts for a listed or other public-interest audit client.').isVisible()) problems.push('public-interest refusal not shown');
+        await panel.getByLabel('Accounts preparation engagement').selectOption({ label: 'Accounts 2026, 2026-01-01 to 2026-12-31' });
+        const answer = panel.getByLabel('Do you approve independence for this work?');
+        if (!await answer.getByRole('option', { name: 'Approve', exact: true }).evaluate((option: HTMLOptionElement) => option.disabled)) problems.push('approval offered for a public-interest client');
+        await answer.selectOption({ label: 'Do not approve, or withdraw the approval' });
+        await panel.getByLabel('Threats considered and safeguards').fill('The client is a bank, so the firm declines this work.');
+        await panel.getByRole('button', { name: 'Record decision', exact: true }).click();
+        await panel.getByText('Decision revision 1 recorded.').waitFor({ timeout: 15_000 }).catch(() => problems.push('independence decision not recorded'));
+        if (!await page.getByText('ISAs, before the revised fraud and going-concern standards', { exact: true }).isVisible()) problems.push('standards edition not shown');
+      }
+      for (const message of await page.locator('.state-error').allInnerTexts()) if (message.trim() !== route.gate) problems.push('error state: ' + message.trim().slice(0, 160));
       const at = new URL(page.url()).pathname;
       if (at !== '/ui/' + (route.redirect ?? route.url ?? route.path)) problems.push('ended at ' + at);
       const name = (route.url ?? route.path).replace(/[^a-z0-9]+/gi, '-');
@@ -585,6 +601,13 @@ test('ported Angular screens render against a seeded fixture for the role that m
     } });
     const reconciliationRead = await fetch(`${origin}/api/ui/accounting/reconciliations/${reconciliationId}`, { headers: { cookie: partnerCookie } });
     assert.equal(reconciliationRead.status, 200, await reconciliationRead.clone().text());
+
+    // R23-D03: the firm also prepares this audit client's accounts, so the engagement page asks its Engagement Partner about independence.
+    await db.engagement.create({ data: { firmId, clientId, name: 'Accounts 2026', serviceRoute: 'AccountsPreparation', state: 'LEAD_INGESTION',
+      periodStart: new Date('2026-01-01T00:00:00Z'), periodEnd: new Date('2026-12-31T00:00:00Z') } });
+    await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: fixtureUser, grade: 'ENGAGEMENT_PARTNER', effectiveFrom: new Date('2020-01-01'), assignedBy: colleague } });
+    await db.engagementStaffAssignment.create({ data: { id: randomUUID(), firmId, clientId, engagementId, userId: fixtureUser, staffingLevel: 'ENGAGEMENT_PARTNER',
+      membershipRole: 'APPROVER', assignedAt: new Date(), assignedByUserId: colleague } });
 
     // The CI installer fetches Playwright's headless shell; any installed Chromium build will do.
     const cache = process.env['PLAYWRIGHT_BROWSERS_PATH'] || join(homedir(), '.cache', 'ms-playwright');

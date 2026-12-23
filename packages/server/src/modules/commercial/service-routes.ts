@@ -7,6 +7,7 @@
 export type EngagementLetterTemplate = { id: string; serviceRoute: string; heading: string; entityScopeTemplate: string };
 
 const byRoute: ReadonlyMap<string, EngagementLetterTemplate> = new Map([
+  ['AccountsPreparation', { id: 'EL-COMPILATION-ISRS4410-v1', serviceRoute: 'AccountsPreparation', heading: 'Accounts preparation engagement — ISRS 4410', entityScopeTemplate: 'Preparation of the financial statements of {clientName} from its own records.' }],
   ['FinancialStatementAudit', { id: 'EL-STATUTORY-AUDIT-ISA210-v1', serviceRoute: 'FinancialStatementAudit', heading: 'Statutory audit engagement — ISA 210', entityScopeTemplate: 'Audit of the standalone financial statements of {clientName}.' }],
   ['InternalAudit', { id: 'EL-INTERNAL-AUDIT-v1', serviceRoute: 'InternalAudit', heading: 'Internal audit engagement — agreed service terms', entityScopeTemplate: 'Internal audit services for {clientName}.' }],
   ['AgreedUponProcedures', { id: 'EL-AUP-ISRS4400-v1', serviceRoute: 'AgreedUponProcedures', heading: 'Agreed-upon procedures engagement — ISRS 4400', entityScopeTemplate: 'Agreed-upon procedures for {clientName}.' }],

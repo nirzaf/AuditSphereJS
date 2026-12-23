@@ -4,6 +4,7 @@ import { db } from '../../platform/db.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { clientPreparationScope, readableUiScope, uiDate, uiEngagementStatus, uiProfessionalWorkBlocked, uiServiceRoute } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { AUDIT, servicePairs } from '../../platform/team-separation.js';
 import { clientArchiveHistory } from './client-archive-ui.js';
 
 /**
@@ -84,7 +85,7 @@ export async function engagementWorkspace(actor: StaffSessionActor, engagementId
   const scope = await readableUiScope(actor, 'ENGAGEMENT_READ', new Date());
   const engagement = scope?.engagements.find(e => e.id === engagementId);
   if (!engagement) throw new UiError(403, 'scope.denied');
-  const row = await db.engagement.findFirst({ where: { id: engagementId, firmId: actor.firmId }, select: { version: true } });
+  const row = await db.engagement.findFirst({ where: { id: engagementId, firmId: actor.firmId }, select: { version: true, standardsEdition: true } });
   if (!row) throw new UiError(403, 'scope.denied');
   const where = { firmId: actor.firmId, clientId: engagement.clientId, engagementId };
   const [total, active, holds] = await db.$transaction([
@@ -93,11 +94,15 @@ export async function engagementWorkspace(actor: StaffSessionActor, engagementId
     db.engagementHold.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: holdPage * holdPageSize, take: holdPageSize }),
   ], { isolationLevel: 'RepeatableRead' });
   const canActivate = engagement.state === 'LEAD_INGESTION' && await canReviewActivation(db, actor, engagementId, engagement.clientId);
+  // R23-D03: whether this audit client also buys a service that needs an independence check.
+  const servicesToAuditClient = engagement.serviceRoute === AUDIT &&
+    (await servicePairs(db, { firmId: actor.firmId, clientId: engagement.clientId }, engagementId)).length > 0;
   return {
     id: engagement.id, clientId: engagement.clientId, clientName: engagement.clientName,
     serviceRoute: uiServiceRoute(engagement), serviceProfileId: engagement.serviceProfileId ?? '',
     // The rendered route can be a legacy display name, which is not evidence of service applicability.
-    financialAuditWorkflowApplies: engagement.serviceRoute === null ? null : engagement.serviceRoute === 'FinancialStatementAudit',
+    financialAuditWorkflowApplies: engagement.serviceRoute === null ? null : engagement.serviceRoute === AUDIT,
+    standardsEdition: row.standardsEdition, servicesToAuditClient,
     status: uiEngagementStatus(engagement.state), periodStart: uiDate(engagement.periodStart), periodEnd: uiDate(engagement.periodEnd),
     createdAt: engagement.createdAt.toISOString(), generation: String(row.version),
     professionalWorkBlocked: uiProfessionalWorkBlocked(engagement.state),

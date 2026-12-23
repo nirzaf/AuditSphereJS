@@ -349,6 +349,8 @@ model Engagement {
   serviceProfileId       String?                 @db.VarChar(100)
   periodStart            DateTime?               @db.Date
   periodEnd              DateTime?               @db.Date
+  /// The edition of the standards this engagement follows (R23-D03). The database sets it from the service and period.
+  standardsEdition       String?                 @db.VarChar(32)
   createdAt              DateTime                @default(now())
   currency               String                  @default("QAR")
   state                  String                  @default("LEAD_INGESTION")
@@ -395,6 +397,8 @@ model Engagement {
   auditPartnerClearances      AuditPartnerClearance[]
   auditEqrDecisions           AuditEqrDecision[]
   auditEqrApplicabilities     AuditEqrApplicability[]
+  auditIndependenceApprovals   ServiceIndependenceApproval[] @relation("ServiceIndependenceAudit")
+  serviceIndependenceApprovals ServiceIndependenceApproval[] @relation("ServiceIndependenceService")
   auditWorkprogramAdoptions   AuditWorkprogramAdoption[]
   auditWorkprogramProcedures  AuditWorkprogramProcedure[]
   auditWorkprogramProcedureEvents AuditWorkprogramProcedureEvent[]
@@ -10665,10 +10669,34 @@ model ClientPublicInterestClassification {
   decidedAt       DateTime @default(now()) @db.Timestamptz(6)
   client          Client   @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict)
   eqrDecisions    AuditEqrApplicability[]
+  serviceIndependenceApprovals ServiceIndependenceApproval[]
 
   @@unique([clientId, version])
   @@unique([firmId, clientId, id])
   @@index([firmId, clientId, version])
+}
+
+/// Append-only, versioned decision of an audit's Engagement Partner on accounts preparation for the same client (R23-D03).
+model ServiceIndependenceApproval {
+  id                  String   @id @db.Uuid
+  firmId              String   @db.Uuid
+  clientId            String   @db.Uuid
+  auditEngagementId   String   @db.Uuid
+  serviceEngagementId String   @db.Uuid
+  version             Int
+  requestKey          String   @unique @db.Uuid
+  approved            Boolean
+  routineOnly         Boolean
+  publicInterestId    String   @db.Uuid
+  rationale           String
+  decidedByUserId     String   @db.Uuid
+  decidedAt           DateTime @default(now()) @db.Timestamptz(6)
+  audit               Engagement @relation("ServiceIndependenceAudit", fields: [firmId, clientId, auditEngagementId], references: [firmId, clientId, id], onDelete: Restrict)
+  service             Engagement @relation("ServiceIndependenceService", fields: [firmId, clientId, serviceEngagementId], references: [firmId, clientId, id], onDelete: Restrict)
+  publicInterest      ClientPublicInterestClassification @relation(fields: [firmId, clientId, publicInterestId], references: [firmId, clientId, id], onDelete: Restrict)
+
+  @@unique([auditEngagementId, serviceEngagementId, version])
+  @@index([firmId, clientId, serviceEngagementId], map: "ServiceIndependenceApproval_service_idx")
 }
 
 /// Append-only adoption record pinning the Revision 2.3 20-area / 165-procedure workprogram catalog.

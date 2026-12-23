@@ -8,6 +8,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { uiDate, uiEngagementStatus, uiServiceRoute } from '../../platform/ui-scope.js';
 import { activationEvidence, activatePortalIntent } from '../commercial/public.js';
+import { serviceIndependenceBlockers } from './service-independence.js';
 
 type Tx = Prisma.TransactionClient;
 type Actor = StaffSessionActor;
@@ -111,6 +112,7 @@ async function review(tx: Tx, actor: Actor, e: Engagement) {
   if (!commercial) block('commercial.not-current', "Record the client's acceptance of the exact approved offer dispatched for this engagement's linked fee agreement.");
   else if (!evidence.acceptedTerms) block('engagement-terms.not-accepted', letterTerms?.blocker ??
     "Record the client's agreement to the exact current, Partner-authorized engagement letter before activation.");
+  for (const { code, message } of await serviceIndependenceBlockers(tx, { firmId, clientId, engagementId })) block(code, message);
   const state = {
     engagementId, clientId, clientName: client.name, serviceRoute: uiServiceRoute(e), serviceProfileId: e.serviceProfileId ?? '',
     periodStart: uiDate(e.periodStart), periodEnd: uiDate(e.periodEnd), status, engagementGeneration: String(e.version),
