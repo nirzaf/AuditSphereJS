@@ -1,6 +1,7 @@
 import { periodAdjustmentsSchema } from './period-adjustments.js';
 import { partnerAssignmentAt } from './partner-authority.js';
 import { periodHash } from './period-materiality.js';
+import { requireAuditWorkOpen } from './compliance-archive-deadline.js';
 import { isAuditManagerAt } from '../practice/public.js';
 import { assessmentOrder, hasMaterialityGrantAt, planningBasis, roundingHash } from './planning-basis.js';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
@@ -53,6 +54,7 @@ export async function calculateMaterialityAssessment(actorId: string, engagement
       if (receipt.hash !== hash || receipt.actorId !== actorId || receipt.engagementId !== engagementId) throw new ConflictException('Idempotency key reused');
       return receipt.result;
     }
+    requireAuditWorkOpen(engagement.state);
     const publication = await tx.balancePublication.findFirst({ where: { engagementId }, orderBy: { sequence: 'desc' } });
     if (!publication) throw new ConflictException('Publish an accepted balance version before calculating materiality');
     // D18: a superseded version cannot carry a new assessment.
@@ -136,6 +138,7 @@ export async function approveMaterialityAssessment(actorId: string, engagementId
       if (receipt.hash !== hash || receipt.actorId !== actorId || receipt.engagementId !== engagementId) throw new ConflictException('Idempotency key reused');
       return receipt.result;
     }
+    requireAuditWorkOpen(engagement.state);
     const assessment = await tx.materialityAssessment.findFirst({ where: { id: assessmentId, engagementId } });
     if (!assessment) throw new NotFoundException('Materiality assessment not found');
     if (assessment.status !== 'DRAFT') throw new ConflictException('Only a draft materiality assessment can be approved');

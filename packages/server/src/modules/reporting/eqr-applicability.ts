@@ -44,6 +44,8 @@ export type EqrSigningEvidence = {
   required: boolean | null;
   reviewerUserId: string | null;
   decisionId: string | null;
+  /** When the required review concurred; the report cannot carry an earlier date. */
+  concurredAt: Date | null;
   unmet: { code: EqrGateCode; message: string } | null;
 };
 
@@ -190,15 +192,15 @@ export async function eqrSigningEvidence(client: EqrClient, scope: Scope, report
   const applicability = await currentEqrApplicability(client, scope);
   if (!applicability) {
     return {
-      applicabilityId: null, required: null, reviewerUserId: null, decisionId: null,
+      applicabilityId: null, required: null, reviewerUserId: null, decisionId: null, concurredAt: null,
       unmet: { code: 'EQR_APPLICABILITY_MISSING', message: 'Record whether an engagement quality review is required before the report is signed' },
     };
   }
   const base = { applicabilityId: applicability.id, required: applicability.required, reviewerUserId: applicability.reviewerUserId };
-  if (!applicability.required || !applicability.reviewerUserId) return { ...base, decisionId: null, unmet: null };
+  if (!applicability.required || !applicability.reviewerUserId) return { ...base, decisionId: null, concurredAt: null, unmet: null };
 
   const incomplete = (message: string, decisionId: string | null = null): EqrSigningEvidence =>
-    ({ ...base, decisionId, unmet: { code: 'EQR_INCOMPLETE', message } });
+    ({ ...base, decisionId, concurredAt: null, unmet: { code: 'EQR_INCOMPLETE', message } });
   const conflicts = await eqrIndependenceConflicts(client, scope, applicability.reviewerUserId, at);
   if (conflicts.length) {
     return incomplete(`The assigned quality reviewer is no longer independent (the user ${conflicts.join('; ')}); assign an eligible reviewer`);
@@ -217,7 +219,7 @@ export async function eqrSigningEvidence(client: EqrClient, scope: Scope, report
   if (!reportSha256 || decision.reportSha256 !== reportSha256) {
     return incomplete('The quality reviewer concurred with a different report version; the current report needs a new concurrence', decision.id);
   }
-  return { ...base, decisionId: decision.id, unmet: null };
+  return { ...base, decisionId: decision.id, concurredAt: decision.decidedAt, unmet: null };
 }
 
 /** Read model for the completion screen: the current decision, its history and the signing gate. */

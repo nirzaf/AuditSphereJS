@@ -1126,6 +1126,9 @@ test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, rel
       db.$executeRaw`DELETE FROM "AuditReportSignatureApproval" WHERE id = ${signatureApproval.id}::uuid`,
       /append-only/,
     );
+    // R23-D02: files are kept; not even the table owner can delete the engagement or its documents.
+    await assert.rejects(db.$executeRaw`DELETE FROM "Engagement" WHERE id = ${engagementId}::uuid`, /Engagement files are retained/);
+    await assert.rejects(db.$executeRaw`DELETE FROM "Document" WHERE "engagementId" = ${engagementId}::uuid`, /Engagement files are retained/);
     await assert.rejects(
       db.$executeRaw`UPDATE "AuditDeliverableRelease" SET "issuedByUserId" = ${reviewerId}::uuid WHERE id = ${release.id}::uuid`,
       /append-only/,

@@ -216,7 +216,7 @@ The same archive snapshot covers authorized reports in DELIVERABLE_RELEASE.
 Use the snapshot freshness check above before interpreting either count.
 
 - Escalate `auditsphere_archive_pending_release{condition="overdue"} > 0` to the
-  assigned Partner and Records owner. The UTC day-60 cutoff has arrived
+  assigned Partner and Records owner. The day-60 cutoff (Doha time) has arrived
   before final release. Check the approval and outstanding release gates.
   Keep the original artifacts intact. A pending release has no automatic
   freeze job to retry.
@@ -229,8 +229,9 @@ Use the snapshot freshness check above before interpreting either count.
   that the report was delivered or that a lock committed.
 
 Apply migration `202612220001_pending_release_monitor` before upgrading the
-worker. It exposes UTC approval days and counts through
-`public.pending_release_approval_days`. The worker needs SELECT on this
+worker, then `202612230009_report_date`, which counts from the earlier Doha
+report or signature day. Approvals without a report date keep their UTC day.
+The totals are exposed through `public.pending_release_approval_days`. The worker needs SELECT on this
 aggregate view only for this addition. The migration grants it to the existing
 worker role and the local provisioner covers roles created after migration.
 Never grant the worker direct access to report bytes or transition evidence

@@ -1340,7 +1340,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
       const signatureCheck = signedThisOpinion && signatureApproval ? verifyReportSignature(signatureApproval.signedReportBytes) : null;
       deliverables.push({
         id: opinion.id,
-        kind: 'AUDIT_REPORT',
+        kind: 'INDEPENDENT_AUDITORS_REPORT',
         title: `Independent Auditor's Report (${OPINION_LABELS[opinion.opinionType] ?? opinion.opinionType})`,
         version: opinion.version,
         signed: signedThisOpinion,

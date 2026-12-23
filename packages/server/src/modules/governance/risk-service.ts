@@ -5,6 +5,7 @@ import { validRiskClearance } from './risk-clearance-evidence.js';
 import { currentRiskOwner, riskOwnerLevel, riskStaffingRanks } from './risk-owner-level.js';
 export { riskOwnerLevel, riskStaffingRanks } from './risk-owner-level.js';
 import { planningBasis } from './planning-basis.js';
+import { requireAuditWorkOpen } from './compliance-archive-deadline.js';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { db } from '../../platform/db.js';
 import { Decimal6 } from '../../platform/decimal6.js';
@@ -59,6 +60,7 @@ export async function createRisk(actorId: string, engagementId: string, input: u
     const engagement = await tx.engagement.findUnique({ where: { id: engagementId } });
     if (!engagement) throw new NotFoundException('Engagement not found');
     await requireCapability(tx, actorId, 'RISK_MANAGE', firmScope(engagement));
+    requireAuditWorkOpen(engagement.state);
     const risk = await tx.riskItem.create({ data: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId, title: parsed.data.title, description: parsed.data.description ?? null, createdBy: actorId } });
     await tx.auditEvent.create({ data: { engagementId, actorId, action: 'RISK_CREATED', payload: { riskId: risk.id, title: risk.title } } });
     return { riskId: risk.id, title: risk.title, currentBand: null, requiresPartnerClearance: false };
@@ -74,6 +76,7 @@ export async function assessRiskBand(actorId: string, engagementId: string, risk
     const engagement = await tx.engagement.findUnique({ where: { id: engagementId } });
     if (!engagement) throw new NotFoundException('Engagement not found');
     await requireCapability(tx, actorId, 'RISK_MANAGE', firmScope(engagement));
+    requireAuditWorkOpen(engagement.state);
     const risk = await tx.riskItem.findFirst({ where: { id: riskId, engagementId } });
     if (!risk) throw new NotFoundException('Risk not found');
     if (risk.significanceDecision === 'SIGNIFICANT' && !body.significant)
@@ -159,6 +162,7 @@ export async function clearRiskBand(actorId: string, engagementId: string, asses
     const engagement = await tx.engagement.findUnique({ where: { id: engagementId } });
     if (!engagement) throw new NotFoundException('Engagement not found');
     await requireCapability(tx, actorId, 'RISK_PARTNER_CLEAR', firmScope(engagement));
+    requireAuditWorkOpen(engagement.state);
     if (!await planningCapability(tx, actorId, 'RISK_PARTNER_CLEAR', firmScope(engagement)))
       throw new ForbiddenException('RISK_PARTNER_CLEAR is not granted for this engagement');
     const partner = await partnerAssignmentAt(tx, firmScope(engagement), actorId, new Date());
@@ -198,6 +202,7 @@ export async function assignRiskOwner(actorId: string, engagementId: string, ris
     const engagement = await tx.engagement.findUnique({ where: { id: engagementId } });
     if (!engagement) throw new NotFoundException('Engagement not found');
     await requireCapability(tx, actorId, 'RISK_MANAGE', firmScope(engagement));
+    requireAuditWorkOpen(engagement.state);
     const risk = await tx.riskItem.findFirst({ where: { id: riskId, engagementId } });
     if (!risk) throw new NotFoundException('Risk not found');
     const current = await tx.riskBandAssessment.findFirst({ where: { riskId }, orderBy: currentOrder });

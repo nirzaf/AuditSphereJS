@@ -43,6 +43,7 @@ function toInstant(value: string | Date): Date {
   return date;
 }
 
+const DOHA_OFFSET_MS = 3 * 60 * 60 * 1000;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
@@ -68,6 +69,11 @@ export class AccountingDate {
     return new AccountingDate(instant.getUTCFullYear(), instant.getUTCMonth() + 1, instant.getUTCDate());
   }
 
+  /** The calendar day in Qatar at a UTC instant. Doha is UTC+3 all year. */
+  static fromDohaInstant(instant: Date): AccountingDate {
+    return AccountingDate.fromUtcInstant(new Date(instant.getTime() + DOHA_OFFSET_MS));
+  }
+
   toISO(): string { return `${pad(this.year, 4)}-${pad(this.month, 2)}-${pad(this.day, 2)}`; }
 
   /** Whole-calendar-day shift. Date.UTC normalises month/year overflow, including negative offsets. */
@@ -79,6 +85,9 @@ export class AccountingDate {
 
   /** Start of this accounting day as a UTC instant. */
   startOfUtcDay(): Date { return new Date(Date.UTC(this.year, this.month - 1, this.day)); }
+
+  /** Midnight in Doha at the start of this day, as a UTC instant. */
+  startOfDohaDay(): Date { return new Date(this.startOfUtcDay().getTime() - DOHA_OFFSET_MS); }
 
   compare(other: AccountingDate): number {
     return (this.year - other.year) || (this.month - other.month) || (this.day - other.day);

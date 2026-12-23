@@ -622,3 +622,56 @@ The test sets the role inside the fixture's transaction. It does not sign in
 with a separate worker password or exercise a deployed database. Historical
 D02 discrepancies, other write paths and live secondary archive retention
 remain open, so M4-08 stays Partial.
+
+## 2026-12-23 · R23-D02 report date, Doha clock, assembly and retention
+
+Base `bb5a3e4`, Bun 1.5.0, disposable PostgreSQL 18.6, synthetic data.
+
+What changed:
+
+- Signing records a report date separately from the signature time. The Partner
+  chooses it on the completion screen; it defaults to the signing day in Doha.
+  It cannot be later than the signing day, or earlier than the Partner
+  clearance, the representation letter date or a required quality review
+  concurrence. Migration `202612230009_report_date` adds the column and a
+  constraint for new rows. Older approvals keep a null date.
+- The signed PDF prints the report date. The unsigned report a reviewer reads
+  carries none, and signing first proves the undated report still reproduces
+  its recorded hash.
+- The file closes 60 days after the earlier of the two dates, at Doha midnight.
+  The release transition, scheduled job, readiness, completion view, release
+  cutoff and worker metric use the same rule. Clocks recorded before this
+  change keep their original UTC signature date and still validate.
+- Assembly after release is administrative only. A review of the writers found
+  that the versioned risk and materiality services did not check the stage.
+  They now refuse with `AUDIT_WORK_CLOSED`. Review notes and completion
+  writers already refused. Notes, tasks, milestones and time stay open until
+  the deadline. After closure only linked addenda are accepted.
+- Files are kept for ten years. No code deletes one, a database trigger refuses
+  deletion of an engagement or its documents by any login, and the API login
+  lost its unused DELETE grants. The archive panel states the rule. The setup
+  guide suggested seven years; it now says ten.
+- The completion workspace called the report `AUDIT_REPORT` while the screen
+  showed Sign and Check signature only for `INDEPENDENT_AUDITORS_REPORT`, so
+  neither button could appear with real data. The server now uses the screen's
+  value.
+
+Checks:
+
+- Integration, all pass: compliance-archive-deadline, audit-completion-gates-ui,
+  audit-release-archive-ui, audit-completion-releases-bundles-ui,
+  audit-deliverables-early-lock-amendments-ui, admin-m365-pbc-records-copies-ui,
+  acceptance-reporting-profiles-freeze-ui, canonical-state-derivation,
+  commercial-onboarding, risk, materiality-persistence, lifecycle.
+- `scripts/parity/rehearse-worker-monitor.ts` and `rehearse-upgrade.ts`
+  (108 to 342 migrations with restore): exit 0.
+- `bun --bun run test:ui`: 2689 pass. `verify:affected`, `lint`,
+  `contracts:check` and `verify-ci-workflow`: exit 0.
+
+Deployment: apply the migration, then rerun `bun --bun run db:roles`.
+
+Limits: the adopted rule does not say when the ten years start, so no
+retain-until date is calculated. That stays with the open legal check of
+Article 37 of Law 8 of 2020. Disposal has no screen; it is a written Partner
+decision outside the system. Purview retention and provider protection were
+not observed.

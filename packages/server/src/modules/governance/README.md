@@ -151,9 +151,16 @@ Fieldwork reads immutable references on the selected adoption in procedure order
 
 New final-package transitions schedule the enforcement job in the release
 transaction. The signature approval attached to that exact bundle sets the
-clock. The UTC signature date plus 60 calendar days at midnight is also the
-target displayed by completion. A delayed release can therefore create an
-already-due job. A hold or Partner rearm preserves the elapsed deadline.
+clock: 60 calendar days from the earlier of the report date and the signature
+date, both read as Doha days, at Doha midnight (R23-D02). Completion displays
+the same target. Clocks recorded without a report date keep their original
+UTC signature date. A delayed release can therefore create an already-due job.
+A hold or Partner rearm preserves the elapsed deadline.
+
+After release, assembly is administrative only. `requireAuditWorkOpen` refuses
+new risks and materiality once the final package is released. A closed file
+accepts only linked addenda. Files are kept for ten years; a database trigger
+refuses deletion of an engagement or its documents.
 
 A stored deadline remains authoritative for an existing job. Escalate a
 difference from the signature target to the Records owner. Never reset or

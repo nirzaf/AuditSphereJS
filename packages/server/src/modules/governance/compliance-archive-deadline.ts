@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { z } from 'zod';
 import { Prisma } from '../../generated/prisma/client.js';
 import { AccountingDate, deadlineAfterCalendarDays } from '../../platform/clock.js';
@@ -12,8 +13,22 @@ import { AccountingDate, deadlineAfterCalendarDays } from '../../platform/clock.
 export const COMPLIANCE_ARCHIVE_LOCK_EVENT = 'compliance.archive_lock_60d';
 export const COMPLIANCE_ARCHIVE_LOCK_DAYS = 60;
 
-export function archiveDeadlineFromSignature(approvedAt: Date): Date {
-  return deadlineAfterCalendarDays(AccountingDate.fromUtcInstant(approvedAt), COMPLIANCE_ARCHIVE_LOCK_DAYS);
+/** R23-D02: once the final package is released, assembly is administrative. New audit work is refused. */
+export function requireAuditWorkOpen(state: string) {
+  if (state === 'COMPLIANCE_COUNTDOWN' || state === 'ARCHIVED_READ_ONLY')
+    throw new ConflictException('AUDIT_WORK_CLOSED: The report was released; only administrative assembly or a linked addendum is allowed');
+}
+
+export type ReportClock = { reportDate: Date | null; approvedAt: Date };
+
+/**
+ * R23-D02: the file closes 60 days after the earlier of the report date and the signature date, both
+ * read as Doha days. Approvals recorded before the report date existed keep their UTC signature clock.
+ */
+export function archiveDeadline({ reportDate, approvedAt }: ReportClock): Date {
+  if (!reportDate) return deadlineAfterCalendarDays(AccountingDate.fromUtcInstant(approvedAt), COMPLIANCE_ARCHIVE_LOCK_DAYS);
+  const report = AccountingDate.fromUtcInstant(reportDate), signed = AccountingDate.fromDohaInstant(approvedAt);
+  return (report.isBefore(signed) ? report : signed).addDays(COMPLIANCE_ARCHIVE_LOCK_DAYS).startOfDohaDay();
 }
 
 // Missing scheduler rows cannot authorize locking. Only use the retained release
@@ -24,17 +39,21 @@ export function retainedArchiveDueAt(evidence: unknown): Date | null {
       typeof evidence.reportSignedAt !== 'string') return null;
   const signedAt = new Date(evidence.reportSignedAt);
   if (!Number.isFinite(signedAt.getTime()) || signedAt.toISOString() !== evidence.reportSignedAt) return null;
-  const expected = archiveDeadlineFromSignature(signedAt);
+  const recorded = 'reportDate' in evidence ? z.iso.date().safeParse(evidence.reportDate) : null;
+  if (recorded && !recorded.success) return null;
+  const expected = archiveDeadline({ reportDate: recorded ? new Date(recorded.data) : null, approvedAt: signedAt });
   return expected.toISOString() === evidence.archiveDueAt ? expected : null;
 }
 
 const signatureClock = z.object({
   signatureApprovalId: z.uuid(), reportSignedAt: z.string(), archiveDueAt: z.string(),
+  // Absent on clocks recorded before R23-D02.
+  reportDate: z.iso.date().optional(),
 });
 const signedDeadline = signatureClock.extend({ finalReleaseTransitionId: z.uuid(), engagementId: z.uuid() });
 
 function hasSignatureClock(value: object) {
-  return 'signatureApprovalId' in value || 'reportSignedAt' in value || 'archiveDueAt' in value;
+  return 'signatureApprovalId' in value || 'reportSignedAt' in value || 'archiveDueAt' in value || 'reportDate' in value;
 }
 
 // Copy only the committed clock fields. A partial clock cannot become an unsigned retry.
@@ -74,8 +93,9 @@ export async function pendingReleaseCutoffs(client: Prisma.TransactionClient, fi
   engagements: readonly { id: string; state: string }[]) {
   const ids = engagements.filter(e => e.state === 'DELIVERABLE_RELEASE').map(e => Prisma.sql`${e.id}::uuid`);
   if (!ids.length) return new Map<string, Date>();
-  const approvals = await client.$queryRaw<{ id: string; approvedAt: Date }[]>`
-    SELECT e.id, min(a."approvedAt") AS "approvedAt"
+  // An approval ID is unique, so each engagement has at most one matching row.
+  const approvals = await client.$queryRaw<({ id: string } & ReportClock)[]>`
+    SELECT e.id, a."approvedAt", a."reportDate"
       FROM "Engagement" e
       JOIN "EngagementTransition" t ON t."engagementId" = e.id AND t.version = e.version - 1
       JOIN "AuditReportSignatureApproval" a
@@ -86,9 +106,13 @@ export async function pendingReleaseCutoffs(client: Prisma.TransactionClient, fi
        AND a."signedReportSha256" = t.evidence->>'signedReportSha256'
      WHERE e."firmId" = ${firmId}::uuid AND e.id IN (${Prisma.join(ids)})
        AND e.state = 'DELIVERABLE_RELEASE' AND t.command = 'AUTHORIZE_FINAL_REPORT'
-       AND t."fromState" = 'PARTNER_APPROVAL' AND t."toState" = e.state
-     GROUP BY e.id`;
-  return new Map(approvals.map(a => [a.id, archiveDeadlineFromSignature(a.approvedAt)]));
+       AND t."fromState" = 'PARTNER_APPROVAL' AND t."toState" = e.state`;
+  const cutoffs = new Map<string, Date>();
+  for (const approval of approvals) {
+    const due = archiveDeadline(approval), known = cutoffs.get(approval.id);
+    if (!known || due < known) cutoffs.set(approval.id, due);
+  }
+  return cutoffs;
 }
 
 /** Batch both assembly stages for an already authorized engagement list. */

@@ -36,7 +36,7 @@ import {
   freezeReviewedArchivesForEngagement,
 } from '../reporting/public.js';
 import { scheduleDeadline, type ScheduledDeadlineContext } from '../../platform/scheduler.js';
-import { archiveDeadlineFromSignature, COMPLIANCE_ARCHIVE_LOCK_EVENT, consistentArchiveSchedule } from './compliance-archive-deadline.js';
+import { archiveDeadline, COMPLIANCE_ARCHIVE_LOCK_EVENT, consistentArchiveSchedule } from './compliance-archive-deadline.js';
 
 export { COMPLIANCE_ARCHIVE_LOCK_DAYS, COMPLIANCE_ARCHIVE_LOCK_EVENT } from './compliance-archive-deadline.js';
 
@@ -198,7 +198,7 @@ type InitialPlanReview = {
 };
 type ApprovedScope = { currency: string | null; serviceProfileId: string | null; periodStart: string | null; periodEnd: string | null };
 type LifecycleEvidence = {
-  archiveSchedule?: { signatureApprovalId: string; reportSignedAt: string; archiveDueAt: string };
+  archiveSchedule?: { signatureApprovalId: string; reportDate?: string; reportSignedAt: string; archiveDueAt: string };
   submissionReview?: { expectedPlanDigest: string; submissionVersion: number; submittedProcedures: number;
     pendingProgram?: { programCode: string; programVersion: number } };
   reportingProfile?: PlanReportingProfile; previousReportingProfile?: PlanReportingProfile; reportingBlocker?: ReportingBlocker;
@@ -797,6 +797,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: Plan
       values.reportDigest = reportEvidence.opinion.reportDigest;
       values.signatureApprovalId = reportEvidence.signatureApproval.id;
       values.signedReportSha256 = reportEvidence.signatureApproval.signedReportSha256;
+      if (reportEvidence.signatureApproval.reportDate) values.reportDate = reportEvidence.signatureApproval.reportDate;
       values.signatureSpecimenId = reportEvidence.signatureApproval.signatureSpecimenId;
       values.firmSealSpecimenId = reportEvidence.signatureApproval.firmSealSpecimenId;
     }
@@ -841,8 +842,9 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: Plan
       const signature = releaseEvidence.release.signatureApproval;
       archiveSchedule = {
         signatureApprovalId: signature.id,
+        ...(signature.reportDate && { reportDate: signature.reportDate.toISOString().slice(0, 10) }),
         reportSignedAt: signature.approvedAt.toISOString(),
-        archiveDueAt: archiveDeadlineFromSignature(signature.approvedAt).toISOString(),
+        archiveDueAt: archiveDeadline(signature).toISOString(),
       };
       values.releaseId = releaseEvidence.release.id;
       values.bundleManifestSha256 = releaseEvidence.release.bundleManifestSha256;

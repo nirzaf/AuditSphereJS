@@ -441,9 +441,9 @@ describe('Early compliance lock panel (STE 4.4.3)', () => {
     expect(host.textContent).toContain('Early compliance lock (STE 4.4.3)');
     expect(host.querySelector('input[name="lockConfirm"]')).not.toBeNull();
     expect(host.textContent).toContain(hash64);
-    expect(records?.querySelector(`time[datetime="${reportSignedAt}"]`)?.textContent).toBe('01 Oct 2026, 21:20 UTC');
-    expect(records?.querySelector(`time[datetime="${dueAt}"]`)?.textContent).toBe('30 Nov 2026, 21:20 UTC');
-    expect(earlyLock?.querySelector(`time[datetime="${dueAt}"]`)?.textContent).toBe('30 Nov 2026, 21:20 UTC');
+    expect(records?.querySelector(`time[datetime="${reportSignedAt}"]`)?.textContent).toBe('02 Oct 2026, 00:20 Doha time');
+    expect(records?.querySelector(`time[datetime="${dueAt}"]`)?.textContent).toBe('01 Dec 2026, 00:20 Doha time');
+    expect(earlyLock?.querySelector(`time[datetime="${dueAt}"]`)?.textContent).toBe('01 Dec 2026, 00:20 Doha time');
   });
 
   it.each(['PENDING', 'OVERDUE', 'UNVERIFIED'])('shows %s assembly separately from a committed freeze', status => {
@@ -482,8 +482,8 @@ describe('Early compliance lock panel (STE 4.4.3)', () => {
     f.detectChanges();
     const host = f.nativeElement as HTMLElement;
     const records = host.querySelector('[aria-labelledby="records-heading"]');
-    expect(records?.querySelector('time[datetime="2027-03-04T08:00:00Z"]')?.textContent).toBe('04 Mar 2027, 08:00 UTC');
-    expect(records?.querySelector('[data-assembly-policy-date] time')?.textContent).toBe('02 Mar 2027, 00:00 UTC');
+    expect(records?.querySelector('time[datetime="2027-03-04T08:00:00Z"]')?.textContent).toBe('04 Mar 2027, 11:00 Doha time');
+    expect(records?.querySelector('[data-assembly-policy-date] time')?.textContent).toBe('02 Mar 2027, 03:00 Doha time');
     expect(records?.querySelector('[data-assembly-date-review]')?.getAttribute('role')).toBe('alert');
     expect(host.querySelector('input[name="lockConfirm"]')).not.toBeNull();
   });
@@ -828,7 +828,7 @@ describe('Early compliance lock panel (STE 4.4.3)', () => {
     f.detectChanges();
     const host = f.nativeElement as HTMLElement;
     const frozenAt = host.querySelector('[aria-labelledby="records-heading"] time[datetime="2026-10-08T10:00:00Z"]');
-    expect(frozenAt?.textContent).toBe('08 Oct 2026, 10:00 UTC');
+    expect(frozenAt?.textContent).toBe('08 Oct 2026, 13:00 Doha time');
     expect(host.textContent).not.toContain('Early compliance lock (STE 4.4.3)');
     expect(page.early.confirmed).toBe(false);
   });
@@ -971,6 +971,28 @@ describe('Report certificate signing (ADR-0016)', () => {
     expect(host.textContent).toContain('The approved source has been returned.');
     expect(host.textContent).toContain('Current approval not established');
     expect(host.textContent).toContain('Recorded approvals remain historical evidence');
+    f.destroy();
+  });
+
+  it('signs with a separate report date and shows both dates in Doha time', () => {
+    const signing = { mode: 'VISUAL', required: false, ready: true, subject: null, notAfter: null, message: 'Signature image only.' };
+    const { f, http } = open({ ...validPayload, deliverables: [draft], reportSigning: signing,
+      freeze: { ...validPayload.freeze, reportDate: '2026-09-30', reportSignedAt: '2026-10-02T21:30:00Z', signaturePolicyDueAt: '2026-11-28T21:00:00Z' } });
+    const host = f.nativeElement as HTMLElement;
+    const date = host.querySelector<HTMLInputElement>('input[name="reportDate"]')!;
+    const sign = () => Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('Sign with')) as HTMLButtonElement;
+    expect(date.max).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    date.value = ''; date.dispatchEvent(new Event('input')); f.detectChanges();
+    expect(sign().disabled).toBe(true);
+    date.value = '2026-10-01'; date.dispatchEvent(new Event('input')); f.detectChanges();
+    sign().click();
+    expect(http.expectOne(`/api/ui/deliverables/${draft.id}/sign`).request.body).toEqual({ reportDate: '2026-10-01' });
+    const records = host.querySelector('[aria-labelledby="records-heading"]');
+    expect(records?.querySelector('time[datetime="2026-09-30"]')?.textContent).toBe('2026-09-30');
+    expect(records?.textContent).toContain('03 Oct 2026, 00:30 Doha time');
+    expect(records?.querySelector('[data-retention-policy]')?.textContent).toContain('ten years');
+    expect(records?.querySelector('[data-assembly-policy-date]')?.textContent).toContain('60 days from the earlier of the report and signature dates');
+    expect(records?.querySelector('[data-assembly-policy-date] time')?.textContent).toBe('29 Nov 2026, 00:00 Doha time');
     f.destroy();
   });
 

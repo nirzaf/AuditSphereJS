@@ -10349,6 +10349,8 @@ model AuditReportSignatureApproval {
   firmSealSha256           String   @db.Char(64)
   signedReportBytes        Bytes
   signedReportSha256       String   @db.Char(64)
+  /// Date printed on the signed report, in Doha time. Null only on approvals recorded before R23-D02.
+  reportDate               DateTime? @db.Date
   approvedAt               DateTime @db.Timestamptz(6)
   requestKey               String   @db.Uuid
   opinionRecord            AuditOpinionRecord @relation(fields: [firmId, clientId, engagementId, opinionRecordId], references: [firmId, clientId, engagementId, id], onDelete: Restrict)

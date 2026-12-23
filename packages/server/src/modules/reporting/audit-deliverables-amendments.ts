@@ -21,6 +21,10 @@ export const assembleAuditBundleSchema = z.strictObject({
   statementsReviewed: z.literal(true),
 });
 
+export const signAuditDeliverableSchema = z.strictObject({
+  reportDate: z.iso.date().optional(),
+});
+
 export const dispatchHoldingLetterSchema = z.strictObject({
   requestKey: uuid.optional(),
 });
@@ -46,9 +50,10 @@ function parseOrThrow<T>(schema: z.ZodType<T>, input: unknown): T {
 /**
  * Signs an audit opinion deliverable using D08 Partner signature and firm seal specimens.
  */
-export async function signAuditDeliverable(actorId: string, deliverableId: string) {
+export async function signAuditDeliverable(actorId: string, deliverableId: string, input?: unknown) {
   const idParsed = uuid.safeParse(deliverableId);
   if (!idParsed.success) throw new UiError(400, 'request.invalid', 'Invalid deliverable ID');
+  const { reportDate } = parseOrThrow(signAuditDeliverableSchema, input ?? {});
 
   const opinion = await db.auditOpinionRecord.findUnique({
     where: { id: idParsed.data },
@@ -60,6 +65,7 @@ export async function signAuditDeliverable(actorId: string, deliverableId: strin
     opinionRecordId: opinion.id,
     expectedReportSha256: opinion.reportDigest,
     requestKey: randomUUID(),
+    ...(reportDate && { reportDate }),
   });
 }
 

@@ -1242,8 +1242,8 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
 
     // The review reopened a critical item before issue. Neither a new notice
     // nor a revised assessment may enter the file at the signed-report cutoff.
-    const { archiveDeadlineFromSignature } = await import('../../../packages/server/src/modules/governance/public.js');
-    const atCutoff = archiveDeadlineFromSignature(sigRow.approvedAt);
+    const { archiveDeadline } = await import('../../../packages/server/src/modules/governance/public.js');
+    const atCutoff = archiveDeadline(sigRow);
     const priorReviews = await db.nativeConfirmationResponseReview.count({ where: { ...scope, caseId } });
     try {
       setSystemTime(atCutoff);

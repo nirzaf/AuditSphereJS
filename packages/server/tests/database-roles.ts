@@ -18,7 +18,12 @@ for (const key of ['DATABASE_URL', 'WORKER_DATABASE_URL', 'REPORT_DATABASE_URL']
       await client.query('BEGIN');
       await assert.rejects(client.query('DELETE FROM "AuditEvent" WHERE false'), (error: any) => error.code === '42501');
       await client.query('ROLLBACK');
+      for (const table of ['Engagement', 'Document']) {
+        await client.query('BEGIN');
+        await assert.rejects(client.query(`DELETE FROM "${table}" WHERE false`), (error: any) => error.code === '42501');
+        await client.query('ROLLBACK');
+      }
     }
   } finally { await client.query('ROLLBACK'); await client.end(); }
 }
-console.log('Runtime DDL denied; reporting writes and API audit deletion denied by PostgreSQL grants');
+console.log('Runtime DDL denied; reporting writes and API audit, engagement and document deletion denied by PostgreSQL grants');

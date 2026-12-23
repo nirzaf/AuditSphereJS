@@ -22,7 +22,10 @@ try {
   await client.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
   // Grants are explicit per table on purpose: a new table is inaccessible until this list is
   // deliberately extended, so least privilege is not silently widened by a migration.
-  await client.query('GRANT SELECT, INSERT, UPDATE, DELETE ON "Firm", "Client", "User", "Membership", "Engagement", "Document", "TbImport", "TbRow", "CommandReceipt" TO auditsphere_api');
+  // R23-D02: engagement files are retained, so the API login may remove staff access but no records.
+  await client.query('GRANT SELECT, INSERT, UPDATE ON "Firm", "Client", "User", "Membership", "Engagement", "Document", "TbImport", "TbRow", "CommandReceipt" TO auditsphere_api');
+  await client.query('REVOKE DELETE ON "Firm", "Client", "User", "Engagement", "Document", "TbImport", "TbRow", "CommandReceipt" FROM auditsphere_api');
+  await client.query('GRANT DELETE ON "Membership" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "ClientLedgerPart", "ClientLedgerBatch", "ClientLedgerJournal", "ClientLedgerLine", "ClientLedgerDecision" TO auditsphere_api');
   await client.query('GRANT UPDATE ("importState") ON "ClientLedgerBatch" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "ClientDimensionRevision", "ClientDimensionEdit" TO auditsphere_api');

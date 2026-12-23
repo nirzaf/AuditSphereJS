@@ -31,9 +31,29 @@ export function utcTime(value: string | null | undefined): string {
   return Number.isNaN(ms) ? value : utcMinute(ms) + ' UTC';
 }
 
+// Qatar is UTC+3 all year, so a fixed shift gives the Doha wall clock.
+const DOHA_OFFSET_MS = 3 * 60 * 60 * 1000;
+
+/** A stored instant as the Doha wall clock: "02 Mar 2027, 00:00 Doha time". */
+export function dohaTime(value: string | null | undefined): string {
+  if (!value) return '—';
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? value : utcMinute(ms + DOHA_OFFSET_MS) + ' Doha time';
+}
+
+/** Today's calendar date in Doha as YYYY-MM-DD. */
+export function dohaToday(now = Date.now()): string {
+  return new Date(now + DOHA_OFFSET_MS).toISOString().slice(0, 10);
+}
+
 @Pipe({ name: 'codeLabel' })
 export class CodeLabelPipe implements PipeTransform {
   transform(value: string | null | undefined): string { return codeLabel(value); }
+}
+
+@Pipe({ name: 'dohaTime' })
+export class DohaTimePipe implements PipeTransform {
+  transform(value: string | null | undefined): string { return dohaTime(value); }
 }
 
 @Pipe({ name: 'utcTime' })
@@ -176,4 +196,4 @@ export class CommandMessage {
   readonly failed = input(false);
 }
 
-export const SHARED = [MoneyPipe, PercentPipe, CodeLabelPipe, UtcTimePipe, PageHeader, StateBlock, StatusChip, CommandMessage] as const;
+export const SHARED = [MoneyPipe, PercentPipe, CodeLabelPipe, UtcTimePipe, DohaTimePipe, PageHeader, StateBlock, StatusChip, CommandMessage] as const;

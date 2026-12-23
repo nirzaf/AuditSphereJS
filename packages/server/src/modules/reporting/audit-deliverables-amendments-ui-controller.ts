@@ -47,9 +47,9 @@ export class AuditDeliverablesAndAmendmentsUiController {
   @Post('deliverables/:id/sign')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  sign(@Req() request: StaffRequest, @Param('id') deliverableId: string) {
+  sign(@Req() request: StaffRequest, @Param('id') deliverableId: string, @Body() body: unknown) {
     const actor = actorOf(request);
-    return runWithSessionCheck(request, actor, signAuditDeliverable(actor.userId, deliverableId));
+    return runWithSessionCheck(request, actor, signAuditDeliverable(actor.userId, deliverableId, body));
   }
 
   @Get('deliverables/:id/signature')

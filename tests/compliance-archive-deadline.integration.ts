@@ -254,11 +254,20 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
       expectedReportSha256: opinion.reportDigest,
       requestKey: randomUUID(),
     });
-    const signatureApproval = await approveReportSignature(partnerId, engagementId, {
-      opinionRecordId: opinion.id,
-      expectedReportSha256: opinion.reportDigest,
-      requestKey: randomUUID(),
-    });
+    // The report date and the signature date are separate; the file closes 60 days after the earlier one.
+    const { AccountingDate } = await import('../packages/server/src/platform/clock.js');
+    const dohaToday = AccountingDate.fromDohaInstant(new Date());
+    const reportDate = dohaToday.addDays(-1);
+    const request = { opinionRecordId: opinion.id, expectedReportSha256: opinion.reportDigest, requestKey: randomUUID(), reportDate: reportDate.toISO() };
+    await assert.rejects(approveReportSignature(partnerId, engagementId, { ...request, reportDate: dohaToday.addDays(1).toISO() }),
+      /REPORT_DATE_INVALID: The report date cannot be later/);
+    const signatureApproval = await approveReportSignature(partnerId, engagementId, request);
+    assert.equal(signatureApproval.reportDate?.toISOString().slice(0, 10), reportDate.toISO());
+    assert.equal((await approveReportSignature(partnerId, engagementId, request)).id, signatureApproval.id);
+    await assert.rejects(approveReportSignature(partnerId, engagementId, { ...request, reportDate: dohaToday.toISO() }), { status: 409 });
+    await assert.rejects(db.$executeRaw`INSERT INTO "AuditReportSignatureApproval"
+      SELECT (jsonb_populate_record(a, jsonb_build_object('id', gen_random_uuid(), 'requestKey', gen_random_uuid(), 'reportDate', NULL))).*
+        FROM "AuditReportSignatureApproval" a WHERE a.id = ${signatureApproval.id}::uuid`, /report_date_recorded/);
     // Every adopted procedure is submitted by the reviewer and independently reviewed by the partner.
     await driveWorkprogram(await import('@auditsphere/server'), {
       engagementId, preparerId: reviewerId, reviewerId: partnerId, through: 'PRE_SIGNING_REVIEW',
@@ -273,7 +282,7 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     const { archiveContentState } = await import('../packages/server/src/modules/governance/public.js');
     const { communicationInput, communicationRegister, recordCommunication } = await import('@auditsphere/server');
     const signedAt = signatureApproval.approvedAt;
-    const expectedDue = new Date(Date.UTC(signedAt.getUTCFullYear(), signedAt.getUTCMonth(), signedAt.getUTCDate() + 60));
+    const expectedDue = reportDate.addDays(60).startOfDohaDay();
     const manager = { firmId, userId: reviewerId };
     await db.roleGrant.create({ data: { ...scope, userId: reviewerId, capability: 'REVIEW_RESOLVE',
       grantedBy: partnerId, grantedAt: pastGrant, reason: 'Review internal register' } });
@@ -595,10 +604,11 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     assert.ok(releaseTransition.createdAt.getTime() >= signedAt.getTime() + 7 * 86_400_000);
     assert.equal(COMPLIANCE_ARCHIVE_LOCK_DAYS, 60);
     assert.equal(scheduled.dueAt.toISOString(), expectedDue.toISOString());
-    const basis = { signatureApprovalId: signatureApproval.id, reportSignedAt: signedAt.toISOString(), archiveDueAt: expectedDue.toISOString() };
+    const basis = { signatureApprovalId: signatureApproval.id, reportDate: reportDate.toISO(), reportSignedAt: signedAt.toISOString(), archiveDueAt: expectedDue.toISOString() };
     for (const record of [releaseTransition.evidence, scheduled.payload]) {
       assert.ok(record && typeof record === 'object' && !Array.isArray(record));
       assert.equal(record['signatureApprovalId'], basis.signatureApprovalId);
+      assert.equal(record['reportDate'], basis.reportDate);
       assert.equal(record['reportSignedAt'], basis.reportSignedAt);
       assert.equal(record['archiveDueAt'], basis.archiveDueAt);
     }
@@ -649,6 +659,15 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     await checkPendingRelease(expectedDue, 0, 1);
 
     // 2. Day 59: not due yet -> zero scanned, reads remain SCHEDULED, state stays COMPLIANCE_COUNTDOWN
+    // R23-D02: after release, assembly is administrative only. New risks, materiality and review notes are refused.
+    const { createRisk, raiseReviewNote, calculateMaterialityAssessment } = await import('@auditsphere/server');
+    await db.roleGrant.createMany({ data: ['RISK_MANAGE', 'MATERIALITY_MANAGE', 'REVIEW_RAISE'].map(capability => ({ ...scope,
+      userId: reviewerId, capability, grantedBy: partnerId, grantedAt: pastGrant, reason: 'Assembly boundary' })), skipDuplicates: true });
+    await assert.rejects(createRisk(reviewerId, engagementId, { title: 'Late risk' }), /AUDIT_WORK_CLOSED/);
+    await assert.rejects(calculateMaterialityAssessment(reviewerId, engagementId, { idempotencyKey: randomUUID(), benchmarkKind: 'REVENUE',
+      ratePercent: '1', performancePercent: '60', trivialPercent: '4' }), /AUDIT_WORK_CLOSED/);
+    await assert.rejects(raiseReviewNote(reviewerId, engagementId, { workpackage: 'Completion', body: 'Late note' }), /Review notes cannot change/);
+    assert.equal(await db.riskItem.count({ where: { ...scope, title: 'Late risk' } }), 0);
     const day59 = new Date(scheduled.dueAt.getTime() - 24 * 60 * 60 * 1000);
     const beforeDueScan = await enqueueDueDeadlines({ now: day59, batchSize: 10 });
     assert.equal(beforeDueScan.scanned, 0);
@@ -685,9 +704,13 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
       { payload: { ...signedPayload, engagementId: randomUUID() } },
       { payload: { ...signedPayload, archiveDueAt: day59.toISOString() } },
       { payload: { ...signedPayload, reportSignedAt: 'invalid' } },
+      { payload: { ...signedPayload, reportDate: dohaToday.toISO() } },
       { payload: { ...signedPayload, signatureApprovalId: null } },
       { payload: { ...signedPayload, finalReleaseTransitionId: null } },
-      { payload: { ...signedPayload, reportSignedAt: day59.toISOString() } },
+      // A signature before the report date would bring the deadline forward.
+      { payload: { ...signedPayload, reportSignedAt: new Date(signedAt.getTime() - 3 * 86_400_000).toISOString() } },
+      // Without its report date the clock reads as the older UTC signature rule and no longer matches.
+      { payload: Object.fromEntries(Object.entries(signedPayload).filter(([key]) => key !== 'reportDate')) },
       { payload: unrelatedPayload }, { firmId: randomUUID() }, { clientId: randomUUID() },
       { classification: 'INFORMATIONAL' }, { eventType: 'archive.reminder' },
     ]) {

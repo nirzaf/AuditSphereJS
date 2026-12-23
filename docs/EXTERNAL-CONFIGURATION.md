@@ -55,7 +55,7 @@ Check: send a proposal to an address you control. The email arrives with the exa
 
 ## 4. Purview retention and the secondary archive copy
 
-1. In Microsoft Purview, create the retention labels your records owner approves (for example engagement file retention, seven years from archive) and publish them to the working site.
+1. In Microsoft Purview, create the retention labels your records owner approves (the adopted firm policy keeps engagement files for ten years; do not turn on automatic deletion, and let a legal hold override every label) and publish them to the working site.
 2. Choose the secondary archive location and give the storage app access to it only.
 3. In Records > archive copies, configure the secondary copy target.
 

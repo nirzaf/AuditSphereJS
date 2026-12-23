@@ -113,6 +113,12 @@ describe('date-only accounting dates and injectable clock (T023 AC3)', () => {
     process.env.TZ = 'UTC';
   });
 
+  it('reads the Doha calendar day, which starts three hours before the UTC day', () => {
+    expect(AccountingDate.fromDohaInstant(new Date('2026-12-31T20:59:59.999Z')).toISO()).toBe('2026-12-31');
+    expect(AccountingDate.fromDohaInstant(new Date('2026-12-31T21:00:00.000Z')).toISO()).toBe('2027-01-01');
+    expect(AccountingDate.fromISO('2027-01-01').startOfDohaDay().toISOString()).toBe('2026-12-31T21:00:00.000Z');
+  });
+
   it('rejects a negative or fractional countdown', () => {
     expect(() => deadlineAfterCalendarDays(AccountingDate.fromISO('2026-01-01'), -1)).toThrow(/non-negative integer/);
     expect(() => deadlineAfterCalendarDays(AccountingDate.fromISO('2026-01-01'), 5.5)).toThrow(/non-negative integer/);

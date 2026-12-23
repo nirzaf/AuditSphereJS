@@ -95,6 +95,7 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
       StaffSessionGuard,
       WorkspaceUiController,
       AuditCompletionUiController,
+      AuditDeliverablesAndAmendmentsUiController,
     } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
@@ -264,7 +265,7 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     app = await NestFactory.create<NestFastifyApplication>((() => {
       class CompletionGatesModule {}
       Module({
-        controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, AuditCompletionUiController],
+        controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, AuditCompletionUiController, AuditDeliverablesAndAmendmentsUiController],
         providers: [StaffSessionGuard],
       })(CompletionGatesModule);
       return CompletionGatesModule;
@@ -1237,11 +1238,30 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     assert.equal(reconcur.status, 200, await reconcur.clone().text());
     await completionEqrState('CONCURRED', /concurrence covers the current report/);
 
+    // R23-D02 / R23-D09: the report is dated no earlier than the quality review and no later than signing, in Doha.
+    const dohaDay = (offset: number) => new Date(Date.now() + 3 * 3_600_000 + offset * 86_400_000).toISOString().slice(0, 10);
+    const signPath = `/api/ui/deliverables/${opinion.id}/sign`;
+    for (const [reportDate, message] of [[dohaDay(-1), /before the engagement quality review was completed/], [dohaDay(1), /later than the signing day in Doha/]] as const) {
+      const refused = await req(signPath, partnerHeaders, { reportDate });
+      assert.equal(refused.status, 409);
+      const { message: reason } = await refused.json() as { message: string };
+      assert.match(reason, /^REPORT_DATE_INVALID: /);
+      assert.match(reason, message);
+    }
+    assert.equal((await req(signPath, partnerHeaders, { reportDate: '2026-02-30' })).status, 400);
+    assert.equal((await req(signPath, partnerHeaders, { reportDate: dohaDay(0), other: true })).status, 400);
+    assert.equal(await db.auditReportSignatureApproval.count({ where: { engagementId } }), 0);
     const signatureApproval = await approveReportSignature(partnerId, engagementId, {
       opinionRecordId: opinion.id,
       expectedReportSha256: opinion.reportDigest,
       requestKey: randomUUID(),
     });
+    const dated = await db.auditReportSignatureApproval.findUniqueOrThrow({ where: { id: signatureApproval.id } });
+    assert.equal(dated.reportDate?.toISOString().slice(0, 10), new Date(dated.approvedAt.getTime() + 3 * 3_600_000).toISOString().slice(0, 10));
+    const printed = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(dated.reportDate!);
+    assert.ok(Buffer.from(dated.signedReportBytes).includes(`Report date: ${printed}`));
+    const undated = await db.auditOpinionRecord.findUniqueOrThrow({ where: { id: opinion.id } });
+    assert.ok(!Buffer.from(undated.reportBytes).includes('Report date:'));
     // AC-24: amending a reviewed procedure after manager approval and SRM reopens signing eligibility
     // for that procedure only; earlier revisions remain and an independent re-review restores it.
     await server.submitProcedureWork(preparerId, engagementId, 'WF-02-03', {

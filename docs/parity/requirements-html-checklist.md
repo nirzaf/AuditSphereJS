@@ -9,7 +9,7 @@ After normalizing punctuation, spacing and case, the HTML contains all 50 contro
 See the [adoption record](../decisions/R23-owner-adoption-2026-12-23.md). Each item closes only with its code change or confirmation and its evidence.
 
 - [ ] D01: statements release, balance invoice draft, finance posting and bundle (awaits signature).
-- [ ] D02: report date, Doha time, 60-day close, ten-year retention.
+- [x] D02 [report date, Doha 60-day close, administrative assembly and ten-year retention](../evidence/T131/handoff.md#2026-12-23--r23-d02-report-date-doha-clock-assembly-and-retention) verified locally. The start of the ten years awaits the legal check.
 - [ ] D03: confirm the four services and their reporting outputs.
 - [x] D04 [planning and fieldwork terminology](../evidence/C20/materiality-finance-controls-2026-12-20.md#r23-d04-planning-terminology) and [per-sample tolerable misstatement](../evidence/T088/handoff.md) updated. [Partner review of published profit adjustments](../evidence/C20/materiality-finance-controls-2026-12-20.md#r23-d04-partner-review-of-profit-adjustments) verified locally. [Reporting-period adjustments](../evidence/C20/materiality-finance-controls-2026-12-20.md#r23-d04-reporting-period-profit-adjustments) verified through rounding and partner approval.
 - [ ] D05: modified opinion with a missing Critical reply after quality review.
@@ -129,7 +129,7 @@ All eleven canonical audit states are verified end-to-end by `canonicalStateDeri
 The owner requested a separate restricted administrator review of active grants. Commercial users must not gain user administration access. The [owner adoption record](handoff/2026-12-20-owner-decisions-adopted.md) retains the interim controls for D01–D10. The unchecked items below track qualified professional sign-off and external acceptance separately. D08 still requires tenant and staging evidence. See [decision boundaries](traceability/rev23.json).
 
 - [ ] **D01** Package and balance-invoice sequence (Engagement Partner + finance owner + technical owner)
-- [ ] **D02** Assembly clock retention and amendments (Qualified audit/records owner)
+- [x] **D02** Assembly clock retention and amendments (Qualified audit/records owner)
 - [ ] **D03** Service and reporting profiles (Qualified audit/accounting owner)
 - [x] **D04** Materiality vocabulary and equality (Engagement methodology owner)
 - [ ] **D05** Critical confirmation policy (Qualified audit owner)

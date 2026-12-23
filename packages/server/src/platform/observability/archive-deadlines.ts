@@ -9,7 +9,7 @@ export async function sampleArchiveDeadlines(db: Pick<Prisma.TransactionClient, 
     WITH pending AS (
       SELECT coalesce(sum(engagements) FILTER (WHERE approved_day IS NULL), 0)::bigint AS unverified,
              coalesce(sum(engagements) FILTER (WHERE approved_day <=
-               (${now}::timestamptz AT TIME ZONE 'UTC')::date - ${assemblyDays}::int), 0)::bigint AS overdue
+               (${now}::timestamptz AT TIME ZONE 'Asia/Qatar')::date - ${assemblyDays}::int), 0)::bigint AS overdue
         FROM public.pending_release_approval_days
     ), deadlines AS (
       SELECT DISTINCT ON (e.id) e.id, d.state,

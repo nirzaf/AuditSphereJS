@@ -18,7 +18,11 @@ export type AuditReportPdfInput = {
   opinionType: 'UNMODIFIED' | 'QUALIFIED' | 'ADVERSE' | 'DISCLAIMER';
   basisOfOpinion: string;
   materialityAssessmentId: string;
+  /** Set only on the signed report: the unsigned version a quality reviewer reads carries no date. */
+  reportDate?: string;
 };
+
+const REPORT_DATE = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 const OPINION_LABELS: Record<AuditReportPdfInput['opinionType'], string> = {
   UNMODIFIED: 'Unmodified (clean) opinion',
@@ -66,6 +70,7 @@ export function renderAuditReportPdf(input: AuditReportPdfInput): Buffer {
     `Materiality assessment: ${input.materialityAssessmentId}`,
     'Report schema: audit-report.v1',
     `PDF renderer: ${AUDIT_REPORT_PDF_VERSION}`,
+    ...(input.reportDate ? ['', `Report date: ${REPORT_DATE.format(new Date(input.reportDate))}`] : []),
   ];
   const all = [header, ...body];
   // 10pt Helvetica on A4: 92 columns fit the text frame, and at most 70 lines fit on one page.

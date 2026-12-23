@@ -5,7 +5,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { Api, CommandState, routeGuid } from '../../core/api';
 import { guidPattern } from '../../core/contracts';
 import { arr, bool, dec, decode, guid, instant, int, nat, nullable, obj, oneOf, text } from '../../core/decode';
-import { SHARED } from '../../core/ui';
+import { dohaToday, SHARED } from '../../core/ui';
 import { SessionService } from '../../core/session';
 import { EqrDecision } from './eqr-decision';
 import { EqrApplicability } from './eqr-applicability';
@@ -46,7 +46,7 @@ export const decodeCompletion = obj({ engagementId: guid,
   bundles: nullable(obj({ blockers: arr(text, 100), bundles: arr(obj({ id: guid, sha256: text, assembledAt: instant }), 100) })),
   opinionTypes: arr(text, 10),
   pendingReleaseAssembly: nullable(obj({ status: oneOf('PENDING', 'OVERDUE', 'UNVERIFIED'), dueAt: nullable(instant) })),
-  freeze: nullable(obj({ state: text, reportSignedAt: nullable(instant), dueAt: nullable(instant), signaturePolicyDueAt: nullable(instant),
+  freeze: nullable(obj({ state: text, reportDate: nullable(text), reportSignedAt: nullable(instant), dueAt: nullable(instant), signaturePolicyDueAt: nullable(instant),
     policyDueBeforeScheduled: nullable(bool), frozenAt: nullable(instant), externalReadOnly: text, daysRemaining: int,
     overdue: bool, daysOverdue: nat, deadlineId: nullable(guid), deadlineState: nullable(text), deadlineFailedAt: nullable(instant),
     deadlineCompletedAt: nullable(instant), rearmable: bool, holdDeferred: bool, escalation: nullable(text),
@@ -451,7 +451,8 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
               <tr [attr.data-completion-deliverable]="d.id"><td><a [href]="'/api/deliverables/' + d.id + '/download'">{{ d.title }}</a><br /><small>Document ID: <code>{{ d.id }}</code></small></td><td>v{{ d.version }}{{ d.signatureKind === 'CERTIFICATE' ? ' certificate-signed' : d.signed ? ' signed (image only)' : '' }}@if (d.certificateSubject) { <small>{{ d.certificateSubject }}</small> }</td><td>{{ d.current ? 'Current' : 'Stale' }}</td><td><code>{{ d.contentSha256 }}</code></td>
                 <td class="actions">
                   @if (!d.signed && d.kind !== 'SUMMARY_REVIEW_MEMORANDUM' && d.kind !== 'HOLDING_LETTER') { <button matButton (click)="send('/api/ui/deliverables/' + d.id + '/share', {}, 'Shared with client management.')" [disabled]="cmd.busy()" [attr.aria-label]="'Share ' + d.title + ' v' + d.version + ' with the client'">Share with client</button> }
-                  @if (!d.signed && d.kind === 'INDEPENDENT_AUDITORS_REPORT' && d.current) { <button matButton="filled" (click)="send('/api/ui/deliverables/' + d.id + '/sign', {}, 'Report signed; the signed version and its hash are recorded.')" [disabled]="cmd.busy() || !w.reportSigning.ready">{{ w.reportSigning.mode === 'CERTIFICATE' ? 'Sign with signature and firm certificate' : 'Sign with registered signature' }}</button> }
+                  @if (!d.signed && d.kind === 'INDEPENDENT_AUDITORS_REPORT' && d.current) { <label>Report date (Doha) <input type="date" name="reportDate" required [(ngModel)]="f.reportDate" [max]="today" /></label>
+                    <button matButton="filled" (click)="send('/api/ui/deliverables/' + d.id + '/sign', { reportDate: f.reportDate }, 'Report signed; the signed version, its date and its hash are recorded.')" [disabled]="cmd.busy() || !w.reportSigning.ready || !f.reportDate">{{ w.reportSigning.mode === 'CERTIFICATE' ? 'Sign with signature and firm certificate' : 'Sign with registered signature' }}</button> }
                   @if (d.signed && d.kind === 'INDEPENDENT_AUDITORS_REPORT') { <button matButton (click)="verifySignature(d.id)" [disabled]="verifying()" [attr.aria-label]="'Check the signature on ' + d.title + ' v' + d.version">Check signature</button> }
                 </td></tr> }</tbody>
           </table></div>
@@ -506,7 +507,7 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
             @if (pending.status === 'UNVERIFIED' || !pending.dueAt) {
               <p role="alert">The signed approval could not be verified. Editing is restricted. Ask the Engagement Partner to check the authorization record.</p>
             } @else {
-              <p>Assembly deadline for the authorized report <time [attr.datetime]="pending.dueAt">{{ pending.dueAt | utcTime }}</time>.</p>
+              <p>Assembly deadline for the authorized report <time [attr.datetime]="pending.dueAt">{{ pending.dueAt | dohaTime }}</time>.</p>
               @if (pending.status === 'OVERDUE') {
                 <p role="alert">The assembly deadline has passed. Engagement notes and tasks are read-only. Ask the Engagement Partner and Records owner to review the pending release.</p>
               }
@@ -514,19 +515,21 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
           </div>
         } @else if (w.freeze; as fz) {
           <p><audit-status [value]="fz.state" />
-            @if (fz.reportSignedAt; as signedAt) { Current report signature approved <time [attr.datetime]="signedAt">{{ signedAt | utcTime }}</time>. }
+            @if (fz.reportDate; as reportDate) { Report dated <time [attr.datetime]="reportDate">{{ reportDate }}</time>. }
+            @if (fz.reportSignedAt; as signedAt) { Current report signature approved <time [attr.datetime]="signedAt">{{ signedAt | dohaTime }}</time>. }
             @else { A current report signature is not confirmed. }
             @if (fz.dueAt; as dueAt) {
-              Recorded freeze deadline <time [attr.datetime]="dueAt">{{ dueAt | utcTime }}</time>{{ fz.state === 'SCHEDULED' ? ' (' + fz.daysRemaining + ' day(s) remaining)' : '' }}.
+              Recorded freeze deadline <time [attr.datetime]="dueAt">{{ dueAt | dohaTime }}</time>{{ fz.state === 'SCHEDULED' ? ' (' + fz.daysRemaining + ' day(s) remaining)' : '' }}.
             } @else { No automatic freeze deadline is recorded here. }
-            @if (fz.frozenAt) { Local freeze recorded at <time [attr.datetime]="fz.frozenAt">{{ fz.frozenAt | utcTime }}</time>. }</p>
+            @if (fz.frozenAt) { Local freeze recorded at <time [attr.datetime]="fz.frozenAt">{{ fz.frozenAt | dohaTime }}</time>. }</p>
           @if (fz.signaturePolicyDueAt; as policyDueAt) {
-            <p data-assembly-policy-date>Signature-date policy target <time [attr.datetime]="policyDueAt">{{ policyDueAt | utcTime }}</time>. It does not reschedule the automatic freeze.</p>
+            <p data-assembly-policy-date>{{ fz.reportDate ? 'Policy date, 60 days from the earlier of the report and signature dates:' : 'Signature-date policy target' }} <time [attr.datetime]="policyDueAt">{{ policyDueAt | dohaTime }}</time>. It does not reschedule the automatic freeze.</p>
             @if (fz.policyDueBeforeScheduled && fz.state !== 'FROZEN') {
-              <p role="alert" data-assembly-date-review>The signature-date policy target is earlier than the recorded freeze deadline. Ask the Engagement Partner or Records owner to review both dates; do not use the later date as clearance.</p>
+              <p role="alert" data-assembly-date-review>The policy date is earlier than the recorded freeze deadline. Ask the Engagement Partner or Records owner to review both dates; do not use the later date as clearance.</p>
             }
           }
           <p><small>SharePoint read-only: <strong>{{ fz.externalReadOnly }}</strong>. {{ fz.externalReadOnly === 'BLOCKED_EXTERNAL' ? 'AuditSphere refuses changes to the frozen file; the SharePoint folder is not confirmed read-only until an authorized tenant change is observed.' : '' }}</small></p>
+          <p data-retention-policy><small>The firm keeps engagement files for ten years. AuditSphere never deletes them automatically, an active legal hold blocks disposal, and any disposal needs written Partner approval.</small></p>
           @if (fz.overdue) {
             <div role="alert" data-freeze-overdue>
               <p><strong>The 60-day compliance archive freeze is OVERDUE.</strong>
@@ -631,7 +634,7 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
         @if (!w.pendingReleaseAssembly && fz.dueAt && (fz.state === 'SCHEDULED' || fz.state === 'OVERDUE') && readiness.error() !== partnerOnlyMessage) {
           <section class="panel" aria-labelledby="early-lock-heading">
             <h2 id="early-lock-heading">Early compliance lock (STE 4.4.3)</h2>
-            <p>@if (fz.state === 'OVERDUE') { <strong>Deadline overdue:</strong> <time [attr.datetime]="fz.dueAt">{{ fz.dueAt | utcTime }}</time> has elapsed without a committed local freeze. } @else { Scheduled freeze <time [attr.datetime]="fz.dueAt">{{ fz.dueAt | utcTime }}</time>, with {{ fz.daysRemaining }} day(s) remaining. } A Partner may lock it earlier once the final release and archive readiness are reviewed.</p>
+            <p>@if (fz.state === 'OVERDUE') { <strong>Deadline overdue:</strong> <time [attr.datetime]="fz.dueAt">{{ fz.dueAt | dohaTime }}</time> has elapsed without a committed local freeze. } @else { Scheduled freeze <time [attr.datetime]="fz.dueAt">{{ fz.dueAt | dohaTime }}</time>, with {{ fz.daysRemaining }} day(s) remaining. } A Partner may lock it earlier once the final release and archive readiness are reviewed.</p>
             <p>Provider protection status: <strong>{{ fz.externalReadOnly }}</strong>. The AuditSphere lock does not by itself make the provider copy read-only.</p>
             @if (readiness.data(); as r) {
               <p>Archive readiness at countdown revision {{ r.revision }}: <audit-status [value]="r.state" /></p>
@@ -693,7 +696,8 @@ export class EngagementCompletion {
   early = { confirmed: false, rationale: '' };
   rearm = { rationale: '' };
   readonly reports = REPORTS;
-  f = { recommendations: '', risks: '', notes: '', opinion: '', focus: '', basis: '', resolution: '', scanReason: '', scanReviewed: false,
+  readonly today = dohaToday();
+  f = { reportDate: dohaToday(), recommendations: '', risks: '', notes: '', opinion: '', focus: '', basis: '', resolution: '', scanReason: '', scanReviewed: false,
     statementsReviewed: false, amendment: '', lockKey: '', workprogramRationale: '', workprogramReviewed: false };
 
   private readonly opinionProjectionOwner = signal<{ projection: Completion; viewer: string } | null>(null);

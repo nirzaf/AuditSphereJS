@@ -574,15 +574,18 @@
       ]
     },
     "D02": {
-      "status": "Partial",
-      "note": "Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D02). This repository record is not a qualified audit, legal or finance sign-off. Still open: No separate report date, the deadline day is taken in UTC and retention guidance suggests seven years.",
+      "status": "Implemented and verified",
+      "note": "Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D02). This repository record is not a qualified audit, legal or finance sign-off. The report date is separate from the signature and printed on the signed report; the file closes 60 days after the earlier Doha date; released files refuse new audit work and closed files accept only linked addenda; no login can delete an engagement or its documents. The start of the ten-year period awaits the legal check, so no retain-until date is shown. Purview retention is external.",
       "evidence": [
         "tests/compliance-archive-deadline.integration.ts",
         "apps/api/tests/admin-m365-pbc-records-copies-ui.integration.ts",
         "tests/audit-chain.integration.ts",
         "apps/api/tests/audit-release-archive-ui.integration.ts",
         "apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts",
-        "docs/decisions/R23-owner-adoption-2026-12-23.md"
+        "docs/decisions/R23-owner-adoption-2026-12-23.md",
+        "docs/evidence/T131/handoff.md",
+        "prisma/migrations/202612230009_report_date/migration.sql",
+        "apps/api/tests/audit-completion-gates-ui.integration.ts"
       ]
     },
     "D03": {

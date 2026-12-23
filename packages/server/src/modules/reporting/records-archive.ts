@@ -972,7 +972,7 @@ export async function completionSignature(tx: Prisma.TransactionClient, scope: S
     orderBy: [{ approvedAt: 'desc' }, { id: 'desc' }],
     select: {
       id: true, opinionRecordId: true, reportSha256: true, signedReportBytes: true, signedReportSha256: true,
-      approvedAt: true, opinionRecord: { select: { id: true, reportDigest: true } },
+      reportDate: true, approvedAt: true, opinionRecord: { select: { id: true, reportDigest: true } },
     },
   });
   return approval && { ...approval, lockedAt };

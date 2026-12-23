@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'bun:test';
-import { archiveRetryClock, consistentArchiveSchedule, retainedArchiveDueAt } from '../src/modules/governance/compliance-archive-deadline.js';
+import { archiveDeadline, archiveRetryClock, consistentArchiveSchedule, retainedArchiveDueAt } from '../src/modules/governance/compliance-archive-deadline.js';
 import { archiveAssemblyClock } from '../src/modules/reporting/archive-assembly-clock.js';
 
 const opinion = { id: 'current-opinion', reportDigest: 'current-retained-report' };
-const approval = { opinionRecordId: opinion.id, reportSha256: opinion.reportDigest, approvedAt: new Date('2026-12-31T21:59:00-03:00') };
+const approval = { opinionRecordId: opinion.id, reportSha256: opinion.reportDigest, reportDate: null, approvedAt: new Date('2026-12-31T21:59:00-03:00') };
 const deadline = { id: 'existing-schedule', releaseTransitionId: 'committed-release', state: 'SCHEDULED', dueAt: new Date('2027-03-04T08:00:00Z'), failedAt: null, completedAt: null };
 const scope = { opinion, approval: null, deadline: null, now: new Date('2027-01-05T00:00:00Z'),
   frozen: false, lockedAt: null, engagementState: 'PARTNER_REVIEW', openHolds: 0 };
@@ -32,7 +32,23 @@ describe('D02 truthful archive assembly clock readback', () => {
     expect(archiveAssemblyClock({ ...scope, approval: { ...approval, reportSha256: 'superseded-report' } })).toBeNull();
   });
 
-  it('projects the approved UTC calendar target, not a timer, across the end of the year', () => {
+  it('closes the file 60 days after the earlier of the report and signature dates, at Doha midnight', () => {
+    const due = (reportDate: string, approvedAt: string) =>
+      archiveDeadline({ reportDate: new Date(reportDate), approvedAt: new Date(approvedAt) }).toISOString();
+    expect(due('2026-12-20', '2026-12-31T12:00:00Z')).toBe('2027-02-17T21:00:00.000Z');
+    // 21:30 UTC is already the next day in Doha.
+    expect(due('2027-01-01', '2026-12-31T21:30:00Z')).toBe('2027-03-01T21:00:00.000Z');
+    expect(due('2027-01-05', '2026-12-31T12:00:00Z')).toBe('2027-02-28T21:00:00.000Z');
+    const view = archiveAssemblyClock({ ...scope, approval: { ...approval, reportDate: new Date('2026-12-20') } });
+    expect(view).toMatchObject({ reportDate: '2026-12-20', reportSignedAt: '2027-01-01T00:59:00.000Z', signaturePolicyDueAt: '2027-02-17T21:00:00.000Z' });
+    const basis = { reportDate: '2026-12-20', reportSignedAt: '2027-01-01T00:59:00.000Z', archiveDueAt: '2027-02-17T21:00:00.000Z' };
+    expect(retainedArchiveDueAt(basis)?.toISOString()).toBe(basis.archiveDueAt);
+    for (const record of [{ ...basis, reportDate: '2026-12-21' }, { ...basis, reportDate: null }, { ...basis, reportDate: '2026-02-30' },
+      { reportSignedAt: basis.reportSignedAt, archiveDueAt: basis.archiveDueAt }])
+      expect(retainedArchiveDueAt(record)).toBeNull();
+  });
+
+  it('keeps the original UTC target, not a timer, for a signature recorded without a report date, across the end of the year', () => {
     const view = archiveAssemblyClock({ ...scope, approval, now: new Date('2027-03-19T01:02:03Z') });
     expect(view).toMatchObject({ state: 'NOT_SCHEDULED', reportSignedAt: '2027-01-01T00:59:00.000Z',
       signaturePolicyDueAt: '2027-03-02T00:00:00.000Z', dueAt: null, policyDueBeforeScheduled: false,

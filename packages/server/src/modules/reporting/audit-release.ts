@@ -2,8 +2,9 @@ import { completionFailure } from '../../platform/observability/completion.js';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { Prisma } from '../../generated/prisma/client.js';
+import type { AuditOpinionRecord, Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
+import { AccountingDate } from '../../platform/clock.js';
 import { currentCorrelationId } from '../../platform/observability/correlation.js';
 import { hasCapability, requireCapability, requireStaffRole, type Scope } from '../../platform/authorization.js';
 import { criticalConfirmationCompletionEvidence, unresolvedReviewNotes } from '../fieldwork/public.js';
@@ -12,7 +13,7 @@ import { finalInvoiceEvidence } from '../practice/public.js';
 import { eqrSigningEvidence } from './eqr-applicability.js';
 import { reportCertificateEvidence, reportSigningSourceFromEnv, resolveReportSigning, verifyReportSignature } from '../../platform/report-signing.js';
 import { signPdf } from '../../platform/pdf-signature-field.js';
-import { renderAuditReportPdf } from './audit-report-pdf.js';
+import { renderAuditReportPdf, type AuditReportPdfInput } from './audit-report-pdf.js';
 import { createRoutedNotification, type AuthorizedContact } from '../../platform/notifications.js';
 
 type ReleaseClient = typeof db | Prisma.TransactionClient;
@@ -79,11 +80,12 @@ export async function validateRepresentationAlignment(
       };
     }
   }
-  const reportDate = options?.reportDate ?? (await client.auditReportSignatureApproval.findFirst({
+  const signed = options?.reportDate ? null : await client.auditReportSignatureApproval.findFirst({
     where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId },
     orderBy: [{ approvedAt: 'desc' }, { id: 'desc' }],
-    select: { approvedAt: true },
-  }))?.approvedAt ?? null;
+    select: { reportDate: true, approvedAt: true },
+  });
+  const reportDate = options?.reportDate ?? signed?.reportDate ?? signed?.approvedAt ?? null;
   if (reportDate && utcIsoDate(letter.artifactDate) > utcIsoDate(reportDate)) {
     return {
       ok: false,
@@ -150,6 +152,8 @@ export const approveReportSignatureSchema = z.strictObject({
   opinionRecordId: uuid,
   expectedReportSha256: sha,
   requestKey: uuid,
+  /** Doha calendar day; the signing day when the Partner does not choose an earlier one. */
+  reportDate: z.iso.date().optional(),
 });
 
 export const issueAuditReleaseSchema = z.strictObject({
@@ -282,6 +286,41 @@ export async function recordAuditOpinion(actorId: string, engagementId: string, 
   });
 }
 
+/**
+ * R23-D02 / R23-D09, ISA 700: the report is dated no later than it is signed, and no earlier than the
+ * Partner clearance and any required quality review were complete. All days are read in Doha.
+ */
+async function resolveReportDate(tx: Prisma.TransactionClient, scope: Scope, chosen: string | undefined, signedAt: Date, concurredAt: Date | null) {
+  const today = AccountingDate.fromDohaInstant(signedAt);
+  const date = chosen ? AccountingDate.fromISO(chosen) : today;
+  if (date.isAfter(today)) throw new ConflictException('REPORT_DATE_INVALID: The report date cannot be later than the signing day in Doha');
+  if (concurredAt && date.isBefore(AccountingDate.fromDohaInstant(concurredAt)))
+    throw new ConflictException('REPORT_DATE_INVALID: The report cannot be dated before the engagement quality review was completed');
+  const clearance = await tx.auditPartnerClearance.findFirst({ where: scope, orderBy: { version: 'desc' }, select: { clearedAt: true } });
+  if (clearance && date.isBefore(AccountingDate.fromDohaInstant(clearance.clearedAt)))
+    throw new ConflictException('REPORT_DATE_INVALID: The report cannot be dated before the Partner clearance was recorded');
+  const representation = await validateRepresentationAlignment(tx, scope, { reportDate: date.startOfUtcDay() });
+  if (!representation.ok && representation.code === 'REPRESENTATION_DATE_INVALID')
+    throw new ConflictException(`${representation.code}: ${representation.message}`);
+  return date;
+}
+
+/**
+ * The reviewed report with its date added. The undated version must reproduce exactly first, so the
+ * date is the only difference between what a quality reviewer read and what the Partner signs.
+ */
+function datedReportBytes(opinion: AuditOpinionRecord, reportDate: AccountingDate): Uint8Array<ArrayBuffer> {
+  const input: AuditReportPdfInput = {
+    firmId: opinion.firmId, clientId: opinion.clientId, engagementId: opinion.engagementId,
+    serviceRoute: opinion.serviceRoute, version: opinion.version,
+    opinionType: recordAuditOpinionSchema.shape.opinionType.parse(opinion.opinionType),
+    basisOfOpinion: opinion.basisOfOpinion, materialityAssessmentId: opinion.materialityAssessmentId,
+  };
+  if (sha256Hex(renderAuditReportPdf(input)) !== opinion.reportDigest)
+    throw new ConflictException('REPORT_OPINION_STALE: Record the opinion again; its report was produced by an earlier format');
+  return new Uint8Array(renderAuditReportPdf({ ...input, reportDate: reportDate.toISO() }));
+}
+
 function signingFailure(stage: 'configuration' | 'signing' | 'verification') {
   // Only emit fixed categories. Provider exceptions can contain credential locations or certificate details.
   console.error(JSON.stringify({ event: 'report.signing_failed', owner: 'application-operations',
@@ -310,11 +349,12 @@ export async function approveReportSignature(actorId: string, engagementId: stri
         id: true, opinionRecordId: true, reportSha256: true, partnerUserId: true,
         signatureSpecimenId: true, signatureSpecimenSha256: true,
         firmSealSpecimenId: true, firmSealSha256: true,
-        signedReportSha256: true, approvedAt: true,
+        signedReportSha256: true, reportDate: true, approvedAt: true,
       },
     });
     if (existing) {
-      if (existing.opinionRecordId !== body.opinionRecordId || existing.reportSha256 !== body.expectedReportSha256 || existing.partnerUserId !== actorId) {
+      if (existing.opinionRecordId !== body.opinionRecordId || existing.reportSha256 !== body.expectedReportSha256 || existing.partnerUserId !== actorId ||
+          (body.reportDate !== undefined && existing.reportDate?.toISOString().slice(0, 10) !== body.reportDate)) {
         throw new ConflictException('Idempotency key reused for report signature approval');
       }
       return existing;
@@ -334,6 +374,8 @@ export async function approveReportSignature(actorId: string, engagementId: stri
     // Revision 2.3 M2-03 / AC-10: a required engagement quality review concurs with this exact report first.
     const eqr = await eqrSigningEvidence(tx, { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id }, latestOpinion.reportDigest);
     if (eqr.unmet) throw new ConflictException(`${eqr.unmet.code}: ${eqr.unmet.message}`);
+    const reportDate = await resolveReportDate(tx, scope, body.reportDate, now, eqr.concurredAt);
+    const datedReport = datedReportBytes(latestOpinion, reportDate);
 
     // M4-05 / AC-30: no certificate configured and signing optional keeps the visual approval; any
     // required missing or configured-unusable certificate fails closed rather than falling back to an image.
@@ -364,11 +406,11 @@ export async function approveReportSignature(actorId: string, engagementId: stri
     let signedReportBytes: Uint8Array<ArrayBuffer>;
     let signatureVerification: ReturnType<typeof verifyReportSignature> | null = null;
     if (!signing.credential) {
-      signedReportBytes = new Uint8Array(latestOpinion.reportBytes);
+      signedReportBytes = datedReport;
     } else {
       let stage: 'signing' | 'verification' = 'signing';
       try {
-        signedReportBytes = new Uint8Array(signPdf(latestOpinion.reportBytes, signing.credential, {
+        signedReportBytes = new Uint8Array(signPdf(datedReport, signing.credential, {
           signingTime: now,
           signerName: certificate!.subject,
           reason: "Independent auditor's report",
@@ -402,6 +444,7 @@ export async function approveReportSignature(actorId: string, engagementId: stri
         firmSealSha256: seal.sha256,
         signedReportBytes,
         signedReportSha256,
+        reportDate: reportDate.startOfUtcDay(),
         approvedAt: now,
         requestKey: body.requestKey,
       },
@@ -409,7 +452,7 @@ export async function approveReportSignature(actorId: string, engagementId: stri
         id: true, opinionRecordId: true, reportSha256: true, partnerUserId: true,
         signatureSpecimenId: true, signatureSpecimenSha256: true,
         firmSealSpecimenId: true, firmSealSha256: true,
-        signedReportSha256: true, approvedAt: true,
+        signedReportSha256: true, reportDate: true, approvedAt: true,
       },
     });
 
@@ -425,6 +468,7 @@ export async function approveReportSignature(actorId: string, engagementId: stri
           signatureSpecimenId: approval.signatureSpecimenId,
           firmSealSpecimenId: approval.firmSealSpecimenId,
           signedReportSha256: approval.signedReportSha256,
+          reportDate: reportDate.toISO(),
           signatureKind: signing.credential ? 'CERTIFICATE' : 'VISUAL',
           reportSigningRequired: signingSource.required,
           certificateSubject: certificate?.subject ?? null,
@@ -533,7 +577,7 @@ export async function issueAuditRelease(actorId: string, engagementId: string, i
       where: { id: body.signatureApprovalId },
       select: {
         id: true, firmId: true, clientId: true, engagementId: true, opinionRecordId: true,
-        reportSha256: true, signedReportSha256: true, approvedAt: true,
+        reportSha256: true, signedReportSha256: true, reportDate: true, approvedAt: true,
       },
     }) : null;
     if (!latestOpinion || !approval || approval.firmId !== engagement.firmId || approval.clientId !== engagement.clientId ||
@@ -543,7 +587,7 @@ export async function issueAuditRelease(actorId: string, engagementId: string, i
       throw new ConflictException('FINAL_BUNDLE_MISSING: Current signed report approval is required before release');
     }
 
-    const representation = await validateRepresentationAlignment(tx, scope, { reportDate: approval.approvedAt });
+    const representation = await validateRepresentationAlignment(tx, scope, { reportDate: approval.reportDate ?? approval.approvedAt });
     if (!representation.ok) {
       throw new ConflictException(`${representation.code}: ${representation.message}`);
     }
@@ -700,6 +744,7 @@ export async function auditReportAuthorizationEvidence(
       firmSealSpecimenId: true,
       firmSealSha256: true,
       signedReportSha256: true,
+      reportDate: true,
       approvedAt: true,
       signatureSpecimen: { select: { userId: true, revokedAt: true, sha256: true } },
       firmSealSpecimen: { select: { sha256: true } },
@@ -728,6 +773,7 @@ export async function auditReportAuthorizationEvidence(
       signedReportSha256: approval.signedReportSha256,
       signatureSpecimenId: approval.signatureSpecimenId,
       firmSealSpecimenId: approval.firmSealSpecimenId,
+      reportDate: approval.reportDate?.toISOString().slice(0, 10) ?? null,
     },
   };
 }
@@ -757,7 +803,7 @@ export async function auditFinalReleaseEvidence(client: ReleaseClient, scope: Sc
     orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }],
     select: {
       id: true,
-      signatureApproval: { select: { id: true, approvedAt: true, opinionRecordId: true, reportSha256: true, signedReportSha256: true } },
+      signatureApproval: { select: { id: true, reportDate: true, approvedAt: true, opinionRecordId: true, reportSha256: true, signedReportSha256: true } },
       representationScanVerificationId: true,
       finalInvoiceId: true,
       bundleManifestSha256: true,
@@ -769,6 +815,6 @@ export async function auditFinalReleaseEvidence(client: ReleaseClient, scope: Sc
       !await matchesReportAuthorization(client, scope, release.signatureApproval)) {
     return { hasVerifiedRepresentation, release: null };
   }
-  const { id, approvedAt } = release.signatureApproval;
-  return { hasVerifiedRepresentation, release: { ...release, signatureApproval: { id, approvedAt } } };
+  const { id, reportDate, approvedAt } = release.signatureApproval;
+  return { hasVerifiedRepresentation, release: { ...release, signatureApproval: { id, reportDate, approvedAt } } };
 }
