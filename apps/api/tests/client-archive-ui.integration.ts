@@ -434,6 +434,21 @@ test('client archive state is fenced by revision, reversible and recorded as app
     }
     await assert.rejects(exportClientArchiveSnapshot(staffActor, alpha), /does not match the client history/);
 
+    // Commercial review cannot establish external access disposition, even in a retained snapshot.
+    const missingAccess = { ...request, requestKey: randomUUID() };
+    await db.clientOffboardingRecord.create({ data: {
+      firmId, clientId: alpha, requestKey: missingAccess.requestKey, decidedByUserId: fixtureUser,
+      // Sort ahead of the invalid revision above to isolate the export failure.
+      decidedAt: new Date(receipt.decidedAt), readinessDigest: view.readinessDigest,
+      readinessSnapshot: { ...view, sections: view.sections.filter((section: { key: string }) => section.key !== 'ACCESS') },
+      dispositionNotes: receipt.dispositionNotes, acknowledgedActionItems: [...request.acknowledgedActionItems].sort(),
+    } });
+    for (const result of [await review(missingAccess), await recover(missingAccess)]) {
+      assert.equal(result.status, 409);
+      assert.equal((await result.json()).code, 'gate.blocked');
+    }
+    await assert.rejects(exportClientArchiveSnapshot(staffActor, alpha), /receipt is inconsistent/);
+
     // A retained acknowledgement must describe an action in its own review.
     // PostgreSQL enforces the envelope but cannot infer this from the digest.
     const invalidReview = { ...request, requestKey: randomUUID(), acknowledgedActionItems: ['EXTERNAL_ACCESS'] };
