@@ -6,6 +6,8 @@ Working in parallel? See the [current ownership and handoff note](handoff/parall
 
 This register replaces percentage claims with a per-capability record. It is the Phase 0 output recommended by the 2026-12-14 parity audit (`AuditSphereJS_vs_AuditSphere_Audit_2026-12-14.md`, supplied by the owner). Audit claims were re-checked against the code at the heads above; where this register and the audit differ, the register states what the code shows.
 
+The [ranked backlog of 2026-12-23](backlog-2026-12-23.md) orders the open rows by risk and names the missing proof for each group.
+
 Historical files stay as they are: `docs/requirements/CURRENT.md` (v2.1, byte-locked) and `docs/migration/*` are not edited. The source's current functional baseline is Revision 2.3 (`docs/requirements/auditsphere-requirements-index-current.md` in the source repository); the v2.1 → R2.3 crosswalk is row P0-2 below.
 
 ## Baseline verified 2026-12-15

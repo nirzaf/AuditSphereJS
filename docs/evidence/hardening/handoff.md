@@ -231,3 +231,7 @@ Rollback: revert the Phase 4 commit.
 Bun-only API inventory for `packages/server/src`, `apps/api/src`, `apps/worker/src` and `packages/contracts/src`: one, `Bun.Image` in `platform/evidence-readability-worker.ts`. It is now behind `platform/image-decoder.ts`. No approved Node equivalent exists, so on Node the inspection of JPEG and PNG evidence is refused with `JPEG and PNG evidence cannot be validated on this runtime`. PDF, DOC and DOCX inspection are unaffected.
 
 `scripts/node-smoke.ts` and the CI job `node-fallback` run the compiled API and worker on Node 26.15.0. The CI policy check now expects that job, and publication waits for it.
+
+## Phase 7: parity triage (report only)
+
+`docs/parity/backlog-2026-12-23.md` counts the 970 matrix rows (604 Partial, 324 Unverified, 1 Blocked, 41 with other wording) and ranks the open rows: security and client isolation, financial correctness, audit approval and archive integrity, go-live workflow. No row status changed.
