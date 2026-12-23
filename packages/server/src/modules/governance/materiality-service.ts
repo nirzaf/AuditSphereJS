@@ -1,3 +1,4 @@
+import { periodAdjustmentsSchema } from './period-adjustments.js';
 import { partnerAssignmentAt } from './partner-authority.js';
 import { periodHash } from './period-materiality.js';
 import { isAuditManagerAt } from '../practice/public.js';
@@ -139,7 +140,7 @@ export async function approveMaterialityAssessment(actorId: string, engagementId
     if (!assessment) throw new NotFoundException('Materiality assessment not found');
     if (assessment.status !== 'DRAFT') throw new ConflictException('Only a draft materiality assessment can be approved');
     if (assessment.calculatedBy === actorId.toLowerCase()) throw new ForbiddenException('The calculator cannot approve their own materiality assessment');
-    const normalized = Array.isArray(assessment.normalizationAdjustments) && assessment.normalizationAdjustments.length > 0;
+    const normalized = assessment.periodAdjustments != null || Array.isArray(assessment.normalizationAdjustments) && assessment.normalizationAdjustments.length > 0;
     if ((assessment.periodMappingId || assessment.roundedFromId || normalized) && (!['PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION'].includes(engagement.state) ||
         (normalized && await tx.client.count({ where: { id: engagement.clientId, firmId: engagement.firmId, status: 'ARCHIVED' } })) ||
         await tx.engagementHold.count({ where: { ...firmScope(engagement), releasedAt: null } })))
@@ -158,7 +159,7 @@ export async function approveMaterialityAssessment(actorId: string, engagementId
     if (normalized && !assignment) throw new ForbiddenException('Normalised profit requires an active Engagement Partner assignment.');
     const evidence = assignment ? {
       partnerAssignmentId: assignment.id,
-      normalizationDigest: digestOf(JSON.stringify(calculateMaterialitySchema.shape.normalizationAdjustments.parse(assessment.normalizationAdjustments))),
+      normalizationDigest: digestOf(JSON.stringify(assessment.periodAdjustments != null ? periodAdjustmentsSchema.parse(assessment.periodAdjustments) : calculateMaterialitySchema.shape.normalizationAdjustments.parse(assessment.normalizationAdjustments))),
     } : {};
     const changed = await tx.materialityAssessment.updateMany({ where: { id: assessmentId, status: 'DRAFT' }, data: { status: 'APPROVED', approvedBy: actorId, approvedAt } });
     if (changed.count !== 1) throw new ConflictException('Materiality assessment changed; reload before approving');
@@ -234,7 +235,7 @@ export async function roundMaterialityAssessment(actorId: string, engagementId: 
     });
     if (!adjustment) throw new BadRequestException(error);
     const normalization = calculateMaterialitySchema.shape.normalizationAdjustments.parse(prior.normalizationAdjustments ?? []) ?? [];
-    const baseHash = prior.periodMappingId ? periodHash({ ...prior, planningMateriality: adjustment.planningMateriality }) : materialityInputHash({
+    const baseHash = prior.periodMappingId ? periodHash({ ...prior, periodAdjustments: periodAdjustmentsSchema.optional().parse(prior.periodAdjustments ?? undefined), planningMateriality: adjustment.planningMateriality }) : materialityInputHash({
       mappingVersionId: prior.taxonomyVersionId, datasetDigest: publication!.digest, kind: prior.benchmarkKind,
       benchmarkAmount: computed.benchmarkAmount, rawPlanningMateriality: computed.rawPlanningMateriality,
       planningMateriality: adjustment.planningMateriality, ratePercent, performancePercent, trivialPercent,
@@ -252,6 +253,7 @@ export async function roundMaterialityAssessment(actorId: string, engagementId: 
       benchmarkKind: prior.benchmarkKind, destinationCode: prior.destinationCode, sourceLineCount: prior.sourceLineCount,
       currency: prior.currency, benchmarkAmount: prior.benchmarkAmount, rawPlanningMateriality: prior.rawPlanningMateriality,
       ratePercent: prior.ratePercent, performancePercent: prior.performancePercent, trivialPercent: prior.trivialPercent,
+      ...(prior.periodAdjustments != null && { periodAdjustments: periodAdjustmentsSchema.parse(prior.periodAdjustments) }),
       ...(normalization.length ? { normalizationAdjustments: normalization } : {}),
       policyVersion: prior.policyVersion, calculatedBy: prior.calculatedBy,
       calculatedAt: new Date(Math.max(Date.now(), prior.calculatedAt.getTime() + 1)),

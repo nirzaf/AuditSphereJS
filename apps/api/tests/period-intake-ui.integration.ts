@@ -1186,11 +1186,13 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
     const memory = await ok(await read(memoryUrl));
     assert.equal(memory.sourceMappingVersionId, null);
     assert.deepEqual(memory.proposals.map((p: { status: string }) => p.status), ['NEW_ACCOUNT', 'NEW_ACCOUNT']);
+    const profitFixture = process.env['RUN_PERIOD_PROFIT'] === '1';
+    const creditSection = profitFixture ? 'INCOME' : 'EQUITY';
     const taxonomy = await db.taxonomyVersion.create({ data: { firmId, name: 'tax-v1', version: 1, createdBy: fixtureUser,
       lines: { create: [{ code: 'CASH', label: 'Cash', statementSection: 'ASSETS', sortOrder: 1 },
-        { code: 'CAP', label: 'Capital', statementSection: 'EQUITY', sortOrder: 2 }] } } });
+        { code: 'CAP', label: 'Capital', statementSection: creditSection, sortOrder: 2 }] } } });
     const allocations = [{ accountCode: '001', destination: 'cash', section: 'assets' },
-      { accountCode: '002', destination: 'CAP', section: 'EQUITY' }];
+      { accountCode: '002', destination: 'CAP', section: creditSection }];
     const makeDraft = (changes = allocations, headers = xsrf, dataset = sourceId) =>
       write(mappingUrl.replace(sourceId, dataset) + '/draft-mapping', { taxonomyVersion: 'tax-v1', allocations: changes }, headers);
     assert.equal((await makeDraft()).status, 400);
@@ -1247,6 +1249,95 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
     assert.deepEqual(await ok(await read(approvalUrl, reviewer)), approved);
     assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PERIOD_MAPPING_APPROVED' } }), 1);
     await assert.rejects(db.periodMappingReview.delete({ where: { mappingId } }));
+    const journeys = {
+      nativeMateriality: ['Native reviewed period materiality receipt', 'dist/parity-native-reviewed-materiality'],
+      context: ['Select the reviewed audit planning context', 'dist/parity-planning'],
+      assessment: ['Review an account risk band', 'dist/parity-assessment'],
+      routing: ['Review red risk routing', 'dist/parity-routing'],
+      link: ['Review procedure risk links', 'dist/parity-link'],
+    } as const;
+    const planningBrowser = async (journey: keyof typeof journeys = 'context') => {
+      const nativeLink = journey === 'link' && process.env['RUN_NATIVE_PROCEDURE_RISK_BROWSER'] === '1';
+      if (journey === 'nativeMateriality' ? process.env['RUN_NATIVE_MATERIALITY_BROWSER'] !== '1' : !nativeLink && process.env['RUN_PLANNING_BROWSER'] !== '1') return;
+      // Each browser journey signs in against its own rate-limited test application.
+      const browserServer = await listen();
+      const [name, output] = journeys[journey];
+      try {
+        await new Promise<void>((done, reject) => {
+          const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
+            '--grep', name, '--output', output], {
+            env: { ...process.env, PLANNING_FIXTURE: '1', PLANNING_OWNER_ID: reviewerId, INTAKE_FIXTURE_ORIGIN: browserServer.origin,
+              INTAKE_FIXTURE_ID: engagementId, INTAKE_MAPPING_ID: mappingId }, stdio: 'inherit',
+          });
+          child.once('error', reject);
+          child.once('exit', code => code === 0 ? done() : reject(new Error('Planning browser verification failed')));
+        });
+      } finally { await browserServer.application.close(); }
+    };
+    if (profitFixture) {
+      const { decodePlanningFields, decodePlanningState, decodePlanningPreview, decodePlanningReceipt } =
+        await import('../../ui/src/app/features/audit/planning-command-contracts.js');
+      const root = auditPlanUrl + '/commands/';
+      await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'MATERIALITY_MANAGE' } });
+      await db.membership.update({ where: { userId_engagementId: { userId: fixtureUser, engagementId } }, data: { role: 'REVIEWER' } });
+      await planningBrowser('nativeMateriality');
+      const partnerId = randomUUID();
+      await db.user.create({ data: { id: partnerId, role: 'APPROVER', displayName: 'Planning Partner', email: 'planning-partner@example.test' } });
+      await db.membership.create({ data: { ...assignment, userId: partnerId, engagementId, role: 'APPROVER' } });
+      await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: partnerId, grade: 'ENGAGEMENT_PARTNER',
+        effectiveFrom: new Date('2020-01-01'), assignedBy: fixtureUser } });
+      await db.engagementStaffAssignment.create({ data: { id: randomUUID(), firmId, clientId, engagementId,
+        userId: partnerId, staffingLevel: 'ENGAGEMENT_PARTNER', membershipRole: 'APPROVER',
+        assignedAt: new Date(), assignedByUserId: fixtureUser } });
+      for (const capability of ['ENGAGEMENT_READ','MATERIALITY_APPROVE']) {
+        await db.roleGrant.create({ data: { ...grant, userId: partnerId, engagementId, capability } });
+      }
+      const partnerSession = (await createStaffSession(partnerId)).sessionToken;
+      const xsrfToken = staffXsrfToken(partnerSession);
+      const partner = { cookie: 'auditsphere_session=' + partnerSession + '; XSRF-TOKEN=' + xsrfToken, 'x-xsrf-token': xsrfToken };
+      const state = decodePlanningState(await ok(await read(root + 'state?action=CALCULATE_MATERIALITY')), 'profit');
+      const item = { description: 'One-off gain', amount: '-0.000001', reason: 'Exclude exceptional proceeds' };
+      const calculate = { benchmarkKind: 'PROFIT_BEFORE_TAX', ratePercent: '5', performancePercent: '75',
+        trivialPercent: '5', rationale: 'Use recurring profit', periodAdjustments: [item] };
+      const fields = decodePlanningFields({ action: 'CALCULATE_MATERIALITY', calculate }, 'profit');
+      const body = { fields, requestId: randomUUID(), reviewBasis: state.reviewBasis, reviewed: false, expectedRequestHash: null };
+      const preview = (patch: object) => write(root + 'preview', { ...body, fields: { ...fields, calculate: { ...fields.calculate, ...patch } } });
+      for (const patch of [{ benchmarkKind: 'TOTAL_ASSETS' }, ...['0', '0.0000001'].map(amount => ({ periodAdjustments: [{ ...item, amount }] })),
+        { periodAdjustments: [{ ...item, approvedBy: partnerId }] }]) assert.equal((await preview(patch)).status, 400);
+      const loss = decodePlanningPreview((await ok(await preview({ periodAdjustments: [{ ...item, amount: "-9999999999999.999999" }] }))).value, "loss");
+      assert.equal(loss.state.canProceed, false);
+      const review = decodePlanningPreview((await ok(await preview({}))).value, 'profit');
+      const submit = { ...body, fields: review.canonicalInput, reviewed: true, expectedRequestHash: review.requestHash };
+      const changed = { ...fields.calculate, periodAdjustments: [{ ...item, reason: 'Different justification' }] };
+      assert.equal((await write(root + 'actions', { ...submit, fields: { ...fields, calculate: changed } })).status, 409);
+      const receipt = decodePlanningReceipt((await ok(await write(root + 'actions', submit))).value, 'profit');
+      assert.equal(receipt.result.materiality?.benchmarkAmount, '9999999999999.999998');
+      const originalId = receipt.result.resultId;
+      await db.roleGrant.create({ data: { ...grant, userId: reviewerId, engagementId, capability: 'MATERIALITY_MANAGE' } });
+      await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: reviewerId, grade: 'AUDIT_MANAGER',
+        effectiveFrom: new Date('2020-01-01'), assignedBy: fixtureUser } });
+      await db.engagementStaffAssignment.create({ data: { id: randomUUID(), firmId, clientId, engagementId,
+        userId: reviewerId, staffingLevel: 'AUDIT_MANAGER', membershipRole: 'REVIEWER',
+        assignedAt: new Date(), assignedByUserId: fixtureUser } });
+      const rounding = decodePlanningState(await ok(await read(root + 'state?action=ROUND_MATERIALITY&assessmentId=' + originalId, reviewer)), 'round');
+      assert.deepEqual(rounding.periodAdjustments, [item]);
+      const round = { ...body, requestId: randomUUID(), reviewBasis: rounding.reviewBasis,
+        fields: decodePlanningFields({ action: 'ROUND_MATERIALITY', round: { assessmentId: originalId, planningMateriality: '501000000000',
+          tolerableError: '375000000000', sadThreshold: '25000000000', rationale: 'Practical boundaries' } }, 'round') };
+      const manager = decodePlanningPreview((await ok(await write(root + 'preview', round, reviewer))).value, 'manager');
+      const assessmentId = decodePlanningReceipt((await ok(await write(root + 'actions', { ...round, reviewed: true,
+        expectedRequestHash: manager.requestHash }, reviewer))).value, 'manager').result.resultId;
+      assert.equal((await write(planningServer.origin + '/api/ui/materiality/' + assessmentId + '/approve', {}, partner)).status, 400);
+      const approval = decodePlanningState(await ok(await read(root + 'state?action=APPROVE_MATERIALITY&assessmentId=' + assessmentId, partner)), 'approval');
+      assert.deepEqual(approval.periodAdjustments, [item]);
+      const approve = { ...body, requestId: randomUUID(), reviewBasis: approval.reviewBasis,
+        fields: decodePlanningFields({ action: 'APPROVE_MATERIALITY', approve: { assessmentId } }, 'approval') };
+      const exact = decodePlanningPreview((await ok(await write(root + 'preview', approve, partner))).value, 'partner');
+      const approvedReceipt = decodePlanningReceipt((await ok(await write(root + 'actions', { ...approve, reviewed: true,
+        expectedRequestHash: exact.requestHash }, partner))).value, 'partner');
+      assert.equal(approvedReceipt.result.materiality?.approvedByUserId, partnerId);
+      return;
+    }
     // Exact independently reviewed mapping, at the approval generation before later GL changes.
     // Keep large sections in separate async control-flow graphs for the Bun TypeScript checker.
     const statementsServer = await listen();
@@ -1425,31 +1516,6 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
     const identifyUrl = planningUrl + 'state?action=CREATE_RISK';
     assert.equal((await read(identifyUrl)).status, 403);
     const riskGrant = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'RISK_MANAGE' } });
-    const journeys = {
-      nativeMateriality: ['Native reviewed period materiality receipt', 'dist/parity-native-reviewed-materiality'],
-      context: ['Select the reviewed audit planning context', 'dist/parity-planning'],
-      assessment: ['Review an account risk band', 'dist/parity-assessment'],
-      routing: ['Review red risk routing', 'dist/parity-routing'],
-      link: ['Review procedure risk links', 'dist/parity-link'],
-    } as const;
-    const planningBrowser = async (journey: keyof typeof journeys = 'context') => {
-      const nativeLink = journey === 'link' && process.env['RUN_NATIVE_PROCEDURE_RISK_BROWSER'] === '1';
-      if (journey === 'nativeMateriality' ? process.env['RUN_NATIVE_MATERIALITY_BROWSER'] !== '1' : !nativeLink && process.env['RUN_PLANNING_BROWSER'] !== '1') return;
-      // Each browser journey signs in against its own rate-limited test application.
-      const browserServer = await listen();
-      const [name, output] = journeys[journey];
-      try {
-        await new Promise<void>((done, reject) => {
-          const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
-            '--grep', name, '--output', output], {
-            env: { ...process.env, PLANNING_FIXTURE: '1', PLANNING_OWNER_ID: reviewerId, INTAKE_FIXTURE_ORIGIN: browserServer.origin,
-              INTAKE_FIXTURE_ID: engagementId, INTAKE_MAPPING_ID: mappingId }, stdio: 'inherit',
-          });
-          child.once('error', reject);
-          child.once('exit', code => code === 0 ? done() : reject(new Error('Planning browser verification failed')));
-        });
-      } finally { await browserServer.application.close(); }
-    };
     await planningBrowser();
     if (process.env['RUN_PLANNING_BROWSER'] !== '1') await planningBrowser('nativeMateriality');
     const partnerId = randomUUID();
@@ -1577,7 +1643,7 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
       assert.equal(calculationReplay.rounding, null);
       assert.equal(await db.planningReceipt.count({ where: { engagementId, requestId: input.requestId } }), 1);
       await assert.rejects(db.materialityAssessment.create({ data: { ...saved, id: randomUUID(),
-        datasetDigest: 'a'.repeat(64), normalizationAdjustments: undefined } }), /exact reviewed source/);
+        datasetDigest: 'a'.repeat(64), periodAdjustments: undefined, normalizationAdjustments: undefined } }), /exact reviewed source/);
       await assert.rejects(db.materialityAssessment.update({ where: { id: assessmentId }, data: { benchmarkRationale: 'Rewrite' } }), /immutable/);
       const current = decodePlan(await ok(await read(selectedPlan)), 'latest');
       assert.equal(current.latestCalculation?.mappingVersionId, mappingId);

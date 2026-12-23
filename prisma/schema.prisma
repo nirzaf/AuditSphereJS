@@ -1446,6 +1446,7 @@ model MaterialityAssessment {
   benchmarkAmount     Decimal            @db.Decimal(28, 6)
   rawPlanningMateriality Decimal?        @db.Decimal(28, 6)
   planningMateriality Decimal            @db.Decimal(28, 6)
+  periodAdjustments        Json?         @db.JsonB
   normalizationAdjustments Json?         @db.JsonB
   tolerableError      Decimal            @db.Decimal(28, 6)
   sadThreshold        Decimal            @db.Decimal(28, 6)

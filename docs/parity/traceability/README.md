@@ -10,8 +10,8 @@ Each identifier is classified as Implemented and verified, Partial, Missing, Unv
 
 Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 165 procedures, 54 scenarios, 10 decisions). Modules, the 34 functional groups and the 7 phases are subsets of these and are not counted twice.
 
-- Implemented and verified: 269 of 314 applicable (85.7%)
-- Partial: 45 (14.3%)
+- Implemented and verified: 270 of 314 applicable (86.0%)
+- Partial: 44 (14.0%)
 
 | Family | Total | Implemented and verified | Partial | Missing | Unverified | Not applicable |
 |---|---:|---:|---:|---:|---:|---:|
@@ -20,7 +20,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | Canonical audit states | 11 | 11 | 0 | 0 | 0 | 0 |
 | Audit procedures (WF-01 to WF-20) | 165 | 165 | 0 | 0 | 0 | 0 |
 | Acceptance scenarios | 54 | 48 | 6 | 0 | 0 | 0 |
-| Decision references | 10 | 0 | 10 | 0 | 0 | 0 |
+| Decision references | 10 | 1 | 9 | 0 | 0 | 0 |
 
 ## Coverage counts
 
@@ -121,7 +121,7 @@ All ten are pending in the source register. JavaScript must hold the safe interi
 | D01 | Package and balance-invoice sequence | Engagement Partner + finance owner + technical owner | PENDING | Partial | Owner-adopted 2026-12-20 interim boundary; the 2026-12-23 rule still awaits signature (R23-D01). This repository record is not a qualified audit, legal or finance sign-off. Still open: The balance invoice from a fee agreement is always refused and no statements release is recorded. |
 | D02 | Assembly clock retention and amendments | Qualified audit/records owner | PENDING | Partial | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D02). This repository record is not a qualified audit, legal or finance sign-off. Still open: No separate report date, the deadline day is taken in UTC and retention guidance suggests seven years. |
 | D03 | Service and reporting profiles | Qualified audit/accounting owner | PENDING | Partial | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D03). This repository record is not a qualified audit, legal or finance sign-off. Still open: Current service and reporting behaviour is not yet confirmed against the adopted rule. |
-| D04 | Materiality vocabulary and equality | Engagement methodology owner | PENDING | Partial | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D04). This repository record is not a qualified audit, legal or finance sign-off. Planning, practical rounding, reviewed outcomes and procedure risk displays use overall materiality, performance materiality and the clearly trivial threshold where applicable. Stored field names remain compatible. Each new account-balance and ledger cut-off sample states a tolerable misstatement within performance materiality. Published balance adjustments require documented review by the assigned engagement partner. Period adjustment entry remains open. |
+| D04 | Materiality vocabulary and equality | Engagement methodology owner | PENDING | Implemented and verified | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D04). This repository record is not a qualified audit, legal or finance sign-off. Planning, practical rounding, reviewed outcomes and procedure risk displays use overall materiality, performance materiality and the clearly trivial threshold where applicable. Stored field names remain compatible. Each new account-balance and ledger cut-off sample states a tolerable misstatement within performance materiality. Published balance adjustments require documented review by the assigned engagement partner. Period profit adjustments bind signed amounts and reasons through preview, manager rounding and assigned partner approval. |
 | D05 | Critical confirmation policy | Qualified audit owner | PENDING | Partial | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D05). This repository record is not a qualified audit, legal or finance sign-off. Still open: Partner clearance is refused while any Critical reply is missing. |
 | D06 | Production signing assurance | Firm signing authority + qualified legal/professional owner + security owner | PENDING | Partial | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D06). This repository record is not a qualified audit, legal or finance sign-off. Still open: Certificate signing is optional and off, without PAdES, a trusted timestamp or revocation checks. |
 | D07 | Firm finance and metric policy | Finance owner | PENDING | Partial | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D07). This repository record is not a qualified audit, legal or finance sign-off. Still open: Only a no-tax setting is accepted and no release entry moves deferred fees to income. |

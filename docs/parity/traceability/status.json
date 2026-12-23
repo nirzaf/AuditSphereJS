@@ -595,8 +595,8 @@
       ]
     },
     "D04": {
-      "status": "Partial",
-      "note": "Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D04). This repository record is not a qualified audit, legal or finance sign-off. Planning, practical rounding, reviewed outcomes and procedure risk displays use overall materiality, performance materiality and the clearly trivial threshold where applicable. Stored field names remain compatible. Each new account-balance and ledger cut-off sample states a tolerable misstatement within performance materiality. Published balance adjustments require documented review by the assigned engagement partner. Period adjustment entry remains open.",
+      "status": "Implemented and verified",
+      "note": "Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D04). This repository record is not a qualified audit, legal or finance sign-off. Planning, practical rounding, reviewed outcomes and procedure risk displays use overall materiality, performance materiality and the clearly trivial threshold where applicable. Stored field names remain compatible. Each new account-balance and ledger cut-off sample states a tolerable misstatement within performance materiality. Published balance adjustments require documented review by the assigned engagement partner. Period profit adjustments bind signed amounts and reasons through preview, manager rounding and assigned partner approval.",
       "evidence": [
         "docs/evidence/C20/materiality-finance-controls-2026-12-20.md",
         "apps/ui/src/app/features/audit/planning-command-state.spec.ts",
@@ -606,7 +606,9 @@
         "tests/risk.integration.ts",
         "docs/decisions/R23-owner-adoption-2026-12-23.md",
         "docs/evidence/T088/handoff.md",
-        "prisma/migrations/202612230006_sample_tolerable_misstatement/migration.sql"
+        "prisma/migrations/202612230006_sample_tolerable_misstatement/migration.sql",
+        "apps/api/tests/period-intake-ui.integration.ts",
+        "prisma/migrations/202612230007_period_profit_adjustments/migration.sql"
       ]
     },
     "D05": {

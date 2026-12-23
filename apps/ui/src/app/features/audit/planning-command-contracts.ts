@@ -4,9 +4,14 @@ export const planningAction = oneOf('CALCULATE_MATERIALITY', 'ROUND_MATERIALITY'
 export type PlanningAction = ReturnType<typeof planningAction>;
 const score: Decoder<number> = (raw, path) => { const n = int(raw, path); if (n < 1 || n > 3) throw new Error(`${path}: expected score 1 to 3`); return n; };
 const exactEpoch: Decoder<string> = (raw, path) => { if (typeof raw !== 'string' || !/^(0|[1-9][0-9]{0,18})$/.test(raw)) throw new Error(`${path}: expected exact epoch`); return raw; };
+const periodItems = nullable(arr(obj({ description: str(200), amount: dec, reason: str(500) }), 20));
+const calculation = obj({ periodAdjustments: periodItems, benchmarkKind: str(50), destinationCode: nullable(str(100)), ratePercent: dec, performancePercent: dec, trivialPercent: dec, rationale: str(4000), qualitativeConsiderations: nullable(str(4000)),
+    mappingId: nullable(guid), expectedDatasetId: nullable(guid), expectedMappingVersion: nullable(exactEpoch), expectedDatasetDigest: nullable(sha256) });
 const fieldsShape = obj({ action: planningAction,
-  calculate: nullable(obj({ benchmarkKind: str(50), destinationCode: nullable(str(100)), ratePercent: dec, performancePercent: dec, trivialPercent: dec, rationale: str(4000), qualitativeConsiderations: nullable(str(4000)),
-    mappingId: nullable(guid), expectedDatasetId: nullable(guid), expectedMappingVersion: nullable(exactEpoch), expectedDatasetDigest: nullable(sha256) })),
+  calculate: nullable((raw, path) => {
+    const { periodAdjustments, ...fields } = calculation(raw, path);
+    return { ...fields, ...(periodAdjustments && { periodAdjustments }) };
+  }),
   round: nullable(obj({ assessmentId: guid, planningMateriality: dec, tolerableError: dec, sadThreshold: dec, rationale: str(4000) })),
   approve: nullable(obj({ assessmentId: guid })),
   createRisk: nullable(obj({ area: str(200), assertion: str(100), description: str(4000), drivers: str(4000), significanceDecision: oneOf('NORMAL', 'SIGNIFICANT'), response: str(4000), controlsConsidered: nullable(str(4000)) })),
@@ -34,13 +39,14 @@ const planningState = obj({ engagementId: guid, clientId: guid, action: planning
   source: nullable(obj({ mappingId: guid, mappingVersion: exactEpoch, datasetId: guid, datasetDigest: sha256, currency: str(3),
     benchmarks: arr(obj({ kind: str(50), destinationCode: nullable(str(100)), label: str(200), amount: nullable(dec), lineCount: nat }), 500),
     datasetRevision: nat, periodId: nullable(guid), bookId: nullable(guid), basis: nullable(str(100)), legalEntityKey: str(200), periodStart: str(10), periodEnd: str(10) })),
+  periodAdjustments: periodItems,
   normalizationAdjustments: nullable(arr(obj({ description: str(200), amount: dec, reason: str(500), approvedBy: guid }), 20)),
   materiality: nullable(decodePlanningMateriality), risk: nullable(decodePlanningRisk), procedure: nullable(decodePlanningProcedure), owners: arr(obj({ userId: guid, name: str(300), staffingLevel: str(100) }), 500) });
 // Older receipts and non-normalisation commands omit the adjustment list.
 // Preserve that exact shape for command recovery and replay.
 export const decodePlanningState = (raw: unknown, path: string) => {
-  const { normalizationAdjustments, ...state } = planningState(raw, path);
-  return { ...state, ...(normalizationAdjustments && { normalizationAdjustments }) };
+  const { periodAdjustments, normalizationAdjustments, ...state } = planningState(raw, path);
+  return { ...state, ...(periodAdjustments && { periodAdjustments }), ...(normalizationAdjustments && { normalizationAdjustments }) };
 };
 const previewShape = obj({ requestId: guid, requestHash: sha256, reviewBasis: sha256, canonicalInput: decodePlanningFields, state: decodePlanningState, summary: str(8000),
   materialityOutcome: nullable(obj({ benchmarkAmount: dec, planningMateriality: dec, tolerableError: dec, sadThreshold: dec, currency: str(3) })), riskBandOutcome: nullable(oneOf('GREEN', 'AMBER', 'RED')) });

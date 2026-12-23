@@ -241,7 +241,7 @@ test('[AC-08] materiality assessments bind a published version, enforce segregat
         { normalizationAdjustments: [{ ...adjustment, approvedBy: preparerId }] },
       ]) {
         const draft = await db.materialityAssessment.create({ data: {
-          ...storedNormalized, id: randomUUID(), calculatedAt: new Date(++timestamp), normalizationAdjustments: [adjustment], ...invalid,
+          ...storedNormalized, periodAdjustments: undefined, id: randomUUID(), calculatedAt: new Date(++timestamp), normalizationAdjustments: [adjustment], ...invalid,
         } });
         const idempotencyKey = randomUUID();
         await assert.rejects(approveMaterialityAssessment(partnerId, engagementId, draft.id, { idempotencyKey }), /current policy/);
@@ -278,7 +278,7 @@ test('[AC-08] materiality assessments bind a published version, enforce segregat
       await assert.rejects(round(source.assessmentId), /not open/);
       await db.engagementHold.update({ where: { id: hold.id }, data: { releasedAt: new Date() } });
       const original = await db.materialityAssessment.findUniqueOrThrow({ where: { id: source.assessmentId } });
-      const direct = { ...original, id: randomUUID(), normalizationAdjustments: undefined, roundedFromId: original.id,
+      const direct = { ...original, id: randomUUID(), periodAdjustments: undefined, normalizationAdjustments: undefined, roundedFromId: original.id,
         calculatedAt: new Date(original.calculatedAt.getTime() + 1), roundedBy: managerId, roundingRationale: 'Invalid direct insert' };
       await assert.rejects(db.materialityAssessment.create({ data: { ...direct, tolerableError: '22050.01' } }), /materiality_decision_bounds/);
       await assert.rejects(db.materialityAssessment.create({ data: { ...direct, sadThreshold: '1139.99' } }), /materiality_decision_bounds/);

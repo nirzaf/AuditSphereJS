@@ -2378,7 +2378,18 @@ if (process.env['PLANNING_FIXTURE']) test('Native reviewed period materiality re
     await picker.selectOption(mapping);
     expect((await selected).status()).toBe(200);
     await expect(picker).toHaveValue(mapping);
-    await page.locator('select[name="option"]').selectOption('TOTAL_ASSETS|');
+    const profit = process.env['RUN_PERIOD_PROFIT'] === '1';
+    if (profit) {
+      await page.locator('select[name="option"]').selectOption('PROFIT_BEFORE_TAX|');
+      await page.locator('input[name="rate"]').fill('5');
+      await page.getByRole('button', { name: 'Add one-off profit adjustment' }).click();
+      const row = page.getByRole('group', { name: 'One-off profit adjustment 1' });
+      await row.getByLabel('Description').fill('Exceptional income');
+      await row.getByLabel('Signed amount').fill('-100');
+      await row.getByLabel('Reason').fill('Exclude exceptional income');
+    } else {
+      await page.locator('select[name="option"]').selectOption('TOTAL_ASSETS|');
+    }
     await expect(page.getByLabel('Performance materiality (% of overall)')).toHaveValue('75');
     await expect(page.getByLabel('Clearly trivial threshold (% of overall)')).toHaveValue('5');
     await page.getByLabel('Rationale for the benchmark').fill('Native reviewed period context');
@@ -2387,7 +2398,11 @@ if (process.env['PLANNING_FIXTURE']) test('Native reviewed period materiality re
     for (const term of ['overall materiality', 'performance materiality', 'clearly trivial threshold']) {
       await expect(preview.getByText('Resulting ' + term, { exact: true })).toBeVisible();
     }
-    await expect(preview).toContainText('100000000000.000000 QAR');
+    if (profit) {
+      await expect(preview).toContainText('-100.000000 QAR');
+      await expect(preview).toContainText('Exclude exceptional income');
+      await expect(preview).toContainText('499999999995.000000 QAR');
+    } else await expect(preview).toContainText('100000000000.000000 QAR');
     await expect(preview).toContainText(mapping);
     const commit = preview.getByRole('button', { name: 'Confirm reviewed planning action' });
     await expect(commit).toBeDisabled();

@@ -1,3 +1,4 @@
+import { periodAdjustmentsSchema } from './period-adjustments.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { moneySchema, normalizationAdjustmentSchema } from '@auditsphere/contracts';
@@ -34,12 +35,12 @@ const stateInput = z.union([
 ]);
 const exact = moneySchema.transform(value => Decimal6.from(value).toFixed(6));
 const percent = exact.refine(value => value.endsWith('00'));
-const calculation = z.strictObject({ benchmarkKind: z.enum(materialityBenchmarks), destinationCode: z.null(),
+const calculation = z.strictObject({ periodAdjustments: periodAdjustmentsSchema.optional(), benchmarkKind: z.enum(materialityBenchmarks), destinationCode: z.null(),
   ratePercent: percent, performancePercent: percent, trivialPercent: percent, rationale: z.string().trim().min(1).max(4000),
   qualitativeConsiderations: z.string().trim().max(4000).nullable().transform(value => value || null),
   mappingId: pins.mappingId.nullable(), expectedDatasetId: pins.expectedDatasetId.nullable(),
   expectedMappingVersion: pins.expectedMappingVersion.nullable(), expectedDatasetDigest: pins.expectedDatasetDigest.nullable(),
-}).refine(c => [c.expectedDatasetId, c.expectedMappingVersion, c.expectedDatasetDigest].every(v => !!v === !!c.mappingId));
+}).refine(c => !c.periodAdjustments || c.benchmarkKind === 'PROFIT_BEFORE_TAX').refine(c => [c.expectedDatasetId, c.expectedMappingVersion, c.expectedDatasetDigest].every(v => !!v === !!c.mappingId));
 const unused = { createRisk: z.null(), assessRisk: z.null(), assignRiskOwner: z.null(), clearRisk: z.null(), linkProcedureRisk: z.null() };
 const fields = z.discriminatedUnion('action', [
   z.strictObject({ ...unused, calculate: z.null(), round: z.null(), approve: z.null(), action: z.literal('LINK_PROCEDURE_RISK'),
@@ -164,11 +165,14 @@ async function state(tx: Tx, actor: Actor, { scope, engagement }: Context, inten
     blockers.push('Select an applicable workprogram procedure.');
   if (intent === 'APPROVE_MATERIALITY' && (materiality?.preparedByUserId === actor.userId || materiality?.roundedByUserId === actor.userId))
     blockers.push('Independent Partner approval is required.');
-  const adjustments = basis.assessment?.normalizationAdjustments;
+  const adjustments = basis.assessment?.periodAdjustments ?? basis.assessment?.normalizationAdjustments;
   const normalized = intent === 'APPROVE_MATERIALITY' && Array.isArray(adjustments) && adjustments.length > 0;
   const assignment = normalized ? await partnerAssignmentAt(tx, scope, actor.userId, new Date()) : null;
   if (normalized && !assignment) blockers.push('Normalised profit requires an active Engagement Partner assignment.');
-  const normalization = assignment && Array.isArray(adjustments) && basis.policyCurrent
+  const normalization = basis.assessment?.periodAdjustments != null
+    ? (assignment || intent === 'ROUND_MATERIALITY') && basis.policyCurrent
+      ? { periodAdjustments: periodAdjustmentsSchema.parse(adjustments) } : {}
+    : assignment && Array.isArray(adjustments) && basis.policyCurrent
     ? { normalizationAdjustments: adjustments.map(item => normalizationAdjustmentSchema.parse(item)) } : {};
   const reviewBasis = dotnetJsonHash({ scope, engagement, actor: actor.userId, epoch: actor.generation, intent, materiality, ...normalization, ...(assignment && { partnerAssignmentId: assignment.id }), blockers, inputGeneration, owners, risk, ...(linkState && { linkState }), riskRule: reviewedRiskRuleVersion, ...(source && { source, explicit: !!expected?.mappingId }) });
   return { selected, view, basis, linkState, current: { engagementId: scope.engagementId, clientId: scope.clientId, action: intent, reviewBasis, canProceed: !blockers.length,
@@ -197,6 +201,7 @@ export function approvePeriodMateriality(actor: Actor, id: string, body: unknown
     const { basis, current } = await state(tx, actor, context, intent);
     if (basis.assessment?.id !== assessmentId)
       throw new UiError(400, 'protected-state.denied', 'Approve the current assessment, not a superseded version.');
+    if (basis.assessment.periodAdjustments != null) throw new UiError(400, 'gate.blocked', 'Review the profit adjustments in the planning preview before approval.');
     if (!row.periodMappingId || !basis.policyCurrent)
       throw new UiError(400, 'gate.blocked', 'Recalculate materiality from an approved period mapping and current policy.');
     if (!basis.current || basis.assessment.invalidation) throw new UiError(409, 'generation.stale');

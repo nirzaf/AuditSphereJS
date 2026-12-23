@@ -11,7 +11,7 @@ See the [adoption record](../decisions/R23-owner-adoption-2026-12-23.md). Each i
 - [ ] D01: statements release, balance invoice draft, finance posting and bundle (awaits signature).
 - [ ] D02: report date, Doha time, 60-day close, ten-year retention.
 - [ ] D03: confirm the four services and their reporting outputs.
-- [ ] D04 [planning and fieldwork terminology](../evidence/C20/materiality-finance-controls-2026-12-20.md#r23-d04-planning-terminology) and [per-sample tolerable misstatement](../evidence/T088/handoff.md) updated. [Partner review of published profit adjustments](../evidence/C20/materiality-finance-controls-2026-12-20.md#r23-d04-partner-review-of-profit-adjustments) verified locally. Period adjustment entry remains open.
+- [x] D04 [planning and fieldwork terminology](../evidence/C20/materiality-finance-controls-2026-12-20.md#r23-d04-planning-terminology) and [per-sample tolerable misstatement](../evidence/T088/handoff.md) updated. [Partner review of published profit adjustments](../evidence/C20/materiality-finance-controls-2026-12-20.md#r23-d04-partner-review-of-profit-adjustments) verified locally. [Reporting-period adjustments](../evidence/C20/materiality-finance-controls-2026-12-20.md#r23-d04-reporting-period-profit-adjustments) verified through rounding and partner approval.
 - [ ] D05: modified opinion with a missing Critical reply after quality review.
 - [ ] D06: PAdES certificate signing, timestamp and revocation checks in live use.
 - [ ] D07: dated VAT settings and income entry on release.
@@ -131,7 +131,7 @@ The owner requested a separate restricted administrator review of active grants.
 - [ ] **D01** Package and balance-invoice sequence (Engagement Partner + finance owner + technical owner)
 - [ ] **D02** Assembly clock retention and amendments (Qualified audit/records owner)
 - [ ] **D03** Service and reporting profiles (Qualified audit/accounting owner)
-- [ ] **D04** Materiality vocabulary and equality (Engagement methodology owner)
+- [x] **D04** Materiality vocabulary and equality (Engagement methodology owner)
 - [ ] **D05** Critical confirmation policy (Qualified audit owner)
 - [ ] **D06** Production signing assurance (Firm signing authority + qualified legal/professional owner + security owner)
 - [ ] **D07** Firm finance and metric policy (Finance owner)

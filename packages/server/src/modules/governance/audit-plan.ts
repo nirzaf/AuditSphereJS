@@ -149,7 +149,7 @@ export function auditPlan(actor: StaffSessionActor, id: string, raw: unknown) {
     const canCreateRisk = manageRisks && register.risks.length < 2000;
     const canAssessRisk = manageRisks && basis.ready && matching;
     const canCalculateMateriality = !!selected && !professionalWorkBlocked && await authorized(tx, actor, scope, 'CALCULATE_MATERIALITY');
-    const adjustments = basis.assessment?.normalizationAdjustments;
+    const adjustments = basis.assessment?.periodAdjustments ?? basis.assessment?.normalizationAdjustments;
     const canApproveMateriality = editable && materialityApprover && m.preparedByUserId !== actor.userId && m.roundedByUserId !== actor.userId &&
       (!Array.isArray(adjustments) || !adjustments.length || !!await partnerAssignmentAt(tx, scope, actor.userId, new Date()));
     const canApplyPracticalRounding = editable && await authorized(tx, actor, scope, 'ROUND_MATERIALITY');

@@ -11,6 +11,11 @@ import { PlanningPreview, planningPayloadKey } from './planning-command-contract
       <dl>
         <dt>Action</dt><dd>{{ p.state.action }}</dd><dt>Engagement</dt><dd>{{ p.state.engagementId }}</dd>
         @for (line of lines(p); track line.label) { <dt>{{ line.label }}</dt><dd>{{ line.value }}</dd> }
+        @for (item of p.canonicalInput.calculate?.periodAdjustments ?? p.state.periodAdjustments; track $index) {
+          <dt>One-off profit adjustment {{ $index + 1 }}</dt>
+          <dd>{{ item.description }} · {{ item.amount }} {{ p.state.source?.currency ?? p.state.materiality?.currency }}<br />
+            Reason: {{ item.reason }}</dd>
+        }
         @if (p.state.source; as source) {
           <dt>Approved mapping</dt><dd>{{ source.mappingId }} · version {{ source.mappingVersion }}</dd>
           <dt>Trial balance</dt><dd>{{ source.datasetId }} · {{ source.currency }}</dd><dt>Dataset SHA-256</dt><dd><code>{{ source.datasetDigest }}</code></dd>
@@ -104,7 +109,7 @@ export class PlanningCommandReview {
   readonly flow = input.required<PlanningCommandState>();
   lines(p: PlanningPreview): { label: string; value: string }[] {
     const fields = p.canonicalInput[planningPayloadKey[p.canonicalInput.action]];
-    return Object.entries(fields ?? {}).map(([key, value]) => ({ label: key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase()),
+    return Object.entries(fields ?? {}).filter(([key]) => key !== 'periodAdjustments').map(([key, value]) => ({ label: key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase()),
       value: value === null ? 'None' : typeof value === 'boolean' ? value ? 'Yes' : 'No' : String(value) }));
   }
 }

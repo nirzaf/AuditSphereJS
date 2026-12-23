@@ -79,5 +79,27 @@ approval, reassignment, exact receipt replay and audit evidence. Chromium
 checks the adjustment preview and confirmation control. The authenticated
 HTTP test submits the command and checks the persisted receipt.
 
-The period calculator still uses its mapped profit without adjustment entry.
+## R23-D04 reporting-period profit adjustments
+
+Migration `202612230007_period_profit_adjustments` adds an optional JSONB list
+to the immutable period assessment. Prior assessments retain their hashes.
+Each signed adjustment, description and reason participates in the calculation
+hash and exact preview. The partner signs the assessment in the existing
+approval workflow. The path-only approval endpoint refuses these drafts.
+
+Run both fixtures independently after building the server and Angular UI.
+
+```sh
+RUN_NATIVE_MATERIALITY_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts
+RUN_PERIOD_PROFIT=1 RUN_NATIVE_MATERIALITY_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts
+```
+
+The second fixture maps the credit to income in a fresh PostgreSQL container.
+Chromium entered a deduction of 100 QAR, checked the reason and the resulting
+499999999995.000000 QAR overall materiality, confirmed and reloaded the plan.
+Authenticated HTTP checks covered a 0.000001 deduction, changed justification,
+zero adjusted profit, excess scale, wrong benchmark, injected approver, manager
+rounding, refusal of path-only approval and assigned partner approval. The
+manager and partner both received the original adjustment evidence.
+
 See [T088](../T088/handoff.md) for the separate per-sample requirement.

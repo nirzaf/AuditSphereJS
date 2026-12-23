@@ -399,7 +399,7 @@ function benchmarkRateUnits(value: string): bigint | null {
 
       <section class="panel" aria-labelledby="materiality-engine-heading">
         <h2 id="materiality-engine-heading">Materiality calculator</h2>
-        <p>Multiply the selected benchmark by the base rate to calculate overall materiality. Performance materiality is 50–75% of overall materiality. The clearly trivial threshold is 3–5% of overall materiality. The benchmark-rate ranges follow the active STE policy. The period calculator uses mapped profit before tax without adjustments. For a published balance assessment with one-off adjustments, the assigned engagement partner must review the amounts and reasons before approval.</p>
+        <p>Multiply the selected benchmark by the base rate to calculate overall materiality. Performance materiality is 50–75% of overall materiality. The clearly trivial threshold is 3–5% of overall materiality. The benchmark-rate ranges follow the active STE policy. For one-off profit adjustments, the assigned engagement partner must review the amounts and reasons before approval.</p>
         @if (p.latestCalculation; as c) {
           @if (calculationContextMatches(p)) {
           <p><audit-status [value]="c.state" /> {{ c.route }}</p>
@@ -469,6 +469,18 @@ function benchmarkRateUnits(value: string): bigint | null {
             } @else { <small>No policy rate range is available for this benchmark.</small> }
           </p>
           @if (p.canCalculateMateriality ?? !p.limitedPlanning) {
+            @if (option(p) === 'PROFIT_BEFORE_TAX|') {
+              @for (item of calc.adjustments; track item; let i = $index) {
+                <fieldset>
+                  <legend>One-off profit adjustment {{ i + 1 }}</legend>
+                  <label>Description <input name="description{{ i }}" [(ngModel)]="item.description" maxlength="200" /></label>
+                  <label>Signed amount (negative to deduct) <input name="amount{{ i }}" [(ngModel)]="item.amount" maxlength="30" /></label>
+                  <label>Reason <textarea name="reason{{ i }}" [(ngModel)]="item.reason" maxlength="500"></textarea></label>
+                  <button type="button" matButton (click)="removeAdjustment(i)">Remove adjustment</button>
+                </fieldset>
+              }
+              <button type="button" matButton (click)="addAdjustment()" [disabled]="calc.adjustments.length >= 20">Add one-off profit adjustment</button>
+            }
             <label>Rationale for the benchmark <textarea name="calcRationale" [(ngModel)]="calc.rationale" maxlength="2000" rows="2"></textarea></label>
             <button matButton="filled" (click)="calculate(p)" [disabled]="cmd.busy() || !planning.canPrepare('CALCULATE_MATERIALITY') || !validBenchmarkRate(p)">Preview materiality calculation</button>
           } @else {
@@ -860,7 +872,7 @@ export class AuditPlan {
 
   private readonly inputs = new Map<string, RowInput>();
   private readonly inputHeads = new Map<string, string | null>();
-  calc = this.planning.protect({ option: '', rate: null as string | null, performance: '75', trivial: '5', rationale: '' });
+  calc = this.planning.protect({ adjustments: [] as { description: string; amount: string; reason: string }[], option: '', rate: null as string | null, performance: '75', trivial: '5', rationale: '' });
   round = this.planning.protect({ pm: '', te: '', sad: '', rationale: '' });
   private roundPrefilledFor = '';
   private handledPlanningReceipt = '';
@@ -891,6 +903,7 @@ export class AuditPlan {
       untracked(() => {
         this.handledPlanningReceipt = receipt.id;
         if (receipt.action === 'CREATE_RISK') this.risk = this.planning.protect({ area: '', assertion: '', description: '', drivers: '', significance: 'NORMAL', response: '' });
+        if (receipt.action === 'CALCULATE_MATERIALITY') this.calc = this.planning.protect({ ...this.calc, adjustments: [], rationale: '' });
         if (receipt.action === 'ROUND_MATERIALITY') this.round = this.planning.protect({ ...this.round, rationale: '' });
         this.changeDetector.markForCheck();
       });
@@ -906,7 +919,7 @@ export class AuditPlan {
         this.workpaperUncertainProcedureId.set(null);
         this.workpaperMessage.set('');
         this.inputs.clear(); this.inputHeads.clear(); this.roundPrefilledFor = '';
-        this.calc = this.planning.protect({ option: '', rate: null as string | null, performance: '75', trivial: '5', rationale: '' });
+        this.calc = this.planning.protect({ adjustments: [] as { description: string; amount: string; reason: string }[], option: '', rate: null as string | null, performance: '75', trivial: '5', rationale: '' });
         this.round = this.planning.protect({ pm: '', te: '', sad: '', rationale: '' });
         this.risk = this.planning.protect({ area: '', assertion: '', description: '', drivers: '', significance: 'NORMAL', response: '' });
         this.changeDetector.markForCheck();
@@ -1114,6 +1127,7 @@ export class AuditPlan {
     this.calc.option = '';
     this.calc.rate = null;
     this.calc.rationale = '';
+    this.calc.adjustments = [];
     this.round.pm = '';
     this.round.te = '';
     this.round.sad = '';
@@ -1127,6 +1141,7 @@ export class AuditPlan {
     this.calc.option = value;
     this.calc.rate = null;
     this.calc.rationale = '';
+    this.calc.adjustments = [];
   }
   private rateWithinBenchmarkRange(p: Plan, value: string): string | null {
     const range = this.range(p);
@@ -1157,6 +1172,12 @@ export class AuditPlan {
   }
   private invalid(m: string): void { this.cmd.failed.set(true); this.cmd.message.set(m); }
   private base(): string { return `/api/ui/engagements/${this.id()}/audit-plan`; }
+  addAdjustment(): void {
+    this.calc.adjustments = [...this.calc.adjustments, this.planning.protect({ description: '', amount: '', reason: '' })];
+  }
+  removeAdjustment(index: number): void {
+    this.calc.adjustments = this.calc.adjustments.filter((_, i) => i !== index);
+  }
   async calculate(p: Plan): Promise<void> {
     if (this.plan.data() !== p || p.professionalWorkBlocked || !(p.canCalculateMateriality ?? !p.limitedPlanning)) return;
     const selectedSource = this.selectedMaterialitySource(p);
@@ -1165,7 +1186,18 @@ export class AuditPlan {
     if (!kind || !p.materialitySource?.options.some(o => o.kind === kind && (o.destinationCode ?? '') === (destination ?? '') && o.amount !== null)) return this.invalid('Choose a current materiality benchmark.');
     const ratePercent = this.rateWithinBenchmarkRange(p, this.benchmarkRateInput(p));
     if (ratePercent === null) return this.invalid('Enter a base rate within the benchmark’s policy range before previewing.');
+    const periodAdjustments = this.calc.adjustments.map(item => ({
+      description: item.description.trim(), amount: item.amount.trim(), reason: item.reason.trim(),
+    }));
+    for (const item of periodAdjustments) {
+      if (kind !== 'PROFIT_BEFORE_TAX' || item.description.length < 3 || item.reason.length < 10 ||
+          !/^-?(0|[1-9]\d{0,21})(\.\d{1,6})?$/.test(item.amount) || !/[1-9]/.test(item.amount))
+        return this.invalid('Enter a description (3 or more characters), a nonzero signed amount with up to six decimals and a reason (10 or more characters).');
+      const [whole, fraction = ''] = item.amount.split('.');
+      item.amount = whole + '.' + fraction.padEnd(6, '0');
+    }
     await this.planning.prepare(() => ({ action: 'CALCULATE_MATERIALITY', calculate: { benchmarkKind: kind.trim().toUpperCase(),
+      ...(periodAdjustments.length && { periodAdjustments }),
       destinationCode: kind === 'MAPPED_LINE' ? destination?.trim().toUpperCase() || null : null, ratePercent, performancePercent: decimalInput(this.calc.performance, 6),
       trivialPercent: decimalInput(this.calc.trivial, 6), rationale: this.calc.rationale.trim(), qualitativeConsiderations: null,
       mappingId: this.selectedMappingId() ? selectedSource.mappingVersionId : null,

@@ -919,6 +919,21 @@ describe('Practical rounding form (STE 3.2)', () => {
       expect(fields?.calculate.ratePercent).toBe(value);
     }
     expect(prepare).toHaveBeenCalledTimes(2);
+    host.querySelectorAll('button').forEach(button => {
+      if (button.textContent?.includes('Add one-off profit adjustment')) button.click();
+    });
+    f.detectChanges();
+    expect(page.calc.adjustments).toHaveLength(1);
+    Object.assign(page.calc.adjustments[0], { description: 'One-time sale', amount: '-0.0000001', reason: 'Exclude disposal proceeds' });
+    await page.calculate(page.plan.data()!);
+    expect(prepare).toHaveBeenCalledTimes(2);
+    page.calc.adjustments[0].amount = '-12.5';
+    await page.calculate(page.plan.data()!);
+    expect(prepare.mock.calls.at(-1)?.[0]()).toMatchObject({ calculate: { periodAdjustments: [
+      { description: 'One-time sale', amount: '-12.500000', reason: 'Exclude disposal proceeds' },
+    ] } });
+    page.removeAdjustment(0);
+    expect(page.calc.adjustments).toHaveLength(0);
     expect(page.plan.data()?.latestCalculation?.ratePercent).toBe('1.00');
     TestBed.inject(HttpTestingController).expectNone(r => r.method === 'POST');
   });
