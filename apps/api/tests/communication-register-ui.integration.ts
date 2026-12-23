@@ -10,11 +10,12 @@ import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
+import { runAsApiLogin } from './restricted-api-login.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
 test('the communication register appends internal notes with follow-ups under the author\'s request key', { timeout: process.platform === 'win32' ? 420_000 : 240_000 }, async () => {
-  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_communications').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
+  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
   try {
@@ -251,6 +252,10 @@ test('the communication register appends internal notes with follow-ups under th
     await failure(await post(meeting(), true, sibling), 400, 'gate.blocked');
     assert.equal(await db.engagementCommunicationNote.count({ where: { engagementId: sibling } }), 0);
     assert.equal(await db.auditEvent.count({ where: { engagementId: sibling, action: 'FROZEN_ENGAGEMENT_WRITE_REFUSED' } }), 0);
+
+    // The same work must succeed under the provisioned API login, not only as the owner.
+    const restricted = await engagement(clientId, 'Restricted login audit');
+    assert.deepEqual(await runAsApiLogin(uri, 'apps/api/tests/practice-records-role.ts', ['communications', firmId, fixtureUser, restricted]), { ok: true });
   } finally {
     await app?.close();
     await disconnect?.();

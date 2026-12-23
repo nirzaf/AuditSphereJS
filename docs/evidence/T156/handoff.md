@@ -1645,3 +1645,27 @@ Concurrent staging acceptance remains pending.
 passed at 250,000 lines. A separately accepted two-journal stream passed
 both browser permission scenarios. Interactive analysis above 5,000
 journals and staging acceptance remain outside this evidence.
+
+## 2026-12-23 · Restricted API login, library and communication register
+
+Base `1090210`, Bun 1.5.0, disposable PostgreSQL 18.6, synthetic data.
+
+The provisioned `auditsphere_api` login held no privilege on the technical
+library or the engagement communication register. The role provisioner now
+grants SELECT and INSERT on the three tables, UPDATE on the version status,
+approver and publication time, and UPDATE on the entry's `createdAt`, which
+PostgreSQL requires for the row lock. The entry guard still refuses every
+update and the version and note guards are unchanged.
+
+`restricted-api-login.ts` runs a child process that holds only that password
+login. The technical library, communication register and access invitation
+integrations each passed with it. `bun --bun run verify:affected` and
+`bun --bun run lint` passed.
+
+A static comparison of service database calls with the grants still shows
+refusals in budgets, engagement staffing, invoice payment terms, client merge,
+fee invoice drafts, adjustment dispositions, representation reads at
+completion and Microsoft 365 setup writes. It is a text search, so each needs
+an execution under the restricted login before it is fixed or dismissed.
+Deployed databases need `bun --bun run db:roles` or equivalent grants. None
+was changed.

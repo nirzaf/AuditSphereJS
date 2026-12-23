@@ -868,3 +868,7 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 
 - From `c3ac373`, [administrator access review, binding, invitations and oversight history](../microsoft365/permission-matrix.md#2026-12-23-administrator-access-under-the-api-login) pass under the provisioned `auditsphere_api` password login. Lifecycle step A stays partial and the count is unchanged.
 - A static comparison of service database calls with the provisioned grants found further refusals outside the administrator screens, including budgets, engagement staffing, the technical library and invoice payment terms. Most integration suites connect as the database owner and cannot detect this. Each needs verification under the API or worker login.
+
+## 2026-12-23 — Library and communication register under the API login
+
+- From `1090210`, the [technical library and communication register](../evidence/T156/handoff.md#2026-12-23--restricted-api-login-library-and-communication-register) work under the `auditsphere_api` password login. Other refusals listed there remain open. The count is unchanged.

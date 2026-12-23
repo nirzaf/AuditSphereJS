@@ -9,11 +9,12 @@ import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
+import { runAsApiLogin } from './restricted-api-login.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
 test('the technical library keeps versioned entries per audience, published by a second approver and retained', { timeout: process.platform === 'win32' ? 420_000 : 240_000 }, async () => {
-  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_library').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
+  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
   try {
@@ -344,6 +345,9 @@ test('the technical library keeps versioned entries per audience, published by a
       console.log(JSON.stringify({ sample: 'library-history-loopback', publishedCount, bodyBytes,
         samples: ms.length, medianMs: (ms[4] + ms[5]) / 2, maximumMs: ms[ms.length - 1] }));
     }
+
+    // The same work must succeed under the provisioned API login, not only as the owner.
+    assert.deepEqual(await runAsApiLogin(uri, 'apps/api/tests/practice-records-role.ts', ['library', firmId, fixtureUser, cal]), { ok: true });
   } finally {
     await app?.close();
     await disconnect?.();

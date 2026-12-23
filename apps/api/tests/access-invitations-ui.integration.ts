@@ -1,16 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { execFile, execFileSync } from 'node:child_process';
-import { promisify } from 'node:util';
+import { execFileSync } from 'node:child_process';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
+import { runAsApiLogin } from './restricted-api-login.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
@@ -363,23 +362,7 @@ test('manual identity binding and reviewed access with invitation keep exact ide
     await db.user.update({ where: { id: fixtureUser }, data: { role: 'ADMIN' } });
 
     // The same operations must work under the provisioned API login, not only as the owner.
-    const roleDir = mkdtempSync(resolve(tmpdir(), 'access-roles-'));
-    try {
-      const api = new URL(uri);
-      api.username = 'auditsphere_api';
-      api.password = randomBytes(24).toString('hex');
-      writeFileSync(resolve(roleDir, '.env'), '', { mode: 0o600 });
-      execFileSync(process.execPath, ['--no-env-file', resolve('packages/server/scripts/provision-local-roles.ts')], {
-        cwd: roleDir, timeout: 45_000, stdio: 'ignore',
-        env: { PATH: process.env.PATH, MIGRATION_DATABASE_URL: uri, DATABASE_URL: api.href },
-      });
-      const { stdout } = await promisify(execFile)(process.execPath,
-        ['--no-env-file', resolve('apps/api/tests/access-administration-role.ts'), firmId, fixtureUser],
-        { timeout: 45_000, env: { PATH: process.env.PATH, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: api.href } });
-      assert.deepEqual(JSON.parse(stdout.trim().split('\n').at(-1)!), { ok: true });
-    } finally {
-      rmSync(roleDir, { recursive: true, force: true });
-    }
+    assert.deepEqual(await runAsApiLogin(uri, 'apps/api/tests/access-administration-role.ts', [firmId, fixtureUser]), { ok: true });
   } finally {
     await app?.close();
     await disconnect?.();

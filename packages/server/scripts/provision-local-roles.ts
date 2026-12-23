@@ -390,6 +390,12 @@ try {
   // The administration overview reads setup progress. Setup writes are not granted here.
   // These rows hold identifiers and credential reference names, never secret values.
   await client.query('GRANT SELECT ON "M365SetupDraft", "M365TenantConsentAttempt", "M365TenantCapabilityVerification", "M365IntegrationVerificationEvidence", "M365ConnectionRevision", "M365FirmWorkspaceConfiguration", "M365FolderTemplateVersion", "M365RepositoryBinding" TO auditsphere_api');
+  // Technical library (D-P52) and engagement communication register (D-P53). Database guards keep published
+  // versions and recorded notes immutable; only a draft or published version may change status.
+  await client.query('GRANT SELECT, INSERT ON "TechnicalLibraryDocument", "TechnicalLibraryVersion", "EngagementCommunicationNote" TO auditsphere_api');
+  await client.query('GRANT UPDATE ("status", "approvedByUserId", "publishedAt") ON "TechnicalLibraryVersion" TO auditsphere_api');
+  // PostgreSQL requires an update privilege to lock the entry row. Its guard refuses every actual update.
+  await client.query('GRANT UPDATE ("createdAt") ON "TechnicalLibraryDocument" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT, UPDATE ON "UserProfile" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "EngagementCreation" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "ClientLifecycleEvent" TO auditsphere_api');
