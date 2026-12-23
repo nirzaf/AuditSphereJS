@@ -600,3 +600,20 @@ The sampling screens have no browser run in this change.
 
 Rollback: revert the commit and restore the two preview functions from
 migrations `202612170174` and `202612170183`.
+
+### D04 sampling browser verification
+
+On top of `af90fd3`, the combined local PostgreSQL and Chromium run passed with
+
+```sh
+RUN_NATIVE_TB_SAMPLING_BROWSER=1 RUN_NATIVE_GL_CUTOFF_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/fee-payments-ui.integration.ts
+```
+
+The trial balance preview distinguished a 100000.000000 selection threshold
+from 1.000000 tolerable misstatement. Recovery of the original receipt retained
+the latter amount. The independent ledger reviewer saw 1.000000 on the
+selection before approval. The first combined run reached HTTP 429 during a
+later review-note request. A separate rate-limited listener for the ledger
+browser journey resolved the fixture contention. The negative sample checks
+reject unexpected HTTP errors. See [partner review](../C20/materiality-finance-controls-2026-12-20.md#r23-d04-partner-review-of-profit-adjustments)
+for published balance adjustments.

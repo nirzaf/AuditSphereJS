@@ -53,6 +53,7 @@ test('uses an independently reviewed real GL selection, retains one date discrep
       const data=await res.json(); expect(data).toMatchObject({...marker,engagementId});
       expect(u.search).toBe('');
       const s=data.selections.find((s:{selectionId:string})=>s.selectionId===selectionId);
+      expect(s?.tolerableMisstatement).toBe('1.000000');
       expect(s?.sourceDigest).toMatch(/^[0-9a-f]{64}$/);
       if(selectionDigest)expect(s.sourceDigest).toBe(selectionDigest);else selectionDigest=s.sourceDigest;
       if (s.status==='REVIEWED') {
@@ -126,6 +127,7 @@ test('uses an independently reviewed real GL selection, retains one date discrep
   try {
     const r=await reviewer.newPage(); await r.goto(path);
     const sel=r.locator('[data-selection-id="'+selectionId+'"]');
+    await expect(sel).toContainText('Tolerable misstatement 1.000000');
     await sel.getByLabel('Independent transaction selection review conclusion').fill('Synthetic independent review of exact selected GL transaction.');
     await sel.getByRole('button',{name:'Preview transaction selection review'}).click();
     await expect(r.getByRole('button',{name:'Approve this transaction selection'})).toBeDisabled();

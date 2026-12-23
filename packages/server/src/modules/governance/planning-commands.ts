@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { moneySchema } from '@auditsphere/contracts';
+import { moneySchema, normalizationAdjustmentSchema } from '@auditsphere/contracts';
 import { planningCapability, type Scope } from '../../platform/authorization.js';
 import { Decimal6 } from '../../platform/decimal6.js';
 import { dotnetJsonHash } from '../../platform/dotnet-json.js';
@@ -164,9 +164,15 @@ async function state(tx: Tx, actor: Actor, { scope, engagement }: Context, inten
     blockers.push('Select an applicable workprogram procedure.');
   if (intent === 'APPROVE_MATERIALITY' && (materiality?.preparedByUserId === actor.userId || materiality?.roundedByUserId === actor.userId))
     blockers.push('Independent Partner approval is required.');
-  const reviewBasis = dotnetJsonHash({ scope, engagement, actor: actor.userId, epoch: actor.generation, intent, materiality, blockers, inputGeneration, owners, risk, ...(linkState && { linkState }), riskRule: reviewedRiskRuleVersion, ...(source && { source, explicit: !!expected?.mappingId }) });
+  const adjustments = basis.assessment?.normalizationAdjustments;
+  const normalized = intent === 'APPROVE_MATERIALITY' && Array.isArray(adjustments) && adjustments.length > 0;
+  const assignment = normalized ? await partnerAssignmentAt(tx, scope, actor.userId, new Date()) : null;
+  if (normalized && !assignment) blockers.push('Normalised profit requires an active Engagement Partner assignment.');
+  const normalization = assignment && Array.isArray(adjustments) && basis.policyCurrent
+    ? { normalizationAdjustments: adjustments.map(item => normalizationAdjustmentSchema.parse(item)) } : {};
+  const reviewBasis = dotnetJsonHash({ scope, engagement, actor: actor.userId, epoch: actor.generation, intent, materiality, ...normalization, ...(assignment && { partnerAssignmentId: assignment.id }), blockers, inputGeneration, owners, risk, ...(linkState && { linkState }), riskRule: reviewedRiskRuleVersion, ...(source && { source, explicit: !!expected?.mappingId }) });
   return { selected, view, basis, linkState, current: { engagementId: scope.engagementId, clientId: scope.clientId, action: intent, reviewBasis, canProceed: !blockers.length,
-    blockers, materiality, source, owners, risk, procedure: linkState?.procedure ?? null } };
+    blockers, materiality, ...normalization, source, owners, risk, procedure: linkState?.procedure ?? null } };
 }
 
 /** Source-compatible path-only approval for an already calculated period assessment.

@@ -1,3 +1,4 @@
+import { partnerAssignmentAt } from './partner-authority.js';
 import { canManageReportingProfile } from './audit-reporting-profile.js';
 import { independentReviewer, reviewPartner } from './risk-reviewer.js';
 import { fieldworkReview, planApproval, planRework } from './plan-approval.js';
@@ -148,7 +149,9 @@ export function auditPlan(actor: StaffSessionActor, id: string, raw: unknown) {
     const canCreateRisk = manageRisks && register.risks.length < 2000;
     const canAssessRisk = manageRisks && basis.ready && matching;
     const canCalculateMateriality = !!selected && !professionalWorkBlocked && await authorized(tx, actor, scope, 'CALCULATE_MATERIALITY');
-    const canApproveMateriality = editable && materialityApprover && m.preparedByUserId !== actor.userId && m.roundedByUserId !== actor.userId;
+    const adjustments = basis.assessment?.normalizationAdjustments;
+    const canApproveMateriality = editable && materialityApprover && m.preparedByUserId !== actor.userId && m.roundedByUserId !== actor.userId &&
+      (!Array.isArray(adjustments) || !adjustments.length || !!await partnerAssignmentAt(tx, scope, actor.userId, new Date()));
     const canApplyPracticalRounding = editable && await authorized(tx, actor, scope, 'ROUND_MATERIALITY');
     const canAssignOwners = !professionalWorkBlocked && basis.ready && matching && await authorized(tx, actor, scope, 'ASSIGN_RISK_OWNER');
     const canClearRisk = !professionalWorkBlocked && basis.ready && matching && isPartner;

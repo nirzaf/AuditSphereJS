@@ -47,3 +47,37 @@ the plan displayed performance materiality of 75000000000.000000 QAR and
 overall materiality of 101000000000.000000 QAR in the synthetic fixture.
 Per-sample tolerable misstatement and partner approval of documented profit
 normalisation remain open.
+
+## R23-D04 partner review of profit adjustments
+
+For assessments based on a balance publication, a preparer may supply recorded
+one-off profit adjustments through the existing calculation API. Each source
+approver still needs independent materiality authority. That attribution alone
+cannot approve the assessment. The authenticated signer needs a valid grant,
+the engagement partner grade and a current assignment to this engagement.
+A hold or archived client prevents approval. Other benchmarks retain their
+existing approval rules.
+
+The partner preview shows each description, signed exact amount, currency,
+reason and recorded source approver. The review binds the adjustment details
+and assignment ID. Revocation followed by reassignment requires a fresh review.
+The approval event records the assignment ID and adjustment digest without
+copying the reasons into the event. Planning checks the assignment at the
+approval time before relying on normalised thresholds. Historical records are
+unchanged. Older approvals without provable partner staffing may require
+reassessment.
+
+Run the disposable integration scenario against a built server and UI with
+
+```sh
+RUN_NORMALIZATION_BROWSER=1 bun scripts/run-bun-tests.ts --integration tests/materiality-persistence.integration.ts tests/risk.integration.ts
+```
+
+The initial regression test reproduced approval with a grant alone. The
+expanded test covers grade alone, revocation, a legal hold, archival, independent
+approval, reassignment, exact receipt replay and audit evidence. Chromium
+checks the adjustment preview and confirmation control. The authenticated
+HTTP test submits the command and checks the persisted receipt.
+
+The period calculator still uses its mapped profit without adjustment entry.
+See [T088](../T088/handoff.md) for the separate per-sample requirement.

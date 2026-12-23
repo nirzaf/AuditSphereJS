@@ -596,8 +596,10 @@
     },
     "D04": {
       "status": "Partial",
-      "note": "Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D04). This repository record is not a qualified audit, legal or finance sign-off. Planning, practical rounding, reviewed outcomes and procedure risk displays use overall materiality, performance materiality and the clearly trivial threshold where applicable. Stored field names remain compatible. Each new account-balance and ledger cut-off sample states a tolerable misstatement within performance materiality. The partner-approved normalisation workflow remains open.",
+      "note": "Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D04). This repository record is not a qualified audit, legal or finance sign-off. Planning, practical rounding, reviewed outcomes and procedure risk displays use overall materiality, performance materiality and the clearly trivial threshold where applicable. Stored field names remain compatible. Each new account-balance and ledger cut-off sample states a tolerable misstatement within performance materiality. Published balance adjustments require documented review by the assigned engagement partner. Period adjustment entry remains open.",
       "evidence": [
+        "docs/evidence/C20/materiality-finance-controls-2026-12-20.md",
+        "apps/ui/src/app/features/audit/planning-command-state.spec.ts",
         "apps/ui/src/app/features/audit/plan.spec.ts",
         "scripts/parity/intake.live.ts",
         "tests/materiality-persistence.integration.ts",

@@ -399,7 +399,7 @@ function benchmarkRateUnits(value: string): bigint | null {
 
       <section class="panel" aria-labelledby="materiality-engine-heading">
         <h2 id="materiality-engine-heading">Materiality calculator</h2>
-        <p>Multiply the selected benchmark by the base rate to calculate overall materiality. Performance materiality is 50–75% of overall materiality. The clearly trivial threshold is 3–5% of overall materiality. The benchmark-rate ranges follow the active STE policy. Profit before tax is currently derived from mapped balances excluding tax and has no normalization-adjustment workflow; do not treat it as normalized when adjustments are needed.</p>
+        <p>Multiply the selected benchmark by the base rate to calculate overall materiality. Performance materiality is 50–75% of overall materiality. The clearly trivial threshold is 3–5% of overall materiality. The benchmark-rate ranges follow the active STE policy. The period calculator uses mapped profit before tax without adjustments. For a published balance assessment with one-off adjustments, the assigned engagement partner must review the amounts and reasons before approval.</p>
         @if (p.latestCalculation; as c) {
           @if (calculationContextMatches(p)) {
           <p><audit-status [value]="c.state" /> {{ c.route }}</p>

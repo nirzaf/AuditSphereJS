@@ -17,6 +17,11 @@ import { PlanningPreview, planningPayloadKey } from './planning-command-contract
         }
         @if (p.state.materiality; as m) {
           <dt>Current materiality assessment</dt><dd>{{ m.assessmentId }} · {{ m.state }} · {{ m.currency }}</dd>
+          @for (adjustment of p.state.normalizationAdjustments; track $index) {
+            <dt>One-off profit adjustment {{ $index + 1 }}</dt>
+            <dd>{{ adjustment.description }} · {{ adjustment.amount }} {{ m.currency }}<br />
+              Reason: {{ adjustment.reason }}<br />Recorded source approver: {{ adjustment.approvedBy }}</dd>
+          }
           <dt>Current overall materiality</dt><dd>{{ m.planningMateriality }} {{ m.currency }}</dd>
           <dt>Current performance materiality</dt><dd>{{ m.tolerableError }} {{ m.currency }}</dd>
           <dt>Current clearly trivial threshold</dt><dd>{{ m.sadThreshold }} {{ m.currency }}</dd>

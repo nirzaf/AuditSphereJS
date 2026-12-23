@@ -212,6 +212,25 @@ describe('Eight reviewed audit planning actions', () => {
 
 describe('Risk routing reviewed evidence', () => {
   afterEach(() => TestBed.resetTestingModule());
+  it('shows the documented one-off amount and source approver before confirmation', () => {
+    TestBed.configureTestingModule({ imports: [PlanningCommandReview] });
+    const fields = { action: 'APPROVE_MATERIALITY', ...cases[2][1] };
+    const p = decodePlanningPreview(preview({ requestId: d, fields }), '');
+    const item = { description: 'Settlement', reason: 'Non-recurring legal costs', amount: '-0.000001', approvedBy: d };
+    const state = { ...p.state, materiality: { ...materiality, benchmarkKind: 'PROFIT_BEFORE_TAX' }, normalizationAdjustments: [item] };
+    p.state = decodePlanningState(state, 'partner review');
+    expect(() => decodePlanningState({ ...state, normalizationAdjustments: [{ ...item, approvedBy: 'unknown' }] }, 'partner review')).toThrow();
+    const flow = { preview: signal(p), receipt: signal(null), uncertain: signal(false), busy: signal(false), reviewed: signal(false),
+      message: signal(''), failed: signal(false), execute: vi.fn() };
+    const fixture = TestBed.createComponent(PlanningCommandReview);
+    fixture.componentRef.setInput('flow', flow);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    for (const text of [item.description, item.reason, '-0.000001 QAR', 'Recorded source approver: ' + d])
+      expect(host.textContent).toContain(text);
+    expect(host.querySelector('button')?.disabled).toBe(true);
+  });
+
   it('renders current assessment, owner and clearance separately from proposed and recorded results', () => {
     TestBed.configureTestingModule({ imports: [PlanningCommandReview] });
     const fields = { action: 'ASSESS_RISK', ...cases[4][1] };

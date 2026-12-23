@@ -70,6 +70,7 @@ test('deterministic key-item selection uses the exact independently approved TB 
   await page.getByLabel('Tolerable misstatement').fill('1.000000');
   await page.getByLabel('Selection rationale').fill('Synthetic account balance key item check');
   await page.getByRole('button',{name:'Preview exact key-item account selection'}).click();
+  await expect(page.getByText(/threshold 100000\.000000 · tolerable misstatement 1\.000000/)).toBeVisible();
   await page.getByRole('checkbox',{name:'I reviewed the exact source, rows and action.'}).check();
   await page.getByRole('button',{name:'Record reviewed key-item selection'}).click();
   await expect.poll(()=>lost).toBe(true);
@@ -78,6 +79,7 @@ test('deterministic key-item selection uses the exact independently approved TB 
   await page.getByRole('button',{name:'Open retained account selection'}).click();
   const listRegion=page.getByRole('region',{name:'Retained trial balance account selection'});
   await expect(listRegion.getByText(/2 account rows · signed total 0.000000/)).toBeVisible();
+  await expect(listRegion).toContainText('tolerable misstatement 1.000000');
   await expect(listRegion.locator('[data-source-row-id]')).toHaveCount(2);
   expect(foundSet).toBe(true);expect(posts).toEqual([sample+'/preview',sample]);
  }finally{await ctx.close();}

@@ -1,3 +1,4 @@
+import { partnerAssignmentAt } from './partner-authority.js';
 import { periodHash } from './period-materiality.js';
 import { isAuditManagerAt } from '../practice/public.js';
 import { assessmentOrder, hasMaterialityGrantAt, planningBasis, roundingHash } from './planning-basis.js';
@@ -138,7 +139,9 @@ export async function approveMaterialityAssessment(actorId: string, engagementId
     if (!assessment) throw new NotFoundException('Materiality assessment not found');
     if (assessment.status !== 'DRAFT') throw new ConflictException('Only a draft materiality assessment can be approved');
     if (assessment.calculatedBy === actorId.toLowerCase()) throw new ForbiddenException('The calculator cannot approve their own materiality assessment');
-    if ((assessment.periodMappingId || assessment.roundedFromId) && (!['PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION'].includes(engagement.state) ||
+    const normalized = Array.isArray(assessment.normalizationAdjustments) && assessment.normalizationAdjustments.length > 0;
+    if ((assessment.periodMappingId || assessment.roundedFromId || normalized) && (!['PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION'].includes(engagement.state) ||
+        (normalized && await tx.client.count({ where: { id: engagement.clientId, firmId: engagement.firmId, status: 'ARCHIVED' } })) ||
         await tx.engagementHold.count({ where: { ...firmScope(engagement), releasedAt: null } })))
       throw new ConflictException('The engagement is not open for planning');
     if (assessment.roundedBy === actorId.toLowerCase()) throw new ForbiddenException("The manager cannot approve their own rounding decision");
@@ -150,9 +153,16 @@ export async function approveMaterialityAssessment(actorId: string, engagementId
     if (!current) throw new ConflictException('The mapped balances or currency no longer match the assessment');
     const approvedAt = new Date();
     if (!await hasMaterialityGrantAt(tx, assessment, actorId, approvedAt, 'MATERIALITY_APPROVE')) throw new ForbiddenException('Materiality approval authority is not valid at the decision time');
+    // The recorded source approver is not proof that the authenticated signer is the engagement Partner.
+    const assignment = normalized ? await partnerAssignmentAt(tx, firmScope(engagement), actorId, approvedAt) : null;
+    if (normalized && !assignment) throw new ForbiddenException('Normalised profit requires an active Engagement Partner assignment.');
+    const evidence = assignment ? {
+      partnerAssignmentId: assignment.id,
+      normalizationDigest: digestOf(JSON.stringify(calculateMaterialitySchema.shape.normalizationAdjustments.parse(assessment.normalizationAdjustments))),
+    } : {};
     const changed = await tx.materialityAssessment.updateMany({ where: { id: assessmentId, status: 'DRAFT' }, data: { status: 'APPROVED', approvedBy: actorId, approvedAt } });
     if (changed.count !== 1) throw new ConflictException('Materiality assessment changed; reload before approving');
-    await tx.auditEvent.create({ data: { engagementId, actorId, action: 'MATERIALITY_APPROVED', payload: { assessmentId, publicationId: assessment.publicationId, periodMappingId: assessment.periodMappingId, inputHash: assessment.inputHash } } });
+    await tx.auditEvent.create({ data: { engagementId, actorId, action: 'MATERIALITY_APPROVED', payload: { assessmentId, publicationId: assessment.publicationId, periodMappingId: assessment.periodMappingId, inputHash: assessment.inputHash, ...evidence } } });
     const result = { assessmentId, status: 'APPROVED', publicationId: assessment.publicationId, inputHash: assessment.inputHash };
     await tx.commandReceipt.create({ data: { key: body.idempotencyKey, engagementId, actorId, hash, result } });
     return result;

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { MaterialityAssessment, Prisma } from '../../generated/prisma/client.js';
 
 import { planningSources } from '../fieldwork/public.js';
+import { partnerAssignmentAt } from './partner-authority.js';
 import { periodHash, sourceView } from './period-materiality.js';
 import { calculateMaterialitySchema } from '@auditsphere/contracts';
 import { Decimal6 } from '../../platform/decimal6.js';
@@ -75,7 +76,10 @@ export async function planningBasis(tx: Prisma.TransactionClient, engagementId: 
   const mapping = publication?.mappingApproval;
   const independent = assessment?.status === 'APPROVED' && !!assessment.approvedAt && !!assessment.approvedBy &&
     assessment.approvedBy !== assessment.calculatedBy && assessment.approvedBy !== assessment.roundedBy && !assessment.invalidation &&
-    await hasMaterialityGrantAt(tx, assessment, assessment.approvedBy, assessment.approvedAt, 'MATERIALITY_APPROVE');
+    await hasMaterialityGrantAt(tx, assessment, assessment.approvedBy, assessment.approvedAt, 'MATERIALITY_APPROVE') &&
+    (!Array.isArray(assessment.normalizationAdjustments) || !assessment.normalizationAdjustments.length ||
+      !!await partnerAssignmentAt(tx, { firmId: assessment.firmId, clientId: assessment.clientId, engagementId },
+        assessment.approvedBy, assessment.approvedAt));
   if (assessment?.periodMappingId) {
     const { firmId, clientId, explicitContext, periodMappingId, calculatedBy } = assessment;
     const { selected } = await planningSources(tx, { firmId, clientId, engagementId }, calculatedBy,

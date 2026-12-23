@@ -6844,7 +6844,8 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
               // R23-D04: the cut-off sample needs its own tolerable misstatement, within performance materiality.
               for(const tolerableMisstatement of [undefined,'0.000000','999999999999.000000']){
                 const refused=await bankCall(glCutoff+'/preview',pbcAuth,cutoffIntent('SAMPLE',{...sample.fields,tolerableMisstatement}));
-                assert.ok(!refused.ok||!(await ok(refused)).value.canProceed);
+                if (refused.ok) assert.equal((await ok(refused)).value.canProceed, false);
+                else assert.ok([400, 409].includes(refused.status), 'Unexpected sampling response ' + refused.status);
               }
               const proof=await cutoffPreview(sample);
               const receipt=await executeCutoff(sample,proof);
@@ -6919,9 +6920,9 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
             if(process.env.RUN_NATIVE_GL_CUTOFF_BROWSER==='1'){
               const browserProcedure=await freshApplicableCutoff('MANUAL-BROWSER-GL-CUTOFF-229');
               const pristine=await createSample(browserProcedure.procedureId);
-              await new Promise<void>((done,reject)=>{
+              await withPbcDraftListener(browserOrigin => new Promise<void>((done,reject)=>{
                 const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
-                  env:{...process.env,NATIVE_GL_CUTOFF_ORIGIN:bankOrigin,NATIVE_GL_CUTOFF_ENGAGEMENT_ID:engagementId,
+                  env:{...process.env,NATIVE_GL_CUTOFF_ORIGIN:browserOrigin,NATIVE_GL_CUTOFF_ENGAGEMENT_ID:engagementId,
                     NATIVE_GL_CUTOFF_PREPARER_COOKIE:pbcAuth.cookie,NATIVE_GL_CUTOFF_REVIEWER_COOKIE:cutoffReviewerAuth.cookie,
                     NATIVE_GL_CUTOFF_SELECTION_ID:pristine.selectionId,NATIVE_GL_CUTOFF_SELECTION_ITEM_ID:pristine.item.selectionItemId,
                     NATIVE_GL_CUTOFF_PROCEDURE_ID:browserProcedure.procedureId},
@@ -6929,7 +6930,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
                 });
                 child.once('error',reject);
                 child.once('exit',code=>code===0?done():reject(new Error('Native GL cutoff browser proof failed.')));
-              });
+              }));
             }
             const reviseUnchangedCutoffProfile=async()=>{
               const power=await db.roleGrant.create({data:{

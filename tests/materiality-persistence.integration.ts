@@ -200,7 +200,34 @@ test('[AC-08] materiality assessments bind a published version, enforce segregat
       // The effective thresholds include independently authorized normalization and practical rounding.
       const approvalKey = randomUUID();
       const approveNormalized = () => approveMaterialityAssessment(partnerId, engagementId, normalized.assessmentId, { idempotencyKey: approvalKey });
+      // R23-D04: naming an approver in the calculator input cannot authorize the decision.
+      await assert.rejects(approveNormalized(), /Partner assignment/);
+      await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: partnerId,
+        grade: 'ENGAGEMENT_PARTNER', effectiveFrom: new Date('2020-01-01'), assignedBy: preparerId } });
+      await assert.rejects(approveNormalized(), /Partner assignment/);
+      const staffing = { firmId, clientId, engagementId,
+        userId: partnerId, staffingLevel: 'ENGAGEMENT_PARTNER', membershipRole: 'APPROVER',
+        assignedByUserId: preparerId };
+      await db.engagementStaffAssignment.create({ data: { ...staffing, id: randomUUID(),
+        assignedAt: new Date(Date.now() - 60_000), revokedAt: new Date(), revokedByUserId: preparerId } });
+      await assert.rejects(approveNormalized(), /Partner assignment/);
+      assert.equal(await db.commandReceipt.count({ where: { key: approvalKey } }), 0);
+      assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'MATERIALITY_APPROVED' } }), 1);
+      assert.equal((await db.materialityAssessment.findUniqueOrThrow({ where: { id: normalized.assessmentId } })).status, 'DRAFT');
+      const assignment = await db.engagementStaffAssignment.create({ data: { ...staffing, id: randomUUID(), assignedAt: new Date() } });
+      const normalizationHold = await db.engagementHold.create({ data: { id: randomUUID(), firmId, clientId, engagementId,
+        kind: 'LEGAL', reason: 'Hold during normalisation review', createdAt: new Date() } });
+      await assert.rejects(approveNormalized(), /not open for planning/);
+      await db.engagementHold.update({ where: { id: normalizationHold.id }, data: { releasedAt: new Date() } });
+      await db.client.update({ where: { id: clientId }, data: { status: 'ARCHIVED' } });
+      await assert.rejects(approveNormalized(), /not open for planning/);
+      await db.client.update({ where: { id: clientId }, data: { status: 'ACTIVE' } });
       const accepted = await approveNormalized();
+      const signoff = await db.auditEvent.findFirstOrThrow({ where: { engagementId, actorId: partnerId, action: 'MATERIALITY_APPROVED',
+        payload: { path: ['assessmentId'], equals: normalized.assessmentId } } });
+      assert.equal((signoff.payload as { partnerAssignmentId: string }).partnerAssignmentId, assignment.id);
+      assert.match((signoff.payload as { normalizationDigest: string }).normalizationDigest, /^[a-f0-9]{64}$/);
+      assert.equal(JSON.stringify(signoff.payload).includes(adjustment.reason), false);
       assert.equal((accepted as { status: string }).status, 'APPROVED');
       assert.equal((await latestMaterialityAssessment(engagementId)).stale, false);
       const [older] = await listMaterialityAssessments(engagementId, { offset: 1, limit: 1 });
@@ -375,6 +402,51 @@ test('[AC-08] materiality assessments bind a published version, enforce segregat
         assert.deepEqual(client.decodePlanningLookup((await lookup(manager)).json(), 'lookup').receipt, rounded);
         assert.equal(await db.planningReceipt.count({ where: { engagementId } }), 2);
         await assert.rejects(db.$executeRaw`DELETE FROM "PlanningReceipt" WHERE "engagementId" = ${engagementId}::uuid`);
+        const oneOff = await calculateMaterialityAssessment(preparerId, engagementId, {
+          benchmarkKind: 'PROFIT_BEFORE_TAX', ratePercent: '5', performancePercent: '75', trivialPercent: '3',
+          normalizationAdjustments: [adjustment], idempotencyKey: randomUUID(),
+        }) as { assessmentId: string };
+        const expected = [{ ...adjustment, amount: '100000.000000' }];
+        const partnerView = await read(partner, 'APPROVE_MATERIALITY', oneOff.assessmentId);
+        assert.deepEqual(partnerView.normalizationAdjustments, expected);
+        assert.equal(partnerView.canProceed, true);
+        const managerView = await read(manager, 'APPROVE_MATERIALITY', oneOff.assessmentId);
+        assert.equal(managerView.canProceed, false);
+        assert.equal(managerView.normalizationAdjustments, undefined);
+        assert.equal((await plan(manager)).canApproveMateriality, false);
+        if (process.env.RUN_NORMALIZATION_BROWSER === '1') {
+          const { withSinglePostUi } = await import('../apps/api/tests/read-only-ui.js');
+          const { STAFF_SESSION_COOKIE, STAFF_XSRF_COOKIE } = await import('@auditsphere/server');
+          const { sessionToken } = await createStaffSession(partnerId);
+          await ui.listen(0, '127.0.0.1');
+          const origin = await ui.getUrl();
+          await withSinglePostUi(origin, [
+            { name: STAFF_SESSION_COOKIE, value: sessionToken, url: origin, httpOnly: true },
+            { name: STAFF_XSRF_COOKIE, value: staffXsrfToken(sessionToken), url: origin },
+          ], base + 'preview', async (page, expect) => {
+            await page.goto(origin + '/ui/app/engagements/' + engagementId + '/audit-plan');
+            await page.getByRole('button', { name: 'Preview materiality approval' }).first().click({ timeout: 8000 });
+            const preview = page.getByRole('region', { name: 'Exact planning preview' });
+            for (const value of [adjustment.description, adjustment.reason, '100000.000000 QAR', partnerId])
+              await expect(preview).toContainText(value);
+            const confirm = preview.getByRole('button', { name: 'Confirm reviewed planning action' });
+            await expect(confirm).toBeDisabled();
+            await preview.getByRole('checkbox').check();
+            await expect(confirm).toBeEnabled();
+          });
+        }
+        await db.engagementStaffAssignment.update({ where: { id: assignment.id },
+          data: { revokedAt: new Date(), revokedByUserId: preparerId } });
+        const withdrawn = await read(partner, 'APPROVE_MATERIALITY', oneOff.assessmentId);
+        assert.equal(withdrawn.canProceed, false);
+        assert.equal(withdrawn.normalizationAdjustments, undefined);
+        await db.engagementStaffAssignment.create({ data: { ...staffing, id: randomUUID(), assignedAt: new Date() } });
+        const reassigned = await read(partner, 'APPROVE_MATERIALITY', oneOff.assessmentId);
+        assert.equal(reassigned.canProceed, true);
+        assert.notEqual(reassigned.reviewBasis, partnerView.reviewBasis);
+        const reviewed = await submit(partner, oneOff.assessmentId, { action: 'APPROVE_MATERIALITY', approve: { assessmentId: oneOff.assessmentId } });
+        assert.deepEqual(reviewed.preview.state.normalizationAdjustments, expected);
+        assert.equal(reviewed.result.materiality?.approvedByUserId, partnerId);
         await db.roleGrant.updateMany({ where: { userId: managerId, capability: 'MATERIALITY_MANAGE' },
           data: { revokedAt: new Date(), revokedBy: partnerId } });
         assert.equal((await lookup(manager)).statusCode, 403);

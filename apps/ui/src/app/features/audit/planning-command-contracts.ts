@@ -30,11 +30,18 @@ export const decodePlanningRisk = obj({ riskId: guid, accountCode: nullable(str(
   assessmentId: nullable(guid), likelihood: nullable(score), magnitude: nullable(score), fraud: bool, criticalEstimate: bool, band: nullable(oneOf('GREEN', 'AMBER', 'RED')), assessmentRationale: nullable(str(4000)), assessedByUserId: nullable(guid),
   clearanceId: nullable(guid), clearedByUserId: nullable(guid), clearanceNote: nullable(str(4000)), ownerAssignmentId: nullable(guid), ownerUserId: nullable(guid), ownerStaffingLevel: nullable(str(100)) });
 export const decodePlanningProcedure = obj({ procedureId: guid, riskId: nullable(guid), status: str(100), resultRevision: exactEpoch });
-export const decodePlanningState = obj({ engagementId: guid, clientId: guid, action: planningAction, reviewBasis: sha256, canProceed: bool, blockers: arr(str(2000), 100),
+const planningState = obj({ engagementId: guid, clientId: guid, action: planningAction, reviewBasis: sha256, canProceed: bool, blockers: arr(str(2000), 100),
   source: nullable(obj({ mappingId: guid, mappingVersion: exactEpoch, datasetId: guid, datasetDigest: sha256, currency: str(3),
     benchmarks: arr(obj({ kind: str(50), destinationCode: nullable(str(100)), label: str(200), amount: nullable(dec), lineCount: nat }), 500),
     datasetRevision: nat, periodId: nullable(guid), bookId: nullable(guid), basis: nullable(str(100)), legalEntityKey: str(200), periodStart: str(10), periodEnd: str(10) })),
+  normalizationAdjustments: nullable(arr(obj({ description: str(200), amount: dec, reason: str(500), approvedBy: guid }), 20)),
   materiality: nullable(decodePlanningMateriality), risk: nullable(decodePlanningRisk), procedure: nullable(decodePlanningProcedure), owners: arr(obj({ userId: guid, name: str(300), staffingLevel: str(100) }), 500) });
+// Older receipts and non-normalisation commands omit the adjustment list.
+// Preserve that exact shape for command recovery and replay.
+export const decodePlanningState = (raw: unknown, path: string) => {
+  const { normalizationAdjustments, ...state } = planningState(raw, path);
+  return { ...state, ...(normalizationAdjustments && { normalizationAdjustments }) };
+};
 const previewShape = obj({ requestId: guid, requestHash: sha256, reviewBasis: sha256, canonicalInput: decodePlanningFields, state: decodePlanningState, summary: str(8000),
   materialityOutcome: nullable(obj({ benchmarkAmount: dec, planningMateriality: dec, tolerableError: dec, sadThreshold: dec, currency: str(3) })), riskBandOutcome: nullable(oneOf('GREEN', 'AMBER', 'RED')) });
 export const decodePlanningPreview: Decoder<ReturnType<typeof previewShape>> = (raw, path) => {
