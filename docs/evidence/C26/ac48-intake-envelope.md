@@ -431,3 +431,37 @@ Proof read-back and replay are outside the publication timer. The five-period
 The entire integration passed in 340.15 seconds. Lint, affected builds, 659
 unit tests and contract checks passed. Staging concurrency, single-period
 100,000-row admission and single-file interactive ledger limits remain open.
+
+## Trial balance CSV allocation
+
+Period intake now compacts private CSV rows in column order, releases groups
+after processing and reuses the 128 single-byte v3 length prefixes. Workbook
+rows are copied before compaction. The CSV library still materializes the
+input before grouping. Period overflow discards the group's references while
+continuing structural checks. No admission limits or digest versions changed.
+
+Bun 1.5.0, macOS arm64, 12 logical CPUs, 24 GiB RAM. Eight fresh processes
+per version and profile alternated version order. Both ran TypeScript with
+the same compiled Decimal6 module. Each row below shows median parser time
+and whole-process maximum resident bytes from /usr/bin/time -l, including
+fixture creation and output hashing in memory measurements only.
+
+| 100,000 rows | bf22cda ms | Updated ms | bf22cda bytes | Updated bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Five periods | 194 | 181 | 298827776 | 247152640 |
+| One refused period | 83 | 79.5 | 122191872 | 119496704 |
+
+Use the signed-net header in period-intake.test.ts. For zero-based i use
+2041 + floor(i / 20000) or constant 2041, HQ, account i+1 padded to eight
+digits, Synthetic, alternating 1.000001 and -1.000001 starting positive,
+QAR and a blank mapping. LF without final newline gives 4,150,080 bytes.
+SHA-256 of JSON.stringify(parseIntakeCsv(bytes)) matched across all runs
+for each profile. Regression tests pin 127/128-byte UTF-8 fields, workbook
+ownership and structural errors after overflow.
+
+Lint, affected builds, 661 unit tests and contracts passed. With
+RUN_LARGE_PERIOD_INTAKE=1 the disposable period-intake-ui integration
+validated the separate five-period 4,450,081-byte fixture in 5,946 ms
+and replayed it in 274 ms. Single-period admission still requires a
+review of mapping and journal account limits. Staging remains open.
+Reverting needs no stored data or schema changes.

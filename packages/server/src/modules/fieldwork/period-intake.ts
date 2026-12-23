@@ -25,11 +25,17 @@ const sha = (value: string | Uint8Array) => createHash('sha256').update(value).d
 const profile = (layout: Layout) => layout === 'DEBIT_CREDIT' ? 'tb-debit-credit.v1' : 'tb-signed-net.v1';
 const ordinal = (a: string, b: string) => a === b ? 0 : a < b ? -1 : 1;
 
+const shortLengths = Array.from({ length: 128 }, (_, size) => Buffer.from([size]));
+
 /** BinaryWriter.Write(string) prefixes the UTF-8 byte length using 7 bits per byte. */
 export function periodDatasetDigest(rows: PeriodRow[], layout: Layout) {
   const hash = createHash('sha256');
   const write = (s: string) => {
     let size = Buffer.byteLength(s);
+    if (size < 128) {
+      hash.update(shortLengths[size]).update(s);
+      return;
+    }
     const prefix: number[] = [];
     while (size >= 128) {
       prefix.push((size & 127) | 128);
@@ -79,7 +85,6 @@ function readAmount(value: string, row: number, side: boolean) {
 const csv = (cells: string[]) => cells.map(c => /[,"\r\n]/.test(c) ? '"' + c.replaceAll('"', '""') + '"' : c).join(',') + '\n';
 
 function parsePeriod(periodCode: string, header: string[], records: string[][]): ParsedPeriod {
-  if (records.length > MAX_ROWS) throw new IntakeRefusal('Trial-balance file exceeds the 20,000-row intake limit.');
   const columns = header.map(h => h.toLowerCase());
   const dual = columns.includes('debit');
   const layout = dual ? 'DEBIT_CREDIT' : 'SIGNED_NET';
@@ -128,7 +133,7 @@ function parsePeriod(periodCode: string, header: string[], records: string[][]):
     rows, currency, netTotal: net.toFixed(), layout, importProfileVersion: profile(layout) };
 }
 
-export function splitIntake(header: string[], rows: string[][]): PeriodResult[] {
+function periodGroups(header: string[]) {
   const names = header.map(item => item.trim());
   const keys = names.map(item => item.toLowerCase());
   const period = keys.indexOf('periodcode');
@@ -136,35 +141,54 @@ export function splitIntake(header: string[], rows: string[][]): PeriodResult[] 
   const named = keys.filter(Boolean);
   if (new Set(named).size !== named.length) throw new IntakeRefusal('Trial-balance column names must be unique.');
   const keep = names.map((_, i) => i).filter(i => names[i] && i !== period);
-  const groups = new Map<string, string[][]>();
-  for (const row of rows) {
-    if (!row.some(c => c.trim())) continue;
+  const groups = new Map<string, string[][] | null>();
+  function add(row: string[]) {
+    if (!row.some(c => c.trim())) return;
     const code = row[period]?.trim().toUpperCase();
     if (!code) throw new IntakeRefusal('Every row needs a period code.');
     if (code.length > 100) throw new IntakeRefusal('A period code must not exceed 100 characters.');
     if (row.some((c, i) => c.trim() && !names[i])) throw new IntakeRefusal('Values without a column name cannot be imported.');
-    const group = groups.get(code) ?? [];
-    if (!groups.has(code)) groups.set(code, group);
-    if (groups.size > MAX_PERIODS) throw new IntakeRefusal('A multi-period file is limited to 24 periods.');
-    // A single overflow marker lets the other periods retain their own review results.
-    if (group.length <= MAX_ROWS) {
-      const record: string[] = [];
-      for (const i of keep) {
-        if (i >= row.length) break;
-        record.push(row[i] ?? '');
-      }
-      group.push(record);
+    let group = groups.get(code);
+    if (group === null) return;
+    if (!group) {
+      if (groups.size >= MAX_PERIODS) throw new IntakeRefusal('A multi-period file is limited to 24 periods.');
+      group = [];
+      groups.set(code, group);
     }
+    if (group.length === MAX_ROWS) {
+      groups.set(code, null);
+      return;
+    }
+    // The caller supplies an owned row. Ascending indices keep unread cells intact.
+    let length = 0;
+    for (const i of keep) {
+      if (i >= row.length) break;
+      row[length++] = row[i] ?? '';
+    }
+    row.length = length;
+    group.push(row);
   }
-  if (!groups.size) throw new IntakeRefusal('The file has no data rows.');
-  return [...groups.keys()].sort().map(periodCode => {
-    try {
-      return { periodCode, error: null, parsed: parsePeriod(periodCode, keep.map(i => names[i]), groups.get(periodCode)!) };
-    } catch (error) {
-      if (!(error instanceof IntakeRefusal)) throw error;
-      return { periodCode, error: error.message, parsed: null };
-    }
-  });
+  function finish(): PeriodResult[] {
+    if (!groups.size) throw new IntakeRefusal('The file has no data rows.');
+    return [...groups.keys()].sort().map(periodCode => {
+      const records = groups.get(periodCode);
+      groups.delete(periodCode);
+      try {
+        if (!records) throw new IntakeRefusal('Trial-balance file exceeds the 20,000-row intake limit.');
+        return { periodCode, error: null, parsed: parsePeriod(periodCode, keep.map(i => names[i]), records) };
+      } catch (error) {
+        if (!(error instanceof IntakeRefusal)) throw error;
+        return { periodCode, error: error.message, parsed: null };
+      }
+    });
+  }
+  return { add, finish };
+}
+
+export function splitIntake(header: string[], rows: string[][]): PeriodResult[] {
+  const groups = periodGroups(header);
+  for (const row of rows) groups.add(row.slice());
+  return groups.finish();
 }
 
 export function parseIntakeCsv(bytes: Uint8Array) {
@@ -179,5 +203,8 @@ export function parseIntakeCsv(bytes: Uint8Array) {
   }
   if (records.length > MAX_ROWS * MAX_PERIODS + 1) throw new IntakeRefusal('Trial-balance intake exceeds the row limit.');
   if (records.length < 2) throw new IntakeRefusal('The file has no data rows.');
-  return { fileSha256: sha(bytes), periods: splitIntake(records[0], records.slice(1)) };
+  const groups = periodGroups(records[0]);
+  for (let i = 1; i < records.length; i++) groups.add(records[i]);
+  records.length = 0;
+  return { fileSha256: sha(bytes), periods: groups.finish() };
 }

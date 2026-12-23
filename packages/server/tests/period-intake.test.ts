@@ -119,3 +119,21 @@ describe('multi-period engagement review', () => {
     expect(() => reviewIntake(scope, file, [period], [existing, existing])).toThrow('Duplicate');
   });
 });
+
+it('[OPS-02] preserves v3 UTF-8 length prefixes across 127 and 128 bytes', () => {
+  const file = read('2026,A,001,' + 'é'.repeat(63) + 'x,1,QAR,', '2026,A,002,' + 'é'.repeat(64) + ',-1,QAR,');
+  expect(file.periods[0].parsed?.normalizedDatasetDigest).toBe('0644420d6d7f76e33eb28eccb2a3176dd9763a4d030a2e5df09c311488ce39f3');
+});
+
+it('[OPS-02] keeps caller-owned workbook rows intact and isolates overflowing CSV periods', () => {
+  const columns = ['Entity', '', 'PeriodCode', 'AccountCode', 'AccountName', 'NetClosingBalance', 'Currency', 'MappingCode'];
+  const row = ['HQ', '', '2025', '1', 'Cash', '0', 'QAR'];
+  const original = row.slice();
+  const expected = splitIntake(columns, [row]);
+  expect(row).toEqual(original);
+  const csv = columns.join(',') + '\n' + 'HQ,,2026,1,Cash,0,QAR\n'.repeat(20_002) + row.join(',');
+  const result = parseIntakeCsv(Buffer.from(csv)).periods;
+  expect(result[0]).toEqual(expected[0]);
+  expect(result[1].error).toContain('20,000-row');
+  expect(() => parseIntakeCsv(Buffer.from(csv + '\nHQ,X,2026,1,Cash,0,QAR'))).toThrow('without a column name');
+});
