@@ -288,7 +288,7 @@ export function planningCommand(actor: Actor, id: string, body: unknown, execute
       clear ? 'Record independent Partner clearance for ' + clear.expectedAssessmentId :
       assign ? 'Assign the response to ' + (owner?.name ?? 'an unavailable owner') :
       assessment ? 'Account ' + assessment.accountCode + ' · absolute balance ' + assessment.absoluteBalance +
-      ' ' + m?.currency + ' · TE ' + assessment.tolerableError + ' · PM ' + assessment.planningMateriality + ' · ' + assessment.ruleVersion
+      ' ' + m?.currency + ' · performance materiality ' + assessment.tolerableError + ' · overall materiality ' + assessment.planningMateriality + ' · ' + assessment.ruleVersion
       : assessRisk ? 'Risk assessment requires approved materiality.' : createRisk ? 'Record ' + createRisk.significanceDecision + ' risk: ' + createRisk.description : calculate ? 'Calculate materiality from ' + calculate.benchmarkKind + '. ' + calculate.rationale : round ? 'Record Manager rounding. ' + round.rationale + ' Partner approval stays separate.' : 'Approve exact materiality ' + assessmentId;
     const preview = { requestId, requestHash, reviewBasis, canonicalInput, state: current, summary,
       materialityOutcome: current.canProceed && !createRisk && !assessRisk && !target && !link ? outcome : null, riskBandOutcome: assessment?.band ?? null };

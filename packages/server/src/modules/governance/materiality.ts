@@ -25,9 +25,12 @@ const rateRanges: Record<string, { min: Decimal6; max: Decimal6 }> = {
   TOTAL_ASSETS: { min: Decimal6.from('0.5'), max: Decimal6.from('1') },
   NET_ASSETS: { min: Decimal6.from('1'), max: Decimal6.from('2') },
 };
-/** CURRENT 4.2.4: tolerable error is 50%–75% of planning materiality. */
+/**
+ * CURRENT 4.2.4 with R23-D04 names: overall materiality (PM in CURRENT), performance materiality (TE) and the clearly
+ * trivial threshold (SAD). Stored field names keep the earlier terms. Performance materiality is 50%–75% of overall.
+ */
 const performanceRange = { min: Decimal6.from('50'), max: Decimal6.from('75') };
-/** CURRENT 4.2.4: the SAD threshold is 3%–5% of planning materiality. */
+/** The clearly trivial threshold is 3%–5% of overall materiality. */
 const trivialRange = { min: Decimal6.from('3'), max: Decimal6.from('5') };
 /** CURRENT 4.2.4: manager practical rounding may move planning materiality by at most this share of the computed value. */
 export const practicalRoundingLimitPercent = Decimal6.from('5');
@@ -68,16 +71,16 @@ export function deriveBenchmark(kind: string, lines: readonly MappedBenchmarkLin
   return { amount: base.add(normalization), lineCount: chosen.length, normalization };
 }
 
-/** Returns a policy message when the rate, tolerable-error percentage or SAD percentage is out of policy. */
+/** Returns a policy message when the rate, performance percentage or clearly trivial percentage is out of policy. */
 export function validateMateriality(kind: string, ratePercent: Decimal6, performancePercent: Decimal6, trivialPercent: Decimal6): string | null {
   const range = rateRanges[kind];
   if (!range) return 'Choose a supported benchmark.';
   if (ratePercent.compare(range.min) < 0 || ratePercent.compare(range.max) > 0)
     return `The rate for ${kind} must be between ${range.min.toFixed(6)}% and ${range.max.toFixed(6)}% under ${materialityPolicyVersion}.`;
   if (performancePercent.compare(performanceRange.min) < 0 || performancePercent.compare(performanceRange.max) > 0)
-    return `Tolerable error must be ${performanceRange.min.toFixed(6)}%–${performanceRange.max.toFixed(6)}% of planning materiality.`;
+    return `Performance materiality must be ${performanceRange.min.toFixed(6)}%–${performanceRange.max.toFixed(6)}% of overall materiality.`;
   if (trivialPercent.compare(trivialRange.min) < 0 || trivialPercent.compare(trivialRange.max) > 0)
-    return `The SAD threshold must be ${trivialRange.min.toFixed(6)}%–${trivialRange.max.toFixed(6)}% of planning materiality.`;
+    return `The clearly trivial threshold must be ${trivialRange.min.toFixed(6)}%–${trivialRange.max.toFixed(6)}% of overall materiality.`;
   return null;
 }
 
@@ -91,18 +94,18 @@ function outsideRoundingLimit(computed: Decimal6, rounded: Decimal6): boolean {
  * not exceed computed × 5.
  */
 export function roundingPolicyMessage(computed: Decimal6, rounded: Decimal6): string | null {
-  if (!computed.isPositive()) return 'The computed planning materiality must be positive.';
-  if (!rounded.isPositive()) return 'The rounded planning materiality must be positive.';
+  if (!computed.isPositive()) return 'The computed overall materiality must be positive.';
+  if (!rounded.isPositive()) return 'The rounded overall materiality must be positive.';
   if (outsideRoundingLimit(computed, rounded))
-    return `Manager rounding may move planning materiality by at most ${practicalRoundingLimitPercent.toFixed(6)}% of the computed value under ${materialityPolicyVersion}.`;
+    return `Manager rounding may move overall materiality by at most ${practicalRoundingLimitPercent.toFixed(6)}% of the computed value under ${materialityPolicyVersion}.`;
   return null;
 }
 
 export type MaterialityFigures = { benchmarkAmount: Decimal6; sourceLineCount: number; rawPlanningMateriality: Decimal6; planningMateriality: Decimal6; tolerableError: Decimal6; sadThreshold: Decimal6 };
 
 /**
- * Three-tier materiality. PM = benchmark × rate, optionally rounded within policy; TE = PM × performance;
- * SAD = PM × trivial. The computed value is kept beside the applied value so the rounding is visible.
+ * Three-tier materiality. Overall = benchmark × rate, optionally rounded within policy; performance = overall ×
+ * performance percentage; clearly trivial = overall × trivial percentage. The computed value is kept beside the applied value so the rounding is visible.
  */
 export function calculateMateriality(benchmarkAmount: Decimal6, sourceLineCount: number, ratePercent: Decimal6, performancePercent: Decimal6, trivialPercent: Decimal6, roundedPlanningMateriality?: Decimal6): MaterialityFigures {
   if (!benchmarkAmount.isPositive()) throw new Error('The benchmark must be positive.');
@@ -144,11 +147,11 @@ export function evaluatePracticalRounding(computed: Thresholds, proposed: Thresh
   if (!planningMateriality.isPositive() || !tolerableError.isPositive() || !sadThreshold.isPositive())
     return { error: 'Practical thresholds must be positive amounts.' };
   if (sadThreshold.compare(tolerableError) > 0 || tolerableError.compare(planningMateriality) > 0)
-    return { error: 'Practical thresholds must satisfy SAD <= Tolerable Error <= Planning Materiality.' };
+    return { error: 'Practical thresholds must satisfy clearly trivial <= performance materiality <= overall materiality.' };
   for (const [label, original, adjusted] of [
-    ['Planning materiality', computed.planningMateriality, planningMateriality],
-    ['Tolerable error', computed.tolerableError, tolerableError],
-    ['SAD threshold', computed.sadThreshold, sadThreshold],
+    ['Overall materiality', computed.planningMateriality, planningMateriality],
+    ['Performance materiality', computed.tolerableError, tolerableError],
+    ['Clearly trivial threshold', computed.sadThreshold, sadThreshold],
   ] as const) {
     if (outsideRoundingLimit(original, adjusted))
       return { error: label + ' may be rounded by at most ±5% of the computed value.' };
@@ -197,7 +200,7 @@ export interface RiskColourInputs {
 export function riskBand(inputs: RiskColourInputs, significant: boolean, fraudRisk: boolean, criticalEstimate = false): RiskBand {
   const { balance, tolerableError, planningMateriality } = inputs;
   if (!tolerableError.isPositive() || planningMateriality.compare(tolerableError) < 0)
-    throw new Error('Tolerable error must be positive and must not exceed planning materiality');
+    throw new Error('Performance materiality must be positive and must not exceed overall materiality');
   if (significant || fraudRisk || criticalEstimate) return 'RED';
   const size = balance.abs();
   if (size.compare(planningMateriality) >= 0) return 'RED';

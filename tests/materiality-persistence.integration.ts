@@ -245,7 +245,7 @@ test('[AC-08] materiality assessments bind a published version, enforce segregat
       await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: managerId, grade: 'AUDIT_MANAGER',
         effectiveFrom: new Date('2020-01-01'), assignedBy: partnerId } });
       await assert.rejects(round(source.assessmentId, { ...proposal, rationale: '  ' }), /Bad Request/i);
-      await assert.rejects(round(source.assessmentId, { ...proposal, sadThreshold: '1260.01' }), /SAD threshold/);
+      await assert.rejects(round(source.assessmentId, { ...proposal, sadThreshold: '1260.01' }), /Clearly trivial threshold/);
       const hold = await db.engagementHold.create({ data: { id: randomUUID(), firmId, clientId, engagementId,
         kind: 'LEGAL', reason: 'Test freeze', createdAt: new Date() } });
       await assert.rejects(round(source.assessmentId), /not open/);
@@ -270,7 +270,7 @@ test('[AC-08] materiality assessments bind a published version, enforce segregat
       await assert.rejects(db.materialityAssessment.update({ where: { id: source.assessmentId }, data: { sourceLineCount: 2 } }), /immutable/);
       await assert.rejects(db.materialityAssessment.update({ where: { id: firstDecision.id }, data: { roundingRationale: 'replacement' } }), /immutable/);
       await assert.rejects(approveMaterialityAssessment(partnerId, engagementId, source.assessmentId, { idempotencyKey: randomUUID() }), /newer materiality/);
-      await assert.rejects(round(firstDecision.id, { ...proposal, planningMateriality: '32000', idempotencyKey: randomUUID() }), /Planning materiality/);
+      await assert.rejects(round(firstDecision.id, { ...proposal, planningMateriality: '32000', idempotencyKey: randomUUID() }), /Overall materiality/);
       const next = { ...proposal, planningMateriality: '31000', idempotencyKey: randomUUID() };
       const { materialityHttpFixture } = await import('../apps/api/tests/materiality-http-fixture.js');
       const app = await materialityHttpFixture();

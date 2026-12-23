@@ -67,7 +67,7 @@ describe('materiality calculator ported from the pinned source', () => {
     expect(rateMessage).toMatch(/must be between/);
     expect(invalidRate.expected.clamped).toBe(false);
     const invalidPerformance = byId('performance-materiality-out-of-policy');
-    expect(validateMateriality('REVENUE', Decimal6.from(invalidPerformance.input.ratePercent), Decimal6.from(invalidPerformance.input.performancePercent), Decimal6.from(invalidPerformance.input.sadPercent))).toMatch(/Tolerable error/);
+    expect(validateMateriality('REVENUE', Decimal6.from(invalidPerformance.input.ratePercent), Decimal6.from(invalidPerformance.input.performancePercent), Decimal6.from(invalidPerformance.input.sadPercent))).toMatch(/Performance materiality/);
     expect(validateMateriality('UNSUPPORTED', Decimal6.from('1'), Decimal6.from('75'), Decimal6.from('5'))).toMatch(/supported benchmark/);
   });
 
@@ -106,8 +106,8 @@ describe('materiality calculator ported from the pinned source', () => {
 
   it('refuses inputs that cannot stratify, and keeps the owner rank and route rules', () => {
     const balance = Decimal6.from('1.000000');
-    expect(() => riskBand({ balance, tolerableError: Decimal6.zero(), planningMateriality: Decimal6.from('100000.000000') }, false, false)).toThrow(/Tolerable error must be positive/);
-    expect(() => riskBand({ balance, tolerableError: Decimal6.from('100001.000000'), planningMateriality: Decimal6.from('100000.000000') }, false, false)).toThrow(/must not exceed planning materiality/);
+    expect(() => riskBand({ balance, tolerableError: Decimal6.zero(), planningMateriality: Decimal6.from('100000.000000') }, false, false)).toThrow(/Performance materiality must be positive/);
+    expect(() => riskBand({ balance, tolerableError: Decimal6.from('100001.000000'), planningMateriality: Decimal6.from('100000.000000') }, false, false)).toThrow(/must not exceed overall materiality/);
     expect(minimumRiskOwnerRank('RED')).toBe(3);
     expect(minimumRiskOwnerRank('AMBER')).toBe(2);
     expect(minimumRiskOwnerRank('GREEN')).toBe(1);
@@ -127,7 +127,7 @@ describe('D19: CURRENT 4.2.4 ranges, recorded normalization and manager rounding
     expect(validateMateriality('TOTAL_ASSETS', rate('1.5'), rate('75'), rate('5'))).toMatch(/must be between/);
     expect(validateMateriality('NET_ASSETS', rate('2'), rate('75'), rate('5'))).toBeNull();
     expect(validateMateriality('NET_ASSETS', rate('3'), rate('75'), rate('5'))).toMatch(/must be between/);
-    expect(validateMateriality('REVENUE', rate('2'), rate('75'), rate('2.9'))).toMatch(/SAD threshold/);
+    expect(validateMateriality('REVENUE', rate('2'), rate('75'), rate('2.9'))).toMatch(/clearly trivial threshold/);
     expect(validateMateriality('REVENUE', rate('2'), rate('75'), rate('3'))).toBeNull();
     expect(validateMateriality('REVENUE', rate('2.000001'), rate('75'), rate('3'))).toMatch(/must be between/);
     expect(validateMateriality('REVENUE', rate('0.5'), rate('75'), rate('5'))).toBeNull();

@@ -59,9 +59,9 @@ export function planFsli(lines: Line[], thresholds: { currency: string; tolerabl
     const causes = [significantRisk && 'significant risk', fraudRisk && 'fraud risk',
       criticalEstimate && 'critical estimate', highInherentRisk && 'high inherent risk'].filter(Boolean);
     const explanation = causes.length ? 'Red due to ' + causes.join(', ') + '.'
-      : band === 'RED' ? 'Absolute balance meets or exceeds planning materiality.'
-      : band === 'AMBER' ? 'Absolute balance meets tolerable error and is below planning materiality.'
-      : 'Absolute balance is below tolerable error.';
+      : band === 'RED' ? 'Absolute balance meets or exceeds overall materiality.'
+      : band === 'AMBER' ? 'Absolute balance meets performance materiality and is below overall materiality.'
+      : 'Absolute balance is below performance materiality.';
     const [performerRole, reviewerRole] = roles[band];
     return { destinationCode, statementSection, auditArea, balance: balance.toFixed(), absoluteBalance: balance.abs().toFixed(),
       currency: thresholds.currency, tolerableError: te.toFixed(), planningMateriality: pm.toFixed(),
