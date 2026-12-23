@@ -696,6 +696,27 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     })).status, 409);
     assert.equal(await db.auditPartnerClearance.count({ where: confirmationScope }), 0);
 
+    const assessCurrent = () => recordConfirmationResponseReview(preparerId, managerId, engagementId, criticalCase.id, premature);
+    const hold = await db.engagementHold.create({ data: {
+      ...confirmationScope, id: randomUUID(), kind: 'PROFESSIONAL', reason: 'Pending independent review', createdAt: new Date(),
+    } });
+    try {
+      await assert.rejects(assessCurrent(), { status: 409, response: { code: 'ENGAGEMENT_HELD',
+        message: 'Resolve active engagement holds before recording a confirmation assessment' } });
+    } finally {
+      await db.engagementHold.update({ where: { id: hold.id }, data: { releasedAt: new Date() } });
+    }
+    const originalClient = await db.client.findUniqueOrThrow({ where: { id: clientId }, select: { status: true } });
+    await db.client.update({ where: { id: clientId }, data: { status: 'ARCHIVED' } });
+    try {
+      await assert.rejects(assessCurrent(), { status: 409, response: { code: 'CLIENT_ARCHIVED',
+        message: 'An active client record is required' } });
+    } finally {
+      await db.client.update({ where: { id: clientId }, data: originalClient });
+    }
+    assert.equal(await db.nativeConfirmationResponseReview.count({ where: { ...confirmationScope, caseId: criticalCase.id } }), 1);
+    assert.equal((await (await req(base, partnerHeaders)).json()).partnerClearanceBasis.status, 'UNRESOLVED_CRITICAL');
+
     const unanswered = await recordConfirmationResponseReview(preparerId, managerId, engagementId, criticalCase.id, {
       outcome: 'NO_RESPONSE', reliable: false, rationale: 'No reply received from Major Customer WLL by cutoff',
     });

@@ -150,6 +150,15 @@ export async function recordConfirmationResponseReview(
     });
     const revision = (latestReview?.revision ?? 0) + 1;
 
+    const client = await tx.client.findFirst({
+      where: { firmId: engagement.firmId, id: engagement.clientId }, select: { status: true },
+    });
+    if (!client || client.status === 'ARCHIVED') {
+      throw new UiError(409, 'CLIENT_ARCHIVED', 'An active client record is required');
+    }
+    if (await tx.engagementHold.findFirst({ where: { ...scope, releasedAt: null }, select: { id: true } })) {
+      throw new UiError(409, 'ENGAGEMENT_HELD', 'Resolve active engagement holds before recording a confirmation assessment');
+    }
     await requireAssemblyWindow(tx, scope, engagement.state);
     const record = await tx.nativeConfirmationResponseReview.create({
       data: {
