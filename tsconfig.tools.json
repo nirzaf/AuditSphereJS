@@ -16,6 +16,7 @@
     "scripts/run-bun-tests.ts",
     "scripts/dependency-evidence.ts",
     "scripts/verify-tooling.ts",
+    "scripts/node-smoke.ts",
     "scripts/parity/local-progress.ts",
     "scripts/install-ci-chromium.ts",
     "scripts/m365/setup-lib.ts",

@@ -3,15 +3,7 @@ import { crc32 } from 'node:zlib';
 import { SaxesParser } from 'saxes';
 import { inspectOfficeArchive } from './workbook-archive.js';
 import { isSafeWordBinary } from './word-binary.js';
-
-// This module runs under the pinned Bun worker. Keep its API local to avoid merging
-// Bun's browser stream globals into the server's Node stream declarations.
-declare const Bun: {
-  Image: new (bytes: Uint8Array, options: { maxPixels: number }) => {
-    metadata(): Promise<{ format: string; width: number; height: number }>;
-    resize(width: number, height: number): { png(): { toBuffer(): Promise<Uint8Array> } };
-  };
-};
+import { imageDecoder } from './image-decoder.js';
 
 const word = new Set(['http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'http://purl.oclc.org/ooxml/wordprocessingml/main']);
 const office = new Set(['http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument',
@@ -127,7 +119,10 @@ async function readable(bytes: Buffer, format: string) {
   // The stricter cap applies to new admissions and previews. Retained downloads
   // still use their historical bound and are never converted or re-encoded.
   const maxPixels = admission ? 16_000_000 : 40_000_000;
-  const image = new Bun.Image(bytes, { maxPixels });
+  // The caller refuses image formats without a decoder; this keeps the worker closed on its own.
+  const Image = imageDecoder();
+  if (!Image) return false;
+  const image = new Image(bytes, { maxPixels });
   const { width, height, format: detected } = await image.metadata();
   if (detected !== imageType || !Number.isSafeInteger(width) || !Number.isSafeInteger(height) ||
       width <= 0 || height <= 0 || width * height > maxPixels) return false;

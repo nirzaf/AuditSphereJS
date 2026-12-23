@@ -225,3 +225,9 @@ Rollback: revert the Phase 4 commit.
 - Route precedence: Fastify's router prefers static segments over parameters whatever the registration order.
 - `docs/parity/matrix.tsv`: regenerated; only the handler file column changed (274 rows).
 - Follow-up, not split here: `commercial/workspace-ui-controller.ts` (1,072 lines) is the only other controller over 800 lines.
+
+## Phase 6: Node fallback
+
+Bun-only API inventory for `packages/server/src`, `apps/api/src`, `apps/worker/src` and `packages/contracts/src`: one, `Bun.Image` in `platform/evidence-readability-worker.ts`. It is now behind `platform/image-decoder.ts`. No approved Node equivalent exists, so on Node the inspection of JPEG and PNG evidence is refused with `JPEG and PNG evidence cannot be validated on this runtime`. PDF, DOC and DOCX inspection are unaffected.
+
+`scripts/node-smoke.ts` and the CI job `node-fallback` run the compiled API and worker on Node 26.15.0. The CI policy check now expects that job, and publication waits for it.

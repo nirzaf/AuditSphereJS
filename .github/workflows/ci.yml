@@ -354,6 +354,45 @@ jobs:
             test-results/
           retention-days: 7
 
+  # Bun is the production runtime. This only proves the compiled API and worker still run on the
+  # pinned Node release (scripts/node-smoke.ts); no test suite is ported to Node.
+  node-fallback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: bun install --frozen-lockfile --ignore-scripts --no-cache
+      - run: bun --bun run setup:local
+      - name: Start local infrastructure in the background
+        run: scripts/ci-background.sh start infra bun --bun run infra:up
+      - run: bun --bun run build:server
+      - name: Wait for local infrastructure
+        run: scripts/ci-background.sh wait infra 300
+      - run: bun --bun run db:migrate
+      - run: bun --bun run db:roles
+      - run: bun --bun run db:seed
+      - name: Smoke the compiled API and worker on Node
+        run: bun scripts/node-smoke.ts
+      - name: Upload diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: node-fallback-diagnostics-${{ github.sha }}
+          path: |
+            node-api.log
+            node-worker.log
+            ci-background/
+          retention-days: 7
+
   image:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -420,7 +459,7 @@ jobs:
 
   publish-web-assets:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [static, unit, ui, integration, e2e, image]
+    needs: [static, unit, ui, integration, e2e, node-fallback, image]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

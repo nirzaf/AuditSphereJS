@@ -1,5 +1,6 @@
 import { Worker } from 'node:worker_threads';
 import { ServiceUnavailableException } from '@nestjs/common';
+import { IMAGE_DECODING_UNAVAILABLE, imageDecoder } from './image-decoder.js';
 
 const READABILITY_TIMEOUT_MS = 10_000;
 
@@ -13,6 +14,7 @@ export async function isReadablePdf(bytes: Uint8Array): Promise<boolean> {
 
 export async function inspectReadability(bytes: Uint8Array, format: 'pdf' | 'pdf-admission' | 'doc' | 'doc-admission' | 'jpeg' | 'png' | 'docx' | 'docx-admission' | 'jpeg-admission' | 'png-admission'): Promise<boolean> {
   if (bytes.length < 5) return false;
+  if (/^(jpeg|png)/.test(format) && !imageDecoder()) throw new ServiceUnavailableException(IMAGE_DECODING_UNAVAILABLE);
   const copy = new Uint8Array(bytes).buffer;
   return new Promise<boolean>((resolve, reject) => {
     let settled = false;

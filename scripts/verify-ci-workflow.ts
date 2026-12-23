@@ -17,7 +17,7 @@ const section = (name: string) => {
   return workflow.slice(start, next ? next.index : workflow.length);
 };
 
-const expectedJobs = ["static", "unit", "ui", "integration", "e2e", "image"];
+const expectedJobs = ["static", "unit", "ui", "integration", "e2e", "node-fallback", "image"];
 for (const job of expectedJobs) assert.ok(jobNames.includes(job), `Missing verification job: ${job}`);
 assert.ok(jobNames.includes("publish-web-assets"), "Missing publish-web-assets job");
 const verifyJobs = jobNames.filter((name) => name !== "publish-web-assets");
@@ -64,8 +64,10 @@ assert.doesNotMatch(
 
 // The integration matrix shards must reference files that actually exist, so the shard
 // lists cannot silently rot when suites are added or renamed.
-for (const name of ["e2e"]) assert.match(section(name), /uses: actions\/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce[\s\S]*?node-version-file: \.node-version[\s\S]*?package-manager-cache: false/, "The Playwright runner must use the pinned Node fallback");
-for (const name of verifyJobs.filter(name => name !== "e2e")) assert.doesNotMatch(section(name), /actions\/setup-node/, "Node is reserved for the Playwright test runner");
+const nodeJobs = ["e2e", "node-fallback"];
+for (const name of nodeJobs) assert.match(section(name), /uses: actions\/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce[\s\S]*?node-version-file: \.node-version[\s\S]*?package-manager-cache: false/, `${name} must use the pinned Node fallback`);
+for (const name of verifyJobs.filter(name => !nodeJobs.includes(name))) assert.doesNotMatch(section(name), /actions\/setup-node/, "Node is reserved for the Playwright runner and the Node fallback check");
+assert.match(section("node-fallback"), /run: bun --bun run db:seed[\s\S]*?run: bun scripts\/node-smoke\.ts/, "The Node fallback job must smoke the compiled API and worker");
 const integration = section("integration");
 const shardFiles = [...integration.matchAll(/^            (\S+\.ts)$/gm)].map((match) => match[1]);
 assert.ok(shardFiles.length >= 30, "Integration must shard the full suite list");
@@ -192,7 +194,7 @@ for (const name of verifyJobs) {
     const waitAt = job.indexOf(`ci-background.sh wait ${match[1]}`, match.index);
     assert.ok(waitAt !== -1, `${name} starts ${match[1]} in the background but never waits for it`);
     if (match[1] === "infra") {
-      for (const step of ["bun --bun run db:migrate", "bun --bun run smoke:linux", "Run integration shard", "Start compiled local services"]) {
+      for (const step of ["bun --bun run db:migrate", "bun --bun run smoke:linux", "Run integration shard", "Start compiled local services", "bun scripts/node-smoke.ts"]) {
         const at = job.indexOf(step, match.index);
         assert.ok(at === -1 || waitAt < at, `${name} must wait for local infrastructure before "${step}"`);
       }
@@ -212,7 +214,7 @@ assert.match(section("image"), /name: Package verified build\r?\n        if: git
 const publish = section("publish-web-assets");
 assert.match(
   publish,
-  /^    needs: \[static, unit, ui, integration, e2e, image\]\s*$/m,
+  /^    needs: \[static, unit, ui, integration, e2e, node-fallback, image\]\s*$/m,
   "Publication must wait for every verification job",
 );
 assert.match(
