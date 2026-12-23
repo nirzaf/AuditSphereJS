@@ -9,6 +9,8 @@ import { UiError } from '../../platform/ui-errors.js';
 import { guarded, groupAccess } from './consolidation-groups.js';
 import type { Context } from './consolidation-workspace.js';
 
+/** R23-D10 launch cases: wholly owned all year, in the group currency or translated. Other methods need a partner. */
+const launchMethods: readonly string[] = ['FULLY_OWNED_SAME_CURRENCY', foreignMethod];
 const denied = () => new UiError(403, 'scope.denied');
 const field = z.string().trim().min(1).max(200);
 const profile = z.strictObject({ groupId: z.uuid(), method: z.enum(['FULLY_OWNED_SAME_CURRENCY', 'CONTROLLED_FOREIGN_OPERATION_TRANSLATION_V1', ...advancedMethods]),
@@ -38,6 +40,8 @@ export const acceptGroupProfile = (a: Actor, input: unknown) => guarded(a, true,
   if (!p || !(await groupAccess(tx, a, role, p.groupId)).manage) throw denied();
   if (['METHOD_OWNER_APPROVAL', 'RELEASED'].includes(stage) && p.creatorId === a.userId)
     throw new UiError(400, 'mapping.invalid', 'The capability preparer cannot provide independent acceptance.');
+  if (stage === 'METHOD_OWNER_APPROVAL' && !launchMethods.includes(p.method) && role !== 'APPROVER')
+    throw new UiError(403, 'scope.denied', 'A partner must accept a worked example before this consolidation method is enabled.');
   if (await tx.groupAcceptance.findUnique({ where: { profileId_stage: { profileId, stage } } }))
     throw new UiError(409, 'idempotency.conflict');
   const record = await tx.groupAcceptance.create({ data: { profileId, stage, evidence, actorId: a.userId } });
@@ -60,12 +64,16 @@ export async function perimeterReadiness(tx: Prisma.TransactionClient, a: Actor,
     orderBy: [{ acceptedAt: 'desc' }, { id: 'desc' }], select: { id: true } });
   if (!record) return { blocker: 'An independently accepted group capability profile is required before perimeter approval.' };
   const members = await tx.client.count({ where: { firmId: a.firmId, consolidationMembers: { some: window } } });
-  if (s.method === foreignMethod) {
+  // R23-D10: the launch case is a wholly owned subsidiary controlled for the whole period, whatever its component source.
+  if (launchMethods.includes(s.method)) {
     const unsupported = await tx.consolidationMember.findFirst({ where: { ...window, NOT: {
       controlMethod: 'CONTROLLED', ownershipPercent: 100, economicInterestPercent: 100,
       effectiveFrom: { lte: s.period.startDate }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: s.period.endDate } }],
     } }, select: { id: true } });
-    if (unsupported) return { blocker: 'Translated consolidation requires evidenced full control and 100% ownership and economic interest for the entire period.' };
+    if (unsupported) return { blocker: (s.method === foreignMethod ? 'Translated consolidation' : 'Fully owned consolidation') +
+      ' requires evidenced full control and 100% ownership and economic interest for the entire period.' };
+  }
+  if (s.method === foreignMethod) {
     const periodBlocker = await readComponentPeriodBlocker(tx, s.id, s.period);
     if (periodBlocker) return { blocker: periodBlocker };
     const components = await tx.componentPin.findMany({ where: { scopeId: s.id },

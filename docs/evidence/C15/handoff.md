@@ -986,3 +986,15 @@ At base `c35f711`, two new AC-38 regressions reproduced duplicate accounting evi
 Source uniqueness and approved translation comparisons now use case-insensitive identity within each component. The same source ID on a distinct component remains valid. Offline restore checks component, client and internal package uniqueness per report and run uniqueness across periods. Serialized identifiers, manifest hashes and receipt bytes retain their original spelling. The checks do not alter the D10 scope or establish external custody.
 
 The focused calculator and restore suites passed 17 tests and 124 assertions. The fixtures check conflicting approvals, separately duplicated component, client and package IDs, and a reused run ID. Rejected histories and reports publish no files. Distinct two-period histories and two-package reports still restore successfully.
+
+## R23-D10 launch boundary
+
+The firm adopted D10 on 2026-12-23: wholly owned subsidiaries held all year, with the same year-end and policies, in QAR or a foreign currency. Each later case needs a partner to approve a worked example.
+
+Found at `a689856e`: internal and translated perimeters already required control, 100% ownership and a full-period holding. A same-currency perimeter built from external packs did not, so a 75% owned or part-year subsidiary could be approved. Any independent group manager could also accept a later method.
+
+Changed: `perimeterReadiness` applies the ownership and period check to both launch methods and states the reason. Migration `202612230008_wholly_owned_launch_perimeter` refuses a direct approval; it affects new approvals only. `acceptGroupProfile` needs an APPROVER for `METHOD_OWNER_APPROVAL` of any later method.
+
+`apps/api/tests/consolidation-launch-perimeter-ui.integration.ts` covers partial ownership, 99.999999% economic interest, joint control, a mid-period acquisition and a disposal, each through HTTP and a direct database insert, plus an approved wholly owned group and the partner rule. Six existing consolidation and reporting-profile suites pass unchanged on disposable PostgreSQL. `period-intake-ui` stops locally at its first PDF export, before its group consolidation part, because the renderer needs Chromium's sandbox; CI runs it in full.
+
+Limits: no real worked example has been accepted, and ownership evidence is checked for presence, not professional judgement. Rollback: drop the trigger and function, then revert the service change.

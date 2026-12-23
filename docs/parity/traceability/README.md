@@ -10,8 +10,8 @@ Each identifier is classified as Implemented and verified, Partial, Missing, Unv
 
 Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 165 procedures, 54 scenarios, 10 decisions). Modules, the 34 functional groups and the 7 phases are subsets of these and are not counted twice.
 
-- Implemented and verified: 270 of 314 applicable (86.0%)
-- Partial: 44 (14.0%)
+- Implemented and verified: 271 of 314 applicable (86.3%)
+- Partial: 43 (13.7%)
 
 | Family | Total | Implemented and verified | Partial | Missing | Unverified | Not applicable |
 |---|---:|---:|---:|---:|---:|---:|
@@ -20,7 +20,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | Canonical audit states | 11 | 11 | 0 | 0 | 0 | 0 |
 | Audit procedures (WF-01 to WF-20) | 165 | 165 | 0 | 0 | 0 | 0 |
 | Acceptance scenarios | 54 | 48 | 6 | 0 | 0 | 0 |
-| Decision references | 10 | 1 | 9 | 0 | 0 | 0 |
+| Decision references | 10 | 2 | 8 | 0 | 0 | 0 |
 
 ## Coverage counts
 
@@ -127,7 +127,7 @@ All ten are pending in the source register. JavaScript must hold the safe interi
 | D07 | Firm finance and metric policy | Finance owner | PENDING | Partial | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D07). This repository record is not a qualified audit, legal or finance sign-off. Still open: Only a no-tax setting is accepted and no release entry moves deferred fees to income. |
 | D08 | External access and operating targets | Firm owner + tenant administrator + operations/security owner | PENDING | Partial | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D08). This repository record is not a qualified audit, legal or finance sign-off. Still open: Staff hold full control of the working document site; hosting, load and recovery targets need staging. |
 | D09 | Quality-review applicability | Firm quality-management owner | PENDING | Partial | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D09). This repository record is not a qualified audit, legal or finance sign-off. Still open: The engagement partner decides and names the reviewer and there is no cooling-off check. |
-| D10 | Supported consolidation cases | Qualified group-reporting owner | PENDING | Partial | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D10). This repository record is not a qualified audit, legal or finance sign-off. Still open: Current consolidation support is not yet confirmed against the wholly-owned launch rule. |
+| D10 | Supported consolidation cases | Qualified group-reporting owner | PENDING | Implemented and verified | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D10). This repository record is not a qualified audit, legal or finance sign-off. Both launch methods approve a perimeter only for controlled, wholly owned members held for the whole period with the same period and accounting basis; the service states the reason and the database refuses a direct approval. Non-controlling interests, acquisitions, ownership changes and nested groups stay closed until a partner accepts a worked example. Accepting a real worked example remains a professional step. |
 
 ## Control groups
 

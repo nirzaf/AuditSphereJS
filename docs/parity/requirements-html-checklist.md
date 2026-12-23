@@ -17,7 +17,7 @@ See the [adoption record](../decisions/R23-owner-adoption-2026-12-23.md). Each i
 - [ ] D07: dated VAT settings and income entry on release.
 - [ ] D08: assigned-engagement limits, administrator-only full control, staging targets.
 - [ ] D09: quality partner decision, cooling-off and public-interest marker.
-- [ ] D10: confirm the wholly-owned launch boundary.
+- [x] D10 [wholly owned, full-period perimeters](../evidence/C15/handoff.md#r23-d10-launch-boundary) enforced; later cases need a partner-accepted worked example.
 
 ## Workflow changes in this revision
 
@@ -137,7 +137,7 @@ The owner requested a separate restricted administrator review of active grants.
 - [ ] **D07** Firm finance and metric policy (Finance owner)
 - [ ] **D08** External access and operating targets (Firm owner + tenant administrator + operations/security owner)
 - [ ] **D09** Quality-review applicability (Firm quality-management owner)
-- [ ] **D10** Supported consolidation cases (Qualified group-reporting owner)
+- [x] **D10** Supported consolidation cases (Qualified group-reporting owner)
 
 ## Checks for the workflow change
 

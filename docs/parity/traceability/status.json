@@ -661,12 +661,14 @@
       ]
     },
     "D10": {
-      "status": "Partial",
-      "note": "Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D10). This repository record is not a qualified audit, legal or finance sign-off. Still open: Current consolidation support is not yet confirmed against the wholly-owned launch rule.",
+      "status": "Implemented and verified",
+      "note": "Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D10). This repository record is not a qualified audit, legal or finance sign-off. Both launch methods approve a perimeter only for controlled, wholly owned members held for the whole period with the same period and accounting basis; the service states the reason and the database refuses a direct approval. Non-controlling interests, acquisitions, ownership changes and nested groups stay closed until a partner accepts a worked example. Accepting a real worked example remains a professional step.",
       "evidence": [
         "apps/api/tests/consolidation-ui.integration.ts",
         "apps/api/tests/consolidation-period-alignment-ui.integration.ts",
         "apps/api/tests/advanced-consolidation-ui.integration.ts",
+        "apps/api/tests/consolidation-launch-perimeter-ui.integration.ts",
+        "prisma/migrations/202612230008_wholly_owned_launch_perimeter/migration.sql",
         "docs/decisions/R23-owner-adoption-2026-12-23.md"
       ]
     }
