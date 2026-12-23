@@ -43,7 +43,7 @@ gh() {
       echo attempt >> attempts
       [[ "$3" == "build-$GITHUB_SHA" && "$4" == web.tar.gz && "$5" == web-SHA256SUMS ]] || return 1
       if [[ "$scenario" == unavailable || "$scenario" == permanent || "$scenario" == superseded ||
-        ( "$scenario" == transient && "$count" == 0 ) ]]; then return 1; fi
+        ( "$scenario" == transient && "$count" -eq 0 ) ]]; then return 1; fi
       touch published
       if [[ "$scenario" == lost ]]; then return 1; fi ;;
     *) echo "Unexpected GitHub CLI invocation" >&2; return 1 ;;
@@ -56,7 +56,7 @@ exercise() {
   rm -f release/published
   local result=success
   bash publish.sh > output 2>&1 || result=failure
-  if [[ "$result" != "$2" || "$(wc -l < release/attempts)" != "$3" ]]; then
+  if [[ "$result" != "$2" || "$(wc -l < release/attempts)" -ne "$3" ]]; then
     cat output >&2
     echo "Failed publisher scenario $scenario" >&2
     exit 1

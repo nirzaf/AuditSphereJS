@@ -64,3 +64,36 @@ The static job compiles the server once before lint and the two strict type chec
 The compatibility image installs frozen production dependencies and only the Chromium headless shell needed by the PDF renderer. BuildKit runs that stage alongside the full build. After T035 and Linux smoke, extract the browser directory from the image and check its index before packaging. Do not rebuild a different release bundle. Keep the permission boundary between read-only verification and the publisher. A rollback should restore the Dockerfile, workflow and policy assertions together.
 
 The three Linux browser installations use Playwright's `--with-deps --only-shell chromium`. CI exercises the default headless channel. Keep the sandbox settings, PDF runtime probe, browser and live API tests. A future headed test or explicit full browser channel needs a compatible browser install in its owning job. The desktop developer profile is independent of these disposable CI installs.
+
+## Collect candidate evidence
+
+From the repository root with the candidate checked out and read access
+through GitHub CLI, run `bun scripts/candidate-evidence.ts RUN_ID`. Use the
+numeric ID of a successful main push or manual Build and test run. Save
+stdout privately with the release review only on exit 0. The command reads
+Git objects from HEAD, so uncommitted changes are excluded. It performs
+no deployment or GitHub writes. Collect before seven-day artifacts expire.
+
+The JSON records the commit, workflow and per-job attempts, required steps,
+Angular file counts, GitHub artifact IDs and digests, prerelease tag and
+web asset digests. SHA-256 covers the committed requirements, package and
+runtime pins, lockfiles, Prisma schema and workflow. The Git tree ID covers
+all migration paths and bytes. Inspect it with `git ls-tree -r HEAD:prisma/migrations`.
+The web checksum file digest must match the expected checksum line derived
+from the published tarball digest. The command relies on GitHub metadata.
+It does not download or independently hash the artifact archives.
+
+A job that skipped Angular tests cannot supply full-suite evidence.
+Use a full run on the same candidate. Missing logs, expired artifacts,
+incomplete jobs, mismatched tags or a different commit also prevent a
+receipt. The collector checks the current 15-job workflow. Review its
+expected jobs and step names when the workflow changes.
+
+On fc22343b9aa8f48796ba5aa313f60a974dda0dfa the collector read run
+51309642348, matched all 15 jobs, 88 + 87 + 87 Angular files and 338
+migration scripts, and verified the web checksum metadata. Run 51306634445
+belonged to another commit and returned exit 1 with no receipt.
+
+This covers the CI portion of AC-53. Attach separate provider results,
+upgrade and recovery evidence and signed professional decisions for that
+same commit. Never infer approval or a release decision from this JSON.

@@ -545,9 +545,11 @@
     },
     "AC-53": {
       "status": "Partial",
-      "note": "tests/acceptance-ops-release-readiness.test.ts: proves release candidate traceability for pinned bun@1.5.0, .node-version 26.15.0, single root bun.lock, 862/862 HTTP parity matrix (zero unmapped), frozen-lockfile/no-cache CI workflow, and honest separation of pending owner decisions D01-D10. Live external provider and professional owner sign-off remain outside local CI.",
+      "note": "The read-only candidate collector verifies the main commit, job attempts, Angular file totals, build metadata and published web checksum. It records lockfile hashes and migration tree identity. Static checks cover pinned bun@1.5.0, .node-version 26.15.0, single root bun.lock, 862/862 HTTP parity matrix (zero unmapped), frozen-lockfile/no-cache CI workflow, and honest separation of pending owner decisions D01-D10. Live external provider and professional owner sign-off remain outside local CI.",
       "evidence": [
         "tests/acceptance-ops-release-readiness.test.ts",
+        "tests/candidate-evidence.test.ts",
+        "docs/runbooks/github-actions.md",
         "docs/evidence/T017/bun-1.5-upgrade-2026-12-19.md"
       ]
     },
