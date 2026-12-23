@@ -21,7 +21,7 @@ test('currency configuration binds exact observations to firm authority and inde
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-pricing-policy-token', AUTH_PROVIDER: 'development' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, PeriodIntakeController,
+    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, PERIOD_UI_CONTROLLERS,
       createStaffSession, staffXsrfToken } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
     const { catalogueDecoder, decodeSet, policyDecoder } = await import('../../ui/src/app/features/accounting/currency-configuration-contracts.js');
@@ -29,7 +29,7 @@ test('currency configuration binds exact observations to firm authority and inde
     await db.firm.createMany({ data: [firmId, other].map(id => ({ id, name: 'Currency fixture' })) });
     await db.client.create({ data: { id: clientId, firmId, name: 'Restricted client' } });
     class TestModule {}
-    Module({ controllers: [StaffSessionController, StaffSignInController, PeriodIntakeController], providers: [StaffSessionGuard] })(TestModule);
+    Module({ controllers: [StaffSessionController, StaffSignInController, ...PERIOD_UI_CONTROLLERS], providers: [StaffSessionGuard] })(TestModule);
     app = await NestFactory.create<NestFastifyApplication>(TestModule, createFastifyAdapter(), { logger: false });
     await configureHttpSecurity(app, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
     await app.listen(0, '127.0.0.1');

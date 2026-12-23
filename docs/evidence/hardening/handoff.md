@@ -216,3 +216,12 @@ Base: `61df67bc`. No route, contract, schema or migration change.
 | Integration: `period-intake-ui` (drives the statement renderer through the worker) | Not run for this change: the pinned browser revision is absent here. CI runs it |
 
 Rollback: revert the Phase 4 commit.
+
+## Phase 5: controller split
+
+`fieldwork/period-ui-controller.ts` (1,999 lines, 287 handlers) is now ten controllers of at most 333 lines, listed in `period-ui-controllers.ts`, with shared transport helpers in `ui-controller-support.ts`. Handlers were copied unchanged. They were already thin: each parses its input, calls one domain function and maps the result, so no business rule had to move. The two retired direct procedure routes still refuse with the same answer.
+
+- Route inventory: 1,149 routes with identical method, path, handler name and access class. Only the controller class name differs in `apps/api/tests/route-baseline.txt`.
+- Route precedence: Fastify's router prefers static segments over parameters whatever the registration order.
+- `docs/parity/matrix.tsv`: regenerated; only the handler file column changed (274 rows).
+- Follow-up, not split here: `commercial/workspace-ui-controller.ts` (1,072 lines) is the only other controller over 800 lines.

@@ -49,7 +49,7 @@ test('[AC-16] Slice 8 accounting period maintenance, opening bridges, restatemen
       StaffSignInController,
       StaffSessionGuard,
       AccountingMaintenanceAndSuccessorsUiController,
-      PeriodIntakeController,
+      PERIOD_UI_CONTROLLERS,
       FinancialPackageController,
       calculatePendingPackages,
     } = await import('@auditsphere/server');
@@ -60,7 +60,7 @@ test('[AC-16] Slice 8 accounting period maintenance, opening bridges, restatemen
         StaffSessionController,
         StaffSignInController,
         AccountingMaintenanceAndSuccessorsUiController,
-        PeriodIntakeController,
+        ...PERIOD_UI_CONTROLLERS,
         FinancialPackageController,
       ],
       providers: [StaffSessionGuard],

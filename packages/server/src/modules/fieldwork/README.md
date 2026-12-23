@@ -108,7 +108,7 @@ Approved taxonomy lines support OCI separately from profit or loss for equity sc
 `client-schema-revision.ts` validates bounded, date-effective definitions,
 stable member identities and the versioned canonical digest.
 `client-dimension-schema.ts` owns the scoped draft, retained edit seals,
-independent publication and exact revision reads in `period-ui-controller.ts`.
+independent publication and exact revision reads in `accounting-setup-ui-controller.ts`.
 Chart access never grants an unrelated client or engagement access to a
 revision. A reviewer must name the exact draft and digest and cannot be its
 author or an editor. The legacy flat dimension list is not a revision fallback.
@@ -271,3 +271,7 @@ after sealing. No historical values are inferred.
 ## Nest composition
 
 `fieldwork.module.ts` registers this module's controllers. Providers belong there too; `AppModule` only imports the module.
+
+## Staff UI controllers
+
+The accounting and fieldwork routes under `api/ui` are one controller per use case, listed in `period-ui-controllers.ts`: consolidation, native invoices, native ledger, accounting periods, accounting setup, ledger intake, preparation, adjustment journals, mapping and statements, and workpapers. `ui-controller-support.ts` holds their shared transport helpers (identifier check, upload reading, and the no-store answer with its session recheck). A handler parses input, calls one domain function and maps the result.

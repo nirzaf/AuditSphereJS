@@ -32,7 +32,7 @@ import { NativeTbItemLimitationUiController } from './native-tb-item-limitation-
 import { NativeTbSelectionReviewUiController } from './native-tb-selection-review-ui-controller.js';
 import { NativeVarianceUiController } from './native-variance-ui-controller.js';
 import { OpeningBalancesUiController } from './opening-balances-ui-controller.js';
-import { PeriodIntakeController } from './period-ui-controller.js';
+import { PERIOD_UI_CONTROLLERS } from './period-ui-controllers.js';
 import { PhysicalCustodyUiController } from './physical-custody-ui-controller.js';
 import { PublicationController } from './publication-controller.js';
 import { ReviewNoteController } from './review-notes-controller.js';
@@ -47,7 +47,7 @@ import { WorkprogramUiController, FieldworkProgramUiController } from './workpro
   NativeRepresentationStaffUiController,
   NativeRepresentationPortalUiController,
   FieldworkController,
-  PeriodIntakeController,
+  ...PERIOD_UI_CONTROLLERS,
   DocumentLinksController,
   PublicationController,
   TaxonomyController,

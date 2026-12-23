@@ -8,9 +8,9 @@ if (!process.send || process.env.NODE_ENV !== 'test' || !['127.0.0.1', 'localhos
     url.username !== 'auditsphere_api' || process.env.MIGRATION_DATABASE_URL || process.env.WORKER_DATABASE_URL)
   throw new Error('Expected isolated ledger API role');
 
-const { db, StaffSessionGuard, PeriodIntakeController } = await import('@auditsphere/server');
+const { db, StaffSessionGuard, PERIOD_UI_CONTROLLERS } = await import('@auditsphere/server');
 class LedgerTestModule {}
-Module({ controllers: [PeriodIntakeController], providers: [StaffSessionGuard] })(LedgerTestModule);
+Module({ controllers: [...PERIOD_UI_CONTROLLERS], providers: [StaffSessionGuard] })(LedgerTestModule);
 const app = await NestFactory.create<NestFastifyApplication>(LedgerTestModule, createFastifyAdapter(), { logger: false });
 await configureHttpSecurity(app, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
 await app.listen(0, '127.0.0.1');

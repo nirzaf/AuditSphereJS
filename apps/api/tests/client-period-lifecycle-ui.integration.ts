@@ -46,7 +46,7 @@ test('[AC-18] client reporting period lifecycle: activate, close, reopen, rollfo
       StaffSessionController,
       StaffSignInController,
       StaffSessionGuard,
-      PeriodIntakeController,
+      PERIOD_UI_CONTROLLERS,
     } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
@@ -95,7 +95,7 @@ test('[AC-18] client reporting period lifecycle: activate, close, reopen, rollfo
     app = await NestFactory.create<NestFastifyApplication>((() => {
       class PeriodLifecycleModule {}
       Module({
-        controllers: [StaffSessionController, StaffSignInController, PeriodIntakeController],
+        controllers: [StaffSessionController, StaffSignInController, ...PERIOD_UI_CONTROLLERS],
         providers: [StaffSessionGuard],
       })(PeriodLifecycleModule);
       return PeriodLifecycleModule;

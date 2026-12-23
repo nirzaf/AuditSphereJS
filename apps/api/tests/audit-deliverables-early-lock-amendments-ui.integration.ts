@@ -99,7 +99,7 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
       StaffSessionController,
       StaffSignInController,
       StaffSessionGuard,
-      WorkspaceUiController, PortfolioUiController, AuditCompletionUiController, PeriodIntakeController,
+      WorkspaceUiController, PortfolioUiController, AuditCompletionUiController, PERIOD_UI_CONTROLLERS,
       FieldworkProgramUiController,
       EarlyLockUiController,
       GovernanceServicesModule,
@@ -265,7 +265,7 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
         controllers: [
           StaffSessionController,
           StaffSignInController,
-          WorkspaceUiController, PortfolioUiController, AuditCompletionUiController, PeriodIntakeController,
+          WorkspaceUiController, PortfolioUiController, AuditCompletionUiController, ...PERIOD_UI_CONTROLLERS,
           FieldworkProgramUiController,
           EarlyLockUiController,
           PlanningUiController,

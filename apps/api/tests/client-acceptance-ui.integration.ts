@@ -26,7 +26,7 @@ test('[AC-18] [AC-19] [AC-48] client acceptance answers, specialist reviews and 
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-client-acceptance-token', AUTH_PROVIDER: 'development' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    const { PortalAuthController, PortalBrandingController, db, fixtureUser, acceptanceQuestionBanks, isCurrentUnconditionalAcceptance, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController, PeriodIntakeController, createStaffSession, staffXsrfToken, closeNativePeriod } = await import('@auditsphere/server');
+    const { PortalAuthController, PortalBrandingController, db, fixtureUser, acceptanceQuestionBanks, isCurrentUnconditionalAcceptance, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController, PERIOD_UI_CONTROLLERS, createStaffSession, staffXsrfToken, closeNativePeriod } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
     const firmId = randomUUID(), otherFirm = randomUUID();
@@ -45,7 +45,7 @@ test('[AC-18] [AC-19] [AC-48] client acceptance answers, specialist reviews and 
     const startFixture = async (mixed = false) => {
       const server = await NestFactory.create((() => {
         class AcceptanceModule {}
-        Module({ controllers: [...(mixed ? [PortalAuthController, PortalBrandingController] : []), StaffSessionController, StaffSignInController, WorkspaceUiController, PeriodIntakeController], providers: [StaffSessionGuard] })(AcceptanceModule);
+        Module({ controllers: [...(mixed ? [PortalAuthController, PortalBrandingController] : []), StaffSessionController, StaffSignInController, WorkspaceUiController, ...PERIOD_UI_CONTROLLERS], providers: [StaffSessionGuard] })(AcceptanceModule);
         return AcceptanceModule;
       })(), createFastifyAdapter(), { logger: false });
       await configureHttpSecurity(server as NestFastifyApplication, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });

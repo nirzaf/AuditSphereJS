@@ -269,7 +269,7 @@ export { renderDocx, readDocxCustomProperties, unzip, DOCX_CONTENT_TYPE } from '
 export { approveRateCard, initializeSteRateBaseline, rateCardWorkspace, saveRateCard, steCanonicalRole, STE_RATES, STE_RATE_ACTIVITY, STE_RATE_CURRENCY, STE_RATE_POLICY_VERSION } from './modules/practice/rate-cards-ui.js';
 export { createTrialBalanceImportProcessor } from './modules/fieldwork/import-worker.js';
 export { createTrialBalanceImportOutbox } from './platform/outbox.js';
-export { PeriodIntakeController } from './modules/fieldwork/period-ui-controller.js';
+export { PERIOD_UI_CONTROLLERS } from './modules/fieldwork/period-ui-controllers.js';
 export { calculatePendingProofs } from './modules/fieldwork/ledger-proof-worker.js';
 export { validatePendingPeriods } from './modules/fieldwork/period-validation.js';
 export { PortalFinanceController } from './modules/commercial/portal-finance-controller.js';

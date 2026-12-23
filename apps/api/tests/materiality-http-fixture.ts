@@ -1,10 +1,10 @@
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
-import { MaterialityController, PeriodIntakeController, StaffSessionController, PortfolioUiController, WorkspaceUiController, PlanningUiController, StaffSessionGuard } from '@auditsphere/server';
+import { MaterialityController, PERIOD_UI_CONTROLLERS, StaffSessionController, PortfolioUiController, WorkspaceUiController, PlanningUiController, StaffSessionGuard } from '@auditsphere/server';
 
 class MaterialityTestModule {}
-Module({ controllers: [MaterialityController, PeriodIntakeController, StaffSessionController, PortfolioUiController, WorkspaceUiController, PlanningUiController], providers: [StaffSessionGuard] })(MaterialityTestModule);
+Module({ controllers: [MaterialityController, ...PERIOD_UI_CONTROLLERS, StaffSessionController, PortfolioUiController, WorkspaceUiController, PlanningUiController], providers: [StaffSessionGuard] })(MaterialityTestModule);
 
 export async function materialityHttpFixture() {
   const app = await NestFactory.create<NestFastifyApplication>(MaterialityTestModule, new FastifyAdapter(), { logger: false });

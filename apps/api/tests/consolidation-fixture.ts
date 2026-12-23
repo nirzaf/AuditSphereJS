@@ -18,9 +18,9 @@ const fixtureDatabase = 'auditsphere_ui_groups';
 
 export async function startConsolidationFixtureHttp() {
   const { StaffSessionController, StaffSignInController, StaffSessionGuard, PortfolioUiController,
-    PeriodIntakeController } = await import('@auditsphere/server');
+    PERIOD_UI_CONTROLLERS } = await import('@auditsphere/server');
   class TestModule {}
-  Module({ controllers: [StaffSessionController, StaffSignInController, PortfolioUiController, PeriodIntakeController], providers: [StaffSessionGuard] })(TestModule);
+  Module({ controllers: [StaffSessionController, StaffSignInController, PortfolioUiController, ...PERIOD_UI_CONTROLLERS], providers: [StaffSessionGuard] })(TestModule);
   const app = await NestFactory.create<NestFastifyApplication>(TestModule, createFastifyAdapter(), { logger: false });
   try {
     await configureHttpSecurity(app, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
