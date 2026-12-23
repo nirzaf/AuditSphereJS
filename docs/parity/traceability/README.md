@@ -10,17 +10,17 @@ Each identifier is classified as Implemented and verified, Partial, Missing, Unv
 
 Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 165 procedures, 54 scenarios, 10 decisions). Modules, the 34 functional groups and the 7 phases are subsets of these and are not counted twice.
 
-- Implemented and verified: 283 of 314 applicable (90.1%)
-- Partial: 31 (9.9%)
+- Implemented and verified: 269 of 314 applicable (85.7%)
+- Partial: 45 (14.3%)
 
 | Family | Total | Implemented and verified | Partial | Missing | Unverified | Not applicable |
 |---|---:|---:|---:|---:|---:|---:|
 | Lifecycle steps A–X | 24 | 15 | 9 | 0 | 0 | 0 |
-| Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 35 | 15 | 0 | 0 | 0 |
+| Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 30 | 20 | 0 | 0 | 0 |
 | Canonical audit states | 11 | 11 | 0 | 0 | 0 | 0 |
 | Audit procedures (WF-01 to WF-20) | 165 | 165 | 0 | 0 | 0 | 0 |
 | Acceptance scenarios | 54 | 48 | 6 | 0 | 0 | 0 |
-| Decision references | 10 | 9 | 1 | 0 | 0 | 0 |
+| Decision references | 10 | 0 | 10 | 0 | 0 | 0 |
 
 ## Coverage counts
 
@@ -118,16 +118,16 @@ All ten are pending in the source register. JavaScript must hold the safe interi
 
 | Decision | Title | Owner | Source status | Status | Note |
 |---|---|---|---|---|---|
-| D01 | Package and balance-invoice sequence | Engagement Partner + finance owner + technical owner | PENDING | Implemented and verified | Owner-adopted 2026-12-20: the project owner (Fazrin) approved all ten interim boundaries as the firm's adopted rules ("Approve all ten", task thread, 2026-12-20 08:06Z). This records an owner policy choice, not a qualified audit, legal or finance sign-off, and the source register still lists the decision as PENDING. Adopted boundary: Define financial-package publication separately from final client-bundle release; balance draft after published package and paid advance, finance approval/posting before bundle assembly. Preserve ADR-0007 and existing executed contracts; block ambiguous final bundles. Enforced by AC-04, AC-31. |
-| D02 | Assembly clock retention and amendments | Qualified audit/records owner | PENDING | Implemented and verified | Owner-adopted 2026-12-20: the project owner (Fazrin) approved all ten interim boundaries as the firm's adopted rules ("Approve all ten", task thread, 2026-12-20 08:06Z). This records an owner policy choice, not a qualified audit, legal or finance sign-off, and the source register still lists the decision as PENDING. Adopted boundary: Align report/signature dates and assembly deadline under applicable rules; approve retention/holds and supplementary correction/reissue procedure. Keep the approved signature-based timer; flag earlier report-date deadline risk; no deletion or hidden reset. Enforced by AC-34, AC-35. The signature-based timer, overdue escalation, committed local freeze and no-deletion rule are verified locally; the secondary SharePoint copy (AC-34) remains externally gated and is reported BLOCKED_EXTERNAL rather than observed. |
-| D03 | Service and reporting profiles | Qualified audit/accounting owner | PENDING | Implemented and verified | Owner-adopted 2026-12-20: the project owner (Fazrin) approved all ten interim boundaries as the firm's adopted rules ("Approve all ten", task thread, 2026-12-20 08:06Z). This records an owner policy choice, not a qualified audit, legal or finance sign-off, and the source register still lists the decision as PENDING. Adopted boundary: Approve supported service routes, framework/edition/adoption, templates, disclosures and non-audit completion semantics; separate AUP from internal audit. Unsupported combinations remain unavailable; never fake an audit approval or opinion. Enforced by AC-29, AC-52. |
-| D04 | Materiality vocabulary and equality | Engagement methodology owner | PENDING | Implemented and verified | Owner-adopted 2026-12-20: the project owner (Fazrin) approved all ten interim boundaries as the firm's adopted rules ("Approve all ten", task thread, 2026-12-20 08:06Z). This records an owner policy choice, not a qualified audit, legal or finance sign-off, and the source register still lists the decision as PENDING. Adopted boundary: Distinguish overall/performance/sample/trivial concepts and approve the exact existing-compatible rule. Preserve current approved percentages, ±5% rounding, unnormalized PBT and risk overrides; equality must not fall through an unclassified branch. Enforced by AC-08, AC-09. |
-| D05 | Critical confirmation policy | Qualified audit owner | PENDING | Implemented and verified | Owner-adopted 2026-12-20: the project owner (Fazrin) approved all ten interim boundaries as the firm's adopted rules ("Approve all ten", task thread, 2026-12-20 08:06Z). This records an owner policy choice, not a qualified audit, legal or finance sign-off, and the source register still lists the decision as PENDING. Adopted boundary: Keep the present stricter release gate. Any alternative/opinion consequence requires precise reviewed policy. Critical nonresponse remains blocked; no generic override or silent downgrade. Enforced by AC-23. |
-| D06 | Production signing assurance | Firm signing authority + qualified legal/professional owner + security owner | PENDING | Implemented and verified | Owner-adopted 2026-12-20: the project owner (Fazrin) approved all ten interim boundaries as the firm's adopted rules ("Approve all ten", task thread, 2026-12-20 08:06Z). This records an owner policy choice, not a qualified audit, legal or finance sign-off, and the source register still lists the decision as PENDING. Adopted boundary: Decide when certificate signing is mandatory and specify format, chain, expiry/revocation, validation, custody and legal acceptance. Required missing or any configured unusable certificate blocks; optional unconfigured alone permits visual-only. Make no implied PAdES/LTV claim. Enforced by AC-30. |
-| D07 | Firm finance and metric policy | Finance owner | PENDING | Implemented and verified | Owner-adopted 2026-12-20: the project owner (Fazrin) approved all ten interim boundaries as the firm's adopted rules ("Approve all ten", task thread, 2026-12-20 08:06Z). This records an owner policy choice, not a qualified audit, legal or finance sign-off, and the source register still lists the decision as PENDING. Adopted boundary: Confirm advance recognition, credits/refunds/write-offs, revenue basis, actual-cost visibility and exact realization numerators without changing accepted contracts. Preserve ADR-0018; missing rates/cost figures stay unavailable; no charge-out-as-profit display. Enforced by AC-39, AC-40, AC-42. |
-| D08 | External access and operating targets | Firm owner + tenant administrator + operations/security owner | PENDING | Partial | Owner-adopted 2026-12-20: the project owner (Fazrin) approved all ten interim boundaries as the firm's adopted rules ("Approve all ten", task thread, 2026-12-20 08:06Z). This records an owner policy choice, not a qualified audit, legal or finance sign-off, and the source register still lists the decision as PENDING. Adopted boundary: Accept or explicitly narrow site-wide staff Full Control; agree production hosting/custody, provider permissions, load, RPO/RTO and acceptance owners. Preserve ADR-0006; claim no unverified external immutability or capacity. Staff site-wide Full Control is accepted as the documented ADR-0006 limitation (AC-46 permission matrix). Still open: production hosting and custody, provider permissions, load and RPO/RTO targets need a staging environment and live tenant acceptance. |
-| D09 | Quality-review applicability | Firm quality-management owner | PENDING | Implemented and verified | Owner-adopted 2026-12-20: the project owner (Fazrin) approved all ten interim boundaries as the firm's adopted rules ("Approve all ten", task thread, 2026-12-20 08:06Z). This records an owner policy choice, not a qualified audit, legal or finance sign-off, and the source register still lists the decision as PENDING. Adopted boundary: Approve required-engagement criteria, independent reviewer eligibility, evidence and sign-date gate within existing governance/review. A required review without an eligible independent reviewer blocks signing. Enforced by AC-10. |
-| D10 | Supported consolidation cases | Qualified group-reporting owner | PENDING | Implemented and verified | Owner-adopted 2026-12-20: the project owner (Fazrin) approved all ten interim boundaries as the firm's adopted rules ("Approve all ten", task thread, 2026-12-20 08:06Z). This records an owner policy choice, not a qualified audit, legal or finance sign-off, and the source register still lists the decision as PENDING. Adopted boundary: Approve control/method, dates/policy alignment, acquisition/NCI/CTA treatment, FX rate bases and complex ownership handling. Unsupported cases stay explicit; no ownership-only or default-rate approximation. Enforced by AC-36, AC-38. |
+| D01 | Package and balance-invoice sequence | Engagement Partner + finance owner + technical owner | PENDING | Partial | Owner-adopted 2026-12-20 interim boundary; the 2026-12-23 rule still awaits signature (R23-D01). This repository record is not a qualified audit, legal or finance sign-off. Still open: The balance invoice from a fee agreement is always refused and no statements release is recorded. |
+| D02 | Assembly clock retention and amendments | Qualified audit/records owner | PENDING | Partial | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D02). This repository record is not a qualified audit, legal or finance sign-off. Still open: No separate report date, the deadline day is taken in UTC and retention guidance suggests seven years. |
+| D03 | Service and reporting profiles | Qualified audit/accounting owner | PENDING | Partial | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D03). This repository record is not a qualified audit, legal or finance sign-off. Still open: Current service and reporting behaviour is not yet confirmed against the adopted rule. |
+| D04 | Materiality vocabulary and equality | Engagement methodology owner | PENDING | Partial | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D04). This repository record is not a qualified audit, legal or finance sign-off. Still open: Screens and records use PM, TE and SAD and samples carry no tolerable misstatement. |
+| D05 | Critical confirmation policy | Qualified audit owner | PENDING | Partial | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D05). This repository record is not a qualified audit, legal or finance sign-off. Still open: Partner clearance is refused while any Critical reply is missing. |
+| D06 | Production signing assurance | Firm signing authority + qualified legal/professional owner + security owner | PENDING | Partial | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D06). This repository record is not a qualified audit, legal or finance sign-off. Still open: Certificate signing is optional and off, without PAdES, a trusted timestamp or revocation checks. |
+| D07 | Firm finance and metric policy | Finance owner | PENDING | Partial | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D07). This repository record is not a qualified audit, legal or finance sign-off. Still open: Only a no-tax setting is accepted and no release entry moves deferred fees to income. |
+| D08 | External access and operating targets | Firm owner + tenant administrator + operations/security owner | PENDING | Partial | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D08). This repository record is not a qualified audit, legal or finance sign-off. Still open: Staff hold full control of the working document site; hosting, load and recovery targets need staging. |
+| D09 | Quality-review applicability | Firm quality-management owner | PENDING | Partial | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D09). This repository record is not a qualified audit, legal or finance sign-off. Still open: The engagement partner decides and names the reviewer and there is no cooling-off check. |
+| D10 | Supported consolidation cases | Qualified group-reporting owner | PENDING | Partial | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D10). This repository record is not a qualified audit, legal or finance sign-off. Still open: Current consolidation support is not yet confirmed against the wholly-owned launch rule. |
 
 ## Control groups
 
@@ -151,10 +151,10 @@ Status comes from the [requirements crosswalk](../requirements-crosswalk.md).
 | M1-06 | Onboarding outcomes and recovery | Partial |
 | M2-01 | Acceptance continuance and independence | Implemented and verified |
 | M2-02 | Roles assignment and independent review | Implemented and verified |
-| M2-03 | Quality-review applicability | Implemented and verified |
+| M2-03 | Quality-review applicability | Partial |
 | M2-04 | Capacity calendar and deadlines | Implemented and verified |
 | M2-05 | Workspace and reusable templates | Partial |
-| M2-06 | Materiality and risk policy | Implemented and verified |
+| M2-06 | Materiality and risk policy | Partial |
 | M2-07 | Planning approval and applicability | Partial |
 | M3-01 | TB and GL intake with accountable mapping | Implemented and verified |
 | M3-02 | Adjustments and the financial close bridge | Implemented and verified |
@@ -169,13 +169,13 @@ Status comes from the [requirements crosswalk](../requirements-crosswalk.md).
 | M4-03 | Prerequisites before report signing | Implemented and verified |
 | M4-04 | Opinion and report construction | Implemented and verified |
 | M4-05 | Signature and seal contract | Partial |
-| M4-06 | Financial package fee note and final bundle sequence | Implemented and verified |
+| M4-06 | Financial package fee note and final bundle sequence | Partial |
 | M4-07 | Release delivery and client freeze | Implemented and verified |
 | M4-08 | Archive assembly retention and corrections | Partial |
 | M5-01 | Time budget and rate history | Implemented and verified |
-| M5-02 | Financial metric definitions | Implemented and verified |
+| M5-02 | Financial metric definitions | Partial |
 | M5-03 | Fee agreements invoice lifecycle and allocations | Implemented and verified |
-| M5-04 | Firm ledger and period control | Implemented and verified |
+| M5-04 | Firm ledger and period control | Partial |
 | M5-05 | Management reports and reconciliation | Implemented and verified |
 | SEC-01 | Session identity and authorization coverage | Partial |
 | SEC-02 | Microsoft 365 and SharePoint boundaries | Partial |

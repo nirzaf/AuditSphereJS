@@ -443,19 +443,118 @@
     "decisionRecord": "docs/decisions/D31-qatar-audit-record-retention.md",
     "supersedes": "D30"
   },
-{
-  "id": "D32",
-  "title": "Implementation readiness against proven prerequisite contracts",
-  "sourceLines": "docs/00-index.md section 2; docs/BLOCKER-01-independent-review.md; docs/tasks/05-commercial/T062-proposal-dispatch.md",
-  "ambiguity": "Blanket review-state dependencies prevented correction of a confirmed staff/client authority defect even though its required contracts were implemented.",
-  "approvalEvidence": "User request on 2026-10-09 to resolve all blockers, complete them and take better decisions based on project objectives.",
-  "status": "APPROVED_IMPLEMENTATION_DEFAULT",
-  "ownerRole": "Repository owner",
-  "namedOwner": "Codex under user delegation for implementation sequencing",
-  "approvedBy": "User request to resolve all blockers and take better decisions based on project objectives",
-  "approvedAt": "2026-10-09",
-  "implementationDefault": "Allow scoped correctness corrections and CORE implementation against individually verified existing prerequisite contracts; keep missing prerequisite functionality and all GATE, independent-review, professional and release acceptance checks. Never equate IN_REVIEW with DONE or bulk-remove dependencies.",
-  "decisionRecord": "docs/decisions/D32-implementation-readiness.md",
-  "professionalAcceptance": "Separate and unchanged"
-}
+  {
+    "id": "D32",
+    "title": "Implementation readiness against proven prerequisite contracts",
+    "sourceLines": "docs/00-index.md section 2; docs/BLOCKER-01-independent-review.md; docs/tasks/05-commercial/T062-proposal-dispatch.md",
+    "ambiguity": "Blanket review-state dependencies prevented correction of a confirmed staff/client authority defect even though its required contracts were implemented.",
+    "approvalEvidence": "User request on 2026-10-09 to resolve all blockers, complete them and take better decisions based on project objectives.",
+    "status": "APPROVED_IMPLEMENTATION_DEFAULT",
+    "ownerRole": "Repository owner",
+    "namedOwner": "Codex under user delegation for implementation sequencing",
+    "approvedBy": "User request to resolve all blockers and take better decisions based on project objectives",
+    "approvedAt": "2026-10-09",
+    "implementationDefault": "Allow scoped correctness corrections and CORE implementation against individually verified existing prerequisite contracts; keep missing prerequisite functionality and all GATE, independent-review, professional and release acceptance checks. Never equate IN_REVIEW with DONE or bulk-remove dependencies.",
+    "decisionRecord": "docs/decisions/D32-implementation-readiness.md",
+    "professionalAcceptance": "Separate and unchanged"
+  },
+  {
+    "id": "R23-D01",
+    "title": "Package and balance-invoice sequence",
+    "ownerRole": "Engagement Partner + finance owner + technical owner",
+    "rule": "Partner releases the approved financial statements; the balance invoice is drafted only if the advance is fully paid; finance posts it; the five-part bundle ships with it. An unpaid balance never holds the signed report. A signed letter's own invoice trigger governs.",
+    "decisionRecord": "docs/decisions/R23-owner-adoption-2026-12-23.md",
+    "status": "PENDING_SIGNATURE",
+    "note": "Project owner requested implementation on 2026-12-23. Engagement partner and finance owner blocks of the sign-off record still read Pending."
+  },
+  {
+    "id": "R23-D02",
+    "title": "Assembly clock retention and amendments",
+    "ownerRole": "Qualified audit/records owner",
+    "rule": "Record report and signature dates separately in Doha time. The file closes within 60 days of the earlier date. Assembly is administrative only; afterwards only linked addenda. Retain ten years, no automatic disposal, and a legal hold blocks disposal.",
+    "decisionRecord": "docs/decisions/R23-owner-adoption-2026-12-23.md",
+    "status": "ADOPTED",
+    "approvedBy": "Mohamed Aashikkhan",
+    "approvedAt": "2026-12-23"
+  },
+  {
+    "id": "R23-D03",
+    "title": "Service and reporting profiles",
+    "ownerRole": "Qualified audit/accounting owner",
+    "rule": "Four launch services: statutory audit (ISA, full IFRS, opinion), agreed-upon procedures (ISRS 4400, findings), internal audit (IIA Global Internal Audit Standards, findings and recommendations) and accounts preparation (ISRS 4410, compilation report). Only a statutory audit gets an opinion.",
+    "decisionRecord": "docs/decisions/R23-owner-adoption-2026-12-23.md",
+    "status": "ADOPTED",
+    "approvedBy": "Mohamed Aashikkhan",
+    "approvedAt": "2026-12-23"
+  },
+  {
+    "id": "R23-D04",
+    "title": "Materiality vocabulary and equality",
+    "ownerRole": "Engagement methodology owner",
+    "rule": "Overall materiality replaces PM, performance materiality (50-75% of overall) replaces TE and clearly trivial (3-5% of overall) replaces SAD. Tolerable misstatement is set per sample and never above performance materiality. At or above overall materiality is Red, at or above performance materiality is Amber; existing forced-Red rules remain. A partner may approve documented one-off profit-before-tax normalisation.",
+    "decisionRecord": "docs/decisions/R23-owner-adoption-2026-12-23.md",
+    "status": "ADOPTED",
+    "approvedBy": "Mohamed Aashikkhan",
+    "approvedAt": "2026-12-23"
+  },
+  {
+    "id": "R23-D05",
+    "title": "Critical confirmation policy",
+    "ownerRole": "Qualified audit owner",
+    "rule": "A missing Critical confirmation blocks only an unmodified opinion; a modified opinion is allowed after quality review. Banks and facilities including nil and closed accounts, material custodian investments and lawyers on material claims are Critical by default. A sent Critical request is never downgraded.",
+    "decisionRecord": "docs/decisions/R23-owner-adoption-2026-12-23.md",
+    "status": "ADOPTED",
+    "approvedBy": "Mohamed Aashikkhan",
+    "approvedAt": "2026-12-23"
+  },
+  {
+    "id": "R23-D06",
+    "title": "Production signing assurance",
+    "ownerRole": "Firm signing authority + qualified legal/professional owner + security owner",
+    "rule": "In live use every issued audit report needs a certificate signature: PAdES, trusted timestamp, expiry and revocation checks, and personal partner signing with multi-factor authentication.",
+    "decisionRecord": "docs/decisions/R23-owner-adoption-2026-12-23.md",
+    "status": "ADOPTED",
+    "approvedBy": "Mohamed Aashikkhan",
+    "approvedAt": "2026-12-23"
+  },
+  {
+    "id": "R23-D07",
+    "title": "Firm finance and metric policy",
+    "ownerRole": "Finance owner",
+    "rule": "Advance is a liability. Revenue follows the engagement letter and is recorded on release after finance confirms it. VAT settings are effective-dated. Contribution is labelled not accounting profit. Staff cost is actual approved cost only.",
+    "decisionRecord": "docs/decisions/R23-owner-adoption-2026-12-23.md",
+    "status": "ADOPTED",
+    "approvedBy": "Mohamed Aashikkhan",
+    "approvedAt": "2026-12-23"
+  },
+  {
+    "id": "R23-D08",
+    "title": "External access and operating targets",
+    "ownerRole": "Firm owner + tenant administrator + operations/security owner",
+    "rule": "Staff reach only assigned engagements and edit only their own, verified by test; only administrators hold full control of the document site; closed files are read-only. Targets: 25 staff and 20 client users, 99.5% monthly availability, 15 minutes data loss, 4 hours recovery.",
+    "decisionRecord": "docs/decisions/R23-owner-adoption-2026-12-23.md",
+    "status": "ADOPTED",
+    "approvedBy": "Mohamed Aashikkhan",
+    "approvedAt": "2026-12-23"
+  },
+  {
+    "id": "R23-D09",
+    "title": "Quality-review applicability",
+    "ownerRole": "Firm quality-management owner",
+    "rule": "The quality partner, never the engagement partner, decides whether a quality review is needed and appoints the reviewer. Two-year cooling-off for a former engagement partner, a public-interest marker, and no report date before the review completes.",
+    "decisionRecord": "docs/decisions/R23-owner-adoption-2026-12-23.md",
+    "status": "ADOPTED",
+    "approvedBy": "Mohamed Aashikkhan",
+    "approvedAt": "2026-12-23"
+  },
+  {
+    "id": "R23-D10",
+    "title": "Supported consolidation cases",
+    "ownerRole": "Qualified group-reporting owner",
+    "rule": "Launch with wholly owned subsidiaries only, held all year with the same year-end and policies. Further cases follow in order and each is enabled only after a partner approves a worked example.",
+    "decisionRecord": "docs/decisions/R23-owner-adoption-2026-12-23.md",
+    "status": "ADOPTED",
+    "approvedBy": "Mohamed Aashikkhan",
+    "approvedAt": "2026-12-23"
+  }
 ]

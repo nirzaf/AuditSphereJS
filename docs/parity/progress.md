@@ -872,3 +872,8 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 ## 2026-12-23 — Library and communication register under the API login
 
 - From `1090210`, the [technical library and communication register](../evidence/T156/handoff.md#2026-12-23--restricted-api-login-library-and-communication-register) work under the `auditsphere_api` password login. Other refusals listed there remain open. The count is unchanged.
+
+## 2026-12-23: Revision 2.3 decision adoption recorded
+
+- [D02 to D10 are recorded as adopted](../decisions/R23-owner-adoption-2026-12-23.md) under `R23-` ids in the decision register. D01 is `PENDING_SIGNATURE`: both of its approver blocks still read Pending. Five legal and firm checks stay open.
+- Adoption changed the rules the software must meet. D01 to D07, D09 and D10, plus M2-03, M2-06, M4-06, M5-02 and M5-04, move to Partial until implemented or confirmed. D08 was already Partial. The verified count is 269 of 314, down from 283.

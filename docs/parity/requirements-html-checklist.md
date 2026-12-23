@@ -4,6 +4,21 @@ Compared [requirements.html](../../requirements.html) (SHA-256 `7f0491b4a6f429d9
 
 After normalizing punctuation, spacing and case, the HTML contains all 50 control titles, 11 exit criteria, 165 procedure texts, 54 scenario descriptions and expected outcomes, and ten decision titles in the Revision 2.3 catalogue. This establishes the inventory only. The checklist combines the register’s prior evidence with a focused review of the workflow and client offboarding. It is not a fresh execution of all 314 checks. Categories overlap.
 
+## Revision 2.3 decisions adopted 2026-12-23
+
+See the [adoption record](../decisions/R23-owner-adoption-2026-12-23.md). Each item closes only with its code change or confirmation and its evidence.
+
+- [ ] D01: statements release, balance invoice draft, finance posting and bundle (awaits signature).
+- [ ] D02: report date, Doha time, 60-day close, ten-year retention.
+- [ ] D03: confirm the four services and their reporting outputs.
+- [ ] D04: materiality names, per-sample tolerable misstatement and profit normalisation.
+- [ ] D05: modified opinion with a missing Critical reply after quality review.
+- [ ] D06: PAdES certificate signing, timestamp and revocation checks in live use.
+- [ ] D07: dated VAT settings and income entry on release.
+- [ ] D08: assigned-engagement limits, administrator-only full control, staging targets.
+- [ ] D09: quality partner decision, cooling-off and public-interest marker.
+- [ ] D10: confirm the wholly-owned launch boundary.
+
 ## Workflow changes in this revision
 
 - [x] Extend the native planning-only workflow to display the current phase for fieldwork, manager review and partner sign-off under the existing active-audit, dual-permission, scope and hold checks.
