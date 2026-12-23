@@ -157,12 +157,45 @@ test('manual identity binding and reviewed access with invitation keep exact ide
     await failure(await post(`access/invitations/${future.id}/copied`), 403, 'scope.denied');
     assert.equal(await db.securityEvent.count({ where: { action: 'ROLE_INVITATION_COPIED' } }), 2);
 
+    // Queue both real updates on the same invitation. PostgreSQL can block the second
+    // writer on the first writer's tuple lock, so follow the whole lock chain.
+    const raceCopy = async (id: string, token: string, first: 'accept' | 'copy') => {
+      const queued = await db.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM "UserAccessInvitation" WHERE id = ${id}::uuid FOR UPDATE`;
+        const waitFor = async (count: number) => {
+          for (let attempt = 0; attempt < 200; attempt++) {
+            const [row] = await tx.$queryRaw<{ waiting: number }[]>`
+              WITH RECURSIVE waiting(pid) AS (
+                SELECT pg_backend_pid()
+                UNION
+                SELECT l.pid FROM pg_locks l JOIN waiting w ON w.pid = ANY(pg_blocking_pids(l.pid))
+                WHERE NOT l.granted
+              ) SELECT count(*)::int - 1 AS waiting FROM waiting`;
+            if (row?.waiting === count) return;
+            await new Promise(resolve => setTimeout(resolve, 10));
+          }
+          throw new Error(`Expected ${count} invitation writers, ${first} first`);
+        };
+        const copy = () => post(`access/invitations/${id}/copied`);
+        const acceptance = first === 'accept' ? resolveStaffSession(token) : null;
+        const copying = first === 'copy' ? copy() : null;
+        await waitFor(1);
+        const pair = { acceptance: acceptance ?? resolveStaffSession(token), copying: copying ?? copy() };
+        await waitFor(2);
+        return pair;
+      });
+      return Promise.all([queued.acceptance, queued.copying]);
+    };
+
     // Sam's first signed-in request accepts the invitation once; later requests leave the stamp alone.
     const { sessionToken } = await createStaffSession(sam);
-    const resolved = await resolveStaffSession(sessionToken);
+    const [resolved, lateCopy] = await raceCopy(assigned.invitationId, sessionToken, 'accept');
+    await failure(lateCopy, 409, 'revision.stale');
     assert.equal(resolved?.userId, sam);
     const accepted = await db.userAccessInvitation.findUniqueOrThrow({ where: { id: assigned.invitationId } });
     assert.ok(accepted.firstAccessAt);
+    assert.equal(accepted.attemptCount, copied.attemptCount);
+    assert.deepEqual(accepted.lastAttemptAt, copied.lastAttemptAt);
     await failure(await get(`access/invitations/${assigned.invitationId}`), 403, 'scope.denied');
     await failure(await post(`access/invitations/${assigned.invitationId}/copied`), 403, 'scope.denied');
     assert.equal(await db.securityEvent.count({ where: { action: 'ROLE_INVITATION_COPIED' } }), 2);
@@ -250,6 +283,20 @@ test('manual identity binding and reviewed access with invitation keep exact ide
     assert.deepEqual(ninaPreview.review.blockingReasons, []);
     const ninaGrant = (await ok(await post('access/assign', { request: { ...ninaRequest, confirmScopeExpansion: true }, reviewDigest: ninaPreview.digest, reviewed: true }))).value;
     assert.equal((await db.roleGrant.findUniqueOrThrow({ where: { id: ninaGrant.grantId } })).userId, nina.id);
+    // In the opposite order the successful copy and subsequent acceptance must both survive.
+    const ninaInvite = await db.userAccessInvitation.create({ data: { id: randomUUID(), firmId, roleGrantId: ninaGrant.grantId,
+      userId: nina.id, recipientEmail: nina.email, destinationPath: '/auth/landing', deliveryState: 'NOT_SENT',
+      createdAt: new Date(), updatedAt: new Date() } });
+    const [signedIn, earlyCopy] = await raceCopy(ninaInvite.id, (await createStaffSession(nina.id)).sessionToken, 'copy');
+    assert.equal(signedIn?.userId, nina.id);
+    assert.deepEqual(await ok(earlyCopy), { value: true });
+    const finished = await db.userAccessInvitation.findUniqueOrThrow({ where: { id: ninaInvite.id } });
+    assert.ok(finished.firstAccessAt && finished.lastAttemptAt);
+    assert.deepEqual([finished.deliveryState, finished.attemptCount], ['COPIED', 1]);
+    assert.equal(await db.securityEvent.count({ where: { action: 'ROLE_INVITATION_COPIED',
+      detail: { path: ['invitationId'], equals: ninaInvite.id } } }), 1);
+    await failure(await post(`access/invitations/${ninaInvite.id}/copied`), 403, 'scope.denied');
+
     // A second firm must attest the address that invitations will actually use.
     const remote = await db.firm.create({ data: { id: randomUUID(), name: 'Separate firm' } });
     for (const source of ['APPROVED_ROSTER', 'VERIFIED_SIGN_IN']) {

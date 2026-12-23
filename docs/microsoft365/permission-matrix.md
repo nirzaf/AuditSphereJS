@@ -292,8 +292,14 @@ HTTP 409 and checks that no grant or invitation was added. After publication,
 a changed address or disabled account prevents replay and copying. The
 workspace shows Review required for these outstanding invitations. First
 access also stops copying. A conditional update prevents a copy event if
-first access wins the race. The test exercises sequential acceptance and
-copy denial, without forcing a concurrent race.
+first access wins the race. The access invitation integration holds the
+invitation row and observes both writers in PostgreSQL's lock queue before
+releasing them. When first sign-in wins, copying returns HTTP 409 and
+preserves the previous attempt count, timestamp and event count. When
+copying wins, acceptance preserves one copy and its audit event. Further
+copies are denied in both cases. A disposable build without the conditional
+update returned HTTP 200 in the first ordering and failed the regression
+test. The restored build passed.
 
 The admin project progress Chromium fixture compares changed and current
 recipient cards at 390px. It checks the copy action without writing to the
