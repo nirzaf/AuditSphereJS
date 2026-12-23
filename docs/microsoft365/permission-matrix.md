@@ -266,3 +266,15 @@ fields, a valid roster entry, a repeat verified sign-in for the same user,
 and the absence of grants until reviewed assignment. The staff table's
 `internal_role_check` excludes client accounts. This change leaves existing
 records and database permissions unchanged.
+
+When another firm already has a grant or binding for the same Microsoft
+tenant and subject, the submitted address must match the shared account
+after trimming and case normalization. This keeps the roster consistent
+with the address used for invitations. A first binding locks the identity
+while checking its address against concurrent changes.
+
+The access invitation integration reproduced HTTP 200 for a mismatched
+address. It now checks HTTP 409 for both kinds of prior association,
+no local binding or success event, and denial of access preview. A case-only
+match preserves the shared profile and creates no local grant. Existing
+historical bindings are unchanged.

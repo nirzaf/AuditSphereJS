@@ -38,6 +38,10 @@ export async function bindIdentity(actor: StaffSessionActor, body: unknown) {
   return withGrantLock(actor, existing?.id ?? actor.userId, async tx => {
     const { firmId, userId: actorId } = actor;
     const now = new Date();
+    // The grant lock only covers users already known to this firm. Serialize a first
+    // binding here with contact changes by the firm that currently owns the record.
+    if (existing) await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${existing.id}::uuid
+      AND "tenantId" = ${tenantId}::uuid AND "entraObjectId" = ${subject}::uuid FOR UPDATE`;
     const found = await tx.user.findFirst({ where: { tenantId, entraObjectId: subject },
       select: { id: true, email: true, displayName: true } });
     if ((found?.id ?? null) !== (existing?.id ?? null)) throw new UiError(409, 'revision.stale');
@@ -51,6 +55,8 @@ export async function bindIdentity(actor: StaffSessionActor, body: unknown) {
       // The identity is shared by every firm that knows it, so only a firm that alone knows it refreshes its details.
       const elsewhere = await tx.roleGrant.findFirst({ where: { userId, firmId: { not: firmId } }, select: { id: true } }) ??
         await tx.firmIdentityBinding.findFirst({ where: { userId, firmId: { not: firmId } }, select: { id: true } });
+      if (elsewhere && found.email.trim().toLowerCase() !== email.toLowerCase())
+        throw new UiError(409, 'roles.identity-conflict', 'The email does not match the recorded identity. Verify the roster before binding.');
       if (!elsewhere && (found.email !== email || found.displayName !== displayName))
         await tx.user.update({ where: { id: userId }, data: { email, displayName } });
     } else {

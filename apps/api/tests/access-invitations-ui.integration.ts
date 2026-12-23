@@ -223,6 +223,29 @@ test('manual identity binding and reviewed access with invitation keep exact ide
     assert.deepEqual(ninaPreview.review.blockingReasons, []);
     const ninaGrant = (await ok(await post('access/assign', { request: { ...ninaRequest, confirmScopeExpansion: true }, reviewDigest: ninaPreview.digest, reviewed: true }))).value;
     assert.equal((await db.roleGrant.findUniqueOrThrow({ where: { id: ninaGrant.grantId } })).userId, nina.id);
+    // A second firm must attest the address that invitations will actually use.
+    const remote = await db.firm.create({ data: { id: randomUUID(), name: 'Separate firm' } });
+    for (const source of ['APPROVED_ROSTER', 'VERIFIED_SIGN_IN']) {
+      const shared = await db.user.create({ data: { id: randomUUID(), role: 'PREPARER', tenantId, entraObjectId: randomUUID(),
+        email: source.toLowerCase() + '@example.test', displayName: 'Shared staff' } });
+      if (source === 'APPROVED_ROSTER') {
+        await db.roleGrant.create({ data: { userId: shared.id, firmId: remote.id, capability: 'ENGAGEMENT_READ', grantedBy: other } });
+      } else {
+        await db.firmIdentityBinding.create({ data: { id: randomUUID(), firmId: remote.id, userId: shared.id, tenantId,
+          objectId: shared.entraObjectId!, email: shared.email, displayName: 'Shared staff', source, created: true,
+          boundByUserId: other, boundAt: new Date() } });
+      }
+      const record = { ...roster, subject: shared.entraObjectId, source };
+      const eventsBefore = await db.securityEvent.count({ where: { action: 'IDENTITY_BOUND' } });
+      await failure(await post('access/bind-manual', { ...record, email: 'different@example.test' }), 409, 'roles.identity-conflict');
+      assert.equal(await db.securityEvent.count({ where: { action: 'IDENTITY_BOUND' } }), eventsBefore);
+      assert.equal(await db.firmIdentityBinding.count({ where: { firmId, userId: shared.id } }), 0);
+      await failure(await post('access/preview', { ...request, userId: shared.id }), 403, 'scope.denied');
+      const matched = (await ok(await post('access/bind-manual', { ...record, email: shared.email.toUpperCase() }))).value;
+      assert.equal(matched.userId, shared.id);
+      assert.deepEqual(await db.user.findUniqueOrThrow({ where: { id: shared.id } }), shared);
+      assert.equal(await db.roleGrant.count({ where: { firmId, userId: shared.id } }), 0);
+    }
     // Nobody binds their own identity, and a non-administrator cannot bind.
     const ada = await db.user.update({ where: { id: fixtureUser }, data: { tenantId: randomUUID(), entraObjectId: randomUUID() } });
     await failure(await post('access/bind-manual', { ...roster, tenantId: ada.tenantId, subject: ada.entraObjectId, email: 'ada@example.test' }), 400, 'roles.self-admin-change');
