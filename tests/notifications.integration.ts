@@ -275,6 +275,48 @@ test('[AC-44] [AC-45] role-routed notifications use durable snapshots, explicit 
         assert.equal(submissions, 1);
       }
 
+      // An evidenced non-send can be retried, but another timeout needs a separate decision.
+      const firstDecision = await notificationModule.reconcileUnknownOutbound(approverId, engagementId, uncertain.id,
+        uncertain.version, 'NOT_SENT', 'ticket:first-timeout', 'Provider confirms no submission');
+      await notificationModule.retryFailedOutbound(approverId, engagementId, uncertain.id, firstDecision.version,
+        'Retry after verified non-send');
+      assert.equal((await notificationModule.dispatchPendingNotifications(interrupted)).unknown, 1);
+      const again = await db.outboundMessage.findUniqueOrThrow({ where: { id: uncertain.id } });
+      const secondDecision = await notificationModule.reconcileUnknownOutbound(approverId, engagementId, again.id,
+        again.version, 'SENT', 'ticket:second-timeout', 'Provider confirms the second submission');
+      assert.equal(secondDecision.status, 'RECONCILED_SENT');
+      const resolvedAgain = await db.outboundMessage.findUniqueOrThrow({ where: { id: again.id },
+        include: { attempts: { orderBy: { sequence: 'asc' } } } });
+      assert.deepEqual(resolvedAgain.reconciliation, again.reconciliation);
+      assert.deepEqual(resolvedAgain.attempts.map(a => a.state), ['RECONCILED_NOT_SENT', 'RECONCILED_SENT']);
+      const decisions = await db.outboundMessageAction.findMany({ where: { outboundMessageId: again.id, action: 'RECONCILE' },
+        orderBy: { evidenceReference: 'asc' } });
+      assert.deepEqual(decisions.map(d => [d.outcome, d.evidenceReference]),
+        [['NOT_SENT', 'ticket:first-timeout'], ['SENT', 'ticket:second-timeout']]);
+
+      // Simulate a retained failure produced by the earlier provider classification.
+      await create(approverId, 'pbc:legacy:submission', 'PBC_REQUEST');
+      const legacy = new notificationModule.GraphMailProvider(MAIL, async input => {
+        if (String(input).includes('/oauth2/')) return Response.json({ access_token: MAIL_TOKEN, expires_in: 3600 });
+        throw Object.assign(new Error('Historical classification'), { code: 'GRAPH_HTTP_204', definite: true });
+      });
+      assert.equal((await notificationModule.dispatchPendingNotifications(legacy)).failed, 1);
+      const historical = await db.outboundMessage.findFirstOrThrow({ where: { engagementId, eventKey: 'pbc:legacy:submission' } });
+      await assert.rejects(notificationModule.retryFailedOutbound(approverId, engagementId, historical.id, historical.version,
+        'Cannot prove rejection'), /definitively failed/);
+      assert.equal((await notificationModule.dispatchPendingNotifications(acceptedProvider)).claimed, 0);
+
+      // A retry already queued by an older build must not reach the provider.
+      await db.outboundMessage.update({ where: { id: historical.id },
+        data: { status: 'QUEUED', failureCode: null, version: { increment: 1 } } });
+      const beforeLegacyRetry = sentCount;
+      assert.equal((await notificationModule.dispatchPendingNotifications(acceptedProvider)).unknown, 1);
+      assert.equal(sentCount, beforeLegacyRetry);
+      const held = await db.outboundMessage.findUniqueOrThrow({ where: { id: historical.id } });
+      assert.deepEqual([held.status, held.failureCode], ['UNKNOWN', 'GRAPH_HTTP_204']);
+      await notificationModule.reconcileUnknownOutbound(approverId, engagementId, held.id, held.version,
+        'SENT', 'ticket:historical', 'Provider confirms the original submission');
+
       // AC-44: revoking the routed contact after queueing fails the send definitively, before the provider call.
       await create(approverId, 'recipient:event:001', 'DELIVERABLES');
       await db.clientContact.update({ where: { id: contacts[0]!.id }, data: { isActive: false } });

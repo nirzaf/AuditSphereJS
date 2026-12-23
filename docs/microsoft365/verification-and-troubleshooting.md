@@ -114,8 +114,17 @@ before asking an authorized sender to retry.
 | `UNKNOWN` after a submission timeout, ambiguous provider response or expired sending lease | Check provider evidence and reconcile the existing attempt. Do not create a replacement message or retry blindly. |
 
 For older `FAILED` or `REJECTED` entries with unexpected 2xx or 3xx submission
-codes, withhold manual retry and escalate for provider evidence review. The
-adapter change leaves historical records and their retry controls unchanged.
+codes, escalate for provider evidence review. Manual retry and commercial
+re-arm are blocked. Migration 202612230004 also excludes previously re-armed
+commercial messages from dispatch. An engagement retry queued before upgrade
+moves to UNKNOWN without a provider call. Check the original submission when
+reconciling it. Do not rewrite retained failures or create a replacement.
+
+For repeated uncertain attempts, the first message receipt remains immutable.
+Read the ordered attempt states and retained reconciliation actions for later
+decisions. Only an evidenced NOT_SENT decision permits a subsequent manual
+retry. A historical failure still marked FAILED or REJECTED requires escalation
+outside the UNKNOWN workflow.
 
 The commercial mail worker separately defers a failed preliminary authorization
 check before it starts a delivery attempt. Existing unknown records still

@@ -300,6 +300,20 @@ test('[AC-32] [AC-44] [AC-45] [AC-50] queued commercial emails are sent once, on
     assert.match(wakraRetry.preview.blockers.join(' '), /uncertain/);
     await assert.rejects(wakraRetry.execute(), refusedWith('operations.state'));
     assert.equal(await db.commercialMailRearm.count({ where: { notificationId: wakra.notification.id } }), 0);
+    const historical = await queue('Historical Example WLL', 'ops@historical.example');
+    const legacyProvider = provider(async () => {
+      throw Object.assign(new Error('Historical classification'), { code: 'GRAPH_HTTP_307', definite: true });
+    });
+    assert.equal((await deliverPendingCommercialMail(legacyProvider)).rejected, 1);
+    const historicalRetry = await rearm(historical.notification.id);
+    assert.equal(historicalRetry.preview.before.operation?.status, 'RESULT_UNCERTAIN');
+    assert.equal(historicalRetry.preview.canProceed, false);
+    await assert.rejects(historicalRetry.execute(), refusedWith('operations.state'));
+    await assert.rejects(db.commercialMailRearm.create({ data: { id: randomUUID(), firmId, notificationId: historical.notification.id,
+      afterSequence: 1, requestedByUserId: admin, createdAt: new Date() } }), /refused/);
+    assert.equal((await deliverPendingCommercialMail(accepting)).claimed, 0);
+    assert.deepEqual((await attempts(historical.notification.id)).map(a => [a.state, a.code]), [['REJECTED', 'GRAPH_HTTP_307']]);
+
     // The database holds the same line: no re-arm of an uncertain attempt, no repeat without a re-arm, no second re-arm.
     await assert.rejects(db.commercialMailRearm.create({ data: { id: randomUUID(), firmId, notificationId: wakra.notification.id, afterSequence: 1, requestedByUserId: admin, createdAt: new Date() } }), /refused/);
     await assert.rejects(db.commercialMailDeliveryAttempt.create({ data: { id: randomUUID(), firmId, notificationId: khor.notification.id, sequence: 2,

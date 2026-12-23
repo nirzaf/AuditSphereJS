@@ -256,6 +256,15 @@ export async function dispatchPendingNotifications(provider: GraphMailProvider |
   for (const message of messages) {
     let outcome: 'SENT' | 'FAILED' | 'UNKNOWN'; let status: number | null = null; let receipt: string | null = null; let failureCode: string | null = null;
     try {
+      // A retry queued before the classification fix must not submit the same message again.
+      if (message.attemptCount > 1) {
+        const prior = await db.deliveryAttempt.findUniqueOrThrow({
+          where: { outboundMessageId_sequence: { outboundMessageId: message.id, sequence: message.attemptCount - 1 } },
+          select: { state: true, failureCode: true },
+        });
+        if (prior.state === 'FAILED' && ambiguousGraphSubmission(prior.failureCode))
+          throw Object.assign(new Error('Previous submission requires reconciliation'), { code: prior.failureCode, definite: false });
+      }
       // Source mail handlers recheck authority immediately before delivery: a requester who has since lost the
       // send capability for this engagement fails the message definitively, before any provider call.
       const engagement = await db.engagement.findUnique({ where: { id: message.engagementId }, select: { firmId: true, clientId: true } });
@@ -325,9 +334,14 @@ export async function listOutboundMessages(actorId: string, engagementId: string
   return db.outboundMessage.findMany({ where: { engagementId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 100, select: { id: true, eventKey: true, eventType: true, recipientRole: true, status: true, version: true, attemptCount: true, providerReceipt: true, failureCode: true, createdAt: true, updatedAt: true } });
 }
 
+// Older adapters classified unexpected submission responses as definite rejections.
+export function ambiguousGraphSubmission(code: string | null) {
+  return code !== null && /^GRAPH_HTTP_[23][0-9]{2}$/.test(code);
+}
+
 export async function retryFailedOutbound(actorId: string, engagementId: string, id: string, expectedVersion: number, reason: string) {
   const row = await outboundForActor(actorId, engagementId, id, 'EXTERNAL_COMMUNICATION_SEND');
-  if (row.status !== 'FAILED' || row.version !== expectedVersion || !reason.trim()) throw new ConflictException('Only a current, definitively failed message can be manually retried with a reason');
+  if (row.status !== 'FAILED' || ambiguousGraphSubmission(row.failureCode) || row.version !== expectedVersion || !reason.trim()) throw new ConflictException('Only a current, definitively failed message can be manually retried with a reason');
   await db.$transaction(async tx => {
     const changed = await tx.outboundMessage.updateMany({ where: { id, status: 'FAILED', version: expectedVersion }, data: { status: 'QUEUED', failureCode: null, version: { increment: 1 } } });
     if (!changed.count) throw new ConflictException('Outbound message changed; reload before retrying');
@@ -340,9 +354,10 @@ export async function reconcileUnknownOutbound(actorId: string, engagementId: st
   const row = await outboundForActor(actorId, engagementId, id, 'EXTERNAL_COMMUNICATION_RECONCILE');
   if (row.status !== 'UNKNOWN' || row.version !== expectedVersion || !evidenceReference.trim() || !reason.trim()) throw new ConflictException('Only a current unknown message can be reconciled with evidence and a reason');
   const now = new Date(); const status = outcome === 'SENT' ? 'RECONCILED_SENT' : 'FAILED';
-  const reconciliation = { outcome, evidenceReference: evidenceReference.trim(), reason: reason.trim(), reconciledBy: actorId, reconciledAt: now.toISOString() };
+  // The message's first receipt is immutable. Each decision also has its own retained action.
+  const reconciliation = row.reconciliation === null ? { outcome, evidenceReference: evidenceReference.trim(), reason: reason.trim(), reconciledBy: actorId, reconciledAt: now.toISOString() } : undefined;
   await db.$transaction(async tx => {
-    const changed = await tx.outboundMessage.updateMany({ where: { id, status: 'UNKNOWN', version: expectedVersion }, data: { status, failureCode: outcome === 'NOT_SENT' ? 'RECONCILED_NOT_SENT' : null, unknownAt: null, deliveredAt: outcome === 'SENT' ? now : null, reconciliation, version: { increment: 1 } } });
+    const changed = await tx.outboundMessage.updateMany({ where: { id, status: 'UNKNOWN', version: expectedVersion }, data: { status, failureCode: outcome === 'NOT_SENT' ? 'RECONCILED_NOT_SENT' : null, unknownAt: null, deliveredAt: outcome === 'SENT' ? now : null, ...(reconciliation && { reconciliation }), version: { increment: 1 } } });
     if (!changed.count) throw new ConflictException('Outbound message changed; reload before reconciling');
     const currentAttempt = await tx.deliveryAttempt.findFirst({ where: { outboundMessageId: id, state: 'UNKNOWN' }, orderBy: { sequence: 'desc' }, select: { sequence: true } });
     if (currentAttempt) await tx.deliveryAttempt.updateMany({ where: { outboundMessageId: id, sequence: currentAttempt.sequence, state: 'UNKNOWN' }, data: { state: outcome === 'SENT' ? 'RECONCILED_SENT' : 'RECONCILED_NOT_SENT', completedAt: now } });

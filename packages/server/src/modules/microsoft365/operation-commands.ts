@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { Prisma } from '../../generated/prisma/client.js';
+import { ambiguousGraphSubmission } from '../../platform/notifications.js';
 import { db } from '../../platform/db.js';
 import { UiError } from '../../platform/ui-errors.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -150,6 +151,7 @@ async function commercialMailSnapshot(tx: Tx, firmId: string, notificationId: st
   const rearms = await tx.commercialMailRearm.findMany({ where: { firmId, notificationId }, select: { afterSequence: true } });
   const rearmed = !!latest && rearms.some(r => r.afterSequence === latest.sequence);
   const status = !latest ? (mail.deliveryState === 'QUEUED' ? 'PENDING' : 'DEAD_LETTER')
+    : latest.state === 'REJECTED' && ambiguousGraphSubmission(latest.code) ? 'RESULT_UNCERTAIN'
     : rearmed ? 'RETRY_WAIT'
     : latest.state === 'STARTED' ? 'CLAIMED'
     : latest.state === 'ACCEPTED' ? 'COMPLETED'
