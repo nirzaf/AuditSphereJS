@@ -38,6 +38,8 @@ import {
   nativeConfirmationAmount,
   confirmationBankSourcePage,
   confirmationBankSourceOption,
+  confirmationAreaLabel,
+  criticalByDefault,
 } from './confirmation-contracts';
 import type {
   ConfirmationBankSourceOption,
@@ -64,7 +66,7 @@ type BankSourceSelection = {
       [description]="ws.data()?.nativeManualPreDispatchOnly ? 'Prepare internal requests and check which confirmations remain outstanding.' : 'Prepare cases, record observed dispatch and responses, and independently review alternative work.'"
     />
     @if (ws.data()?.nativeManualPreDispatchOnly) {
-      <p>This register does not send requests. Booked amounts and contact sources are manually declared. Critical cases require a reliable, independently reviewed response after approval.</p>
+      <p>This register does not send requests. Booked amounts and contact sources are manually declared. Critical cases require a reliable, independently reviewed response after approval. Banks and facilities, investments held by custodians and lawyers are critical by default.</p>
     } @else if (ws.data()) {
     <p>
       Preparation and approval do not send a confirmation. Dispatch is recorded only from an
@@ -166,7 +168,7 @@ type BankSourceSelection = {
           <tbody>
             @for (c of w.items; track c.id) {
               <tr>
-                <td>{{ c.areaCode }} · {{ c.sourceRecordId }}<br />{{ c.respondent }}</td>
+                <td>{{ areaLabel(c.areaCode) }} · {{ c.sourceRecordId }}<br />{{ c.respondent }}</td>
                 <td>
                   {{ w.nativeManualPreDispatchOnly ? c.bookedAmount : (c.bookedAmount | money) }} {{ c.currency }}<br />
                   <small>{{ w.nativeManualPreDispatchOnly ? 'Manually declared, not verified' : 'Booked-source proof is shown in case detail.' }}</small>
@@ -221,8 +223,9 @@ type BankSourceSelection = {
           <form (submit)="$event.preventDefault(); create()">
             <fieldset [disabled]="busy() || uncertain() || bankSourceBusy()">
               <legend>New case identity</legend>
-              <label>Confirmation area<select [formField]="createForm.areaCode"><option value="" disabled>Select an area</option>@for (code of w.areaCodes; track code) { <option [value]="code">{{ code }}</option> }</select></label
-              ><label>Source record<input [formField]="createForm.sourceRecordId" /></label>
+              <label>Confirmation area<select [formField]="createForm.areaCode"><option value="" disabled>Select an area</option>@for (code of w.areaCodes; track code) { <option [value]="code">{{ areaLabel(code) }}</option> }</select></label
+              >@if (w.nativeManualPreDispatchOnly && criticalByDefault(createModel().areaCode)) { <p role="status" data-critical-default>Critical by default. The Engagement Partner can change this until the request is approved for sending. Include nil and closed bank accounts.</p> }
+              <label>Source record<input [formField]="createForm.sourceRecordId" /></label>
               @if (!w.nativeManualPreDispatchOnly && createModel().areaCode === 'CASH_BANK') {
                 <section aria-label="Approved Bank booked-source selection">
                   <h3>Approved Bank booked source</h3>
@@ -344,7 +347,8 @@ type BankSourceSelection = {
                 drafts and sends no confirmations. Up to 100 cases may share an area, currency and
                 confirmation date.
               </p>
-              <label>Batch confirmation area<select [formField]="batchForm.areaCode"><option value="" disabled>Select an area</option>@for (code of w.areaCodes; track code) { <option [value]="code">{{ code }}</option> }</select></label>
+              <label>Batch confirmation area<select [formField]="batchForm.areaCode"><option value="" disabled>Select an area</option>@for (code of w.areaCodes; track code) { <option [value]="code">{{ areaLabel(code) }}</option> }</select></label>
+              @if (w.nativeManualPreDispatchOnly && criticalByDefault(batchModel().areaCode)) { <p role="status">Every case in this batch starts as critical. The Engagement Partner can change this until a request is approved for sending.</p> }
               <label for="confirmation-batch-currency">Batch currency
                 @if (batchHasTypedSource()) {
                   <input id="confirmation-batch-currency" [value]="batchModel().currency" readonly />
@@ -482,13 +486,15 @@ type BankSourceSelection = {
           {{ d.case.critical ? 'Critical' : 'Not marked critical' }}
         </p>
         <p>
-          Source {{ d.case.areaCode }} · {{ d.case.sourceRecordId }} · confirmation date
+          Source {{ areaLabel(d.case.areaCode) }} · {{ d.case.sourceRecordId }} · confirmation date
           {{ d.case.confirmationDate }}
         </p>
         <p>
           Exact booked amount <code>{{ d.case.bookedAmount }}</code> {{ d.case.currency }}
         </p>
         @if (d.nativeManualPreDispatchOnly) {
+          @if (d.case.criticalityRationale) { <p>Criticality reason: {{ d.case.criticalityRationale }}</p> }
+          @if (d.case.critical && d.case.status === 'APPROVED') { <p>This request is approved for sending, so it stays critical. If no usable reply comes back, the Engagement Partner decides the effect on the opinion in Completion.</p> }
           <p>Declared contact source: {{ d.contactValidationSource }}</p>
           <p>The booked amount, contact source and dispatch are unverified here. Check original evidence independently.</p>
           @if (d.assessment; as assessment) {
@@ -860,6 +866,8 @@ export class Confirmations {
   private readonly drafts = inject(TabDrafts);
   private readonly dialogs = inject(MatDialog);
   private readonly session = inject(SessionService);
+  protected readonly areaLabel = confirmationAreaLabel;
+  protected readonly criticalByDefault = criticalByDefault;
   readonly id = routeGuid();
   readonly page = signal(0);
   readonly filter = signal('ALL');

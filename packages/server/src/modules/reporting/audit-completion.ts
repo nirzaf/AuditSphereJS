@@ -19,6 +19,7 @@ import { archiveEnforcementAttempt, pendingReleaseCutoffs, approvedPeriodWorkpro
 import { completionSignature, requireCommittedAuditFreeze } from './records-archive.js';
 import { archiveAssemblyClock } from './archive-assembly-clock.js';
 import { auditBundleSelection, buildAuditBundleZip } from './audit-bundle-archive.js';
+import { CONFIRMATION_OPINION_EFFECTS, confirmationClearance, confirmationOpinionBlocker } from './confirmation-opinion.js';
 import { canEditEqrApplicability, currentEqrApplicability, eqrDecisionClosed, eqrIndependenceConflicts, eqrSigningEvidence, recordEqrApplicability } from './eqr-applicability.js';
 import { reportSigningSourceFromEnv, reportSigningStatus, verifyReportSignature } from '../../platform/report-signing.js';
 
@@ -48,6 +49,11 @@ export const recordPartnerClearanceSchema = z.strictObject({
   keyRiskAreasComment: z.string().trim().max(2000).default(''),
   notesComment: z.string().trim().max(2000).default(''),
   criticalConfirmationsCleared: z.boolean().default(true),
+  // R23-D05: the Partner's ISA 705 decision when a Critical reply is missing.
+  confirmationEffect: z.strictObject({
+    opinion: z.enum(CONFIRMATION_OPINION_EFFECTS),
+    rationale: z.string().trim().min(10).max(2000),
+  }).optional(),
 });
 
 export const recordEqrDecisionSchema = z.strictObject({
@@ -438,9 +444,14 @@ export async function recordPartnerClearance(actorId: string, engagementId: stri
     }
 
     const confirmationEvidence = await criticalConfirmationCompletionEvidence(tx, scope);
-    if (!body.criticalConfirmationsCleared || confirmationEvidence.unresolvedCriticalCount > 0) {
-      throw new UiError(409, 'CRITICAL_CONFIRMATIONS_PENDING', 'Resolve all critical third-party confirmations before recording Partner clearance');
-    }
+    const effect = body.confirmationEffect ?? null;
+    const pending = (message: string) => new UiError(409, 'CRITICAL_CONFIRMATIONS_PENDING', message);
+    if (!effect && (!body.criticalConfirmationsCleared || confirmationEvidence.unresolvedCriticalCount > 0))
+      throw pending('Resolve all critical third-party confirmations before recording Partner clearance, or record the effect of the missing replies on the opinion');
+    if (effect && !confirmationEvidence.unresolvedCriticalCount)
+      throw pending('Every critical confirmation has a reviewed reply. Record the clearance without an effect on the opinion');
+    if (effect && confirmationEvidence.awaitingCriticalCount)
+      throw pending('Approve each critical request and record and review its outcome before deciding the effect on the opinion');
 
     const latest = await tx.auditPartnerClearance.findFirst({
       where: { engagementId: engagement.id },
@@ -458,14 +469,18 @@ export async function recordPartnerClearance(actorId: string, engagementId: stri
         summaryReviewMemorandumId: latestSrm.id,
         keyRiskAreasComment: body.keyRiskAreasComment,
         notesComment: body.notesComment,
-        criticalConfirmationsCleared: true,
-        clearedConfirmationCount: confirmationEvidence.totalCount,
+        criticalConfirmationsCleared: !effect,
+        clearedConfirmationCount: confirmationEvidence.totalCount - confirmationEvidence.unresolvedCriticalCount,
+        unresolvedCriticalCaseIds: confirmationEvidence.unresolvedCriticalCaseIds,
+        opinionEffect: effect?.opinion ?? null,
+        opinionEffectRationale: effect?.rationale ?? null,
         partnerUserId: actorId,
         version,
       },
       select: {
         id: true, version: true, summaryReviewMemorandumId: true,
         criticalConfirmationsCleared: true, clearedConfirmationCount: true,
+        unresolvedCriticalCaseIds: true, opinionEffect: true, opinionEffectRationale: true,
         partnerUserId: true, clearedAt: true,
       },
     });
@@ -479,6 +494,7 @@ export async function recordPartnerClearance(actorId: string, engagementId: stri
           clearanceId: clearance.id,
           summaryReviewMemorandumId: latestSrm.id,
           clearedConfirmationCount: clearance.clearedConfirmationCount,
+          ...(effect && { opinionEffect: effect.opinion, unresolvedCriticalCaseIds: clearance.unresolvedCriticalCaseIds }),
           version: clearance.version,
         },
       },
@@ -714,27 +730,24 @@ async function managerApprovalEvidence(client: CompletionClient, scope: Scope, a
 
 /**
  * Governance facade read for `APPROVE_MANAGER_REVIEW`: verifies independent Manager
- * workprogram approval, current Summary Review Memorandum, and cleared critical confirmations.
+ * workprogram approval, current Summary Review Memorandum, and a Partner clearance that still matches the critical
+ * confirmations: all replied, or the missing ones covered by the Partner's recorded effect on the opinion (R23-D05).
  */
 export async function auditManagerReviewEvidence(
   client: CompletionClient,
   scope: Scope,
   expectedMaterialityAssessmentId?: string,
 ) {
-  const [{ approval, reviewedSubmissionId }, srm, clearance, confirmations] = await Promise.all([
+  const [{ approval, reviewedSubmissionId }, srm, confirmations] = await Promise.all([
     managerApprovalEvidence(client, scope, expectedMaterialityAssessmentId),
     client.summaryReviewMemorandum.findFirst({
       where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId },
       orderBy: { version: 'desc' },
       select: { id: true, workprogramApprovalId: true, materialityAssessmentId: true },
     }),
-    client.auditPartnerClearance.findFirst({
-      where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId },
-      orderBy: { version: 'desc' },
-      select: { id: true, summaryReviewMemorandumId: true, criticalConfirmationsCleared: true },
-    }),
-    criticalConfirmationCompletionEvidence(client, scope),
+    confirmationClearance(client, scope),
   ]);
+  const { clearance } = confirmations;
 
   const validSrm = Boolean(
     approval &&
@@ -748,17 +761,16 @@ export async function auditManagerReviewEvidence(
     srm &&
     clearance &&
     clearance.summaryReviewMemorandumId === srm.id &&
-    clearance.criticalConfirmationsCleared &&
-    confirmations.unresolvedCriticalCount === 0,
+    confirmations.current,
   );
 
   return {
     reviewedSubmissionId,
     workprogramApproval: approval ? { id: approval.id } : null,
     srm: validSrm && srm ? { id: srm.id } : null,
-    clearance: criticalConfirmationsCleared && clearance ? { id: clearance.id } : null,
+    clearance: criticalConfirmationsCleared && clearance ? { id: clearance.id, opinionEffect: clearance.opinionEffect } : null,
     criticalConfirmationsCleared,
-    criticalConfirmationEvidence: confirmations,
+    criticalConfirmationEvidence: confirmations.evidence,
   };
 }
 
@@ -1055,7 +1067,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
       tx.auditPartnerClearance.findFirst({
         where: scope,
         orderBy: [{ version: 'desc' }, { id: 'desc' }],
-        select: { id: true, summaryReviewMemorandumId: true, partnerUserId: true, clearedAt: true, criticalConfirmationsCleared: true },
+        select: { id: true, summaryReviewMemorandumId: true, partnerUserId: true, clearedAt: true, unresolvedCriticalCaseIds: true, opinionEffect: true, opinionEffectRationale: true },
       }),
       tx.auditEqrDecision.findFirst({
         where: scope,
@@ -1195,7 +1207,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
     const srmIsCurrent = srmStatus.state === 'CURRENT';
     const partnerIdentity = member.role === 'APPROVER' && member.user.role === 'APPROVER';
     const clearanceState = engagement.state === 'MANAGERIAL_REVIEW' || engagement.state === 'PARTNER_APPROVAL';
-    const { criticalCount, unresolvedCriticalCount } = managerEvidence.criticalConfirmationEvidence;
+    const { criticalCount, unresolvedCriticalCount, awaitingCriticalCount } = managerEvidence.criticalConfirmationEvidence;
     const availableForClearance = clearanceState && openHolds === 0 && engagement.client.status !== 'ARCHIVED';
     const canActAsPartner = routeSupported && availableForClearance && partnerIdentity &&
       await hasCapability(tx, actorId, 'LIFECYCLE_COMMAND', scope, at) && !!await partnerAssignmentAt(tx, scope, actorId, at);
@@ -1204,7 +1216,8 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
       criticalCount,
       unresolvedCriticalCount,
       status: !availableForClearance ? 'UNAVAILABLE' as const : !canActAsPartner ? 'PARTNER_REQUIRED' as const :
-        !srmIsCurrent ? 'SRM_REQUIRED' as const : unresolvedCriticalCount > 0 ? 'UNRESOLVED_CRITICAL' as const : 'READY_TO_REQUEST' as const,
+        !srmIsCurrent ? 'SRM_REQUIRED' as const : awaitingCriticalCount > 0 ? 'UNRESOLVED_CRITICAL' as const :
+          unresolvedCriticalCount > 0 ? 'OPINION_EFFECT_REQUIRED' as const : 'READY_TO_REQUEST' as const,
     } : null;
     const planningCurrent = Boolean(planning.assessment && planning.independent && planning.current);
     const partnerApproved = Boolean(managerEvidence.clearance) && srmIsCurrent && routeSupported;
@@ -1389,12 +1402,15 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
     }
 
     const bundleBlockers: string[] = [];
+    const confirmationBlocker = routeSupported && opinion && !releases.length
+      ? await confirmationOpinionBlocker(tx, scope, opinion.opinionType) : null;
     if (plan?.blocked) {
       gates.unshift({ name: 'Partner plan impact review', status: 'STALE', tone: 'warning',
         authority: null, date: null, detail: plan.message });
       bundleBlockers.push(plan.message);
     }
     if (!opinion) bundleBlockers.push('Partner audit opinion has not been recorded.');
+    if (confirmationBlocker) bundleBlockers.push(confirmationBlocker);
     if (!signatureApproval) bundleBlockers.push('D08 Partner signature image and firm seal approval are pending.');
     if (!fw.signedLetters.some((s) => s.verified)) bundleBlockers.push('Verified signed Letter of Representation is pending.');
     if (srm && !srmIsCurrent) bundleBlockers.push('The Summary Review Memorandum is stale; recompile it before releasing the final bundle.');
@@ -1490,6 +1506,9 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
             summaryReviewMemorandumId: clearance.summaryReviewMemorandumId,
             partnerUserId: clearance.partnerUserId,
             clearedAt: clearance.clearedAt.toISOString(),
+            missingReplies: clearance.unresolvedCriticalCaseIds.length,
+            opinionEffect: clearance.opinionEffect,
+            opinionEffectRationale: clearance.opinionEffectRationale,
           }
         : null,
       opinion: opinion && clearance
@@ -1507,7 +1526,8 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
       shared: fw.sharedLetters,
       signedLetters: fw.signedLetters,
       bundles: { blockers: bundleBlockers, bundles: bundleEntries },
-      opinionTypes: routeSupported && !plan?.blocked ? [...OPINION_TYPES] : [],
+      opinionTypes: !routeSupported || plan?.blocked ? [] :
+        OPINION_TYPES.filter(type => !managerEvidence.clearance?.opinionEffect || type === managerEvidence.clearance.opinionEffect),
       pendingReleaseAssembly,
       freeze: freezeObj,
       freezeDays: 60,

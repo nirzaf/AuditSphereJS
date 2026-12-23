@@ -31,6 +31,7 @@ import { acceptedInvoiceContract, engagementLetterTermsState, hasClientAcceptanc
 import {
   auditFinalReleaseEvidence,
   auditManagerReviewEvidence,
+  confirmationOpinionBlocker,
   auditReportAuthorizationEvidence,
   auditWorkprogramSubmissionEvidence, prepareWorkprogramSubmission, submitAuditWorkprogram,
   eqrSigningEvidence,
@@ -747,6 +748,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: Plan
       fail('CRITICAL_CONFIRMATIONS_PENDING', 'Critical confirmation returns must be cleared before Partner approval');
     } else if (completionEv.clearance) {
       values.partnerClearanceId = completionEv.clearance.id;
+      if (completionEv.clearance.opinionEffect) values.confirmationOpinionEffect = completionEv.clearance.opinionEffect;
     }
   }
   const checkCompletionPlan = async () => {
@@ -814,6 +816,9 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: Plan
       values.eqrRequired = eqr.required;
       if (eqr.decisionId) values.eqrDecisionId = eqr.decisionId;
     }
+    // R23-D05: a missing Critical reply allows only the modified opinion the Partner recorded for it.
+    const confirmations = reportEvidence.opinion && await confirmationOpinionBlocker(client, scope, reportEvidence.opinion.opinionType);
+    if (confirmations) fail('CRITICAL_CONFIRMATIONS_PENDING', confirmations);
     // R23-D03: another service to this audit client must not impair independence when the report is authorized.
     const independence = await serviceIndependenceBlockers(client, scope);
     if (independence.length) fail('SERVICE_INDEPENDENCE_UNRESOLVED', independence.map(item => item.message).join(' '));

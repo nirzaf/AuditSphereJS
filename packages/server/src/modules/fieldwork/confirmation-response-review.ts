@@ -119,7 +119,7 @@ export async function recordConfirmationResponseReview(
     const confCase = await tx.nativeManualConfirmationCase.findFirst({
       where: { ...scope, id: parsedCase.data },
       select: {
-        id: true,
+        id: true, criticalByDefault: true,
         actions: { orderBy: { revision: 'desc' }, take: 1, select: { snapshot: true, critical: true } },
       },
     });
@@ -127,7 +127,7 @@ export async function recordConfirmationResponseReview(
     const latestSnapshot = confCase.actions[0]?.snapshot;
     const isCritical = typeof latestSnapshot === 'object' && latestSnapshot !== null && !Array.isArray(latestSnapshot)
       ? Boolean((latestSnapshot as Record<string, unknown>)['critical'])
-      : false;
+      : confCase.criticalByDefault;
 
     // D05 safe interim boundary: critical confirmations cannot be resolved by alternative procedures.
     if (isCritical && body.outcome === 'ALTERNATIVE_PROCEDURES_REVIEWED') {

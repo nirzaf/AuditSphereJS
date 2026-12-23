@@ -11,7 +11,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { driveWorkprogram } from '../../../tests/integration/workprogram.js';
-import { recordEqrApplicability } from '../../../tests/integration/eqr.js';
+import { completeModifiedOpinionReview, recordEqrApplicability } from '../../../tests/integration/eqr.js';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
@@ -52,7 +52,7 @@ function png(width: number, height: number, shade = 0x5c): Buffer {
 }
 
 // Each entry point gets a separate Bun process and disposable PostgreSQL database.
-export async function exerciseCompletion(scenario: 'release' | 'confirmation-limit') {
+export async function exerciseCompletion(scenario: 'release' | 'confirmation-limit' | 'missing-critical-reply') {
   const container = await new PostgreSqlContainer('postgres:18.6')
     .withDatabase('auditsphere_completion_releases_bundles')
     .withUsername('test_owner')
@@ -82,6 +82,7 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
       db,
       Decimal6,
       issueInvoice,
+      lifecycleGates,
       materialityInputHash,
       materialityPolicyVersion,
       recordAuditOpinion,
@@ -711,7 +712,8 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
       });
 
     // 0. Register 1 open confirmation case via real PostgreSQL context + materialization trigger
-    const registerCases = async (items: { sourceRecordId: string; bookedAmount: string; respondent: string; contactValidationSource: string }[]) => {
+    const registerCases = async (items: { sourceRecordId: string; bookedAmount: string; respondent: string; contactValidationSource: string }[],
+      areaCode = 'RECEIVABLES') => {
       const [{ ctx: confRegCtx }] = await db.$queryRaw<{
         ctx: { createReviewToken: string; activationId: string; engagementVersion: number; inputGeneration: string };
       }[]>`SELECT public.native_confirmation_register_context(${firmId}::uuid, ${clientId}::uuid, ${engagementId}::uuid, ${preparerId}::uuid, 0::bigint) AS ctx`;
@@ -724,7 +726,7 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
           inputGeneration: BigInt(confRegCtx.inputGeneration),
           actorId: preparerId,
           actorEpoch: 0n,
-          areaCode: 'RECEIVABLES',
+          areaCode,
           currency: 'QAR',
           confirmationDate: new Date('2026-12-31'),
           reviewToken: confRegCtx.createReviewToken,
@@ -784,6 +786,73 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
         },
       });
     };
+    // Signature specimens, every reviewed procedure, the Manager's approval and the current memorandum.
+    const readyForClearance = async () => {
+      const uploadPng = async (path: string, bytes: Buffer) => {
+        const form = new FormData();
+        form.append('file', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), 'specimen.png');
+        const res = await req(path, partnerHeaders, form);
+        assert.equal(res.status, 200, await res.clone().text());
+      };
+      await uploadPng('/api/ui/signatures', png(220, 64));
+      await uploadPng('/api/ui/firm-seal', png(120, 120));
+
+      assert.equal((await req(`/api/ui/engagements/${engagementId}/fieldwork/program`, reviewerHeaders, {})).status, 200);
+      // Every adopted procedure is submitted and independently reviewed through the real services.
+      await driveWorkprogram(await import('@auditsphere/server'), {
+        engagementId, preparerId, reviewerId, through: 'POST_SIGNING_BEFORE_RELEASE',
+      });
+      assert.equal((await req(`/api/ui/engagements/${engagementId}/completion/workprogram-submission`, preparerHeaders, {
+        programCode: 'REV23-STD-AUDIT', programVersion: 1, totalApplicableCount: 122, submittedProcedureCount: 122,
+      })).status, 200);
+      await applyLifecycleCommand(engagementId, preparerId, { command: 'SUBMIT_FOR_REVIEW', expectedVersion: 1, idempotencyKey: randomUUID() });
+      assert.equal((await req(`/api/ui/engagements/${engagementId}/completion/workprogram-approval`, reviewerHeaders, {
+        rationale: '165 of 165 procedures reviewed independently',
+      })).status, 200);
+      const srmRes = await req(`/api/ui/engagements/${engagementId}/completion/srm`, reviewerHeaders, { recommendations: 'Clean FY2026.' });
+      assert.equal(srmRes.status, 200, await srmRes.clone().text());
+      const srm = await srmRes.json() as { id: string };
+      return srm;
+    };
+    const approveStatements = async () => {
+      const textRenderId = randomUUID();
+      const textBytes = Buffer.from('FY2026 Final Financial Statements', 'utf8');
+      await db.packageTextRender.create({
+        data: {
+          id: textRenderId,
+          packageId,
+          actorId: partnerId,
+          version: 'financial-package-text.v1',
+          state: 'QUEUED',
+        },
+      });
+      await db.packageTextRender.update({
+        where: { id: textRenderId },
+        data: {
+          state: 'COMPLETED',
+          bytes: textBytes,
+          digest: sha256(textBytes),
+          finishedAt: new Date(),
+        },
+      });
+      await db.packageDecision.create({
+        data: {
+          id: randomUUID(),
+          packageId,
+          textRenderId,
+          portalUserId,
+          portalMembershipId,
+          requestId: randomUUID(),
+          requestHash: sha256('mgmt-approve-2026'),
+          sequence: 1,
+          stage: 'MANAGEMENT_APPROVAL',
+          decision: 'APPROVED',
+          evidenceMode: 'SIGNED_IN',
+          evidenceReference: 'BOARD-APPROVAL-2026',
+          comment: 'Management approved final financial statements',
+        },
+      });
+    };
     if (scenario === 'confirmation-limit') {
       const addBatch = (start: number, length: number) => registerCases(Array.from({ length }, (_, index) => ({
         sourceRecordId: 'LIMIT-' + (start + index), bookedAmount: '1.000000',
@@ -821,6 +890,186 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
       const afterApproval = await updated.json() as typeof mrBody;
       assert.equal(afterApproval.openConfirmations, 2000);
       assert.ok(afterApproval.blockers.some(b => b.code === 'open-confirmations' && b.count === 2000));
+      return;
+    }
+    if (scenario === 'missing-critical-reply') {
+      // The default Critical types, including a closed account with a nil balance.
+      const contact = { contactValidationSource: 'Independent register' };
+      await registerCases([
+        { sourceRecordId: 'BANK-OPEN', bookedAmount: '910000.000000', respondent: 'Open Bank', ...contact },
+        { sourceRecordId: 'BANK-CLOSED', bookedAmount: '0.000000', respondent: 'Closed Account Bank', ...contact },
+      ], 'CASH_BANK');
+      await registerCases([{ sourceRecordId: 'CUSTODY-1', bookedAmount: '400000.000000', respondent: 'Custodian', ...contact }], 'INVESTMENTS');
+      await registerCases([{ sourceRecordId: 'CLAIM-1', bookedAmount: '100.000000', respondent: 'Law Firm', ...contact }], 'LEGAL');
+      const cases = new Map((await db.nativeManualConfirmationCase.findMany({ where: scope })).map(item => [item.sourceRecordId, item]));
+      const idOf = (source: string) => cases.get(source)!.id;
+      assert.deepEqual([...cases.values()].filter(item => item.criticalByDefault).map(item => item.sourceRecordId).sort(),
+        ['BANK-CLOSED', 'BANK-OPEN', 'CLAIM-1', 'CUSTODY-1']);
+      const act = async (source: string, action: 'APPROVE' | 'CRITICALITY', critical: boolean | null = null, rationale: string | null = null) => {
+        const [{ ctx }] = await db.$queryRaw<{ ctx: { reviewToken: string; activationId: string; engagementVersion: number; inputGeneration: string } }[]>`
+          SELECT public.native_confirmation_case_context(${firmId}::uuid, ${clientId}::uuid, ${engagementId}::uuid, ${idOf(source)}::uuid, ${partnerId}::uuid, 0::bigint) AS ctx`;
+        return db.nativeManualConfirmationAction.create({ data: { id: randomUUID(), ...scope, caseId: idOf(source), activationId: ctx.activationId,
+          engagementVersion: Number(ctx.engagementVersion), inputGeneration: BigInt(ctx.inputGeneration), actorId: partnerId, actorEpoch: 0n,
+          reviewToken: ctx.reviewToken, reviewed: true, action, critical, rationale } });
+      };
+      const registerView = await (await req(`/api/ui/engagements/${engagementId}/confirmations?filter=CRITICAL`, partnerHeaders)).json() as {
+        outstandingCritical: number; areaCodes: string[]; items: { sourceRecordId: string; critical: boolean; criticalityRationale: string }[] };
+      assert.equal(registerView.outstandingCritical, 4);
+      assert.deepEqual(registerView.areaCodes, ['CASH_BANK', 'INVESTMENTS', 'LEGAL', 'PAYABLES', 'RECEIVABLES']);
+      assert.ok(registerView.items.every(item => item.critical && item.criticalityRationale === 'Critical by default under firm policy.'));
+
+      // The Partner may lower a default before the request is approved for sending, never afterwards.
+      await act('CLAIM-1', 'CRITICALITY', false, 'The claim is trivial.');
+      for (const source of ['AR-001', ...cases.keys()].filter((item, index, all) => all.indexOf(item) === index)) await act(source, 'APPROVE');
+      await assert.rejects(act('BANK-OPEN', 'CRITICALITY', false, 'The bank is slow to reply.'), /approved for sending stays Critical/);
+      const fixed = await (await req(`/api/ui/engagements/${engagementId}/confirmations/${idOf('BANK-OPEN')}`, partnerHeaders)).json() as {
+        canSetCriticality: boolean; case: { critical: boolean; status: string } };
+      assert.deepEqual([fixed.canSetCriticality, fixed.case.critical, fixed.case.status], [false, true, 'APPROVED']);
+
+      const reply = (source: string, outcome: string) => recordConfirmationResponseReview(preparerId, reviewerId, engagementId, idOf(source), {
+        outcome, reliable: outcome === 'RETURNED_RELIABLE', rationale: 'Synthetic outcome recorded for ' + source,
+      });
+      await reply('BANK-CLOSED', 'RETURNED_RELIABLE');
+      await reply('CUSTODY-1', 'RETURNED_RELIABLE');
+      const srm = await readyForClearance();
+      const clear = (extra: object = {}) => req(`${completionUrl}/clearance`, partnerHeaders, { srmId: srm.id, ...extra });
+      const effect = (opinion: string, rationale = 'The bank did not reply. The balance is material but not pervasive.') => ({ confirmationEffect: { opinion, rationale } });
+      const refused = async (response: Response, code = 'CRITICAL_CONFIRMATIONS_PENDING', status = 409) => {
+        const body = await response.text();
+        assert.equal(response.status, status, body);
+        assert.ok(body.includes(code), body);
+      };
+      const completion = async () => (await (await req(completionUrl, partnerHeaders)).json()) as {
+        partnerApproved: boolean; opinionTypes: string[]; bundles: { blockers: string[] };
+        partnerClearanceBasis: { criticalCount: number; unresolvedCriticalCount: number; status: string };
+        clearance: { missingReplies: number; opinionEffect: string | null; opinionEffectRationale: string | null } | null };
+      const gate = async (command: string) => (await lifecycleGates(engagementId, partnerId)).commands.find(item => item.command === command)!.unmet.map(item => item.code);
+
+      // No outcome recorded yet: the effect on the opinion cannot be decided.
+      assert.deepEqual((await completion()).partnerClearanceBasis, { currentSrmId: srm.id, criticalCount: 3, unresolvedCriticalCount: 1, status: 'UNRESOLVED_CRITICAL' });
+      await refused(await clear(effect('QUALIFIED')));
+      await reply('BANK-OPEN', 'NO_RESPONSE');
+      assert.equal((await completion()).partnerClearanceBasis.status, 'OPINION_EFFECT_REQUIRED');
+      await refused(await clear());
+      for (const invalid of [effect('UNMODIFIED'), effect('ADVERSE'), effect('QUALIFIED', 'Short'), { confirmationEffect: { opinion: 'QUALIFIED' } }])
+        await refused(await clear(invalid), 'request.invalid', 400);
+      assert.equal(await db.auditPartnerClearance.count({ where: scope }), 0);
+      await assert.rejects(db.auditPartnerClearance.create({ data: { id: randomUUID(), ...scope, summaryReviewMemorandumId: srm.id, keyRiskAreasComment: '',
+        notesComment: '', criticalConfirmationsCleared: false, partnerUserId: partnerId, version: 1 } }), /opinion_effect_check/);
+      if (process.env.RUN_RELEASE_BROWSER === '1') {
+        const { sessionToken } = await createStaffSession(partnerId);
+        const cookies = [
+          { name: STAFF_SESSION_COOKIE, value: sessionToken, url: origin, httpOnly: true },
+          { name: STAFF_XSRF_COOKIE, value: staffXsrfToken(sessionToken), url: origin },
+        ];
+        const shot = (name: string) => ({ path: resolve('dist/parity-screens', `critical-reply-${name}.png`) });
+        await withReadOnlyUi(origin, cookies, async (page, expect) => {
+          await page.goto(origin + '/ui/app/engagements/' + engagementId + '/confirmations');
+          await expect(page.getByText('Banks and facilities, investments held by custodians and lawyers are critical by default.')).toBeVisible();
+          await page.getByRole('button', { name: 'Review confirmation for Open Bank' }).click();
+          const detail = page.getByRole('region', { name: 'Open Bank · current case review' });
+          await expect(detail).toContainText('Source Banks and facilities · BANK-OPEN');
+          await expect(detail).toContainText('Criticality reason: Critical by default under firm policy.');
+          await expect(detail).toContainText('This request is approved for sending, so it stays critical.');
+          await expect(detail.locator('option[value="CRITICALITY"]')).toHaveCount(0);
+          await detail.screenshot(shot('case'));
+        });
+        await withSinglePostUi(origin, cookies, completionUrl + '/clearance', async (page, expect) => {
+          await page.setViewportSize({ width: 390, height: 844 });
+          await page.goto(origin + '/ui/app/engagements/' + engagementId + '/completion');
+          const record = page.getByRole('button', { name: 'Record Partner clearance' });
+          const decision = page.getByRole('group', { name: 'Effect of the missing replies on the opinion' });
+          await expect(page.getByText('1 of 3 registered critical confirmations remain unresolved.')).toBeVisible();
+          assert.deepEqual(await decision.locator('select[name=effect]').locator('option').allInnerTexts(), ['Choose an opinion', 'Qualified', 'Disclaimer of opinion']);
+          await expect(record).toBeDisabled();
+          await decision.locator('select[name=effect]').selectOption('QUALIFIED');
+          await decision.getByLabel('Reason for this effect').fill('Too short');
+          await expect(record).toBeDisabled();
+          await decision.getByLabel('Reason for this effect').fill(effect('QUALIFIED').confirmationEffect.rationale);
+          await expect(record).toBeEnabled();
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1), 'The page must fit a phone');
+          await page.locator('#partner-clearance-basis').screenshot(shot('decision-390'));
+          await record.click();
+          await expect(page.getByText('Partner clearance recorded.')).toBeVisible();
+          await expect(decision).toHaveCount(0);
+          const recordedClearance = page.locator('[data-partner-clearance]');
+          await expect(recordedClearance).toContainText('Qualified · 1 critical confirmation(s) without a usable reply');
+          await expect(recordedClearance).toContainText('The balance is material but not pervasive.');
+          assert.deepEqual(await page.locator('select[name=op] option').allInnerTexts(), ['Choose an opinion', 'Qualified']);
+          await page.setViewportSize({ width: 1440, height: 1000 });
+          await recordedClearance.screenshot(shot('recorded-1440'));
+        });
+      } else {
+        const recorded = await clear(effect('QUALIFIED'));
+        assert.equal(recorded.status, 200, await recorded.clone().text());
+      }
+      const clearance = await db.auditPartnerClearance.findFirstOrThrow({ where: scope });
+      assert.deepEqual([clearance.criticalConfirmationsCleared, clearance.unresolvedCriticalCaseIds, clearance.opinionEffect, clearance.clearedConfirmationCount],
+        [false, [idOf('BANK-OPEN')], 'QUALIFIED', 4]);
+      const afterClearance = await completion();
+      assert.deepEqual([afterClearance.partnerApproved, afterClearance.opinionTypes, afterClearance.clearance?.missingReplies, afterClearance.clearance?.opinionEffect],
+        [true, ['QUALIFIED'], 1, 'QUALIFIED']);
+
+      // A reply that arrives afterwards removes the basis for the decision until the Partner looks again.
+      assert.ok(!(await gate('APPROVE_MANAGER_REVIEW')).includes('CRITICAL_CONFIRMATIONS_PENDING'));
+      await reply('BANK-OPEN', 'RETURNED_RELIABLE');
+      assert.ok((await gate('APPROVE_MANAGER_REVIEW')).includes('CRITICAL_CONFIRMATIONS_PENDING'));
+      await refused(await clear(effect('QUALIFIED')));
+      await reply('BANK-OPEN', 'NO_RESPONSE');
+      await applyLifecycleCommand(engagementId, partnerId, { command: 'APPROVE_MANAGER_REVIEW', expectedVersion: 2, idempotencyKey: randomUUID() });
+
+      const opinionOf = (opinionType: string) => req(`${completionUrl}/opinion`, partnerHeaders, { opinionType,
+        basisOfOpinion: 'The bank did not confirm the balance held at the reporting date.' });
+      for (const other of ['UNMODIFIED', 'ADVERSE', 'DISCLAIMER']) await refused(await opinionOf(other));
+      assert.equal(await db.auditOpinionRecord.count({ where: scope }), 0);
+      const opinionResponse = await opinionOf('QUALIFIED');
+      assert.equal(opinionResponse.status, 200, await opinionResponse.clone().text());
+      const opinion = await opinionResponse.json() as { id: string; reportDigest: string };
+
+      // R23-D09: the modified opinion cannot be signed before the quality review concurs.
+      const sign = () => req(`/api/ui/deliverables/${opinion.id}/sign`, partnerHeaders, {});
+      await refused(await sign(), 'EQR_');
+      const server = await import('@auditsphere/server');
+      await assert.rejects(recordEqrApplicability(server, { engagementId, partnerId }), /MODIFIED_OPINION|modified/i);
+      await completeModifiedOpinionReview(server, { engagementId, partnerId });
+      await reply('BANK-OPEN', 'RETURNED_RELIABLE');
+      await refused(await sign());
+      assert.ok((await completion()).bundles.blockers.some(item => /changed after the Partner recorded/.test(item)));
+      await reply('BANK-OPEN', 'NO_RESPONSE');
+      const signed = await sign();
+      assert.equal(signed.status, 200, await signed.clone().text());
+      await db.nativeConfirmationResponseReview.create({ data: { id: randomUUID(), ...scope, caseId: idOf('BANK-OPEN'), revision: 6, outcome: 'PENDING_REVIEW',
+        reliable: false, preparerId, rationale: 'A reply arrived and waits for review.', responseEvidence: { origin: 'DIRECT', channel: 'Secure mail', reference: 'Reply 1',
+          dispatchReference: 'Request 1', assessment: 'A reply arrived and waits for review.', caseRevision: '2' } } });
+      assert.deepEqual(await gate('AUTHORIZE_FINAL_REPORT'), ['CRITICAL_CONFIRMATIONS_PENDING']);
+      await reply('BANK-OPEN', 'RETURNED_UNRELIABLE');
+      assert.deepEqual(await gate('AUTHORIZE_FINAL_REPORT'), []);
+      await applyLifecycleCommand(engagementId, partnerId, { command: 'AUTHORIZE_FINAL_REPORT', expectedVersion: 3, idempotencyKey: randomUUID() });
+
+      const created = await req(`${completionUrl}/release-candidate`, partnerHeaders, { packageId });
+      assert.equal(created.status, 200, await created.clone().text());
+      const { value: candidateId } = await created.json() as { value: string };
+      const candidate = async () => await (await req(`/api/ui/releases/${candidateId}`, partnerHeaders)).json() as { revision: number; manifestDigest: string; preflightReady: boolean };
+      const { manifestDigest, revision, preflightReady } = await candidate();
+      assert.equal(preflightReady, true);
+      const signature = await db.auditReportSignatureApproval.findFirstOrThrow({ where: scope });
+      const manifest = Buffer.from(JSON.stringify({ schemaVersion: 'release-candidate-manifest.v1', firmId, clientId, engagementId, packageId, targetRevision: 1,
+        calculationHash: sha256('pkg-calc-2026'), opinionId: opinion.id, reportDigest: opinion.reportDigest,
+        signatureApprovalId: signature.id, signedReportSha256: signature.signedReportSha256, scanVerificationId }), 'utf8');
+      const checkpoint = await req(`/api/ui/releases/${candidateId}/checkpoint`, partnerHeaders, { expectedCandidateRevision: revision,
+        authorizedReleaseKey: 'REL-2026', manifestDigest, manifestBytesBase64: manifest.toString('base64') });
+      assert.equal(checkpoint.status, 200, await checkpoint.clone().text());
+      await approveStatements();
+      const issue = async () => req(`/api/ui/releases/${candidateId}/issue`, partnerHeaders, { expectedRevision: (await candidate()).revision, manifestDigest, releaseKey: 'REL-2026' });
+      await reply('BANK-OPEN', 'RETURNED_RELIABLE');
+      assert.equal((await candidate()).preflightReady, false);
+      await refused(await issue());
+      await reply('BANK-OPEN', 'NO_RESPONSE');
+      const issued = await issue();
+      assert.equal(issued.status, 200, await issued.clone().text());
+      assert.equal(await db.auditDeliverableRelease.count({ where: scope }), 1);
+      const events = await db.auditEvent.findMany({ where: { engagementId, action: 'AUDIT_PARTNER_CLEARANCE_RECORDED' }, select: { payload: true } });
+      assert.deepEqual(events.map(event => (event.payload as { opinionEffect?: string }).opinionEffect), ['QUALIFIED']);
       return;
     }
     // A stale completion page must not create a new notice after a move into
@@ -1003,30 +1252,7 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
     assert.equal(staleCopy.status, 409);
     assert.equal((await staleCopy.json() as { code: string }).code, 'HOLDING_LETTER_STALE');
     // 3. Advance workflow to DELIVERABLE_RELEASE with signed opinion
-    const uploadPng = async (path: string, bytes: Buffer) => {
-      const form = new FormData();
-      form.append('file', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), 'specimen.png');
-      const res = await req(path, partnerHeaders, form);
-      assert.equal(res.status, 200, await res.clone().text());
-    };
-    await uploadPng('/api/ui/signatures', png(220, 64));
-    await uploadPng('/api/ui/firm-seal', png(120, 120));
-
-    assert.equal((await req(`/api/ui/engagements/${engagementId}/fieldwork/program`, reviewerHeaders, {})).status, 200);
-    // Every adopted procedure is submitted and independently reviewed through the real services.
-    await driveWorkprogram(await import('@auditsphere/server'), {
-      engagementId, preparerId, reviewerId, through: 'POST_SIGNING_BEFORE_RELEASE',
-    });
-    assert.equal((await req(`/api/ui/engagements/${engagementId}/completion/workprogram-submission`, preparerHeaders, {
-      programCode: 'REV23-STD-AUDIT', programVersion: 1, totalApplicableCount: 122, submittedProcedureCount: 122,
-    })).status, 200);
-    await applyLifecycleCommand(engagementId, preparerId, { command: 'SUBMIT_FOR_REVIEW', expectedVersion: 1, idempotencyKey: randomUUID() });
-    assert.equal((await req(`/api/ui/engagements/${engagementId}/completion/workprogram-approval`, reviewerHeaders, {
-      rationale: '165 of 165 procedures reviewed independently',
-    })).status, 200);
-    const srmRes = await req(`/api/ui/engagements/${engagementId}/completion/srm`, reviewerHeaders, { recommendations: 'Clean FY2026.' });
-    assert.equal(srmRes.status, 200, await srmRes.clone().text());
-    const srm = await srmRes.json() as { id: string };
+    const srm = await readyForClearance();
     assert.equal((await req(`/api/ui/engagements/${engagementId}/completion/clearance`, partnerHeaders, {
       srmId: srm.id, keyRiskAreasComment: 'Clear', notesComment: 'Clear', criticalConfirmationsCleared: true,
     })).status, 200);
@@ -1149,43 +1375,7 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
     assert.equal(unapprovedIssueRes.status, 409, await unapprovedIssueRes.clone().text());
     assert.match(await unapprovedIssueRes.text(), /STATEMENTS_NOT_MANAGEMENT_APPROVED/);
 
-    const textRenderId = randomUUID();
-    const textBytes = Buffer.from('FY2026 Final Financial Statements', 'utf8');
-    await db.packageTextRender.create({
-      data: {
-        id: textRenderId,
-        packageId,
-        actorId: partnerId,
-        version: 'financial-package-text.v1',
-        state: 'QUEUED',
-      },
-    });
-    await db.packageTextRender.update({
-      where: { id: textRenderId },
-      data: {
-        state: 'COMPLETED',
-        bytes: textBytes,
-        digest: sha256(textBytes),
-        finishedAt: new Date(),
-      },
-    });
-    await db.packageDecision.create({
-      data: {
-        id: randomUUID(),
-        packageId,
-        textRenderId,
-        portalUserId,
-        portalMembershipId,
-        requestId: randomUUID(),
-        requestHash: sha256('mgmt-approve-2026'),
-        sequence: 1,
-        stage: 'MANAGEMENT_APPROVAL',
-        decision: 'APPROVED',
-        evidenceMode: 'SIGNED_IN',
-        evidenceReference: 'BOARD-APPROVAL-2026',
-        comment: 'Management approved final financial statements',
-      },
-    });
+    await approveStatements();
 
     const issueBody = { expectedRevision: rcVerified.revision, manifestDigest: rcDetail.manifestDigest, releaseKey: 'REL-2026' };
     const issue = (changes: object = {}) => req(`/api/ui/releases/${candidateId}/issue`, partnerHeaders, { ...issueBody, ...changes });

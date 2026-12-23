@@ -19,7 +19,13 @@ const legacyConfirmationDetail=obj({case:confirmationRow,reviewToken:sha256,cont
   alternatives:arr(obj({id:guid,purpose:str(4000),evidenceReferences:arr(str(1000),100),conclusion:str(4000),status:oneOf('SUBMITTED','REVIEWED'),preparedByMe:bool,reviewerId:nullable(guid),reviewedAt:nullable(instant)}),100),
   closure:nullable(obj({id:guid,conclusion:str(4000),evidenceSha256:sha256,closedByUserId:guid,closedAt:instant})),
   bookedSource:nullable(confirmationBookedSource)});
-export const nativeConfirmationArea = oneOf('LEGAL', 'PAYABLES', 'RECEIVABLES');
+export const nativeConfirmationArea = oneOf('CASH_BANK', 'INVESTMENTS', 'LEGAL', 'PAYABLES', 'RECEIVABLES');
+/** R23-D05: the server marks these critical when the case is registered. */
+const criticalAreas: readonly string[] = ['CASH_BANK', 'INVESTMENTS', 'LEGAL'];
+export const criticalByDefault = (area: string): boolean => criticalAreas.includes(area);
+const areaLabels: Readonly<Record<string, string>> = { CASH_BANK: 'Banks and facilities', INVESTMENTS: 'Investments held by custodians',
+  LEGAL: 'Lawyers', PAYABLES: 'Payables', RECEIVABLES: 'Receivables' };
+export const confirmationAreaLabel = (area: string): string => Object.hasOwn(areaLabels, area) ? areaLabels[area] : area;
 export function nativeConfirmationAmount(value: string): string | null {
   const trimmed = value.trim();
   return /^-?\d{1,13}(\.\d{1,6})?$/.test(trimmed) ? trimmed : null;
@@ -43,7 +49,7 @@ const nativeRegisterRow = (raw: unknown, path: string) => {
   return { ...row, outstanding };
 };
 const nativeConfirmationPage = obj({ engagementId: guid, page: nat, hasMore: bool, outstandingCritical: nat, createReviewToken: sha256, currency: str(3),
-  canPrepare: bool, canReview: bool, canSetCriticality: bool, items: arr(nativeRegisterRow, 25), areaCodes: arr(nativeConfirmationArea, 3) });
+  canPrepare: bool, canReview: bool, canSetCriticality: bool, items: arr(nativeRegisterRow, 25), areaCodes: arr(nativeConfirmationArea, 5) });
 const originalReceipt = obj({ documentVersionId: guid, sha256 });
 const alternativeEvidence = obj({ procedure: str(2000), reference: str(500) });
 const reminderEvidence = obj({ sentOn: date, channel: str(40), reference: str(500) });
@@ -81,7 +87,8 @@ export function confirmationPage(raw: unknown, path: string) {
 export function confirmationDetail(raw: unknown, path: string) {
   if (!hasNativeMarker(raw)) return { ...legacyConfirmationDetail(raw, path), nativeManualPreDispatchOnly: false as const };
   const data = nativeConfirmationDetail(raw, path);
-  if (!/^[A-Z]{3}$/.test(data.case.currency) || (data.canApprove && (data.preparedByMe || data.case.status !== 'DRAFT')))
+  if (!/^[A-Z]{3}$/.test(data.case.currency) || (data.canApprove && (data.preparedByMe || data.case.status !== 'DRAFT')) ||
+      (data.canSetCriticality && data.case.critical && data.case.status === 'APPROVED'))
     throw new Error('Inconsistent native confirmation capabilities');
   const review = data.assessment;
   if (review && ((review.canPrepare || review.canReview) && data.case.status !== 'APPROVED' ||

@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, linkedSignal, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
@@ -29,7 +29,7 @@ export const decodeCompletion = obj({ engagementId: guid,
     presentationCompositionId: nullable(guid), compositionManifestDigest: nullable(text), stage: text, decision: text, evidenceMode: text,
     evidenceReference: text, decidedByUserId: nullable(guid), decidedAt: instant, sequence: nat }), 1000),
   partnerApproved: bool, partnerClearanceBasis: nullable(obj({ currentSrmId: nullable(guid), criticalCount: nat, unresolvedCriticalCount: nat,
-    status: oneOf('UNAVAILABLE', 'PARTNER_REQUIRED', 'SRM_REQUIRED', 'UNRESOLVED_CRITICAL', 'READY_TO_REQUEST') })), eqrStatus: text, eqrStatusDetail: nullable(text), canRecordEqrApplicability: nullable(bool), releaseCandidateId: nullable(guid),
+    status: oneOf('UNAVAILABLE', 'PARTNER_REQUIRED', 'SRM_REQUIRED', 'UNRESOLVED_CRITICAL', 'OPINION_EFFECT_REQUIRED', 'READY_TO_REQUEST') })), eqrStatus: text, eqrStatusDetail: nullable(text), canRecordEqrApplicability: nullable(bool), releaseCandidateId: nullable(guid),
   release: nullable(obj({ candidateId: guid, candidateStatus: oneOf('READY', 'ISSUED'), targetKind: text, targetRevision: nat, candidateRevision: nat,
     manifestDigest: text, candidateCreatedAt: instant, checkpointId: nullable(guid), checkpointState: oneOf('ABSENT', 'VERIFIED', 'PENDING', 'MISMATCHED', 'EXPIRED'),
     checkpointVerifiedAt: nullable(instant), checkpointMatchesCandidate: bool, checkpointReadBackMatchesManifest: bool, releaseId: nullable(guid),
@@ -38,7 +38,8 @@ export const decodeCompletion = obj({ engagementId: guid,
     deliveryDisposition: oneOf('NOT_APPLICABLE', 'AWAITING_AUTHORIZATION_OR_CONFIGURATION', 'OUTCOME_UNCONFIRMED') })), canPrepareRelease: bool,
   confirmations: arr(obj({ caseId: guid, type: text, respondent: text, bookedAmount: dec, currency: text, status: text, monitoring: text,
     daysSinceDispatch: nullable(int), critical: bool, criticalityRationale: nullable(text) }), 2000),
-  deliverables: arr(deliverable, 500), clearance: nullable(obj({ id: guid, summaryReviewMemorandumId: guid, partnerUserId: guid, clearedAt: instant })),
+  deliverables: arr(deliverable, 500), clearance: nullable(obj({ id: guid, summaryReviewMemorandumId: guid, partnerUserId: guid, clearedAt: instant,
+    missingReplies: nullable(nat), opinionEffect: nullable(oneOf('QUALIFIED', 'DISCLAIMER')), opinionEffectRationale: nullable(text) })),
   opinion: nullable(obj({ id: guid, partnerClearanceId: guid, decidedByUserId: guid, decidedAt: instant, opinionType: text, label: text, focusArea: nullable(text) })),
   opinionAreas: arr(obj({ id: guid, code: text, name: text }), 2000),
   shared: arr(obj({ title: text, openComments: arr(obj({ id: guid, body: text }), 500) }), 500),
@@ -382,6 +383,10 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
               <dt>Cleared Summary Review Memorandum</dt><dd><code>{{ w.clearance.summaryReviewMemorandumId }}</code></dd>
               <dt>Engagement Partner user</dt><dd><code>{{ w.clearance.partnerUserId }}</code></dd>
               <dt>Cleared at</dt><dd>{{ w.clearance.clearedAt.slice(0, 16).replace('T', ' ') }} UTC</dd>
+              @if (w.clearance.opinionEffect; as effect) {
+                <dt>Effect of missing replies on the opinion</dt><dd>{{ label(effect) }} · {{ w.clearance.missingReplies }} critical confirmation(s) without a usable reply</dd>
+                <dt>Reason</dt><dd>{{ w.clearance.opinionEffectRationale }}</dd>
+              }
             </dl>
           } @else {
             <p>No current Partner clearance is established for this SRM.</p>
@@ -390,7 +395,8 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
             @if (w.partnerClearanceBasis; as basis) {
               @if (basis.unresolvedCriticalCount > 0) {
                 <p role="alert">{{ basis.unresolvedCriticalCount }} of {{ basis.criticalCount }} registered critical confirmations remain unresolved.
-                  <a [routerLink]="['/app/engagements', id(), 'confirmations']">Review critical confirmation evidence</a>. There is no clearance override here.</p>
+                  <a [routerLink]="['/app/engagements', id(), 'confirmations']">Review critical confirmation evidence</a>.
+                  A missing reply rules out an unmodified opinion, and other procedures cannot replace it.</p>
               } @else if (basis.criticalCount > 0) {
                 <p role="status">No registered critical confirmations are outstanding on this snapshot. This does not itself record clearance.</p>
               } @else { <p role="status">No critical confirmations are registered on this snapshot. This does not itself record clearance.</p> }
@@ -398,6 +404,19 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
                 @case ('UNAVAILABLE') { <p role="status">Partner clearance is unavailable in the current engagement state.</p> }
                 @case ('PARTNER_REQUIRED') { <p role="status">Only the effective Engagement Partner can record clearance.</p> }
                 @case ('SRM_REQUIRED') { <p role="status">Refresh and review the current Summary Review Memorandum before recording clearance.</p> }
+                @case ('UNRESOLVED_CRITICAL') { <p role="status">Approve each critical request, then record and review its outcome. You can decide the effect on the opinion after that.</p> }
+                @case ('OPINION_EFFECT_REQUIRED') {
+                  <fieldset data-opinion-effect>
+                    <legend>Effect of the missing replies on the opinion</legend>
+                    <p>The report then needs an engagement quality review before you can sign it. If a reply arrives, record the clearance again.</p>
+                    <label>Opinion <select name="effect" [ngModel]="opinionEffect().opinion" (ngModelChange)="setOpinionEffect({ opinion: $event })" required>
+                      <option value="">Choose an opinion</option>
+                      <option value="QUALIFIED">{{ label('QUALIFIED') }}</option>
+                      <option value="DISCLAIMER">{{ label('DISCLAIMER') }}</option>
+                    </select></label>
+                    <label>Reason for this effect <textarea name="effectReason" [ngModel]="opinionEffect().rationale" (ngModelChange)="setOpinionEffect({ rationale: $event })" rows="3" maxlength="2000" required></textarea></label>
+                  </fieldset>
+                }
               }
             } @else { <p role="status">Current Partner clearance evidence is unavailable. Refresh before continuing.</p> }
           </div>
@@ -717,15 +736,29 @@ export class EngagementCompletion {
   });
 
   private readonly eqrReceipt = signal<{ context: string; decisionId: string } | null>(null);
+  /** The Partner's decision on missing critical replies, discarded when the engagement or its evidence changes. */
+  protected readonly opinionEffect = linkedSignal<string, { opinion: string; rationale: string }>({
+    source: () => { const w = this.ws.data(); return JSON.stringify([w?.engagementId, w?.clearance?.id, w?.partnerClearanceBasis]); },
+    computation: () => ({ opinion: '', rationale: '' }),
+  });
+  protected setOpinionEffect(change: Partial<{ opinion: string; rationale: string }>): void {
+    this.opinionEffect.update(value => ({ ...value, ...change }));
+  }
   protected canRequestPartnerClearance(w: Completion, srmId: string): boolean {
     const basis = w.partnerClearanceBasis;
-    return w.serviceRouteAvailability.supported && w.engagementId.toLowerCase() === this.id() &&
-      basis?.status === 'READY_TO_REQUEST' && basis.currentSrmId === srmId && basis.unresolvedCriticalCount === 0 && w.freeze?.state !== 'FROZEN';
+    if (!w.serviceRouteAvailability.supported || w.engagementId.toLowerCase() !== this.id() || basis?.currentSrmId !== srmId ||
+        w.freeze?.state === 'FROZEN') return false;
+    if (basis.status === 'READY_TO_REQUEST') return basis.unresolvedCriticalCount === 0;
+    const effect = this.opinionEffect();
+    return basis.status === 'OPINION_EFFECT_REQUIRED' && basis.unresolvedCriticalCount > 0 && !!effect.opinion && effect.rationale.trim().length >= 10;
   }
   protected async recordCurrentPartnerClearance(): Promise<void> {
     const w = this.ws.data(), srm = w ? this.srm(w) : null;
     if (!w || !srm?.current || !this.canRequestPartnerClearance(w, srm.id) || this.cmd.busy()) return;
-    await this.send(this.base() + '/clearance', { srmId: srm.id, keyRiskAreasComment: this.f.risks, notesComment: this.f.notes }, 'Partner clearance recorded.');
+    const effect = this.opinionEffect();
+    await this.send(this.base() + '/clearance', { srmId: srm.id, keyRiskAreasComment: this.f.risks, notesComment: this.f.notes,
+      ...(w.partnerClearanceBasis?.status === 'OPINION_EFFECT_REQUIRED' && { confirmationEffect: { opinion: effect.opinion, rationale: effect.rationale.trim() } }),
+    }, 'Partner clearance recorded.');
   }
   private readonly applicabilityHistorySession = inject(SessionService);
   private readonly openApplicabilityHistory = signal<{ staff: string; engagementId: string } | null>(null);

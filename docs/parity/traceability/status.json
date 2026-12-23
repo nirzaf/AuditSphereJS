@@ -291,10 +291,11 @@
     },
     "AC-23": {
       "status": "Implemented and verified",
-      "note": "apps/api/tests/audit-completion-gates-ui.integration.ts (PostgreSQL + Fastify HTTP): registers real NativeManualConfirmationCase records (1 critical, 1 non-critical). Partner clearance is refused 409 CRITICAL_CONFIRMATIONS_PENDING even when the request sets criticalConfirmationsCleared: true while the critical case is DRAFT, has NO_RESPONSE, or has RETURNED_UNRELIABLE. Append-only NativeConfirmationResponseReview enforces D05 safe interim boundary: ALTERNATIVE_PROCEDURES_REVIEWED is refused 409 CRITICAL_ALTERNATIVE_FORBIDDEN on critical cases and self-review is refused 403. Independently reviewed DIFFERENCE_REVIEWED (+ APPROVED action) on the critical case unblocks clearance (200); non-critical NO_RESPONSE cleared via independently reviewed ALTERNATIVE_PROCEDURES_REVIEWED with evidence reference does not block clearance. Note: decision D05 remains pending named owner approval.",
+      "note": "apps/api/tests/audit-completion-gates-ui.integration.ts (PostgreSQL + Fastify HTTP): registers real NativeManualConfirmationCase records (1 critical, 1 non-critical). Partner clearance is refused 409 CRITICAL_CONFIRMATIONS_PENDING even when the request sets criticalConfirmationsCleared: true while the critical case is DRAFT, has NO_RESPONSE, or has RETURNED_UNRELIABLE. Append-only NativeConfirmationResponseReview enforces the boundary: ALTERNATIVE_PROCEDURES_REVIEWED is refused 409 CRITICAL_ALTERNATIVE_FORBIDDEN on critical cases and self-review is refused 403. Independently reviewed DIFFERENCE_REVIEWED (+ APPROVED action) on the critical case unblocks clearance (200); non-critical NO_RESPONSE cleared via independently reviewed ALTERNATIVE_PROCEDURES_REVIEWED with evidence reference does not block clearance. apps/api/tests/confirmation-opinion-ui.integration.ts adds the adopted R23-D05 exit: with a bank reply missing, clearance succeeds only when the Partner records a qualified opinion or a disclaimer for the exact cases; every other opinion is refused, signing waits for the quality review, and a later reply blocks signing, authorization and issue until the Partner decides again.",
       "evidence": [
         "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts",
-        "apps/api/tests/audit-completion-gates-ui.integration.ts"
+        "apps/api/tests/audit-completion-gates-ui.integration.ts",
+        "apps/api/tests/confirmation-opinion-ui.integration.ts"
       ]
     },
     "AC-24": {
@@ -620,11 +621,13 @@
       ]
     },
     "D05": {
-      "status": "Partial",
-      "note": "Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D05). This repository record is not a qualified audit, legal or finance sign-off. Still open: Partner clearance is refused while any Critical reply is missing.",
+      "status": "Implemented and verified",
+      "note": "Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D05). This repository record is not a qualified audit, legal or finance sign-off. Bank and facility, custodian and lawyer confirmations start as Critical, and a request approved for sending cannot be lowered. A missing Critical reply blocks an unmodified opinion; the Partner may record a qualified opinion or a disclaimer for exactly the cases without a reply, only that opinion is accepted, and signing waits for the mandatory quality review. A later reply reopens the decision. The register has no sending date, so approval for sending is the point from which a case is fixed. No confirmation has been sent to a real third party.",
       "evidence": [
-        "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts",
+        "apps/api/tests/confirmation-opinion-ui.integration.ts",
         "apps/api/tests/audit-completion-gates-ui.integration.ts",
+        "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts",
+        "docs/evidence/C17/d05-missing-critical-reply-2026-12-23.md",
         "docs/decisions/R23-owner-adoption-2026-12-23.md"
       ]
     },

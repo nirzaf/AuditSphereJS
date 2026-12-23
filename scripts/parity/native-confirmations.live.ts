@@ -4,6 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 
 test('A staff preparer records an unsent confirmation and an independent reviewer approves it', async ({ browser }) => {
+  // Three people and about 25 requests take close to 30 seconds. Each step keeps its own 5-second limit.
+  test.setTimeout(90_000);
   const env = (key: string) => process.env['NATIVE_CONFIRMATIONS_' + key];
   const origin = env('ORIGIN'), engagementId = env('ENGAGEMENT_ID');
   const prepareCookie = env('PREPARER_COOKIE'), approveCookie = env('APPROVER_COOKIE'), criticalityCookie = env('CRITICALITY_COOKIE');
@@ -12,7 +14,8 @@ test('A staff preparer records an unsent confirmation and an independent reviewe
     throw new Error('Synthetic scoped confirmation fixture required.');
   const receipt = { documentVersionId: env('DOCUMENT_VERSION') ?? '', sha256: env('DOCUMENT_HASH') ?? '' };
   const confirmationDate = env('DATE') ?? '2026-07-15';
-  const fields = { procedureId: null, areaCode: 'LEGAL', sourceRecordId: 'browser-native-confirmation-144', bookedAmount: '-10.000001',
+  // R23-D05 makes bank, custodian and lawyer cases Critical by default, so raising one is shown on a receivable.
+  const fields = { procedureId: null, areaCode: 'RECEIVABLES', sourceRecordId: 'browser-native-confirmation-144', bookedAmount: '-10.000001',
     currency: 'QAR', confirmationDate, respondent: 'Synthetic Browser Confirmation', contactValidationSource: 'Declared internal roster',
     bookedSource: null, reviewed: true };
   const base = origin + '/api/ui/engagements/' + engagementId + '/confirmations';
@@ -105,7 +108,7 @@ test('A staff preparer records an unsent confirmation and an independent reviewe
     const maker = await visit('prepare', prepareCookie);
     await maker.getByText('Prepare confirmation', { exact: true }).click();
     const form = maker.getByRole('group', { name: 'New case identity' });
-    await form.getByLabel('Confirmation area').selectOption('LEGAL');
+    await form.getByLabel('Confirmation area').selectOption('RECEIVABLES');
     await form.getByLabel('Source record').fill(fields.sourceRecordId);
     await form.getByLabel('Booked amount', { exact: true }).fill(fields.bookedAmount);
     await form.getByLabel('Currency', { exact: true }).fill(fields.currency);

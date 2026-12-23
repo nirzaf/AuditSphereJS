@@ -730,6 +730,7 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     });
     assert.equal(unanswered.reviewerId, null);
     await checkResponseActor(unanswered.id, preparerId);
+    assert.equal((await (await req(base, partnerHeaders)).json()).partnerClearanceBasis.status, 'OPINION_EFFECT_REQUIRED');
     assert.equal((await req(`${base}/clearance`, partnerHeaders, {
       srmId: srm.id, keyRiskAreasComment: 'Attempt past nonresponse', notesComment: 'Blocked',
       criticalConfirmationsCleared: true,
@@ -778,8 +779,9 @@ test('[AC-10] [AC-23] [AC-24] audit workprogram completion, manager approval, SR
     });
     const unreliableDifference = await req(base, partnerHeaders);
     assert.equal(unreliableDifference.status, 200, await unreliableDifference.clone().text());
+    // R23-D05: the outcome is settled, so the Partner may only clear by recording the effect on the opinion.
     assert.deepEqual((await unreliableDifference.json()).partnerClearanceBasis, {
-      currentSrmId: srm.id, criticalCount: 1, unresolvedCriticalCount: 1, status: 'UNRESOLVED_CRITICAL',
+      currentSrmId: srm.id, criticalCount: 1, unresolvedCriticalCount: 1, status: 'OPINION_EFFECT_REQUIRED',
     });
     assert.equal((await req(`${base}/clearance`, partnerHeaders, {
       srmId: srm.id, keyRiskAreasComment: 'Difference reviewed', notesComment: 'Reliable evidence pending',

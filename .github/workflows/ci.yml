@@ -150,6 +150,7 @@ jobs:
             apps/api/tests/auth-boundary.integration.ts
             apps/api/tests/client-archive-ui.integration.ts
             apps/api/tests/client-profile-maintenance-ui.integration.ts
+            apps/api/tests/confirmation-opinion-ui.integration.ts
             apps/api/tests/currency-configuration-ui.integration.ts
             apps/api/tests/firm-trial-balance-ui.integration.ts
             apps/api/tests/intercompany-ui.integration.ts

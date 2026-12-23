@@ -894,3 +894,9 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 ## 2026-12-23 — Four services and independence (D03)
 
 - From `7fc05504`, accounts preparation is the fourth contracted service, and [another service to an audit client is checked](../evidence/C06/service-independence-2026-12-23.md) at activation, staffing, reviewer appointment, signing and report authorization. D03 stays Partial: the firm has not approved report wording for the three services without an opinion.
+
+## 2026-12-23 — Missing Critical confirmation replies (D05)
+
+- CI run 51413756566 for `aa10dd6e` failed the screen check: the new independence panel was wider than a phone. [Corrected](../evidence/C06/service-independence-2026-12-23.md#correction-the-panel-was-too-wide-for-a-phone) in `61551008`, with a stricter width check.
+- From `61551008`, [a missing Critical reply blocks only an unmodified opinion](../evidence/C17/d05-missing-critical-reply-2026-12-23.md). The Partner records a qualified opinion or a disclaimer for the exact missing cases, and nothing is signed before the quality review. Bank, custodian and lawyer cases start as Critical and cannot be lowered once approved for sending.
+- D05 is verified locally. M3-06 stays Partial because no confirmation has been sent to a real third party. The verified count is 276 of 314.

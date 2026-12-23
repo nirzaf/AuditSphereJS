@@ -1,7 +1,7 @@
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { Scope } from '../../platform/authorization.js';
 import { nativeBankCompletionEvidence } from './completion-bank-evidence.js';
-import { criticalConfirmation, latestConfirmationEvidence, outstandingConfirmation } from './completion-confirmations-evidence.js';
+import { criticalConfirmation, criticalityRationale, latestConfirmationEvidence, outstandingConfirmation } from './completion-confirmations-evidence.js';
 import { nativeDifferenceCompletionEvidence } from './completion-difference-evidence.js';
 import { unresolvedReviewNotes } from './review-note-evidence.js';
 
@@ -150,7 +150,7 @@ export async function fieldworkCompletionSnapshot(
         c.currency, COALESCE(a.snapshot->>'status', 'DRAFT') AS status,
         ${criticalConfirmation} AS critical,
         ${outstandingConfirmation} AS outstanding,
-        COALESCE(a.rationale, a.snapshot->>'criticalityRationale') AS rationale, c."createdAt"
+        ${criticalityRationale} AS rationale, c."createdAt"
       FROM "NativeManualConfirmationCase" c
       ${latestConfirmationEvidence}
       WHERE (c."firmId", c."clientId", c."engagementId") =

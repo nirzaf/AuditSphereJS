@@ -2,7 +2,7 @@ import { appendAssessment, assessmentCommand, assessmentView } from './manual-re
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import { criticalConfirmation, latestConfirmationEvidence, outstandingConfirmation } from './completion-confirmations-evidence.js';
+import { criticalConfirmation, criticalityRationale, latestConfirmationEvidence, outstandingConfirmation } from './completion-confirmations-evidence.js';
 import { matchesFieldworkReceipt } from '../../platform/fieldwork-receipt.js';
 import { prepareDocumentVersionDownload } from '../../platform/document-downloads.js';
 import { db } from '../../platform/db.js';
@@ -17,7 +17,7 @@ const guid = z.string().regex(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i)
 const token = z.string().regex(/^[a-f0-9]{64}$/);
 const text = (n: number) => z.string().max(n).refine(s => !/\p{Cs}/u.test(s) &&
   Array.from(s).every(c => c === '\n' || c === '\r' || c === '\t' || !/\p{Cc}/u.test(c))).pipe(z.string().trim().min(1));
-const areaCodes = ['LEGAL', 'PAYABLES', 'RECEIVABLES'] as const;
+const areaCodes = ['CASH_BANK', 'INVESTMENTS', 'LEGAL', 'PAYABLES', 'RECEIVABLES'] as const;
 const query = z.strictObject({
   page: z.string().regex(/^(0|[1-9]\d{0,5})$/).transform(Number).pipe(z.number().max(100000)).optional(),
   filter: z.enum(['ALL','OUTSTANDING','CRITICAL']).optional(),
@@ -47,6 +47,8 @@ const detailShape = z.looseObject({
     critical: z.boolean(), criticalityRationale: z.string().nullable() }),
 });
 type Register = z.infer<typeof registerShape>;
+/** R23-D05: once a request is approved for sending, a Critical case stays Critical. The database enforces it too. */
+const criticalityFixed = (current: { status: string; critical: boolean }) => current.critical && current.status === 'APPROVED';
 
 function parse<T>(shape: z.ZodType<T>, input: unknown) {
   const parsed = shape.safeParse(input);
@@ -123,7 +125,7 @@ export async function confirmationList(actor: Actor, key: string, raw: unknown) 
         SELECT c.id, c."areaCode", c."sourceRecordId", c.respondent, c."bookedAmount"::text AS "bookedAmount",
           c.currency, to_char(c."confirmationDate",'YYYY-MM-DD') AS "confirmationDate", reg."actorId" AS "ownerId",
           coalesce(a.snapshot->>'status','DRAFT') AS status,
-          ${criticalConfirmation} AS critical, ${outstandingConfirmation} AS outstanding, a.snapshot->>'criticalityRationale' AS "criticalityRationale"
+          ${criticalConfirmation} AS critical, ${outstandingConfirmation} AS outstanding, ${criticalityRationale} AS "criticalityRationale"
         FROM "NativeManualConfirmationCase" c
         JOIN "NativeManualConfirmationRegistration" reg ON (reg."firmId",reg."clientId",reg."engagementId",reg.id) =
           (c."firmId",c."clientId",c."engagementId",c."registrationId")
@@ -162,7 +164,7 @@ export async function confirmationDetail(actor: Actor, key: string, caseKey: str
       assessment: await assessmentView(tx, actor, ctx, caseId, detail.current, access),
       responses: null, alternatives: null, closure: null, bookedSource: null,
       canApprove: editable && !preparedByMe && access.canReview && detail.canApprove,
-      canSetCriticality: editable && access.canSetCriticality && detail.canSetCriticality,
+      canSetCriticality: editable && access.canSetCriticality && detail.canSetCriticality && !criticalityFixed(detail.current),
     } };
   });
 }
@@ -223,6 +225,8 @@ export async function recordConfirmationAction(actor: Actor, key: string, caseKe
     if (!input.reviewed || detail.reviewToken !== input.reviewToken) throw stale();
     if (input.action === 'APPROVE' && (!detail.canApprove || detail.current.status !== 'DRAFT')) throw blocked();
     if (input.action === 'CRITICALITY' && !detail.canSetCriticality) throw denied();
+    if (input.action === 'CRITICALITY' && !input.critical && criticalityFixed(detail.current))
+      throw blocked('This Critical request is approved for sending, so it stays Critical.');
     await tx.nativeManualConfirmationAction.create({
       data: { id: randomUUID(), ...pins(actor, ctx), caseId, action: input.action, reviewed: true, reviewToken: input.reviewToken,
         critical: input.action === 'CRITICALITY' ? input.critical : null,

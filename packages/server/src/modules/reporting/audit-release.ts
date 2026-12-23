@@ -7,7 +7,8 @@ import { db } from '../../platform/db.js';
 import { AccountingDate } from '../../platform/clock.js';
 import { currentCorrelationId } from '../../platform/observability/correlation.js';
 import { hasCapability, requireCapability, requireStaffRole, type Scope } from '../../platform/authorization.js';
-import { criticalConfirmationCompletionEvidence, unresolvedReviewNotes } from '../fieldwork/public.js';
+import { unresolvedReviewNotes } from '../fieldwork/public.js';
+import { confirmationOpinionBlocker } from './confirmation-opinion.js';
 import { partnerAssignmentAt, planningBasis, requireCurrentCompletionPlan, serviceIndependenceBlockers } from '../governance/public.js';
 import { finalInvoiceEvidence } from '../practice/public.js';
 import { eqrSigningEvidence } from './eqr-applicability.js';
@@ -219,6 +220,9 @@ export async function recordAuditOpinion(actorId: string, engagementId: string, 
     if (openNotes.length > 0) {
       throw new ConflictException('OPEN_REVIEW_NOTES: Resolve all review notes independently before recording the audit opinion');
     }
+    // R23-D05: a missing Critical reply allows only the modified opinion the Partner recorded for it.
+    const confirmations = await confirmationOpinionBlocker(tx, scope, body.opinionType);
+    if (confirmations) throw new ConflictException(`CRITICAL_CONFIRMATIONS_PENDING: ${confirmations}`);
     const plan = await planningBasis(tx, engagement.id);
     if (!plan.assessment || !plan.independent) {
       throw new ConflictException('APPROVED_MATERIALITY_MISSING: Current independently approved materiality is required');
@@ -371,6 +375,9 @@ export async function approveReportSignature(actorId: string, engagementId: stri
     if (!latestOpinion || latestOpinion.id !== body.opinionRecordId || latestOpinion.reportDigest !== body.expectedReportSha256) {
       throw new ConflictException('REPORT_OPINION_MISSING: Current audit opinion matching the expected report digest is required');
     }
+    // R23-D05: the replies may have changed since the opinion was recorded.
+    const confirmations = await confirmationOpinionBlocker(tx, scope, latestOpinion.opinionType);
+    if (confirmations) throw new ConflictException(`CRITICAL_CONFIRMATIONS_PENDING: ${confirmations}`);
     // Revision 2.3 M2-03 / AC-10: a required engagement quality review concurs with this exact report first.
     const eqr = await eqrSigningEvidence(tx, { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id }, latestOpinion.reportDigest);
     if (eqr.unmet) throw new ConflictException(`${eqr.unmet.code}: ${eqr.unmet.message}`);
@@ -564,18 +571,13 @@ export async function issueAuditRelease(actorId: string, engagementId: string, i
     if (openNotes.length > 0) {
       throw new ConflictException('OPEN_REVIEW_NOTES: Resolve all review notes before releasing final deliverables');
     }
-    if ((await criticalConfirmationCompletionEvidence(tx, scope)).unresolvedCriticalCount > 0) {
-      throw new ConflictException({
-        code: 'CRITICAL_CONFIRMATIONS_PENDING',
-        message: 'Resolve all critical third-party confirmations before issuing final deliverables.',
-      });
-    }
-
     const latestOpinion = await tx.auditOpinionRecord.findFirst({
       where: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id },
       orderBy: { version: 'desc' },
-      select: { id: true, version: true, reportDigest: true },
+      select: { id: true, version: true, reportDigest: true, opinionType: true },
     });
+    const confirmations = await confirmationOpinionBlocker(tx, scope, latestOpinion?.opinionType ?? null);
+    if (confirmations) throw new ConflictException({ code: 'CRITICAL_CONFIRMATIONS_PENDING', message: confirmations });
     const approval = latestOpinion ? await tx.auditReportSignatureApproval.findUnique({
       where: { id: body.signatureApprovalId },
       select: {
@@ -723,7 +725,7 @@ export async function auditReportAuthorizationEvidence(
   const opinion = await client.auditOpinionRecord.findFirst({
     where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId },
     orderBy: { version: 'desc' },
-    select: { id: true, version: true, reportDigest: true, materialityAssessmentId: true },
+    select: { id: true, version: true, reportDigest: true, materialityAssessmentId: true, opinionType: true },
   });
   if (!opinion || (expectedMaterialityAssessmentId && opinion.materialityAssessmentId !== expectedMaterialityAssessmentId)) {
     return { opinion: null, signatureApproval: null };

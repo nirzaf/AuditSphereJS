@@ -33,5 +33,6 @@ export { auditFinalReleaseEvidence, auditReportAuthorizationEvidence } from './a
 export { auditManagerReviewEvidence, auditWorkprogramSubmissionEvidence, prepareWorkprogramSubmission, submitAuditWorkprogram } from './audit-completion.js';
 export { freezeReviewedArchivesForEngagement, offboardingArchivePage, nativeWorkflowPostReleaseSummary, hasCommittedAuditFreeze, requireCommittedAuditFreeze } from './records-archive.js';
 export { eqrSigningEvidence } from './eqr-applicability.js';
+export { confirmationOpinionBlocker } from './confirmation-opinion.js';
 export { componentReviewDecision } from './final-statement-export.js';
 export { reviewedPackageLines } from './component-balances.js';

@@ -5,7 +5,7 @@ import { db } from '../../platform/db.js';
 import { hasCapability, requireCapability, requireStaffRole, type Scope } from '../../platform/authorization.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { completionPlan, partnerAssignmentAt, requireCurrentCompletionPlan } from '../governance/public.js';
-import { criticalConfirmationCompletionEvidence } from '../fieldwork/public.js';
+import { confirmationOpinionBlocker } from './confirmation-opinion.js';
 import { authorizedReportFilter, issueAuditRelease } from './audit-release.js';
 
 const sha256Hex = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
@@ -222,9 +222,10 @@ export async function getReleaseCandidate(actorId: string, candidateId: string) 
 
     const issued = candidate.status === 'ISSUED';
     const engagement = issued ? null : await tx.engagement.findUniqueOrThrow({ where: { id: scope.engagementId } });
+    const opinion = issued ? null : await tx.auditOpinionRecord.findFirst({ where: scope, orderBy: { version: 'desc' }, select: { opinionType: true } });
     const [manifest, confirmations, plan] = await Promise.all([
       engagement ? currentManifest(tx, scope, engagement.state) : null,
-      issued ? null : criticalConfirmationCompletionEvidence(tx, scope),
+      issued ? null : confirmationOpinionBlocker(tx, scope, opinion?.opinionType ?? null),
       engagement ? completionPlan(tx, engagement, actorId) : null,
     ]);
     const current = issued || (!plan?.blocked && manifest?.manifestDigest === candidate.manifestDigest);
@@ -255,7 +256,7 @@ export async function getReleaseCandidate(actorId: string, candidateId: string) 
         : sigApproval
         ? { state: 'VERIFIED', detail: `Signed report ${sigApproval.signedReportSha256.slice(0, 12)} linked to financial package.` }
         : { state: 'PENDING', detail: 'Partner signature approval is required to bind lineage.' },
-      preflightReady: Boolean(candidate.preflightReady && current && (issued ? sigApproval && scanVerif : manifest?.preflightReady) && !confirmations?.unresolvedCriticalCount),
+      preflightReady: Boolean(candidate.preflightReady && current && (issued ? sigApproval && scanVerif : manifest?.preflightReady) && !confirmations),
     };
   });
 }

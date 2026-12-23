@@ -204,6 +204,10 @@ The existing staff adoption command accepts a separate `firmTemplate` request. I
 
 The standard 165 procedures remain mandatory. Added steps enter the existing plan digest, risk linking, applicability, independent review and completion checks. Access to library wording is checked separately on demand. No new table grants, migration or transfer of rights is implied.
 
+### Critical confirmations
+
+Cases for `CASH_BANK`, `INVESTMENTS` and `LEGAL` start as Critical (R23-D05). The database sets `criticalByDefault` when a case is registered. The Engagement Partner may lower one until the request is approved for sending. After that the service and the database both refuse. Alternative procedures never resolve a Critical case. `criticalConfirmationCompletionEvidence` returns the cases without a usable reply and how many still wait for an outcome. Reporting uses both to decide which opinion is possible.
+
 ### Confirmation response review after issue
 
 A response review takes the engagement lock and checks the actor's scope before consulting reporting's `hasIssuedAuditRelease`. If the review commits first, issue sees the updated reliability assessment. If issue commits first, the review returns `CONFIRMATION_REVIEW_FROZEN` without changing evidence. Later information belongs in the amendment process. This check applies even while the engagement still awaits countdown.

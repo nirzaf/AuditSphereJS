@@ -7888,6 +7888,8 @@ model NativeManualConfirmationCase {
  bookedAmount Decimal @db.Decimal(19,6)
  respondent String @db.VarChar(500)
  contactValidationSource String @db.VarChar(2000)
+ /// R23-D05: set by the database from the area when the case is registered.
+ criticalByDefault Boolean @default(false)
  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
  registration NativeManualConfirmationRegistration @relation(fields:[firmId,clientId,engagementId,registrationId,areaCode,currency,confirmationDate],references:[firmId,clientId,engagementId,id,areaCode,currency,confirmationDate],onDelete:Restrict,onUpdate:NoAction,map:"native_confirmation_case_registration_fk")
  actions NativeManualConfirmationAction[]
@@ -10596,6 +10598,10 @@ model AuditPartnerClearance {
   keyRiskAreasComment          String   @db.VarChar(2000)
   notesComment                 String   @db.VarChar(2000)
   criticalConfirmationsCleared Boolean  @default(true)
+  /// R23-D05: the exact Critical cases without a reply that the Partner's opinion effect covers.
+  unresolvedCriticalCaseIds    String[] @default([]) @db.Uuid
+  opinionEffect                String?  @db.VarChar(20)
+  opinionEffectRationale       String?  @db.VarChar(2000)
   clearedConfirmationCount     Int      @default(0)
   partnerUserId                String   @db.Uuid
   clearedAt                    DateTime @default(now()) @db.Timestamptz(6)

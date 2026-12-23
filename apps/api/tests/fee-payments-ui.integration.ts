@@ -2919,7 +2919,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
             [engagementId,0,true,false,false]);
           assert.equal(preparer.nativeManualPreDispatchOnly,true);
           assert.match(preparer.createReviewToken,/^[a-f0-9]{64}$/);
-          assert.deepEqual(new Set(preparer.areaCodes),new Set(['LEGAL','RECEIVABLES','PAYABLES']));
+          assert.deepEqual(new Set(preparer.areaCodes),new Set(['CASH_BANK','INVESTMENTS','LEGAL','RECEIVABLES','PAYABLES']));
           const reviewer=await list(pbcReviewerAuth);
           assert.deepEqual([reviewer.canPrepare,reviewer.canReview],[false,true]);
           assert.notEqual(reviewer.createReviewToken,preparer.createReviewToken);
@@ -2949,7 +2949,9 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
           assert.deepEqual(await ok(await action({action:'APPROVE',reviewed:true,reviewToken:reviewerDetail.reviewToken},pbcReviewerAuth)),{value:true});
           const manager=await detail(planAuth);
           assert.equal(manager.case.status,'APPROVED');
-          assert.equal(manager.case.critical,false);
+          // R23-D05: a lawyer's confirmation is Critical by default and cannot be lowered once approved for sending.
+          assert.deepEqual([manager.case.critical,manager.case.criticalityRationale,manager.canSetCriticality],
+            [true,'Critical by default under firm policy.',false]);
           await failure(await action({action:'CRITICALITY',reviewed:true,reviewToken:(await detail(pbcReviewerAuth)).reviewToken,
             critical:true,rationale:'Independent synthetic criticality'},pbcReviewerAuth),403,'scope.denied');
           // Source-shaped reviewed criticality uses the same immutable native action.
@@ -2962,6 +2964,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
           await failure(await directCritical(criticalPath, pbcReviewerAuth,
             { ...criticalBody, reviewToken: (await detail(pbcReviewerAuth)).reviewToken }), 403, 'scope.denied');
           await failure(await directCritical(criticalPath.replace(caseId, randomUUID()), planAuth, criticalBody), 403, 'scope.denied');
+          await failure(await directCritical(criticalPath, planAuth, { ...criticalBody, critical: false }), 409, 'gate.blocked');
           assert.deepEqual(await ok(await directCritical(criticalPath, planAuth, criticalBody)), { value: true });
           await failure(await directCritical(criticalPath, planAuth, criticalBody), 409, 'revision.stale');
           const criticalProjection=await detail(planAuth);
@@ -3138,7 +3141,8 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
           assert.equal(capped.source.reminder,undefined);
           assert.deepEqual(capped.history.map((entry:{revision:number})=>entry.revision),[11,10,9,8,7,6,5,4,3,2]);
           assert.equal(await db.nativeConfirmationResponseReview.count({where:{...pbcScope,caseId}}),12);
-          const altPath='/'+(await ok(await confirm('',pbcAuth,{...request,sourceRecordId:'ALT-REVIEW-01',
+          // Alternative procedures need an area that is not Critical by default (R23-D05).
+          const altPath='/'+(await ok(await confirm('',pbcAuth,{...request,areaCode:'RECEIVABLES',sourceRecordId:'ALT-REVIEW-01',
             reviewToken:(await list()).createReviewToken}))).value.confirmationCaseId;
           const altDetail=()=>confirm(altPath,pbcReviewerAuth).then(ok);
           const altPost=(input:object)=>confirm(altPath+'/response-assessments',pbcReviewerAuth,input);

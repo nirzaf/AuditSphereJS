@@ -74,9 +74,11 @@ export async function canEditEqrApplicability(tx: EqrClient, scope: Scope, actor
  * judgements or facts held outside the file.
  */
 export async function recordedCriteria(tx: EqrClient, scope: Scope): Promise<EqrCriterion[]> {
-  const [marker, opinion, uncertainty, engagement] = await Promise.all([
+  const [marker, opinion, clearance, uncertainty, engagement] = await Promise.all([
     currentPublicInterest(tx, scope),
     tx.auditOpinionRecord.findFirst({ where: scope, orderBy: { version: 'desc' }, select: { opinionType: true } }),
+    // R23-D05: a missing Critical reply already means a modified opinion, before the opinion itself is recorded.
+    tx.auditPartnerClearance.findFirst({ where: scope, orderBy: { version: 'desc' }, select: { opinionEffect: true } }),
     recordedMaterialUncertainty(tx, scope),
     tx.engagement.findUniqueOrThrow({ where: { id: scope.engagementId }, select: { periodStart: true } }),
   ]);
@@ -86,7 +88,7 @@ export async function recordedCriteria(tx: EqrClient, scope: Scope): Promise<Eqr
     approval: { isNot: null }, period: { endDate: { lt: start, gte: new Date(start.getTime() - 31 * 86_400_000) } } } }) > 0;
   const found = new Set<EqrCriterion>();
   if (marker?.publicInterest) found.add('PUBLIC_INTEREST_CLIENT');
-  if (opinion && opinion.opinionType !== 'UNMODIFIED') found.add('MODIFIED_OPINION');
+  if ((opinion && opinion.opinionType !== 'UNMODIFIED') || clearance?.opinionEffect) found.add('MODIFIED_OPINION');
   if (uncertainty) found.add('GOING_CONCERN_UNCERTAINTY');
   if (restated) found.add('PRIOR_YEAR_RESTATED');
   return EQR_CRITERIA.filter(item => found.has(item));

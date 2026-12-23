@@ -219,7 +219,8 @@ describe('Audit Completion Contracts', () => {
     expect(decoded.release?.issueState).toBe('ISSUED');
     expect(decoded.release?.deliveryDisposition).toBe('AWAITING_AUTHORIZATION_OR_CONFIGURATION');
     expect(decoded.release?.checkpointReadBackMatchesManifest).toBe(true);
-    expect(decoded.clearance).toEqual({ id: id3, summaryReviewMemorandumId: id1, partnerUserId: id2, clearedAt: '2026-10-02T12:00:00Z' });
+    expect(decoded.clearance).toEqual({ id: id3, summaryReviewMemorandumId: id1, partnerUserId: id2, clearedAt: '2026-10-02T12:00:00Z',
+      missingReplies: null, opinionEffect: null, opinionEffectRationale: null });
     expect(decoded.opinion?.partnerClearanceId).toBe(id3);
     expect(decoded.representations[0].id).toBe(id1);
     expect(decoded.packageReviews[0].id).toBe(id1);
@@ -620,6 +621,46 @@ describe('Early compliance lock panel (STE 4.4.3)', () => {
     http.expectOne(completionUrl).flush({ ...next, partnerApproved: true, clearance: { ...oldClearance, id: id2 } });
     f.detectChanges();
     expect(host.querySelector('[data-partner-clearance]')?.textContent).toContain(id2);
+  });
+
+  it('lets the Partner record the effect of a missing critical reply instead of an unmodified opinion', async () => {
+    const http = setup();
+    const completionUrl = `/api/ui/engagements/${id1}/completion`;
+    const basis = { currentSrmId: opinionSrm.id, criticalCount: 2, unresolvedCriticalCount: 1, status: 'OPINION_EFFECT_REQUIRED' };
+    const payload = { ...opinionPayload, partnerApproved: false, partnerClearanceBasis: basis };
+    const f = load(http, payload);
+    const host = f.nativeElement as HTMLElement;
+    const action = () => [...host.querySelectorAll('button')].find(button => button.textContent?.includes('Record Partner clearance'))!;
+    const select = host.querySelector<HTMLSelectElement>('select[name="effect"]')!;
+    const reason = host.querySelector<HTMLTextAreaElement>('textarea[name="effectReason"]')!;
+    expect([...select.options].map(option => option.value)).toEqual(['', 'QUALIFIED', 'DISCLAIMER']);
+    expect(action().disabled).toBe(true);
+    select.value = 'QUALIFIED';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    reason.value = 'Too short';
+    reason.dispatchEvent(new Event('input', { bubbles: true }));
+    f.detectChanges();
+    expect(action().disabled).toBe(true);
+    reason.value = ' The bank did not reply; the balance is material but not pervasive. ';
+    reason.dispatchEvent(new Event('input', { bubbles: true }));
+    f.detectChanges();
+    expect(action().disabled).toBe(false);
+    action().click();
+    const request = http.expectOne({ method: 'POST', url: `${completionUrl}/clearance` });
+    const rationale = 'The bank did not reply; the balance is material but not pervasive.';
+    expect(request.request.body).toEqual({ srmId: opinionSrm.id, keyRiskAreasComment: '', notesComment: '',
+      confirmationEffect: { opinion: 'QUALIFIED', rationale } });
+    request.flush({ value: id2 });
+    await f.whenStable();
+    http.expectOne(completionUrl).flush({ ...payload, partnerApproved: true, opinionTypes: ['QUALIFIED'],
+      clearance: { ...payload.clearance, id: id2, missingReplies: 1, opinionEffect: 'QUALIFIED', opinionEffectRationale: rationale } });
+    f.detectChanges();
+    const recorded = host.querySelector('[data-partner-clearance]')?.textContent;
+    expect(recorded).toContain('Qualified · 1 critical confirmation(s) without a usable reply');
+    expect(recorded).toContain(rationale);
+    expect([...host.querySelector<HTMLSelectElement>('select[name="op"]')!.options].map(option => option.value)).toEqual(['', 'QUALIFIED']);
+    // The decision belonged to the earlier evidence, so it is not offered again.
+    expect(host.querySelector<HTMLSelectElement>('select[name="effect"]')?.value).toBe('');
   });
 
   it('does not show stale clearance as current or offer a clearance command without a confirmed basis', () => {

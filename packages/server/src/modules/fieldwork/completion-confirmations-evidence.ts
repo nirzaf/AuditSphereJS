@@ -5,6 +5,10 @@ export type CriticalConfirmationEvidence = {
   totalCount: number;
   criticalCount: number;
   unresolvedCriticalCount: number;
+  /** Sorted, so the Partner's recorded cases can be compared exactly. */
+  unresolvedCriticalCaseIds: string[];
+  /** Unresolved Critical cases that are not approved for sending, or whose outcome is not recorded and reviewed yet. */
+  awaitingCriticalCount: number;
 };
 
 // Both completion reads use the scoped case c and select its latest request action
@@ -27,20 +31,29 @@ export const latestConfirmationEvidence = Prisma.sql`
     LIMIT 1
   ) r ON true`;
 
-export const criticalConfirmation = Prisma.sql`COALESCE((a.snapshot->>'critical')::boolean, false)`;
+// R23-D05: banks and facilities, custodian investments and lawyers are Critical until the Partner decides otherwise.
+export const criticalConfirmation = Prisma.sql`COALESCE((a.snapshot->>'critical')::boolean, c."criticalByDefault")`;
+
+export const criticalityRationale = Prisma.sql`COALESCE(a.rationale, a.snapshot->>'criticalityRationale',
+  CASE WHEN a.snapshot IS NULL AND c."criticalByDefault" THEN 'Critical by default under firm policy.' END)`;
+
+const approvedBeforeOutcome = Prisma.sql`
+  COALESCE(a.snapshot->>'status', 'DRAFT') = 'APPROVED'
+  AND EXISTS (
+    SELECT 1 FROM "NativeManualConfirmationAction" approval
+    WHERE (approval."firmId", approval."clientId", approval."engagementId", approval."caseId") =
+          (c."firmId", c."clientId", c."engagementId", c.id)
+      AND approval.action = 'APPROVE' AND approval."createdAt" < r."recordedAt"
+  )`;
 
 export const unresolvedCriticalConfirmation = Prisma.sql`
   ${criticalConfirmation} AND NOT (
-    COALESCE(a.snapshot->>'status', 'DRAFT') = 'APPROVED'
-    AND COALESCE(r.outcome IN ('RETURNED_RELIABLE', 'DIFFERENCE_REVIEWED'), false)
-    AND r.reliable IS TRUE
-    AND EXISTS (
-      SELECT 1 FROM "NativeManualConfirmationAction" approval
-      WHERE (approval."firmId", approval."clientId", approval."engagementId", approval."caseId") =
-            (c."firmId", c."clientId", c."engagementId", c.id)
-        AND approval.action = 'APPROVE' AND approval."createdAt" < r."recordedAt"
-    )
+    COALESCE(r.outcome IN ('RETURNED_RELIABLE', 'DIFFERENCE_REVIEWED'), false)
+    AND r.reliable IS TRUE AND ${approvedBeforeOutcome}
   )`;
+
+/** The approved request has a settled outcome. For an unresolved case that means no usable reply came back. */
+const settledOutcome = Prisma.sql`COALESCE(r.outcome <> 'PENDING_REVIEW', false) AND ${approvedBeforeOutcome}`;
 
 /** Shared by Manager Review, holding notices and the manual register. */
 export const outstandingConfirmation = Prisma.sql`
@@ -59,10 +72,12 @@ export async function criticalConfirmationCompletionEvidence(
     SELECT
       count(*)::int AS "totalCount",
       count(*) FILTER (WHERE ${criticalConfirmation})::int AS "criticalCount",
-      count(*) FILTER (WHERE ${unresolvedCriticalConfirmation})::int AS "unresolvedCriticalCount"
+      count(*) FILTER (WHERE ${unresolvedCriticalConfirmation})::int AS "unresolvedCriticalCount",
+      count(*) FILTER (WHERE (${unresolvedCriticalConfirmation}) AND NOT (${settledOutcome}))::int AS "awaitingCriticalCount",
+      COALESCE(array_agg(c.id::text ORDER BY c.id::text) FILTER (WHERE ${unresolvedCriticalConfirmation}), '{}') AS "unresolvedCriticalCaseIds"
     FROM "NativeManualConfirmationCase" c
     ${latestConfirmationEvidence}
     WHERE (c."firmId", c."clientId", c."engagementId") =
           (${firmId}::uuid, ${clientId}::uuid, ${engagementId}::uuid)`;
-  return row ?? { totalCount: 0, criticalCount: 0, unresolvedCriticalCount: 0 };
+  return row ?? { totalCount: 0, criticalCount: 0, unresolvedCriticalCount: 0, awaitingCriticalCount: 0, unresolvedCriticalCaseIds: [] };
 }

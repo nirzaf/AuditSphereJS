@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { confirmationDetail, confirmationPage, nativeConfirmationAmount } from './confirmation-contracts';
+import { confirmationAreaLabel, confirmationDetail, confirmationPage, criticalByDefault, nativeConfirmationAmount } from './confirmation-contracts';
 
 describe('Native pre-dispatch confirmations', () => {
   const id = '10000000-0000-4000-8000-000000000001';
@@ -16,6 +16,13 @@ describe('Native pre-dispatch confirmations', () => {
     for (const changed of [{ preparedByMe: true }, { responses: [] }, { dispatchReference: 'fake' }, { nativeManualPreDispatchOnly: false },
       { case: { ...row, status: 'APPROVED' } }, { case: { ...row, bookedAmount: '10.01' } }])
       expect(() => confirmationDetail({ ...detail, ...changed }, 'detail')).toThrow();
+  });
+  it('never offers a criticality change for a critical request approved for sending', () => {
+    const approved = { ...detail, canApprove: false, case: { ...row, critical: true, status: 'APPROVED' } };
+    expect(confirmationDetail(approved, 'detail')).toEqual(approved);
+    expect(() => confirmationDetail({ ...approved, canSetCriticality: true }, 'detail')).toThrow();
+    for (const change of [{ critical: false }, { status: 'DRAFT' }])
+      expect(confirmationDetail({ ...approved, canSetCriticality: true, case: { ...approved.case, ...change } }, 'detail')).toMatchObject({ canSetCriticality: true });
   });
   it('rejects a review without a pending observation or approved request', () => {
     const assessment = { history: [], hasOlder: false, revision: 1, recordedAt: '2026-12-22T10:00:00.000Z', preparerId: ownerId, reviewerId: null, canPrepare: false, canReview: true, outcome: 'PENDING_REVIEW',
@@ -51,7 +58,7 @@ describe('Native pre-dispatch confirmations', () => {
     for (const change of [{ alternative: undefined }, { origin: 'DIRECT' }, { alternative: { procedure: 'Checked settlement' } }])
       expect(() => confirmationDetail({ ...approved, assessment: { ...assessment, source: { ...source, ...change } } }, 'detail')).toThrow();
   });
-  it('requires one exact currency and supported non-bank areas', () => {
+  it('requires one exact currency and supported areas', () => {
     const page = { nativeManualPreDispatchOnly: true, engagementId: ownerId, page: 0, hasMore: false, outstandingCritical: 0,
       createReviewToken: token, currency: 'QAR', canPrepare: true, canReview: false, canSetCriticality: false, items: [{ ...row, outstanding: true }],
       areaCodes: ['LEGAL', 'PAYABLES', 'RECEIVABLES'] };
@@ -61,7 +68,12 @@ describe('Native pre-dispatch confirmations', () => {
     const reviewed = { ...row, critical: true, status: 'APPROVED', outstanding: false };
     expect(confirmationPage({ ...page, items: [reviewed] }, 'page').items).toEqual([reviewed]);
     expect(() => confirmationPage({ ...page, currency: 'USD' }, 'page')).toThrow();
-    expect(() => confirmationPage({ ...page, areaCodes: ['CASH_BANK'] }, 'page')).toThrow();
+    // R23-D05: bank and custodian confirmations are part of the register.
+    const areas = ['CASH_BANK', 'INVESTMENTS', 'LEGAL', 'PAYABLES', 'RECEIVABLES'];
+    expect(confirmationPage({ ...page, areaCodes: areas }, 'page').areaCodes).toEqual(areas);
+    expect(() => confirmationPage({ ...page, areaCodes: ['INVENTORY'] }, 'page')).toThrow();
+    expect(areas.filter(criticalByDefault)).toEqual(['CASH_BANK', 'INVESTMENTS', 'LEGAL']);
+    expect([confirmationAreaLabel('CASH_BANK'), confirmationAreaLabel('constructor')]).toEqual(['Banks and facilities', 'constructor']);
     expect(nativeConfirmationAmount('-9999999999999.999999')).toBe('-9999999999999.999999');
     expect(nativeConfirmationAmount('10000000000000.000000')).toBeNull();
   });
