@@ -494,6 +494,7 @@ const OPINION_LABELS: Record<string, string> = { UNMODIFIED: 'Clean (unmodified)
           <div [attr.data-signed-letter]="scan.id">
             <a [href]="'/api/representation-scans/' + scan.id + '/download'">Signed letter, {{ scan.managementSignatory }}, {{ scan.uploadedAt | dohaTime }}</a>
             <audit-status [value]="!scan.current ? 'STALE' : scan.verified ? 'VERIFIED' : scan.returnReason ? 'RETURNED' : 'PENDING_REVIEW'" />
+            <p><small>Scan ID: <code>{{ scan.id }}</code> · source document: <code>{{ scan.deliverableId }}</code></small><br />SHA-256: <code>{{ scan.contentSha256 }}</code></p>
             @if (scan.returnReason) { <p>Sent back to the client: {{ scan.returnReason }}</p> }
             @if (scan.current && !scan.verified && !scan.returnReason) {
               <label>What you checked, or what the client has to correct <textarea [(ngModel)]="f.scanReason" [name]="'sr-' + scan.id" maxlength="2000"></textarea></label>
