@@ -25,7 +25,7 @@ import { configuredGraphMailProvider, dispatchPendingNotifications } from './pla
 import { ClientLoginMailService } from './modules/commercial/client-login-mail.js';
 import { CommercialMailDeliveryService } from './modules/commercial/commercial-mail-delivery.js';
 import { CommercialServicesModule } from './modules/commercial/commercial-services.module.js';
-import { feeInvoiceAutomationPolicy } from './platform/fee-invoice-automation-config.js';
+import { standingPolicies } from './modules/commercial/fee-invoice-order.js';
 import { feeInvoiceDiscovery, runFeeInvoiceDrafts } from './modules/commercial/fee-invoice-drafting.js';
 import { WorkspaceProvisioningService } from './modules/microsoft365/workspace-provisioning.js';
 import { Microsoft365ServicesModule } from './modules/microsoft365/microsoft365-services.module.js';
@@ -309,22 +309,25 @@ export async function runWorker() {
     .finally(() => { workspaceInFlight = undefined; });
   const workspaceTimer = selectedSiteConfig(process.env) ? setInterval(() => { void provisionWorkspacesOnce(); }, 15_000) : undefined;
 
-  // Automatic fee invoice drafts (docs/parity D-P16), off by default: queue eligible milestones, then draft queued ones.
-  const feePolicy = feeInvoiceAutomationPolicy();
-  const feeDiscovery = feeInvoiceDiscovery();
+  // Automatic fee invoice drafts (docs/parity D-P16 and D-P83), off by default: queue eligible milestones, then draft queued ones.
+  // Each pass asks again which firms want them, so a Partner's order counts without a restart.
+  const feeDiscoveries = new Map<string, ReturnType<typeof feeInvoiceDiscovery>>();
   let feeDraftInFlight: Promise<void> | undefined;
   const draftFeeInvoices = async () => {
     try {
-      const queued = await feeDiscovery.enqueue(feePolicy);
-      const drafted = await runFeeInvoiceDrafts(feePolicy);
-      if (queued || drafted.completed || drafted.blocked || drafted.retried) console.log('Fee invoice drafts', JSON.stringify({ queued, ...drafted }));
+      for (const policy of await standingPolicies(db)) {
+        const discovery = feeDiscoveries.get(policy.firmId) ?? feeInvoiceDiscovery();
+        feeDiscoveries.set(policy.firmId, discovery);
+        const queued = await discovery.enqueue(policy), drafted = await runFeeInvoiceDrafts(policy);
+        if (queued || drafted.completed || drafted.blocked || drafted.retried) console.log('Fee invoice drafts', JSON.stringify({ queued, ...drafted }));
+      }
     } catch {
       console.error('Fee invoice drafting pass failed; queued operations remain available for the next pass');
     }
   };
   const draftFeeInvoicesOnce = () => feeDraftInFlight ??= draftFeeInvoices().finally(() => { feeDraftInFlight = undefined; });
-  const feeDraftTimer = feePolicy.enabled ? setInterval(() => { void draftFeeInvoicesOnce(); }, 30_000) : undefined;
-  if (feePolicy.enabled) void draftFeeInvoicesOnce();
+  const feeDraftTimer = setInterval(() => { void draftFeeInvoicesOnce(); }, 30_000);
+  void draftFeeInvoicesOnce();
 
   // Unreferenced uploads are cleaned only after a grace period, and Graph evidence is never deleted.
   const sweepOnce = () => {
@@ -359,7 +362,7 @@ export async function runWorker() {
     clearInterval(notificationTimer);
     clearInterval(commercialMailTimer);
     clearInterval(loginMailTimer);
-    if (feeDraftTimer) clearInterval(feeDraftTimer);
+    clearInterval(feeDraftTimer);
     if (workspaceTimer) clearInterval(workspaceTimer);
     await Promise.allSettled([uncertaintyInFlight, bindingsInFlight, archiveInFlight, relayInFlight, renderInFlight, validationInFlight, sweepInFlight, notificationInFlight, commercialMailInFlight, loginMailInFlight, deadlineScanInFlight, feeDraftInFlight, workspaceInFlight].filter((job): job is Promise<void> => !!job));
     // close() stops new claims and waits for the current import to reach its transaction boundary.

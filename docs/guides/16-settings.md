@@ -101,6 +101,7 @@ Approved by a firm-wide administrator.
 | Reminders | Reminder rules | Independent reviewer |
 | Charge-out rates | Charge-out rates | A second person |
 | VAT rate and ledger accounts of invoices | Invoice accounting | Finance records, a Partner confirms |
+| Automatic fee invoice drafts, on or off | Invoice accounting | Partner, in the name of a finance manager |
 | Overhead and targets in practice reports | Practice reporting | A second person |
 | Currencies, rates and policies | FX rates and policies | A second person |
 | Staff grades: Engagement Partner, manager and others | Users and access | Administrator |

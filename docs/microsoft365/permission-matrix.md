@@ -449,3 +449,8 @@ while an archive copy is registered or requested, and returns only whether both 
 2026-12-24, verified locally. Migration `202612240015_firm_settings`. The API login reads and adds approvals (`FirmSettingRevision`); the
 worker login reads them. Both read the limits (`FirmSettingLimit`), which only migrations change. No login can change or delete
 an approval. No Microsoft 365 permission changes.
+
+### Automatic fee invoice drafts
+
+2026-12-24, verified locally. Migration `202612240016_fee_invoice_standing_order`. The API login reads and adds orders
+(`FeeInvoiceStandingOrder`), the worker login reads them. No login can change or delete one. No Microsoft 365 permission changes.

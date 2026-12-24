@@ -277,6 +277,12 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
     const discovery = server.feeInvoiceDiscovery();
     assert.equal(await discovery.enqueue(policyFor(checker)), 0);
     assert.equal(await discovery.enqueue({ enabled: false }), 0);
+    // A firm that switched it on or off in the application follows its own order, not the server.
+    const orders = async () => (await server.standingPolicies(db)).map(({ financeUserId, approverUserId }) => [financeUserId, approverUserId]);
+    Object.assign(process.env, policyEnv(colleague));
+    assert.deepEqual(await orders(), [[fixtureUser, colleague]]);
+    for (const key of Object.keys(policyEnv(colleague))) delete process.env[key];
+    assert.deepEqual(await orders(), []);
     // Switched on for this firm, the advance is awaiting automation and is queued once; the balance waits for the advance and a release.
     Object.assign(process.env, policyEnv(colleague));
     assert.equal((await workspace()).advancePreparation.state, 'AWAITING_AUTOMATION');

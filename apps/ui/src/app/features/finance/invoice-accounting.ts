@@ -5,6 +5,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { Api } from '../../core/api';
 import { arr, bool, date, dec, guid, instant, nat, nullable, obj, oneOf, str, text } from '../../core/decode';
 import { dohaTime, SHARED } from '../../core/ui';
+import { AutomaticInvoices } from './automatic-invoices';
 
 const choice = obj({ id: guid, label: text });
 const setting = obj({
@@ -30,7 +31,7 @@ const ENTRY_LABELS = { INVOICE: 'Invoice', RECEIPT: 'Receipt', CREDIT: 'Credit n
 
 @Component({
   selector: 'audit-invoice-accounting',
-  imports: [FormsModule, RouterLink, MatButtonModule, ...SHARED],
+  imports: [FormsModule, RouterLink, MatButtonModule, AutomaticInvoices, ...SHARED],
   template: `
     <a routerLink="/app/finance">← Back to firm finance</a>
     <audit-page-header title="Invoice accounting" eyebrow="Firm books"
@@ -93,6 +94,7 @@ const ENTRY_LABELS = { INVOICE: 'Invoice', RECEIPT: 'Receipt', CREDIT: 'Credit n
         @if (w.moreMissing) { <p>Showing the 50 oldest records.</p> }
       </section>
 
+      <audit-automatic-invoices />
       <section class="panel" aria-labelledby="setting-heading">
         <h2 id="setting-heading">VAT and accounts</h2>
         <p>Invoices carry no VAT until a confirmed setting says so. A new setting applies to invoices drafted from its start date.</p>

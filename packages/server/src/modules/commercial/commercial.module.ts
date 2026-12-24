@@ -10,9 +10,11 @@ import { PortalFinanceController } from './portal-finance-controller.js';
 import { PortalProposalController } from './portal-proposal-controller.js';
 import { WorkspaceUiController } from './workspace-ui-controller.js';
 import { FirmSetupController } from './firm-setup-controller.js';
+import { FeeInvoiceOrderController } from './fee-invoice-order-controller.js';
 
 @Module({ imports: [CommercialServicesModule], controllers: [
   FirmSetupController,
+  FeeInvoiceOrderController,
   BalanceTriggerController,
   ClientDataPlaceController,
   ClientLoginsController,

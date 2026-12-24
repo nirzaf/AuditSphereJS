@@ -742,6 +742,8 @@ GET /api/ui/finance FinanceUiController.ledger staff-session
 POST /api/ui/finance/accounts FinanceUiController.createAccount staff-session
 POST /api/ui/finance/allocation-reversals/:id/review FinanceUiController.allocationReversalReview staff-session
 POST /api/ui/finance/allocations/:id/reversals FinanceUiController.allocationReversal staff-session
+GET /api/ui/finance/automatic-invoices FeeInvoiceOrderController.read staff-session
+POST /api/ui/finance/automatic-invoices FeeInvoiceOrderController.approve staff-session
 POST /api/ui/finance/billing-accounts/:id/receipts FinanceUiController.receipt staff-session
 POST /api/ui/finance/billing-adjustments/:id/review InvoiceIncomeUiController.review staff-session
 GET /api/ui/finance/books FinanceUiController.books staff-session

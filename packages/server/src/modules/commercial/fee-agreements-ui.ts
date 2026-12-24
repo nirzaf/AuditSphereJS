@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
-import { feeInvoiceAutomationPolicy } from '../../platform/fee-invoice-automation-config.js';
+import { standingPolicyOf } from './fee-invoice-order.js';
 import { commercialFeeMilestoneLock } from '../../typed-sql/generated/sql.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
@@ -94,7 +94,7 @@ export async function advancePreparation(client: Client, agreement: Agreement | 
     message: 'Review and record client acceptance of the exact Engagement Letter terms pinned to this fee agreement before preparing the advance invoice.',
   };
   // Automatic drafting (D-P16): a blocked operation reads BLOCKED, any other unfinished one QUEUED, and otherwise the policy
-  // decides. The policy counts only for the firm it names; the source's API reads one global flag.
+  // decides. The firm's own order counts (D-P83); the source's API reads one global flag.
   const statuses = (await client.feeInvoiceDraftOperation.findMany({ where: { firmId: agreement.firmId, milestoneId: advance.id }, select: { status: true } }))
     .map(row => row.status);
   if (statuses.some(status => status === 'AUTHORIZATION_BLOCKED' || status === 'BLOCKED' || status === 'DEAD_LETTER')) return {
@@ -103,8 +103,7 @@ export async function advancePreparation(client: Client, agreement: Agreement | 
   };
   if (statuses.some(status => status !== 'COMPLETED'))
     return { state: 'QUEUED', reconciliationRequired: false, message: 'The advance invoice draft is queued. Queued is not yet a draft.' };
-  const policy = feeInvoiceAutomationPolicy();
-  return policy.enabled && policy.firmId === agreement.firmId.toLowerCase()
+  return (await standingPolicyOf(client, agreement.firmId)).enabled
     ? { state: 'AWAITING_AUTOMATION', reconciliationRequired: false, message: 'Automatic drafting is enabled and will create one advance invoice draft.' }
     : {
       state: 'PENDING_AUTOMATION_DISABLED', reconciliationRequired: false,

@@ -1002,3 +1002,4 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 ## 2026-12-24 — Settings centre
 
 - [Business rules change in the application](../evidence/C02/settings-centre-2026-12-24.md), per firm, service or engagement, within the requirements, with history, restore, export and import. A checklist shows what the firm still has to fill in. The verified count stays 283 of 314.
+- [Automatic fee invoice drafts](../evidence/C07/automatic-invoices-2026-12-24.md) are switched on and off by a Partner in the application, without server variables or a restart.

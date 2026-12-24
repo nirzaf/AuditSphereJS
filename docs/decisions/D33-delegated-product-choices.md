@@ -15,6 +15,7 @@ reversible. They are not an audit, legal or finance sign-off, and no Partner has
 | Client portal without a valid session | It answers 401 | The person has to sign in first, whatever they asked for |
 | Changing the firm's audit figures later | Partners and administrators change them in the settings centre ([guide](../guides/16-settings.md)), within the limits of the requirements. Looser values need a changed requirement first | The firm can adapt without a developer, and no setting can break the standard |
 | What the firm must still fill in | A checklist on the same page names each item and its place | The project owner asked to fill these in themselves |
+| Automatic fee invoice drafts | Off until a Partner switches them on in the application and names the finance manager. Finance still reviews, posts and sends | Two people stay responsible, and no operator is needed |
 
 ## Not decided here
 

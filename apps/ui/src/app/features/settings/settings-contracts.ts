@@ -98,6 +98,7 @@ export const OTHER_SETTINGS: readonly { label: string; about: string; link: stri
   { group: 'Work', label: 'Resources', about: 'Capacity, leave and planned hours per person', link: '/app/practice/resources' },
   { group: 'Finance', label: 'Charge-out rates', about: 'Hourly rates per role and activity', link: '/app/practice/rate-cards' },
   { group: 'Finance', label: 'VAT rate and ledger accounts of invoices', about: 'Tax, receivables, advances, income and write-offs by date', link: '/app/finance/invoice-accounting' },
+  { group: 'Finance', label: 'Automatic fee invoice drafts', about: 'Whether advance and balance invoices are drafted automatically, and in whose name', link: '/app/finance/invoice-accounting' },
   { group: 'Finance', label: 'Practice reporting', about: 'Overhead and targets in practice reports', link: '/app/administration/practice-reporting' },
   { group: 'Finance', label: 'Firm periods and accounts', about: 'Financial years, periods and the chart of accounts of the firm', link: '/app/finance' },
   { group: 'People', label: 'Users and access', about: 'Roles, rights, end dates and client logins', link: '/app/administration/users' },

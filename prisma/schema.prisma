@@ -12,6 +12,7 @@ datasource db {
 /// Firm is the top ownership boundary. Firm data must never be visible across firms.
 model Firm {
   settingRevisions FirmSettingRevision[]
+  feeInvoiceStandingOrders FeeInvoiceStandingOrder[]
   clientDataPlaces ClientDataPlace[]
   reportCertificateAuthorities ReportCertificateAuthority[]
   reportSigners ReportSigner[]
@@ -436,6 +437,8 @@ model User {
   accessReviewsCompleted AccessReview[]
   clientDataPlacesApproved ClientDataPlace[]
   settingRevisionsApproved FirmSettingRevision[]
+  feeInvoiceOrdersApproved FeeInvoiceStandingOrder[] @relation("FeeInvoiceOrderApprover")
+  feeInvoiceOrdersInName FeeInvoiceStandingOrder[] @relation("FeeInvoiceOrderFinance")
   reportSigners ReportSigner[] @relation("ReportSignerPerson")
   reportSignersConfirmed ReportSigner[] @relation("ReportSignerConfirmer")
   reportSignersEnded ReportSigner[] @relation("ReportSignerEnder")
@@ -4038,6 +4041,22 @@ model FeeInvoiceDraftOperation {
   @@unique([firmId, id], map: "FeeInvoiceDraftOperation_firmId_id_key")
   @@unique([firmId, idempotencyKey], map: "FeeInvoiceDraftOperation_idempotency_key")
   @@index([firmId, milestoneId], map: "FeeInvoiceDraftOperation_milestone_idx")
+}
+
+/// Whether fee invoices are drafted automatically and in whose name (docs/parity D-P83). Never changed; the highest version counts.
+model FeeInvoiceStandingOrder {
+  id            String   @id @db.Uuid
+  firmId        String   @db.Uuid
+  firm          Firm     @relation(fields: [firmId], references: [id], onDelete: Restrict)
+  version       Int
+  financeUserId String?  @db.Uuid
+  financeUser   User?    @relation("FeeInvoiceOrderFinance", fields: [financeUserId], references: [id], onDelete: Restrict)
+  reason        String   @db.VarChar(1000)
+  approvedBy    String   @db.Uuid
+  approver      User     @relation("FeeInvoiceOrderApprover", fields: [approvedBy], references: [id], onDelete: Restrict)
+  approvedAt    DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, version])
 }
 
 /// Source BillingCommandReceipt: actor-scoped idempotent replay of receipt, allocation and credit-note commands.
