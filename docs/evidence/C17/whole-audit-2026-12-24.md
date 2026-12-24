@@ -1,6 +1,6 @@
 # One audit from the enquiry to the closed file
 
-Date: 2026-12-24. Decision: [D33](../../decisions/D33-delegated-product-choices.md), D-P88 to D-P98. It continues
+Date: 2026-12-24. Decision: [D33](../../decisions/D33-delegated-product-choices.md), D-P88 to D-P102. It continues
 [what a live installation needs](../C02/live-installation-2026-12-24.md).
 
 ## Why
@@ -25,12 +25,13 @@ inserted records was changed until the walk reached the closed file.
 | Chart of accounts and statement layout typed line by line | Taken over from the trial balance, and a ready-made layout from the mapping |
 | The plan approval was missing without a reason | The Partner reads what is still open |
 | The fieldwork page led neither to the procedures nor to six other pages | It leads to all of them |
+| A client's document could be uploaded, but never accepted or returned | The named reviewer decides. An accepted file is scanned, stored and filed |
 
 ## Checks
 
 `apps/api/tests/whole-audit.integration.ts` is the permanent form of the walk. It starts with an enquiry and ends when the Partner
 closes the file: team, books, mapping, plan, 165 procedures, statements as PDF, Word and Excel, manager review, clearance, letter,
-signature, balance invoice, release and the client's download. It uses the rights that the application gave to each person, the
+signature, balance invoice, release and the client's download. A bank statement with a test virus is refused, sent back, replaced and accepted. It uses the rights that the application gave to each person, the
 deployed database logins, and Chromium for the new screens at 1440 and 390 px. It also checks the refusals on the way: a senior
 cannot decide, a manager cannot accept the signed letter, and the report waits for statements and letter.
 
@@ -39,11 +40,13 @@ cannot decide, a manager cannot accept the signed letter, and the report waits f
 - The shared fixture still inserts what a firm has before its first client: the firm and its first administrator, letterhead, rate card,
   place of the data, the Partner's certificate, the lead and the evidence files of the acceptance questions. Other suites cover their screens.
 - The signed letter is checked by a person. The application neither verifies a signature nor scans the PDF for malware.
+- A document for a request is scanned when the reviewer accepts it. The reviewer may open it before that, so office computers need
+  their own protection. The suite uses a scanner and an object store on the same machine, not ClamAV or SharePoint.
 - The report carries the image of the signature. A certificate still needs the provider (R23-D06).
 - Nobody outside the project has read the suggested letter. An audit Partner must do that before the first use.
 - Microsoft 365 and e-mail are not part of the walk.
 
 ## Rollback
 
-Migration `202612240018` widens rules and adds one table. An earlier release works with it, but refuses again what it refused
+Migrations `202612240018` and `202612240019` widen rules and add one table each. An earlier release works with it, but refuses again what it refused
 before. Letters that were prepared stay readable.

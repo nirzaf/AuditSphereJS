@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { HttpException } from '@nestjs/common';
 import { z } from 'zod';
 import type { NativePbcPdfUpload, NativeSharedPbcEvent, Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
@@ -8,6 +9,7 @@ import { financeIdentity } from '../../platform/portal-auth.js';
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { inspectReadability } from '../../platform/pdf-readability.js';
+import { finalizeDocumentUpload, initiateDocumentUpload, receiveDocumentUpload } from '../../platform/document-uploads.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { portalContactTerms, requireNativePortalTerms, type AcceptedPortalTerms } from '../commercial/public.js';
 import { portalPdfUploads } from '../../platform/feature-switches.js';
@@ -19,7 +21,7 @@ const uid=z.guid().toLowerCase().refine(x=>x!=='00000000-0000-0000-0000-00000000
 const hash=z.string().regex(/^[a-f0-9]{64}$/);
 const suppliedHash=z.string().regex(/^[a-fA-F0-9]{64}$/).toLowerCase();
 const fileName=z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,111}\.pdf$/i).refine(v=>!v.includes('..'));
-const maxTotal=2_097_152;
+const maxTotal=8_388_608;
 export const NATIVE_PBC_PDF_CHUNK_CAP=524_288;
 export const PDF_TRANSPORT_COOKIE='auditsphere_pbc_pdf_transport';
 export const PDF_TRANSPORT_PATH='/api/pbc/uploads';
@@ -77,6 +79,9 @@ async function published(tx:Tx,c:AcceptedPortalTerms,s:Session,id:string){
   await currentParticipant(tx,p,c,s);
   return p;
 }
+/** A request has one open file. After a return the client sends another one, and the earlier one stays on record. */
+const latestUpload=(tx:Tx,p:NativeSharedPbcEvent)=>tx.nativePbcPdfUpload.findFirst({where:{...scope(p),pbcRequestId:p.id},
+  orderBy:[{createdAt:'desc'},{id:'desc'}],include:{stage:{select:{decision:true}}}});
 function sameUpload(a:NativePbcPdfUpload,b:z.output<typeof resumeInput>){
   return a.fileName===b.fileName&&a.declaredByteCount===b.byteCount&&a.declaredSha256===b.sha256;
 }
@@ -103,7 +108,8 @@ export function nativePbcPdfStart(token:string,rawId:string,raw:unknown){
       if(prior.pbcRequestId!==id||prior.initialSessionId!==session.id||!sameUpload(prior,input))throw conflict();
       return {value:view(prior,await clientStatus(tx,prior.id,session),null),transport:null};
     }
-    if(await tx.nativePbcPdfUpload.findFirst({where:{...scope(p),pbcRequestId:id},select:{id:true}}))throw blocked();
+    const earlier=await latestUpload(tx,p);
+    if(earlier&&earlier.stage?.decision?.decision!=='RETURNED')throw blocked();
     const uploaded=await tx.nativePbcPdfUpload.create({data:{...scope(p),id:randomUUID(),pbcRequestId:id,
       portalUserId:session.portalUserId,initialSessionId:session.id,requestId:input.requestId,termsReceiptId:c.receipt,termsDigest:c.digest,
       fileName:input.fileName,declaredByteCount:input.byteCount,declaredSha256:input.sha256}});
@@ -220,23 +226,72 @@ export async function nativePbcPdfDownload(actor:StaffSessionActor,rawId:string)
     return {id:x,fileName:fileName.parse(last.a.fileName),bytes,sha256:last.proof.contentSha256};
   });
 }
-function summary(a:NativePbcPdfUpload,v:z.output<typeof state>,staff:boolean){
+type Latest=NonNullable<Awaited<ReturnType<typeof latestUpload>>>;
+const decisionInput=z.discriminatedUnion('decision',[
+  z.strictObject({decision:z.literal('ACCEPTED'),contentSha256:suppliedHash,reviewed:z.literal(true)}),
+  z.strictObject({decision:z.literal('RETURNED'),contentSha256:suppliedHash,reviewed:z.literal(true),reason:z.string().trim().min(5).max(2000)}),
+]);
+/**
+ * The named reviewer accepts the checked file as evidence or sends it back (docs/parity D-P99). An accepted file passes the same
+ * steps as a file that staff upload: virus scan, check for active content, storage with the firm's provider, one document version.
+ */
+export async function nativePbcPdfDecide(actor:StaffSessionActor,rawId:string,raw:unknown){
+  const x=parse(uid,rawId),input=parse(decisionInput,raw);
+  const read=()=>pg(()=>db.$transaction(async tx=>({...await staffProof(tx,actor,x,true),
+    decided:await tx.pbcDocumentDecision.findUnique({where:{uploadId:x}})}),txOptions));
+  const {a,proof,decided}=await read();
+  if(proof.contentSha256!==input.contentSha256)throw stale();
+  const same=(row:{decision:string;reason:string|null})=>row.decision===input.decision&&(input.decision==='ACCEPTED'||row.reason===input.reason);
+  if(decided){if(same(decided))return {value:decided.documentId};throw new UiError(400,'gate.blocked','This file has its decision already. Refresh the request.');}
+  const documentId=input.decision==='ACCEPTED'?await fileDocument(actor,a,await readable(proof)):null;
+  return pg(()=>db.$transaction(async tx=>{
+    const {proof:now}=await staffProof(tx,actor,x,true);
+    if(!isDeepStrictEqual(now,proof))throw stale();
+    const row=await tx.pbcDocumentDecision.create({data:{...scope(a),uploadId:x,pbcRequestId:a.pbcRequestId,contentSha256:proof.contentSha256,
+      decision:input.decision,reason:input.decision==='RETURNED'?input.reason:null,documentId,
+      actorUserId:actor.userId,actorSessionId:actor.sessionId,actorEpoch:BigInt(actor.generation)}});
+    await tx.auditEvent.create({data:{engagementId:a.engagementId,actorId:actor.userId,action:'CLIENT_DOCUMENT_'+input.decision,
+      resourceType:'PbcDocumentDecision',resourceId:x,payload:{pbcRequestId:a.pbcRequestId,contentSha256:proof.contentSha256,documentId}}});
+    return {value:row.documentId};
+  },txOptions));
+}
+/** An attempt that was stored but not recorded is taken up again, so a repeated click files one document. */
+async function fileDocument(actor:StaffSessionActor,a:NativePbcPdfUpload,content:Buffer){
+  const filed=await db.documentUploadSession.findFirst({where:{...scope(a),actorId:actor.userId,status:'FINALIZED',expectedSha256:a.declaredSha256,
+    originalFilename:a.fileName,finalizedAt:{gt:a.createdAt},document:{pbcDecision:null}},orderBy:{finalizedAt:'desc'},select:{documentId:true}});
+  if(filed?.documentId)return filed.documentId;
+  try{
+    const {id}=await initiateDocumentUpload(actor.userId,{engagementId:a.engagementId,category:'03_Fieldwork & Testing',filename:a.fileName,
+      contentType:'application/pdf',sizeBytes:content.length,expectedSha256:a.declaredSha256});
+    await receiveDocumentUpload(actor.userId,id,{filename:a.fileName,mimetype:'application/pdf',file:(async function*(){yield content;})()});
+    return (await finalizeDocumentUpload(actor.userId,id)).documentId;
+  }catch(error){
+    // The page shows the text of a 400. Everything here names a reason the reviewer can act on.
+    if(error instanceof HttpException&&!(error instanceof UiError)&&[400,409,503].includes(error.getStatus()))
+      throw new UiError(400,'gate.blocked',error.message==='Engagement does not permit uploads in its current state'
+        ?'Documents are filed during fieldwork. Accept this one when fieldwork has started.':error.message);
+    throw error;
+  }
+}
+function summary(a:Latest,v:z.output<typeof state>,staff:boolean){
+  const decided=a.stage?.decision;
   return {uploadIntentId:a.id,pbcRequestId:a.pbcRequestId,fileName:fileName.parse(a.fileName),contentType:'application/pdf' as const,
     state:v.state,receivedByteCount:v.receivedByteCount,declaredByteCount:a.declaredByteCount,revision:v.revision,
     sha256:a.declaredSha256,canComplete:staff&&v.state==='CHUNKING'&&v.receivedByteCount===a.declaredByteCount,
-    canDownload:staff&&v.state==='STAGED',transferDispatchEnabled:false as const};
+    canDownload:staff&&v.state==='STAGED',canDecide:staff&&v.state==='STAGED'&&!decided,transferDispatchEnabled:false as const,
+    decision:decided?{decision:decided.decision,reason:decided.reason,decidedAt:decided.decidedAt.toISOString(),documentId:staff?decided.documentId:null}:null};
 }
 export async function nativePbcPdfPortalProjection(tx:Tx,p:NativeSharedPbcEvent,c:AcceptedPortalTerms,s:Session) {
   if(!await reviewerEligible(tx,p))return {};
   await currentParticipant(tx,p,c,s);
-  const a=await tx.nativePbcPdfUpload.findFirst({where:{...scope(p),pbcRequestId:p.id,portalUserId:s.portalUserId}});
+  const found=await latestUpload(tx,p),a=found?.portalUserId===s.portalUserId?found:null;
   const v=a?await clientStatus(tx,a.id,s):null;
   return {nativeLocalPbcPdfAvailable:true as const,attachmentsAvailable:true as const,
-    canUpload:v===null||v.state!=='STAGED',localPdfUpload:a&&v?summary(a,v,false):null};
+    canUpload:v===null||v.state!=='STAGED'||a?.stage?.decision?.decision==='RETURNED',localPdfUpload:a&&v?summary(a,v,false):null};
 }
 export async function nativePbcPdfStaffProjection(tx:Tx,p:NativeSharedPbcEvent,actor:StaffSessionActor) {
   if(!actor.staff||p.reviewerUserId!==actor.userId||!await reviewerEligible(tx,p))return {};
-  const a=await tx.nativePbcPdfUpload.findFirst({where:{...scope(p),pbcRequestId:p.id}});
+  const a=await latestUpload(tx,p);
   const {firmId:f,clientId:c,engagementId:g}=p;
   await tx.$queryRaw`SELECT native_pbc_pdf_reviewer(${f}::uuid,${c}::uuid,${g}::uuid,${actor.userId}::uuid,
     ${actor.sessionId}::uuid,${BigInt(actor.generation)}::bigint,${p.id}::uuid)::text`;

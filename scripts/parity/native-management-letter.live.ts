@@ -99,13 +99,13 @@ test('reviewed unsigned management letter, exact one-recipient share, retained c
 
   const x=await client.newPage();await x.goto(origin+'/ui/portal/unsigned-management-letters');
   const document=x.locator('[data-review-id="'+reviewId+'"]');
-  await expect(document.getByRole('button',{name:'Acknowledge this exact unsigned draft'})).toHaveCount(0);
+  await expect(document.getByRole('button',{name:'I have read this draft'})).toHaveCount(0);
   await document.getByRole('button',{name:'Prepare a comment on this draft'}).click();
   await document.getByRole('textbox',{name:'Draft comment',exact:true}).fill(comment);
   await document.getByRole('button',{name:'Record comment in the portal'}).click();
   await expect.poll(()=>lost).toBe(true);
   await x.getByRole('button',{name:'Check original portal action'}).click();
-  await expect(x.getByText('Verified your original retained comment.',{exact:true})).toBeVisible();
+  await expect(x.getByText('Your comment is recorded.',{exact:true})).toBeVisible();
   await q.getByRole('button',{name:'Refresh unsigned drafts'}).click();
   const commentRow=q.locator('[data-comment-id="'+commentId+'"]');
   await commentRow.getByRole('button',{name:'Prepare comment resolution'}).click();
@@ -115,15 +115,15 @@ test('reviewed unsigned management letter, exact one-recipient share, retained c
   await res.getByRole('checkbox',{name:'I reviewed the exact included content, scope and action.'}).check();
   await res.getByRole('button',{name:'Record exact comment resolution'}).click();
   await expect(q.getByText('Verified the original comment resolution receipt.',{exact:true})).toBeVisible();
-  await x.getByRole('button',{name:'Refresh shared unsigned drafts'}).click();
+  await x.getByRole('button',{name:'Refresh'}).click();
   await expect(document.getByText('Recorded resolution: '+resolution,{exact:true})).toBeVisible();
-  const clientDownload=x.waitForEvent('download');await document.getByRole('button',{name:'Download exact unsigned draft'}).click();
+  const clientDownload=x.waitForEvent('download');await document.getByRole('button',{name:'Download the draft'}).click();
   const cd=await clientDownload,cp=await cd.path();
   expect(createHash('sha256').update(await readFile(cp)).digest('hex')).toBe(sha);
-  await document.getByRole('checkbox',{name:'I reviewed this exact unsigned draft and checksum.'}).check();
-  await document.getByRole('button',{name:'Acknowledge this exact unsigned draft'}).click();
-  await expect(x.getByText('Verified acknowledgment of this exact unsigned draft.',{exact:true})).toBeVisible();
-  await expect(document.getByText(/^Acknowledged this exact unsigned draft at/)).toBeVisible();
+  await document.getByRole('checkbox',{name:'I have opened and read this draft.'}).check();
+  await document.getByRole('button',{name:'I have read this draft'}).click();
+  await expect(x.getByText('Your confirmation is recorded.',{exact:true})).toBeVisible();
+  await expect(document.getByText(/^Acknowledged this unsigned draft at/)).toBeVisible();
   await Promise.all([maker,reviewer,client].map(context=>context.unrouteAll({behavior:'wait'})));
   expect(written.length).toBe(8);
  }finally{await Promise.all([maker.close(),reviewer.close(),client.close()]);}

@@ -7,23 +7,30 @@ import { MAX_PBC_PDF,decodePbcComplete,pbcBinaryHash,type LocalPbcPdf } from '..
 @Component({
   selector:'audit-staff-local-pbc-pdf',
   imports:[MatButtonModule],
-  template:`<section class="panel" aria-label="Exact local reviewer staging">
-    <h3>Local PDF review</h3>
+  template:`<section class="panel" aria-label="Document from the client">
+    <h3>Document from the client</h3>
     @if(upload();as u){
-      <p>{{u.fileName}} · {{u.receivedByteCount}} of {{u.declaredByteCount}} bytes · exact upload revision {{u.revision}}</p>
-      <p>SHA-256 <code>{{u.sha256}}</code> · upload <code>{{u.uploadIntentId}}</code></p>
-      @if(u.state==='STAGED'){<p>Local staging verified; transfer dispatch is off. Evidence has not been accepted.</p>}
+      <p>{{u.fileName}} · {{u.receivedByteCount}} of {{u.declaredByteCount}} bytes · SHA-256 <code>{{u.sha256}}</code></p>
+      @if(u.decision;as d){
+        @if(d.decision==='ACCEPTED'){<p>Accepted as evidence on {{d.decidedAt.slice(0,10)}} and filed with the documents of this engagement.</p>}
+        @else{<p>Sent back on {{d.decidedAt.slice(0,10)}}: {{d.reason}} The client can send another document.</p>}
+      }@else if(u.state==='STAGED'){<p>The file opens and is complete. Read it, then accept it or send it back.</p>}
       @if(u.canComplete&&!pending()){
         <label><input type="checkbox" #assent [checked]="reviewed()" [disabled]="busy()" (change)="reviewed.set(assent.checked)" />
-          I reviewed the exact local PDF upload, byte count, digest and revision.</label>
-        <button matButton type="button" [disabled]="busy()||!ready()||!reviewed()" (click)="complete()">Verify exact local staging</button>
+          The file is complete and belongs to this request.</label>
+        <button matButton type="button" [disabled]="busy()||!ready()||!reviewed()" (click)="complete()">Check the file</button>
       }
       @if(u.canDownload){
-        <button matButton type="button" [disabled]="busy()" (click)="download()">Download verified local PDF</button>
+        <button matButton type="button" [disabled]="busy()" (click)="download()">Download the PDF</button>
       }
-      @if(pending()&&!u.canDownload){<p role="status">Completion may already be retained. Check verified status without sending it again.</p>}
-    }@else{<p>No exact local PDF is recorded for this request.</p>}
-    <button matButton type="button" [disabled]="busy()" (click)="refreshRequested.emit()">Refresh reviewer upload status</button>
+      @if(u.canDecide){
+        <label>What must the client correct?<textarea aria-label="What must the client correct?" rows="2" maxlength="2000" #why [value]="reason()" [disabled]="busy()" (input)="reason.set(why.value)"></textarea></label>
+        <button matButton type="button" [disabled]="busy()" (click)="decide('ACCEPTED')">Accept as evidence</button>
+        <button matButton type="button" [disabled]="busy()||reason().trim().length<5" (click)="decide('RETURNED')">Send back to the client</button>
+      }
+      @if(pending()&&!u.canDownload){<p role="status">The check may already be recorded. Refresh before you repeat it.</p>}
+    }@else{<p>The client has not sent a document yet.</p>}
+    <button matButton type="button" [disabled]="busy()" (click)="refreshRequested.emit()">Refresh document</button>
     <p aria-live="polite">{{notice()}}</p>
   </section>`,
 })
@@ -44,11 +51,12 @@ export class StaffLocalPbcPdf {
   readonly busy=signal(false);
   readonly reviewed=signal(false);
   readonly notice=signal('');
+  readonly reason=signal('');
   constructor(){
     effect(()=>{
       const scope=this.scope(),epoch=this.session.invalidation(),u=this.upload();
       untracked(()=>{
-        this.serial++;this.storage=null;this.ready.set(false);this.pending.set(false);this.busy.set(false);this.reviewed.set(false);
+        this.serial++;this.storage=null;this.ready.set(false);this.pending.set(false);this.busy.set(false);this.reviewed.set(false);this.reason.set('');
         if(scope&&u)void this.restore(scope,epoch,u);
       });
     });
@@ -62,7 +70,7 @@ export class StaffLocalPbcPdf {
       this.pending.set(u.state!=='STAGED'&&sessionStorage.getItem(key)==='pending');
       if(u.state==='STAGED')sessionStorage.removeItem(key);
       this.ready.set(true);
-    }catch{this.notice.set('Completion recovery storage is unavailable. Nothing was sent.');}
+    }catch{this.notice.set('This browser cannot store the state of the check. Nothing was sent.');}
   }
   async complete(){
     const u=this.upload(),scope=this.scope(),storage=this.storage;
@@ -77,17 +85,29 @@ export class StaffLocalPbcPdf {
       });
       if(this.serial!==serial||this.scope()!==scope)return;
       if(!result.ok){
-        this.notice.set(result.message+' Refresh verified status without re-sending.');
+        this.notice.set(result.message+' Refresh to see the current state.');
         if(!result.unknown&&result.status!==409){sessionStorage.removeItem(storage);this.pending.set(false);}
         return;
       }
       const ack=decodePbcComplete(result.value,'verified local staging receipt');
       if(ack.uploadIntentId!==u.uploadIntentId||ack.pbcRequestId!==u.pbcRequestId||ack.state!=='STAGED'||
          ack.receivedByteCount!==u.declaredByteCount||ack.revision<=u.revision)throw new Error();
-      this.notice.set('Exact local staging verified. Transfer dispatch remains off.');
+      this.notice.set('The file is checked. Read it, then accept it or send it back.');
       this.refreshRequested.emit();
-    }catch{if(this.serial===serial)this.notice.set(this.pending()?'Outcome unconfirmed. Refresh verified status without re-sending.':'Could not save recoverable completion state. Nothing was sent.');}
+    }catch{if(this.serial===serial)this.notice.set(this.pending()?'The outcome is not confirmed. Refresh to see the current state.':'This browser cannot store the state of the check. Nothing was sent.');}
     finally{if(this.serial===serial)this.busy.set(false);}
+  }
+  async decide(decision:'ACCEPTED'|'RETURNED'){
+    const u=this.upload(),scope=this.scope(),reason=this.reason().trim();
+    if(!u?.canDecide||!scope||this.busy()||(decision==='RETURNED'&&reason.length<5))return;
+    const serial=++this.serial;
+    this.busy.set(true);this.notice.set('');
+    const result=await this.api.command('/api/ui/pbc-uploads/'+u.uploadIntentId+'/decision',
+      {decision,contentSha256:u.sha256,reviewed:true,...(decision==='RETURNED'&&{reason})});
+    if(this.serial!==serial||this.scope()!==scope)return;
+    this.busy.set(false);
+    this.notice.set(result.ok?decision==='ACCEPTED'?'Accepted and filed.':'Sent back to the client.':result.message);
+    if(result.ok||result.unknown||result.status===409)this.refreshRequested.emit();
   }
   async download(){
     const u=this.upload(),scope=this.scope();
@@ -108,7 +128,7 @@ export class StaffLocalPbcPdf {
       const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'})),a=document.createElement('a');
       a.href=url;a.download=u.fileName;document.body.append(a);a.click();a.remove();
       setTimeout(()=>URL.revokeObjectURL(url),1000);
-      this.notice.set('Verified the saved PDF bytes against the retained digest. No provider transfer or acceptance was recorded.');
+      this.notice.set('The downloaded file is identical to the one the client sent.');
     }catch{if(this.serial===serial)this.notice.set('The downloaded bytes could not be verified. No file was saved.');}
     finally{if(this.serial===serial)this.busy.set(false);}
   }

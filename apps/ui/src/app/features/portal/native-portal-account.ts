@@ -29,7 +29,7 @@ const endpoint = '/api/ui/portal/first-sign-in';
     <h1>Client portal account</h1>
     <section aria-label="Exact portal terms">
       <h2>First sign-in terms</h2>
-      @if (loading()) { <p role="status">Checking exact current terms.</p> }
+      @if (loading()) { <p role="status">Loading the terms.</p> }
       @if (error()) { <p role="alert">{{ error() }}</p> }
       @if (pending()) {
         <p role="status">Acceptance is not confirmed yet. Check the recorded terms status; no acceptance request will be sent again.</p>
@@ -43,10 +43,10 @@ const endpoint = '/api/ui/portal/first-sign-in';
           @if (s.available) {
             @if (severalEngagements()) { <p>You accept these terms separately for each of your engagements.</p> }
             <label><input type="checkbox" [ngModel]="assent()" (ngModelChange)="assent.set($event)" [disabled]="busy()" />
-              I have read and accept these exact portal terms.</label>
-            <button matButton type="button" [disabled]="!assent() || busy() || loading()" (click)="accept()">Accept exact portal terms</button>
+              I have read and accept these terms.</label>
+            <button matButton type="button" [disabled]="!assent() || busy() || loading()" (click)="accept()">Accept the terms</button>
           } @else if (s.completed) {
-            <p role="status">Exact portal terms acceptance is recorded.</p>
+            <p role="status">You have accepted these terms.</p>
           } @else { <p>The current terms are not available to accept in this account. Contact your audit team.</p> }
         }
         <button matButton type="button" [disabled]="busy() || loading()" (click)="load()">Refresh portal terms status</button>
@@ -105,12 +105,12 @@ export class NativePortalAccount {
       const pending = this.pending();
       if (pending) {
         if (!terms.completed || terms.termsDigest !== pending.termsDigest || terms.termsVersion !== pending.termsVersion) {
-          this.error.set('The original acceptance is not verified for this exact version. No acceptance was repeated.'); return;
+          this.error.set('The original acceptance is not verified for this version. No acceptance was repeated.'); return;
         }
         this.pending.set(null);
       }
       this.state.set(terms);
-    } catch { if (current()) this.error.set('Exact portal terms cannot be verified in the current session.'); }
+    } catch { if (current()) this.error.set('The terms cannot be loaded in this session. Sign in again.'); }
     finally { if (current()) this.loading.set(false); }
   }
   async accept(): Promise<void> {
@@ -125,7 +125,7 @@ export class NativePortalAccount {
       if (!valid()) return;
       if (!result.ok && !result.unknown) {
         this.pending.set(null);
-        this.error.set('Acceptance was refused. Refresh the current exact portal terms.');
+        this.error.set('Acceptance was refused. Refresh the page and read the current terms.');
         return;
       }
       if (!result.ok || result.value !== true) throw new Error('Outcome unknown');

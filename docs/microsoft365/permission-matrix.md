@@ -471,3 +471,10 @@ hold local rights for that one engagement. No Microsoft 365 permission changes.
 
 Firm-wide Partners and managers also get the local right to keep the statement lines (`TAXONOMY_MANAGE`). People who have their role
 already use the same right of their engagement team.
+
+### Documents that the client sends
+
+2026-12-24, verified locally. Migration `202612240019_pbc_document_decision`. The API login reads and adds the decision on a client's
+file (`PbcDocumentDecision`). The database takes it only from the reviewer named in the request, for exactly the checked file, and
+nobody changes or deletes it. Accepted files go to the evidence repository of the client with the application permission that staff
+uploads already use. No Microsoft 365 permission changes. The transfer to a live SharePoint repository is not verified.

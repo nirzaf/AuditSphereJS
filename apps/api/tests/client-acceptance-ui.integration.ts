@@ -8,6 +8,7 @@ import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
+import { settingRevision } from '../../../tests/factories/firm-settings.js';
 import { png, jpeg, docx, docxType, alteredDocument } from './question-file-fixture.js';
 import { mixedSessionLoad, sustainedLoad } from './mixed-session-load.js';
 import { questionUpload, prerequisiteEvidence } from './question-evidence-fixture.js';
@@ -290,6 +291,12 @@ test('[AC-18] [AC-19] [AC-48] client acceptance answers, specialist reviews and 
     });
     const ready = await sheet();
     assert.deepEqual([ready.ready, ready.canDecide, ready.evaluation.status], [true, true, 'AMBER']);
+    // A firm that asks for two people refuses the Partner who answered the questions. Back to one, the same decision counts.
+    const people = (version: number, acceptancePeople: string) => db.firmSettingRevision.create({ data: settingRevision(firmId, 'QUALITY', version, fixtureUser, { acceptancePeople }) });
+    await people(1, '2');
+    assert.match(await (await decide(acceptBody)).text(), /asks for two people here/);
+    assert.equal(await db.clientAcceptanceDecision.count({ where: { clientId: client } }), 0);
+    await people(2, '1');
     assert.equal((await decide(acceptBody)).status, 204);
     assert.equal((await decide({ ...acceptBody, decision: 'accepted', rationale: ' Accepted after AML clearance. ' })).status, 204);
     await failure(await decide({ ...acceptBody, rationale: 'Another view.' }), 400, 'protected-state.denied');

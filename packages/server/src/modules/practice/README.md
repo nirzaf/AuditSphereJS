@@ -58,6 +58,14 @@ themself and with the same certification and team rules.
 `engagementPartnerChoice` serves the page where they do so. It shows the client's
 name, the service, the period and the firm's partners, nothing from the file.
 
+## Documents of the client
+
+A published request takes one PDF at a time (`native-pbc-pdf.ts`). The reviewer named in the request checks the file, then accepts it or
+returns it with a reason (`PbcDocumentDecision`, docs/parity D-P99). Acceptance goes through the platform's document upload: virus scan,
+check for active content, storage, one immutable document version. The database allows one decision per file, only by that reviewer and
+only for the checked bytes. After a return the client sends another file; the earlier one stays on record. `issuedNativeRequestReader`
+reports an accepted request as resolved.
+
 ## Nest composition
 
 `practice.module.ts` registers this module's controllers. Providers belong there too; `AppModule` only imports the module.

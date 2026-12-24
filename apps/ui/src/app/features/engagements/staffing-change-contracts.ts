@@ -15,6 +15,7 @@ export interface StaffingChangePreview {
   certified: boolean;
   removesLocalGrant: boolean;
   sharePointEffect: string;
+  limitation?: string;
   targetEpoch: string;
   engagementGeneration: string;
   clientGeneration: string;
@@ -67,6 +68,7 @@ export function decodeStaffingChangePreview(raw: unknown): StaffingChangePreview
       : !guid(p.fields.assignmentId)) ||
     !text(p.userName, 500) ||
     !text(p.sharePointEffect, 1000) ||
+    (p.limitation !== undefined && !text(p.limitation, 1000)) ||
     typeof p.certified !== 'boolean' ||
     typeof p.removesLocalGrant !== 'boolean' ||
     !revision(p.targetEpoch) ||

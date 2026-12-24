@@ -16,33 +16,37 @@ const cookie=()=>{
   selector:'audit-local-pbc-pdf-upload',
   imports:[MatButtonModule],
   template:`@if(context()?.nativeLocalPbcPdfAvailable&&context()?.attachmentsAvailable) {
-    <section class="panel" aria-label="Exact local PDF staging">
-      <h2>Stage one local PDF</h2>
-      <p>Up to 2 MiB. A verified staged file is available only for the assigned reviewer. This does not dispatch a transfer, accept evidence or approve the request.</p>
+    <section class="panel" aria-label="Send a document">
+      <h2>Send a document</h2>
+      <p>One PDF of up to 8 MB. Your audit team checks it, then accepts it or tells you what is missing.</p>
       @if(context()?.localPdfUpload;as row){
-        <h3>{{row.fileName}}</h3><p>{{row.receivedByteCount}} of {{row.declaredByteCount}} bytes recorded locally · SHA-256 <code>{{row.sha256}}</code></p>
+        <h3>{{row.fileName}}</h3><p>{{row.receivedByteCount}} of {{row.declaredByteCount}} bytes received</p>
+        @if(row.decision;as d){
+          @if(d.decision==='ACCEPTED'){<p>Accepted by your audit team on {{d.decidedAt.slice(0,10)}}. Nothing more is needed for this request.</p>}
+          @else{<p role="status">Sent back on {{d.decidedAt.slice(0,10)}}: {{d.reason}} Please send a corrected document.</p>}
+        }@else{
         @switch(row.state){
-          @case('STAGED'){<p>Reviewer verified local staging. Transfer dispatch is off; evidence has not been accepted.</p>}
-          @case('CHUNKING'){ @if(row.receivedByteCount===row.declaredByteCount){<p>All local bytes are recorded. The assigned reviewer must verify them.</p>} }
-        }
+          @case('STAGED'){<p>Your audit team has checked the file and will decide on it.</p>}
+          @case('CHUNKING'){ @if(row.receivedByteCount===row.declaredByteCount){<p>Received completely. Your audit team will check it.</p>} }
+        } }
       }
       @if(context()?.canUpload&&!full()){
-        <label>Exact PDF for local staging
-          <input #fileInput type="file" aria-label="Exact PDF for local staging" accept="application/pdf,.pdf" [disabled]="busy()" (change)="choose(fileInput)" />
+        <label>PDF document
+          <input #fileInput type="file" aria-label="PDF document" accept="application/pdf,.pdf" [disabled]="busy()" (change)="choose(fileInput)" />
         </label>
         @if(chosen();as c){
-          <p>{{c.file.name}} · {{c.file.size}} bytes · SHA-256 <code>{{c.sha256}}</code></p>
+          <p>{{c.file.name}} · {{c.file.size}} bytes</p>
           <label><input type="checkbox" #assent [checked]="reviewed()" [disabled]="busy()" (change)="reviewed.set(assent.checked)" />
-            I reviewed this exact PDF and request for local staging.</label>
-          @if(context()?.localPdfUpload){
-            <button matButton type="button" [disabled]="busy()||!reviewed()||!matches()" (click)="resume()">Resume exact verified upload</button>
+            This is the document I want to send for this request.</label>
+          @if(open()){
+            <button matButton type="button" [disabled]="busy()||!reviewed()||!matches()" (click)="resume()">Continue sending</button>
           }@else{
-            <button matButton type="button" [disabled]="busy()||!ready()||!reviewed()||unconfirmed()" (click)="start()">Start reviewed local PDF staging</button>
+            <button matButton type="button" [disabled]="busy()||!ready()||!reviewed()||unconfirmed()" (click)="start()">Send document</button>
           }
         }
       }
-      <button matButton type="button" [disabled]="busy()" (click)="refreshRequested.emit()">Refresh verified upload status</button>
-      @if(unconfirmed()&&!full()){<p role="status">Do not start or repeat the upload. Refresh and resume only the same PDF against the exact retained upload, if it exists.</p>}
+      <button matButton type="button" [disabled]="busy()" (click)="refreshRequested.emit()">Refresh</button>
+      @if(unconfirmed()&&!full()){<p role="status">The earlier attempt may have arrived. Refresh first, then continue with the same file.</p>}
       <p aria-live="polite">{{notice()}}</p>
     </section>
   }`,
@@ -63,13 +67,18 @@ export class LocalPbcPdfUpload {
   readonly ready=signal(false);
   readonly unconfirmed=signal(false);
   readonly notice=signal('');
-  readonly full=computed(()=>{
+  /** The file in progress. A file that was sent back is finished, so the client starts a new one. */
+  readonly open=computed(()=>{
     const row=this.context()?.localPdfUpload;
+    return row&&row.decision?.decision!=='RETURNED'?row:null;
+  });
+  readonly full=computed(()=>{
+    const row=this.open();
     return !!row&&row.receivedByteCount===row.declaredByteCount;
   });
   readonly matches=computed(()=>{
-    const f=this.chosen(),d=this.context(),row=d?.localPdfUpload;
-    return !!f&&!!row&&d.id===this.requestId()&&row.pbcRequestId===d.id&&f.file.name===row.fileName&&
+    const f=this.chosen(),d=this.context(),row=this.open();
+    return !!f&&!!d&&!!row&&d.id===this.requestId()&&row.pbcRequestId===d.id&&f.file.name===row.fileName&&
       f.file.size===row.declaredByteCount&&f.sha256===row.sha256;
   });
   private storage:string|null=null;
@@ -100,7 +109,7 @@ export class LocalPbcPdfUpload {
       this.storage='native-local-pbc-pdf:'+fingerprint;
       this.unconfirmed.set(sessionStorage.getItem(this.storage)==='pending');
       this.ready.set(true);
-    }catch{this.notice.set('Upload recovery storage is unavailable. Nothing was sent.');}
+    }catch{this.notice.set('This browser cannot store the state of an upload. Nothing was sent.');}
   }
   async choose(input:HTMLInputElement){
     if(this.busy())return;
@@ -109,19 +118,19 @@ export class LocalPbcPdfUpload {
     if(!file)return;
     if(file.type!=='application/pdf'||file.size<8||file.size>MAX_PBC_PDF||file.name.includes('..')||
       !/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,111}\.pdf$/i.test(file.name)){
-      input.value='';this.notice.set('Select one PDF under 2 MiB with a simple .pdf filename.');return;
+      input.value='';this.notice.set('Choose one PDF of up to 8 MB. Use only letters, digits, spaces, dots, dashes and underscores in its name.');return;
     }
     try{
       const bytes=await file.arrayBuffer(),sha256=await pbcBinaryHash(bytes);
       if(this.operation!==serial)return;
-      if(new TextDecoder().decode(bytes.slice(0,5))!=='%PDF-'){this.notice.set('The selected bytes do not begin with a PDF header.');input.value='';return;}
+      if(new TextDecoder().decode(bytes.slice(0,5))!=='%PDF-'){this.notice.set('This file is not a PDF.');input.value='';return;}
       this.chosen.set({file,sha256});this.notice.set('');
     }catch{if(this.operation===serial){this.notice.set('The selected PDF could not be read. Nothing was sent.');input.value='';}}
   }
   async start(){await this.send(false);}
   async resume(){await this.send(true);}
   private async send(resume:boolean){
-    const d=this.context(),row=d?.localPdfUpload,c=this.chosen(),id=this.requestId(),storage=this.storage;
+    const d=this.context(),row=this.open(),c=this.chosen(),id=this.requestId(),storage=this.storage;
     if(!id||d?.id!==id||!d.nativeLocalPbcPdfAvailable||!d.attachmentsAvailable||!d.canUpload||
       !c||!storage||!this.ready()||!this.reviewed()||this.busy()||this.full()||
       (resume?(!row||!this.matches()):!!row||this.unconfirmed()))return;
@@ -137,23 +146,23 @@ export class LocalPbcPdfUpload {
         resume?identity:{...identity,contentType:'application/pdf',requestId:crypto.randomUUID()});
       if(!valid())return;
       if(!ack.ok){
-        this.notice.set(ack.message+' Refresh and use only the same verified upload.');return;
+        this.notice.set(ack.message+' Refresh and continue with the same file.');return;
       }
       const status=resume?decodePbcResume(ack.value,'resume'):decodePbcStart(ack.value,'start');
       if(status.pbcRequestId!==id||!status.revision||status.receivedByteCount>c.file.size||
          (resume&&(status.uploadIntentId!==row!.uploadIntentId||status.receivedByteCount<row!.receivedByteCount))||
          (!resume&&(status.state!=='STARTED'||status.receivedByteCount!==0)))throw new Error();
       if(status.state==='STAGED'||status.receivedByteCount===c.file.size){
-        this.notice.set('The exact upload has all bytes. Refresh verified status; do not upload again.');return;
+        this.notice.set('The file has arrived completely. Refresh to see its state.');return;
       }
       const first='nextChunkIndex' in status?status.nextChunkIndex:0;
       if(typeof first!=='number'||!Number.isSafeInteger(first)||first<0||
          first+Math.ceil((c.file.size-status.receivedByteCount)/524288)>16)throw new Error();
       await this.chunks(c,status.uploadIntentId,status.capability,status.receivedByteCount,first,valid);
       if(!valid())return;
-      this.clearUnknown();this.unconfirmed.set(false);this.notice.set('All local bytes have been recorded. Refresh for verified status; the assigned reviewer still needs to verify staging.');
+      this.clearUnknown();this.unconfirmed.set(false);this.notice.set('The document has arrived. Your audit team will check it.');
       this.refreshRequested.emit();
-    }catch{if(valid())this.notice.set('The outcome is not confirmed. Refresh and resume only the same PDF against the exact retained upload.');}
+    }catch{if(valid())this.notice.set('The connection was interrupted. Refresh and continue with the same file.');}
     finally{if(valid())this.busy.set(false);}
   }
   private async chunks(c:Chosen,uploadId:string,capability:string,offset:number,nextChunkIndex:number,valid:()=>boolean){

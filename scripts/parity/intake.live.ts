@@ -2286,7 +2286,7 @@ if (process.env['FIGURES_PACKAGE']) test('Client acknowledges figures before a r
     await expect(save).toBeDisabled();
     await page.getByRole('checkbox', { name: /I reviewed this exact package/ }).check();
     await save.click();
-    await expect(page.getByText('Management decision recorded for this exact package.')).toBeVisible();
+    await expect(page.getByText('Management decision recorded for this package.')).toBeVisible();
     await page.reload();
     await expect(page.getByText(/No sealed report has been issued/)).toBeVisible();
     await expect(save).toHaveCount(0);

@@ -45,6 +45,6 @@ export class PortalReportAction {
 
   linkLabel(report: ReturnType<typeof clientPackage>): string {
     if (!report.composition) return 'View package status';
-    return report.managementDecision === 'APPROVED' ? 'View report response' : 'Review exact report';
+    return report.managementDecision === 'APPROVED' ? 'View report response' : 'Review report';
   }
 }

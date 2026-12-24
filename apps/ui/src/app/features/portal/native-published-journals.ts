@@ -10,7 +10,7 @@ import { decodeNativePublishedJournalQueue } from '../accounting/journal-managem
   imports:[RouterLink,MatButtonModule,...SHARED],
   template:`<a routerLink="/portal">Back to client portal</a>
     <audit-page-header title="Published adjustment journals"
-      description="Only exact drafts shared with your current portal membership are listed. Your disposition does not post or apply a journal." />
+      description="Only drafts shared with your current portal membership are listed. Your disposition does not post or apply a journal." />
     <button matButton type="button" (click)="queue.reload()" [disabled]="queue.loading()">Refresh published journals</button>
     <audit-state [loading]="queue.loading()" [error]="queue.error()" label="my published journals" />
     @if(queue.data();as q) {
@@ -19,7 +19,7 @@ import { decodeNativePublishedJournalQueue } from '../accounting/journal-managem
           <article><h2><a [routerLink]="['/portal/published-journals',j.id]">{{j.number}} · revision {{j.revision}}</a></h2>
             <p>{{j.purpose}} · {{j.currency}} <audit-status [value]="j.status" /></p>
           </article>
-        } @empty { <p>No exact journal drafts shared with your current portal membership appear on this page.</p> }
+        } @empty { <p>No journal drafts shared with your current portal membership appear on this page.</p> }
         <nav aria-label="Published journal pages">
           <button matButton type="button" [disabled]="q.page===0||queue.loading()" (click)="page.set(q.page-1)">Previous journals</button>
           <span aria-live="polite">Page {{q.page+1}}</span>

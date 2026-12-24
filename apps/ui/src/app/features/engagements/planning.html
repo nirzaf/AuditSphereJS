@@ -117,6 +117,7 @@
             }}
           </p>
           <p role="note">{{ preview.sharePointEffect }}</p>
+          @if (preview.limitation) { <p role="note">{{ preview.limitation }}</p> }
           <label
             ><input
               type="checkbox"

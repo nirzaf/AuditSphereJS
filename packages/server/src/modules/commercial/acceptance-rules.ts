@@ -27,7 +27,7 @@ export type QuestionAttachment = {
 export type ChecklistItem = {
   readonly attachment: QuestionAttachment | null;
   readonly question: AcceptanceQuestion; readonly answer: ChecklistAnswer | null; readonly priorAnswer: ChecklistAnswer | null;
-  readonly adverse: boolean; readonly answeredBy: string | null;
+  readonly adverse: boolean; readonly answeredBy: string | null; answeredByUserId?: string | null;
 };
 
 export type QuestionScoreRule = {

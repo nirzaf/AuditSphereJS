@@ -280,7 +280,7 @@ export async function grantLoginRights(client: Pick<Client, 'query'>) {
   await client.query('GRANT EXECUTE ON FUNCTION public.native_shared_pbc_staff(uuid,uuid,uuid,uuid,uuid,bigint,boolean) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_shared_pbc_participant(uuid,uuid,uuid,uuid,uuid,uuid,uuid,text) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_shared_pbc_preview(uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,uuid,text,jsonb) TO auditsphere_api');
-  await client.query('GRANT SELECT, INSERT ON "NativePbcPdfUpload", "NativePbcPdfStage" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "NativePbcPdfUpload", "NativePbcPdfStage", "PbcDocumentDecision" TO auditsphere_api');
   await client.query('GRANT SELECT ON "NativeParkedPbcPdfTransfer" TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_pbc_pdf_reviewer(uuid,uuid,uuid,uuid,uuid,bigint,uuid) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_pbc_pdf_participant(uuid,uuid,uuid,uuid,uuid,uuid,uuid,text) TO auditsphere_api');

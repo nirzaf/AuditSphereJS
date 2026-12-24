@@ -6,6 +6,11 @@ For concurrent parity work, check the [ownership and handoff note](parity/handof
 
 **Purpose:** the inputs an AI coding agent needs to finish AuditSphereJS, scoped to work that is **not done**. Completed tasks are listed once in section 4 so agents skip them; nothing else in `docs/plan/` describes them.
 
+> **2026-12-24:** the sections on finished and remaining tasks describe October 2026. The requirements are tracked in
+> [the traceability register](parity/traceability/README.md). For people who use or run the application there are the
+> [user guide](guides/19-user-guide.md), the [administrator manual](guides/18-administrator-manual.md), the
+> [settings guide](guides/16-settings.md) and the [release notes](RELEASE-NOTES.md).
+
 ## 1. Where each input lives
 
 The repository already has most layers. This pack adds only what is missing or wrong, and points to the rest.

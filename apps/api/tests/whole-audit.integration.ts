@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import type { Page } from '@playwright/test';
+import { evidenceStorage, TEST_VIRUS } from './evidence-storage-fixture.js';
 import { finishPortalSignIn } from './portal-sign-in.js';
 import { photograph, uiBrowser } from './ui-browser.js';
 import { withYearlyClient, type YearlyClient } from './yearly-engagement-fixture.js';
@@ -206,15 +207,6 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
   while (!composed) { await rendered(); await new Promise(done => setTimeout(done, 100)); }
   const { value: composition } = await composing;
 
-  // Fieldwork goes to the manager, then to the Partner.
-  await work('FIELDWORK_SUBMISSION');
-  const { expectedPlanDigest, expectedVersion } = (await read(senior, `${e}/audit-plan`)).fieldwork.submission;
-  await send(senior, `${e}/audit-plan/submission`, { expectedPlanDigest, expectedVersion, idempotencyKey: randomUUID(), reviewed: true });
-  await send(manager, `${e}/completion/workprogram-approval`, { rationale: 'All fieldwork read and agreed' });
-  await send(manager, `${e}/completion/srm`, { recommendations: 'The work supports an unmodified opinion.' });
-  const { partnerClearanceBasis } = await read(partner, `${e}/completion`);
-  await send(partner, `${e}/completion/clearance`, { srmId: partnerClearanceBasis.currentSrmId, keyRiskAreasComment: 'Revenue answered', notesComment: 'No open notes', criticalConfirmationsCleared: true });
-
   // The client contact signs in to the portal and accepts its terms.
   const { recommended } = await read(partner, 'commercial-settings/portal-terms');
   await send(partner, 'commercial-settings/portal-terms', { version: 0, text: recommended, reason: 'Read by our lawyer', approved: true });
@@ -249,6 +241,72 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
       assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: engagementId } })).state, stage);
       return panel;
     };
+
+    // A document of the client becomes evidence: the senior asks, the manager publishes, the client sends it, the manager decides.
+    const checked = async (who: Person, preview: string, path: string, body: object): Promise<string> => {
+      const draft = { ...body, requestId: randomUUID(), reviewed: false }, { value } = await send(who, preview, draft);
+      return (await send(who, path, { ...draft, reviewed: true, reviewBasis: value.reviewBasis, expectedRequestHash: value.requestHash })).value;
+    };
+    const asked = { description: 'Bank statement of December 2026', clientOwnerId: place!.portalUserId, membershipId: place!.id, reviewerId: manager.id, dueDate: '2027-02-15', requestedFormat: 'PDF' };
+    const proposalId = await checked(senior, `${e}/native-shared-pbc-proposals/preview`, `${e}/native-shared-pbc-proposals`, asked);
+    const requested = await checked(manager, `${e}/native-shared-pbc-publication/preview`, `${e}/pbc`, { ...asked, proposalId });
+    const evidence = await evidenceStorage();
+    try {
+      const { page: contactPage, problems } = desk.client, { page: office, problems: officeProblems } = desk.manager;
+      const deliver = async (name: string, text: string) => {
+        await visit(contactPage, `portal/text-requests/${requested}`);
+        await contactPage.getByLabel('PDF document').setInputFiles({ ...scannedPage(text), name });
+        await contactPage.getByRole('checkbox', { name: 'This is the document I want to send for this request.' }).check();
+        await contactPage.getByRole('button', { name: 'Send document' }).click();
+        await contactPage.getByText('Received completely. Your audit team will check it.').waitFor();
+        await visit(office, `app/${e}/pbc/portal-text`);
+        await office.getByRole('checkbox', { name: 'The file is complete and belongs to this request.' }).check();
+        await office.getByRole('button', { name: 'Check the file' }).click();
+        await office.getByRole('button', { name: 'Accept as evidence' }).waitFor();
+      };
+      // A file with a virus is never filed. The manager sends it back and the client reads why.
+      await deliver('bank december.pdf', TEST_VIRUS);
+      await office.getByRole('button', { name: 'Accept as evidence' }).click();
+      await office.getByText('Uploaded file was rejected by security scanning.').waitFor();
+      assert.deepEqual([evidence.stored.size, await db.pbcDocumentDecision.count()], [0, 0]);
+      const blocked = (await read(manager, `${e}/pbc`)).requests[0].localPdfUpload;
+      const back = { decision: 'RETURNED', contentSha256: blocked.sha256, reviewed: true, reason: 'The virus scanner refused this file.' };
+      await failure(await senior.post(`pbc-uploads/${blocked.uploadIntentId}/decision`, back), 403, 'scope.denied');
+      await failure(await manager.post(`pbc-uploads/${blocked.uploadIntentId}/decision`, { ...back, contentSha256: 'a'.repeat(64) }), 409, 'revision.stale');
+      await office.getByLabel('What must the client correct?').fill(back.reason);
+      await photograph(office, 'client-document-decision', officeProblems);
+      await wide(office);
+      await office.getByRole('button', { name: 'Send back to the client' }).click();
+      await office.getByText(`${back.reason} The client can send another document.`).waitFor();
+      await visit(contactPage, `portal/text-requests/${requested}`);
+      await contactPage.getByText(`${back.reason} Please send a corrected document.`).waitFor();
+      await photograph(contactPage, 'client-document-returned', problems);
+      await wide(contactPage);
+      await deliver('bank december clean.pdf', 'Bank statement December 2026');
+      await office.getByRole('button', { name: 'Accept as evidence' }).click();
+      await office.getByText('and filed with the documents of this engagement.').waitFor();
+      await visit(contactPage, `portal/text-requests/${requested}`);
+      await contactPage.getByText('Accepted by your audit team').waitFor();
+      const decisions = await db.pbcDocumentDecision.findMany({ orderBy: { decidedAt: 'asc' }, include: { document: { include: { versions: true } } } });
+      assert.deepEqual(decisions.map(row => [row.decision, row.actorUserId, row.document?.filename, row.document?.versions.length, row.document?.sha256 === row.contentSha256]),
+        [['RETURNED', manager.id, undefined, undefined, false], ['ACCEPTED', manager.id, 'bank december clean.pdf', 1, true]]);
+      assert.equal(evidence.stored.size, 1);
+      // The same answer again changes nothing, the opposite one is refused, and nobody rewrites a decision.
+      const again = { decision: 'ACCEPTED', contentSha256: decisions[1]!.contentSha256, reviewed: true }, decided = `pbc-uploads/${decisions[1]!.uploadId}/decision`;
+      assert.deepEqual(await send(manager, decided, again), { value: decisions[1]!.documentId });
+      await failure(await manager.post(decided, { ...again, decision: 'RETURNED', reason: 'Changed my mind.' }), 400, 'gate.blocked');
+      await assert.rejects(db.pbcDocumentDecision.updateMany({ data: { reason: 'Something else' } }));
+      assert.equal(await db.document.count({ where: { engagementId } }), 1);
+    } finally { await evidence.close(); }
+
+    // Fieldwork goes to the manager, then to the Partner.
+    await work('FIELDWORK_SUBMISSION');
+    const { expectedPlanDigest, expectedVersion } = (await read(senior, `${e}/audit-plan`)).fieldwork.submission;
+    await send(senior, `${e}/audit-plan/submission`, { expectedPlanDigest, expectedVersion, idempotencyKey: randomUUID(), reviewed: true });
+    await send(manager, `${e}/completion/workprogram-approval`, { rationale: 'All fieldwork read and agreed' });
+    await send(manager, `${e}/completion/srm`, { recommendations: 'The work supports an unmodified opinion.' });
+    const { partnerClearanceBasis } = await read(partner, `${e}/completion`);
+    await send(partner, `${e}/completion/clearance`, { srmId: partnerClearanceBasis.currentSrmId, keyRiskAreasComment: 'Revenue answered', notesComment: 'No open notes', criticalConfirmationsCleared: true });
 
     // The senior sees what is still open, but only the staffed manager or Partner decides.
     const early = { command: 'APPROVE_MANAGER_REVIEW', expectedVersion: 4, idempotencyKey: randomUUID(), reviewed: true };
@@ -343,16 +401,22 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
       await open.getByRole('button', { name: button }).click();
       await open.waitFor({ state: 'detached' });
     };
+    // The client confirmed that the letter arrived, but nobody has checked a signed copy yet.
+    const obtained = async () => (await read(partner, `${e}/completion`)).representations.map((row: { obtained: boolean; signatoryName: string | null }) => [row.obtained, row.signatoryName]);
+    assert.deepEqual(await obtained(), [[false, null]]);
     await check('The second page is missing.', 'Send it back to the client');
     { const { page, problems } = desk.client;
       await page.reload();
       await page.getByText(/sent the copy of .* back: The second page is missing\. Please send a new one\./).waitFor();
       await photograph(page, 'representation-letter-client', problems);
       await wide(page);
-      await upload('Signed letter, all pages'); }
+      await upload('Signed letter, all pages');
+      // This window is closed for now. It would ask for the letter again after the release, when the portal no longer has it.
+      await page.goto('about:blank'); }
     const { scan } = await read(partner, `deliverables/${(await db.nativeRepresentationScan.findFirstOrThrow({ orderBy: { uploadedAt: 'desc' } })).deliverableId}/native-representation-scan`);
     await failure(await manager.post(`representation-scans/${scan.scanId}/verify`, { expectedSha256: scan.scanSha256, reason: 'Signature checked', reviewed: true }), 403, 'scope.denied');
     await check('Signature, person and all pages checked', 'The letter is in order');
+    assert.deepEqual(await obtained(), [[true, 'Salma Al Kuwari']]);
     { const { page, problems } = desk.partner;
       await visit(page, letter);
       await page.getByRole('heading', { name: 'Version 1' }).waitFor();

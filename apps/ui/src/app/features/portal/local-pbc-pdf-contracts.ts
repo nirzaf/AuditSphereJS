@@ -1,11 +1,12 @@
-import { bool,guid,nat,nullable,obj,oneOf,sha256,str } from '../../core/decode';
+import { bool,guid,instant,nat,nullable,obj,oneOf,sha256,str } from '../../core/decode';
 
-export const MAX_PBC_PDF=2*1024*1024;
+export const MAX_PBC_PDF=8*1024*1024;
 export const MAX_PBC_CHUNK=512*1024;
 export const uploadState=oneOf('STARTED','CHUNKING','STAGED');
 const noDispatch=(v:unknown,p:string):false=>{if(v!==false)throw new Error(p+': unsupported dispatch');return false;};
 const shape=obj({uploadIntentId:guid,pbcRequestId:guid,fileName:str(120),contentType:oneOf('application/pdf'),
-  state:uploadState,receivedByteCount:nat,declaredByteCount:nat,revision:nat,sha256,canComplete:bool,canDownload:bool,
+  state:uploadState,receivedByteCount:nat,declaredByteCount:nat,revision:nat,sha256,canComplete:bool,canDownload:bool,canDecide:bool,
+  decision:nullable(obj({decision:oneOf('ACCEPTED','RETURNED'),reason:nullable(str(2000)),decidedAt:instant,documentId:nullable(guid)})),
   transferDispatchEnabled:noDispatch});
 export function decodeLocalPbcPdf(v:unknown,p:string) {
   const x=shape(v,p);
@@ -14,6 +15,7 @@ export function decodeLocalPbcPdf(v:unknown,p:string) {
     (x.state==='STARTED'&&x.receivedByteCount!==0)||
     (x.state==='STAGED'&&x.receivedByteCount!==x.declaredByteCount)||
     (x.canComplete&&(x.state!=='CHUNKING'||x.receivedByteCount!==x.declaredByteCount))||
+    (x.canDecide&&(x.state!=='STAGED'||!!x.decision))||(!!x.decision&&(x.state!=='STAGED'||(x.decision.decision==='RETURNED')!==!!x.decision.reason))||
     (x.canDownload&&x.state!=='STAGED')||(x.canDownload&&x.canComplete))
     throw new Error(p+': inconsistent exact local upload');
   return x;

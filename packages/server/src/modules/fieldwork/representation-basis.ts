@@ -40,6 +40,13 @@ export async function representationObstacle(tx: CompletionTx, context: Completi
   return null;
 }
 
+/** Proposed adjustments that management refused, or booked in part. What stays unbooked belongs in the register of uncorrected differences. */
+export async function refusedAdjustments(tx: CompletionTx, scope: Scope) {
+  const decisions = await tx.nativeJournalManagementDecision.findMany({ where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId },
+    distinct: ['journalId'], orderBy: [{ journalId: 'asc' }, { journalRevision: 'desc' }], select: { decision: true } });
+  return decisions.filter(row => row.decision !== 'ACCEPTED').length;
+}
+
 const longDate = (date: Date) => date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 /** A starting point after ISA 580. The team changes it to fit the client. */
@@ -105,7 +112,7 @@ export function representationBasis(actor: CompletionActor, engagementId: string
       await tx.client.findUniqueOrThrow({ where: { id: scope.clientId }, select: { name: true, legalName: true } })];
     const author = basis && await tx.user.findUnique({ where: { id: basis.policy.authoredByUserId }, select: { displayName: true, email: true } });
     return {
-      engagementId, canEdit: may && !context.obstacle, obstacle: await representationObstacle(tx, context),
+      engagementId, canEdit: may && !context.obstacle, obstacle: await representationObstacle(tx, context), refusedAdjustments: await refusedAdjustments(tx, scope),
       contacts: people.map(person => ({ membershipId: person.id, email: person.portalUser.email, ready: person.consent !== null })),
       suggested: recommendedRepresentations(client.legalName?.trim() || client.name, new Date(`${context.periodEnd}T00:00:00Z`)),
       basis: basis && { id: basis.id, sections: JSON.parse(basis.policy.templateText) as RepresentationSection[], preparedAt: basis.policy.createdAt,

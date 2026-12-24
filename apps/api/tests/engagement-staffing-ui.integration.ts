@@ -141,6 +141,8 @@ test('engagement staffing assigns and revokes reviewed source levels with retain
       targetEpoch: '1', engagementGeneration: '1', clientGeneration: '1',
     });
     assert.match(preview.requestHash, /^[0-9a-f]{64}$/);
+    // Somebody placed below their role in the firm is told what they cannot do there.
+    assert.match((await value(await post('/staffing-change/preview', { requestId: randomUUID(), fields: assign(mo, 'SENIOR_AUDITOR') }))).limitation, /below the person's role in the firm/);
     assert.equal(await canWorkOnEngagement(db, actor(sam), scope), false);
     const confirm = { requestId, fields: preview.fields, requestHash: preview.requestHash, reviewBasis: preview.reviewBasis, reviewed: true };
     await failure(await post('/staffing-change', { ...confirm, reviewed: false }), 400, 'request.invalid', 'Preview and confirm the exact staffing change.');

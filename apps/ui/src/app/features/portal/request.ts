@@ -68,7 +68,7 @@ const fingerprintText = (value: string): Promise<string> => fingerprint(new Text
             <div><dt>Source request revision</dt><dd><code>{{ acceptance.sourceRequestRevision }}</code></dd></div>
             <div><dt>Upload intent revision</dt><dd><code>{{ acceptance.uploadIntentRevision }}</code></dd></div>
           </dl>
-          <p>This acceptance applies only to the exact uploaded file represented by this receipt. It does not indicate external delivery or legal certification.</p>
+          <p>This acceptance applies only to the uploaded file represented by this receipt. It does not indicate external delivery or legal certification.</p>
         </section>
       } @else if (w.state === 'ACCEPTED' || w.state === 'CLOSED') {
         <section class="panel" aria-labelledby="acceptance-receipt-heading">
@@ -144,7 +144,7 @@ const fingerprintText = (value: string): Promise<string> => fingerprint(new Text
               @case ('checking') { <p role="status">Checking the saved reply receipt…</p> }
               @case ('sending') { <p role="status">Sending this reply with its saved operation key…</p> }
               @case ('absent') {
-                <p role="status">No receipt is currently recorded for this operation. You may re-enter the exact reply text to retry with the same key.</p>
+                <p role="status">No receipt is currently recorded for this operation. You may re-enter the reply text to retry with the same key.</p>
                 @if (w.canReply && replyTextSha256() && replyTextSha256() !== pending.bodySha256) {
                   <p role="status">The entered text does not match the saved reply fingerprint, so retry is disabled.</p>
                 }
@@ -353,7 +353,7 @@ export class ClientPbcRequest {
         this.replyRecovery.set('absent');
         this.uncertain.set(true);
         this.failed.set(false);
-        this.message.set('No reply receipt is currently recorded. Re-enter the exact reply text before retrying with the saved operation key.');
+        this.message.set('No reply receipt is currently recorded. Re-enter the reply text before retrying with the saved operation key.');
         return;
       }
       if (receipt.requestId !== pending.requestId || receipt.pbcRequestId !== requestId || receipt.bodySha256 !== pending.bodySha256) {
@@ -504,7 +504,7 @@ export class ClientPbcRequest {
       if (existing) {
         if (existing.bodySha256 !== bodySha256) {
           this.failed.set(true);
-          this.message.set('The entered reply does not match the saved SHA-256. Nothing was sent; re-enter the exact original reply to retry.');
+          this.message.set('The entered reply does not match the saved SHA-256. Nothing was sent; re-enter the original reply to retry.');
           return;
         }
       } else {

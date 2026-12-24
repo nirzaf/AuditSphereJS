@@ -52,14 +52,14 @@ describe('Portal report action card', () => {
     TestBed.tick(); fixture.detectChanges();
     root = fixture.nativeElement as HTMLElement;
     expect(root.textContent).toContain('report response requested');
-    expect(root.textContent).toContain('Review exact report');
+    expect(root.textContent).toContain('Review report');
 
     fixture.componentInstance.workspace.reload(); TestBed.tick();
     http.expectOne(path).flush(packageDetail(id(10), 'APPROVED', composition(11)));
     TestBed.tick(); fixture.detectChanges();
     expect(root.textContent).toContain('management response recorded');
     expect(root.textContent).toContain('View report response');
-    expect(root.textContent).not.toContain('Review exact report');
+    expect(root.textContent).not.toContain('Review report');
     http.expectNone((request) => request.method !== 'GET');
     fixture.destroy();
   });

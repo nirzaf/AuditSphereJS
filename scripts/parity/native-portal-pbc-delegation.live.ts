@@ -85,14 +85,14 @@ test('staff permits exactly one summary, primary owner grants and revokes, secon
     await staffPanel.getByLabel('Named summary recipient').selectOption(member);
     await staffPanel.getByLabel('Summary to share').fill(summary);
     await staffPanel.getByRole('button',{name:'Preview summary permit'}).click();
-    await staffPanel.getByRole('checkbox',{name:'I reviewed the exact recipient and scope.'}).check();
+    await staffPanel.getByRole('checkbox',{name:'I reviewed the recipient and scope.'}).check();
     await staffPanel.getByRole('button',{name:'Confirm reviewed permit'}).click();
     await expect.poll(()=>permitId).toMatch(guid);
 
     const original=await owner.newPage();await original.goto(origin+'/ui/portal/text-requests/'+id);
     const ownerPanel=original.getByRole('region',{name:'Summary-only delegation'});
     await ownerPanel.locator('[data-permit-id="'+permitId+'"]').getByRole('button',{name:'Preview this summary delegation'}).click();
-    await ownerPanel.getByRole('checkbox',{name:'I reviewed the exact recipient and scope.'}).check();
+    await ownerPanel.getByRole('checkbox',{name:'I reviewed the recipient and scope.'}).check();
     await ownerPanel.getByRole('button',{name:'Confirm reviewed summary access'}).click();
     await expect.poll(()=>lost).toBe(true);
     await ownerPanel.getByRole('button',{name:'Check original summary access receipt'}).click();
@@ -107,7 +107,7 @@ test('staff permits exactly one summary, primary owner grants and revokes, secon
     expect(delegateRead).toBe(true);
 
     await ownerPanel.locator('[data-delegation-id="'+delegationId+'"]').getByRole('button',{name:'Preview revoking summary access'}).click();
-    await ownerPanel.getByRole('checkbox',{name:'I reviewed the exact recipient and scope.'}).check();
+    await ownerPanel.getByRole('checkbox',{name:'I reviewed the recipient and scope.'}).check();
     await ownerPanel.getByRole('button',{name:'Confirm reviewed revocation'}).click();
     await expect.poll(()=>revoked).toBe(true);
     await secondary.reload();

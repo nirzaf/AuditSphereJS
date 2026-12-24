@@ -238,7 +238,7 @@ describe('Client request draft polling', () => {
       ['Upload intent revision', acceptance.uploadIntentRevision],
     ]);
     expect(section.textContent).toContain('Acceptance recorded by assigned reviewer');
-    expect(section.textContent).toContain('applies only to the exact uploaded file represented by this receipt');
+    expect(section.textContent).toContain('applies only to the uploaded file represented by this receipt');
     expect(section.textContent).toContain('does not indicate external delivery or legal certification');
     http.expectNone(request => request.method === 'POST');
     fixture.destroy();

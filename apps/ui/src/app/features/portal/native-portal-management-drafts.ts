@@ -15,8 +15,8 @@ const bodyHash=(value:string)=>bytesDigest(new TextEncoder().encode(value).buffe
  imports:[RouterLink,MatButtonModule,...SHARED],
  template:`
  <a routerLink="/portal">Back to client portal</a>
- <audit-page-header title="Unsigned management letter drafts" description="Only exact drafts deliberately shared with your current portal membership appear here. Acknowledging a draft is not signing or approving an audit deliverable and is not evidence of email delivery." />
- <button matButton type="button" [disabled]="busy()" (click)="refresh()">Refresh shared unsigned drafts</button>
+ <audit-page-header title="Unsigned management letter drafts" description="Only drafts deliberately shared with your current portal membership appear here. Acknowledging a draft is not signing or approving an audit deliverable and is not evidence of email delivery." />
+ <button matButton type="button" [disabled]="busy()" (click)="refresh()">Refresh</button>
  <audit-state [loading]="view.loading()" [error]="view.error()" label="unsigned drafts in your exact portal scope" />
  @if(view.data();as ws){
    @for(d of ws.documents;track d.reviewId){
@@ -24,14 +24,14 @@ const bodyHash=(value:string)=>bytesDigest(new TextEncoder().encode(value).buffe
        <h2>{{d.title}}</h2>
        <p>Unsigned draft · version {{d.version}} · {{d.context.clientName}} · {{d.context.periodStart}} to {{d.context.periodEnd}}.</p>
        <p>DOCX SHA-256 <code>{{d.sha256}}</code></p>
-       <button matButton type="button" (click)="download(d)" [disabled]="busy()||!!pending()">Download exact unsigned draft</button>
+       <button matButton type="button" (click)="download(d)" [disabled]="busy()||!!pending()">Download the draft</button>
        <ul aria-label="Draft comments">
           @for(c of d.comments;track c.commentId){
            <li [attr.data-comment-id]="c.commentId"><p>{{c.body}}</p>@if(c.resolution){<p>Recorded resolution: {{c.resolution}}</p>}</li>
-          }@empty{<li>No retained comments on this draft.</li>}
+          }@empty{<li>No comments on this draft.</li>}
        </ul>
        @if(d.acknowledgedAt){
-         <p>Acknowledged this exact unsigned draft at <time [dateTime]="d.acknowledgedAt">{{d.acknowledgedAt}}</time>.</p>
+         <p>Acknowledged this unsigned draft at <time [dateTime]="d.acknowledgedAt">{{d.acknowledgedAt}}</time>.</p>
        }@else if(!pending()){
          @if(editing()===d.reviewId){
            <label>Draft comment<textarea #reply maxlength="4000" aria-label="Draft comment" [disabled]="busy()" [value]="comment()" (input)="comment.set(reply.value)"></textarea></label>
@@ -42,10 +42,10 @@ const bodyHash=(value:string)=>bytesDigest(new TextEncoder().encode(value).buffe
              <p>All comments must be resolved before you acknowledge this version.</p>
            }@else{
              <label><input #review type="checkbox" [checked]="assent()===d.reviewId" (change)="reviewVersion(d,review.checked)" />
-               I reviewed this exact unsigned draft and checksum.</label>
-             <button matButton type="button" [disabled]="busy()||!ready()||assent()!==d.reviewId" (click)="acknowledge(d)">Acknowledge this exact unsigned draft</button>
+               I have opened and read this draft.</label>
+             <button matButton type="button" [disabled]="busy()||!ready()||assent()!==d.reviewId" (click)="acknowledge(d)">I have read this draft</button>
            }
-         }@else{<p>Verify the exact DOCX bytes before acknowledging this draft.</p>}
+         }@else{<p>Download the draft before you confirm that you have read it.</p>}
        }
      </section>
    }@empty{<p>No scoped unsigned management letter drafts are visible in your current membership. Other document types are not shown here.</p>}
@@ -99,8 +99,8 @@ export class NativePortalManagementDrafts {
     const blob=await checkedDraftBytes(d.downloadPath,d);
     if(this.scope()!==s||!this.current(d))return;
     saveDraft(blob,d.fileName);this.verified.set({id:d.reviewId,sha:d.sha256});
-    this.notice.set('Verified the exact unsigned DOCX checksum. Review the downloaded file before acknowledging.');
-  }catch{if(this.scope()===s)this.notice.set('The exact DOCX could not be verified. No file was saved.');}
+    this.notice.set('The file is complete. Read it before you confirm.');
+  }catch{if(this.scope()===s)this.notice.set('The file did not arrive completely. No file was saved.');}
   finally{if(this.scope()===s)this.busy.set(false);}
  }
  private store(ref:Pending){if(!this.key)throw new Error();sessionStorage.setItem(this.key,JSON.stringify(ref));this.pending.set(ref);}
@@ -118,7 +118,7 @@ export class NativePortalManagementDrafts {
   }else if(!doc.acknowledgedAt||this.hasOpenComments(doc))throw new Error();
   if(this.scope()!==s)return;
   sessionStorage.removeItem(this.key);this.pending.set(null);this.assent.set(null);this.editing.set(null);this.comment.set('');
-  this.notice.set(ref.kind==='COMMENT'?'Verified your original retained comment.':'Verified acknowledgment of this exact unsigned draft.');
+  this.notice.set(ref.kind==='COMMENT'?'Your comment is recorded.':'Your confirmation is recorded.');
   this.view.reload();
  }
  async postComment(doc:PortalManagementDraft){
@@ -155,7 +155,7 @@ export class NativePortalManagementDrafts {
   const ref=this.pending(),s=this.scope();if(!ref||!s||this.busy())return;
   this.busy.set(true);
   try{await this.reconcile(ref,s);}
-  catch{if(this.scope()===s)this.notice.set('No exact original portal outcome could be verified. Do not resend.');}
+  catch{if(this.scope()===s)this.notice.set('No original portal outcome could be verified. Do not resend.');}
   finally{if(this.scope()===s)this.busy.set(false);}
  }
 }

@@ -434,6 +434,7 @@ model Engagement {
 }
 
 model User {
+  pbcDocumentDecisions PbcDocumentDecision[] @relation("PbcDocumentDecisionActor")
   clientLoginLinks ClientLoginLink[] @relation("ClientLoginLinkRequester")
   accessReviewsCompleted AccessReview[]
   clientDataPlacesApproved ClientDataPlace[]
@@ -1033,6 +1034,7 @@ model OutboundMessageAction {
 }
 
 model Document {
+  pbcDecision PbcDocumentDecision?
   id             String                  @id @default(uuid()) @db.Uuid
   engagementId   String                  @db.Uuid
   engagement     Engagement              @relation(fields: [engagementId], references: [id], onDelete: Restrict)
@@ -9221,6 +9223,7 @@ model NativeSupplementalReviewPointRequestKey {
 }
 
 model NativeSharedPbcEvent {
+  documentDecisions PbcDocumentDecision[]
   nativeVerifiedTransferEvents NativePbcVerifiedTransferEvent[]
   nativePbcDelegationPermitsRows NativePbcDelegationPermit[] @relation("NativePbcDelegationPermits")
   nativePbcTextDelegationsRows NativePbcTextDelegation[] @relation("NativePbcTextDelegations")
@@ -9298,7 +9301,7 @@ model NativePbcPdfUpload {
   firmId String @db.Uuid
   clientId String @db.Uuid
   engagementId String @db.Uuid
-  pbcRequestId String @unique @db.Uuid
+  pbcRequestId String @db.Uuid
   portalUserId String @db.Uuid
   initialSessionId String @db.Uuid
   requestId String @db.Uuid
@@ -9316,6 +9319,7 @@ model NativePbcPdfUpload {
   stage NativePbcPdfStage?
   @@unique([firmId,clientId,engagementId,id],map:"native_pbc_pdf_scope_key")
   @@unique([firmId,portalUserId,requestId],map:"native_pbc_pdf_request_key")
+  @@index([pbcRequestId,createdAt(sort: Desc)])
 }
 
 model NativePbcPdfCapability {
@@ -9365,6 +9369,28 @@ model NativePbcPdfStage {
   upload NativePbcPdfUpload @relation(fields:[uploadId],references:[id],onDelete:Restrict,onUpdate:NoAction)
   staffUser User @relation("NativePbcPdfStager",fields:[staffUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
   parkedTransfer NativeParkedPbcPdfTransfer?
+  decision PbcDocumentDecision?
+}
+/// The reviewer's decision on a client's file: accepted and filed as a document, or sent back with a reason.
+model PbcDocumentDecision {
+  uploadId String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  pbcRequestId String @db.Uuid
+  contentSha256 String @db.Char(64)
+  decision String @db.VarChar(8)
+  reason String? @db.VarChar(2000)
+  documentId String? @unique @db.Uuid
+  actorUserId String @db.Uuid
+  actorSessionId String @db.Uuid
+  actorEpoch BigInt
+  decidedAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  stage NativePbcPdfStage @relation(fields:[uploadId],references:[uploadId],onDelete:Restrict,onUpdate:NoAction)
+  document Document? @relation(fields:[documentId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  actor User @relation("PbcDocumentDecisionActor",fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  request NativeSharedPbcEvent @relation(fields:[firmId,clientId,engagementId,pbcRequestId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"pbc_document_decision_scope_fkey")
+  @@index([pbcRequestId],map:"pbc_document_decision_request")
 }
 
 model NativeParkedPbcPdfTransfer {

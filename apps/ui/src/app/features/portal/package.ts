@@ -110,7 +110,7 @@ export function clientDecisionRequest(view: ClientPackageView, form: ClientDecis
         <label for="management-evidence">Evidence reference</label><input id="management-evidence" formControlName="evidenceReference" maxlength="2000" />
         @if (form.controls.evidenceReference.touched && form.controls.evidenceReference.invalid) { <p role="alert">An evidence reference is required.</p> }
         <label for="management-comment">Comment</label><textarea id="management-comment" formControlName="comment" maxlength="4000"></textarea>
-        <label><input type="checkbox" formControlName="reviewed" /> {{ w.composition ? 'I reviewed this exact report and its SHA-256 identities.' : 'I reviewed this exact package and its SHA-256 identity.' }}</label>
+        <label><input type="checkbox" formControlName="reviewed" /> {{ w.composition ? 'I reviewed this report and its SHA-256 identities.' : 'I reviewed this package and its SHA-256 identity.' }}</label>
         <button matButton="filled" [disabled]="busy() || uncertain() || form.invalid">Record decision</button>
       </form></section>
     }
@@ -159,7 +159,7 @@ export class ClientFinancialPackage {
     const generation = this.session.invalidation(); this.busy.set(true);
     try { const r = await this.api.command(`/api/ui/portal/accounting/packages/${w.packageId}/decision`, clientDecisionRequest(w, form, intent.requestId));
       if (generation !== this.session.invalidation()) return;
-      this.failed.set(!r.ok); this.message.set(r.ok ? (w.composition ? 'Management decision recorded for this exact report.' : 'Management decision recorded for this exact package.') : r.message);
+      this.failed.set(!r.ok); this.message.set(r.ok ? (w.composition ? 'Management decision recorded for this report.' : 'Management decision recorded for this package.') : r.message);
       if (r.ok) { this.clearPending(this.session.current(), w.packageId); this.pending = null; this.uncertain.set(false); this.retryConfirmed.set(false); }
       else if (r.unknown || r.code === 'idempotency.conflict' && retryOriginal) {
         this.uncertain.set(true); this.receiptState.set('UNCONFIRMED');
@@ -186,7 +186,7 @@ export class ClientFinancialPackage {
         receipt.presentationCompositionId === (w.composition?.compositionId ?? null) && receipt.compositionManifestDigest === (w.composition?.compositionManifestDigest ?? null);
       this.receiptState.set(matches ? 'FOUND' : 'STALE');
       const recoveredMessage = matches
-        ? `Saved ${receipt.decision} decision confirmed for this exact package/report at ${receipt.decidedAt}. Refreshing the current package.`
+        ? `Saved ${receipt.decision} decision confirmed for this package/report at ${receipt.decidedAt}. Refreshing the current package.`
         : `A saved ${receipt.decision} decision was found for an earlier package/report identity at ${receipt.decidedAt}. It is not inherited by the current content.`;
       this.recoveryMessage.set(recoveredMessage); this.message.set(recoveredMessage); this.failed.set(false);
       this.clearPending(this.session.current(), w.packageId); this.pending = null; this.uncertain.set(false); this.ws.reload();

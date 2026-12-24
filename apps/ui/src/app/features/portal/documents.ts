@@ -83,12 +83,12 @@ const compareSubMilliseconds = (left: string, right: string): number => {
             @if (selected() === d.reviewId) { <form [formGroup]="review" (ngSubmit)="comment(d.reviewId)">
               <label for="document-comment">Comment on {{ d.title }}</label><textarea id="document-comment" formControlName="body" maxlength="4000"></textarea>
               <button matButton="filled" [disabled]="busy() || uncertain() || !review.controls.body.value.trim()">Send comment</button>
-              <label><input type="checkbox" formControlName="reviewed" /> I reviewed this exact document version and hash.</label>
+              <label><input type="checkbox" formControlName="reviewed" /> I reviewed this document version and hash.</label>
               <button matButton type="button" (click)="acknowledge(d.reviewId, d.sha256)" [disabled]="busy() || uncertain() || !review.controls.reviewed.value">Acknowledge this version</button>
             </form> }
           }
           @if (d.kind === 'REPRESENTATION_LETTER' && d.acknowledgedAt) {
-            <p>Print this exact version on client letterhead, have authorized management sign it, and upload the complete PDF scan (maximum 10 MB).</p>
+            <p>Print this version on client letterhead, have authorized management sign it, and upload the complete PDF scan (maximum 10 MB).</p>
             <button matButton (click)="select(d.reviewId)" [disabled]="busy()">Upload signed letter</button>
             @if (selected() === d.reviewId) { <form [formGroup]="signed" (ngSubmit)="upload(d.deliverableId, d.sha256)">
               <label for="management-signatory">Management signatory</label><input id="management-signatory" formControlName="signatory" maxlength="200" />
@@ -120,7 +120,7 @@ const compareSubMilliseconds = (left: string, right: string): number => {
           <dt>Period end</dt><dd>{{ b.context.periodEnd || 'Not recorded' }}</dd></dl>
         <p>Final bundle assembled at <time [attr.datetime]="b.assembledAt">{{ utcTime(b.assembledAt) }}</time>. This is an assembly time, not evidence of delivery or client receipt.</p>
         @if (b.acknowledgedAt) { <p>Receipt acknowledged by your client account at <time [attr.datetime]="b.acknowledgedAt">{{ utcTime(b.acknowledgedAt) }}</time>. This is a client report, not proof of email delivery or an independently observed download.</p> }
-        @else { <label><input type="checkbox" [checked]="receiptReviewed() === b.id" (change)="reviewReceipt(b.id, $event)" /> I confirm that I received this exact final bundle.</label>
+        @else { <label><input type="checkbox" [checked]="receiptReviewed() === b.id" (change)="reviewReceipt(b.id, $event)" /> I confirm that I received this final bundle.</label>
           <button matButton (click)="acknowledgeBundle(b)" [disabled]="busy() || uncertain() || receiptReviewed() !== b.id">Record receipt acknowledgment</button> }
       </article> }
     }
@@ -290,15 +290,15 @@ export class PortalDocuments {
       if (this.destroyed || generation !== this.session.invalidation()) return;
       if (receipt.succeeded && receipt.value) {
         this.pendingComment = null; this.commentPending.set(false); this.commentUncertain.set(false); this.uncertain.set(false); this.failed.set(false);
-        this.message.set('The exact comment request is saved.');
+        this.message.set('The comment request is saved.');
         if (this.review.controls.body.value === pending.body) { this.review.controls.body.setValue(''); this.review.controls.body.markAsPristine(); }
         this.ws.reload();
-      } else this.message.set('No exact receipt is visible yet. Retry only with the original comment text and request identity.');
-    } catch { if (!this.destroyed && generation === this.session.invalidation()) this.message.set('The exact receipt could not be checked. Keep the original request unchanged and check again.'); }
+      } else this.message.set('No receipt is visible yet. Retry only with the original comment text and request identity.');
+    } catch { if (!this.destroyed && generation === this.session.invalidation()) this.message.set('The receipt could not be checked. Keep the original request unchanged and check again.'); }
     finally { this.busy.set(false); }
   }
   acknowledge(id: string, sha: string): void { if (!this.review.controls.reviewed.value) return;
-    void this.run(`/api/ui/portal/documents/${id}/acknowledge`, { sha256: sha, reviewed: true }, 'Acknowledged. The exact version reviewed is recorded.'); }
+    void this.run(`/api/ui/portal/documents/${id}/acknowledge`, { sha256: sha, reviewed: true }, 'Acknowledged. The version reviewed is recorded.'); }
   upload(id: string, hash: string): void { const file = this.file(); if (!file || this.signed.invalid) return;
     const form = new FormData(); form.append('file', file); form.append('expectedHash', hash); form.append('signatory', this.signed.controls.signatory.value);
     void this.run(`/api/ui/portal/documents/${id}/signed-representation`, form, 'Signed PDF uploaded. Engagement Partner verification is pending.'); }
@@ -307,7 +307,7 @@ export class PortalDocuments {
     if (this.receiptReviewed() !== bundle.id) return;
     await this.run(`/api/ui/portal/bundles/${bundle.id}/acknowledge`,
       { contentSha256: bundle.sha256, manifestSha256: bundle.manifestSha256, received: true },
-      'Your receipt report for this exact bundle was recorded. It does not confirm provider delivery or prove a browser download.');
+      'Your receipt report for this bundle was recorded. It does not confirm provider delivery or prove a browser download.');
   }
   private async run(url: string, body: unknown, success: string, afterSuccess?: () => void): Promise<void> {
     if (this.busy() || this.uncertain() || this.destroyed) return; const generation = this.session.invalidation(); this.busy.set(true);

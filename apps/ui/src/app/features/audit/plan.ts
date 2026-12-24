@@ -62,7 +62,7 @@ function benchmarkRateUnits(value: string): bigint | null {
           <a [routerLink]="['/app/engagements', p.engagementId, 'completion', 'going-concern']">Going-concern assessment</a>
         }
         @if (p.nativeSharedPbcAvailable && !p.professionalWorkBlocked) {
-          <a [routerLink]="['/app/engagements', p.engagementId, 'pbc', 'portal-text']">Client portal text requests</a>
+          <a [routerLink]="['/app/engagements', p.engagementId, 'pbc', 'portal-text']">Requests to the client</a>
         }
         @if (p.nativePhysicalCustody) { <a [routerLink]="['/app/engagements', p.engagementId, 'physical']">Physical custody register</a> }
         <a routerLink="/app/audit/library">Program library</a>

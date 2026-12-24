@@ -72,18 +72,18 @@ export const decodeNativePortalWorkspace: Decoder<ReturnType<typeof root>> = (v,
     <audit-state [loading]="terms.loading()" [error]="terms.error()" label="current portal access" />
     @if (terms.data(); as t) {
       @if (!t.completed) {
-        <p>Your portal account needs current terms acceptance before validated packages can be shown.</p>
-        <a matButton routerLink="/portal/account">Review exact portal terms</a>
+        <p>Please accept the terms of the portal first.</p>
+        <a matButton routerLink="/portal/account">Read the portal terms</a>
       } @else {
         <audit-state [loading]="packages.loading()" [error]="packages.error()" label="current validated financial packages" />
         @if (packages.data(); as page) {
           @if (page.nativePortalTextPbcAvailable && page.requests; as requests) {
             <section class="panel" aria-label="Text requests assigned to your portal membership">
-              <h2>Client portal text requests</h2>
-              <p>Only explicitly shared requests are listed. Any allowed local staging is shown within the assigned request; summary-only access, where available, is separate.</p>
+              <h2>Requests from your audit team</h2>
+              <p>Open a request to answer it or to send a document.</p>
               @for (req of requests;track req.id) {
                 <p><a [routerLink]="['/portal/text-requests',req.id]">{{req.objective}}</a> · requested date {{req.dueDate}}</p>
-              } @empty {<p>No current text requests assigned to your portal membership on this page.</p>}
+              } @empty {<p>No requests on this page.</p>}
               <nav aria-label="Text request pages">
                 <button matButton type="button" [disabled]="requestPage()===0||packages.loading()" (click)="goRequests(-1)">Previous requests</button>
                 <span aria-live="polite">Page {{requestPage()+1}}</span>
@@ -91,7 +91,7 @@ export const decodeNativePortalWorkspace: Decoder<ReturnType<typeof root>> = (v,
               </nav>
             </section>
           } @else {
-            <p>Document requests (PBC) are unavailable in this workspace.</p>
+            <p>Requests for documents are not available at the moment.</p>
           }
           @if (page.nativeDelegatedSummaries;as summaries) {
             <section class="panel" aria-label="Delegated request summaries">

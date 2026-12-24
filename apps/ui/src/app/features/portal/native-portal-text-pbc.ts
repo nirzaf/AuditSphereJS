@@ -20,25 +20,25 @@ const hash=async(text:string)=>Array.from(new Uint8Array(await crypto.subtle.dig
   imports:[RouterLink,FormField,MatButtonModule,LocalPbcPdfUpload,PbcSummaryDelegation,...SHARED],
   template:`
     <a routerLink="/portal">Back to client portal</a>
-    <audit-page-header title="Client portal text request" description="Reply only in the portal. Any allowed local staging is separate from acceptance and provider delivery. Any supported summary delegation is separate and does not share this request or thread." />
-    <button matButton type="button" (click)="detail.reload()" [disabled]="busy()">Refresh exact text request</button>
+    <audit-page-header title="Request from your audit team" description="Answer here, or send the document your audit team asks for." />
+    <button matButton type="button" (click)="detail.reload()" [disabled]="busy()">Refresh request</button>
     <audit-state [loading]="detail.loading()" [error]="detail.error()" label="text request assigned to your active portal membership" />
     @if(detail.data();as d){
       <section class="panel" aria-label="Exact request assigned to your portal membership">
         <h2>{{d.objective}}</h2><p>{{d.area}} · requested date {{d.dueDate}}</p>
         @if(d.instructions&&d.instructions!==d.objective){<p>{{d.instructions}}</p>}
-        <p>Visible in your portal only. {{d.nativeLocalPbcPdfAvailable?'Local PDF staging is available below.':'Attachments are unavailable for this request.'}}</p>
+        <p>{{d.nativeLocalPbcPdfAvailable?'You can send a PDF below.':'Files cannot be sent for this request at the moment.'}}</p>
       </section>
       @if(d.delegation;as owner){
         <audit-pbc-summary-delegation [requestId]="d.id" [owner]="owner" (refreshRequested)="detail.reload()" />
       }
       <section class="panel" aria-label="Current request conversation">
-        <h2>Text conversation</h2>
+        <h2>Messages</h2>
         <audit-state [loading]="history.loading()" [error]="history.error()" label="retained text messages" />
         @if(history.data();as h){
           @for(m of h.conversation;track m.id){
             <article><h3>{{m.speaker==='staff'?'Audit team':'Client'}}</h3><time [dateTime]="m.at">{{m.at}}</time><p>{{m.body}}</p></article>
-          }@empty{<p>No retained text replies on this page.</p>}
+          }@empty{<p>No messages yet.</p>}
           <nav aria-label="Text conversation pages">
             <button matButton type="button" [disabled]="h.conversationPage===0||history.loading()||busy()" (click)="page.set(h.conversationPage-1)">Previous messages</button>
             <span aria-live="polite">Page {{h.conversationPage+1}}</span>
@@ -48,10 +48,10 @@ const hash=async(text:string)=>Array.from(new Uint8Array(await crypto.subtle.dig
       </section>
       @if(d.canReply&&!pending()){
         <section class="panel" aria-label="Prepare a portal reply">
-          <h2>Reply in the portal</h2>
+          <h2>Reply</h2>
           <form (submit)="$event.preventDefault();prepare()">
             <fieldset [disabled]="busy()"><label>Reply text<textarea aria-label="Reply text" rows="3" [formField]="fields.body"></textarea></label></fieldset>
-            <button matButton type="submit" [disabled]="busy()||!ready()||!fields().valid()">Preview your portal reply</button>
+            <button matButton type="submit" [disabled]="busy()||!ready()||!fields().valid()">Read your reply before sending</button>
           </form>
         </section>
       }
@@ -59,18 +59,17 @@ const hash=async(text:string)=>Array.from(new Uint8Array(await crypto.subtle.dig
     <audit-local-pbc-pdf-upload [requestId]="id()" [context]="detail.data()" (refreshRequested)="detail.reload()" />
     @if(proof();as p){
       <section class="panel" aria-label="Reviewed exact portal reply">
-        <h2>Review your exact portal reply</h2><p>{{p.fields.body}}</p>
-        <p>Request <code>{{id()}}</code> · conversation revision {{p.fields.expectedConversationRevision}}. This does not send email or approve evidence.</p>
+        <h2>Send this reply?</h2><p>{{p.fields.body}}</p>
         <label><input type="checkbox" #assent [checked]="reviewed()" [disabled]="busy()" (change)="reviewed.set(assent.checked)" />
-          I reviewed this exact text and request.</label>
-        <button matButton type="button" (click)="submit()" [disabled]="busy()||!reviewed()">Record reviewed portal reply</button>
+          I have read this reply and it is complete.</label>
+        <button matButton type="button" (click)="submit()" [disabled]="busy()||!reviewed()">Send reply</button>
       </section>
     }
     @if(pending()){
-      <p role="status">A reply may already have been recorded. Check the original receipt before doing anything else.</p>
-      <button matButton type="button" [disabled]="busy()" (click)="recover()">Check retained portal reply receipt</button>
+      <p role="status">Your reply may already have arrived. Check that before you send it again.</p>
+      <button matButton type="button" [disabled]="busy()" (click)="recover()">Check whether the reply arrived</button>
     }
-    @if(receipt();as r){<p>Verified your retained portal reply <code>{{r.communicationId}}</code>.</p>}
+    @if(receipt();as r){<p>Your reply has arrived.</p>}
     <p aria-live="polite">{{notice()}}</p>`,
 })
 export class ClientPortalTextPbc {
@@ -140,13 +139,13 @@ export class ClientPortalTextPbc {
       const p=portalPbcPreview(r.value,'exact reply preview');
       if(p.requestId!==requestId||p.blockers.length||p.fields.body!==body||p.fields.expectedConversationRevision!==revision)throw new Error();
       this.proof.set(p);
-    }catch{if(this.scope()===scope)this.notice.set('Could not verify the exact reviewed reply.');}
+    }catch{if(this.scope()===scope)this.notice.set('Could not verify the reviewed reply.');}
     finally{if(this.scope()===scope)this.busy.set(false);}
   }
   private accept(receipt:Receipt,pending:Reference){
     if(receipt.requestId!==pending.requestId||receipt.pbcRequestId!==this.id()||receipt.bodySha256!==pending.bodySha256||!this.storage)throw new Error();
     sessionStorage.removeItem(this.storage);
-    this.pending.set(null);this.receipt.set(receipt);this.notice.set('Verified your retained portal reply.');
+    this.pending.set(null);this.receipt.set(receipt);this.notice.set('');
     this.model.set({body:''});this.page.set(0);this.detail.reload();
   }
   async submit(){

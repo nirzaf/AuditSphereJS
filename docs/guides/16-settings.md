@@ -54,6 +54,7 @@ Approved by a firm-wide Partner, or for one engagement by its Engagement Partner
 | How long audit files are kept | 10 years | 10 to 50 | firm | Shown on every closed file. AuditSphere never deletes a file by itself. The text on closed files changes at once. | Adopted by the firm on 2026-12-23 (R23-D02). |
 | Break before a former Partner may review the client | 2 years | 2 to 10 | firm | A former Engagement Partner cannot be the quality reviewer of the same client before it ends. Counts at once, also for reviewers already appointed. | Adopted by the firm on 2026-12-23 (R23-D09) and the minimum of ISQM 2. |
 | Share of all fees from one client that needs a quality review | 15 % | 1 to 15 | firm | The quality Partner checks it when deciding on a quality review. Shown with the next decision. | Adopted by the firm on 2026-12-23 (R23-D09). |
+| People needed to accept a client | 1 people | 1 to 2 | firm | With 2, the Partner who accepts a client has answered no question of the evaluation. Somebody else fills it in. Counts for the next decision. | The requirements ask for the decision of a Partner. A firm with several Partners or managers should choose 2. |
 | Time to upload a report after signing it | 24 hours | 1 to 24 | firm | An older signature is refused, so the report has to be signed again. Counts for the next upload. | One working day is enough, and an old signature may cover changed facts. |
 
 ### Planning and reminders

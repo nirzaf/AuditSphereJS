@@ -97,7 +97,7 @@ export async function nativeSharedPbcHint(tx:Tx,actor:StaffSessionActor,scope:Sc
 }
 
 // Only publication issues a request. Replies and follow-ups advance its review
-// revision. Neither is an acceptance or closure event.
+// revision. A request is resolved when the reviewer accepts the client's document.
 export async function issuedNativeRequestReader(tx: Tx, actor: StaffSessionActor, clientId: string) {
   const scope = { firmId: actor.firmId, clientId };
   const publications = { ...scope, action: 'PUBLISH' };
@@ -122,12 +122,14 @@ export async function issuedNativeRequestReader(tx: Tx, actor: StaffSessionActor
       _max: { conversationRevision: true }, orderBy: { pbcRequestId: 'asc' }, take: take + 1,
     });
     if (revisions.length !== rows.length) return null;
+    const accepted = new Set((await tx.pbcDocumentDecision.findMany({ where: { pbcRequestId: { in: rows.map(row => row.id) }, decision: 'ACCEPTED' },
+      select: { pbcRequestId: true } })).map(row => row.pbcRequestId));
     const issued = [];
     for (const [index, row] of rows.entries()) {
       const event = revisions[index];
       if (!event || event.pbcRequestId !== row.id || event.engagementId !== row.engagementId ||
           event._max.conversationRevision === null) return null;
-      issued.push({ ...row, state: 'PUBLISHED', revision: event._max.conversationRevision.toString() });
+      issued.push({ ...row, state: accepted.has(row.id) ? 'ACCEPTED' : 'PUBLISHED', revision: event._max.conversationRevision.toString() });
     }
     return issued;
   };

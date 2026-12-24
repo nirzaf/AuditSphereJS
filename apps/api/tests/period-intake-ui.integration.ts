@@ -4579,6 +4579,8 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
             assert.equal(before.revision, 1);
             assert.equal(before.engagementId, engagementId);
             assert.equal(before.datasetId, sourceId);
+            const { refusedAdjustments } = await import('../../../packages/server/dist/modules/fieldwork/representation-basis.js');
+            const refused = () => refusedAdjustments(db, { firmId, clientId, engagementId }), refusedBefore = await refused();
             const exact = managementBody(before, decision);
             await refuse(await write(path(id) + '/preview', { ...exact, decision: 'NOT_A_DECISION' }, reviewer), 400, 'request.invalid');
             await refuse(await write(path(id) + '/preview', { ...exact, reviewBasis: '0'.repeat(64) }, reviewer), 409, 'revision.stale');
@@ -4613,6 +4615,8 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
             assert.deepEqual([management.decision, management.evidenceMode, management.journalRevision,
               management.decidedByUserId, management.evidenceReference], [decision, 'OFFLINE', 1, null, exact.evidenceReference]);
             assert.deepEqual(await ok(await read(lookup, reviewer)), { found: true, receipt: first.value });
+            // The page of the representation letter names what management did not book.
+            assert.equal(await refused(), refusedBefore + (decision === 'REJECTED' ? 1 : 0));
             assert.deepEqual(await ok(await read(lookup, xsrf)), { found: false, receipt: null });
             await refuse(await write(path(id), { ...dispatch, reason: 'Altered external record.' }, reviewer), 409, 'idempotency.conflict');
             assert.deepEqual(await view(id), { ...before, management, reviewBasis: (await view(id)).reviewBasis, canDecide: false,

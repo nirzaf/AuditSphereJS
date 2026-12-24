@@ -58,13 +58,13 @@ test('Accept exact deployed synthetic terms with a genuine portal session, recov
     await page.goto(origin + '/ui/portal/account');
     const panel = page.getByRole('region', { name: 'Exact portal terms' });
     await expect(panel.getByText(digest, { exact: true })).toBeVisible();
-    await expect(panel.getByRole('button', { name: 'Accept exact portal terms' })).toBeDisabled();
+    await expect(panel.getByRole('button', { name: 'Accept the terms' })).toBeDisabled();
     expect(observedActivity).toBe(false);
-    await panel.getByRole('checkbox', { name: 'I have read and accept these exact portal terms.' }).check();
-    await panel.getByRole('button', { name: 'Accept exact portal terms' }).click();
+    await panel.getByRole('checkbox', { name: 'I have read and accept these terms.' }).check();
+    await panel.getByRole('button', { name: 'Accept the terms' }).click();
     await expect(panel.getByText(/^Acceptance is not confirmed yet\./)).toBeVisible();
     await panel.getByRole('button', { name: 'Check recorded terms acceptance' }).click();
-    await expect(panel.getByText('Exact portal terms acceptance is recorded.')).toBeVisible();
+    await expect(panel.getByText('You have accepted these terms.')).toBeVisible();
     const activity = page.getByRole('region', { name: 'Your client activity' });
     await expect(activity.getByText(expectedEvent, { exact: false }).first()).toBeVisible();
     await expect(activity.getByText(/does not verify delivery/)).toBeVisible();

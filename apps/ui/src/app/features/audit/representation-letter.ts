@@ -3,7 +3,7 @@ import { FormField, applyEach, disabled, form, maxLength, minLength, required } 
 import { MatButtonModule } from '@angular/material/button';
 import { RouterLink } from '@angular/router';
 import { Api, routeGuid } from '../../core/api';
-import { arr, bool, guid, instant, nullable, obj, str } from '../../core/decode';
+import { arr, bool, guid, instant, nat, nullable, obj, str } from '../../core/decode';
 import { SessionService } from '../../core/session';
 import { SHARED } from '../../core/ui';
 import { decodeRepresentationPreview, decodeStaffRepresentations, representationKind } from '../portal/native-representation-contracts';
@@ -11,7 +11,7 @@ import { downloadRepresentation, verifyRepresentationBytes } from '../portal/nat
 
 const section = obj({ heading: str(200), paragraphs: arr(str(2000), 12) });
 export const representationBasis = obj({
-  engagementId: guid, canEdit: bool, obstacle: nullable(str(1000)),
+  engagementId: guid, canEdit: bool, obstacle: nullable(str(1000)), refusedAdjustments: nat,
   contacts: arr(obj({ membershipId: guid, email: str(400), ready: bool }), 200), suggested: arr(section, 10),
   basis: nullable(obj({ id: guid, sections: arr(section, 12), preparedAt: instant, preparedBy: nullable(str(400)), preparedByMe: bool, membershipId: nullable(guid),
     signatoryName: nullable(str(200)), signatoryPosition: nullable(str(200)), authorityStatement: nullable(str(2000)) })),
@@ -49,6 +49,11 @@ const toSection = (row: { heading: string; text: string }): Section =>
     <audit-command-message [message]="message()" [failed]="failed()" />
     @if (basis.data(); as d) {
       @if (d.obstacle) { <section class="panel" role="status"><h2>What comes first</h2><p>{{ d.obstacle }}</p></section> }
+      @if (d.refusedAdjustments) {
+        <section class="panel" role="status"><h2>Adjustments that management did not book</h2>
+          <p>Management refused {{ d.refusedAdjustments === 1 ? 'one proposed adjustment' : d.refusedAdjustments + ' proposed adjustments' }}, or booked part of it.
+            What stays unbooked belongs in the <a [routerLink]="['/app/engagements', id(), 'audit-fieldwork', 'uncorrected-differences']">register of uncorrected differences</a>, because the letter lists what the register contains.</p></section>
+      }
       <section class="panel" aria-labelledby="letter-basis">
         <h2 id="letter-basis">Text and signatory</h2>
         @if (d.basis; as b) {

@@ -6,6 +6,7 @@ import type { Capability } from '../../platform/authorization.js';
 import { clientAcceptanceAuthority } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
+import { settingsAt } from '../../platform/firm-settings.js';
 import { acceptanceQuestionBanks, type AcceptanceQuestion } from './acceptance-questions.js';
 import {
   answerMap, bankFor, evaluate, hasOnlyPendingQuestionPolicyBlockers, isAdverse, normalizeBoolean, parseRuleDocument, ruleSetCovers, summarize,
@@ -148,7 +149,7 @@ export async function loadChecklist(client: Client, firmId: string, clientId: st
     const answer = row ? toAnswer(row) : null;
     const old = previousByCode.get(question.code);
     return { question, answer, attachment: attachments.get(question.code) ?? null, priorAnswer: old ? toAnswer(old) : null, adverse: isAdverse(question, answer),
-      answeredBy: row ? names.get(row.answeredByUserId) ?? null : null };
+      answeredBy: row ? names.get(row.answeredByUserId) ?? null : null, answeredByUserId: row?.answeredByUserId ?? null };
   });
   const currentDecision = await client.clientAcceptanceDecision.findFirst({
     where: { firmId, clientId, engagementId, opportunityId, evaluationRound: generation, decision: { not: 'Pending' }, ...(serviceRoute ? { serviceRoute } : {}) },
@@ -627,6 +628,10 @@ export async function recordDecisionLocked(tx: Prisma.TransactionClient, actor: 
     throw new UiError(400, 'gate.blocked', `Acceptance is blocked by ${checklist.blockers.length} outstanding item(s) on the ` +
       `${checklist.path === 'CONTINUANCE' ? 'continuance' : 'new-client'} checklist. ${shown}${more}`);
   }
+
+  if (accepting && Number((await settingsAt(tx, actor.firmId, 'QUALITY', new Date())).acceptancePeople) > 1 &&
+      checklist.items.some(item => item.answeredByUserId === actor.userId))
+    throw new UiError(400, 'gate.blocked', 'Your firm asks for two people here. You answered questions of this evaluation, so another Partner accepts the client.');
 
   const templateVersion = checklist.items.length === 0 ? 'NONE'
     : [...new Set(checklist.items.map(x => `${x.question.bank}:${x.question.templateVersion}`))].sort().concat(checklist.path).join('|');

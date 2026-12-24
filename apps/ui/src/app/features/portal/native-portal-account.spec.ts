@@ -28,7 +28,7 @@ describe('Native exact portal account', () => {
     await expect.poll(() => root.textContent).toContain('You accept these terms separately for each of your engagements.');
     root.querySelector('input')!.click();
     await fixture.whenStable();
-    [...root.querySelectorAll('button')].find(button => button.textContent.trim() === 'Accept exact portal terms')!.click();
+    [...root.querySelectorAll('button')].find(button => button.textContent.trim() === 'Accept the terms')!.click();
     expect(http.expectOne({ method: 'POST', url: '/api/ui/portal/first-sign-in' }).request.body)
       .toEqual({ acknowledged: true, termsDigest, engagementId: current.id });
   });

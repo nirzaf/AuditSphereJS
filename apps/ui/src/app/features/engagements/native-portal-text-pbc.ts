@@ -21,13 +21,13 @@ const empty=()=>({description:'',membershipId:'',reviewerId:'',dueDate:''});
   imports:[RouterLink,FormField,MatButtonModule,StaffLocalPbcPdf,PbcSummaryDelegation,...SHARED],
   template:`
     <a [routerLink]="['/app/engagements',id(),'audit-plan']">Back to Audit Plan</a>
-    <audit-page-header title="Client portal text requests" description="Request text is only visible in app to the exact authorized client recipient once the assigned independent reviewer publishes it. A notification can be recorded in the queue, but dispatch is off. No email or evidence acceptance happens here. Any separate summary permit is limited and does not grant access by itself. Exact local PDF staging, where enabled, is separate from transfer." />
-    <button matButton type="button" (click)="load.reload()" [disabled]="busy()">Refresh portal text requests</button>
+    <audit-page-header title="Requests to the client" description="One person proposes a request and a reviewer publishes it. The client answers in the portal and sends the document there. The reviewer then accepts it as evidence or sends it back." />
+    <button matButton type="button" (click)="load.reload()" [disabled]="busy()">Refresh requests</button>
     <audit-state [loading]="load.loading()" [error]="load.error()" label="current engagement portal text requests" />
     @if(load.data();as w){
       @if(w.canPropose&&!pending()){
         <section class="panel" aria-label="Propose exact portal text request">
-          <h2>Propose a request for independent review</h2>
+          <h2>Propose a request</h2>
           <form (submit)="$event.preventDefault();propose(w)">
             <fieldset [disabled]="busy()">
               <label>Request description<textarea aria-label="Request description" rows="3" [formField]="fields.description"></textarea></label>
@@ -44,20 +44,20 @@ const empty=()=>({description:'',membershipId:'',reviewerId:'',dueDate:''});
         </section>
       }
       <section class="panel" aria-label="Staff proposals not visible to clients">
-        <h2>Staff proposals</h2>
+        <h2>Proposals waiting for a reviewer</h2>
         @for(p of w.proposals;track p.id){
-          <article [attr.data-proposal-id]="p.id"><h3>{{p.description}}</h3><p>Due {{p.dueDate}} · one recipient {{recipientName(w,p.membershipId)}}.</p>
+          <article [attr.data-proposal-id]="p.id"><h3>{{p.description}}</h3><p>Due {{p.dueDate}} · for {{recipientName(w,p.membershipId)}}.</p>
             @if(w.canPublish&&p.canPublish&&!pending()){
               <button matButton type="button" [disabled]="busy()||!ready()" (click)="publish(w,p)">Preview independent portal publication</button>
             }
           </article>
-        }@empty{<p>No eligible staff proposals on this page.</p>}
+        }@empty{<p>No proposals are waiting.</p>}
       </section>
       <section class="panel" aria-label="Published portal text requests">
-        <h2>Published portal text requests</h2>
+        <h2>Requests the client can see</h2>
         @for(r of w.requests;track r.id){
           <article [attr.data-request-id]="r.id"><h3>{{r.objective}}</h3>
-            <p>Due {{r.dueDate}} · visible to the authorized client in the portal · notification queued, dispatch off.</p>
+            <p>Due {{r.dueDate}} · visible to the client in the portal.</p>
             @for(event of r.timeline;track event.id){<p><time [dateTime]="event.at">{{event.at}}</time> · {{event.speaker==='staff'?'Audit team':'Client'}}: {{event.body}}</p>}
             @if(r.nativeLocalPbcPdfAvailable && r.attachmentsAvailable) {
               <audit-staff-local-pbc-pdf [requestId]="r.id" [upload]="r.localPdfUpload" (refreshRequested)="load.reload()" />
@@ -74,7 +74,7 @@ const empty=()=>({description:'',membershipId:'',reviewerId:'',dueDate:''});
               }
             }
           </article>
-        }@empty{<p>No current portal text requests on this page.</p>}
+        }@empty{<p>The client has no requests yet.</p>}
       </section>
     }
     @if(proof();as p){
@@ -83,9 +83,9 @@ const empty=()=>({description:'',membershipId:'',reviewerId:'',dueDate:''});
         @if(p.fields['membershipId'];as membership){<p>Exact recipient: {{recipientName(load.data(),membership)}} · <code>{{membership}}</code></p>}
         @if(p.fields['dueDate']){<p>Requested date: {{p.fields['dueDate']}} · assigned reviewer <code>{{p.fields['reviewerId']}}</code></p>}
         @if(p.target){<p>Exact request <code>{{p.target}}</code> · conversation revision {{p.fields['expectedConversationRevision']}}</p>}
-        <p>{{p.action==='PROPOSE'?'This proposal stays internal pending independent review.':'Only the exact authorized client sees this in app. Notification dispatch stays off.'}}</p>
+        <p>{{p.action==='PROPOSE'?'The client sees nothing until the reviewer publishes the request.':'The client sees this in the portal.'}}</p>
         <label><input type="checkbox" #assent [checked]="reviewed()" [disabled]="busy()" (change)="reviewed.set(assent.checked)" />
-          I reviewed the exact text, scope and effect.</label>
+          I have read this text and it is ready.</label>
         <button matButton type="button" [disabled]="busy()||!reviewed()" (click)="send()">
           {{p.action==='PROPOSE'?'Record reviewed proposal':p.action==='PUBLISH'?'Publish reviewed portal request':'Publish reviewed follow-up'}}</button>
       </section>
@@ -94,7 +94,7 @@ const empty=()=>({description:'',membershipId:'',reviewerId:'',dueDate:''});
       <p role="status">Do not send another action until the original receipt is verified.</p>
       <button matButton type="button" [disabled]="busy()" (click)="recover()">Check retained staff request receipt</button>
     }
-    @if(retained();as r){<p>Verified staff {{r.action==='PROPOSE'?'proposal':'portal publication'}} receipt. @if(r.notificationState){Notification queued; dispatch off.}</p>}
+    @if(retained();as r){<p>Verified staff {{r.action==='PROPOSE'?'proposal':'portal publication'}} receipt. </p>}
     <p aria-live="polite">{{notice()}}</p>`,
 })
 export class StaffPortalTextPbc {

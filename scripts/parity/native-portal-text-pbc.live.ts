@@ -99,7 +99,7 @@ test('independent reviewed portal text publication, held notification, and exact
     const due=env('DUE_DATE')||new Date(Date.now()+7*86400000).toISOString().slice(0,10);
     await proposer.getByLabel('Requested date',{exact:true}).fill(due);
     await proposer.getByRole('button',{name:'Preview staff proposal'}).click();
-    await proposer.getByRole('checkbox',{name:'I reviewed the exact text, scope and effect.'}).check();
+    await proposer.getByRole('checkbox',{name:'I have read this text and it is ready.'}).check();
     await proposer.getByRole('button',{name:'Record reviewed proposal'}).click();
     await expect(proposer.getByText('Verified staff proposal receipt.',{exact:true})).toBeVisible();
 
@@ -107,7 +107,7 @@ test('independent reviewed portal text publication, held notification, and exact
     await review.goto(staffRoute);
     await expect(review.locator('[data-proposal-id="'+pid+'"]')).toContainText(subject);
     await review.locator('[data-proposal-id="'+pid+'"]').getByRole('button',{name:'Preview independent portal publication'}).click();
-    await review.getByRole('checkbox',{name:'I reviewed the exact text, scope and effect.'}).check();
+    await review.getByRole('checkbox',{name:'I have read this text and it is ready.'}).check();
     await review.getByRole('button',{name:'Publish reviewed portal request'}).click();
     await expect.poll(()=>publishCommits).toBe(1);
     await review.getByRole('button',{name:'Check retained staff request receipt'}).click();
@@ -116,7 +116,7 @@ test('independent reviewed portal text publication, held notification, and exact
     await article.getByRole('button',{name:'Prepare portal follow-up'}).click();
     await article.getByRole('textbox',{name:'Follow-up text'}).fill(follow);
     await article.getByRole('button',{name:'Preview portal follow-up'}).click();
-    await review.getByRole('checkbox',{name:'I reviewed the exact text, scope and effect.'}).check();
+    await review.getByRole('checkbox',{name:'I have read this text and it is ready.'}).check();
     await review.getByRole('button',{name:'Publish reviewed follow-up'}).click();
     await expect(article.getByText(follow,{exact:false})).toBeVisible();
 
@@ -133,11 +133,11 @@ test('independent reviewed portal text publication, held notification, and exact
     await expect(original.getByRole('textbox',{name:'Reply text'})).toBeEnabled();
     await expect(original.locator('input[type=file]')).toHaveCount(0);
     await portal.getByRole('textbox',{name:'Reply text'}).fill(reply);
-    await portal.getByRole('button',{name:'Preview your portal reply'}).click();
-    await portal.getByRole('checkbox',{name:'I reviewed this exact text and request.'}).check();
-    await portal.getByRole('button',{name:'Record reviewed portal reply'}).click();
+    await portal.getByRole('button',{name:'Read your reply before sending'}).click();
+    await portal.getByRole('checkbox',{name:'I have read this reply and it is complete.'}).check();
+    await portal.getByRole('button',{name:'Send reply'}).click();
     await expect.poll(()=>replies).toBe(1);
-    await portal.getByRole('button',{name:'Check retained portal reply receipt'}).click();
+    await portal.getByRole('button',{name:'Check whether the reply arrived'}).click();
     await expect(portal.getByText(reply,{exact:true})).toBeVisible();
     expect(replyReceipt).toBe(true);
     expect(mutations).toHaveLength(8);expect(otherPortalCalls).toEqual([]);

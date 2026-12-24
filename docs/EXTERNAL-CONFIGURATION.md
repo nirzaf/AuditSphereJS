@@ -99,7 +99,7 @@ together. Name only proxies that set `X-Forwarded-For` themselves.
 If another web server delivers the files, leave `WEB_ROOT` empty and give it the same addresses, the same security headers and the
 `web/browser` and `ui/browser` folders of the release archive `web.tar.gz`.
 
-Most operational controls need a production-shaped environment to measure against. You need PostgreSQL 18, Redis, the API, the worker and the static `apps/ui` build behind HTTPS.
+Most operational controls need a production-shaped environment to measure against. You need PostgreSQL 18, Redis, the API and the worker behind HTTPS.
 
 1. Hosting and owners: choose the region, in Qatar where possible. A firm-wide Partner records it under Commercial settings before the first engagement letter. Record the accountable owners for operations, security and records.
 2. Database roles: run `bun run db:migrate` then `bun run db:grants` so the API, worker and report logins get only their own rights ([how](#database-rights-on-a-server)). Use the [service-specific database settings](#service-specific-database-settings).
@@ -144,7 +144,9 @@ Software cannot supply these. Product questions that software could settle are i
 ## Updating an installation that already runs
 
 1. Back up the database, then run `bun run db:migrate` and `bun run db:grants` ([how](#database-rights-on-a-server)).
-2. Put everyone who works on an engagement on its team first. Afterwards staff reach only engagements they are assigned to.
+2. Put everyone who works on an engagement on its team first. Take those who are on it already off and put them on again: a place on the team
+   brings new rights.
+   Afterwards staff reach only engagements they are assigned to.
 3. Set `PORTAL_SECOND_STEP_KEY` on the API.
 4. Send each existing client contact a new sign-in link. They set up the second step on their phone with it.
 5. Unsigned opinions recorded before the update must be recorded again before the report is signed.

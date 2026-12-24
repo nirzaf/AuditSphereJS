@@ -1,0 +1,41 @@
+# Release notes
+
+Newest first. Nothing here was deployed by the project. Installing a release is the firm's decision
+([checklist](guides/09-release-checklist.md)).
+
+## 2026-12-24
+
+**For the firm**
+
+- **Settings centre:** 31 business rules change in the application, per firm, service or engagement
+  ([guide](guides/16-settings.md)). A checklist shows what the firm still has to fill in.
+- **Staff grades** are recorded under Users & Access.
+- **Automatic invoice drafts** are switched on and off by a Partner.
+- A Partner can send work back to fieldwork when the plan changed, and withdraw a report before it is delivered.
+- Reports are signed with the Partner's own certificate. The release of the report drafts the balance invoice.
+- VAT and ledger accounts are dated settings. Fees become income on release. A Partner approves credits and refunds.
+- Client contacts have their own login with a code from their phone. A client with two open audits chooses between them.
+- Access rights are reviewed every quarter. The Partner records where client data is kept, and the engagement letter says so.
+- Closed files are read-only. Staff open only the engagements they are assigned to.
+- Foreign subsidiaries keep their translation reserve from year to year.
+
+- **One audit runs from the enquiry to the closed file** without help from a developer. Every place on the team brings the rights its work
+  needs, and the staffed manager reviews. A panel on the engagement shows the stage and records the next step.
+- **Representation letter:** a suggested text, sharing in the portal, the signed copy and its check. The Partner can sign the report only
+  after the client approved the statements and the letter is in order.
+- **Client documents:** a file for a request is accepted as evidence or sent back with a reason.
+- **Less typing:** suggested statement lines, a chart taken over from the trial balance and a ready-made statement layout.
+- A Partner approves the **client portal terms** in the application. Administrators give people the role Partner, manager or finance.
+
+**For the operator**
+
+- The API serves the interfaces when `WEB_ROOT` is set. The container image sets it. The earlier workspace moved to `/workspace`.
+- `db:grants` applies the database rights on a server. The Microsoft 365 setup needs the separate login `auditsphere_setup`
+  ([how](EXTERNAL-CONFIGURATION.md#changing-the-microsoft-365-setup)).
+- Migrations up to `202612240019`, then `db:grants`. Name the proxy in `TRUSTED_PROXIES`, or everyone shares one request limit.
+- Engagements that already run: take each team member off the engagement and put them on it again, so that they get the new rights. Follow
+  [Updating an installation that already runs](EXTERNAL-CONFIGURATION.md#updating-an-installation-that-already-runs).
+
+**Known limits:** the suggested letter, the portal terms and the report wording still need a reader with the right qualification. Live
+Microsoft 365, e-mail, the certificate provider and the firm's own servers are not tested
+([what is missing](EXTERNAL-CONFIGURATION.md)).

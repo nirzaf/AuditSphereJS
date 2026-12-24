@@ -19,6 +19,8 @@ reversible. They are not an audit, legal or finance sign-off, and no Partner has
 | Representation letter | The application suggests a text along ISA 580. The team changes it, names the person who signs and shares it. The client prints, signs and uploads it. The Partner checks it by eye | The signature stays a signature on paper, as Qatari clients use it. The suggested text needs the review of an audit Partner before the first use |
 | Report date and statements | The Partner cannot sign before the client's management approved the statements and the signed letter is on file and checked | ISA 700 and ISA 580 ask for both before the report date |
 | No investing or no other comprehensive income | The preparer writes zero. No account and no ledger entry is needed for it | Many clients have neither. A missing part is still refused |
+| Lines of the financial statements | The application suggests a list along IAS 1. One person prepares the firm's list and another approves it. The chart takes its accounts over from the trial balance, and a new layout starts from the mapping | Nobody types codes twice, and two people still answer for the list |
+| A client's document for a request | One PDF of up to 8 MB at a time. The reviewer named in the request accepts it or returns it with a reason. An accepted file is scanned, stored and filed, and cannot be exchanged | The client sees what is missing, and the evidence is the file that the reviewer read |
 | Automatic fee invoice drafts | Off until a Partner switches them on in the application and names the finance manager. Finance still reviews, posts and sends | Two people stay responsible, and no operator is needed |
 
 ## Not decided here

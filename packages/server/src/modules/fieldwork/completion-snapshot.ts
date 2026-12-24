@@ -188,20 +188,6 @@ export async function fieldworkCompletionSnapshot(
     take: 50,
     select: { id: true, version: true, sourceModel: true, createdAt: true },
   });
-  const repDisclosures = repDrafts.length
-    ? await tx.nativeRepresentationDisclosure.findMany({
-        where: { ...scope, draftId: { in: repDrafts.map((d) => d.id) } },
-        select: { id: true, draftId: true },
-      })
-    : [];
-  const disclosureByDraft = new Map(repDisclosures.map((d) => [d.draftId, d.id]));
-  const repAcks = repDisclosures.length
-    ? await tx.nativeRepresentationAcknowledgement.findMany({
-        where: { ...scope, reviewId: { in: repDisclosures.map((d) => d.id) } },
-        select: { reviewId: true, createdAt: true },
-      })
-    : [];
-  const ackByReview = new Map(repAcks.map((a) => [a.reviewId, a.createdAt]));
 
   const scans = await tx.nativeRepresentationScan.findMany({
     where: scope,
@@ -240,12 +226,10 @@ export async function fieldworkCompletionSnapshot(
     current: latestDraftId !== null ? s.deliverableId === latestDraftId : idx === 0,
   }));
 
-  const latestVerifiedScan = signedLetters.find((s) => s.verified) ?? signedLetters[0] ?? null;
   const representations = repDrafts.map((d) => {
     const model = asRecord(d.sourceModel);
-    const reviewId = disclosureByDraft.get(d.id);
-    const ackAt = reviewId ? ackByReview.get(reviewId) ?? null : null;
-    const obtained = Boolean(ackAt || verifiedScanIds.size > 0);
+    // The client's confirmation that the letter arrived is not a representation. The checked signed copy of this letter is.
+    const signed = scans.find((s) => s.deliverableId === d.id && verifiedScanIds.has(s.id)) ?? null;
     return {
       id: d.id,
       code: `LOR-V${d.version}`,
@@ -254,9 +238,9 @@ export async function fieldworkCompletionSnapshot(
         typeof model['summary'] === 'string'
           ? model['summary']
           : 'Management written representations covering financial statements and completeness.',
-      obtained,
-      obtainedAt: ackAt?.toISOString() ?? (obtained ? d.createdAt.toISOString() : null),
-      signatoryName: latestVerifiedScan?.managementSignatory ?? null,
+      obtained: signed !== null,
+      obtainedAt: signed?.uploadedAt.toISOString() ?? null,
+      signatoryName: signed?.signatory ?? null,
     };
   });
 

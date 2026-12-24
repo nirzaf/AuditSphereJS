@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolveSettings } from '../src/platform/firm-settings.js';
 import { SETTING_CATEGORIES, SETTINGS, settingPairs, settingsOf, settingText } from '../src/platform/settings-catalogue.js';
 
@@ -18,10 +18,12 @@ describe('business settings', () => {
   });
 
   it('has the same limits in the database', () => {
-    const sql = readFileSync('prisma/migrations/202612240015_firm_settings/migration.sql', 'utf8');
+    // Later migrations add rows. Together they are the list of the application.
+    const sql = readdirSync('prisma/migrations').filter(name => name >= '202612240015' && name !== 'migration_lock.toml')
+      .map(name => readFileSync(`prisma/migrations/${name}/migration.sql`, 'utf8')).join('\n');
     const rows = [...sql.matchAll(/^  \('(\w+)', '(\w+)', ([\d.]+), ([\d.]+), (\d), '\{([A-Z,]+)\}'\)/gm)].map(([, ...row]) => row.join(' '));
-    expect(rows).toEqual(SETTING_CATEGORIES.flatMap(category => Object.entries(settingsOf(category)).map(([key, { min, max, kind, levels }]) =>
-      [category, key, min, max, kind === 'percent' ? 4 : 0, levels.join(',')].join(' '))));
+    expect(rows.sort()).toEqual(SETTING_CATEGORIES.flatMap(category => Object.entries(settingsOf(category)).map(([key, { min, max, kind, levels }]) =>
+      [category, key, min, max, kind === 'percent' ? 4 : 0, levels.join(',')].join(' '))).sort());
   });
 
   it('is described in the settings guide', () => {

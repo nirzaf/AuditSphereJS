@@ -5,7 +5,7 @@ import { csrfCookie, requireSameOrigin } from '../../platform/portal-auth-contro
 import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-session-controller.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
-import { nativePbcPdfStart,nativePbcPdfResume,nativePbcPdfChunk,nativePbcPdfComplete,nativePbcPdfDownload,
+import { nativePbcPdfStart,nativePbcPdfResume,nativePbcPdfChunk,nativePbcPdfComplete,nativePbcPdfDecide,nativePbcPdfDownload,
   PDF_TRANSPORT_COOKIE,PDF_TRANSPORT_PATH } from './native-pbc-pdf.js';
 import { SelfChecked } from '../../platform/access-policy.js';
 import { PortalSession } from '../../platform/portal-session-guard.js';
@@ -102,6 +102,15 @@ export class NativePbcPdfStaffController {
   @Header('cache-control','no-store')
   async complete(@Req() req:StaffRequest,@Param('id') id:string,@Body() body:unknown){
     const data=await nativePbcPdfComplete(req.staffActor,id,body);
+    await staffStillSignedIn(req,req.staffActor);
+    return data;
+  }
+
+  @Post(':id/decision')
+  @HttpCode(200)
+  @Header('cache-control','no-store')
+  async decide(@Req() req:StaffRequest,@Param('id') id:string,@Body() body:unknown){
+    const data=await nativePbcPdfDecide(req.staffActor,id,body);
     await staffStillSignedIn(req,req.staffActor);
     return data;
   }

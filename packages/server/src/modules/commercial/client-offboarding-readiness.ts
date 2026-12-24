@@ -156,7 +156,7 @@ export async function reviewClientRequests(tx: Tx, actor: StaffSessionActor, cli
       const duplicates = await unresolvedClientRequests(tx, actor.firmId, clientId, undefined, 1, page.map(row => row.id));
       return duplicates.length ? null : page;
     },
-  ]);
+  ], row => row.state !== 'ACCEPTED');
 }
 
 export async function assessOffboarding(tx: Tx, actor: StaffSessionActor, clientId: string) {

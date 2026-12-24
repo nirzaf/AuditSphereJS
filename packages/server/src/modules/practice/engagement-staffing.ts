@@ -45,6 +45,8 @@ const FIRM_ONLY: readonly string[] = ['CURRENCY_CONFIGURE', 'CONSOLIDATION_CREAT
 /** Source ActorRankAsync over the actor's role: a Partner staffs any level, a Manager up to Audit Manager. */
 const ACTOR_RANK: Readonly<Record<string, number>> = Object.freeze({ APPROVER: 4, REVIEWER: 3 });
 
+const BELOW_OWN_ROLE = 'This place is below the person\'s role in the firm. They can do the procedures of this level, but not the records that need their own '
+  + 'role on the team: findings, confirmations, populations, journal tests, opening balances and subsequent events. Choose the level of their role if they do that work.';
 const HASH = /^[0-9a-f]{64}$/;
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
@@ -141,7 +143,7 @@ async function targetOf(client: Client, firmId: string, userId: string) {
 
 type PreviewView = {
   engagementId: string; requestId: string; requestHash: string; reviewBasis: string; fields: StaffingChangeFields; userName: string;
-  authorizationRole: string; certified: boolean; removesLocalGrant: boolean; sharePointEffect: string; targetEpoch: string;
+  authorizationRole: string; certified: boolean; removesLocalGrant: boolean; sharePointEffect: string; limitation?: string; targetEpoch: string;
   engagementGeneration: string; clientGeneration: string;
 };
 
@@ -206,7 +208,9 @@ async function previewIn(client: Client, a: Actor, engagement: Engagement, reque
   });
   return {
     engagementId: id, requestId, requestHash, reviewBasis, fields, userName: nameOf(target), authorizationRole: level.role,
-    certified: certifications.any, removesLocalGrant, sharePointEffect, targetEpoch: String(target.epoch),
+    certified: certifications.any, removesLocalGrant, sharePointEffect,
+    // Most completion records ask for the same role on the team as in the firm, so say it before somebody is placed below their own.
+    ...(fields.action === 'ASSIGN' && level.membershipRole !== target.role && { limitation: BELOW_OWN_ROLE }), targetEpoch: String(target.epoch),
     engagementGeneration: String(engagement.version), clientGeneration: clientRow.inputGeneration.toString(),
   };
 }

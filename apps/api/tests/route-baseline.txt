@@ -858,6 +858,7 @@ POST /api/ui/pbc-requests/:id/native-delegation-permits/preview NativePbcDelegat
 GET /api/ui/pbc-requests/:id/native-delegation-permits/receipts/:requestId NativePbcDelegationPermitController.recover staff-session
 POST /api/ui/pbc-requests/:id/state NativeVerifiedPbcTransferUiController.transition staff-session
 POST /api/ui/pbc-uploads/:id/complete NativePbcPdfStaffController.complete staff-session
+POST /api/ui/pbc-uploads/:id/decision NativePbcPdfStaffController.decide staff-session
 POST /api/ui/physical-items/:id/link PhysicalCustodyUiController.link staff-session
 POST /api/ui/physical-items/:id/move PhysicalCustodyUiController.move staff-session
 GET /api/ui/pipeline WorkspaceUiController.pipeline staff-session

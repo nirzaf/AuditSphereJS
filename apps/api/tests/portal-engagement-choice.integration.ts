@@ -147,13 +147,13 @@ test('[AC-06] a client contact with two open engagements chooses between them in
     await page.goto(`${origin}/ui/portal`);
     // The list and the upload work while the firm takes documents.
     await page.getByRole('link', { name: 'Bank confirmation for 2027.' }).click();
-    await page.getByLabel('Exact PDF for local staging').setInputFiles({ name: 'bank 2027.pdf', mimeType: 'application/pdf', buffer: Buffer.from(letter('2027')) });
-    await page.getByRole('checkbox', { name: 'I reviewed this exact PDF and request for local staging.' }).check();
-    await page.getByRole('button', { name: 'Start reviewed local PDF staging' }).click();
-    await page.getByText('All local bytes are recorded. The assigned reviewer must verify them.').waitFor();
+    await page.getByLabel('PDF document').setInputFiles({ name: 'bank 2027.pdf', mimeType: 'application/pdf', buffer: Buffer.from(letter('2027')) });
+    await page.getByRole('checkbox', { name: 'This is the document I want to send for this request.' }).check();
+    await page.getByRole('button', { name: 'Send document' }).click();
+    await page.getByText('Received completely. Your audit team will check it.').waitFor();
     await page.getByRole('link', { name: 'Back to client portal' }).click();
     await page.getByRole('link', { name: 'Portal account and terms' }).click();
-    await page.getByText('Exact portal terms acceptance is recorded.').waitFor();
+    await page.getByText('You have accepted these terms.').waitFor();
     const bar = page.getByRole('region', { name: 'Current engagement' });
     await bar.getByText(label(1), { exact: true }).waitFor();
     await bar.getByLabel('Switch to').selectOption({ label: label(0) });
@@ -195,12 +195,12 @@ test('[AC-06] a client contact with two open engagements chooses between them in
     await page.goto(`${origin}/ui/portal`);
     await page.getByRole('link', { name: 'Bank confirmation for 2027.' }).waitFor();
     await page.getByRole('button', { name: 'Open engagement' }).click();
-    await page.getByRole('link', { name: 'Review exact portal terms' }).click();
+    await page.getByRole('link', { name: 'Read the portal terms' }).click();
     await page.getByText('You accept these terms separately for each of your engagements.').waitFor();
     await page.getByText('Please also read our privacy notice.').waitFor();
-    await page.getByRole('checkbox', { name: 'I have read and accept these exact portal terms.' }).check();
-    await page.getByRole('button', { name: 'Accept exact portal terms' }).click();
-    await page.getByText('Exact portal terms acceptance is recorded.').waitFor();
+    await page.getByRole('checkbox', { name: 'I have read and accept these terms.' }).check();
+    await page.getByRole('button', { name: 'Accept the terms' }).click();
+    await page.getByText('You have accepted these terms.').waitFor();
   });
   await ok(await desk.open(first.engagementId));
   assert.deepEqual([await desk.terms(), await ok(await desk.accept(first.engagementId, newTerms))], [accepted, { value: true }]);

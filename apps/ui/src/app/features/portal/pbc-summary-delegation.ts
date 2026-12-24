@@ -45,7 +45,7 @@ const exact=(v:unknown,fields:Record<string,string>)=>v!==null&&typeof v==='obje
        @if(p.summary){<p>{{p.summary}}</p>}
        @if(p.expiresAt){<p>Expiry <time [dateTime]="p.expiresAt">{{p.expiresAt}}</time></p>}
        <p>{{p.action==='PERMIT'?'This permits the owner to grant summary access; it is not yet shared.':p.action==='DELEGATE'?'The named member will be able to read only this summary until revoked or expired.':'Revoke the named member’s summary access.'}}</p>
-       <label><input type="checkbox" #ok [checked]="reviewed()" (change)="reviewed.set(ok.checked)"/> I reviewed the exact recipient and scope.</label>
+       <label><input type="checkbox" #ok [checked]="reviewed()" (change)="reviewed.set(ok.checked)"/> I reviewed the recipient and scope.</label>
        <button matButton type="button" (click)="send()" [disabled]="!reviewed()||busy()">Confirm reviewed {{p.action==='PERMIT'?'permit':p.action==='DELEGATE'?'summary access':'revocation'}}</button>
      </div>
    }
@@ -120,7 +120,7 @@ export class PbcSummaryDelegation {
        !exact(p.fields,input.fields)||(input.expiresAt!==null?echo['expiresAt']!==input.expiresAt:echo['expiresAt']!=null)||
        input.action==='PERMIT'&&(input.target!==this.recipient()||input.summary!==this.summary().trim()))throw new Error();
      this.proof.set({...input,...p,fields:input.fields});
-   }catch{if(this.scope()===scope)this.notice.set('Could not verify the exact summary action. Nothing was submitted.');}
+   }catch{if(this.scope()===scope)this.notice.set('Could not verify the summary action. Nothing was submitted.');}
    finally{if(this.scope()===scope)this.busy.set(false);}
  }
  private async confirmIdentity(ref:ReturnType<typeof pendingRef>,scope:string,ack?:string|true,p?:Preview){
@@ -153,7 +153,7 @@ export class PbcSummaryDelegation {
    if(!ref||!scope||this.busy())return;
    this.busy.set(true);
    try{await this.confirmIdentity(ref,scope);}
-   catch{if(this.scope()===scope)this.notice.set('No exact receipt was verified. Do not resend the original action.');}
+   catch{if(this.scope()===scope)this.notice.set('No receipt was verified. Do not resend the original action.');}
    finally{if(this.scope()===scope)this.busy.set(false);}
  }
 }
