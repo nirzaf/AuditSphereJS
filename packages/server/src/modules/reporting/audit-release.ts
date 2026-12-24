@@ -416,7 +416,8 @@ export async function approveSignedReport(actorId: string, engagementId: string,
     // The provider is asked outside any transaction.
     evidence = await checkReportSignature({ signed: file, certificate: prepared.certificate, authorities: prepared.authorities, now: new Date() });
     const at = new Date(evidence.timestampAt), day = AccountingDate.fromDohaInstant(at);
-    if (at < prepared.opinionRecordedAt) throw new ReportSignatureError('The file was signed before the opinion was recorded.');
+    // A trusted timestamp counts whole seconds, so a file signed in the same second as the opinion is not older than it.
+    if (at.getTime() + 1000 <= prepared.opinionRecordedAt.getTime()) throw new ReportSignatureError('The file was signed before the opinion was recorded.');
     if (AccountingDate.fromISO(input.reportDate).isAfter(day)) throw new ReportSignatureError('The report date is later than the day of the signature.');
     if (Date.now() - at.getTime() > 24 * 60 * 60_000) throw new ReportSignatureError('The file was signed more than a day ago. Sign the report again.');
   } catch (error) {
