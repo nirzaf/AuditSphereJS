@@ -49,7 +49,7 @@ const nativeRegisterRow = (raw: unknown, path: string) => {
   return { ...row, outstanding };
 };
 const nativeConfirmationPage = obj({ engagementId: guid, page: nat, hasMore: bool, outstandingCritical: nat, createReviewToken: sha256, currency: str(3),
-  canPrepare: bool, canReview: bool, canSetCriticality: bool, items: arr(nativeRegisterRow, 25), areaCodes: arr(nativeConfirmationArea, 5) });
+  canPrepare: bool, canReview: bool, canSetCriticality: bool, items: arr(nativeRegisterRow, 25), areaCodes: arr(nativeConfirmationArea, 6) });
 const originalReceipt = obj({ documentVersionId: guid, sha256 });
 const alternativeEvidence = obj({ procedure: str(2000), reference: str(500) });
 const reminderEvidence = obj({ sentOn: date, channel: str(40), reference: str(500) });
