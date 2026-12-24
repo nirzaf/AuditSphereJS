@@ -19,12 +19,13 @@ export const riskBands = ['GREEN', 'AMBER', 'RED'] as const;
 export type RiskBand = (typeof riskBands)[number];
 
 /** CURRENT 4.2.4 benchmark percentages. The source calculator's wider ranges are not used (D19). */
-const rateRanges: Record<string, { min: Decimal6; max: Decimal6 }> = {
+type Range = { readonly min: Decimal6; readonly max: Decimal6 };
+const rateRanges = {
   REVENUE: { min: Decimal6.from('0.5'), max: Decimal6.from('2') },
   PROFIT_BEFORE_TAX: { min: Decimal6.from('5'), max: Decimal6.from('10') },
   TOTAL_ASSETS: { min: Decimal6.from('0.5'), max: Decimal6.from('1') },
   NET_ASSETS: { min: Decimal6.from('1'), max: Decimal6.from('2') },
-};
+} satisfies Record<MaterialityBenchmark, Range>;
 /**
  * CURRENT 4.2.4 with R23-D04 names: overall materiality (PM in CURRENT), performance materiality (TE) and the clearly
  * trivial threshold (SAD). Stored field names keep the earlier terms. Performance materiality is 50%–75% of overall.
@@ -32,12 +33,16 @@ const rateRanges: Record<string, { min: Decimal6; max: Decimal6 }> = {
 const performanceRange = { min: Decimal6.from('50'), max: Decimal6.from('75') };
 /** The clearly trivial threshold is 3%–5% of overall materiality. */
 const trivialRange = { min: Decimal6.from('3'), max: Decimal6.from('5') };
+/** The limits of the requirements. A firm may record narrower ranges (platform/settings-catalogue.ts), never wider ones. */
+export type MaterialityRanges = Readonly<Record<MaterialityBenchmark | 'performance' | 'trivial', Range>>;
+export const requiredMaterialityRanges: MaterialityRanges = { ...rateRanges, performance: performanceRange, trivial: trivialRange };
 /** CURRENT 4.2.4: manager practical rounding may move planning materiality by at most this share of the computed value. */
 export const practicalRoundingLimitPercent = Decimal6.from('5');
-export function planningPolicy() {
-  return { rateRanges: materialityBenchmarks.map(kind => ({ kind, minRatePercent: rateRanges[kind]!.min.toFixed(6),
-    maxRatePercent: rateRanges[kind]!.max.toFixed(6) })), performanceMin: performanceRange.min.toFixed(6),
-    performanceMax: performanceRange.max.toFixed(6), trivialMin: trivialRange.min.toFixed(6), trivialMax: trivialRange.max.toFixed(6) };
+export function planningPolicy(ranges: MaterialityRanges = requiredMaterialityRanges) {
+  const { performance, trivial } = ranges;
+  return { rateRanges: materialityBenchmarks.map(kind => ({ kind, minRatePercent: ranges[kind].min.toFixed(6),
+    maxRatePercent: ranges[kind].max.toFixed(6) })), performanceMin: performance.min.toFixed(6),
+    performanceMax: performance.max.toFixed(6), trivialMin: trivial.min.toFixed(6), trivialMax: trivial.max.toFixed(6) };
 }
 const incomeSections = ['INCOME', 'REVENUE', 'P&L', 'PROFIT_LOSS', 'P_AND_L'];
 
@@ -72,15 +77,16 @@ export function deriveBenchmark(kind: string, lines: readonly MappedBenchmarkLin
 }
 
 /** Returns a policy message when the rate, performance percentage or clearly trivial percentage is out of policy. */
-export function validateMateriality(kind: string, ratePercent: Decimal6, performancePercent: Decimal6, trivialPercent: Decimal6): string | null {
-  const range = rateRanges[kind];
-  if (!range) return 'Choose a supported benchmark.';
+export function validateMateriality(kind: string, ratePercent: Decimal6, performancePercent: Decimal6, trivialPercent: Decimal6,
+  ranges: MaterialityRanges = requiredMaterialityRanges): string | null {
+  if (!(materialityBenchmarks as readonly string[]).includes(kind)) return 'Choose a supported benchmark.';
+  const range = ranges[kind as MaterialityBenchmark], { performance, trivial } = ranges;
   if (ratePercent.compare(range.min) < 0 || ratePercent.compare(range.max) > 0)
     return `The rate for ${kind} must be between ${range.min.toFixed(6)}% and ${range.max.toFixed(6)}% under ${materialityPolicyVersion}.`;
-  if (performancePercent.compare(performanceRange.min) < 0 || performancePercent.compare(performanceRange.max) > 0)
-    return `Performance materiality must be ${performanceRange.min.toFixed(6)}%–${performanceRange.max.toFixed(6)}% of overall materiality.`;
-  if (trivialPercent.compare(trivialRange.min) < 0 || trivialPercent.compare(trivialRange.max) > 0)
-    return `The clearly trivial threshold must be ${trivialRange.min.toFixed(6)}%–${trivialRange.max.toFixed(6)}% of overall materiality.`;
+  if (performancePercent.compare(performance.min) < 0 || performancePercent.compare(performance.max) > 0)
+    return `Performance materiality must be ${performance.min.toFixed(6)}%–${performance.max.toFixed(6)}% of overall materiality.`;
+  if (trivialPercent.compare(trivial.min) < 0 || trivialPercent.compare(trivial.max) > 0)
+    return `The clearly trivial threshold must be ${trivial.min.toFixed(6)}%–${trivial.max.toFixed(6)}% of overall materiality.`;
   return null;
 }
 

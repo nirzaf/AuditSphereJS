@@ -2,6 +2,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { clientPreparationScope, firmCommercialAuthority, uiDate } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { settingsAt } from '../../platform/firm-settings.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { suggestAnnualFields } from './annual-engagement-preparation.js';
 
@@ -18,7 +19,6 @@ import { suggestAnnualFields } from './annual-engagement-preparation.js';
  * authority may read the prior engagement's single retained fee agreement.
  */
 export const RENEWAL_PAGE_SIZE = 25;
-export const RENEWAL_LOOKAHEAD_DAYS = 90;
 export const RENEWAL_STATUSES = ['OVERDUE', 'DUE_TODAY', 'UPCOMING', 'EXISTS', 'OVERLAP'] as const;
 type RenewalStatus = (typeof RENEWAL_STATUSES)[number];
 const DENIED = 'Annual renewals require current client-wide or firm-wide engagement preparation access.';
@@ -76,7 +76,7 @@ async function readRenewals(tx: Prisma.TransactionClient, actor: StaffSessionAct
   if (!scope) throw new UiError(403, 'scope.denied', DENIED);
   const canReadPriorFees = await firmCommercialAuthority(actor, now, tx);
   const today = day(now.toISOString().slice(0, 10));
-  const through = addDays(today, RENEWAL_LOOKAHEAD_DAYS);
+  const through = addDays(today, Number((await settingsAt(tx, actor.firmId, 'PLANNING', now)).renewalDays));
   const asOfDate = uiDate(today), throughDate = uiDate(through);
 
   const term = search.toLowerCase();

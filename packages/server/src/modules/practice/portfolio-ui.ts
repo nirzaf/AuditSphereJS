@@ -1,10 +1,10 @@
 import { db } from '../../platform/db.js';
-import { activeGrants, grantCoversScope, roleCapabilityAllowed } from '../../platform/authorization.js';
+import { activeGrants, firmAdministrator, grantCoversScope, roleCapabilityAllowed } from '../../platform/authorization.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { qualityPartnerUntil } from '../governance/public.js';
 import { nativeTaskAvailability } from './workflow-queue.js';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { clientPreparationScope, readableUiScope, uiDate, uiEngagementStatus, uiServiceRoute } from '../../platform/ui-scope.js';
+import { clientPreparationScope, firmPartnerAuthority, readableUiScope, uiDate, uiEngagementStatus, uiServiceRoute } from '../../platform/ui-scope.js';
 import type { UiScope } from '../../platform/ui-scope.js';
 import { UiError } from '../../platform/ui-errors.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -225,6 +225,7 @@ export async function workspaceAvailability(actor: StaffSessionActor, at = new D
   // The quality partner works from outside every engagement, so this page may be their only destination.
   const qualityUntil = await qualityPartnerUntil(db, actor.firmId, actor.userId, at);
   if (qualityUntil !== null) destinations.push('quality-reviews');
+  if (await firmPartnerAuthority(actor, true, at) || await firmAdministrator(actor)) destinations.push('settings');
   const nativeExpiry = native ? native.expiresAt - at.getTime() : Infinity;
   const validForMs = Math.max(1, Math.floor(Math.min(AVAILABILITY_WINDOW_MS, untilExpiry, nativeExpiry, inboxExpiry === null ? Infinity : inboxExpiry - at.getTime(), qualityUntil === null ? Infinity : qualityUntil - at.getTime())));
   // Do not grant the broader legacy queue, mutation or summary capabilities by implication.

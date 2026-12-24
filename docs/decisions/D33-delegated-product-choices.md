@@ -13,6 +13,8 @@ reversible. They are not an audit, legal or finance sign-off, and no Partner has
 | A second way to send e-mail (SMTP) | None. E-mail leaves through Microsoft Graph or stays off | One route with a named sender, a checked permission and a record of each attempt. The firm already uses Microsoft 365 |
 | Changes to the Microsoft 365 setup | Only while an operator has opened setup: the API then runs with a separate database login (`auditsphere_setup`). The everyday login cannot change the setup | A fault in everyday use then cannot move the firm's files to another library or tenant |
 | Client portal without a valid session | It answers 401 | The person has to sign in first, whatever they asked for |
+| Changing the firm's audit figures later | Partners and administrators change them in the settings centre ([guide](../guides/16-settings.md)), within the limits of the requirements. Looser values need a changed requirement first | The firm can adapt without a developer, and no setting can break the standard |
+| What the firm must still fill in | A checklist on the same page names each item and its place | The project owner asked to fill these in themselves |
 
 ## Not decided here
 

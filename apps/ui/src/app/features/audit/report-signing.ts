@@ -19,7 +19,7 @@ import { SHARED, dohaToday } from '../../core/ui';
     <h4 id="report-signing-title">Sign {{ title() }} v{{ version() }}</h4>
     <audit-command-message [message]="message()" [failed]="failed()" />
     <form aria-labelledby="report-signing-title" (submit)="$event.preventDefault(); record()">
-      <p>Confirm first that it is you. The confirmation lasts 15 minutes.</p>
+      <p>Confirm first that it is you. The confirmation lasts a few minutes.</p>
       <a matButton="outlined" [href]="confirmHref()">Confirm with multi-factor sign-in</a>
       <label for="report-signing-date">Report date (Doha)</label>
       <input id="report-signing-date" type="date" [max]="today" [formField]="fields.reportDate" />

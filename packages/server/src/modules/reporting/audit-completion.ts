@@ -18,6 +18,7 @@ import {
 } from '../fieldwork/public.js';
 import { archiveEnforcementAttempt, pendingReleaseCutoffs, approvedPeriodWorkprogramBasis, completionPlan, partnerAssignmentAt, planningBasis } from '../governance/public.js';
 import { completionSignature, requireCommittedAuditFreeze } from './records-archive.js';
+import { engagementSettingsAt } from '../../platform/firm-settings.js';
 import { archiveAssemblyClock } from './archive-assembly-clock.js';
 import { auditBundleSelection, buildAuditBundleZip } from './audit-bundle-archive.js';
 import { CONFIRMATION_OPINION_EFFECTS, confirmationClearance, confirmationOpinionBlocker } from './confirmation-opinion.js';
@@ -1442,7 +1443,8 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
       opinion: released ? signatureApproval?.opinionRecord ?? null : opinion,
       approval: signatureApproval, deadline: complianceDeadline, now: at, lockedAt: signatureApproval?.lockedAt ?? null,
       // A frozen records profile does not close the engagement's assembly window.
-      frozen: engagement.state === 'ARCHIVED_READ_ONLY', engagementState: engagement.state, openHolds });
+      frozen: engagement.state === 'ARCHIVED_READ_ONLY', engagementState: engagement.state, openHolds,
+      rules: await engagementSettingsAt(tx, scope.firmId, scope.engagementId, 'QUALITY', at) });
     const freezeObj = archiveClock ? {
       ...archiveClock,
       amendments: amendments.map((a) => {

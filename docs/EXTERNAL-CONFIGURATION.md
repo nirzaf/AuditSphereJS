@@ -104,6 +104,8 @@ Check: the client's portal sign-in is refused, its folders carry the approved la
 
 ## People and decisions the firm still owes
 
+Partners and administrators see which of these are still missing under **Administration, Settings**.
+
 Software cannot supply these. Product questions that software could settle are in
 [D33](decisions/D33-delegated-product-choices.md).
 

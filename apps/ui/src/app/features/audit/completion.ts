@@ -49,6 +49,7 @@ export const decodeCompletion = obj({ engagementId: guid,
   opinionTypes: arr(text, 10),
   pendingReleaseAssembly: nullable(obj({ status: oneOf('PENDING', 'OVERDUE', 'UNVERIFIED'), dueAt: nullable(instant) })),
   freeze: nullable(obj({ state: text, reportDate: nullable(text), reportSignedAt: nullable(instant), dueAt: nullable(instant), signaturePolicyDueAt: nullable(instant),
+    targetAt: nullable(instant), targetPassed: nullable(bool), keepYears: nullable(nat),
     policyDueBeforeScheduled: nullable(bool), frozenAt: nullable(instant), externalReadOnly: text, daysRemaining: int,
     overdue: bool, daysOverdue: nat, deadlineId: nullable(guid), deadlineState: nullable(text), deadlineFailedAt: nullable(instant),
     deadlineCompletedAt: nullable(instant), rearmable: bool, holdDeferred: bool, escalation: nullable(text),
@@ -549,6 +550,9 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
               Recorded freeze deadline <time [attr.datetime]="dueAt">{{ dueAt | dohaTime }}</time>{{ fz.state === 'SCHEDULED' ? ' (' + fz.daysRemaining + ' day(s) remaining)' : '' }}.
             } @else { No automatic freeze deadline is recorded here. }
             @if (fz.frozenAt) { Local freeze recorded at <time [attr.datetime]="fz.frozenAt">{{ fz.frozenAt | dohaTime }}</time>. }</p>
+          @if (fz.targetAt; as target) {
+            <p data-file-target [attr.role]="fz.targetPassed ? 'alert' : null">{{ fz.targetPassed ? 'The firm’s own target for closing this file has passed:' : 'The firm’s own target for closing this file is' }} <time [attr.datetime]="target">{{ target | dohaTime }}</time>. The 60-day deadline stays the limit.</p>
+          }
           @if (fz.signaturePolicyDueAt; as policyDueAt) {
             <p data-assembly-policy-date>{{ fz.reportDate ? 'Policy date, 60 days from the earlier of the report and signature dates:' : 'Signature-date policy target' }} <time [attr.datetime]="policyDueAt">{{ policyDueAt | dohaTime }}</time>. It does not reschedule the automatic freeze.</p>
             @if (fz.policyDueBeforeScheduled && fz.state !== 'FROZEN') {
@@ -556,7 +560,7 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
             }
           }
           <p><small>SharePoint read-only: <strong>{{ fz.externalReadOnly }}</strong>. {{ fz.externalReadOnly === 'BLOCKED_EXTERNAL' ? 'AuditSphere refuses changes to the frozen file; the SharePoint folder is not confirmed read-only until an authorized tenant change is observed.' : '' }}</small></p>
-          <p data-retention-policy><small>The firm keeps engagement files for ten years. AuditSphere never deletes them automatically, an active legal hold blocks disposal, and any disposal needs written Partner approval.</small></p>
+          <p data-retention-policy><small>The firm keeps engagement files for {{ fz.keepYears ?? 10 }} years. AuditSphere never deletes them automatically, an active legal hold blocks disposal, and any disposal needs written Partner approval.</small></p>
           @if (fz.overdue) {
             <div role="alert" data-freeze-overdue>
               <p><strong>The 60-day compliance archive freeze is OVERDUE.</strong>

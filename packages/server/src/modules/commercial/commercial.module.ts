@@ -9,8 +9,10 @@ import { PortalBrandingController } from './portal-branding-controller.js';
 import { PortalFinanceController } from './portal-finance-controller.js';
 import { PortalProposalController } from './portal-proposal-controller.js';
 import { WorkspaceUiController } from './workspace-ui-controller.js';
+import { FirmSetupController } from './firm-setup-controller.js';
 
 @Module({ imports: [CommercialServicesModule], controllers: [
+  FirmSetupController,
   BalanceTriggerController,
   ClientDataPlaceController,
   ClientLoginsController,

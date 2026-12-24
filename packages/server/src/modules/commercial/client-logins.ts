@@ -10,7 +10,7 @@ import type { Clock } from '../../platform/clock.js';
 import { DATABASE } from '../../platform/data.module.js';
 import type { Database } from '../../platform/data.module.js';
 import { issuePortalInvitation, portalPlaceOpens } from '../../platform/portal-auth.js';
-import { signInAppState } from '../../platform/portal-second-step.js';
+import { signInAppState, signInCodeRules } from '../../platform/portal-second-step.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { UnitOfWork } from '../../platform/unit-of-work.js';
 import { clientPortalLink } from './client-login-mail.js';
@@ -69,7 +69,7 @@ export class ClientLoginService {
     await denied();
     const current = new Set(contacts.map(contact => contact.id)), released = new Set(releases.map(release => release.engagementId));
     const stages = new Map(engagements.map(row => [row.id, row.state === 'COMPLIANCE_COUNTDOWN' && released.has(row.id) ? 'RELEASED' : placeStage(row.state)]));
-    const day = (value: Date | null) => value?.toISOString().slice(0, 10) ?? null;
+    const day = (value: Date | null) => value?.toISOString().slice(0, 10) ?? null, rules = await signInCodeRules(this.database, now);
     return {
       clientId: id, clientName: client.name, archived: client.status === 'ARCHIVED', sendsEmail: sendsClientMail(),
       engagements: engagements.map(row => ({ id: row.id, serviceRoute: row.serviceRoute, periodStart: day(row.periodStart), periodEnd: day(row.periodEnd), stage: placeStage(row.state) })),
@@ -80,7 +80,7 @@ export class ClientLoginService {
           id: user.id, email: user.email, contactId: user.clientContactId, contactName: user.clientContact?.name ?? null,
           state: !user.active ? 'ENDED' : user.clientContactId && !current.has(user.clientContactId) ? 'CONTACT_INACTIVE' : user.mustChangePassword ? 'NO_PASSWORD' : 'ACTIVE',
           addressChanged: !!user.clientContact && loginAddress(user.clientContact.email) !== user.email,
-          codes: signInAppState(user.authenticators[0], now), lastSignInAt: user.lastLoginAt?.toISOString() ?? null,
+          codes: signInAppState(user.authenticators[0], now, rules), lastSignInAt: user.lastLoginAt?.toISOString() ?? null,
           link: link ? { state: link.state, code: link.code, at: (link.completedAt ?? link.createdAt).toISOString() } : null,
           linkValidUntil: token?.expiresAt.toISOString() ?? null,
           places: user.memberships.map(({ id, engagementId, version, revokedAt, advanceClearedAt }) => {

@@ -5,11 +5,12 @@ import { BillingAdjustmentService } from './billing-adjustments.js';
 import { BillingEntryService } from './billing-entries.js';
 import { ExpenseReceiptService } from './expense-receipts.js';
 import { InvoicePolicyService } from './invoice-policy.js';
+import { StaffGradeService } from './staff-grades.js';
 
 /** Injectable services of this domain, with no controller, so the worker can import them too. */
 @Module({
   imports: [DataModule, ExternalSystemsModule],
-  providers: [ExpenseReceiptService, InvoicePolicyService, BillingAdjustmentService, BillingEntryService],
-  exports: [ExpenseReceiptService, InvoicePolicyService, BillingAdjustmentService, BillingEntryService],
+  providers: [ExpenseReceiptService, InvoicePolicyService, BillingAdjustmentService, BillingEntryService, StaffGradeService],
+  exports: [ExpenseReceiptService, InvoicePolicyService, BillingAdjustmentService, BillingEntryService, StaffGradeService],
 })
 export class PracticeServicesModule {}

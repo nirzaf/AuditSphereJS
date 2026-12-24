@@ -17,6 +17,7 @@ import { reportCertificateEvidence, reportSigningSourceFromEnv, resolveReportSig
 import { signPdf } from '../../platform/pdf-signature-field.js';
 import { ReportSignatureError, checkReportSignature, issuedBy, type ReportSignatureEvidence } from '../../platform/report-signature-check.js';
 import { SignedPdfChangeError, requireOnlySignatureAdded } from '../../platform/signed-pdf-changes.js';
+import { settingsAt } from '../../platform/firm-settings.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { ReportTextError, layoutAuditReport, renderAuditReportPdf, type AuditReportPdfInput, type ReportSignatureBlock } from './audit-report-pdf.js';
 import { acceptedAuthorities, currentSigner, reportSigningMethod } from './report-signers.js';
@@ -400,6 +401,7 @@ export async function reportToSign(actorId: string, engagementId: string, input:
     if (!basis.signer?.certificate) throw signerMissing(true);
     const { bytes, occupied } = basis.report();
     return { bytes, occupied, certificate: new X509Certificate(basis.signer.certificate), authorities: await acceptedAuthorities(tx, engagement.firmId), opinionRecordedAt: basis.opinion.recordedAt,
+      signedFileHours: Number((await settingsAt(tx, scope.firmId, 'QUALITY', now)).signedFileHours),
       fileName: `auditors-report-v${basis.opinion.version}-to-sign.pdf` };
   });
 }
@@ -419,7 +421,7 @@ export async function approveSignedReport(actorId: string, engagementId: string,
     // A trusted timestamp counts whole seconds, so a file signed in the same second as the opinion is not older than it.
     if (at.getTime() + 1000 <= prepared.opinionRecordedAt.getTime()) throw new ReportSignatureError('The file was signed before the opinion was recorded.');
     if (AccountingDate.fromISO(input.reportDate).isAfter(day)) throw new ReportSignatureError('The report date is later than the day of the signature.');
-    if (Date.now() - at.getTime() > 24 * 60 * 60_000) throw new ReportSignatureError('The file was signed more than a day ago. Sign the report again.');
+    if (Date.now() - at.getTime() > prepared.signedFileHours * 60 * 60_000) throw new ReportSignatureError(`The file was signed more than ${prepared.signedFileHours} hours ago. Sign the report again.`);
   } catch (error) {
     if (!(error instanceof ReportSignatureError || error instanceof SignedPdfChangeError)) throw error;
     signingFailure('verification');

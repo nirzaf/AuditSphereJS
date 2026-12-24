@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { settingRevision } from './factories/firm-settings.js';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -152,6 +153,20 @@ test('[AC-08] materiality assessments bind a published version, enforce segregat
       assert.equal(await db.commandReceipt.count({ where: { key: refusedKey } }), 0);
       const approved = await approveMaterialityAssessment(partnerId, engagementId, recalculated.assessmentId, { idempotencyKey: randomUUID() }) as { status: string };
       assert.equal(approved.status, 'APPROVED');
+      // Stricter rules of the firm bind new calculations. The approved one keeps the rules of its day.
+      const { planningBasis } = await import('../packages/server/dist/modules/governance/planning-basis.js');
+      const ready = () => db.$transaction(async tx => (await planningBasis(tx, engagementId)).ready);
+      const readyBefore = await ready();
+      await db.firmSettingRevision.create({ data: settingRevision(firmId, 'MATERIALITY', 1, partnerId, { performanceMax: '70' }) });
+      await assert.rejects(calculateMaterialityAssessment(preparerId, engagementId, { benchmarkKind: 'REVENUE', ratePercent: '1', performancePercent: '75', trivialPercent: '5', idempotencyKey: randomUUID() }),
+        /Performance materiality must be 50.000000%–70.000000%/);
+      assert.deepEqual([readyBefore, await ready()], [true, true]);
+      // The engagement can have its own value, within the requirements.
+      const own = settingRevision(firmId, 'MATERIALITY', 1, partnerId, { performanceMax: '75' }, `ENGAGEMENT:${engagementId}`);
+      await db.firmSettingRevision.create({ data: own });
+      const { materialityRangesAt } = await import('../packages/server/dist/modules/governance/audit-rules.js');
+      const highest = async (at: Date) => (await materialityRangesAt(db, firmId, engagementId, at)).performance.max.toFixed(2);
+      assert.deepEqual([await highest(new Date()), await highest(new Date(own.approvedAt.getTime() - 1))], ['75.00', '70.00']);
       const latest = await latestMaterialityAssessment(engagementId);
       assert.equal(latest.stale, false);
       assert.equal(latest.status, 'APPROVED');

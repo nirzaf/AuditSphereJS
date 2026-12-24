@@ -683,6 +683,9 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     );
     assert.equal(beforeDueView.freeze?.signaturePolicyDueAt, expectedDue.toISOString());
     assert.equal(beforeDueView.freeze?.policyDueBeforeScheduled, false);
+    // The firm's own target, day 45 unless its Partner says otherwise, comes 15 days before the deadline.
+    assert.deepEqual([beforeDueView.freeze?.targetAt, beforeDueView.freeze?.targetPassed, beforeDueView.freeze?.keepYears],
+      [new Date(expectedDue.getTime() - 15 * 86_400_000).toISOString(), true, 10]);
     assert.equal((await readReadiness(new Date(expectedDue.getTime() - 1))).overdue, false);
     assert.equal((await readReadiness(expectedDue)).overdue, true);
     assert.equal((await readCompletion(expectedDue)).freeze?.state, 'OVERDUE');

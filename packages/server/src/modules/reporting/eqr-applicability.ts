@@ -6,6 +6,7 @@ import { hasCapability, type Scope } from '../../platform/authorization.js';
 import { onSeparatedTeam } from '../../platform/team-separation.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { currentPublicInterest, isQualityPartner, partnerAssignmentAt } from '../governance/public.js';
+import { settingsAt } from '../../platform/firm-settings.js';
 import { recordedMaterialUncertainty } from '../fieldwork/public.js';
 import { opinionsSinceReturn } from './partner-return.js';
 
@@ -22,7 +23,7 @@ const CRITERION_TEXT: Readonly<Record<EqrCriterion, string>> = {
   MODIFIED_OPINION: 'the opinion is modified', GOING_CONCERN_UNCERTAINTY: 'there is material uncertainty about going concern',
   PRIOR_YEAR_RESTATED: 'prior-year figures are restated', DIFFERENCE_OF_OPINION: 'the team has an unresolved difference of opinion',
   HIGH_RISK_FIRST_YEAR: 'this is the first year of a high-risk client', OVERSEAS_COMPONENTS: 'the group has material overseas components',
-  FEE_CONCENTRATION: 'the client is above 15% of the firm\'s total fees',
+  FEE_CONCENTRATION: 'the client is above the firm\'s limit for one client\'s share of total fees',
 };
 const criteriaText = (criteria: readonly EqrCriterion[]) => criteria.map(item => CRITERION_TEXT[item]).join('; ');
 
@@ -30,8 +31,6 @@ const criteriaText = (criteria: readonly EqrCriterion[]) => criteria.map(item =>
 export const REVIEWER_BASES = ['FIRM_PARTNER', 'EXTERNAL_REGISTERED_AUDITOR'] as const;
 type ReviewerBasis = (typeof REVIEWER_BASES)[number];
 
-/** A former engagement Partner waits this long before reviewing the same client. */
-const COOLING_OFF_YEARS = 2;
 /** Marks the access an appointment gives, so ending the appointment removes exactly that access. */
 const APPOINTMENT_REASON = 'Engagement quality review appointment';
 const APPOINTMENT_CAPABILITIES = ['ENGAGEMENT_READ', 'EQR_REVIEW'] as const;
@@ -143,7 +142,8 @@ async function coolingOffEnds(client: EqrClient, scope: Scope, userId: string, a
   }
   if (!ends.length) return null;
   const until = new Date(Math.max(...ends.map(value => value.getTime())));
-  until.setUTCFullYear(until.getUTCFullYear() + COOLING_OFF_YEARS);
+  // Two years, or longer if the firm says so (platform/settings-catalogue.ts).
+  until.setUTCFullYear(until.getUTCFullYear() + Number((await settingsAt(client, scope.firmId, 'QUALITY', at)).reviewerBreakYears));
   return until > at ? until : null;
 }
 
@@ -453,6 +453,7 @@ export async function getEqrApplicability(actorId: string, engagementId: string)
       canRecord,
       publicInterest: marker && { publicInterest: marker.publicInterest, category: marker.category },
       recordedCriteria: found,
+      feeSharePercent: Number((await settingsAt(tx, scope.firmId, 'QUALITY', now)).feeSharePercent),
       reviewersAvailable,
       reviewers,
       signingGate: gate.unmet ? { ready: false, code: gate.unmet.code, message: gate.unmet.message } : { ready: true, code: null, message: null },

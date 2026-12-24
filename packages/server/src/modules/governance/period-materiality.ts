@@ -3,7 +3,7 @@ import type { Scope } from '../../platform/authorization.js';
 import { Decimal6 } from '../../platform/decimal6.js';
 import type { TransactionClient as Tx } from '../../platform/unit-of-work.js';
 import type { planningSources } from '../fieldwork/public.js';
-import { calculateMateriality, deriveBenchmark, materialityBenchmarks, materialityPolicyVersion, validateMateriality } from './materiality.js';
+import { calculateMateriality, deriveBenchmark, materialityBenchmarks, materialityPolicyVersion, validateMateriality, type MaterialityRanges } from './materiality.js';
 
 type PeriodAdjustment = { description: string; amount: string; reason: string };
 
@@ -50,10 +50,10 @@ export function periodHash(input: Fingerprint) {
     ...(input.periodAdjustments == null ? [] : [input.periodAdjustments])])).digest('hex');
 }
 
-export function periodProposal(source: NonNullable<ReturnType<typeof sourceView>>, input: Input) {
+export function periodProposal(source: NonNullable<ReturnType<typeof sourceView>>, input: Input, ranges: MaterialityRanges) {
   const option = source.options.find(o => o.kind === input.benchmarkKind);
   const rate = Decimal6.from(input.ratePercent), performance = Decimal6.from(input.performancePercent), trivial = Decimal6.from(input.trivialPercent);
-  const error = validateMateriality(input.benchmarkKind, rate, performance, trivial);
+  const error = validateMateriality(input.benchmarkKind, rate, performance, trivial, ranges);
   if (error) return { error };
   if (!option?.amount || !Decimal6.from(option.amount).isPositive()) return { error: 'Select a positive mapped benchmark.' };
   const amount = periodAmount(option.amount, input.benchmarkKind, input.periodAdjustments);

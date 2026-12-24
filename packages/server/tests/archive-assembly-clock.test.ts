@@ -6,7 +6,7 @@ const opinion = { id: 'current-opinion', reportDigest: 'current-retained-report'
 const approval = { opinionRecordId: opinion.id, reportSha256: opinion.reportDigest, reportDate: null, approvedAt: new Date('2026-12-31T21:59:00-03:00') };
 const deadline = { id: 'existing-schedule', releaseTransitionId: 'committed-release', state: 'SCHEDULED', dueAt: new Date('2027-03-04T08:00:00Z'), failedAt: null, completedAt: null };
 const scope = { opinion, approval: null, deadline: null, now: new Date('2027-01-05T00:00:00Z'),
-  frozen: false, lockedAt: null, engagementState: 'PARTNER_REVIEW', openHolds: 0 };
+  frozen: false, lockedAt: null, engagementState: 'PARTNER_REVIEW', openHolds: 0, rules: { fileTargetDays: '45', keepYears: '10' } };
 
 describe('D02 truthful archive assembly clock readback', () => {
   it('retains failed legacy schedules for review without offering a retry until release is recorded', () => {
@@ -40,7 +40,11 @@ describe('D02 truthful archive assembly clock readback', () => {
     expect(due('2027-01-01', '2026-12-31T21:30:00Z')).toBe('2027-03-01T21:00:00.000Z');
     expect(due('2027-01-05', '2026-12-31T12:00:00Z')).toBe('2027-02-28T21:00:00.000Z');
     const view = archiveAssemblyClock({ ...scope, approval: { ...approval, reportDate: new Date('2026-12-20') } });
-    expect(view).toMatchObject({ reportDate: '2026-12-20', reportSignedAt: '2027-01-01T00:59:00.000Z', signaturePolicyDueAt: '2027-02-17T21:00:00.000Z' });
+    expect(view).toMatchObject({ reportDate: '2026-12-20', reportSignedAt: '2027-01-01T00:59:00.000Z', signaturePolicyDueAt: '2027-02-17T21:00:00.000Z',
+      targetAt: '2027-02-02T21:00:00.000Z', targetPassed: false, keepYears: 10 });
+    const strict = { ...scope, approval: { ...approval, reportDate: new Date('2026-12-20') }, rules: { fileTargetDays: '10', keepYears: '12' } };
+    expect(archiveAssemblyClock(strict)).toMatchObject({ targetAt: '2026-12-29T21:00:00.000Z', targetPassed: true, keepYears: 12 });
+    expect(archiveAssemblyClock({ ...strict, frozen: true })).toMatchObject({ targetAt: null, targetPassed: false });
     const basis = { reportDate: '2026-12-20', reportSignedAt: '2027-01-01T00:59:00.000Z', archiveDueAt: '2027-02-17T21:00:00.000Z' };
     expect(retainedArchiveDueAt(basis)?.toISOString()).toBe(basis.archiveDueAt);
     for (const record of [{ ...basis, reportDate: '2026-12-21' }, { ...basis, reportDate: null }, { ...basis, reportDate: '2026-02-30' },

@@ -128,7 +128,7 @@ describe('quality partner applicability panel', () => {
     request.flush(recorded(1, true));
     await settle(page.fixture);
     await page.load({ ...editors, current: { ...retained(1, true), criteria: ['MODIFIED_OPINION', 'FEE_CONCENTRATION'], reviewerBasis: 'EXTERNAL_REGISTERED_AUDITOR' } });
-    expect(page.host.textContent).toContain('Firm criteria that apply: Modified opinion; Client above 15% of the firm’s total fees.');
+    expect(page.host.textContent).toContain('Firm criteria that apply: Modified opinion; Client above the firm’s limit for one client’s share of total fees.');
     expect(page.host.textContent).toContain('Independent Reviewer (external registered auditor)');
   });
 

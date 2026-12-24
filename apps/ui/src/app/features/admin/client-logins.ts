@@ -26,7 +26,7 @@ const handedOver = obj({ link: nullable(str(2000)), validUntil: nullable(instant
 const LOGIN: Record<Login['state'], string> = {
   ACTIVE: 'Active', NO_PASSWORD: 'Sign-in not set up yet', CONTACT_INACTIVE: 'Stopped: the contact is not active', ENDED: 'Ended' };
 const CODES: Record<Login['codes'], string> = {
-  READY: '', PAUSED: 'Several wrong codes in a row. Someone may know the password. Signing in is possible again 15 minutes after the last one.',
+  READY: '', PAUSED: 'Several wrong codes in a row. Someone may know the password. Signing in is possible again after a pause.',
   STOPPED: 'Too many wrong codes. This contact can sign in again only with a link for a new phone.' };
 const PLACE: Record<Place['state'], string> = {
   OPEN: 'Open', NOT_STARTED: 'Opens when the advance is paid and the engagement is activated',

@@ -8,7 +8,7 @@ import type { Clock } from '../../platform/clock.js';
 import { DATABASE } from '../../platform/data.module.js';
 import type { Database } from '../../platform/data.module.js';
 import { errorClassification, type GraphMailProvider } from '../../platform/notifications.js';
-import { INVITATION_TTL_MS } from '../../platform/portal-auth.js';
+import { securitySetting } from '../../platform/firm-settings.js';
 
 export type ClientLoginMailProvider = Pick<GraphMailProvider, 'preflight' | 'send'>;
 type Letter = { id: string; refusal: string | null; email: string; contact: string; client: string; firm: string };
@@ -50,7 +50,8 @@ export class ClientLoginMailService {
     if (!origin) { pass.deferred++; return pass; }
     try { await provider.preflight(); } catch { pass.deferred++; return pass; }
 
-    const token = randomBytes(32).toString('hex'), now = this.clock.now(), expiresAt = new Date(now.getTime() + INVITATION_TTL_MS);
+    const token = randomBytes(32).toString('hex'), now = this.clock.now();
+    const expiresAt = new Date(now.getTime() + await securitySetting(this.database, 'invitationDays', now) * 86_400_000);
     const [letter] = await this.database.$queryRaw<Letter[]>`SELECT * FROM public.start_client_login_link(
       ${createHash('sha256').update(token, 'utf8').digest('hex')}, ${now}::timestamptz, ${expiresAt}::timestamptz)`;
     if (!letter) return pass;

@@ -108,6 +108,8 @@ jobs:
             apps/api/tests/client-sign-in-ui.integration.ts
             apps/api/tests/access-review-ui.integration.ts
             apps/api/tests/client-data-place-ui.integration.ts
+            apps/api/tests/firm-settings-ui.integration.ts
+            apps/api/tests/staff-grades-ui.integration.ts
             apps/api/tests/invoice-income-ui.integration.ts
             apps/api/tests/balance-invoice-ui.integration.ts
             apps/api/tests/report-certificate-signing-ui.integration.ts

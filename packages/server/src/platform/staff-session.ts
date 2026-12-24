@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { db } from './db.js';
+import { securitySetting } from './firm-settings.js';
 import type { Prisma } from '../generated/prisma/client.js';
 
 /**
@@ -11,7 +12,6 @@ import type { Prisma } from '../generated/prisma/client.js';
 export const STAFF_SESSION_COOKIE = 'auditsphere_session';
 export const STAFF_XSRF_COOKIE = 'XSRF-TOKEN';
 export const STAFF_XSRF_HEADER = 'x-xsrf-token';
-const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const TOKEN_PATTERN = /^[a-f0-9]{64}$/;
 
 /** Session lookup and self-service mutations must resolve the same current firm. */
@@ -63,7 +63,7 @@ export async function createStaffSession(userId: string, now = new Date()): Prom
   const user = await db.user.findUnique({ where: { id: userId }, select: { active: true } });
   if (!user?.active) throw new Error('Active local identity assignment missing');
   const sessionToken = randomBytes(32).toString('hex');
-  const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
+  const expiresAt = new Date(now.getTime() + await securitySetting(db, 'staffSessionHours', now) * 3_600_000);
   await db.staffSession.create({ data: { userId, tokenHash: digest(sessionToken), expiresAt, createdAt: now } });
   return { sessionToken, expiresAt };
 }

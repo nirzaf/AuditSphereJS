@@ -443,3 +443,9 @@ operator for a setup change and closed afterwards ([how](../EXTERNAL-CONFIGURATI
 `auditsphere_api` still only reads these tables. It may execute `lock_m365_setup`, which holds one draft and connection still
 while an archive copy is registered or requested, and returns only whether both exist. The other logins may not. No Microsoft
 365 permission changes, and nothing was tested against a live tenant.
+
+### Business settings
+
+2026-12-24, verified locally. Migration `202612240015_firm_settings`. The API login reads and adds approvals (`FirmSettingRevision`); the
+worker login reads them. Both read the limits (`FirmSettingLimit`), which only migrations change. No login can change or delete
+an approval. No Microsoft 365 permission changes.

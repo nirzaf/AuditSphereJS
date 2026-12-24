@@ -5,13 +5,15 @@ import { createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
 import { ServiceUnavailableException } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client.js';
 import { recordSecurityEvent } from './audit.js';
+import { securitySetting } from './firm-settings.js';
 import type { Database } from './data.module.js';
 
 type Tx = Prisma.TransactionClient;
 const STEP_SECONDS = 30;
 /** After this many wrong codes in a row, each further try needs a pause, whatever address it comes from. */
-const PAUSE_AFTER = 5;
-const PAUSE_MS = 15 * 60_000;
+export type CodeRules = { attempts: number; pauseMinutes: number };
+export const signInCodeRules = async (client: Parameters<typeof securitySetting>[0], now: Date): Promise<CodeRules> =>
+  ({ attempts: await securitySetting(client, 'codeAttempts', now), pauseMinutes: await securitySetting(client, 'codePauseMinutes', now) });
 /** After this many, only a new app helps. A guess is right three times in a million. */
 const REFUSE_AFTER = 50;
 
@@ -43,10 +45,10 @@ export function signInApp(id: string, email: string): { key: string; uri: string
 }
 
 /** Whether codes count now. PAUSED ends by itself, STOPPED only with a new app. */
-export function signInAppState(app: { failedCodes: number; lastFailedAt: Date | null } | undefined, now: Date): 'READY' | 'PAUSED' | 'STOPPED' {
-  if (!app || app.failedCodes < PAUSE_AFTER) return 'READY';
+export function signInAppState(app: { failedCodes: number; lastFailedAt: Date | null } | undefined, now: Date, { attempts, pauseMinutes }: CodeRules): 'READY' | 'PAUSED' | 'STOPPED' {
+  if (!app || app.failedCodes < attempts) return 'READY';
   if (app.failedCodes >= REFUSE_AFTER) return 'STOPPED';
-  return now.getTime() - app.lastFailedAt!.getTime() < PAUSE_MS ? 'PAUSED' : 'READY';
+  return now.getTime() - app.lastFailedAt!.getTime() < pauseMinutes * 60_000 ? 'PAUSED' : 'READY';
 }
 
 /**
@@ -56,17 +58,18 @@ export function signInAppState(app: { failedCodes: number; lastFailedAt: Date | 
  */
 export function spendSignInCode(database: Database, portalUserId: string, sessionId: string | null, code: string, now: Date): Promise<string | null> {
   return database.$transaction(async tx => {
+    const rules = await signInCodeRules(tx, now);
     const [app] = await tx.$queryRaw<{ id: string; lastUsedStep: number | null; failedCodes: number; lastFailedAt: Date | null }[]>`
       SELECT id, "lastUsedStep", "failedCodes", "lastFailedAt" FROM "PortalAuthenticator"
       WHERE "portalUserId" = ${portalUserId}::uuid AND "revokedAt" IS NULL AND ("confirmedAt" IS NOT NULL OR "sessionId" = ${sessionId}::uuid) FOR UPDATE`;
-    if (!app || signInAppState(app, now) !== 'READY') return null;
+    if (!app || signInAppState(app, now, rules) !== 'READY') return null;
     const key = appKey(app.id), current = Math.floor(now.getTime() / 1000 / STEP_SECONDS);
     // A phone's clock may be half a minute off.
     const step = !/^\d{6}$/.test(code) ? undefined : [current - 1, current, current + 1].find(step => step > (app.lastUsedStep ?? 0) && timingSafeEqual(Buffer.from(signInCode(key, step)), Buffer.from(code)));
     if (step === undefined) {
       await tx.portalAuthenticator.update({ where: { id: app.id }, data: { failedCodes: { increment: 1 }, lastFailedAt: now } });
       // Somebody knows the password, or holds the link, and not the phone.
-      if (app.failedCodes + 1 === PAUSE_AFTER) await recordSecurityEvent(tx, { action: 'CLIENT_LOGIN_CODES_PAUSED', detail: { portalUserId } });
+      if (app.failedCodes + 1 === rules.attempts) await recordSecurityEvent(tx, { action: 'CLIENT_LOGIN_CODES_PAUSED', detail: { portalUserId } });
       return null;
     }
     await tx.portalAuthenticator.update({ where: { id: app.id }, data: { lastUsedStep: step, failedCodes: 0, lastFailedAt: null } });

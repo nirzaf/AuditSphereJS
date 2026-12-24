@@ -266,7 +266,7 @@ test('the ported UI portfolio and workspace availability show only the current r
     assert.deepEqual((await (await get('/api/ui/workspace-availability')).json()).destinations, [], 'the grant alone is not enough without partner grade');
     await db.user.update({ where: { id: fixtureUser }, data: { role: 'APPROVER' } });
     const quality = await (await get('/api/ui/workspace-availability')).json();
-    assert.deepEqual([quality.destinations, quality.validForMs <= 9_000], [['quality-reviews'], true]);
+    assert.deepEqual([quality.destinations, quality.validForMs <= 9_000], [['quality-reviews', 'settings'], true]);
     await db.roleGrant.update({ where: { id: decide.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     await db.user.update({ where: { id: fixtureUser }, data: { role: 'PREPARER' } });
     assert.deepEqual((await (await get('/api/ui/workspace-availability')).json()).destinations, []);

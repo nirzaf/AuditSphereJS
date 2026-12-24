@@ -6,6 +6,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { ENGAGEMENT_WORK_OPEN_STATES, firmPartnerAuthority, uiServiceRoute } from '../../platform/ui-scope.js';
 import { denied, lockClient, lockFirm, refusal } from './billing.js';
 import { holdsEngagementAuthority } from './engagement-authority.js';
+import { settingsAt } from '../../platform/firm-settings.js';
 import { uuidv7 } from '../../platform/uuid.js';
 
 /**
@@ -24,7 +25,7 @@ export type Tx = Prisma.TransactionClient;
 export type PlanningActor = Pick<StaffSessionActor, 'userId' | 'firmId'>;
 type Client = Tx | typeof db;
 
-export const MAX_WEEKLY_MINUTES = 80 * 60;
+const mostWeeklyHours = async (tx: Tx, firmId: string) => Number((await settingsAt(tx, firmId, 'PLANNING', new Date())).weeklyHours);
 export const ASSIGNABLE_PHASES = ['PLANNING', 'FIELDWORK', 'COMPLETION', 'REPORTING'];
 export const UNASSIGNED = 'UNASSIGNED';
 export const AVAILABILITY_KINDS = ['LEAVE', 'TRAINING', 'PUBLIC_HOLIDAY'];
@@ -142,10 +143,10 @@ export type SetAllocationRequest = {
 export async function saveStaffProfileIn(tx: Tx, actor: PlanningActor, request: SaveStaffProfileRequest): Promise<string> {
   if (!(await firmPlanner(actor, tx))) throw denied();
   const department = request.department === null ? null : trimText(request.department);
-  const target = request.targetUtilizationPercent;
-  if (request.weeklyCapacityMinutes < 0 || request.weeklyCapacityMinutes > MAX_WEEKLY_MINUTES || target.lt(0) || target.gt(100) ||
+  const target = request.targetUtilizationPercent, hours = await mostWeeklyHours(tx, actor.firmId);
+  if (request.weeklyCapacityMinutes < 0 || request.weeklyCapacityMinutes > hours * 60 || target.lt(0) || target.gt(100) ||
       !department || department.length > 100)
-    throw invalid('A department, weekly capacity (0–80 hours) and target utilization (0–100%) are required.');
+    throw invalid(`A department, weekly capacity (0–${hours} hours) and target utilization (0–100%) are required.`);
   if (!(await firmStaff(tx, actor.firmId, request.userId, false))) throw denied();
   if (!(await lockPublication(tx, actor, request.userId, () => firmPlanner(actor, tx)))) throw denied();
   const values = {
@@ -204,8 +205,9 @@ const staffed = (tx: Client, firmId: string, engagementId: string, userId: strin
 export async function setStaffAllocationIn(tx: Tx, actor: PlanningActor, request: SetAllocationRequest): Promise<string | null> {
   const phase = request.phase === null ? null : trimText(request.phase).toUpperCase();
   const riskArea = request.riskArea === null ? '' : trimText(request.riskArea);
-  if (request.plannedMinutes < 0 || request.plannedMinutes > MAX_WEEKLY_MINUTES)
-    throw invalid('Planned time must be between 0 and 80 hours in a week.');
+  const hours = await mostWeeklyHours(tx, actor.firmId);
+  if (request.plannedMinutes < 0 || request.plannedMinutes > hours * 60)
+    throw invalid(`Planned time must be between 0 and ${hours} hours in a week.`);
   if (phase === null || (!ASSIGNABLE_PHASES.includes(phase) && !(phase === UNASSIGNED && request.plannedMinutes === 0)) ||
       riskArea.length > 100 || hasControl(riskArea))
     throw invalid('Choose a supported work phase and a bounded risk-area label.');

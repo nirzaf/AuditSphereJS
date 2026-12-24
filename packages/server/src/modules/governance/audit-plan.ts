@@ -15,6 +15,7 @@ import { planningTeam } from './planning-team.js';
 import { evaluatePracticalRounding, planningPolicy, reviewedRiskRuleVersion, riskRoute } from './materiality.js';
 import { sourceView } from './period-materiality.js';
 import { planFsli } from './plan-fsli.js';
+import { materialityRangesAt } from './audit-rules.js';
 import { planningBasis } from './planning-basis.js';
 import { validRiskClearance } from './risk-clearance-evidence.js';
 import { currentRiskOwner } from './risk-owner-level.js';
@@ -167,7 +168,7 @@ export function auditPlan(actor: StaffSessionActor, id: string, raw: unknown) {
     return { engagementId: id, reportingProfileAvailable, rework, fieldwork, ...approval, limitedPlanning: true, canClearRisk, canAssessRisk, canCreateRisk, canCalculateMateriality, professionalWorkBlocked, materiality, canApproveMateriality, canApplyPracticalRounding,
       ...register, workpapers, materialitySource, materialityContexts: contexts, latestCalculation,
       materialitySourceMessage: selected ? null : 'Select one approved mapping over a sealed balanced trial balance.',
-      ...planningPolicy(), riskRuleVersion: reviewedRiskRuleVersion, canAssignOwners, isPartner,
+      ...planningPolicy(await materialityRangesAt(tx, actor.firmId, id, new Date())), riskRuleVersion: reviewedRiskRuleVersion, canAssignOwners, isPartner,
       ...findings, ...populations, nativeQualitativeRisk, nativeInvestigations, nativeSharedPbcAvailable, nativePhysicalCustody, nativeSupplementalProcedures, nativeVarianceInvestigations, nativeGoingConcern, nativeManualResults, milestonePlan, fsliStratification };
   });
 }

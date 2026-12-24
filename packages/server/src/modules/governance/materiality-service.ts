@@ -1,6 +1,7 @@
 import { periodAdjustmentsSchema } from './period-adjustments.js';
 import { partnerAssignmentAt } from './partner-authority.js';
 import { periodHash } from './period-materiality.js';
+import { materialityRangesAt } from './audit-rules.js';
 import { requireAuditWorkOpen } from './compliance-archive-deadline.js';
 import { isAuditManagerAt } from '../practice/public.js';
 import { assessmentOrder, hasMaterialityGrantAt, planningBasis, roundingHash } from './planning-basis.js';
@@ -64,7 +65,7 @@ export async function calculateMaterialityAssessment(actorId: string, engagement
     const ratePercent = Decimal6.from(body.ratePercent);
     const performancePercent = Decimal6.from(body.performancePercent);
     const trivialPercent = Decimal6.from(body.trivialPercent);
-    const policyMessage = validateMateriality(body.benchmarkKind, ratePercent, performancePercent, trivialPercent);
+    const policyMessage = validateMateriality(body.benchmarkKind, ratePercent, performancePercent, trivialPercent, await materialityRangesAt(tx, engagement.firmId, engagementId, new Date()));
     if (policyMessage) throw new BadRequestException(policyMessage);
     // D19: normalization is recorded per adjustment, for profit before tax only, and approved by someone other than the calculator.
     const adjustments = body.normalizationAdjustments ?? [];

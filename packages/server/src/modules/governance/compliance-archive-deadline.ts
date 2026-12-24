@@ -25,10 +25,10 @@ export type ReportClock = { reportDate: Date | null; approvedAt: Date };
  * R23-D02: the file closes 60 days after the earlier of the report date and the signature date, both
  * read as Doha days. Approvals recorded before the report date existed keep their UTC signature clock.
  */
-export function archiveDeadline({ reportDate, approvedAt }: ReportClock): Date {
-  if (!reportDate) return deadlineAfterCalendarDays(AccountingDate.fromUtcInstant(approvedAt), COMPLIANCE_ARCHIVE_LOCK_DAYS);
+export function archiveDeadline({ reportDate, approvedAt }: ReportClock, days = COMPLIANCE_ARCHIVE_LOCK_DAYS): Date {
+  if (!reportDate) return deadlineAfterCalendarDays(AccountingDate.fromUtcInstant(approvedAt), days);
   const report = AccountingDate.fromUtcInstant(reportDate), signed = AccountingDate.fromDohaInstant(approvedAt);
-  return (report.isBefore(signed) ? report : signed).addDays(COMPLIANCE_ARCHIVE_LOCK_DAYS).startOfDohaDay();
+  return (report.isBefore(signed) ? report : signed).addDays(days).startOfDohaDay();
 }
 
 // Missing scheduler rows cannot authorize locking. Only use the retained release
