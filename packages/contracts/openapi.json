@@ -28658,10 +28658,16 @@
                     "type": "string",
                     "minLength": 12,
                     "maxLength": 256
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[0-9]{6}$",
+                    "description": "The six-digit code that the authenticator app shows now. Each code works once."
                   }
                 },
                 "required": [
-                  "password"
+                  "password",
+                  "code"
                 ]
               }
             }
@@ -28913,11 +28919,17 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 256
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[0-9]{6}$",
+                    "description": "The six-digit code that the authenticator app shows now. Each code works once."
                   }
                 },
                 "required": [
                   "email",
-                  "password"
+                  "password",
+                  "code"
                 ]
               }
             }
@@ -29305,6 +29317,144 @@
                     "signedOut"
                   ],
                   "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "BAD_REQUEST",
+                            "UNAUTHENTICATED",
+                            "FORBIDDEN",
+                            "NOT_FOUND",
+                            "METHOD_NOT_ALLOWED",
+                            "NOT_ACCEPTABLE",
+                            "REQUEST_TIMEOUT",
+                            "CONFLICT",
+                            "GONE",
+                            "PAYLOAD_TOO_LARGE",
+                            "UNSUPPORTED_MEDIA_TYPE",
+                            "UNPROCESSABLE_ENTITY",
+                            "TOO_MANY_REQUESTS",
+                            "BAD_GATEWAY",
+                            "SERVICE_UNAVAILABLE",
+                            "GATEWAY_TIMEOUT",
+                            "HTTP_ERROR",
+                            "INTERNAL_SERVER_ERROR"
+                          ]
+                        },
+                        "status": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "message": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "array",
+                              "items": {}
+                            },
+                            {
+                              "type": "object",
+                              "additionalProperties": {}
+                            }
+                          ]
+                        },
+                        "correlationId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "status",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Portal authentication"
+        ]
+      }
+    },
+    "/api/v1/portal/auth/second-step": {
+      "post": {
+        "operationId": "PortalAuthController_secondStep",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "ready": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        }
+                      },
+                      "required": [
+                        "ready"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "ready": {
+                          "type": "boolean",
+                          "enum": [
+                            false
+                          ]
+                        },
+                        "key": {
+                          "type": "string",
+                          "pattern": "^[A-Z2-7]{32}$"
+                        },
+                        "uri": {
+                          "type": "string",
+                          "maxLength": 2000,
+                          "pattern": "^otpauth:\\/\\/totp\\/"
+                        }
+                      },
+                      "required": [
+                        "ready",
+                        "key",
+                        "uri"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
                 }
               }
             }

@@ -2,13 +2,13 @@ import {
   ApiCreatedResponse, ApiDefaultResponse, ApiOkResponse, ApiTags,
 } from '@nestjs/swagger';
 import {
-  Body, Controller, Get, Post, Req, Res, SerializeOptions, StandardSchemaSerializerInterceptor,
+  Body, Controller, Get, Header, Post, Req, Res, SerializeOptions, StandardSchemaSerializerInterceptor,
   StandardSchemaValidationPipe, UnauthorizedException, UseInterceptors, UsePipes,
 } from '@nestjs/common';
 import {
   apiProblemSchema, portalAuthResultSchema, portalFirstPasswordRequestSchema,
   portalIdentitySchema, portalInvitationRedeemRequestSchema, portalLoginRequestSchema,
-  portalLogoutResultSchema, portalPasswordResetRequestSchema, portalPasswordResetResultSchema,
+  portalLogoutResultSchema, portalPasswordResetRequestSchema, portalPasswordResetResultSchema, portalSecondStepSchema,
 } from '@auditsphere/contracts';
 import type {
   PortalFirstPasswordRequest, PortalInvitationRedeemRequest, PortalLoginRequest,
@@ -24,6 +24,7 @@ import {
   portalSessionTokenFromCookieHeader,
   redeemPortalInvitation,
   resolvePortalSession,
+  startPortalSecondStep,
 } from './portal-auth.js';
 import { Public, SelfChecked } from './access-policy.js';
 
@@ -106,7 +107,7 @@ export class PortalAuthController {
   @Public('Exchanges portal credentials for a session; same origin only.')
   async login(@Body({ schema: portalLoginRequestSchema }) body: PortalLoginRequest, @Req() request: PortalRequest, @Res({ passthrough: true }) reply: PortalReply) {
     requireSameOrigin(request);
-    const credentials = await loginPortalUser(body.email, body.password);
+    const credentials = await loginPortalUser(body.email, body.password, body.code);
     setPortalCookies(reply, credentials.sessionToken, credentials.csrfToken, credentials.expiresAt);
     return { mustChangePassword: credentials.mustChangePassword };
   }
@@ -122,6 +123,18 @@ export class PortalAuthController {
     return session.identity;
   }
 
+  @Post('second-step')
+  @Header('Cache-Control', 'no-store')
+  @ApiCreatedResponse({ standardSchema: portalSecondStepSchema })
+  @SerializeOptions({ schema: portalSecondStepSchema })
+  @SelfChecked('portal-session', 'Allows the first-password state only; checks origin, session and CSRF in the handler.')
+  async secondStep(@Req() request: PortalRequest) {
+    requireSameOrigin(request);
+    const sessionToken = cookieValue(request, 'auditsphere_portal_session');
+    if (!sessionToken) throw new UnauthorizedException('Portal authentication required');
+    return startPortalSecondStep(sessionToken, csrfCookie(request));
+  }
+
   @Post('first-password')
   @ApiCreatedResponse({ standardSchema: portalAuthResultSchema })
   @SerializeOptions({ schema: portalAuthResultSchema })
@@ -130,7 +143,7 @@ export class PortalAuthController {
     requireSameOrigin(request);
     const sessionToken = cookieValue(request, 'auditsphere_portal_session');
     if (!sessionToken) throw new UnauthorizedException('Portal authentication required');
-    const credentials = await completePortalFirstLogin(sessionToken, csrfCookie(request), body.password);
+    const credentials = await completePortalFirstLogin(sessionToken, csrfCookie(request), body.password, body.code);
     setPortalCookies(reply, credentials.sessionToken, credentials.csrfToken, credentials.expiresAt);
     return { mustChangePassword: false };
   }

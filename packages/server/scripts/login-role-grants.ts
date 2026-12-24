@@ -364,6 +364,7 @@ export async function grantLoginRights(client: Pick<Client, 'query'>) {
   // Administrators open and end client logins (D-P70). The worker sends the sign-in links through functions alone.
   await client.query('GRANT SELECT, INSERT, UPDATE ("advanceClearedAt", "revokedAt", version) ON "PortalMembership" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT, UPDATE (state, "completedAt") ON "ClientLoginLink" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT, UPDATE ("confirmedAt", "lastUsedStep", "failedCodes", "lastFailedAt", "revokedAt", "revokedBy", reason) ON "PortalAuthenticator" TO auditsphere_api');
   await client.query(`GRANT EXECUTE ON FUNCTION public.client_login_link_waiting(), public.start_client_login_link(text,timestamptz,timestamptz),
     public.finish_client_login_link(uuid,text,text,text,timestamptz), public.expire_client_login_links(timestamptz) TO auditsphere_worker`);
   await client.query('GRANT SELECT, INSERT ON "NativePortalPasswordRotation", "NativePortalTermsConsent" TO auditsphere_api');

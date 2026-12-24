@@ -28,6 +28,18 @@ it('requires a generated metrics scrape token when configured', () => {
   expect(readConfiguration({ ...base, OBSERVABILITY_METRICS_TOKEN: token }).OBSERVABILITY_METRICS_TOKEN).toBe(token);
   expect(readConfiguration({ ...base, OBSERVABILITY_METRICS_TOKEN: '' }).OBSERVABILITY_METRICS_TOKEN).toBeUndefined();
 });
+it('requires a generated key for the sign-in apps of client contacts, in production and only in the API', () => {
+  expect(() => readConfiguration({ ...base, PORTAL_SECOND_STEP_KEY: 'replace-with-generated-key-of-32-characters' })).toThrow('PORTAL_SECOND_STEP_KEY');
+  expect(() => readConfiguration({ ...base, PORTAL_SECOND_STEP_KEY: 'x'.repeat(31) })).toThrow('PORTAL_SECOND_STEP_KEY');
+  expect(readConfiguration({ ...base, PORTAL_SECOND_STEP_KEY: '' }).PORTAL_SECOND_STEP_KEY).toBeUndefined();
+  const api = { ...base, NODE_ENV: 'production', SERVICE_NAME: 'auditsphere-api', DATABASE_URL: 'postgresql://api@localhost/audit?sslmode=verify-full',
+    AUTH_PROVIDER: 'entra', STORAGE_PROVIDER: 'graph', WEB_ORIGIN: 'https://app.example.test', OBSERVABILITY_METRICS_TOKEN: 'x'.repeat(32),
+    ...Object.fromEntries(['M365_TENANT_ID', 'M365_CLIENT_ID', 'M365_CLIENT_SECRET', 'ENTRA_API_AUDIENCE', 'ENTRA_API_SCOPE', 'ENTRA_BROWSER_CLIENT_ID',
+      'ENTRA_BROWSER_API_SCOPE', 'ENTRA_BROWSER_REDIRECT_URI', 'SHAREPOINT_DRIVE_ID', 'SHAREPOINT_FOLDER_ID', 'ONEDRIVE_DRIVE_ID', 'ONEDRIVE_FOLDER_ID'].map(key => [key, 'fixture'])),
+    CLAMAV_HOST: 'clamav', CLAMAV_PORT: '3310' };
+  expect(() => readConfiguration(api)).toThrow(/^Missing production configuration: PORTAL_SECOND_STEP_KEY$/);
+  expect(readConfiguration({ ...api, PORTAL_SECOND_STEP_KEY: 'k'.repeat(32) }).PORTAL_SECOND_STEP_KEY).toBe('k'.repeat(32));
+});
 it('accepts only an exact HTTP(S) web origin for the credentialed CORS allowlist', () => {
   expect(() => readConfiguration({ ...base, WEB_ORIGIN: 'https://auditsphere.example.test/workspace' })).toThrow('WEB_ORIGIN');
   expect(() => readConfiguration({ ...base, WEB_ORIGIN: 'ftp://auditsphere.example.test' })).toThrow('WEB_ORIGIN');
@@ -57,6 +69,7 @@ it('[OPS-01] requires and validates the production worker connection without an 
     SHAREPOINT_DRIVE_ID: 'fixture', SHAREPOINT_FOLDER_ID: 'fixture', ONEDRIVE_DRIVE_ID: 'fixture',
     ONEDRIVE_FOLDER_ID: 'fixture', CLAMAV_HOST: 'clamav', CLAMAV_PORT: '3310' });
   expect(ready.DATABASE_URL).toBe(settings.WORKER_DATABASE_URL);
+  expect(ready.PORTAL_SECOND_STEP_KEY).toBeUndefined();
   expect(readConfiguration({ ...worker, NODE_ENV: 'test' }).DATABASE_URL).toBe(base.DATABASE_URL);
   expect(readConfiguration({ ...worker, NODE_ENV: 'test', WORKER_DATABASE_URL: url }).DATABASE_URL).toBe(url);
   expect(readConfiguration({ ...base, WORKER_DATABASE_URL: url }).DATABASE_URL).toBe(base.DATABASE_URL);

@@ -105,6 +105,8 @@ jobs:
             apps/api/tests/screen-render-ui.integration.ts
             apps/api/tests/portal-engagement-choice.integration.ts
             apps/api/tests/client-logins-ui.integration.ts
+            apps/api/tests/client-sign-in-ui.integration.ts
+            apps/api/tests/audit-completion-releases-bundles-ui.integration.ts
           id: browser
         - files: |
             apps/api/tests/audit-release-archive-ui.integration.ts
@@ -247,7 +249,6 @@ jobs:
         - files: |
             apps/api/tests/advanced-consolidation-ui.integration.ts
             apps/api/tests/consolidation-launch-perimeter-ui.integration.ts
-            apps/api/tests/audit-completion-releases-bundles-ui.integration.ts
             apps/api/tests/confirmation-limit.integration.ts
             apps/api/tests/fieldwork-procedures-intake-ui.integration.ts
             apps/api/tests/accounting-maintenance-successors-ui.integration.ts

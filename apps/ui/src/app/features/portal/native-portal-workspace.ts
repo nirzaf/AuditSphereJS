@@ -6,6 +6,7 @@ import { arr, bool, date, guid, nat, obj, oneOf, str, type Decoder } from '../..
 import { SessionService } from '../../core/session';
 import { SHARED } from '../../core/ui';
 import { delegatedSummary } from './pbc-summary-delegation-contracts';
+import { PortalFinalDocuments } from './final-documents';
 import { portalTermsState } from './native-portal-account';
 import { assertDistinct,portalTextRequestSummary } from '../engagements/portal-text-pbc-contracts';
 
@@ -59,12 +60,14 @@ export const decodeNativePortalWorkspace: Decoder<ReturnType<typeof root>> = (v,
 };
 
 @Component({
-  selector:'audit-native-portal-workspace', imports: [RouterLink, MatButtonModule, ...SHARED],
+  selector:'audit-native-portal-workspace', imports: [RouterLink, MatButtonModule, PortalFinalDocuments, ...SHARED],
   template: `
-    <audit-page-header title="Client portal" description="Validated financial packages and explicitly shared management records. This workspace does not distribute final audit deliverables." />
-    <nav aria-label="Portal account"><a matButton routerLink="/portal/account">Portal account and terms</a></nav>
-
-    <button matButton type="button" [disabled]="terms.loading() || packages.loading()" (click)="terms.reload()">Refresh portal workspace</button>
+    <audit-page-header title="Client portal" description="Validated financial packages, explicitly shared management records and, after the release, your final documents." />
+    <audit-portal-final-documents />
+    @if (!finished()) {
+      <nav aria-label="Portal account"><a matButton routerLink="/portal/account">Portal account and terms</a></nav>
+      <button matButton type="button" [disabled]="terms.loading() || packages.loading()" (click)="terms.reload()">Refresh portal workspace</button>
+    }
     <audit-state [loading]="terms.loading()" [error]="terms.error()" label="current portal access" />
     @if (terms.data(); as t) {
       @if (!t.completed) {
@@ -129,7 +132,9 @@ export class NativePortalWorkspace {
     const s = this.session.current();
     return s?.staff === false && s.nativePortalAccount && !this.session.opening() ? JSON.stringify([s.userId,s.firmId,s.generation,this.session.invalidation()]) : null;
   });
-  readonly terms = this.api.resource(() => this.scope() ? '/api/ui/portal/first-sign-in' : null, portalTermsState);
+  /** No engagement is open to the client any more: only the released documents are left. */
+  protected readonly finished = computed(() => this.session.current()?.engagements?.length === 0);
+  readonly terms = this.api.resource(() => this.scope() && !this.finished() ? '/api/ui/portal/first-sign-in' : null, portalTermsState);
   private readonly page = linkedSignal({source: this.scope,computation: () => 0});
   readonly requestPage=linkedSignal({source:this.scope,computation:()=>0});
   goRequests(step:-1|1){

@@ -792,17 +792,25 @@ export const editLeaseSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('acquire') }),
   z.object({ action: z.enum(['renew', 'release']), token: z.uuid() }),
 ]);
-/** Portal credentials are request-only. No response schema contains a password, session token or CSRF token. */
+/** Portal credentials are request-only. No response schema contains a password, session token or CSRF token; the key of a new sign-in app is the one exception. */
+const portalSignInCodeSchema = z.string().regex(/^[0-9]{6}$/).describe('The six-digit code that the authenticator app shows now. Each code works once.');
 export const portalLoginRequestSchema = z.object({
   email: z.string().email().max(320),
   password: z.string().min(1).max(256),
+  code: portalSignInCodeSchema,
 });
 export const portalInvitationRedeemRequestSchema = z.object({
   token: z.string().regex(/^[a-f0-9]{64}$/),
 });
 export const portalFirstPasswordRequestSchema = z.object({
   password: z.string().min(12).max(256),
+  code: portalSignInCodeSchema,
 });
+/** The app that makes the codes. Its key is shown only to the sign-in with a one-time link that starts it. */
+export const portalSecondStepSchema = z.discriminatedUnion('ready', [
+  z.object({ ready: z.literal(true) }),
+  z.object({ ready: z.literal(false), key: z.string().regex(/^[A-Z2-7]{32}$/), uri: z.string().regex(/^otpauth:\/\/totp\//).max(2000) }),
+]);
 export const portalPasswordResetRequestSchema = z.object({
   token: z.string().regex(/^[a-f0-9]{64}$/),
   password: z.string().min(12).max(256),
@@ -901,7 +909,7 @@ export const contractSchemas = {
   mappingsSaved: mappingsSavedSchema, trialBalanceFinalized: trialBalanceFinalizedSchema, trialBalanceSuperseded: trialBalanceSupersededSchema,
   editLeaseResult: editLeaseResultSchema,
   portalLoginRequest: portalLoginRequestSchema, portalInvitationRedeemRequest: portalInvitationRedeemRequestSchema,
-  portalFirstPasswordRequest: portalFirstPasswordRequestSchema, portalPasswordResetRequest: portalPasswordResetRequestSchema,
+  portalFirstPasswordRequest: portalFirstPasswordRequestSchema, portalSecondStep: portalSecondStepSchema, portalPasswordResetRequest: portalPasswordResetRequestSchema,
   portalAuthResult: portalAuthResultSchema, portalIdentity: portalIdentitySchema,
   portalPasswordResetResult: portalPasswordResetResultSchema, portalLogoutResult: portalLogoutResultSchema,
 } as const;
@@ -915,6 +923,7 @@ export type ApiProblem = z.infer<typeof apiProblemSchema>;
 export type PortalLoginRequest = z.infer<typeof portalLoginRequestSchema>;
 export type PortalInvitationRedeemRequest = z.infer<typeof portalInvitationRedeemRequestSchema>;
 export type PortalFirstPasswordRequest = z.infer<typeof portalFirstPasswordRequestSchema>;
+export type PortalSecondStep = z.infer<typeof portalSecondStepSchema>;
 export type PortalPasswordResetRequest = z.infer<typeof portalPasswordResetRequestSchema>;
 export type PortalAuthResult = z.infer<typeof portalAuthResultSchema>;
 export type PortalIdentity = z.infer<typeof portalIdentitySchema>;

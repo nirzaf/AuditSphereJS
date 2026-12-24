@@ -1,8 +1,10 @@
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import { portalFinanceSnapshot } from '../../platform/portal-auth.js';
+import type { Prisma } from '../../generated/prisma/client.js';
+import { portalFinanceSnapshot, portalReleasedBundleSnapshot } from '../../platform/portal-auth.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { nativePbcDelegatedSummaries, nativeSharedPbcPortalWorkspace } from '../practice/public.js';
+import { auditBundleSelection, buildAuditBundleZip } from './audit-bundle-archive.js';
 import { clientPackageWorkspace } from './portal-package.js';
 
 const pageNumber = z.string().regex(/^(0|[1-9][0-9]{0,4})$/).transform(Number).refine(v => v <= 10_000);
@@ -13,25 +15,52 @@ const paging = z.strictObject({
 });
 
 const day = (value: Date | null) => value?.toISOString().slice(0, 10) ?? null;
+const engagementNames = { id: true, serviceRoute: true, periodStart: true, periodEnd: true, client: { select: { name: true, legalName: true } } } satisfies Prisma.EngagementSelect;
+const named = ({ id, serviceRoute, periodStart, periodEnd, client }: Prisma.EngagementGetPayload<{ select: typeof engagementNames }>) => ({
+  id, clientName: client.legalName?.trim() || client.name, serviceRoute, periodStart: day(periodStart), periodEnd: day(periodEnd),
+});
+const person = (firmId: string, session: { portalUserId: string; createdAt: Date }) => ({
+  userId: session.portalUserId, firmId, staff: false, nativePortalAccount: true,
+  generation: String(session.createdAt.getTime()), microsoftAccount: false,
+});
 
-/** Who is signed in, the engagements open to them and the one the portal shows. */
-export function portalClientSession(token: string) {
-  return portalFinanceSnapshot(token, async (tx, grants, session) => {
+/**
+ * Who is signed in, the engagements open to them and the one the portal shows. After the release of the last one, the
+ * portal has no engagement to show and still opens for the released documents.
+ */
+export async function portalClientSession(token: string) {
+  const working = await portalFinanceSnapshot(token, async (tx, grants, session) => {
     const [shown] = grants;
-    if (!shown) throw new UiError(403, 'scope.denied');
+    if (!shown) return null;
     const engagements = await tx.engagement.findMany({
       where: { firmId: shown.firmId, id: { in: grants.map(grant => grant.engagementId) } },
-      select: { id: true, serviceRoute: true, periodStart: true, periodEnd: true, client: { select: { name: true, legalName: true } } },
-      orderBy: [{ periodEnd: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }],
+      select: engagementNames, orderBy: [{ periodEnd: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }],
     });
-    return {
-      userId: session.portalUserId, firmId: shown.firmId, staff: false, nativePortalAccount: true,
-      generation: String(session.createdAt.getTime()), microsoftAccount: false,
-      engagementId: shown.engagementId,
-      engagements: engagements.map(({ id, serviceRoute, periodStart, periodEnd, client }) => ({
-        id, clientName: client.legalName?.trim() || client.name, serviceRoute, periodStart: day(periodStart), periodEnd: day(periodEnd),
-      })),
-    };
+    return { ...person(shown.firmId, session), engagementId: shown.engagementId, engagements: engagements.map(named) };
+  });
+  return working ?? portalReleasedBundleSnapshot(token, async (tx, grants, session) => {
+    const release = await tx.auditDeliverableRelease.findFirst({
+      where: { engagementId: { in: grants.map(grant => grant.engagementId) } }, select: { firmId: true },
+    });
+    if (!release) throw new UiError(403, 'scope.denied');
+    return { ...person(release.firmId, session), engagements: [] };
+  });
+}
+
+/** The final documents a client can download now: every released bundle until the file of its engagement closes. The latest first. */
+export function portalFinalDocuments(token: string) {
+  return portalReleasedBundleSnapshot(token, async (tx, grants, { portalUserId }) => {
+    const engagementIds = grants.map(grant => grant.engagementId);
+    const engagements = await tx.engagement.findMany({ where: { id: { in: engagementIds } }, select: engagementNames });
+    const releases = await tx.auditDeliverableRelease.findMany({
+      where: { engagementId: { in: engagementIds } }, orderBy: [{ issuedAt: 'desc' }, { id: 'asc' }],
+      select: { ...auditBundleSelection, portalAcknowledgments: { where: { portalUserId }, select: { acknowledgedAt: true } } },
+    });
+    return { bundles: releases.map(release => ({
+      id: release.id, sha256: buildAuditBundleZip(release).sha256, manifestSha256: release.bundleManifestSha256,
+      releasedAt: release.issuedAt.toISOString(), acknowledgedAt: release.portalAcknowledgments[0]?.acknowledgedAt.toISOString() ?? null,
+      engagement: named(engagements.find(engagement => engagement.id === release.engagementId)!),
+    })) };
   });
 }
 

@@ -9,12 +9,14 @@ import {
   portalLogoutResultSchema,
   portalPasswordResetRequestSchema,
   portalPasswordResetResultSchema,
+  portalSecondStepSchema,
 } from '@auditsphere/contracts';
 import type {
   PortalAuthResult,
   PortalIdentity,
   PortalLogoutResult,
   PortalPasswordResetResult,
+  PortalSecondStep,
 } from '@auditsphere/contracts';
 import type { z } from 'zod';
 import { map, type Observable } from 'rxjs';
@@ -25,8 +27,11 @@ export class PortalAuthClient {
   private readonly http = inject(HttpClient);
   private readonly base = '/api/v1/portal/auth';
 
-  login(email: string, password: string): Observable<PortalAuthResult> {
-    const body = portalLoginRequestSchema.parse({ email, password });
+  /** Whether this browser may still be signed in. The server decides; this only avoids a request that must fail. */
+  hasSession(): boolean { return this.cookie('auditsphere_portal_csrf') !== ''; }
+
+  login(email: string, password: string, code: string): Observable<PortalAuthResult> {
+    const body = portalLoginRequestSchema.parse({ email, password, code });
     return this.post(this.base + '/login', body, portalAuthResultSchema);
   }
 
@@ -41,10 +46,14 @@ export class PortalAuthClient {
     );
   }
 
-  setFirstPassword(password: string): Observable<PortalAuthResult> {
-    const body = portalFirstPasswordRequestSchema.parse({ password });
-    const csrf = this.cookie('auditsphere_portal_csrf');
-    return this.post(this.base + '/first-password', body, portalAuthResultSchema, new HttpHeaders({ 'x-csrf-token': csrf }));
+  /** Tells whether the person has a sign-in app, otherwise starts one and answers its key. */
+  secondStep(): Observable<PortalSecondStep> {
+    return this.post(this.base + '/second-step', {}, portalSecondStepSchema, this.csrf());
+  }
+
+  setFirstPassword(password: string, code: string): Observable<PortalAuthResult> {
+    const body = portalFirstPasswordRequestSchema.parse({ password, code });
+    return this.post(this.base + '/first-password', body, portalAuthResultSchema, this.csrf());
   }
 
   completePasswordReset(token: string, password: string): Observable<PortalPasswordResetResult> {
@@ -53,9 +62,10 @@ export class PortalAuthClient {
   }
 
   logout(): Observable<PortalLogoutResult> {
-    const csrf = this.cookie('auditsphere_portal_csrf');
-    return this.post(this.base + '/logout', {}, portalLogoutResultSchema, new HttpHeaders({ 'x-csrf-token': csrf }));
+    return this.post(this.base + '/logout', {}, portalLogoutResultSchema, this.csrf());
   }
+
+  private csrf(): HttpHeaders { return new HttpHeaders({ 'x-csrf-token': this.cookie('auditsphere_portal_csrf') }); }
 
   private post<TSchema extends z.ZodType>(
     url: string,

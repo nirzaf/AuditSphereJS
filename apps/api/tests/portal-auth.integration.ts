@@ -8,6 +8,7 @@ import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { Phone } from './portal-sign-in.js';
 import { png } from './question-file-fixture.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
@@ -103,11 +104,15 @@ test('[AC-06] client portal invitation, first reset, session isolation and payme
     assert.equal(firstIdentity.status, 200);
     assert.deepEqual(await firstIdentity.json(), { id: portalUserId, email: 'client@example.test', mustChangePassword: true });
     await assert.rejects(assertPortalUploadAllowed(portalUserId, engagementId), /not available/, 'first login blocks uploads until a password is established');
-    const wrongOrigin = await fetch(`${origin}/api/v1/portal/auth/first-password`, { method: 'POST', headers: { origin: 'https://attacker.invalid', cookie: `${session}; ${csrfCookie?.split(';', 1)[0]}`, 'x-csrf-token': csrf, 'content-type': 'application/json' }, body: JSON.stringify({ password: 'LongEnoughPass123' }) });
+    const wrongOrigin = await fetch(`${origin}/api/v1/portal/auth/first-password`, { method: 'POST', headers: { origin: 'https://attacker.invalid', cookie: `${session}; ${csrfCookie?.split(';', 1)[0]}`, 'x-csrf-token': csrf, 'content-type': 'application/json' }, body: JSON.stringify({ password: 'LongEnoughPass123', code: '012345' }) });
     assert.equal(wrongOrigin.status, 401);
-    const missingCsrf = await fetch(`${origin}/api/v1/portal/auth/first-password`, { method: 'POST', headers: { origin, cookie: session, 'content-type': 'application/json' }, body: JSON.stringify({ password: 'LongEnoughPass123' }) });
+    const missingCsrf = await fetch(`${origin}/api/v1/portal/auth/first-password`, { method: 'POST', headers: { origin, cookie: session, 'content-type': 'application/json' }, body: JSON.stringify({ password: 'LongEnoughPass123', code: '012345' }) });
     assert.equal(missingCsrf.status, 401);
-    const reset = await fetch(`${origin}/api/v1/portal/auth/first-password`, { method: 'POST', headers: { origin, cookie: `${session}; ${csrfCookie?.split(';', 1)[0]}`, 'x-csrf-token': csrf, 'content-type': 'application/json' }, body: JSON.stringify({ password: 'LongEnoughPass123' }) });
+    const phone = new Phone();
+    const started = await fetch(`${origin}/api/v1/portal/auth/second-step`, { method: 'POST', headers: { origin, cookie: `${session}; ${csrfCookie?.split(';', 1)[0]}`, 'x-csrf-token': csrf } });
+    assert.equal(started.status, 201);
+    phone.scan((await started.json()).key);
+    const reset = await fetch(`${origin}/api/v1/portal/auth/first-password`, { method: 'POST', headers: { origin, cookie: `${session}; ${csrfCookie?.split(';', 1)[0]}`, 'x-csrf-token': csrf, 'content-type': 'application/json' }, body: JSON.stringify({ password: 'LongEnoughPass123', code: await phone.code() }) });
     assert.equal(reset.status, 201);
     const passwordRecord = await db.portalUser.findUniqueOrThrow({ where: { id: portalUserId }, select: { passwordHash: true, mustChangePassword: true } });
     assert.match(passwordRecord.passwordHash ?? '', /^[a-f0-9]{32}:[a-f0-9]{128}$/, 'only salted scrypt output is persisted');
@@ -250,7 +255,7 @@ test('[AC-06] client portal invitation, first reset, session isolation and payme
     const staleReset = await issuePortalPasswordReset('client@example.test');
     assert.ok(staleReset);
     await completePortalPasswordReset(staleReset.token, 'FourthLongPassword123');
-    const login = await fetch(`${origin}/api/v1/portal/auth/login`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ email: 'CLIENT@example.test', password: 'FourthLongPassword123' }) });
+    const login = await fetch(`${origin}/api/v1/portal/auth/login`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ email: 'CLIENT@example.test', password: 'FourthLongPassword123', code: await phone.code() }) });
     assert.equal(login.status, 201, 'email matching is case-normalized');
     const loginSession = login.headers.getSetCookie().find((value) => value.startsWith('auditsphere_portal_session='));
     assert.ok(loginSession && loginSession.includes('HttpOnly'));
@@ -278,8 +283,8 @@ test('[AC-06] client portal invitation, first reset, session isolation and payme
         v.includes('Path=' + path + ';') && v.includes('Max-Age=0')));
     }
     await assert.rejects(resolvePortalSession(loginSession.split(';')[0]!.split('=')[1]!), /invalid or expired/);
-    const unknownAccountLogin = await fetch(`${origin}/api/v1/portal/auth/login`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ email: 'unknown@example.test', password: 'FourthLongPassword123' }) });
-    const wrongPasswordLogin = await fetch(`${origin}/api/v1/portal/auth/login`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ email: 'client@example.test', password: 'WrongPassword123' }) });
+    const unknownAccountLogin = await fetch(`${origin}/api/v1/portal/auth/login`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ email: 'unknown@example.test', password: 'FourthLongPassword123', code: '012345' }) });
+    const wrongPasswordLogin = await fetch(`${origin}/api/v1/portal/auth/login`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ email: 'client@example.test', password: 'WrongPassword123', code: await phone.code(false) }) });
     assert.equal(unknownAccountLogin.status, 401);
     assert.equal(wrongPasswordLogin.status, 401);
     const unknownBody = await unknownAccountLogin.json();

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
+import { Phone, finishPortalSignIn } from './portal-sign-in.js';
 import { photograph, uiBrowser } from './ui-browser.js';
 import { withYearlyClient } from './yearly-engagement-fixture.js';
 
@@ -43,19 +44,20 @@ test('[AC-06] a client contact gets a login of their own, renews it, and loses i
     return { cookie: pairs.join('; '), 'x-csrf-token': pairs.find(value => value.startsWith('auditsphere_portal_csrf='))!.split('=')[1]! };
   };
   const portal = (headers: { cookie: string }) => () => fetch(`${origin}/api/ui/portal/session`, { headers });
-  /** Uses a link and chooses a password. */
-  const join = async (token: string, secret: string) => {
-    const once = await server.redeemPortalInvitation(token);
-    const { sessionToken } = await server.completePortalFirstLogin(once.sessionToken, once.csrfToken, secret);
+  const noorsPhone = new Phone(), monasPhone = new Phone();
+  /** Uses a link, sets up the sign-in app if there is none yet, and chooses a password. */
+  const join = async (token: string, secret: string, phone = noorsPhone) => {
+    const { sessionToken } = await finishPortalSignIn(server, await server.redeemPortalInvitation(token), secret, phone);
     return { portal: portal({ cookie: `auditsphere_portal_session=${sessionToken}` }) };
   };
   const unusable = (token: string) => assert.rejects(server.redeemPortalInvitation(token), { status: 401 });
-  const cannotSignIn = (secret: string) => assert.rejects(server.loginPortalUser('noor@gulf.example', secret), { status: 401 });
+  const cannotSignIn = async (secret: string) => assert.rejects(server.loginPortalUser('noor@gulf.example', secret, await noorsPhone.code(false)), { status: 401 });
 
   const clientLogins = () => `administration/client-logins/${firm.clientId()}`;
   const list = async () => ok(await administrator.get(clientLogins()));
   const login = async (email: string) => (await list()).logins.find((row: { email: string }) => row.email === email);
   const change = async (path: 'places' | 'links' | 'end', body: object) => (await ok(await administrator.post(`${clientLogins()}/${path}`, body))).value;
+  const link = (loginId: string, newPhone = false) => ({ loginId, newPhone });
   const refusal = async (path: string, body: object, words: RegExp) => {
     const answer = await administrator.post(`${clientLogins()}/${path}`, body);
     assert.equal(answer.status, 400, await answer.clone().text());
@@ -72,13 +74,13 @@ test('[AC-06] a client contact gets a login of their own, renews it, and loses i
     ['NO_PASSWORD', contacts['Noor Haddad'], 'QUEUED', null, [[first.engagementId, 'OPEN']]]);
   assert.equal((await list()).logins.length, 1);
   await failure(await partner.get(clientLogins()), 403, 'scope.denied');
-  await failure(await partner.post(clientLogins() + '/links', { loginId: noor.id }), 403, 'scope.denied');
+  await failure(await partner.post(clientLogins() + '/links', link(noor.id)), 403, 'scope.denied');
   await failure(await administrator.get('administration/client-logins/' + randomUUID()), 404, 'not.found');
 
   // Without a mail token nothing is sent and the link keeps waiting. Asking again does not make a second one.
   mailService = 'no token';
   assert.deepEqual(await deliver(), pass({ deferred: 1 }));
-  assert.deepEqual(await change('links', { loginId: noor.id }), { link: null, validUntil: null });
+  assert.deepEqual(await change('links', link(noor.id)), { link: null, validUntil: null });
   mailService = 'up';
   const [one, two] = [await mailed('noor@gulf.example'), await deliver()];
   assert.deepEqual(two, pass({}));
@@ -89,30 +91,36 @@ test('[AC-06] a client contact gets a login of their own, renews it, and loses i
   assert.ok(!JSON.stringify([await db.clientLoginLink.findMany(), await db.securityEvent.findMany(), await db.portalCredentialToken.findMany()], (_, value) => typeof value === 'bigint' ? String(value) : value).includes(one));
   assert.deepEqual([(await login('noor@gulf.example')).link.state, (await login('noor@gulf.example')).linkValidUntil], ['SENT', stored.expiresAt.toISOString()]);
 
-  // Noor chooses a password. The link works once.
+  // Noor sets up the sign-in app and chooses a password. The link works once.
   const once = await cookies(await auth('invitations/redeem', { token: one }));
-  const desk = { portal: portal(await cookies(await auth('first-password', { password }, once))) };
+  const app = await auth('second-step', {}, once);
+  assert.equal(app.headers.get('cache-control'), 'no-store');
+  const { ready, key, uri } = await app.json();
+  assert.deepEqual([ready, uri], [false, `otpauth://totp/AuditSphere%20client%20portal%3Anoor%40gulf.example?secret=${key}&issuer=AuditSphere%20client%20portal`]);
+  noorsPhone.scan(key);
+  const desk = { portal: portal(await cookies(await auth('first-password', { password, code: await noorsPhone.code() }, once))) };
   assert.equal((await ok(await desk.portal())).engagementId, first.engagementId);
   assert.equal((await auth('invitations/redeem', { token: one })).status, 401);
   const active = await login('noor@gulf.example');
   assert.deepEqual([active.state, active.linkValidUntil], ['ACTIVE', null]);
   assert.ok(!JSON.stringify(await list()).includes('passwordHash'));
 
-  // A forgotten password: a new link replaces the one before it, and the new password ends every earlier sign-in.
-  await change('links', { loginId: noor.id });
+  // A forgotten password. The app on the phone stays in use, so whoever reads the e-mail cannot get in with the link alone.
+  // A new link replaces the one before it, and the new password ends every earlier sign-in.
+  await change('links', link(noor.id));
   const lost = await mailed('noor@gulf.example');
   mailService = 'cut off';
-  await change('links', { loginId: noor.id });
+  await change('links', link(noor.id));
   assert.deepEqual(await deliver(), pass({ unknown: 1 }));
   assert.equal((await login('noor@gulf.example')).link.state, 'UNKNOWN');
   assert.deepEqual(await deliver(), pass({}));
   await unusable(lost);
   mailService = 'refuses';
-  await change('links', { loginId: noor.id });
+  await change('links', link(noor.id));
   assert.deepEqual(await deliver(), pass({ refused: 1 }));
   assert.deepEqual([(await login('noor@gulf.example')).link.state, (await login('noor@gulf.example')).link.code], ['REFUSED', 'GRAPH_HTTP_403']);
   mailService = 'up';
-  await change('links', { loginId: noor.id });
+  await change('links', link(noor.id));
   assert.equal((await desk.portal()).status, 200);
   const renewed = await join(await mailed('noor@gulf.example'), next);
   await failure(await desk.portal(), 401, 'session.unavailable');
@@ -134,7 +142,7 @@ test('[AC-06] a client contact gets a login of their own, renews it, and loses i
   const [answer, again] = [await change('places', mona), await change('places', mona)];
   assert.deepEqual([answer, again.loginId], [{ loginId: older.id, link: 'EMAILED' }, older.id]);
   assert.equal(await db.portalMembership.count({ where: { portalUserId: answer.loginId } }), 1);
-  const phone = await join(await mailed('mona@gulf.example'), password);
+  const phone = await join(await mailed('mona@gulf.example'), password, monasPhone);
   assert.equal((await phone.portal()).status, 200);
   await failure(await administrator.post(clientLogins() + '/places', { ...mona, engagementId: randomUUID() }), 409, 'revision.stale');
 
@@ -144,22 +152,35 @@ test('[AC-06] a client contact gets a login of their own, renews it, and loses i
   await change('end', { loginId: answer.loginId, place: { id: place.id, version: place.version }, reason: 'Moved to another team' });
   assert.notEqual((await phone.portal()).status, 200);
   assert.equal((await login('mona@gulf.example')).state, 'ACTIVE');
-  await refusal('links', { loginId: answer.loginId }, /no open engagement/);
+  await refusal('links', link(answer.loginId), /no open engagement/);
 
   // Ending the whole login signs Noor out at once, and no password or link of before works again.
-  await change('links', { loginId: noor.id });
+  await change('links', link(noor.id));
   await change('end', { loginId: noor.id, place: null, reason: 'Noor left the company' });
   assert.deepEqual(await deliver(), pass({}));
   await failure(await renewed.portal(), 401, 'session.unavailable');
   await cannotSignIn(next);
   assert.deepEqual([(await login('noor@gulf.example')).state, (await login('noor@gulf.example')).link.state], ['ENDED', 'WITHDRAWN']);
-  await failure(await administrator.post(clientLogins() + '/links', { loginId: noor.id }), 409, 'revision.stale');
+  await failure(await administrator.post(clientLogins() + '/links', link(noor.id)), 409, 'revision.stale');
 
   // Opened again, it is the same login and needs a new password.
   assert.deepEqual(await change('places', { contactId: contacts['Noor Haddad'], engagementId: first.engagementId }), { loginId: noor.id, link: 'EMAILED' });
   await cannotSignIn(next);
+  const afresh = await join(await mailed('noor@gulf.example'), password);
+  assert.equal((await afresh.portal()).status, 200);
+  assert.notEqual(noorsPhone.key, key);
+
+  // A lost phone: Noor is signed out, and neither the password nor a link that is still on its way helps whoever has the phone.
+  await change('links', link(noor.id));
+  const onItsWay = await mailed('noor@gulf.example'), stolen = noorsPhone.key;
+  assert.deepEqual(await change('links', link(noor.id, true)), { link: null, validUntil: null });
+  await failure(await afresh.portal(), 401, 'session.unavailable');
+  await unusable(onItsWay);
+  await cannotSignIn(password);
+  assert.equal((await login('noor@gulf.example')).state, 'NO_PASSWORD');
   const back = await join(await mailed('noor@gulf.example'), password);
   assert.equal((await back.portal()).status, 200);
+  assert.notEqual(noorsPhone.key, stolen);
 
   // Next year's engagement joins the same login. Its owner has a password, so no link goes out.
   const second = await firm.year('2027-01-01', '2027-12-31');
@@ -168,7 +189,7 @@ test('[AC-06] a client contact gets a login of their own, renews it, and loses i
 
   // A firm that sends no e-mail from here sees the link once, to hand it over.
   process.env.NOTIFICATION_PROVIDER = 'disabled';
-  const shown = await change('links', { loginId: noor.id });
+  const shown = await change('links', link(noor.id));
   assert.ok(shown.link.startsWith(origin + '/portal#invitation='));
   assert.ok(!JSON.stringify(await list()).includes(shown.link.split('=')[1]));
   assert.equal((await login('noor@gulf.example')).linkValidUntil, shown.validUntil);
@@ -188,8 +209,13 @@ test('[AC-06] a client contact gets a login of their own, renews it, and loses i
       const card = page.getByRole('article', { name: 'Noor Haddad' });
       await card.getByText('noor@gulf.example · Active').waitFor();
       await card.getByRole('button', { name: 'Show a new sign-in link for noor@gulf.example' }).click();
-      const [, newest] = (await page.getByRole('region', { name: 'Sign-in link for noor@gulf.example' }).locator('code').innerText()).split('=');
+      const shownLink = page.getByRole('region', { name: 'Sign-in link for noor@gulf.example' }).locator('code');
+      await shownLink.waitFor();
       await unusable(code);
+      await card.getByRole('button', { name: 'New phone for noor@gulf.example' }).click();
+      await card.getByRole('button', { name: 'Show a link for a new phone' }).click();
+      await card.getByText('noor@gulf.example · Sign-in not set up yet').waitFor();
+      const [, newest] = (await shownLink.innerText()).split('=');
       await photograph(page, 'client-logins', problems);
       await page.getByRole('button', { name: 'Hide link' }).click();
       await page.getByLabel('Contact', { exact: true }).selectOption({ label: 'Mona Saleh · mona@gulf.example' });
@@ -228,7 +254,7 @@ test('[AC-06] a client contact gets a login of their own, renews it, and loses i
   assert.notEqual(opened.loginId, noor.id);
   await edit({ isActive: false, primary: false });
   assert.equal((await login('noor.haddad@gulf.example')).state, 'CONTACT_INACTIVE');
-  await failure(await administrator.post(clientLogins() + '/links', { loginId: opened.loginId }), 409, 'revision.stale');
+  await failure(await administrator.post(clientLogins() + '/links', link(opened.loginId)), 409, 'revision.stale');
 
   // Every step is in the security record, with the person who took it.
   const events = await db.securityEvent.groupBy({ by: ['action', 'actorId'], where: { action: { startsWith: 'CLIENT_LOGIN' } }, _count: true });
@@ -236,5 +262,6 @@ test('[AC-06] a client contact gets a login of their own, renews it, and loses i
   assert.equal(count('CLIENT_LOGIN_OPENED', partner.id), 2);
   assert.equal(count('CLIENT_LOGIN_ENDED', partner.id), 1);
   assert.equal(count('CLIENT_LOGIN_PLACE_ENDED', administrator.id), 1);
+  assert.ok(count('CLIENT_LOGIN_APP_ENDED', administrator.id) >= 1);
   assert.ok(count('CLIENT_LOGIN_LINK_SHOWN', administrator.id) >= 1);
 }));

@@ -5,6 +5,7 @@ import type { Page } from '@playwright/test';
 import { prerequisiteEvidence } from './question-evidence-fixture.js';
 import { photograph, uiBrowser } from './ui-browser.js';
 import { withYearlyClient } from './yearly-engagement-fixture.js';
+import { finishPortalSignIn } from './portal-sign-in.js';
 
 const sha256 = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
 /** Sets the firm's portal terms and answers the digest a client accepts. */
@@ -45,7 +46,7 @@ test('[AC-06] a client contact with two open engagements chooses between them in
     const browser = await uiBrowser(origin);
     if (!browser) return;
     try {
-      const { sessionToken, csrfToken } = await server.loginPortalUser(email, password);
+      const { sessionToken, csrfToken } = await server.loginPortalUser(email, password, await app.code());
       const { page, problems } = await browser.open([
         { name: 'auditsphere_portal_session', value: sessionToken, url: origin, httpOnly: true, sameSite: 'Lax' },
         { name: 'auditsphere_portal_csrf', value: csrfToken, url: origin, sameSite: 'Lax' },
@@ -57,7 +58,7 @@ test('[AC-06] a client contact with two open engagements chooses between them in
   };
   const { token } = await server.issuePortalInvitation(places[first.engagementId]!);
   const once = await server.redeemPortalInvitation(token);
-  const desk = window(await server.completePortalFirstLogin(once.sessionToken, once.csrfToken, password));
+  const signedIn = await finishPortalSignIn(server, once, password), app = signedIn.phone, desk = window(signedIn);
   const pending = { available: true, completed: false }, accepted = { available: false, completed: true };
 
   // The portal opens with the engagement that was opened last, and names both.
@@ -96,7 +97,7 @@ test('[AC-06] a client contact with two open engagements chooses between them in
   await ok(await desk.open(first.engagementId));
 
   // The choice belongs to one sign-in. Accepting the same terms on two devices at once is one acceptance.
-  const phone = window(await server.loginPortalUser(email, password));
+  const phone = window(await server.loginPortalUser(email, password, await app.code()));
   assert.deepEqual([(await phone.session()).engagementId, await phone.terms()], [second.engagementId, accepted]);
   await ok(await phone.open(first.engagementId));
   for (const answer of await Promise.all([desk, phone].map(device => device.accept(first.engagementId)))) assert.deepEqual(await ok(answer), { value: true });

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { spawn } from 'node:child_process';
 import { exerciseSyntheticRecovery } from './synthetic-statement-recovery.js';
+import { finishPortalSignIn } from './portal-sign-in.js';
 import { createHash, randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 
@@ -219,15 +220,14 @@ export async function exerciseStatementCandidate(f: Fixture) {
     await new Promise(resolve => setTimeout(resolve, Math.max(0, 60_100 - (Date.now() - started))));
   }
   const origin = new URL(base).origin;
-  const { issuePortalInvitation, redeemPortalInvitation, completePortalFirstLogin } = await import('@auditsphere/server');
+  const server = await import('@auditsphere/server');
   const participant = async (email: string) => {
     const user = await db.portalUser.create({ data: { email } });
     const access = await db.portalMembership.create({ data: { portalUserId: user.id, firmId, clientId, engagementId, advanceClearedAt: new Date() } });
-    const invitation = await issuePortalInvitation(access.id);
-    const first = await redeemPortalInvitation(invitation.token);
+    const invitation = await server.issuePortalInvitation(access.id);
     const password = randomUUID() + 'Aa2';
-    const ready = await completePortalFirstLogin(first.sessionToken, first.csrfToken, password);
-    return { access, password, headers: { cookie: 'auditsphere_portal_session=' + ready.sessionToken +
+    const ready = await finishPortalSignIn(server, await server.redeemPortalInvitation(invitation.token), password);
+    return { access, password, key: ready.phone.key, headers: { cookie: 'auditsphere_portal_session=' + ready.sessionToken +
       '; auditsphere_portal_csrf=' + ready.csrfToken, 'x-csrf-token': ready.csrfToken, origin, 'content-type': 'application/json' } };
   };
   const figures = await participant('figures@example.test');
@@ -235,7 +235,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
     const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
       'scripts/parity/visual.config.ts', '--grep', 'Client acknowledges figures', '--output', 'dist/parity-client-figures'],
     { env: { ...process.env, INTAKE_FIXTURE_ID: engagementId, INTAKE_FIXTURE_ORIGIN: origin,
-      FIGURES_PACKAGE: packageId, CLIENT_FIXTURE_PASSWORD: figures.password }, stdio: 'inherit' });
+      FIGURES_PACKAGE: packageId, CLIENT_FIXTURE_PASSWORD: figures.password, CLIENT_FIXTURE_KEY: figures.key }, stdio: 'inherit' });
     child.once('error', reject);
     child.once('exit', code => code === 0 ? resolve() : reject(new Error('Package acknowledgement browser failed')));
   });
@@ -1367,7 +1367,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
         const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
           'scripts/parity/visual.config.ts', '--grep', 'Client reviews sealed package', '--output', 'dist/parity-client-package'],
         { env: { ...process.env, INTAKE_FIXTURE_ID: engagementId, INTAKE_FIXTURE_ORIGIN: origin,
-          CLIENT_PACKAGE: result.packageId, CLIENT_FIXTURE_PASSWORD: manager.password }, stdio: 'inherit' });
+          CLIENT_PACKAGE: result.packageId, CLIENT_FIXTURE_PASSWORD: manager.password, CLIENT_FIXTURE_KEY: manager.key }, stdio: 'inherit' });
         child.once('error', reject);
         child.once('exit', code => code === 0 ? resolve() : reject(new Error('Portal package browser failed')));
       });
@@ -1595,7 +1595,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
         const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
           'scripts/parity/visual.config.ts', '--grep', 'Client reviews sealed package', '--output', 'dist/parity-sealed-comparative'],
         { env: { ...process.env, INTAKE_FIXTURE_ID: engagementId, INTAKE_FIXTURE_ORIGIN: portalOrigin,
-          CLIENT_PACKAGE: built.packageId, CLIENT_FIXTURE_PASSWORD: director.password, SEALED_COMPARATIVE: '1' }, stdio: 'inherit' });
+          CLIENT_PACKAGE: built.packageId, CLIENT_FIXTURE_PASSWORD: director.password, CLIENT_FIXTURE_KEY: director.key, SEALED_COMPARATIVE: '1' }, stdio: 'inherit' });
         child.once('error', reject);
         child.once('exit', code => code === 0 ? resolve() : reject(new Error('Comparative client browser failed')));
       });

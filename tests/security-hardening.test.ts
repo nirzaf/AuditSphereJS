@@ -74,6 +74,7 @@ describe('HTTP security envelope', () => {
   it('assigns independent, progressively bounded budgets to credentials, uploads, expensive reads and normal traffic', () => {
     expect(rateLimitPolicyFor('POST', '/api/v1/portal/auth/login').key).toBe('credentials');
     expect(rateLimitPolicyFor('POST', '/api/v1/portal/auth/invitations/redeem').key).toBe('credentials');
+    expect(rateLimitPolicyFor('POST', '/api/v1/portal/auth/second-step').key).toBe('credentials');
     expect(rateLimitPolicyFor('POST', '/api/v1/engagements/:engagementId/imports').key).toBe('uploads');
     expect(rateLimitPolicyFor('POST', '/api/ui/signatures').key).toBe('uploads');
     expect(rateLimitPolicyFor('POST', '/api/ui/firm-seal').key).toBe('uploads');

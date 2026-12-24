@@ -4,6 +4,7 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { recordSecurityEvent } from '../../platform/audit.js';
 import { effectiveContact } from '../../platform/client-contact.js';
 import { mailAddress } from '../../platform/mail-address.js';
+import { endSignInApp } from '../../platform/portal-second-step.js';
 
 type Tx = Prisma.TransactionClient;
 type EngagementRow = { id: string; firmId: string; clientId: string; state: string };
@@ -63,14 +64,27 @@ export async function requestLoginLink(tx: Tx, actorId: string, engagementId: st
   if (count) await recordSecurityEvent(tx, { actorId, engagementId, action: 'CLIENT_LOGIN_LINK_REQUESTED', detail: { portalUserId, portalMembershipId } });
 }
 
-/** Ends a login: its open engagements, sign-ins and links. Opened again, it starts with a new link and a new password. */
-export async function endLogin(tx: Tx, actorId: string, scope: { firmId: string; clientId: string }, portalUserId: string, reason: string, at: Date): Promise<void> {
-  const places = await tx.portalMembership.findMany({ where: { portalUserId, revokedAt: null }, select: { id: true } });
-  await tx.portalMembership.updateMany({ where: { portalUserId, revokedAt: null }, data: { revokedAt: at, version: { increment: 1 } } });
-  await tx.portalUser.update({ where: { id: portalUserId }, data: { active: false, passwordHash: null, mustChangePassword: true } });
+/** Nobody gets in with what the contact had: not the password, a link, a sign-in or the app on their phone. */
+async function forget(tx: Tx, actorId: string, portalUserId: string, reason: string, at: Date): Promise<void> {
+  await tx.portalUser.update({ where: { id: portalUserId }, data: { passwordHash: null, mustChangePassword: true } });
   await tx.portalSession.updateMany({ where: { portalUserId, revokedAt: null }, data: { revokedAt: at } });
   await tx.portalCredentialToken.updateMany({ where: { portalUserId, consumedAt: null }, data: { consumedAt: at } });
   await tx.clientLoginLink.updateMany({ where: { portalUserId, state: 'QUEUED' }, data: { state: 'WITHDRAWN', completedAt: at } });
+  await endSignInApp(tx, portalUserId, actorId, reason, at);
+}
+
+/** The phone with the sign-in app is lost or replaced: the contact starts again with their next link. */
+export async function endLostPhone(tx: Tx, actorId: string, scope: { firmId: string; clientId: string }, portalUserId: string, at: Date): Promise<void> {
+  await forget(tx, actorId, portalUserId, 'The phone was lost or replaced', at);
+  await recordSecurityEvent(tx, { actorId, action: 'CLIENT_LOGIN_APP_ENDED', detail: { ...scope, portalUserId } });
+}
+
+/** Ends a login: its open engagements, sign-ins and links. Opened again, it starts with a new link, password and app. */
+export async function endLogin(tx: Tx, actorId: string, scope: { firmId: string; clientId: string }, portalUserId: string, reason: string, at: Date): Promise<void> {
+  const places = await tx.portalMembership.findMany({ where: { portalUserId, revokedAt: null }, select: { id: true } });
+  await tx.portalMembership.updateMany({ where: { portalUserId, revokedAt: null }, data: { revokedAt: at, version: { increment: 1 } } });
+  await tx.portalUser.update({ where: { id: portalUserId }, data: { active: false } });
+  await forget(tx, actorId, portalUserId, reason, at);
   await recordSecurityEvent(tx, { actorId, action: 'CLIENT_LOGIN_ENDED', detail: { ...scope, portalUserId, portalMembershipIds: places.map(place => place.id), reason } });
 }
 

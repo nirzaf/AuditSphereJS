@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
 import { Portal } from './portal';
 import { PortalAuthClient } from './portal-auth-client';
 
 const auth = {
+  hasSession: vi.fn(),
+  secondStep: vi.fn(),
   login: vi.fn(),
   redeemInvitation: vi.fn(),
   me: vi.fn(),
@@ -13,9 +16,13 @@ const auth = {
   logout: vi.fn(),
 };
 
+const key = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
 describe('Client portal authentication', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    auth.hasSession.mockReturnValue(false);
+    auth.secondStep.mockReturnValue(of({ ready: false, key, uri: 'otpauth://totp/x?secret=' + key }));
     auth.login.mockReturnValue(of({ mustChangePassword: false }));
     auth.redeemInvitation.mockReturnValue(of({ mustChangePassword: true }));
     auth.me.mockReturnValue(of({ id: 'portal-user', email: 'client@example.test', mustChangePassword: false }));
@@ -26,7 +33,7 @@ describe('Client portal authentication', () => {
   });
   afterEach(() => TestBed.resetTestingModule());
 
-  it('redeems an invitation, forces password setup, then clears local identity on sign out', async () => {
+  it('redeems an invitation, sets up the sign-in app and the password, then clears local identity on sign out', async () => {
     auth.me.mockReturnValueOnce(of({ id: 'portal-user', email: 'client@example.test', mustChangePassword: true }))
       .mockReturnValueOnce(of({ id: 'portal-user', email: 'client@example.test', mustChangePassword: false }));
     const fixture = TestBed.createComponent(Portal);
@@ -43,17 +50,24 @@ describe('Client portal authentication', () => {
     await vi.waitFor(() => expect(fixture.componentInstance.mode()).toBe('first-password'));
     fixture.detectChanges();
     expect(auth.redeemInvitation).toHaveBeenCalledWith('a'.repeat(64));
-    expect(fixture.nativeElement.textContent).toContain('Set a new password');
+    expect(fixture.nativeElement.textContent).toContain('ABCD EFGH IJKL MNOP QRST UVWX YZ23 4567');
+    expect(fixture.nativeElement.querySelector('svg[role="img"] path').getAttribute('d')).toMatch(/^M0 0h1v1h-1z/);
+    expect(fixture.nativeElement.querySelector('.portal-steps a').getAttribute('href')).toBe('otpauth://totp/x?secret=' + key);
 
     const password = fixture.nativeElement.querySelector('#new-password') as HTMLInputElement;
     password.value = 'LongEnoughPass123';
     password.dispatchEvent(new Event('input', { bubbles: true }));
+    const digits = fixture.nativeElement.querySelector('#new-code') as HTMLInputElement;
+    digits.value = '012 345';
+    digits.dispatchEvent(new Event('input', { bubbles: true }));
     fixture.detectChanges();
     const setButton = [...fixture.nativeElement.querySelectorAll('button')].find((button: HTMLButtonElement) => button.textContent.includes('Set password')) as HTMLButtonElement;
     setButton.click();
     await vi.waitFor(() => expect(fixture.componentInstance.mode()).toBe('signed-in'));
     fixture.detectChanges();
-    expect(auth.setFirstPassword).toHaveBeenCalledWith('LongEnoughPass123');
+    expect(auth.setFirstPassword).toHaveBeenCalledWith('LongEnoughPass123', '012345');
+    expect(fixture.nativeElement.innerHTML).not.toContain('ABCD EFGH');
+    expect(fixture.componentInstance.app()).toBeNull();
     expect(fixture.nativeElement.textContent).toContain('client@example.test');
     const signOut = [...fixture.nativeElement.querySelectorAll('button')].find((button: HTMLButtonElement) => button.textContent.includes('Sign out')) as HTMLButtonElement;
     signOut.click();
@@ -87,15 +101,43 @@ describe('Client portal authentication', () => {
     fixture.destroy();
   });
 
+  it('goes on after a reload of the page: with the set-up, or signed in', async () => {
+    auth.hasSession.mockReturnValue(true);
+    auth.me.mockReturnValueOnce(of({ id: 'portal-user', email: 'client@example.test', mustChangePassword: true }));
+    auth.secondStep.mockReturnValueOnce(of({ ready: true }));
+    const setup = TestBed.createComponent(Portal);
+    await vi.waitFor(() => expect(setup.componentInstance.mode()).toBe('first-password'));
+    setup.detectChanges();
+    expect(setup.nativeElement.textContent).toContain('Confirm it with the code that the sign-in app on your phone shows now.');
+    expect(setup.nativeElement.querySelector('svg')).toBeNull();
+    auth.setFirstPassword.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 403 })));
+    setup.componentInstance.passwordModel.set({ password: 'LongEnoughPass123', code: '999999' });
+    await setup.componentInstance.setFirstPassword(new Event('submit'));
+    setup.detectChanges();
+    expect(setup.nativeElement.querySelector('[role="alert"]').textContent).toContain('Enter the next code from your phone');
+    expect(setup.componentInstance.passwordModel()).toEqual({ password: 'LongEnoughPass123', code: '' });
+    setup.destroy();
+
+    const signedIn = TestBed.createComponent(Portal);
+    await vi.waitFor(() => expect(signedIn.componentInstance.mode()).toBe('signed-in'));
+    signedIn.destroy();
+    auth.me.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 401 })));
+    const expired = TestBed.createComponent(Portal);
+    await vi.waitFor(() => expect(expired.componentInstance.busy()).toBe(false));
+    expect([expired.componentInstance.mode(), expired.componentInstance.error()]).toEqual(['login', '']);
+    expired.destroy();
+  });
+
   it('shows a non-enumerating sign-in error when credentials are rejected', async () => {
     auth.login.mockReturnValue(throwError(() => new Error('invalid credentials')));
     const fixture = TestBed.createComponent(Portal);
     fixture.detectChanges();
-    fixture.componentInstance.loginModel.set({ email: 'client@example.test', password: 'wrong-password' });
+    fixture.componentInstance.loginModel.set({ email: 'client@example.test', password: 'wrong-password', code: '012345' });
     await fixture.componentInstance.signIn(new Event('submit'));
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('We could not sign you in.');
     expect(fixture.nativeElement.textContent).not.toContain('invalid credentials');
+    expect(fixture.componentInstance.loginModel()).toEqual({ email: 'client@example.test', password: 'wrong-password', code: '' });
     fixture.destroy();
   });
 

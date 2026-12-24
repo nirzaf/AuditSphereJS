@@ -5,7 +5,7 @@ import { choosePortalEngagement, portalSessionTokenFromCookieHeader, requirePort
 import { csrfCookie, requireSameOrigin } from '../../platform/portal-auth-controller.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { clientDecision, clientPackage, clientPdf, clientReceipt } from './portal-package.js';
-import { portalClientSession, portalClientWorkspace } from './portal-client-workspace.js';
+import { portalClientSession, portalClientWorkspace, portalFinalDocuments } from './portal-client-workspace.js';
 import { acknowledgePortalBundle } from './audit-deliverables-amendments.js';
 import { SelfChecked } from '../../platform/access-policy.js';
 import { PortalSession } from '../../platform/portal-session-guard.js';
@@ -85,6 +85,13 @@ export class PortalPackageController {
     reply.header('content-disposition', 'attachment; filename="' + file.name + '"');
     reply.header('x-statement-composition-pdf-sha256', file.digest);
     return file.bytes;
+  }
+
+  @Get('bundles')
+  @Header('cache-control', 'no-store')
+  @PortalSession()
+  finalDocuments(@Req() req: Request) {
+    return portalFinalDocuments(token(req));
   }
 
   @Post('bundles/:id/acknowledge')

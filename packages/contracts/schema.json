@@ -9934,11 +9934,17 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 256
+      },
+      "code": {
+        "type": "string",
+        "pattern": "^[0-9]{6}$",
+        "description": "The six-digit code that the authenticator app shows now. Each code works once."
       }
     },
     "required": [
       "email",
-      "password"
+      "password",
+      "code"
     ],
     "additionalProperties": false
   },
@@ -9964,12 +9970,60 @@
         "type": "string",
         "minLength": 12,
         "maxLength": 256
+      },
+      "code": {
+        "type": "string",
+        "pattern": "^[0-9]{6}$",
+        "description": "The six-digit code that the authenticator app shows now. Each code works once."
       }
     },
     "required": [
-      "password"
+      "password",
+      "code"
     ],
     "additionalProperties": false
+  },
+  "portalSecondStep": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "ready": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "ready": {
+            "type": "boolean",
+            "const": false
+          },
+          "key": {
+            "type": "string",
+            "pattern": "^[A-Z2-7]{32}$"
+          },
+          "uri": {
+            "type": "string",
+            "maxLength": 2000,
+            "pattern": "^otpauth:\\/\\/totp\\/"
+          }
+        },
+        "required": [
+          "ready",
+          "key",
+          "uri"
+        ],
+        "additionalProperties": false
+      }
+    ]
   },
   "portalPasswordResetRequest": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",

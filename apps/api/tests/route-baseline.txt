@@ -837,6 +837,7 @@ GET /api/ui/portal/accounting/packages/:id/decision-receipts/:requestId PortalPa
 GET /api/ui/portal/activity PortalFinanceController.activity portal-session
 GET /api/ui/portal/branding PortalBrandingController.branding portal-session
 GET /api/ui/portal/branding/:profileId/logo PortalBrandingController.logo portal-session
+GET /api/ui/portal/bundles PortalPackageController.finalDocuments portal-session
 POST /api/ui/portal/bundles/:id/acknowledge PortalPackageController.acknowledgeBundle portal-session
 GET /api/ui/portal/documents NativeManagementLetterPortalController.list portal-session
 POST /api/ui/portal/documents/:deliverableId/signed-representation NativeRepresentationScanPortalUiController.upload portal-session
@@ -1143,6 +1144,7 @@ POST /api/v1/portal/auth/login PortalAuthController.login public
 POST /api/v1/portal/auth/logout PortalAuthController.logout portal-session
 GET /api/v1/portal/auth/me PortalAuthController.me portal-session
 POST /api/v1/portal/auth/password-reset/complete PortalAuthController.completePasswordReset public
+POST /api/v1/portal/auth/second-step PortalAuthController.secondStep portal-session
 GET /api/v1/portal/proposals/:id PortalProposalController.read portal-session
 POST /api/v1/portal/proposals/:id/accept PortalProposalController.accept portal-session
 GET /api/v1/system/version SystemController.version public

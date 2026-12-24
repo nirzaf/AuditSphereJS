@@ -2,7 +2,10 @@ import { createHash, randomBytes, scrypt as nodeScrypt, timingSafeEqual } from '
 import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { commercialOnboardingCleared } from '../modules/commercial/public.js';
 import { effectiveContact } from './client-contact.js';
+import { recordSecurityEvent } from './audit.js';
 import { db } from './db.js';
+import { endSignInApp, signInApp, spendSignInCode } from './portal-second-step.js';
+import type { PortalSecondStep } from '@auditsphere/contracts';
 import { withUnitOfWork, type TransactionClient, type UnitOfWork } from './unit-of-work.js';
 
 export const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -92,22 +95,32 @@ async function createSession(portalUserId: string, mustChangePassword: boolean, 
   return { sessionToken, csrfToken, expiresAt, mustChangePassword };
 }
 
-// D02. Downloads of released bundles have their own rules. Invitations, uploads and
-// workspace subscriptions must stop at release even if a membership timestamp lags.
+// D02. Downloads of released bundles have their own rules. Uploads and workspace
+// subscriptions must stop at release even if a membership timestamp lags.
 const operationalEngagement = { state: { notIn: ['COMPLIANCE_COUNTDOWN', 'ARCHIVED_READ_ONLY'] } };
+
+/** What a place opens now: the engagement, or its released documents until the file closes (R23-D08). */
+export async function portalPlaceOpens(tx: TransactionClient, place: { firmId: string; clientId: string; engagementId: string; engagement: { state: string } }, now = new Date()): Promise<boolean> {
+  const { firmId, clientId, engagementId, engagement: { state } } = place;
+  if (state === 'ARCHIVED_READ_ONLY') return false;
+  if (state !== 'COMPLIANCE_COUNTDOWN') return commercialOnboardingCleared(tx, { firmId, clientId, engagementId }, now);
+  return !!await tx.auditDeliverableRelease.findFirst({ where: { firmId, clientId, engagementId }, select: { id: true } });
+}
 
 async function invitationMembership(tx: TransactionClient, portalMembershipId: string, now: Date) {
   const membership = await tx.portalMembership.findUnique({
-    where: { id: portalMembershipId, engagement: operationalEngagement, portalUser: currentLogin(now) },
+    where: { id: portalMembershipId, portalUser: currentLogin(now) },
+    include: { engagement: { select: { state: true } } },
   });
   if (!membership || membership.releasedAt || membership.revokedAt || membership.archivedAt) throw credentialError();
   if (!membership.advanceClearedAt || membership.advanceClearedAt > now) {
+    if (operationalEngagement.state.notIn.includes(membership.engagement.state)) throw credentialError();
     const proposalCredential = await tx.portalCredentialToken.findFirst({ where: {
       portalMembershipId: membership.id, portalUserId: membership.portalUserId, purpose: 'PROPOSAL_ACCEPTANCE',
       consumedAt: null, expiresAt: { gt: now }, proposal: { status: 'PRESENTED' },
     }, select: { id: true } });
     if (!proposalCredential) throw credentialError();
-  } else if (!await commercialOnboardingCleared(tx, membership, now)) {
+  } else if (!await portalPlaceOpens(tx, membership, now)) {
     throw credentialError();
   }
   return membership;
@@ -165,22 +178,25 @@ export async function redeemPortalInvitation(token: string, now = new Date()): P
   }, { isolationLevel: 'RepeatableRead' });
 }
 
-export async function loginPortalUser(email: string, password: string, now = new Date()): Promise<PortalSessionCredentials> {
+/** Password and code together. The answer is the same whichever of them is wrong. */
+export async function loginPortalUser(email: string, password: string, code: string, now = new Date()): Promise<PortalSessionCredentials> {
   const normalizedEmail = email.trim().toLowerCase();
   const user = await db.portalUser.findFirst({ where: { email: normalizedEmail, ...currentLogin(now) }, select: { id: true, passwordHash: true, mustChangePassword: true } });
   const matches = await passwordMatches(password, user?.passwordHash ?? null);
-  if (!user || !matches || user.mustChangePassword) throw credentialError();
+  if (!user || !matches || user.mustChangePassword || !await spendSignInCode(db, user.id, null, code, now)) throw credentialError();
   await db.portalUser.update({ where: { id: user.id }, data: { lastLoginAt: now } });
   return createSession(user.id, false, now);
 }
 
 export async function completePortalPasswordReset(token: string, password: string, now = new Date()): Promise<void> {
   const tokenHash = digest(token);
-  const eligible = await db.portalCredentialToken.findFirst({ where: { tokenHash, purpose: 'PASSWORD_RESET', consumedAt: null, expiresAt: { gt: now }, portalUser: currentLogin(now) }, select: { id: true } });
+  // Without a sign-in app only a new link helps: it is the one place where an app is started.
+  const portalUser = { ...currentLogin(now), authenticators: { some: { revokedAt: null, confirmedAt: { not: null } } } };
+  const eligible = await db.portalCredentialToken.findFirst({ where: { tokenHash, purpose: 'PASSWORD_RESET', consumedAt: null, expiresAt: { gt: now }, portalUser }, select: { id: true } });
   if (!eligible) throw credentialError();
   const encoded = await passwordHash(password);
   await db.$transaction(async (tx) => {
-    const credential = await tx.portalCredentialToken.findFirst({ where: { tokenHash, purpose: 'PASSWORD_RESET', consumedAt: null, expiresAt: { gt: now }, portalUser: currentLogin(now) }, select: { id: true, portalUserId: true } });
+    const credential = await tx.portalCredentialToken.findFirst({ where: { tokenHash, purpose: 'PASSWORD_RESET', consumedAt: null, expiresAt: { gt: now }, portalUser }, select: { id: true, portalUserId: true } });
     if (!credential) throw credentialError();
     const consumed = await tx.portalCredentialToken.updateMany({ where: { id: credential.id, consumedAt: null, expiresAt: { gt: now } }, data: { consumedAt: now } });
     if (consumed.count !== 1) throw credentialError();
@@ -189,20 +205,44 @@ export async function completePortalPasswordReset(token: string, password: strin
   });
 }
 
-export async function completePortalFirstLogin(sessionToken: string, csrfToken: string, password: string, now = new Date()): Promise<PortalSessionCredentials> {
-  const tokenHash = digest(sessionToken);
-  const preflight = await db.portalSession.findFirst({
-    where: { tokenHash, csrfHash: digest(csrfToken), revokedAt: null, expiresAt: { gt: now }, mustChangePassword: true, portalUser: { ...currentLogin(now), mustChangePassword: true } },
-    select: { id: true },
+/** The sign-in with a one-time link. It can do nothing but start the sign-in app and choose the password. */
+const linkSession = (sessionToken: string, csrfToken: string, now: Date) => ({
+  where: { tokenHash: digest(sessionToken), csrfHash: digest(csrfToken), revokedAt: null, expiresAt: { gt: now }, mustChangePassword: true, portalUser: { ...currentLogin(now), mustChangePassword: true } },
+  select: { id: true, portalUserId: true, portalUser: { select: { email: true } } },
+});
+
+/**
+ * Tells whether the person already has a sign-in app, otherwise starts one and shows its key. The key belongs to this
+ * sign-in: whoever saw the key of an earlier link that was never finished cannot use it.
+ */
+export async function startPortalSecondStep(sessionToken: string, csrfToken: string, now = new Date()): Promise<PortalSecondStep> {
+  return db.$transaction(async tx => {
+    const session = await tx.portalSession.findFirst(linkSession(sessionToken, csrfToken, now));
+    if (!session) throw credentialError();
+    await tx.$queryRaw`SELECT id FROM "PortalUser" WHERE id = ${session.portalUserId}::uuid FOR UPDATE`;
+    let app = await tx.portalAuthenticator.findFirst({ where: { portalUserId: session.portalUserId, revokedAt: null }, select: { id: true, sessionId: true, confirmedAt: true } });
+    if (app?.confirmedAt) return { ready: true };
+    if (app?.sessionId !== session.id) {
+      await endSignInApp(tx, session.portalUserId, null, 'Never confirmed', now);
+      app = await tx.portalAuthenticator.create({ data: { portalUserId: session.portalUserId, sessionId: session.id }, select: { id: true, sessionId: true, confirmedAt: true } });
+    }
+    return { ready: false, ...signInApp(app.id, session.portalUser.email) };
   });
+}
+
+/** The first password, or a new one with a new link. The code comes from the app started here, or from the one the person has. */
+export async function completePortalFirstLogin(sessionToken: string, csrfToken: string, password: string, code: string, now = new Date()): Promise<PortalSessionCredentials> {
+  const preflight = await db.portalSession.findFirst(linkSession(sessionToken, csrfToken, now));
   if (!preflight) throw credentialError();
   const encoded = await passwordHash(password);
+  const app = await spendSignInCode(db, preflight.portalUserId, preflight.id, code, now);
+  if (!app) throw new ForbiddenException('The six-digit code is not right, or was used already');
   return db.$transaction(async (tx) => {
-    const current = await tx.portalSession.findFirst({
-      where: { tokenHash, csrfHash: digest(csrfToken), revokedAt: null, expiresAt: { gt: now }, mustChangePassword: true, portalUser: { ...currentLogin(now), mustChangePassword: true } },
-      select: { id: true, portalUserId: true },
-    });
+    const current = await tx.portalSession.findFirst(linkSession(sessionToken, csrfToken, now));
     if (!current) throw credentialError();
+    const confirmed = await tx.portalAuthenticator.updateMany({ where: { id: app, revokedAt: null, confirmedAt: null }, data: { confirmedAt: now } });
+    if (confirmed.count) await recordSecurityEvent(tx, { action: 'CLIENT_LOGIN_APP_CONFIRMED', detail: { portalUserId: current.portalUserId, portalAuthenticatorId: app } });
+    else if (!await tx.portalAuthenticator.count({ where: { id: app, revokedAt: null } })) throw credentialError();
     const revoked = await tx.portalSession.updateMany({ where: { id: current.id, revokedAt: null, expiresAt: { gt: now } }, data: { revokedAt: now } });
     if (revoked.count !== 1) throw credentialError();
     // A new password ends every sign-in made with the old one.

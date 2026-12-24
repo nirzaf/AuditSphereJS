@@ -15,7 +15,7 @@ export interface Session {
   email?: string;
   microsoftAccount?: boolean;
   nativePortalAccount?: boolean;
-  /** Clients only: the engagements open to them and the one the portal shows. */
+  /** Clients only: the engagements open to them and the one the portal shows. None are left once only released documents remain. */
   engagements?: PortalEngagement[];
   engagementId?: string;
 }
@@ -74,7 +74,8 @@ export class SessionService {
         throw new Error('Invalid account provider');
       if (s['engagements'] !== undefined) {
         const engagements = portalEngagements(s['engagements'], 'engagements');
-        if (s['staff'] || !engagements.some(engagement => engagement.id === s['engagementId'])) throw new Error('Invalid portal engagement');
+        const shown = engagements.length ? engagements.some(engagement => engagement.id === s['engagementId']) : s['engagementId'] === undefined;
+        if (s['staff'] || !shown) throw new Error('Invalid portal engagement');
       }
       if (started !== this.invalidation()) return false;
       const next = s as unknown as Session;

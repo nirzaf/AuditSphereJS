@@ -9,6 +9,8 @@ const schema = z.object({
   DATABASE_URL: z.url().refine(value => URL.canParse(value) && ['postgres:', 'postgresql:'].includes(new URL(value).protocol)), REDIS_URL: z.url().refine(value => URL.canParse(value) && ['redis:', 'rediss:'].includes(new URL(value).protocol)),
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(50).default(10),
   OBSERVABILITY_METRICS_TOKEN: z.preprocess(value => value === '' ? undefined : value, z.string().min(32).refine(value => !value.startsWith('replace-'), 'OBSERVABILITY_METRICS_TOKEN must be generated').optional()),
+  // The keys of the client contacts' sign-in apps are derived from it. A new value ends every app.
+  PORTAL_SECOND_STEP_KEY: z.preprocess(value => value === '' ? undefined : value, z.string().min(32).refine(value => !value.startsWith('replace-'), 'PORTAL_SECOND_STEP_KEY must be generated').optional()),
   OBSERVABILITY_METRICS_HOST: z.string().min(1).default('127.0.0.1'),
   OBSERVABILITY_METRICS_PORT: z.coerce.number().int().min(1).max(65535).default(9101),
   CLAMAV_HOST: z.string().min(1).default('127.0.0.1'),
@@ -39,6 +41,8 @@ export function readConfiguration(env = process.env) {
     if (new URL(config.WEB_ORIGIN).protocol !== 'https:') throw new Error('Production WEB_ORIGIN requires HTTPS');
     for (const key of ['M365_TENANT_ID', 'M365_CLIENT_ID', 'M365_CLIENT_SECRET', 'ENTRA_API_AUDIENCE', 'ENTRA_API_SCOPE', 'ENTRA_BROWSER_CLIENT_ID', 'ENTRA_BROWSER_API_SCOPE', 'ENTRA_BROWSER_REDIRECT_URI', 'SHAREPOINT_DRIVE_ID', 'SHAREPOINT_FOLDER_ID', 'ONEDRIVE_DRIVE_ID', 'ONEDRIVE_FOLDER_ID', 'CLAMAV_HOST', 'CLAMAV_PORT']) if (!env[key]) throw new Error(`Missing production configuration: ${key}`);
     if (!config.OBSERVABILITY_METRICS_TOKEN) throw new Error('Missing production configuration: OBSERVABILITY_METRICS_TOKEN');
+    // The worker signs nobody in and must not hold the key.
+    if (!config.PORTAL_SECOND_STEP_KEY && env.SERVICE_NAME !== 'auditsphere-worker') throw new Error('Missing production configuration: PORTAL_SECOND_STEP_KEY');
   }
   staffOidcConfig(env);
   tenantConsentConfig(env);

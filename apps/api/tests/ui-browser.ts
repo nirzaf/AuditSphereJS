@@ -17,16 +17,20 @@ export async function uiBrowser(origin: string) {
     console.log('Browser checks skipped: no Chromium in this environment.');
     return null;
   }
-  const root = resolve('dist/ui/browser');
-  if (!existsSync(join(root, 'index.html')))
-    execFileSync(process.execPath, ['--bun', 'node_modules/@angular/cli/bin/ng.js', 'build', 'ui'], { stdio: 'inherit', timeout: 600_000 });
+  const built = (project: 'ui' | 'web') => {
+    const root = resolve('dist', project, 'browser');
+    if (!existsSync(join(root, 'index.html')))
+      execFileSync(process.execPath, ['--bun', 'node_modules/@angular/cli/bin/ng.js', 'build', project], { stdio: 'inherit', timeout: 600_000 });
+    return root;
+  };
+  const root = built('ui');
   mkdirSync(screenshots, { recursive: true });
   const { chromium } = await import('@playwright/test');
   const browser = await chromium.launch({ headless: true, args: ['--disable-dev-shm-usage'] });
   return {
     close: () => browser.close(),
     /** A page that is signed in with the cookies. `problems` collects page errors and UI requests that were refused or failed. */
-    async open(cookies: Parameters<BrowserContext['addCookies']>[0]) {
+    async open(cookies: Parameters<BrowserContext['addCookies']>[0], signInPage = false) {
       const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US', viewport: { width: 1440, height: 900 } });
       await context.addCookies(cookies);
       const page = await context.newPage();
@@ -37,14 +41,17 @@ export async function uiBrowser(origin: string) {
         if (url.pathname.startsWith('/api/ui/') && (response.status() >= 500 || response.status() === 403))
           problems.push(`${response.request().method()} ${url.pathname} answered ${response.status()}`);
       });
-      await page.route('**/ui/**', async handled => {
+      const serve = (path: string, folder: string, base: string) => page.route(path, async handled => {
         const url = new URL(handled.request().url());
         if (url.origin !== origin) return handled.abort();
-        if (!url.pathname.startsWith('/ui/')) return handled.continue();
-        const file = resolve(root, handled.request().isNavigationRequest() ? 'index.html' : url.pathname.slice(4));
-        if (!file.startsWith(root + sep)) return handled.abort();
+        if (!url.pathname.startsWith(base) || url.pathname.startsWith('/api/')) return handled.fallback();
+        const file = resolve(folder, handled.request().isNavigationRequest() ? 'index.html' : url.pathname.slice(base.length));
+        if (!file.startsWith(folder + sep)) return handled.abort();
         return handled.fulfill({ path: file });
       });
+      // The page where clients sign in is part of the other application.
+      if (signInPage) await serve('**/*', built('web'), '/');
+      await serve('**/ui/**', root, '/ui/');
       return { page, problems, close: () => context.close() };
     },
   };

@@ -2,6 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { resolve, sep } from 'node:path';
+import { nextClientCode } from '../../apps/api/tests/portal-sign-in.js';
 
 // Hold the first POST before delivery so Chromium can exercise cancellation deterministically.
 // Receipt reads and the subsequent explicitly reviewed import reach the real isolated service.
@@ -2184,7 +2185,7 @@ if (process.env['CLIENT_PACKAGE']) test('Client reviews sealed package and recov
   const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
   try {
     const login = await context.request.post(origin + '/api/v1/portal/auth/login', { headers: { origin },
-      data: { email: process.env['SEALED_COMPARATIVE'] === '1' ? 'director@example.test' : 'management@example.test', password: process.env['CLIENT_FIXTURE_PASSWORD'] }, maxRedirects: 0 });
+      data: { email: process.env['SEALED_COMPARATIVE'] === '1' ? 'director@example.test' : 'management@example.test', password: process.env['CLIENT_FIXTURE_PASSWORD'], code: nextClientCode(process.env['CLIENT_FIXTURE_KEY']!) }, maxRedirects: 0 });
     expect(login.status()).toBe(201);
     const page = await context.newPage();
     const errors: string[] = [];
@@ -2267,7 +2268,7 @@ if (process.env['FIGURES_PACKAGE']) test('Client acknowledges figures before a r
   const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
   try {
     const login = await context.request.post(origin + '/api/v1/portal/auth/login', { headers: { origin },
-      data: { email: 'figures@example.test', password: process.env['CLIENT_FIXTURE_PASSWORD'] }, maxRedirects: 0 });
+      data: { email: 'figures@example.test', password: process.env['CLIENT_FIXTURE_PASSWORD'], code: nextClientCode(process.env['CLIENT_FIXTURE_KEY']!) }, maxRedirects: 0 });
     expect(login.status()).toBe(201);
     const page = await context.newPage();
     const errors: string[] = [];

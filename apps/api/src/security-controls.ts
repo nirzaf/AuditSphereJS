@@ -103,7 +103,7 @@ export function rateLimitPolicyFor(method: string, routeUrl: string): RequestRat
     return requestRateLimitPolicies.expensiveReads;
   // The installation proof is a credential, so its endpoint shares the sign-in budget (docs/parity D-P55).
   if (verb === 'POST' && /^\/api\/setup\/bootstrap$/i.test(path)) return requestRateLimitPolicies.credentials;
-  if (verb === 'POST' && /\/portal\/auth\/(?:login|logout|first-password|invitations\/redeem|password-reset(?:\/complete)?)$/.test(path)) {
+  if (verb === 'POST' && /\/portal\/auth\/(?:login|logout|first-password|second-step|invitations\/redeem|password-reset(?:\/complete)?)$/.test(path)) {
     return requestRateLimitPolicies.credentials;
   }
   if (['POST', 'PUT', 'PATCH'].includes(verb) && (/\/(?:imports|uploads)(?:\/|$)|\/upload(?:-completion|s?)(?:\/|$)/.test(path) || UI_PNG_UPLOAD_ROUTE.test(path) || UI_FIRM_JOURNAL_UPLOAD_ROUTE.test(path) || UI_SIGNED_LETTER_UPLOAD_ROUTE.test(path) || UI_QUESTION_UPLOAD_ROUTE.test(path) || UI_INTAKE_UPLOAD_ROUTE.test(path))) {

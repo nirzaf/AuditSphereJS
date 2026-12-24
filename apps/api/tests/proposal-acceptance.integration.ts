@@ -9,6 +9,7 @@ import { proposalClientFixture } from '../../../tests/factories/proposal-client.
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
+import { finishPortalSignIn } from './portal-sign-in.js';
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
 test('client-only exact-terms proposal acceptance is scoped, expiring, atomic and single-use', { timeout: 240_000 }, async () => {
@@ -17,7 +18,7 @@ test('client-only exact-terms proposal acceptance is scoped, expiring, atomic an
     const uri = container.getConnectionUri();
     Object.assign(process.env, { NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri });
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env: process.env, stdio: 'pipe', timeout: 60_000 });
-    const { db, createProposal, presentProposal, acceptProposal, issueProposalAcceptance, readPortalProposal, acceptPortalProposal, dualKeyStatus, PortalProposalController, redeemPortalInvitation, issuePortalInvitation, completePortalFirstLogin, assertPortalUploadAllowed, lifecycleGates } = await import('@auditsphere/server');
+    const { db, createProposal, presentProposal, acceptProposal, issueProposalAcceptance, readPortalProposal, acceptPortalProposal, dualKeyStatus, PortalProposalController, redeemPortalInvitation, issuePortalInvitation, startPortalSecondStep, completePortalFirstLogin, assertPortalUploadAllowed, lifecycleGates } = await import('@auditsphere/server');
     try {
       const firm = await db.firm.create({ data: { name: 'Acceptance test firm' } });
       const client = await db.client.create({ data: { firmId: firm.id, name: 'Synthetic proposal client' } });
@@ -46,7 +47,7 @@ test('client-only exact-terms proposal acceptance is scoped, expiring, atomic an
       assert.ok(first.invitationToken, 'a new client receives a separate first-login invitation');
       const invited = await redeemPortalInvitation(first.invitationToken);
       await assert.rejects(readPortalProposal(invited.sessionToken, proposal.id), /unavailable or the credential is invalid/);
-      const activated = await completePortalFirstLogin(invited.sessionToken, invited.csrfToken, 'SyntheticClientPass123');
+      const activated = await finishPortalSignIn({ startPortalSecondStep, completePortalFirstLogin }, invited, 'SyntheticClientPass123');
       target.sessionToken = activated.sessionToken; target.csrfToken = activated.csrfToken;
       await assert.rejects(assertPortalUploadAllowed(target.user.id, engagement.id), /not available/);
       await assert.rejects(issue(issueKey), /already issued for this command/);

@@ -133,10 +133,10 @@ authority. Database permissions do not enable a provider or grant Graph scopes.
 | Login | Allowed | Excluded |
 | --- | --- | --- |
 | Worker | Ask whether a link waits, start one, record its outcome and expire a sending that was cut off, through four functions | Direct reads of client logins, links, contacts, passwords and sign-ins |
-| API | Open and end logins and places, ask for a link, withdraw a link that waits | Starting or finishing a sending |
+| API | Open and end logins and places, ask for a link, withdraw a link that waits; start, confirm and end a sign-in app and count its codes (migration `202612240006_portal_second_step`) | Starting or finishing a sending; changing whose app it is |
 | Reporting | Nothing | Everything above |
 
-The link opens the client portal, so whoever reads the e-mail can choose the password. Graph is therefore told
+The first link lets whoever reads the e-mail set up the login. Later links also need the app on the contact's phone. Graph is therefore told
 not to keep a copy in Sent Items (`saveToSentItems: false`), unlike for every other e-mail. The recipient is the
 address of the login, and only while its contact is active with that same address. No Graph permission is added:
 this uses the planned `Mail.Send` application and sender. No such message has been sent to a real mailbox.

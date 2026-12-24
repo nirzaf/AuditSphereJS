@@ -9,19 +9,19 @@ import { CLOCK } from '../../platform/clock.js';
 import type { Clock } from '../../platform/clock.js';
 import { DATABASE } from '../../platform/data.module.js';
 import type { Database } from '../../platform/data.module.js';
-import { issuePortalInvitation } from '../../platform/portal-auth.js';
+import { issuePortalInvitation, portalPlaceOpens } from '../../platform/portal-auth.js';
+import { signInAppState } from '../../platform/portal-second-step.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { UnitOfWork } from '../../platform/unit-of-work.js';
-import { commercialOnboardingCleared } from './activation-evidence.js';
 import { clientPortalLink } from './client-login-mail.js';
-import { endLogin, loginAddress, openPlace, placeStage, requestLoginLink, sendsClientMail, type LoginProblem } from './client-login-records.js';
+import { endLogin, endLostPhone, loginAddress, openPlace, placeStage, requestLoginLink, sendsClientMail, type LoginProblem } from './client-login-records.js';
 
 type Actor = { userId: string; firmId: string };
 type Tx = Prisma.TransactionClient;
 
 const uuid = z.uuid().toLowerCase();
 const openRequest = z.strictObject({ contactId: uuid, engagementId: uuid });
-const linkRequest = z.strictObject({ loginId: uuid });
+const linkRequest = z.strictObject({ loginId: uuid, newPhone: z.boolean() });
 const endRequest = z.strictObject({ loginId: uuid, place: z.strictObject({ id: uuid, version: z.number().int().positive() }).nullable(),
   reason: z.string().trim().min(5).max(500) });
 
@@ -51,21 +51,24 @@ export class ClientLoginService {
     const id = parse(uuid, clientId), scope = { firmId: actor.firmId, clientId: id }, now = this.clock.now();
     const denied = async () => { if (!await firmAdministrator(actor, this.database)) throw new UiError(403, 'scope.denied', 'Only a firm-wide administrator manages client logins.'); };
     await denied();
-    const [client, engagements, contacts, users] = await Promise.all([
+    const [client, engagements, releases, contacts, users] = await Promise.all([
       this.database.client.findFirst({ where: { id, firmId: actor.firmId }, select: { name: true, status: true } }),
       this.database.engagement.findMany({ where: scope, orderBy: [{ periodStart: 'desc' }, { id: 'asc' }], take: 200,
         select: { id: true, serviceRoute: true, periodStart: true, periodEnd: true, state: true } }),
+      this.database.auditDeliverableRelease.findMany({ where: scope, select: { engagementId: true } }),
       this.database.clientContact.findMany({ where: { ...scope, ...effectiveContact(now) }, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: 200, select: { id: true, name: true, email: true } }),
       // A login from before logins named their contact is listed by its places.
       this.database.portalUser.findMany({ where: { OR: [scope, { clientId: null, memberships: { some: scope } }] }, orderBy: [{ active: 'desc' }, { email: 'asc' }], take: 200,
         select: { id: true, email: true, active: true, mustChangePassword: true, lastLoginAt: true, clientContactId: true, clientContact: { select: { name: true, email: true } },
           memberships: { where: scope, orderBy: { createdAt: 'desc' }, select: { id: true, engagementId: true, version: true, revokedAt: true, advanceClearedAt: true } },
+          authenticators: { where: { revokedAt: null }, select: { failedCodes: true, lastFailedAt: true } },
           credentialTokens: { where: { purpose: 'INVITATION', consumedAt: null, expiresAt: { gt: now } }, orderBy: { expiresAt: 'desc' }, take: 1, select: { expiresAt: true } },
           loginLinks: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1, select: { state: true, code: true, createdAt: true, completedAt: true } } } }),
     ]);
     if (!client) throw new UiError(404, 'not.found', 'Client not found.');
     await denied();
-    const current = new Set(contacts.map(contact => contact.id)), stages = new Map(engagements.map(row => [row.id, placeStage(row.state)]));
+    const current = new Set(contacts.map(contact => contact.id)), released = new Set(releases.map(release => release.engagementId));
+    const stages = new Map(engagements.map(row => [row.id, row.state === 'COMPLIANCE_COUNTDOWN' && released.has(row.id) ? 'RELEASED' : placeStage(row.state)]));
     const day = (value: Date | null) => value?.toISOString().slice(0, 10) ?? null;
     return {
       clientId: id, clientName: client.name, archived: client.status === 'ARCHIVED', sendsEmail: sendsClientMail(),
@@ -77,11 +80,13 @@ export class ClientLoginService {
           id: user.id, email: user.email, contactId: user.clientContactId, contactName: user.clientContact?.name ?? null,
           state: !user.active ? 'ENDED' : user.clientContactId && !current.has(user.clientContactId) ? 'CONTACT_INACTIVE' : user.mustChangePassword ? 'NO_PASSWORD' : 'ACTIVE',
           addressChanged: !!user.clientContact && loginAddress(user.clientContact.email) !== user.email,
-          lastSignInAt: user.lastLoginAt?.toISOString() ?? null,
+          codes: signInAppState(user.authenticators[0], now), lastSignInAt: user.lastLoginAt?.toISOString() ?? null,
           link: link ? { state: link.state, code: link.code, at: (link.completedAt ?? link.createdAt).toISOString() } : null,
           linkValidUntil: token?.expiresAt.toISOString() ?? null,
-          places: user.memberships.map(place => ({ id: place.id, engagementId: place.engagementId, version: place.version,
-            state: place.revokedAt ? 'ENDED' : stages.get(place.engagementId) === 'CLOSED' ? 'CLOSED' : place.advanceClearedAt ? 'OPEN' : 'NOT_STARTED' })),
+          places: user.memberships.map(({ id, engagementId, version, revokedAt, advanceClearedAt }) => {
+            const stage = stages.get(engagementId);
+            return { id, engagementId, version, state: revokedAt ? 'ENDED' : stage === 'RELEASED' || stage === 'CLOSED' ? stage : advanceClearedAt ? 'OPEN' : 'NOT_STARTED' };
+          }),
         };
       }),
     };
@@ -103,11 +108,12 @@ export class ClientLoginService {
   }
 
   /**
-   * One new sign-in link, for a first password or a forgotten one. It goes to the contact by e-mail. Only a firm that
+   * One new sign-in link, for a first password or a forgotten one. The app on the contact's phone stays in use, so the
+   * link alone lets nobody in, unless the phone itself is lost. The link goes to the contact by e-mail. Only a firm that
    * sends no e-mail from the application receives it here, once, to hand over.
    */
   link(actor: Actor, clientId: string, input: unknown) {
-    const { loginId } = parse(linkRequest, input);
+    const { loginId, newPhone } = parse(linkRequest, input);
     return this.change(actor, clientId, async (tx, scope, now) => {
       const login = await tx.portalUser.findFirst({ where: { id: loginId, ...scope, active: true, clientContact: effectiveContact(now) },
         select: { id: true, email: true, clientContact: { select: { email: true } } } });
@@ -117,8 +123,9 @@ export class ClientLoginService {
         orderBy: [{ advanceClearedAt: 'desc' }, { id: 'asc' }], select: { id: true, engagementId: true, engagement: { select: { state: true } } } });
       let place;
       for (const candidate of places)
-        if (placeStage(candidate.engagement.state) === 'OPEN' && await commercialOnboardingCleared(tx, { ...scope, engagementId: candidate.engagementId }, now)) { place = candidate; break; }
-      if (!place) throw blocked('This contact has no open engagement in the client portal now, so a link would not work.');
+        if (placeStage(candidate.engagement.state) !== 'NOT_STARTED' && await portalPlaceOpens(tx, { ...scope, ...candidate }, now)) { place = candidate; break; }
+      if (!place) throw blocked('The client portal has no open engagement and no released documents for this contact now, so a link would not work.');
+      if (newPhone) await endLostPhone(tx, actor.userId, scope, login.id, now);
       if (sendsClientMail()) {
         await requestLoginLink(tx, actor.userId, place.engagementId, login.id, place.id);
         return { link: null, validUntil: null };

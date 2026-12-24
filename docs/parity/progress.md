@@ -943,3 +943,10 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 - One login opens one company. It stops with its contact, and ends when the contact gets another address.
 - No e-mail was sent to a real mailbox: the tenant has no consent and no sender for it yet.
 - AC-06 stays Partial for the live Microsoft 365 checks. Next: the second sign-in step of client contacts, then the released bundle in the client portal. The verified count is unchanged at 276 of 314.
+
+## 2026-12-24 — Client contacts sign in with a second step, and get their final documents
+
+- [A client contact signs in with a password and a code from an app on their phone](../evidence/T073/client-second-step-2026-12-24.md). The e-mailed link alone no longer opens a login.
+- [The portal lists the released final documents until the engagement file closes](../evidence/C20/client-final-documents-2026-12-24.md). Until now nothing in the portal led to them, and after the last release the portal turned the client away.
+- Every existing client contact needs a new link after the update, and the API needs the secret `PORTAL_SECOND_STEP_KEY`.
+- AC-06 and AC-32 stay Partial for the live Microsoft 365 checks. Next: the quarterly review of access rights. The verified count is unchanged at 276 of 314.

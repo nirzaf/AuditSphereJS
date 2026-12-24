@@ -2,6 +2,7 @@ import { operationalMetrics } from '@auditsphere/server/observability/metrics';
 import { exerciseLedgerLoad, exerciseStagedLedgerLoad } from './ledger-intake-load.js';
 import { exerciseMultiPeriodLoad } from './multi-period-load.js';
 import { exerciseStatementCandidate } from './statement-candidate-fixture.js';
+import { finishPortalSignIn } from './portal-sign-in.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -83,7 +84,7 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
     const render = () => work('render', true);
     const processPackages = (count: number) => work('packages', count);
     Object.assign(process.env, env);
-    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController, PortfolioUiController, NativeInvestigationUiController, PERIOD_UI_CONTROLLERS, PlanningUiController, StatementLayoutController, FinancialPackageController, PortalPackageController, PortalFinanceController, issuePortalInvitation, redeemPortalInvitation, completePortalFirstLogin, NativePortalJournalPublicationController, NativePortalJournalController, PortalAuthController,
+    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController, PortfolioUiController, NativeInvestigationUiController, PERIOD_UI_CONTROLLERS, PlanningUiController, StatementLayoutController, FinancialPackageController, PortalPackageController, PortalFinanceController, issuePortalInvitation, redeemPortalInvitation, startPortalSecondStep, completePortalFirstLogin, NativePortalJournalPublicationController, NativePortalJournalController, PortalAuthController,
       createStaffSession, staffXsrfToken, validatePendingPeriods, calculatePendingProofs } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
     const evidenceId = randomUUID(), stockId = randomUUID(), riskId = randomUUID(), analyticalId = randomUUID();
@@ -4448,7 +4449,7 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
             } });
             const invitation = await issuePortalInvitation(membership.id);
             const restricted = await redeemPortalInvitation(invitation.token);
-            const ready = await completePortalFirstLogin(restricted.sessionToken, restricted.csrfToken, randomUUID() + 'aA1!');
+            const ready = await finishPortalSignIn({ startPortalSecondStep, completePortalFirstLogin }, restricted, randomUUID() + 'aA1!');
             const headers = { cookie: 'auditsphere_portal_session=' + ready.sessionToken +
               '; auditsphere_portal_csrf=' + ready.csrfToken, 'x-csrf-token': ready.csrfToken,
               origin: portalJournalOrigin, 'content-type': 'application/json' };

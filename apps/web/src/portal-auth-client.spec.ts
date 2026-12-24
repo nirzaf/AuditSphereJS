@@ -18,16 +18,26 @@ describe('PortalAuthClient contracts', () => {
 
   it('validates portal input and strips undeclared response fields', () => {
     let result: unknown;
-    client.login('client@example.test', 'LongEnoughPassword123').subscribe((value) => { result = value; });
+    client.login('client@example.test', 'LongEnoughPassword123', '012345').subscribe((value) => { result = value; });
 
     const request = http.expectOne('/api/v1/portal/auth/login');
     expect(request.request.withCredentials).toBe(true);
-    expect(request.request.body).toEqual({ email: 'client@example.test', password: 'LongEnoughPassword123' });
+    expect(request.request.body).toEqual({ email: 'client@example.test', password: 'LongEnoughPassword123', code: '012345' });
     request.flush({ mustChangePassword: false, sessionToken: 'must-stay-in-the-cookie' });
 
     expect(result).toEqual({ mustChangePassword: false });
-    expect(() => client.login('invalid-email', '')).toThrow();
+    expect(() => client.login('invalid-email', '', '012345')).toThrow();
+    expect(() => client.login('client@example.test', 'LongEnoughPassword123', '12345')).toThrow();
     expect(() => http.expectOne('/api/v1/portal/auth/login')).toThrow();
+  });
+
+  it('asks for the sign-in app with the security token and refuses a key it cannot show', () => {
+    const results: unknown[] = [];
+    const answer = (body: object) => { client.secondStep().subscribe({ next: value => results.push(value), error: (error: unknown) => results.push(error instanceof ApiContractError) });
+      const request = http.expectOne({ method: 'POST', url: '/api/v1/portal/auth/second-step' }); expect(request.request.headers.has('x-csrf-token')).toBe(true); request.flush(body); };
+    const app = { ready: false, key: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567', uri: 'otpauth://totp/x' };
+    answer(app); answer({ ready: true }); answer({ ...app, uri: 'https://example.test' }); answer({ ...app, key: 'abc' });
+    expect(results).toEqual([app, { ready: true }, true, true]);
   });
 
   it('rejects a malformed identity response at runtime', () => {

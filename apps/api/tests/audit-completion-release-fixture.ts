@@ -13,6 +13,7 @@ import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { driveWorkprogram } from '../../../tests/integration/workprogram.js';
 import { completeModifiedOpinionReview, recordEqrApplicability } from '../../../tests/integration/eqr.js';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
+import { checkClientFinalDocuments } from './client-final-documents.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 const sha256 = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
@@ -1697,13 +1698,18 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
     assert.equal((await historical.json()).value, bundleId);
     assert.equal(await db.auditDeliverableRelease.count({ where: scope }), 1);
 
+    const client = await checkClientFinalDocuments({ server: await import('@auditsphere/server'), origin, scope, administratorId: adminId,
+      first: { loginId: portalUserId, email: 'client@comp.test', headers: portalHeaders },
+      elsewhere: { cookie: `${PORTAL_SESSION_COOKIE}=${encodeURIComponent(otherPortalSecret)}` }, bundle: { id: bundleId, sha256: bundleSha256 } });
+
     // [R23-D08] [M4-08] When the file closes, the client's download ends. Staff can still read the bundle, and nobody can change the file.
     await db.engagement.update({ where: { id: engagementId }, data: { state: 'ARCHIVED_READ_ONLY', version: { increment: 1 } } });
-    assert.equal((await req(`/api/deliverable-bundles/${bundleId}/download`, portalHeaders)).status, 403);
-    assert.equal((await req(`/api/ui/portal/bundles/${bundleId}/acknowledge`, portalHeaders, {
+    assert.equal((await req(`/api/deliverable-bundles/${bundleId}/download`, client.headers)).status, 403);
+    assert.equal((await req(`/api/ui/portal/bundles/${bundleId}/acknowledge`, client.headers, {
       contentSha256: bundleSha256, manifestSha256: releaseRow.bundleManifestSha256, received: true,
     })).status, 403);
     assert.equal((await req(`/api/deliverable-bundles/${bundleId}/download`, reviewerHeaders)).status, 200);
+    await client.closed();
   } finally {
     await app?.close();
     await disconnect?.();

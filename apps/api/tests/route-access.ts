@@ -51,6 +51,7 @@ export const SELF_CHECKED_HANDLERS = [
   'PortalAuthController.firstPassword',
   'PortalAuthController.logout',
   'PortalAuthController.me',
+  'PortalAuthController.secondStep',
   'PortalBrandingController.branding',
   'PortalBrandingController.logo',
   'PortalFinanceController.activity',

@@ -427,6 +427,7 @@ model Engagement {
 
 model User {
   clientLoginLinks ClientLoginLink[] @relation("ClientLoginLinkRequester")
+  portalAuthenticatorsRevoked PortalAuthenticator[] @relation("PortalAuthenticatorRevoker")
   procedureDrafts AuditProcedureDraft[]
   auditReportingProfiles AuditReportingProfile[]
   auditReportingDecisions AuditReportingDecision[]
@@ -694,6 +695,7 @@ model PortalUser {
   sessions           PortalSession[]
   credentialTokens   PortalCredentialToken[]
   loginLinks         ClientLoginLink[]
+  authenticators     PortalAuthenticator[]
 }
 
 /// A CLIENT principal can only act within the explicitly bound engagement tuple.
@@ -811,7 +813,28 @@ model PortalSession {
   portalUser         PortalUser @relation(fields: [portalUserId], references: [id], onDelete: Restrict)
   portalMembership   PortalMembership? @relation(fields: [portalUserId, portalMembershipId], references: [portalUserId, id], onDelete: Restrict, onUpdate: Restrict, map: "PortalSession_membership_fkey")
 
+  authenticators     PortalAuthenticator[]
+
   @@index([portalUserId, expiresAt])
+}
+
+/// The app on a client contact's phone that makes their sign-in codes (docs/parity D-P71). It holds no key: the API derives
+/// it from the id. One live row for each login, in SQL.
+model PortalAuthenticator {
+  id            String        @id @default(uuid()) @db.Uuid
+  portalUserId  String        @db.Uuid
+  sessionId     String        @db.Uuid
+  createdAt     DateTime      @default(dbgenerated("now()")) @db.Timestamptz(6)
+  confirmedAt   DateTime?     @db.Timestamptz(6)
+  lastUsedStep  Int?
+  failedCodes   Int           @default(0)
+  lastFailedAt  DateTime?     @db.Timestamptz(6)
+  revokedAt     DateTime?     @db.Timestamptz(6)
+  revokedBy     String?       @db.Uuid
+  reason        String?       @db.VarChar(500)
+  portalUser    PortalUser    @relation(fields: [portalUserId], references: [id], onDelete: Restrict)
+  session       PortalSession @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  revokedByUser User?         @relation("PortalAuthenticatorRevoker", fields: [revokedBy], references: [id], onDelete: Restrict)
 }
 
 /// Append-only revocation cutoff for Entra access tokens issued to one local user.

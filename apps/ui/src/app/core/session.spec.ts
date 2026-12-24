@@ -86,7 +86,12 @@ describe('session invalidation', () => {
     answer({ engagementId: older.id, engagements: [older] });
     await read;
     expect([session.current()?.engagements, session.invalidation()]).toEqual([[older], 1]);
-    for (const value of [{ engagementId: newer.id, engagements: [older] }, { engagementId: older.id, engagements: [{ ...older, periodEnd: 'soon' }] },
+    // After the last release no engagement is left, and the client still sees the final documents.
+    read = session.refresh();
+    answer({ engagements: [] });
+    expect(await read).toBe(true);
+    expect([session.current()?.engagementId, session.current()?.engagements, session.invalidation()]).toEqual([undefined, [], 2]);
+    for (const value of [{ engagementId: newer.id, engagements: [older] }, { engagementId: older.id, engagements: [] }, { engagementId: older.id, engagements: [{ ...older, periodEnd: 'soon' }] },
       { staff: true, engagementId: older.id, engagements: [older] }]) {
       read = session.refresh();
       answer(value);

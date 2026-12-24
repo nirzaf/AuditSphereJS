@@ -21,8 +21,10 @@ const textBody = ({ contact, client, firm }: Letter, link: string, expiresAt: Da
 
 ${firm} works with ${client} in a client portal. You have your own login for it.
 
-Open this link to choose your password:
+Have your phone at hand. You need a free app on it that shows six-digit sign-in codes, such as Microsoft Authenticator or Google Authenticator. Then open this link to set up the app and choose your password:
 ${link}
+
+If you use the app for this portal already, you only choose a new password.
 
 The link works once, until ${validUntil.format(expiresAt)} (Doha time). It replaces any earlier link. It is personal, so please do not forward it.
 

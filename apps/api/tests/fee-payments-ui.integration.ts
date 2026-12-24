@@ -2,6 +2,7 @@ import { commercialWorker } from './commercial-mail-fixture.js';
 import { RequestMethod } from '@nestjs/common';
 import { test } from 'node:test';
 import { approveNativePlanningBasisFixture, verifyPeriodPlanApproval } from './native-planning-basis-fixture.js';
+import { finishPortalSignIn } from './portal-sign-in.js';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -817,7 +818,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
       const invitation = await server.issuePortalInvitation(membershipId);
       const pending = await server.redeemPortalInvitation(invitation.token);
       await failure(await portalGet(pending.sessionToken), 401, 'session.unavailable');
-      const ready = await server.completePortalFirstLogin(pending.sessionToken, pending.csrfToken, randomBytes(20).toString('hex') + 'Tt3');
+      const ready = await finishPortalSignIn(server, pending, randomBytes(20).toString('hex') + 'Tt3');
       if(membershipId===staged.id) {
         // 171: only genuine rotated local account in exact activated paid scope.
         const sourceTerms='/api/ui/portal/first-sign-in',sourceActivity='/api/ui/portal/activity';
@@ -886,8 +887,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
             advanceClearedAt:new Date()}});
           const invite192=await server.issuePortalInvitation(target192.id);
           const pending192=await server.redeemPortalInvitation(invite192.token);
-          const targetSession192=await server.completePortalFirstLogin(pending192.sessionToken,pending192.csrfToken,
-            randomBytes(20).toString('hex')+'Tt4');
+          const targetSession192=await finishPortalSignIn(server,pending192,randomBytes(20).toString('hex')+'Tt4');
           const makerId192=randomUUID(), reviewerId192=randomUUID();
           await db.user.createMany({data:[
             {id:makerId192,email:'pbc-del-maker-'+makerId192+'@example.test',role:'PREPARER'},
