@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -147,6 +147,37 @@ test('T043 staging keeps re-imports isolated, retries batch-scoped and traces ev
       assert.equal(brokenOperation.errorCode, 'TB_IMPORT_INVALID');
 
       console.log('T043 staging: re-import isolation, batch-scoped retry, rollback and source-row lineage verified on PostgreSQL 18.6');
+
+      // T051 AC2: the largest file a firm may send, 50,000 accounts, next to another client whose own import runs at the same time.
+      const other = { clientId: randomUUID(), engagementId: randomUUID() };
+      await db.client.create({ data: { id: other.clientId, firmId, name: 'Neighbour' } });
+      await db.engagement.create({ data: { id: other.engagementId, firmId, clientId: other.clientId, name: 'Neighbour engagement', state: 'FIELDWORK_EXECUTION' } });
+      await db.membership.create({ data: { userId: actorId, firmId, ...other, role: 'PREPARER' } });
+      for (const capability of ['ENGAGEMENT_READ', 'FIELDWORK_WRITE'] as const)
+        await db.roleGrant.create({ data: { userId: actorId, capability, firmId, ...other, grantedBy: actorId } });
+      const rows = Array.from({ length: 50_000 }, (_, i) => `${100_000 + i},Account ${i},${i % 2 ? '-' : ''}${Math.floor(i / 2) + 1}.01,0.00`);
+      const large = await upload(engagementId, actorId, { filename: 'large.csv', csv: `${header}${rows.join('\n')}\n` }) as { id: string };
+      const small = await upload(other.engagementId, actorId, { filename: 'small.csv', csv: csvA }) as { id: string };
+      const earlier = await db.tbRow.count({ where: { importId: { notIn: [large.id, small.id] } } });
+      const started = Date.now();
+      let smallDone = 0;
+      await Promise.all([runImport(large.id), runImport(small.id).then(() => { smallDone = Date.now() - started; })]);
+      const elapsed = Date.now() - started;
+      console.info(JSON.stringify({ event: 'tb.large-import', rows: 50_000, elapsedMs: elapsed, neighbourMs: smallDone }));
+      assert.ok(elapsed < 60_000, `50,000 rows took ${elapsed} ms`);
+      assert.deepEqual((await db.tbImport.findMany({ where: { id: { in: [large.id, small.id] } }, orderBy: { rowCount: 'asc' }, select: { rowCount: true, status: true, engagementId: true } })), [
+        { rowCount: 2, status: 'MAPPING_REQUIRED', engagementId: other.engagementId }, { rowCount: 50_000, status: 'MAPPING_REQUIRED', engagementId }]);
+      const [sums] = await db.$queryRaw<Array<{ debit: string; credit: string; lines: number }>>`SELECT sum(current) FILTER (WHERE current > 0)::text debit,
+        sum(current) FILTER (WHERE current < 0)::text credit, count(DISTINCT "sourceLine")::int lines FROM "TbRow" WHERE "importId" = ${large.id}::uuid`;
+      // 1.01 + 2.01 + … + 25,000.01 on each side.
+      assert.deepEqual([Number(sums!.debit), Number(sums!.credit), sums!.lines], [312_512_750, -312_512_750, 50_000]);
+      assert.equal((await db.tbRow.findFirstOrThrow({ where: { importId: large.id, code: '149999' } })).sourceLine, 50_001);
+      assert.equal(await db.tbRow.count({ where: { importId: { notIn: [large.id, small.id] } } }), earlier, 'no other batch changed');
+      const tooLarge = await upload(engagementId, actorId, { filename: 'too-large.csv', csv: `${header}${[...rows, '200000,One more,0.00,0.00'].join('\n')}\n` }).then(async batch => {
+        await runImport((batch as { id: string }).id).catch(() => undefined);
+        return db.tbRow.count({ where: { importId: (batch as { id: string }).id } });
+      }, () => 0);
+      assert.equal(tooLarge, 0, 'one row more than the limit stages nothing');
     } finally {
       await db.$disconnect();
     }

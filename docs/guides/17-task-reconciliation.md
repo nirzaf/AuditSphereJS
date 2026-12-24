@@ -10,10 +10,10 @@ legal approval. All checks use synthetic data.
 
 | Result | Criteria |
 | :--- | ---: |
-| Works, and a test asserts it | 266 |
+| Works, and a test asserts it | 267 |
 | Works, but no test asserts exactly this | 15 |
 | Done in another way on purpose | 9 |
-| A part is missing | 4 |
+| A part is missing | 3 |
 | Needs an outside service | 4 |
 | Together | 298 |
 
@@ -22,7 +22,6 @@ legal approval. All checks use synthetic data.
 | Task | Criterion | Note | Where |
 | :--- | :--- | :--- | :--- |
 | [T047](../../docs/tasks/04-tb-proof/T047-grid-shell.md) Build a virtualized Angular TB grid with bounded data windows | AC3 | Server paging tested; virtual scrolling has no test. | [mapping-plan.test.ts](../../packages/server/tests/mapping-plan.test.ts) |
-| [T051](../../docs/tasks/04-tb-proof/T051-tb-proof-gate.md) Measure the TB slice and freeze its interaction contract | AC2 | 50k parse correctness only; no 50k staging or isolation test in any suite (local-slice.ts is manual). | [tb-fixtures.test.ts](../../tests/tb-fixtures.test.ts) |
 | [T107](../../docs/tasks/09-review/T107-review-inbox.md) Implement the reviewer inbox and version-aware inspection | AC3 | Only supplemental inbox cursor tested. No count compared with database; workprogram procedures have no paged review list. | [fee-payments-ui.integration.ts](../../apps/api/tests/fee-payments-ui.integration.ts) |
 | [T121](../../docs/tasks/10-reporting/T121-management-letter.md) Implement D2 deficiencies, impacts and recommendations | AC2 | The management letter now carries the points. A point does not name the version of the working paper behind it. | [release-documents.ts](../../packages/server/src/modules/reporting/release-documents.ts) |
 
@@ -81,7 +80,7 @@ legal approval. All checks use synthetic data.
 | [T048](../../docs/tasks/04-tb-proof/T048-grid-keyboard.md) Add keyboard editing, selection, clipboard and local undo | AC1, AC2, AC3 | [mapping-draft-contracts.spec.ts](../../apps/ui/src/app/features/accounting/mapping-draft-contracts.spec.ts), [mapping-draft.spec.ts](../../apps/ui/src/app/features/accounting/mapping-draft.spec.ts) |
 | [T049](../../docs/tasks/04-tb-proof/T049-batch-mapping.md) Implement atomic batch mapping with expected versions | AC1, AC2, AC3 | [tb-batch-mapping.integration.ts](../../tests/tb-batch-mapping.integration.ts) |
 | [T050](../../docs/tasks/04-tb-proof/T050-tb-summary-proof.md) Prove finalization and FSLI aggregation on synthetic data | AC1, AC2, AC3 | [tb-statement-summary.integration.ts](../../tests/tb-statement-summary.integration.ts) |
-| [T051](../../docs/tasks/04-tb-proof/T051-tb-proof-gate.md) Measure the TB slice and freeze its interaction contract | AC3 | [config.test.ts](../../tests/config.test.ts) |
+| [T051](../../docs/tasks/04-tb-proof/T051-tb-proof-gate.md) Measure the TB slice and freeze its interaction contract | AC2, AC3 | [config.test.ts](../../tests/config.test.ts), [tb-staging.integration.ts](../../tests/tb-staging.integration.ts) |
 | [T052](../../docs/tasks/05-commercial/T052-client-directory.md) Implement client legal profiles and organizational hierarchy | AC1, AC2, AC3 | [client-relationships-ui.integration.ts](../../apps/api/tests/client-relationships-ui.integration.ts), [commercial-crm.integration.ts](../../tests/commercial-crm.integration.ts) |
 | [T053](../../docs/tasks/05-commercial/T053-contacts.md) Implement contact roles and routing preferences | AC1, AC2, AC3 | [commercial-crm.integration.ts](../../tests/commercial-crm.integration.ts), [proposal-dispatch-ui.integration.ts](../../apps/api/tests/proposal-dispatch-ui.integration.ts) |
 | [T054](../../docs/tasks/05-commercial/T054-lead-pipeline.md) Implement lead stages and proposal-entry workflow | AC1, AC2, AC3 | [commercial-crm.integration.ts](../../tests/commercial-crm.integration.ts) |
