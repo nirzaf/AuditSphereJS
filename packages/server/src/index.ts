@@ -103,6 +103,7 @@ export { DocumentLinksController } from './modules/fieldwork/document-links-cont
 export { listDocumentLinks, linkDocument, revokeDocumentLink } from './modules/fieldwork/document-links.js';
 export { selectSample, drawIndexesFrom, samplingMethods } from './modules/fieldwork/sampling.js';
 export { TaxonomyController } from './modules/fieldwork/taxonomy-controller.js';
+export { StatementLinesUiController } from './modules/fieldwork/statement-lines-ui-controller.js';
 export { createTaxonomyVersion, approveTaxonomyVersion, listTaxonomies, approveImportMapping, currentMappingApproval, suggestMappings, mappingDigest, taxonomySections } from './modules/fieldwork/taxonomy.js';
 export type { SamplingPlan, SamplingOutcome, SampledItem, SamplingPopulationItem } from './modules/fieldwork/sampling.js';
 export { publishBalances, latestPublication, publicationDetail, rowDigest } from './modules/fieldwork/publication.js';
