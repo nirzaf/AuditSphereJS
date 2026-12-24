@@ -369,6 +369,11 @@ test('[AC-46] Microsoft 365 administration prepares only the configured tenant a
     await refusal(await post('/prepare', { draftId: draft.id, expectedRevision: '1', reviewed: false }), 400, 'review.required');
     await refusal(await post('/prepare', { draftId: draft.id, expectedRevision: '2', reviewed: true }), 409, 'revision.stale');
     await refusal(await post('/prepare', { draftId: randomUUID(), expectedRevision: '1', reviewed: true }), 403, 'scope.denied');
+    // The everyday database login reads the setup but cannot change it. The administrator is told to ask the operator (D33).
+    delete process.env.REQUEST_LOGIN;
+    assert.equal((await get('')).status, 200);
+    await refusal(await post('/prepare', { draftId: draft.id, expectedRevision: '1', reviewed: true }), 400, 'setup.operator-required');
+    process.env.REQUEST_LOGIN = 'auditsphere_setup';
     assert.equal(await db.m365ConnectionRevision.count(), 0);
 
     // 4. The reviewed revision records the configured tenant and a consent-required connection; credentials appear by name only.

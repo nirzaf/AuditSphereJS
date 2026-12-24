@@ -60,6 +60,7 @@
     "setup:local": "bun scripts/setup-local.ts",
     "setup:m365": "bun scripts/m365/setup.ts",
     "db:roles": "bun packages/server/scripts/provision-local-roles.ts",
+    "db:grants": "bun packages/server/scripts/apply-login-rights.ts",
     "identity:map:entra": "bun packages/server/scripts/map-entra-identity.ts",
     "smoke:linux": "bun scripts/run-linux-smoke.ts",
     "build:linux": "bun scripts/build-linux.ts",

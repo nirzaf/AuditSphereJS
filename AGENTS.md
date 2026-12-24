@@ -49,6 +49,7 @@ bun --bun run dev              # api :3000, web :4200 proxying /api, worker
 | `bun --bun run verify:affected` | Boundaries, typecheck, unit tests. Minimum before handing work back. |
 | `bun --bun run verify:all` | Lint, typecheck, unit, integration, e2e. Release-candidate scope. |
 | `bun --bun run verify:task -- T###` | The recorded checks for one task. |
+| `bun run db:grants --confirm <host>/<database>` | Applies the login rights on a server (`db:roles` is local only). Operator use, `docs/EXTERNAL-CONFIGURATION.md`. |
 | `bun --bun run lint`, `bun --bun run boundaries`, `bun --bun run build`, `bun --bun run build:server`, `bun --bun run typecheck` | ESLint, import rules, server `tsc -b` and the Angular production build. |
 | `bun --bun run contracts:generate`, `bun --bun run openapi:generate`, `bun --bun run contracts:check` | Canonical Zod JSON Schemas; OpenAPI generation requires a fresh `bun --bun run build:server`; contract check fails on schema or OpenAPI drift. |
 | `bun --bun run dependencies:check` | Advisory, engine, peer and license evidence. |

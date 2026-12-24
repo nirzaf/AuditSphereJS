@@ -18,7 +18,7 @@ if (
 }
 // Requests and worker jobs in an integration suite run with the rights of the deployed logins, not the owner's.
 const loginRights = './packages/server/tests/deployed-login-rights.ts';
-// `auditsphere_api` deliberately has no Microsoft 365 setup writes (docs/microsoft365/permission-matrix.md), so these keep the owner's.
+// Only `auditsphere_setup` may write the Microsoft 365 setup (docs/microsoft365/permission-matrix.md), so requests in these use it.
 const microsoft365Setup = ['admin-m365-pbc-records-copies-ui', 'm365-installation-bootstrap', 'm365-selected-resources', 'm365-tenant-connection']
   .map((name) => `apps/api/tests/${name}.integration.ts`);
 // Each integration file gets a fresh process, matching the isolation of the prior runner.
@@ -30,12 +30,14 @@ for (const group of groups) {
     group[0] === 'apps/api/tests/fee-payments-ui.integration.ts';
   const env = { ...process.env };
   delete env.AUDITSPHERE_FEE_HOSTED_JOB_WATCHDOG;
+  delete env.REQUEST_LOGIN;
+  if (integration && microsoft365Setup.includes(group[0]!)) env.REQUEST_LOGIN = 'auditsphere_setup';
   if (hostedFeeJob) env.AUDITSPHERE_FEE_HOSTED_JOB_WATCHDOG = '1';
   const result = Bun.spawn(
     [
       process.execPath,
       'test',
-      ...(integration && !microsoft365Setup.includes(group[0]!) ? ['--preload', loginRights] : []),
+      ...(integration ? ['--preload', loginRights] : []),
       '--tsconfig-override=tsconfig.tests.json',
       '--max-concurrency=1',
       ...(hostedFeeJob ? ['--timeout', '0'] : []),

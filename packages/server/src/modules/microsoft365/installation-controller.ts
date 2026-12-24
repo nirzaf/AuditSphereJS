@@ -8,6 +8,7 @@ import { staffOidcConfig } from '../../platform/staff-oidc-config.js';
 import {
   STAFF_SESSION_COOKIE, STAFF_XSRF_COOKIE, STAFF_XSRF_HEADER, cookieFromHeader, resolveStaffSession, staffXsrfToken,
 } from '../../platform/staff-session.js';
+import { SETUP_LOGIN_MESSAGE, isSetupLoginRefusal } from '../../platform/setup-login.js';
 import { bootstrapInstallation, installationStatus, SCOPE_DENIED, type InstallationIdentity, type InstallationRefusal } from './installation.js';
 import { SelfChecked } from '../../platform/access-policy.js';
 
@@ -66,6 +67,7 @@ export class InstallationSetupController {
       if (!current.identity || !UUID.test(current.identity.tenantId) || !UUID.test(current.identity.objectId)) return refuse(SCOPE_DENIED, 403);
       return await work(current as Caller & { identity: InstallationIdentity });
     } catch (error) {
+      if (isSetupLoginRefusal(error)) return refuse({ code: 'setup.operator-required', message: SETUP_LOGIN_MESSAGE }, 400);
       request.log?.error({ errorType: error instanceof Error ? error.name : typeof error, correlationId: request.id }, 'Installation request failed');
       return reply.code(503).header('content-type', 'application/json; charset=utf-8').send({
         code: 'setup.unavailable', message: 'Setup could not be confirmed. Sign in again to check the recorded state.', correlationId: request.id,

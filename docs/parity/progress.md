@@ -993,3 +993,8 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 
 - [A plan change after the report is authorized no longer blocks delivery for good](../evidence/T088/m2-07-withdraw-report-2026-12-24.md). The Partner withdraws the report, and plan, review, opinion and signature are given again.
 - [Product choices left to the implementer](../decisions/D33-delegated-product-choices.md) are recorded, with what still needs a named person. The verified count stays 283 of 314.
+
+## 2026-12-24 — Installation and Microsoft 365 setup with real database rights
+
+- [A separate setup login](../evidence/C17/setup-login-2026-12-24.md) makes installation and setup changes possible on a server. `db:grants` applies the database rights there.
+- Archive copies can be registered and requested with the everyday login. The verified count stays 283 of 314; lifecycle A waits on a live tenant.

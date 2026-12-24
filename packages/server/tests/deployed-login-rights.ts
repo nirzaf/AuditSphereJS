@@ -3,21 +3,25 @@ import http from 'node:http';
 import { resolve } from 'node:path';
 import { plugin } from 'bun';
 import pg from 'pg';
-import { grantLoginRights, loginRoles } from '../scripts/login-role-grants.js';
+import { grantLoginRights, grantSetupRights, loginRoles, setupRole } from '../scripts/login-role-grants.js';
 
 /**
  * Integration suites create their fixtures as the database owner, which hides a right the deployed logins lack.
  * Loaded before a suite, this lends every database connection taken while an HTTP request is served with the rights of
- * `auditsphere_api`, and every one taken by a job the worker process runs with those of `auditsphere_worker`.
+ * `auditsphere_api` (`auditsphere_setup` for setup routes in the suites about them), and every one taken by a job the worker process runs with those of `auditsphere_worker`.
  * Fixture code outside both keeps the owner's rights. A suite that signs in with a restricted login itself is left alone.
  */
-type Login = (typeof loginRoles)[number];
+type Login = (typeof loginRoles)[number] | typeof setupRole;
+/** The routes that write the Microsoft 365 setup. In the suites about it they use the setup login; every other request keeps the API's. */
+const SETUP_ROUTES = /^\/(?:api\/setup\/|auth\/m365-consent\/|api\/ui\/administration\/microsoft365(?:$|\?|\/(?:prepare|connect|verify|setup|resources|templates)\b))/;
+const loginOf = (request: unknown): Login =>
+  process.env.REQUEST_LOGIN === setupRole && SETUP_ROUTES.test((request as http.IncomingMessage).url ?? '') ? setupRole : 'auditsphere_api';
 const active = new AsyncLocalStorage<Login>();
 
 const emit = http.Server.prototype.emit;
 http.Server.prototype.emit = function (this: http.Server, event: string | symbol, ...args: unknown[]) {
   const next = () => Reflect.apply(emit, this, [event, ...args]) as boolean;
-  return event === 'request' ? active.run('auditsphere_api', next) : next();
+  return event === 'request' ? active.run(loginOf(args[0]), next) : next();
 };
 
 /** What `worker.ts` calls, by compiled file: a function, a `Class.method`, or a factory that returns the job processor. */
@@ -69,10 +73,12 @@ plugin({ name: 'worker login', setup(build) {
 const provisioned = new Map<string, Promise<void>>();
 /** One batch: a first connection that waited for hundreds of round trips could outlast Prisma's limit for starting a transaction. */
 async function provision(connectionString: string) {
-  const statements: string[] = loginRoles.flatMap(role => [
+  const statements: string[] = [...loginRoles, setupRole].flatMap(role => [
     `DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${role}') THEN CREATE ROLE ${role} LOGIN NOINHERIT; END IF; END $$`,
     `GRANT USAGE ON SCHEMA public TO ${role}`]);
-  await grantLoginRights({ query: (sql: string) => { statements.push(sql); } } as unknown as Pick<pg.Client, 'query'>);
+  const collect = { query: (sql: string) => { statements.push(sql); } } as unknown as Pick<pg.Client, 'query'>;
+  await grantLoginRights(collect);
+  await grantSetupRights(collect);
   const owner = new pg.Client({ connectionString });
   await owner.connect();
   try { await owner.query(statements.join(';\n')); } finally { await owner.end(); }

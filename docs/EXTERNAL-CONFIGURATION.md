@@ -27,6 +27,7 @@ You need a Microsoft 365 tenant where you are a Global Administrator, or someone
 3. Set `AUTH_PROVIDER=entra`, `DEV_AUTH_ENABLED=false`, `M365_TENANT_ID`, `ENTRA_API_AUDIENCE`, `ENTRA_BROWSER_CLIENT_ID`, `ENTRA_BROWSER_API_SCOPE`, `ENTRA_BROWSER_REDIRECT_URI`, the three `ENTRA_WEB_*` values together, and `WEB_ORIGIN` (HTTPS in production).
    For client contacts also set `PORTAL_SECOND_STEP_KEY` on the API (32 or more random characters, for example from `openssl rand -hex 32`). Keep a copy apart from the database backups: if it is lost or changed, every contact must set up their phone again.
 4. First installation: set the `SETUP_*` values from the setup output and open `/ui/setup/microsoft365` as the initial administrator. This creates the firm and its first administrator from a proof, once.
+   The everyday database login may not save this. Use the [setup login](#changing-the-microsoft-365-setup) for this step and for connecting the tenant.
 5. Map staff: each person signs in once, or an administrator binds them from an approved roster in Administration, then assigns roles and grants there.
 
 Check: `GET /api/v1/identity/config` reports `provider: "entra"` with your tenant and client IDs, and a mapped staff member reaches the portfolio after Microsoft sign-in. An unmapped account lands on "access not assigned".
@@ -83,7 +84,7 @@ Check: sign one report for a test client with a real certificate and open it in 
 Most operational controls need a production-shaped environment to measure against. You need PostgreSQL 18, Redis, the API, the worker and the static `apps/ui` build behind HTTPS.
 
 1. Hosting and owners: choose the region, in Qatar where possible. A firm-wide Partner records it under Commercial settings before the first engagement letter. Record the accountable owners for operations, security and records.
-2. Database roles: run `bun run db:migrate` then `bun run db:roles` so the API, worker and report roles get only their own rights. Use the [service-specific database settings](#service-specific-database-settings).
+2. Database roles: run `bun run db:migrate` then `bun run db:grants` so the API, worker and report logins get only their own rights ([how](#database-rights-on-a-server)). Use the [service-specific database settings](#service-specific-database-settings).
 3. Backups: turn on base backups and WAL archiving. Schedule `bun scripts/check-backup.ts` with `BACKUP_MONITOR_DATABASE_URL`, `BACKUP_VERIFIED_AT` and `BACKUP_MAX_AGE_SECONDS`, and page database operations on any failure. For physical backups, supply the independently pinned `BACKUP_EXPECTED_SYSTEM_ID` and the matching receipt’s `BACKUP_RECEIPT_SYSTEM_ID` together ([Backup monitor](runbooks/backup-monitor.md)).
 4. The firm adopted an RPO of 15 minutes and an RTO of 4 hours (R23-D08), with a timed recovery test before the January–April season and then twice a year. Use the staging backup provider’s approved procedure to restore a verified physical base and replay archived WAL to the chosen point on an isolated target. Keep outbound effects disabled. Match the independently recorded cluster identity to the backup and promoted server. Verify a committed transaction before the target and exclusion of one after it. Reconcile invoice and journal totals, document versions and hashes, access restrictions and pending operations. Record observed data loss and elapsed time from incident declaration through service verification in T162, including provisioning and transfer. The [local physical drill](evidence/C26/ac49-physical-recovery.md) uses synthetic containers. `bun scripts/parity/rehearse-upgrade.ts` exercises logical dump and restore during upgrades and cannot establish point-in-time recovery.
 5. Load: run the adopted workload of 25 staff and 20 client users against staging, recording p95 latency and failures ([Recovery targets](guides/12-performance-and-recovery-targets.md)).
@@ -121,7 +122,7 @@ Software cannot supply these. Product questions that software could settle are i
 
 ## Updating an installation that already runs
 
-1. Back up the database, then run `bun run db:migrate` and `bun run db:roles`.
+1. Back up the database, then run `bun run db:migrate` and `bun run db:grants` ([how](#database-rights-on-a-server)).
 2. Put everyone who works on an engagement on its team first. Afterwards staff reach only engagements they are assigned to.
 3. Set `PORTAL_SECOND_STEP_KEY` on the API.
 4. Send each existing client contact a new sign-in link. They set up the second step on their phone with it.
@@ -148,6 +149,32 @@ login and grants in staging. Specify the database host and name. Use
 The container smoke checks that missing worker configuration and disabled
 TLS stop startup without printing connection secrets. It cannot establish
 that the deployed accounts are distinct or have appropriate grants.
+
+### Database rights on a server
+
+`db:roles` only works on the local development database. On a server, run this from the release, as the database owner:
+
+```bash
+MIGRATION_DATABASE_URL=<owner> bun run db:grants --confirm <host>/<database>
+```
+
+It applies the rights of the API, worker, report and setup logins in one transaction. It changes no data and sets no password. A
+login that is missing is created without permission to connect; set its password and `LOGIN` yourself. Run it after every
+migration. Repeating it is safe.
+
+### Changing the Microsoft 365 setup
+
+The everyday API login reads the Microsoft 365 setup but cannot change it (decision [D33](decisions/D33-delegated-product-choices.md)).
+An administrator who tries reads that nothing was changed and that the operator has to open setup. To install, connect the
+tenant, save or verify the SharePoint library, or activate a resource:
+
+1. Run `db:grants` as above with `--setup open`. Give `auditsphere_setup` a password.
+2. Start the API with `auditsphere_setup` in `DATABASE_URL`, reachable by the administrator only.
+3. The administrator makes the change in the application.
+4. Start the API with its everyday login again.
+5. Run `db:grants` with `--setup closed`. This ends open connections of the setup login and blocks new ones.
+
+The setup login has the API's rights plus the setup tables. It cannot delete setup records.
 
 ### PostgreSQL certificate verification
 

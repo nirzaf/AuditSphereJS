@@ -1,5 +1,6 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common';
 import { CLOSED_FILE_MESSAGE, isClosedFileRefusal } from './closed-file.js';
+import { SETUP_LOGIN_MESSAGE, isSetupLoginRefusal } from './setup-login.js';
 
 /** The UI's own refusal shape: { code, message? } with the source application's status codes. */
 export class UiError extends HttpException {
@@ -24,6 +25,7 @@ export class UiErrorFilter implements ExceptionFilter {
     const reply = http.getResponse<{ status(code: number): { send(value: unknown): unknown }; header(name: string, value: string): unknown }>();
     reply.header('cache-control', 'no-store');
     if (isClosedFileRefusal(error)) return reply.status(409).send({ code: 'engagement.closed', message: CLOSED_FILE_MESSAGE });
+    if (isSetupLoginRefusal(error)) return reply.status(400).send({ code: 'setup.operator-required', message: SETUP_LOGIN_MESSAGE });
     const status = error instanceof HttpException ? error.getStatus() : 500;
     if (status >= 500 || status < 400) {
       request.log?.error({ status, correlationId: request.id }, 'UI request failed');

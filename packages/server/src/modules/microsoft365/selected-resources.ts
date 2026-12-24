@@ -200,12 +200,12 @@ async function lockFirmShared(tx: Prisma.TransactionClient, actor: TenantActor) 
   if (firm.length !== 1) throw new SelectedSiteBlocked('selected-resource-firm-unavailable');
   await administrator(actor, tx);
 }
+const DRAFT_COLUMNS = Prisma.sql`"id", "revision", "state", "expectedTenantId", "connectionRevisionId", "accessProfile", "siteUrl", "siteId", "driveId", "rootFolderId"`;
+const CONNECTION_COLUMNS = Prisma.sql`"id", "tenantId", "state", "consentState", "runtimeCredentialReference"`;
 export const lockDraft = async (tx: Prisma.TransactionClient, firmId: string, draftId: string) => (await tx.$queryRaw<DraftLock[]>`
-  SELECT "id", "revision", "state", "expectedTenantId", "connectionRevisionId", "accessProfile", "siteUrl", "siteId", "driveId", "rootFolderId"
-  FROM "M365SetupDraft" WHERE "firmId" = ${firmId}::uuid AND "id" = ${draftId}::uuid FOR UPDATE`)[0];
+  SELECT ${DRAFT_COLUMNS} FROM "M365SetupDraft" WHERE "firmId" = ${firmId}::uuid AND "id" = ${draftId}::uuid FOR UPDATE`)[0];
 export const lockConnection = async (tx: Prisma.TransactionClient, firmId: string, connectionId: string) => (await tx.$queryRaw<ConnectionLock[]>`
-  SELECT "id", "tenantId", "state", "consentState", "runtimeCredentialReference"
-  FROM "M365ConnectionRevision" WHERE "firmId" = ${firmId}::uuid AND "id" = ${connectionId}::uuid FOR UPDATE`)[0];
+  SELECT ${CONNECTION_COLUMNS} FROM "M365ConnectionRevision" WHERE "firmId" = ${firmId}::uuid AND "id" = ${connectionId}::uuid FOR UPDATE`)[0];
 
 /** Both activation paths lock the draft and connection first. Select the newest
  * observations before checking the result, so a later refusal supersedes a pass.
@@ -403,12 +403,16 @@ export async function verifiedArchiveResource(tx: Prisma.TransactionClient, firm
     orderBy: [{ activatedAt: 'desc' }, { id: 'desc' }],
   });
   if (!resource) return null;
-  const draft = await lockDraft(tx, firmId, resource.draftId);
+  // Everyday work with the API's login, which may not lock setup rows itself.
+  const [lock] = await tx.$queryRaw<{ held: boolean }[]>`
+    SELECT public.lock_m365_setup(${firmId}::uuid, ${resource.draftId}::uuid, ${resource.connectionRevisionId}::uuid) AS held`;
+  if (!lock?.held) return null;
+  const [draft] = await tx.$queryRaw<DraftLock[]>`SELECT ${DRAFT_COLUMNS} FROM "M365SetupDraft" WHERE "firmId" = ${firmId}::uuid AND "id" = ${resource.draftId}::uuid`;
   if (!draft || draft.revision !== resource.draftRevision || draft.expectedTenantId !== resource.tenantId ||
       draft.connectionRevisionId !== resource.connectionRevisionId || draft.siteId !== resource.siteId ||
       draft.driveId !== resource.driveId || draft.rootFolderId !== resource.rootFolderId ||
       draft.siteUrl !== resource.displayUrl || draft.accessProfile !== resource.accessProfile) return null;
-  const connection = await lockConnection(tx, firmId, resource.connectionRevisionId);
+  const [connection] = await tx.$queryRaw<ConnectionLock[]>`SELECT ${CONNECTION_COLUMNS} FROM "M365ConnectionRevision" WHERE "firmId" = ${firmId}::uuid AND "id" = ${resource.connectionRevisionId}::uuid`;
   if (!connection || await selectedResourceProof(tx, firmId, draft, connection, new Date()) !== resource.capabilityVerificationId)
     return null;
   return resource.id;

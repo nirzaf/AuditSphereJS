@@ -45,6 +45,19 @@ describe('Initial administrator proof handling', () => {
     http.expectNone('/api/setup/bootstrap');
   });
 
+  it('says to ask the operator when setup is not open on the server', async () => {
+    const fixture = TestBed.createComponent(InstallationBootstrap), http = TestBed.inject(HttpTestingController);
+    const component = fixture.componentInstance;
+    http.expectOne('/api/setup/session').flush({ bound: false, canBootstrap: true });
+    await fixture.whenStable();
+    component.form.setValue({ proof: 'synthetic', reviewed: true });
+    const pending = component.complete();
+    http.expectOne('/api/setup/bootstrap').flush({ code: 'setup.operator-required', message: 'Ask your operator to open it.' }, { status: 400, statusText: 'Refused' });
+    await pending;
+    expect(component.message()).toBe('Ask your operator to open it.');
+    expect(component.form.enabled).toBe(true);
+  });
+
   it('does not offer installation when the server reports both bound and eligible', async () => {
     const fixture = TestBed.createComponent(InstallationBootstrap), http = TestBed.inject(HttpTestingController);
     http.expectOne('/api/setup/session').flush({ bound: true, canBootstrap: true });

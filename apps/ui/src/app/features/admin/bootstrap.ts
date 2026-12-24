@@ -3,6 +3,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { firstValueFrom, timeout } from 'rxjs';
+import { Api } from '../../core/api';
 import { bool, decode, DecodeError, obj } from '../../core/decode';
 import { SHARED } from '../../core/ui';
 
@@ -66,7 +67,7 @@ export class InstallationBootstrap {
       this.failed.set(true);
       if (error instanceof HttpErrorResponse && error.status >= 400 && error.status < 500) {
         this.form.enable();
-        this.message.set('Setup was not accepted. Check the approved identity and installation proof, or sign in again to review current access.');
+        this.message.set(error.error?.code === 'setup.operator-required' ? Api.message(error, '') : 'Setup was not accepted. Check the approved identity and installation proof, or sign in again to review current access.');
       } else {
         this.uncertain.set(true); this.message.set('Setup could not be confirmed. Sign in again to check the recorded access before repeating the operation.');
       }

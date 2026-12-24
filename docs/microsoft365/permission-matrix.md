@@ -432,3 +432,14 @@ authorities (`ReportCertificateAuthority`) and signing Partners (`ReportSigner`)
 such a record, once each, which the database checks for every login. The worker login has no rights on them. The multi-factor
 confirmation uses the existing sign-in application and asks for no new Microsoft permission. It needs an authentication context and
 a Conditional Access policy in the tenant, which were not tested against a live tenant.
+
+### Setup login
+
+2026-12-24, verified locally. Migration `202612240014_setup_lock_for_archive_copies`. `auditsphere_setup` inherits the API login's
+rights and may also write the setup tables: setup session and draft, administrator bootstrap, consent attempts, capability and
+integration evidence, connection revisions, firm workspaces and folder templates. It cannot delete them. It is opened by an
+operator for a setup change and closed afterwards ([how](../EXTERNAL-CONFIGURATION.md#changing-the-microsoft-365-setup)).
+
+`auditsphere_api` still only reads these tables. It may execute `lock_m365_setup`, which holds one draft and connection still
+while an archive copy is registered or requested, and returns only whether both exist. The other logins may not. No Microsoft
+365 permission changes, and nothing was tested against a live tenant.

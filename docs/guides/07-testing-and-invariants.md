@@ -44,7 +44,7 @@ A suite that connects as the database owner cannot see that a deployed login lac
 - `login-table-rights.integration.ts` also compares every table, row lock and database function named in the source with those rights. It finds uses that no suite runs. A right left out on purpose needs a reason in its list.
 - Check a new right against the exclusions in `docs/microsoft365/permission-matrix.md` first. If the login may not see the data, give it a database function that returns only the answer. `scripts/parity/rehearse-upgrade.ts` tests those exclusions.
 - Records of a closed engagement cannot be changed, not even with the owner's rights. A fixture that must change one uses `changeClosedFile` in `tests/factories/closed-file.ts`.
-- Add a new worker job to `WORKER_JOBS` in the preload file. The four Microsoft 365 setup suites are opted out in the runner, because the API login has no setup rights.
+- Add a new worker job to `WORKER_JOBS` in the preload file. In the four Microsoft 365 setup suites the runner lets setup routes use `auditsphere_setup`. All other requests keep the API login's rights.
 
 ## Race-test protocol
 

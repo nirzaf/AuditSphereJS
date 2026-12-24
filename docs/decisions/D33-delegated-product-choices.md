@@ -11,7 +11,7 @@ reversible. They are not an audit, legal or finance sign-off, and no Partner has
 | The firm has one Partner only | Nobody else may name the Engagement Partner. The firm needs a second Partner with a commercial right | Several other steps need a second Partner too, and an administrator has no business authority (R23-D08) |
 | A difference of a millionth from rounding in a currency translation | It is still refused. Use a closing rate of at most four decimals with amounts of two decimals | AC-38 forbids absorbing a rounding difference in the reserve |
 | A second way to send e-mail (SMTP) | None. E-mail leaves through Microsoft Graph or stays off | One route with a named sender, a checked permission and a record of each attempt. The firm already uses Microsoft 365 |
-| Changes to the Microsoft 365 set-up | An operator makes them. The application only checks | The application then needs no tenant-wide write permission |
+| Changes to the Microsoft 365 setup | Only while an operator has opened setup: the API then runs with a separate database login (`auditsphere_setup`). The everyday login cannot change the setup | A fault in everyday use then cannot move the firm's files to another library or tenant |
 | Client portal without a valid session | It answers 401 | The person has to sign in first, whatever they asked for |
 
 ## Not decided here

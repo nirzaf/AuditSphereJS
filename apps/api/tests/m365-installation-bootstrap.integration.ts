@@ -203,6 +203,11 @@ test('Initial installation setup binds only the deployment-approved Microsoft id
     assert.equal(await db.firm.count({ where: { id: firmId } }), 0);
 
     // 5. The right proof binds the first administrator once and spends the ticket.
+    // The everyday database login may not install. Nothing is saved, and the page says to ask the operator (D33).
+    delete process.env.REQUEST_LOGIN;
+    await refusal(await bootstrap(setupCookie, xsrf, { proof, reviewed: true }), 400, 'setup.operator-required');
+    assert.equal(await db.m365SetupSession.count(), 0);
+    process.env.REQUEST_LOGIN = 'auditsphere_setup';
     const bound = await bootstrap(setupCookie, xsrf, { Proof: proof, Reviewed: true });
     assert.equal(bound.status, 200);
     assert.deepEqual(await bound.json(), { completed: true, requiresFreshSignIn: true });

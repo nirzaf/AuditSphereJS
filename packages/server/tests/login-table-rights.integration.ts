@@ -8,6 +8,7 @@ import { test } from 'bun:test';
 import ts from 'typescript';
 import { Client } from 'pg';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { applyLoginRights } from '../scripts/apply-login-rights.js';
 
 /**
  * Most suites connect as the database owner, so a table that no login may touch goes unnoticed until deployment.
@@ -35,8 +36,9 @@ const WORKER_ONLY = ['worker.ts', 'modules/commercial/client-login-mail.ts', 'mo
 const loginOf = (file: string): Login => WORKER_ONLY.includes(file) ? 'auditsphere_worker' : 'auditsphere_api';
 /** Rights left out on purpose, with the reason. An entry that is no longer needed fails the test. */
 const withheld = (login: Login, reason: string, rights: string[]) => rights.map(right => [`${login} ${right}`, reason] as const);
+const SETUP = 'Only the setup login writes the Microsoft 365 setup (docs/microsoft365/permission-matrix.md)';
 const WITHHELD = new Map<string, string>([
-  ...withheld('auditsphere_api', 'Microsoft 365 setup is an operator task until the owner decides that the API login may write it (docs/microsoft365/permission-matrix.md)', [
+  ...withheld('auditsphere_api', SETUP, [
     'M365AdministratorBootstrap SELECT', 'M365AdministratorBootstrap INSERT', 'M365ConnectionRevision INSERT', 'M365ConnectionRevision UPDATE',
     'M365FirmWorkspaceConfiguration INSERT', 'M365FirmWorkspaceConfiguration UPDATE', 'M365FolderTemplateVersion INSERT', 'M365FolderTemplateVersion UPDATE',
     'M365IntegrationVerificationEvidence INSERT', 'M365SetupDraft INSERT', 'M365SetupDraft UPDATE', 'M365SetupSession SELECT', 'M365SetupSession INSERT',
@@ -185,6 +187,40 @@ test('every table and column the server uses is granted to the login that runs i
     const unexplained = [...missing].filter(([key]) => !WITHHELD.has(key)).map(([key, files]) => `${key}: ${[...files].join(', ')}`).sort();
     assert.deepEqual(unexplained, [], 'Grant these rights in login-role-grants.ts or record why they are withheld');
     assert.deepEqual([...WITHHELD.keys()].filter(key => !missing.has(key)), [], 'These withheld rights are no longer used or are now granted');
+
+    // The operator applies the same rights to any database, after naming it. The setup login gets what the API login lacks.
+    const target = `${new URL(uri).host}/auditsphere`;
+    for (const [confirm, setup] of [[undefined, undefined], ['other/auditsphere', undefined], [target, 'yes']] as const)
+      await assert.rejects(applyLoginRights(uri, confirm, setup), /--confirm|--setup/);
+    const role = async () => (await client.query<{ login: boolean }>("SELECT rolcanlogin AS login FROM pg_roles WHERE rolname = 'auditsphere_setup'")).rows;
+    assert.deepEqual(await role(), []);
+    assert.deepEqual(await applyLoginRights(uri, target, undefined), { target, created: ['auditsphere_setup'] });
+    assert.deepEqual(await role(), [{ login: false }], 'a new login cannot connect before the operator opens it');
+    for (const [key, reason] of WITHHELD) if (reason === SETUP) {
+      const [, table, field, right] = /^\S+ (\S+)(?: (\S+))? (\S+)$/.exec(key)!;
+      const { rows: [answer] } = await client.query<{ setup: boolean; api: boolean }>(field
+        ? "SELECT has_column_privilege('auditsphere_setup', $1, $2, $3) AS setup, has_column_privilege('auditsphere_api', $1, $2, $3) AS api"
+        : "SELECT has_any_column_privilege('auditsphere_setup', $1, $2) AS setup, has_any_column_privilege('auditsphere_api', $1, $2) AS api",
+        field ? [`"${table}"`, field, right] : [`"${table}"`, right]);
+      assert.deepEqual([key, answer], [key, { setup: true, api: false }]);
+    }
+    const password = randomBytes(24).toString('hex');
+    await client.query(`ALTER ROLE auditsphere_setup PASSWORD '${password}'`);
+    await applyLoginRights(uri, target, 'open');
+    const setupUrl = new URL(uri);
+    setupUrl.username = 'auditsphere_setup';
+    setupUrl.password = password;
+    const operator = new Client({ connectionString: setupUrl.href });
+    const ended = new Promise(done => operator.on('error', done));
+    await operator.connect();
+    await operator.query('SELECT 1 FROM "M365SetupDraft", "Engagement" LIMIT 0');
+    await assert.rejects(operator.query('SET ROLE auditsphere_api'), /permission denied/);
+    await assert.rejects(operator.query('DELETE FROM "M365SetupDraft"'), /permission denied/);
+    await applyLoginRights(uri, target, 'closed');
+    await ended;
+    await assert.rejects(new Client({ connectionString: setupUrl.href }).connect(), /not permitted to log in/);
+    await client.query('ALTER ROLE auditsphere_worker CREATEDB');
+    await assert.rejects(applyLoginRights(uri, target, undefined), /auditsphere_worker has administrative rights/);
   } finally {
     await client.end().catch(() => undefined);
     await container.stop();

@@ -421,6 +421,8 @@ export async function grantLoginRights(client: Pick<Client, 'query'>) {
   // OPS-04 reads delivery state and aggregate uncertainty without accessing attempt rows.
   await client.query('GRANT SELECT ON public.ambiguous_commercial_mail_count TO auditsphere_worker');
   await client.query('GRANT EXECUTE ON FUNCTION public.lock_commercial_mail_review(uuid,uuid) TO auditsphere_api');
+  // Archive copies recheck the activated library while its setup records are held still (migration 202612240014).
+  await client.query('GRANT EXECUTE ON FUNCTION public.lock_m365_setup(uuid,uuid,uuid) TO auditsphere_api');
   await client.query('GRANT SELECT ON "CommercialMailDeliveryAttempt" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "CommercialMailRearm" TO auditsphere_api');
   await client.query(`GRANT EXECUTE ON FUNCTION public.next_commercial_mail(), public.lock_commercial_mail(uuid),
@@ -517,4 +519,21 @@ export async function grantLoginRights(client: Pick<Client, 'query'>) {
   await client.query('GRANT INSERT (id, "firmId", "actorUserId", operation, "targetTenantId", "targetObjectId", "roleScopeChange", "providerCorrelationId", "oldState", "newState", reason, result, "createdAt"), SELECT (id) ON "M365AdministrationEvent" TO auditsphere_api, auditsphere_worker');
   await client.query('GRANT SELECT, INSERT ON "M365ManagedGroup", "M365ManagedGroupRetirement", "M365ExternalOperation", "M365MailAuthorizationEvidence", "M365SecondaryArchiveResource", "PbcStorageCommandReceipt", "RecordsArchiveCopyTarget", "RecordsArchiveCopyOperation" TO auditsphere_api');
   await client.query('GRANT SELECT ON "M365ManagedGroup", "M365ManagedGroupRetirement", "M365ExternalOperation", "M365MailAuthorizationEvidence", "M365SecondaryArchiveResource", "PbcStorageCommandReceipt", "RecordsArchiveCopyTarget", "RecordsArchiveCopyOperation" TO auditsphere_report');
+}
+
+export const setupRole = 'auditsphere_setup';
+
+/**
+ * The login for the first installation and later Microsoft 365 setup changes (docs/decisions/D33). It has the API's
+ * rights and may also write the setup records. An operator starts the API with it for the setup only; the everyday
+ * API login keeps reading them. The role must exist.
+ */
+export async function grantSetupRights(client: Pick<Client, 'query'>) {
+  await client.query(`GRANT auditsphere_api TO ${setupRole} WITH INHERIT TRUE, SET FALSE`);
+  await client.query(`GRANT SELECT, INSERT ON "M365AdministratorBootstrap", "M365SetupSession" TO ${setupRole}`);
+  await client.query(`GRANT UPDATE ON "M365SetupSession" TO ${setupRole}`);
+  await client.query(`GRANT INSERT, UPDATE ON "M365SetupDraft", "M365TenantConsentAttempt", "M365ConnectionRevision", "M365FirmWorkspaceConfiguration", "M365FolderTemplateVersion" TO ${setupRole}`);
+  await client.query(`GRANT INSERT ON "M365TenantCapabilityVerification", "M365IntegrationVerificationEvidence" TO ${setupRole}`);
+  await client.query(`GRANT SELECT ON "M365AdministrationEvent" TO ${setupRole}`);
+  await client.query(`GRANT INSERT ("setupDraftId", "setupRequestHash", "setupRequestId", "setupRevisionAfter") ON "M365AdministrationEvent" TO ${setupRole}`);
 }

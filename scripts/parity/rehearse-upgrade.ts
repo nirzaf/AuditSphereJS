@@ -653,6 +653,9 @@ try {
         const review = 'SELECT public.lock_commercial_mail_review(gen_random_uuid(), gen_random_uuid())';
         if (role === 'auditsphere_api') await client.query(review);
         else await expectReminderSqlDenied(client, review);
+        const setupLock = 'SELECT public.lock_m365_setup(gen_random_uuid(), gen_random_uuid(), gen_random_uuid()) AS held';
+        if (role === 'auditsphere_api') assert.deepEqual((await client.query(setupLock)).rows, [{ held: false }]);
+        else await expectReminderSqlDenied(client, setupLock);
         const recipients = 'SELECT public.outbound_recipients_current(gen_random_uuid(), now()) AS current';
         if (role === 'auditsphere_worker') {
           for (const sql of dispatch) await client.query(sql);
