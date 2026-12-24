@@ -7,6 +7,7 @@ import { UiError } from '../../platform/ui-errors.js';
 import { completionPlan, partnerAssignmentAt, requireCurrentCompletionPlan } from '../governance/public.js';
 import { confirmationOpinionBlocker } from './confirmation-opinion.js';
 import { authorizedReportFilter, issueAuditRelease } from './audit-release.js';
+import { opinionsSinceReturn } from './partner-return.js';
 
 const sha256Hex = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
 const uuid = z.uuid().toLowerCase().refine((v) => v !== '00000000-0000-0000-0000-000000000000');
@@ -54,14 +55,15 @@ async function currentManifest(tx: Prisma.TransactionClient, scope: Scope, stage
 
   const targetRevision = pkg.packageDecisions[0]?.sequence ?? 1;
   const authorized = stage === 'DELIVERABLE_RELEASE' ? await authorizedReportFilter(tx, scope) : {};
+  const sinceReturn = await opinionsSinceReturn(tx, scope);
   const [opinion, sigApproval, scanVerif] = await Promise.all([
     tx.auditOpinionRecord.findFirst({
-      where: scope,
+      where: { ...scope, ...sinceReturn },
       orderBy: [{ version: 'desc' }],
       select: { id: true, reportDigest: true, version: true },
     }),
     authorized ? tx.auditReportSignatureApproval.findFirst({
-      where: { ...scope, ...authorized },
+      where: { ...scope, opinionRecord: sinceReturn, ...authorized },
       orderBy: [{ approvedAt: 'desc' }, { id: 'desc' }],
       select: { id: true, opinionRecordId: true, reportSha256: true, signedReportSha256: true },
     }) : null,

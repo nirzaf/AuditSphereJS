@@ -1604,7 +1604,57 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
       await assert.rejects(approveReportSignature(partnerId, engagementId, signatureInput), stalePlan);
       assert.equal(await db.auditReportSignatureApproval.count({ where: scope }), 0);
     });
+    const earlierApproval = await approveReportSignature(partnerId, engagementId, signatureInput);
+    // A plan change after managerial approval blocks signing until the Partner sends the work back and renews the plan.
+    const beforeReturn = await db.engagementMilestonePlan.findFirstOrThrow({ where: scope, orderBy: { revision: 'desc' } });
+    await db.engagementMilestonePlan.create({ data: { ...beforeReturn, id: randomUUID(), warnings: [],
+      revision: beforeReturn.revision + 1n, draftReportDate: new Date('2027-02-13'), scheduledAt: new Date() } });
+    await assert.rejects(recordAuditOpinion(partnerId, engagementId, opinionInput), /milestone schedule.*Return the engagement to fieldwork/);
+    const returnHttp = await createProgressHttpApp(true);
+    try {
+      const url = returnHttp.origin + '/api/ui/engagements/' + engagementId + '/audit-plan';
+      const partner = await headers(partnerId), reviewer = await headers(reviewerId);
+      const rework = async (auth: typeof partner) => (await (await fetch(url, { headers: auth })).json()).rework;
+      assert.equal(await rework(reviewer), null);
+      assert.deepEqual(await rework(partner), { expectedVersion: version, sections: ['milestones'] });
+      const body = JSON.stringify({ expectedVersion: version, idempotencyKey: randomUUID(), reason: 'The draft report date moved', reviewed: true });
+      const post = (auth: typeof partner) => fetch(url + '/rework', { method: 'POST', headers: auth, body });
+      assert.equal((await post(reviewer)).status, 403);
+      await assert.rejects(applyLifecycleCommand(engagementId, reviewerId, { command: 'RETURN_FOR_REWORK', expectedVersion: version,
+        idempotencyKey: randomUUID(), reason: 'Not the Partner' }), /engagement Partner assignment/);
+      if (browser) await runBrowser('partner-return', returnHttp.origin);
+      else for (let attempt = 0; attempt < 2; attempt++) {
+        const response = await post(partner);
+        assert.equal(response.status, 200, await response.clone().text());
+        assert.deepEqual(await response.json(), { state: 'FIELDWORK_EXECUTION', version: version + 1 });
+      }
+    } finally { await returnHttp.app.close(); }
+    version++;
+    const reopened = await canonicalStateDerivation(engagementId, partnerId);
+    assert.equal(reopened.storedState, 'FIELDWORK_EXECUTION');
+    assert.equal(reopened.derivedState, 'FIELDWORK_EXECUTION');
+    assert.equal(reopened.driftDetected, false);
+    const evaluate = async (command: 'REAPPROVE_PLAN' | 'AUTHORIZE_FINAL_REPORT') =>
+      evaluateEvidence(db, await db.engagement.findUniqueOrThrow({ where: { id: engagementId } }), command, partnerId);
+    const late = await evaluate('REAPPROVE_PLAN');
+    assert.deepEqual(late.changedPlanSections, ['milestones']);
+    version = ((await applyLifecycleCommand(engagementId, partnerId, { command: 'REAPPROVE_PLAN', expectedVersion: version,
+      expectedPlanDigest: late.planDigest, reason: 'Reviewed the later draft date', idempotencyKey: randomUUID() })) as { version: number }).version;
+    const lastApproval = await db.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'REAPPROVE_PLAN' }, orderBy: { version: 'desc' } });
+    assert.notEqual(lastApproval.id, scheduleApproval.id);
+    await advanceAndVerify('MANAGERIAL_REVIEW', 'SUBMIT_FOR_REVIEW', preparerId);
+    await advanceAndVerify('PARTNER_APPROVAL', 'APPROVE_MANAGER_REVIEW', reviewerId);
+    // The earlier opinion and its signature stay on file but no longer authorize the report.
+    assert.equal((await evaluate('AUTHORIZE_FINAL_REPORT')).unmet[0]?.code, 'REPORT_OPINION_MISSING');
+    assert.equal((await server.getAuditCompletionWorkspace(partnerId, engagementId)).opinion, null);
+    await assert.rejects(approveReportSignature(partnerId, engagementId, { ...signatureInput, requestKey: randomUUID() }), /REPORT_OPINION_MISSING/);
+    const secondOpinion = await recordAuditOpinion(partnerId, engagementId, opinionInput);
+    assert.equal(secondOpinion.version, opinion.version + 1);
+    assert.equal((await evaluate('AUTHORIZE_FINAL_REPORT')).unmet[0]?.code, 'PARTNER_IMAGE_APPROVAL_MISSING');
+    Object.assign(signatureInput, { opinionRecordId: secondOpinion.id, expectedReportSha256: secondOpinion.reportDigest, requestKey: randomUUID() });
     const signatureApproval = await approveReportSignature(partnerId, engagementId, signatureInput);
+    assert.notEqual(signatureApproval.id, earlierApproval.id);
+    assert.equal(await db.auditReportSignatureApproval.count({ where: scope }), 2);
     await withChangedScope(async () => {
       assert.equal((await approveReportSignature(partnerId, engagementId, signatureInput)).id, signatureApproval.id);
       await checkTransition('AUTHORIZE_FINAL_REPORT');
@@ -1742,7 +1792,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
       command: { in: ['AUTHORIZE_FINAL_REPORT', 'RELEASE_FINAL_PACKAGE'] } } });
     assert.equal(completed.length, 2);
     for (const step of completed)
-      assert.equal((step.evidence as { planningApprovalId: string }).planningApprovalId, scheduleApproval.id);
+      assert.equal((step.evidence as { planningApprovalId: string }).planningApprovalId, lastApproval.id);
 
     // 10. COMPLIANCE_COUNTDOWN -> ARCHIVED_READ_ONLY (LOCK_ARCHIVE)
     // Secondary SharePoint observation stays separate and NEVER inferred from the 60-day timer.

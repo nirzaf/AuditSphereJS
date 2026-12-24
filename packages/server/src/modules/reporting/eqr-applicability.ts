@@ -7,6 +7,7 @@ import { onSeparatedTeam } from '../../platform/team-separation.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { currentPublicInterest, isQualityPartner, partnerAssignmentAt } from '../governance/public.js';
 import { recordedMaterialUncertainty } from '../fieldwork/public.js';
+import { opinionsSinceReturn } from './partner-return.js';
 
 type EqrClient = Prisma.TransactionClient;
 
@@ -407,6 +408,7 @@ export async function getEqrApplicability(actorId: string, engagementId: string)
     if (!qualityPartner && !await hasCapability(tx, actorId, 'ENGAGEMENT_READ', scope)) {
       throw new UiError(403, 'access.denied', 'Engagement read access is required');
     }
+    const sinceReturn = await opinionsSinceReturn(tx, scope);
     const [history, opinion, marker, found] = await Promise.all([
       tx.auditEqrApplicability.findMany({
         where: scope,
@@ -414,7 +416,7 @@ export async function getEqrApplicability(actorId: string, engagementId: string)
         select: { id: true, version: true, required: true, criteria: true, rationale: true, reviewerUserId: true, reviewerBasis: true,
           publicInterestId: true, decidedByUserId: true, decidedAt: true },
       }),
-      tx.auditOpinionRecord.findFirst({ where: scope, orderBy: { version: 'desc' }, select: { reportDigest: true } }),
+      tx.auditOpinionRecord.findFirst({ where: { ...scope, ...sinceReturn }, orderBy: { version: 'desc' }, select: { reportDigest: true } }),
       currentPublicInterest(tx, scope),
       recordedCriteria(tx, scope),
     ]);

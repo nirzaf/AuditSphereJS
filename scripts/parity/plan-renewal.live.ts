@@ -10,6 +10,8 @@ const edit = process.env['PLAN_ACTION'];
 const editing = edit === 'scope' || edit === 'deliverables';
 const profileCommand = edit === 'profile-create' || edit === 'profile-accept';
 const firstSubmission = edit === 'first-submission';
+const returning = edit === 'rework' || edit === 'partner-return';
+const returnedDraft = edit === 'partner-return' ? '2027-02-13' : '2027-02-12';
 const procedure = edit?.startsWith('procedure-');
 const tailoring = edit === 'procedure-exclude' || edit === 'procedure-restore';
 const reviewing = edit === 'procedure-return' || edit === 'procedure-accept';
@@ -17,6 +19,7 @@ const letterScope = edit === 'letter-blocked' || edit === 'letter-cleared';
 test(letterScope ? 'Partner reviews opportunity clearance ' + edit : edit === 'stale-plan' ? 'Partner sees changed plan before report authorization' : procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partner records completed procedures and sends fieldwork for review'
   : edit === 'currency' ? 'Partner compares engagement currency with the approved scope and trial balance'
   : edit === 'submission' ? 'Assigned Partner sends corrected fieldwork for manager review'
+  : edit === 'partner-return' ? 'Partner sends work back from Partner approval'
   : edit === 'rework' ? 'Partner returns a changed schedule for rework'
   : edit === 'profile-create' ? 'Partner prepares an audit reporting revision'
   : edit === 'profile-accept' ? 'Partner records the independent decision on the manager revision'
@@ -32,7 +35,7 @@ test(letterScope ? 'Partner reviews opportunity clearance ' + edit : edit === 's
   const code = tailoring ? 'WF-01-09' : reviewing ? 'WF-01-02' : 'WF-01-01';
   const programTarget = edit === 'procedure-add' ? program + '/procedures/ad-hoc' : (edit === 'procedure-adopt' || edit === 'procedure-template') ? program + '/adopt' :
     program + '/procedures/' + code + (tailoring ? '/applicability' : reviewing ? '/review' : '/submit');
-  const target = procedure ? programTarget : firstSubmission || edit === 'submission' ? endpoint + '/submission' : edit === 'rework' ? endpoint + '/rework' : profileCommand ? endpoint + '/reporting-profile' : editing ? '/api/ui/proposals/' + proposal + '/documents/' + process.env['PLAN_LETTER'] + '/amendment' : endpoint + (initial ? '/approval' : '/renewal');
+  const target = procedure ? programTarget : firstSubmission || edit === 'submission' ? endpoint + '/submission' : returning ? endpoint + '/rework' : profileCommand ? endpoint + '/reporting-profile' : editing ? '/api/ui/proposals/' + proposal + '/documents/' + process.env['PLAN_LETTER'] + '/amendment' : endpoint + (initial ? '/approval' : '/renewal');
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.name));
   page.on('console', message => { if (message.type() === 'error') errors.push('console error'); });
@@ -344,11 +347,11 @@ test(letterScope ? 'Partner reviews opportunity clearance ' + edit : edit === 's
     expect(errors).toEqual([]);
     return;
   }
-  if (edit === 'rework') {
+  if (returning) {
     const rework = page.locator('[data-plan-rework]');
     await expect(rework).toContainText('Milestone schedule');
     const milestones = page.locator('dl[aria-label="Statutory milestones"]');
-    await expect(milestones).toContainText('2027-02-12');
+    await expect(milestones).toContainText(returnedDraft);
     await expect(milestones).not.toContainText('2027-02-10');
     await expect(milestones).toContainText('2027-04-30');
     await expect(panel).toHaveCount(0);
@@ -373,7 +376,7 @@ test(letterScope ? 'Partner reviews opportunity clearance ' + edit : edit === 's
     expect((await saved).status()).toBe(200);
     await expect(page.getByText('Returned to fieldwork for corrections.')).toBeVisible();
     await expect(rework).toHaveCount(0);
-    await expect(panel).toContainText('Draft report 2027-02-12');
+    await expect(panel).toContainText('Draft report ' + returnedDraft);
     await expect(page.locator('[data-return-reason]')).toHaveText('Check the revised draft date');
     await expect(page.locator('[data-fieldwork-submission]')).toHaveCount(0);
     expect(errors).toEqual([]);

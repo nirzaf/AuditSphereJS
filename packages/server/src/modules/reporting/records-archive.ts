@@ -14,6 +14,7 @@ import { hasCapability, type Scope } from '../../platform/authorization.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
+import { opinionsSinceReturn } from './partner-return.js';
 
 const APPROVED_RECORDS_PROFILE = { profileId: 'FSA_STATUTORY_ARCHIVE', profileVersion: 1 } as const;
 const uuid = z.uuid().toLowerCase().refine((v) => v !== '00000000-0000-0000-0000-000000000000');
@@ -968,7 +969,7 @@ export async function completionSignature(tx: Prisma.TransactionClient, scope: S
       portalUploadsFrozenAt: new Date(pin.portalUploadsFrozenAt) } } };
   }
   const approval = await tx.auditReportSignatureApproval.findFirst({
-    where: { ...scope, ...filter },
+    where: { ...scope, opinionRecord: await opinionsSinceReturn(tx, scope), ...filter },
     orderBy: [{ approvedAt: 'desc' }, { id: 'desc' }],
     select: {
       id: true, opinionRecordId: true, reportSha256: true, signedReportBytes: true, signedReportSha256: true,

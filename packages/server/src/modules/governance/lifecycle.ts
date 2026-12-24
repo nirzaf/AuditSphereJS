@@ -123,11 +123,11 @@ export const transitions: Readonly<Record<LifecycleCommand, TransitionDefinition
     description: 'Approve reviewed changes to the plan without advancing fieldwork.',
   },
   RETURN_FOR_REWORK: {
-    from: ['MANAGERIAL_REVIEW'],
+    from: ['MANAGERIAL_REVIEW', 'PARTNER_APPROVAL'],
     to: 'FIELDWORK_EXECUTION',
     requiresReason: true,
     evidence: 'NONE',
-    description: 'Return managerial review work to fieldwork with a recorded reason.',
+    description: 'Return work under managerial or Partner review to fieldwork with a recorded reason.',
   },
   APPROVE_MANAGER_REVIEW: {
     from: ['MANAGERIAL_REVIEW'],
@@ -275,7 +275,7 @@ export async function approvedPeriodWorkprogramBasis(tx: Prisma.TransactionClien
   return { id: values.approvedMaterialityAssessmentId };
 }
 
-type PlanningEngagement = { id: string; firmId: string; clientId: string; serviceRoute: string | null; serviceProfileId?: string | null; currency?: string; periodStart?: Date | null; periodEnd?: Date | null };
+type PlanningEngagement = { id: string; state?: string; firmId: string; clientId: string; serviceRoute: string | null; serviceProfileId?: string | null; currency?: string; periodStart?: Date | null; periodEnd?: Date | null };
 
 async function compareApprovedPlan(client: LifecycleClient, engagement: PlanningEngagement, actorId?: string, locked = false) {
   const previous = await client.engagementTransition.findFirst({
@@ -321,7 +321,8 @@ export async function completionPlan(client: LifecycleClient, engagement: Planni
     const reason = approval.comparison
       ? 'Review changes to ' + approval.comparison.changedPlanSections.map(key => impactSections[key]).join(', ') + '.'
       : 'The current evidence could not be verified against the approved plan.';
-    return { blocked: true as const, message: 'Partner impact review is required. ' + reason };
+    return { blocked: true as const, message: 'Partner impact review is required. ' + reason +
+      (engagement.state === 'PARTNER_APPROVAL' ? ' Return the engagement to fieldwork from the audit plan to renew it.' : '') };
   }
   return { blocked: false as const, id: approval.previous.id };
 }
@@ -486,8 +487,7 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: Plan
     id: engagement.id, firmId: engagement.firmId, clientId: engagement.clientId, serviceRoute: engagement.serviceRoute,
     periodStart: engagement.periodStart ?? null, periodEnd: engagement.periodEnd ?? null,
   });
-  // Managerial approval is the last ordinary return to fieldwork. Recheck
-  // the same Partner-approved inputs even after a successful submission.
+  // Recheck the same Partner-approved inputs even after a successful submission.
   let comparedManagerPlan = false;
   if (command === 'REAPPROVE_PLAN' || command === 'SUBMIT_FOR_REVIEW' || command === 'APPROVE_MANAGER_REVIEW') {
     const approval = await compareApprovedPlan(client, engagement, actorId, locked);
@@ -952,6 +952,10 @@ export async function applyLifecycleCommand(engagementId: string, actorId: strin
     const assignment = requiresPartner ? await partnerAssignmentAt(tx, scope, actorId, new Date()) : null;
     if (requiresPartner && !assignment)
       throw new ForbiddenException('Plan approval requires an effective engagement Partner assignment');
+    // Work already with the Partner goes back only by the assigned Partner's own decision.
+    if (body.command === 'RETURN_FOR_REWORK' && engagement.state === 'PARTNER_APPROVAL' &&
+        !await partnerAssignmentAt(tx, scope, actorId, new Date()))
+      throw new ForbiddenException('Returning work from Partner approval requires an effective engagement Partner assignment');
     const receipt = await tx.commandReceipt.findUnique({ where: { key: body.idempotencyKey } });
     if (receipt) {
       if (receipt.hash !== hash || receipt.actorId !== actorId || receipt.engagementId !== engagementId) throw new ConflictException('Idempotency key reused');

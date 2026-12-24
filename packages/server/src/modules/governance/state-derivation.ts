@@ -140,6 +140,10 @@ export async function evaluateCanonicalStateDerivation(
     where: { id: latestRelease.id }, select: { evidence: true },
   }))?.evidence) : null;
 
+  // A return to fieldwork reopens the later stages: only transitions recorded after it count for them.
+  const returnedAt = transitions.findLast(t => t.command === 'RETURN_FOR_REWORK')?.version ?? -1;
+  const reopened: readonly CanonicalAuditState[] = ['FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW', 'PARTNER_APPROVAL'];
+
   const states: CanonicalStateEvaluation[] = [];
   let derivedState: CanonicalAuditState = 'LEAD_INGESTION';
   let chainOpen = true;
@@ -159,7 +163,8 @@ export async function evaluateCanonicalStateDerivation(
     }
 
     const transitionRecorded = transitions.some(
-      (t) => t.command === forward.command && t.fromState === state && t.toState === forward.toState,
+      (t) => t.command === forward.command && t.fromState === state && t.toState === forward.toState &&
+        (!reopened.includes(state) || t.version > returnedAt),
     );
 
     let unmet: { code: string; message: string }[];

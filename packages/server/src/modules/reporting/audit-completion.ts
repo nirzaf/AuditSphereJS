@@ -1,4 +1,5 @@
 import { coversOutstandingCases, latestHoldingNotice, verifiedHoldingNotice } from './holding-letter.js';
+import { opinionsSinceReturn } from './partner-return.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { AuditWorkprogramSubmission, Prisma } from '../../generated/prisma/client.js';
@@ -511,11 +512,12 @@ async function computeEqrReviewBasis(
   applicabilityId: string | null,
 ) {
   const scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
+  const sinceReturn = await opinionsSinceReturn(tx, scope);
   const [caseRevision, srm, clearance, opinion] = await Promise.all([
     tx.auditEqrDecision.count({ where: { engagementId: engagement.id } }),
     tx.summaryReviewMemorandum.findFirst({ where: scope, orderBy: { version: 'desc' }, select: { id: true } }),
     tx.auditPartnerClearance.findFirst({ where: scope, orderBy: { version: 'desc' }, select: { id: true } }),
-    tx.auditOpinionRecord.findFirst({ where: scope, orderBy: { version: 'desc' }, select: { id: true, reportDigest: true } }),
+    tx.auditOpinionRecord.findFirst({ where: { ...scope, ...sinceReturn }, orderBy: { version: 'desc' }, select: { id: true, reportDigest: true } }),
   ]);
 
   const reportDeliverableId = opinion?.id ?? null;
@@ -1025,6 +1027,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
     }
     // AC-24: current materiality is an input to the SRM and workprogram approval, never just an early-plan check.
     const planning = await planningBasis(tx, engagement.id);
+    const sinceReturn = await opinionsSinceReturn(tx, scope);
 
     const [
       fw,
@@ -1076,7 +1079,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
         select: { id: true, status: true, reviewerUserId: true, decidedAt: true },
       }),
       tx.auditOpinionRecord.findFirst({
-        where: scope,
+        where: { ...scope, ...sinceReturn },
         orderBy: [{ version: 'desc' }, { id: 'desc' }],
         select: {
           id: true,

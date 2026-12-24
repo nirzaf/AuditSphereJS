@@ -71,11 +71,17 @@ export async function approvePlan(actor: StaffSessionActor, engagementId: string
   });
 }
 
+// Once the Partner has the work, only the assigned Partner sends it back.
+async function canReturn(tx: TransactionClient, scope: Scope, userId: string, state: string) {
+  return await isPlanningReviewer(tx, scope, userId) &&
+    (state !== 'PARTNER_APPROVAL' || !!await partnerAssignmentAt(tx, scope, userId, new Date()));
+}
+
 // Rework returns the engagement to fieldwork. It neither accepts a new plan
 // nor clears any hold, review note or professional gate.
 export async function planRework(tx: TransactionClient, actor: StaffSessionActor, scope: Scope) {
-  if (!await isPlanningReviewer(tx, scope, actor.userId)) return null;
   const engagement = await tx.engagement.findFirstOrThrow({ where: { id: scope.engagementId, firmId: scope.firmId, clientId: scope.clientId } });
+  if (!await canReturn(tx, scope, actor.userId, engagement.state)) return null;
   const impact = await evaluateEvidence(tx, engagement, 'REAPPROVE_PLAN', actor.userId);
   const comparable = impact.unmet.every(item => item.code === 'PLANNING_UNCHANGED');
   return { expectedVersion: engagement.version, sections: comparable ? impact.changedPlanSections ?? [] : null };
@@ -88,7 +94,7 @@ export async function returnPlanForRework(actor: StaffSessionActor, engagementId
   return runUnitOfWork(async work => {
     const tx = work.client;
     const { scope, engagement } = await lock(tx, actor, engagementId);
-    if (!await isPlanningReviewer(tx, scope, actor.userId)) throw new UiError(403, 'scope.denied');
+    if (!await canReturn(tx, scope, actor.userId, engagement.state)) throw new UiError(403, 'scope.denied');
     if (engagement.client.status === 'ARCHIVED' || !await tx.engagement.findFirst({
       where: { id: engagementId, firmId: scope.firmId, clientId: scope.clientId, serviceRoute: 'FinancialStatementAudit' },
       select: { id: true },
@@ -97,7 +103,7 @@ export async function returnPlanForRework(actor: StaffSessionActor, engagementId
     const result = await applyLifecycleCommand(engagementId, actor.userId, {
       command: 'RETURN_FOR_REWORK', expectedVersion, idempotencyKey, reason,
     }, work);
-    if (!await isPlanningReviewer(tx, scope, actor.userId)) throw new UiError(403, 'scope.denied');
+    if (!await canReturn(tx, scope, actor.userId, engagement.state)) throw new UiError(403, 'scope.denied');
     await requireStaffSession(tx, actor);
     return result;
   });

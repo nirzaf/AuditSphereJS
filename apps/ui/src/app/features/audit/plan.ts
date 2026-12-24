@@ -110,6 +110,7 @@ function benchmarkRateUnits(value: string): bigint | null {
           } @else {
             <p>The plan matches the last approval. You can still return work for corrections.</p>
           }
+          <p>An audit opinion or report signature recorded before this return must be recorded again afterwards.</p>
           <label>Reason for rework
             <textarea maxlength="500" rows="3" [disabled]="approvalBusy() || approvalBlocked()"
               [ngModel]="approvalReason()" (ngModelChange)="approvalReason.set($event); approvalReviewed.set(false)"></textarea>

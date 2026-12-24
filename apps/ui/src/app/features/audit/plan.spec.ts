@@ -565,6 +565,7 @@ describe('Practical rounding form (STE 3.2)', () => {
     const host = f.nativeElement as HTMLElement;
     const panel = host.querySelector<HTMLElement>('[data-plan-rework]')!;
     expect(panel.textContent).toContain('could not be compared');
+    expect(panel.textContent).toContain('must be recorded again afterwards');
     const button = panel.querySelector('button')!;
     const reason = panel.querySelector('textarea')!;
     expect(button.disabled).toBe(true);

@@ -983,3 +983,8 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 - [The next year continues the approved reserve](../evidence/C15/m3-08-translation-reserve-2026-12-24.md) of each foreign subsidiary. Before, a second year was possible only if exchange rates had not moved. Equity keeps its earlier translated amounts and only its changes use a dated rate.
 - The database and the offline restore check the carried reserve. Three consecutive years are tested, one of them on the screen.
 - M3-08 is verified. Partial ownership, acquisitions and nested groups stay closed under D10. Next: the remaining partial entries. The verified count is 282 of 314.
+
+## 2026-12-24 — The Partner can send work back to fieldwork
+
+- [A plan change after the manager's approval no longer strands the engagement](../evidence/T088/m2-07-return-from-partner-2026-12-24.md). The Partner returns it, renews the plan, and records the opinion and signature again after the new review.
+- M2-07 is verified. Every other partial entry now waits on Microsoft 365, e-mail, staging, the certificate provider or a professional sign-off. The verified count is 283 of 314.

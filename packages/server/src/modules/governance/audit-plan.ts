@@ -157,7 +157,7 @@ export function auditPlan(actor: StaffSessionActor, id: string, raw: unknown) {
     const canClearRisk = !professionalWorkBlocked && basis.ready && matching && isPartner;
     const reportingProfileAvailable = !professionalWorkBlocked && serviceRoute === 'FinancialStatementAudit' &&
       await canManageReportingProfile(tx, scope, actor.userId);
-    const rework = engagement.state === 'MANAGERIAL_REVIEW' && engagement.client.status !== 'ARCHIVED' &&
+    const rework = ['MANAGERIAL_REVIEW', 'PARTNER_APPROVAL'].includes(engagement.state) && engagement.client.status !== 'ARCHIVED' &&
       serviceRoute === 'FinancialStatementAudit' ? await planRework(tx, actor, scope) : null;
     const fieldwork = !professionalWorkBlocked && matching && serviceRoute === 'FinancialStatementAudit' &&
       engagement.state === 'FIELDWORK_EXECUTION' ? await fieldworkReview(tx, actor, scope, register.team) : null;

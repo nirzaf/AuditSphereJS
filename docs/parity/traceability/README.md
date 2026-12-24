@@ -10,13 +10,13 @@ Each identifier is classified as Implemented and verified, Partial, Missing, Unv
 
 Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 165 procedures, 54 scenarios, 10 decisions). Modules, the 34 functional groups and the 7 phases are subsets of these and are not counted twice.
 
-- Implemented and verified: 282 of 314 applicable (89.8%)
-- Partial: 31 (9.9%)
+- Implemented and verified: 283 of 314 applicable (90.1%)
+- Partial: 30 (9.6%)
 
 | Family | Total | Implemented and verified | Partial | Missing | Unverified | Not applicable |
 |---|---:|---:|---:|---:|---:|---:|
 | Lifecycle steps A–X | 24 | 15 | 9 | 0 | 0 | 0 |
-| Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 36 | 14 | 0 | 0 | 0 |
+| Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 37 | 13 | 0 | 0 | 0 |
 | Canonical audit states | 11 | 11 | 0 | 0 | 0 | 0 |
 | Audit procedures (WF-01 to WF-20) | 165 | 165 | 0 | 0 | 0 | 0 |
 | Acceptance scenarios | 54 | 48 | 6 | 0 | 0 | 0 |
@@ -155,7 +155,7 @@ Status comes from the [requirements crosswalk](../requirements-crosswalk.md).
 | M2-04 | Capacity calendar and deadlines | Implemented and verified |
 | M2-05 | Workspace and reusable templates | Partial |
 | M2-06 | Materiality and risk policy | Implemented and verified |
-| M2-07 | Planning approval and applicability | Partial |
+| M2-07 | Planning approval and applicability | Implemented and verified |
 | M3-01 | TB and GL intake with accountable mapping | Implemented and verified |
 | M3-02 | Adjustments and the financial close bridge | Implemented and verified |
 | M3-03 | Authorized native client bookkeeping | Implemented and verified |

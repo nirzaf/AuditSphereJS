@@ -9,6 +9,7 @@ import { currentCorrelationId } from '../../platform/observability/correlation.j
 import { hasCapability, requireCapability, requireStaffRole, type Scope } from '../../platform/authorization.js';
 import { unresolvedReviewNotes } from '../fieldwork/public.js';
 import { confirmationOpinionBlocker } from './confirmation-opinion.js';
+import { opinionsSinceReturn } from './partner-return.js';
 import { partnerAssignmentAt, planningBasis, requireCurrentCompletionPlan, serviceIndependenceBlockers } from '../governance/public.js';
 import { finalFeeNote } from '../commercial/public.js';
 import { eqrSigningEvidence } from './eqr-applicability.js';
@@ -86,7 +87,7 @@ export async function validateRepresentationAlignment(
     }
   }
   const signed = options?.reportDate ? null : await client.auditReportSignatureApproval.findFirst({
-    where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId },
+    where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId, opinionRecord: await opinionsSinceReturn(client, scope) },
     orderBy: [{ approvedAt: 'desc' }, { id: 'desc' }],
     select: { reportDate: true, approvedAt: true },
   });
@@ -353,7 +354,7 @@ async function signingBasis(tx: Prisma.TransactionClient, engagement: AuditedEng
     throw new ConflictException(`Approving the report signature requires PARTNER_APPROVAL state (current: ${engagement.state})`);
   }
   await requireCurrentCompletionPlan(tx, engagement, actorId);
-  const opinion = await tx.auditOpinionRecord.findFirst({ where: scope, orderBy: { version: 'desc' } });
+  const opinion = await tx.auditOpinionRecord.findFirst({ where: { ...scope, ...await opinionsSinceReturn(tx, scope) }, orderBy: { version: 'desc' } });
   if (!opinion || opinion.id !== body.opinionRecordId || opinion.reportDigest !== body.expectedReportSha256) {
     throw new ConflictException('REPORT_OPINION_MISSING: Current audit opinion matching the expected report digest is required');
   }
@@ -795,7 +796,7 @@ export async function auditReportAuthorizationEvidence(
   expectedMaterialityAssessmentId?: string,
 ) {
   const opinion = await client.auditOpinionRecord.findFirst({
-    where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId },
+    where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId, ...await opinionsSinceReturn(client, scope) },
     orderBy: { version: 'desc' },
     select: { id: true, version: true, reportDigest: true, materialityAssessmentId: true, opinionType: true },
   });
