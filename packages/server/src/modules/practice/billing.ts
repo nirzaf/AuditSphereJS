@@ -324,7 +324,7 @@ export async function invoiceForSource(client: Client, firmId: string, sourceKin
 
 export type BillingInvoiceSummary = {
   id: string; billingAccountId: string; clientId: string; accountCurrency: string; invoiceNumber: string; currency: string;
-  total: Prisma.Decimal; status: string;
+  subtotal: Prisma.Decimal; tax: Prisma.Decimal; total: Prisma.Decimal; status: string;
 };
 
 /** One invoice with its account's client, for owners that bill through this module. */
@@ -335,7 +335,7 @@ export async function invoiceSummary(client: Client, firmId: string, invoiceId: 
   if (!account) return null;
   return {
     id: invoice.id, billingAccountId: account.id, clientId: account.clientId, accountCurrency: account.currency, invoiceNumber: invoice.invoiceNumber,
-    currency: invoice.currency, total: invoice.total, status: invoice.status,
+    currency: invoice.currency, subtotal: invoice.subtotal, tax: invoice.tax, total: invoice.total, status: invoice.status,
   };
 }
 
@@ -455,4 +455,20 @@ export async function approveFinanceProfile(actor: StaffSessionActor, profileId:
       approvedDraftBasisSha256: basis, approvedByUserId: actor.userId, approvedAt: approvedAt.toISOString(),
     };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+}
+
+/** The invoice is posted and still has this much to pay. Locks it. */
+export async function requireCreditable(tx: Tx, firmId: string, invoiceId: string, amount: Prisma.Decimal) {
+  const found = await tx.billingInvoice.findFirst({ where: { firmId, id: invoiceId }, select: { billingAccountId: true } });
+  const account = found && await tx.billingAccount.findFirst({ where: { firmId, id: found.billingAccountId } });
+  if (!account) throw denied();
+  await lockClient(tx, firmId, account.clientId);
+  await lockAccount(tx, firmId, account.id);
+  const invoice = await lockInvoice(tx, firmId, invoiceId);
+  if (!invoice) throw denied();
+  if ((invoice.status !== INVOICE_POSTED && invoice.status !== INVOICE_SENT) || invoice.currency.toUpperCase() !== account.currency.toUpperCase())
+    throw refusal('gate.blocked', 'A credit note requires a posted invoice in the billing currency.');
+  const left = invoice.total.minus(await creditedOnInvoice(tx, firmId, invoiceId)).minus(await netAppliedToInvoice(tx, firmId, invoiceId));
+  if (amount.gt(left)) throw refusal('billing.over-credit', 'Credit notes cannot exceed the invoice value.');
+  return { invoice, account };
 }

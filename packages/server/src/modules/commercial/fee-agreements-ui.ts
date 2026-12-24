@@ -9,7 +9,7 @@ import { hasAcceptedTermsForFeeAgreement } from './engagement-letter-terms-ui.js
 import { firmCommercialAuthority, uiDate } from '../../platform/ui-scope.js';
 import {
   BillingRefusal, billingAccountForClient, createInvoiceDraft, creditedOnInvoice, ensureBillingAccount, FEE_MILESTONE_SOURCE, financeAuthority,
-  invoiceForSource, invoiceSummary, netAppliedToInvoice, normalizeMoney, INVOICE_POSTED, INVOICE_SENT,
+  invoiceForSource, invoiceSummary, netAppliedToInvoice, normalizeMoney, INVOICE_POSTED, INVOICE_SENT, vatOn,
 } from '../practice/public.js';
 import type { BillingInvoiceSummary } from '../practice/public.js';
 import { isCurrentAcceptedResponse, matchesAcceptedResponse } from './proposal-response-evidence.js';
@@ -34,7 +34,7 @@ import { advanceAmount, DEFAULT_ADVANCE_PERCENT, latestQuotation, matchesOfferPr
  */
 export type FeeMilestoneItem = {
   id: string; kind: string; amount: string; state: string; invoiceId: string | null; invoiceNumber: string | null;
-  invoiceStatus: string | null; allocated: string; outstanding: string; paidAt: string | null;
+  invoiceStatus: string | null; tax: string; allocated: string; outstanding: string; paidAt: string | null;
 };
 export type FeeEngagementOption = { id: string; serviceRoute: string; periodStart: string; periodEnd: string };
 export type AdvanceInvoicePreparation = { state: string; message: string; reconciliationRequired: boolean };
@@ -124,11 +124,11 @@ export async function isCurrentlyPaid(client: Client, agreement: Pick<Agreement,
   const found = invoice ?? await invoiceSummary(client, agreement.firmId, milestone.invoiceId);
   const currency = agreement.currency.toUpperCase();
   if (!found || found.clientId !== agreement.practiceClientId || found.currency.toUpperCase() !== currency ||
-      found.accountCurrency.toUpperCase() !== currency || !found.total.equals(milestone.amount) ||
+      found.accountCurrency.toUpperCase() !== currency || !found.subtotal.equals(milestone.amount) ||
       (found.status !== INVOICE_POSTED && found.status !== INVOICE_SENT)) return false;
   let applied = await netAppliedToInvoice(client, agreement.firmId, found.id);
   if (milestone.kind === 'BALANCE') applied = applied.plus(await creditedOnInvoice(client, agreement.firmId, found.id));
-  return applied.gte(milestone.amount);
+  return applied.gte(found.total);
 }
 
 /** Source GetForProposalAsync's milestone views: invoice, current settlement, and the displayed state. */
@@ -141,7 +141,7 @@ async function projectMilestones(client: Client, agreement: Agreement): Promise<
     if (invoice) {
       const applied = await netAppliedToInvoice(client, agreement.firmId, invoice.id);
       outstanding = milestone.kind === 'ADVANCE'
-        ? normalizeMoney(Prisma.Decimal.max(0, milestone.amount.minus(applied)))
+        ? normalizeMoney(Prisma.Decimal.max(0, invoice.total.minus(applied)))
         : normalizeMoney(invoice.total.minus(applied).minus(await creditedOnInvoice(client, agreement.firmId, invoice.id)));
     }
     // The retained PAID milestone stays immutable history; the view shows current settlement.
@@ -149,7 +149,7 @@ async function projectMilestones(client: Client, agreement: Agreement): Promise<
     items.push({
       id: milestone.id, kind: milestone.kind, amount: milestone.amount.toFixed(6), state, invoiceId: milestone.invoiceId,
       invoiceNumber: invoice?.invoiceNumber ?? null, invoiceStatus: invoice?.status ?? null,
-      allocated: milestone.amount.minus(outstanding).toFixed(6), outstanding: outstanding.toFixed(6), paidAt: milestone.paidAt?.toISOString() ?? null,
+      tax: (invoice?.tax ?? new Prisma.Decimal(0)).toFixed(6), allocated: (invoice?.total ?? milestone.amount).minus(outstanding).toFixed(6), outstanding: outstanding.toFixed(6), paidAt: milestone.paidAt?.toISOString() ?? null,
     });
   }
   return items;
@@ -355,7 +355,7 @@ export async function draftFeeMilestoneInvoice(tx: Prisma.TransactionClient, act
     // The full agreement identity keeps the number stable and unique across agreements.
     const invoiceNumber = `AGR-${agreement.id.replaceAll('-', '').toUpperCase()}-${kind === 'ADVANCE' ? 'ADV' : 'BAL'}`;
     invoiceId = await createInvoiceDraft(tx, actor, {
-      billingAccountId: accountId, invoiceNumber,
+      billingAccountId: accountId, invoiceNumber, tax: await vatOn(tx, actor.firmId, milestone.amount),
       lines: [{ description, quantity: new Prisma.Decimal(1), unitPrice: milestone.amount, sourceKind: FEE_MILESTONE_SOURCE, sourceId: milestone.id, sourceRevision: 1 }],
     });
   }

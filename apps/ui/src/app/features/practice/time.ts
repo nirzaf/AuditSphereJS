@@ -31,14 +31,14 @@ const isSupportedBudgetPhase = (value: unknown): value is SupportedBudgetPhase =
 const entryShape = obj({ id: guid, workDate: date, taskId: guid, taskTitle: text, userId: guid, durationMinutes: nat, startMinute: nat, activity: text,
   billableClassification: text, narrative: text, status: text, mappingVersionId: nullable(guid), fsliCode: nullable(str(100)), phase: str(100),
   lastReturnReason: nullable(str(2000)), createdAt: nullable(instant), revision: str(19), canEdit: bool, canCorrect: bool, hasChanges: bool,
-  supersedesId: nullable(guid), correctionReason: nullable(str(2000)) });
+  supersedesId: nullable(guid), correctionReason: nullable(str(2000)), canApprove: bool });
 const entry: Decoder<ReturnType<typeof entryShape>> = (value, path) => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new DecodeError(`${path || 'response'}: expected object`);
   const source = value as Record<string, unknown>;
   const changes = decodeTimeEntryChangeProjection(source, path);
   const decoded = entryShape({ ...source, ...changes, phase: source['phase'] ?? unassignedBudgetPhase,
     startMinute: source['startMinute'] ?? 540, lastReturnReason: source['lastReturnReason'] ?? null,
-    createdAt: source['createdAt'] ?? null, correctionReason: source['correctionReason'] ?? null }, path);
+    createdAt: source['createdAt'] ?? null, correctionReason: source['correctionReason'] ?? null, canApprove: source['canApprove'] ?? false }, path);
   if (decoded.canEdit && !['DRAFT', 'RETURNED'].includes(decoded.status) || decoded.canCorrect && decoded.status !== 'APPROVED' ||
       decoded.canEdit && decoded.canCorrect) throw new DecodeError(`${path}: inconsistent time-change capability`);
   return decoded;
@@ -270,7 +270,7 @@ export const decodeTime = (value: unknown, path: string) => {
       @if (v.isApprover) {
         <section class="panel" aria-labelledby="queue-heading">
           <h2 id="queue-heading" #approvalHeading tabindex="-1">Time approval queue</h2>
-          <p>Independent approval segregation: managers and partners cannot approve their own time entries.</p>
+          <p>Independent approval segregation: managers and partners cannot approve their own time entries. This time is no-charge, so only a Partner approves it; a manager can return it.</p>
           <p>This is a live queue, not a fixed snapshot. Refresh from the start to include newly submitted or backdated work.</p>
           <nav class="time-pages" aria-label="Time approval pages">
             <button matButton type="button" (click)="previousApprovalPage()" [disabled]="approvalNavigationBlocked() || approvalPositions().length === 1">Previous approvals</button>
@@ -289,7 +289,8 @@ export const decodeTime = (value: unknown, path: string) => {
             <tbody>@for (e of v.awaitingApproval; track e.id) {
               <tr><td>{{ e.workDate }}</td><td><code>{{ e.userId }}</code></td><td>{{ e.taskTitle }}</td><td>{{ phaseLabel(e.phase) }}</td><td>{{ e.fsliCode ?? '—' }}@if (e.mappingVersionId) { <small> · <code>{{ e.mappingVersionId }}</code></small> }</td><td>{{ e.durationMinutes }}m</td><td>{{ e.activity }}</td><td>{{ e.narrative }}</td>
                 <td>
-                  <button matButton="filled" (click)="act(e.id, 'approve', 'Time entry was approved.')" [disabled]="cmd.busy() || !!returningTimeId() || !!activeTimeChange()">Approve</button>
+                  @if (e.canApprove) { <button matButton="filled" (click)="act(e.id, 'approve', 'Time entry was approved.')" [disabled]="cmd.busy() || !!returningTimeId() || !!activeTimeChange()">Approve</button> }
+                  @else { <small>A Partner approves this entry.</small> }
                   @if (returningTimeId() === e.id) {
                     <label>Return reason * <textarea [name]="'return-reason-' + e.id" [ngModel]="timeReturnReason()" (ngModelChange)="timeReturnReason.set($event)" maxlength="2000" required></textarea></label>
                     <button matButton type="button" (click)="returnTime(e.id)" [disabled]="cmd.busy() || !timeReturnReason().trim()">Return time</button>

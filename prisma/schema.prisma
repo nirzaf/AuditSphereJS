@@ -3878,6 +3878,7 @@ model BillingCreditNote {
   amount           Decimal  @db.Decimal(19, 6)
   reason           String   @db.VarChar(1000)
   status           String   @default("ISSUED") @db.VarChar(20)
+  kind             String   @default("CREDIT_NOTE") @db.VarChar(20)
   createdByUserId  String   @db.Uuid
   createdAt        DateTime @db.Timestamptz(6)
 
@@ -11738,4 +11739,70 @@ model AuditProcedureDraft {
   procedure     AuditWorkprogramProcedure @relation(fields: [firmId, clientId, engagementId, procedureId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, onUpdate: NoAction, map: "procedure_draft_scope_fk")
 
   @@id([procedureId, ownerUserId, baseRevision])
+}
+
+/// R23-D07 (docs/parity D-P75): the VAT rate and the ledger accounts of invoices and income from a given date.
+model FirmInvoicePolicy {
+  id                  String    @id @db.Uuid
+  firmId              String    @db.Uuid
+  version             Int
+  effectiveFrom       DateTime  @db.Date
+  vatRatePercent      Decimal   @db.Decimal(5, 2)
+  vatAccountId        String?   @db.Uuid
+  receivableAccountId String    @db.Uuid
+  advanceAccountId    String    @db.Uuid
+  incomeAccountId     String    @db.Uuid
+  writeOffAccountId   String    @db.Uuid
+  reason              String    @db.VarChar(1000)
+  recordedBy          String    @db.Uuid
+  recordedAt          DateTime  @db.Timestamptz(6)
+  confirmedBy         String?   @db.Uuid
+  confirmedAt         DateTime? @db.Timestamptz(6)
+
+  @@unique([firmId, version])
+  @@unique([firmId, id])
+}
+
+/// A credit note, write-off or refund that finance asked for and a Partner decides.
+model BillingAdjustment {
+  id               String    @id @db.Uuid
+  firmId           String    @db.Uuid
+  billingAccountId String    @db.Uuid
+  kind             String    @db.VarChar(20)
+  invoiceId        String?   @db.Uuid
+  receiptId        String?   @db.Uuid
+  reference        String    @db.VarChar(200)
+  currency         String    @db.Char(3)
+  amount           Decimal   @db.Decimal(19, 6)
+  reason           String    @db.VarChar(1000)
+  requestId        String    @db.Uuid
+  status           String    @default("PENDING_REVIEW") @db.VarChar(20)
+  submittedBy      String    @db.Uuid
+  submittedAt      DateTime  @db.Timestamptz(6)
+  reviewedBy       String?   @db.Uuid
+  reviewedAt       DateTime? @db.Timestamptz(6)
+  reviewReason     String?   @db.VarChar(1000)
+
+  @@unique([firmId, id])
+  @@unique([firmId, submittedBy, requestId])
+  @@index([firmId, invoiceId, submittedAt], map: "BillingAdjustment_invoice_idx")
+  @@index([firmId, receiptId, submittedAt], map: "BillingAdjustment_receipt_idx")
+}
+
+/// Finance's word that the signed letter supports booking the fee on release, kept with the entry it allowed.
+model FeeIncomeEntry {
+  id          String   @id @db.Uuid
+  firmId      String   @db.Uuid
+  agreementId String   @db.Uuid
+  journalId   String   @db.Uuid
+  letterId    String   @db.Uuid
+  releasedAt  DateTime @db.Timestamptz(6)
+  amount      Decimal  @db.Decimal(19, 6)
+  letterBasis String   @db.VarChar(1000)
+  confirmedBy String   @db.Uuid
+  confirmedAt DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, id])
+  @@unique([firmId, journalId])
+  @@index([firmId, agreementId], map: "FeeIncomeEntry_agreement_idx")
 }

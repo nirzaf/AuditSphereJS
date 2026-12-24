@@ -61,3 +61,11 @@ name, the service, the period and the firm's partners, nothing from the file.
 ## Nest composition
 
 `practice.module.ts` registers this module's controllers. Providers belong there too; `AppModule` only imports the module.
+
+### Invoice accounting (R23-D07)
+
+`FirmInvoicePolicy`, `BillingAdjustment` and `FeeIncomeEntry` belong to this module. `invoicePolicyOn` returns the confirmed
+setting of a day in Qatar and `vatOn` (exported through `public.ts`) the VAT of a fee invoice drafted now. `BillingEntryService`
+prepares draft journals with `sourceKind` `BILLING_*`; the ordinary review and posting follow. A fee is income only after
+`finalPackageReleasedAt` of governance. Credit notes, write-offs and refunds go through `BillingAdjustment`; nothing else
+creates a `BillingCreditNote`. Test: `apps/api/tests/invoice-income-ui.integration.ts`.

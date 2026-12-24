@@ -225,7 +225,8 @@ async function open(closing: Array<() => Promise<unknown>>) {
     await ok(await finance.post(`finance/invoices/${invoiceId}/submit`));
     await server.approveInvoice(checker.actor, invoiceId);
     await ok(await finance.post(`finance/invoices/${invoiceId}/post`));
-    const amount = agreement.milestones.find(milestone => milestone.kind === 'ADVANCE')!.amount.toFixed(2);
+    // The client pays the invoice with its VAT, not the agreed amount.
+    const amount = (await db.billingInvoice.findUniqueOrThrow({ where: { id: invoiceId } })).total.toFixed(2);
     const paid = await ok(await finance.post(`fee-agreements/${agreement.id}/advance-payment`, {
       amount, reference: `TT-${agreement.id.slice(0, 8)}`, reviewed: true, receivedAt: new Date(Date.now() - 1000).toISOString() }));
     assert.equal(paid.paid, true);

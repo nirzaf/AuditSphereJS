@@ -648,6 +648,9 @@ describe('foreground practice time tracker integration', () => {
     };
     const { fixture, component, http } = open({ ...workspace, isApprover: true, awaitingApproval: [submitted] });
     try {
+      const buttons = () => [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].map(button => button.textContent?.trim());
+      expect(fixture.nativeElement.textContent).toContain('A Partner approves this entry.');
+      expect(buttons()).not.toContain('Approve');
       component.beginReturn(entryId);
       component.timeReturnReason.set('  Explain the source of the recorded hours.  ');
       fixture.detectChanges();

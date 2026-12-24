@@ -141,7 +141,7 @@ test('practice analytics pages engagement economics and reports utilization, tas
       engagementId: first, label: `Gulf · FinancialStatementAudit ${firstEnd}`, currency: 'QAR', budgetMinutes: 180, budgetValue: '900.000000', actualMinutes: 180,
       standardValue: '900.000000', actualCost: null, billed: '450.000000', collected: '0.000000', realizationPercent: '50', billingRealizationToDatePreviewPercent: null, contractRealizationPercent: null, collectionPercent: '0', profit: null,
       marginPercent: null, budgetVarianceMinutes: 0, costComplete: false, contractedFee: null, contractCurrency: null, lifetimeStandardValue: null,
-      contractedFeeLessStandardValue: null, nonChargeableMinutes: 0,
+      contractedFeeLessStandardValue: null, nonChargeableMinutes: 0, lifetimeNonChargeableMinutes: 0,
     });
     // The corrected-away entry drops out and its replacement counts; time outside the period does not.
     assert.deepEqual([secondRow.actualMinutes, secondRow.standardValue, secondRow.billed, secondRow.collected, secondRow.realizationPercent, secondRow.collectionPercent,
@@ -330,7 +330,14 @@ test('practice analytics pages engagement economics and reports utilization, tas
       (error: { code?: string }) => error.code === 'scope.denied');
     await db.user.update({ where: { id: sam }, data: { role: 'BILLING' } });
     await db.roleGrant.create({ data: { userId: sam, capability: 'PRACTICE_MANAGE', firmId, grantedBy: fixtureUser, reason: 'finance manager' } });
-    assert.equal((await practiceAnalytics({ userId: sam, firmId } as never, { from: '2026-11-01', to: '2026-11-30' })).engagements.length, 3);
+    // Staff cost and margin are for Partners and finance; an administrator reads the rest (R23-D07).
+    const readAgain = () => practiceAnalytics({ userId: sam, firmId } as never, { from: '2026-11-01', to: '2026-11-30' });
+    const asFinance = await readAgain();
+    assert.deepEqual([asFinance.engagements.length, asFinance.staffCostVisible], [3, true]);
+    await db.user.update({ where: { id: sam }, data: { role: 'ADMIN' } });
+    const asAdministrator = await readAgain();
+    assert.deepEqual([asAdministrator.engagements.length, asAdministrator.staffCostVisible], [3, false]);
+    assert.ok(asAdministrator.engagements.every(row => row.actualCost === null && row.profit === null && row.marginPercent === null && !row.costComplete));
 
     // Keep the selected-period measure exact across large, individually valid snapshots. Two half-hour rows
     // together earn a micro-unit that neither stored (individually half-even rounded) row contains.

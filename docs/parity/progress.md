@@ -957,3 +957,10 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 - [A firm-wide Partner records where client data is kept](../evidence/C02/client-data-place-2026-12-24.md) before any engagement letter is written. Outside Qatar, the letter tells the client.
 - The adopted operating targets are recorded: 25 staff and 20 client users, 99.5% availability a month, 15 minutes of data loss, 4 hours to recover. None is proven, because there is no staging environment yet.
 - D08 stays Partial for that proof, the hosting place and the tenant checks. Next: D07, dated VAT settings and revenue on release. The verified count is unchanged at 276 of 314.
+
+## 2026-12-24 — VAT with a start date, and fees that become income on release
+
+- [Finance records a dated VAT rate and the ledger accounts, and a Partner confirms them](../evidence/C22/r23-d07-invoice-accounting-2026-12-24.md). Fee invoices show net, VAT and total.
+- The fee stays an advance, a liability, until the final documents are released. Finance then books it as income and names the clause of the letter.
+- Credit notes, write-offs and refunds need a Partner who did not ask for them. Only a Partner approves time that is not charged.
+- D07, M5-02 and M5-04 are verified. Next: D01, the balance invoice after release. The verified count is 279 of 314.

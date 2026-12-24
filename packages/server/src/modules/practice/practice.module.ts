@@ -3,6 +3,7 @@ import { BudgetUiController } from './budget-ui-controller.js';
 import { CommunicationRegisterUiController } from './communication-register-ui-controller.js';
 import { FinanceUiController } from './finance-ui-controller.js';
 import { PracticeFirmController } from './firm-controller.js';
+import { InvoiceIncomeUiController } from './invoice-income-ui-controller.js';
 import { PracticeLedgerController } from './ledger-controller.js';
 import { NativeLocalTaskRemindersUiController } from './native-local-task-reminders-ui-controller.js';
 import { NativePbcDraftUiController } from './native-pbc-draft-ui-controller.js';
@@ -46,6 +47,7 @@ import { PracticeServicesModule } from './practice-services.module.js';
   PracticeTimeEntryController,
   PortfolioUiController,
   FinanceUiController,
+  InvoiceIncomeUiController,
   EngagementWorkflowPlanUiController,
   WorkflowTemplatesUiController,
   WorkflowReminderRulesUiController,

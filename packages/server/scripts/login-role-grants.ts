@@ -440,6 +440,11 @@ export async function grantLoginRights(client: Pick<Client, 'query'>) {
   await client.query('GRANT UPDATE ("approved", "approvedByUserId", "approvedAt", "approvedDraftRevision", "approvedDraftBasisSha256") ON "FirmFinanceProfile" TO auditsphere_api');
   await client.query('GRANT UPDATE ("status", "approvedByUserId", "approvedAt", "postedAt", "sentAt") ON "BillingInvoice" TO auditsphere_api');
   await client.query('GRANT UPDATE ("status", "reviewedByUserId", "reviewedAt", "reviewReason") ON "BillingReceiptAllocationReversal" TO auditsphere_api');
+  // Invoice accounting (migration 202612240010): a setting is confirmed once, a credit or refund is decided once.
+  await client.query('GRANT SELECT, INSERT ON "FirmInvoicePolicy", "BillingAdjustment", "FeeIncomeEntry" TO auditsphere_api');
+  await client.query('GRANT UPDATE ("confirmedBy", "confirmedAt") ON "FirmInvoicePolicy" TO auditsphere_api');
+  await client.query('GRANT UPDATE ("status", "reviewedBy", "reviewedAt", "reviewReason") ON "BillingAdjustment" TO auditsphere_api');
+  await client.query('GRANT SELECT ON "FirmInvoicePolicy" TO auditsphere_worker');
   await client.query('GRANT SELECT, INSERT ON "SignatureSpecimen", "FirmSealSpecimen" TO auditsphere_api');
   await client.query('GRANT UPDATE ("revokedAt") ON "SignatureSpecimen" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "CorrespondenceDispatchRecord", "EngagementLetterAuthorization", "EngagementLetterAcceptance", "EngagementLetterSignedPdf", "EngagementLetterSignedPdfVerification" TO auditsphere_api');

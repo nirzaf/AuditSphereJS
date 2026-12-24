@@ -41,11 +41,11 @@ const CLIENT_WAIT_UNAVAILABLE = 'Client wait needs provider-accepted PBC email s
 export const PRACTICE_ANALYTICS_DEFINITIONS: readonly string[] = [
   'Contract contribution = agreed contract fee − lifetime approved-time standard value, in the contract currency. This lifetime basis is separate from the period\'s billed less recorded staff cost and from firm ledger profit; missing rates or mixed currencies make it unavailable.',
   'Standard value = approved billable minutes × captured charge-out rate ÷ 60. Approved non-billable and no-charge time counts in actual hours and actual cost and has no charge-out value; it is shown separately. Billable time without a captured rate still makes the value unavailable.',
-  'Actual cost = approved minutes × staff cost rate effective on the work date ÷ 60 (charge-out rates are not costs). Missing or conflicting latest effective rates make recorded staff cost, billed less recorded staff cost and its margin unavailable.',
+  'Actual cost = approved minutes × staff cost rate effective on the work date ÷ 60 (charge-out rates are not costs). Missing or conflicting latest effective rates make recorded staff cost, billed less recorded staff cost and its margin unavailable. Only Partners and finance managers see these figures.',
   'Billed = posted invoice lines sourced from the engagement\'s approved time or fee milestones (credit notes deducted), engagement to date at the time of the query rather than limited to the selected work dates. It is not recognized revenue.',
   'Collected = receipt allocations to those invoices net of approved reversals, pro rata to the engagement\'s share of each invoice, engagement to date. It is not cash received within the selected period.',
   'Existing billing realization compares billed to date against standard value in the selected work dates; collection ratio = collected ÷ billed; billed-less-staff-cost margin = (billed − recorded staff cost) ÷ billed. Billed less recorded staff cost excludes overheads and is not firm accounting profit. Ratios are per engagement and are never averaged into a firm ratio.',
-  'Contract realization = agreed contract fee ÷ lifetime approved billable standard value in the contract currency. Missing or zero standard value leaves the percentage unavailable.',
+  'Contract realization = agreed contract fee ÷ lifetime approved billable standard value in the contract currency. Missing or zero standard value leaves the percentage unavailable. Approved no-charge hours are shown beside it; only a Partner can approve them.',
   'To-date billing realization preview = engagement-to-date billed ÷ lifetime approved billable standard value. It requires a single contract, the same known currency and a positive standard value with complete captured rates. It does not change the existing finance policy or use collections as billed revenue.',
   'Budget hours remaining / overrun = current approved budget minutes − approved actual minutes in the selected work dates; a negative value is an overrun, and an engagement without an approved budget has no budget minutes.',
   'Engagement financial figures are available only when approved time, the current approved budget and posted invoices use one known currency; no foreign-exchange conversion is implied.',
@@ -104,8 +104,10 @@ export function practiceAnalyticsRequest(query: PracticeAnalyticsQuery) {
 
 /** Source AuthorizeReadAsync: Partner, Administrator or FinanceManager, internal and firm-wide. */
 export async function practiceAnalyticsReader(actor: Pick<StaffSessionActor, 'userId' | 'firmId'>): Promise<boolean> {
-  return (await firmPlanner(actor)) || (await firmAdministrator(actor)) || (await financeAuthority(actor, 'MANAGER', null));
+  return (await staffCostReader(actor)) || (await firmAdministrator(actor));
 }
+/** Staff cost and margin are for Partners and finance only (R23-D07, docs/parity D-P75). */
+const staffCostReader = async (actor: Pick<StaffSessionActor, 'userId' | 'firmId'>) => (await firmPlanner(actor)) || (await financeAuthority(actor, 'MANAGER', null));
 
 const normalizeCurrency = (currency: string | null | undefined) => {
   const trimmed = currency?.trim() ?? '';
@@ -115,7 +117,7 @@ const normalizeCurrency = (currency: string | null | undefined) => {
 export async function practiceAnalytics(actor: StaffSessionActor, query: PracticeAnalyticsQuery = {}) {
   const request = practiceAnalyticsRequest(query);
   if (!await practiceAnalyticsReader(actor)) throw refusal('scope.denied', 'Access denied.');
-  const firmId = actor.firmId;
+  const firmId = actor.firmId, staffCostVisible = await staffCostReader(actor);
   const reportingPreviewPolicy = await practicePreviewPolicy(db, firmId);
   const fromDate = new Date(`${request.from}T00:00:00Z`), toDate = new Date(`${request.to}T00:00:00Z`);
   const endExclusive = new Date(toDate.getTime() + DAY_MS);
@@ -142,6 +144,10 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
     where: { firmId, engagementId: { in: engagementIds }, status: 'APPROVED', workDate: { gte: fromDate, lte: toDate } },
     _sum: { durationMinutes: true },
   });
+  const lifetimeNative = engagementIds.length === 0 ? [] : await db.nativePracticeTimeCurrent.groupBy({
+    by: ['engagementId'], where: { firmId, engagementId: { in: engagementIds }, status: 'APPROVED' }, _sum: { durationMinutes: true },
+  });
+  const lifetimeNoCharge = new Map(lifetimeNative.map(row => [row.engagementId, row._sum.durationMinutes ?? 0]));
   const nativeMinutesByEngagement = new Map(nativeTime.map(row => [row.engagementId, row._sum.durationMinutes ?? 0]));
 
   const pageBilling = engagementIds.length ? await db.$queryRawTyped(practiceAnalyticsPageBilling(firmId, engagementIds.join(','))) : [];
@@ -227,7 +233,7 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
     const standard = capturedValue === null ? null : new Prisma.Decimal(capturedValue.toFixed(6));
     // No staff cost rate is recorded (D-P66). With approved work the source's empty rate table yields
     // unavailable cost. Only an empty period with a known currency has a complete zero cost.
-    const costComplete = currencyIsSafe && mine.length === 0 && !nativeMinutesByEngagement.has(id);
+    const costComplete = staffCostVisible && currencyIsSafe && mine.length === 0 && !nativeMinutesByEngagement.has(id);
     const cost = costComplete ? zero : null;
     billed = normalizeMoney(billed); collected = normalizeMoney(collected);
     const safeBilled = currencyIsSafe ? billed : null, safeCollected = currencyIsSafe ? collected : null;
@@ -264,7 +270,7 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
       contractedFee: contract ? money(contract.agreedFee) : null, contractCurrency: contract?.currency ?? null,
       lifetimeStandardValue: contribution ? contribution.lifetimeStandardValue.toFixed(6) : null,
       contractedFeeLessStandardValue: contribution ? contribution.feeLessStandardValue.toFixed(6) : null,
-      nonChargeableMinutes: nativeMinutes,
+      nonChargeableMinutes: nativeMinutes, lifetimeNonChargeableMinutes: lifetimeNoCharge.get(id) ?? 0,
     };
   });
 
@@ -362,7 +368,7 @@ export async function practiceAnalytics(actor: StaffSessionActor, query: Practic
 
   return {
     from: request.from, to: request.to, engagements: rows, departments, milestones, workload, phaseWorkload, reviewTurnaround, clientWait,
-    reportingPreviewPolicy,
+    reportingPreviewPolicy, staffCostVisible,
     definitions: PRACTICE_ANALYTICS_DEFINITIONS, engagementPageSize: request.pageSize, hasMoreEngagements: hasMore, nextEngagementId,
   };
 }

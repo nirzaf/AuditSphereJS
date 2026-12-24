@@ -16,7 +16,7 @@ const invoice = (count = 26, n = 1) => ({ id: id(n), billingAccountId: id(50), i
   outstanding: '67.50', credited: '0.00', allocated: '32.50', canAct: true,
   lines: [{ description: 'Synthetic confidential line', quantity: '1.00', unitPrice: '100.00', lineTotal: '100.00' }],
   allocations: Array.from({ length: count }, (_, i) => allocation(i)), receipts: [], receiptsHaveMore: false,
-  creditNotes: [], creditNotesHaveMore: false, paymentTerms: [], paymentTermsHaveMore: false,
+  creditNotes: [], creditNotesHaveMore: false, creditRequests: [], paymentTerms: [], paymentTermsHaveMore: false,
   canSubmitPaymentTerms: false, canReviewPaymentTerms: false, canIssueCreditNote: false,
   canApproveInvoice: false, canPostInvoice: true, canSendInvoice: false });
 
@@ -146,8 +146,8 @@ describe('Invoice exact read and allocation pagination', () => {
     ])(`clears protected invoice after ${action} authority refusal $status/$code without retrying the command`, async ({ status, code }) => {
       const payload = { ...invoice(), status: action === 'approve' ? 'REVIEW_REQUIRED' : action === 'post' ? 'APPROVED' : 'POSTED',
         canApproveInvoice: action === 'approve', canPostInvoice: action === 'post', canSendInvoice: action === 'send',
-        receipts: [{ id: id(600), reference: 'PRIVATE receipt history', currency: 'QAR', amount: '40.00', allocated: '0.00', remaining: '40.00', receivedAt: '2026-10-01T09:00:00Z' }],
-        creditNotes: [{ id: id(601), noteNumber: 'PRIVATE credit history', currency: 'QAR', amount: '1.00', reason: 'Private correction', createdAt: '2026-10-01T09:00:00Z' }] };
+        receipts: [{ id: id(600), reference: 'PRIVATE receipt history', currency: 'QAR', amount: '40.00', allocated: '0.00', refunded: '0.00', remaining: '40.00', receivedAt: '2026-10-01T09:00:00Z' }],
+        creditNotes: [{ id: id(601), kind: 'CREDIT_NOTE', noteNumber: 'PRIVATE credit history', currency: 'QAR', amount: '1.00', reason: 'Private correction', createdAt: '2026-10-01T09:00:00Z' }] };
       const f = open(payload); const c = f.componentInstance;
       // Keep 401 session revalidation controlled so this tests command-authority clearing directly.
       const sessionRefresh = vi.spyOn(TestBed.inject(SessionService), 'refresh').mockResolvedValue(false);

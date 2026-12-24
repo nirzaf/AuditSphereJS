@@ -423,7 +423,7 @@ test('[AC-39] [AC-40] practice economics show utilization and fee contribution f
       nativeOnlyRow.actualCost, nativeOnlyRow.costComplete], [252, 252, 'UNAVAILABLE', null, null, false]);
     const contractRow = full.engagements.find((item: { engagementId: string }) => item.engagementId === engagementId);
     assert.deepEqual([contractRow.actualMinutes, contractRow.nonChargeableMinutes, contractRow.currency, contractRow.standardValue,
-      contractRow.actualCost, contractRow.costComplete], [37, 37, 'QAR', '0.000000', null, false],
+      contractRow.actualCost, contractRow.costComplete, contractRow.lifetimeNonChargeableMinutes], [37, 37, 'QAR', '0.000000', null, false, 1200 + 37],
       'known currency does not make the cost of approved no-charge time available');
     const end = await ok(await fetch(totalsUrl + '&engagementPageSize=1&afterEngagementId=' + last.engagements[0].engagementId, { headers: { cookie } }));
     assert.deepEqual([end.engagements, end.hasMoreEngagements, end.nextEngagementId], [[], false, null]);

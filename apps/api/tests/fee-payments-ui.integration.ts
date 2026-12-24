@@ -5601,7 +5601,16 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
           const beforeApproval=rowOf(await page());
           assert.deepEqual([beforeApproval.approvedMinutesToDate,roleLine(beforeApproval).knownRemainingMinutes],
             [beforeTime.approvedMinutesToDate,roleLine(beforeTime).knownRemainingMinutes]);
-          assert.equal((await ok(await fw(time+'/'+entryId+'/approve',pbcReviewerAuth,{}))).value,true);
+          // No-charge time needs a Partner of the engagement (R23-D07).
+          await failure(await fw(time+'/'+entryId+'/approve',pbcReviewerAuth,{}),400,'protected-state.denied');
+          const timePartnerId=randomUUID();
+          await db.user.create({data:{id:timePartnerId,email:'time-partner-146@example.invalid',displayName:'Synthetic Time Partner',role:'APPROVER'}});
+          const timePartnerPlace={...pbcScope,userId:timePartnerId};
+          await db.membership.create({data:{...timePartnerPlace,role:'APPROVER'}});
+          await db.roleGrant.createMany({data:['FIELDWORK_WRITE','REVIEW_RESOLVE'].map(capability=>({...timePartnerPlace,capability,grantedBy:fixtureUser,reason:'Synthetic approval of no-charge time'}))});
+          assert.equal((await ok(await fw(time+'/'+entryId+'/approve',await issuePbcStaff(timePartnerId),{}))).value,true);
+          await db.roleGrant.updateMany({where:timePartnerPlace,data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+          await db.membership.deleteMany({where:timePartnerPlace});
           const evidence=await db.nativePracticeTimeCurrent.findUniqueOrThrow({where:{entryId}});
           assert.deepEqual([evidence.firmId,evidence.clientId,evidence.engagementId,evidence.status,evidence.durationMinutes],
             [firmId,pbcScope.clientId,engagementId,'APPROVED',60]);

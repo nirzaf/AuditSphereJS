@@ -4,7 +4,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
 import { denied, lockClient, lockFirm, refusal } from './billing.js';
-import { canManageEngagement, canWorkOnEngagement } from './engagement-authority.js';
+import { canManageEngagement, canWorkOnEngagement, holdsEngagementAuthority } from './engagement-authority.js';
 import { uuidv7 } from '../../platform/uuid.js';
 import type { NativeTimeDraftInput, NativeTimeTaskInput } from './native-time-input.js';
 
@@ -122,6 +122,9 @@ export function reviewNativeTime(actor: Actor, entryId: string, action: Action, 
     const owner = entry.ownerUserId === actor.userId;
     const elevated = action !== 'SUBMITTED' || !owner;
     await authorizeTime(tx, actor, scope, elevated);
+    // Approval is what makes the time no-charge, and only a Partner may do that (R23-D07). A manager can still return it.
+    if (action === 'APPROVED' && !await holdsEngagementAuthority(tx, actor, scope, ['APPROVER'], 'REVIEW_RESOLVE'))
+      throw protectedState('Only a Partner can approve no-charge time. You can return the entry.');
     if (owner && action !== 'SUBMITTED') throw protectedState('Time preparers cannot decide their own entry.');
     const previous = await tx.nativePracticeTimeEvent.findFirst({ where: { firmId, entryId }, orderBy: { sequence: 'desc' } });
     const current = await tx.nativePracticeTimeCurrent.findFirst({ where: { ...scope, entryId, ownerUserId: entry.ownerUserId },

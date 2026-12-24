@@ -19,6 +19,8 @@ interface Milestone {
   invoiceId: string | null;
   invoiceNumber: string | null;
   invoiceStatus: string | null;
+  /** VAT on the invoice, on top of the agreed amount. */
+  tax?: string;
   allocated: string;
   outstanding: string;
   paidAt: string | null;
@@ -146,6 +148,7 @@ export function decodeFeeAgreement(value: unknown): Workspace {
       !['ADVANCE', 'BALANCE'].includes(m.kind) ||
       typeof m.state !== 'string' ||
       !['amount', 'allocated', 'outstanding'].every((k) => exactDecimal(m[k])) ||
+      (m.tax !== undefined && !exactDecimal(m.tax)) ||
       !(m.invoiceId === null || guid(m.invoiceId)) ||
       !['invoiceNumber', 'invoiceStatus', 'paidAt'].every(
         (k) => m[k] === null || typeof m[k] === 'string',
@@ -181,7 +184,7 @@ function decodeFinanceFeeAgreement(value: unknown, expectedAgreementId: string):
   const clientName = raw['clientName'];
   if (!Array.isArray(milestones) || milestones.some((item) => !exactKeys(item, [
     'id', 'kind', 'amount', 'state', 'invoiceId', 'invoiceNumber', 'invoiceStatus', 'allocated',
-    'outstanding', 'paidAt',
+    'outstanding', 'paidAt', 'tax',
   ])) || !Array.isArray(creationBlockers) || creationBlockers.length !== 0 ||
       !Array.isArray(engagements) || engagements.length !== 0 ||
       !exactKeys(raw['advancePreparation'], ['state', 'message', 'reconciliationRequired']))
@@ -317,7 +320,7 @@ function decodeFinanceFeeAgreement(value: unknown, expectedAgreementId: string):
                         <small role="status" data-testid="advance-preparation">{{ w.advancePreparation.message }}</small>
                       }
                     </td>
-                    <td>{{ m.amount }} {{ w.currency }}</td>
+                    <td>{{ m.amount }} {{ w.currency }}@if (hasTax(m)) { <small> + VAT {{ m.tax }}</small> }</td>
                     <td>{{ m.state }}</td>
                     <td>
                       @if (m.invoiceId) {
@@ -539,6 +542,7 @@ export class FeeAgreement implements NavigationProtected {
   readonly proposalId = input('');
   readonly basisNeedsReview = input(false);
   readonly agreementId = input('');
+  hasTax(milestone: Milestone): boolean { return /[1-9]/.test(milestone.tax ?? ''); }
   readonly financeMode = computed(() => !this.proposalId() && !!this.agreementId());
   private readonly http = inject(HttpClient);
   private readonly session = inject(SessionService);

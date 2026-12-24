@@ -126,6 +126,13 @@ The internal projection is unavailable directly to all three logins. Application
 authorization still checks the administrator, command review and fresh recipient
 authority. Database permissions do not enable a provider or grant Graph scopes.
 
+### Invoice accounting
+
+2026-12-24, verified locally. Migration `202612240010_invoice_income`. The API login reads and adds invoice settings, credit and
+refund requests and income entries. It may write only the confirmation of a setting and the decision on a request, once each,
+which the database checks for every login. The worker login reads the settings, because it drafts fee invoices. No Microsoft 365
+permission changes.
+
 ### Quarterly access review
 
 2026-12-24, verified locally. Migration `202612240008_access_review`. The API login reads and adds confirmations and completed

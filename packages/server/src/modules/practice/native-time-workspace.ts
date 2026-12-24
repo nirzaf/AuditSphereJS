@@ -4,6 +4,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { denied } from './billing.js';
+import { holdsEngagementAuthority } from './engagement-authority.js';
 import { covers, workAuthority } from './native-work-authority.js';
 import type { NativeTimeQuery } from './native-time-input.js';
 
@@ -12,7 +13,7 @@ type TimeRow = {
   id: string; workDate: string; taskId: string; taskTitle: string; userId: string; durationMinutes: number; startMinute: number;
   activity: string; narrative: string; phase: string; mappingVersionId: string | null; fsliCode: string | null;
   status: string; lastReturnReason: string | null; createdAt: string; revision: string;
-  hasChanges: boolean; supersedesId: string | null; correctionReason: string | null;
+  hasChanges: boolean; clientId: string; engagementId: string; supersedesId: string | null; correctionReason: string | null;
 };
 const MAX_OPTIONS = 5000;
 const unavailable = () => new UiError(409, 'time.scope-unsupported',
@@ -35,7 +36,7 @@ async function rows(tx: Tx, actor: StaffSessionActor, q: NativeTimeQuery, taskId
     ? Prisma.sql`c."workDate" ASC, e.id ASC`
     : Prisma.sql`c."workDate" DESC, e."createdAt" DESC, e.id DESC`;
   const records = await tx.$queryRaw<TimeRow[]>`
-    SELECT e.id, to_char(c."workDate", 'YYYY-MM-DD') AS "workDate", t.id AS "taskId",
+    SELECT e.id, e."clientId", e."engagementId", to_char(c."workDate", 'YYYY-MM-DD') AS "workDate", t.id AS "taskId",
       t.title AS "taskTitle", e."ownerUserId" AS "userId", c."durationMinutes", c."startMinute", c.activity,
       c.narrative, e.phase, e."mappingVersionId", e."fsliCode", c.status, c.revision::text AS revision,
       c."supersedesEntryId" AS "supersedesId", c."correctionReason",
@@ -57,7 +58,11 @@ async function rows(tx: Tx, actor: StaffSessionActor, q: NativeTimeQuery, taskId
     LIMIT ${(approvals ? q.approvalPageSize : q.entriesPageSize) + 1}`;
   // Only the actor's own records offer a change on this surface. An approval
   // queue item can only be decided; a superseded entry only exposes history.
-  return records.map(row => ({ ...row, billableClassification: 'NON_BILLABLE',
+  // Only a Partner makes time no-charge (R23-D07). Managers see the queue and can return an entry.
+  const partner = new Map<string, boolean>();
+  if (approvals) for (const { clientId, engagementId } of records) if (!partner.has(engagementId))
+    partner.set(engagementId, await holdsEngagementAuthority(tx, actor, { clientId, engagementId }, ['APPROVER'], 'REVIEW_RESOLVE'));
+  return records.map(({ clientId: _client, engagementId, ...row }) => ({ ...row, canApprove: partner.get(engagementId) ?? false, billableClassification: 'NON_BILLABLE',
     canEdit: !approvals && ['DRAFT', 'RETURNED'].includes(row.status),
     canCorrect: !approvals && row.status === 'APPROVED' }));
 }

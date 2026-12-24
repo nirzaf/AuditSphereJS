@@ -31,7 +31,7 @@ export type InvoiceWorkspaceQuery = { receiptBefore?: unknown; receiptBeforeId?:
 
 type Cursor = { at: string; id: string } | null;
 type ReceiptHistoryRow = { id: string; reference: string; currency: string; amount: Prisma.Decimal; receivedAt: string };
-type CreditHistoryRow = { id: string; noteNumber: string; currency: string; amount: Prisma.Decimal; reason: string; createdAt: string };
+type CreditHistoryRow = { id: string; kind: string; noteNumber: string; currency: string; amount: Prisma.Decimal; reason: string; createdAt: string };
 
 // Preserve the established three-place representation when no finer stored value needs to be carried forward.
 const historyInstant = (utc: string) => utc.replace(/(\.\d{3})000Z$/, '$1Z');
@@ -138,13 +138,15 @@ export async function invoiceWorkspace(actor: StaffSessionActor, invoiceId: stri
     where: { firmId: actor.firmId, status: 'APPROVED', receiptAllocationId: { in: receiptAllocations.map(item => item.id) } },
     select: { receiptAllocationId: true, amount: true },
   });
+  const refunds = receiptIds.length === 0 ? [] : await db.billingAdjustment.findMany({ where: { firmId: actor.firmId, receiptId: { in: receiptIds }, status: 'APPROVED' }, select: { receiptId: true, amount: true } });
   const receiptOf = new Map(receiptAllocations.map(item => [item.id, item.receiptId]));
   const receipts = visibleReceipts.map(receipt => {
     const applied = sum(receiptAllocations.filter(item => item.receiptId === receipt.id).map(item => item.amount));
     const reversed = sum(receiptReversals.filter(item => receiptOf.get(item.receiptAllocationId) === receipt.id).map(item => item.amount));
     const allocatedFromReceipt = max0(applied.minus(reversed));
-    return { id: receipt.id, reference: receipt.reference, currency: receipt.currency, amount: money(receipt.amount),
-      allocated: money(allocatedFromReceipt), remaining: money(normalizeMoney(receipt.amount.minus(allocatedFromReceipt))), receivedAt: historyInstant(receipt.receivedAt) };
+    const refunded = sum(refunds.filter(item => item.receiptId === receipt.id).map(item => item.amount));
+    return { id: receipt.id, reference: receipt.reference, currency: receipt.currency, amount: money(receipt.amount), refunded: money(refunded),
+      allocated: money(allocatedFromReceipt), remaining: money(normalizeMoney(receipt.amount.minus(allocatedFromReceipt).minus(refunded))), receivedAt: historyInstant(receipt.receivedAt) };
   });
 
   // The invoice's allocations with their reversal history.
@@ -170,11 +172,12 @@ export async function invoiceWorkspace(actor: StaffSessionActor, invoiceId: stri
   // Credit notes, newest first, and the latest payment-terms revisions.
   const creditBoundary = creditCursor ? Prisma.sql` AND (c."createdAt", c.id) < (${creditCursor.at}::timestamptz, ${creditCursor.id}::uuid)` : Prisma.empty;
   const creditRows = await db.$queryRaw<CreditHistoryRow[]>`
-    SELECT c.id, c."noteNumber", c.currency, c.amount, c.reason,
+    SELECT c.id, c.kind, c."noteNumber", c.currency, c.amount, c.reason,
       to_char(c."createdAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') || 'Z' AS "createdAt"
     FROM "BillingCreditNote" c WHERE c."firmId" = ${actor.firmId}::uuid AND c."invoiceId" = ${invoiceId}::uuid
       AND c.status = 'ISSUED' ${creditBoundary}
     ORDER BY c."createdAt" DESC, c.id DESC LIMIT ${PAGE_LIMIT + 1}`;
+  const creditRequests = await db.billingAdjustment.findMany({ where: { firmId: actor.firmId, invoiceId, status: { not: 'APPROVED' } }, orderBy: [{ submittedAt: 'desc' }, { id: 'asc' }], take: 20 });
   const termsRows = await db.billingInvoicePaymentTermsRevision.findMany({
     where: { firmId: actor.firmId, invoiceId }, orderBy: { revision: 'desc' }, take: PAYMENT_TERMS_HISTORY_LIMIT + 1,
   });
@@ -221,9 +224,14 @@ export async function invoiceWorkspace(actor: StaffSessionActor, invoiceId: stri
     receipts,
     receiptsHaveMore: receiptRows.length > PAGE_LIMIT,
     creditNotes: creditRows.slice(0, PAGE_LIMIT).map(note => ({
-      id: note.id, noteNumber: note.noteNumber, currency: note.currency, amount: money(note.amount), reason: note.reason, createdAt: historyInstant(note.createdAt),
+      id: note.id, kind: note.kind, noteNumber: note.noteNumber, currency: note.currency, amount: money(note.amount), reason: note.reason, createdAt: historyInstant(note.createdAt),
     })),
     creditNotesHaveMore: creditRows.length > PAGE_LIMIT,
+    // Credits and write-offs wait for a Partner (R23-D07, docs/parity D-P75).
+    creditRequests: creditRequests.map(row => ({
+      id: row.id, kind: row.kind, noteNumber: row.reference, currency: row.currency, amount: money(row.amount), reason: row.reason, status: row.status,
+      submittedAt: row.submittedAt.toISOString(), reviewReason: row.reviewReason,
+    })),
     paymentTerms: visibleTerms.map(row => ({
       id: row.id, revision: revisionNumber(row.revision), dueDate: day(row.dueDate), basis: row.basis, termsDescription: row.termsDescription,
       evidenceReference: row.evidenceReference, status: row.status, submittedByUserId: row.submittedByUserId, submittedAt: row.submittedAt.toISOString(),

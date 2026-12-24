@@ -10,17 +10,17 @@ Each identifier is classified as Implemented and verified, Partial, Missing, Unv
 
 Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 165 procedures, 54 scenarios, 10 decisions). Modules, the 34 functional groups and the 7 phases are subsets of these and are not counted twice.
 
-- Implemented and verified: 276 of 314 applicable (87.9%)
-- Partial: 38 (12.1%)
+- Implemented and verified: 279 of 314 applicable (88.9%)
+- Partial: 35 (11.1%)
 
 | Family | Total | Implemented and verified | Partial | Missing | Unverified | Not applicable |
 |---|---:|---:|---:|---:|---:|---:|
 | Lifecycle steps A–X | 24 | 15 | 9 | 0 | 0 | 0 |
-| Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 32 | 18 | 0 | 0 | 0 |
+| Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 34 | 16 | 0 | 0 | 0 |
 | Canonical audit states | 11 | 11 | 0 | 0 | 0 | 0 |
 | Audit procedures (WF-01 to WF-20) | 165 | 165 | 0 | 0 | 0 | 0 |
 | Acceptance scenarios | 54 | 48 | 6 | 0 | 0 | 0 |
-| Decision references | 10 | 5 | 5 | 0 | 0 | 0 |
+| Decision references | 10 | 6 | 4 | 0 | 0 | 0 |
 
 ## Coverage counts
 
@@ -124,7 +124,7 @@ All ten are pending in the source register. JavaScript must hold the safe interi
 | D04 | Materiality vocabulary and equality | Engagement methodology owner | PENDING | Implemented and verified | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D04). This repository record is not a qualified audit, legal or finance sign-off. Planning, practical rounding, reviewed outcomes and procedure risk displays use overall materiality, performance materiality and the clearly trivial threshold where applicable. Stored field names remain compatible. Each new account-balance and ledger cut-off sample states a tolerable misstatement within performance materiality. Published balance adjustments require documented review by the assigned engagement partner. Period profit adjustments bind signed amounts and reasons through preview, manager rounding and assigned partner approval. |
 | D05 | Critical confirmation policy | Qualified audit owner | PENDING | Implemented and verified | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D05). This repository record is not a qualified audit, legal or finance sign-off. Bank and facility, custodian and lawyer confirmations start as Critical, and a request approved for sending cannot be lowered. A missing Critical reply blocks an unmodified opinion; the Partner may record a qualified opinion or a disclaimer for exactly the cases without a reply, only that opinion is accepted, and signing waits for the mandatory quality review. A later reply reopens the decision. The register has no sending date, so approval for sending is the point from which a case is fixed. No confirmation has been sent to a real third party. |
 | D06 | Production signing assurance | Firm signing authority + qualified legal/professional owner + security owner | PENDING | Partial | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D06). This repository record is not a qualified audit, legal or finance sign-off. Still open: Certificate signing is optional and off, without PAdES, a trusted timestamp or revocation checks. |
-| D07 | Firm finance and metric policy | Finance owner | PENDING | Partial | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D07). This repository record is not a qualified audit, legal or finance sign-off. Still open: Only a no-tax setting is accepted and no release entry moves deferred fees to income. |
+| D07 | Firm finance and metric policy | Finance owner | PENDING | Implemented and verified | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D07). This repository record is not a qualified audit, legal or finance sign-off. Finance records a dated VAT rate and the ledger accounts, and a Partner confirms them. A fee invoice carries the rate of the day it is drafted, and the fee stays a liability until the final documents are released. Finance then books it as income and names the clause of the signed letter. Credit notes, write-offs and refunds need a firm-wide Partner who did not ask for them. Only a Partner of the engagement approves no-charge time. Staff cost is actual approved cost, shown to Partners and finance only, and contribution is labelled as not accounting profit. |
 | D08 | External access and operating targets | Firm owner + tenant administrator + operations/security owner | PENDING | Partial | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D08). This repository record is not a qualified audit, legal or finance sign-off. Staff open only the engagements they are assigned to: every engagement route refuses a colleague who is not on the team, whatever rights they hold on the firm, and leaving the team ends access. Client acceptance and onboarding readiness stay open to a firm-wide right only until the first team exists. A place in a group for group accounts does not open a member's engagement. The application gives staff no right on SharePoint and direct staff access can no longer be configured. PostgreSQL refuses every change to a closed file for every command, worker job and login, and a client's downloads end when the file closes. Each client contact has a login of their own, for one company; activation or an administrator opens it, and an administrator can end it at once. They sign in with a password and a code from an app on their phone; an administrator ends the app of a lost phone. The portal lists the released final documents until the file closes, also after the last engagement is released. An administrator confirms the rights of every staff member and client contact once a quarter, never their own, and a missed quarter stays visible. A firm-wide Partner records where client data is kept before any engagement letter is written; outside Qatar a reason is required and every new or amended letter tells the client. Still open: the hosting place itself, and the proof of the adopted load, availability and recovery targets in staging. A tenant administrator must confirm that no staff account holds a direct right on a document site. |
 | D09 | Quality-review applicability | Firm quality-management owner | PENDING | Implemented and verified | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D09). This repository record is not a qualified audit, legal or finance sign-off. A quality partner who has never led the engagement decides whether a quality review is needed and appoints a reviewer outside the team, with a two-year cooling-off; a public-interest marker comes first and any firm criterion makes the review mandatory; four criteria are detected from the file and five are the quality partner's own declarations; the report date cannot precede the concurrence. The firm must still name its quality partner. |
 | D10 | Supported consolidation cases | Qualified group-reporting owner | PENDING | Implemented and verified | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D10). This repository record is not a qualified audit, legal or finance sign-off. Both launch methods approve a perimeter only for controlled, wholly owned members held for the whole period with the same period and accounting basis; the service states the reason and the database refuses a direct approval. Non-controlling interests, acquisitions, ownership changes and nested groups stay closed until a partner accepts a worked example. Accepting a real worked example remains a professional step. |
@@ -173,9 +173,9 @@ Status comes from the [requirements crosswalk](../requirements-crosswalk.md).
 | M4-07 | Release delivery and client freeze | Implemented and verified |
 | M4-08 | Archive assembly retention and corrections | Partial |
 | M5-01 | Time budget and rate history | Implemented and verified |
-| M5-02 | Financial metric definitions | Partial |
+| M5-02 | Financial metric definitions | Implemented and verified |
 | M5-03 | Fee agreements invoice lifecycle and allocations | Implemented and verified |
-| M5-04 | Firm ledger and period control | Partial |
+| M5-04 | Firm ledger and period control | Implemented and verified |
 | M5-05 | Management reports and reconciliation | Implemented and verified |
 | SEC-01 | Session identity and authorization coverage | Partial |
 | SEC-02 | Microsoft 365 and SharePoint boundaries | Partial |

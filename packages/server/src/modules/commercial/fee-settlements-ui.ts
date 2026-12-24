@@ -99,7 +99,7 @@ export async function feeSettlementPage(actor: StaffSessionActor, rawPage: unkno
   };
 }
 
-type SourceInvoice = { id: string; invoiceNumber: string; status: string; total: Prisma.Decimal };
+type SourceInvoice = { id: string; invoiceNumber: string; status: string; tax: Prisma.Decimal; total: Prisma.Decimal };
 type SourceAllocation = { id: string; invoiceLineId: string; sourceKind: string; sourceId: string; sourceRevision: bigint; quantity: Prisma.Decimal; amount: Prisma.Decimal };
 
 /**
@@ -118,9 +118,9 @@ async function sourceInvoice(client: Client, agreement: Agreement, milestone: Mi
   if (!invoice) return null;
   const account = await client.billingAccount.findFirst({ where: { firmId: agreement.firmId, id: invoice.billingAccountId } });
   const currency = agreement.currency.toUpperCase();
-  if (!account || account.clientId !== agreement.practiceClientId || !invoice.total.equals(milestone.amount) ||
+  if (!account || account.clientId !== agreement.practiceClientId || !invoice.subtotal.equals(milestone.amount) ||
       invoice.currency.toUpperCase() !== currency || account.currency.toUpperCase() !== currency) return null;
-  return { id: invoice.id, invoiceNumber: invoice.invoiceNumber, status: invoice.status, total: invoice.total };
+  return { id: invoice.id, invoiceNumber: invoice.invoiceNumber, status: invoice.status, tax: invoice.tax, total: invoice.total };
 }
 
 /** Source GetAsync's milestone loop: reconciles each milestone with its source invoice and projects current settlement. */
@@ -154,7 +154,7 @@ async function settlementMilestones(tx: Prisma.TransactionClient, agreement: Agr
     if (invoice) {
       const applied = await netAppliedToInvoice(tx, agreement.firmId, invoice.id);
       outstanding = milestone.kind === 'ADVANCE'
-        ? normalizeMoney(Prisma.Decimal.max(0, milestone.amount.minus(applied)))
+        ? normalizeMoney(Prisma.Decimal.max(0, invoice.total.minus(applied)))
         : normalizeMoney(invoice.total.minus(applied).minus(await creditedOnInvoice(tx, agreement.firmId, invoice.id)));
     }
     // A retained PAID marker is history; the view shows whether cash still covers the milestone.
@@ -162,7 +162,7 @@ async function settlementMilestones(tx: Prisma.TransactionClient, agreement: Agr
     items.push({
       id: milestone.id, kind: milestone.kind, amount: milestone.amount.toFixed(6), state, invoiceId: milestone.invoiceId,
       invoiceNumber: invoice?.invoiceNumber ?? null, invoiceStatus: invoice?.status ?? null,
-      allocated: milestone.amount.minus(outstanding).toFixed(6), outstanding: outstanding.toFixed(6), paidAt: milestone.paidAt?.toISOString() ?? null,
+      tax: (invoice?.tax ?? new Prisma.Decimal(0)).toFixed(6), allocated: (invoice?.total ?? milestone.amount).minus(outstanding).toFixed(6), outstanding: outstanding.toFixed(6), paidAt: milestone.paidAt?.toISOString() ?? null,
     });
   }
   return { items, orphanAdvanceInvoice };

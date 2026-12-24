@@ -68,6 +68,7 @@ export {
   receiptAllocations, receiptAppliedToInvoice, receiptById, receiptsByReference, recordReceiptOutcome, recorderCommandReceipts, RECORD_RECEIPT,
 } from './fee-milestone-billing.js';
 export type { InvoicePayment, InvoiceSourceBinding } from './fee-milestone-billing.js';
+export { vatOn } from './invoice-policy.js';
 export { offboardingFinance } from './offboarding-finance.js';
 export { portalMilestoneBilling } from './portal-billing.js';
 

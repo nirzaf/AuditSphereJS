@@ -23,7 +23,7 @@ const milestone = {
   invoiceStatus: null,
   allocated: '0',
   outstanding: '12500.00',
-  paidAt: null,
+  paidAt: null, tax: '250.00',
 };
 /** Server messages, one per advance preparation state (AdvanceInvoicePreparationStates in FeeAgreementWorkspaceQuery). */
 const messages: Record<string, string> = {

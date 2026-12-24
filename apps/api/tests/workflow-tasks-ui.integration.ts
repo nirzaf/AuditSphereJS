@@ -454,6 +454,12 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
         const readOnlyAuth = await issue(readOnly);
         const unassignedAuth = await issue(unassigned);
         const managerAuth = { cookie, ...xsrf };
+        // This time is no-charge, so a Partner of the engagement approves it (R23-D07).
+        const timePartner = randomUUID();
+        await db.user.create({ data: { id: timePartner, email: 'pat@example.test', displayName: 'Pat Partner', role: 'APPROVER' } });
+        await join(timePartner, engagementId, 'APPROVER');
+        for (const capability of ['FIELDWORK_WRITE', 'REVIEW_RESOLVE']) await grant(timePartner, capability, { clientId, engagementId });
+        const partnerAuth = await issue(timePartner);
         const api = (suffix: string, body: object, auth: Record<string, string> = staffAuth) =>
           fetch(`http://127.0.0.1:${address.port}/api/ui/practice/time/entries${suffix}`, {
             method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(body),
@@ -494,13 +500,14 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
         await failure(await action('approve', lateAuth), 403, 'scope.denied');
         assert.equal(await value(await action('return', managerAuth, { reason: 'Recheck the recorded time.' })), true);
         assert.equal(await value(await action('submit')), true);
-        assert.equal(await value(await action('approve', managerAuth)), true);
-        assert.equal(await value(await action('approve', managerAuth)), true);
+        await failure(await action('approve', managerAuth), 400, 'protected-state.denied');
+        assert.equal(await value(await action('approve', partnerAuth)), true);
+        assert.equal(await value(await action('approve', partnerAuth)), true);
         await failure(await action('return', managerAuth, { reason: 'Already approved.' }), 400, 'protected-state.denied');
         assert.deepEqual((await events()).map(e => [e.action, e.submissionRound, e.actorUserId, e.reason]), [
           ['DRAFT_CREATED', 0, staff, null], ['SUBMITTED', 1, staff, null],
           ['RETURNED', 1, fixtureUser, 'Recheck the recorded time.'], ['SUBMITTED', 2, staff, null],
-          ['APPROVED', 2, fixtureUser, null],
+          ['APPROVED', 2, timePartner, null],
         ]);
         const otherTasks = `engagements/${otherEngagement}/workflow/tasks`;
         const heldId = await value(await post('', request({ title: 'Time hold scope', assigneeUserId: outsider, ordinal: 70 }), true, otherTasks));
@@ -557,6 +564,8 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
         assert.deepEqual(managerTime.myEntries.map((row: { id: string }) => row.id), [managerId]);
         const expectedReview = [pendingA, pendingB].sort();
         assert.deepEqual(managerTime.awaitingApproval.map((row: { id: string }) => row.id), expectedReview.slice(0, 1));
+        assert.equal(managerTime.awaitingApproval[0].canApprove, false);
+        assert.ok((await ok(await timeGet(partnerAuth))).awaitingApproval.every((row: { canApprove: boolean }) => row.canApprove));
         const reviewCursor = managerTime.approvalPage.nextCursor;
         assert.deepEqual(managerTime.approvalPage, { pageSize: 1, hasMore: true,
           nextCursor: { workDate: draft.workDate, entryId: expectedReview[0] } });
@@ -608,7 +617,7 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
           [timeTaskId, null, timeTaskId, staff]);
         await failure(await api('', { ...ownTime, taskId: assigned }), 400, 'time.overlap');
         assert.equal(await value(await api('/' + standaloneId + '/submit', {})), true);
-        assert.equal(await value(await api('/' + standaloneId + '/approve', {}, managerAuth)), true);
+        assert.equal(await value(await api('/' + standaloneId + '/approve', {}, partnerAuth)), true);
         const bound = await db.workflowTaskBinding.findFirstOrThrow({ where: { firmId, workTaskId: assigned } });
         await assert.rejects(db.workflowTaskBinding.create({ data: { ...bound, workTaskId: timeTaskId, id: randomUUID(),
           sourceKey: 'MANUAL:' + randomUUID(), ordinal: 74, revision: 1n } }), /cannot gain a workflow binding/i);
@@ -776,7 +785,7 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
           await value(await api('', { ...draft, workDate: edit.workDate }));
           await failure(await api('', { ...draft, workDate: edit.workDate, startMinute: 690 }), 400, 'time.overlap');
           assert.equal(await value(await api('/' + original + '/submit', {})), true);
-          assert.equal(await value(await api('/' + original + '/approve', {}, managerAuth)), true);
+          assert.equal(await value(await api('/' + original + '/approve', {}, partnerAuth)), true);
           const approvedRevision = (await currentChange(original)).revision;
           const correct = { ...edit, requestId: randomUUID(), expectedRevision: approvedRevision.toString(),
             kind: 'CORRECT_APPROVED', startMinute: 780, reason: 'Correct approved time without billing.' };
@@ -804,7 +813,7 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
             startMinute: edit.startMinute }), 409, 'time.overlap');
           assert.equal(await db.nativePracticeTimeChangeReceipt.count({ where: { firmId, sourceEntryId: original } }), 2);
           // A corrected draft can re-enter review without reviving an old approval.
-          await failure(await api('/' + original + '/approve', {}, managerAuth), 400, 'protected-state.denied');
+          await failure(await api('/' + original + '/approve', {}, partnerAuth), 400, 'protected-state.denied');
           assert.equal(await value(await api('/' + successor + '/submit', {})), true);
           assert.equal(await value(await api('/' + successor + '/return', { reason: 'Supply more detail.' }, managerAuth)), true);
           const amend = { ...edit, requestId: randomUUID(), expectedRevision: activeSuccessor.revision.toString(),
@@ -813,7 +822,7 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
           assert.equal(await value(await doChange(successor, amend)), successor);
           assert.equal((await currentChange(successor)).status, 'RETURNED');
           assert.equal(await value(await api('/' + successor + '/submit', {})), true);
-          assert.equal(await value(await api('/' + successor + '/approve', {}, managerAuth)), true);
+          assert.equal(await value(await api('/' + successor + '/approve', {}, partnerAuth)), true);
           assert.equal((await currentChange(successor)).status, 'APPROVED');
           // Resolve a replay through a later status without repeating the mutation.
           assert.equal(await value(await doChange(original, correct, managerAuth)), successor);

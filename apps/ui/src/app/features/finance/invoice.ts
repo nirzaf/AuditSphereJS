@@ -45,10 +45,12 @@ export const decodeInvoice = requireReadOnlyReason(obj({
     reversals: arr(obj({ id: guid, receiptAllocationId: guid, revision: nat, amount: dec, reference: text, reason: text,
       status: text, submittedByUserId: guid, submittedAt: instant, reviewedByUserId: nullable(guid),
       reviewedAt: nullable(instant), reviewReason: nullable(text) }), 10000) }), 5000),
-  receipts: arr(obj({ id: guid, reference: text, currency: text, amount: dec, allocated: dec, remaining: dec, receivedAt: instant }), 100),
+  receipts: arr(obj({ id: guid, reference: text, currency: text, amount: dec, allocated: dec, refunded: dec, remaining: dec, receivedAt: instant }), 100),
   receiptsHaveMore: bool,
-  creditNotes: arr(obj({ id: guid, noteNumber: text, currency: text, amount: dec, reason: text, createdAt: instant }), 100),
+  creditNotes: arr(obj({ id: guid, kind: oneOf('CREDIT_NOTE', 'WRITE_OFF'), noteNumber: text, currency: text, amount: dec, reason: text, createdAt: instant }), 100),
   creditNotesHaveMore: bool,
+  creditRequests: arr(obj({ id: guid, kind: oneOf('CREDIT_NOTE', 'WRITE_OFF'), noteNumber: text, currency: text, amount: dec, reason: text,
+    status: oneOf('PENDING_REVIEW', 'REJECTED'), submittedAt: instant, reviewReason: nullable(text) }), 20),
   paymentTerms: arr(obj({ id: guid, revision: nat, dueDate: date, basis: text, termsDescription: text,
     evidenceReference: text, status: text, submittedByUserId: guid, submittedAt: instant,
     reviewedByUserId: nullable(guid), reviewedAt: nullable(instant), reviewReason: nullable(text) }), 20),
@@ -216,6 +218,23 @@ type PendingBillingCommand = { requestId: string; url: string; body: Record<stri
             } @else { <p>No unallocated receipts are available for this billing account.</p> }
             </details>
           } @else { <p>Receipt allocation is available after the invoice is posted.</p> }
+          @if (i.canIssueCreditNote && receiptsWithBalance().length) {
+            <h3>Pay back unused money</h3>
+            <details data-action="refund"><summary>Prepare refund</summary>
+              <form [formGroup]="refundForm" (ngSubmit)="requestRefund()">
+                <label for="refund-receipt">Receipt and unused balance</label>
+                <select id="refund-receipt" formControlName="receiptId"><option value="">Select a receipt</option>
+                  @for (r of receiptsWithBalance(); track r.id) { <option [value]="r.id">{{ r.reference }} — {{ r.remaining | money: 'exact' }} {{ r.currency }} unused</option> }</select>
+                <label for="refund-amount">Amount to pay back</label><input id="refund-amount" inputmode="decimal" autocomplete="off" formControlName="amount" />
+                @if (refundForm.controls.amount.touched && refundForm.controls.amount.invalid) { <p role="alert">Enter a positive amount with no more than six decimal places.</p> }
+                <label for="refund-reference">Refund reference</label><input id="refund-reference" autocomplete="off" formControlName="reference" maxlength="200" />
+                <label for="refund-reason">Reason</label><textarea id="refund-reason" formControlName="reason" maxlength="1000" rows="3"></textarea>
+                <label class="check"><input type="checkbox" formControlName="reviewed" /> I checked the receipt, the amount and the reason.</label>
+                <button matButton="filled" type="submit" [disabled]="busy() || uncertain() || refundForm.invalid">Send for Partner approval</button>
+              </form>
+              <p>Pay the client only after a Partner approves it on the <a routerLink="/app/finance/invoice-accounting">invoice accounting</a> page.</p>
+            </details>
+          }
         }
       </section>
       <section class="panel" aria-labelledby="payment-terms-heading">
@@ -261,25 +280,32 @@ type PendingBillingCommand = { requestId: string; url: string; body: Record<stri
         } @else if (i.paymentTerms[0]?.status === 'PENDING_REVIEW') { <p>A separate FinanceReviewer must decide this revision. The submitter cannot approve it.</p> }
       </section>
       <section class="panel" aria-labelledby="credits-heading">
-        <h2 id="credits-heading" tabindex="-1">Credit notes</h2>
+        <h2 id="credits-heading" tabindex="-1">Credit notes and write-offs</h2>
         <div class="table-scroll" role="region" tabindex="0" aria-label="Scrollable issued credit notes"><table><caption class="sr-only">Issued credit notes for this invoice</caption><thead><tr><th scope="col">Note number</th><th scope="col">Issued</th><th scope="col">Reason</th><th scope="col" class="number">Amount</th></tr></thead>
-          <tbody>@for (c of creditHistory(); track c.id) { <tr><td>{{ c.noteNumber }}</td><td><time [attr.datetime]="c.createdAt" [attr.title]="c.createdAt">{{ c.createdAt | utcTime }}</time></td><td>{{ c.reason }}</td><td class="number">{{ c.amount | money: 'exact' }} {{ c.currency }}</td></tr> }
+          <tbody>@for (c of creditHistory(); track c.id) { <tr><td>{{ c.noteNumber }}@if (c.kind === 'WRITE_OFF') { · write-off }</td><td><time [attr.datetime]="c.createdAt" [attr.title]="c.createdAt">{{ c.createdAt | utcTime }}</time></td><td>{{ c.reason }}</td><td class="number">{{ c.amount | money: 'exact' }} {{ c.currency }}</td></tr> }
           @empty { <tr><td colspan="4">No credit notes have been issued for this invoice.</td></tr> }</tbody></table></div>
         @if (creditHistoryHaveMore()) { <button matButton="outlined" (click)="loadOlderCreditNotes()" [disabled]="creditHistoryBusy() || busy() || uncertain()">{{ creditHistoryBusy() ? 'Loading older credit notes…' : 'Load older credit notes' }}</button> }
         @if (creditHistoryMessage()) { <p role="alert">{{ creditHistoryMessage() }}</p> }
+        @if (i.creditRequests.length) {
+          <h3>Requests</h3>
+          <ul>@for (r of i.creditRequests; track r.id) { <li>{{ r.kind === 'WRITE_OFF' ? 'Write-off' : 'Credit note' }} {{ r.noteNumber }} · {{ r.amount | money: 'exact' }} {{ r.currency }} ·
+            {{ r.status === 'PENDING_REVIEW' ? 'waiting for a Partner' : 'rejected: ' + r.reviewReason }}</li> }</ul>
+        }
         @if (i.canIssueCreditNote && (i.status === 'POSTED' || i.status === 'SENT')) {
-          <h3>Issue a credit note</h3>
-          <details data-action="credit"><summary>Prepare credit note</summary>
+          <h3>Ask for a credit note or write-off</h3>
+          <p>A Partner decides on the <a routerLink="/app/finance/invoice-accounting">invoice accounting</a> page. The balance changes only then.</p>
+          <details data-action="credit"><summary>Prepare credit note or write-off</summary>
           <form [formGroup]="creditForm" (ngSubmit)="issueCredit(i)">
+            <label for="credit-kind">Kind</label><select id="credit-kind" formControlName="kind"><option value="CREDIT_NOTE">Credit note: the client owes less</option><option value="WRITE_OFF">Write-off: the client owes it but will not pay</option></select>
             <label for="credit-note-number">Credit note number</label><input id="credit-note-number" formControlName="noteNumber" maxlength="64" autocomplete="off" />
             @if (creditForm.controls.noteNumber.touched && creditForm.controls.noteNumber.invalid) { <p role="alert">Enter a credit note number up to 64 characters.</p> }
             <label for="credit-amount">Credit amount ({{ i.currency ?? 'billing currency' }})</label><input id="credit-amount" inputmode="decimal" autocomplete="off" formControlName="amount" />
             @if (creditForm.controls.amount.touched && creditForm.controls.amount.invalid) { <p role="alert">Enter a positive amount with no more than six decimal places.</p> }
             <label for="credit-reason">Reason</label><textarea id="credit-reason" formControlName="reason" maxlength="1000" rows="3"></textarea>
             @if (creditForm.controls.reason.touched && creditForm.controls.reason.invalid) { <p role="alert">Enter a reason up to 1,000 characters.</p> }
-            <p>Review: issue {{ creditForm.controls.amount.value || '—' }} {{ i.currency ?? '' }} against {{ i.invoiceNumber }}. Credits cannot exceed its remaining value.</p>
+            <p>Review: ask for {{ creditForm.controls.amount.value || '—' }} {{ i.currency ?? '' }} against {{ i.invoiceNumber }}. Credits cannot exceed its remaining value.</p>
             <label class="check"><input type="checkbox" formControlName="reviewed" /> I reviewed the credit note number, amount and reason.</label>
-            <button matButton="filled" type="submit" [disabled]="busy() || uncertain() || creditForm.invalid">Issue credit note</button>
+            <button matButton="filled" type="submit" [disabled]="busy() || uncertain() || creditForm.invalid">Send for Partner approval</button>
           </form>
           </details>
         }
@@ -353,7 +379,8 @@ export class InvoiceDetail {
   readonly failed = signal(false);
   readonly receiptForm = this.fb.group({ amount: ['', [Validators.required, positiveAmount]], reference: ['', [Validators.required, Validators.maxLength(200)]], receivedAt: [currentUtcDateTimeLocal(), [Validators.required, receivedAtUtc]], reviewed: [false, Validators.requiredTrue] });
   readonly allocationForm = this.fb.group({ receiptId: ['', Validators.required], amount: ['', [Validators.required, positiveAmount]], reviewed: [false, Validators.requiredTrue] });
-  readonly creditForm = this.fb.group({ noteNumber: ['', [Validators.required, Validators.maxLength(64)]], amount: ['', [Validators.required, positiveAmount]], reason: ['', [Validators.required, Validators.maxLength(1000)]], reviewed: [false, Validators.requiredTrue] });
+  readonly refundForm = this.fb.group({ receiptId: ['', Validators.required], amount: ['', [Validators.required, positiveAmount]], reference: ['', [Validators.required, Validators.maxLength(200)]], reason: ['', [Validators.required, Validators.maxLength(1000)]], reviewed: [false, Validators.requiredTrue] });
+  readonly creditForm = this.fb.group({ kind: ['CREDIT_NOTE', Validators.required], noteNumber: ['', [Validators.required, Validators.maxLength(64)]], amount: ['', [Validators.required, positiveAmount]], reason: ['', [Validators.required, Validators.maxLength(1000)]], reviewed: [false, Validators.requiredTrue] });
   readonly termsForm = this.fb.group({ dueDate: ['', Validators.required], basis: ['CONTRACTUAL_DUE_DATE', Validators.required],
     termsDescription: ['', [Validators.required, Validators.maxLength(300)]],
     evidenceReference: ['', [Validators.required, Validators.maxLength(500), Validators.pattern(/^(?!https?:\/\/)[^?#]+$/i)]],
@@ -369,6 +396,7 @@ export class InvoiceDetail {
     inject(DestroyRef).onDestroy(() => { this.destroyed = true; this.visitToken++; });
     this.clearAssentOnEdit(this.receiptForm.controls, this.receiptForm.controls.reviewed);
     this.clearAssentOnEdit(this.allocationForm.controls, this.allocationForm.controls.reviewed);
+    this.clearAssentOnEdit(this.refundForm.controls, this.refundForm.controls.reviewed);
     this.clearAssentOnEdit(this.creditForm.controls, this.creditForm.controls.reviewed);
     this.clearAssentOnEdit(this.termsForm.controls, this.termsForm.controls.reviewed);
     this.clearAssentOnEdit(this.termsReviewForm.controls, this.termsReviewForm.controls.reviewed);
@@ -467,15 +495,16 @@ export class InvoiceDetail {
       const receipt = url === `/api/ui/finance/billing-accounts/${invoice.billingAccountId}/receipts`;
       const allocation = /^\/api\/ui\/finance\/receipts\/[0-9a-f-]{36}\/allocations$/i.test(url) && command['invoiceId'] === invoice.id;
       const credit = url === `/api/ui/finance/invoices/${invoice.id}/credit-notes`;
+      const refund = /^\/api\/ui\/finance\/receipts\/[0-9a-f-]{36}\/refunds$/i.test(url);
       const validInput = command['requestId'] === requestId && command['reviewed'] === true &&
         typeof command['amount'] === 'string' && /^\d+(?:\.\d{1,6})?$/.test(command['amount']);
-      if (!validInput || ![receipt, allocation, credit].some(Boolean) || (receipt && typeof command['reference'] !== 'string') ||
+      if (!validInput || ![receipt, allocation, credit, refund].some(Boolean) || (receipt && typeof command['reference'] !== 'string') ||
           (allocation && typeof command['invoiceId'] !== 'string') || (credit && typeof command['noteNumber'] !== 'string')) {
         sessionStorage.removeItem(key); return;
       }
       const pending: PendingBillingCommand = { requestId, url, body: command,
         success: receipt ? 'Receipt recorded. Refresh or allocate it to a posted invoice when ready.' :
-          allocation ? 'Receipt allocation recorded against this invoice.' : 'Credit note issued.' };
+          allocation ? 'Receipt allocation recorded against this invoice.' : 'Request sent to a Partner.' };
       this.pendingBillingCommand.set(pending);
       this.uncertain.set(true);
       this.message.set('A reviewed billing command from this tab is unresolved. Refresh its saved receipt or retry the exact request.');
@@ -589,7 +618,14 @@ export class InvoiceDetail {
     if (this.creditForm.invalid || this.busy() || this.uncertain()) { this.creditForm.markAllAsTouched(); return; }
     const requestId = crypto.randomUUID();
     await this.run(`/api/ui/finance/invoices/${i.id}/credit-notes`, { ...this.creditForm.getRawValue(), requestId },
-      'Credit note issued. The invoice balance has been refreshed.', () => this.creditForm.reset({ noteNumber: '', amount: '', reason: '', reviewed: false }));
+      'Request sent. The balance changes when a Partner approves it.', () => this.creditForm.reset({ kind: 'CREDIT_NOTE', noteNumber: '', amount: '', reason: '', reviewed: false }));
+  }
+
+  async requestRefund(): Promise<void> {
+    if (this.refundForm.invalid || this.busy() || this.uncertain()) { this.refundForm.markAllAsTouched(); return; }
+    const { receiptId, ...input } = this.refundForm.getRawValue();
+    await this.run(`/api/ui/finance/receipts/${receiptId}/refunds`, { ...input, requestId: crypto.randomUUID() },
+      'Refund request sent. Pay the client only after a Partner approves it.', () => this.refundForm.reset({ receiptId: '', amount: '', reference: '', reason: '', reviewed: false }));
   }
 
   async submitTerms(i: ReturnType<typeof decodeInvoice>): Promise<void> {
@@ -778,7 +814,7 @@ export class InvoiceDetail {
           this.receiptHistory.set([]); this.receiptHistoryHaveMore.set(false); this.receiptHistoryBusy.set(false); this.receiptHistoryMessage.set('');
           this.creditHistory.set([]); this.creditHistoryHaveMore.set(false); this.creditHistoryBusy.set(false); this.creditHistoryMessage.set('');
           this.selectedAllocation.set(null); this.allocationPageIndex.set(0);
-          this.receiptForm.reset(); this.allocationForm.reset(); this.creditForm.reset(); this.termsForm.reset();
+          this.receiptForm.reset(); this.allocationForm.reset(); this.creditForm.reset(); this.refundForm.reset(); this.termsForm.reset();
           this.termsReviewForm.reset(); this.reversalForm.reset(); this.reversalReviewForm.reset();
           this.invoice.reload();
         }

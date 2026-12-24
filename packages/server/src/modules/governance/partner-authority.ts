@@ -41,3 +41,8 @@ export async function qualityPartnerUntil(tx: Pick<Prisma.TransactionClient, 'ro
     user: { active: true, role: 'APPROVER' } }, select: { expiresAt: true } });
   return grants.length ? Math.max(...grants.map(row => row.expiresAt?.getTime() ?? Infinity)) : null;
 }
+
+/** When the final package first left the firm. Null until then. */
+export async function finalPackageReleasedAt(tx: Prisma.TransactionClient, engagementId: string) {
+  return (await tx.engagementTransition.findFirst({ where: { engagementId, command: 'RELEASE_FINAL_PACKAGE' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { createdAt: true } }))?.createdAt ?? null;
+}

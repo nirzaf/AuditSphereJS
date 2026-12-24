@@ -100,8 +100,8 @@ describe('Finance fee settlements', () => {
       releaseRecorded: false,
       creationBlockers: [],
       milestones: [
-        { id: '66666666-6666-4666-8666-666666666666', kind: 'ADVANCE', amount: '5000.00', state: 'PENDING', invoiceId: null, invoiceNumber: null, invoiceStatus: null, allocated: '0', outstanding: '5000.00', paidAt: null },
-        { id: '77777777-7777-4777-8777-777777777777', kind: 'BALANCE', amount: '5000.00', state: 'PENDING', invoiceId: null, invoiceNumber: null, invoiceStatus: null, allocated: '0', outstanding: '5000.00', paidAt: null },
+        { id: '66666666-6666-4666-8666-666666666666', kind: 'ADVANCE', amount: '5000.00', tax: '250.00', state: 'PENDING', invoiceId: null, invoiceNumber: null, invoiceStatus: null, allocated: '0', outstanding: '5000.00', paidAt: null },
+        { id: '77777777-7777-4777-8777-777777777777', kind: 'BALANCE', amount: '5000.00', tax: '0.000000', state: 'PENDING', invoiceId: null, invoiceNumber: null, invoiceStatus: null, allocated: '0', outstanding: '5000.00', paidAt: null },
       ],
       engagements: [],
       advancePreparation: { state: 'PENDING_AUTOMATION_DISABLED', message: 'Finance prepares the draft manually.', reconciliationRequired: false },
@@ -111,6 +111,7 @@ describe('Finance fee settlements', () => {
     expect(harness.routeNativeElement?.textContent).toContain('Synthetic client');
     expect(harness.routeNativeElement?.querySelector('h2')?.textContent).toContain('Fee settlement');
     expect(harness.routeNativeElement?.querySelector('tbody tr')?.textContent).toContain('ADVANCE');
+    expect(harness.routeNativeElement?.querySelector('tbody tr')?.textContent).toContain('+ VAT 250.00');
     expect(list).toBeTruthy();
   });
 

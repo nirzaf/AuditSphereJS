@@ -79,6 +79,12 @@ async function unapplied(tx: Tx, firmId: string, accounts: Map<string, string>):
     facts.push({ id: a.id, invoiceId: a.invoiceId, amount: a.amount.toFixed(6), approvedReversals: approved?.facts ?? [] });
     allocationsByReceipt.set(a.receiptId, facts);
   }
+  // Money already paid back to the client waits for no invoice.
+  for (const refund of await tx.billingAdjustment.findMany({ where: { firmId, receiptId: { in: [...byReceipt.keys()] }, status: 'APPROVED' }, select: { receiptId: true, amount: true } })) {
+    const value = remaining.get(refund.receiptId!)!.minus(refund.amount);
+    if (value.lt(0)) return unavailable('Approved refunds exceed their retained receipt.');
+    remaining.set(refund.receiptId!, value);
+  }
   const totals = amounts();
   const facts: UnappliedReceiptFact[] = [];
   // Both restorations of a displayed balance and reassignment of its underlying

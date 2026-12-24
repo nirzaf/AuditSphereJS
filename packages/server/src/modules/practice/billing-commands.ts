@@ -4,7 +4,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import {
   creditedOnInvoice, denied, exactMoney, financeAuthority, type FinanceRole, INVOICE_POSTED, INVOICE_SENT, isUniqueViolation, lockAccount, lockClient,
-  lockFirm, lockInvoice, netAppliedToInvoice, normalizeMoney, refusal, requireFinance,
+  lockFirm, lockInvoice, netAppliedToInvoice, normalizeMoney, refusal, requireCreditable, requireFinance,
 } from './billing.js';
 
 /**
@@ -20,8 +20,8 @@ type Client = Tx | typeof db;
 export const RECORD_RECEIPT = 'RECORD_RECEIPT';
 export const ALLOCATE_RECEIPT = 'ALLOCATE_RECEIPT';
 export const ISSUE_CREDIT_NOTE = 'ISSUE_CREDIT_NOTE';
+export const REFUND_RECEIPT = 'REFUND_RECEIPT';
 const RECEIPT_RECORDED = 'RECORDED';
-const CREDIT_ISSUED = 'ISSUED';
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
 /** Source TryDecimal (invariant, optional sign and decimal point, no exponent, grouping or whitespace). */
@@ -59,11 +59,11 @@ export const billingDecimal = (value: Prisma.Decimal) => value.toFixed();
 const decimalText = billingDecimal;
 
 /** Source BillingCommandWorkspace.IntentHash. */
-function intentHash(action: string, firmId: string, clientId: string, values: (string | null)[]): string {
+export function intentHash(action: string, firmId: string, clientId: string, values: (string | null)[]): string {
   return createHash('sha256').update(JSON.stringify({ version: 1, action, firmId, clientId, values })).digest('hex');
 }
 
-const authorityRole = (action: string): FinanceRole => action === ISSUE_CREDIT_NOTE ? 'MANAGER' : 'BILLING';
+const authorityRole = (action: string): FinanceRole => [ISSUE_CREDIT_NOTE, REFUND_RECEIPT].includes(action) ? 'MANAGER' : 'BILLING';
 
 function decodeOutcome(json: string): BillingCommandOutcome | null {
   try {
@@ -80,7 +80,7 @@ function decodeOutcome(json: string): BillingCommandOutcome | null {
 }
 
 /** Source FindReplayAsync: the actor's retained outcome for this request id, or null when the id is unused. */
-async function replay(tx: Tx, actor: StaffSessionActor, clientId: string, requestId: string, action: string, requestHash: string) {
+export async function replay(tx: Tx, actor: StaffSessionActor, clientId: string, requestId: string, action: string, requestHash: string) {
   const receipt = await tx.billingCommandReceipt.findFirst({ where: { firmId: actor.firmId, actorId: actor.userId, requestId } });
   if (!receipt) return null;
   if (receipt.clientId !== clientId || receipt.action !== action || receipt.requestHash !== requestHash)
@@ -91,7 +91,7 @@ async function replay(tx: Tx, actor: StaffSessionActor, clientId: string, reques
   return outcome;
 }
 
-async function retain(tx: Tx, actor: StaffSessionActor, clientId: string, requestId: string, action: string, requestHash: string, outcome: BillingCommandOutcome) {
+export async function retain(tx: Tx, actor: StaffSessionActor, clientId: string, requestId: string, action: string, requestHash: string, outcome: BillingCommandOutcome) {
   await tx.billingCommandReceipt.create({
     data: {
       id: randomUUID(), firmId: actor.firmId, clientId, actorId: actor.userId, actorGeneration: actor.generation, requestId, action, requestHash,
@@ -111,16 +111,17 @@ async function claimed<T>(work: () => Promise<T>, message: string): Promise<T> {
   }
 }
 
-async function lockReceipt(tx: Tx, firmId: string, receiptId: string) {
+export async function lockReceipt(tx: Tx, firmId: string, receiptId: string) {
   const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "BillingReceipt" WHERE id = ${receiptId}::uuid AND "firmId" = ${firmId}::uuid FOR UPDATE`;
   if (rows.length !== 1) return null;
   return tx.billingReceipt.findFirst({ where: { firmId, id: receiptId } });
 }
 
-/** Source GetNetAppliedToReceiptAsync: allocations from one receipt less their approved reversals. */
+/** Money of one receipt already used: allocations less their approved reversals, plus approved refunds. */
 export async function netAppliedToReceipt(client: Client, firmId: string, receiptId: string): Promise<Prisma.Decimal> {
+  const refunds = await client.billingAdjustment.findMany({ where: { firmId, receiptId, status: 'APPROVED' }, select: { amount: true } });
   const allocations = await client.billingReceiptAllocation.findMany({ where: { firmId, receiptId }, select: { id: true, amount: true } });
-  const applied = allocations.reduce((sum, item) => sum.plus(item.amount), new Prisma.Decimal(0));
+  const applied = [...allocations, ...refunds].reduce((sum, item) => sum.plus(item.amount), new Prisma.Decimal(0));
   if (allocations.length === 0) return normalizeMoney(applied);
   const reversals = await client.billingReceiptAllocationReversal.findMany({
     where: { firmId, status: 'APPROVED', receiptAllocationId: { in: allocations.map(item => item.id) } }, select: { amount: true },
@@ -260,8 +261,9 @@ export async function allocateReceiptIn(tx: Tx, actor: StaffSessionActor, comman
 }
 
 /**
- * POST /finance/invoices/{id}/credit-notes {requestId, noteNumber, amount, reason, reviewed} (source IssueCreditNoteAsync):
- * a finance manager credits part of a posted invoice's unsettled value under a unique note number.
+ * POST /finance/invoices/{id}/credit-notes {requestId, noteNumber, amount, reason, reviewed, kind?} (source
+ * IssueCreditNoteAsync): a finance manager asks to credit or write off part of a posted invoice's unsettled value. Unlike
+ * the source, nothing is credited until a Partner approves the request (R23-D07, docs/parity D-P75).
  */
 export async function issueCreditNote(actor: StaffSessionActor, invoiceId: string, payload: unknown): Promise<string> {
   const input = fields(payload);
@@ -269,7 +271,8 @@ export async function issueCreditNote(actor: StaffSessionActor, invoiceId: strin
   const amount = amountOf(input.amount);
   const noteNumber = typeof input.noteNumber === 'string' ? input.noteNumber.trim() : '';
   const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
-  if (input.reviewed !== true || !amount || noteNumber.length === 0 || noteNumber.length > 64 || reason.length === 0 || reason.length > 1000)
+  const kind = input.kind === undefined || input.kind === 'CREDIT_NOTE' ? 'CREDIT_NOTE' : input.kind === 'WRITE_OFF' ? 'WRITE_OFF' : null;
+  if (input.reviewed !== true || !kind || !amount || noteNumber.length === 0 || noteNumber.length > 64 || reason.length === 0 || reason.length > 1000)
     throw refusal('billing.invalid', 'Review a positive credit amount, unique note number, and reason.');
   if (amount.lessThanOrEqualTo(0) || !exactMoney(amount))
     throw refusal('billing.invalid', 'Credit amount must be positive and have at most 6 decimals.');
@@ -278,34 +281,25 @@ export async function issueCreditNote(actor: StaffSessionActor, invoiceId: strin
   const account = await db.billingAccount.findFirst({ where: { firmId: actor.firmId, id: invoice.billingAccountId } });
   if (!account) throw denied();
   await requireFinance(db, actor, 'MANAGER', account.clientId);
-  const hash = intentHash(ISSUE_CREDIT_NOTE, actor.firmId, account.clientId, [invoiceId, noteNumber, decimalText(amount), reason]);
+  const hash = intentHash(ISSUE_CREDIT_NOTE, actor.firmId, account.clientId, [invoiceId, noteNumber, decimalText(amount), reason, ...(kind === 'WRITE_OFF' ? [kind] : [])]);
   return claimed(() => db.$transaction(async tx => {
     await lockFirm(tx, actor.firmId);
-    await lockClient(tx, actor.firmId, account.clientId);
-    const lockedAccount = await lockAccount(tx, actor.firmId, account.id);
-    const lockedInvoice = await lockInvoice(tx, actor.firmId, invoice.id);
-    if (!lockedAccount || !lockedInvoice) throw denied();
-    await requireFinance(tx, actor, 'MANAGER', lockedAccount.clientId);
-    const retained = await replay(tx, actor, lockedAccount.clientId, requestId, ISSUE_CREDIT_NOTE, hash);
+    await requireFinance(tx, actor, 'MANAGER', account.clientId);
+    const retained = await replay(tx, actor, account.clientId, requestId, ISSUE_CREDIT_NOTE, hash);
     if (retained) return retained.resultId;
-    if ((lockedInvoice.status !== INVOICE_POSTED && lockedInvoice.status !== INVOICE_SENT) || lockedInvoice.currency.toUpperCase() !== lockedAccount.currency.toUpperCase())
-      throw refusal('gate.blocked', 'A credit note requires a posted invoice in the billing currency.');
-    const credited = await creditedOnInvoice(tx, actor.firmId, lockedInvoice.id);
-    const allocated = await netAppliedToInvoice(tx, actor.firmId, lockedInvoice.id);
-    if (amount.greaterThan(lockedInvoice.total.minus(credited).minus(allocated)))
-      throw refusal('billing.over-credit', 'Credit notes cannot exceed the invoice value.');
-    if (await tx.billingCreditNote.findFirst({ where: { firmId: actor.firmId, noteNumber }, select: { id: true } }))
+    await requireCreditable(tx, actor.firmId, invoice.id, amount);
+    if (await tx.billingCreditNote.findFirst({ where: { firmId: actor.firmId, noteNumber }, select: { id: true } }) ||
+        await tx.billingAdjustment.findFirst({ where: { firmId: actor.firmId, reference: noteNumber, status: { not: 'REJECTED' } }, select: { id: true } }))
       throw refusal('billing.duplicate', 'Credit note identity is already used.');
     const id = randomUUID();
-    await tx.billingCreditNote.create({
-      data: {
-        id, firmId: actor.firmId, billingAccountId: lockedAccount.id, invoiceId: lockedInvoice.id, noteNumber, currency: lockedAccount.currency, amount,
-        reason, status: CREDIT_ISSUED, createdByUserId: actor.userId, createdAt: new Date(),
-      },
+    const now = new Date();
+    await tx.billingAdjustment.create({
+      data: { id, firmId: actor.firmId, billingAccountId: account.id, kind, invoiceId: invoice.id, reference: noteNumber, currency: account.currency, amount,
+        reason, requestId, submittedBy: actor.userId, submittedAt: now },
       select: { id: true },
     });
-    await retain(tx, actor, lockedAccount.clientId, requestId, ISSUE_CREDIT_NOTE, hash, {
-      action: ISSUE_CREDIT_NOTE, resultId: id, receiptId: null, invoiceId: lockedInvoice.id, amount: decimalText(amount), createdAt: new Date().toISOString(),
+    await retain(tx, actor, account.clientId, requestId, ISSUE_CREDIT_NOTE, hash, {
+      action: ISSUE_CREDIT_NOTE, resultId: id, receiptId: null, invoiceId: invoice.id, amount: decimalText(amount), createdAt: now.toISOString(),
     });
     return id;
   }), CLAIMED_CONCURRENTLY);

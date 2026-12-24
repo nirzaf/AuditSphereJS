@@ -391,12 +391,16 @@ test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an
     await failure(await post(credits, creditBody({ amount: advanceMilestone.amount.minus(40).plus('0.000001').toFixed(6) })), 400, 'billing.over-credit');
     await assert.rejects(server.issueCreditNote(actor(checker), invoiceId, creditBody()), refused('scope.denied'));
     const creditRequest = randomUUID();
-    const { value: creditId } = await ok(await post(credits, creditBody({ requestId: creditRequest })));
-    assert.deepEqual(await ok(await post(credits, creditBody({ requestId: creditRequest }))), { value: creditId });
+    const { value: requestedCredit } = await ok(await post(credits, creditBody({ requestId: creditRequest })));
+    assert.deepEqual(await ok(await post(credits, creditBody({ requestId: creditRequest }))), { value: requestedCredit });
     await failure(await post(credits, creditBody()), 400, 'billing.duplicate');
     await failure(await post(`finance/invoices/${randomUUID()}/credit-notes`, creditBody()), 403, 'scope.denied');
     assert.equal((await ok(await get(`finance/commands/receipts/${creditRequest}`))).outcome.invoiceId, invoiceId);
-    const note = await db.billingCreditNote.findUniqueOrThrow({ where: { id: creditId } });
+    // Nothing is credited before a Partner approves (docs/parity D-P75; the rules have their own suite).
+    assert.equal(await db.billingCreditNote.count(), 0);
+    const { BillingAdjustmentService } = await import('../../../packages/server/dist/modules/practice/billing-adjustments.js');
+    await new BillingAdjustmentService(db, { now: () => new Date() }).review(actor(colleague), requestedCredit, { approve: true, reason: 'Agreed with the client', reviewed: true });
+    const note = await db.billingCreditNote.findFirstOrThrow(), creditId = note.id;
     assert.deepEqual([note.noteNumber, note.amount.toFixed(2), note.status, note.currency], ['CN-001', '10.00', 'ISSUED', 'QAR']);
 
     // A finance manager asks to unapply part of the allocation, and a different finance reviewer decides it.

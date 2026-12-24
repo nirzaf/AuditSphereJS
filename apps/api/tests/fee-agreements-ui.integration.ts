@@ -203,8 +203,8 @@ test('an accepted, converted proposal gets one reviewed fee agreement with its a
       proposalId: gulf.proposalId, agreementId: agreement.id, clientId: gulf.clientId, engagementId: null, fee: '9095.620000', currency: 'QAR', advancePercent: '50.0000',
       canCreate: false, canFinance: false, releaseRecorded: false, creationBlockers: [], engagements: undefined,
       milestones: [
-        { id: advance.id, kind: 'ADVANCE', amount: '4547.810000', state: 'PLANNED', invoiceId: null, invoiceNumber: null, invoiceStatus: null, allocated: '0.000000', outstanding: '4547.810000', paidAt: null },
-        { id: balance.id, kind: 'BALANCE', amount: '4547.810000', state: 'PLANNED', invoiceId: null, invoiceNumber: null, invoiceStatus: null, allocated: '0.000000', outstanding: '4547.810000', paidAt: null },
+        { id: advance.id, kind: 'ADVANCE', amount: '4547.810000', tax: '0.000000', state: 'PLANNED', invoiceId: null, invoiceNumber: null, invoiceStatus: null, allocated: '0.000000', outstanding: '4547.810000', paidAt: null },
+        { id: balance.id, kind: 'BALANCE', amount: '4547.810000', tax: '0.000000', state: 'PLANNED', invoiceId: null, invoiceNumber: null, invoiceStatus: null, allocated: '0.000000', outstanding: '4547.810000', paidAt: null },
       ],
       advancePreparation: { state: 'AWAITING_ENGAGEMENT_LETTER', message: 'Generate the Engagement Letter for this fee agreement\'s approved quotation before the advance invoice can be prepared.', reconciliationRequired: false },
       balanceDraftBlocker: 'LINK_ENGAGEMENT', clientName: 'Gulf Trading WLL',

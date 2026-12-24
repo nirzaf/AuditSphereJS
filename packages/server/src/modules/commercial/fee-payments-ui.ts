@@ -137,7 +137,7 @@ async function recordMilestonePayment(actor: StaffSessionActor, agreementId: str
     if (!current) throw failure('gate.blocked');
     // Credits never replace the mandatory cash advance; the balance keeps its credit-adjusted settlement.
     const netCash = await netAppliedToInvoice(tx, actor.firmId, invoice.id);
-    const left = kind === 'ADVANCE' ? normalizeMoney(Prisma.Decimal.max(0, current.amount.minus(netCash))) : await outstanding(tx, actor.firmId, invoice);
+    const left = kind === 'ADVANCE' ? normalizeMoney(Prisma.Decimal.max(0, invoice.total.minus(netCash))) : await outstanding(tx, actor.firmId, invoice);
     // Every actual payment gets its own voucher and one dispatch intent, partial or not.
     const voucher = await ensurePaymentVoucher(tx, actor, agreement, current, invoice, receipt);
     if (left.greaterThan(0))
@@ -368,16 +368,19 @@ async function ensureSettlementReceipt(tx: Tx, actor: StaffSessionActor, agreeme
     const paymentRows = payments.map((p, index) => [
       `Payment ${index + 1} received on ${longDate(p.receivedAt)} (reference ${p.reference})`, amount(p.allocated, currency),
     ]);
+    const vatRow = invoice.tax.gt(0) ? [['VAT included in this invoice', amount(invoice.tax, currency)]] : [];
     const detailRows = isAdvance
       ? [
         ['Applied to invoice', invoice.invoiceNumber],
         ['Agreed engagement fee', amount(agreement.agreedFee, currency)],
         [`Advance (${optionalPlaces(agreement.advancePercent.toFixed(), 2)}%)`, `${amount(invoice.total, currency)} — paid`],
-        ['Balance due on delivery of the final report', amount(agreement.agreedFee.minus(invoice.total), currency)],
+        ...vatRow,
+        [`Balance due on delivery of the final report${invoice.tax.gt(0) ? ', before VAT' : ''}`, amount(agreement.agreedFee.minus(invoice.subtotal), currency)],
       ]
       : [
         ['Applied to invoice', invoice.invoiceNumber],
         ['Agreed engagement fee', amount(agreement.agreedFee, currency)],
+        ...vatRow,
         ['Milestone settlement', `Final balance (${amount(invoice.total, currency)}) — paid in full`],
         ['Total outstanding balance', `0.00 ${currency}`],
       ];

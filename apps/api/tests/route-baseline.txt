@@ -730,6 +730,7 @@ POST /api/ui/finance/accounts FinanceUiController.createAccount staff-session
 POST /api/ui/finance/allocation-reversals/:id/review FinanceUiController.allocationReversalReview staff-session
 POST /api/ui/finance/allocations/:id/reversals FinanceUiController.allocationReversal staff-session
 POST /api/ui/finance/billing-accounts/:id/receipts FinanceUiController.receipt staff-session
+POST /api/ui/finance/billing-adjustments/:id/review InvoiceIncomeUiController.review staff-session
 GET /api/ui/finance/books FinanceUiController.books staff-session
 POST /api/ui/finance/books/expenses FinanceUiController.recordExpense staff-session
 POST /api/ui/finance/books/expenses/:id/post FinanceUiController.postExpense staff-session
@@ -745,6 +746,10 @@ POST /api/ui/finance/end-of-service/treatment FinanceUiController.recordEndOfSer
 POST /api/ui/finance/end-of-service/treatment/:id/confirm FinanceUiController.confirmEndOfServiceTreatment staff-session
 GET /api/ui/finance/fee-agreements WorkspaceUiController.feeSettlements staff-session
 GET /api/ui/finance/fee-agreements/:id WorkspaceUiController.feeSettlement staff-session
+GET /api/ui/finance/invoice-accounting InvoiceIncomeUiController.workspace staff-session
+POST /api/ui/finance/invoice-accounting/entries InvoiceIncomeUiController.prepare staff-session
+POST /api/ui/finance/invoice-accounting/setting InvoiceIncomeUiController.record staff-session
+POST /api/ui/finance/invoice-accounting/setting/confirm InvoiceIncomeUiController.confirm staff-session
 POST /api/ui/finance/invoice-payment-terms/:id/review FinanceUiController.paymentTermsReview staff-session
 GET /api/ui/finance/invoices FinanceUiController.invoices staff-session
 GET /api/ui/finance/invoices/:id FinanceUiController.invoice staff-session
@@ -767,6 +772,7 @@ GET /api/ui/finance/profile FinanceUiController.profile staff-session
 POST /api/ui/finance/profile FinanceUiController.createProfile staff-session
 POST /api/ui/finance/profile/:id/approve FinanceUiController.approveProfile staff-session
 POST /api/ui/finance/receipts/:id/allocations FinanceUiController.allocation staff-session
+POST /api/ui/finance/receipts/:id/refunds InvoiceIncomeUiController.refund staff-session
 GET /api/ui/finance/receivables-aging FinanceUiController.receivablesAging staff-session
 POST /api/ui/finance/receivables-aging/export FinanceUiController.receivablesAgingExport staff-session
 GET /api/ui/finance/unbilled-time FinanceUiController.unbilledTime staff-session

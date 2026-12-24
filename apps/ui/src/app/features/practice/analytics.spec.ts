@@ -5,7 +5,7 @@ import { decodeForecast, PracticeForecast } from './practice-forecast';
 const payload = {
   from: '2026-10-01',
   to: '2026-10-31',
-  engagements: [],
+  staffCostVisible: true, engagements: [],
   engagementPageSize: 50, hasMoreEngagements: false, nextEngagementId: null,
   departments: [],
   milestones: {
@@ -173,7 +173,7 @@ describe('Analytics focused views and metric labels', () => {
     billed: '15000.00', collected: '6000.00', realizationPercent: '60.0', collectionPercent: '40.0', profit: '5000.00',
     marginPercent: '33.3', budgetVarianceMinutes: -60, costComplete: true, contractedFee: '20000.00', contractCurrency: 'QAR',
     lifetimeStandardValue: '30000.00', contractedFeeLessStandardValue: '-10000.00',
-    contractRealizationPercent: '66.7', billingRealizationToDatePreviewPercent: '50.0', nonChargeableMinutes: 30,
+    contractRealizationPercent: '66.7', billingRealizationToDatePreviewPercent: '50.0', nonChargeableMinutes: 30, lifetimeNonChargeableMinutes: 90,
   };
   const mixed = {
     ...engagement, engagementId: '33333333-3333-4333-8333-333333333333', label: 'Mixed client · AUDIT 2026-12-31', currency: 'MIXED',
@@ -199,7 +199,7 @@ describe('Analytics focused views and metric labels', () => {
     expect(() => decodeAnalytics({ ...payload, engagements: [{ ...engagement, billingRealizationToDatePreviewPercent: 50 }] }, 'analytics')).toThrow();
   });
 
-  function render() {
+  function render(more: object = {}) {
     TestBed.configureTestingModule({ imports: [PracticeAnalytics], providers: [provideHttpClient(), provideHttpClientTesting()] });
     const id = '11111111-1111-4111-8111-111111111111';
     TestBed.inject(SessionService).current.set({ userId: id, firmId: id, generation: '1', staff: true });
@@ -207,7 +207,7 @@ describe('Analytics focused views and metric labels', () => {
     const http = TestBed.inject(HttpTestingController);
     fixture.detectChanges(); TestBed.tick();
     http.expectOne(request => request.url.startsWith('/api/ui/practice/analytics?'))
-      .flush({ ...payload, engagements: [engagement, mixed] });
+      .flush({ ...payload, engagements: [engagement, mixed], ...more });
     fixture.detectChanges();
     const host = fixture.nativeElement as HTMLElement;
     const select = (label: string) => {
@@ -234,9 +234,9 @@ describe('Analytics focused views and metric labels', () => {
 
       select('Contract comparison');
       expect(headers()).toEqual(['Engagement', 'Contract currency', 'Agreed contract fee', 'Lifetime standard value', 'Contract contribution',
-        'Contract realization', 'To-date billing realization (preview)']);
-      expect(cells('Synthetic client')).toEqual(['QAR', '20,000.00', '30,000.00', '-10,000.00', '66.7%', '50%']);
-      expect(cells('Mixed client')).toEqual(['Unavailable', 'Unavailable', 'Unavailable', 'Unavailable', 'n/a', 'n/a']);
+        'Contract realization', 'Lifetime no-charge h', 'To-date billing realization (preview)']);
+      expect(cells('Synthetic client')).toEqual(['QAR', '20,000.00', '30,000.00', '-10,000.00', '66.7%', '1.5', '50%']);
+      expect(cells('Mixed client')).toEqual(['Unavailable', 'Unavailable', 'Unavailable', 'Unavailable', 'n/a', '1.5', 'n/a']);
       expect(host.textContent).toContain('Contract contribution (fee minus charge-out value of approved time) — not accounting profit');
       expect(host.textContent).toContain('does not change the finance policy');
 
@@ -248,6 +248,16 @@ describe('Analytics focused views and metric labels', () => {
       expect(host.textContent).not.toContain('Synthetic client');
       expect(host.textContent).toContain('Task workload by assignee');
       expect(host.textContent).toContain('Definitions');
+      http.verify({ ignoreCancelled: true });
+    } finally { fixture.destroy(); TestBed.resetTestingModule(); }
+  });
+
+  it('shows staff cost and margin to Partners and finance only', () => {
+    const { fixture, http, host, headers, cells } = render({ staffCostVisible: false });
+    try {
+      expect(headers()).toEqual(['Engagement', 'Currency', 'Standard value', 'Billed to date', 'Collected to date', 'Billing realization (mixed dates)', 'Collection ratio']);
+      expect(cells('Synthetic client')).toEqual(['QAR', '25,000.00', '15,000.00', '6,000.00', '60%', '40%']);
+      expect(host.textContent).toContain('Staff cost and margin are shown to Partners and finance managers only.');
       http.verify({ ignoreCancelled: true });
     } finally { fixture.destroy(); TestBed.resetTestingModule(); }
   });

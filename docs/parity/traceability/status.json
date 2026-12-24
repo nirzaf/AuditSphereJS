@@ -649,9 +649,11 @@
       ]
     },
     "D07": {
-      "status": "Partial",
-      "note": "Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D07). This repository record is not a qualified audit, legal or finance sign-off. Still open: Only a no-tax setting is accepted and no release entry moves deferred fees to income.",
+      "status": "Implemented and verified",
+      "note": "Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D07). This repository record is not a qualified audit, legal or finance sign-off. Finance records a dated VAT rate and the ledger accounts, and a Partner confirms them. A fee invoice carries the rate of the day it is drafted, and the fee stays a liability until the final documents are released. Finance then books it as income and names the clause of the signed letter. Credit notes, write-offs and refunds need a firm-wide Partner who did not ask for them. Only a Partner of the engagement approves no-charge time. Staff cost is actual approved cost, shown to Partners and finance only, and contribution is labelled as not accounting profit.",
       "evidence": [
+        "apps/api/tests/invoice-income-ui.integration.ts",
+        "docs/evidence/C22/r23-d07-invoice-accounting-2026-12-24.md",
         "apps/api/tests/acceptance-practice-economics-ui.integration.ts",
         "tests/practice-ledger.integration.ts",
         "apps/api/tests/firm-end-of-service-ui.integration.ts",

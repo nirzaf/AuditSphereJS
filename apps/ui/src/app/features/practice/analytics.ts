@@ -11,7 +11,7 @@ const row = obj({ engagementId: guid, label: text, currency: text, budgetMinutes
   actualCost: nullable(dec), billed: nullable(dec), collected: nullable(dec), realizationPercent: nullable(dec), collectionPercent: nullable(dec), profit: nullable(dec),
   marginPercent: nullable(dec), budgetVarianceMinutes: int, costComplete: bool, contractedFee: nullable(dec), contractCurrency: nullable(text),
   lifetimeStandardValue: nullable(dec), contractedFeeLessStandardValue: nullable(dec),
-  contractRealizationPercent: nullable(dec), billingRealizationToDatePreviewPercent: nullable(dec), nonChargeableMinutes: nat });
+  contractRealizationPercent: nullable(dec), billingRealizationToDatePreviewPercent: nullable(dec), nonChargeableMinutes: nat, lifetimeNonChargeableMinutes: nat });
 const analyticsProjection = obj({ from: date, to: date, engagements: arr(row, 100),
   engagementPageSize: int, hasMoreEngagements: bool, nextEngagementId: nullable(guid),
   departments: arr(obj({ department: text, capacityMinutes: nat, chargeableMinutes: nat, utilizationPercent: nullable(dec), targetPercent: nullable(dec) })),
@@ -22,7 +22,7 @@ const analyticsProjection = obj({ from: date, to: date, engagements: arr(row, 10
   reviewTurnaround: obj({ decisions: nat, reviewed: nat, changesRequired: nat, measured: nat, excluded: nat, averageHours: nullable(dec) }),
   clientWait: obj({ intervals: nat, completed: nat, open: nat, excluded: nat, averageCompletedHours: nullable(dec),
     averageOpenHours: nullable(dec), available: bool, unavailableReason: nullable(text) }),
-  reportingPreviewPolicy: nullable(obj({ mode: oneOf('SHOW_PREVIEW', 'HIDE_PREVIEW'), version: text })),
+  staffCostVisible: bool, reportingPreviewPolicy: nullable(obj({ mode: oneOf('SHOW_PREVIEW', 'HIDE_PREVIEW'), version: text })),
   definitions: arr(text, 50) });
 
 export function decodeAnalytics(value: unknown, path: string, after: string | null = null) {
@@ -87,6 +87,7 @@ export function hours(minutes: number, places = 1): string {
         <section class="panel" aria-labelledby="econ-heading">
           <h2 id="econ-heading">{{ current().label }}</h2>
           <p class="analytics-basis">{{ current().basis }}</p>
+          @if (selected() === 'economics' && !v.staffCostVisible) { <p class="analytics-basis">Staff cost and margin are shown to Partners and finance managers only.</p> }
           @if (selected() === 'contract' && v.reportingPreviewPolicy; as policy) {
             <p class="analytics-basis">Reporting preference revision {{ policy.version }}.
               @if (policy.mode === 'HIDE_PREVIEW') { Finance has hidden the to-date preview. }
@@ -100,7 +101,7 @@ export function hours(minutes: number, places = 1): string {
               @case ('contract') {
                 <thead><tr><th scope="col">Engagement</th><th scope="col">Contract currency</th><th class="number" scope="col">Agreed contract fee</th>
                   <th class="number" scope="col">Lifetime standard value</th><th class="number" scope="col">Contract contribution</th>
-                  <th class="number" scope="col">Contract realization</th>
+                  <th class="number" scope="col">Contract realization</th><th class="number" scope="col">Lifetime no-charge h</th>
                   @if (v.reportingPreviewPolicy?.mode !== 'HIDE_PREVIEW') {
                     <th class="number" scope="col">To-date billing realization (preview)</th>
                   }</tr></thead>
@@ -109,11 +110,11 @@ export function hours(minutes: number, places = 1): string {
                     <td class="number">{{ r.contractedFee === null ? 'Unavailable' : (r.contractedFee | money) }}</td>
                     <td class="number">{{ r.lifetimeStandardValue === null ? 'Unavailable' : (r.lifetimeStandardValue | money) }}</td>
                     <td class="number">{{ r.contractedFeeLessStandardValue === null ? 'Unavailable' : (r.contractedFeeLessStandardValue | money) }}</td>
-                    <td class="number">{{ pct(r.contractRealizationPercent) }}</td>
+                    <td class="number">{{ pct(r.contractRealizationPercent) }}</td><td class="number">{{ hrs(r.lifetimeNonChargeableMinutes) }}</td>
                     @if (v.reportingPreviewPolicy?.mode !== 'HIDE_PREVIEW') {
                       <td class="number">{{ pct(r.billingRealizationToDatePreviewPercent) }}</td>
                     }</tr>
-                } @empty { <tr><td [attr.colspan]="v.reportingPreviewPolicy?.mode === 'HIDE_PREVIEW' ? 6 : 7">No engagements on this page.</td></tr> }</tbody>
+                } @empty { <tr><td [attr.colspan]="v.reportingPreviewPolicy?.mode === 'HIDE_PREVIEW' ? 7 : 8">No engagements on this page.</td></tr> }</tbody>
               }
               @case ('capacity') {
                 <thead><tr><th scope="col">Engagement</th><th class="number" scope="col">Approved budget h</th><th class="number" scope="col">Actual h</th>
@@ -124,16 +125,16 @@ export function hours(minutes: number, places = 1): string {
                 } @empty { <tr><td colspan="5">No engagements on this page.</td></tr> }</tbody>
               }
               @default {
-                <thead><tr><th scope="col">Engagement</th><th scope="col">Currency</th><th class="number" scope="col">Standard value</th><th class="number" scope="col">Recorded staff cost</th>
+                <thead><tr><th scope="col">Engagement</th><th scope="col">Currency</th><th class="number" scope="col">Standard value</th>@if (v.staffCostVisible) { <th class="number" scope="col">Recorded staff cost</th> }
                   <th class="number" scope="col">Billed to date</th><th class="number" scope="col">Collected to date</th><th class="number" scope="col">Billing realization (mixed dates)</th><th class="number" scope="col">Collection ratio</th>
-                  <th class="number" scope="col">Billed less recorded staff cost</th><th class="number" scope="col">Billed-less-staff-cost margin</th></tr></thead>
+                  @if (v.staffCostVisible) { <th class="number" scope="col">Billed less recorded staff cost</th><th class="number" scope="col">Billed-less-staff-cost margin</th> }</tr></thead>
                 <tbody>@for (r of v.engagements; track r.engagementId) {
                   <tr><th scope="row">{{ r.label }}</th><td>{{ currencyLabel(r.currency) }}</td>
-                    <td class="number">{{ r.standardValue | money }}</td><td class="number">{{ r.actualCost | money }}{{ r.costComplete || r.currency === 'MIXED' || r.currency === 'UNAVAILABLE' ? '' : ' (incomplete)' }}</td>
+                    <td class="number">{{ r.standardValue | money }}</td>@if (v.staffCostVisible) { <td class="number">{{ r.actualCost | money }}{{ r.costComplete || r.currency === 'MIXED' || r.currency === 'UNAVAILABLE' ? '' : ' (incomplete)' }}</td> }
                     <td class="number">{{ r.billed | money }}</td><td class="number">{{ r.collected | money }}</td>
                     <td class="number">{{ pct(r.realizationPercent) }}</td><td class="number">{{ pct(r.collectionPercent) }}</td>
-                    <td class="number">{{ r.profit | money }}</td><td class="number">{{ pct(r.marginPercent) }}</td></tr>
-                } @empty { <tr><td colspan="10">No engagements on this page.</td></tr> }</tbody>
+                    @if (v.staffCostVisible) { <td class="number">{{ r.profit | money }}</td><td class="number">{{ pct(r.marginPercent) }}</td> }</tr>
+                } @empty { <tr><td [attr.colspan]="v.staffCostVisible ? 10 : 7">No engagements on this page.</td></tr> }</tbody>
               }
             }
           </table></div>
