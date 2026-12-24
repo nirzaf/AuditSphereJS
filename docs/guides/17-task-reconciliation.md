@@ -10,8 +10,8 @@ legal approval. All checks use synthetic data.
 
 | Result | Criteria |
 | :--- | ---: |
-| Works, and a test asserts it | 267 |
-| Works, but no test asserts exactly this | 15 |
+| Works, and a test asserts it | 268 |
+| Works, but no test asserts exactly this | 14 |
 | Done in another way on purpose | 9 |
 | A part is missing | 3 |
 | Needs an outside service | 4 |
@@ -56,7 +56,6 @@ legal approval. All checks use synthetic data.
 | [T047](../../docs/tasks/04-tb-proof/T047-grid-shell.md) Build a virtualized Angular TB grid with bounded data windows | AC2 | Selection kept by account code; main UI pages instead of scrolling. No scroll focus test. | [mapping-draft.ts](../../apps/ui/src/app/features/accounting/mapping-draft.ts) |
 | [T051](../../docs/tasks/04-tb-proof/T051-tb-proof-gate.md) Measure the TB slice and freeze its interaction contract | AC1 | Measured timings recorded; evidence file, not a test. | [benchmarks-local.json](../../docs/benchmarks-local.json) |
 | [T063](../../docs/tasks/05-commercial/T063-dual-key.md) Implement the atomic dual-key gate | AC2 | Lifecycle locks the engagement. Evidence drift is tested sequentially (tests/billing-gates.integration.ts), no concurrent race. | [lifecycle.ts](../../packages/server/src/modules/governance/lifecycle.ts) |
-| [T072](../../docs/tasks/06-billing-portal/T072-receipts.md) Generate and route immutable receipt vouchers | AC3 | Delivery only updates notification state. No test checks payment and receipt after a failed receipt email. | [commercial-mail-delivery.ts](../../packages/server/src/modules/commercial/commercial-mail-delivery.ts) |
 | [T091](../../docs/tasks/08-fieldwork/T091-workprogram-instances.md) Instantiate engagement workprograms from approved snapshots | AC3 | Statement lines link AR and fieldwork with the engagement ID. No test follows these links. | [statements.html](../../apps/ui/src/app/features/engagements/statements.html) |
 | [T096](../../docs/tasks/08-fieldwork/T096-analytical-review.md) Implement comparative analytical-review templates | AC2 | Stale by client input generation, not TB version identity. No server test for analytical records. | [analytical-inspection.ts](../../packages/server/src/modules/fieldwork/analytical-inspection.ts) |
 | [T096](../../docs/tasks/08-fieldwork/T096-analytical-review.md) Implement comparative analytical-review templates | AC3 | Commentary and evidence reference always mandatory; test only covers a blank reason. | [analytical-preparation-input.ts](../../packages/server/src/modules/fieldwork/analytical-preparation-input.ts) |
@@ -97,7 +96,7 @@ legal approval. All checks use synthetic data.
 | [T065](../../docs/tasks/05-commercial/T065-letter.md) Generate partner-authorized engagement letters | AC1, AC2, AC3 | [commercial-onboarding.integration.ts](../../tests/commercial-onboarding.integration.ts), [engagement-letter-terms-ui.integration.ts](../../apps/api/tests/engagement-letter-terms-ui.integration.ts), [engagement-letter-ui.integration.ts](../../apps/api/tests/engagement-letter-ui.integration.ts) |
 | [T070](../../docs/tasks/06-billing-portal/T070-advance-billing.md) Issue the advance invoice alongside the approved letter | AC1, AC2 | [billing-gates.integration.ts](../../tests/billing-gates.integration.ts), [engagement-letter-ui.integration.ts](../../apps/api/tests/engagement-letter-ui.integration.ts) |
 | [T071](../../docs/tasks/06-billing-portal/T071-payments.md) Record payments, allocations and cleared-advance gate | AC1, AC2, AC3 | [commercial-onboarding.integration.ts](../../tests/commercial-onboarding.integration.ts), [fee-payments-ui.integration.ts](../../apps/api/tests/fee-payments-ui.integration.ts) |
-| [T072](../../docs/tasks/06-billing-portal/T072-receipts.md) Generate and route immutable receipt vouchers | AC1, AC2 | [fee-payments-ui.integration.ts](../../apps/api/tests/fee-payments-ui.integration.ts) |
+| [T072](../../docs/tasks/06-billing-portal/T072-receipts.md) Generate and route immutable receipt vouchers | AC1, AC2, AC3 | [fee-payments-ui.integration.ts](../../apps/api/tests/fee-payments-ui.integration.ts) |
 | [T073](../../docs/tasks/06-billing-portal/T073-portal-activation.md) Activate the PBC workspace only after all onboarding gates | AC1, AC2, AC3 | [commercial-onboarding.integration.ts](../../tests/commercial-onboarding.integration.ts), [fee-payments-ui.integration.ts](../../apps/api/tests/fee-payments-ui.integration.ts), [portal-auth.integration.ts](../../apps/api/tests/portal-auth.integration.ts) |
 | [T074](../../docs/tasks/06-billing-portal/T074-pbc-requests.md) Create scoped PBC requests and the portal dashboard | AC1, AC2, AC3 | [contracts.spec.ts](../../apps/ui/src/app/features/portal/contracts.spec.ts), [portal-engagement-choice.integration.ts](../../apps/api/tests/portal-engagement-choice.integration.ts) |
 | [T075](../../docs/tasks/06-billing-portal/T075-pbc-upload.md) Attach and re-upload evidence through PBC request controls | AC1, AC2, AC3 | [document-upload.integration.ts](../../apps/api/tests/document-upload.integration.ts), [whole-audit.integration.ts](../../apps/api/tests/whole-audit.integration.ts) |

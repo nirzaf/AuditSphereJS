@@ -7166,6 +7166,9 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
     await assert.rejects(server.feeSettlementWorkspace(actor(checker), agreement.id), uiRefused('gate.blocked', 'Fee milestones require reconciliation.'));
 
     // Exercise the real worker login after all checks that depend on the queued timeline.
+    const money = async () => [await db.billingReceipt.findMany({ orderBy: { id: 'asc' } }), await db.billingReceiptAllocation.findMany({ orderBy: { id: 'asc' } }),
+      await db.commercialDocument.findMany({ orderBy: { id: 'asc' }, select: { id: true, sha256Hex: true } })];
+    const recorded = await money();
     const delivered: string[] = [];
     const queued = await db.commercialNotification.count({ where: { deliveryState: 'QUEUED' } });
     for (let index = 0; index < queued; index++) {
@@ -7184,6 +7187,8 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
     const changed = await db.commercialMailDeliveryAttempt.findFirstOrThrow({ where: { notificationId: voucherEmail.id } });
     assert.deepEqual([changed.state, changed.code], ['BLOCKED', 'COMMERCIAL_MAIL_RECIPIENT_AUTHORITY_CHANGED']);
     assert.equal((await runMail('accept')).claimed, 0);
+    // One voucher was not delivered. The payment, its allocation and every voucher stand as recorded.
+    assert.deepEqual(await money(), recorded);
   } finally {
     await app?.close();
     await scanner?.close();
