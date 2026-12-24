@@ -949,6 +949,13 @@ test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, rel
 
     // Build manifest + idempotent replay
     const buildReqKey = randomUUID();
+    // Nobody can change one byte of what goes into the archive. The database compares the digest even with its triggers off.
+    for (const [table, column] of [['AuditOpinionRecord', 'reportBytes'], ['AuditReportSignatureApproval', 'signedReportBytes'], ['NativeRepresentationScan', 'content']])
+      await assert.rejects(db.$transaction(async tx => {
+        await tx.$executeRaw`SET LOCAL session_replication_role = 'replica'`;
+        await tx.$executeRawUnsafe(`UPDATE "${table}" SET "${column}" = set_byte("${column}", 40, get_byte("${column}", 40) # 1) WHERE "engagementId" = $1::uuid`, engagementId);
+      }), new RegExp(`violates check constraint .*${table}_check`), table);
+
     const buildRes = await req(`/api/ui/records/archives/${archiveId}/build`, partnerHeaders, {
       commercialBundleId: null,
       requestKey: buildReqKey,

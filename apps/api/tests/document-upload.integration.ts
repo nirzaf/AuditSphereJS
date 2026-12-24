@@ -83,6 +83,16 @@ async function startTestMalwareScanner() {
   return { server, port: address.port };
 }
 
+/** Until another session of this database waits for a row lock. */
+async function waitForLock(tx: { $queryRawUnsafe: (sql: string) => Promise<unknown> }) {
+  for (let tries = 0; tries < 200; tries++) {
+    const waiting = await tx.$queryRawUnsafe("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") as unknown[];
+    if (waiting.length) return;
+    await new Promise(done => setTimeout(done, 20));
+  }
+  throw new Error('The upload did not wait for the change of the stage.');
+}
+
 test('[AC-47] document upload sessions validate bytes and recheck authorization/workflow before attachment', { timeout: 120_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_document_uploads').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   const originalFetch = globalThis.fetch;
@@ -216,6 +226,17 @@ test('[AC-47] document upload sessions validate bytes and recheck authorization/
       await db.engagement.update({ where: { id: engagementId }, data: { state: 'DELIVERABLE_RELEASE' } });
       await assert.rejects(finalizeDocumentUpload(actorId, frozen.id), /does not permit uploads/);
       assert.equal(await db.document.count({ where: { engagementId } }), 0, 'a workflow freeze after transfer prevents attachment');
+      await db.engagement.update({ where: { id: engagementId }, data: { state: 'FIELDWORK_EXECUTION' } });
+      // Both at once: the upload starts while the stage changes. It waits for that change, reads the new stage and files nothing.
+      let late: Promise<unknown> | undefined;
+      await db.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM "Engagement" WHERE id = ${engagementId}::uuid FOR UPDATE`;
+        late = finalizeDocumentUpload(actorId, frozen.id).then(() => 'filed', (error: Error) => error.message);
+        await waitForLock(tx);
+        await tx.engagement.update({ where: { id: engagementId }, data: { state: 'MANAGERIAL_REVIEW' } });
+      });
+      assert.match(String(await late), /does not permit uploads/);
+      assert.equal((await db.documentUploadSession.findUniqueOrThrow({ where: { id: frozen.id } })).documentId, null);
       await db.engagement.update({ where: { id: engagementId }, data: { state: 'FIELDWORK_EXECUTION' } });
       const finalized = await finalizeDocumentUpload(actorId, frozen.id) as { documentId: string; documentVersionId: string; sha256: string; sizeBytes: number };
       const document = await db.document.findFirstOrThrow({ where: { id: finalized.documentId, engagementId } });

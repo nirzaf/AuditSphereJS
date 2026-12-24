@@ -227,13 +227,18 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
       actorId: string,
       reason?: string,
     ) => {
-      const result = (await applyLifecycleCommand(engagementId, actorId, {
+      const request = {
         command,
         expectedVersion: version,
         idempotencyKey: randomUUID(),
         ...(reason ? { reason } : {}),
-      })) as { state: string; version: number };
+      };
+      const result = (await applyLifecycleCommand(engagementId, actorId, request)) as { state: string; version: number };
       assert.equal(result.state, nextState, `applied ${command}`);
+      // Sent twice: the same answer, one decision.
+      const recorded = await db.engagementTransition.count({ where: { engagementId } });
+      assert.deepEqual(await applyLifecycleCommand(engagementId, actorId, request), result, `repeated ${command}`);
+      assert.equal(await db.engagementTransition.count({ where: { engagementId } }), recorded, `one record for ${command}`);
       version = result.version;
       const after = await canonicalStateDerivation(engagementId, partnerId);
       assert.equal(after.storedState, nextState, `stored after ${command}`);

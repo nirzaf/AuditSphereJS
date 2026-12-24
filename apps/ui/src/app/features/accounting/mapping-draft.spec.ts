@@ -223,6 +223,10 @@ describe('Reviewed new mapping version workflow', () => {
     expect(c.uncertain()).toBe(false);
     expect(sessionStorage.length).toBe(0);
     expect(c.changes()).toEqual([]);
+    // What was saved cannot be undone locally. A correction is a new version.
+    expect(c.undoCount()).toBe(0);
+    c.undo();
+    expect(c.changes()).toEqual([]);
     expect(c.stale()).toBe(false);
     f.destroy();
   });

@@ -133,6 +133,9 @@ test('[AC-06] a client contact with two open engagements chooses between them in
     assert.deepEqual((await ok(await associate.get(`${base}/pbc`))).clientOwners, [{ id: portalUserId, membershipId, name: email }]);
     const fields = { description, clientOwnerId: portalUserId, membershipId, reviewerId: partner.id, dueDate: '2027-03-31', requestedFormat: 'PDF' };
     const proposal = `${base}/native-shared-pbc-proposals`;
+    // The same contact has a place on another engagement. A request here cannot be sent there.
+    const elsewhere = Object.entries(places).find(([id]) => id !== engagement)![1];
+    assert.ok([400, 403, 409].includes((await associate.post(`${proposal}/preview`, { ...fields, membershipId: elsewhere })).status));
     const proposalId = await reviewed(associate, `${proposal}/preview`, proposal, fields);
     return reviewed(partner, `${base}/native-shared-pbc-publication/preview`, `${base}/pbc`, { ...fields, proposalId });
   }

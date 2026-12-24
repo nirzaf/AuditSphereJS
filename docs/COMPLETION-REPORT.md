@@ -8,7 +8,7 @@ professional, legal or finance approval, and nothing was deployed.
 | Measure | Result | Source |
 | :--- | :--- | :--- |
 | Requirements of `requirements.html` | 283 of 314 implemented and verified, 30 partial, 1 unverified, none missing | [Traceability register](parity/traceability/README.md) |
-| Criteria of the older task list | 261 of 298 have a test, 20 work without a test of their own, 9 are done in another way on purpose, 4 have a missing part, 4 need an outside service | [Task comparison](guides/17-task-reconciliation.md) |
+| Criteria of the older task list | 266 of 298 have a test, 15 work without a test of their own, 9 are done in another way on purpose, 4 have a missing part, 4 need an outside service | [Task comparison](guides/17-task-reconciliation.md) |
 | One audit from the enquiry to the closed file | Runs through the real routes and screens, with the rights the application gave and the deployed database logins | [Evidence](evidence/C17/whole-audit-2026-12-24.md) |
 | Business rules that the firm changes itself | 31 settings with limits, history and approval | [Settings guide](guides/16-settings.md) |
 
