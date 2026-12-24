@@ -558,8 +558,11 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       await db.user.create({ data: { id: renewalPartner, email: 'renewal-matrix@example.test', role: 'APPROVER' } });
       await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: renewalPartner, grade: 'ENGAGEMENT_PARTNER',
         effectiveFrom: new Date('2020-01-01'), assignedBy: reviewerId } });
-      async function matrixActor(command: string, target: string) {
-        if (command !== 'REAPPROVE_PLAN') return approverId;
+      // Renewing the plan and sending back work that is with the Partner need the assigned Partner.
+      const partnerOnly = (command: string, state: string) => command === 'REAPPROVE_PLAN' ||
+        (command === 'RETURN_FOR_REWORK' && state === 'PARTNER_APPROVAL');
+      async function matrixActor(command: string, target: string, state: string) {
+        if (!partnerOnly(command, state)) return approverId;
         const scope = { firmId, clientId, engagementId: target, userId: renewalPartner };
         await db.membership.create({ data: { ...scope, role: 'APPROVER' } });
         await db.roleGrant.create({ data: { ...scope, capability: 'LIFECYCLE_COMMAND', grantedBy: reviewerId } });
@@ -611,7 +614,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         assert.deepEqual(permittedCommands(state), allowed, `permitted commands from ${state}`);
         for (const command of commandNames.filter(candidate => !allowed.includes(candidate))) {
           await assert.rejects(
-            applyLifecycleCommand(matrixEngagementId, await matrixActor(command, matrixEngagementId), {
+            applyLifecycleCommand(matrixEngagementId, await matrixActor(command, matrixEngagementId, state), {
               command,
               expectedVersion: 1,
               idempotencyKey: randomUUID(),
@@ -673,7 +676,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
           };
           if (expectedCode) {
             await assert.rejects(
-              applyLifecycleCommand(commandEngagementId, await matrixActor(command, commandEngagementId), input),
+              applyLifecycleCommand(commandEngagementId, await matrixActor(command, commandEngagementId, state), input),
               (error: { message?: string }) => Boolean(error.message?.includes(expectedCode)),
               `${command} from ${state} must be evidence-gated by ${expectedCode}`,
             );
@@ -690,7 +693,9 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
               );
             }
           } else {
-            const result = await applyLifecycleCommand(commandEngagementId, await matrixActor(command, commandEngagementId), input);
+            if (command === 'RETURN_FOR_REWORK' && partnerOnly(command, state))
+              await assert.rejects(applyLifecycleCommand(commandEngagementId, approverId, input), /engagement Partner assignment/);
+            const result = await applyLifecycleCommand(commandEngagementId, await matrixActor(command, commandEngagementId, state), input);
             assert.ok(result && typeof result === 'object' && !Array.isArray(result), `${command} returns an object outcome`);
             const outcome = result as { state: string; version: number };
             assert.equal(outcome.state, definition.to, `${command} target from ${state}`);
