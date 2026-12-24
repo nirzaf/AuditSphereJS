@@ -1,9 +1,10 @@
 import { db } from '../../platform/db.js';
+import { taskReminders } from '../../platform/feature-switches.js';
 
 // Existing worker poll drains only intentionally queued, reviewed requests; it
 // never discovers work from tenant tasks or enqueues anything on a timer.
 export async function processNativeTaskReminderPass(): Promise<number> {
-  if (process.env.WORKFLOW_EXPERIENCE_ENABLED !== 'true' || process.env.NATIVE_LOCAL_TASK_REMINDERS_ENABLED !== 'true') return 0;
+  if (!taskReminders()) return 0;
   const candidates=await db.$queryRaw<{id:string}[]>`SELECT id FROM native_task_reminder_pending()`;
   let processed=0;
   for (const candidate of candidates) {

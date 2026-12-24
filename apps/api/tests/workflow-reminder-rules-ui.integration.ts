@@ -21,7 +21,7 @@ test('workflow reminder rules move from a Partner draft through independent revi
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-wrr-token', AUTH_PROVIDER: 'development' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    delete process.env.WORKFLOW_EXPERIENCE_ENABLED;
+    process.env.WORKFLOW_EXPERIENCE_ENABLED = 'false';
     const server = await import('@auditsphere/server');
     const {
       db, fixtureUser, WorkflowReminderRulesUiController, StaffSessionController, StaffSignInController, StaffSessionGuard,

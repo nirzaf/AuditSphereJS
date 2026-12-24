@@ -103,10 +103,11 @@ test('manual identity binding and reviewed access with invitation keep exact ide
       [firmId, sam, grant.id, 'Sam@Example.test', 0, null]);
 
     // Replaying the reviewed request returns the same grant and the same invitation.
+    const held = () => db.roleGrant.count({ where: { userId: sam, revokedAt: null } }), before = await held();
     const replay = (await ok(await post('access/assign-invitation', body))).value;
     assert.deepEqual(replay, assigned);
     assert.equal(await db.userAccessInvitation.count(), 1);
-    assert.equal(await db.roleGrant.count({ where: { userId: sam, revokedAt: null } }), 2);
+    assert.equal(await held(), before);
 
     // The copyable link is the landing path on this deployment's browser origin; it carries no token.
     const copyable = await ok(await get(`access/invitations/${assigned.invitationId}`));

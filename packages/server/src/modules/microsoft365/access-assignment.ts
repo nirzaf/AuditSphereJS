@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { recordSecurityEvent } from '../../platform/audit.js';
-import { roleCapabilityAllowed, type Capability } from '../../platform/authorization.js';
+import { roleCapabilityAllowed, type Capability, type StaffRole } from '../../platform/authorization.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { withGrantLock } from './access-revocation.js';
@@ -18,11 +18,37 @@ export const proposal = z.strictObject({
 const assignment = z.strictObject({ request: proposal.extend({ confirmScopeExpansion: z.literal(true) }),
   reviewed: z.literal(true), reviewDigest: z.string().regex(/^[a-f0-9]{64}$/) });
 type Proposal = z.infer<typeof proposal>;
-const mappings = new Map<string, Capability>([
-  ['ADMIN:Administrator', 'ENGAGEMENT_READ'], ['PREPARER:Staff', 'ENGAGEMENT_READ'],
-  ['BILLING:FinanceManager', 'PRACTICE_MANAGE'], ['BILLING:FinanceReviewer', 'PRACTICE_POST'],
-  ['APPROVER:QualityPartner', 'EQR_DECIDE'],
-]);
+type Job = { identity: StaffRole; rights: readonly Capability[] };
+/**
+ * Accounting work belongs to a client, not to one engagement, so its checks ask for a right that covers the client. Firm-wide it
+ * opens only the clients on whose teams the person is (R23-D08).
+ */
+const CLIENT_ACCOUNTS: readonly Capability[] = ['FIELDWORK_WRITE', 'FIELDWORK_FINALIZE', 'NATIVE_PERIOD_MANAGE', 'NATIVE_PERIOD_READINESS', 'NATIVE_EXTERNAL_PERIOD_READ',
+  'NATIVE_BOOKKEEPING_PROFILE', 'NATIVE_LEDGER_CAPTURE', 'COUNTERPARTY_MANAGE', 'COUNTERPARTY_REVIEW', 'NATIVE_ACCOUNT_ROLE_MANAGE', 'NATIVE_ACCOUNT_ROLE_REVIEW',
+  'NATIVE_OPERATIONAL_OPENING_PREPARE', 'NATIVE_OPERATIONAL_OPENING_APPROVE', 'NATIVE_OPERATIONAL_JOURNAL_DRAFT', 'NATIVE_OPERATIONAL_JOURNAL_REVIEW',
+  'NATIVE_OPERATIONAL_JOURNAL_POST', 'NATIVE_OPERATIONAL_JOURNAL_REVERSE', 'NATIVE_INVOICE_DRAFT', 'NATIVE_INVOICE_SUBMIT', 'NATIVE_INVOICE_REVIEW', 'NATIVE_INVOICE_APPROVE',
+  'NATIVE_CREDIT_SUBMIT', 'NATIVE_CREDIT_REVIEW', 'NATIVE_CREDIT_APPROVE', 'NATIVE_OPEN_ITEM_READ', 'NATIVE_OPEN_ITEM_ALLOCATE_PREPARE', 'NATIVE_OPEN_ITEM_ALLOCATE_REVIEW',
+  'NATIVE_MANUAL_SETTLEMENT_DRAFT'];
+const auditor = (identity: StaffRole, ...own: Capability[]): Job => ({ identity, rights: ['ENGAGEMENT_READ', ...own, ...CLIENT_ACCOUNTS.filter(right => roleCapabilityAllowed(identity, right))] });
+/**
+ * What an administrator gives with each role (docs/parity D-P87): the role of the identity, which is a ceiling, and the rights
+ * for work that belongs to the firm or to a client. Work on an engagement comes from its team.
+ * The first right names the grant in the answer.
+ */
+const JOBS: Partial<Record<(typeof catalogue)[number], Job>> = {
+  Administrator: { identity: 'ADMIN', rights: ['ENGAGEMENT_READ'] },
+  Partner: auditor('APPROVER', 'COMMERCIAL_MANAGE', 'RISK_MANAGE', 'RISK_PARTNER_CLEAR', 'CURRENCY_CONFIGURE', 'CONSOLIDATION_CREATE', 'DOCUMENT_TEMPLATE_MANAGE',
+    'NATIVE_PRACTICE_FORECAST_READ'),
+  Manager: auditor('REVIEWER', 'CURRENCY_CONFIGURE', 'CONSOLIDATION_CREATE'),
+  Senior: auditor('PREPARER'),
+  Staff: auditor('PREPARER'),
+  FinanceManager: { identity: 'BILLING', rights: ['PRACTICE_MANAGE', 'PRACTICE_READ'] },
+  FinanceReviewer: { identity: 'BILLING', rights: ['PRACTICE_POST', 'PRACTICE_READ', 'PRACTICE_REOPEN_PERIOD'] },
+  QualityPartner: { identity: 'APPROVER', rights: ['EQR_DECIDE'] },
+};
+/** Rights that only make sense for the whole firm. A role for one client leaves them out. */
+const FIRM_RIGHTS: readonly Capability[] = ['CURRENCY_CONFIGURE', 'CONSOLIDATION_CREATE', 'DOCUMENT_TEMPLATE_MANAGE', 'NATIVE_PRACTICE_FORECAST_READ', 'PRACTICE_REOPEN_PERIOD'];
+const ROLE_NAMES: Record<StaffRole, string> = { ADMIN: 'administrator', APPROVER: 'Partner', REVIEWER: 'manager', PREPARER: 'staff', BILLING: 'finance' };
 
 async function evaluate(tx: Prisma.TransactionClient, actor: StaffSessionActor, p: Proposal) {
   const { firmId } = actor;
@@ -35,12 +61,24 @@ async function evaluate(tx: Prisma.TransactionClient, actor: StaffSessionActor, 
   const now = new Date();
   const active = target.grants.filter(g => !g.revokedAt && g.grantedAt <= now && (!g.expiresAt || g.expiresAt > now));
   const prior = active.find(g => g.id === p.replacesGrantId);
-  const capability = mappings.get(target.role + ':' + p.role);
+  const job = JOBS[p.role], rights = (job?.rights ?? []).filter(right => p.scopeKind === 'FIRM_WIDE' || !FIRM_RIGHTS.includes(right));
+  // A replacement renews one right. Otherwise the person gets every right of the role they do not have yet.
+  const missing = prior ? rights.filter(right => right === prior.capability)
+    : rights.filter(right => !active.some(g => !g.engagementId && g.capability === right && (!g.clientId || g.clientId === p.clientId)));
+  const newRole = job && job.identity !== target.role ? job.identity : null;
   const blockingReasons: string[] = [];
   if (!target.active) blockingReasons.push('This identity is disabled.');
   if (actor.userId === p.userId) blockingReasons.push('Another administrator must change your access.');
-  if (!capability || !roleCapabilityAllowed(target.role, capability))
-    blockingReasons.push('This role has no supported local grant for the existing identity role.');
+  if (!job) blockingReasons.push('This role is not used here. Choose another one.');
+  if (newRole) {
+    const [elsewhere, seat] = await Promise.all([
+      tx.roleGrant.findFirst({ where: { userId: p.userId, firmId: { not: firmId }, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] }, select: { id: true } }),
+      tx.membership.findFirst({ where: { userId: p.userId, firmId: { not: firmId } }, select: { userId: true } }),
+    ]);
+    if (elsewhere || seat) blockingReasons.push('This person also works for another firm, so their role cannot be changed here.');
+    if (active.some(g => !roleCapabilityAllowed(newRole, g.capability as Capability)))
+      blockingReasons.push(`End the access that does not fit the role ${ROLE_NAMES[newRole]} first.`);
+  }
   if (p.groupId || p.engagementId || !(p.scopeKind === 'CLIENT' && p.clientId || p.scopeKind === 'FIRM_WIDE' && !p.clientId))
     blockingReasons.push('Select one client or firm-wide access. Engagement assignments require team review.');
   const independenceImpact: string[] = [];
@@ -61,7 +99,7 @@ async function evaluate(tx: Prisma.TransactionClient, actor: StaffSessionActor, 
     blockingReasons.push('Access must start on approval.');
   if (p.expiresAt && Date.parse(p.expiresAt) <= now.getTime() + 300000)
     blockingReasons.push('Expiry must be more than five minutes away.');
-  if (p.replacesGrantId && (!prior || prior.engagementId || prior.capability !== capability))
+  if (p.replacesGrantId && (!prior || prior.engagementId || !rights.includes(prior.capability as Capability)))
     blockingReasons.push('Replace an active local grant for the same capability.');
   if (p.role === 'QualityPartner' && p.clientId) blockingReasons.push('Quality partner access requires firm-wide scope.');
   if (p.role === 'Administrator') {
@@ -72,10 +110,9 @@ async function evaluate(tx: Prisma.TransactionClient, actor: StaffSessionActor, 
       blockingReasons.push('A separate administrator must remain authorized beyond the expiry.');
   }
   const remaining = active.filter(g => g.id !== prior?.id);
-  if (remaining.some(g => !g.engagementId && g.capability === capability && g.clientId === p.clientId))
+  if (job && !missing.length || remaining.some(g => !g.engagementId && missing.includes(g.capability as Capability) && g.clientId === p.clientId))
     blockingReasons.push('This grant already exists. Select it for replacement to change expiry.');
-  if (target.role === 'BILLING' && active.some(g => g.capability !== capability &&
-      ['PRACTICE_MANAGE', 'PRACTICE_POST'].includes(g.capability) && (!g.clientId || !p.clientId || g.clientId === p.clientId)))
+  if (job?.identity === 'BILLING' && active.some(g => ['PRACTICE_MANAGE', 'PRACTICE_POST'].includes(g.capability) && !rights.includes(g.capability as Capability) && (!g.clientId || !p.clientId || g.clientId === p.clientId)))
     blockingReasons.push('Separate finance management and review for this scope.');
   const currentAccess = active.map(g => ({ grantId: g.id, role: target.role + ' · ' + g.capability,
     scopeKind: g.engagementId ? 'ENGAGEMENT' : g.clientId ? 'CLIENT' : 'FIRM_WIDE', clientId: g.clientId,
@@ -85,16 +122,18 @@ async function evaluate(tx: Prisma.TransactionClient, actor: StaffSessionActor, 
   const scopeExpansion = !prior || (prior.clientId !== null && prior.clientId !== p.clientId) || until > previousEnd;
   const scopeReduction = !!prior && ((p.clientId !== null && prior.clientId !== p.clientId) || until < previousEnd);
   const review = { userId: p.userId, userKind: 'Staff', currentAccess, scopeExpansion, scopeReduction,
-    addedCapabilities: capability && !active.some(g => g.capability === capability) ? [capability] : [],
+    addedCapabilities: missing.filter(right => !active.some(g => g.capability === right)),
     removedCapabilities: [], independenceImpact, blockingReasons,
-    warnings: ['Local grants only. Microsoft directory status is unverified. Engagement membership is unchanged.'] };
+    warnings: ['Local grants only. Microsoft directory status is unverified. Engagement membership is unchanged.',
+      ...(newRole ? [`The role of this person changes from ${ROLE_NAMES[target.role as StaffRole] ?? target.role} to ${ROLE_NAMES[newRole]}. They sign in again.`] : [])] };
   // Bind both publication and receipt replay to the reviewed account, independently of grant changes.
   const { grants, ...identity } = target;
-  const recipient = { ...identity, email: identity.email.trim().toLowerCase() };
+  // The digest binds the present role. The receipt must still be found after this request changed it.
+  const recipient = { ...identity, role: job?.identity ?? identity.role, email: identity.email.trim().toLowerCase() };
   const key = fingerprint(actor.sessionId, actor.generation, actor.userId, firmId, JSON.stringify(p), JSON.stringify(recipient));
-  const digest = fingerprint(key, JSON.stringify({ grants, review, capability }));
-  return { key, digest, capability, prior, now, review: { ...review, proposed: {
-    grantId: '00000000-0000-0000-0000-000000000000', role: p.role + ' · ' + (capability ?? 'Unsupported'),
+  const digest = fingerprint(key, JSON.stringify({ grants, review, missing, newRole }));
+  return { key, digest, missing, newRole, prior, now, review: { ...review, proposed: {
+    grantId: '00000000-0000-0000-0000-000000000000', role: p.role + ' · ' + (missing.join(', ') || 'Unsupported'),
     scopeKind: p.scopeKind, clientId: p.clientId, engagementId: p.engagementId, groupId: p.groupId,
     grantedAt: now, expiresAt: p.expiresAt, groupGrant: false } } };
 }
@@ -123,7 +162,7 @@ export function assignReviewed<T>(actor: StaffSessionActor, body: unknown,
   const p = proposal.parse({ ...request, confirmScopeExpansion: false });
   return withGrantLock(actor, p.userId, async tx => {
     const { firmId, userId: actorId } = actor;
-    const { key, digest, review, capability, prior, now } = await evaluate(tx, actor, p);
+    const { key, digest, review, missing, newRole, prior, now } = await evaluate(tx, actor, p);
     const receipt = fingerprint(key, reviewDigest);
     const result = (grantId: string) => finish(tx, { grantId, groupGrant: false, replaced: !!p.replacesGrantId }, p.userId);
     if (reviewDigest !== digest) {
@@ -134,21 +173,28 @@ export function assignReviewed<T>(actor: StaffSessionActor, body: unknown,
           review.currentAccess.some(g => g.grantId === detail.grantId)) return result(detail.grantId);
       throw new UiError(409, 'revision.stale');
     }
-    if (!capability || review.blockingReasons.length) throw new UiError(400, 'roles.blocked', review.blockingReasons[0]);
-    const detail = { firmId, targetUserId: p.userId, capability, reason: p.reason };
+    if (review.blockingReasons.length || !missing.length) throw new UiError(400, 'roles.blocked', review.blockingReasons[0]);
+    const detail = { firmId, targetUserId: p.userId, reason: p.reason };
+    if (newRole) {
+      const { role: previousRole } = await tx.user.findUniqueOrThrow({ where: { id: p.userId }, select: { role: true } });
+      await tx.user.update({ where: { id: p.userId }, data: { role: newRole } });
+      await recordSecurityEvent(tx, { actorId, action: 'STAFF_ROLE_CHANGED', detail: { ...detail, previousRole, role: newRole } });
+    }
     if (prior) {
       const change = await tx.roleGrant.updateMany({ where: { id: prior.id, firmId, revokedAt: null },
         data: { revokedAt: now, revokedBy: actorId } });
       if (!change.count) throw new UiError(409, 'revision.stale');
       await recordSecurityEvent(tx, { actorId, action: 'ACCESS_GRANT_REVOKED',
-        detail: { ...detail, grantId: prior.id, clientId: prior.clientId } });
+        detail: { ...detail, capability: prior.capability, grantId: prior.id, clientId: prior.clientId } });
     }
-    const grant = await tx.roleGrant.create({ data: { firmId, userId: p.userId, capability, clientId: p.clientId,
-      grantedAt: now, grantedBy: actorId, expiresAt: p.expiresAt, reason: p.reason } });
+    const created: { id: string; capability: Capability }[] = [];
+    for (const capability of missing) created.push({ capability, id: (await tx.roleGrant.create({ data: { firmId, userId: p.userId, capability, clientId: p.clientId,
+      grantedAt: now, grantedBy: actorId, expiresAt: p.expiresAt, reason: p.reason } })).id });
     await tx.staffSession.updateMany({ where: { userId: p.userId, revokedAt: null, expiresAt: { gt: now } },
       data: { revokedAt: now } });
-    await recordSecurityEvent(tx, { actorId, action: 'ACCESS_GRANT_ASSIGNED',
-      detail: { ...detail, grantId: grant.id, clientId: p.clientId, replaced: p.replacesGrantId, receipt, reviewDigest } });
-    return result(grant.id);
+    // The receipt names the first grant, so a repeated request finds the same answer.
+    for (const [index, grant] of created.entries()) await recordSecurityEvent(tx, { actorId, action: 'ACCESS_GRANT_ASSIGNED',
+      detail: { ...detail, capability: grant.capability, grantId: grant.id, clientId: p.clientId, replaced: p.replacesGrantId, ...(index === 0 && { receipt, reviewDigest }) } });
+    return result(created[0]!.id);
   });
 }

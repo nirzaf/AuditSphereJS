@@ -42,6 +42,7 @@ export { activationEvidence, activatePortalIntent, commercialOnboardingCleared }
 export { finalFeeNote } from './balance-trigger.js';
 export { draftBalanceOnRelease } from './fee-agreements-ui.js';
 export { openClientPortal } from './client-login-records.js';
+export { currentPortalTerms, portalTermsKnown } from './portal-terms.js';
 export { portalContactTerms, requireNativePortalTerms, type AcceptedPortalTerms } from './native-portal-first-sign-in.js';
 export { engagementLetterTermsState, planningProposal, planningReceiptedService } from './engagement-letter-terms-ui.js';
 export { detectDuplicateClients, proposeClientMerge, decideClientMerge, getClientMergeLineage } from './client-merge.js';

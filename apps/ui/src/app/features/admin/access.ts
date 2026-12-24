@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -17,7 +18,10 @@ import { ManagedGroupsDialog } from './groups';
 import { TenantOperationRecoveryDialog } from './operation-recovery';
 import { capabilityAvailable, recoverableOperation } from './operations-contracts';
 
-@Component({ selector: 'audit-user-access', imports: [ReactiveFormsModule, MatButtonModule, ClientLogins, StaffGrades, MicrosoftDirectory, AccessHistory, ...SHARED], styles: [`
+/** The role of an identity, as the access list names it. */
+const ACCESS_ROLES: Record<string, string> = { APPROVER: 'Partner', REVIEWER: 'Audit manager', PREPARER: 'Audit staff', BILLING: 'Finance', ADMIN: 'Administrator' };
+
+@Component({ selector: 'audit-user-access', imports: [NgTemplateOutlet, ReactiveFormsModule, MatButtonModule, ClientLogins, StaffGrades, MicrosoftDirectory, AccessHistory, ...SHARED], styles: [`
   .user-card { display: grid; gap: .75rem; }
   .user-head { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
   .user-avatar { display: grid; place-items: center; flex: none; width: 2.5rem; height: 2.5rem; border-radius: 50%;
@@ -161,30 +165,16 @@ import { capabilityAvailable, recoverableOperation } from './operations-contract
         </dl>
         <h3>AuditSphere roles and scope</h3>
         <ul class="grant-list">
-          @for (g of u.access; track g.grantId) {
-            <li class="grant">
-              <div class="grant-text"><strong>{{ g.role | codeLabel }}</strong>
-                @if (w.offboarding && scheduled(g.grantedAt, w.offboarding.assessedAt)) {
-                  <span>Scheduled to start {{ g.grantedAt | utcTime }}</span>
-                }
-                <span>{{ scopeLabel(g, w) }} · {{ g.expiresAt ? 'Expires ' + (g.expiresAt | utcTime) : 'No expiry' }}</span></div>
-              <div class="grant-actions">
-                <button matButton (click)="toggleHistory(g.grantId)" [attr.aria-expanded]="expandedGrant() === g.grantId" [attr.aria-label]="'View history for ' + g.role + ' for ' + u.displayName">History</button>
-                <button matButton (click)="revoke(u, g)" [attr.aria-label]="'Revoke ' + g.role + ' for ' + u.displayName">Revoke</button>
-              </div>
-              @if (expandedGrant() === g.grantId) {
-                <ul class="grant-history"><li class="history-head">Grant change evidence (latest 20)</li>
-                  @for (e of grantHistory().get(g.grantId) ?? []; track e.at) {
-                    <li><time [attr.datetime]="e.at">{{ e.at | utcTime }}</time> · {{ e.action | codeLabel }} ·
-                      {{ e.priorRole ? (e.priorRole | codeLabel) : 'None' }} → {{ e.newRole ? (e.newRole | codeLabel) : 'None' }} ·
-                      {{ e.reason ?? (e.source | codeLabel) }} · by {{ e.actor }}</li>
-                  } @empty { <li>No recorded changes for this grant.</li> }
-                </ul>
-              }
-            </li>
+          @for (block of blocks(u.access); track block.key) {
+            @if (block.grants.length > 1) {
+              <li class="grant"><details><summary>{{ block.role }} · {{ scopeLabel(block.grants[0], w) }} · {{ block.grants.length }} rights</summary>
+                <ul class="grant-list">@for (g of block.grants; track g.grantId) { <ng-container [ngTemplateOutlet]="right" [ngTemplateOutletContext]="{ $implicit: g, u, w }" /> }</ul>
+              </details></li>
+            } @else { <ng-container [ngTemplateOutlet]="right" [ngTemplateOutletContext]="{ $implicit: block.grants[0], u, w }" /> }
           } @empty { <li class="grant">No active grants</li> }
         </ul>
         <div class="user-actions">
+          @if (u.access.length) { <button matButton (click)="end(u)" [attr.aria-label]="'End all access of ' + u.displayName">End all access</button> }
           <button matButton="filled" (click)="assign(u)" [disabled]="u.auditSphereStatus === 'DISABLED'">Assign role and scope</button>
           @if (u.invitationId) { <button matButton (click)="copyInvitation(u)" [disabled]="copying()">Copy invitation link</button> }
         </div>
@@ -220,6 +210,28 @@ import { capabilityAvailable, recoverableOperation } from './operations-contract
     <audit-access-history [rows]="w.history" />
   }
   <audit-microsoft-directory [parentAccess]="ws.data()" (changed)="ws.reload()" />
+    <ng-template #right let-g let-u="u" let-w="w">
+      <li class="grant">
+        <div class="grant-text"><strong>{{ g.role | codeLabel }}</strong>
+          @if (w.offboarding && scheduled(g.grantedAt, w.offboarding.assessedAt)) {
+            <span>Scheduled to start {{ g.grantedAt | utcTime }}</span>
+          }
+          <span>{{ scopeLabel(g, w) }} · {{ g.expiresAt ? 'Expires ' + (g.expiresAt | utcTime) : 'No expiry' }}</span></div>
+        <div class="grant-actions">
+          <button matButton (click)="toggleHistory(g.grantId)" [attr.aria-expanded]="expandedGrant() === g.grantId" [attr.aria-label]="'View history for ' + g.role + ' for ' + u.displayName">History</button>
+          <button matButton (click)="revoke(u, g)" [attr.aria-label]="'Revoke ' + g.role + ' for ' + u.displayName">Revoke</button>
+        </div>
+        @if (expandedGrant() === g.grantId) {
+          <ul class="grant-history"><li class="history-head">Grant change evidence (latest 20)</li>
+            @for (e of grantHistory().get(g.grantId) ?? []; track e.at) {
+              <li><time [attr.datetime]="e.at">{{ e.at | utcTime }}</time> · {{ e.action | codeLabel }} ·
+                {{ e.priorRole ? (e.priorRole | codeLabel) : 'None' }} → {{ e.newRole ? (e.newRole | codeLabel) : 'None' }} ·
+                {{ e.reason ?? (e.source | codeLabel) }} · by {{ e.actor }}</li>
+            } @empty { <li>No recorded changes for this grant.</li> }
+          </ul>
+        }
+      </li>
+    </ng-template>
 ` })
 export class UserAccess {
   private readonly api = inject(Api); private readonly dialog = inject(MatDialog);
@@ -294,6 +306,20 @@ export class UserAccess {
     const guid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
     return roleScopeDescription(grant, workspace).replace(new RegExp(` \\(${guid}\\)`, 'gi'), '')
       .replace(new RegExp(guid, 'gi'), id => id.slice(0, 8) + '…');
+  }
+  /** Rights of one role over the same firm or client, given until the same day, belong together. */
+  blocks(access: ReturnType<typeof accessLine>[]) {
+    const blocks = new Map<string, { key: string; role: string; grants: ReturnType<typeof accessLine>[] }>();
+    for (const grant of access) {
+      const [role = ''] = grant.role.split(' · '), key = [role, grant.scopeKind, grant.clientId, grant.engagementId, grant.expiresAt].join('|');
+      const block = blocks.get(key) ?? { key, role: ACCESS_ROLES[role] ?? role, grants: [] };
+      block.grants.push(grant); blocks.set(key, block);
+    }
+    return [...blocks.values()];
+  }
+  end(user: ReturnType<typeof accessUser>): void {
+    this.dialog.open(AccessRevocationDialog, { data: { displayName: user.displayName, microsoftIdentity: user.microsoftIdentity, grant: null, userId: user.userId, rights: user.access.length },
+      width: '35rem', maxWidth: '96vw', autoFocus: 'first-heading' }).afterClosed().subscribe(changed => { if (changed) this.ws.reload(); });
   }
   readonly expandedGrant = signal<string | null>(null);
   toggleHistory(grantId: string): void { this.expandedGrant.set(this.expandedGrant() === grantId ? null : grantId); }

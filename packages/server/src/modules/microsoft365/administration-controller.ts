@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req, UseFilters, UseGuards } from '@nestjs/common';
-import { revokeAccess } from './access-revocation.js';
+import { endAccess, revokeAccess } from './access-revocation.js';
 import { assignAccess, previewAccess } from './access-assignment.js';
 import { assignWithInvitation, copyableInvitation, markInvitationCopied } from './access-invitations.js';
 import { bindIdentity } from './identity-binding.js';
@@ -89,6 +89,14 @@ export class AdministrationController {
   async revoke(@Req() request: Request, @Body() body: unknown) {
     if (!request.staffActor) throw new UiError(401, 'session.unavailable');
     return { value: await revokeAccess(request.staffActor, body) };
+  }
+
+  @Post('administration/access/end')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async end(@Req() request: Request, @Body() body: unknown) {
+    if (!request.staffActor) throw new UiError(401, 'session.unavailable');
+    return { value: await endAccess(request.staffActor, body) };
   }
 
   @Get('administration/project-progress')

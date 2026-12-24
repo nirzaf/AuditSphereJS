@@ -5,6 +5,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { BillingRefusal } from './billing.js';
 import { decodePbcDraft, nativePbcDraftRequest, nativePbcDrafts, pbcId, saveNativePbcDraft } from './native-pbc-drafts.js';
+import { workflowExperience } from '../../platform/feature-switches.js';
 
 type Request = { headers: Record<string, string | string[] | undefined>; staffActor: StaffSessionActor };
 type Reply = { header(name: string, value: string): Reply };
@@ -12,7 +13,7 @@ type Reply = { header(name: string, value: string): Reply };
 async function respond<T>(request: Request, reply: Reply, id: string, query: Record<string, unknown>,
   work: (actor: StaffSessionActor, engagementId: string) => Promise<T>) {
   reply.header('cache-control', 'no-store');
-  if (process.env.WORKFLOW_EXPERIENCE_ENABLED !== 'true') throw new UiError(404, 'not.found');
+  if (!workflowExperience()) throw new UiError(404, 'not.found');
   if (!request.staffActor?.staff) throw new UiError(403, 'scope.denied');
   if (Object.keys(query).length) throw new UiError(400, 'request.invalid');
   try {

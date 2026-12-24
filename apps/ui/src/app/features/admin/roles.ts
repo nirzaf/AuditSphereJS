@@ -27,19 +27,25 @@ export function roleScopeDescription(scope: RoleScope, workspace: Pick<Workspace
     case 'GROUP': return `Client group ${identify(scope.groupId, workspace.clientGroups)}`;
   }
 }
+/** The roles this firm uses, in the words of the firm. The server gives each one its rights (docs/parity D-P87). */
+const ROLE_LABELS: Record<string, string> = { Partner: 'Partner', Manager: 'Audit manager', Senior: 'Senior auditor', Staff: 'Audit staff', FinanceManager: 'Finance manager',
+  FinanceReviewer: 'Finance reviewer', QualityPartner: 'Quality Partner', Administrator: 'Administrator', ClientUser: 'Client contact' };
+export const roleLabel = (role: string) => ROLE_LABELS[role] ?? role;
 /** Presentation hint only; the Application service independently validates identity kind and scope. */
 export function roleChoices(accountType: string, catalogue: string[]): { roles: string[]; scopes: string[]; initialRole: string } {
   if (!accountType.startsWith('Client (') && !accountType.startsWith('Staff (')) return { roles: [], scopes: [], initialRole: '' };
   return accountType.startsWith('Client (')
     ? { roles: catalogue.filter(r => r === 'ClientUser'), scopes: ['CLIENT', 'ENGAGEMENT'], initialRole: 'ClientUser' }
-    : { roles: catalogue.filter(r => r !== 'ClientUser'), scopes: ['FIRM_WIDE', 'CLIENT', 'ENGAGEMENT', 'GROUP'], initialRole: 'Staff' };
+    // Work on one engagement comes from its team, so a role covers the firm or one client.
+    : { roles: Object.keys(ROLE_LABELS).filter(r => r !== 'ClientUser' && catalogue.includes(r)), scopes: ['FIRM_WIDE', 'CLIENT'], initialRole: 'Staff' };
 }
 @Component({ selector: 'audit-role-assignment', imports: [ReactiveFormsModule, MatDialogModule, MatButtonModule, ...SHARED], template: `
   <h2 mat-dialog-title>Assign AuditSphere access</h2><mat-dialog-content>
     <p>{{ data.user.displayName }} · {{ data.user.microsoftIdentity }}</p><p>Local roles never assign Microsoft Entra administrator roles or Microsoft group membership.</p>
     <form [formGroup]="form" (ngSubmit)="preview()">
-      <label for="local-role">Role</label><select id="local-role" formControlName="role">@for (r of choices().roles; track r) { <option [value]="r">{{ r }}</option> }</select>
-      <label for="scope-kind">Scope type</label><select id="scope-kind" formControlName="scopeKind">@for (scope of choices().scopes; track scope) { <option [value]="scope">{{ scope }}</option> }</select>
+      <label for="local-role">Role</label><select id="local-role" formControlName="role">@for (r of choices().roles; track r) { <option [value]="r">{{ roleLabel(r) }}</option> }</select>
+      <p>A role gives the rights for work that belongs to the firm or a client. Work on an engagement comes from its team. Record the staff grade as well, below Users &amp; Access.</p>
+      <label for="scope-kind">Scope type</label><select id="scope-kind" formControlName="scopeKind">@for (scope of choices().scopes; track scope) { <option [value]="scope">{{ scope | codeLabel }}</option> }</select>
       @if (form.controls.scopeKind.value === 'CLIENT' || form.controls.scopeKind.value === 'ENGAGEMENT') {
         <label for="role-client">Client</label><select id="role-client" formControlName="clientId"><option value="">Select client</option>@for(c of data.workspace.clients; track c.id) { <option [value]="c.id">{{ c.name }}</option> }</select>
       }
@@ -65,7 +71,7 @@ export function roleChoices(accountType: string, catalogue: string[]): { roles: 
           <p>{{ g.role }} · {{ g.scopeKind }} · {{ describeScope(g) }} · grant {{ g.grantId }}</p>
         </section>
       }
-      <h3>Added capabilities</h3><ul>@for(c of p.review.addedCapabilities; track c) { <li>{{ c }}</li> } @empty { <li>None</li> }</ul>
+      <h3>Added capabilities</h3><ul>@for(c of p.review.addedCapabilities; track c) { <li>{{ c | codeLabel }}</li> } @empty { <li>None</li> }</ul>
       <h3>Removed capabilities</h3><ul>@for(c of p.review.removedCapabilities; track c) { <li>{{ c }}</li> } @empty { <li>None</li> }</ul>
       <p>Scope expansion: {{ p.review.scopeExpansion ? 'Yes' : 'No' }} · scope reduction: {{ p.review.scopeReduction ? 'Yes' : 'No' }}</p>
       <h3>Professional independence impact</h3><ul>@for(i of p.review.independenceImpact; track i) { <li>{{ i }}</li> } @empty { <li>No recorded impact</li> }</ul>
@@ -89,7 +95,7 @@ export class RoleAssignmentDialog {
   private readonly api = inject(Api); private readonly session = inject(SessionService); private readonly fb = inject(FormBuilder);
   readonly catalogue = this.api.resource(() => '/api/ui/administration/role-catalogue', arr(text, 100));
   readonly choices = () => roleChoices(this.data.user.accountType, this.catalogue.data() ?? []);
-  readonly form = this.fb.nonNullable.group({ role: [this.choices().initialRole, Validators.required], scopeKind: ['CLIENT', Validators.required], clientId: '', engagementId: '', groupId: '', replacesGrantId: '',
+  readonly form = this.fb.nonNullable.group({ role: [this.choices().initialRole, Validators.required], scopeKind: [this.choices().scopes[0] ?? 'CLIENT', Validators.required], clientId: '', engagementId: '', groupId: '', replacesGrantId: '',
     effectiveFrom: '', expiresAt: '', reason: ['', [Validators.required, Validators.minLength(5), Validators.maxLength(1000)]] });
   readonly confirmed = this.fb.nonNullable.control(false);
   readonly review = signal<ReturnType<typeof roleReview> | null>(null); readonly busy = signal(false); readonly uncertain = signal(false); readonly message = signal(''); readonly failed = signal(false);
@@ -97,6 +103,7 @@ export class RoleAssignmentDialog {
   private reviewedRequest: ReturnType<RoleAssignmentDialog['request']> | null = null;
   private readonly openedGeneration = this.session.invalidation();
   constructor() { effect(() => { if (this.session.invalidation() !== this.openedGeneration || !this.session.current()?.staff) this.dialog.close(); }); const sub = this.form.valueChanges.subscribe(() => { this.review.set(null); this.confirmed.setValue(false); this.reviewedRequest = null; this.invitation.set(null); this.inviteLink.set(''); }); inject(DestroyRef).onDestroy(() => sub.unsubscribe()); }
+  protected readonly roleLabel = roleLabel;
   readonly describeScope = (scope: RoleScope) => roleScopeDescription(scope, this.data.workspace);
   replacementGrant(): ReturnType<typeof accessLine> | undefined {
     const id = this.reviewedRequest?.replacesGrantId;
@@ -159,15 +166,20 @@ export class RoleAssignmentDialog {
   }
 }
 
-type AccessRevocationData = { displayName: string; microsoftIdentity: string; grant: ReturnType<typeof accessLine> };
+/** One right, or every right of a person who leaves. */
+type AccessRevocationData = { displayName: string; microsoftIdentity: string } & ({ grant: ReturnType<typeof accessLine> } | { grant: null; userId: string; rights: number });
 @Component({ selector: 'audit-access-revocation', imports: [ReactiveFormsModule, MatDialogModule, MatButtonModule, ...SHARED], template: `
-  <h2 mat-dialog-title>Revoke AuditSphere access</h2><mat-dialog-content>
+  <h2 mat-dialog-title>{{ data.grant ? 'Revoke AuditSphere access' : 'End all access' }}</h2><mat-dialog-content>
     <p><strong>{{ data.displayName }}</strong> · {{ data.microsoftIdentity }}</p>
-    <p>{{ data.grant.role }} · {{ data.grant.scopeKind }} · {{ data.grant.engagementId ?? data.grant.clientId ?? data.grant.groupId ?? 'Firm-wide' }}</p>
-    <p>This removes the local grant and invalidates protected sessions. Microsoft Entra roles remain separate.</p>
+    @if (data.grant; as grant) {
+      <p>{{ grant.role }} · {{ grant.scopeKind }} · {{ grant.engagementId ?? grant.clientId ?? grant.groupId ?? 'Firm-wide' }}</p>
+      <p>This removes the local grant and invalidates protected sessions. Microsoft Entra roles remain separate.</p>
+    } @else {
+      <p>This ends every right of this person at once, also on engagement teams, and signs them out. Their past work keeps their name. Give their open engagements to somebody else afterwards.</p>
+    }
     <form [formGroup]="form" (ngSubmit)="save()"><label for="revoke-reason">Reason</label><textarea id="revoke-reason" formControlName="reason" maxlength="1000"></textarea>
-      <label><input type="checkbox" formControlName="reviewed" /> I reviewed this grant and confirm revocation.</label>
-      <button matButton="filled" [disabled]="form.invalid || busy() || uncertain()">Revoke reviewed access</button></form>
+      <label><input type="checkbox" formControlName="reviewed" /> {{ data.grant ? 'I reviewed this grant and confirm revocation.' : 'I reviewed this person and confirm the end of their access.' }}</label>
+      <button matButton="filled" [disabled]="form.invalid || busy() || uncertain()">{{ data.grant ? 'Revoke reviewed access' : 'End all access' }}</button></form>
     <audit-command-message [message]="message()" [failed]="true" /></mat-dialog-content><mat-dialog-actions><button matButton (click)="dialog.close()" [disabled]="busy()">Close</button></mat-dialog-actions>
 ` })
 export class AccessRevocationDialog {
@@ -183,7 +195,9 @@ export class AccessRevocationDialog {
     effect(() => { if (this.session.invalidation() !== this.openedGeneration || !this.session.current()?.staff) this.dialog.close(); });
   }
   async save(): Promise<void> { if (this.destroyed || this.session.invalidation() !== this.openedGeneration || !this.session.current()?.staff || this.form.invalid || this.busy() || this.uncertain()) return; const generation = this.session.invalidation(); this.busy.set(true);
-    try { const r = await this.api.command('/api/ui/administration/access/revoke', { grantId: this.data.grant.grantId, groupGrant: this.data.grant.groupGrant, ...this.form.getRawValue() });
+    try { const { data } = this, value = this.form.getRawValue();
+      const r = data.grant ? await this.api.command('/api/ui/administration/access/revoke', { grantId: data.grant.grantId, groupGrant: data.grant.groupGrant, ...value })
+        : await this.api.command('/api/ui/administration/access/end', { userId: data.userId, ...value });
       if (this.destroyed) return;
       if (generation !== this.session.invalidation()) { this.dialog.close(); return; }
       if (r.ok) this.dialog.close(true);

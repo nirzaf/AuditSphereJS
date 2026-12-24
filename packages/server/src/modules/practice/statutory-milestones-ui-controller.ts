@@ -8,6 +8,7 @@ import {
   deadlineCalendar, engagementDeadlineReminders, engagementMilestones, previewMilestones, saveMilestones,
 } from './statutory-milestones.js';
 import { deadlineQuery, milestoneInput } from './statutory-milestones-input.js';
+import { workflowExperience } from '../../platform/feature-switches.js';
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The source routes declare {id:guid}; any other segment matches no route. */
@@ -25,8 +26,8 @@ const actorOf = (request: UiRequest): StaffSessionActor => {
 };
 
 /** Source "WorkflowExperience:Enabled" on the calendar and reminder reads: off, they answer scope.denied. */
-const workflowExperience = () => {
-  if (process.env.WORKFLOW_EXPERIENCE_ENABLED !== 'true')
+const requireWorkflow = () => {
+  if (!workflowExperience())
     throw new UiError(403, 'scope.denied', 'Workflow task experience is not enabled on this server.');
 };
 
@@ -99,7 +100,7 @@ export class StatutoryMilestonesUiController {
     reply.header('cache-control', 'no-store');
     const engagementId = guid(id);
     const actor = actorOf(request);
-    workflowExperience();
+    requireWorkflow();
     return read(request, actor, () => engagementDeadlineReminders(actor, engagementId));
   }
 
@@ -107,7 +108,7 @@ export class StatutoryMilestonesUiController {
   async deadlines(@Req() request: UiRequest, @Query() query: Record<string, unknown>, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     const actor = actorOf(request);
-    workflowExperience();
+    requireWorkflow();
     return read(request, actor, () => deadlineCalendar(actor, deadlineQuery(query)));
   }
 }

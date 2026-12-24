@@ -10,6 +10,7 @@ import { nativeTimeWorkspace } from './native-time-workspace.js';
 import { decodeNativeTimeChange } from './native-time-change-input.js';
 import { nativeTimeChangeHistory, nativeTimeChangeLookup } from './native-time-change-query.js';
 import { changeNativeTime } from './native-time-change.js';
+import { workflowExperience } from '../../platform/feature-switches.js';
 
 type Request = { headers: Record<string, string | string[] | undefined>; staffActor: StaffSessionActor };
 type Reply = { header(name: string, value: string): Reply };
@@ -27,7 +28,7 @@ function changeId(value: unknown) {
 
 async function respond<T>(request: Request, reply: Reply, work: (actor: StaffSessionActor) => Promise<T>) {
   reply.header('cache-control', 'no-store');
-  if (process.env.WORKFLOW_EXPERIENCE_ENABLED !== 'true') throw new UiError(404, 'not.found');
+  if (!workflowExperience()) throw new UiError(404, 'not.found');
   if (!request.staffActor?.staff) throw new UiError(403, 'scope.denied');
   try {
     const result = await work(request.staffActor);

@@ -8,7 +8,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { renderDeliverableDocx } from '../../platform/deliverable-docx.js';
-import { requireNativePortalTerms } from '../commercial/public.js';
+import { portalTermsKnown, requireNativePortalTerms } from '../commercial/public.js';
 import { completionWrite,type CompletionTx } from './completion-authority.js';
 import { currentDifferencePlanning } from './native-audit-differences.js';
 
@@ -96,11 +96,9 @@ type ReadMode='ROOT'|'RENDER'|'STAFF_DOWNLOAD'|'RECEIPT_DRAFT'|'RECEIPT_SHARE';
 const staffRead=<T>(tx:Tx,k:Prisma.Sql,mode:ReadMode,s:string|null=null,r:string|null=null,h:string|null=null)=>
  sql<T>(tx,Prisma.sql`SELECT public.native_representation_staff_read(${k},${mode}::text,${s}::uuid,${r}::uuid,${h}::text) v`);
 const termsProof=z.object({termsDigest:digest,termsVersion:text(80)});
-function currentTerms(raw:unknown){
- const p=output(termsProof,raw),t=process.env.NATIVE_PORTAL_TERMS_TEXT;
- if(!t||Buffer.byteLength(t,'utf8')>65536||sha(t)!==process.env.NATIVE_PORTAL_TERMS_SHA256||
-  p.termsDigest!==process.env.NATIVE_PORTAL_TERMS_SHA256||p.termsVersion!==process.env.NATIVE_PORTAL_TERMS_VERSION)throw denied();
- return p;
+/** The contact accepted a text that this firm really approved. */
+async function currentTerms(tx:Tx,firmId:string,raw:unknown){
+ if(!await portalTermsKnown(tx,firmId,output(termsProof,raw)))throw denied();
 }
 const section=z.strictObject({heading:text(200),paragraphs:z.array(text(2000)).min(1).max(12)});
 const renderProof=z.object({
@@ -145,7 +143,6 @@ function presentPreview(a:Action,r:string,g:string,actor:Actor,raw:unknown,d:str
     (a==='DRAFT'&&(!b||p.deliverableId!==r||p.artifactSha256!==b.sha||p.byteCount!==b.bytes.byteLength||
       p.sourceDigest!==b.v.sourceDigest||p.version!==b.v.version||p.templateSha256!==b.v.templateSha256||p.artifactDate!==b.v.artifactDate))||
     (a==='SHARE'&&(p.deliverableId!==d||p.mandateId!==m||!p.recipientLabel)))throw stale();
- if(a==='SHARE')currentTerms(raw);
  return {value:{...flags,...p,engagementId:g,kind:representationKind,canProceed:true,
   ...(b?{clientName:b.v.sourceModel.clientName,periodStart:b.v.sourceModel.periodStart,periodEnd:b.v.sourceModel.periodEnd,
     currency:b.v.sourceModel.currency,materialityAssessmentId:b.v.sourceModel.materialityAssessmentId,
@@ -174,7 +171,7 @@ export function nativeRepresentationState(a:Actor,f:Fixture,g0:unknown,q:unknown
  return staff(a,p,g,async(tx,k)=>{
   const s=output(stateModel,await staffRead(tx,k,'ROOT'));
   if(s.engagementId!==g||s.drafts.some(d=>d.fileName!==fileName(d.deliverableId,d.version)))throw stale();
-  if(s.mandate)currentTerms(s.mandate);
+  if(s.mandate)await currentTerms(tx,a.firmId,s.mandate);
   const mandate=s.mandate?{mandateId:s.mandate.mandateId,recipientLabel:s.mandate.recipientLabel}:null;
   return {...s,mandate,...flags,kind:representationKind,drafts:s.drafts.map(d=>({...d,
    canShare:s.canShare&&d.current&&!d.preparedByMe&&d.reviewId===null,
@@ -212,15 +209,16 @@ export async function nativeRepresentationShare(a:Actor,f:Fixture,d0:unknown,raw
  return staff(a,p,g.engagementId,async(tx,k)=>{
   const root=output(stateModel,await staffRead(tx,k,'ROOT'));
   if(!root.mandate||root.mandate.mandateId!==x.mandateId)throw denied();
-  currentTerms(root.mandate);
+  await currentTerms(tx,a.firmId,root.mandate);
   const r=x.requestId,args=params(k,'SHARE',r,d,x.mandateId,null);
   if(!action){
    const v=await sql(tx,Prisma.sql`SELECT public.native_representation_preview(${args}) v`);
+   await currentTerms(tx,a.firmId,v);
    return presentPreview('SHARE',r,g.engagementId,a,v,d,x.mandateId,null);
   }
   const v=await sql(tx,Prisma.sql`SELECT public.native_representation_command(
    ${args},${action.reviewBasis}::text,${action.expectedRequestHash}::text,true) v`);
-  currentTerms(v);
+  await currentTerms(tx,a.firmId,v);
   const stored=presentReceipt(v,a,g.engagementId,r,'SHARE',action.expectedRequestHash);
   if(stored.deliverableId!==d||stored.mandateId!==x.mandateId||stored.reviewBasis!==action.reviewBasis)throw stale();
   return {value:stored.reviewId};
@@ -267,11 +265,11 @@ async function portal<T>(token:string,p:string,mode:PortalMode,w:string|null,h:s
   const key=Prisma.sql`${firmId}::uuid,${clientId}::uuid,${engagementId}::uuid,${u}::uuid,${s}::uuid,${p}::uuid`;
   if(mode==='ACK'){
    const list=await sql(tx,Prisma.sql`SELECT public.native_representation_portal(${key},NULL::uuid,'LIST'::text,NULL::text,NULL::boolean) v`);
-   currentTerms(list);
+   await currentTerms(tx,firmId,list);
    if(!output(portalDocs,list).documents.some(x=>x.reviewId===w&&x.artifactSha256===h))throw stale();
   }
   const v=await sql(tx,Prisma.sql`SELECT public.native_representation_portal(${key},${w}::uuid,${mode}::text,${h}::text,${mode==='ACK'?true:null}::boolean) v`);
-  if(mode!=='ACK')currentTerms(v);
+  if(mode!=='ACK')await currentTerms(tx,firmId,v);
   const after=await financeIdentity(tx,token);
   const {grant:next}=await requireNativePortalTerms(tx,after.grants,after.session.portalUserId);
   if(after.session.id!==s||after.session.portalUserId!==u||grantKey(next)!==grantKey(grant))throw denied();

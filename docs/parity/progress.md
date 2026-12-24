@@ -1005,3 +1005,4 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 - [Automatic fee invoice drafts](../evidence/C07/automatic-invoices-2026-12-24.md) are switched on and off by a Partner in the application, without server variables or a restart.
 - [An installation serves its own interfaces](../evidence/C02/web-files-2026-12-24.md). Before, nothing served the main workspace, and the security headers would have blocked its styles.
 - The forms of the earlier workspace that saved nothing are replaced by links to the screens that do ([module coverage](../evidence/UI-MODULES.md)).
+- [What a live installation needs](../evidence/C02/live-installation-2026-12-24.md): administrators give people their role, a Partner approves the portal terms, and the workflow parts are on by default. A walk through one whole audit on the real routes found these gaps. It goes on, and it shows that some suites had used rights and records that no installation can create.

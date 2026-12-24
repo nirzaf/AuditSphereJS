@@ -8,6 +8,7 @@ import type { Database } from '../../platform/data.module.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { firmPartnerAuthority } from '../../platform/ui-scope.js';
+import { currentPortalTerms } from './portal-terms.js';
 
 @Injectable()
 export class FirmSetupService {
@@ -31,6 +32,7 @@ export class FirmSetupService {
         ['LETTERHEAD', await tx.firmCommercialProfile.count({ where: { firmId } }) > 0],
         ['PRICING', await tx.firmPricingPolicy.count({ where: { firmId, status: 'APPROVED' } }) > 0],
         ['DATA_PLACE', await tx.clientDataPlace.count({ where: { firmId } }) > 0],
+        ['PORTAL_TERMS', await currentPortalTerms(tx, firmId) !== null],
         ['STAFF_GRADES', await tx.practiceStaffGradeAssignment.count({ where: { firmId, grade: 'ENGAGEMENT_PARTNER', effectiveFrom: { lte: now }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }], user: { active: true, role: 'APPROVER' } } }) > 0],
         ['QUALITY_PARTNER', await people('APPROVER', 'EQR_DECIDE') > 0],
         ['SECOND_PARTNER', await people('APPROVER', 'COMMERCIAL_MANAGE') > 1],

@@ -2,6 +2,7 @@ export { db, databasePool } from './platform/db.js';
 export { AccessReviewController } from './modules/microsoft365/access-review-controller.js';
 export { BalanceTriggerController } from './modules/commercial/balance-trigger-controller.js';
 export { ClientDataPlaceController } from './modules/commercial/client-data-place-controller.js';
+export { PortalTermsController } from './modules/commercial/portal-terms-controller.js';
 export { FeeInvoiceOrderController } from './modules/commercial/fee-invoice-order-controller.js';
 export { standingPolicies, standingPolicyOf } from './modules/commercial/fee-invoice-order.js';
 export { FirmSetupController } from './modules/commercial/firm-setup-controller.js';

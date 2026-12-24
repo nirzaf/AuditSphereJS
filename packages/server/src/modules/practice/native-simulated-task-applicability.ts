@@ -6,6 +6,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { nativePbcSimulationPolicyId,type NativePbcVerifiedTransferTestPolicy } from './native-verified-pbc-transfer.js';
+import { workflowExperience } from '../../platform/feature-switches.js';
 
 const uuid=z.guid().toLowerCase().refine(v=>v!=='00000000-0000-0000-0000-000000000000');
 const hex=z.string().regex(/^[a-f0-9]{64}$/);
@@ -29,7 +30,7 @@ function scope(a:StaffSessionActor,fixture:NativePbcVerifiedTransferTestPolicy|u
  const policy=nativePbcSimulationPolicyId(fixture);
  // Integration reuses the dedicated PBC simulation runtime policy resolver.
  // No production profile and no request-provided override.
- if(process.env.WORKFLOW_EXPERIENCE_ENABLED!=='true'||!policy)throw new UiError(404,'not.found');
+ if(!workflowExperience()||!policy)throw new UiError(404,'not.found');
  return Prisma.sql`${a.firmId}::uuid,${check(uuid,engagementId)}::uuid,${check(uuid,taskId)}::uuid,${a.userId}::uuid,
    ${a.sessionId}::uuid,${BigInt(a.generation)}::bigint,${check(uuid,policy)}::uuid`;
 }

@@ -9,6 +9,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { financeIdentity, portalFinanceSnapshot, type PortalFinanceGrant } from '../../platform/portal-auth.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { portalContactTerms, requireNativePortalTerms, type AcceptedPortalTerms } from '../commercial/public.js';
+import { requestDelegation } from '../../platform/feature-switches.js';
 
 type Tx=Prisma.TransactionClient;
 type Scope={firmId:string;clientId:string;engagementId:string};
@@ -26,7 +27,7 @@ const proof=z.object({pbcRequestId:uid,requestId:uid,requestHash:sha,reviewBasis
   fields:z.record(z.string(),z.unknown()),canProceed:z.literal(true),blockers:z.tuple([]),
   expiresAt:z.iso.datetime({offset:true}).nullable()});
 const safeSummary=z.strictObject({nativeTextDelegatedSummaryOnly:z.literal(true),id:uid,summary,dueDate:z.iso.date()});
-const enabled=()=>process.env['NATIVE_PBC_TEXT_DELEGATION_ENABLED']==='true';
+const enabled=requestDelegation;
 const deny=()=>new UiError(403,'scope.denied','The exact text-only delegation authority is unavailable.');
 const invalid=()=>new UiError(400,'request.invalid');
 const gated=()=>new UiError(409,'gate.blocked','The current exact delegation cannot proceed.');
@@ -175,8 +176,9 @@ export function nativePbcOwnerDelegationCommand(token:string,key:string,revokeId
 }
 export function nativePbcOwnerDelegationReceipt(token:string,key:string,request:string,query:unknown){
   if(!enabled())throw deny();
-  const id=parse(uid,key),q=parse(uid,request),{requestHash}=parse(lookup,query);
   return pg(()=>consistent(()=>portalFinanceSnapshot(token,async(tx,grants,s)=>{
+    // Somebody without a session learns nothing about what a valid request looks like.
+    const id=parse(uid,key),q=parse(uid,request),{requestHash}=parse(lookup,query);
     const c=await requireNativePortalTerms(tx,grants,s.portalUserId),p=await pub(tx,id,c.grant.firmId);
     await owner(tx,p,c,s);
     const found=await ownerPrior(tx,p,s,q);

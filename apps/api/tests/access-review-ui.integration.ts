@@ -61,8 +61,8 @@ test('[R23-D08] the rights of everybody are confirmed every quarter, by an admin
   assert.deepEqual(await left(), ['Ada Admin', 'Fay Finance']);
   await refused(await confirm(fay), /have changed/);
   await ok(await administrator.post('administration/access/revoke', { grantId: grant.id, reviewed: true, groupGrant: false, reason: 'Not needed any more' }));
-  const post = await db.roleGrant.findFirstOrThrow({ where: { userId: finance.id, capability: 'PRACTICE_POST' } });
-  await db.roleGrant.update({ where: { id: post.id }, data: { revokedAt: new Date(), revokedBy: administrator.id } });
+  const less = await db.roleGrant.findFirstOrThrow({ where: { userId: finance.id, capability: 'PRACTICE_READ' } });
+  await db.roleGrant.update({ where: { id: less.id }, data: { revokedAt: new Date(), revokedBy: administrator.id } });
   assert.deepEqual(await left(), ['Ada Admin']);
   // A disabled account keeps its rights until they are taken away, so it stays on the list.
   await db.user.update({ where: { id: colleague.id }, data: { active: false } });

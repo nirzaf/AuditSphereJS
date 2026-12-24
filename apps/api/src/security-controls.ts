@@ -59,7 +59,8 @@ const UI_SIGNED_REPORT_UPLOAD_ROUTE =
   /^\/api\/ui\/deliverables\/(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|:id)\/signed-copy(?:\?reportDate=[0-9-]{10})?$/i;
 
 export function isLocalPbcChunk(method:string,url:string,contentType:string|undefined):boolean {
-  return process.env['NATIVE_PBC_PDF_STAGING_ENABLED']==='true' && method==='POST' &&
+  // On unless switched off, as in the server's feature-switches.ts.
+  return process.env['NATIVE_PBC_PDF_STAGING_ENABLED']!=='false' && method==='POST' &&
     contentType==='application/octet-stream' &&
     /^\/api\/pbc\/uploads\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/chunks\/(?:[0-9]|1[0-5])$/i.test(url);
 }

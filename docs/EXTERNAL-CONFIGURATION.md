@@ -131,6 +131,7 @@ Software cannot supply these. Product questions that software could settle are i
 | Name a second administrator | The firm's Partners | The quarterly access review cannot be completed, because nobody confirms their own rights |
 | Record the VAT setting and ledger accounts, and have a Partner confirm them (R23-D07) | Finance owner | No billing entry can be prepared |
 | Choose where client data is kept (R23-D08) | A firm-wide Partner | No engagement letter can be written |
+| Approve the terms of the client portal | A firm-wide Partner, after a lawyer read them | No client contact can use the portal |
 | Choose the certificate provider (R23-D06) | Partner and legal counsel | The paper original stays the legal copy |
 | Read the report wording and the rule for withdrawing a report before delivery | A qualified audit Partner | Both run on source wording and D33 without professional review |
 | Accept a worked group example with a foreign subsidiary (R23-D10) | A qualified group-reporting owner | The method owner should not accept the foreign method for any group yet (the system asks for that acceptance per group) |

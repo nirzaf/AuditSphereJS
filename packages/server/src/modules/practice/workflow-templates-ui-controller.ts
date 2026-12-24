@@ -12,6 +12,7 @@ import {
   updateWorkflowTemplateDraft, workflowTemplateRevision,
 } from './workflow-templates.js';
 import { workflowTemplateArchiveInput, workflowTemplateDecisionInput, workflowTemplateDraftInput } from './workflow-templates-input.js';
+import { workflowExperience } from '../../platform/feature-switches.js';
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The source routes declare {id:guid}; any other segment matches no route. */
@@ -30,10 +31,10 @@ const actorOf = (request: UiRequest): StaffSessionActor => {
 
 /**
  * Source "WorkflowExperience:Enabled" (off by default): with the experience off every template route answers 404.
- * Here it is WORKFLOW_EXPERIENCE_ENABLED=true, checked before anything else (docs/parity D-P28).
+ * Here it is on unless the operator sets WORKFLOW_EXPERIENCE_ENABLED=false (docs/parity D-P28 and D-P86).
  */
 const enabled = () => {
-  if (process.env.WORKFLOW_EXPERIENCE_ENABLED !== 'true') throw new UiError(404, 'not.found');
+  if (!workflowExperience()) throw new UiError(404, 'not.found');
 };
 
 /** Source UiEndpoints.StatusFor. */

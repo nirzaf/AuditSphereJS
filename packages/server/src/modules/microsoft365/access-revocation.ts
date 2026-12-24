@@ -43,6 +43,26 @@ export async function revokeAccess(actor: StaffSessionActor, body: unknown) {
   });
 }
 
+const leaving = z.strictObject({ userId: z.guid().toLowerCase(), reviewed: z.literal(true), reason: z.string().trim().min(5).max(1000) });
+
+/** Ends every right of one person at once, also those from engagement teams, for the day somebody leaves (docs/parity D-P87). */
+export function endAccess(actor: StaffSessionActor, body: unknown) {
+  const parsed = leaving.safeParse(body);
+  if (!parsed.success) throw new UiError(400, 'review.required', 'Review the person and record a reason.');
+  const { userId, reason } = parsed.data, { firmId } = actor;
+  if (userId === actor.userId) throw new UiError(400, 'roles.self-admin-change', 'Another administrator must end your access.');
+  return withGrantLock(actor, userId, async tx => {
+    const now = new Date();
+    const grants = await tx.roleGrant.findMany({ where: { firmId, userId, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] }, select: { id: true, clientId: true, capability: true } });
+    if (!grants.length && !await tx.roleGrant.findFirst({ where: { firmId, userId }, select: { id: true } })) throw new UiError(403, 'scope.denied');
+    await tx.roleGrant.updateMany({ where: { firmId, id: { in: grants.map(grant => grant.id) }, revokedAt: null }, data: { revokedAt: now, revokedBy: actor.userId } });
+    await tx.staffSession.updateMany({ where: { userId, revokedAt: null, expiresAt: { gt: now } }, data: { revokedAt: now } });
+    for (const grant of grants) await recordSecurityEvent(tx, { actorId: actor.userId, action: 'ACCESS_GRANT_REVOKED',
+      detail: { firmId, grantId: grant.id, targetUserId: userId, clientId: grant.clientId, capability: grant.capability, reason } });
+    return { ended: grants.length };
+  });
+}
+
 export async function withGrantLock<T>(actor: StaffSessionActor, targetId: string, work: (tx: Prisma.TransactionClient) => Promise<T>) {
   const { firmId, userId, sessionId } = actor;
   const deny = () => new UiError(403, 'scope.denied');

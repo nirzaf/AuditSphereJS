@@ -66,12 +66,16 @@ async function open(closing: Array<() => Promise<unknown>>) {
 
   const firmId = randomUUID();
   await db.firm.create({ data: { id: firmId, name: 'Pat & Partners' } });
-  /** A signed-in member of staff with firm-wide rights. */
-  async function staff(name: string, role: 'APPROVER' | 'PREPARER' | 'BILLING' | 'ADMIN', capabilities: Capability[]) {
-    const id = randomUUID(), email = `${name.split(' ')[0]!.toLowerCase()}@pat.example`;
-    await db.user.create({ data: { id, email, displayName: name, role } });
+  const emailOf = (name: string) => `${name.split(' ')[0]!.toLowerCase()}@pat.example`;
+  /** Somebody with exactly these firm-wide rights, for tests about the rights themselves. */
+  async function staff(name: string, role: 'APPROVER' | 'REVIEWER' | 'PREPARER' | 'BILLING' | 'ADMIN', capabilities: Capability[]) {
+    const id = randomUUID();
+    await db.user.create({ data: { id, email: emailOf(name), displayName: name, role } });
     await db.roleGrant.createMany({ data: capabilities.map(capability => ({ userId: id, capability, firmId, grantedBy: id, reason: 'firm-wide' })) });
-    const { sessionToken } = await server.createStaffSession(id);
+    return signedIn(id, name);
+  }
+  async function signedIn(id: string, name: string) {
+    const email = emailOf(name), { sessionToken } = await server.createStaffSession(id);
     const token = server.staffXsrfToken(sessionToken);
     const headers = { cookie: `auditsphere_session=${sessionToken}; XSRF-TOKEN=${token}`, 'x-xsrf-token': token };
     return {
@@ -81,11 +85,27 @@ async function open(closing: Array<() => Promise<unknown>>) {
         ...(body instanceof FormData ? { body, headers } : body === undefined ? { headers } : { body: JSON.stringify(body), headers: { ...headers, 'content-type': 'application/json' } }) }),
     };
   }
-  const partner = await staff('Pat Partner', 'APPROVER', ['PRACTICE_READ', 'COMMERCIAL_MANAGE', 'ENGAGEMENT_READ', 'FIELDWORK_WRITE', 'RISK_MANAGE', 'RISK_PARTNER_CLEAR']);
-  const colleague = await staff('Casey Colleague', 'APPROVER', ['COMMERCIAL_MANAGE']);
-  const finance = await staff('Fay Finance', 'BILLING', ['PRACTICE_READ', 'PRACTICE_MANAGE', 'PRACTICE_POST']);
-  const checker = await staff('Chris Checker', 'BILLING', ['PRACTICE_READ', 'PRACTICE_POST']);
+  // The installation creates the first administrator. They bring in everybody else through the application.
   const administrator = await staff('Ada Admin', 'ADMIN', ['ENGAGEMENT_READ']);
+  type Role = 'Partner' | 'Manager' | 'Senior' | 'Staff' | 'FinanceManager' | 'FinanceReviewer' | 'QualityPartner' | 'Administrator';
+  async function giveRole(userId: string, role: Role) {
+    const request = { userId, role, scopeKind: 'FIRM_WIDE', clientId: null, engagementId: null, groupId: null, replacesGrantId: null, effectiveFrom: null, expiresAt: null,
+      reason: `${role} of the firm`, confirmScopeExpansion: false };
+    const { review, digest } = (await ok(await administrator.post('administration/access/preview', request))).value;
+    assert.deepEqual(review.blockingReasons, []);
+    await ok(await administrator.post('administration/access/assign', { request: { ...request, confirmScopeExpansion: true }, reviewDigest: digest, reviewed: true }));
+  }
+  const directory = randomUUID();
+  async function hire(name: string, role: Role) {
+    const { userId } = (await ok(await administrator.post('administration/access/bind-manual', { tenantId: directory, subject: randomUUID(), email: emailOf(name), displayName: name,
+      userKind: 'Staff', source: 'APPROVED_ROSTER' }))).value;
+    await giveRole(userId, role);
+    return signedIn(userId, name);
+  }
+  const partner = await hire('Pat Partner', 'Partner');
+  const colleague = await hire('Casey Colleague', 'Partner');
+  const finance = await hire('Fay Finance', 'FinanceManager');
+  const checker = await hire('Chris Checker', 'FinanceReviewer');
 
   // An Engagement Partner needs a certification that an administrator checked.
   const certificate = { id: randomUUID(), firmId, userId: partner.id, name: 'ACCA', issuer: 'ACCA', expiresOn: null, recordedAt: new Date('2026-01-02T00:00:00Z'), recordedByUserId: partner.id };
@@ -285,7 +305,7 @@ async function open(closing: Array<() => Promise<unknown>>) {
   }
 
   return {
-    server, db, app, origin, firmId, legalName, staff, partner, colleague, finance, checker, administrator, ok, failure,
+    server, db, app, origin, firmId, legalName, staff, hire, giveRole, partner, colleague, finance, checker, administrator, ok, failure,
     clientId: () => clientId, contact, opportunity, evaluate, decide, accept, proposal, letter, advance, createEngagement, appoint, activate, year,
   };
 }

@@ -454,3 +454,9 @@ an approval. No Microsoft 365 permission changes.
 
 2026-12-24, verified locally. Migration `202612240016_fee_invoice_standing_order`. The API login reads and adds orders
 (`FeeInvoiceStandingOrder`), the worker login reads them. No login can change or delete one. No Microsoft 365 permission changes.
+
+### Portal terms and staff roles
+
+2026-12-24, verified locally. Migration `202612240017_portal_terms_revision`. The API login reads and adds approved terms
+(`PortalTermsRevision`); nobody changes or deletes them. Administrators now change the role of an identity (`User.role`) together
+with its rights. No Microsoft 365 permission changes: local roles stay separate from Microsoft Entra roles.

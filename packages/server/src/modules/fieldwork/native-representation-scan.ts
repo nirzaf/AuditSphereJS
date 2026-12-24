@@ -7,7 +7,7 @@ import type {StaffSessionActor} from '../../platform/staff-session.js';
 import {requireStaffSession} from '../../platform/staff-session-lock.js';
 import {inspectReadability} from '../../platform/pdf-readability.js';
 import {UiError} from '../../platform/ui-errors.js';
-import {requireNativePortalTerms} from '../commercial/public.js';
+import {portalTermsKnown,requireNativePortalTerms} from '../commercial/public.js';
 import {completionWrite,type CompletionTx} from './completion-authority.js';
 import {REPRESENTATION_PDF_MAX} from './native-representation-scan-multipart.js';
 
@@ -59,10 +59,8 @@ function profile(f:Pilot){
  if(process.env.NODE_ENV!=='test'||!f||!uuid.safeParse(f.policyId).success)throw hidden();
  return f.policyId;
 }
-function requireConfiguredTerms(raw:unknown){
- const p=output(terms,raw),t=process.env.NATIVE_PORTAL_TERMS_TEXT;
- if(!t||Buffer.byteLength(t,'utf8')>65536||sha(t)!==process.env.NATIVE_PORTAL_TERMS_SHA256||
-  p.termsVersion!==process.env.NATIVE_PORTAL_TERMS_VERSION||p.termsDigest!==process.env.NATIVE_PORTAL_TERMS_SHA256)throw denied();
+async function requireConfiguredTerms(tx:Tx,firmId:string,raw:unknown){
+ if(!await portalTermsKnown(tx,firmId,output(terms,raw)))throw denied();
 }
 async function pg<T>(run:()=>Promise<T>){
  try{return await run();}catch(e){
@@ -118,7 +116,7 @@ function portalState(tx:Tx,k:Prisma.Sql){
 export function nativeRepresentationScanPortalState(token:string,f:Pilot,d0:unknown,query:unknown,csrf:string|null=null){
  const p=profile(f),d=input(uuid,d0);input(empty,query);
  return portal(token,p,d,csrf,async(tx,k,g)=>{
-  const v=await portalState(tx,k);requireConfiguredTerms(v);return cleanState(v,'PORTAL',g.engagementId,d);
+  const v=await portalState(tx,k);await requireConfiguredTerms(tx,g.firmId,v);return cleanState(v,'PORTAL',g.engagementId,d);
  });
 }
 export async function nativeRepresentationScanUpload(token:string,f:Pilot,d0:unknown,csrf:string,
@@ -127,14 +125,14 @@ export async function nativeRepresentationScanUpload(token:string,f:Pilot,d0:unk
  if(!Buffer.isBuffer(bytes)||bytes.length<32||bytes.length>REPRESENTATION_PDF_MAX||!await inspectReadability(bytes,'pdf-admission'))throw invalid();
  const check=sha(bytes);
  return portal(token,p,d,csrf,async(tx,k,g)=>{
-  const v=await portalState(tx,k);requireConfiguredTerms(v);
+  const v=await portalState(tx,k);await requireConfiguredTerms(tx,g.firmId,v);
   const before=cleanState(v,'PORTAL',g.engagementId,d);
   if(before.letterSha256!==expected)throw stale();
   if(before.authorizedSignatory!==who)throw denied();
   // Do not accept stale retries. SQL decides whether the *exact* bytes/signatory are a retained replay.
   const saved=await one(tx,Prisma.sql`SELECT public.native_representation_scan_portal(${k},'UPLOAD'::text,
    ${expected}::text,${who}::text,${bytes}::bytea) v`);
-  const afterRaw=await portalState(tx,k);requireConfiguredTerms(afterRaw);
+  const afterRaw=await portalState(tx,k);await requireConfiguredTerms(tx,g.firmId,afterRaw);
   const after=cleanState(afterRaw,'PORTAL',g.engagementId,d),s=after.scan;
   if(!s||s.scanSha256!==check||s.byteCount!==bytes.length||after.reviewId!==before.reviewId||after.letterSha256!==expected)throw stale();
   const supplied=typeof saved==='string'?saved:saved&&typeof saved==='object'&&'scanId' in saved?saved.scanId:
@@ -163,7 +161,7 @@ export function nativeRepresentationScanStaffState(a:Actor,f:Pilot,d0:unknown,q:
  const p=profile(f),d=input(uuid,d0);input(empty,q);
  return staff(a,p,d,'STATE',async(tx,k,g)=>{
   const v=await one(tx,Prisma.sql`SELECT public.native_representation_scan_staff(${k},NULL::text,NULL::text,NULL::boolean) v`);
-  requireConfiguredTerms(v);
+  await requireConfiguredTerms(tx,a.firmId,v);
   return cleanState(v,'STAFF',g,d);
  });
 }
@@ -171,7 +169,7 @@ export function nativeRepresentationScanDownload(a:Actor,f:Pilot,s0:unknown,q:un
  const p=profile(f),scanId=input(uuid,s0);input(empty,q);
  return staff(a,p,scanId,'DOWNLOAD',async(tx,k)=>{
   const v=await one(tx,Prisma.sql`SELECT public.native_representation_scan_staff(${k},NULL::text,NULL::text,NULL::boolean) v`);
-  requireConfiguredTerms(v);
+  await requireConfiguredTerms(tx,a.firmId,v);
   const b=output(pdf,v),content=Buffer.from(b.contentBase64,'base64');
   if(content.toString('base64')!==b.contentBase64||b.fileName!=='Management-signed-LOR-'+scanId+'.pdf'||
    content.length!==b.byteCount||sha(content)!==b.scanSha256||content.subarray(0,5).toString('ascii')!=='%PDF-')throw stale();
@@ -184,7 +182,7 @@ export function nativeRepresentationScanVerify(a:Actor,f:Pilot,s0:unknown,b:unkn
   const raw=await one(tx,Prisma.sql`SELECT public.native_representation_scan_staff(${k},
    ${v.expectedSha256}::text,${v.reason}::text,true) v`);
   // Reject within completionWrite so a stale terms policy rolls back the verification.
-  requireConfiguredTerms(raw);
+  await requireConfiguredTerms(tx,a.firmId,raw);
   const saved=output(verifyReceipt,raw);
   if(saved.scanId!==scanId||saved.scanSha256!==v.expectedSha256||
    saved.verificationActorUserId!==a.userId||saved.verificationReasonSha256!==sha(v.reason))throw stale();

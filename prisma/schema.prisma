@@ -13,6 +13,7 @@ datasource db {
 model Firm {
   settingRevisions FirmSettingRevision[]
   feeInvoiceStandingOrders FeeInvoiceStandingOrder[]
+  portalTermsRevisions PortalTermsRevision[]
   clientDataPlaces ClientDataPlace[]
   reportCertificateAuthorities ReportCertificateAuthority[]
   reportSigners ReportSigner[]
@@ -438,6 +439,7 @@ model User {
   clientDataPlacesApproved ClientDataPlace[]
   settingRevisionsApproved FirmSettingRevision[]
   feeInvoiceOrdersApproved FeeInvoiceStandingOrder[] @relation("FeeInvoiceOrderApprover")
+  portalTermsApprovals PortalTermsRevision[] @relation("PortalTermsApprover")
   feeInvoiceOrdersInName FeeInvoiceStandingOrder[] @relation("FeeInvoiceOrderFinance")
   reportSigners ReportSigner[] @relation("ReportSignerPerson")
   reportSignersConfirmed ReportSigner[] @relation("ReportSignerConfirmer")
@@ -4041,6 +4043,22 @@ model FeeInvoiceDraftOperation {
   @@unique([firmId, id], map: "FeeInvoiceDraftOperation_firmId_id_key")
   @@unique([firmId, idempotencyKey], map: "FeeInvoiceDraftOperation_idempotency_key")
   @@index([firmId, milestoneId], map: "FeeInvoiceDraftOperation_milestone_idx")
+}
+
+/// The terms a client contact accepts before using the portal, approved by a Partner (docs/parity D-P85).
+model PortalTermsRevision {
+  id         String   @id @db.Uuid
+  firmId     String   @db.Uuid
+  firm       Firm     @relation(fields: [firmId], references: [id], onDelete: Restrict)
+  version    Int
+  text       String
+  sha256     String   @db.Char(64)
+  reason     String   @db.VarChar(1000)
+  approvedBy String   @db.Uuid
+  approver   User     @relation("PortalTermsApprover", fields: [approvedBy], references: [id], onDelete: Restrict)
+  approvedAt DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, version])
 }
 
 /// Whether fee invoices are drafted automatically and in whose name (docs/parity D-P83). Never changed; the highest version counts.

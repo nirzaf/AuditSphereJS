@@ -4,15 +4,15 @@ import { ApiProblemExceptionFilter } from '../apps/api/src/problem-filter.js';
 import { BODY_LIMIT_BYTES, MAX_REQUEST_URL_LENGTH, rateLimitPolicyFor, requestEnvelopeViolation, requestRateLimitPolicies } from '../apps/api/src/security-controls.js';
 
 describe('HTTP security envelope', () => {
-  it('admits binary input only on explicitly enabled, exact local PDF chunk routes', () => {
+  it('admits binary input only on the exact PDF chunk routes, and nowhere once the operator switches them off', () => {
     const flag='NATIVE_PBC_PDF_STAGING_ENABLED', before=process.env[flag];
     const base='/api/pbc/uploads/12345678-1234-1234-1234-123456789abc/chunks/';
     const attempt=(index:string,verb='POST',type='application/octet-stream')=>requestEnvelopeViolation(verb,base+index,
       {'content-type':type,'content-length':'32'});
     try {
-      delete process.env[flag];
+      process.env[flag]='false';
       expect(attempt('0')?.status).toBe(415);
-      process.env[flag]='true';
+      delete process.env[flag];
       for(let i=0;i<16;i++)expect(attempt(String(i))).toBeNull();
       for(const index of ['00','16','-1','0?x','0/','0/extra'])expect(attempt(index)?.status).toBe(415);
       expect(attempt('4','PUT')?.status).toBe(415);

@@ -182,7 +182,8 @@ test('[R23-D07] VAT follows a dated setting, credits and refunds need a Partner,
 
   // The entries go through the ordinary review by someone else, and then the liability is gone.
   await ok(await finance.post(`finance/journals/${earned}/submit`));
-  await failure(await finance.post(`finance/journals/${earned}/review`, { confirmed: true, reviewed: true }), 400, 'protected-state.denied');
+  // A finance manager has no right to review at all.
+  await failure(await finance.post(`finance/journals/${earned}/review`, { confirmed: true, reviewed: true }), 403, 'scope.denied');
   await server.approveFirmJournal(checker.actor, earned);
   await server.postFirmJournal(finance.actor, earned);
   const totals = new Map<string, string>();

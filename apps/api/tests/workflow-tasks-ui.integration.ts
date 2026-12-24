@@ -22,7 +22,7 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-wft-token', AUTH_PROVIDER: 'development' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    delete process.env.WORKFLOW_EXPERIENCE_ENABLED;
+    process.env.WORKFLOW_EXPERIENCE_ENABLED = 'false';
     const server = await import('@auditsphere/server');
     const {
       db, fixtureUser, NativeTimeUiController, PortfolioUiController, WorkflowTaskQueueUiController, WorkflowTasksUiController, WorkflowEvidenceSourcesController, StaffSessionController, StaffSignInController, StaffSessionGuard,
@@ -1098,7 +1098,7 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
     await assert.rejects(db.$executeRawUnsafe('UPDATE "WorkflowTaskBinding" SET revision = revision + 2 WHERE "workTaskId" = $1::uuid', first));
     await assert.rejects(db.$executeRawUnsafe('UPDATE "WorkTask" SET "engagementId" = $1::uuid WHERE id = $2::uuid', otherEngagement, first));
   } finally {
-    delete process.env.WORKFLOW_EXPERIENCE_ENABLED;
+    process.env.WORKFLOW_EXPERIENCE_ENABLED = 'false';
     await app?.close();
     await disconnect?.();
     await container.stop();

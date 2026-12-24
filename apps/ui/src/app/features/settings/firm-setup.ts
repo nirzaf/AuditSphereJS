@@ -9,6 +9,7 @@ const ITEMS = {
   LETTERHEAD: { label: 'Firm letterhead', why: 'Every proposal and engagement letter shows it.', where: 'A Partner fills it in under Commercial settings', link: '/app/practice/commercial-settings' },
   PRICING: { label: 'Approved pricing limits', why: 'Quotations are checked against them.', where: 'Partners approve them under Commercial settings', link: '/app/practice/commercial-settings' },
   DATA_PLACE: { label: 'Where client data is kept', why: 'No engagement letter can be written without it.', where: 'A Partner records it under Commercial settings', link: '/app/practice/commercial-settings' },
+  PORTAL_TERMS: { label: 'Terms of the client portal', why: 'No client contact can use the portal without them.', where: 'A Partner approves them under Commercial settings', link: '/app/practice/commercial-settings' },
   STAFF_GRADES: { label: 'Grade of an Engagement Partner', why: 'Only a person with this grade can lead an engagement and sign its report.', where: 'An administrator records it under Staff grades in Users & Access', link: '/app/administration/users' },
   QUALITY_PARTNER: { label: 'Quality Partner', why: 'No audit report can be signed without one.', where: 'An administrator gives a Partner this right in Users & Access', link: '/app/administration/users' },
   SECOND_PARTNER: { label: 'Second Partner', why: 'Another Partner names the Engagement Partner and reviews what the first one prepared.', where: 'An administrator adds the person in Users & Access', link: '/app/administration/users' },

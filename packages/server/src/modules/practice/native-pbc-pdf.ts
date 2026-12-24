@@ -10,6 +10,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { inspectReadability } from '../../platform/pdf-readability.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { portalContactTerms, requireNativePortalTerms, type AcceptedPortalTerms } from '../commercial/public.js';
+import { portalPdfUploads } from '../../platform/feature-switches.js';
 
 type Tx=Prisma.TransactionClient;
 type Session={id:string;portalUserId:string};
@@ -31,7 +32,7 @@ const chunkAck=z.object({uploadId:uid,chunkIndex:z.number().int(),offset:z.numbe
 const completeInput=z.strictObject({declaredSha256:suppliedHash,expectedRevision:z.number().int().min(1).max(116),reviewed:z.literal(true)});
 const bin=z.object({bytesHex:z.string().regex(/^(?:[a-f0-9]{2})+$/).max(maxTotal*2),contentSha256:hash,bytesFingerprint:hash,
   byteCount:z.number().int().min(1).max(maxTotal),revision:z.number().int().min(1).max(117),staged:z.boolean()});
-const enabled=()=>process.env['NATIVE_PBC_PDF_STAGING_ENABLED']==='true';
+const enabled=portalPdfUploads;
 const denied=()=>new UiError(403,'scope.denied','The requested PDF upload is unavailable.');
 const invalid=()=>new UiError(400,'request.invalid');
 const blocked=()=>new UiError(409,'gate.blocked','The actual staged PDF is not eligible.');

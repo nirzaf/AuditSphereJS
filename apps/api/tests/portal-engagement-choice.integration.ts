@@ -8,16 +8,10 @@ import { withYearlyClient } from './yearly-engagement-fixture.js';
 import { finishPortalSignIn } from './portal-sign-in.js';
 
 const sha256 = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
-/** Sets the firm's portal terms and answers the digest a client accepts. */
-function publishTerms(version: string, text: string) {
-  Object.assign(process.env, { NATIVE_PORTAL_TERMS_VERSION: version, NATIVE_PORTAL_TERMS_TEXT: text, NATIVE_PORTAL_TERMS_SHA256: sha256(text) });
-  return sha256(text);
-}
-
 test('[AC-06] a client contact with two open engagements chooses between them in the portal', { timeout: 240_000 }, () => withYearlyClient(async firm => {
-  const { server, db, ok, failure, firmId, partner, origin } = firm;
-  Object.assign(process.env, { WEB_ORIGIN: origin, NATIVE_PBC_PDF_STAGING_ENABLED: 'true' });
-  const terms = publishTerms('2026-1', 'Use the portal for this engagement only.');
+  const { server, db, ok, failure, firmId, partner, finance, origin } = firm;
+  let terms = '';
+  process.env.WEB_ORIGIN = origin;
   const periods = [['2026-01-01', '2026-12-31'], ['2027-01-01', '2027-12-31']] as const;
   const first = await firm.year(...periods[0]), second = await firm.year(...periods[1]);
   const scope = { firmId, clientId: firm.clientId() };
@@ -66,6 +60,25 @@ test('[AC-06] a client contact with two open engagements chooses between them in
   assert.equal(engagementId, second.engagementId);
   assert.deepEqual(engagements, [second, first].map((year, index) => ({ id: year.engagementId, clientName: firm.legalName,
     serviceRoute: 'FinancialStatementAudit', periodStart: periods[1 - index]![0], periodEnd: periods[1 - index]![1] })));
+
+  // The portal waits until a Partner approves its terms. The suggested text names the firm (docs/parity D-P85).
+  const texts = 'commercial-settings/portal-terms', approval = { version: 0, reason: 'Read by our lawyer', approved: true };
+  assert.deepEqual(await desk.terms(), { available: false, completed: false });
+  const { recommended, ...none } = await ok(await partner.get(texts));
+  assert.deepEqual(none, { version: 0, text: null, fromServer: false, history: [] });
+  const { legalName } = await db.firmCommercialProfile.findFirstOrThrow({ where: { firmId }, orderBy: { version: 'desc' } });
+  assert.ok(recommended.startsWith(`Terms of use for the client portal of ${legalName}\n`));
+  terms = sha256(recommended);
+  await failure(await desk.accept(second.engagementId), 409, 'gate.blocked');
+  await failure(await finance.get(texts), 403, 'scope.denied');
+  await failure(await finance.post(texts, { ...approval, text: recommended }), 403, 'scope.denied');
+  await failure(await partner.post(texts, { ...approval, text: 'Too short.' }), 400, 'portal-terms.invalid');
+  await failure(await partner.post(texts, { ...approval, text: recommended, approved: false }), 400, 'request.invalid');
+  assert.deepEqual(await ok(await partner.post(texts, { ...approval, text: `  ${recommended.replaceAll('\n', '\r\n')}\r\n` })), { value: { version: 1 } });
+  await failure(await partner.post(texts, { ...approval, text: `${recommended}\n\nOne more line.` }), 409, 'revision.stale');
+  await failure(await partner.post(texts, { ...approval, version: 1, text: recommended }), 400, 'portal-terms.unchanged');
+  await assert.rejects(db.portalTermsRevision.updateMany({ data: { reason: 'Something else' } }), /Approved portal terms are never changed/);
+
   assert.deepEqual(await desk.terms(), pending);
   assert.deepEqual(await ok(await desk.accept(second.engagementId)), { value: true });
   assert.deepEqual(await desk.terms(), accepted);
@@ -166,22 +179,32 @@ test('[AC-06] a client contact with two open engagements chooses between them in
   const { localPdfUpload } = (await ok(await partner.get(`engagements/${first.engagementId}/pbc`))).requests[0];
   await ok(await partner.post(`pbc-uploads/${uploadIntentId}/complete`, { declaredSha256: sha256(pdf), expectedRevision: localPdfUpload.revision, reviewed: true }));
 
-  // A new text is accepted again for each engagement. What was shared under the earlier text is shared again.
-  const newTerms = publishTerms('2027-1', 'Use the portal for this engagement only. Keep your password private.');
+  // A new text counts from now on. Noor keeps the one they accepted for each engagement, and what was shared stays.
+  const newText = `${recommended}\n\nPlease also read our privacy notice.`, newTerms = sha256(newText);
+  assert.deepEqual(await ok(await partner.post(texts, { ...approval, version: 1, text: newText, reason: 'Privacy notice added' })), { value: { version: 2 } });
+  assert.deepEqual((await ok(await partner.get(texts))).history.map((row: { version: number; reason: string; approvedBy: string }) => [row.version, row.reason, row.approvedBy]),
+    [[2, 'Privacy notice added', 'Pat Partner'], [1, 'Read by our lawyer', 'Pat Partner']]);
+  assert.deepEqual([await desk.terms(), await desk.requests()], [accepted, [newer]]);
+  // A place that staff changed is a new one: it needs the new text.
+  await db.portalMembership.update({ where: { id: places[first.engagementId] }, data: { version: { increment: 1 } } });
+  await ok(await desk.open(first.engagementId));
   assert.deepEqual(await desk.terms(), pending);
-  await failure(await desk.accept(second.engagementId, terms), 409, 'revision.stale');
-  assert.deepEqual(await ok(await desk.accept(second.engagementId, newTerms)), { value: true });
-  assert.deepEqual([await desk.terms(), await desk.requests()], [accepted, []]);
+  await failure(await desk.accept(first.engagementId, terms), 409, 'revision.stale');
+  await ok(await desk.open(second.engagementId));
   await onScreen('portal-engagement-terms', async page => {
     await page.goto(`${origin}/ui/portal`);
-    await page.getByText('No current text requests assigned to your portal membership on this page.').waitFor();
+    await page.getByRole('link', { name: 'Bank confirmation for 2027.' }).waitFor();
     await page.getByRole('button', { name: 'Open engagement' }).click();
     await page.getByRole('link', { name: 'Review exact portal terms' }).click();
     await page.getByText('You accept these terms separately for each of your engagements.').waitFor();
+    await page.getByText('Please also read our privacy notice.').waitFor();
     await page.getByRole('checkbox', { name: 'I have read and accept these exact portal terms.' }).check();
     await page.getByRole('button', { name: 'Accept exact portal terms' }).click();
     await page.getByText('Exact portal terms acceptance is recorded.').waitFor();
   });
+  await ok(await desk.open(first.engagementId));
+  assert.deepEqual([await desk.terms(), await ok(await desk.accept(first.engagementId, newTerms))], [accepted, { value: true }]);
+  await ok(await desk.open(second.engagementId));
 
   // When Noor's place on the engagement they have open ends, the portal shows the one that is left.
   await db.portalMembership.update({ where: { id: places[second.engagementId] }, data: { revokedAt: new Date(), version: { increment: 1 } } });

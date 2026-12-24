@@ -108,8 +108,8 @@ test('[D33] settings change in the application within the limits of the requirem
   // The checklist of the firm follows what is filled in.
   const setup = async () => new Map((await ok(await partner.get('settings/firm-setup'))).items.map((item: { code: string; done: boolean }) => [item.code, item.done]));
   const before = await setup();
-  assert.deepEqual(['LETTERHEAD', 'DATA_PLACE', 'QUALITY_PARTNER', 'SECOND_PARTNER', 'SECOND_ADMINISTRATOR', 'CERTIFICATE_AUTHORITY', 'REPORT_SIGNER', 'FINANCE_PROFILE', 'MICROSOFT_365', 'EMAIL'].map(code => before.get(code)),
-    [true, true, false, true, false, false, false, true, false, false]);
+  assert.deepEqual(['LETTERHEAD', 'DATA_PLACE', 'PORTAL_TERMS', 'QUALITY_PARTNER', 'SECOND_PARTNER', 'SECOND_ADMINISTRATOR', 'CERTIFICATE_AUTHORITY', 'REPORT_SIGNER', 'FINANCE_PROFILE', 'MICROSOFT_365', 'EMAIL'].map(code => before.get(code)),
+    [true, true, false, false, true, false, false, false, true, false, false]);
   await db.roleGrant.create({ data: { userId: colleague.id, capability: 'EQR_DECIDE', firmId, grantedBy: administrator.id, reason: 'Quality Partner' } });
   assert.equal((await setup()).get('QUALITY_PARTNER'), true);
 

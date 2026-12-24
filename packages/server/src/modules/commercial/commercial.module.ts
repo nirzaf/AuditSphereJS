@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { BalanceTriggerController } from './balance-trigger-controller.js';
 import { ClientDataPlaceController } from './client-data-place-controller.js';
+import { PortalTermsController } from './portal-terms-controller.js';
 import { ClientLoginsController } from './client-logins-controller.js';
 import { CommercialController } from './commercial-controller.js';
 import { CommercialDocumentDownloadController } from './commercial-document-download-controller.js';
@@ -17,6 +18,7 @@ import { FeeInvoiceOrderController } from './fee-invoice-order-controller.js';
   FeeInvoiceOrderController,
   BalanceTriggerController,
   ClientDataPlaceController,
+  PortalTermsController,
   ClientLoginsController,
   PortalProposalController,
   PortalFinanceController,

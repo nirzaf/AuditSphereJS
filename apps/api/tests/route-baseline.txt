@@ -228,6 +228,7 @@ POST /api/ui/administration/access-review/confirm AccessReviewController.confirm
 POST /api/ui/administration/access/assign AdministrationController.assign staff-session
 POST /api/ui/administration/access/assign-invitation AdministrationController.assignInvitation staff-session
 POST /api/ui/administration/access/bind-manual AdministrationController.bindManual staff-session
+POST /api/ui/administration/access/end AdministrationController.end staff-session
 GET /api/ui/administration/access/invitations/:id AdministrationController.invitation staff-session
 POST /api/ui/administration/access/invitations/:id/copied AdministrationController.invitationCopied staff-session
 POST /api/ui/administration/access/preview AdministrationController.preview staff-session
@@ -368,6 +369,8 @@ GET /api/ui/clients/:id/routings/resolve WorkspaceUiController.resolveRouting st
 GET /api/ui/commercial-settings WorkspaceUiController.commercialSettings staff-session
 GET /api/ui/commercial-settings/data-place ClientDataPlaceController.read staff-session
 POST /api/ui/commercial-settings/data-place ClientDataPlaceController.approve staff-session
+GET /api/ui/commercial-settings/portal-terms PortalTermsController.read staff-session
+POST /api/ui/commercial-settings/portal-terms PortalTermsController.approve staff-session
 GET /api/ui/commercial-settings/pricing-policy WorkspaceUiController.pricingPolicies staff-session
 POST /api/ui/commercial-settings/pricing-policy WorkspaceUiController.savePricingPolicy staff-session
 POST /api/ui/commercial-settings/pricing-policy/:id/approve WorkspaceUiController.approvePricingPolicy staff-session

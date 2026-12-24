@@ -21,7 +21,8 @@ describe('Role assignment identity choices', () => {
   });
   it('keeps staff roles separate from client identities', () => {
     const catalogue = ['Administrator', 'Senior', 'Staff', 'AccountingPreparer', 'AccountingReviewer', 'ClientUser'];
-    expect(roleChoices('Staff (Member)', catalogue).roles).toEqual(catalogue.filter(r => r !== 'ClientUser'));
+    // Only roles the firm uses, for the firm or one client. Work on an engagement comes from its team.
+    expect(roleChoices('Staff (Member)', catalogue)).toEqual({ roles: ['Senior', 'Staff', 'Administrator'], scopes: ['FIRM_WIDE', 'CLIENT'], initialRole: 'Staff' });
     expect(roleChoices('Client (Guest)', catalogue).roles).toEqual(['ClientUser']);
     expect(roleChoices('Unclassified', catalogue)).toEqual({ roles: [], scopes: [], initialRole: '' });
   });

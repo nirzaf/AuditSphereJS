@@ -110,6 +110,7 @@ jobs:
             apps/api/tests/client-data-place-ui.integration.ts
             apps/api/tests/firm-settings-ui.integration.ts
             apps/api/tests/staff-grades-ui.integration.ts
+            apps/api/tests/staff-roles-ui.integration.ts
             apps/api/tests/automatic-invoices-ui.integration.ts
             apps/api/tests/web-files.integration.ts
             apps/api/tests/invoice-income-ui.integration.ts

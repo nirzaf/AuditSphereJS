@@ -16,6 +16,7 @@ import {
   queryGuid, workflowDependencyChangeInput, workflowEvidenceChangeInput, workflowTaskActivityQuery, workflowTaskAssignmentInput, workflowTaskCompletionInput, workflowTaskCreateInput,
   workflowTaskDueDateInput, workflowTaskReasonInput,
 } from './workflow-tasks-input.js';
+import { workflowExperience } from '../../platform/feature-switches.js';
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The source routes declare {engagementId:guid} and {taskId:guid}; any other segment matches no route. */
@@ -34,7 +35,7 @@ const actorOf = (request: UiRequest): StaffSessionActor => {
 
 /** Source "WorkflowExperience:Enabled": with the experience off every workflow-task route answers 404 (D-P28). */
 const enabled = () => {
-  if (process.env.WORKFLOW_EXPERIENCE_ENABLED !== 'true') throw new UiError(404, 'not.found');
+  if (!workflowExperience()) throw new UiError(404, 'not.found');
 };
 
 /** Source UiEndpoints.StatusFor. */

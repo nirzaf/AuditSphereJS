@@ -13,6 +13,7 @@ import {
   queryGuid, queryInstant, queryInt, workflowReminderRuleDecisionInput, workflowReminderRuleDraftInput,
   workflowReminderRuleStateInput,
 } from './workflow-reminder-rules-input.js';
+import { workflowExperience } from '../../platform/feature-switches.js';
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The source routes declare {id:guid}; any other segment matches no route. */
@@ -31,7 +32,7 @@ const actorOf = (request: UiRequest): StaffSessionActor => {
 
 /** Source "WorkflowExperience:Enabled": with the experience off every reminder-rule route answers 404 (D-P28). */
 const enabled = () => {
-  if (process.env.WORKFLOW_EXPERIENCE_ENABLED !== 'true') throw new UiError(404, 'not.found');
+  if (!workflowExperience()) throw new UiError(404, 'not.found');
 };
 
 /** Source UiEndpoints.StatusFor. */

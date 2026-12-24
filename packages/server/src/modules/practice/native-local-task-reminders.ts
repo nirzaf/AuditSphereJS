@@ -5,6 +5,7 @@ import { UiError } from '../../platform/ui-errors.js';
 import { firmAdministrator } from '../../platform/authorization.js';
 import { workflowExperienceConfigurable } from './workflow-templates.js';
 import { workflowReminderRuleDigest } from './workflow-reminder-rules.js';
+import { taskReminders } from '../../platform/feature-switches.js';
 
 type Tx = Prisma.TransactionClient;
 type Actor = Pick<StaffSessionActor, 'firmId'|'userId'|'sessionId'|'generation'>;
@@ -16,8 +17,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const hash = /^[0-9a-f]{64}$/;
 const nowUtc = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 const nil = '00000000-0000-0000-0000-000000000000';
-export const nativeTaskReminderEnabled = () => process.env.WORKFLOW_EXPERIENCE_ENABLED === 'true' &&
-  process.env.NATIVE_LOCAL_TASK_REMINDERS_ENABLED === 'true';
+export const nativeTaskReminderEnabled = () => taskReminders();
 const unavailable = () => new UiError(404, 'not.found');
 const denied = () => new UiError(403, 'scope.denied');
 const invalid = () => new UiError(400, 'request.invalid');

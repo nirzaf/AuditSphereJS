@@ -5,6 +5,7 @@ import { db } from '../../platform/db.js';
 import { financeIdentity, portalFinanceSnapshot, type PortalFinanceGrant, requirePortalCsrf } from '../../platform/portal-auth.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { commercialOnboardingCleared } from './activation-evidence.js';
+import { portalTermsInUse } from './portal-terms.js';
 
 type Tx = Prisma.TransactionClient;
 const deny = () => new UiError(403,'scope.denied','Portal unavailable.');
@@ -13,18 +14,6 @@ const changed = () => new UiError(409,'revision.stale','The portal terms have ch
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const request = z.strictObject({acknowledged:z.literal(true),termsDigest:digest,engagementId:z.guid().toLowerCase().optional()});
 const empty = z.strictObject({});
-const validFirstTermsVersion = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$/;
-
-function terms() {
-  const version = process.env.NATIVE_PORTAL_TERMS_VERSION;
-  const sha = process.env.NATIVE_PORTAL_TERMS_SHA256;
-  const text = process.env.NATIVE_PORTAL_TERMS_TEXT;
-  if (!version || !validFirstTermsVersion.test(version) || !sha || !digest.safeParse(sha).success ||
-      !text || !text.trim().length || Buffer.byteLength(text,'utf8') > 32_768 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]|\p{Cs}/u.test(text) ||
-      createHash('sha256').update(text,'utf8').digest('hex') !== sha) return null;
-  return {version,sha,text};
-}
-
 /** The engagement the client works in: `financeIdentity` puts it first. */
 function currentGrant(grants:readonly PortalFinanceGrant[]) {
   const [current] = grants;
@@ -32,22 +21,26 @@ function currentGrant(grants:readonly PortalFinanceGrant[]) {
   return current;
 }
 
-/** Terms are accepted for one place on one engagement, its version and the exact text. */
-async function acceptance(tx:Tx, grant:PortalFinanceGrant, portalUserId:string, policy:ReturnType<typeof terms>) {
-  const receipt = policy && await tx.portalFirstSignInReceipt.findFirst({where:{
+/**
+ * Terms are accepted for one place on one engagement, its version and the exact text. Whoever accepted a text keeps it for
+ * that engagement; everybody else is shown the current one (docs/parity D-P85).
+ */
+async function acceptance(tx:Tx, grant:PortalFinanceGrant, portalUserId:string) {
+  const texts = await portalTermsInUse(tx,grant.firmId);
+  const receipt = texts.length ? await tx.portalFirstSignInReceipt.findFirst({where:{
     firmId:grant.firmId,clientId:grant.clientId,engagementId:grant.engagementId,membershipId:grant.id,portalUserId,
-    identityPath:'UNOBSERVED',observedSignInAt:null,termsVersion:policy.version,
-    nativeConsent:{termsDigest:policy.sha,membershipVersion:grant.version},
-  },select:{id:true}});
+    identityPath:'UNOBSERVED',observedSignInAt:null,nativeConsent:{membershipVersion:grant.version},
+    OR:texts.map(({version,sha})=>({termsVersion:version,nativeConsent:{termsDigest:sha}})),
+  },orderBy:{completedAt:'desc'},select:{id:true,termsVersion:true,nativeConsent:{select:{termsDigest:true}}}}) : null;
+  const policy = receipt ? texts.find(t=>t.version===receipt.termsVersion&&t.sha===receipt.nativeConsent?.termsDigest) ?? null : texts[0] ?? null;
   const rotated = !!await tx.nativePortalPasswordRotation.findUnique({where:{portalUserId},select:{portalUserId:true}});
-  return {receipt:receipt?.id ?? null, rotated};
+  return {receipt:receipt?.id ?? null, policy, rotated};
 }
 
 export function nativePortalTermsState(token:string, query:unknown) {
   if (!empty.safeParse(query).success) throw new UiError(400,'request.invalid');
-  const policy = terms();
   return portalFinanceSnapshot(token, async (tx,grants,session) => {
-    const {receipt,rotated} = await acceptance(tx,currentGrant(grants),session.portalUserId,policy);
+    const {receipt,policy,rotated} = await acceptance(tx,currentGrant(grants),session.portalUserId);
     const visible = !!policy && rotated;
     return {available:visible && !receipt,completed:!!receipt,
       termsVersion:visible ? policy.version : null, termsDigest:visible ? policy.sha : null,
@@ -59,10 +52,6 @@ export async function nativeAcceptPortalTerms(token:string, csrf:string, body:un
   const decoded = request.safeParse(body);
   if (!decoded.success) throw new UiError(400,'request.invalid','Explicit acceptance of the current portal terms is required.');
   await requirePortalCsrf(token,csrf);
-  const policy = terms();
-  if (!policy) throw unavailable();
-  if (policy.sha !== decoded.data.termsDigest) throw changed();
-
   return db.$transaction(async tx=>{
     const first = await financeIdentity(tx,token);
     const g = currentGrant(first.grants);
@@ -89,12 +78,11 @@ export async function nativeAcceptPortalTerms(token:string, csrf:string, body:un
     if (live.session.id!==first.session.id || live.session.portalUserId!==first.session.portalUserId ||
         fresh.id!==g.id || fresh.version!==g.version || fresh.firmId!==g.firmId || fresh.clientId!==g.clientId ||
         fresh.engagementId!==g.engagementId) throw deny();
-    const policyNow = terms();
-    if (!policyNow || policyNow.sha!==policy.sha || policyNow.version!==policy.version) throw changed();
-
     const portalUserId = live.session.portalUserId;
-    const state = await acceptance(tx,fresh,portalUserId,policy);
-    if (!state.rotated) throw unavailable();
+    // A Partner approves a new text under the same firm row, so this text stays the current one until the end.
+    const {policy,...state} = await acceptance(tx,fresh,portalUserId);
+    if (!policy || !state.rotated) throw unavailable();
+    if (policy.sha !== decoded.data.termsDigest) throw changed();
     if (state.receipt) return {value:true as const};
     // Names only the columns the API login may insert: the database sets the identity path and the completion time.
     const receiptId=randomUUID();
@@ -111,8 +99,7 @@ export async function nativeAcceptPortalTerms(token:string, csrf:string, body:un
 export type AcceptedPortalTerms = {grant:PortalFinanceGrant; receipt:string; digest:string};
 
 async function accepted(tx:Tx, grant:PortalFinanceGrant, portalUserId:string):Promise<AcceptedPortalTerms> {
-  const policy = terms();
-  const {receipt,rotated} = await acceptance(tx,grant,portalUserId,policy);
+  const {receipt,policy,rotated} = await acceptance(tx,grant,portalUserId);
   if (!policy || !receipt || !rotated) throw deny();
   return {grant,receipt,digest:policy.sha};
 }

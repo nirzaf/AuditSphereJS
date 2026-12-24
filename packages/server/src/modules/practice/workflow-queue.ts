@@ -11,6 +11,7 @@ import {
   parseWorkflowQueueRequest, projectWorkflowQueue, workflowQueueContext,
   type WorkflowQueueRequest,
 } from './workflow-queue-query.js';
+import { workflowExperience } from '../../platform/feature-switches.js';
 
 type Tx = Prisma.TransactionClient;
 const MAX_ENGAGEMENTS = 32;
@@ -25,7 +26,7 @@ const hasBroadTaskScope = (a: Authority, clientId: string | null) => a.broad.fir
   (clientId === null ? a.broad.clientIds.length > 0 : a.broad.clientIds.includes(clientId));
 
 export async function nativeTaskAvailability(actor: StaffSessionActor, at: Date) {
-  if (process.env.WORKFLOW_EXPERIENCE_ENABLED !== 'true') return null;
+  if (!workflowExperience()) return null;
   const unavailable = { nativeTasks: 'not_authorized' as const, expiresAt: Infinity };
   try {
     return await db.$transaction(async tx => {
