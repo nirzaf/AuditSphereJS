@@ -20,7 +20,7 @@ const catalog = obj({
 });
 const draftReceipt = obj({ saved: arr(obj({ procedureId: guid, revision: nat, version: nat }), 1) });
 const paper = obj({
-  libraryReference: nullable(firmReference), canTailor: nullable(bool), assertion: nullable(str(250)), additionReason: nullable(str(2000)),
+  libraryReference: nullable(firmReference), canTailor: nullable(bool), assertion: nullable(str(250)), suggestedAssertions: (v: unknown, p: string) => v === undefined ? [] : arr(str(40), 6)(v, p), additionReason: nullable(str(2000)),
   draft: nullable(obj({ version: nat, workPerformed: str(8000), referenceText: str(14000), conclusion: str(4000), notes: str(4000) })),
   procedureId: guid, procedureCode: text, title: text, revision: nat, status, canSubmit: bool, canReview: bool,
   workPerformed: str(8000), evidenceReferences: arr(str(255), 50), conclusion: str(4000), rationale: str(4000),
@@ -117,6 +117,7 @@ const receipt = obj({ procedureCode: text, revision: nat, status });
           <h3>{{ item.procedureCode }} · {{ item.title }}</h3>
           <p>{{ label(item.status) }} · Revision {{ item.revision }}</p>
           @if (item.libraryReference) { <audit-firm-procedure [pinned]="item.libraryReference" /> }
+          @if (item.suggestedAssertions.length) { <p>Helps to answer: {{ item.suggestedAssertions.join(', ') }}. This is a suggestion from the wording of the procedure.</p> }
           @if (item.assertion) {
             <dl><dt>Assertion</dt><dd>{{ item.assertion }}</dd><dt>Reason for addition</dt><dd>{{ item.additionReason }}</dd></dl>
           }

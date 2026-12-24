@@ -17,6 +17,7 @@ import {
   WORKPROGRAM_PROCEDURES,
   evaluatePhaseReadiness,
   matchesWorkprogramCopy,
+  suggestedAssertions,
   workprogramCatalogDigest,
   type WorkprogramApplicability,
   type WorkprogramCatalogSpec,
@@ -561,7 +562,7 @@ export async function procedurePaper(actorId: string, engagementId: string, code
     }) : null;
     return {
       procedureId: proc.id, procedureCode: proc.procedureCode, title: proc.title, revision: latest?.revision ?? 0, status,
-      assertion: proc.assertion, additionReason: proc.additionReason,
+      assertion: proc.assertion, suggestedAssertions: proc.assertion ? [] : suggestedAssertions(proc.title), additionReason: proc.additionReason,
       libraryReference: proc.libraryRowId ? { versionId: proc.libraryVersionId, rowId: proc.libraryRowId,
         section: proc.librarySection, page: proc.libraryPage, digest: proc.libraryDigest } : null,
       workPerformed: latest?.workPerformed ?? '', evidenceReferences: latest?.evidenceReferences ?? [],

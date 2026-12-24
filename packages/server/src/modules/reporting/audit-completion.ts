@@ -11,6 +11,8 @@ import { UiError } from '../../platform/ui-errors.js';
 import {
   criticalConfirmationCompletionEvidence,
   describeGate,
+  memorandumSummary,
+  type MemorandumSection,
   evaluateWorkprogramGate,
   fieldworkCompletionSnapshot,
   fieldworkMembershipDigest,
@@ -360,14 +362,16 @@ export async function compileSummaryReviewMemorandum(actorId: string, engagement
       select: { version: true },
     });
     const version = (latest?.version ?? 0) + 1;
+    const { summary, sourceDigest } = await memorandumSummary(tx, scope, assessment.id);
     const contentSha256 = sha256Hex(JSON.stringify({
-      schemaVersion: 'srm.v1',
+      schemaVersion: 'srm.v2',
       firmId: engagement.firmId,
       clientId: engagement.clientId,
       engagementId: engagement.id,
       workprogramApprovalId: approval.id,
       materialityAssessmentId: assessment.id,
       recommendations: body.recommendations,
+      summary,
       version,
     }));
 
@@ -380,6 +384,8 @@ export async function compileSummaryReviewMemorandum(actorId: string, engagement
         workprogramApprovalId: approval.id,
         materialityAssessmentId: assessment.id,
         recommendations: body.recommendations,
+        summary,
+        sourceDigest,
         contentSha256,
         compiledByUserId: actorId,
         version,
@@ -810,7 +816,7 @@ async function loadSummaryReviewMemorandumStatus(
       orderBy: [{ version: 'desc' }, { id: 'desc' }],
       select: {
         id: true, version: true, workprogramApprovalId: true, materialityAssessmentId: true,
-        contentSha256: true, compiledAt: true,
+        contentSha256: true, compiledAt: true, sourceDigest: true,
       },
     }),
     client.auditWorkprogramSubmission.findFirst({
@@ -874,6 +880,8 @@ async function loadSummaryReviewMemorandumStatus(
   if (submission && approval && submission.id !== approval.workprogramSubmissionId) {
     add('WORKPROGRAM_SUBMISSION_SUPERSEDED', 'A later workprogram submission superseded the submission the Summary Review Memorandum was compiled from.');
   }
+  if (srm.sourceDigest && (await memorandumSummary(client, scope, srm.materialityAssessmentId)).sourceDigest !== srm.sourceDigest)
+    add('SOURCES_CHANGED', 'Risks, adjustments, differences, samples or going concern changed after the Summary Review Memorandum was compiled. Compile it again.');
   const managerGate = evaluateWorkprogramGate(readiness, 'MANAGER_REVIEW');
   if (!managerGate.ready) {
     add('WORKPROGRAM_REVIEW_INCOMPLETE',
@@ -891,6 +899,10 @@ async function loadSummaryReviewMemorandumStatus(
     reasons,
   };
 }
+
+/** The newest memorandum as the reviewer reads it. One from before the summary existed shows its recommendation only. */
+const memorandumView = (memo: { version: number; recommendations: string; summary: Prisma.JsonValue } | undefined) => memo ? { version: memo.version, recommendations: memo.recommendations,
+  sections: (memo.summary as { sections: MemorandumSection[] } | null)?.sections ?? [] } : null;
 
 const OPINION_LABELS: Record<string, string> = {
   UNMODIFIED: 'Clean (unmodified)',
@@ -1166,7 +1178,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
         where: scope,
         orderBy: [{ version: 'asc' }, { id: 'asc' }],
         take: 200,
-        select: { id: true, version: true, contentSha256: true, compiledAt: true },
+        select: { id: true, version: true, contentSha256: true, compiledAt: true, recommendations: true, summary: true },
       }),
       archiveEnforcementAttempt(tx, scope),
       pendingReleaseCutoffs(tx, scope.firmId, [engagement]),
@@ -1487,6 +1499,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
       engagementId: engagement.id,
       serviceRouteAvailability,
       summaryReviewMemorandum: srmStatus,
+      memorandum: memorandumView(srmHistory.at(-1)),
       gates,
       representations: fw.representations,
       packageId: pkg?.id ?? null,

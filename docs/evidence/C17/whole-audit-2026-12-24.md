@@ -1,6 +1,6 @@
 # One audit from the enquiry to the closed file
 
-Date: 2026-12-24. Decision: [D33](../../decisions/D33-delegated-product-choices.md), D-P88 to D-P105. It continues
+Date: 2026-12-24. Decision: [D33](../../decisions/D33-delegated-product-choices.md), D-P88 to D-P107. It continues
 [what a live installation needs](../C02/live-installation-2026-12-24.md).
 
 ## Why
@@ -50,5 +50,5 @@ cannot decide, a manager cannot accept the signed letter, and the report waits f
 
 ## Rollback
 
-Migration `202612240018` widens rules and adds one table. `202612240019` to `202612240021` add tables. An earlier release works with it, but refuses again what it refused
+Migration `202612240018` widens rules and adds one table. `202612240019` to `202612240023` add tables, two columns and one confirmation area. An earlier release works with it, but refuses again what it refused
 before. Letters that were prepared stay readable.

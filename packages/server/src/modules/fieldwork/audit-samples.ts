@@ -204,6 +204,8 @@ export function recordSampleResults(actor: Actor, engagementId: string, sampleId
     writer(context);
     const sample = await loadSample(tx, context.scope, sampleId), items = new Map(sample.items.map(item => [item.id, item]));
     if (stateOf(sample, null).status === 'WITHDRAWN') throw refused('This sample was withdrawn.');
+    const last = await tx.auditWorkprogramProcedureEvent.findFirst({ where: { ...context.scope, procedureId: sample.procedureId }, orderBy: { revision: 'desc' }, select: { status: true } });
+    if (last && ['SUBMITTED', 'REVIEWED'].includes(last.status)) throw refused('This procedure is submitted already. The reviewer returns it before its results change.');
     for (const row of input.results) {
       const item = items.get(row.itemId);
       if (!item) throw denied();
@@ -234,6 +236,13 @@ export function decideSample(actor: Actor, engagementId: string, sampleId: strin
     await audit(tx, context.scope, actor, `AUDIT_SAMPLE_${input.decision}`, sampleId, { basis: input.basis });
     return { value: true };
   });
+}
+
+/** What each sample found, for the review memorandum. */
+export async function sampleSummaries(tx: Tx, scope: Scope) {
+  const samples = await tx.auditSample.findMany({ where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], include: withState });
+  return samples.map(sample => { const { status, procedureCode, accountCode, tolerable, evaluation } = sampleView(sample, null);
+    return { status, procedureCode, accountCode, tolerable, deviations: evaluation.deviations, known: evaluation.known, projected: evaluation.projected }; });
 }
 
 /** Why a procedure cannot be submitted, or accepted, because of its samples. */

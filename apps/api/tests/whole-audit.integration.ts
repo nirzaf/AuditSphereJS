@@ -380,7 +380,19 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
     await send(senior, `${e}/audit-plan/submission`, { expectedPlanDigest, expectedVersion, idempotencyKey: randomUUID(), reviewed: true });
     await send(manager, `${e}/completion/workprogram-approval`, { rationale: 'All fieldwork read and agreed' });
     await send(manager, `${e}/completion/srm`, { recommendations: 'The work supports an unmodified opinion.' });
-    const { partnerClearanceBasis } = await read(partner, `${e}/completion`);
+    // The memorandum collects the facts of the audit by itself, each with the page of its evidence.
+    const { partnerClearanceBasis, memorandum } = await read(partner, `${e}/completion`), part = (key: string) => memorandum.sections.find((row: { key: string }) => row.key === key);
+    assert.deepEqual([memorandum.version, memorandum.recommendations, part('MATERIALITY').lines[0], part('ADJUSTMENTS').lines], [1, 'The work supports an unmodified opinion.', { label: 'Overall', detail: '3800 QAR' }, []]);
+    assert.deepEqual([part('SAMPLES').path, part('SAMPLES').lines], ['audit-fieldwork/samples', [{ label: `${sampledCode}, account 1000`, detail: '1 exceptions, known 1000 QAR, projected 1000 QAR, tolerable 2850 QAR' }]]);
+    // A new adjustment makes it out of date.
+    const { memorandumSummary } = await import('../../../packages/server/dist/modules/fieldwork/memorandum-summary.js');
+    const { sourceDigest, materialityAssessmentId } = await db.summaryReviewMemorandum.findFirstOrThrow({ where: { engagementId } }), auditFile = { firmId: senior.actor.firmId, clientId, engagementId };
+    assert.equal((await db.$transaction(tx => memorandumSummary(tx, auditFile, materialityAssessmentId))).sourceDigest, sourceDigest);
+    await assert.rejects(db.$transaction(async tx => {
+      await tx.adjustmentJournal.create({ data: { ...auditFile, reference: 'AJ-1', memo: 'Payment corrected', createdBy: senior.id } });
+      const changed = await memorandumSummary(tx, auditFile, materialityAssessmentId);
+      throw new Error(changed.sourceDigest === sourceDigest ? 'unchanged' : 'out of date');
+    }), /out of date/);
     await send(partner, `${e}/completion/clearance`, { srmId: partnerClearanceBasis.currentSrmId, keyRiskAreasComment: 'Revenue answered', notesComment: 'No open notes', criticalConfirmationsCleared: true });
 
     // The senior sees what is still open, but only the staffed manager or Partner decides.
@@ -417,6 +429,9 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
     await send(quality, `quality-reviews/clients/${clientId}/public-interest`, { publicInterest: false, category: null, rationale: 'Private trading company without public accountability', requestKey: randomUUID(), expectedVersion: 0 });
     await send(quality, `${e}/completion/eqr-applicability`, { required: false, criteria: [], rationale: 'No criterion applies to this private trading company', reviewerUserId: null,
       reviewerBasis: null, requestKey: randomUUID(), expectedVersion: 0 });
+    // A modified opinion names the area and the reason, whoever sends it.
+    for (const wrong of [{ opinionType: 'QUALIFIED', basis: 'The stock count was not observed.' }, { opinionType: 'QUALIFIED', focusArea: 'Inventory', basis: '' }, { opinionType: 'ADVERSE', basisOfOpinion: 'Something is wrong here.' }])
+      await failure(await partner.post(`${e}/completion/opinion`, wrong), 400, 'request.invalid');
     const opinion = await send(partner, `${e}/completion/opinion`, { opinionType: 'UNMODIFIED', basisOfOpinion: 'The financial statements present fairly in all material respects.' });
     const sign = () => partner.post(`deliverables/${opinion.id}/sign`, {});
     await failure(await sign(), 400, 'STATEMENTS_NOT_MANAGEMENT_APPROVED');
@@ -505,7 +520,14 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
     assert.equal(balance.status, 'DRAFT');
     await send(finance, `finance/invoices/${balance.id}/submit`);
     await send(checker, `finance/invoices/${balance.id}/approve`, { reviewed: true });
+    await failure(await finance.get(`finance/invoices/${balance.id}/document`), 400, 'gate.blocked');
     await send(finance, `finance/invoices/${balance.id}/post`);
+    // Finance prints the invoice on the firm's letterhead.
+    const printed = await finance.get(`finance/invoices/${balance.id}/document`);
+    assert.match(printed.headers.get('content-disposition')!, /Invoice-.*-BAL\.docx/);
+    const { unzip } = await import('../../../packages/server/dist/platform/docx.js');
+    assert.match(unzip(Buffer.from(await printed.arrayBuffer()))!.get('word/document.xml')!.toString('utf8').replace(/<[^>]+>/g, ' '), new RegExp(`${balance.invoiceNumber}.*Gulf Trading.*Total`, 's'));
+    await failure(await senior.get(`finance/invoices/${balance.id}/document`), 403, 'scope.denied');
 
     // The Partner reads what leaves the firm together, and issues it.
     const { value: candidateId } = await send(partner, `${e}/completion/release-candidate`, { packageId });
@@ -556,7 +578,6 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
       const file = await download;
       assert.match(file.suggestedFilename(), /\.zip$/);
       // Five parts that the client can read. Nothing in them is technical data.
-      const { unzip } = await import('../../../packages/server/dist/platform/docx.js');
       const parts = unzip(readFileSync(await file.path()))!, words = (name: string) => unzip(parts.get(name)!)!.get('word/document.xml')!.toString('utf8').replace(/<[^>]+>/g, ' ');
       assert.deepEqual([...parts.keys()], ['1-auditors-report.pdf', '1-financial-statements.pdf', '2-management-letter.docx', '3-representation-letter.pdf', '4-correspondence.docx', '5-fee-note.docx']);
       for (const name of [...parts.keys()].filter(key => key.endsWith('.pdf'))) assert.equal(parts.get(name)!.subarray(0, 5).toString(), '%PDF-', name);

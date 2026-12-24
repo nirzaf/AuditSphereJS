@@ -2932,7 +2932,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
             [engagementId,0,true,false,false]);
           assert.equal(preparer.nativeManualPreDispatchOnly,true);
           assert.match(preparer.createReviewToken,/^[a-f0-9]{64}$/);
-          assert.deepEqual(new Set(preparer.areaCodes),new Set(['CASH_BANK','INVESTMENTS','LEGAL','RECEIVABLES','PAYABLES']));
+          assert.deepEqual(new Set(preparer.areaCodes),new Set(['CASH_BANK','INVENTORY','INVESTMENTS','LEGAL','RECEIVABLES','PAYABLES']));
           const reviewer=await list(pbcReviewerAuth);
           assert.deepEqual([reviewer.canPrepare,reviewer.canReview],[false,true]);
           assert.notEqual(reviewer.createReviewToken,preparer.createReviewToken);

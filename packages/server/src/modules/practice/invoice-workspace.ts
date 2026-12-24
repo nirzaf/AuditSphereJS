@@ -1,3 +1,4 @@
+import { feeNoteSections, firmDocument } from '../commercial/public.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -446,4 +447,18 @@ export async function invoiceWorkbench(actor: StaffSessionActor, query: InvoiceW
 
   if (!await financeAuthority(actor, 'BILLING', null)) throw unavailable();
   return { ...view, accessMode: 'OPERATIONAL', accessReason: null };
+}
+
+/** A posted invoice as a Word file on the firm's letterhead, for whoever may read the invoice. A draft has no document yet. */
+export async function invoiceDocument(actor: StaffSessionActor, invoiceId: string) {
+  const invoice = await invoiceWorkspace(actor, invoiceId);
+  if (!['POSTED', 'SENT'].includes(invoice.status) || !invoice.postedAt) throw refusal('gate.blocked', 'Post the invoice first. A draft can still change.');
+  const postedAt = new Date(invoice.postedAt), number = invoice.invoiceNumber;
+  const bytes = await db.$transaction(async tx => {
+    const { clientId } = await tx.billingAccount.findUniqueOrThrow({ where: { id: invoice.billingAccountId }, select: { clientId: true } });
+    const client = await tx.client.findFirst({ where: { firmId: actor.firmId, id: clientId }, select: { name: true, legalName: true } });
+    const { sections } = await feeNoteSections(tx, actor.firmId, { kind: 'BALANCE_INVOICE', id: invoiceId, number, status: invoice.status });
+    return firmDocument(tx, actor.firmId, { title: 'Invoice', reference: number, date: postedAt, addressedTo: client?.legalName?.trim() || client?.name || number, sections });
+  }, { isolationLevel: 'RepeatableRead' });
+  return { bytes, fileName: `Invoice-${number.replace(/[^A-Za-z0-9._-]/g, '-')}.docx` };
 }

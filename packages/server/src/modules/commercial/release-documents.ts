@@ -21,8 +21,10 @@ export async function feeNoteSections(tx: Tx, firmId: string, note: FinalFeeNote
   if (note.kind === 'BALANCE_INVOICE') {
     const invoice = await tx.billingInvoice.findFirstOrThrow({ where: { firmId, id: note.id }, select: { invoiceNumber: true, currency: true, subtotal: true, tax: true, total: true, postedAt: true } });
     const lines = await tx.billingInvoiceLine.findMany({ where: { firmId, invoiceId: note.id }, orderBy: { id: 'asc' }, take: 500, select: { description: true, quantity: true, unitPrice: true, lineTotal: true } });
+    const terms = await tx.billingInvoicePaymentTermsRevision.findFirst({ where: { firmId, invoiceId: note.id, status: 'APPROVED' }, orderBy: { revision: 'desc' }, select: { dueDate: true, termsDescription: true } });
     const amount = (value: Prisma.Decimal) => money(value.toFixed(), invoice.currency);
-    return { reference: invoice.invoiceNumber, sections: [{ heading: `Invoice ${invoice.invoiceNumber}`, paragraphs: invoice.postedAt ? [`Invoice date: ${longDate(invoice.postedAt)}`] : [],
+    return { reference: invoice.invoiceNumber, sections: [{ heading: `Invoice ${invoice.invoiceNumber}`, 
+      paragraphs: [...(invoice.postedAt ? [`Invoice date: ${longDate(invoice.postedAt)}`] : []), ...(terms ? [`Payable by ${longDate(terms.dueDate)}. ${terms.termsDescription}`] : [])],
       table: { header: ['Description', 'Quantity', 'Unit price', 'Amount'], rightAligned: [1, 2, 3], rows: [
         ...lines.map(line => [line.description, optionalPlaces(line.quantity.toFixed(), 2), amount(line.unitPrice), amount(line.lineTotal)]),
         ['Net amount', '', '', amount(invoice.subtotal)], ['VAT', '', '', amount(invoice.tax)], ['Total', '', '', amount(invoice.total)]] } }] };

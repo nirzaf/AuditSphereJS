@@ -36,10 +36,17 @@ async function runWithSessionCheck<T>(request: StaffRequest, actor: StaffSession
 function normalizeOpinionInput(body: unknown): unknown {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return body;
   const obj = body as Record<string, unknown>;
-  if ('basisOfOpinion' in obj) return body;
+  // CURRENT 4.4.1: a modified opinion names the affected area of the statements and the reason for it.
+  const modified = obj.opinionType !== 'UNMODIFIED' && typeof obj.opinionType === 'string';
+  const incomplete = () => new UiError(400, 'request.invalid', 'A modified opinion needs the affected area of the financial statements and a reason of at least 10 characters.');
+  if ('basisOfOpinion' in obj) {
+    if (modified && !/^\[FSLI [^\]]+\] \S[^]{9,}$/.test(String(obj.basisOfOpinion))) throw incomplete();
+    return body;
+  }
   if ('opinionType' in obj) {
     const opinionType = obj.opinionType;
     const rawBasis = typeof obj.basis === 'string' ? obj.basis.trim() : '';
+    if (modified && (rawBasis.length < 10 || typeof obj.focusArea !== 'string' || !obj.focusArea.trim())) throw incomplete();
     const focusArea = typeof obj.focusArea === 'string' && obj.focusArea.trim() ? `[FSLI ${obj.focusArea.trim()}] ` : '';
     const basisOfOpinion =
       opinionType === 'UNMODIFIED' && rawBasis.length < 10

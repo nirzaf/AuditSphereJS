@@ -17,7 +17,7 @@ const guid = z.string().regex(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i)
 const token = z.string().regex(/^[a-f0-9]{64}$/);
 const text = (n: number) => z.string().max(n).refine(s => !/\p{Cs}/u.test(s) &&
   Array.from(s).every(c => c === '\n' || c === '\r' || c === '\t' || !/\p{Cc}/u.test(c))).pipe(z.string().trim().min(1));
-const areaCodes = ['CASH_BANK', 'INVESTMENTS', 'LEGAL', 'PAYABLES', 'RECEIVABLES'] as const;
+const areaCodes = ['CASH_BANK', 'INVENTORY', 'INVESTMENTS', 'LEGAL', 'PAYABLES', 'RECEIVABLES'] as const;
 const query = z.strictObject({
   page: z.string().regex(/^(0|[1-9]\d{0,5})$/).transform(Number).pipe(z.number().max(100000)).optional(),
   filter: z.enum(['ALL','OUTSTANDING','CRITICAL']).optional(),

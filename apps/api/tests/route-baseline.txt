@@ -787,6 +787,7 @@ GET /api/ui/finance/invoices FinanceUiController.invoices staff-session
 GET /api/ui/finance/invoices/:id FinanceUiController.invoice staff-session
 POST /api/ui/finance/invoices/:id/approve FinanceUiController.approve staff-session
 POST /api/ui/finance/invoices/:id/credit-notes FinanceUiController.creditNote staff-session
+GET /api/ui/finance/invoices/:id/document FinanceUiController.invoiceDocument staff-session
 POST /api/ui/finance/invoices/:id/payment-terms FinanceUiController.paymentTerms staff-session
 POST /api/ui/finance/invoices/:id/post FinanceUiController.post staff-session
 POST /api/ui/finance/invoices/:id/send FinanceUiController.send staff-session

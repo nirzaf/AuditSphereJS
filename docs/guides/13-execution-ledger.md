@@ -176,6 +176,10 @@
 | T170 | [Execute only an explicitly authorized release or migration cutover](../tasks/14-production/T170-production-cutover.md) | GATE | NOT_STARTED | — | — |
 | T171 | [Deliver operating documentation and a verified requirements closure report](../tasks/14-production/T171-handover.md) | GATE | NOT_STARTED | — | — |
 
+
+> **2026-12-24:** the statuses below were last reviewed in October 2026 and lag the code. See
+> [the task list compared with the code](17-task-reconciliation.md).
+
 ## Status rules
 
 Use NOT_STARTED, IN_PROGRESS, IN_REVIEW, DONE or BLOCKED. Optional/conditional tasks may be NOT_APPLICABLE with a named approved reason. All required core/gate tasks need evidence. No user-facing release should describe untested optional features as available or production-ready.

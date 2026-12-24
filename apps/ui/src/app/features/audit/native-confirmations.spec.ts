@@ -69,9 +69,9 @@ describe('Native pre-dispatch confirmations', () => {
     expect(confirmationPage({ ...page, items: [reviewed] }, 'page').items).toEqual([reviewed]);
     expect(() => confirmationPage({ ...page, currency: 'USD' }, 'page')).toThrow();
     // R23-D05: bank and custodian confirmations are part of the register.
-    const areas = ['CASH_BANK', 'INVESTMENTS', 'LEGAL', 'PAYABLES', 'RECEIVABLES'];
+    const areas = ['CASH_BANK', 'INVENTORY', 'INVESTMENTS', 'LEGAL', 'PAYABLES', 'RECEIVABLES'];
     expect(confirmationPage({ ...page, areaCodes: areas }, 'page').areaCodes).toEqual(areas);
-    expect(() => confirmationPage({ ...page, areaCodes: ['INVENTORY'] }, 'page')).toThrow();
+    expect(() => confirmationPage({ ...page, areaCodes: ['PAYROLL'] }, 'page')).toThrow();
     expect(areas.filter(criticalByDefault)).toEqual(['CASH_BANK', 'INVESTMENTS', 'LEGAL']);
     expect([confirmationAreaLabel('CASH_BANK'), confirmationAreaLabel('constructor')]).toEqual(['Banks and facilities', 'constructor']);
     expect(nativeConfirmationAmount('-9999999999999.999999')).toBe('-9999999999999.999999');

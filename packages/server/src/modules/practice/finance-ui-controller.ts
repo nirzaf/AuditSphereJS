@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { StaffSessionGuard, staffStillSignedIn as stillSignedIn } from '../../platform/staff-session-controller.js';
+import { DOCX_CONTENT_TYPE } from '../../platform/docx.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import {
@@ -9,7 +10,7 @@ import {
 import { allocateReceipt, billingCommandReceipt, issueCreditNote, recordReceipt } from './billing-commands.js';
 import { requestAllocationReversal, reviewAllocationReversal } from './allocation-reversals.js';
 import { reviewInvoicePaymentTerms, submitInvoicePaymentTerms } from './invoice-payment-terms.js';
-import { invoiceWorkbench, invoiceWorkspace } from './invoice-workspace.js';
+import { invoiceDocument, invoiceWorkbench, invoiceWorkspace } from './invoice-workspace.js';
 import { receivablesAgingExport, receivablesAgingView } from './receivables-aging.js';
 import { unbilledTime } from './unbilled-time.js';
 import {
@@ -105,6 +106,13 @@ export class FinanceUiController {
     const actor = actorOf(request);
     const invoiceId = guid(id);
     return read(request, actor, () => invoiceWorkspace(actor, invoiceId, query));
+  }
+
+  @Get('finance/invoices/:id/document')
+  async invoiceDocument(@Req() request: UiRequest, @Param('id') id: string, @Res() reply: UiRawReply) {
+    const invoiceId = guid(id), file = await read(request, actorOf(request), () => invoiceDocument(actorOf(request), invoiceId));
+    return reply.code(200).header('cache-control', 'no-store').header('content-type', DOCX_CONTENT_TYPE).header('x-content-type-options', 'nosniff')
+      .header('content-disposition', `attachment; filename="${file.fileName}"`).send(file.bytes);
   }
 
   /** Source GET /finance/unbilled-time: approved time and its billing-source reservations, read for firm-wide finance users. */

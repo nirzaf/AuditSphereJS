@@ -27,6 +27,8 @@ Newest first. Nothing here was deployed by the project. Installing a release is 
 - **Samples** of ledger entries: monetary unit, systematic and in groups, with results, projection and review.
 - **Final documents:** the client downloads report, statements, management letter, representation letter, correspondence and fee note as PDF and
   Word files. The archive also holds the working papers.
+- **Review memorandum:** risks, adjustments, differences, samples and confirmations are collected by the application, with links to the evidence.
+- **Invoices** can be downloaded as a Word file. Inventory that others hold can be confirmed.
 - **Less typing:** suggested statement lines, a chart taken over from the trial balance and a ready-made statement layout.
 - A Partner approves the **client portal terms** in the application. Administrators give people the role Partner, manager or finance.
 
@@ -35,7 +37,7 @@ Newest first. Nothing here was deployed by the project. Installing a release is 
 - The API serves the interfaces when `WEB_ROOT` is set. The container image sets it. The earlier workspace moved to `/workspace`.
 - `db:grants` applies the database rights on a server. The Microsoft 365 setup needs the separate login `auditsphere_setup`
   ([how](EXTERNAL-CONFIGURATION.md#changing-the-microsoft-365-setup)).
-- Migrations up to `202612240021`, then `db:grants`. Name the proxy in `TRUSTED_PROXIES`, or everyone shares one request limit.
+- Migrations up to `202612240023`, then `db:grants`. Name the proxy in `TRUSTED_PROXIES`, or everyone shares one request limit.
 - Engagements that already run: take each team member off the engagement and put them on it again, so that they get the new rights. Follow
   [Updating an installation that already runs](EXTERNAL-CONFIGURATION.md#updating-an-installation-that-already-runs).
 

@@ -93,6 +93,9 @@ const validPayload = {
           criticalityRationale: 'Primary operational bank account',
         },
       ],
+      memorandum: { version: 1, recommendations: 'The work supports the opinion.', sections: [
+        { key: 'SAMPLES', title: 'Exceptions in samples', path: 'audit-fieldwork/samples', total: null, lines: [{ label: 'WF-1, account 1000', detail: 'known 1000 QAR' }] },
+        { key: 'ADJUSTMENTS', title: 'Proposed adjustments', path: 'audit-fieldwork', total: null, lines: [] }] },
       deliverables: [
         {
           id: id2,
@@ -560,6 +563,11 @@ describe('Early compliance lock panel (STE 4.4.3)', () => {
     expect(clearance?.textContent).toContain(id3);
     expect(clearance?.textContent).toContain(id2);
     expect(clearance?.textContent).toContain('2026-10-02 12:00 UTC');
+    // The memorandum names each concern and leads to its evidence.
+    const memo = host.querySelector('[data-memorandum]');
+    expect(memo?.textContent).toContain('WF-1, account 1000: known 1000 QAR');
+    expect(memo?.textContent).toContain('Nothing recorded.');
+    expect([...memo!.querySelectorAll('a')].map(link => link.getAttribute('href')?.split('/').slice(-2).join('/'))).toContain('audit-fieldwork/samples');
     const opinion = host.querySelector('[data-current-opinion]');
     expect(opinion?.textContent).toContain(id1);
     expect(opinion?.textContent).toContain(id3);

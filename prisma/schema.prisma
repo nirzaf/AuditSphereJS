@@ -10891,6 +10891,8 @@ model SummaryReviewMemorandum {
   workprogramApprovalId   String   @db.Uuid
   materialityAssessmentId String   @db.Uuid
   recommendations         String
+  summary                 Json?
+  sourceDigest            String?  @db.Char(64)
   contentSha256           String   @db.Char(64)
   compiledByUserId        String   @db.Uuid
   compiledAt              DateTime @default(now()) @db.Timestamptz(6)

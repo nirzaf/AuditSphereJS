@@ -118,6 +118,9 @@ test('the acceptance questionnaire feeds Key 2 with versioned, segregated, stale
       // T059 AC1 — the authorized partner clears the current version.
       const cleared = asRecord(await clearAcceptanceCase(partner2Id, engagementId, { idempotencyKey: key(), reason: 'ISA 220 acceptance reviewed on NC-1 with evidence.' }));
       assert.equal(cleared.reviewVersion, 2);
+      // The same clearance again answers the first result and records nothing new.
+      assert.deepEqual(asRecord(await clearAcceptanceCase(partner2Id, engagementId, { idempotencyKey: key(), reason: 'ISA 220 acceptance reviewed on NC-1 with evidence.' })), cleared);
+      assert.equal(await db.riskClearance.count({ where: { engagementId } }), 1);
       const directory = await db.engagementDirectory.findUniqueOrThrow({ where: { engagementId } });
       const firstTree = await categories();
       assert.deepEqual([directory.firmId, directory.clientId, directory.provider, directory.initialState], [firmId, clientId, 'local-s3', 'LOGICAL_READY']);

@@ -920,7 +920,7 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
       const registerView = await (await req(`/api/ui/engagements/${engagementId}/confirmations?filter=CRITICAL`, partnerHeaders)).json() as {
         outstandingCritical: number; areaCodes: string[]; items: { sourceRecordId: string; critical: boolean; criticalityRationale: string }[] };
       assert.equal(registerView.outstandingCritical, 4);
-      assert.deepEqual(registerView.areaCodes, ['CASH_BANK', 'INVESTMENTS', 'LEGAL', 'PAYABLES', 'RECEIVABLES']);
+      assert.deepEqual(registerView.areaCodes, ['CASH_BANK', 'INVENTORY', 'INVESTMENTS', 'LEGAL', 'PAYABLES', 'RECEIVABLES']);
       assert.ok(registerView.items.every(item => item.critical && item.criticalityRationale === 'Critical by default under firm policy.'));
 
       // The Partner may lower a default before the request is approved for sending, never afterwards.
@@ -1024,7 +1024,7 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
       await applyLifecycleCommand(engagementId, partnerId, { command: 'APPROVE_MANAGER_REVIEW', expectedVersion: 2, idempotencyKey: randomUUID() });
 
       const opinionOf = (opinionType: string) => req(`${completionUrl}/opinion`, partnerHeaders, { opinionType,
-        basisOfOpinion: 'The bank did not confirm the balance held at the reporting date.' });
+        basisOfOpinion: '[FSLI Cash and bank] The bank did not confirm the balance held at the reporting date.' });
       for (const other of ['UNMODIFIED', 'ADVERSE', 'DISCLAIMER']) await refused(await opinionOf(other));
       assert.equal(await db.auditOpinionRecord.count({ where: scope }), 0);
       const opinionResponse = await opinionOf('QUALIFIED');

@@ -121,6 +121,11 @@ export async function clearAcceptanceCase(actorId: string, engagementId: string,
     await requireCapability(tx, actorId, 'RISK_PARTNER_CLEAR', scopeOf(engagement));
     const acceptanceCase = await lockCase(tx, engagementId);
     if (!acceptanceCase) throw new NotFoundException('No acceptance case exists for this engagement');
+    // The same Partner sends the same clearance again, for example after a lost answer: the first result.
+    if (acceptanceCase.status === 'CLEARED' && acceptanceCase.clearedBy === actorId) {
+      const first = await tx.riskClearance.findFirst({ where: { engagementId, acceptanceCaseId: acceptanceCase.id, reviewVersion: acceptanceCase.reviewVersion, clearedBy: actorId, reason: body.reason }, select: { id: true } });
+      if (first) return { id: acceptanceCase.id, status: acceptanceCase.status, reviewVersion: acceptanceCase.reviewVersion, clearanceId: first.id };
+    }
     if (acceptanceCase.status !== 'REVIEW_COMPLETE' || !acceptanceCase.completedBy || !acceptanceCase.completedAt) {
       throw new ConflictException('The acceptance review must be complete before Partner clearance');
     }

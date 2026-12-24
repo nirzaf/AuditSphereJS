@@ -39,6 +39,7 @@ export const decodeCompletion = obj({ engagementId: guid,
     deliveryDisposition: oneOf('NOT_APPLICABLE', 'AWAITING_AUTHORIZATION_OR_CONFIGURATION', 'OUTCOME_UNCONFIRMED') })), canPrepareRelease: bool,
   confirmations: arr(obj({ caseId: guid, type: text, respondent: text, bookedAmount: dec, currency: text, status: text, monitoring: text,
     daysSinceDispatch: nullable(int), critical: bool, criticalityRationale: nullable(text) }), 2000),
+  memorandum: nullable(obj({ version: nat, recommendations: text, sections: arr(obj({ key: text, title: text, path: text, total: nullable(text), lines: arr(obj({ label: text, detail: text }), 200) }), 20) })),
   deliverables: arr(deliverable, 500), clearance: nullable(obj({ id: guid, summaryReviewMemorandumId: guid, partnerUserId: guid, clearedAt: instant,
     missingReplies: nullable(nat), opinionEffect: nullable(oneOf('QUALIFIED', 'DISCLAIMER')), opinionEffectRationale: nullable(text) })),
   opinion: nullable(obj({ id: guid, partnerClearanceId: guid, decidedByUserId: guid, decidedAt: instant, opinionType: text, label: text, focusArea: nullable(text) })),
@@ -377,6 +378,19 @@ const OPINION_LABELS: Record<string, string> = { UNMODIFIED: 'Clean (unmodified)
         <button matButton="outlined" (click)="send(base() + '/srm', { recommendations: f.recommendations }, 'Summary Review Memorandum generated.')" [disabled]="cmd.busy()">Generate Summary Review Memorandum</button>
         @if (srm(w); as s) {
           <p>Latest SRM v{{ s.version }} is <strong>{{ s.current ? 'current' : 'stale' }}</strong>.</p>
+          @if (w.memorandum; as memo) {
+            <section aria-labelledby="memorandum-heading" data-memorandum>
+              <h4 id="memorandum-heading">Memorandum, version {{ memo.version }}</h4>
+              <p>{{ memo.recommendations }}</p>
+              @for (part of memo.sections; track part.key) {
+                <h5>{{ part.title }}</h5>
+                @if (part.total) { <p>{{ part.total }}</p> }
+                @if (part.lines.length) { <ul>@for (line of part.lines; track $index) { <li>{{ line.label }}: {{ line.detail }}</li> }</ul> }
+                @else { <p>Nothing recorded.</p> }
+                <a [routerLink]="'/app/engagements/' + id() + '/' + part.path">Open {{ part.title.toLowerCase() }}</a>
+              }
+            </section>
+          }
           @if (w.partnerApproved && s.current && w.clearance?.summaryReviewMemorandumId === s.id) {
             <dl data-partner-clearance>
               <dt>Current Partner clearance</dt><dd><code>{{ w.clearance.id }}</code></dd>

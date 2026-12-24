@@ -58,7 +58,7 @@ application refuses a step that comes too early and says what is missing.
 ## 6. Close and continue
 
 1. Finish the file within the firm's target. After 60 days it closes by itself. Then only a linked addendum is possible.
-2. Finance follows open invoices under **Receivables ageing**.
+2. Finance downloads a posted invoice as a Word file from its page, and follows open invoices under **Receivables ageing**.
 3. **Opportunity pipeline, renewals:** the client appears again before the next year. Evaluate the client again, and carry the
    approved mappings forward.
 

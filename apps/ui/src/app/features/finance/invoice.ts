@@ -89,6 +89,7 @@ type PendingBillingCommand = { requestId: string; url: string; body: Record<stri
         @if (i.status === 'SENT') { <p class="hint" data-testid="invoice-sent-untracked">Marked as sent by staff. AuditSphere did not dispatch this invoice and holds no delivery or read evidence.</p> }
         <h2 id="invoice-heading" class="invoice-number" tabindex="-1">{{ i.invoiceNumber }}</h2>
         <button matButton="outlined" (click)="refresh()" [disabled]="busy()">Refresh invoice</button>
+        @if (i.status === 'POSTED' || i.status === 'SENT') { <a matButton [href]="'/api/ui/finance/invoices/' + i.id + '/document'" download>Download the invoice as a Word file</a> }
         <dl class="facts"><dt>Invoice ID</dt><dd><code>{{ i.id }}</code></dd><dt>Currency</dt><dd>{{ i.currency ?? 'Default' }}</dd><dt>Subtotal</dt><dd>{{ i.subtotal | money: 'exact' }}</dd>
           <dt>Tax</dt><dd>{{ i.tax | money: 'exact' }}</dd><dt>Total amount</dt><dd><strong>{{ i.total | money: 'exact' }}</strong></dd><dt>Balance outstanding</dt><dd><strong>{{ i.outstanding | money: 'exact' }}</strong></dd>
           <dt>Created</dt><dd><time [attr.datetime]="i.createdAt" [attr.title]="i.createdAt">{{ i.createdAt | utcTime }}</time></dd>@if (i.postedAt) { <dt>Posted</dt><dd><time [attr.datetime]="i.postedAt" [attr.title]="i.postedAt">{{ i.postedAt | utcTime }}</time></dd> }</dl>

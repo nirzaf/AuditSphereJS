@@ -398,3 +398,17 @@ export function evaluatePhaseReadiness(procedures: readonly EvaluatedProcedureSt
     phases: byPhase,
   };
 }
+
+const ASSERTION_WORDS: readonly (readonly [string, RegExp])[] = [
+  ['Existence', /confirm|physical|count|bank statements?|subsequent (customer )?(collections|receipts|payments)|supporting (documents|records)|delivery documents|occurr/i],
+  ['Completeness', /agree|reconcile|listing|unrecorded|complete|roll-forward|movement/i],
+  ['Valuation', /\bECL\b|\bNRV\b|provision|\bcosts?\b|depreciat|impair|recalculat|interest|obsolete|price|calculation|slow-moving|alternative procedures/i],
+  ['Ownership', /ownership|title|deeds?|contracts?|agreements?|authori[sz]|approv/i],
+  ['Cut-off', /cut-off|(around|before and after|after) year-end/i],
+  ['Presentation', /disclos|classif|current and non-current|presentation/i],
+];
+/**
+ * The assertions that a standard procedure helps to answer, read from its wording (CURRENT 4.3.2, docs/parity D-P107). It is a hint for the
+ * team; the risk and the auditor decide.
+ */
+export const suggestedAssertions = (title: string) => ASSERTION_WORDS.filter(([, words]) => words.test(title)).map(([name]) => name);

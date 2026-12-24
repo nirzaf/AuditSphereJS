@@ -32,3 +32,4 @@ export { fieldworkCompletionSnapshot } from './completion-snapshot.js';
 export { describeGate, evaluateWorkprogramGate, fieldworkMembershipDigest, loadWorkprogramReadiness, procedurePlanDigest, type WorkprogramGate, type PlanWorkprogram } from './workprogram-readiness.js';
 export { workprogramReviewTiming } from './workprogram-review-timing.js';
 export { checkedRepresentation, confirmationResults, sharedManagementLetter } from './release-correspondence.js';
+export { memorandumSummary, type MemorandumSection } from './memorandum-summary.js';
