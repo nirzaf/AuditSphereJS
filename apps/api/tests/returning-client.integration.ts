@@ -42,4 +42,34 @@ test('[AC-06] a new client gets its first engagement and a returning client open
   // Migration 202612240002 reads the proposal of an earlier activation from this retained evidence.
   const { evidence } = await db.engagementActivation.findUniqueOrThrow({ where: { engagementId: second.engagementId } });
   assert.equal((evidence as { state: { commercial: { proposalId: string } } }).state.commercial.proposalId, second.proposalId);
+
+  // Both years are open. Evaluating and accepting the client for the year after leaves their work alone.
+  const works = async () => {
+    const answers = await Promise.all([first, second].map(year => partner.get(`engagements/${year.engagementId}/lifecycle`)));
+    return Promise.all(answers.map(async answer => answer.status === 200 ? 'open' : (await answer.json()).code));
+  };
+  const closed = 'lifecycle.evidence-unsupported';
+  assert.deepEqual(await works(), ['open', 'open']);
+  const third = { opportunityId: await firm.opportunity('2028-01-01', '2028-12-31') };
+  await firm.evaluate(third);
+  assert.deepEqual(await works(), ['open', 'open']);
+  await firm.decide(third, 'Accepted');
+  assert.deepEqual(await works(), ['open', 'open']);
+  // A decision against the client stops the open years. Accepting the client after all reopens the first one, and a
+  // later year needs an acceptance of its own again.
+  await firm.evaluate(third);
+  assert.match((await firm.decide(third, 'Declined')).preview.effect, /Open engagements for this service lose their Partner clearance until the Partner accepts them again\.$/);
+  assert.deepEqual(await works(), [closed, closed]);
+  await firm.evaluate(third);
+  await firm.decide(third, 'Accepted');
+  assert.deepEqual(await works(), ['open', closed]);
+  await firm.accept({ engagementId: second.engagementId });
+  assert.deepEqual(await works(), ['open', 'open']);
+  // A changed fact about the client puts each open year up for review.
+  await firm.contact('Omar Said', 'omar@gulf.example', 'Finance Manager');
+  assert.deepEqual(await works(), [closed, closed]);
+  await firm.accept({ engagementId: second.engagementId });
+  assert.deepEqual(await works(), [closed, 'open']);
+  await firm.accept({ engagementId: first.engagementId });
+  assert.deepEqual(await works(), ['open', 'open']);
 }));

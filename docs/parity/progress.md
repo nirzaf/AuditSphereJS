@@ -923,3 +923,9 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 - The second engagement of a returning client opens for work. Every accepted proposal has its own portal record; the migration adds the missing ones.
 - A new test takes one client from the lead to an active engagement for two years through the complete application.
 - AC-06 stays Partial. Next: starting next year's evaluation must not block the engagement that is still open, then client logins created by staff and a portal for several engagements. The verified count is unchanged at 276 of 314.
+
+## 2026-12-24 — Next year's evaluation and this year's audit
+
+- [Evaluating or accepting a client for a later year no longer stops the engagements that are still open](../evidence/C06/next-year-evaluation-2026-12-24.md). A decision against the client still does, and so does a changed fact, until the Partner accepts the work again.
+- Open question for the firm: whether a new or changed contact should count as such a fact.
+- AC-06 stays Partial. Next: a client portal for several engagements, then client logins created by staff. The verified count is unchanged at 276 of 314.

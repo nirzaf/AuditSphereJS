@@ -128,40 +128,46 @@ async function open(closing: Array<() => Promise<unknown>>) {
     return id;
   }
 
+  async function contact(name: string, email: string, role: string): Promise<string> {
+    const creation = `clients/${clientId}/contact-creation`;
+    const added = { requestId: randomUUID(), reviewBasis: (await ok(await partner.get(creation))).reviewBasis, fields: { name, email, role, primary: false } };
+    const { requestHash } = (await ok(await partner.post(`${creation}/preview`, added))).value;
+    return (await ok(await partner.post(creation, { ...added, reviewed: true, expectedRequestHash: requestHash }))).value.contactId;
+  }
+
   /** The person who signs for the client: a contact, the evidence of their authority, and the route letters take. */
   async function signatory() {
-    const creation = `clients/${clientId}/contact-creation`;
-    const added = { requestId: randomUUID(), reviewBasis: (await ok(await partner.get(creation))).reviewBasis,
-      fields: { name: 'Mona Saleh', email: 'mona@gulf.example', role: 'Managing Director', primary: false } };
-    const preview = (await ok(await partner.post(`${creation}/preview`, added))).value;
-    const { contactId } = (await ok(await partner.post(creation, { ...added, reviewed: true, expectedRequestHash: preview.requestHash }))).value;
+    const contactId = await contact('Mona Saleh', 'mona@gulf.example', 'Managing Director');
     const maintenance = `clients/${clientId}/contacts/${contactId}/maintenance`;
-    const { reviewBasis, contact } = await ok(await partner.get(maintenance));
-    const changed = { requestId: randomUUID(), reviewBasis, contact: { ...contact, signatoryAuthority: 'Board resolution 2026/04' } };
+    const { reviewBasis, contact: person } = await ok(await partner.get(maintenance));
+    const changed = { requestId: randomUUID(), reviewBasis, contact: { ...person, signatoryAuthority: 'Board resolution 2026/04' } };
     const { requestHash } = (await ok(await partner.post(`${maintenance}/preview`, changed))).value;
     await ok(await partner.post(maintenance, { ...changed, reviewed: true, expectedRequestHash: requestHash }));
     await ok(await partner.post(`clients/${clientId}/routings`, { clientContactId: contactId, purpose: 'COMMERCIAL', isPrimaryForPurpose: true }));
   }
 
-  /** One reviewed action on the client's evaluation at its current generation. */
+  /** The number of the client's current evaluation, as its page shows it. */
+  const evaluationNumber = async (): Promise<string> => (await ok(await partner.get(`clients/${clientId}/assessment`))).checklist.generation;
+
+  /** One reviewed action on the client's current evaluation. */
   async function evaluation(fields: Record<string, unknown>) {
-    const { inputGeneration } = await db.client.findUniqueOrThrow({ where: { id: clientId } });
-    const request = { requestId: randomUUID(), fields: { generation: String(inputGeneration), serviceRoute, ...fields } };
+    const request = { requestId: randomUUID(), fields: { generation: await evaluationNumber(), serviceRoute, ...fields } };
     const { requestHash, reviewBasis } = (await ok(await partner.post(`clients/${clientId}/assessment/preview`, request))).value;
     return (await ok(await partner.post(`clients/${clientId}/assessment/commands`, { ...request, requestHash, reviewBasis, reviewed: true }))).value;
   }
 
-  /** The Partner accepts the client for one opportunity or one engagement, with the documents the questionnaire asks for. */
-  async function accept(target: { opportunityId: string } | { engagementId: string }) {
+  type Target = { opportunityId: string } | { engagementId: string };
+  /** Evaluates the client for one opportunity or one engagement, with the documents the questionnaire asks for. */
+  async function evaluate(target: Target) {
     const returning = await db.clientAcceptanceDecision.count({ where: { clientId, decision: 'Accepted' } }) > 0;
     if (returning) await evaluation({ kind: 'CONTINUANCE', ...('opportunityId' in target ? target : { serviceRoute: null }) });
-    const { inputGeneration: generation } = await db.client.findUniqueOrThrow({ where: { id: clientId } });
-    const bank = returning ? 'RV' : 'CE';
+    const generation = BigInt(await evaluationNumber()), bank = returning ? 'RV' : 'CE';
     // The uploads themselves have their own suite; seeding them saves 24 requests for each year.
     await db.acceptanceQuestionEvidence.createMany({ data: server.acceptanceQuestionBanks[bank].filter(question => question.requiresEvidence)
       .map(question => ({ ...prerequisiteEvidence(firmId, clientId, partner.id, question.code), bank, generation })) });
-    await evaluation({ kind: 'DECISION', decision: 'Accepted', rationale: 'Reviewed with the documents on file.', ...target });
   }
+  const decide = (target: Target, decision: 'Accepted' | 'Declined') => evaluation({ kind: 'DECISION', decision, rationale: 'Reviewed with the documents on file.', ...target });
+  async function accept(target: Target) { await evaluate(target); await decide(target, 'Accepted'); }
 
   /** From an accepted opportunity to a client who accepted the offer and became a client of the firm. */
   async function proposal(opportunityId: string, periodStart: string, periodEnd: string) {
@@ -274,6 +280,6 @@ async function open(closing: Array<() => Promise<unknown>>) {
 
   return {
     server, db, app, origin, firmId, legalName, partner, colleague, finance, checker, administrator, ok, failure,
-    clientId: () => clientId, opportunity, evaluation, accept, proposal, letter, advance, createEngagement, appoint, activate, year,
+    clientId: () => clientId, contact, opportunity, evaluate, decide, accept, proposal, letter, advance, createEngagement, appoint, activate, year,
   };
 }

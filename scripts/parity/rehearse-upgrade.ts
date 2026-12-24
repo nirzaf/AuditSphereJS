@@ -88,7 +88,8 @@ async function teamPlaces(client: RehearsalClient) {
 const portalUpgrade = '202612240002_portal_intent_per_engagement';
 /**
  * Clients who came back while a client could have only one portal record. The later engagements have none, and one
- * record stayed behind at its activation because the contact had changed.
+ * record stayed behind at its activation because the contact had changed. Each year brought a new evaluation, which at
+ * that time also raised the number of the client's facts.
  */
 async function seedPortalRecords(client: RehearsalClient) {
   const { firm } = (await client.query<{ firm: string }>('SELECT "firmId" AS firm FROM "Engagement" ORDER BY id LIMIT 1')).rows[0]!;
@@ -100,10 +101,10 @@ async function seedPortalRecords(client: RehearsalClient) {
     ['Portal without contact', ['left'], [['2025', 'E2025', 'left'], ['2026', 'E2026', null]]],
   ] as const) {
     const account = randomUUID(), lead = randomUUID(), decision = randomUUID(), people = new Map<string, string>();
-    await client.query(`INSERT INTO "Client" (id,"firmId",name,status,"inputGeneration") VALUES ($1,$2,$3,'ACTIVE',1)`, [account, firm, name]);
+    await client.query(`INSERT INTO "Client" (id,"firmId",name,status,"inputGeneration") VALUES ($1,$2,$3,'ACTIVE',$4)`, [account, firm, name, years.length]);
     await client.query(`INSERT INTO "Lead" (id,"firmId",source,"legalName","createdBy") VALUES ($1,$2,'REFERRAL',$3,$4)`, [lead, firm, name, maker]);
-    await client.query(`INSERT INTO "ClientAcceptanceDecision" (id,"firmId","clientId",decision,"serviceRoute",generation,path,"decidedByUserId","decidedAt")
-      VALUES ($1,$2,$3,'Accepted','FinancialStatementAudit',1,'NEW_CLIENT',$4,now())`, [decision, firm, account, maker]);
+    for (const [index] of years.entries()) await client.query(`INSERT INTO "ClientAcceptanceDecision" (id,"firmId","clientId",decision,"serviceRoute",generation,path,"decidedByUserId","decidedAt")
+      VALUES ($1,$2,$3,'Accepted','FinancialStatementAudit',$4,$5,$6,now())`, [index ? randomUUID() : decision, firm, account, index + 1, index ? 'CONTINUANCE' : 'NEW_CLIENT', maker]);
     for (const person of contacts) {
       people.set(person, randomUUID());
       await client.query(`INSERT INTO "ClientContact" (id,"firmId","clientId",name,email,role,"clientPrimary","isActive","createdBy")
@@ -141,6 +142,12 @@ async function portalRecords(client: RehearsalClient) {
       to_char(i."createdAt" AT TIME ZONE 'UTC','YYYY-MM-DD') AS created, to_char(i."updatedAt" AT TIME ZONE 'UTC','YYYY-MM-DD') AS updated
     FROM "ClientPortalIntent" i JOIN "Client" c ON c.id = i."clientId" JOIN "OpportunityProposal" p ON p.id = i."sourceProposalId"
     LEFT JOIN "Engagement" e ON e.id = i."activatedEngagementId" WHERE c.name LIKE 'Portal %' ORDER BY c.name, p.scope`)).rows.map(row => Object.values(row));
+}
+/** Each client's facts and evaluation, and the same two numbers of its decisions. */
+async function evaluationRounds(client: RehearsalClient) {
+  return (await client.query<{ name: string; current: string; decisions: string }>(`SELECT c.name, c."inputGeneration" || '/' || c."evaluationRound" AS current,
+      string_agg(d.generation || '/' || d."evaluationRound", ' ' ORDER BY d."evaluationRound") AS decisions
+    FROM "Client" c JOIN "ClientAcceptanceDecision" d ON d."clientId" = c.id WHERE c.name LIKE 'Portal %' GROUP BY c.id ORDER BY c.name`)).rows.map(row => [row.name, row.current, row.decisions]);
 }
 type ReminderRole = 'auditsphere_api' | 'auditsphere_worker' | 'auditsphere_report';
 const retainedReminderTables = ['"NativeTaskReminderRun"', '"NativeTaskReminderOutcome"'] as const;
@@ -674,6 +681,14 @@ try {
       ['Portal without contact', '2025', 'left', 'READY_TO_INVITE', 'E2025', '2025-02-01', '2025-02-01'],
       ['Portal without contact', '2026', 'left', 'READY_TO_INVITE', 'E2026', '2026-02-01', '2026-02-02'],
     ], 'every accepted proposal has its own portal record, tied to the engagement that was activated for it');
+    assert.deepEqual(await evaluationRounds(client), [['Portal changed contact', '1/1', '1/1'], ['Portal returning', '3/3', '1/1 2/2 3/3'],
+      ['Portal without contact', '2/2', '1/1 2/2']], 'every client and decision keeps its number for both counts');
+    await client.query('BEGIN');
+    await client.query(`UPDATE "Client" SET "evaluationRound" = "evaluationRound" + 1 WHERE name = 'Portal returning'`);
+    await client.query(`UPDATE "Client" SET "inputGeneration" = "inputGeneration" + 1 WHERE name = 'Portal without contact'`);
+    assert.deepEqual((await evaluationRounds(client)).map(row => row[1]), ['1/1', '3/4', '3/3'],
+      'an evaluation leaves the facts as they are, and a changed fact needs a new evaluation');
+    await client.query('ROLLBACK');
     for (const table of ['RetainedWorkpaper', 'RetainedWorkpaperContent', 'WorkpaperCommand', 'ProcedureRiskLink', 'WorkprogramRiskLink', 'CurrencyConfiguration', 'CurrencyObservation', 'CurrencyApproval', 'AccountingProfileRevision', 'FxSchedule', 'FxDecision', 'ExternalPack', 'ExternalPackDecision', 'ComponentPin', 'PinApproval', 'ComponentTranslation', 'TranslationReview', 'IntercompanyMatch', 'MatchApproval', 'GroupProfile', 'AuditReportingProfile', 'AuditReportingDecision', 'GroupAcceptance', 'PerimeterApproval', 'GroupJournal', 'GroupReview', 'MatchReservation', 'ConsolidationRun', 'RunApproval', 'GroupDeliverable', 'GroupDeliveryAction', 'AdvancedSchedule', 'AdvancedExecution', 'ScheduleReview', 'ExecutionReview', 'ConsolidationOwnership', 'ConsolidationScope', 'ConsolidationGroup', 'ConsolidationGrant', 'ConsolidationRevocation', 'ConsolidationMember', 'PlanningReceipt', 'AccountingEvidenceAction', 'RetainedAccountingLink', 'AcceptanceQuestionEvidence', 'EngagementActivation', 'EngagementDirectory', 'EngagementDirectoryCategory', 'ClientOffboardingRecord',
       'StatementPin', 'StatementContentReview', 'StatementArtifact', 'StatementComposition', 'PackageDecision', 'StatementRender', 'ClientLedgerProof', 'ClientLedgerProofReview', 'ClientLedgerPart', 'ClientLedgerBatch', 'ClientLedgerJournal', 'ClientLedgerLine', 'ClientLedgerDecision',
       'ClientDimensionRevision', 'ClientDimensionEdit',

@@ -665,7 +665,7 @@ test('[AC-01] [AC-02] [AC-03] [AC-06] [AC-07] [AC-11] [AC-50] commercial dual-ke
     assert.deepEqual([renewal.nextPeriodStart, renewal.nextPeriodEnd, renewal.status], ['2027-01-01', '2027-12-31', 'UPCOMING']);
     assert.equal(renewals.json.canReadPriorFees, true);
 
-    // A fresh continuance is needed: its pending decision opens the next generation.
+    // A fresh continuance is needed: its pending decision opens the next evaluation on the changed facts.
     await db.roleGrant.create({ data: { userId: partnerId, firmId, capability: 'RISK_MANAGE', grantedBy: partnerId, grantedAt: past, reason: 'AC-07 continuance review' } });
     const acceptanceBefore = await call(p1Session, 'GET', `/api/ui/clients/${ac2ClientId}/acceptance`);
     assert.equal(acceptanceBefore.status, 200);
@@ -676,14 +676,16 @@ test('[AC-01] [AC-02] [AC-03] [AC-06] [AC-07] [AC-11] [AC-50] commercial dual-ke
       generation: String(ac2AfterChange.inputGeneration),
     });
     assert.equal(continuance.status, 204);
-    const afterContinuance = await db.client.findUniqueOrThrow({ where: { id: ac2ClientId }, select: { inputGeneration: true } });
-    assert.equal(afterContinuance.inputGeneration, ac2AfterChange.inputGeneration + 1n);
+    const afterContinuance = await db.client.findUniqueOrThrow({ where: { id: ac2ClientId }, select: { inputGeneration: true, evaluationRound: true } });
+    assert.deepEqual(afterContinuance, { inputGeneration: ac2AfterChange.inputGeneration, evaluationRound: ac2AfterChange.inputGeneration + 1n });
     const pendingDecision = await db.clientAcceptanceDecision.findFirst({
-      where: { clientId: ac2ClientId, generation: afterContinuance.inputGeneration },
+      where: { clientId: ac2ClientId, evaluationRound: afterContinuance.evaluationRound },
     });
     assert.ok(pendingDecision);
-    assert.deepEqual([pendingDecision.decision, pendingDecision.path, pendingDecision.serviceRoute, pendingDecision.opportunityId, pendingDecision.engagementId],
-      ['Pending', 'CONTINUANCE', 'FinancialStatementAudit', null, null]);
+    assert.deepEqual([pendingDecision.decision, pendingDecision.path, pendingDecision.serviceRoute, pendingDecision.opportunityId, pendingDecision.engagementId, pendingDecision.generation],
+      ['Pending', 'CONTINUANCE', 'FinancialStatementAudit', null, null, ac2AfterChange.inputGeneration]);
+    const readinessDuringContinuance = await call(p1Session, 'GET', `/api/ui/engagements/${ac2Eng.id}/onboarding-readiness`);
+    assert.equal(readinessDuringContinuance.json.partnerRisk.status, 'STALE', 'only the decision on the changed facts restores the clearance');
 
     // Next-year preparation requires a current-period plan and fresh consent/continuance; it copies references only.
     const annualPreparation = await call(p1Session, 'GET', `/api/ui/clients/${ac2ClientId}/annual-engagement/${ac2Eng.id}`);

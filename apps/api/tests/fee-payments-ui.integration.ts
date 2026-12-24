@@ -4448,7 +4448,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
                     const setPopulationRiskGeneration=async(generation:bigint)=>{
                       await db.$executeRawUnsafe('ALTER TABLE "ClientAcceptanceDecision" DISABLE TRIGGER USER');
                       try { await db.clientAcceptanceDecision.update({where:{id:populationRiskDecision.id},
-                        data:{generation}}); }
+                        data:{generation,evaluationRound:generation}}); }
                       finally { await db.$executeRawUnsafe('ALTER TABLE "ClientAcceptanceDecision" ENABLE TRIGGER USER'); }
                     };
                     await setPopulationRiskGeneration(clientInputBeforePopulationChange.inputGeneration+1n);

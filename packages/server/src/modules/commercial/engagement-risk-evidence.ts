@@ -19,19 +19,23 @@ export function latestClientRiskDecision(client: Client, firmId: string, clientI
 /**
  * Source EngagementRiskEvidence.LatestAsync: risk evidence for the exact engagement. A client-level acceptance stops
  * counting once an earlier period of the same client and route exists (a recurring engagement needs its own decision).
+ * Unlike the source, such an acceptance does not withdraw that decision either: accepting the client for the year after
+ * leaves an open recurring engagement as it is. After a decision against the client the engagement needs a new one.
  */
 export async function latestEngagementRiskDecision(client: Client, firmId: string, engagement: Engagement) {
-  if (engagement.firmId !== firmId || engagement.serviceRoute === null) return null;
+  const { clientId, serviceRoute } = engagement;
+  if (engagement.firmId !== firmId || serviceRoute === null) return null;
   const recurring = engagement.periodStart !== null && (await client.engagement.count({ where: {
-    firmId, clientId: engagement.clientId, serviceRoute: engagement.serviceRoute, id: { not: engagement.id },
-    periodEnd: { not: null, lt: engagement.periodStart },
+    firmId, clientId, serviceRoute, id: { not: engagement.id }, periodEnd: { not: null, lt: engagement.periodStart },
   } })) > 0;
-  const latest = await client.clientAcceptanceDecision.findFirst({
-    where: { firmId, clientId: engagement.clientId, serviceRoute: engagement.serviceRoute, decision: { not: 'Pending' },
-      OR: [{ engagementId: engagement.id }, { engagementId: null }] },
+  const newest = (clientLevel: Prisma.ClientAcceptanceDecisionWhereInput) => client.clientAcceptanceDecision.findFirst({
+    where: { firmId, clientId, serviceRoute, decision: { not: 'Pending' }, OR: [{ engagementId: engagement.id }, { engagementId: null, ...clientLevel }] },
     orderBy: decisionOrder,
   });
-  return recurring && latest?.engagementId === null && latest.decision === 'Accepted' ? null : latest;
+  const latest = await newest({});
+  if (!recurring || latest?.engagementId !== null || latest.decision !== 'Accepted') return latest;
+  const own = await newest({ decision: { not: 'Accepted' } });
+  return own?.engagementId ? own : null;
 }
 
 // Scope the latest decision only after selection. An older matching clearance

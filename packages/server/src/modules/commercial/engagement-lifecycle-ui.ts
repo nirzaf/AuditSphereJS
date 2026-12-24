@@ -58,7 +58,7 @@ async function snapshot(tx: Tx, actor: Actor, engagementId: string, requireWork 
   if (!serviceRoute || !periodStart || !periodEnd || periodStart > periodEnd) return unsupportedReport;
   const activation = await tx.engagementActivation.findFirst({ where: scope, select: {
     id: true, actorId: true, engagementGeneration: true, resultGeneration: true, reviewBasis: true, activatedAt: true,
-    clientGeneration: true, acceptanceDecisionId: true,
+    acceptanceDecisionId: true,
   } });
   const fieldwork = requireWork && engagement.state === 'FIELDWORK_EXECUTION';
   if (!fieldwork && engagement.state !== 'PORTAL_ACTIVE_PLANNING' && (!commercialStates.has(engagement.state) || activation))
@@ -115,7 +115,8 @@ async function snapshot(tx: Tx, actor: Actor, engagementId: string, requireWork 
   if (engagement.state === 'PORTAL_ACTIVE_PLANNING') {
     // Only the bounded early planning workflow is supported here. A mutable stage label
     // cannot establish activation, or exclude authoritative later evidence.
-    if (!activation || activation.clientGeneration !== client.inputGeneration || activation.resultGeneration !== engagement.version ||
+    // A fact about the client that changed since then asks for a new decision, which commercialOnboardingCleared checks.
+    if (!activation || activation.resultGeneration !== engagement.version ||
         activation.resultGeneration !== activation.engagementGeneration + 1) return unsupportedReport;
     const transition = await tx.engagementTransition.findFirst({
       where: { engagementId, actorId: activation.actorId, command: 'ACTIVATE_PORTAL',

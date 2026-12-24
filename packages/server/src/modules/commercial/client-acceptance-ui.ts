@@ -20,7 +20,11 @@ import {
  *
  * The path is derived from stored decisions only: no prior accepted decision means the full CE
  * onboarding bank, otherwise the RV continuance delta bank. Answers, reviews and decisions are
- * append-only evidence; a recorded decision makes its generation's evaluation immutable.
+ * append-only evidence; a recorded decision makes its evaluation immutable.
+ *
+ * The `generation` of these routes is the number of the evaluation (Client.evaluationRound), and so is that of answers
+ * and attachments. The `generation` of a stored decision is the client's inputGeneration it rests on. Only a changed
+ * fact about the client raises that one, so a new evaluation leaves the decisions of open engagements current.
  */
 type Client = Prisma.TransactionClient | typeof db;
 type Decision = Prisma.ClientAcceptanceDecisionGetPayload<object>;
@@ -55,7 +59,7 @@ async function activeStaff(client: Client, userId: string) {
   return (await client.user.findUnique({ where: { id: userId }, select: { active: true } }))?.active === true;
 }
 const lockClient = (tx: Prisma.TransactionClient, actor: StaffSessionActor, clientId: string) =>
-  tx.$queryRaw<{ inputGeneration: bigint }[]>`SELECT "inputGeneration" FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${actor.firmId}::uuid FOR UPDATE`;
+  tx.$queryRaw<{ evaluationRound: bigint }[]>`SELECT "evaluationRound" FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${actor.firmId}::uuid FOR UPDATE`;
 
 /**
  * Open evaluations use the current approved revision. Final decisions retain the approval they
@@ -89,12 +93,12 @@ export async function loadChecklist(client: Client, firmId: string, clientId: st
     firmId, clientId, decision: { in: ACCEPTED },
     ...(serviceRoute ? { serviceRoute } : {}),
     OR: opportunityId
-      ? [{ generation: { lt: generation } }, { generation, OR: [{ opportunityId: null }, { opportunityId: { not: opportunityId } }] }]
+      ? [{ evaluationRound: { lt: generation } }, { evaluationRound: generation, OR: [{ opportunityId: null }, { opportunityId: { not: opportunityId } }] }]
       : engagementId
-        ? [{ generation: { lt: generation } }, { generation, OR: [{ engagementId: null }, { engagementId: { not: engagementId } }] }]
-        : [{ generation: { lt: generation } }],
+        ? [{ evaluationRound: { lt: generation } }, { evaluationRound: generation, OR: [{ engagementId: null }, { engagementId: { not: engagementId } }] }]
+        : [{ evaluationRound: { lt: generation } }],
   };
-  const prior = await client.clientAcceptanceDecision.findFirst({ where: priorWhere, orderBy: [{ generation: 'desc' }, { decidedAt: { sort: 'desc', nulls: 'last' } }] });
+  const prior = await client.clientAcceptanceDecision.findFirst({ where: priorWhere, orderBy: [{ evaluationRound: 'desc' }, { decidedAt: { sort: 'desc', nulls: 'last' } }] });
   const path: AcceptancePath = prior ? 'CONTINUANCE' : 'NEW_CLIENT';
   const bank = bankFor(path);
   const questions = acceptanceQuestionBanks[bank];
@@ -147,13 +151,13 @@ export async function loadChecklist(client: Client, firmId: string, clientId: st
       answeredBy: row ? names.get(row.answeredByUserId) ?? null : null };
   });
   const currentDecision = await client.clientAcceptanceDecision.findFirst({
-    where: { firmId, clientId, engagementId, opportunityId, generation, decision: { not: 'Pending' }, ...(serviceRoute ? { serviceRoute } : {}) },
+    where: { firmId, clientId, engagementId, opportunityId, evaluationRound: generation, decision: { not: 'Pending' }, ...(serviceRoute ? { serviceRoute } : {}) },
     orderBy: { decidedAt: { sort: 'desc', nulls: 'last' } },
   });
   // Answers and attachments are shared across routes within the same bank and generation.
   // A decision on any route freezes these inputs, without conferring that route's approval.
   const responsesFinalized = currentDecision !== null || await client.clientAcceptanceDecision.count({
-    where: { firmId, clientId, generation, path, decision: { not: 'Pending' } },
+    where: { firmId, clientId, evaluationRound: generation, path, decision: { not: 'Pending' } },
   }) > 0;
   const approved = await approvedScoringRules(client, firmId, questions, currentDecision?.scoringRuleSetRevisionId);
   const evaluation = summarize(questions, items, blockers, approved?.rules ?? null, approved?.version ?? null, approved?.revisionId ?? null);
@@ -163,7 +167,7 @@ export async function loadChecklist(client: Client, firmId: string, clientId: st
 async function continuanceRecorded(client: Client, pending: Decision): Promise<boolean> {
   return (await client.clientAcceptanceDecision.count({
     where: {
-      firmId: pending.firmId, clientId: pending.clientId, generation: pending.generation, serviceRoute: pending.serviceRoute,
+      firmId: pending.firmId, clientId: pending.clientId, evaluationRound: pending.evaluationRound, serviceRoute: pending.serviceRoute,
       decision: { not: 'Pending' },
       ...(pending.opportunityId ? { opportunityId: pending.opportunityId } : pending.engagementId ? { engagementId: pending.engagementId } : {}),
     },
@@ -176,7 +180,7 @@ export async function hasCurrentContinuance(client: Client, firmId: string, clie
   if (generation < 1n || (opportunityId && engagementId)) return false;
   const pending = await client.clientAcceptanceDecision.findMany({
     where: {
-      firmId, clientId, generation, decision: 'Pending', ...(serviceRoute ? { serviceRoute } : {}),
+      firmId, clientId, evaluationRound: generation, decision: 'Pending', ...(serviceRoute ? { serviceRoute } : {}),
       ...(opportunityId ? { opportunityId, engagementId: null }
         : engagementId ? { opportunityId: null, OR: [{ engagementId }, { engagementId: null }] }
           : { opportunityId: null, engagementId: null }),
@@ -189,10 +193,10 @@ export async function hasCurrentContinuance(client: Client, firmId: string, clie
   return open === 1;
 }
 
-/** Any continuance of this generation still awaits its decision (source HasOpenContinuanceAsync). */
+/** Any continuance of this evaluation still awaits its decision (source HasOpenContinuanceAsync). */
 export async function hasOpenContinuance(client: Client, firmId: string, clientId: string, generation: bigint): Promise<boolean> {
   if (generation < 1n) return true;
-  const pending = await client.clientAcceptanceDecision.findMany({ where: { firmId, clientId, generation, decision: 'Pending' }, take: 3 });
+  const pending = await client.clientAcceptanceDecision.findMany({ where: { firmId, clientId, evaluationRound: generation, decision: 'Pending' }, take: 3 });
   if (pending.length > 2) return true;
   for (const row of pending) if (!(await continuanceRecorded(client, row))) return true;
   return false;
@@ -247,13 +251,13 @@ export async function checklistView(actor: StaffSessionActor, c: AcceptanceCheck
 /** GET /clients/{id}/acceptance (source AcceptanceWorkspaceQuery.GetAsync with no context). */
 export async function clientAcceptanceWorkspace(actor: StaffSessionActor, clientId: string) {
   if (!(await authority(actor, 'ENGAGEMENT_READ', clientId))) throw new UiError(403, 'scope.denied');
-  const client = await db.client.findFirst({ where: { id: clientId, firmId: actor.firmId }, select: { inputGeneration: true } });
+  const client = await db.client.findFirst({ where: { id: clientId, firmId: actor.firmId }, select: { evaluationRound: true } });
   if (!client) throw new UiError(403, 'gate.blocked');
-  const checklist = await loadChecklist(db, actor.firmId, clientId, null, client.inputGeneration);
+  const checklist = await loadChecklist(db, actor.firmId, clientId, null, client.evaluationRound);
   const view = await checklistView(actor, checklist);
-  const after = await db.client.findFirst({ where: { id: clientId, firmId: actor.firmId }, select: { inputGeneration: true } });
+  const after = await db.client.findFirst({ where: { id: clientId, firmId: actor.firmId }, select: { evaluationRound: true } });
   if (!(await authority(actor, 'ENGAGEMENT_READ', clientId))) throw new UiError(403, 'scope.denied');
-  if (!after || after.inputGeneration !== client.inputGeneration) throw new UiError(403, 'generation.stale');
+  if (!after || after.evaluationRound !== client.evaluationRound) throw new UiError(403, 'generation.stale');
   return view;
 }
 
@@ -265,7 +269,7 @@ async function guarded<T>(actor: StaffSessionActor, clientId: string, capability
     const [row] = await lockClient(tx, actor, clientId);
     if (!row) throw refuse('gate.blocked');
     if (!(await activeStaff(tx, actor.userId)) || !(await authority(actor, capability, clientId, tx))) throw refuse('scope.denied');
-    const result = await run(tx, row.inputGeneration);
+    const result = await run(tx, row.evaluationRound);
     if (!(await authority(actor, capability, clientId, tx))) throw refuse('scope.denied');
     return result;
   });
@@ -430,8 +434,8 @@ export async function recordClientAcceptanceReview(actor: StaffSessionActor, cli
 }
 
 /**
- * Opens the next generation's continuance (source StartContinuanceAsync) under the client lock and
- * returns the new generation with its Pending decision.
+ * Opens the next evaluation as a continuance (source StartContinuanceAsync) under the client lock and
+ * returns its number with its Pending decision. The facts it rests on stay as they are.
  */
 export async function startContinuanceLocked(tx: Prisma.TransactionClient, actor: StaffSessionActor, clientId: string, expectedGeneration: bigint,
   opportunityId: string | null, serviceRoute: string | null, generation: bigint): Promise<{ generation: bigint; decisionId: string }> {
@@ -443,22 +447,22 @@ export async function startContinuanceLocked(tx: Prisma.TransactionClient, actor
       throw refuse('scope.denied');
   } else if (serviceRoute?.trim()) throw refuse('acceptance.invalid');
   const accepted = await tx.clientAcceptanceDecision.findFirst({
-    where: { firmId: actor.firmId, clientId, generation: { lte: generation }, decision: { in: ACCEPTED }, ...(serviceRoute?.trim() ? { serviceRoute } : {}) },
-    orderBy: [{ generation: 'desc' }, { decidedAt: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
+    where: { firmId: actor.firmId, clientId, evaluationRound: { lte: generation }, decision: { in: ACCEPTED }, ...(serviceRoute?.trim() ? { serviceRoute } : {}) },
+    orderBy: [{ evaluationRound: 'desc' }, { decidedAt: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
   });
   if (!accepted) throw refuse('gate.blocked');
   if (generation >= MAX_COUNTER) throw refuse('gate.blocked');
   const next = generation + 1n;
   const decisionId = randomUUID();
-  await tx.client.update({ where: { id: clientId }, data: { inputGeneration: next } });
+  const { inputGeneration } = await tx.client.update({ where: { id: clientId }, data: { evaluationRound: next }, select: { inputGeneration: true } });
   await tx.clientAcceptanceDecision.create({
-    data: { id: decisionId, firmId: actor.firmId, clientId, decision: 'Pending', serviceRoute: accepted.serviceRoute, generation: next,
-      path: 'CONTINUANCE', priorDecisionId: accepted.id, opportunityId },
+    data: { id: decisionId, firmId: actor.firmId, clientId, decision: 'Pending', serviceRoute: accepted.serviceRoute, generation: inputGeneration,
+      evaluationRound: next, path: 'CONTINUANCE', priorDecisionId: accepted.id, opportunityId },
   });
   return { generation: next, decisionId };
 }
 
-/** POST /clients/{id}/acceptance/continuance (source StartContinuanceAsync): opens the next generation's continuance. */
+/** POST /clients/{id}/acceptance/continuance (source StartContinuanceAsync): opens the next evaluation as a continuance. */
 export async function startClientAcceptanceContinuance(actor: StaffSessionActor, clientId: string, payload: unknown): Promise<bigint> {
   const input = body(payload);
   const expectedGeneration = counter(input['generation'], 1n);
@@ -490,8 +494,8 @@ const basisSelect = { firmId: true, id: true, leadId: true, discoveryIdentitySha
 const clientBasisSelect = { id: true, name: true, legalName: true, registrationNumber: true, jurisdiction: true, inputGeneration: true, commercialStatus: true } as const;
 
 /**
- * The opportunity has a current, unconditional Accepted decision on its exact basis at the client's
- * current generation (source OpportunityAcceptanceGate.IsCurrentUnconditionalAsync). Fails closed.
+ * The opportunity has a current, unconditional Accepted decision on its exact basis and the client's
+ * current facts (source OpportunityAcceptanceGate.IsCurrentUnconditionalAsync). Fails closed.
  */
 export async function isCurrentUnconditionalAcceptance(client: Client, firmId: string, opportunityId: string): Promise<boolean> {
   const opportunity = await client.opportunity.findFirst({
@@ -517,8 +521,8 @@ export type OpportunityAcceptanceStanding = { acceptanceProcess: 'CLIENT_ACCEPTA
 
 /**
  * Each opportunity's acceptance standing on a commercial page (source CommercialWorkspaceQuery.LeadAsync):
- * the newest decision on that exact opportunity at the client's current generation, else its newest
- * decision at any generation; commercial preparation only on a current unconditional acceptance of the
+ * the newest decision on that exact opportunity and the client's current facts, else its newest
+ * decision on earlier ones; commercial preparation only on a current unconditional acceptance of the
  * exact opportunity basis. A client and route with an earlier acceptance read as continuance.
  */
 export async function opportunityAcceptanceStanding(client: Client, firmId: string, opportunities: readonly (BasisOpportunity & { acceptanceClientId: string | null })[]): Promise<Map<string, OpportunityAcceptanceStanding>> {
@@ -600,15 +604,15 @@ export async function recordDecisionLocked(tx: Prisma.TransactionClient, actor: 
     if (!opportunity) throw refuse('scope.denied');
   }
   const existing = await tx.clientAcceptanceDecision.findFirst({
-    where: { firmId: actor.firmId, clientId, engagementId, serviceRoute, opportunityId, generation: request.generation, decision: { not: 'Pending' } },
+    where: { firmId: actor.firmId, clientId, engagementId, serviceRoute, opportunityId, evaluationRound: request.generation, decision: { not: 'Pending' } },
     orderBy: { decidedAt: { sort: 'desc', nulls: 'last' } },
   });
   if (existing) {
     if (existing.decision === decision && existing.rationale === rationale && existing.conditions === conditions) return existing.id;
     throw refuse('protected-state.denied');
   }
-  // The path, questions, evidence rules and clearances come from stored records at the locked
-  // generation; the request carries no path and cannot choose an easier checklist.
+  // The path, questions, evidence rules and clearances come from the stored records of the locked
+  // evaluation; the request carries no path and cannot choose an easier checklist.
   const checklist = await loadChecklist(tx, actor.firmId, clientId, engagementId, generation, serviceRoute, opportunityId);
   if (checklist.path === 'CONTINUANCE' &&
       !(await hasCurrentContinuance(tx, actor.firmId, clientId, generation, serviceRoute, opportunityId, engagementId)))
@@ -639,7 +643,8 @@ export async function recordDecisionLocked(tx: Prisma.TransactionClient, actor: 
   await tx.clientAcceptanceDecision.create({
     data: {
       id, firmId: actor.firmId, clientId, engagementId, decision, serviceRoute, opportunityId: opportunity?.id ?? null,
-      opportunityBasisSha256: opportunity ? opportunityBasisSha256(opportunity, prospect) : null, generation, rationale, conditions,
+      opportunityBasisSha256: opportunity ? opportunityBasisSha256(opportunity, prospect) : null, generation: prospect.inputGeneration,
+      evaluationRound: generation, rationale, conditions,
       path: checklist.path, priorDecisionId: checklist.priorDecision?.id ?? null, evaluationTemplateVersion: templateVersion,
       evaluationSnapshotDigest: sha256(snapshot), scoringRuleSetRevisionId: checklist.evaluation.ruleSetRevisionId,
       decidedByUserId: actor.userId, decidedAt: now,
@@ -654,7 +659,7 @@ export async function recordDecisionLocked(tx: Prisma.TransactionClient, actor: 
       select: { id: true, firmId: true, clientId: true, serviceRoute: true, periodStart: true, periodEnd: true },
       orderBy: { id: 'asc' },
     });
-    for (const target of engagements) await provisionAcceptedDirectory(tx, actor.userId, target, generation, id);
+    for (const target of engagements) await provisionAcceptedDirectory(tx, actor.userId, target, prospect.inputGeneration, id);
     const workspace = await tx.clientWorkspace.findFirst({ where: { firmId: actor.firmId, clientId, purpose: 'PRIMARY' }, select: { id: true } });
     if (!workspace) {
       await tx.clientWorkspace.create({

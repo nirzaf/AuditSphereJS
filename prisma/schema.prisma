@@ -85,6 +85,9 @@ model Client {
   /// Source ClientSafetyState.InputGeneration: advances when the client's maintained details change,
   /// so a reviewed engagement-creation basis goes stale with them.
   inputGeneration      BigInt               @default(1)
+  /// The client's current acceptance evaluation (D-P9). Every new evaluation raises it, and so does a changed
+  /// inputGeneration (trigger client_evaluation_round). Starting an evaluation makes no decision or record stale.
+  evaluationRound      BigInt               @default(1)
   parentClientId       String?              @db.Uuid
   parent               Client?              @relation("ClientHierarchy", fields: [parentClientId], references: [id], onDelete: Restrict)
   children             Client[]             @relation("ClientHierarchy")
@@ -2603,6 +2606,7 @@ model AcceptanceQuestionEvidence {
   clientId      String   @db.Uuid
   bank          String   @db.VarChar(2)
   questionCode  String   @db.VarChar(6)
+  /// The evaluation (Client.evaluationRound).
   generation    BigInt
   revision      BigInt
   action        String
@@ -2632,6 +2636,7 @@ model ClientAcceptanceResponse {
   answerState         String   @db.VarChar(20)
   applicabilityReason String?  @db.VarChar(2000)
   evidenceReference   String?  @db.VarChar(500)
+  /// The evaluation (Client.evaluationRound).
   generation          BigInt
   revision            BigInt
   answeredByUserId    String   @db.Uuid
@@ -2693,7 +2698,10 @@ model ClientAcceptanceDecision {
   opportunityBasisSha256    String?                    @db.Char(64)
   decision                  String                     @db.VarChar(30)
   serviceRoute              String                     @db.VarChar(100)
+  /// The client's inputGeneration that this decision rests on: it is stale once that number moves on.
   generation                BigInt
+  /// The evaluation it belongs to. The database fills it with the client's current one when it is left out.
+  evaluationRound           BigInt                     @default(dbgenerated())
   rationale                 String                     @default("") @db.VarChar(4000)
   conditions                String?                    @db.VarChar(4000)
   path                      String                     @db.VarChar(20)
@@ -2716,6 +2724,7 @@ model ClientAcceptanceDecision {
   @@unique([firmId, id], map: "ClientAcceptanceDecision_firmId_id_key")
   @@index([firmId, clientId, generation, decidedAt], map: "ClientAcceptanceDecision_client_idx")
   @@index([firmId, opportunityId], map: "ClientAcceptanceDecision_opportunity_idx")
+  @@index([firmId, clientId, evaluationRound], map: "ClientAcceptanceDecision_round_idx")
 }
 
 /// Source AssessmentCommandReceipt: append-only evidence of one reviewed assessment command.
@@ -2730,6 +2739,7 @@ model AssessmentCommandReceipt {
   requestHash      String   @db.Char(64)
   reviewBasis      String   @db.VarChar(200)
   previewJson      String
+  /// The evaluation (Client.evaluationRound) before and after the command.
   generation       BigInt
   resultGeneration BigInt
   resourceId       String   @db.Uuid

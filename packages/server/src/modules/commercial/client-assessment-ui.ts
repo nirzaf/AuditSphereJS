@@ -164,12 +164,12 @@ const authorized = (actor: StaffSessionActor, clientId: string, kind: string, cl
 
 /** The source's firm, client and actor locks, then authority again inside the transaction. */
 async function lock(tx: Tx, actor: StaffSessionActor, clientId: string, kind: string): Promise<bigint | null> {
-  const [row] = await tx.$queryRaw<{ inputGeneration: bigint }[]>`SELECT "inputGeneration" FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${actor.firmId}::uuid FOR UPDATE`;
+  const [row] = await tx.$queryRaw<{ evaluationRound: bigint }[]>`SELECT "evaluationRound" FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${actor.firmId}::uuid FOR UPDATE`;
   if (!row) return null;
   // Serialize this actor's request namespace even when two requests name different clients.
   const [user] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "User" WHERE id = ${actor.userId}::uuid FOR UPDATE`;
   if (!user || !(await acceptanceStaffActive(tx, actor.userId)) || !(await authorized(actor, clientId, kind, tx))) return null;
-  return row.inputGeneration;
+  return row.evaluationRound;
 }
 
 export type AssessmentPreview = {
@@ -184,7 +184,7 @@ const EFFECTS: Record<Kind, string> = {
   REQUEST_REVIEW: 'Requests specialist review or returns the existing open review. It grants no clearance or acceptance.',
   RECORD_REVIEW: 'Records this specialist result and evidence. A cleared review is final; it does not accept the client.',
   DECISION: "Records the Partner's exact professional decision. Unconditional acceptance may record repository intent; no engagement is activated.",
-  CONTINUANCE: 'Starts the next evaluation generation and pending decision. Prior decisions remain evidence, not current approval.',
+  CONTINUANCE: 'Starts the next evaluation with a pending decision. Open engagements keep the standing they have until the Partner decides.',
 };
 
 /** The source's BuildAsync: checks the action against locked state and states its exact review basis. */
@@ -233,7 +233,7 @@ async function build(tx: Tx, actor: StaffSessionActor, clientId: string, request
   if (accepting && !checklist.ready && !hasOnlyPendingQuestionPolicyBlockers(checklist.blockers))
     throw failure('gate.blocked', 'Resolve required evidence and specialist blockers before acceptance.');
   if (f.kind === 'CONTINUANCE') {
-    const accepted = await tx.clientAcceptanceDecision.count({ where: { firmId: actor.firmId, clientId, generation: { lte: generation },
+    const accepted = await tx.clientAcceptanceDecision.count({ where: { firmId: actor.firmId, clientId, evaluationRound: { lte: generation },
       decision: { in: ACCEPTED_DECISIONS }, ...(f.serviceRoute !== null ? { serviceRoute: f.serviceRoute } : {}) } });
     if (generation >= MAX_ACCEPTANCE_COUNTER || accepted === 0)
       throw failure('gate.blocked', 'A current accepted decision for this service route is required to begin another evaluation.');
@@ -250,6 +250,8 @@ async function build(tx: Tx, actor: StaffSessionActor, clientId: string, request
   }));
   const answer = question?.answer ?? null;
   let effect = EFFECTS[f.kind as Kind];
+  if (f.kind === 'DECISION' && f.decision !== 'Accepted') effect += engagement ? ' This engagement loses its Partner clearance until the Partner accepts it again.'
+    : ' Open engagements for this service lose their Partner clearance until the Partner accepts them again.';
   if (engagement) effect = `Engagement ${engagement.id}: ${day(engagement.periodStart)} to ${day(engagement.periodEnd)}, ${engagement.serviceRoute}. ${effect}`;
   return {
     clientId, requestId, requestHash: requestHash(actor, clientId, requestId, f), reviewBasis, fields: fieldsView(f),
@@ -394,7 +396,7 @@ export async function clientAssessmentWorkspace(actor: StaffSessionActor, client
   if (engagementId && opportunityId) throw readDenied();
   if (!(await acceptanceAuthorityFor(actor, 'ENGAGEMENT_READ', clientId))) throw readDenied();
   const result = await db.$transaction(async tx => {
-    const [locked] = await tx.$queryRaw<{ inputGeneration: bigint }[]>`SELECT "inputGeneration" FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${actor.firmId}::uuid FOR SHARE`;
+    const [locked] = await tx.$queryRaw<{ evaluationRound: bigint }[]>`SELECT "evaluationRound" FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${actor.firmId}::uuid FOR SHARE`;
     if (!locked || !(await acceptanceStaffActive(tx, actor.userId)) || !(await acceptanceAuthorityFor(actor, 'ENGAGEMENT_READ', clientId, tx))) throw readDenied();
     const target = engagementId ? await tx.engagement.findFirst({ where: { firmId: actor.firmId, clientId, id: engagementId },
       select: { id: true, serviceRoute: true, periodStart: true, periodEnd: true } }) : null;
@@ -404,7 +406,7 @@ export async function clientAssessmentWorkspace(actor: StaffSessionActor, client
     if (opportunityId && (!targetOpportunity || !targetOpportunity.entityScopeConfirmedByUserId || !targetOpportunity.entityScopeConfirmedAt ||
       !targetOpportunity.serviceRoute.trim() || targetOpportunity.periodStart > targetOpportunity.periodEnd)) throw readDenied();
     const serviceRoute = targetOpportunity?.serviceRoute ?? target?.serviceRoute ?? null;
-    const checklist = await loadChecklist(tx, actor.firmId, clientId, target?.id ?? null, locked.inputGeneration, serviceRoute, targetOpportunity?.id ?? null);
+    const checklist = await loadChecklist(tx, actor.firmId, clientId, target?.id ?? null, locked.evaluationRound, serviceRoute, targetOpportunity?.id ?? null);
     let view = await checklistView(actor, checklist, { serviceRoute, opportunityId: targetOpportunity?.id ?? null, engagementId: target?.id ?? null });
     if (view.questions.length > 1000 || view.clearances.length > 1000 || view.blockers.length > 1000)
       throw new UiError(400, 'gate.blocked', 'Assessment exceeds the supported view. Contact your administrator.');
@@ -415,15 +417,15 @@ export async function clientAssessmentWorkspace(actor: StaffSessionActor, client
     const decisions = { firmId: actor.firmId, clientId };
     const newest = [{ decidedAt: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }] as const;
     const targetDecision = target ? await tx.clientAcceptanceDecision.findFirst({
-      where: { ...decisions, engagementId: target.id, generation, decision: { not: 'Pending' } }, orderBy: [...newest] }) : null;
+      where: { ...decisions, engagementId: target.id, evaluationRound: generation, decision: { not: 'Pending' } }, orderBy: [...newest] }) : null;
     const targetOpportunityDecision = targetOpportunity ? await tx.clientAcceptanceDecision.findFirst({
-      where: { ...decisions, opportunityId: targetOpportunity.id, generation, decision: { not: 'Pending' } }, orderBy: [...newest] }) : null;
+      where: { ...decisions, opportunityId: targetOpportunity.id, evaluationRound: generation, decision: { not: 'Pending' } }, orderBy: [...newest] }) : null;
     const selected = decisionId ? await tx.clientAcceptanceDecision.findFirst({ where: { ...decisions, id: decisionId } })
       : targetOpportunity ? targetOpportunityDecision
         : target ? targetDecision
           : await tx.clientAcceptanceDecision.findFirst({
-            where: { ...decisions, engagementId: null, opportunityId: null, generation, decision: { not: 'Pending' } },
-            orderBy: [{ generation: 'desc' }, { decidedAt: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }] });
+            where: { ...decisions, engagementId: null, opportunityId: null, evaluationRound: generation, decision: { not: 'Pending' } },
+            orderBy: [{ decidedAt: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }] });
     if (decisionId && !selected) throw readDenied();
     if (decisionId && target && selected?.engagementId !== target.id) throw readDenied();
     if (decisionId && targetOpportunity && selected?.opportunityId !== targetOpportunity.id) throw readDenied();
@@ -450,7 +452,7 @@ export async function clientAssessmentWorkspace(actor: StaffSessionActor, client
       decider = (await tx.user.findUnique({ where: { id: selected.decidedByUserId }, select: { displayName: true } }))?.displayName ?? null;
     if (selected?.priorDecisionId && !(await tx.clientAcceptanceDecision.count({ where: { ...decisions, id: selected.priorDecisionId } }))) throw readDenied();
     const selectedDecision = selected && {
-      id: selected.id, engagementId: selected.engagementId, generation: selected.generation.toString(), decision: selected.decision,
+      id: selected.id, engagementId: selected.engagementId, generation: selected.evaluationRound.toString(), decision: selected.decision,
       serviceRoute: selected.serviceRoute, rationale: selected.rationale, conditions: selected.conditions, path: selected.path,
       priorDecisionId: selected.priorDecisionId, decidedBy: decider, decidedAt: selected.decidedAt?.toISOString() ?? null, opportunityId: selected.opportunityId,
     };

@@ -319,7 +319,10 @@ test('[AC-18] [AC-19] [AC-48] client acceptance answers, specialist reviews and 
       ['2', 'CONTINUANCE', 'Accepted', null, true, false, 32]);
     assertQuestionnaireHttpContract('RV', renewal.questions);
     const opened = await db.clientAcceptanceDecision.findFirst({ where: { clientId: client, decision: 'Pending' } });
-    assert.deepEqual([opened?.generation, opened?.path, opened?.priorDecisionId, opened?.serviceRoute], [2n, 'CONTINUANCE', accepted, 'FinancialStatementAudit']);
+    // Only the evaluation is new. The facts about the client are not, so the first acceptance still stands.
+    assert.deepEqual([opened?.evaluationRound, opened?.generation, opened?.path, opened?.priorDecisionId, opened?.serviceRoute],
+      [2n, 1n, 'CONTINUANCE', accepted, 'FinancialStatementAudit']);
+    assert.deepEqual(await db.client.findUnique({ where: { id: client }, select: { inputGeneration: true, evaluationRound: true } }), { inputGeneration: 1n, evaluationRound: 2n });
     await failure(await continuance('2'), 400, 'protected-state.denied');
     assert.equal((await answer('RV-020', { answer: 'Yes', evidence: 'FRAUD-NOTE', generation: '2', revision: '0' })).status, 204);
     const change = await sheet();
