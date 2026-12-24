@@ -672,6 +672,8 @@ POST /api/ui/engagements/:id/native-tb-account-schedules/actions NativeTbAccount
 POST /api/ui/engagements/:id/native-tb-account-schedules/preview NativeTbAccountSchedulesUiController.schedulePreview staff-session
 GET /api/ui/engagements/:id/native-tb-account-schedules/receipts/:requestId NativeTbAccountSchedulesUiController.receipt staff-session
 GET /api/ui/engagements/:id/onboarding-readiness WorkspaceUiController.onboarding staff-session
+GET /api/ui/engagements/:id/overdue-fees OverdueFeesUiController.view staff-session
+POST /api/ui/engagements/:id/overdue-fees OverdueFeesUiController.record staff-session
 GET /api/ui/engagements/:id/partner BudgetUiController.partner staff-session
 GET /api/ui/engagements/:id/pbc NativeSharedPbcStaffController.workspace staff-session
 POST /api/ui/engagements/:id/pbc NativeSharedPbcStaffController.publish staff-session
@@ -724,6 +726,7 @@ POST /api/ui/fee-agreements/:id/advance-invoice WorkspaceUiController.issueAdvan
 POST /api/ui/fee-agreements/:id/advance-payment WorkspaceUiController.recordAdvancePayment staff-session
 POST /api/ui/fee-agreements/:id/balance-invoice WorkspaceUiController.issueBalanceInvoice staff-session
 POST /api/ui/fee-agreements/:id/balance-payment WorkspaceUiController.recordBalancePayment staff-session
+POST /api/ui/fee-agreements/:id/balance-trigger BalanceTriggerController.record staff-session
 POST /api/ui/fee-agreements/:id/engagement WorkspaceUiController.linkFeeAgreement staff-session
 GET /api/ui/finance FinanceUiController.ledger staff-session
 POST /api/ui/finance/accounts FinanceUiController.createAccount staff-session

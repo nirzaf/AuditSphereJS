@@ -185,7 +185,7 @@ describe('Advance invoice preparation display', () => {
     ['ACCEPT_ENGAGEMENT_TERMS', 'acceptance of the exact linked engagement-letter terms'],
     ['CLEAR_ADVANCE', 'clear and apply the full advance payment'],
     ['VERIFY_INTERNAL_PACKAGE_PUBLICATION', 'An issued client bundle does not satisfy this requirement'],
-    [undefined, 'checks are not confirmed'],
+    [undefined, 'are not confirmed'],
   ] as const)('announces the %s balance blocker and does not dispatch a draft', (balanceDraftBlocker, message) => {
     const http = setup();
     const f = TestBed.createComponent(FeeAgreement);

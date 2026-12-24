@@ -5,7 +5,7 @@ import { buildDeterministicZip } from '../../platform/zip-writer.js';
 // Downloads and completion checksums must use the same release-bound PDF and opinion.
 export const auditBundleSelection = {
   id: true, firmId: true, clientId: true, engagementId: true,
-  signatureApprovalId: true, representationScanVerificationId: true, finalInvoiceId: true,
+  signatureApprovalId: true, representationScanVerificationId: true, finalInvoiceId: true, balanceInvoiceId: true,
   bundleManifestJson: true, bundleManifestSha256: true, portalUploadsFrozenAt: true,
   issuedByUserId: true, issuedAt: true,
   signatureApproval: {
@@ -82,8 +82,10 @@ export function buildAuditBundleZip(source: AuditBundleSource): {
       bytes: jsonBytes({
         bundleId: source.id,
         engagementId: source.engagementId,
-        finalInvoiceId: source.finalInvoiceId,
+        finalInvoiceId: source.finalInvoiceId ?? source.balanceInvoiceId,
         milestone: 'FINAL_50',
+        ...(manifest['feeNoteKind'] === 'BALANCE_INVOICE' && { invoiceNumber: manifest['finalInvoiceNumber'] }),
+        ...(manifest['balanceInvoiceClause'] ? { invoicedUnderClause: manifest['balanceInvoiceClause'] } : {}),
       }),
     },
   ]);

@@ -56,6 +56,13 @@ export async function requireFinance(tx: Client, actor: StaffSessionActor, role:
   if (!(await financeAuthority(actor, role, clientId, tx))) throw denied();
 }
 
+/** Finance drafts invoices. The balance of a released report is drafted under the Partner who released it (R23-D01). */
+async function requireDrafter(tx: Tx, actor: StaffSessionActor, clientId: string, releasedEngagementId?: string) {
+  if (releasedEngagementId && await tx.engagementTransition.findFirst({ where: { engagementId: releasedEngagementId, command: 'AUTHORIZE_FINAL_REPORT',
+    actorId: actor.userId, engagement: { firmId: actor.firmId, clientId } }, select: { id: true } })) return;
+  await requireFinance(tx, actor, 'BILLING', clientId);
+}
+
 /** Source MoneyPolicy.Normalize: banker's rounding to six decimals. */
 export const normalizeMoney = (value: Prisma.Decimal) => value.toDecimalPlaces(MONEY_SCALE, Prisma.Decimal.ROUND_HALF_EVEN);
 export const exactMoney = (value: Prisma.Decimal) => normalizeMoney(value).equals(value);
@@ -88,10 +95,10 @@ export const isUniqueViolation = (error: unknown) => error instanceof Prisma.Pri
  * Source CreateBillingAccountAsync, inside the caller's transaction: returns the client's account, creating it in the
  * requested currency when there is none. An account in another currency is refused.
  */
-export async function ensureBillingAccount(tx: Tx, actor: StaffSessionActor, clientId: string, currencyInput: string): Promise<string> {
+export async function ensureBillingAccount(tx: Tx, actor: StaffSessionActor, clientId: string, currencyInput: string, releasedEngagementId?: string): Promise<string> {
   const trimmed = currencyInput.trim();
   if (trimmed.length !== 3 || !/^\p{L}{3}$/u.test(trimmed)) throw refusal('billing.invalid', 'Currency must be a three-letter code.');
-  await requireFinance(tx, actor, 'BILLING', clientId);
+  await requireDrafter(tx, actor, clientId, releasedEngagementId);
   await lockFirm(tx, actor.firmId);
   await lockClient(tx, actor.firmId, clientId);
   const currency = trimmed.toUpperCase();
@@ -112,7 +119,7 @@ export type InvoiceLineRequest = {
   description: string; quantity: Prisma.Decimal; unitPrice: Prisma.Decimal;
   sourceKind?: string | null; sourceId?: string | null; sourceRevision?: number | null;
 };
-export type InvoiceDraftRequest = { billingAccountId: string; invoiceNumber: string; lines: InvoiceLineRequest[]; tax?: Prisma.Decimal };
+export type InvoiceDraftRequest = { billingAccountId: string; invoiceNumber: string; lines: InvoiceLineRequest[]; tax?: Prisma.Decimal; releasedEngagementId?: string };
 
 /** Source ValidateInvoice. */
 function invoiceProblem(request: InvoiceDraftRequest): string | null {
@@ -164,7 +171,7 @@ export async function createInvoiceDraft(tx: Tx, actor: StaffSessionActor, reque
   if (problem) throw refusal('billing.invalid', problem);
   const account = await tx.billingAccount.findFirst({ where: { firmId: actor.firmId, id: request.billingAccountId } });
   if (!account) throw denied();
-  await requireFinance(tx, actor, 'BILLING', account.clientId);
+  await requireDrafter(tx, actor, account.clientId, request.releasedEngagementId);
   const tax = request.tax ?? new Prisma.Decimal(0);
   const lines = request.lines.map(line => ({ line, total: normalizeMoney(line.quantity.mul(line.unitPrice)) }));
   const subtotal = normalizeMoney(lines.reduce((sum, item) => sum.plus(item.total), new Prisma.Decimal(0)));
@@ -192,7 +199,7 @@ export async function createInvoiceDraft(tx: Tx, actor: StaffSessionActor, reque
     })) throw refusal('billing.source-duplicate', 'An approved source is already allocated to an invoice.');
     keys.add(key);
   }
-  await requireFinance(tx, actor, 'BILLING', locked.clientId);
+  await requireDrafter(tx, actor, locked.clientId, request.releasedEngagementId);
 
   const createdAt = new Date();
   const invoiceId = randomUUID();

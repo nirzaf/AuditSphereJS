@@ -139,7 +139,7 @@ test('an accepted, converted proposal gets one reviewed fee agreement with its a
       creationBlockers: ['Record commercial acceptance and convert the proposal to a client before creating an agreement.'],
       milestones: [], engagements: [],
       advancePreparation: { state: 'NOT_APPLICABLE', message: 'Create the fee agreement to establish the 50% advance milestone.', reconciliationRequired: false },
-      balanceDraftBlocker: null, clientName: null,
+      balanceDraftBlocker: null, balanceTrigger: null, clientName: null,
     });
     await failure(await create(gulf.proposalId), 400, 'gate.blocked');
 
@@ -160,7 +160,7 @@ test('an accepted, converted proposal gets one reviewed fee agreement with its a
       proposalId: gulf.proposalId, agreementId: null, clientId: gulf.clientId, engagementId: null, fee: '9095.620000', currency: 'QAR', advancePercent: '50',
       canCreate: true, canFinance: false, releaseRecorded: false, creationBlockers: [], milestones: [], engagements: undefined,
       advancePreparation: { state: 'NOT_APPLICABLE', message: 'Create the fee agreement to establish the 50% advance milestone.', reconciliationRequired: false },
-      balanceDraftBlocker: null, clientName: 'Gulf Trading WLL',
+      balanceDraftBlocker: null, balanceTrigger: null, clientName: 'Gulf Trading WLL',
     });
     assert.deepEqual(workspace.engagements, [
       { id: newer, serviceRoute: 'FY2026 audit', periodStart: '', periodEnd: '' },
@@ -207,7 +207,7 @@ test('an accepted, converted proposal gets one reviewed fee agreement with its a
         { id: balance.id, kind: 'BALANCE', amount: '4547.810000', tax: '0.000000', state: 'PLANNED', invoiceId: null, invoiceNumber: null, invoiceStatus: null, allocated: '0.000000', outstanding: '4547.810000', paidAt: null },
       ],
       advancePreparation: { state: 'AWAITING_ENGAGEMENT_LETTER', message: 'Generate the Engagement Letter for this fee agreement\'s approved quotation before the advance invoice can be prepared.', reconciliationRequired: false },
-      balanceDraftBlocker: 'LINK_ENGAGEMENT', clientName: 'Gulf Trading WLL',
+      balanceDraftBlocker: 'LINK_ENGAGEMENT', balanceTrigger: null, clientName: 'Gulf Trading WLL',
     });
     assert.equal(workspace.engagements.length, 2);
 

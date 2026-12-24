@@ -10,7 +10,7 @@ import { hasCapability, requireCapability, requireStaffRole, type Scope } from '
 import { unresolvedReviewNotes } from '../fieldwork/public.js';
 import { confirmationOpinionBlocker } from './confirmation-opinion.js';
 import { partnerAssignmentAt, planningBasis, requireCurrentCompletionPlan, serviceIndependenceBlockers } from '../governance/public.js';
-import { finalInvoiceEvidence } from '../practice/public.js';
+import { finalFeeNote } from '../commercial/public.js';
 import { eqrSigningEvidence } from './eqr-applicability.js';
 import { reportCertificateEvidence, reportSigningSourceFromEnv, resolveReportSigning, verifyReportSignature } from '../../platform/report-signing.js';
 import { signPdf } from '../../platform/pdf-signature-field.js';
@@ -553,7 +553,7 @@ export async function issueAuditRelease(actorId: string, engagementId: string, i
       where: { firmId_engagementId_requestKey: { firmId: engagement.firmId, engagementId: engagement.id, requestKey: body.requestKey } },
       select: {
         id: true, signatureApprovalId: true, representationScanVerificationId: true,
-        finalInvoiceId: true, bundleManifestSha256: true, portalUploadsFrozenAt: true, issuedAt: true, issuedByUserId: true,
+        finalInvoiceId: true, balanceInvoiceId: true, bundleManifestSha256: true, portalUploadsFrozenAt: true, issuedAt: true, issuedByUserId: true,
       },
     });
     if (existing) {
@@ -621,11 +621,13 @@ export async function issueAuditRelease(actorId: string, engagementId: string, i
       }
     }
 
-    const invoice = await finalInvoiceEvidence(tx, engagement.id);
+    const invoice = await finalFeeNote(tx, scope);
     if (!invoice) {
-      throw new ConflictException('FINAL_INVOICE_MISSING: Issue the final 50% invoice before external bundle delivery');
+      throw new ConflictException('FINAL_INVOICE_MISSING: Finance must post the balance invoice before the final bundle goes to the client');
     }
 
+    const feeNote = { finalInvoiceId: invoice.kind === 'EARLIER_INVOICE' ? invoice.id : null, balanceInvoiceId: invoice.kind === 'BALANCE_INVOICE' ? invoice.id : null,
+      balanceTriggerId: invoice.kind === 'LETTER_TRIGGER' ? invoice.id : null };
     const bundleManifest = {
       schemaVersion: 'audit-release-bundle.v1',
       firmId: engagement.firmId,
@@ -639,8 +641,10 @@ export async function issueAuditRelease(actorId: string, engagementId: string, i
       representationScanVerificationId: representation.verificationId,
       representationScanId: representation.scanId,
       representationScanSha256: representation.scanSha256,
-      finalInvoiceId: invoice.invoiceId,
+      ...feeNote,
+      feeNoteKind: invoice.kind,
       finalInvoiceNumber: invoice.number,
+      ...(invoice.clause && { balanceInvoiceClause: invoice.clause }),
       portalUploadsFrozenAt: now.toISOString(),
     };
     const bundleManifestSha256 = sha256Hex(JSON.stringify(bundleManifest));
@@ -653,7 +657,7 @@ export async function issueAuditRelease(actorId: string, engagementId: string, i
         engagementId: engagement.id,
         signatureApprovalId: approval.id,
         representationScanVerificationId: representation.verificationId,
-        finalInvoiceId: invoice.invoiceId,
+        ...feeNote,
         bundleManifestJson: bundleManifest,
         bundleManifestSha256,
         portalUploadsFrozenAt: now,
@@ -663,7 +667,7 @@ export async function issueAuditRelease(actorId: string, engagementId: string, i
       },
       select: {
         id: true, signatureApprovalId: true, representationScanVerificationId: true,
-        finalInvoiceId: true, bundleManifestSha256: true, portalUploadsFrozenAt: true, issuedAt: true,
+        finalInvoiceId: true, balanceInvoiceId: true, bundleManifestSha256: true, portalUploadsFrozenAt: true, issuedAt: true,
       },
     });
 
@@ -676,7 +680,7 @@ export async function issueAuditRelease(actorId: string, engagementId: string, i
           releaseId: release.id,
           signatureApprovalId: release.signatureApprovalId,
           representationScanVerificationId: release.representationScanVerificationId,
-          finalInvoiceId: release.finalInvoiceId,
+          ...feeNote,
           bundleManifestSha256: release.bundleManifestSha256,
           portalUploadsFrozenAt: release.portalUploadsFrozenAt.toISOString(),
         },
@@ -811,6 +815,7 @@ export async function auditFinalReleaseEvidence(client: ReleaseClient, scope: Sc
       signatureApproval: { select: { id: true, reportDate: true, approvedAt: true, opinionRecordId: true, reportSha256: true, signedReportSha256: true } },
       representationScanVerificationId: true,
       finalInvoiceId: true,
+      balanceInvoiceId: true,
       bundleManifestSha256: true,
       portalUploadsFrozenAt: true,
     },

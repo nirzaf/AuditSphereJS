@@ -46,3 +46,8 @@ export async function qualityPartnerUntil(tx: Pick<Prisma.TransactionClient, 'ro
 export async function finalPackageReleasedAt(tx: Prisma.TransactionClient, engagementId: string) {
   return (await tx.engagementTransition.findFirst({ where: { engagementId, command: 'RELEASE_FINAL_PACKAGE' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { createdAt: true } }))?.createdAt ?? null;
 }
+
+/** When the Engagement Partner authorized the signed report with its statements for delivery (R23-D01). Null until then. */
+export async function statementsReleasedAt(tx: Prisma.TransactionClient, engagementId: string) {
+  return (await tx.engagementTransition.findFirst({ where: { engagementId, command: 'AUTHORIZE_FINAL_REPORT' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { createdAt: true } }))?.createdAt ?? null;
+}

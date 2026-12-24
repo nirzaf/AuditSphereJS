@@ -7,6 +7,7 @@ import {
   creditedOnInvoice, FEE_MILESTONE_SOURCE, financeAuthority, INVOICE_APPROVED, INVOICE_DRAFT, INVOICE_POSTED, INVOICE_REVIEW_REQUIRED,
   INVOICE_SENT, netAppliedToInvoice, normalizeMoney,
 } from '../practice/public.js';
+import { balanceMayBeInvoiced, balanceTriggerView } from './balance-trigger.js';
 import { advancePreparation, balanceDraftBlocker, isCurrentlyPaid } from './fee-agreements-ui.js';
 import type { AdvanceInvoicePreparation, Agreement, FeeAgreementWorkspace, FeeMilestoneItem, Milestone } from './fee-agreements-ui.js';
 
@@ -17,8 +18,8 @@ import type { AdvanceInvoicePreparation, Agreement, FeeAgreementWorkspace, FeeMi
  * client, and no engagement). Commercial proposal authority stays separate and is not needed here.
  *
  * The detail read checks the milestones against their exact FEE_MILESTONE source allocation, invoice line and invoice,
- * as the source does, and answers gate.blocked "Fee milestones require reconciliation." for anything inconsistent. No
- * internal publication can be verified by this billing path yet, so the compatibility flag releaseRecorded is false.
+ * as the source does, and answers gate.blocked "Fee milestones require reconciliation." for anything inconsistent.
+ * releaseRecorded says that the Engagement Partner released the signed report (R23-D01).
  */
 export type FeeSettlementRow = { agreementId: string; clientId: string; clientName: string; fee: string; currency: string; createdAt: string };
 export type FeeSettlementPage = { page: number; hasMore: boolean; rows: FeeSettlementRow[] };
@@ -199,8 +200,8 @@ export async function feeSettlementSnapshot(tx: Prisma.TransactionClient, actor:
   return {
     proposalId: agreement.proposalId, agreementId: agreement.id, clientId: agreement.practiceClientId, engagementId: agreement.engagementId,
     fee: agreement.agreedFee.toFixed(6), currency: agreement.currency, advancePercent: agreement.advancePercent.toFixed(4),
-    canCreate: false, canFinance: true, releaseRecorded: false, creationBlockers: [], milestones: items, engagements: [],
-    advancePreparation: preparation, balanceDraftBlocker: await balanceDraftBlocker(tx, agreement, items),
+    canCreate: false, canFinance: true, releaseRecorded: (await balanceMayBeInvoiced(tx, agreement)).released, creationBlockers: [], milestones: items, engagements: [],
+    advancePreparation: preparation, balanceDraftBlocker: await balanceDraftBlocker(tx, agreement, items), balanceTrigger: await balanceTriggerView(tx, agreement.firmId, agreement.id),
     clientName: client.legalName ?? client.name,
   } satisfies FeeAgreementWorkspace;
 }

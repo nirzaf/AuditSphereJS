@@ -109,6 +109,7 @@ jobs:
             apps/api/tests/access-review-ui.integration.ts
             apps/api/tests/client-data-place-ui.integration.ts
             apps/api/tests/invoice-income-ui.integration.ts
+            apps/api/tests/balance-invoice-ui.integration.ts
             apps/api/tests/audit-completion-releases-bundles-ui.integration.ts
           id: browser
         - files: |

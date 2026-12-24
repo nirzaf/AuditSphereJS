@@ -39,6 +39,8 @@ export async function acceptedInvoiceContract(
 }
 export { activationEvidence, activatePortalIntent, commercialOnboardingCleared } from './activation-evidence.js';
 
+export { finalFeeNote } from './balance-trigger.js';
+export { draftBalanceOnRelease } from './fee-agreements-ui.js';
 export { openClientPortal } from './client-login-records.js';
 export { portalContactTerms, requireNativePortalTerms, type AcceptedPortalTerms } from './native-portal-first-sign-in.js';
 export { engagementLetterTermsState, planningProposal, planningReceiptedService } from './engagement-letter-terms-ui.js';

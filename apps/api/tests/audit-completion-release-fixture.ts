@@ -1066,9 +1066,31 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
       assert.equal((await candidate()).preflightReady, false);
       await refused(await issue());
       await reply('BANK-OPEN', 'NO_RESPONSE');
+      // R23-D01: an engagement with a fee agreement ships with the balance invoice that finance posted, not with the invoice of
+      // the earlier service. The records behind the agreement have their own suite, so their links are not checked here.
+      const agreementId = randomUUID(), balanceInvoiceId = randomUUID();
+      await db.$transaction(async tx => {
+        await tx.$executeRaw`SET LOCAL session_replication_role = 'replica'`;
+        await tx.engagementFeeAgreement.create({ data: { id: agreementId, firmId, proposalId: randomUUID(), quotationVersionId: randomUUID(), practiceClientId: clientId, engagementId,
+          currency: 'QAR', agreedFee: '50000', advancePercent: '50', createdByUserId: partnerId, createdAt: new Date() } });
+        await tx.billingInvoice.create({ data: { id: balanceInvoiceId, firmId, billingAccountId: randomUUID(), invoiceNumber: 'AGR-1-BAL', currency: 'QAR', subtotal: '25000', tax: '0',
+          total: '25000', status: 'APPROVED', approvedByUserId: reviewerId, approvedAt: new Date(), createdByUserId: partnerId, createdAt: new Date() } });
+        await tx.feeMilestone.create({ data: { id: randomUUID(), firmId, agreementId, kind: 'BALANCE', amount: '25000', state: 'INVOICED', invoiceId: balanceInvoiceId, createdAt: new Date() } });
+      });
+      await refused(await issue(), 'FINAL_INVOICE_MISSING');
+      await db.$transaction(async tx => {
+        await tx.$executeRaw`SET LOCAL session_replication_role = 'replica'`;
+        await tx.billingInvoice.update({ where: { id: balanceInvoiceId }, data: { status: 'POSTED', postedAt: new Date() } });
+      });
       const issued = await issue();
       assert.equal(issued.status, 200, await issued.clone().text());
-      assert.equal(await db.auditDeliverableRelease.count({ where: scope }), 1);
+      const release = await db.auditDeliverableRelease.findFirstOrThrow({ where: scope });
+      assert.deepEqual([release.finalInvoiceId, release.balanceInvoiceId, release.balanceTriggerId], [null, balanceInvoiceId, null]);
+      const bundle = await req(`/api/deliverable-bundles/${release.id}/download`, reviewerHeaders);
+      assert.equal(bundle.status, 200, await bundle.clone().text());
+      // The archive stores its parts uncompressed.
+      const note = /05-final-balance-fee-note\.json(\{[^}]*\})/.exec(Buffer.from(await bundle.arrayBuffer()).toString('utf8'))?.[1];
+      assert.deepEqual(JSON.parse(note ?? 'null'), { bundleId: release.id, engagementId, finalInvoiceId: balanceInvoiceId, milestone: 'FINAL_50', invoiceNumber: 'AGR-1-BAL' });
       const events = await db.auditEvent.findMany({ where: { engagementId, action: 'AUDIT_PARTNER_CLEARANCE_RECORDED' }, select: { payload: true } });
       assert.deepEqual(events.map(event => (event.payload as { opinionEffect?: string }).opinionEffect), ['QUALIFIED']);
       return;

@@ -574,9 +574,11 @@
   },
   "decisions": {
     "D01": {
-      "status": "Partial",
-      "note": "Owner-adopted 2026-12-20 interim boundary; the 2026-12-23 rule still awaits signature (R23-D01). This repository record is not a qualified audit, legal or finance sign-off. Still open: The balance invoice from a fee agreement is always refused and no statements release is recorded.",
+      "status": "Unverified",
+      "note": "Pending owner decision. The project owner requested the rule on 2026-12-23; the engagement partner and finance owner blocks of the sign-off record still read Pending (R23-D01). This repository record is not a qualified audit, legal or finance sign-off. The Engagement Partner's authorization of the signed report drafts the balance invoice when the advance is fully paid, finance posts it, the bundle ships with it, a signed letter's own trigger wins, and overdue fees of earlier work need the Partner's assessment before the next report. Still open: the two signatures and the legal check of the engagement-letter invoice triggers.",
       "evidence": [
+        "apps/api/tests/balance-invoice-ui.integration.ts",
+        "docs/evidence/C20/r23-d01-balance-invoice-2026-12-24.md",
         "apps/api/tests/fee-payments-ui.integration.ts",
         "apps/api/tests/acceptance-reporting-profiles-freeze-ui.integration.ts",
         "apps/api/tests/audit-completion-releases-bundles-ui.integration.ts",

@@ -7,6 +7,7 @@ import { planningBasis } from './planning-basis.js';
 import { lifecycleRiskEvidence } from './lifecycle-risk-evidence.js';
 import { partnerAssignmentAt } from './partner-authority.js';
 import { serviceIndependenceBlockers } from './service-independence.js';
+import { overdueFeeBlocker } from './overdue-fees.js';
 import {
   acceptedPeriodBalance, supplementalPlanning,
   describeGate,
@@ -26,8 +27,8 @@ import { lifecycleCommandSchema, lifecycleCommands, lifecycleTerminalOutcomes } 
 import { hasCapability, requireCapability, requireStaffRole, type Scope, type StaffRole } from '../../platform/authorization.js';
 import { withUnitOfWork, type UnitOfWork } from '../../platform/unit-of-work.js';
 import { planningTeam } from './planning-team.js';
-import { advanceInvoiceEvidence, finalInvoiceEvidence, milestoneRevision } from '../practice/public.js';
-import { acceptedInvoiceContract, engagementLetterTermsState, hasClientAcceptanceEvidence, openClientPortal } from '../commercial/public.js';
+import { advanceInvoiceEvidence, milestoneRevision } from '../practice/public.js';
+import { acceptedInvoiceContract, draftBalanceOnRelease, engagementLetterTermsState, finalFeeNote, hasClientAcceptanceEvidence, openClientPortal } from '../commercial/public.js';
 import {
   auditFinalReleaseEvidence,
   auditManagerReviewEvidence,
@@ -822,13 +823,16 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: Plan
     // R23-D03: another service to this audit client must not impair independence when the report is authorized.
     const independence = await serviceIndependenceBlockers(client, scope);
     if (independence.length) fail('SERVICE_INDEPENDENCE_UNRESOLVED', independence.map(item => item.message).join(' '));
+    // R23-D01: overdue fees of an earlier year are settled or assessed before the next report.
+    const overdue = await overdueFeeBlocker(client, scope, engagement.serviceRoute);
+    if (overdue) fail('PRIOR_FEES_OVERDUE', overdue);
   }
   if (command === 'RELEASE_FINAL_PACKAGE') {
     await checkCompletionPlan();
     const scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
     const [releaseEvidence, invoice] = await Promise.all([
       auditFinalReleaseEvidence(client, scope),
-      finalInvoiceEvidence(client, engagement.id),
+      finalFeeNote(client, scope),
     ]);
     if (!releaseEvidence.hasVerifiedRepresentation) {
       fail('SIGNED_LOR_MISSING', 'A current engagement-matched signed LOR must be accepted before final release');
@@ -837,9 +841,9 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: Plan
       fail('FINAL_BUNDLE_MISSING', 'Generate and validate all required final deliverables before release');
     }
     if (!invoice) {
-      fail('FINAL_INVOICE_MISSING', 'Issue the final 50% invoice before external bundle delivery');
+      fail('FINAL_INVOICE_MISSING', 'Finance must post the balance invoice before the final bundle goes to the client');
     } else {
-      values.finalInvoice = { id: invoice.invoiceId, number: invoice.number, status: invoice.status };
+      values.finalInvoice = invoice;
     }
     if (!releaseEvidence.release?.portalUploadsFrozenAt) {
       fail('CLIENT_UPLOAD_FREEZE_MISSING', 'Freeze client portal uploads as part of final package release');
@@ -928,7 +932,7 @@ export async function applyLifecycleCommand(engagementId: string, actorId: strin
   if (!parsed.success) throw new BadRequestException(parsed.error.issues);
   const body = parsed.data;
   const hash = digest(JSON.stringify({ engagementId, body }));
-  return withUnitOfWork(unitOfWork, async work => {
+  const applied = await withUnitOfWork(unitOfWork, async work => {
     const tx = work.client;
     // Serialize commands for this engagement before reading its current state.
     await tx.$queryRaw`SELECT id FROM "Engagement" WHERE id = ${engagementId}::uuid FOR UPDATE`;
@@ -1051,6 +1055,9 @@ export async function applyLifecycleCommand(engagementId: string, actorId: strin
     if (body.command === 'LOCK_ARCHIVE') completionFailure('manual-freeze', error);
     throw error;
   });
+  // R23-D01: the release stands even when no balance invoice can be drafted yet.
+  if (body.command === 'AUTHORIZE_FINAL_REPORT' && !unitOfWork) await draftBalanceOnRelease(actorId, engagementId);
+  return applied;
 }
 
 export async function lifecycleHistory(engagementId: string) {

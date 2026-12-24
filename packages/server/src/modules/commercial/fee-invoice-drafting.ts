@@ -7,6 +7,7 @@ import type { FeeInvoiceAutomationPolicy } from '../../platform/fee-invoice-auto
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { firmPartnerAuthority } from '../../platform/ui-scope.js';
 import { BillingRefusal, financeAuthority, isUniqueViolation } from '../practice/public.js';
+import { balanceMayBeInvoiced } from './balance-trigger.js';
 import { hasAcceptedTermsForFeeAgreement } from './engagement-letter-terms-ui.js';
 import { draftFeeMilestoneInvoice, isCurrentlyPaid } from './fee-agreements-ui.js';
 
@@ -44,9 +45,10 @@ async function standingAuthority(policy: EnabledPolicy, client: Client = db): Pr
     && await firmPartnerAuthority({ userId: policy.approverUserId, firmId: policy.firmId }, true, new Date(), client);
 }
 
-/** Source FeeAgreementService.HasFinancialPackageReleaseAsync: no release can be recorded in this application yet. */
-async function hasFinancialPackageRelease(): Promise<boolean> {
-  return false;
+/** Source FeeAgreementService.HasFinancialPackageReleaseAsync: the report is released and the letter sets no other day (R23-D01). */
+async function hasFinancialPackageRelease(client: Client, agreement: { firmId: string; id: string; engagementId: string | null }): Promise<boolean> {
+  const { released, letterClause } = await balanceMayBeInvoiced(client as Prisma.TransactionClient, agreement);
+  return released && letterClause === null;
 }
 
 type Discovery = { after: { createdAt: Date; id: string } | null; upper: { createdAt: Date; id: string } | null };
@@ -86,7 +88,7 @@ async function enqueueBatch(state: Discovery, policy: FeeInvoiceAutomationPolicy
     if (!agreement || !(await hasAcceptedTermsForFeeAgreement(db, agreement))) continue;
     if (milestone.kind === 'BALANCE') {
       const advance = agreement.milestones.find(m => m.kind === 'ADVANCE');
-      if (agreement.engagementId === null || !advance || !(await isCurrentlyPaid(db, agreement, advance)) || !(await hasFinancialPackageRelease())) continue;
+      if (agreement.engagementId === null || !advance || !(await isCurrentlyPaid(db, agreement, advance)) || !(await hasFinancialPackageRelease(db, agreement))) continue;
     }
     const now = new Date();
     try {
@@ -132,7 +134,7 @@ async function draftOne(policy: EnabledPolicy, operationId: string): Promise<'co
     if (!milestone || !agreement || milestone.agreementId !== agreement.id || milestone.kind !== operation.kind)
       throw new DraftBlocked('fee-invoice-scope-mismatch', true);
     if (!(await hasAcceptedTermsForFeeAgreement(tx, agreement))) throw new DraftBlocked('fee-invoice-letter-approval-stale', false);
-    if (operation.kind === 'BALANCE' && !(await hasFinancialPackageRelease())) throw new DraftBlocked('fee-invoice-final-package-not-released', false);
+    if (operation.kind === 'BALANCE' && !(await hasFinancialPackageRelease(tx, agreement))) throw new DraftBlocked('fee-invoice-final-package-not-released', false);
     let invoiceId: string;
     try {
       invoiceId = await draftFeeMilestoneInvoice(tx, standingActor(policy), agreement.id, operation.kind === 'BALANCE' ? 'BALANCE' : 'ADVANCE');

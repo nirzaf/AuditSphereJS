@@ -1,5 +1,6 @@
 import { portalIntentView } from './activation-evidence.js';
 import { canReviewActivation } from '../governance/public.js';
+import { overduePriorFees } from '../practice/public.js';
 import { db } from '../../platform/db.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { canPrepareClient, readableUiScope, uiDate, uiEngagementStatus, uiProfessionalWorkBlocked, uiServiceRoute } from '../../platform/ui-scope.js';
@@ -101,12 +102,16 @@ export async function engagementWorkspace(actor: StaffSessionActor, engagementId
   // R23-D03: whether this audit client also buys a service that needs an independence check.
   const servicesToAuditClient = engagement.serviceRoute === AUDIT &&
     (await servicePairs(db, { firmId: actor.firmId, clientId: engagement.clientId }, engagementId)).length > 0;
+  // R23-D01: whether the client owes fees of an earlier year, or the Partner assessed such fees.
+  const fees = { firmId: actor.firmId, clientId: engagement.clientId, engagementId };
+  const earlierFeesUnpaid = engagement.serviceRoute === AUDIT &&
+    ((await overduePriorFees(db, fees)).length > 0 || await db.overdueFeeAssessment.findFirst({ where: fees, select: { id: true } }) !== null);
   return {
     id: engagement.id, clientId: engagement.clientId, clientName: engagement.clientName,
     serviceRoute: uiServiceRoute(engagement), serviceProfileId: engagement.serviceProfileId ?? '',
     // The rendered route can be a legacy display name, which is not evidence of service applicability.
     financialAuditWorkflowApplies: engagement.serviceRoute === null ? null : engagement.serviceRoute === AUDIT,
-    standardsEdition: row.standardsEdition, servicesToAuditClient,
+    standardsEdition: row.standardsEdition, servicesToAuditClient, earlierFeesUnpaid,
     status: uiEngagementStatus(engagement.state), periodStart: uiDate(engagement.periodStart), periodEnd: uiDate(engagement.periodEnd),
     createdAt: engagement.createdAt.toISOString(), generation: String(row.version),
     professionalWorkBlocked: uiProfessionalWorkBlocked(engagement.state),

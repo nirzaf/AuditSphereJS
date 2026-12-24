@@ -69,6 +69,7 @@ export {
 } from './fee-milestone-billing.js';
 export type { InvoicePayment, InvoiceSourceBinding } from './fee-milestone-billing.js';
 export { vatOn } from './invoice-policy.js';
+export { overduePriorFees, type PriorFee } from './prior-fees.js';
 export { offboardingFinance } from './offboarding-finance.js';
 export { portalMilestoneBilling } from './portal-billing.js';
 

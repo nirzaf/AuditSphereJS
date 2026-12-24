@@ -508,13 +508,13 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
     for (const page of ['-1', '10001', '1.5', '', ' ', '99999999999', ['0']])
       await assert.rejects(server.feeSettlementPage(actor(fixtureUser), page), uiRefused('request.invalid', 'Invalid fee agreement page.'));
     const settlementView = await ok(await get(`finance/fee-agreements/${agreement.id}`));
-    assert.deepEqual(Object.keys(settlementView).sort(), ['advancePercent', 'advancePreparation', 'agreementId', 'balanceDraftBlocker', 'canCreate', 'canFinance', 'clientId', 'clientName',
+    assert.deepEqual(Object.keys(settlementView).sort(), ['advancePercent', 'advancePreparation', 'agreementId', 'balanceDraftBlocker', 'balanceTrigger', 'canCreate', 'canFinance', 'clientId', 'clientName',
       'creationBlockers', 'currency', 'engagementId', 'engagements', 'fee', 'milestones', 'proposalId', 'releaseRecorded']);
     const proposalView = await workspace();
     assert.deepEqual({ ...settlementView, milestones: undefined }, {
       proposalId, agreementId: agreement.id, clientId, engagementId, fee: agreement.agreedFee.toFixed(6), currency: 'QAR',
       advancePercent: agreement.advancePercent.toFixed(4), canCreate: false, canFinance: true, releaseRecorded: false, creationBlockers: [], milestones: undefined,
-      engagements: [], clientName: 'Gulf Trading WLL', balanceDraftBlocker: 'VERIFY_INTERNAL_PACKAGE_PUBLICATION',
+      engagements: [], clientName: 'Gulf Trading WLL', balanceDraftBlocker: 'VERIFY_INTERNAL_PACKAGE_PUBLICATION', balanceTrigger: null,
       advancePreparation: { state: 'OFFICIAL_INVOICE', reconciliationRequired: false, message: 'The advance invoice is POSTED. Delivery is recorded separately from posting.' },
     });
     assert.deepEqual(settlementView.milestones, proposalView.milestones);

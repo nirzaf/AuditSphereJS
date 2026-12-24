@@ -96,6 +96,9 @@
     @if (engagement.servicesToAuditClient) {
       <audit-service-independence [engagementId]="engagement.id" />
     }
+    @if (engagement.earlierFeesUnpaid) {
+      <audit-overdue-fees [engagementId]="engagement.id" />
+    }
     <nav aria-label="Engagement workflows" [hidden]="loading() || !data() || planning()?.loading()">
       @for (workflow of workflows; track workflow.path) {
         @if (!(workflow.requiresFinancialAudit && auditWorkflowUnavailable()) &&

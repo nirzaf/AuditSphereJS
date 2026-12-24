@@ -10,17 +10,17 @@ Each identifier is classified as Implemented and verified, Partial, Missing, Unv
 
 Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 165 procedures, 54 scenarios, 10 decisions). Modules, the 34 functional groups and the 7 phases are subsets of these and are not counted twice.
 
-- Implemented and verified: 279 of 314 applicable (88.9%)
-- Partial: 35 (11.1%)
+- Implemented and verified: 280 of 314 applicable (89.2%)
+- Partial: 33 (10.5%)
 
 | Family | Total | Implemented and verified | Partial | Missing | Unverified | Not applicable |
 |---|---:|---:|---:|---:|---:|---:|
 | Lifecycle steps A–X | 24 | 15 | 9 | 0 | 0 | 0 |
-| Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 34 | 16 | 0 | 0 | 0 |
+| Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 35 | 15 | 0 | 0 | 0 |
 | Canonical audit states | 11 | 11 | 0 | 0 | 0 | 0 |
 | Audit procedures (WF-01 to WF-20) | 165 | 165 | 0 | 0 | 0 | 0 |
 | Acceptance scenarios | 54 | 48 | 6 | 0 | 0 | 0 |
-| Decision references | 10 | 6 | 4 | 0 | 0 | 0 |
+| Decision references | 10 | 6 | 3 | 0 | 1 | 0 |
 
 ## Coverage counts
 
@@ -118,7 +118,7 @@ All ten are pending in the source register. JavaScript must hold the safe interi
 
 | Decision | Title | Owner | Source status | Status | Note |
 |---|---|---|---|---|---|
-| D01 | Package and balance-invoice sequence | Engagement Partner + finance owner + technical owner | PENDING | Partial | Owner-adopted 2026-12-20 interim boundary; the 2026-12-23 rule still awaits signature (R23-D01). This repository record is not a qualified audit, legal or finance sign-off. Still open: The balance invoice from a fee agreement is always refused and no statements release is recorded. |
+| D01 | Package and balance-invoice sequence | Engagement Partner + finance owner + technical owner | PENDING | Unverified | Pending owner decision. The project owner requested the rule on 2026-12-23; the engagement partner and finance owner blocks of the sign-off record still read Pending (R23-D01). This repository record is not a qualified audit, legal or finance sign-off. The Engagement Partner's authorization of the signed report drafts the balance invoice when the advance is fully paid, finance posts it, the bundle ships with it, a signed letter's own trigger wins, and overdue fees of earlier work need the Partner's assessment before the next report. Still open: the two signatures and the legal check of the engagement-letter invoice triggers. |
 | D02 | Assembly clock retention and amendments | Qualified audit/records owner | PENDING | Implemented and verified | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D02). This repository record is not a qualified audit, legal or finance sign-off. The report date is separate from the signature and printed on the signed report; the file closes 60 days after the earlier Doha date; released files refuse new audit work and closed files accept only linked addenda; no login can delete an engagement or its documents. The start of the ten-year period awaits the legal check, so no retain-until date is shown. Purview retention is external. |
 | D03 | Service and reporting profiles | Qualified audit/accounting owner | PENDING | Partial | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D03). This repository record is not a qualified audit, legal or finance sign-off. All four launch services can be contracted and only the statutory audit reaches an opinion. An audit client gets no internal audit, and accounts preparation only when it is not a public-interest entity, its Engagement Partner approved independence and a separate team does the work; activation, staffing, reviewer appointment, signing and report authorization check this. Each engagement records the edition of the standards it follows. Still open: owner-approved report templates for agreed-upon procedures, internal audit and accounts preparation, and the firm's confirmation of the listed interpretations. |
 | D04 | Materiality vocabulary and equality | Engagement methodology owner | PENDING | Implemented and verified | Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D04). This repository record is not a qualified audit, legal or finance sign-off. Planning, practical rounding, reviewed outcomes and procedure risk displays use overall materiality, performance materiality and the clearly trivial threshold where applicable. Stored field names remain compatible. Each new account-balance and ledger cut-off sample states a tolerable misstatement within performance materiality. Published balance adjustments require documented review by the assigned engagement partner. Period profit adjustments bind signed amounts and reasons through preview, manager rounding and assigned partner approval. |
@@ -169,7 +169,7 @@ Status comes from the [requirements crosswalk](../requirements-crosswalk.md).
 | M4-03 | Prerequisites before report signing | Implemented and verified |
 | M4-04 | Opinion and report construction | Implemented and verified |
 | M4-05 | Signature and seal contract | Partial |
-| M4-06 | Financial package fee note and final bundle sequence | Partial |
+| M4-06 | Financial package fee note and final bundle sequence | Implemented and verified |
 | M4-07 | Release delivery and client freeze | Implemented and verified |
 | M4-08 | Archive assembly retention and corrections | Partial |
 | M5-01 | Time budget and rate history | Implemented and verified |

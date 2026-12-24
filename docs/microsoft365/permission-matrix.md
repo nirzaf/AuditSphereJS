@@ -133,6 +133,12 @@ refund requests and income entries. It may write only the confirmation of a sett
 which the database checks for every login. The worker login reads the settings, because it drafts fee invoices. No Microsoft 365
 permission changes.
 
+### Balance invoice and overdue fees
+
+2026-12-24, verified locally. Migration `202612240011_balance_invoice`. The API login reads and adds the letter's own invoice trigger
+(`FeeBalanceTrigger`) and the Partner's assessments of overdue fees (`OverdueFeeAssessment`). No login can change or remove them. The
+worker login reads the trigger, because it can draft fee invoices. No Microsoft 365 permission changes.
+
 ### Quarterly access review
 
 2026-12-24, verified locally. Migration `202612240008_access_review`. The API login reads and adds confirmations and completed

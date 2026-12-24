@@ -964,3 +964,10 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 - The fee stays an advance, a liability, until the final documents are released. Finance then books it as income and names the clause of the letter.
 - Credit notes, write-offs and refunds need a Partner who did not ask for them. Only a Partner approves time that is not charged.
 - D07, M5-02 and M5-04 are verified. Next: D01, the balance invoice after release. The verified count is 279 of 314.
+
+## 2026-12-24 — The released report drafts the balance invoice
+
+- [The Engagement Partner's authorization of the report drafts the balance invoice](../evidence/C20/r23-d01-balance-invoice-2026-12-24.md) when the advance is paid. Finance posts it and the final bundle ships with it. Before this, a client of the fee-agreement flow could not receive the final bundle.
+- A signed letter that names another day wins. Finance records its clause.
+- Overdue fees of earlier work need the Partner's assessment before the next report.
+- M4-06 is verified. D01 stays open, as a pending owner decision, until the engagement partner and the finance owner sign the rule. Next: D06, certificate signatures. The verified count is 280 of 314.

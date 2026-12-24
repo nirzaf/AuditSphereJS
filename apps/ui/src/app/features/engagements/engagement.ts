@@ -11,6 +11,7 @@ import { EngagementPlanning } from './planning';
 import { EngagementTaskPlan } from './engagement-task-plan';
 import { EngagementCommunicationsPanel } from './engagement-communications';
 import { EngagementActivity } from './engagement-activity';
+import { OverdueFees } from './overdue-fees';
 import { ServiceIndependence } from './service-independence';
 import { PageSection, SectionTabs } from '../../core/section-tabs';
 import { WorkspaceNavigationIcon } from '../../core/workspace-navigation-icon';
@@ -51,6 +52,7 @@ export function engagementWorkflowAvailable(requiresAccountingPreparation: boole
     EngagementTaskPlan,
     EngagementCommunicationsPanel,
     EngagementActivity,
+    OverdueFees,
     ServiceIndependence,
     RouterLink,
     MatButtonModule,

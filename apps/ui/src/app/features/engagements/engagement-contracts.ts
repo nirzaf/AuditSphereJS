@@ -37,6 +37,7 @@ const decoder = obj({
   financialAuditWorkflowApplies: (value: unknown, path: string) => value === undefined ? null : nullable(bool)(value, path),
   standardsEdition: (value: unknown, path: string) => value === undefined ? null : edition(value, path),
   servicesToAuditClient: (value: unknown, path: string) => value === undefined ? false : bool(value, path),
+  earlierFeesUnpaid: (value: unknown, path: string) => value === undefined ? false : bool(value, path),
   serviceProfileId: str(200),
   status: str(100),
   periodStart: str(100),

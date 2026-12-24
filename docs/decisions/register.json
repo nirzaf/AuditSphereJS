@@ -465,7 +465,7 @@
     "rule": "Partner releases the approved financial statements; the balance invoice is drafted only if the advance is fully paid; finance posts it; the five-part bundle ships with it. An unpaid balance never holds the signed report. A signed letter's own invoice trigger governs.",
     "decisionRecord": "docs/decisions/R23-owner-adoption-2026-12-23.md",
     "status": "PENDING_SIGNATURE",
-    "note": "Project owner requested implementation on 2026-12-23. Engagement partner and finance owner blocks of the sign-off record still read Pending."
+    "note": "Project owner requested implementation on 2026-12-23, and the code was verified on 2026-12-24. Engagement partner and finance owner blocks of the sign-off record still read Pending."
   },
   {
     "id": "R23-D02",

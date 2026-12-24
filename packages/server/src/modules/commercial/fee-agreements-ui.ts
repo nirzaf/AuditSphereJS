@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { Logger } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { feeInvoiceAutomationPolicy } from '../../platform/fee-invoice-automation-config.js';
 import { commercialFeeMilestoneLock } from '../../typed-sql/generated/sql.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
+import { balanceMayBeInvoiced, balanceTriggerView, type BalanceTrigger } from './balance-trigger.js';
 import { hasAcceptedTermsForFeeAgreement } from './engagement-letter-terms-ui.js';
 import { firmCommercialAuthority, uiDate } from '../../platform/ui-scope.js';
 import {
@@ -28,9 +30,8 @@ import { advanceAmount, DEFAULT_ADVANCE_PERCENT, latestQuotation, matchesOfferPr
  * Finance Reviewer is a user whose role permits PRACTICE_MANAGE or PRACTICE_POST with a current grant naming this
  * client, or the whole firm, and no engagement.
  *
- * Each milestone is invoiced once through Practice billing (source IssueInvoiceAsync). The balance invoice also needs
- * independently approved internal financial-package publication on the linked engagement (Revision 2.3 D01).
- * This billing path cannot verify that evidence yet. An issued client bundle is not a substitute.
+ * Each milestone is invoiced once through Practice billing (source IssueInvoiceAsync). The balance follows the
+ * Engagement Partner's release of the signed report, or the signed letter's own trigger (R23-D01, D-P76).
  */
 export type FeeMilestoneItem = {
   id: string; kind: string; amount: string; state: string; invoiceId: string | null; invoiceNumber: string | null;
@@ -44,7 +45,7 @@ export type FeeAgreementWorkspace = {
   proposalId: string; agreementId: string | null; clientId: string | null; engagementId: string | null; fee: string; currency: string;
   advancePercent: string; canCreate: boolean; canFinance: boolean; releaseRecorded: boolean; creationBlockers: string[];
   milestones: FeeMilestoneItem[]; engagements: FeeEngagementOption[]; advancePreparation: AdvanceInvoicePreparation;
-  balanceDraftBlocker: BalanceDraftBlocker | null; clientName: string | null;
+  balanceDraftBlocker: BalanceDraftBlocker | null; balanceTrigger: BalanceTrigger | null; clientName: string | null;
 };
 
 type Client = Prisma.TransactionClient | typeof db;
@@ -156,9 +157,9 @@ async function projectMilestones(client: Client, agreement: Agreement): Promise<
 }
 
 /**
- * Revision 2.3 D01: expose the next blocking prerequisite from the same scoped read snapshot.
- * This is not authorization to draft or post. No authoritative internal-publication receipt is
- * connected to billing yet. Do not infer one from a draft, signature, or issued client bundle.
+ * R23-D01: the next prerequisite of the balance invoice, from the same scoped read snapshot. The balance follows the
+ * Engagement Partner's committed release of the signed report, or the clause of the signed letter. This is not
+ * authorization to draft or post.
  */
 export async function balanceDraftBlocker(tx: Prisma.TransactionClient, agreement: Agreement | null,
   items: readonly FeeMilestoneItem[]): Promise<BalanceDraftBlocker | null> {
@@ -168,7 +169,8 @@ export async function balanceDraftBlocker(tx: Prisma.TransactionClient, agreemen
   if (!(await hasAcceptedTermsForFeeAgreement(tx, agreement))) return 'ACCEPT_ENGAGEMENT_TERMS';
   // The existing milestone projection rechecks the actual applied payment, not just a historical PAID flag.
   if (!items.some(item => item.kind === 'ADVANCE' && item.state === 'PAID')) return 'CLEAR_ADVANCE';
-  return 'VERIFY_INTERNAL_PACKAGE_PUBLICATION';
+  const { released, letterClause } = await balanceMayBeInvoiced(tx, agreement);
+  return released || letterClause ? null : 'VERIFY_INTERNAL_PACKAGE_PUBLICATION';
 }
 
 /** Source ReadWithinSnapshotAsync: the fee projection of one authorized proposal inside the caller's RepeatableRead snapshot. */
@@ -217,12 +219,11 @@ export async function feeAgreementInSnapshot(tx: Prisma.TransactionClient, actor
     fee: agreement ? agreement.agreedFee.toFixed(6) : p.fee.toFixed(6), currency: agreement?.currency ?? p.currency,
     advancePercent: agreement ? agreement.advancePercent.toFixed(4) : String(DEFAULT_ADVANCE_PERCENT),
     canCreate: blockers.length === 0 && !agreement, canFinance,
-    // Keep the existing false compatibility flag until an internal publication can be verified.
-    releaseRecorded: false, creationBlockers: blockers,
+    releaseRecorded: !!agreement && (await balanceMayBeInvoiced(tx, agreement)).released, creationBlockers: blockers,
     milestones: items,
     engagements: engagements.map(e => ({ id: e.id, serviceRoute: e.serviceRoute ?? e.name, periodStart: uiDate(e.periodStart), periodEnd: uiDate(e.periodEnd) })),
     advancePreparation: await advancePreparation(tx, agreement, items.find(item => item.kind === 'ADVANCE')?.invoiceStatus ?? null),
-    balanceDraftBlocker: await balanceDraftBlocker(tx, agreement, items),
+    balanceDraftBlocker: await balanceDraftBlocker(tx, agreement, items), balanceTrigger: agreement && await balanceTriggerView(tx, agreement.firmId, agreement.id),
     clientName: client ? client.legalName ?? client.name : null,
   };
 }
@@ -326,11 +327,12 @@ const amountText = (value: Prisma.Decimal) => {
  * invoice). Refusals are UiError or BillingRefusal; the automatic drafting worker (D-P16) calls it with its finance identity.
  */
 export async function draftFeeMilestoneInvoice(tx: Prisma.TransactionClient, actor: StaffSessionActor, agreementId: string,
-  kind: 'ADVANCE' | 'BALANCE'): Promise<string> {
+  kind: 'ADVANCE' | 'BALANCE', releasedEngagementId?: string): Promise<string> {
   if (!(await lockFirm(tx, actor.firmId))) throw feeInvoiceFailure('gate.blocked');
   const agreement = await tx.engagementFeeAgreement.findFirst({ where: { firmId: actor.firmId, id: agreementId }, include: { milestones: true } });
   if (!agreement) throw feeInvoiceFailure('scope.denied');
-  if (!(await finance(actor, agreement.practiceClientId, tx))) throw feeInvoiceFailure('scope.denied');
+  // On release the billing service checks the Partner's own committed release instead of a finance grant.
+  if (releasedEngagementId ? agreement.engagementId !== releasedEngagementId : !(await finance(actor, agreement.practiceClientId, tx))) throw feeInvoiceFailure('scope.denied');
   const rows = await tx.$queryRawTyped(commercialFeeMilestoneLock(actor.firmId, agreementId, kind));
   const milestone = rows.length === 1 ? await tx.feeMilestone.findFirst({ where: { firmId: actor.firmId, id: rows[0].id } }) : null;
   if (!milestone) throw feeInvoiceFailure('gate.blocked');
@@ -339,15 +341,16 @@ export async function draftFeeMilestoneInvoice(tx: Prisma.TransactionClient, act
   if (kind === 'BALANCE') {
     const advance = agreement.milestones.find(m => m.kind === 'ADVANCE');
     if (!advance || !(await isCurrentlyPaid(tx, agreement, advance))) throw feeInvoiceFailure('gate.blocked');
-    // No authoritative internal package-publication evidence is connected to billing (Revision 2.3 D01).
-    throw feeInvoiceFailure('gate.blocked');
+    const { released, letterClause } = await balanceMayBeInvoiced(tx, agreement);
+    // On release the system leaves the balance alone when the signed letter sets another day.
+    if (releasedEngagementId ? !released || letterClause : !released && !letterClause) throw feeInvoiceFailure('gate.blocked');
   }
   // A draft whose milestone link was never written keeps its source allocation: relink it.
   let invoiceId = await invoiceForSource(tx, actor.firmId, FEE_MILESTONE_SOURCE, milestone.id);
   if (invoiceId === null) {
     const account = await billingAccountForClient(tx, actor.firmId, agreement.practiceClientId);
     let accountId: string;
-    if (!account) accountId = await ensureBillingAccount(tx, actor, agreement.practiceClientId, agreement.currency);
+    if (!account) accountId = await ensureBillingAccount(tx, actor, agreement.practiceClientId, agreement.currency, releasedEngagementId);
     else if (account.currency.toUpperCase() !== agreement.currency.toUpperCase()) throw feeInvoiceFailure('gate.blocked');
     else accountId = account.id;
     const percent = kind === 'ADVANCE' ? agreement.advancePercent : new Prisma.Decimal(100).minus(agreement.advancePercent);
@@ -355,7 +358,7 @@ export async function draftFeeMilestoneInvoice(tx: Prisma.TransactionClient, act
     // The full agreement identity keeps the number stable and unique across agreements.
     const invoiceNumber = `AGR-${agreement.id.replaceAll('-', '').toUpperCase()}-${kind === 'ADVANCE' ? 'ADV' : 'BAL'}`;
     invoiceId = await createInvoiceDraft(tx, actor, {
-      billingAccountId: accountId, invoiceNumber, tax: await vatOn(tx, actor.firmId, milestone.amount),
+      billingAccountId: accountId, invoiceNumber, ...(releasedEngagementId && { releasedEngagementId }), tax: await vatOn(tx, actor.firmId, milestone.amount),
       lines: [{ description, quantity: new Prisma.Decimal(1), unitPrice: milestone.amount, sourceKind: FEE_MILESTONE_SOURCE, sourceId: milestone.id, sourceRevision: 1 }],
     });
   }
@@ -366,8 +369,7 @@ export async function draftFeeMilestoneInvoice(tx: Prisma.TransactionClient, act
 /**
  * POST /fee-agreements/{id}/advance-invoice and /balance-invoice {reviewed} (source IssueInvoiceAsync): drafts the
  * milestone's invoice once, through Practice billing, and links it to the milestone. Repeating the request returns the
- * same invoice. The balance needs the advance currently paid and approved internal financial-package publication on
- * the linked engagement; that evidence cannot be verified here, so retain the source refusal.
+ * same invoice. The balance needs the advance currently paid, and the released report or the letter's own trigger.
  */
 export async function issueFeeInvoice(actor: StaffSessionActor, agreementId: string, kind: 'ADVANCE' | 'BALANCE', payload: unknown): Promise<{ id: string }> {
   if (!reviewed(payload)) throw feeInvoiceFailure('request.invalid');
@@ -380,5 +382,22 @@ export async function issueFeeInvoice(actor: StaffSessionActor, agreementId: str
   } catch (error) {
     if (error instanceof BillingRefusal) throw feeInvoiceFailure(error.code);
     throw error;
+  }
+}
+
+/**
+ * R23-D01: the release of the signed report drafts the balance invoice, if the advance is fully paid and the letter sets
+ * no other day. Finance reviews and posts it. The release is already committed and stands whatever happens here;
+ * finance can draft the invoice itself later.
+ */
+export async function draftBalanceOnRelease(actorId: string, engagementId: string): Promise<void> {
+  try {
+    const agreements = await db.engagementFeeAgreement.findMany({ where: { engagementId }, select: { id: true, firmId: true }, take: 2 });
+    if (agreements.length !== 1) return;
+    const { id, firmId } = agreements[0]!, actor: StaffSessionActor = { sessionId: '', userId: actorId, firmId, generation: '', staff: true, displayName: null, email: '' };
+    await db.$transaction(tx => draftFeeMilestoneInvoice(tx, actor, id, 'BALANCE', engagementId));
+  } catch (error) {
+    if (error instanceof BillingRefusal || error instanceof UiError) return;
+    new Logger('BalanceInvoice').error(`The balance invoice of released engagement ${engagementId} was not drafted: ${error instanceof Error ? error.name : 'unknown error'}`);
   }
 }

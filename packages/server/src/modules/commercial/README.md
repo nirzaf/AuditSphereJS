@@ -63,3 +63,10 @@ When replaying or exporting an offboarding review, compare its acknowledged acti
 ## Nest composition
 
 `commercial.module.ts` registers this module's controllers. Providers belong there too; `AppModule` only imports the module.
+
+### When the balance is invoiced (R23-D01)
+
+`FeeBalanceTrigger` belongs to this module: the clause of a signed letter that sets its own day, append-only. `balanceMayBeInvoiced` is the
+one rule for the balance: the report is released (`statementsReleasedAt` of governance) or the letter names a day. `draftBalanceOnRelease`
+runs after the release has committed and never undoes it. `finalFeeNote` is the fee note of the final bundle. Test:
+`apps/api/tests/balance-invoice-ui.integration.ts`.

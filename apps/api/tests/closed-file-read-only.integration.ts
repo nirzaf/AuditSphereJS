@@ -19,7 +19,7 @@ const OPEN: Record<string, string> = {
   'the archive itself, holds and linked addenda': `EngagementHold RecordsArchive RecordsArchiveManifest RecordsArchiveManifestEntry
     RecordsArchiveManifestReview RecordsArchiveCopyOperation AuditArchiveAmendment AuditArchiveAmendmentEvent`,
   'the firm’s own fees, payments, time and staffing': `EngagementInvoice EngagementInvoiceLine InvoicePayment InvoiceReceipt InvoiceVoid
-    InvoiceLedgerPosting InvoicePaymentLedgerPosting EngagementFeeAgreement FeeMilestone FeeIncomeEntry FeeInvoiceDraftOperation PracticeTimeEntry
+    InvoiceLedgerPosting InvoicePaymentLedgerPosting EngagementFeeAgreement FeeMilestone FeeIncomeEntry FeeBalanceTrigger FeeInvoiceDraftOperation PracticeTimeEntry
     PracticeTimeEntryCorrection NativePracticeTimeTask NativePracticeTimeEntry NativePracticeTimeCurrent NativePracticeTimeEvent
     NativePracticeTimeChangeReceipt StaffAllocation EngagementBudget BudgetLine BudgetPreparation BudgetApproval`,
   'acceptance of the client and signed letters, kept per client': `ClientAcceptanceClearance ClientAcceptanceDecision ClientWorkspace

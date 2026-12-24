@@ -195,3 +195,9 @@ payload to infer the release actor when transition access is unavailable.
 ### Other services to an audit client (R23-D03)
 
 `serviceIndependenceBlockers` is the one rule for services beside an audit. It refuses internal audit, and refuses accounts preparation unless the client is marked as not a public-interest entity, the audit's Engagement Partner approved independence on that marker, and no person is on both teams. Activation, report signing and report authorization call it. Agreed-upon procedures are not restricted. The pairing of engagements and the team comparison live in `platform/team-separation.ts`, because staffing in other modules uses them too.
+
+### Overdue fees of earlier work (R23-D01)
+
+`OverdueFeeAssessment` is the Engagement Partner's append-only decision on the invoices that `overduePriorFees` of practice lists. The gate
+`PRIOR_FEES_OVERDUE` stops the authorization of an audit report until every listed invoice is settled or covered. An assessment covers an
+invoice only up to the amount owed when it was made.

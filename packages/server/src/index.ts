@@ -1,5 +1,6 @@
 export { db, databasePool } from './platform/db.js';
 export { AccessReviewController } from './modules/microsoft365/access-review-controller.js';
+export { BalanceTriggerController } from './modules/commercial/balance-trigger-controller.js';
 export { ClientDataPlaceController } from './modules/commercial/client-data-place-controller.js';
 export { ClientLoginMailService } from './modules/commercial/client-login-mail.js';
 export { ClientLoginsController } from './modules/commercial/client-logins-controller.js';
@@ -359,6 +360,7 @@ export { getEqrApplicability, qualityReviewList } from './modules/reporting/eqr-
 export { QualityReviewsUiController } from './modules/reporting/quality-reviews-ui-controller.js';
 export { PublicInterestService } from './modules/governance/public-interest.js';
 export { PublicInterestUiController } from './modules/governance/public-interest-ui-controller.js';
+export { OverdueFeesUiController } from './modules/governance/overdue-fees-ui-controller.js';
 export { ServiceIndependenceUiController } from './modules/governance/service-independence-ui-controller.js';
 export { verifyAndRestoreArchiveExport } from './modules/reporting/records-archive.js';
 export { verifyAndRestoreGroupDeliverable, verifyAndRestoreGroupHistory } from './modules/fieldwork/group-deliverables.js';

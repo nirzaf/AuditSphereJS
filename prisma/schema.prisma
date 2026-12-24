@@ -10515,7 +10515,9 @@ model AuditDeliverableRelease {
   engagementId                     String   @db.Uuid
   signatureApprovalId              String   @db.Uuid
   representationScanVerificationId String   @db.Uuid
-  finalInvoiceId                   String   @db.Uuid
+  finalInvoiceId                   String?  @db.Uuid
+  balanceInvoiceId                 String?  @db.Uuid
+  balanceTriggerId                 String?  @db.Uuid
   bundleManifestJson               Json
   bundleManifestSha256             String   @db.Char(64)
   portalUploadsFrozenAt            DateTime @db.Timestamptz(6)
@@ -11805,4 +11807,36 @@ model FeeIncomeEntry {
   @@unique([firmId, id])
   @@unique([firmId, journalId])
   @@index([firmId, agreementId], map: "FeeIncomeEntry_agreement_idx")
+}
+
+/// When the signed letter lets the balance be invoiced. No clause means on release of the report (R23-D01).
+model FeeBalanceTrigger {
+  id          String   @id @db.Uuid
+  firmId      String   @db.Uuid
+  agreementId String   @db.Uuid
+  version     Int
+  letterId    String   @db.Uuid
+  clause      String?  @db.VarChar(1000)
+  recordedBy  String   @db.Uuid
+  recordedAt  DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, id])
+  @@unique([firmId, agreementId, version])
+}
+
+/// The Engagement Partner's assessment of fees the client still owes for an earlier year (R23-D01).
+model OverdueFeeAssessment {
+  id              String   @id @db.Uuid
+  firmId          String   @db.Uuid
+  clientId        String   @db.Uuid
+  engagementId    String   @db.Uuid
+  version         Int
+  requestKey      String   @unique @db.Uuid
+  accepted        Boolean
+  invoices        Json
+  rationale       String   @db.VarChar(4000)
+  decidedByUserId String   @db.Uuid
+  decidedAt       DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, engagementId, version])
 }
