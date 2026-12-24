@@ -1,13 +1,11 @@
 import { test } from 'bun:test';
-import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { RATE_LIMIT_WINDOW_MS } from '../src/security-controls.js';
 import { consolidationFixture } from './consolidation-fixture.js';
 
 test('[AC-36] consolidation grants isolate effective membership history and serialize competing submissions', async () => {
-  const { db, fixtureUser, firmId, other, clientId, member, maker, peer, foreign, assign, origin, close } = await consolidationFixture();
+  const { db, fixtureUser, firmId, other, clientId, member, maker, peer, foreign, assign, continueOnNewListener, close } = await consolidationFixture();
   try {
     const group = { code: ' SYN ', name: ' Synthetic group ' };
     for (const denied of [await member('REVIEWER', firmId, true), await member('PREPARER'), await member('ADMIN')])
@@ -278,6 +276,8 @@ test('[AC-36] consolidation grants isolate effective membership history and seri
     const next = { ...pack, priorPackId: first, periodBasis: 'Restated' };
     assert.equal((await maker.request(packs, next)).status, 400);
     const bridged = { ...next, compatibilityBridgeReference: 'Basis reconciliation' };
+    // The race below adds three requests when the return wins, which would exceed the limit of one listener.
+    await continueOnNewListener();
     let latest = packs + '/' + (await maker.ok(packs, bridged)).value;
     await peer.ok(latest + '/reconcile', reconcile);
     const decisionRace = await Promise.all([peer.request(latest + '/approve', review), peer.request(latest + '/return', sendBack)]);
@@ -337,8 +337,8 @@ test('[AC-36] consolidation grants isolate effective membership history and seri
       const secondPack = (await maker.ok(packs, { ...pack, clientId: secondClient.id, engagementId: secondAudit.id })).value;
       await peer.ok(packs + '/' + secondPack + '/reconcile', reconcile);
       await peer.ok(packs + '/' + secondPack + '/approve', review);
-      // The browser shares the loopback rate budget with the API scenarios.
-      await delay(RATE_LIMIT_WINDOW_MS);
+      // The browser uses the same local address as the requests above.
+      const origin = await continueOnNewListener();
       await member('APPROVER', firmId, false, fixtureUser);
       await db.consolidationGrant.create({ data: { firmId, groupId, userId: fixtureUser, role: 'MANAGE', grantedByUserId: maker.id } });
       await db.client.create({ data: { firmId, name: 'New member' } });

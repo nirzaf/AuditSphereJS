@@ -64,9 +64,9 @@ export function createTrialBalanceImportProcessor(loadEvidence: LoadTrialBalance
     const where = importWhere(scope);
     if (!await claimBackgroundOperation(expected.operationId)) return;
 
-    const batch = await db.tbImport.findFirst({ where });
-    if (!batch) {
-      await db.$transaction(tx => failBackgroundOperation(tx, expected.operationId, 'TB_IMPORT_MISSING'));
+    const batch = await db.tbImport.findFirst({ where, include: { engagement: { select: { state: true } } } });
+    if (!batch || batch.engagement.state === 'ARCHIVED_READ_ONLY') {
+      await db.$transaction(tx => failBackgroundOperation(tx, expected.operationId, batch ? 'ENGAGEMENT_CLOSED' : 'TB_IMPORT_MISSING'));
       return;
     }
     if (completedStatuses.has(batch.status)) {

@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { changeClosedFile } from './factories/closed-file.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 const firmId = 'a3a3a3a3-a3a3-43a3-83a3-a3a3a3a3a3a3';
@@ -60,7 +61,7 @@ test('T043 staging keeps re-imports isolated, retries batch-scoped and traces ev
       }
       assert.equal(await db.storedObject.count({ where: { engagementId } }), 0);
       // Planning must admit the initial TB because a finalized version is a prerequisite to start fieldwork.
-      await db.engagement.update({ where: { id: engagementId }, data: { state: 'PORTAL_ACTIVE_PLANNING' } });
+      await changeClosedFile(db, tx => tx.engagement.update({ where: { id: engagementId }, data: { state: 'PORTAL_ACTIVE_PLANNING' } }));
       const first = await upload(engagementId, actorId, { filename: 'tb-2026.csv', csv: csvA }) as { id: string; documentId: string };
       await runImport(first.id);
       const firstBatch = await db.tbImport.findUniqueOrThrow({ where: { id: first.id } });

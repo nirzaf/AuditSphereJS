@@ -109,12 +109,14 @@
     },
     "ARCHIVED_READ_ONLY": {
       "status": "Implemented and verified",
-      "note": "Evidence-derived evaluator confirms terminal ARCHIVED_READ_ONLY only with committed LOCK_ARCHIVE transition (which atomically freezes reviewed RecordsArchive containers in both scheduled and manual lock paths), empty permittedCommands, and linked AuditArchiveAmendment preservation without overwriting the frozen archive. Verified on PostgreSQL 18.6 in tests/canonical-state-derivation.integration.ts and apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts. Live Purview retention remains externally gated.",
+      "note": "Evidence-derived evaluator confirms terminal ARCHIVED_READ_ONLY only with committed LOCK_ARCHIVE transition (which atomically freezes reviewed RecordsArchive containers in both scheduled and manual lock paths), empty permittedCommands, and linked AuditArchiveAmendment preservation without overwriting the frozen archive. From migration 202612240001 the database refuses every change to the engagement and its records after closing, for every login; only access rights, the audit trail, messages, the archive with its holds and addenda, and the firm's own fees, payments, time and staffing stay open (R23-D08). Verified on PostgreSQL 18.6 in tests/canonical-state-derivation.integration.ts and apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts. Live Purview retention remains externally gated.",
       "evidence": [
         "packages/server/src/modules/governance/state-derivation.ts",
         "packages/server/src/modules/governance/lifecycle.ts",
         "tests/canonical-state-derivation.integration.ts",
-        "apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts"
+        "apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts",
+        "apps/api/tests/closed-file-read-only.integration.ts",
+        "docs/evidence/C20/d08-closed-files-2026-12-24.md"
       ]
     }
   },
@@ -654,9 +656,10 @@
     },
     "D08": {
       "status": "Partial",
-      "note": "Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D08). This repository record is not a qualified audit, legal or finance sign-off. Staff open only the engagements they are assigned to: every engagement route refuses a colleague who is not on the team, whatever rights they hold on the firm, and leaving the team ends access. Client acceptance and onboarding readiness stay open to a firm-wide right only until the first team exists. A place in a group for group accounts does not open a member's engagement. The application gives staff no right on SharePoint and direct staff access can no longer be configured. Still open: closed files are refused by most but not all commands, no screen or command creates a client contact's login (found 2026-12-24), client contacts sign in without a second factor, downloads do not yet end when the file closes, there is no quarterly access review, and hosting, load and recovery targets need staging. A tenant administrator must confirm that no staff account holds a direct right on a document site.",
+      "note": "Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D08). This repository record is not a qualified audit, legal or finance sign-off. Staff open only the engagements they are assigned to: every engagement route refuses a colleague who is not on the team, whatever rights they hold on the firm, and leaving the team ends access. Client acceptance and onboarding readiness stay open to a firm-wide right only until the first team exists. A place in a group for group accounts does not open a member's engagement. The application gives staff no right on SharePoint and direct staff access can no longer be configured. PostgreSQL refuses every change to a closed file for every command, worker job and login, and a client's downloads end when the file closes. Still open: no screen or command creates a client contact's login (found 2026-12-24), client contacts sign in without a second factor and cannot find the released bundle in the portal, there is no quarterly access review, and hosting, load and recovery targets need staging. A tenant administrator must confirm that no staff account holds a direct right on a document site.",
       "evidence": [
         "apps/api/tests/staff-assignment-boundary.integration.ts",
+        "apps/api/tests/closed-file-read-only.integration.ts",
         "tests/staff-access.integration.ts",
         "apps/api/tests/client-acceptance-ui.integration.ts",
         "apps/api/tests/consolidation-ui.integration.ts",
@@ -665,6 +668,7 @@
         "apps/api/tests/m365-tenant-connection.integration.ts",
         "apps/api/tests/m365-workspace-provisioning.integration.ts",
         "docs/evidence/C02/d08-assigned-engagements-2026-12-23.md",
+        "docs/evidence/C20/d08-closed-files-2026-12-24.md",
         "docs/decisions/R23-owner-adoption-2026-12-23.md"
       ]
     },

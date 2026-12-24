@@ -14,6 +14,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { driveWorkprogram } from '../../../tests/integration/workprogram.js';
 import { recordEqrApplicability } from '../../../tests/integration/eqr.js';
+import { changeClosedFile } from '../../../tests/factories/closed-file.js';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
@@ -896,7 +897,7 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
     // A state-only import cannot establish a freeze receipt.
     await db.engagement.update({ where: { id: engagementId }, data: { state: 'ARCHIVED_READ_ONLY' } });
     try { await checkUnverifiedFreeze(); }
-    finally { await db.engagement.update({ where: { id: engagementId }, data: { state: 'COMPLIANCE_COUNTDOWN' } }); }
+    finally { await changeClosedFile(db, tx => tx.engagement.update({ where: { id: engagementId }, data: { state: 'COMPLIANCE_COUNTDOWN' } })); }
 
     // 4. Early lock readiness & execution
     assert.equal((await req(`/api/ui/engagements/${engagementId}/early-lock/readiness`, reviewerHeaders)).status, 403);
@@ -1003,13 +1004,13 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
     const otherReleaseId = randomUUID();
     const otherManifest = { fixture: 'not selected by the final-release transition' };
     const later = new Date(Date.now() + 1_000);
-    await db.auditDeliverableRelease.create({ data: {
+    await changeClosedFile(db, tx => tx.auditDeliverableRelease.create({ data: {
       ...scope, id: otherReleaseId, signatureApprovalId: otherApproval.id,
       representationScanVerificationId: originalBundle.representationScanVerificationId,
       finalInvoiceId: originalBundle.finalInvoiceId, bundleManifestJson: otherManifest,
       bundleManifestSha256: sha256(JSON.stringify(otherManifest)), portalUploadsFrozenAt: later,
       issuedByUserId: partnerId, issuedAt: later, requestKey: randomUUID(),
-    } });
+    } }));
     await db.recordsArchive.create({ data: {
       ...scope, id: randomUUID(), releaseId: otherReleaseId, profileId: 'FSA_STATUTORY_ARCHIVE',
       profileVersion: 2, status: 'OPEN', createdByUserId: partnerId, createdAt: later,

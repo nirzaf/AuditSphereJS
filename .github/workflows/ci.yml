@@ -162,6 +162,7 @@ jobs:
             apps/api/tests/service-independence-ui.integration.ts
             apps/api/tests/signature-specimens-ui.integration.ts
             apps/api/tests/staff-assignment-boundary.integration.ts
+            apps/api/tests/closed-file-read-only.integration.ts
             packages/server/tests/login-table-rights.integration.ts
             tests/adjustments.integration.ts
             tests/audit-chain.integration.ts

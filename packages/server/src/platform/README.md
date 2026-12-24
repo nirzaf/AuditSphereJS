@@ -30,6 +30,25 @@ The platform owns cross-module mechanisms and shared records: identity and autho
 - A `DocumentVersion` and its render provenance are immutable. New bytes create another version; approved artifacts are never overwritten.
 - Failed renders create no stored object. Failed post-storage authorization or metadata commits leave an unreferenced, tracked object for cleanup and create no `DocumentVersion`.
 
+## Closed engagement files (R23-D08)
+
+Once an engagement is `ARCHIVED_READ_ONLY`, PostgreSQL refuses every change to it
+and to its records, for every login, command and worker job. The trigger
+`closed_file_read_only` does this (migration `202612240001_closed_file_read_only`).
+Services still check first where they can explain more. If one does not, both
+error filters turn the refusal into a 409 answer (`closed-file.ts`).
+
+- A new table with an `engagementId`, or below such a table, needs the trigger in
+  its own migration, or a line with the reason in
+  `apps/api/tests/closed-file-read-only.integration.ts`. The suite fails
+  otherwise.
+- Access rights, the audit trail, messages, the archive with its holds and linked
+  addenda, fees, payments, time and staffing stay open after closing.
+- A worker job must end with a clear failure when its file was closed in the
+  meantime. Do not retry it.
+- A test that needs to change a closed file uses `changeClosedFile` in
+  `tests/factories/closed-file.ts`. Application code never bypasses the trigger.
+
 ## Timestamp precision
 
 The API and worker use one `databasePool`. The pinned `@prisma/adapter-pg`

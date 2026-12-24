@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { Prisma } from '../../generated/prisma/client.js';
+import { isClosedFileRefusal } from '../../platform/closed-file.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
@@ -44,6 +45,7 @@ async function execute(q:Prisma.Sql) {
   if(!r?.value||typeof r.value!=='object'||Array.isArray(r.value))throw new UiError(503,'workflow.applicability-unavailable');
   return r.value;
  } catch(e) {
+  if(isClosedFileRefusal(e))throw e;
   const x=e as {code?:string;meta?:{code?:string;driverAdapterError?:{cause?:{originalCode?:string}}}};
   switch(x?.meta?.driverAdapterError?.cause?.originalCode??x?.meta?.code??x?.code){
     case '42501': throw new UiError(403,'scope.denied');

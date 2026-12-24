@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { changeClosedFile } from './factories/closed-file.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 const tenantId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -240,7 +241,7 @@ test('document uploads append immutable versions and queued imports read their p
       await assert.rejects(linkDocument(engagementId, actorId, {
         ...linkInput, idempotencyKey: '77777777-7777-4777-8777-777777777777',
       }), /does not permit evidence-link changes/);
-      await db.engagement.update({ where: { id: engagementId }, data: { state: 'FIELDWORK_EXECUTION' } });
+      await changeClosedFile(db, tx => tx.engagement.update({ where: { id: engagementId }, data: { state: 'FIELDWORK_EXECUTION' } }));
 
       await assert.rejects(db.$executeRaw`UPDATE "DocumentVersion" SET "sha256" = ${'0'.repeat(64)} WHERE id = ${versions[0]!.id}::uuid`, /append-only/);
       console.log('document uploads append immutable provider versions, imports pin exact versions, and authorized evidence links are scoped, idempotent and revocable');

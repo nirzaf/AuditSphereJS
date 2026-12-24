@@ -1,7 +1,8 @@
 import 'reflect-metadata';
-import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common';
+import { ArgumentsHost, Catch, ConflictException, ExceptionFilter, HttpException } from '@nestjs/common';
 import { apiProblemSchema } from '@auditsphere/contracts';
 import type { ApiProblemCode } from '@auditsphere/contracts';
+import { CLOSED_FILE_MESSAGE, isClosedFileRefusal } from '@auditsphere/server/closed-file';
 
 const API_ERROR_CODE_BY_STATUS: Partial<Record<number, ApiProblemCode>> = {
   400: 'BAD_REQUEST', 401: 'UNAUTHENTICATED', 403: 'FORBIDDEN', 404: 'NOT_FOUND',
@@ -15,7 +16,8 @@ export function apiErrorCodeForStatus(status: number): ApiProblemCode {
 }
 
 export class ApiProblemExceptionFilter implements ExceptionFilter {
-  catch(error: unknown, host: ArgumentsHost) {
+  catch(thrown: unknown, host: ArgumentsHost) {
+    const error = isClosedFileRefusal(thrown) ? new ConflictException(CLOSED_FILE_MESSAGE) : thrown;
     const candidateStatus = error instanceof HttpException ? error.getStatus() : 500;
     const status = candidateStatus >= 400 && candidateStatus <= 599 ? candidateStatus : 500;
     const request = host.switchToHttp().getRequest();

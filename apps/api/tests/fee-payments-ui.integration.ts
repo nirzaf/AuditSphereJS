@@ -14,6 +14,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
+import { changeClosedFile } from '../../../tests/factories/closed-file.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 const sha256 = (value: Uint8Array) => createHash('sha256').update(value).digest('hex');
@@ -1877,6 +1878,11 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
                 assert.equal((await db.workflowTaskBinding.findUniqueOrThrow({where:{id:binding264.id}})).revision,1n);
                 const revoke264={...decide264,kind:'REVOKE',expectedDecisionId:approved264.decisionId,idempotencyKey:randomUUID(),
                   reason:'Withdraw the independently reviewed conditional exclusion.'};
+                // Withdrawing has no state check of its own: the database refuses it on a closed file, and the reviewer is told why.
+                const open264=await db.engagement.findUniqueOrThrow({where:{id:engagementId},select:{state:true}});
+                await db.engagement.update({where:{id:engagementId},data:{state:'ARCHIVED_READ_ONLY'}});
+                try {await failure(await pbcWire182(decisions264,confirmer264,revoke264),409,'engagement.closed');}
+                finally {await changeClosedFile(db,tx=>tx.engagement.update({where:{id:engagementId},data:open264}));}
                 const revoked264=(await ok(await pbcWire182(decisions264,confirmer264,revoke264))).value;
                 const history264=await reveal264(confirmer264,applicability264+'/history');
                 assert.deepEqual(history264.items.slice(0,3).map((x:{id:string;kind:string})=>[x.id,x.kind]),
@@ -5235,7 +5241,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
               assert.deepEqual(await effects(), before);
             }
           } finally {
-            await db.engagement.update({ where: { id: engagementId }, data: original });
+            await changeClosedFile(db, tx => tx.engagement.update({ where: { id: engagementId }, data: original }));
           }
         };
         await checkClosedRequest(planBase + '/preview', pendingLinkPlan, linkCommand);

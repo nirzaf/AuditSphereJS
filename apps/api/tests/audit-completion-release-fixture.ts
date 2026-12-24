@@ -1696,6 +1696,14 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
     assert.equal(historical.status, 200);
     assert.equal((await historical.json()).value, bundleId);
     assert.equal(await db.auditDeliverableRelease.count({ where: scope }), 1);
+
+    // [R23-D08] [M4-08] When the file closes, the client's download ends. Staff can still read the bundle, and nobody can change the file.
+    await db.engagement.update({ where: { id: engagementId }, data: { state: 'ARCHIVED_READ_ONLY', version: { increment: 1 } } });
+    assert.equal((await req(`/api/deliverable-bundles/${bundleId}/download`, portalHeaders)).status, 403);
+    assert.equal((await req(`/api/ui/portal/bundles/${bundleId}/acknowledge`, portalHeaders, {
+      contentSha256: bundleSha256, manifestSha256: releaseRow.bundleManifestSha256, received: true,
+    })).status, 403);
+    assert.equal((await req(`/api/deliverable-bundles/${bundleId}/download`, reviewerHeaders)).status, 200);
   } finally {
     await app?.close();
     await disconnect?.();

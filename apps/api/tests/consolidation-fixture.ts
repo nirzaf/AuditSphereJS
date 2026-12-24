@@ -49,7 +49,14 @@ export async function consolidationFixture(browserRole?: 'maker' | 'peer') {
     await db.firm.createMany({ data: [firmId, other].map(id => ({ id, name: 'Group fixture' })) });
     await db.client.create({ data: { id: clientId, firmId, name: 'Restricted client' } });
     app = await startConsolidationFixtureHttp();
-    const origin = await app.getUrl();
+    let origin = await app.getUrl();
+    /** All requests share one local address, so a long suite continues on a new listener, which has its own request limit. */
+    const continueOnNewListener = async () => {
+      const next = await startConsolidationFixtureHttp();
+      await app?.close();
+      app = next;
+      return origin = await next.getUrl();
+    };
     async function member(role: string, firm = firmId, restricted = false, id: string = randomUUID()) {
       await db.user.create({ data: { id, email: id + '@example.test', role } });
       const grant = { userId: id, firmId: firm, grantedBy: id, reason: 'Group tests' };
@@ -112,7 +119,7 @@ export async function consolidationFixture(browserRole?: 'maker' | 'peer') {
         return JSON.parse(evidence[0]!.slice('C15_RESTORED_CORRECTION '.length));
       } finally { rmSync(directory, { recursive: true, force: true }); }
     }
-    return { db, fixtureUser, firmId, other, clientId, member, maker, peer, foreign, assign, origin, close, readRestoredCorrection };
+    return { db, fixtureUser, firmId, other, clientId, member, maker, peer, foreign, assign, origin, continueOnNewListener, close, readRestoredCorrection };
   } catch (error) {
     await close();
     throw error;

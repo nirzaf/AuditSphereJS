@@ -2,6 +2,7 @@ import { localSimulationPolicy } from './native-pbc-simulation-profile.js';
 import { createHash } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
 import { z } from 'zod';
+import { isClosedFileRefusal } from '../../platform/closed-file.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
@@ -62,6 +63,7 @@ async function query(scope:Shape,mode:Mode,arg?:{requestId:string;action?:z.outp
   if(!row||!row.value||typeof row.value!=='object'||Array.isArray(row.value))throw new UiError(503,'pbc.simulation-unavailable');
   return row.value;
  }catch(e){
+  if(isClosedFileRefusal(e))throw e;
   const x=e as {code?:string;meta?:{code?:string;driverAdapterError?:{cause?:{originalCode?:string}}}};
   switch(x?.meta?.driverAdapterError?.cause?.originalCode??x?.meta?.code??x?.code){
    case '42501':throw new UiError(403,'scope.denied');

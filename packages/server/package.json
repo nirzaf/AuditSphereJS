@@ -8,6 +8,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./closed-file": {
+      "types": "./dist/platform/closed-file.d.ts",
+      "import": "./dist/platform/closed-file.js"
+    },
     "./observability/metrics": {
       "types": "./dist/platform/observability/metrics.d.ts",
       "import": "./dist/platform/observability/metrics.js"

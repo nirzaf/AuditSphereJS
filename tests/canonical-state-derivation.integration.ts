@@ -8,6 +8,7 @@ import { deflateSync } from 'node:zlib';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { driveWorkprogram } from './integration/workprogram.js';
 import { recordEqrApplicability } from './integration/eqr.js';
+import { changeClosedFile } from './factories/closed-file.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 const sha256 = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
@@ -1758,7 +1759,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
       assert.equal(driftedArchive.derivedState, 'COMPLIANCE_COUNTDOWN');
       assert.equal(driftedArchive.driftDetected, true);
     } finally {
-      await db.engagement.update({ where: { id: engagementId }, data: { state: 'COMPLIANCE_COUNTDOWN' } });
+      await changeClosedFile(db, tx => tx.engagement.update({ where: { id: engagementId }, data: { state: 'COMPLIANCE_COUNTDOWN' } }));
     }
 
     // Commit early archive lock -> ARCHIVED_READ_ONLY

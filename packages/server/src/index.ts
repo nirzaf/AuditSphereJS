@@ -127,6 +127,7 @@ export { PortalSession, PortalSessionGuard, livePortalSession } from './platform
 export { createStaffSession, resolveStaffSession, revokeStaffSession, staffXsrfToken, localReturnUrl, STAFF_SESSION_COOKIE, STAFF_XSRF_COOKIE } from './platform/staff-session.js';
 export type { StaffSessionActor } from './platform/staff-session.js';
 export { UiError, UiErrorFilter } from './platform/ui-errors.js';
+export { CLOSED_FILE_MESSAGE, isClosedFileRefusal } from './platform/closed-file.js';
 export { PortfolioUiController } from './modules/practice/portfolio-ui-controller.js';
 export { FinanceUiController } from './modules/practice/finance-ui-controller.js';
 export { allocateReceipt, billingCommandReceipt, issueCreditNote, recordReceipt } from './modules/practice/billing-commands.js';

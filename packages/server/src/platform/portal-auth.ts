@@ -316,7 +316,7 @@ async function releasedBundleIdentity(tx: TransactionClient, token: string) {
       advanceClearedAt: { not: null },
       revokedAt: null,
       archivedAt: null,
-      engagement: { client: { status: { not: 'ARCHIVED' } } },
+      engagement: { state: { not: 'ARCHIVED_READ_ONLY' }, client: { status: { not: 'ARCHIVED' } } },
     },
     select: { id: true, version: true, firmId: true, clientId: true, engagementId: true, advanceClearedAt: true },
     orderBy: { id: 'asc' },
@@ -326,9 +326,8 @@ async function releasedBundleIdentity(tx: TransactionClient, token: string) {
 }
 
 /**
- * D02 released deliverable bundle access: permits active client portal memberships
- * whose uploads were frozen (`releasedAt` set) or transitioned into countdown/archive
- * to download and acknowledge their released final bundle, still fencing revocation.
+ * The released final bundle: a client contact downloads and acknowledges it after uploads ended, until the engagement
+ * file is closed (R23-D08). A revoked place, or a password that must change, still blocks it.
  */
 export async function portalReleasedBundleSnapshot<T>(
   token: string,

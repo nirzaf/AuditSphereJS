@@ -120,7 +120,7 @@ Use decimal arithmetic, bounded input precision and string transport. Dates with
 
 PostgreSQL owns document meaning; object storage owns bytes. Never expose storage secrets. Finalization rechecks authorization and portal freeze after bytes arrive. Retain exact object version IDs and cryptographic digests. A signed report is never silently regenerated in place.
 
-Archive application write protection is enforced as soon as the 60-day business deadline or authorized early lock applies. Storage sealing is a separate state and may fail without reopening edits. A full archive includes source TB, planning, workpapers, review history, evidence, correspondence and final deliverables. Retention/legal-hold policy is not inferred from the 60-day assembly timer.
+Archive application write protection is enforced as soon as the 60-day business deadline or authorized early lock applies. From then on PostgreSQL itself refuses every change to the file's records (`closed_file_read_only`, R23-D08). Storage sealing is a separate state and may fail without reopening edits. A full archive includes source TB, planning, workpapers, review history, evidence, correspondence and final deliverables. Retention/legal-hold policy is not inferred from the 60-day assembly timer.
 
 ## AI-agent module README contract
 

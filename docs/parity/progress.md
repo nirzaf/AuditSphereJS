@@ -908,3 +908,10 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 - A place in a group for group accounts no longer opens a member's approved package. Its engagement team offers it.
 - The whole test pack was replayed as an unassigned colleague; what stayed open is listed in the evidence for the firm to confirm.
 - D08 stays Partial. Next: closed files read-only everywhere, a second sign-in step for client contacts and the quarterly access review. The verified count is unchanged at 276 of 314.
+
+## 2026-12-24 — Closed files are read-only (D08, second part)
+
+- CI run 51476880520 for `af2f0c7d` passed on `main`.
+- [The database refuses every change to a closed engagement file](../evidence/C20/d08-closed-files-2026-12-24.md), for every command, worker job and login. 203 tables are protected. The others stay open for a listed reason, and a test fails when a new table has neither.
+- A person reads why the change was refused. Client downloads end when the file closes.
+- D08 stays Partial. Next: creating a client contact's login, a second sign-in step and the released bundle in the client portal, then the quarterly access review. The verified count is unchanged at 276 of 314.

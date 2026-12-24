@@ -69,6 +69,7 @@ describe('API session and unknown outcome fences', () => {
     ['idempotency.conflict', 'This request identity has already been used. Check the original request\'s receipt or persisted state before continuing.'],
     ['revision.stale', 'This record changed since you loaded it. Refresh and review the current revision.'],
     ['generation.stale', 'This record changed since you loaded it. Refresh and review the current revision.'],
+    ['engagement.closed', 'This engagement file is closed and read-only. Record a linked addendum instead.'],
     ['unrecognized.conflict', 'The request was not accepted. Check the current state before continuing.'],
   ] as const)('explains a 409 %s without changing the request or exposing server detail', async (code, message) => {
     const api = TestBed.inject(Api), http = TestBed.inject(HttpTestingController);
