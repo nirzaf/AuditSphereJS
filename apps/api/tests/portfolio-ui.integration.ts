@@ -88,7 +88,7 @@ test('the ported UI portfolio and workspace availability show only the current r
     // No readable engagement yet: no destinations, and the portfolio read is refused.
     const empty = await get('/api/ui/workspace-availability');
     assert.equal(empty.status, 200);
-    assert.deepEqual({ ...(await empty.json()), validForMs: 0 }, { userId: fixtureUser, firmId, generation: '0', staff: true, destinations: [], tasks: 'not_enabled', reviews: 'not_enabled', templates: 'not_enabled', validForMs: 0 });
+    assert.deepEqual({ ...(await empty.json()), validForMs: 0 }, { userId: fixtureUser, firmId, generation: '0', staff: true, nativeTasks: 'not_authorized', destinations: [], tasks: 'not_enabled', reviews: 'not_enabled', templates: 'not_enabled', validForMs: 0 });
     const denied = await get('/api/ui/portfolio/workspace');
     assert.equal(denied.status, 403);
     assert.deepEqual(await denied.json(), { code: 'scope.denied', message: 'Access unavailable.' });

@@ -75,8 +75,9 @@ test('[D33] an administrator gives people their role, changes it and ends all ac
     await page.getByLabel('Reason').fill('Left the firm today');
     await page.getByRole('checkbox', { name: /confirm the end of their access/ }).check();
     await page.getByRole('button', { name: 'End all access', exact: true }).click();
-    await page.getByRole('dialog').waitFor({ state: 'hidden' });
-    await page.getByRole('heading', { name: 'Casey Colleague' }).waitFor({ state: 'hidden' });
+    // Casey stays on the list, because the work of the past keeps the name, and holds nothing any more.
+    await card.getByText('No active grants').waitFor();
+    assert.equal(await card.getByRole('button', { name: 'End all access of Casey Colleague' }).count(), 0);
     assert.deepEqual(problems, []);
   } finally { await browser.close(); }
   else await ok(await administrator.post('administration/access/end', { userId: firm.colleague.id, reviewed: true, reason: 'Left the firm today' }));
