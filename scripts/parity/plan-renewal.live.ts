@@ -10,8 +10,9 @@ const edit = process.env['PLAN_ACTION'];
 const editing = edit === 'scope' || edit === 'deliverables';
 const profileCommand = edit === 'profile-create' || edit === 'profile-accept';
 const firstSubmission = edit === 'first-submission';
-const returning = edit === 'rework' || edit === 'partner-return';
-const returnedDraft = edit === 'partner-return' ? '2027-02-13' : '2027-02-12';
+const withdrawing = edit === 'report-withdrawal';
+const returning = edit === 'rework' || edit === 'partner-return' || withdrawing;
+const returnedDraft = withdrawing ? '2027-02-14' : edit === 'partner-return' ? '2027-02-13' : '2027-02-12';
 const procedure = edit?.startsWith('procedure-');
 const tailoring = edit === 'procedure-exclude' || edit === 'procedure-restore';
 const reviewing = edit === 'procedure-return' || edit === 'procedure-accept';
@@ -19,6 +20,7 @@ const letterScope = edit === 'letter-blocked' || edit === 'letter-cleared';
 test(letterScope ? 'Partner reviews opportunity clearance ' + edit : edit === 'stale-plan' ? 'Partner sees changed plan before report authorization' : procedure ? 'Staff workprogram ' + edit : firstSubmission ? 'Assigned Partner records completed procedures and sends fieldwork for review'
   : edit === 'currency' ? 'Partner compares engagement currency with the approved scope and trial balance'
   : edit === 'submission' ? 'Assigned Partner sends corrected fieldwork for manager review'
+  : withdrawing ? 'Partner withdraws an authorized report before delivery'
   : edit === 'partner-return' ? 'Partner sends work back from Partner approval'
   : edit === 'rework' ? 'Partner returns a changed schedule for rework'
   : edit === 'profile-create' ? 'Partner prepares an audit reporting revision'
@@ -362,7 +364,8 @@ test(letterScope ? 'Partner reviews opportunity clearance ' + edit : edit === 's
       await expect(rework).toBeVisible();
       expect(await rework.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     }
-    const submit = rework.getByRole('button', { name: 'Return for rework' });
+    if (withdrawing) await rework.screenshot({ path: 'dist/parity-screens/report-withdrawal.png' });
+    const submit = rework.getByRole('button', { name: withdrawing ? 'Withdraw the report' : 'Return for rework' });
     await expect(submit).toBeDisabled();
     const reason = rework.getByLabel('Reason for rework');
     await reason.fill('Review the dates');
@@ -374,7 +377,7 @@ test(letterScope ? 'Partner reviews opportunity clearance ' + edit : edit === 's
     const saved = page.waitForResponse(r => r.url() === origin + target);
     await submit.click();
     expect((await saved).status()).toBe(200);
-    await expect(page.getByText('Returned to fieldwork for corrections.')).toBeVisible();
+    await expect(page.getByText(withdrawing ? 'The report is withdrawn. The engagement is back in fieldwork.' : 'Returned to fieldwork for corrections.')).toBeVisible();
     await expect(rework).toHaveCount(0);
     await expect(panel).toContainText('Draft report ' + returnedDraft);
     await expect(page.locator('[data-return-reason]')).toHaveText('Check the revised draft date');

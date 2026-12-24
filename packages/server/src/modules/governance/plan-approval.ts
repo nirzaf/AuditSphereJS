@@ -6,6 +6,7 @@ import { UiError } from '../../platform/ui-errors.js';
 import { runUnitOfWork, type TransactionClient } from '../../platform/unit-of-work.js';
 import { applyLifecycleCommand, evaluateEvidence } from './lifecycle.js';
 import { isPlanningReviewer, partnerAssignmentAt } from './partner-authority.js';
+import { reportWithdrawable } from './report-withdrawal.js';
 import { planningProposal, planningReceiptedService } from '../commercial/public.js';
 import { planningTeam } from './planning-team.js';
 import { lock } from './planning-commands.js';
@@ -71,10 +72,11 @@ export async function approvePlan(actor: StaffSessionActor, engagementId: string
   });
 }
 
-// Once the Partner has the work, only the assigned Partner sends it back.
+// Once the Partner has the work, only the assigned Partner sends it back; an authorized report only until it is delivered.
 async function canReturn(tx: TransactionClient, scope: Scope, userId: string, state: string) {
   return await isPlanningReviewer(tx, scope, userId) &&
-    (state !== 'PARTNER_APPROVAL' || !!await partnerAssignmentAt(tx, scope, userId, new Date()));
+    (!['PARTNER_APPROVAL', 'DELIVERABLE_RELEASE'].includes(state) || !!await partnerAssignmentAt(tx, scope, userId, new Date())) &&
+    (state !== 'DELIVERABLE_RELEASE' || await reportWithdrawable(tx, scope));
 }
 
 // Rework returns the engagement to fieldwork. It neither accepts a new plan
@@ -84,7 +86,8 @@ export async function planRework(tx: TransactionClient, actor: StaffSessionActor
   if (!await canReturn(tx, scope, actor.userId, engagement.state)) return null;
   const impact = await evaluateEvidence(tx, engagement, 'REAPPROVE_PLAN', actor.userId);
   const comparable = impact.unmet.every(item => item.code === 'PLANNING_UNCHANGED');
-  return { expectedVersion: engagement.version, sections: comparable ? impact.changedPlanSections ?? [] : null };
+  return { expectedVersion: engagement.version, sections: comparable ? impact.changedPlanSections ?? [] : null,
+    ...(engagement.state === 'DELIVERABLE_RELEASE' && { withdrawsReport: true }) };
 }
 
 const reworkInput = input.omit({ expectedPlanDigest: true });

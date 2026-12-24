@@ -988,3 +988,8 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 
 - [A plan change after the manager's approval no longer strands the engagement](../evidence/T088/m2-07-return-from-partner-2026-12-24.md). The Partner returns it, renews the plan, and records the opinion and signature again after the new review.
 - M2-07 is verified. Every other partial entry now waits on Microsoft 365, e-mail, staging, the certificate provider or a professional sign-off. The verified count is 283 of 314.
+
+## 2026-12-24 — The Partner can withdraw a report before delivery
+
+- [A plan change after the report is authorized no longer blocks delivery for good](../evidence/T088/m2-07-withdraw-report-2026-12-24.md). The Partner withdraws the report, and plan, review, opinion and signature are given again.
+- [Product choices left to the implementer](../decisions/D33-delegated-product-choices.md) are recorded, with what still needs a named person. The verified count stays 283 of 314.

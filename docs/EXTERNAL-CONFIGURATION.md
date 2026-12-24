@@ -1,6 +1,6 @@
 # External configuration guide
 
-Last updated 2026-12-20. This is the one list of setup that happens outside the code: the Microsoft 365 tenant, mail, retention, signing certificates and a staging environment. The application code for each item is in place and tested locally. Each item below stays partial in the [traceability register](parity/traceability/README.md) until it is configured and its acceptance check passes against the real service.
+Last updated 2026-12-24. This is the one list of setup that happens outside the code: the Microsoft 365 tenant, mail, retention, signing certificates and a staging environment. The application code for each item is in place and tested locally. Each item below stays partial in the [traceability register](parity/traceability/README.md) until it is configured and its acceptance check passes against the real service.
 
 Never put a secret in the repository, a screenshot, a CI artifact or a chat. Keep values in a private `.env` or the server's secret manager, and record only where they live and when they expire. Restart the API and worker after changing any of them.
 
@@ -100,6 +100,32 @@ When a client is offboarded, the app records the review, archive and restore loc
 3. Confirm no mail or provisioning job for the client is still queued in Operations.
 
 Check: the client's portal sign-in is refused, its folders carry the approved label, and the offboarding review shows no open external items.
+
+## People and decisions the firm still owes
+
+Software cannot supply these. Product questions that software could settle are in
+[D33](decisions/D33-delegated-product-choices.md).
+
+| Needed | From | Without it |
+| :--- | :--- | :--- |
+| Name the quality Partner (R23-D09) | The firm's Partners | No new audit report can be signed |
+| Sign the balance-invoice rule (R23-D01) | An engagement Partner and the finance owner | The rule runs, and D01 stays unverified |
+| Name a second Partner with a commercial right | The firm's Partners | Nobody can name the first engagement Partner, accept a signing authority or confirm ledger accounts prepared by the only Partner |
+| Name a second administrator | The firm's Partners | The quarterly access review cannot be completed, because nobody confirms their own rights |
+| Record the VAT setting and ledger accounts, and have a Partner confirm them (R23-D07) | Finance owner | No billing entry can be prepared |
+| Choose where client data is kept (R23-D08) | A firm-wide Partner | No engagement letter can be written |
+| Choose the certificate provider (R23-D06) | Partner and legal counsel | The paper original stays the legal copy |
+| Read the report wording and the rule for withdrawing a report before delivery | A qualified audit Partner | Both run on source wording and D33 without professional review |
+| Accept a worked group example with a foreign subsidiary (R23-D10) | A qualified group-reporting owner | The method owner should not accept the foreign method for any group yet (the system asks for that acceptance per group) |
+| The five legal and firm checks | Counsel and the firm | Listed in [the adoption record](decisions/R23-owner-adoption-2026-12-23.md) |
+
+## Updating an installation that already runs
+
+1. Back up the database, then run `bun run db:migrate` and `bun run db:roles`.
+2. Put everyone who works on an engagement on its team first. Afterwards staff reach only engagements they are assigned to.
+3. Set `PORTAL_SECOND_STEP_KEY` on the API.
+4. Send each existing client contact a new sign-in link. They set up the second step on their phone with it.
+5. Unsigned opinions recorded before the update must be recorded again before the report is signed.
 
 ## After each item
 

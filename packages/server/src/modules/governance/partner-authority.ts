@@ -47,7 +47,13 @@ export async function finalPackageReleasedAt(tx: Prisma.TransactionClient, engag
   return (await tx.engagementTransition.findFirst({ where: { engagementId, command: 'RELEASE_FINAL_PACKAGE' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { createdAt: true } }))?.createdAt ?? null;
 }
 
-/** When the Engagement Partner authorized the signed report with its statements for delivery (R23-D01). Null until then. */
+/**
+ * When the Engagement Partner first authorized the signed report with its statements for delivery (R23-D01). Null until
+ * then, and while a withdrawn report has not been authorized again.
+ */
 export async function statementsReleasedAt(tx: Prisma.TransactionClient, engagementId: string) {
+  const last = await tx.engagementTransition.findFirst({ where: { engagementId, OR: [{ command: 'AUTHORIZE_FINAL_REPORT' },
+    { command: 'RETURN_FOR_REWORK', fromState: 'DELIVERABLE_RELEASE' }] }, orderBy: { version: 'desc' }, select: { command: true } });
+  if (last?.command !== 'AUTHORIZE_FINAL_REPORT') return null;
   return (await tx.engagementTransition.findFirst({ where: { engagementId, command: 'AUTHORIZE_FINAL_REPORT' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { createdAt: true } }))?.createdAt ?? null;
 }

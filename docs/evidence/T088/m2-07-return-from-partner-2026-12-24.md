@@ -34,7 +34,7 @@ No migration, new route or new permission. The command `RETURN_FOR_REWORK` accep
 
 ## Limits
 
-- After the report is authorized and before the documents are delivered, a plan change still blocks delivery and cannot be returned. The report is signed and the fee is booked by then. What the firm does with facts found after the report date is a professional decision (ISA 560), so nothing was assumed.
+- After the report is authorized, this change alone still left a plan change blocking delivery. [Withdrawing the report](m2-07-withdraw-report-2026-12-24.md) followed the same day.
 - The wording and scope of the three non-audit services stay with the D03 owner.
 
 Rollback: revert the code. Engagements already returned stay in fieldwork, which the earlier code can continue.

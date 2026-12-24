@@ -556,5 +556,16 @@
     "status": "ADOPTED",
     "approvedBy": "Mohamed Aashikkhan",
     "approvedAt": "2026-12-23"
+  },
+  {
+    "id": "D33",
+    "title": "Product choices left to the implementer",
+    "ownerRole": "Project owner",
+    "rule": "The Engagement Partner may withdraw an authorized report before delivery. A changed client contact stays a changed fact. A second person must name an engagement's partner. Translation rounding never enters the reserve. E-mail leaves only through Microsoft Graph. Only an operator changes the Microsoft 365 set-up.",
+    "decisionRecord": "docs/decisions/D33-delegated-product-choices.md",
+    "status": "ADOPTED",
+    "approvedBy": "User request of 2026-12-24 to take the relevant decisions for the practice management of the audit firm",
+    "approvedAt": "2026-12-24",
+    "professionalAcceptance": "Separate and unchanged"
   }
 ]

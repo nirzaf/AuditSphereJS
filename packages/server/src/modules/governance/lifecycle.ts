@@ -6,6 +6,7 @@ import { priorLetterForComparison } from './plan-mandate.js';
 import { planningBasis } from './planning-basis.js';
 import { lifecycleRiskEvidence } from './lifecycle-risk-evidence.js';
 import { partnerAssignmentAt } from './partner-authority.js';
+import { reportWithdrawable } from './report-withdrawal.js';
 import { serviceIndependenceBlockers } from './service-independence.js';
 import { overdueFeeBlocker } from './overdue-fees.js';
 import {
@@ -123,11 +124,11 @@ export const transitions: Readonly<Record<LifecycleCommand, TransitionDefinition
     description: 'Approve reviewed changes to the plan without advancing fieldwork.',
   },
   RETURN_FOR_REWORK: {
-    from: ['MANAGERIAL_REVIEW', 'PARTNER_APPROVAL'],
+    from: ['MANAGERIAL_REVIEW', 'PARTNER_APPROVAL', 'DELIVERABLE_RELEASE'],
     to: 'FIELDWORK_EXECUTION',
     requiresReason: true,
     evidence: 'NONE',
-    description: 'Return work under managerial or Partner review to fieldwork with a recorded reason.',
+    description: 'Return work under managerial or Partner review, or an authorized report that was not delivered, to fieldwork with a recorded reason.',
   },
   APPROVE_MANAGER_REVIEW: {
     from: ['MANAGERIAL_REVIEW'],
@@ -322,7 +323,9 @@ export async function completionPlan(client: LifecycleClient, engagement: Planni
       ? 'Review changes to ' + approval.comparison.changedPlanSections.map(key => impactSections[key]).join(', ') + '.'
       : 'The current evidence could not be verified against the approved plan.';
     return { blocked: true as const, message: 'Partner impact review is required. ' + reason +
-      (engagement.state === 'PARTNER_APPROVAL' ? ' Return the engagement to fieldwork from the audit plan to renew it.' : '') };
+      (engagement.state === 'PARTNER_APPROVAL' ? ' Return the engagement to fieldwork from the audit plan to renew it.'
+        : engagement.state === 'DELIVERABLE_RELEASE' && await reportWithdrawable(client as Prisma.TransactionClient, { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id })
+          ? ' The report was not delivered yet. Withdraw it from the audit plan to renew the plan.' : '') };
   }
   return { blocked: false as const, id: approval.previous.id };
 }
@@ -953,7 +956,7 @@ export async function applyLifecycleCommand(engagementId: string, actorId: strin
     if (requiresPartner && !assignment)
       throw new ForbiddenException('Plan approval requires an effective engagement Partner assignment');
     // Work already with the Partner goes back only by the assigned Partner's own decision.
-    if (body.command === 'RETURN_FOR_REWORK' && engagement.state === 'PARTNER_APPROVAL' &&
+    if (body.command === 'RETURN_FOR_REWORK' && ['PARTNER_APPROVAL', 'DELIVERABLE_RELEASE'].includes(engagement.state) &&
         !await partnerAssignmentAt(tx, scope, actorId, new Date()))
       throw new ForbiddenException('Returning work from Partner approval requires an effective engagement Partner assignment');
     const receipt = await tx.commandReceipt.findUnique({ where: { key: body.idempotencyKey } });
@@ -968,6 +971,8 @@ export async function applyLifecycleCommand(engagementId: string, actorId: strin
       throw new ConflictException(`Command ${body.command} is not valid from ${engagement.state}`);
     }
     if (engagement.version !== body.expectedVersion) throw new ConflictException('Engagement changed; reload before saving');
+    if (body.command === 'RETURN_FOR_REWORK' && engagement.state === 'DELIVERABLE_RELEASE' && !await reportWithdrawable(tx, scope))
+      throw new ConflictException('REPORT_ALREADY_DELIVERED: The report can be withdrawn only before its documents are delivered and before the time to complete the file is over');
     if (definition.requiresReason && !body.reason) throw new BadRequestException('A reason is required for this command');
     const staffSubmission = body.command === 'SUBMIT_FOR_REVIEW' && options?.staffSubmission === true;
     let checked = await evaluateEvidence(tx, engagement, body.command, actorId, true, staffSubmission);

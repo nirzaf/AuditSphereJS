@@ -140,7 +140,8 @@ function checkDetails(details: ReturnType<typeof decodeDetails>, basis: string |
     throw new Error('Invalid plan details at ' + path);
 }
 const planSections = arr(oneOf('scope', 'reporting', 'terms', 'source', 'materiality', 'staffing', 'milestones', 'risks', 'procedures'), 9);
-const rework = obj({ expectedVersion: nat, sections: nullable(planSections) });
+const rework = obj({ expectedVersion: nat, sections: nullable(planSections),
+  withdrawsReport: (v: unknown, path: string) => v === undefined ? false : bool(v, path) });
 const renewal = obj({
   currentPlan: nullable(decodeDetails),
   balanceCurrency: currency, reportingProfile, previousReportingProfile: reportingProfile,

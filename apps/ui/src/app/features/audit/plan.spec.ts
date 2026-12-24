@@ -559,6 +559,29 @@ describe('Practical rounding form (STE 3.2)', () => {
       expect(() => decodePlan({ ...planPayload, rework: { ...rework, ...patch } }, 'plan')).toThrow();
   });
 
+  it('says that returning an authorized report withdraws it', async () => {
+    const f = render({ ...planPayload, professionalWorkBlocked: true, rework: { expectedVersion: 9, sections: ['milestones'], withdrawsReport: true } });
+    const http = TestBed.inject(HttpTestingController), host = f.nativeElement as HTMLElement;
+    const panel = host.querySelector<HTMLElement>('[data-plan-rework]')!, button = panel.querySelector('button')!;
+    expect(panel.querySelector('h2')!.textContent).toBe('Withdraw the report');
+    expect(panel.textContent).toContain('no signed copy has left the firm');
+    expect(button.textContent).toContain('Withdraw the report');
+    const reason = panel.querySelector('textarea')!;
+    reason.value = 'A later event changes the disclosures';
+    reason.dispatchEvent(new Event('input'));
+    f.detectChanges();
+    panel.querySelector('input')!.click();
+    f.detectChanges();
+    button.click();
+    http.expectOne({ method: 'POST', url: `/api/ui/engagements/${id1}/audit-plan/rework` }).flush({ state: 'FIELDWORK_EXECUTION', version: 10 });
+    // The page reloads the plan. The message shows with the new plan, not while it loads.
+    await vi.waitFor(() => { TestBed.tick(); http.expectOne(r => r.method === 'GET' && r.url.endsWith('/audit-plan')).flush({ ...planPayload, rework: null }); });
+    await f.whenStable();
+    f.detectChanges();
+    expect(host.querySelector('[data-plan-rework]')).toBeNull();
+    expect(host.textContent).toContain('The report is withdrawn.');
+  });
+
   it('requires refresh after an uncertain return and never posts an approval digest', async () => {
     const f = render({ ...planPayload, professionalWorkBlocked: true, rework: { expectedVersion: 5, sections: null } });
     const http = TestBed.inject(HttpTestingController);

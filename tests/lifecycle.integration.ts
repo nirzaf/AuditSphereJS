@@ -560,7 +560,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         effectiveFrom: new Date('2020-01-01'), assignedBy: reviewerId } });
       // Renewing the plan and sending back work that is with the Partner need the assigned Partner.
       const partnerOnly = (command: string, state: string) => command === 'REAPPROVE_PLAN' ||
-        (command === 'RETURN_FOR_REWORK' && state === 'PARTNER_APPROVAL');
+        (command === 'RETURN_FOR_REWORK' && ['PARTNER_APPROVAL', 'DELIVERABLE_RELEASE'].includes(state));
       async function matrixActor(command: string, target: string, state: string) {
         if (!partnerOnly(command, state)) return approverId;
         const scope = { firmId, clientId, engagementId: target, userId: renewalPartner };

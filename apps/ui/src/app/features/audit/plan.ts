@@ -101,7 +101,10 @@ function benchmarkRateUnits(value: string): bigint | null {
       }
       @if (rework(); as review) {
         <section class="panel" data-plan-rework aria-labelledby="rework-heading">
-          <h2 id="rework-heading">Return to fieldwork</h2>
+          <h2 id="rework-heading">{{ review.withdrawsReport ? 'Withdraw the report' : 'Return to fieldwork' }}</h2>
+          @if (review.withdrawsReport) {
+            <p>The report is signed but was not delivered. Withdraw it if the plan changed or you learned of facts that could change the report. Make sure that no signed copy has left the firm.</p>
+          }
           @if (review.sections === null) {
             <p>The plan could not be compared with a current approval. Check outstanding requirements before resubmission.</p>
           } @else if (review.sections.length) {
@@ -117,10 +120,10 @@ function benchmarkRateUnits(value: string): bigint | null {
           </label>
           <label><input type="checkbox" [disabled]="approvalBusy() || approvalBlocked() || !approvalReason().trim()"
             [ngModel]="approvalReviewed()" (ngModelChange)="approvalReviewed.set($event)" />
-            Return this engagement for corrections. Open notes and holds remain in effect.
+            {{ review.withdrawsReport ? 'No signed copy has left the firm. Withdraw the report and return this engagement to fieldwork.' : 'Return this engagement for corrections.' }} Open notes and holds remain in effect.
           </label>
           <div class="actions">
-            <button type="button" matButton="filled" [disabled]="!canSubmitReview()" (click)="submitReview()">Return for rework</button>
+            <button type="button" matButton="filled" [disabled]="!canSubmitReview()" (click)="submitReview()">{{ review.withdrawsReport ? 'Withdraw the report' : 'Return for rework' }}</button>
             <button type="button" matButton="outlined" [disabled]="approvalBusy()" (click)="refreshPlan()">Refresh plan</button>
           </div>
         </section>
@@ -809,7 +812,7 @@ export class AuditPlan {
       const expectedState = review.kind === 'submission' ? 'MANAGERIAL_REVIEW' : 'FIELDWORK_EXECUTION';
       if (result.ok && result.value?.state === expectedState && result.value.version === review.expectedVersion + 1) {
         this.approvalMessage.set(review.kind === 'submission' ? 'Fieldwork submitted for manager review.'
-          : review.kind === 'rework' ? 'Returned to fieldwork for corrections.'
+          : review.kind === 'rework' ? review.withdrawsReport ? 'The report is withdrawn. The engagement is back in fieldwork.' : 'Returned to fieldwork for corrections.'
           : review.kind === 'approval' ? 'Plan approved. Fieldwork started.' : 'Revised plan approved. Fieldwork continues.');
         this.plan.reload();
       } else {

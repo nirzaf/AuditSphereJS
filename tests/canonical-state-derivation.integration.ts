@@ -47,7 +47,9 @@ function png(width: number, height: number, shade = 0x44): Buffer {
   ]);
 }
 
-test('evidence-derived canonical state evaluator verifies all 11 audit states, drift detection, invalidation and terminal archive lock', { timeout: 240_000 }, async () => {
+// The optional browser journeys start Chromium several times on top of the normal scenario.
+const timeout = process.env.RUN_PLAN_RENEWAL_BROWSER === '1' ? 480_000 : 240_000;
+test('evidence-derived canonical state evaluator verifies all 11 audit states, drift detection, invalidation and terminal archive lock', { timeout }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6')
     .withDatabase('auditsphere_state_derivation')
     .withUsername('test_owner')
@@ -1640,7 +1642,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     assert.deepEqual(late.changedPlanSections, ['milestones']);
     version = ((await applyLifecycleCommand(engagementId, partnerId, { command: 'REAPPROVE_PLAN', expectedVersion: version,
       expectedPlanDigest: late.planDigest, reason: 'Reviewed the later draft date', idempotencyKey: randomUUID() })) as { version: number }).version;
-    const lastApproval = await db.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'REAPPROVE_PLAN' }, orderBy: { version: 'desc' } });
+    let lastApproval = await db.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'REAPPROVE_PLAN' }, orderBy: { version: 'desc' } });
     assert.notEqual(lastApproval.id, scheduleApproval.id);
     await advanceAndVerify('MANAGERIAL_REVIEW', 'SUBMIT_FOR_REVIEW', preparerId);
     await advanceAndVerify('PARTNER_APPROVAL', 'APPROVE_MANAGER_REVIEW', reviewerId);
@@ -1652,7 +1654,7 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     assert.equal(secondOpinion.version, opinion.version + 1);
     assert.equal((await evaluate('AUTHORIZE_FINAL_REPORT')).unmet[0]?.code, 'PARTNER_IMAGE_APPROVAL_MISSING');
     Object.assign(signatureInput, { opinionRecordId: secondOpinion.id, expectedReportSha256: secondOpinion.reportDigest, requestKey: randomUUID() });
-    const signatureApproval = await approveReportSignature(partnerId, engagementId, signatureInput);
+    let signatureApproval = await approveReportSignature(partnerId, engagementId, signatureInput);
     assert.notEqual(signatureApproval.id, earlierApproval.id);
     assert.equal(await db.auditReportSignatureApproval.count({ where: scope }), 2);
     await withChangedScope(async () => {
@@ -1660,6 +1662,58 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
       await checkTransition('AUTHORIZE_FINAL_REPORT');
     });
     await advanceAndVerify('DELIVERABLE_RELEASE', 'AUTHORIZE_FINAL_REPORT', partnerId);
+
+    // A plan change after authorization blocks delivery. While nothing was delivered, the Partner withdraws the report.
+    const { statementsReleasedAt } = await import('../packages/server/src/modules/governance/partner-authority.js');
+    const withdrawnSignature = signatureApproval;
+    assert.ok(await db.$transaction(tx => statementsReleasedAt(tx, engagementId)));
+    const beforeWithdrawal = await db.engagementMilestonePlan.findFirstOrThrow({ where: scope, orderBy: { revision: 'desc' } });
+    await db.engagementMilestonePlan.create({ data: { ...beforeWithdrawal, id: randomUUID(), warnings: [],
+      revision: beforeWithdrawal.revision + 1n, draftReportDate: new Date('2027-02-14'), scheduledAt: new Date() } });
+    await assert.rejects(issueAuditRelease(partnerId, engagementId, { signatureApprovalId: withdrawnSignature.id,
+      expectedSignedReportSha256: withdrawnSignature.signedReportSha256, requestKey: randomUUID() }), /milestone schedule.*Withdraw it from the audit plan/);
+    const withdrawalHttp = await createProgressHttpApp(true);
+    try {
+      const url = withdrawalHttp.origin + '/api/ui/engagements/' + engagementId + '/audit-plan';
+      const partner = await headers(partnerId), reviewer = await headers(reviewerId);
+      const rework = async (auth: typeof partner) => (await (await fetch(url, { headers: auth })).json()).rework;
+      assert.equal(await rework(reviewer), null);
+      assert.deepEqual(await rework(partner), { expectedVersion: version, sections: ['milestones'], withdrawsReport: true });
+      const post = (auth: typeof partner, idempotencyKey: string) => fetch(url + '/rework', { method: 'POST', headers: auth,
+        body: JSON.stringify({ expectedVersion: version, idempotencyKey, reason: 'The draft report date moved again', reviewed: true }) });
+      assert.equal((await post(reviewer, randomUUID())).status, 403);
+      await assert.rejects(applyLifecycleCommand(engagementId, reviewerId, { command: 'RETURN_FOR_REWORK', expectedVersion: version,
+        idempotencyKey: randomUUID(), reason: 'Not the Partner' }), /engagement Partner assignment/);
+      if (browser) await runBrowser('report-withdrawal', withdrawalHttp.origin);
+      else {
+        const key = randomUUID();
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const response = await post(partner, key);
+          assert.equal(response.status, 200, await response.clone().text());
+          assert.deepEqual(await response.json(), { state: 'FIELDWORK_EXECUTION', version: version + 1 });
+        }
+      }
+    } finally { await withdrawalHttp.app.close(); }
+    version++;
+    assert.equal(await db.$transaction(tx => statementsReleasedAt(tx, engagementId)), null);
+    const withdrawn = await canonicalStateDerivation(engagementId, partnerId);
+    assert.equal(withdrawn.derivedState, 'FIELDWORK_EXECUTION');
+    assert.equal(withdrawn.driftDetected, false);
+    const afterWithdrawal = await evaluate('REAPPROVE_PLAN');
+    assert.deepEqual(afterWithdrawal.changedPlanSections, ['milestones']);
+    version = ((await applyLifecycleCommand(engagementId, partnerId, { command: 'REAPPROVE_PLAN', expectedVersion: version,
+      expectedPlanDigest: afterWithdrawal.planDigest, reason: 'Reviewed the new draft date', idempotencyKey: randomUUID() })) as { version: number }).version;
+    lastApproval = await db.engagementTransition.findFirstOrThrow({ where: { engagementId, command: 'REAPPROVE_PLAN' }, orderBy: { version: 'desc' } });
+    await advanceAndVerify('MANAGERIAL_REVIEW', 'SUBMIT_FOR_REVIEW', preparerId);
+    await advanceAndVerify('PARTNER_APPROVAL', 'APPROVE_MANAGER_REVIEW', reviewerId);
+    // The withdrawn report stays on file and cannot be authorized or delivered again.
+    assert.equal((await evaluate('AUTHORIZE_FINAL_REPORT')).unmet[0]?.code, 'REPORT_OPINION_MISSING');
+    const thirdOpinion = await recordAuditOpinion(partnerId, engagementId, opinionInput);
+    signatureApproval = await approveReportSignature(partnerId, engagementId, { ...signatureInput, opinionRecordId: thirdOpinion.id,
+      expectedReportSha256: thirdOpinion.reportDigest, requestKey: randomUUID() });
+    assert.equal(await db.auditReportSignatureApproval.count({ where: scope }), 3);
+    await advanceAndVerify('DELIVERABLE_RELEASE', 'AUTHORIZE_FINAL_REPORT', partnerId);
+    assert.ok(await db.$transaction(tx => statementsReleasedAt(tx, engagementId)));
 
     // 9. DELIVERABLE_RELEASE -> COMPLIANCE_COUNTDOWN (RELEASE_FINAL_PACKAGE)
     await assertBlockedAndDrift('DELIVERABLE_RELEASE', 'COMPLIANCE_COUNTDOWN', 'RELEASE_FINAL_PACKAGE', partnerId);
@@ -1774,7 +1828,12 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
       await assert.rejects(issueAuditRelease(partnerId, engagementId, releaseInput), stalePlan);
       assert.equal(await db.auditDeliverableRelease.count({ where: scope }), 0);
     });
+    await assert.rejects(issueAuditRelease(partnerId, engagementId, { signatureApprovalId: withdrawnSignature.id,
+      expectedSignedReportSha256: withdrawnSignature.signedReportSha256, requestKey: randomUUID() }), /FINAL_BUNDLE_MISSING/);
     const release = await issueAuditRelease(partnerId, engagementId, releaseInput);
+    // Once the bundle is issued the client has the report: it can no longer be withdrawn.
+    await assert.rejects(applyLifecycleCommand(engagementId, partnerId, { command: 'RETURN_FOR_REWORK', expectedVersion: version,
+      idempotencyKey: randomUUID(), reason: 'Too late' }), /REPORT_ALREADY_DELIVERED/);
     await withChangedScope(async () => {
       assert.equal((await issueAuditRelease(partnerId, engagementId, releaseInput)).id, release.id);
       await checkTransition('RELEASE_FINAL_PACKAGE');
@@ -1789,9 +1848,10 @@ test('evidence-derived canonical state evaluator verifies all 11 audit states, d
     await advanceAndVerify('COMPLIANCE_COUNTDOWN', 'RELEASE_FINAL_PACKAGE', partnerId);
 
     const completed = await db.engagementTransition.findMany({ where: { engagementId,
-      command: { in: ['AUTHORIZE_FINAL_REPORT', 'RELEASE_FINAL_PACKAGE'] } } });
-    assert.equal(completed.length, 2);
-    for (const step of completed)
+      command: { in: ['AUTHORIZE_FINAL_REPORT', 'RELEASE_FINAL_PACKAGE'] } }, orderBy: { version: 'asc' } });
+    // The first authorization belongs to the withdrawn report and keeps the plan it was given under.
+    assert.equal(completed.length, 3);
+    for (const step of completed.filter(row => row.createdAt > lastApproval.createdAt))
       assert.equal((step.evidence as { planningApprovalId: string }).planningApprovalId, lastApproval.id);
 
     // 10. COMPLIANCE_COUNTDOWN -> ARCHIVED_READ_ONLY (LOCK_ARCHIVE)

@@ -142,7 +142,7 @@ export async function evaluateCanonicalStateDerivation(
 
   // A return to fieldwork reopens the later stages: only transitions recorded after it count for them.
   const returnedAt = transitions.findLast(t => t.command === 'RETURN_FOR_REWORK')?.version ?? -1;
-  const reopened: readonly CanonicalAuditState[] = ['FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW', 'PARTNER_APPROVAL'];
+  const reopened: readonly CanonicalAuditState[] = ['FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW', 'PARTNER_APPROVAL', 'DELIVERABLE_RELEASE'];
 
   const states: CanonicalStateEvaluation[] = [];
   let derivedState: CanonicalAuditState = 'LEAD_INGESTION';
