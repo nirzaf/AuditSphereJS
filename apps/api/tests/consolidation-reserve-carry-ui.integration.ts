@@ -31,7 +31,7 @@ test('[AC-38] a wholly owned foreign subsidiary keeps its translation reserve ov
       { year: 2027, closing: '0.280000', average: '0.270000', dated: ['2027-05-01', '0.260000'] as const },
       { year: 2028, closing: '0.270000', average: '0.270000', dated: null },
     ];
-    const setup = [];
+    const setup: { year: number; set: { id: string }; period: { id: string } }[] = [];
     for (const { year, closing, average, dated } of years) {
       const startDate = new Date(`${year}-01-01`), endDate = new Date(`${year}-12-31`);
       const set = await db.currencyConfiguration.create({ data: { ...configuration, kind: 'SET', code: 'BANK-' + year, version: 1,

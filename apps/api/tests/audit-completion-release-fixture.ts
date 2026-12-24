@@ -1293,7 +1293,7 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
     const sigRow = await db.auditReportSignatureApproval.findFirstOrThrow({ where: { engagementId }, orderBy: { approvedAt: 'desc' } });
     // Another retained approval of the same bytes must not replace the authorized identity.
     await db.auditReportSignatureApproval.create({ data: {
-      ...sigRow, id: randomUUID(), requestKey: randomUUID(), approvedAt: new Date(sigRow.approvedAt.getTime() + 86_400_000),
+      ...sigRow, certificateEvidence: undefined, id: randomUUID(), requestKey: randomUUID(), approvedAt: new Date(sigRow.approvedAt.getTime() + 86_400_000),
     } });
 
     // 4. Prepare Release Candidate -> Read /releases/:id -> Checkpoint (bad 409, good 200) -> Issue Release

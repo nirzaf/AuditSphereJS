@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { deflateSync } from 'node:zlib';
+import { crc32, deflateSync } from 'node:zlib';
 import { layoutAuditReport, ReportTextError, type AuditReportPdfInput } from '../src/modules/reporting/audit-report-pdf.js';
 import { addPdfSignatureField } from '../src/platform/pdf-signature-field.js';
 import { checkReportSignature, readCertificate, signingCertificateProblem } from '../src/platform/report-signature-check.js';
@@ -7,7 +7,7 @@ import { embedPdfContainer, reportSigningDer, verifyReportSignature } from '../s
 import { requireOnlySignatureAdded } from '../src/platform/signed-pdf-changes.js';
 import { startSigningProvider } from './signing-provider.js';
 
-const crc = (bytes: Buffer) => { const out = Buffer.alloc(4); out.writeUInt32BE(Bun.hash.crc32(bytes)); return out; };
+const crc = (bytes: Buffer) => { const out = Buffer.alloc(4); out.writeUInt32BE(crc32(bytes)); return out; };
 const chunk = (type: string, body: Buffer) => { const length = Buffer.alloc(4); length.writeUInt32BE(body.length); const named = Buffer.concat([Buffer.from(type), body]); return Buffer.concat([length, named, crc(named)]); };
 const png = (width: number, height: number) => {
   const header = Buffer.alloc(13); header.writeUInt32BE(width); header.writeUInt32BE(height, 4); header.set([8, 6], 8);

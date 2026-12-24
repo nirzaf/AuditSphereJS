@@ -721,7 +721,7 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
     });
     assert.notEqual(otherApproval.signedReportSha256, certifiedApproval.signedReportSha256);
     await db.auditReportSignatureApproval.create({ data: {
-      ...otherApproval, id: randomUUID(), requestKey: randomUUID(),
+      ...otherApproval, certificateEvidence: undefined, id: randomUUID(), requestKey: randomUUID(),
       approvedAt: new Date(certifiedApproval.approvedAt.getTime() + 86_400_000),
     } });
 

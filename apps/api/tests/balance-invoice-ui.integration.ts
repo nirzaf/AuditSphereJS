@@ -39,7 +39,7 @@ test('[R23-D01] the released report drafts the balance invoice, the bundle ships
   assert.deepEqual(await gate(engagementId, 'AUTHORIZE_FINAL_REPORT'), []);
   const { version } = await db.engagement.findUniqueOrThrow({ where: { id: engagementId } });
   const command = { command: 'AUTHORIZE_FINAL_REPORT' as const, expectedVersion: version, idempotencyKey: randomUUID() };
-  assert.equal((await server.applyLifecycleCommand(engagementId, partner.id, command)).state, 'DELIVERABLE_RELEASE');
+  assert.deepEqual(await server.applyLifecycleCommand(engagementId, partner.id, command), { state: 'DELIVERABLE_RELEASE', version: version + 1 });
   await server.applyLifecycleCommand(engagementId, partner.id, command);
   const milestone = await db.feeMilestone.findFirstOrThrow({ where: { agreementId, kind: 'BALANCE' } });
   const invoices = await db.billingInvoice.findMany({ where: { invoiceNumber: { endsWith: '-BAL' } } });
