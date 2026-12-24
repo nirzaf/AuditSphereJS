@@ -85,14 +85,13 @@ test('[AC-30] a missing timestamp, another person, an unknown provider, an expir
 }, 90_000);
 
 test('a certificate that cannot belong to a signing Partner is refused before it is recorded', () => {
-  const now = new Date();
-  expect(signingCertificateProblem(readCertificate(provider.certificate('partner')), now)).toBeNull();
+  expect(signingCertificateProblem(readCertificate(provider.certificate('partner')), new Date())).toBeNull();
   expect(readCertificate(readCertificate(provider.certificate('partner')).raw.toString('base64')).serialNumber).toBe(readCertificate(provider.certificate('partner')).serialNumber);
-  expect(signingCertificateProblem(provider.ca, now)).toContain('certificate authority');
+  expect(signingCertificateProblem(provider.ca, new Date())).toContain('certificate authority');
   provider.issue('small', 'Short Key', { key: ['rsa:1024'] });
-  expect(signingCertificateProblem(readCertificate(provider.certificate('small')), now)).toContain('at least 2048 bits');
+  expect(signingCertificateProblem(readCertificate(provider.certificate('small')), new Date())).toContain('at least 2048 bits');
   provider.issue('old', 'Old Certificate', { start: '20200101000000Z', end: '20210101000000Z' });
-  expect(signingCertificateProblem(readCertificate(provider.certificate('old')), now)).toContain('valid 2020-01-01 to 2021-01-01');
+  expect(signingCertificateProblem(readCertificate(provider.certificate('old')), new Date())).toContain('valid 2020-01-01 to 2021-01-01');
   for (const text of ['', 'hello', provider.certificate('partner') + provider.certificate('ca')]) expect(() => readCertificate(text)).toThrow('Choose the file of one certificate');
 }, 60_000);
 
