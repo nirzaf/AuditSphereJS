@@ -8,7 +8,9 @@ import { perimeterReadiness } from './group-capability.js';
 import { z } from 'zod';
 import { Prisma } from '../../generated/prisma/client.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
+import { hasCapability } from '../../platform/authorization.js';
 import { UiError } from '../../platform/ui-errors.js';
+import { readableUiScope } from '../../platform/ui-scope.js';
 import { groupAccess, guarded } from './consolidation-groups.js';
 
 type Tx = Prisma.TransactionClient;
@@ -119,6 +121,10 @@ export async function currentInternalDecision(tx: Tx, a: Actor, scope: Pick<Cont
   return decision;
 }
 
+/** R23-D08: a place in the group does not open a member's engagement. Only the team of an engagement can offer its figures. */
+export const assignedEngagements = async (tx: Tx, a: Actor) =>
+  (await readableUiScope(a, 'ENGAGEMENT_READ', new Date(), undefined, tx))?.engagements.map(e => e.id) ?? [];
+
 export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a, id, false, async (tx, ctx) => {
   const q = parse(workspace, query);
   const { scope: s, access, basis, window } = ctx;
@@ -173,7 +179,8 @@ export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a
     deliverableBlocker: deliveryAccess ? null : 'Current access to every internal package is required for group delivery.',
     canIssueDeliverable: ctx.canRelease && deliveryAccess, canArchiveDeliverable: ctx.canRelease && deliveryAccess, components: pins.map(component), resolvedComponent: selected ? component(selected) : null,
     componentPaging: { page: q.componentsPage, pageSize: 100, totalCount: await tx.componentPin.count({ where: { scopeId: id } }) }, eligiblePackages: access.prepare && !s.approval
-      ? await componentPackages(tx, s, q.eligiblePackagesPage, { excludePackageId: s.correctionSourceComponent?.packageId ?? null }) : empty(q.eligiblePackagesPage),
+      ? await componentPackages(tx, s, q.eligiblePackagesPage, { excludePackageId: s.correctionSourceComponent?.packageId ?? null,
+        engagementIds: await assignedEngagements(tx, a) }) : empty(q.eligiblePackagesPage),
     journals: await journalPage(tx, id, q.journalsPage), runs: await runPage(tx, id, q.runsPage),
     latestReport: available(await latestReport(tx, s, a)),
     readinessPaging: { page: q.readinessPage, pageSize: 100, totalCount },
@@ -356,6 +363,7 @@ export const pinInternal = (a: Actor, scopeId: string, body: unknown) => scoped(
   const input = parse(internalInput, body);
   const { scope, basis } = ctx;
   const { clientId, packageId, engagementId, ownershipPercent, periodBasis, taxonomyVersion, mappingVersion } = input;
+  if (!await hasCapability(tx, a.userId, 'ENGAGEMENT_READ', { firmId: a.firmId, clientId, engagementId })) throw denied();
   if (scope.approval || scope.groupRevision !== basis.currentGroupRevision) throw new UiError(409, 'idempotency.conflict');
   if (!ownershipPercent.eq(100) && !advancedMethods.some(m => m === scope.method)) throw invalid();
   if (scope.correctionSourceComponent?.packageId === packageId)

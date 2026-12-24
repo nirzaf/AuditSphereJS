@@ -5,7 +5,7 @@ import { UiError } from '../../platform/ui-errors.js';
 import { uiEngagementStatus } from '../../platform/ui-scope.js';
 import { archiveContentCutoffs, projectedArchiveContentState } from '../governance/public.js';
 import { BillingRefusal } from './billing.js';
-import { covers, engagementScope, workAuthority, type Authority } from './native-work-authority.js';
+import { covers, workAuthority, type Authority } from './native-work-authority.js';
 import { nativeWorkflowFacts } from './engagement-progress-query.js';
 import {
   parseWorkflowQueueRequest, projectWorkflowQueue, workflowQueueContext,
@@ -20,9 +20,9 @@ const denied = () => new UiError(403, 'scope.denied', 'Access denied.');
 const unsupported = () => new UiError(409, 'workflow.queue-evidence-unsupported',
   'The full authorized task population cannot be verified in this workspace. No partial page or counts were returned.');
 
-// Work grants to an existing firm or client do not depend on starting an engagement.
-const hasBroadTaskScope = (a: Authority, clientId: string | null) => a.work.some(g =>
-  g.engagementId === null && (clientId === null || g.clientId === null || g.clientId === clientId));
+// Work grants to an existing firm or client do not depend on starting an engagement: their holder sees an empty queue.
+const hasBroadTaskScope = (a: Authority, clientId: string | null) => a.broad.firmWide ||
+  (clientId === null ? a.broad.clientIds.length > 0 : a.broad.clientIds.includes(clientId));
 
 export async function nativeTaskAvailability(actor: StaffSessionActor, at: Date) {
   if (process.env.WORKFLOW_EXPERIENCE_ENABLED !== 'true') return null;
@@ -30,9 +30,7 @@ export async function nativeTaskAvailability(actor: StaffSessionActor, at: Date)
   try {
     return await db.$transaction(async tx => {
       const a = await workAuthority(tx, actor, at, unsupported);
-      if (!a || (!hasBroadTaskScope(a, null) && !await tx.engagement.findFirst({
-        where: { firmId: actor.firmId, ...engagementScope(a.work) }, select: { id: true },
-      }))) return unavailable;
+      if (!a || (!hasBroadTaskScope(a, null) && !a.work.length)) return unavailable;
       return { nativeTasks: 'available' as const, expiresAt: a.expiresAt };
     }, { isolationLevel: 'RepeatableRead' });
   } catch (error) {
@@ -45,32 +43,24 @@ async function authorizedCandidates(tx: Tx, firmId: string, request: WorkflowQue
   // A WorkTask can exist only for time entry and need not have a workflow binding.
   // Source queue scope is the binding table. Reject retained workflow rows even
   // if they are the only tasks for a visible engagement.
-  const filters = { ...(request.clientFilterId ? { clientId: request.clientFilterId } : {}),
-    ...(request.engagementFilterId ? { id: request.engagementFilterId } : {}) };
-  const where = { firmId, ...engagementScope(a.work), ...filters };
-  if (!await tx.engagement.findFirst({ where, select: { id: true } })) {
+  const assigned = a.work.filter(e => (!request.clientFilterId || e.clientId === request.clientFilterId) &&
+    (!request.engagementFilterId || e.engagementId === request.engagementFilterId)).map(e => e.engagementId);
+  if (!assigned.length) {
     const clientId = request.clientFilterId;
-    // An exact selected engagement still requires a matching scoped engagement. A broad grant
-    // can report an empty queue only for its own firm or an existing, in-scope selected client.
+    // An exact selected engagement still requires an assignment to it. A broad grant can report an empty queue only for
+    // its own firm, or for an existing, in-scope selected client that has no engagement yet.
     if (request.engagementFilterId || !hasBroadTaskScope(a, clientId) ||
-        (clientId && !await tx.client.findFirst({ where: { firmId, id: clientId }, select: { id: true } }))) throw denied();
+        (clientId && !await tx.client.findFirst({ where: { firmId, id: clientId, engagements: { none: {} } }, select: { id: true } }))) throw denied();
   }
-  const firmWide = a.work.some(g => !g.clientId && !g.engagementId);
-  const clients = a.work.flatMap(g => g.clientId && !g.engagementId ? [g.clientId] : []);
-  const pairs = a.work.flatMap(g => g.clientId && g.engagementId ? [{ clientId: g.clientId, engagementId: g.engagementId }] : []);
-  const scope = {
-    firmId, ...(firmWide ? {} : { OR: [{ clientId: { in: clients } }, ...pairs] }),
-    ...(request.clientFilterId ? { clientId: request.clientFilterId } : {}),
-    ...(request.engagementFilterId ? { engagementId: request.engagementFilterId } : {}),
-  };
+  const scope = { firmId, engagementId: { in: assigned } };
   const [bindings, retained] = await Promise.all([
     tx.workflowTaskBinding.findMany({ where: scope, select: { id: true, clientId: true, engagementId: true }, take: MAX_BINDINGS + 1 }),
-    tx.retainedPeriodTask.findFirst({ where: { ...scope, AND: { engagementId: { not: null } } }, select: { id: true } }),
+    tx.retainedPeriodTask.findFirst({ where: scope, select: { id: true } }),
   ]);
   if (retained || bindings.length > MAX_BINDINGS) throw unsupported();
   const ids = [...new Set(bindings.map(b => b.engagementId))];
   if (ids.length > MAX_ENGAGEMENTS) throw unsupported();
-  const scoped = await tx.engagement.findMany({ where: { AND: [where, { id: { in: ids } }] },
+  const scoped = await tx.engagement.findMany({ where: { firmId, id: { in: ids } },
     select: { id: true, clientId: true, serviceRoute: true, state: true, periodStart: true, periodEnd: true,
       client: { select: { legalName: true, name: true } } } });
   if (scoped.length !== ids.length || bindings.some(b => !scoped.some(e => e.id === b.engagementId && e.clientId === b.clientId)))
@@ -86,8 +76,8 @@ async function nativeRows(tx: Tx, actor: StaffSessionActor, request: WorkflowQue
   for (const e of scoped) {
     if (!e.periodStart || !e.periodEnd || e.periodEnd < e.periodStart || !e.serviceRoute) throw unsupported();
     const pair = { clientId: e.clientId, engagementId: e.id };
-    if (!a.work.some(g => covers(g, pair))) throw denied();
-    const manage = a.management.some(g => covers(g, pair));
+    if (!covers(a.work, pair)) throw denied();
+    const manage = covers(a.management, pair);
     // Validate *all* commitments, including completed predecessors, before
     // filtering by owner or limiting the page. No guessed evidence counts.
     const facts = await nativeWorkflowFacts(tx, { firmId: actor.firmId, ...pair });

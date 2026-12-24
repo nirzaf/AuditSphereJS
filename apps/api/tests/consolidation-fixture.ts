@@ -76,6 +76,9 @@ export async function consolidationFixture(browserRole?: 'maker' | 'peer') {
     const maker = await member('REVIEWER', firmId, false, browserRole === 'maker' ? fixtureUser : undefined);
     const peer = await member('APPROVER', firmId, false, browserRole === 'peer' ? fixtureUser : undefined);
     const foreign = await member('REVIEWER', other);
+    /** [R23-D08] A component's figures enter a group only through someone on that engagement's team. */
+    const assign = (engagement: { id: string; clientId: string }, userId = maker.id) => db.membership.create({
+      data: { firmId, clientId: engagement.clientId, engagementId: engagement.id, userId, role: 'REVIEWER' } });
     async function readRestoredCorrection(groupId: string, originalScopeId: string, correctionScopeId: string) {
       const restoredDatabase = 'auditsphere'; // The scoped local role provisioner only accepts this name.
       const dump = '/tmp/consolidation-correction.dump';
@@ -109,7 +112,7 @@ export async function consolidationFixture(browserRole?: 'maker' | 'peer') {
         return JSON.parse(evidence[0]!.slice('C15_RESTORED_CORRECTION '.length));
       } finally { rmSync(directory, { recursive: true, force: true }); }
     }
-    return { db, fixtureUser, firmId, other, clientId, member, maker, peer, foreign, origin, close, readRestoredCorrection };
+    return { db, fixtureUser, firmId, other, clientId, member, maker, peer, foreign, assign, origin, close, readRestoredCorrection };
   } catch (error) {
     await close();
     throw error;

@@ -2,7 +2,7 @@ import { Prisma, type Engagement, type OpportunityProposal } from '../../generat
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { firmCommercialAuthority, uiServiceRoute } from '../../platform/ui-scope.js';
+import { engagementCommercialAuthority, uiServiceRoute } from '../../platform/ui-scope.js';
 import { activationEligibleInSnapshot, canReviewActivation } from '../governance/public.js';
 import { hasCurrentLetterAcceptance } from './engagement-letter-terms-ui.js';
 import { coversOpportunity, latestEngagementRiskDecision } from './engagement-risk-evidence.js';
@@ -189,7 +189,7 @@ async function hasSignature(tx: Tx, actor: Actor) {
 
 async function snapshot(tx: Tx, actor: Actor, engagementId: string) {
   const at = new Date();
-  if (!actor.staff || !await firmCommercialAuthority(actor, at, tx)) throw denied();
+  if (!actor.staff || !await engagementCommercialAuthority(actor, engagementId, at, tx)) throw denied();
   const { firmId } = actor;
   const e = await tx.engagement.findFirst({ where: { firmId, id: engagementId } });
   if (!e) throw denied();
@@ -243,7 +243,7 @@ export async function onboardingReadiness(actor: Actor, engagementId: string) {
   const report = await db.$transaction(tx => snapshot(tx, actor, engagementId), {
     isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 30_000,
   });
-  if (!await firmCommercialAuthority(actor) || (report.canGenerateLetter && !await hasSignature(db, actor)) ||
+  if (!await engagementCommercialAuthority(actor, engagementId) || (report.canGenerateLetter && !await hasSignature(db, actor)) ||
       (report.canActivate && !await canReviewActivation(db, actor, engagementId, report.clientId))) throw denied();
   return report;
 }

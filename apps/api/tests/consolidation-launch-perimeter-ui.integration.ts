@@ -6,13 +6,14 @@ import { consolidationFixture } from './consolidation-fixture.js';
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
 
 test('[R23-D10] only wholly owned, full-period subsidiaries enter the launch method and other methods need partner acceptance', async () => {
-  const { db, firmId, clientId, member, maker, peer, close } = await consolidationFixture();
+  const { db, firmId, clientId, member, maker, peer, assign, close } = await consolidationFixture();
   try {
     const { createGroupProfile, acceptGroupProfile } = await import('@auditsphere/server');
     const period = await db.clientReportingPeriod.create({ data: { firmId, clientId, periodCode: 'H1', basis: 'IFRS', currency: 'QAR',
       startDate: new Date('2026-01-01'), endDate: new Date('2026-06-30'), createdByUserId: maker.id, createdAt: new Date() } });
     const engagement = await db.engagement.create({ data: { firmId, clientId, name: 'Component source', serviceRoute: 'AUDIT',
       periodStart: period.startDate, periodEnd: period.endDate } });
+    await assign(engagement);
     const review = { reviewed: true, expectedGroupRevision: 2 };
     const profile = { currency: 'QAR', framework: 'IFRS', edition: '2026', periodRule: 'HALF_YEAR',
       accountingMethod: 'STATUTORY', reviewHierarchy: 'PARTNER', templateFamily: 'GROUP' };

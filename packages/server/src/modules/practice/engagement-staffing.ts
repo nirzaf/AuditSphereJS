@@ -266,13 +266,9 @@ async function revokeIn(tx: Tx, a: Actor, engagement: Engagement, fields: Staffi
     where: { firmId: a.firmId, userId: fields.userId, clientId, engagementId, revokedAt: null, reason: { startsWith: STAFFING_PREFIX } },
     data: { revokedAt: now, revokedBy: a.userId },
   });
-  // The membership stays only while another engagement grant or a retained notification still depends on it.
-  const [remaining, notifications] = await Promise.all([
-    tx.roleGrant.count({ where: { firmId: a.firmId, userId: fields.userId, clientId, engagementId, revokedAt: null,
-      OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] } }),
-    tx.notification.count({ where: { engagementId, recipientUserId: fields.userId } }),
-  ]);
-  const membershipRemoved = remaining === 0 && notifications === 0;
+  // The membership is what opens the file (R23-D08): it stays only while another right that names this engagement needs it.
+  const membershipRemoved = await tx.roleGrant.count({ where: { firmId: a.firmId, userId: fields.userId, clientId, engagementId,
+    revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] } }) === 0;
   if (membershipRemoved) await tx.membership.deleteMany({ where: { userId: fields.userId, engagementId, firmId: a.firmId } });
   // Source SessionEpoch++: every session the person started before now ends.
   await tx.identitySessionRevocation.create({ data: { userId: fields.userId, revokedBefore: now } });

@@ -810,6 +810,10 @@ test('[AC-01] [AC-02] [AC-03] [AC-06] [AC-07] [AC-11] [AC-50] commercial dual-ke
     // [AC-11] A changed statutory deadline recalculates proposed dates for review and keeps earlier revisions and receipts.
     await db.roleGrant.create({ data: { userId: partnerId, firmId, capability: 'REVIEW_RESOLVE', grantedBy: partnerId, grantedAt: past, reason: 'AC-11 milestone planning' } });
     const milestonesPath = `/api/ui/engagements/${planEngId}/milestones`;
+    // R23-D08: the calendar belongs to the engagement's team, also for a firm partner.
+    const notYetAssigned = await call(p1Session, 'POST', `${milestonesPath}/calculate`, { statutoryFilingCutoff: '2027-03-31' });
+    assert.deepEqual([notYetAssigned.status, notYetAssigned.json.code], [403, 'scope.denied']);
+    await db.membership.create({ data: { userId: partnerId, firmId, clientId: ac1ClientId, engagementId: planEngId, role: 'APPROVER' } });
     const firstMilestonePreview = await call(p1Session, 'POST', `${milestonesPath}/calculate`, { statutoryFilingCutoff: '2027-03-31' });
     assert.equal(firstMilestonePreview.status, 200, JSON.stringify(firstMilestonePreview.json));
     assert.equal(firstMilestonePreview.json.value.hasAdjustments, false);

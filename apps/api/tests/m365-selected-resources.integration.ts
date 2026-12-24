@@ -250,7 +250,8 @@ test('[AC-46] Microsoft 365 selected site checks the exact resources and an unre
     await refusal(await post('/resources/save', { ...resource, draftId: 'not-a-guid' }), 400, 'request.invalid');
     await refusal(await post('/resources/save', { ...resource, siteUrl: 'https://contoso.example.com/sites/Audit' }), 400, 'm365.setup.invalid');
     await refusal(await post('/resources/save', { ...resource, siteUrl: `${siteUrl}?x=1` }), 400, 'm365.setup.invalid');
-    await refusal(await post('/resources/save', { ...resource, accessProfile: 'EVERYONE' }), 400, 'm365.setup.invalid');
+    for (const accessProfile of ['EVERYONE', 'DIRECT_STAFF_COLLABORATION'])
+      await refusal(await post('/resources/save', { ...resource, accessProfile }), 400, 'm365.setup.invalid');
     await refusal(await post('/resources/save', { ...resource, expectedRevision: (BigInt(revision) + 5n).toString() }), 409, 'revision.stale');
     await refusal(await post('/resources/save', { ...resource, draftId: randomUUID() }), 403, 'scope.denied');
     assert.equal(await value(await post('/resources/save', { ...resource, siteUrl: `  ${siteUrl}`.trim() })), draft.id);
@@ -398,6 +399,16 @@ test('[AC-46] Microsoft 365 selected site checks the exact resources and an unre
     await refusal(await post('/resources/activate', { ...activation, templateId: randomUUID() }), 403, 'scope.denied');
     await refusal(await post('/resources/activate', { ...activation, expectedRevision: '2' }), 409, 'revision.stale');
     await refusal(await post('/resources/activate', activation, other), 403, 'scope.denied');
+    // R23-D08: a draft saved earlier with direct staff access is still shown, but it can be neither verified nor activated.
+    await db.m365SetupDraft.update({ where: { id: draft.id }, data: { accessProfile: 'DIRECT_STAFF_COLLABORATION' } });
+    assert.equal((await resources()).workspace.draft.accessProfile, 'DIRECT_STAFF_COLLABORATION');
+    await refusal(await post('/resources/activate', activation), 400, 'm365.activation.invalid');
+    graph.requests.length = 0;
+    await refusal(await post('/resources/verify', { ...verify, expectedRevision: revision }), 400, 'gate.blocked', blockedMessage);
+    assert.deepEqual(graph.requests, [], 'a draft with a withdrawn profile never reaches Microsoft');
+    await db.m365SetupDraft.update({ where: { id: draft.id }, data: { accessProfile: 'APP_MEDIATED' } });
+    assert.equal(await value(await post('/resources/verify', { ...verify, expectedRevision: revision })), true);
+    activation.expectedRevision = revision = (await resources()).workspace.draft.revision;
     const sessionBefore = await db.m365SetupSession.findUniqueOrThrow({ where: { id: draft.setupSessionId } });
     const workspaceId = await value(await post('/resources/activate', activation));
     const configuration = await db.m365FirmWorkspaceConfiguration.findUniqueOrThrow({ where: { id: workspaceId } });

@@ -63,7 +63,7 @@ const prefix = '/api/ui/administration/microsoft365/';
   </section>
   <section class="panel" aria-labelledby="client-site-heading"><h2 id="client-site-heading">Dedicated client SharePoint sites</h2>
     <p>Site creation and membership reconciliation run in the isolated client-sites worker. Its privileged certificate is unavailable to this API and browser.</p>
-    <p role="note">Assigned staff have Full Control over the entire client site, including sibling engagements, sharing and deletion. AuditSphere roles and client/engagement scopes remain separate. SharePoint permission revocation completes when the worker reconciles it; local session revocation does not prove Microsoft revocation.</p>
+    <p role="note">Only administrators hold Full Control on a client site. Staff open files through AuditSphere, limited to the engagements they are assigned to. Ending a session here does not remove a right that was granted directly in SharePoint.</p>
     <audit-state [loading]="sites.loading()" [error]="sites.error()" label="Dedicated client sites" />
     @if(sites.data(); as status) {
       <dl><dt>Provisioning policy</dt><dd><audit-status [value]="status.enabled ? 'ENABLED' : 'DISABLED'" /> · {{ status.policyState }}</dd>

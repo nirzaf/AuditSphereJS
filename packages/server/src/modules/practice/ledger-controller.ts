@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Header, Headers, Param, Post, Put, Query, Req, SerializeOptions, StandardSchemaSerializerInterceptor, UseGuards, UseInterceptors, UsePipes, StandardSchemaValidationPipe, Inject } from '@nestjs/common';
+import { Body, Controller, Get, Header, Headers, Param, Post, Put, Query, Req, SerializeOptions, StandardSchemaSerializerInterceptor, UseGuards, UseInterceptors, UsePipes, StandardSchemaValidationPipe, Inject } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiCreatedResponse, ApiDefaultResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   apiProblemSchema, invoiceReceiptSchema, invoiceIssuedResultSchema, invoicePaymentResultSchema,
@@ -20,10 +20,8 @@ import { issueInvoice, issueInvoiceReceipt, listInvoices, recordInvoicePayment, 
 import { ExpenseReceiptService } from './expense-receipts.js';
 import { firmTrialBalance, firmTrialBalanceAccount } from './trial-balance.js';
 import { firmProfitLoss, firmProfitLossAccount } from './profit-loss.js';
-import type { UploadFilePart } from '../../platform/document-uploads.js';
+import { singleFile, type SingleFileRequest } from '../../platform/single-file-upload.js';
 import { toPracticeAccountView, toPracticeInvoiceView, toPracticeJournalView, toPracticeLedgerView, toPracticePeriodView } from './practice-response.js';
-
-type MultipartRequest = { file: (options?: { limits?: { fileSize?: number; files?: number; fields?: number; parts?: number }; throwFileSizeLimit?: boolean }) => Promise<UploadFilePart | undefined> };
 
 @ApiTags('Practice ledger') @ApiBearerAuth() @ApiDefaultResponse({ standardSchema: apiProblemSchema }) @UseGuards(InternalGuard) @UsePipes(new StandardSchemaValidationPipe()) @UseInterceptors(StandardSchemaSerializerInterceptor)
 @Controller('engagements/:engagementId/practice')
@@ -82,10 +80,9 @@ export class PracticeLedgerController {
   @ApiBody({ schema: { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' } } } })
   @ApiCreatedResponse({ standardSchema: practiceExpenseReceiptViewSchema })
   @SerializeOptions({ schema: practiceExpenseReceiptViewSchema })
-  async attachReceipt(@ReqActor() actorId: string, @Param('engagementId') engagementId: string, @Param('journalId') journalId: string, @Headers('idempotency-key') idempotencyKey: string | undefined, @Req() request: MultipartRequest) {
-    const part = await request.file({ limits: { fileSize: 15_000_000, files: 1, fields: 0, parts: 1 }, throwFileSizeLimit: false });
-    if (!part) throw new BadRequestException('A single receipt file part is required.');
-    return this.expenseReceipts.attach(actorId, engagementId, journalId, idempotencyKey ?? '', part);
+  async attachReceipt(@ReqActor() actorId: string, @Param('engagementId') engagementId: string, @Param('journalId') journalId: string, @Headers('idempotency-key') idempotencyKey: string | undefined, @Req() request: SingleFileRequest) {
+    return this.expenseReceipts.attach(actorId, engagementId, journalId, idempotencyKey ?? '',
+      await singleFile(request, 15_000_000, 'A single receipt file part is required.'));
   }
 
   @Get()

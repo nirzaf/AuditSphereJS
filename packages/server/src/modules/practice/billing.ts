@@ -3,7 +3,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import type { Capability } from '../../platform/authorization.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
-import { clientAcceptanceAuthority } from '../../platform/ui-scope.js';
+import { clientRecordAuthority } from '../../platform/ui-scope.js';
 
 /**
  * Billing core (source BillingService and FirmFinanceProfileService). One billing account per client and currency,
@@ -48,7 +48,7 @@ export async function financeAuthority(actor: Pick<StaffSessionActor, 'userId' |
   client: Client = db): Promise<boolean> {
   const at = new Date();
   for (const capability of CAPABILITIES[role])
-    if (await clientAcceptanceAuthority(actor, capability, clientId, at, client)) return true;
+    if (await clientRecordAuthority(actor, capability, clientId, at, client)) return true;
   return false;
 }
 

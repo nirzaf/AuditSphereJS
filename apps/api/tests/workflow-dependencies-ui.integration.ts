@@ -31,8 +31,9 @@ test('workflow task dependencies are amended append-only, stay acyclic and gate 
 
     // The signed-in user is a firm-wide REVIEWER with work and review grants: the source Manager (D-P46). Sam is a
     // PREPARER on this client only (source Staff); Ada is the operational ADMIN, who holds no business authority (D-P10).
+    // Uma has Mia's firm-wide rights and is on no team, so no engagement opens to her (R23-D08).
     const firmId = randomUUID(), otherFirm = randomUUID(), clientId = randomUUID(), otherClient = randomUUID();
-    const staff = randomUUID(), admin = randomUUID(), outsider = randomUUID(), readOnly = randomUUID();
+    const staff = randomUUID(), admin = randomUUID(), outsider = randomUUID(), readOnly = randomUUID(), unassigned = randomUUID();
     await db.firm.create({ data: { id: firmId, name: 'Task firm' } });
     await db.firm.create({ data: { id: otherFirm, name: 'Other firm' } });
     await db.client.create({ data: { id: clientId, firmId, name: 'Client one' } as never });
@@ -42,16 +43,22 @@ test('workflow task dependencies are amended append-only, stay acyclic and gate 
     await db.user.create({ data: { id: admin, email: 'ada@example.test', displayName: 'Ada Admin', role: 'ADMIN' } });
     await db.user.create({ data: { id: outsider, email: 'oli@example.test', displayName: 'Oli Other', role: 'PREPARER' } });
     await db.user.create({ data: { id: readOnly, email: 'rae@example.test', displayName: null, role: 'PREPARER' } });
+    await db.user.create({ data: { id: unassigned, email: 'uma@example.test', displayName: 'Uma Unassigned', role: 'REVIEWER' } });
     const grant = (userId: string, capability: string, scope: Record<string, string> = {}, firm = firmId) =>
       db.roleGrant.create({ data: { userId, capability, firmId: firm, grantedBy: fixtureUser, reason: 'staffing', ...scope } as never });
-    await grant(fixtureUser, 'FIELDWORK_WRITE');
-    await grant(fixtureUser, 'REVIEW_RESOLVE');
+    for (const user of [fixtureUser, unassigned]) for (const capability of ['FIELDWORK_WRITE', 'REVIEW_RESOLVE']) await grant(user, capability);
     await grant(staff, 'FIELDWORK_WRITE', { clientId });
     await grant(admin, 'FIELDWORK_WRITE');
     await grant(outsider, 'FIELDWORK_WRITE', { clientId: otherClient });
     await grant(readOnly, 'ENGAGEMENT_READ', { clientId });
     const engagementId = (await db.engagement.create({ data: { firmId, clientId, name: 'FY26 audit', serviceRoute: 'FinancialStatementAudit', serviceProfileId: 'standard', periodStart: new Date('2026-01-01T00:00:00Z'), periodEnd: new Date('2026-12-31T00:00:00Z') } })).id;
     const otherEngagement = (await db.engagement.create({ data: { firmId, clientId: otherClient, name: 'Other audit', serviceRoute: 'FinancialStatementAudit', serviceProfileId: 'standard', periodStart: new Date('2026-01-01T00:00:00Z'), periodEnd: new Date('2026-12-31T00:00:00Z') } })).id;
+    const join = (userId: string, engagement: string, role: string) => db.membership.create({ data: { userId, firmId,
+      clientId: engagement === otherEngagement ? otherClient : clientId, engagementId: engagement, role } });
+    for (const engagement of [engagementId, otherEngagement]) await join(fixtureUser, engagement, 'REVIEWER');
+    for (const user of [staff, readOnly]) await join(user, engagementId, 'PREPARER');
+    await join(admin, engagementId, 'ADMIN');
+    await join(outsider, otherEngagement, 'PREPARER');
     const actor = (userId: string, firm = firmId) => ({ sessionId: randomUUID(), userId, firmId: firm, generation: '1', staff: true, displayName: null, email: 'x@example.test' });
     const refused = (code: string, message?: string) => (error: unknown) => {
       assert.equal((error as { code?: string }).code, code, (error as Error).message);
@@ -126,9 +133,8 @@ test('workflow task dependencies are amended append-only, stay acyclic and gate 
     await failure(await get('/nope/dependencies'), 404, 'not.found');
     const staffView = await workflowDependencyWorkspace(actor(staff), engagementId, b);
     assert.equal(staffView.canManage, false);
-    await assert.rejects(workflowDependencyWorkspace(actor(admin), engagementId, b), refused('scope.denied'));
-    await assert.rejects(workflowDependencyWorkspace(actor(readOnly), engagementId, b), refused('scope.denied'));
-    await assert.rejects(workflowDependencyWorkspace(actor(outsider), engagementId, b), refused('scope.denied'));
+    for (const user of [admin, readOnly, outsider, unassigned])
+      await assert.rejects(workflowDependencyWorkspace(actor(user), engagementId, b), refused('scope.denied'));
 
     // Validation, CSRF, authority, revisions and the source's refusals.
     const invalid = 'Choose a different predecessor and review both task revisions and a reason.';
@@ -141,7 +147,8 @@ test('workflow task dependencies are amended append-only, stay acyclic and gate 
     await failure(await post(`/${b}/dependencies`, change(a, true, 1, 1, { required: 'yes' })), 400, 'request.invalid');
     await failure(await post(`/${b}/dependencies`, change(other, true, 1, 1)), 403, 'scope.denied');
     await assert.rejects(changeWorkflowDependency(actor(staff), engagementId, b, change(a, true, 1, 1)), refused('scope.denied'));
-    await assert.rejects(changeWorkflowDependency(actor(admin), engagementId, b, change(a, true, 1, 1)), refused('scope.denied'));
+    for (const user of [admin, unassigned])
+      await assert.rejects(changeWorkflowDependency(actor(user), engagementId, b, change(a, true, 1, 1)), refused('scope.denied'));
     await failure(await post(`/${b}/dependencies`, change(a, true, 2, 1)), 409, 'revision.stale', 'A task changed. Refresh and review both references again.');
     await failure(await post(`/${b}/dependencies`, change(a, false, 1, 1)), 400, 'protected-state.denied', 'This dependency already has the requested state.');
 

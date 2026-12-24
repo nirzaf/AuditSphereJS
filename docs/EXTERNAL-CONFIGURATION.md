@@ -40,7 +40,7 @@ Check: `GET /api/v1/identity/config` reports `provider: "entra"` with your tenan
 
 Check: `bun run test:m365:storage:live`, `bun run test:m365:upload-cleanup:live` and `bun run test:m365:template-assets:live` (they read the restricted `.env.m365.acceptance` file). Then upload a PBC file from the client portal and see it in the engagement folder. Record the run under `docs/evidence/T156/`.
 
-Decision to record (D08): staff currently get site-wide Full Control on the working site. Accept this as the documented limit or narrow it before production.
+Check to record (D08, adopted 2026-12-23): only administrators may hold Full Control on the working and archive sites, and no staff account or staff group may have a right there. AuditSphere grants staff nothing on a site. Remove any right that was granted directly in SharePoint, then record the date and the result in `docs/microsoft365/current-tenant.md`.
 
 ## 3. Outbound mail
 

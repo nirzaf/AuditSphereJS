@@ -3,7 +3,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { practiceDeadlineCalendar } from '../../typed-sql/generated/sql.js';
 import { uiServiceRoute } from '../../platform/ui-scope.js';
-import { activeGrants, isActive, roleCapabilityAllowed } from '../../platform/authorization.js';
+import { activeGrants, grantCoversScope, isActive, roleCapabilityAllowed } from '../../platform/authorization.js';
 import { hasCommittedAuditFreeze } from '../reporting/public.js';
 import { denied, lockClient, lockFirm, refusal } from './billing.js';
 import {
@@ -302,23 +302,22 @@ const DEADLINE_KINDS = ['TASK_DUE', 'FIELDWORK_START', 'DRAFT_REPORT', 'FINAL_RE
 const DEADLINE_TITLES = [null, 'Fieldwork start', 'Draft report target', 'Final report target', 'Recorded statutory cutoff'];
 const deadlineScopeDenied = () => refusal('scope.denied', 'The deadline calendar is unavailable in your current engagement scope.');
 
-type WorkScope = { firmWide: boolean; clients: string[]; engagements: string[] };
-
-/** Source PortfolioQuery.ScopeAsync with the work roles: the scopes of the actor's current work grants (D-P46). */
-async function workScope(actor: EngagementActor, client: Tx | typeof db = db): Promise<WorkScope | null> {
+/**
+ * Source PortfolioQuery.ScopeAsync with the work roles: the engagements the actor's current work grants cover (D-P46) and
+ * whose team the actor is on (R23-D08). Null without any current work grant; empty for a wide grant with no assignment.
+ */
+async function workScope(actor: EngagementActor, client: Tx | typeof db = db): Promise<string[] | null> {
   const at = new Date();
-  const [identity, grants] = await Promise.all([
+  const [identity, assignments, grants] = await Promise.all([
     client.user.findUnique({ where: { id: actor.userId }, select: { active: true, role: true } }),
+    client.membership.findMany({ where: { userId: actor.userId, firmId: actor.firmId }, select: { clientId: true, engagementId: true, role: true } }),
     activeGrants(client, actor.userId, 'FIELDWORK_WRITE', at),
   ]);
   if (!identity?.active || !WORK_ROLES.includes(identity.role) || !roleCapabilityAllowed(identity.role, 'FIELDWORK_WRITE', identity.role)) return null;
   const current = grants.filter(grant => isActive(grant, at) && grant.firmId === actor.firmId);
   if (current.length === 0) return null;
-  return {
-    firmWide: current.some(grant => grant.clientId === null && grant.engagementId === null),
-    clients: [...new Set(current.filter(grant => grant.clientId !== null && grant.engagementId === null).map(grant => grant.clientId!))],
-    engagements: [...new Set(current.filter(grant => grant.engagementId !== null).map(grant => grant.engagementId!))],
-  };
+  return assignments.filter(({ role, ...scope }) => roleCapabilityAllowed(role, 'FIELDWORK_WRITE', identity.role) &&
+    current.some(grant => grantCoversScope(grant, { firmId: actor.firmId, ...scope }))).map(assignment => assignment.engagementId);
 }
 
 export type DeadlineQuery = { days: number; timing: string; page: number };
@@ -339,8 +338,8 @@ export async function deadlineCalendar(actor: EngagementActor, query: DeadlineQu
   const through = today + query.days;
   const scope = await workScope(actor);
   if (!scope) throw deadlineScopeDenied();
-  const rows = await db.$queryRawTyped(practiceDeadlineCalendar(actor.firmId, scope.firmWide, scope.clients.join(','),
-    scope.engagements.join(','), query.timing, isoDay(today), isoDay(through), query.page * DEADLINE_PAGE_SIZE, DEADLINE_PAGE_SIZE + 1));
+  const rows = await db.$queryRawTyped(practiceDeadlineCalendar(actor.firmId, scope.join(','), query.timing,
+    isoDay(today), isoDay(through), query.page * DEADLINE_PAGE_SIZE, DEADLINE_PAGE_SIZE + 1));
   const page = rows.slice(0, DEADLINE_PAGE_SIZE);
   const names = await staffNames(actor.firmId, [...new Set(page.flatMap(row => row.staffId ? [row.staffId] : []))]);
   const items = page.map(row => ({

@@ -282,9 +282,9 @@ export async function listNotificationInbox(actorId: string, engagementId: strin
 }
 
 export async function markNotificationRead(actorId: string, engagementId: string, notificationId: string, expectedVersion: number) {
-  const row = await db.notification.findFirst({ where: { id: notificationId, engagementId, recipientUserId: actorId }, include: { membership: { include: { engagement: { select: { firmId: true, clientId: true } } } } } });
+  const row = await db.notification.findFirst({ where: { id: notificationId, engagementId, recipientUserId: actorId }, include: { engagement: { select: { firmId: true, clientId: true } } } });
   if (!row) throw new NotFoundException('Notification not found');
-  await requireCapability(db, actorId, 'ENGAGEMENT_READ', { firmId: row.membership.engagement.firmId, clientId: row.membership.engagement.clientId, engagementId });
+  await requireCapability(db, actorId, 'ENGAGEMENT_READ', { ...row.engagement, engagementId });
   if (row.version !== expectedVersion) throw new ConflictException('Notification changed; reload before marking it read');
   if (row.readAt) return { id: row.id, readAt: row.readAt.toISOString(), version: row.version };
   const readAt = new Date();

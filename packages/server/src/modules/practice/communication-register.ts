@@ -80,9 +80,9 @@ async function registerWriteState(tx: Tx, firmId: string, clientId: string, enga
   return await hasCommittedAuditFreeze(tx, scope) ? 'FROZEN' : 'ARCHIVE_UNVERIFIED';
 }
 
-/** Source EligibleStaff: active firm staff holding a current grant for the whole firm, the client or this engagement. */
+/** Source EligibleStaff: active firm staff holding a current grant for the whole firm, the client or this engagement; here also on its team (R23-D08). */
 const eligibleStaff = (firmId: string, clientId: string, engagementId: string, at: Date) => ({
-  active: true, role: { in: STAFF_ROLES },
+  active: true, role: { in: STAFF_ROLES }, memberships: { some: { firmId, clientId, engagementId } },
   grants: { some: { AND: [ACTIVE_GRANT(firmId, at), { OR: [
     { clientId: null, engagementId: null },
     { clientId, OR: [{ engagementId: null }, { engagementId }] },

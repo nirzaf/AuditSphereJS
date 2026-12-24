@@ -12,7 +12,7 @@ import { consolidationFixture } from './consolidation-fixture.js';
 test('[AC-36][AC-38] component periods and translated scopes require aligned evidence at pin and run', async () => {
   const browser = process.env['RUN_TRANSLATION_BROWSER'];
   if (browser !== undefined && browser !== 'maker' && browser !== 'peer') throw new Error('Invalid translation fixture role');
-  const { origin, db, firmId, clientId, maker, peer, foreign, member, close } = await consolidationFixture(browser);
+  const { origin, db, firmId, clientId, maker, peer, foreign, member, assign, close } = await consolidationFixture(browser);
   try {
     const groupId = (await maker.ok('/groups', { code: 'AC36P', name: 'Period alignment group' })).value;
     const nextWindow = performance.now() + RATE_LIMIT_WINDOW_MS;
@@ -28,6 +28,7 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
     const scope = '/scopes/' + scopeId;
     const engagement = await db.engagement.create({ data: { firmId, clientId, name: 'AC-36 component', serviceRoute: 'AUDIT',
       periodStart: period.startDate, periodEnd: period.endDate } });
+    await assign(engagement);
     const sha = (s: string) => createHash('sha256').update(s).digest('hex');
     const lines = [{ taxonomyCode: 'CASH', amount: '10.000000', currency: 'QAR', sourceLineReference: 'ROW-1' }];
     const pack = { ...review, clientId, engagementId: engagement.id, lines, periodStart: '2026-07-01', periodEnd: '2026-12-31',
@@ -164,6 +165,7 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
     const fxPacks = fxScope + '/external-packs';
     const parentEngagement = await db.engagement.create({ data: { firmId, clientId: domestic.id, name: 'Parent',
       serviceRoute: 'AUDIT', periodStart: period.startDate, periodEnd: period.endDate } });
+    await assign(parentEngagement);
     const parentLines = [{ taxonomyCode: 'CASH', amount: '12.000000', currency: 'USD', sourceLineReference: 'ROW-1' },
       { taxonomyCode: 'CAP', amount: '-12.000000', currency: 'USD', sourceLineReference: 'ROW-2' }];
     const parentPack = (await maker.ok(fxPacks, { ...pack, ...fxReview, clientId: domestic.id, engagementId: parentEngagement.id,
@@ -449,6 +451,7 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
         const entity = parent ? domestic.id : clientId;
         const source = await db.engagement.create({ data: { firmId, clientId: entity, serviceRoute: 'AUDIT',
           name: 'Translation ' + id, periodStart: new Date(periodStart), periodEnd: new Date(periodEnd) } });
+        await assign(source);
         const amount = replacement ? '12.000000' : '10.000000';
         const rows = parent ? parentLines : [{ ...lines[0]!, amount },
           { ...lines[0]!, taxonomyCode: 'AP', amount: '-' + amount, sourceLineReference: 'ROW-2' }];

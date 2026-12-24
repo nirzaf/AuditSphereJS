@@ -24,8 +24,8 @@ async function authorized(tx: Tx, actor: StaffSessionActor, id: string) {
   const target = await tx.nativePracticeTimeEntry.findFirst({
     where: { id, firmId: actor.firmId, narrativeVisibility: 'INTERNAL', billable: false }, select: scopeOnly,
   });
-  if (!access || !target || !access.work.some(g => covers(g, target)) ||
-      (target.ownerUserId !== actor.userId && !access.management.some(g => covers(g, target)))) throw denied();
+  if (!access || !target || !covers(access.work, target) ||
+      (target.ownerUserId !== actor.userId && !covers(access.management, target))) throw denied();
   const { firmId, clientId, engagementId, workTaskId, workflowTaskBindingId, nativeTimeTaskId } = target;
   const scope = { firmId, clientId, engagementId, workTaskId };
   if (workflowTaskBindingId

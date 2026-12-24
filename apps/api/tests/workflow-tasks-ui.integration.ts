@@ -32,8 +32,9 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
 
     // The signed-in user is a firm-wide REVIEWER with work and review grants: the source Manager (D-P46). Sam is a
     // PREPARER on this client only (source Staff); Ada is the operational ADMIN, who holds no business authority (D-P10).
+    // Uma has Mia's firm-wide rights and is on no team, so no engagement opens to her (R23-D08).
     const firmId = randomUUID(), otherFirm = randomUUID(), clientId = randomUUID(), otherClient = randomUUID();
-    const staff = randomUUID(), admin = randomUUID(), outsider = randomUUID(), readOnly = randomUUID();
+    const staff = randomUUID(), admin = randomUUID(), outsider = randomUUID(), readOnly = randomUUID(), unassigned = randomUUID();
     await db.firm.create({ data: { id: firmId, name: 'Task firm' } });
     await db.firm.create({ data: { id: otherFirm, name: 'Other firm' } });
     await db.client.create({ data: { id: clientId, firmId, name: 'Client one' } as never });
@@ -43,10 +44,10 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
     await db.user.create({ data: { id: admin, email: 'ada@example.test', displayName: 'Ada Admin', role: 'ADMIN' } });
     await db.user.create({ data: { id: outsider, email: 'oli@example.test', displayName: 'Oli Other', role: 'PREPARER' } });
     await db.user.create({ data: { id: readOnly, email: 'rae@example.test', displayName: null, role: 'PREPARER' } });
+    await db.user.create({ data: { id: unassigned, email: 'uma@example.test', displayName: 'Uma Unassigned', role: 'REVIEWER' } });
     const grant = (userId: string, capability: string, scope: Record<string, string> = {}, firm = firmId) =>
       db.roleGrant.create({ data: { userId, capability, firmId: firm, grantedBy: fixtureUser, reason: 'staffing', ...scope } as never });
-    await grant(fixtureUser, 'FIELDWORK_WRITE');
-    await grant(fixtureUser, 'REVIEW_RESOLVE');
+    for (const user of [fixtureUser, unassigned]) for (const capability of ['FIELDWORK_WRITE', 'REVIEW_RESOLVE']) await grant(user, capability);
     await grant(staff, 'FIELDWORK_WRITE', { clientId });
     await grant(admin, 'FIELDWORK_WRITE');
     await grant(outsider, 'FIELDWORK_WRITE', { clientId: otherClient });
@@ -55,6 +56,12 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
     await grant(readOnly, 'ENGAGEMENT_READ', { clientId });
     const engagementId = (await db.engagement.create({ data: { firmId, clientId, name: 'FY26 audit', serviceRoute: 'FinancialStatementAudit', serviceProfileId: 'standard', periodStart: new Date('2026-01-01T00:00:00Z'), periodEnd: new Date('2026-12-31T00:00:00Z') } })).id;
     const otherEngagement = (await db.engagement.create({ data: { firmId, clientId: otherClient, name: 'Other audit', serviceRoute: 'FinancialStatementAudit', serviceProfileId: 'standard', periodStart: new Date('2026-01-01T00:00:00Z'), periodEnd: new Date('2026-12-31T00:00:00Z') } })).id;
+    const join = (userId: string, engagement: string, role: string) => db.membership.create({ data: { userId, firmId,
+      clientId: engagement === otherEngagement ? otherClient : clientId, engagementId: engagement, role } });
+    for (const engagement of [engagementId, otherEngagement]) await join(fixtureUser, engagement, 'REVIEWER');
+    for (const user of [staff, readOnly]) await join(user, engagementId, 'PREPARER');
+    await join(admin, engagementId, 'ADMIN');
+    await join(outsider, otherEngagement, 'PREPARER');
     const actor = (userId: string, firm = firmId) => ({ sessionId: randomUUID(), userId, firmId: firm, generation: '1', staff: true, displayName: null, email: 'x@example.test' });
     const refused = (code: string, message?: string) => (error: unknown) => {
       assert.equal((error as { code?: string }).code, code, (error as Error).message);
@@ -161,8 +168,8 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
     await failure(await get('', 'engagements/not-a-guid/workflow/tasks'), 404, 'not.found');
     await failure(await get('?taskId=nope'), 400, 'request.invalid');
     await failure(await get('', `engagements/${randomUUID()}/workflow/tasks`), 403, 'scope.denied');
-    await assert.rejects(workflowTaskWorkspace(actor(admin), engagementId, null), refused('scope.denied'));
-    await assert.rejects(workflowTaskWorkspace(actor(readOnly), engagementId, null), refused('scope.denied'));
+    for (const user of [admin, readOnly, unassigned])
+      await assert.rejects(workflowTaskWorkspace(actor(user), engagementId, null), refused('scope.denied'));
     await assert.rejects(workflowTaskWorkspace(actor(fixtureUser, otherFirm), engagementId, null), refused('scope.denied'));
     assert.deepEqual(await ok(await get('/mapping-options')), { engagementId, mappingVersionId: null, fsliCodes: [], truncated: false });
     assert.deepEqual(await ok(await get('/assignees')), [
@@ -186,7 +193,8 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
     await failure(await post('', request({ assigneeUserId: readOnly })), 403, 'scope.denied', 'The assignee has no active grant for this scope.');
     await failure(await post('', request({ assigneeUserId: outsider })), 403, 'scope.denied', 'The assignee has no active grant for this scope.');
     await failure(await post('', request({ assigneeUserId: admin })), 403, 'scope.denied', 'The assignee is not an active staff user in this firm.');
-    await assert.rejects(createWorkflowTask(actor(admin), engagementId, { ...request(), title: 'x', fsliCode: null, mappingVersionId: null, assigneeUserId: null, dueDate: null, assignedRole: null } as never),
+    await failure(await post('', request({ assigneeUserId: unassigned })), 403, 'scope.denied', 'The assignee has no active grant for this scope.');
+    for (const user of [admin, unassigned]) await assert.rejects(createWorkflowTask(actor(user), engagementId, { ...request(), title: 'x', fsliCode: null, mappingVersionId: null, assigneeUserId: null, dueDate: null, assignedRole: null } as never),
       refused('scope.denied'));
 
     const key = randomUUID();
@@ -227,6 +235,7 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
         const staffCookie = await token(staff);
         const otherCookie = await token(outsider);
         const readerCookie = await token(readOnly);
+        const unassignedCookie = await token(unassigned);
         const hidden = await value(await post('', request({ title: 'Other client queue task' }), true,
           `engagements/${otherEngagement}/workflow/tasks`));
         const filter = '&engagementFilterId=' + engagementId;
@@ -289,6 +298,10 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
         await failure(await q('view=TEAM&afterTaskId=' + first), 400, 'workflow.queue-invalid');
         assert.equal((await q('view=TEAM', null)).status, 401);
         await failure(await q('view=TEAM' + filter, otherCookie), 403, 'scope.denied');
+        // Firm-wide rights without an assignment: an empty queue, and a refusal for a named engagement or its client.
+        assert.deepEqual(await ok(await q('view=TEAM&includeSummary=true', unassignedCookie)), emptyTeam);
+        for (const named of [filter, '&engagementFilterId=' + otherEngagement, '&clientFilterId=' + clientId])
+          await failure(await q('view=TEAM' + named, unassignedCookie), 403, 'scope.denied');
         const mine = await ok(await q('view=MY_TASKS' + filter, staffCookie));
         assert.deepEqual(mine.tasks.map((r: { taskId: string }) => r.taskId), [assigned]);
         await failure(await q('view=TEAM', readerCookie), 403, 'scope.denied'); // read-only plus a future work grant
@@ -439,6 +452,7 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
         const staffAuth = await issue(staff);
         const outsiderAuth = await issue(outsider);
         const readOnlyAuth = await issue(readOnly);
+        const unassignedAuth = await issue(unassigned);
         const managerAuth = { cookie, ...xsrf };
         const api = (suffix: string, body: object, auth: Record<string, string> = staffAuth) =>
           fetch(`http://127.0.0.1:${address.port}/api/ui/practice/time/entries${suffix}`, {
@@ -467,8 +481,10 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
         assert.equal(await value(await action('submit')), true);
         await failure(await action('approve'), 403, 'scope.denied');
         await failure(await action('return', outsiderAuth, { reason: 'No access' }), 403, 'scope.denied');
+        await failure(await action('approve', unassignedAuth), 403, 'scope.denied');
         const lateManager = randomUUID();
         await db.user.create({ data: { id: lateManager, email: 'revoked-time-reviewer@example.test', role: 'REVIEWER' } });
+        await join(lateManager, engagementId, 'REVIEWER');
         await grant(lateManager, 'ENGAGEMENT_READ', { clientId });
         const lateWork = await grant(lateManager, 'FIELDWORK_WRITE', { clientId, engagementId });
         const lateReview = await grant(lateManager, 'REVIEW_RESOLVE', { clientId, engagementId });
@@ -557,6 +573,7 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
         await failure(await timeGet(staffAuth, { entriesBeforeCreatedAt: '2026-07-15T00:00:00Z' }), 400, 'request.invalid');
         await failure(await timeGet(readOnlyAuth), 403, 'scope.denied');
         await failure(await timeGet(lateAuth), 403, 'scope.denied');
+        await failure(await timeGet(unassignedAuth), 403, 'scope.denied');
 
         const setup = { title: '  Reconcile supplier statement  ', dueDate: '2027-02-05', engagementId,
           reportingPeriodId: null, fsliCode: null, mappingVersionId: null };
@@ -565,7 +582,7 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
             method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(body),
           });
         await failure(await taskCommand(setup, { cookie: staffAuth.cookie }), 403, 'csrf.invalid');
-        for (const auth of [outsiderAuth, lateAuth, readOnlyAuth]) await failure(await taskCommand(setup, auth), 403, 'scope.denied');
+        for (const auth of [outsiderAuth, lateAuth, readOnlyAuth, unassignedAuth]) await failure(await taskCommand(setup, auth), 403, 'scope.denied');
         for (const scope of [otherEngagement, randomUUID()]) await failure(await taskCommand({ ...setup, engagementId: scope }), 403, 'scope.denied');
         for (const change of [{ title: ' ' }, { title: 'x'.repeat(301) }, { dueDate: '2027-02-29' }, { phase: 'PLANNING' },
           { assigneeUserId: fixtureUser }, { engagementId: null }])

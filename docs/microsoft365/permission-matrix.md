@@ -18,11 +18,16 @@ When the optional Graph storage adapter is not selected, local nonproduction `ST
 
 Acceptance account/app IDs, folder bindings, credential location, verification dates and known limits are tracked in [the current tenant inventory](current-tenant.md). Secret values must never be recorded here. Directory synchronization, tenant provisioning, change notifications, production retention and production service acceptance remain out of scope until their owning tasks approve them.
 
-## Residual staff Full Control boundary (ADR-0006)
+## Staff rights on SharePoint sites (R23-D08, replaces ADR-0006)
 
-ADR-0006 records that assigned staff can hold Full Control on a client SharePoint site. That separately granted external right can allow direct access to sibling engagement folders in SharePoint, outside AuditSphere's engagement scope. Application engagement permissions and the app's selected-site grant cannot reduce those separately granted staff rights and do not make the site boundary an AuditSphere authorization boundary.
+Adopted on 2026-12-23: only administrators hold Full Control on a document site, and staff open only the client files they are assigned to. ADR-0006 of the source product let assigned staff hold Full Control on a client site, which also opened the folders of that client's other engagements. That model is withdrawn here.
 
-Preserve ADR-0006 and record this residual boundary rather than claiming that application permissions cover it. Requested grant state and observed provider grant state remain separate facts; changed assignments and drift need their own verification. If narrower external access is desired, D08 requires an explicit revised owner decision and provider verification. D08 remains pending in the source register: no narrower staff site-right model has been approved and no provider grant has been changed or re-verified by this note. No tenant permission, site grant or group membership was changed.
+What the application does:
+
+- It gives staff no right on any SharePoint site, library or folder. Staffing an engagement writes local records only, and dedicated client sites are not provisioned (D-P59).
+- The storage access profile is always `APP_MEDIATED`: staff read and write files through AuditSphere, which checks their assignment to the engagement on every request. Since 2026-12-23 `DIRECT_STAFF_COLLABORATION` can no longer be saved, verified or activated. A draft saved with it earlier stays readable and must be saved again.
+
+What the application cannot see or change: a right that somebody granted directly in SharePoint or Microsoft Entra. Before live client data goes in, a tenant administrator must confirm that no staff account or staff group has a right on the working site, the archive site or their libraries, and record the date, the site and the result in [the current tenant inventory](current-tenant.md). No tenant permission, site grant or group membership was changed or read for this note.
 
 ### Offboarding grant review
 

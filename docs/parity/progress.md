@@ -900,3 +900,11 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 - CI run 51413756566 for `aa10dd6e` failed the screen check: the new independence panel was wider than a phone. [Corrected](../evidence/C06/service-independence-2026-12-23.md#correction-the-panel-was-too-wide-for-a-phone) in `61551008`, with a stricter width check.
 - From `61551008`, [a missing Critical reply blocks only an unmodified opinion](../evidence/C17/d05-missing-critical-reply-2026-12-23.md). The Partner records a qualified opinion or a disclaimer for the exact missing cases, and nothing is signed before the quality review. Bank, custodian and lawyer cases start as Critical and cannot be lowered once approved for sending.
 - D05 is verified locally. M3-06 stays Partial because no confirmation has been sent to a real third party. The verified count is 276 of 314.
+
+## 2026-12-23 — Staff limited to assigned engagements (D08, first part)
+
+- From `4f8f1fa3`, [staff open only the engagements they are assigned to](../evidence/C02/d08-assigned-engagements-2026-12-23.md). A new test asks every engagement route in four roles as a person who is not on the team, first with rights on their own engagement and then on the whole firm.
+- Leaving the team now ends access even when a notification was sent. No staff right on SharePoint can be configured from the application.
+- A place in a group for group accounts no longer opens a member's approved package. Its engagement team offers it.
+- The whole test pack was replayed as an unassigned colleague; what stayed open is listed in the evidence for the firm to confirm.
+- D08 stays Partial. Next: closed files read-only everywhere, a second sign-in step for client contacts and the quarterly access review. The verified count is unchanged at 276 of 314.

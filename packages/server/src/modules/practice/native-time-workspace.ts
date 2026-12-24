@@ -4,7 +4,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { denied } from './billing.js';
-import { covers, engagementScope, workAuthority } from './native-work-authority.js';
+import { covers, workAuthority } from './native-work-authority.js';
 import type { NativeTimeQuery } from './native-time-input.js';
 
 type Tx = Prisma.TransactionClient;
@@ -67,7 +67,7 @@ export async function nativeTimeWorkspace(actor: StaffSessionActor, q: NativeTim
     const access = await workAuthority(tx, actor, new Date(), unavailable);
     if (!access) throw denied();
     const firmId = actor.firmId;
-    const visible = await tx.engagement.findMany({ where: { firmId, ...engagementScope(access.work) },
+    const visible = await tx.engagement.findMany({ where: { firmId, id: { in: access.work.map(e => e.engagementId) } },
       select: { id: true, clientId: true, name: true, state: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: MAX_OPTIONS + 1 });
     if (!visible.length) throw denied();
     if (visible.length > MAX_OPTIONS) throw unavailable();
@@ -89,8 +89,8 @@ export async function nativeTimeWorkspace(actor: StaffSessionActor, q: NativeTim
     const openTasks = tasks.flatMap(task => {
       const b = byId.get(task.id);
       if (!b || task.engagementId !== b.engagementId || task.clientId !== b.clientId ||
-          task.assigneeUserId !== b.assigneeUserIdSnapshot || !access.work.some(g => covers(g, b))) throw unavailable();
-      const manager = access.management.some(g => covers(g, b));
+          task.assigneeUserId !== b.assigneeUserIdSnapshot || !covers(access.work, b)) throw unavailable();
+      const manager = covers(access.management, b);
       if (manager) reviewTasks.push(task.id);
       if (b.heldAt || !['OPEN', 'IN_PROGRESS'].includes(task.status) ||
           (!manager && task.assigneeUserId !== actor.userId)) return [];
@@ -109,8 +109,8 @@ export async function nativeTimeWorkspace(actor: StaffSessionActor, q: NativeTim
     const writable = visible.filter(e => projectedArchiveContentState(e, now, cutoffs.get(e.id)) === 'WRITABLE');
     const workspace = {
       nativeNonbillableOnly: true, nativeEngagementTasks: true, nativeTimeChanges: true,
-      firmWide: access.work.some(g => !g.clientId && !g.engagementId),
-      isApprover: visible.some(e => access.management.some(g => covers(g, { engagementId: e.id, clientId: e.clientId }))),
+      firmWide: access.broad.firmWide,
+      isApprover: visible.some(e => covers(access.management, { clientId: e.clientId, engagementId: e.id })),
       // No unsupported period or FSLI is selectable in this mode.
       periods: [], engagements: writable.map(e => ({ id: e.id, clientId: e.clientId, label: e.name,
         mappingVersionId: null, fsliCodes: [] })),

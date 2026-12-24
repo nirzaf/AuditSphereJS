@@ -15,7 +15,7 @@ See the [adoption record](../decisions/R23-owner-adoption-2026-12-23.md). Each i
 - [x] D05 [a missing Critical reply allows only the modified opinion the Partner recorded, after the quality review](../evidence/C17/d05-missing-critical-reply-2026-12-23.md) verified locally. Banks, custodians and lawyers start as Critical. No real confirmation has been sent.
 - [ ] D06: PAdES certificate signing, timestamp and revocation checks in live use.
 - [ ] D07: dated VAT settings and income entry on release.
-- [ ] D08: assigned-engagement limits, administrator-only full control, staging targets.
+- [ ] D08: [staff open only the engagements they are assigned to, and no staff right on SharePoint can be configured](../evidence/C02/d08-assigned-engagements-2026-12-23.md), verified locally. Open: closed files read-only everywhere, second sign-in step for client contacts, quarterly access review, hosting and staging targets.
 - [x] D09 [quality partner decision, two-year cooling-off, public-interest marker and mandatory criteria](../evidence/C19/quality-partner-2026-12-23.md) verified locally. The firm must still name its quality partner.
 - [x] D10 [wholly owned, full-period perimeters](../evidence/C15/handoff.md#r23-d10-launch-boundary) enforced; later cases need a partner-accepted worked example.
 
@@ -126,7 +126,7 @@ All eleven canonical audit states are verified end-to-end by `canonicalStateDeri
 
 ## Decisions and outstanding professional acceptance
 
-The owner requested a separate restricted administrator review of active grants. Commercial users must not gain user administration access. The [owner adoption record](handoff/2026-12-20-owner-decisions-adopted.md) retains the interim controls for D01–D10. The unchecked items below track qualified professional sign-off and external acceptance separately. D08 still requires tenant and staging evidence. See [decision boundaries](traceability/rev23.json).
+The owner requested a separate restricted administrator review of active grants. Commercial users must not gain user administration access. The [owner adoption record](handoff/2026-12-20-owner-decisions-adopted.md) retains the interim controls for D01–D10. The unchecked items below track qualified professional sign-off and external acceptance separately. D08 still requires its client, closed-file and access-review controls plus tenant and staging evidence. See [decision boundaries](traceability/rev23.json).
 
 - [ ] **D01** Package and balance-invoice sequence (Engagement Partner + finance owner + technical owner)
 - [x] **D02** Assembly clock retention and amendments (Qualified audit/records owner)

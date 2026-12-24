@@ -816,10 +816,16 @@ export async function exerciseStatementCandidate(f: Fixture) {
       { taxonomyCode: 'PAYABLE', amount: '-40.000000', currency: 'QAR', sourceLineReference: 'B' }];
     const sha = (value: string) => createHash('sha256').update(value).digest('hex');
     const packs = path + '/external-packs';
-    const packId = (await post(packs, { ...review, clientId: other.id, engagementId: subsidiary.id, lines,
+    const pack = { ...review, clientId: other.id, engagementId: subsidiary.id, lines,
       periodStart: '2029-01-01', periodEnd: '2029-12-31', framework, reportingCurrency: 'QAR', periodBasis: '2029',
       taxonomyVersion: 'T1', mappingVersion: 'M1', sourceReference: 'Fixture', rawSourceHash: sha(JSON.stringify({ lines })),
-      declaredSignedTotal: '0.000000', normalizedSourceDigest: sha('EXPENSE|40.000000|QAR|A\nPAYABLE|-40.000000|QAR|B') }).then(ok)).value;
+      declaredSignedTotal: '0.000000', normalizedSourceDigest: sha('EXPENSE|40.000000|QAR|A\nPAYABLE|-40.000000|QAR|B') };
+    // [R23-D08] A place in the group is not enough: the preparer also needs a place on the subsidiary's engagement.
+    assert.equal((await post(packs, pack)).status, 403);
+    const team = { firmId, clientId: other.id, engagementId: subsidiary.id, userId: fixtureUser };
+    await db.membership.create({ data: { ...team, role: 'PREPARER' } });
+    await db.roleGrant.create({ data: { ...team, capability: 'ENGAGEMENT_READ', grantedBy: reviewerId, reason: 'Subsidiary team' } });
+    const packId = (await post(packs, pack).then(ok)).value;
     await post(packs + '/' + packId + '/reconcile', { ...review, evidenceReference: 'Tie out' }, reviewer).then(ok);
     await post(packs + '/' + packId + '/approve', review, reviewer).then(ok);
     const externalId = (await post(path + '/external-components', { ...review, externalComponentPackId: packId,

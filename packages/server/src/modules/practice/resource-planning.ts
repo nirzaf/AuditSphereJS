@@ -1,10 +1,11 @@
 import { staffRoles } from '@auditsphere/contracts';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
-import { ACTIVE_GRANT, firmAdministrator, grantCoversScope, isActive } from '../../platform/authorization.js';
+import { ACTIVE_GRANT, firmAdministrator } from '../../platform/authorization.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { ENGAGEMENT_WORK_OPEN_STATES, firmPartnerAuthority, uiServiceRoute } from '../../platform/ui-scope.js';
 import { denied, lockClient, lockFirm, refusal } from './billing.js';
+import { holdsEngagementAuthority } from './engagement-authority.js';
 import { uuidv7 } from '../../platform/uuid.js';
 
 /**
@@ -95,17 +96,12 @@ export const firmPlanner = (actor: PlanningActor, client: Client = db) => firmPa
 export const planningReader = async (actor: PlanningActor, client: Client = db) =>
   (await firmPlanner(actor, client)) || (await firmAdministrator(actor, client));
 
-/** Source allocation authority: the planning role on a grant covering the engagement (a Partner, D-P30). */
-async function engagementPlanner(actor: PlanningActor, clientId: string, engagementId: string, client: Client): Promise<boolean> {
-  const at = new Date();
-  const [identity, grants] = await Promise.all([
-    client.user.findUnique({ where: { id: actor.userId }, select: { active: true, role: true } }),
-    client.roleGrant.findMany({ where: { userId: actor.userId, ...ACTIVE_GRANT(actor.firmId, at) } }),
-  ]);
-  if (!identity?.active || identity.role !== 'APPROVER') return false;
-  const scope = { firmId: actor.firmId, clientId, engagementId };
-  return grants.some(grant => isActive(grant, at) && grantCoversScope(grant, scope));
-}
+/**
+ * Source allocation authority (a Partner, D-P30): the engagement's own Partner, or the firm-wide planner. The plan holds
+ * staff hours only, no client file content, so the planner needs no assignment to each engagement (R23-D08).
+ */
+const engagementPlanner = async (actor: PlanningActor, clientId: string, engagementId: string, client: Client) =>
+  (await firmPlanner(actor, client)) || (await holdsEngagementAuthority(client, actor, { clientId, engagementId }, ['APPROVER'], 'ENGAGEMENT_READ'));
 
 const STAFF_ROLES: readonly string[] = staffRoles;
 

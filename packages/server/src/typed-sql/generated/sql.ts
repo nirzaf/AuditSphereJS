@@ -5,18 +5,18 @@
 // @ts-nocheck 
 export { type $DbEnums } from "./sql/$DbEnums.js"
 
-export * from "./sql/commercialClientIdentityMatches.js"
+export * from "./sql/commercialRateCardDirect.js"
 
 export * from "./sql/practiceAnalyticsPage.js"
 
+export * from "./sql/practiceAccountBalances.js"
+
 export * from "./sql/commercialFeeMilestoneLock.js"
 
-export * from "./sql/practiceDeadlineCalendar.js"
+export * from "./sql/commercialClientIdentityMatches.js"
+
+export * from "./sql/practiceAnalyticsPageBilling.js"
 
 export * from "./sql/commercialClientGenerationLock.js"
 
-export * from "./sql/practiceAccountBalances.js"
-
-export * from "./sql/commercialRateCardDirect.js"
-
-export * from "./sql/practiceAnalyticsPageBilling.js"
+export * from "./sql/practiceDeadlineCalendar.js"

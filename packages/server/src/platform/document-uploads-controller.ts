@@ -1,11 +1,10 @@
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiCreatedResponse, ApiDefaultResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { Body, Controller, Param, Post, Put, Req, SerializeOptions, StandardSchemaSerializerInterceptor, StandardSchemaValidationPipe, UseGuards, UseInterceptors, UsePipes, BadRequestException } from '@nestjs/common';
+import { Body, Controller, Param, Post, Put, Req, SerializeOptions, StandardSchemaSerializerInterceptor, StandardSchemaValidationPipe, UseGuards, UseInterceptors, UsePipes } from '@nestjs/common';
 import { apiProblemSchema, documentUploadFinalizedSchema, documentUploadInitSchema, documentUploadReceivedSchema, documentUploadSessionSchema } from '@auditsphere/contracts';
 import { InternalIdentityGuard } from './auth.js';
 import { ReqActor } from './request-actor.js';
-import { finalizeDocumentUpload, getDocumentUploadSession, initiateDocumentUpload, receiveDocumentUpload, type UploadFilePart } from './document-uploads.js';
-
-type MultipartRequest = { file: (options?: { limits?: { fileSize?: number; files?: number; fields?: number; parts?: number }; throwFileSizeLimit?: boolean }) => Promise<UploadFilePart | undefined> };
+import { finalizeDocumentUpload, getDocumentUploadSession, initiateDocumentUpload, receiveDocumentUpload } from './document-uploads.js';
+import { singleFile, type SingleFileRequest } from './single-file-upload.js';
 
 @ApiTags('Documents')
 @ApiBearerAuth()
@@ -27,10 +26,8 @@ export class DocumentUploadsController {
   @ApiBody({ schema: { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' } } } })
   @ApiOkResponse({ standardSchema: documentUploadReceivedSchema })
   @SerializeOptions({ schema: documentUploadReceivedSchema })
-  async upload(@ReqActor() actorId: string, @Param('sessionId') sessionId: string, @Req() request: MultipartRequest) {
-    const part = await request.file({ limits: { fileSize: 15_000_000, files: 1, fields: 0, parts: 1 }, throwFileSizeLimit: false });
-    if (!part) throw new BadRequestException('A single file part is required.');
-    return receiveDocumentUpload(actorId, sessionId, part);
+  async upload(@ReqActor() actorId: string, @Param('sessionId') sessionId: string, @Req() request: SingleFileRequest) {
+    return receiveDocumentUpload(actorId, sessionId, await singleFile(request, 15_000_000, 'A single file part is required.'));
   }
 
   @Post(':sessionId/finalize')

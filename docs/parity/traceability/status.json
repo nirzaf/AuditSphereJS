@@ -477,7 +477,7 @@
     },
     "AC-46": {
       "status": "Partial",
-      "note": "Simulated setup reruns check the saved control before changing the working-site grant. Selected-site verification fails closed when the application holds a broader permission than Sites.Selected, when an unrelated site answers instead of denying access, when the control site is missing, and when Microsoft throttles the read; only the exact site, drive and root reads plus the unrelated-site denial record evidence and allow activation. Staff without firm administration are refused every setup, resource, template, provisioning and client-site route. The connection records only the configured tenant and refers to credentials by configuration name, and a placeholder client secret is refused at start-up. Every Microsoft 365 administration response in apps/api/tests/m365-selected-resources.integration.ts is screened, and none carries the app secrets, an access_token field or a bearer token. The tagged tests now also refuse a consent callback and identity token from another tenant, refuse provisioning into an unassigned site (worker and admin route fail closed without a binding), and the permission matrix records the ADR-0006 staff Full-Control residual limitation. Still open: live Microsoft 365 tenant acceptance and the D08 scope decision.",
+      "note": "Simulated setup reruns check the saved control before changing the working-site grant. Selected-site verification fails closed when the application holds a broader permission than Sites.Selected, when an unrelated site answers instead of denying access, when the control site is missing, and when Microsoft throttles the read; only the exact site, drive and root reads plus the unrelated-site denial record evidence and allow activation. Staff without firm administration are refused every setup, resource, template, provisioning and client-site route. The connection records only the configured tenant and refers to credentials by configuration name, and a placeholder client secret is refused at start-up. Every Microsoft 365 administration response in apps/api/tests/m365-selected-resources.integration.ts is screened, and none carries the app secrets, an access_token field or a bearer token. The tagged tests now also refuse a consent callback and identity token from another tenant, refuse provisioning into an unassigned site (worker and admin route fail closed without a binding), and a setup draft that gives staff direct access can no longer be saved, verified or activated (R23-D08). Still open: live Microsoft 365 tenant acceptance and the administrator's check of existing staff rights on the document sites.",
       "evidence": [
         "tests/m365-setup.test.ts",
         "apps/api/tests/m365-selected-resources.integration.ts",
@@ -654,12 +654,17 @@
     },
     "D08": {
       "status": "Partial",
-      "note": "Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D08). This repository record is not a qualified audit, legal or finance sign-off. Still open: Staff hold full control of the working document site; hosting, load and recovery targets need staging.",
+      "note": "Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D08). This repository record is not a qualified audit, legal or finance sign-off. Staff open only the engagements they are assigned to: every engagement route refuses a colleague who is not on the team, whatever rights they hold on the firm, and leaving the team ends access. Client acceptance and onboarding readiness stay open to a firm-wide right only until the first team exists. A place in a group for group accounts does not open a member's engagement. The application gives staff no right on SharePoint and direct staff access can no longer be configured. Still open: closed files are refused by most but not all commands, no screen or command creates a client contact's login (found 2026-12-24), client contacts sign in without a second factor, downloads do not yet end when the file closes, there is no quarterly access review, and hosting, load and recovery targets need staging. A tenant administrator must confirm that no staff account holds a direct right on a document site.",
       "evidence": [
+        "apps/api/tests/staff-assignment-boundary.integration.ts",
+        "tests/staff-access.integration.ts",
+        "apps/api/tests/client-acceptance-ui.integration.ts",
+        "apps/api/tests/consolidation-ui.integration.ts",
         "tests/m365-setup.test.ts",
         "apps/api/tests/m365-selected-resources.integration.ts",
         "apps/api/tests/m365-tenant-connection.integration.ts",
         "apps/api/tests/m365-workspace-provisioning.integration.ts",
+        "docs/evidence/C02/d08-assigned-engagements-2026-12-23.md",
         "docs/decisions/R23-owner-adoption-2026-12-23.md"
       ]
     },

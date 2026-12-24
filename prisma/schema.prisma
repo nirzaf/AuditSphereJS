@@ -357,6 +357,7 @@ model Engagement {
   version                Int                     @default(1)
   client                 Client                  @relation(fields: [firmId, clientId], references: [firmId, id])
   memberships            Membership[]
+  notifications          Notification[]
   portalMemberships      PortalMembership[]
   imports                TbImport[]
   roleGrants             RoleGrant[]
@@ -580,6 +581,7 @@ model User {
   tenantId                          String?                               @db.Uuid
   entraObjectId                     String?                               @db.Uuid
   memberships                       Membership[]
+  notifications                     Notification[]
   grants                            RoleGrant[]
   firmIdentityBindings              FirmIdentityBinding[]
   sessionRevocations                IdentitySessionRevocation[]
@@ -819,14 +821,14 @@ model Membership {
   role         String     @default("PREPARER")
   user         User       @relation(fields: [userId], references: [id])
   engagement   Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id])
-  notifications Notification[]
 
   @@id([userId, engagementId])
   @@index([firmId, clientId, engagementId])
 }
 
-/// Internal inbox items are scoped to one current engagement membership. The database
-/// composite FK prevents a notification from crossing staff or engagement boundaries.
+/// An internal inbox item for one person on one engagement. The database refuses a recipient who is not
+/// assigned to the engagement when it is written. It is retained when that person leaves the team, and
+/// reading it still needs a current assignment.
 model Notification {
   id              String     @id @default(uuid()) @db.Uuid
   engagementId    String     @db.Uuid
@@ -838,7 +840,8 @@ model Notification {
   createdAt       DateTime   @default(now()) @db.Timestamptz(6)
   readAt          DateTime?  @db.Timestamptz(6)
   version         Int        @default(1)
-  membership      Membership @relation(fields: [recipientUserId, engagementId], references: [userId, engagementId], onDelete: Restrict, map: "Notification_membership_scope_fkey")
+  recipient       User       @relation(fields: [recipientUserId], references: [id], onDelete: Restrict)
+  engagement      Engagement @relation(fields: [engagementId], references: [id], onDelete: Restrict)
 
   @@unique([recipientUserId, engagementId, eventKey])
   @@index([recipientUserId, engagementId, createdAt])

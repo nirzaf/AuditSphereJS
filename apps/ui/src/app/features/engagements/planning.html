@@ -39,9 +39,8 @@
         <section>
           <h3>Assign staff</h3>
           <p role="note">
-            When dedicated client-site provisioning is enabled, this assignment authorizes Full
-            Control over the entire client SharePoint site, including other engagements, sharing and
-            deletion. AuditSphere access remains engagement scoped.
+            This assignment opens this engagement in AuditSphere and no other. It gives no right on
+            the client's SharePoint site, where only administrators hold Full Control.
           </p>
           <form ngNoForm (submit)="$event.preventDefault(); assign()">
             <label [attr.for]="'staffing-person-' + engagementId()">Person</label>

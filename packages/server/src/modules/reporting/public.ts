@@ -11,11 +11,12 @@ type Header = { packageId: string; clientId: string; engagementId: string; clien
   periodId: string; periodStart: string; periodEnd: string; framework: string | null };
 
 export async function componentPackages(tx: Prisma.TransactionClient, scope: { firmId: string; groupId: string;
-  period: { startDate: Date; endDate: Date } }, page: number, options: { packageId?: string; excludePackageId?: string | null } = {}) {
-  const { packageId, excludePackageId } = options;
+  period: { startDate: Date; endDate: Date } }, page: number, options: { packageId?: string; excludePackageId?: string | null; engagementIds?: string[] } = {}) {
+  const { packageId, excludePackageId, engagementIds } = options;
   const filter = Prisma.sql`FROM validated_component_packages p WHERE p."firmId" = ${scope.firmId}::uuid
     ${packageId ? Prisma.sql`AND p."packageId" = ${packageId}::uuid` : Prisma.empty}
     ${excludePackageId ? Prisma.sql`AND p."packageId" <> ${excludePackageId}::uuid` : Prisma.empty}
+    ${engagementIds ? Prisma.sql`AND p."engagementId" = ANY(${engagementIds}::uuid[])` : Prisma.empty}
     AND EXISTS (SELECT FROM "ConsolidationMember" m WHERE m."firmId" = p."firmId"
       AND m."groupId" = ${scope.groupId}::uuid AND m."clientId" = p."clientId"
       AND m."effectiveFrom" <= ${scope.period.endDate}

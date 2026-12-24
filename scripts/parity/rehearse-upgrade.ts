@@ -62,6 +62,29 @@ async function seed(client: import('pg').Client) {
 }
 
 type RehearsalClient = import('pg').Client;
+/** R23-D08: a notification alone kept the first person's place on a team. The others keep theirs for a reason of their own. */
+async function seedTeamPlaces(client: RehearsalClient) {
+  const { firm, account, engagement } = (await client.query<{ firm: string; account: string; engagement: string }>(
+    'SELECT "firmId" AS firm,"clientId" AS account,id AS engagement FROM "Engagement" ORDER BY id LIMIT 1')).rows[0]!;
+  for (const [name, notified, rights] of [
+    ['left', true, ['revoked']], ['returned', true, ['revoked', 'current']], ['firm-wide', true, []], ['not-notified', false, ['revoked']],
+  ] as const) {
+    const person = randomUUID();
+    await client.query(`INSERT INTO "User" (id,email,role) VALUES ($1,$2,'PREPARER')`, [person, `${name}@places.invalid`]);
+    await client.query(`INSERT INTO "Membership" ("userId","firmId","clientId","engagementId",role) VALUES ($1,$2,$3,$4,'PREPARER')`,
+      [person, firm, account, engagement]);
+    for (const right of rights) await client.query(`INSERT INTO "RoleGrant"(id,"userId","firmId","clientId","engagementId",capability,"grantedBy","grantedAt","revokedAt","revokedBy")
+      VALUES ($1,$2,$3,$4,$5,'ENGAGEMENT_READ',$2,now() - interval '2 days',CASE WHEN $6 THEN now() END,CASE WHEN $6 THEN $2::uuid END)`,
+      [randomUUID(), person, firm, account, engagement, right === 'revoked']);
+    if (notified) await client.query(`INSERT INTO "Notification" (id,"engagementId","recipientUserId","eventKey",kind,title,body)
+      VALUES ($1,$2,$3,'places','LIFECYCLE','Planning started','Planning started.')`, [randomUUID(), engagement, person]);
+  }
+}
+async function teamPlaces(client: RehearsalClient) {
+  return (await client.query<{ email: string; member: boolean; notified: boolean }>(`SELECT u.email,
+      EXISTS (SELECT 1 FROM "Membership" m WHERE m."userId" = u.id) AS member, EXISTS (SELECT 1 FROM "Notification" n WHERE n."recipientUserId" = u.id) AS notified
+    FROM "User" u WHERE u.email LIKE '%@places.invalid' ORDER BY u.email`)).rows.map(row => [row.email.split('@')[0], row.member, row.notified]);
+}
 type ReminderRole = 'auditsphere_api' | 'auditsphere_worker' | 'auditsphere_report';
 const retainedReminderTables = ['"NativeTaskReminderRun"', '"NativeTaskReminderOutcome"'] as const;
 async function asReminderRole<T>(client: RehearsalClient, role: ReminderRole, run: () => Promise<T>) {
@@ -508,6 +531,8 @@ try {
   const before = await connect(url, async client => {
     await seed(client);
     await seedPreUpgradeReceivables(client);
+    await seedTeamPlaces(client);
+    assert.deepEqual(await teamPlaces(client), [['firm-wide', true, true], ['left', true, true], ['not-notified', true, false], ['returned', true, true]]);
     return checkpoint(client);
   });
   assert.equal(before.rows.length, 2);
@@ -570,6 +595,8 @@ try {
     assert.deepEqual(migrated.map(m => m.migration_name), ids);
     assert.deepEqual(await snapshot(client), before.rows);
     assert.deepEqual(await capturePreUpgradeReceivables(client), before.finance, 'migration must preserve financial records and their reconciliation');
+    assert.deepEqual(await teamPlaces(client), [['firm-wide', true, true], ['left', false, true], ['not-notified', true, false], ['returned', true, true]],
+      'only the place that a notification alone had kept ends, and every notification is retained');
     for (const table of ['RetainedWorkpaper', 'RetainedWorkpaperContent', 'WorkpaperCommand', 'ProcedureRiskLink', 'WorkprogramRiskLink', 'CurrencyConfiguration', 'CurrencyObservation', 'CurrencyApproval', 'AccountingProfileRevision', 'FxSchedule', 'FxDecision', 'ExternalPack', 'ExternalPackDecision', 'ComponentPin', 'PinApproval', 'ComponentTranslation', 'TranslationReview', 'IntercompanyMatch', 'MatchApproval', 'GroupProfile', 'AuditReportingProfile', 'AuditReportingDecision', 'GroupAcceptance', 'PerimeterApproval', 'GroupJournal', 'GroupReview', 'MatchReservation', 'ConsolidationRun', 'RunApproval', 'GroupDeliverable', 'GroupDeliveryAction', 'AdvancedSchedule', 'AdvancedExecution', 'ScheduleReview', 'ExecutionReview', 'ConsolidationOwnership', 'ConsolidationScope', 'ConsolidationGroup', 'ConsolidationGrant', 'ConsolidationRevocation', 'ConsolidationMember', 'PlanningReceipt', 'AccountingEvidenceAction', 'RetainedAccountingLink', 'AcceptanceQuestionEvidence', 'EngagementActivation', 'EngagementDirectory', 'EngagementDirectoryCategory', 'ClientOffboardingRecord',
       'StatementPin', 'StatementContentReview', 'StatementArtifact', 'StatementComposition', 'PackageDecision', 'StatementRender', 'ClientLedgerProof', 'ClientLedgerProofReview', 'ClientLedgerPart', 'ClientLedgerBatch', 'ClientLedgerJournal', 'ClientLedgerLine', 'ClientLedgerDecision',
       'ClientDimensionRevision', 'ClientDimensionEdit',

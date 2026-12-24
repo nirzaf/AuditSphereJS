@@ -1,6 +1,6 @@
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiCreatedResponse, ApiDefaultResponse, ApiOkResponse, ApiProduces, ApiTags } from '@nestjs/swagger';
 import {
-  BadRequestException, Body, Controller, Get, Param, Post, Put, Req, Res, SerializeOptions,
+  Body, Controller, Get, Param, Post, Put, Req, Res, SerializeOptions,
   StandardSchemaSerializerInterceptor, StandardSchemaValidationPipe, StreamableFile, UseGuards, UseInterceptors, UsePipes,
 } from '@nestjs/common';
 import {
@@ -18,9 +18,8 @@ import {
   decideApprovedAsset, decideDocumentTemplateVersion, initiateApprovedAsset, initiateApprovedAssetVersion,
   listDocumentTemplateCatalog, prepareApprovedAssetDownload, previewDocumentTemplate, receiveApprovedAsset,
 } from './document-templates.js';
-import type { UploadFilePart } from './document-uploads.js';
+import { singleFile, type SingleFileRequest } from './single-file-upload.js';
 
-type MultipartRequest = { file: (options?: { limits?: { fileSize?: number; files?: number; fields?: number; parts?: number }; throwFileSizeLimit?: boolean }) => Promise<UploadFilePart | undefined> };
 type DownloadReply = { raw: { once(event: 'finish' | 'close', listener: () => void): unknown }; header(name: string, value: string): unknown };
 
 @ApiTags('Document templates')
@@ -92,10 +91,8 @@ export class DocumentTemplatesController {
   @ApiBody({ schema: { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' } } } })
   @ApiOkResponse({ standardSchema: approvedAssetUploadResultSchema })
   @SerializeOptions({ schema: approvedAssetUploadResultSchema })
-  async uploadAsset(@ReqActor() actorId: string, @Param('engagementId') engagementId: string, @Param('assetId') assetId: string, @Param('versionId') versionId: string, @Req() request: MultipartRequest) {
-    const part = await request.file({ limits: { fileSize: 5_000_000, files: 1, fields: 0, parts: 1 }, throwFileSizeLimit: false });
-    if (!part) throw new BadRequestException('A single approved asset file is required.');
-    return receiveApprovedAsset(actorId, engagementId, assetId, versionId, part);
+  async uploadAsset(@ReqActor() actorId: string, @Param('engagementId') engagementId: string, @Param('assetId') assetId: string, @Param('versionId') versionId: string, @Req() request: SingleFileRequest) {
+    return receiveApprovedAsset(actorId, engagementId, assetId, versionId, await singleFile(request, 5_000_000, 'A single approved asset file is required.'));
   }
 
   @Post('assets/:assetId/versions/:versionId/decision')

@@ -58,6 +58,11 @@ test('workflow templates move from a Partner draft through independent review to
     await db.roleGrant.create({ data: { userId: scopedOnly, capability: 'ENGAGEMENT_READ', firmId,
       grantedBy: fixtureUser, grantedAt: new Date(Date.now() + 3_600_000), reason: 'Scheduled firm access' } });
     await grant(scopedOnly, 'one client', { clientId });
+    // Templates belong to the firm; an engagement's plan opens only to its team (R23-D08). Pax is on none of these teams.
+    await db.membership.createMany({ data: [
+      ...[matching, different, unclassified].map(row => ({ userId: fixtureUser, firmId, clientId, engagementId: row.id, role: 'APPROVER' })),
+      ...[matching, different].map(row => ({ userId: scopedOnly, firmId, clientId, engagementId: row.id, role: 'APPROVER' })),
+    ] });
     const actor = (userId: string, firm = firmId) => ({ sessionId: randomUUID(), userId, firmId: firm, generation: '1', staff: true, displayName: null, email: 'x@example.test' });
     const refused = (code: string, message?: string) => (error: unknown) => {
       assert.equal((error as { code?: string }).code, code, (error as Error).message);
@@ -207,6 +212,7 @@ test('workflow templates move from a Partner draft through independent review to
     assert.deepEqual(await ok(await plan(unclassified.id)), [], 'Do not infer a historical service route');
     assert.deepEqual(await engagementWorkflowTemplates(actor(scopedOnly), matching.id), [choice]);
     await assert.rejects(engagementWorkflowTemplates(actor(fixtureUser, otherFirm), matching.id), refused('scope.denied'));
+    await assert.rejects(engagementWorkflowTemplates(actor(partner2), matching.id), refused('scope.denied'));
     const oneEngagement = await db.roleGrant.create({ data: { userId: scopedOnly, capability: 'ENGAGEMENT_READ', firmId,
       clientId, engagementId: matching.id, grantedBy: fixtureUser, reason: 'one engagement' } });
     await db.roleGrant.updateMany({ where: { userId: scopedOnly, clientId, engagementId: null },
@@ -455,7 +461,6 @@ test('workflow templates move from a Partner draft through independent review to
       serviceRoute: 'FinancialStatementAudit', serviceProfileId: 'standard',
       periodStart: date('2027-01-01'), periodEnd: date('2027-12-31'),
     } });
-    await db.membership.create({ data: { ...scope, userId: fixtureUser, role: 'APPROVER' } });
     const configurationGrant = await db.roleGrant.create({ data: { ...scope, userId: fixtureUser,
       capability: 'REVIEW_RESOLVE', grantedBy: fixtureUser } });
     await db.roleGrant.create({ data: { ...scope, userId: fixtureUser, capability: 'FIELDWORK_WRITE', grantedBy: fixtureUser } });

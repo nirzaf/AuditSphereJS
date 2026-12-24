@@ -41,6 +41,16 @@ commands. A countdown row that names another release cannot grant editing
 or shorten the current assembly window. Keep previously authorized receipts
 readable when no applicable schedule remains.
 
+## Assignment (R23-D08)
+
+`engagement-authority.ts` and `native-work-authority.ts` decide who may open an
+engagement's tasks, budget, milestones, time and communication records. A right
+on the firm or the client is never enough: the person also needs a place on that
+engagement's team, in a role that allows the work. Lists leave other engagements
+out. Ending the assignment ends the place, unless another current right names
+the engagement. `apps/api/tests/staff-assignment-boundary.integration.ts` asks
+every engagement route as staff who are not on the team.
+
 ## Nest composition
 
 `practice.module.ts` registers this module's controllers. Providers belong there too; `AppModule` only imports the module.

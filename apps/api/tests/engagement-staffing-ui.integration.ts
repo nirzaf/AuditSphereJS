@@ -25,7 +25,7 @@ test('engagement staffing assigns and revokes reviewed source levels with retain
     const server = await import('@auditsphere/server');
     const {
       db, fixtureUser, BudgetUiController, StaffSessionController, StaffSignInController, StaffSessionGuard, certificationSourceDigest,
-      previewStaffingChange, revokeStaffing, canWorkOnEngagement, engagementPlanning,
+      previewStaffingChange, revokeStaffing, canWorkOnEngagement, engagementPlanning, listNotificationInbox,
     } = server;
     disconnect = () => db.$disconnect();
 
@@ -50,6 +50,7 @@ test('engagement staffing assigns and revokes reviewed source levels with retain
     for (const u of [fixtureUser, rita]) for (const c of ['ENGAGEMENT_READ', 'FIELDWORK_WRITE', 'REVIEW_RESOLVE']) await grant(u, c);
     for (const u of [pam, pete, mo, sam]) await grant(u, 'ENGAGEMENT_READ', { clientId });
     await grant(cleo, 'ENGAGEMENT_READ');
+    await grant(sam, 'FIELDWORK_WRITE');
     const engagement = (client: string, name: string, firm = firmId) => db.engagement.create({ data: { firmId: firm, clientId: client, name, serviceRoute: 'FinancialStatementAudit', serviceProfileId: 'standard', periodStart: new Date('2026-01-01T00:00:00Z'), periodEnd: new Date('2026-12-31T00:00:00Z') } });
     const engagementId = (await engagement(clientId, 'FY26 audit')).id;
     const otherEngagement = (await engagement(otherClient, 'Other audit', otherFirm)).id;
@@ -107,6 +108,15 @@ test('engagement staffing assigns and revokes reviewed source levels with retain
     const value = async (response: Response) => (await ok(response)).value;
     const assign = (userId: string, level: string) => ({ action: 'ASSIGN', userId, level, assignmentId: null });
     const scope = { clientId, engagementId };
+
+    // R23-D08: Paula's and Rita's rights cover the whole firm, but a file opens only to the people on its team.
+    await failure(await get('/planning'), 403, 'scope.denied');
+    await failure(await post('/staffing-change/preview', { requestId: randomUUID(), fields: assign(sam, 'SENIOR_AUDITOR') }), 403, 'scope.denied', 'Staffing change is unavailable.');
+    await failure(await post('/staffing', { userId: sam, level: 'SENIOR_AUDITOR', reviewedClientSiteAccess: true }), 403, 'scope.denied');
+    await assert.rejects(previewStaffingChange(actor(rita), engagementId, { requestId: randomUUID(), fields: assign(sam, 'STAFF_ASSOCIATE') }), refused('scope.denied'));
+    assert.equal(await db.membership.count({ where: { engagementId } }), 0);
+    for (const [userId, role] of [[fixtureUser, 'APPROVER'], [rita, 'REVIEWER']] as const)
+      await db.membership.create({ data: { userId, firmId, clientId, engagementId, role } });
 
     // Preview refusals: bad shapes, other firms, self-staffing, rank, identity ceiling and certification.
     await failure(await post('/staffing-change/preview', { requestId: randomUUID(), fields: { ...assign(sam, 'SENIOR_AUDITOR'), assignmentId: randomUUID() } }), 400, 'request.invalid', 'Select the exact staffing change.');
@@ -177,7 +187,10 @@ test('engagement staffing assigns and revokes reviewed source levels with retain
     ]);
     assert.ok(!planning.candidates.some(c => c.userId === sam || c.userId === pam));
 
-    // Revoke Sam through the reviewed workspace: the staffing grants, the membership and Sam's sessions end.
+    // Revoke Sam through the reviewed workspace: the staffing grants, the membership and Sam's sessions end. Sam was
+    // notified on this engagement and still holds a firm-wide work right; neither keeps the file open (R23-D08).
+    await db.notification.create({ data: { engagementId, recipientUserId: sam, eventKey: 'staffing-test', kind: 'LIFECYCLE', title: 'Planning started', body: 'Planning started.' } });
+    assert.equal((await listNotificationInbox(sam, engagementId)).length, 1);
     const revokeFields = { action: 'REVOKE', userId: sam, level: 'SENIOR_AUDITOR', assignmentId: receipt.assignmentId };
     await failure(await post('/staffing-change/preview', { requestId: randomUUID(), fields: { ...revokeFields, level: 'STAFF_ASSOCIATE' } }), 409, 'revision.stale');
     const revokeRequest = randomUUID();
@@ -190,6 +203,8 @@ test('engagement staffing assigns and revokes reviewed source levels with retain
     assert.equal(await db.membership.count({ where: { userId: sam, engagementId } }), 0);
     assert.equal(await db.identitySessionRevocation.count({ where: { userId: sam } }), 1);
     assert.equal(await canWorkOnEngagement(db, actor(sam), scope), false);
+    assert.equal(await db.notification.count({ where: { engagementId, recipientUserId: sam } }), 1);
+    await assert.rejects(listNotificationInbox(sam, engagementId), /not found/i);
     await failure(await post('/staffing-change/preview', { requestId: randomUUID(), fields: revokeFields }), 409, 'revision.stale');
     // Sam can be staffed again, and the session cutoff moves the reviewed epoch.
     const again = await value(await post('/staffing-change/preview', { requestId: randomUUID(), fields: assign(sam, 'STAFF_ASSOCIATE') }));

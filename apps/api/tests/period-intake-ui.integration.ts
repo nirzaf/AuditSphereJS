@@ -4209,6 +4209,16 @@ test('[AC-48] [AC-13] [AC-14] [AC-15] [AC-44] C09 accepts only reviewed current 
           assert.equal((await fetch(root + scope + '/components', { method: 'POST',
             headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) })).status, 403);
           const submit = (changes: object) => post(scope + '/components', { ...body, ...changes }, xsrf);
+          // [R23-D08] A group preparer with firm-wide rights, who is not on the engagement's team, is not offered its package.
+          const groupOnly = (await db.user.create({ data: { email: 'group-only@example.test', role: 'REVIEWER' } })).id;
+          await db.roleGrant.create({ data: { userId: groupOnly, firmId, grantedBy: reviewerId, reason: 'Group tests', capability: 'ENGAGEMENT_READ' } });
+          await db.consolidationGrant.create({ data: { firmId, groupId, role: 'PREPARE', grantedByUserId: reviewerId, userId: groupOnly } });
+          const groupSession = (await createStaffSession(groupOnly)).sessionToken, groupToken = staffXsrfToken(groupSession);
+          const unassigned = { cookie: `auditsphere_session=${groupSession}; XSRF-TOKEN=${groupToken}`, 'x-xsrf-token': groupToken };
+          const offered = await ok(await read(root + scope, unassigned));
+          assert.equal(offered.canPrepare, true);
+          assert.deepEqual([offered.eligiblePackages.totalCount, offered.eligiblePackages.items], [0, []]);
+          assert.equal((await post(scope + '/components', body, unassigned)).status, 403);
           assert.equal((await submit({ engagementId: other })).status, 403);
           assert.equal((await submit({ ownershipPercent: '99.999999' })).status, 400);
           assert.equal((await submit({ packageId: reviewedPackageId })).status, 400);

@@ -6,7 +6,7 @@ import { consolidationFixture } from './consolidation-fixture.js';
 
 test('a domestic component correction requires its own approval and both reviewed versions survive isolated restore', async () => {
   const browser = process.env.RUN_OPENING_CORRECTION_BROWSER === '1';
-  const { db, firmId, clientId, maker, peer, foreign, close, origin, readRestoredCorrection } = await consolidationFixture(browser ? 'maker' : undefined);
+  const { db, firmId, clientId, maker, peer, foreign, assign, close, origin, readRestoredCorrection } = await consolidationFixture(browser ? 'maker' : undefined);
   try {
     const groupId = (await maker.ok('/groups', { code: 'CORRECTION', name: 'Synthetic correction group' })).value;
     const group = '/groups/' + groupId;
@@ -40,6 +40,7 @@ test('a domestic component correction requires its own approval and both reviewe
     const original = '/scopes/' + originalId;
     const engagement = await db.engagement.create({ data: { firmId, clientId, name: 'Synthetic source component',
       serviceRoute: 'AUDIT', periodStart: originalPeriod.startDate, periodEnd: originalPeriod.endDate } });
+    await assign(engagement);
     const sha = (value: string) => createHash('sha256').update(value).digest('hex');
     const review = { reviewed: true, expectedGroupRevision: 2 };
     const submission = async (scope: string, amount: string, sourceReference: string, second?: typeof engagement): Promise<string> => {
@@ -140,6 +141,7 @@ test('a domestic component correction requires its own approval and both reviewe
     // Two approved H1 runs are eligible for H2. A correction cannot exchange them.
     const second = await db.engagement.create({ data: { firmId, clientId, name: 'Synthetic second half',
       serviceRoute: 'AUDIT', periodStart: otherPeriod.startDate, periodEnd: otherPeriod.endDate } });
+    await assign(second);
     const successor = { ...base, periodId: otherPeriod.id, openingBasis: 'APPROVED_PRIOR_SCOPE',
       priorScopeVersionId: createdId, expectedOpeningRunHash: correctedReport.runHash };
     const successorId = (await maker.ok('/scopes', successor)).value;

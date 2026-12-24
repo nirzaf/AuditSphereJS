@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { consolidationFixture } from './consolidation-fixture.js';
 
 test('[AC-37][AC-38] intercompany matches preserve signed differences, gross exposure and independent review', async () => {
-  const { db, firmId, other, clientId, maker, peer, foreign, fixtureUser, member, origin, close } = await consolidationFixture();
+  const { db, firmId, other, clientId, maker, peer, foreign, fixtureUser, member, assign, origin, close } = await consolidationFixture();
   const tempDirs: string[] = [];
   try {
     const buyer = await db.client.create({ data: { firmId, name: 'Subsidiary' } });
@@ -22,6 +22,7 @@ test('[AC-37][AC-38] intercompany matches preserve signed differences, gross exp
     for (const [id, code] of [[clientId, 'AR'], [buyer.id, 'AP']] as const) {
       const engagement = await db.engagement.create({ data: { clientId: id, firmId, name: 'H1', serviceRoute: 'AUDIT',
         periodStart: period.startDate, periodEnd: period.endDate } });
+      await assign(engagement);
       const signed = code === 'AR' ? '1200.000000' : '-1200.000000';
       const offset = code === 'AR' ? '-1200.000000' : '1200.000000';
       const sha256 = sha(code + ',' + signed + '\nOFFSET,' + offset);

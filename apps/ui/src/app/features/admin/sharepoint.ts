@@ -26,10 +26,10 @@ import { currentVerification, editableResource, selectedResources } from './shar
           <label>Site ID<input formControlName="siteId" maxlength="2000" /></label>
           <label>Library / drive ID<input formControlName="driveId" maxlength="2000" /></label>
           <label>Root folder ID<input formControlName="rootFolderId" maxlength="2000" /></label>
-          <label>Storage access profile<select formControlName="accessProfile"><option value="APP_MEDIATED">App mediated</option><option value="DIRECT_STAFF_COLLABORATION">Direct staff collaboration</option></select></label>
-          <p>Direct collaboration requires its separate human ACL review. Saving these IDs grants no staff or client access.</p>
+          <p>Staff open files through AuditSphere only. On the SharePoint site itself, only administrators hold Full Control. Saving these IDs grants no staff or client access.</p>
+          @if(d.accessProfile !== 'APP_MEDIATED') { <p role="status">This draft allows direct staff access, which is no longer permitted. Save it again before verifying it.</p> }
           @if(editableResource(d.state)) {
-            <label><input type="checkbox" formControlName="reviewed" /> I reviewed the exact site, library, root and access profile.</label>
+            <label><input type="checkbox" formControlName="reviewed" /> I reviewed the exact site, library and root.</label>
             <button matButton type="button" (click)="saveResourceDraft()" [disabled]="!resourceScope() || busy() || uncertain()">Save resource tab draft</button>
             <button matButton type="button" (click)="recoverResourceDraft()" [disabled]="!resourceScope() || busy() || uncertain()">Recover resource tab draft</button>
             <button matButton="filled" [disabled]="resourceForm.invalid || busy() || uncertain()">Save resource draft</button>
@@ -83,7 +83,7 @@ export class SharePointAdministration {
   readonly changed = output<void>();
   readonly ws = this.api.resource(() => '/api/ui/administration/microsoft365/resources', selectedResources, 'Current firm-wide Administrator access is required.');
   readonly resourceForm = this.fb.group({ siteUrl: ['', [Validators.required, Validators.maxLength(2000)]], siteId: ['', Validators.required],
-    driveId: ['', Validators.required], rootFolderId: ['', Validators.required], accessProfile: ['APP_MEDIATED'], reviewed: [false, Validators.requiredTrue] });
+    driveId: ['', Validators.required], rootFolderId: ['', Validators.required], reviewed: [false, Validators.requiredTrue] });
   readonly templateForm = this.fb.group({ purpose: ['CLIENT_WORKSPACE'], manifestJson: ['', [Validators.required, Validators.maxLength(20000)]], reviewed: [false, Validators.requiredTrue] });
   readonly verifyReviewed = this.fb.control(false); readonly activateReviewed = this.fb.control(false); readonly activationTemplate = this.fb.control('');
   readonly archiveActivateReviewed = this.fb.control(false);
@@ -100,7 +100,7 @@ export class SharePointAdministration {
       this.resourceForm.reset(); this.templateForm.reset({ purpose: 'CLIENT_WORKSPACE', manifestJson: w?.workspace.clientDefaultManifest ?? '', reviewed: false });
       this.verifyReviewed.reset(); this.activateReviewed.reset(); this.archiveActivateReviewed.reset(); this.approveReviewed.reset(); this.activationTemplate.reset(); this.templateId.set('');
       this.resourceScope.set(null); this.templateScope.set(null);
-      if(w?.workspace.draft) { const d = w.workspace.draft; this.resourceForm.patchValue({ siteUrl: d.siteUrl ?? '', siteId: d.siteId ?? '', driveId: d.driveId ?? '', rootFolderId: d.rootFolderId ?? '', accessProfile: d.accessProfile });
+      if(w?.workspace.draft) { const d = w.workspace.draft; this.resourceForm.patchValue({ siteUrl: d.siteUrl ?? '', siteId: d.siteId ?? '', driveId: d.driveId ?? '', rootFolderId: d.rootFolderId ?? '' });
         if(!editableResource(d.state)) this.resourceForm.disable(); else this.resourceForm.enable(); }
       this.resourceForm.controls.reviewed.setValue(false, {emitEvent:false});
       this.templateForm.controls.reviewed.setValue(false, {emitEvent:false});
@@ -108,7 +108,7 @@ export class SharePointAdministration {
       void this.refreshDraftScopes(w);
       if(w && this.refreshing) { this.uncertain.set(false); this.refreshing = false; this.message.set('Persisted state refreshed. Review it before submitting another action.'); }
     });
-    const subscriptions = [ ...(['siteUrl','siteId','driveId','rootFolderId','accessProfile'] as const).map(key =>
+    const subscriptions = [ ...(['siteUrl','siteId','driveId','rootFolderId'] as const).map(key =>
       this.resourceForm.controls[key].valueChanges.subscribe(() => {
         this.resourceForm.controls.reviewed.setValue(false, { emitEvent: false });
         this.archiveActivateReviewed.setValue(false, { emitEvent: false });
@@ -119,7 +119,7 @@ export class SharePointAdministration {
     inject(DestroyRef).onDestroy(() => subscriptions.forEach(s => s.unsubscribe()));
     effect(() => { this.session.invalidation(); this.archiveActivateReviewed.reset(); this.message.set(''); this.failed.set(false); this.uncertain.set(false); });
   }
-  private resourceValues() { const v=this.resourceForm.getRawValue(); return {siteUrl:v.siteUrl,siteId:v.siteId,driveId:v.driveId,rootFolderId:v.rootFolderId,accessProfile:v.accessProfile}; }
+  private resourceValues() { const v=this.resourceForm.getRawValue(); return {siteUrl:v.siteUrl,siteId:v.siteId,driveId:v.driveId,rootFolderId:v.rootFolderId,accessProfile:'APP_MEDIATED' as const}; }
   private templateValues() { const v=this.templateForm.getRawValue(); return {purpose:v.purpose,manifestJson:v.manifestJson}; }
   private async refreshDraftScopes(w: ReturnType<typeof selectedResources> | null) {
     if(!w) return;
@@ -134,12 +134,12 @@ export class SharePointAdministration {
     this.templateScope.set({entity:`sharepoint-template:${owner}`,baseRevision:templateHash});
   }
   private async digest(value:string):Promise<string> { const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)); return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join(''); }
-  private resourceDraft(raw:unknown):{siteUrl:string;siteId:string;driveId:string;rootFolderId:string;accessProfile:'APP_MEDIATED'|'DIRECT_STAFF_COLLABORATION'}|null {
+  private resourceDraft(raw:unknown):{siteUrl:string;siteId:string;driveId:string;rootFolderId:string;accessProfile:'APP_MEDIATED'}|null {
     if(!raw||typeof raw!=='object'||Array.isArray(raw)) return null; const x=raw as Record<string,unknown>;
     if(Object.keys(x).sort().join(',')!=='accessProfile,driveId,rootFolderId,siteId,siteUrl' ||
       !['siteUrl','siteId','driveId','rootFolderId'].every(k=>typeof x[k]==='string'&&(x[k] as string).length<=2000) ||
-      (x['accessProfile']!=='APP_MEDIATED'&&x['accessProfile']!=='DIRECT_STAFF_COLLABORATION')) return null;
-    return x as {siteUrl:string;siteId:string;driveId:string;rootFolderId:string;accessProfile:'APP_MEDIATED'|'DIRECT_STAFF_COLLABORATION'};
+      x['accessProfile']!=='APP_MEDIATED') return null;
+    return x as {siteUrl:string;siteId:string;driveId:string;rootFolderId:string;accessProfile:'APP_MEDIATED'};
   }
   private templateDraft(raw:unknown):{purpose:'CLIENT_WORKSPACE'|'ENGAGEMENT_WORKSPACE';manifestJson:string}|null {
     if(!raw||typeof raw!=='object'||Array.isArray(raw)) return null; const x=raw as Record<string,unknown>;
@@ -182,7 +182,7 @@ export class SharePointAdministration {
       ste ? w.clientSteManifest : w.clientDefaultManifest : ste ? w.engagementSteManifest : w.engagementDefaultManifest);
   }
   canVerify(): boolean { const w = this.ws.data(), d = w?.workspace.draft; return !!w?.probeConfigured && !!d && editableResource(d.state) &&
-    d.consentState === 'VERIFIED' && !!d.siteId && !!d.driveId && !!d.rootFolderId && !!d.siteUrl; }
+    d.accessProfile === 'APP_MEDIATED' && d.consentState === 'VERIFIED' && !!d.siteId && !!d.driveId && !!d.rootFolderId && !!d.siteUrl; }
   canActivate(): boolean { const w = this.ws.data()?.workspace, d = w?.draft, v = w?.verification; return !!d && d.connectionState === 'VERIFIED' &&
     d.consentState === 'VERIFIED' && !!v && currentVerification(v.state,v.observedAt) && !!this.activationTemplate.value && this.activateReviewed.value; }
   canActivateArchive(): boolean {
@@ -201,7 +201,7 @@ export class SharePointAdministration {
   }
   async saveResource(): Promise<void> { const d = this.ws.data()?.workspace.draft; if(!d || this.resourceForm.invalid || !editableResource(d.state)) return;
     if(!(await this.confirmNavigation('resource'))) return;
-    await this.run('resources/save', { ...this.resourceForm.getRawValue(), draftId: d.id, expectedRevision: d.revision }, 'Draft saved. Its selected-site verification is invalidated until the exact boundary is checked again.'); }
+    await this.run('resources/save', { ...this.resourceValues(), reviewed: this.resourceForm.controls.reviewed.value, draftId: d.id, expectedRevision: d.revision }, 'Draft saved. Its selected-site verification is invalidated until the exact boundary is checked again.'); }
   async saveTemplate(): Promise<void> { const w = this.ws.data(); if(!w || this.templateForm.invalid) return;
     if(!(await this.confirmNavigation('template'))) return;
     const expectedVersion = w.workspace.templates.find(t => t.purpose === this.templateForm.controls.purpose.value)?.version ?? '0';

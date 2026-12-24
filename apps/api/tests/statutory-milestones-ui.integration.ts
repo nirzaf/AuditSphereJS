@@ -40,8 +40,9 @@ test('[AC-11] statutory milestones are calculated, saved as retained revisions a
 
     // Mia is a firm-wide REVIEWER with work, review and read grants (source Manager); Sam is a PREPARER on client one
     // (source Staff); Rae only reads client one; Ada is the operational ADMIN, who reads but configures nothing (D-P10).
+    // Uma has Mia's firm-wide rights and no assignment, so she opens no engagement (R23-D08).
     const firmId = randomUUID(), clientId = randomUUID(), otherClient = randomUUID();
-    const staff = randomUUID(), admin = randomUUID(), outsider = randomUUID(), readOnly = randomUUID();
+    const staff = randomUUID(), admin = randomUUID(), outsider = randomUUID(), readOnly = randomUUID(), unassigned = randomUUID();
     await db.firm.create({ data: { id: firmId, name: 'Milestone firm' } });
     await db.client.create({ data: { id: clientId, firmId, name: 'Client one', legalName: 'Client One LLC' } as never });
     await db.client.create({ data: { id: otherClient, firmId, name: 'Client two' } as never });
@@ -50,9 +51,11 @@ test('[AC-11] statutory milestones are calculated, saved as retained revisions a
     await db.user.create({ data: { id: admin, email: 'ada@example.test', displayName: 'Ada Admin', role: 'ADMIN' } });
     await db.user.create({ data: { id: outsider, email: 'oli@example.test', displayName: 'Oli Other', role: 'PREPARER' } });
     await db.user.create({ data: { id: readOnly, email: 'rae@example.test', displayName: null, role: 'PREPARER' } });
+    await db.user.create({ data: { id: unassigned, email: 'uma@example.test', displayName: 'Uma Unassigned', role: 'REVIEWER' } });
     const grant = (userId: string, capability: string, scope: Record<string, string> = {}) =>
       db.roleGrant.create({ data: { userId, capability, firmId, grantedBy: fixtureUser, reason: 'staffing', ...scope } as never });
-    for (const capability of ['FIELDWORK_WRITE', 'REVIEW_RESOLVE', 'ENGAGEMENT_READ']) await grant(fixtureUser, capability);
+    for (const capability of ['FIELDWORK_WRITE', 'REVIEW_RESOLVE', 'ENGAGEMENT_READ'])
+      for (const user of [fixtureUser, unassigned]) await grant(user, capability);
     await grant(staff, 'FIELDWORK_WRITE', { clientId });
     await grant(staff, 'ENGAGEMENT_READ', { clientId });
     await grant(admin, 'ENGAGEMENT_READ');
@@ -67,6 +70,12 @@ test('[AC-11] statutory milestones are calculated, saved as retained revisions a
     const engagementId = await engagement(clientId, 'FY audit', date(-10));
     const otherEngagement = await engagement(otherClient, 'Other audit', date(-10));
     const undated = await engagement(clientId, 'Undated audit', null);
+    await db.membership.createMany({ data: [
+      ...[engagementId, undated].map(id => ({ userId: fixtureUser, firmId, clientId, engagementId: id, role: 'REVIEWER' })),
+      { userId: fixtureUser, firmId, clientId: otherClient, engagementId: otherEngagement, role: 'REVIEWER' },
+      { userId: outsider, firmId, clientId: otherClient, engagementId: otherEngagement, role: 'PREPARER' },
+      ...[[staff, 'PREPARER'], [readOnly, 'PREPARER'], [admin, 'ADMIN']].map(([userId, role]) => ({ userId: userId!, firmId, clientId, engagementId, role: role! })),
+    ] });
     const actor = (userId: string) => ({ sessionId: randomUUID(), userId, firmId, generation: '1', staff: true, displayName: null, email: 'x@example.test' });
     const refused = (code: string, message?: string) => (error: unknown) => {
       assert.equal((error as { code?: string }).code, code, (error as Error).message);
@@ -116,7 +125,7 @@ test('[AC-11] statutory milestones are calculated, saved as retained revisions a
     await failure(await get(`engagements/${randomUUID()}/milestones`), 403, 'scope.denied', 'Access denied.');
     assert.equal(await engagementMilestones(actor(admin), engagementId), null);
     assert.equal(await engagementMilestones(actor(readOnly), engagementId), null);
-    await assert.rejects(engagementMilestones(actor(outsider), engagementId), refused('scope.denied'));
+    for (const user of [outsider, unassigned]) await assert.rejects(engagementMilestones(actor(user), engagementId), refused('scope.denied'));
 
     // The route checks and the service's chronology, period and adjustment checks.
     const calculate = `${milestones}/calculate`;
@@ -149,7 +158,7 @@ test('[AC-11] statutory milestones are calculated, saved as retained revisions a
       statutoryFilingCutoff: todayDay + 80, fieldworkStartDate: null, draftReportDate: null, finalReportDate: null,
       adjustmentReason: null, warningOverrideReason: null, ...overrides,
     });
-    for (const user of [readOnly, admin, staff])
+    for (const user of [readOnly, admin, staff, unassigned])
       await assert.rejects(saveMilestones(actor(user), engagementId, request()), refused('scope.denied'));
     const first = await value(await post(milestones, { statutoryFilingCutoff: iso(80), adjustmentReason: '  not needed  ', warningOverrideReason: 'none' }));
     assert.deepEqual({ ...first, id: undefined, scheduledAt: undefined }, {
@@ -232,7 +241,7 @@ test('[AC-11] statutory milestones are calculated, saved as retained revisions a
     });
     await failure(await get('engagements/nope/deadline-reminders'), 404, 'not.found');
     await assert.rejects(engagementDeadlineReminders(actor(readOnly), engagementId), refused('scope.denied'));
-    await assert.rejects(engagementDeadlineReminders(actor(admin), engagementId), refused('scope.denied'));
+    for (const user of [admin, unassigned]) await assert.rejects(engagementDeadlineReminders(actor(user), engagementId), refused('scope.denied'));
     assert.equal((await engagementDeadlineReminders(actor(staff), engagementId)).items.length, 4);
 
     // The calendar: current plan dates and open, unheld task due dates in the visible engagements, by date, kind and source.
@@ -268,6 +277,7 @@ test('[AC-11] statutory milestones are calculated, saved as retained revisions a
     assert.equal(page1.hasMore, false);
     assert.deepEqual((await deadlineCalendar(actor(staff), { days: 7, timing: 'all', page: 0 })).items, week);
     assert.equal((await deadlineCalendar(actor(outsider), { days: 7, timing: 'all', page: 0 })).items.length, 22);
+    assert.deepEqual((await deadlineCalendar(actor(unassigned), { days: 90, timing: 'all', page: 0 })).items, []);
     const denied = 'The deadline calendar is unavailable in your current engagement scope.';
     await assert.rejects(deadlineCalendar(actor(readOnly), { days: 7, timing: 'all', page: 0 }), refused('scope.denied', denied));
     await assert.rejects(deadlineCalendar(actor(admin), { days: 7, timing: 'all', page: 0 }), refused('scope.denied', denied));

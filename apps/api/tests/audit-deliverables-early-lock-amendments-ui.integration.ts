@@ -813,6 +813,7 @@ test('[AC-48] [AC-30] [AC-35] deliverables sign/signature, bundle assembly, earl
       firmId, clientId, name: 'Separate active engagement for calendar paging', serviceRoute: 'FinancialStatementAudit',
       periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31'),
     }, select: { id: true } });
+    await db.membership.create({ data: { firmId, clientId, engagementId: neighbour.id, userId: reviewerId, role: 'REVIEWER' } });
     await db.roleGrant.create({ data: { firmId, clientId, engagementId: neighbour.id, userId: reviewerId,
       capability: 'FIELDWORK_WRITE', grantedBy: partnerId, grantedAt: pastGrant, reason: 'Calendar fixture' } });
     const nextPageTasks: string[] = [];

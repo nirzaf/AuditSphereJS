@@ -137,19 +137,56 @@ export async function firmCommercialAuthority(actor: Pick<StaffSessionActor, 'us
 }
 
 /**
- * Client acceptance authority (docs/parity D-P9). The source grants acceptance work by firm role;
- * here the user's own role is the ceiling and a current grant of the capability must name this
- * client, or the whole firm, and no single engagement. Callers still check the client is the firm's.
+ * R23-D08: staff open only the client files they are assigned to. A right covering the whole firm therefore opens a client's
+ * or an engagement's file only to its team, each person within their place on it. While nobody is assigned the right is
+ * enough, because this work comes before the first team.
  */
-export async function clientAcceptanceAuthority(actor: Pick<StaffSessionActor, 'userId' | 'firmId'>, capability: Capability,
-  clientId: string | null, at = new Date(), client: AuthClient = db): Promise<boolean> {
+async function openToActor(actor: Pick<StaffSessionActor, 'userId' | 'firmId'>, capability: Capability,
+  file: { clientId: string } | { engagementId: string }, client: AuthClient): Promise<boolean> {
+  const team = { firmId: actor.firmId, ...file };
+  const own = await client.membership.findMany({ where: { ...team, userId: actor.userId }, select: { role: true, user: { select: { role: true } } } });
+  if (own.length) return own.some(place => roleCapabilityAllowed(place.role, capability, place.user.role));
+  return !await client.membership.findFirst({ where: team, select: { engagementId: true } });
+}
+
+/** Firm commercial authority over one engagement's commercial file, such as its onboarding readiness. */
+export async function engagementCommercialAuthority(actor: Pick<StaffSessionActor, 'userId' | 'firmId'>, engagementId: string,
+  at = new Date(), client: AuthClient = db): Promise<boolean> {
+  return await firmCommercialAuthority(actor, at, client) && openToActor(actor, 'COMMERCIAL_MANAGE', { engagementId }, client);
+}
+
+/** The widest current grant of a capability on this client: naming it, or the whole firm. The user's own role is the ceiling. */
+async function clientGrant(actor: Pick<StaffSessionActor, 'userId' | 'firmId'>, capability: Capability, clientId: string | null,
+  at: Date, client: AuthClient): Promise<'client' | 'firm' | null> {
   const [identity, grants] = await Promise.all([
     client.user.findUnique({ where: { id: actor.userId }, select: { active: true, role: true } }),
     activeGrants(client, actor.userId, capability, at),
   ]);
-  if (!identity?.active || !roleCapabilityAllowed(identity.role, capability, identity.role)) return false;
-  return grants.some(grant => isActive(grant, at) && grant.firmId === actor.firmId && grant.engagementId === null &&
+  if (!identity?.active || !roleCapabilityAllowed(identity.role, capability, identity.role)) return null;
+  const covering = grants.filter(grant => isActive(grant, at) && grant.firmId === actor.firmId && grant.engagementId === null &&
     (grant.clientId === null || (clientId !== null && grant.clientId === clientId)));
+  return covering.some(grant => grant.clientId !== null) ? 'client' : covering.length ? 'firm' : null;
+}
+
+/**
+ * Authority over the firm's own records about a client, such as its invoices (docs/parity D-P17): the user's own role is the
+ * ceiling and a current grant must name this client, or the whole firm, and no single engagement. It opens no client file.
+ */
+export async function clientRecordAuthority(actor: Pick<StaffSessionActor, 'userId' | 'firmId'>, capability: Capability,
+  clientId: string | null, at = new Date(), client: AuthClient = db): Promise<boolean> {
+  return !!await clientGrant(actor, capability, clientId, at, client);
+}
+
+/**
+ * Client acceptance authority (docs/parity D-P9). The source grants acceptance work by firm role; here it needs the same
+ * grant as {@link clientRecordAuthority}. A grant naming the client is an assignment to it (R23-D08); a firm-wide grant
+ * needs a place on one of the client's engagement teams, see {@link openToActor}. Without a client the subject is the
+ * firm's own, such as scoring rules. Callers still check the client is the firm's.
+ */
+export async function clientAcceptanceAuthority(actor: Pick<StaffSessionActor, 'userId' | 'firmId'>, capability: Capability,
+  clientId: string | null, at = new Date(), client: AuthClient = db): Promise<boolean> {
+  const grant = await clientGrant(actor, capability, clientId, at, client);
+  return grant === 'firm' && clientId !== null ? openToActor(actor, capability, { clientId }, client) : !!grant;
 }
 
 /**

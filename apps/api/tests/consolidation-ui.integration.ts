@@ -7,7 +7,7 @@ import { RATE_LIMIT_WINDOW_MS } from '../src/security-controls.js';
 import { consolidationFixture } from './consolidation-fixture.js';
 
 test('[AC-36] consolidation grants isolate effective membership history and serialize competing submissions', async () => {
-  const { db, fixtureUser, firmId, other, clientId, member, maker, peer, foreign, origin, close } = await consolidationFixture();
+  const { db, fixtureUser, firmId, other, clientId, member, maker, peer, foreign, assign, origin, close } = await consolidationFixture();
   try {
     const group = { code: ' SYN ', name: ' Synthetic group ' };
     for (const denied of [await member('REVIEWER', firmId, true), await member('PREPARER'), await member('ADMIN')])
@@ -234,6 +234,19 @@ test('[AC-36] consolidation grants isolate effective membership history and seri
     assert.equal(ownershipView.canApproveScope, false);
     assert.equal((await maker.request(packs, pack, false)).status, 403);
     assert.equal((await maker.request(packs, { ...pack, engagementId: randomUUID() })).status, 403);
+    // [R23-D08] A place in the group does not open a member's engagement: its team offers the engagement and its figures.
+    const component = { packageId: randomUUID(), clientId, engagementId: engagement.id, ownershipPercent: '100', controlMethod: 'CONTROLLED',
+      periodBasis: 'H1', taxonomyVersion: 'T1', mappingVersion: randomUUID() };
+    const unassigned = await maker.ok(packs + '?selectedClientId=' + clientId + '&selectedEngagementId=' + engagement.id);
+    assert.deepEqual([unassigned.canSubmitPack, unassigned.eligibleEngagements, unassigned.eligibleEngagementTotalCount, unassigned.resolvedEngagement],
+      [true, [], 0, null]);
+    assert.equal((await maker.request(packs, pack)).status, 403);
+    assert.equal((await maker.request(base + '/components', component)).status, 403);
+    assert.equal(await db.externalPack.count(), 0);
+    await assign(engagement);
+    assert.deepEqual((await maker.ok(packs)).eligibleEngagements.map((e: { engagementId: string }) => e.engagementId), [engagement.id]);
+    // With the assignment the request is read, and refused because no such package exists.
+    assert.equal((await maker.request(base + '/components', component)).status, 400);
     assert.equal((await maker.request(packs, { ...pack, expectedGroupRevision: 4 })).status, 409);
     for (const patch of [{ normalizedSourceDigest: '0'.repeat(64) }, { declaredSignedTotal: '0.000204' },
       { declaredSignedTotal: '0.0002050' }, { lines: null }, { reportingCurrency: 'USD' }, { reviewed: false }])
@@ -320,6 +333,7 @@ test('[AC-36] consolidation grants isolate effective membership history and seri
     if (process.env['RUN_GROUP_BROWSER'] === '1') {
       const secondAudit = await db.engagement.create({ data: { firmId, clientId: secondClient.id, name: 'Subsidiary audit',
         serviceRoute: 'AUDIT', periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-06-30') } });
+      await assign(secondAudit);
       const secondPack = (await maker.ok(packs, { ...pack, clientId: secondClient.id, engagementId: secondAudit.id })).value;
       await peer.ok(packs + '/' + secondPack + '/reconcile', reconcile);
       await peer.ok(packs + '/' + secondPack + '/approve', review);

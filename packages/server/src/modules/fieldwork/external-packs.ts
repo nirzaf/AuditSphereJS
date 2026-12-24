@@ -5,7 +5,7 @@ import type { ExternalPack, ExternalPackDecision, Prisma } from '../../generated
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
 import { uiDate, uiEngagementStatus, uiServiceRoute } from '../../platform/ui-scope.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { currentInternalDecision, parse, scoped, type Context } from './consolidation-workspace.js';
+import { assignedEngagements, currentInternalDecision, parse, scoped, type Context } from './consolidation-workspace.js';
 import { componentPeriodAlignmentReason } from './consolidation-period-alignment.js';
 import { amount, line, compare, total, normalized, digest, verify } from './pack-integrity.js';
 
@@ -42,7 +42,7 @@ export const submitPack = (a: Actor, scopeId: string, body: unknown) => scoped(a
   if (total(lines) !== declaredSignedTotal) throw new UiError(400, 'reconciliation.rejected', 'Declared total differs from the signed lines.');
   if (normalized(lines) !== input.normalizedSourceDigest) throw new UiError(400, 'mapping.invalid', 'The normalized source digest does not match the exact imported lines.');
   if (!await eligible(tx, ctx, clientId)) throw blocked('The external component entity is not in the approved perimeter.');
-  if (!await tx.engagement.findFirst({ where: { id: engagementId, firmId: a.firmId, clientId }, select: { id: true } })) throw denied();
+  if (!await hasCapability(tx, a.userId, 'ENGAGEMENT_READ', { firmId: a.firmId, clientId, engagementId })) throw denied();
   if (reportingCurrency !== ctx.scope.reportingCurrency && (!ctx.scope.translationPolicyVersionId ||
     !await tx.currencyConfiguration.findFirst({ where: { id: ctx.scope.translationPolicyVersionId, firmId: a.firmId,
       functionalCurrency: reportingCurrency, approval: { isNot: null } } }))) throw blocked('Currency is outside the approved scope inputs.');
@@ -158,7 +158,8 @@ export const packPage = (a: Actor, scopeId: string, query: unknown) => scoped(a,
   const selected = prepare && q.selectedClientId && await tx.client.findFirst({ where: { ...member, id: q.selectedClientId }, select: clientSelect });
   const clientView = (c: typeof clients[number]) => ({ clientId: c.id, legalName: c.name,
     membershipEffectiveFrom: uiDate(c.consolidationMembers[0]!.effectiveFrom) });
-  const engagement = { firmId, client: member, ...(q.selectedClientId && { clientId: q.selectedClientId }) };
+  const engagement = { firmId, id: { in: prepare ? await assignedEngagements(tx, a) : [] }, client: member,
+    ...(q.selectedClientId && { clientId: q.selectedClientId }) };
   const select = { id: true, clientId: true, name: true, state: true, serviceRoute: true, periodStart: true, periodEnd: true };
   const states = q.engagementSearch && prepare ? await tx.engagement.findMany({ where: engagement, distinct: ['state'], select: { state: true } }) : [];
   const filter = like(q.engagementSearch);
@@ -168,7 +169,7 @@ export const packPage = (a: Actor, scopeId: string, query: unknown) => scoped(a,
   const engagements = prepare ? await tx.engagement.findMany({ where: engagementWhere, select,
     orderBy: [{ clientId: 'asc' }, { periodEnd: 'desc' }, { id: 'asc' }],
     skip: (q.engagementPage - 1) * q.engagementPageSize, take: q.engagementPageSize }) : [];
-  const resolved = prepare && q.selectedEngagementId && await tx.engagement.findFirst({ where: { ...engagement, id: q.selectedEngagementId }, select });
+  const resolved = prepare && q.selectedEngagementId && await tx.engagement.findFirst({ where: { AND: [engagement, { id: q.selectedEngagementId }] }, select });
   const engagementView = (e: typeof engagements[number]) => ({ engagementId: e.id, clientId: e.clientId,
     serviceRoute: uiServiceRoute(e), periodStart: uiDate(e.periodStart), periodEnd: uiDate(e.periodEnd), status: uiEngagementStatus(e.state) });
   return { ...ctx.basis, scopeStatus: ctx.scope.approval ? 'APPROVED' : 'DRAFT', currentUserId: a.userId, reportingCurrency: ctx.scope.reportingCurrency,

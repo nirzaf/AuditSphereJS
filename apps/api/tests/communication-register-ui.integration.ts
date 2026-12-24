@@ -33,9 +33,10 @@ test('the communication register appends internal notes with follow-ups under th
     // Mia (signed in) is a firm-wide REVIEWER with review authority, the source Manager. Cal is an APPROVER on client one.
     // Sam is a PREPARER, Ada the operational ADMIN (D-P10) and Oli a REVIEWER on the other client: none of them may use
     // this register. Rae (client one) and Fay (whole firm) are follow-up choices; Bob's grant covers only the other
-    // engagement and Ina is inactive, so neither is offered (D-P53).
+    // engagement and Ina is inactive, so neither is offered (D-P53). Uma has Mia's firm-wide rights and is on no team:
+    // the register is closed to her and she is no choice (R23-D08).
     const firmId = randomUUID(), clientId = randomUUID(), otherClient = randomUUID(), otherFirm = randomUUID();
-    const cal = randomUUID(), sam = randomUUID(), ada = randomUUID(), oli = randomUUID(), rae = randomUUID(), fay = randomUUID(), bob = randomUUID(), ina = randomUUID();
+    const cal = randomUUID(), sam = randomUUID(), ada = randomUUID(), oli = randomUUID(), rae = randomUUID(), fay = randomUUID(), bob = randomUUID(), ina = randomUUID(), uma = randomUUID();
     await db.firm.create({ data: { id: firmId, name: 'Register firm' } });
     await db.firm.create({ data: { id: otherFirm, name: 'Other firm' } });
     await db.client.create({ data: { id: clientId, firmId, name: 'Client one' } as never });
@@ -45,7 +46,7 @@ test('the communication register appends internal notes with follow-ups under th
       [sam, 'sam@example.test', 'Sam Staff', 'PREPARER', true], [ada, 'ada@example.test', 'Ada Admin', 'ADMIN', true],
       [oli, 'oli@example.test', 'Oli Other', 'REVIEWER', true], [rae, 'rae@example.test', null, 'PREPARER', true],
       [fay, 'fay@example.test', 'Fay Finance', 'BILLING', true], [bob, 'bob@example.test', 'Bob Elsewhere', 'PREPARER', true],
-      [ina, 'ina@example.test', 'Ina Inactive', 'PREPARER', false],
+      [ina, 'ina@example.test', 'Ina Inactive', 'PREPARER', false], [uma, 'uma@example.test', 'Uma Unassigned', 'REVIEWER', true],
     ] as const) await db.user.create({ data: { id, email, displayName, role, active } });
     const grant = (userId: string, capability: string, scope: Record<string, unknown> = {}, firm = firmId) =>
       db.roleGrant.create({ data: { userId, capability, firmId: firm, grantedBy: fixtureUser, reason: 'staffing', ...scope } as never });
@@ -55,8 +56,7 @@ test('the communication register appends internal notes with follow-ups under th
     const engagementId = await engagement(clientId, 'FY audit');
     const sibling = await engagement(clientId, 'Sibling audit');
     const elsewhere = await engagement(otherClient, 'Other audit');
-    await grant(fixtureUser, 'REVIEW_RESOLVE');
-    await grant(fixtureUser, 'ENGAGEMENT_READ');
+    for (const user of [fixtureUser, uma]) for (const capability of ['REVIEW_RESOLVE', 'ENGAGEMENT_READ']) await grant(user, capability);
     await grant(cal, 'REVIEW_RESOLVE', { clientId });
     await grant(sam, 'FIELDWORK_WRITE', { clientId });
     await grant(ada, 'REVIEW_RESOLVE');
@@ -66,6 +66,12 @@ test('the communication register appends internal notes with follow-ups under th
     await grant(bob, 'ENGAGEMENT_READ', { clientId, engagementId: sibling });
     await grant(ina, 'ENGAGEMENT_READ');
     await grant(oli, 'REVIEW_RESOLVE', {}, otherFirm);
+    const join = (userId: string, id: string, role: string) => db.membership.create({ data: { userId, firmId,
+      clientId: id === elsewhere ? otherClient : clientId, engagementId: id, role } });
+    for (const [user, role] of [[fixtureUser, 'REVIEWER'], [cal, 'APPROVER'], [sam, 'PREPARER'], [ada, 'ADMIN'],
+      [rae, 'PREPARER'], [fay, 'BILLING'], [ina, 'PREPARER']] as const) await join(user, engagementId, role);
+    for (const [user, role] of [[fixtureUser, 'REVIEWER'], [cal, 'APPROVER'], [bob, 'PREPARER']] as const) await join(user, sibling, role);
+    for (const user of [fixtureUser, oli]) await join(user, elsewhere, 'REVIEWER');
     const actor = (userId: string, firm = firmId) => ({ userId, firmId: firm });
     const refused = (code: string, message?: string) => (error: unknown) => {
       assert.equal((error as { code?: string }).code, code, (error as Error).message);
@@ -119,7 +125,7 @@ test('the communication register appends internal notes with follow-ups under th
     const empty = await ok(await get(''));
     assert.deepEqual({ ...empty, eligibleStaff: undefined }, { engagementId, canRecord: true, page: 0, hasMore: false, entries: [], eligibleStaff: undefined });
     assert.deepEqual(empty.eligibleStaff.map((s: { name: string }) => s.name), ['Ada Admin', 'Cal Partner', 'Fay Finance', 'Mia Manager', 'Sam Staff', 'rae@example.test']);
-    for (const who of [sam, ada, oli]) await assert.rejects(communicationRegister(actor(who), engagementId, 0),
+    for (const who of [sam, ada, oli, uma]) await assert.rejects(communicationRegister(actor(who), engagementId, 0),
       refused('scope.denied', 'The communication register is unavailable in your current engagement scope.'));
     await assert.rejects(communicationRegister(actor(oli, otherFirm), engagementId, 0), refused('scope.denied'));
     await assert.rejects(communicationRegister(actor(cal), elsewhere, 0), refused('scope.denied'));
@@ -148,10 +154,11 @@ test('the communication register appends internal notes with follow-ups under th
     assert.equal(await db.engagementCommunicationNote.count(), 0);
     await failure(await post(meeting(), true, randomUUID()), 403, 'scope.denied');
     await assert.rejects(recordCommunication(actor(sam), engagementId, { ...meeting(), occurredOn: null } as never), refused('communication.invalid'));
+    await assert.rejects(recordCommunication(actor(uma), engagementId, meeting() as never), refused('scope.denied'));
     for (const who of [sam, ada]) await assert.rejects(recordCommunication(actor(who), engagementId, {
       requestId: randomUUID(), kind: 'MEETING', occurredOn: 20_000, subject: 'S', notes: 'N', correspondenceReference: null, commitment: null, followUpOn: null, responsibleUserId: null,
     }), refused('scope.denied'));
-    for (const unavailable of [bob, ina, oli, randomUUID()])
+    for (const unavailable of [bob, ina, oli, uma, randomUUID()])
       await failure(await post(meeting({ followUpOn: day(2), responsibleUserId: unavailable, commitment: 'Send the list' })), 400,
         'communication.staff-unavailable', 'Choose a current staff member for this engagement.');
 
@@ -233,7 +240,6 @@ test('the communication register appends internal notes with follow-ups under th
     assert.equal((await ok(await get('', sibling))).canRecord, true);
 
     if (process.env.RUN_OVERDUE_REGISTER_BROWSER === '1') {
-      await db.membership.create({ data: { userId: fixtureUser, firmId, clientId, engagementId, role: 'REVIEWER' } });
       await new Promise<void>((done, reject) => {
         const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
           stdio: 'inherit', env: { ...process.env, RUN_COMMUNICATIONS_BROWSER: '1', COMMUNICATIONS_ORIGIN: origin,
@@ -255,6 +261,7 @@ test('the communication register appends internal notes with follow-ups under th
 
     // The same work must succeed under the provisioned API login, not only as the owner.
     const restricted = await engagement(clientId, 'Restricted login audit');
+    await join(fixtureUser, restricted, 'REVIEWER');
     assert.deepEqual(await runAsApiLogin(uri, 'apps/api/tests/practice-records-role.ts', ['communications', firmId, fixtureUser, restricted]), { ok: true });
   } finally {
     await app?.close();

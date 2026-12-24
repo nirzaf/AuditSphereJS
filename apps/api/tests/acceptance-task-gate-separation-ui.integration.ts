@@ -60,6 +60,7 @@ test('[AC-51] finishing every ordinary task leaves the blocked gate visible and 
     await db.membership.createMany({ data: [
       { ...scope, userId: partner, role: 'APPROVER' },
       { ...scope, userId: fixtureUser, role: 'REVIEWER' },
+      { ...scope, userId: staff, role: 'PREPARER' },
     ] });
     await grant(partner, 'LIFECYCLE_COMMAND', { clientId, engagementId });
 

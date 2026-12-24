@@ -231,12 +231,9 @@ async function closeReviewerAccess(tx: Prisma.TransactionClient, scope: Scope, r
   const revoked = await tx.roleGrant.updateMany({ where: { ...scope, userId: reviewerUserId, revokedAt: null, reason: APPOINTMENT_REASON },
     data: { revokedAt: at, revokedBy: actorId } });
   if (!revoked.count) return;
-  // As in engagement staffing: the membership stays only while another grant or a retained notification depends on it.
-  const [remaining, notifications] = await Promise.all([
-    tx.roleGrant.count({ where: { ...scope, userId: reviewerUserId, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: at } }] } }),
-    tx.notification.count({ where: { engagementId: scope.engagementId, recipientUserId: reviewerUserId } }),
-  ]);
-  if (!remaining && !notifications) await tx.membership.deleteMany({ where: { ...scope, userId: reviewerUserId } });
+  // As in engagement staffing: the membership stays only while another right that names this engagement needs it.
+  const remaining = await tx.roleGrant.count({ where: { ...scope, userId: reviewerUserId, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: at } }] } });
+  if (!remaining) await tx.membership.deleteMany({ where: { ...scope, userId: reviewerUserId } });
 }
 
 const receiptSelect = { id: true, version: true, required: true, reviewerUserId: true } as const;

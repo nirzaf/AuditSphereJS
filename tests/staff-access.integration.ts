@@ -14,7 +14,7 @@ test('engagement staff assignment is partner-authorized, scoped, expiring, audit
     const uri = container.getConnectionUri();
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env: { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri }, timeout: 60_000, stdio: 'pipe' });
     Object.assign(process.env, { NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri });
-    const { db, assignEngagementStaff, revokeEngagementStaff, hasCapability } = await import('@auditsphere/server');
+    const { db, assignEngagementStaff, revokeEngagementStaff, hasCapability, listNotificationInbox, markNotificationRead } = await import('@auditsphere/server');
     const firmId = randomUUID();
     const clientId = randomUUID();
     const engagementId = randomUUID();
@@ -79,11 +79,19 @@ test('engagement staff assignment is partner-authorized, scoped, expiring, audit
       await assert.rejects(assignEngagementStaff(partnerId, engagementId, { ...body, role: 'PREPARER', capabilities: ['ENGAGEMENT_READ', 'FIELDWORK_WRITE', 'REVIEW_RAISE', 'ADJUSTMENT_MANAGE', 'MATERIALITY_APPROVE'] }), /Idempotency key reused/);
       await assert.rejects(assignEngagementStaff(partnerId, engagementId, { ...body, idempotencyKey: randomUUID(), expectedVersion: 1 }), /Engagement changed; reload before changing staff assignments/);
 
+      // R23-D08: a retained notification never keeps the file open to a person taken off the team.
+      const notice = await db.notification.create({ data: { engagementId, recipientUserId: targetId, eventKey: 'staff-access-test',
+        kind: 'LIFECYCLE', title: 'Planning started', body: 'Planning started.' } });
+      await assert.rejects(db.notification.create({ data: { engagementId: otherEngagementId, recipientUserId: targetId, eventKey: 'staff-access-test',
+        kind: 'LIFECYCLE', title: 'Planning started', body: 'Planning started.' } }), /assigned to the engagement|foreign key/i, 'only the team is notified');
       const revoke = { idempotencyKey: randomUUID(), expectedVersion: 2, reason: 'Assignment ended for synthetic acceptance' };
       const revoked = await revokeEngagementStaff(partnerId, engagementId, targetId, revoke);
       assert.deepEqual(await revokeEngagementStaff(partnerId, engagementId, targetId, revoke), revoked, 'revocation is also idempotent');
       assert.equal((revoked as { version: number }).version, 3, 'revocation advances the engagement revision');
       assert.equal(await db.membership.findUnique({ where: { userId_engagementId: { userId: targetId, engagementId } } }), null);
+      assert.equal((await db.notification.findUniqueOrThrow({ where: { id: notice.id } })).readAt, null, 'the notification itself is retained');
+      await assert.rejects(listNotificationInbox(targetId, engagementId), /not found/i);
+      await assert.rejects(markNotificationRead(targetId, engagementId, notice.id, notice.version), /not found|not granted/i);
       assert.equal(await db.roleGrant.count({ where: { userId: targetId, firmId, clientId, engagementId, revokedAt: null } }), 0);
       assert.equal(await hasCapability(db, targetId, 'ENGAGEMENT_READ', { firmId, clientId, engagementId }), false);
       assert.equal(await db.auditEvent.count({ where: { engagementId, actorId: partnerId, action: 'ENGAGEMENT_STAFF_REVOKED' } }), 1);

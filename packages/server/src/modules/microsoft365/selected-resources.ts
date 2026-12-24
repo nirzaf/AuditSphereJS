@@ -18,7 +18,11 @@ import { SELECTED_SITE_PROOF, TenantRefusal, addEvent, currentAdministrator, cur
  */
 type Client = Prisma.TransactionClient | typeof db;
 const PROTECTED = ['ACTIVE', 'SUSPENDED', 'BLOCKED'];
-const ACCESS_PROFILES = ['APP_MEDIATED', 'DIRECT_STAFF_COLLABORATION'];
+/**
+ * Staff open files through the application only (R23-D08). The source also had DIRECT_STAFF_COLLABORATION, which gives staff
+ * a right on the site itself; a record saved with it stays readable but can no longer be saved, verified or activated.
+ */
+const ACCESS_PROFILES = ['APP_MEDIATED'];
 const PENDING_PROOF = 'boundary-verification-in-progress';
 const ARCHIVE_ACTIVATION = 'SELECTED_ARCHIVE_RESOURCE_ACTIVATED';
 const PROOF_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -275,7 +279,7 @@ export async function verifySelectedResource(actor: TenantActor, draftId: string
     const live = ['CONSENT_REQUIRED', 'VALIDATING', 'VERIFIED'];
     if (!draft || !connection || !live.includes(draft.state) || !live.includes(connection.state) || connection.tenantId !== draft.expectedTenantId
       || !connection.runtimeCredentialReference.trim() || !draft.siteId?.trim() || !draft.driveId?.trim() || !draft.rootFolderId?.trim()
-      || !draft.siteUrl || !sharePointSiteUrl(draft.siteUrl))
+      || !draft.siteUrl || !sharePointSiteUrl(draft.siteUrl) || !ACCESS_PROFILES.includes(draft.accessProfile))
       throw new SelectedSiteBlocked('selected-resource-binding-unverified');
     const config = selectedSiteConfig(env);
     if (!config) throw new SelectedSiteBlocked('selected-resource-negative-control-invalid');

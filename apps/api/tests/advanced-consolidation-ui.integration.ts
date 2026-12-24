@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { consolidationFixture } from './consolidation-fixture.js';
 
 test('[AC-38] advanced execution binds approved components, exact method journal and independent reviews without mutating component books', async () => {
-  const { maker, peer, foreign, db, firmId, clientId, fixtureUser, member, origin, close } = await consolidationFixture();
+  const { maker, peer, foreign, db, firmId, clientId, fixtureUser, member, assign, origin, close } = await consolidationFixture();
   try {
     const { createGroupProfile, acceptGroupProfile } = await import('@auditsphere/server');
     const groupId = (await maker.ok('/groups', { code: 'ADV', name: 'Advanced group' })).value;
@@ -32,6 +32,7 @@ test('[AC-38] advanced execution binds approved components, exact method journal
     assert.equal((await maker.ok(scope)).latestReport.value.state, 'ADVANCED_PROFILE');
     const engagement = await db.engagement.create({ data: { clientId, firmId, name: 'H1', serviceRoute: 'AUDIT',
       periodStart: period.startDate, periodEnd: period.endDate } });
+    await assign(engagement);
     const sha = (s: string) => createHash('sha256').update(s).digest('hex');
     async function prepare(scope: string, method: string) {
       const lines = [{ taxonomyCode: 'AR', amount: '0.000000', currency: 'QAR', sourceLineReference: 'ROW' }];

@@ -5,7 +5,7 @@ import { dotnetJsonHash } from '../../platform/dotnet-json.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { uiEngagementStatus } from '../../platform/ui-scope.js';
 import { denied, lockClient, lockFirm, refusal } from './billing.js';
-import { grantCoversScope, isActive } from '../../platform/authorization.js';
+import { grantCoversScope, isActive, roleCapabilityAllowed } from '../../platform/authorization.js';
 import { WORK_ROLES, canManageEngagement, canWorkOnEngagement } from './engagement-authority.js';
 import { uuidv7 } from '../../platform/uuid.js';
 import { hasCompletedDependent, taskPrerequisites } from './workflow-dependencies.js';
@@ -20,8 +20,9 @@ import { dateOfDay, dayOf, isoDay, trimText } from './resource-planning.js';
  * Authority (D-P46): the source work roles (Staff, Senior, Manager, Partner, Administrator) on a grant covering the
  * engagement become an active PREPARER, REVIEWER or APPROVER with a current FIELDWORK_WRITE grant covering it; the source
  * management roles (Manager, Partner, Administrator) become an active REVIEWER or APPROVER with a current REVIEW_RESOLVE
- * grant covering it. The operational ADMIN holds no business authority (D-P10). Task authority is grant-only, as in the
- * source; no engagement membership is required. An assignee must hold the work authority, so they can complete the task.
+ * grant covering it. The operational ADMIN holds no business authority (D-P10). The source reads grants alone; here the
+ * actor must also be on the engagement's team (R23-D08). An assignee must hold the work authority, so they can complete
+ * the task.
  */
 type Tx = Prisma.TransactionClient;
 type Client = Tx | typeof db;
@@ -251,19 +252,23 @@ export async function workflowTaskMappingOptions(actor: WorkflowTaskActor, engag
   return { engagementId, mappingVersionId, fsliCodes, truncated };
 }
 
-/** Source GetAssigneeOptionsAsync: active staff the assignment command would accept, for a manager, by name then id. */
+/** Source GetAssigneeOptionsAsync: the team members the assignment command would accept, for a manager, by name then id. */
 export async function workflowTaskAssignees(actor: WorkflowTaskActor, engagementId: string) {
   const engagement = await engagementIn(db, actor, engagementId);
   const scope = { clientId: engagement.clientId, engagementId };
   await requireManagement(db, actor, scope);
   const at = new Date();
+  const team = (await db.membership.findMany({
+    where: { firmId: actor.firmId, ...scope, user: { active: true, role: { in: WORK_ROLES } } },
+    select: { role: true, user: { select: { id: true, role: true, displayName: true, email: true } } },
+  })).filter(m => roleCapabilityAllowed(m.role, 'FIELDWORK_WRITE', m.user.role)).map(m => m.user);
   const grants = await db.roleGrant.findMany({
-    where: { firmId: actor.firmId, capability: 'FIELDWORK_WRITE', grantedAt: { lte: at }, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: at } }] },
+    where: { firmId: actor.firmId, userId: { in: team.map(u => u.id) }, capability: 'FIELDWORK_WRITE', grantedAt: { lte: at }, revokedAt: null,
+      OR: [{ expiresAt: null }, { expiresAt: { gt: at } }] },
     select: { userId: true, firmId: true, clientId: true, engagementId: true, revokedAt: true, expiresAt: true },
   });
-  const covered = [...new Set(grants.filter(g => isActive(g, at) && grantCoversScope(g, { firmId: actor.firmId, ...scope })).map(g => g.userId))];
-  const users = await db.user.findMany({ where: { id: { in: covered }, active: true, role: { in: WORK_ROLES } }, select: { id: true, displayName: true, email: true } });
-  const options = users.map(u => ({ userId: u.id, displayName: u.displayName ?? u.email }))
+  const covered = new Set(grants.filter(g => isActive(g, at) && grantCoversScope(g, { firmId: actor.firmId, ...scope })).map(g => g.userId));
+  const options = team.filter(u => covered.has(u.id)).map(u => ({ userId: u.id, displayName: u.displayName ?? u.email }))
     .sort((a, b) => a.displayName < b.displayName ? -1 : a.displayName > b.displayName ? 1 : a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0)
     .slice(0, MAX_ASSIGNEES);
   await requireManagement(db, actor, scope);

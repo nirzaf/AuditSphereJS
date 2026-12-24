@@ -89,6 +89,34 @@ test('[AC-18] [AC-19] [AC-48] client acceptance answers, specialist reviews and 
     await grant('ENGAGEMENT_READ', client);
     await failure(await get(`clients/${foreign}/acceptance`), 403, 'scope.denied');
     assert.equal((await get('clients/not-a-guid/acceptance')).status, 404);
+    {
+      // R23-D08: a right covering the whole firm opens a client's acceptance file until the client has a team. From then on
+      // only that team opens it, or a person whose right names the client.
+      const staffed = (await db.client.create({ data: { firmId, name: 'Staffed Client' } })).id;
+      const engagementId = (await db.engagement.create({ data: { firmId, clientId: staffed, name: 'Staffed engagement' } })).id;
+      const wide = [await grant('ENGAGEMENT_READ', null), await grant('FIELDWORK_WRITE', null)];
+      const read = () => get(`clients/${staffed}/acceptance`);
+      const write = (revision: string) => post(`clients/${staffed}/acceptance/answers/CE-031`, { answer: 'yes', evidence: 'PEP-SCREEN-1', generation: '1', revision });
+      assert.equal((await read()).status, 200);
+      assert.equal((await write('0')).status, 204);
+      await db.membership.create({ data: { firmId, clientId: staffed, engagementId, userId: colleague, role: 'PREPARER' } });
+      await failure(await read(), 403, 'scope.denied');
+      await failure(await write('1'), 403, 'scope.denied');
+      const named = await grant('ENGAGEMENT_READ', staffed);
+      assert.equal((await read()).status, 200);
+      await db.roleGrant.update({ where: { id: named.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+      await failure(await read(), 403, 'scope.denied');
+      const seat = { userId_engagementId: { userId: fixtureUser, engagementId } };
+      // The place on the team is the ceiling, as it is for the engagement itself.
+      await db.membership.create({ data: { firmId, clientId: staffed, engagementId, userId: fixtureUser, role: 'BILLING' } });
+      await failure(await write('1'), 403, 'scope.denied');
+      await db.membership.update({ where: seat, data: { role: 'APPROVER' } });
+      assert.equal((await read()).status, 200);
+      assert.equal((await write('1')).status, 204);
+      await db.membership.delete({ where: seat });
+      await failure(await read(), 403, 'scope.denied');
+      await db.roleGrant.updateMany({ where: { id: { in: wide.map(row => row.id) } }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+    }
     const first = await sheet();
     assert.deepEqual([first.clientId, first.generation, first.path, first.currentDecision, first.priorDecision, first.ready],
       [client, '1', 'NEW_CLIENT', null, null, false]);
