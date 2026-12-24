@@ -12,6 +12,7 @@ import { EqrApplicability } from './eqr-applicability';
 import { GoingConcern } from './going-concern';
 import { SubsequentEvents } from './subsequent-events';
 import { OpeningBalancesPanel } from './opening-balances';
+import { ReportSigning } from './report-signing';
 
 const deliverable = obj({ id: guid, kind: text, title: text, version: nat, signed: bool, current: bool, contentSha256: text, createdAt: instant,
   signatureKind: oneOf('NONE', 'VISUAL', 'CERTIFICATE'), certificateSubject: nullable(text) });
@@ -56,7 +57,7 @@ export const decodeCompletion = obj({ engagementId: guid,
   locks: arr(obj({ id: guid, documentKey: text, lockedBy: text, lockedAt: instant }), 500),
   holdingLetter: nullable(obj({ deliverableId: nullable(guid), issuedAt: nullable(instant), outstandingCount: nat, state: text, canRecord: bool, canDownload: bool, message: text })),
   workprogramApproval: nullable(obj({ hasApproval: bool, isCurrent: bool, approvedAt: nullable(instant), canApprove: bool })),
-  reportSigning: obj({ mode: oneOf('VISUAL', 'CERTIFICATE'), required: bool, ready: bool, subject: nullable(text), notAfter: nullable(instant), message: text }) });
+  reportSigning: obj({ mode: oneOf('VISUAL', 'CERTIFICATE'), method: oneOf('IMAGE', 'FIRM_FILE', 'PAPER_ORIGINAL', 'CERTIFICATE'), required: bool, ready: bool, subject: nullable(text), notAfter: nullable(instant), message: text }) });
 /** Archive readiness reviewed before an early compliance lock (STE 4.4.3). */
 const archiveReadiness = obj({ freezeId: guid, revision: nat, state: text, dueAt: instant, archiveReadinessDigest: nullable(text), blockers: arr(text, 50),
   overdue: bool, daysOverdue: nat, deadlineId: nullable(guid), deadlineState: nullable(text), deadlineFailedAt: nullable(instant), deadlineCompletedAt: nullable(instant),
@@ -128,7 +129,7 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
 
 @Component({
   selector: 'audit-completion',
-  imports: [FormsModule, RouterLink, MatButtonModule, EqrDecision, EqrApplicability, GoingConcern, SubsequentEvents, OpeningBalancesPanel, ...SHARED],
+  imports: [FormsModule, RouterLink, MatButtonModule, EqrDecision, EqrApplicability, GoingConcern, SubsequentEvents, OpeningBalancesPanel, ReportSigning, ...SHARED],
   template: `
     <nav aria-label="Breadcrumb"><a routerLink="/app">Portfolio</a> / <a [routerLink]="['/app/engagements', id()]">Engagement</a> / <span>Completion</span></nav>
     @if (nativeVarianceRoute) {
@@ -470,11 +471,18 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
               <tr [attr.data-completion-deliverable]="d.id"><td><a [href]="'/api/deliverables/' + d.id + '/download'">{{ d.title }}</a><br /><small>Document ID: <code>{{ d.id }}</code></small></td><td>v{{ d.version }}{{ d.signatureKind === 'CERTIFICATE' ? ' certificate-signed' : d.signed ? ' signed (image only)' : '' }}@if (d.certificateSubject) { <small>{{ d.certificateSubject }}</small> }</td><td>{{ d.current ? 'Current' : 'Stale' }}</td><td><code>{{ d.contentSha256 }}</code></td>
                 <td class="actions">
                   @if (!d.signed && d.kind !== 'SUMMARY_REVIEW_MEMORANDUM' && d.kind !== 'HOLDING_LETTER') { <button matButton (click)="send('/api/ui/deliverables/' + d.id + '/share', {}, 'Shared with client management.')" [disabled]="cmd.busy()" [attr.aria-label]="'Share ' + d.title + ' v' + d.version + ' with the client'">Share with client</button> }
-                  @if (!d.signed && d.kind === 'INDEPENDENT_AUDITORS_REPORT' && d.current) { <label>Report date (Doha) <input type="date" name="reportDate" required [(ngModel)]="f.reportDate" [max]="today" /></label>
+                  @if (!d.signed && d.kind === 'INDEPENDENT_AUDITORS_REPORT' && d.current && (w.reportSigning.method === 'IMAGE' || w.reportSigning.method === 'FIRM_FILE')) { <label>Report date (Doha) <input type="date" name="reportDate" required [(ngModel)]="f.reportDate" [max]="today" /></label>
                     <button matButton="filled" (click)="send('/api/ui/deliverables/' + d.id + '/sign', { reportDate: f.reportDate }, 'Report signed; the signed version, its date and its hash are recorded.')" [disabled]="cmd.busy() || !w.reportSigning.ready || !f.reportDate">{{ w.reportSigning.mode === 'CERTIFICATE' ? 'Sign with signature and firm certificate' : 'Sign with registered signature' }}</button> }
                   @if (d.signed && d.kind === 'INDEPENDENT_AUDITORS_REPORT') { <button matButton (click)="verifySignature(d.id)" [disabled]="verifying()" [attr.aria-label]="'Check the signature on ' + d.title + ' v' + d.version">Check signature</button> }
                 </td></tr> }</tbody>
           </table></div>
+          @if (w.reportSigning.ready && (w.reportSigning.method === 'CERTIFICATE' || w.reportSigning.method === 'PAPER_ORIGINAL')) {
+            @for (d of w.deliverables; track d.id) {
+              @if (!d.signed && d.current && d.kind === 'INDEPENDENT_AUDITORS_REPORT') {
+                <audit-report-signing [deliverableId]="d.id" [title]="d.title" [version]="d.version" [method]="w.reportSigning.method" (recorded)="reportRecorded($event)" />
+              }
+            }
+          }
         }
         @for (s of w.shared; track s.title) { @for (c of s.openComments; track c.id) {
           <div class="inline-form"><span>Client comment on {{ s.title }}: “{{ c.body }}”</span>
@@ -506,7 +514,7 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
           <p [attr.role]="check.state === 'VALID' ? 'status' : 'alert'" data-signature-check><strong>{{ check.state === 'VALID' ? 'Signature valid' : check.state === 'ALTERED' ? 'Document changed after signing' : check.state === 'NOT_CERTIFICATE_SIGNED' ? 'Image-only signature' : 'Signature unreadable' }}.</strong>
             {{ check.message }}@if (check.subject) { Signed by {{ check.subject }}. }</p>
         }
-        <p [attr.role]="w.reportSigning.ready ? null : 'alert'" data-report-signing><strong>Report signing: {{ w.reportSigning.mode === 'CERTIFICATE' ? 'firm certificate' : 'signature image only' }}{{ w.reportSigning.required ? ' (required)' : '' }}.</strong>
+        <p [attr.role]="w.reportSigning.ready ? null : 'alert'" data-report-signing><strong>Report signing: {{ signingMethods[w.reportSigning.method] }}{{ w.reportSigning.required ? ' (required)' : '' }}.</strong>
           {{ w.reportSigning.message }}@if (w.reportSigning.subject && w.reportSigning.notAfter) { Certificate: {{ w.reportSigning.subject }}, valid until {{ w.reportSigning.notAfter.slice(0, 10) }}. }</p>
         <label><span><input type="checkbox" name="stmts" [(ngModel)]="f.statementsReviewed" /> I reviewed the exact released financial statements for certification with this report.</span></label>
         <button matButton="filled" (click)="send(base() + '/bundle', { statementsReviewed: f.statementsReviewed }, 'Five-part final bundle assembled and available to the assigned client.')" [disabled]="cmd.busy() || !f.statementsReviewed || !w.bundles || w.bundles.blockers.length > 0">Assemble five-part bundle (Partner)</button>
@@ -715,6 +723,7 @@ export class EngagementCompletion {
   early = { confirmed: false, rationale: '' };
   rearm = { rationale: '' };
   readonly reports = REPORTS;
+  protected readonly signingMethods = { IMAGE: 'signature image only', FIRM_FILE: 'firm certificate', PAPER_ORIGINAL: 'paper original', CERTIFICATE: 'certificate of the Partner' };
   readonly today = dohaToday();
   f = { reportDate: dohaToday(), recommendations: '', risks: '', notes: '', opinion: '', focus: '', basis: '', resolution: '', scanReason: '', scanReviewed: false,
     statementsReviewed: false, amendment: '', lockKey: '', workprogramRationale: '', workprogramReviewed: false };
@@ -855,6 +864,7 @@ export class EngagementCompletion {
     this.ws.reload();
     this.programBasis.reload();
   }
+  protected reportRecorded(message: string): void { this.cmd.failed.set(false); this.cmd.message.set(message); this.ws.reload(); }
   send(url: string, body: unknown, ok: string): void { void this.cmd.run(url, body, ok).finally(() => this.ws.reload()); }
   readonly signatureCheck = signal<ReturnType<typeof decodeSignatureCheck> | null>(null);
   readonly verifying = signal(false);

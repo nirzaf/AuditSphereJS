@@ -971,3 +971,9 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 - A signed letter that names another day wins. Finance records its clause.
 - Overdue fees of earlier work need the Partner's assessment before the next report.
 - M4-06 is verified. D01 stays open, as a pending owner decision, until the engagement partner and the finance owner sign the rule. Next: D06, certificate signatures. The verified count is 280 of 314.
+
+## 2026-12-24 — Audit reports signed with the Partner's own certificate
+
+- [In live use the Partner signs each report personally](../evidence/C20/r23-d06-report-certificates-2026-12-24.md) with a provider's certificate and a trusted timestamp, after a multi-factor confirmation. The server asks the provider whether the certificate is cancelled. Until the first certificate is live, the signed and stamped paper original is recorded.
+- The report now names the client, the period, the opinion and the Partner. Before, it held record numbers only.
+- D06 is verified against a test provider. M4-05 stays Partial until a file of the firm's real provider is tested. Next: the remaining partial entries. The verified count is 281 of 314.

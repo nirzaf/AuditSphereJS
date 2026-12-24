@@ -1,6 +1,6 @@
 import { completionFailure } from '../../platform/observability/completion.js';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomUUID, X509Certificate } from 'node:crypto';
 import { z } from 'zod';
 import type { AuditOpinionRecord, Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
@@ -14,7 +14,11 @@ import { finalFeeNote } from '../commercial/public.js';
 import { eqrSigningEvidence } from './eqr-applicability.js';
 import { reportCertificateEvidence, reportSigningSourceFromEnv, resolveReportSigning, verifyReportSignature } from '../../platform/report-signing.js';
 import { signPdf } from '../../platform/pdf-signature-field.js';
-import { renderAuditReportPdf, type AuditReportPdfInput } from './audit-report-pdf.js';
+import { ReportSignatureError, checkReportSignature, issuedBy, type ReportSignatureEvidence } from '../../platform/report-signature-check.js';
+import { SignedPdfChangeError, requireOnlySignatureAdded } from '../../platform/signed-pdf-changes.js';
+import { UiError } from '../../platform/ui-errors.js';
+import { ReportTextError, layoutAuditReport, renderAuditReportPdf, type AuditReportPdfInput, type ReportSignatureBlock } from './audit-report-pdf.js';
+import { acceptedAuthorities, currentSigner, reportSigningMethod } from './report-signers.js';
 import { createRoutedNotification, type AuthorizedContact } from '../../platform/notifications.js';
 
 type ReleaseClient = typeof db | Prisma.TransactionClient;
@@ -181,7 +185,7 @@ async function lockAuditEngagement(tx: Prisma.TransactionClient, engagementId: s
   const engagement = await tx.engagement.findUnique({
     where: { id: engagementId },
     select: { id: true, firmId: true, clientId: true, serviceRoute: true, serviceProfileId: true,
-      currency: true, periodStart: true, periodEnd: true, state: true, version: true, client: { select: { status: true } } },
+      currency: true, periodStart: true, periodEnd: true, state: true, version: true, client: { select: { status: true, name: true, legalName: true, firm: { select: { name: true } } } } },
   });
   if (!engagement) throw new NotFoundException('Engagement not found');
   if (engagement.serviceRoute !== 'FinancialStatementAudit') {
@@ -237,16 +241,13 @@ export async function recordAuditOpinion(actorId: string, engagementId: string, 
       select: { version: true },
     });
     const version = (latest?.version ?? 0) + 1;
-    const reportBytes = new Uint8Array(renderAuditReportPdf({
-      firmId: engagement.firmId,
-      clientId: engagement.clientId,
-      engagementId: engagement.id,
-      serviceRoute: engagement.serviceRoute,
-      version,
-      opinionType: body.opinionType,
-      basisOfOpinion: body.basisOfOpinion,
-      materialityAssessmentId: plan.assessment.id,
-    }));
+    let reportBytes: Uint8Array<ArrayBuffer>;
+    try {
+      reportBytes = new Uint8Array(renderAuditReportPdf(reportInput(engagement, { version, ...body, materialityAssessmentId: plan.assessment.id })));
+    } catch (error) {
+      if (error instanceof ReportTextError) throw new UiError(400, 'report.text-unsupported', error.message);
+      throw error;
+    }
     const reportDigest = sha256Hex(reportBytes);
 
     const record = await tx.auditOpinionRecord.create({
@@ -309,20 +310,28 @@ async function resolveReportDate(tx: Prisma.TransactionClient, scope: Scope, cho
   return date;
 }
 
-/**
- * The reviewed report with its date added. The undated version must reproduce exactly first, so the
- * date is the only difference between what a quality reviewer read and what the Partner signs.
- */
-function datedReportBytes(opinion: AuditOpinionRecord, reportDate: AccountingDate): Uint8Array<ArrayBuffer> {
-  const input: AuditReportPdfInput = {
-    firmId: opinion.firmId, clientId: opinion.clientId, engagementId: opinion.engagementId,
-    serviceRoute: opinion.serviceRoute, version: opinion.version,
-    opinionType: recordAuditOpinionSchema.shape.opinionType.parse(opinion.opinionType),
-    basisOfOpinion: opinion.basisOfOpinion, materialityAssessmentId: opinion.materialityAssessmentId,
+type AuditedEngagement = Awaited<ReturnType<typeof lockAuditEngagement>>;
+const reportInput = (engagement: AuditedEngagement, opinion: Pick<AuditReportPdfInput, 'version' | 'opinionType' | 'basisOfOpinion' | 'materialityAssessmentId'>): AuditReportPdfInput => {
+  if (!engagement.periodStart || !engagement.periodEnd) throw new UiError(400, 'report.period-missing', 'Record the accounting period of the engagement first.');
+  return {
+  engagementId: engagement.id, clientName: engagement.client.legalName ?? engagement.client.name, firmName: engagement.client.firm.name,
+  periodStart: utcIsoDate(engagement.periodStart), periodEnd: utcIsoDate(engagement.periodEnd),
+  version: opinion.version, opinionType: opinion.opinionType, basisOfOpinion: opinion.basisOfOpinion, materialityAssessmentId: opinion.materialityAssessmentId,
   };
+};
+
+/**
+ * The reviewed report with its date and signature block added. The unsigned version must reproduce exactly first, so
+ * the block is the only difference between what a quality reviewer read and what the Partner signs.
+ */
+function signedReport(engagement: AuditedEngagement, opinion: AuditOpinionRecord, signature: ReportSignatureBlock) {
+  const input = reportInput(engagement, { ...opinion, opinionType: recordAuditOpinionSchema.shape.opinionType.parse(opinion.opinionType) });
   if (sha256Hex(renderAuditReportPdf(input)) !== opinion.reportDigest)
-    throw new ConflictException('REPORT_OPINION_STALE: Record the opinion again; its report was produced by an earlier format');
-  return new Uint8Array(renderAuditReportPdf({ ...input, reportDate: reportDate.toISO() }));
+    throw new ConflictException('REPORT_OPINION_STALE: Record the opinion again; its report was produced by an earlier format or for another client name');
+  try { return layoutAuditReport({ ...input, signature }); } catch (error) {
+    if (error instanceof ReportTextError) throw new UiError(400, 'report.text-unsupported', error.message);
+    throw error;
+  }
 }
 
 function signingFailure(stage: 'configuration' | 'signing' | 'verification') {
@@ -331,30 +340,115 @@ function signingFailure(stage: 'configuration' | 'signing' | 'verification') {
     stage, correlationId: currentCorrelationId() }));
 }
 
+/** What the Partner brings besides the click: the file signed with their certificate, or where the paper original is. */
+export type ReportSignatureProof =
+  | { kind: 'CERTIFICATE'; preparedSha256: string; signed: Uint8Array<ArrayBuffer>; evidence: ReportSignatureEvidence }
+  | { kind: 'PAPER_ORIGINAL'; reference: string };
+
+/** Everything that must hold before the Partner may sign this report on this date, and the report as it will be signed. */
+async function signingBasis(tx: Prisma.TransactionClient, engagement: AuditedEngagement, actorId: string,
+  body: { opinionRecordId: string; expectedReportSha256: string; reportDate?: string }, now: Date) {
+  const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
+  if (engagement.state !== 'PARTNER_APPROVAL') {
+    throw new ConflictException(`Approving the report signature requires PARTNER_APPROVAL state (current: ${engagement.state})`);
+  }
+  await requireCurrentCompletionPlan(tx, engagement, actorId);
+  const opinion = await tx.auditOpinionRecord.findFirst({ where: scope, orderBy: { version: 'desc' } });
+  if (!opinion || opinion.id !== body.opinionRecordId || opinion.reportDigest !== body.expectedReportSha256) {
+    throw new ConflictException('REPORT_OPINION_MISSING: Current audit opinion matching the expected report digest is required');
+  }
+  // R23-D05: the replies may have changed since the opinion was recorded.
+  const confirmations = await confirmationOpinionBlocker(tx, scope, opinion.opinionType);
+  if (confirmations) throw new ConflictException(`CRITICAL_CONFIRMATIONS_PENDING: ${confirmations}`);
+  // Revision 2.3 M2-03 / AC-10: a required engagement quality review concurs with this exact report first.
+  const eqr = await eqrSigningEvidence(tx, scope, opinion.reportDigest);
+  if (eqr.unmet) throw new ConflictException(`${eqr.unmet.code}: ${eqr.unmet.message}`);
+  // R23-D03: no report is signed while another service to this client impairs the firm's independence.
+  const independence = await serviceIndependenceBlockers(tx, scope);
+  if (independence.length) throw new ConflictException(`SERVICE_INDEPENDENCE_UNRESOLVED: ${independence.map(item => item.message).join(' ')}`);
+  const reportDate = await resolveReportDate(tx, scope, body.reportDate, now, eqr.concurredAt);
+
+  const [specimen, seal, signer, user, method] = await Promise.all([
+    tx.signatureSpecimen.findFirst({ where: { firmId: scope.firmId, userId: actorId, revokedAt: null }, orderBy: { registeredAt: 'desc' }, select: { id: true, sha256: true, pngContent: true } }),
+    tx.firmSealSpecimen.findFirst({ where: { firmId: scope.firmId }, orderBy: { version: 'desc' }, select: { id: true, sha256: true, version: true, pngContent: true } }),
+    currentSigner(tx, scope.firmId, actorId),
+    tx.user.findUniqueOrThrow({ where: { id: actorId }, select: { displayName: true, email: true } }),
+    reportSigningMethod(tx, scope.firmId),
+  ]);
+  const report = () => {
+    if (!specimen || !seal) throw new ConflictException('PARTNER_IMAGE_APPROVAL_MISSING: Active Partner signature specimen and firm seal specimen are required');
+    return signedReport(engagement, opinion, {
+      reportDate: reportDate.toISO(), partnerName: signer?.name ?? user.displayName ?? user.email, registryNumber: signer?.registryNumber ?? null,
+      signaturePng: specimen.pngContent, sealPng: seal.pngContent, method: method === 'PAPER_ORIGINAL' ? method : method === 'IMAGE' ? 'IMAGE' : 'CERTIFICATE',
+    });
+  };
+  return { scope, opinion, reportDate, specimen, seal, signer, method, report };
+}
+
+const signerMissing = (certificate: boolean) => new UiError(400, 'report-signing.signer-missing',
+  `Record your name and auditors' registry number${certificate ? ' with your certificate' : ''} under Commercial settings, and have another person confirm it.`);
+
+/** The report for the Partner to sign with their own certificate, outside this application. */
+export async function reportToSign(actorId: string, engagementId: string, input: { opinionRecordId: string; expectedReportSha256: string; reportDate: string }) {
+  return db.$transaction(async tx => {
+    const engagement = await lockAuditEngagement(tx, engagementId), now = new Date();
+    const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
+    await requireActiveAuditPartner(tx, scope, actorId, 'APPROVE_REPORT_SIGNATURE', now);
+    const basis = await signingBasis(tx, engagement, actorId, input, now);
+    if (basis.method !== 'CERTIFICATE') throw new UiError(400, 'report-signing.refused', 'The firm does not sign reports with personal certificates yet.');
+    if (!basis.signer?.certificate) throw signerMissing(true);
+    const { bytes, occupied } = basis.report();
+    return { bytes, occupied, certificate: new X509Certificate(basis.signer.certificate), authorities: await acceptedAuthorities(tx, engagement.firmId), opinionRecordedAt: basis.opinion.recordedAt,
+      fileName: `auditors-report-v${basis.opinion.version}-to-sign.pdf` };
+  });
+}
+
+/** Checks the file that the Partner signed with their certificate and records it as the signed report. */
+export async function approveSignedReport(actorId: string, engagementId: string, input: { opinionRecordId: string; expectedReportSha256: string; reportDate: string }, signed: Uint8Array) {
+  const digest = sha256Hex(signed);
+  // The same file is recorded once, however often it is sent.
+  const requestKey = `${digest.slice(0, 8)}-${digest.slice(8, 12)}-4${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
+  const file = new Uint8Array(signed), prepared = await reportToSign(actorId, engagementId, input);
+  let evidence: ReportSignatureEvidence;
+  try {
+    requireOnlySignatureAdded(prepared.bytes, file, prepared.occupied);
+    // The provider is asked outside any transaction.
+    evidence = await checkReportSignature({ signed: file, certificate: prepared.certificate, authorities: prepared.authorities, now: new Date() });
+    const at = new Date(evidence.timestampAt), day = AccountingDate.fromDohaInstant(at);
+    if (at < prepared.opinionRecordedAt) throw new ReportSignatureError('The file was signed before the opinion was recorded.');
+    if (AccountingDate.fromISO(input.reportDate).isAfter(day)) throw new ReportSignatureError('The report date is later than the day of the signature.');
+    if (Date.now() - at.getTime() > 24 * 60 * 60_000) throw new ReportSignatureError('The file was signed more than a day ago. Sign the report again.');
+  } catch (error) {
+    if (!(error instanceof ReportSignatureError || error instanceof SignedPdfChangeError)) throw error;
+    signingFailure('verification');
+    throw new UiError(400, 'report-signing.refused', error.message);
+  }
+  return approveReportSignature(actorId, engagementId, { ...input, requestKey }, { kind: 'CERTIFICATE', preparedSha256: sha256Hex(prepared.bytes), signed: file, evidence });
+}
+
 /**
- * D08 image-signature and firm-seal Partner approval bound to the exact report bytes,
- * active unrevoked signature specimen, and latest firm seal specimen.
- * Records who approved which bytes; never claims a cryptographic PDF signature.
+ * The Partner signs the report, bound to its exact bytes, the active signature specimen and the latest firm seal. In
+ * live use the signature is the Partner's own certificate, or the paper original until the first certificate is
+ * confirmed (R23-D06, docs/parity D-P77).
  */
-export async function approveReportSignature(actorId: string, engagementId: string, input: unknown) {
+export async function approveReportSignature(actorId: string, engagementId: string, input: unknown, proof: ReportSignatureProof | null = null) {
   const parsed = approveReportSignatureSchema.safeParse(input);
   if (!parsed.success) throw new BadRequestException(parsed.error.issues);
   const body = parsed.data;
+  const recorded = {
+    id: true, opinionRecordId: true, reportSha256: true, partnerUserId: true,
+    signatureSpecimenId: true, signatureSpecimenSha256: true,
+    firmSealSpecimenId: true, firmSealSha256: true,
+    signedReportSha256: true, reportDate: true, approvedAt: true,
+  } as const;
 
   return db.$transaction(async (tx) => {
     const engagement = await lockAuditEngagement(tx, engagementId);
-    const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
     const now = new Date();
-    const partner = await requireActiveAuditPartner(tx, scope, actorId, 'APPROVE_REPORT_SIGNATURE', now);
+    const partner = await requireActiveAuditPartner(tx, { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id }, actorId, 'APPROVE_REPORT_SIGNATURE', now);
 
     const existing = await tx.auditReportSignatureApproval.findUnique({
-      where: { firmId_engagementId_requestKey: { firmId: engagement.firmId, engagementId: engagement.id, requestKey: body.requestKey } },
-      select: {
-        id: true, opinionRecordId: true, reportSha256: true, partnerUserId: true,
-        signatureSpecimenId: true, signatureSpecimenSha256: true,
-        firmSealSpecimenId: true, firmSealSha256: true,
-        signedReportSha256: true, reportDate: true, approvedAt: true,
-      },
+      where: { firmId_engagementId_requestKey: { firmId: engagement.firmId, engagementId: engagement.id, requestKey: body.requestKey } }, select: recorded,
     });
     if (existing) {
       if (existing.opinionRecordId !== body.opinionRecordId || existing.reportSha256 !== body.expectedReportSha256 || existing.partnerUserId !== actorId ||
@@ -364,71 +458,43 @@ export async function approveReportSignature(actorId: string, engagementId: stri
       return existing;
     }
 
-    if (engagement.state !== 'PARTNER_APPROVAL') {
-      throw new ConflictException(`Approving the report signature requires PARTNER_APPROVAL state (current: ${engagement.state})`);
+    const { opinion, reportDate, specimen, seal, signer, method, report } = await signingBasis(tx, engagement, actorId, body, now);
+    // M4-05 / AC-30: a required, missing or unusable certificate fails closed rather than falling back to an image.
+    if (method === 'CERTIFICATE' && proof?.kind !== 'CERTIFICATE')
+      throw new UiError(400, 'report-signing.certificate-required', 'REPORT_SIGNING_CERTIFICATE_INVALID: Certificate signing is required. Download the report, sign it with your certificate and upload the signed file.');
+    if (method === 'PAPER_ORIGINAL' && proof?.kind !== 'PAPER_ORIGINAL') {
+      signingFailure('configuration');
+      throw new ConflictException('REPORT_SIGNING_CERTIFICATE_INVALID: Certificate signing is required, but the certificate is not live yet. Sign and stamp a paper original and record where it is kept');
     }
-    await requireCurrentCompletionPlan(tx, engagement, actorId);
-    const latestOpinion = await tx.auditOpinionRecord.findFirst({
-      where: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id },
-      orderBy: { version: 'desc' },
-    });
-    if (!latestOpinion || latestOpinion.id !== body.opinionRecordId || latestOpinion.reportDigest !== body.expectedReportSha256) {
-      throw new ConflictException('REPORT_OPINION_MISSING: Current audit opinion matching the expected report digest is required');
-    }
-    // R23-D05: the replies may have changed since the opinion was recorded.
-    const confirmations = await confirmationOpinionBlocker(tx, scope, latestOpinion.opinionType);
-    if (confirmations) throw new ConflictException(`CRITICAL_CONFIRMATIONS_PENDING: ${confirmations}`);
-    // Revision 2.3 M2-03 / AC-10: a required engagement quality review concurs with this exact report first.
-    const eqr = await eqrSigningEvidence(tx, { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id }, latestOpinion.reportDigest);
-    if (eqr.unmet) throw new ConflictException(`${eqr.unmet.code}: ${eqr.unmet.message}`);
-    // R23-D03: no report is signed while another service to this client impairs the firm's independence.
-    const independence = await serviceIndependenceBlockers(tx, scope);
-    if (independence.length) throw new ConflictException(`SERVICE_INDEPENDENCE_UNRESOLVED: ${independence.map(item => item.message).join(' ')}`);
-    const reportDate = await resolveReportDate(tx, scope, body.reportDate, now, eqr.concurredAt);
-    const datedReport = datedReportBytes(latestOpinion, reportDate);
-
-    // M4-05 / AC-30: no certificate configured and signing optional keeps the visual approval; any
-    // required missing or configured-unusable certificate fails closed rather than falling back to an image.
+    if (proof && proof.kind !== method) throw new UiError(400, 'report-signing.refused', 'Reports are not signed this way. Refresh the page.');
+    if (proof && !signer) throw signerMissing(proof.kind === 'CERTIFICATE');
     const signingSource = reportSigningSourceFromEnv();
-    const signing = resolveReportSigning(signingSource, now);
+    const signing = method === 'IMAGE' || method === 'FIRM_FILE' ? resolveReportSigning(signingSource, now) : { ok: true as const, credential: null };
     if (!signing.ok) {
       signingFailure('configuration');
       throw new ConflictException(`REPORT_SIGNING_CERTIFICATE_INVALID: ${signing.message}`);
     }
+    const { bytes } = report();
+    if (!specimen || !seal) throw new Error('unreachable');
 
-    const [specimen, seal] = await Promise.all([
-      tx.signatureSpecimen.findFirst({
-        where: { firmId: engagement.firmId, userId: actorId, revokedAt: null },
-        orderBy: { registeredAt: 'desc' },
-        select: { id: true, sha256: true },
-      }),
-      tx.firmSealSpecimen.findFirst({
-        where: { firmId: engagement.firmId },
-        orderBy: { version: 'desc' },
-        select: { id: true, sha256: true, version: true },
-      }),
-    ]);
-    if (!specimen || !seal) {
-      throw new ConflictException('PARTNER_IMAGE_APPROVAL_MISSING: Active Partner signature specimen and firm seal specimen are required');
-    }
-
-    const certificate = signing.credential ? reportCertificateEvidence(signing.credential.certificate) : null;
-    let signedReportBytes: Uint8Array<ArrayBuffer>;
+    const certificate = signing.credential ? reportCertificateEvidence(signing.credential.certificate) : proof?.kind === 'CERTIFICATE' ? proof.evidence : null;
+    let signedReportBytes: Uint8Array<ArrayBuffer> = new Uint8Array(bytes);
     let signatureVerification: ReturnType<typeof verifyReportSignature> | null = null;
-    if (!signing.credential) {
-      signedReportBytes = datedReport;
-    } else {
+    if (proof?.kind === 'CERTIFICATE') {
+      if (sha256Hex(bytes) !== proof.preparedSha256) throw new ConflictException('REPORT_OPINION_STALE: The report changed while it was being signed. Download and sign it again');
+      const valid = signer!.thumbprintSha256 === proof.evidence.thumbprintSha256
+        && (await acceptedAuthorities(tx, engagement.firmId)).some(authority => issuedBy(new X509Certificate(signer!.certificate!), authority));
+      if (!valid) throw new ConflictException('REPORT_SIGNING_CERTIFICATE_INVALID: Your recorded certificate changed while the report was being signed');
+    }
+    if (certificate) {
       let stage: 'signing' | 'verification' = 'signing';
       try {
-        signedReportBytes = new Uint8Array(signPdf(datedReport, signing.credential, {
-          signingTime: now,
-          signerName: certificate!.subject,
-          reason: "Independent auditor's report",
-          location: '',
+        signedReportBytes = proof?.kind === 'CERTIFICATE' ? proof.signed : new Uint8Array(signPdf(signedReportBytes, signing.credential!, {
+          signingTime: now, signerName: certificate.subject, reason: "Independent auditor's report", location: '',
         }));
         stage = 'verification';
         signatureVerification = verifyReportSignature(signedReportBytes);
-        if (signatureVerification.state !== 'VALID' || signatureVerification.thumbprintSha256 !== certificate!.thumbprintSha256) {
+        if (signatureVerification.state !== 'VALID' || signatureVerification.thumbprintSha256 !== certificate.thumbprintSha256) {
           throw new ConflictException('REPORT_SIGNING_VALIDATION_FAILED: The certificate-signed report could not be verified after signing');
         }
       } catch (error) {
@@ -444,8 +510,8 @@ export async function approveReportSignature(actorId: string, engagementId: stri
         firmId: engagement.firmId,
         clientId: engagement.clientId,
         engagementId: engagement.id,
-        opinionRecordId: latestOpinion.id,
-        reportSha256: latestOpinion.reportDigest,
+        opinionRecordId: opinion.id,
+        reportSha256: opinion.reportDigest,
         partnerUserId: actorId,
         partnerStaffAssignmentId: partner.id,
         signatureSpecimenId: specimen.id,
@@ -455,15 +521,14 @@ export async function approveReportSignature(actorId: string, engagementId: stri
         signedReportBytes,
         signedReportSha256,
         reportDate: reportDate.startOfUtcDay(),
+        signatureMethod: signing.credential ? 'FIRM_FILE' : proof?.kind ?? 'IMAGE',
+        ...(signer && { signerId: signer.id }),
+        ...(proof?.kind === 'CERTIFICATE' && { certificateEvidence: proof.evidence }),
+        ...(proof?.kind === 'PAPER_ORIGINAL' && { paperOriginal: proof.reference }),
         approvedAt: now,
         requestKey: body.requestKey,
       },
-      select: {
-        id: true, opinionRecordId: true, reportSha256: true, partnerUserId: true,
-        signatureSpecimenId: true, signatureSpecimenSha256: true,
-        firmSealSpecimenId: true, firmSealSha256: true,
-        signedReportSha256: true, reportDate: true, approvedAt: true,
-      },
+      select: recorded,
     });
 
     await tx.auditEvent.create({
@@ -479,13 +544,16 @@ export async function approveReportSignature(actorId: string, engagementId: stri
           firmSealSpecimenId: approval.firmSealSpecimenId,
           signedReportSha256: approval.signedReportSha256,
           reportDate: reportDate.toISO(),
-          signatureKind: signing.credential ? 'CERTIFICATE' : 'VISUAL',
-          reportSigningRequired: signingSource.required,
+          signatureKind: certificate ? 'CERTIFICATE' : 'VISUAL',
+          signatureMethod: signing.credential ? 'FIRM_FILE' : proof?.kind ?? 'IMAGE',
+          reportSigningRequired: method === 'CERTIFICATE' || method === 'PAPER_ORIGINAL' || signingSource.required,
           certificateSubject: certificate?.subject ?? null,
           certificateIssuer: certificate?.issuer ?? null,
           certificateSerialNumber: certificate?.serialNumber ?? null,
           certificateThumbprintSha256: certificate?.thumbprintSha256 ?? null,
           certificateNotAfter: certificate?.notAfter ?? null,
+          timestampAt: proof?.kind === 'CERTIFICATE' ? proof.evidence.timestampAt : null,
+          paperOriginal: proof?.kind === 'PAPER_ORIGINAL' ? proof.reference : null,
           signatureValidation: signatureVerification
             ? { state: signatureVerification.state, subject: signatureVerification.subject, thumbprintSha256: signatureVerification.thumbprintSha256 }
             : { state: 'NOT_CERTIFICATE_SIGNED' },

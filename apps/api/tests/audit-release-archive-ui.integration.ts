@@ -128,6 +128,8 @@ test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, rel
         serviceRoute: 'FinancialStatementAudit',
         state: 'PARTNER_APPROVAL',
         version: 1,
+        periodStart: new Date('2026-01-01'),
+        periodEnd: new Date('2026-12-31'),
       },
     });
     await db.user.createMany({

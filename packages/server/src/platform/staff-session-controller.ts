@@ -4,7 +4,7 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import { fixtureUser } from './auth.js';
 import {
   STAFF_SESSION_COOKIE, STAFF_XSRF_COOKIE, STAFF_XSRF_HEADER, cookieFromHeader, createStaffSession, localReturnUrl,
-  resolveStaffSession, revokeStaffSession, staffXsrfMatches, staffXsrfToken,
+  resolveStaffSession, confirmStaffIdentity, revokeStaffSession, staffXsrfMatches, staffXsrfToken,
 } from './staff-session.js';
 import type { StaffSessionActor } from './staff-session.js';
 import {
@@ -12,6 +12,7 @@ import {
   staffOidcConfig, staffOidcStateCookie,
 } from './staff-oidc.js';
 import { SETUP_ROUTE, clearedSetupTicketCookie, issueSetupTicket, setupTicketCookie } from './setup-identity.js';
+import { confirmationContext } from './identity-confirmation.js';
 import { Public, SelfChecked } from './access-policy.js';
 
 type UiRequest = { method?: string; headers: Record<string, string | string[] | undefined>; actorId?: string; staffActor?: StaffSessionActor; staffSessionToken?: string };
@@ -173,6 +174,21 @@ export class StaffSignInController {
     return reply.header('set-cookie', sessionCookies(session.sessionToken, session.expiresAt)).redirect(localReturnUrl(returnUrl), 302);
   }
 
+  /** A signed-in person proves again who they are, before signing a report (docs/parity D-P77). */
+  @Get('confirm-identity')
+  @SelfChecked('staff-session', 'Requires a live session; the answer is recorded for that session only.')
+  async confirmIdentity(@Req() request: UiRequest, @Query('returnUrl') returnUrl: unknown, @Res() reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = await resolveStaffSession(cookieFromHeader(header(request, 'cookie'), STAFF_SESSION_COOKIE));
+    if (!actor) throw sessionUnavailable();
+    const config = developmentIdentityEnabled() ? null : staffOidcConfig(), context = confirmationContext();
+    if (!config || !context)
+      return reply.code(503).header('content-type', 'application/problem+json')
+        .send(JSON.stringify({ title: 'Multi-factor confirmation is not configured for this deployment.', status: 503 }));
+    const started = beginStaffOidcSignIn(config, returnUrl, Date.now(), { userId: actor.userId, sessionId: actor.sessionId, context });
+    return reply.header('set-cookie', staffOidcStateCookie(started.stateCookie)).redirect(started.location, 302);
+  }
+
   /** Microsoft returns here with the authorization code; the one-time state cookie is always cleared. */
   @Get('signin-oidc')
   @Public('Microsoft sign-in return; verifies the one-time state cookie.')
@@ -185,6 +201,12 @@ export class StaffSignInController {
     const outcome = await completeStaffOidcSignIn(config, cookieFromHeader(header(request, 'cookie'), STAFF_OIDC_STATE_COOKIE), query);
     if (outcome.kind === 'not-assigned') return reply.header('set-cookie', clearedStaffOidcStateCookie()).redirect('/auth/access-not-assigned', 302);
     if (outcome.kind === 'failed') return failed([clearedStaffOidcStateCookie()]);
+    if (outcome.kind === 'confirmed') {
+      const actor = await resolveStaffSession(cookieFromHeader(header(request, 'cookie'), STAFF_SESSION_COOKIE));
+      if (actor?.sessionId !== outcome.sessionId || actor.userId !== outcome.userId) return failed([clearedStaffOidcStateCookie()]);
+      await confirmStaffIdentity(actor.sessionId);
+      return reply.header('set-cookie', clearedStaffOidcStateCookie()).redirect(outcome.returnUrl, 302);
+    }
     if (outcome.kind === 'setup')
       return reply.header('set-cookie', [setupTicketCookie(issueSetupTicket(config, outcome.ticket)), clearedStaffOidcStateCookie()])
         .redirect(SETUP_ROUTE, 302);

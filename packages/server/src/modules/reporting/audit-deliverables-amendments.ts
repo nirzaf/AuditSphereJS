@@ -11,7 +11,8 @@ import { UiError } from '../../platform/ui-errors.js';
 import { fieldworkCompletionSnapshot, requireAssemblyWindow } from '../fieldwork/public.js';
 import { partnerAssignmentAt } from '../governance/public.js';
 import { auditBundleSelection, buildAuditBundleZip } from './audit-bundle-archive.js';
-import { approveReportSignature, authorizedReportFilter, issueAuditRelease } from './audit-release.js';
+import { requireConfirmedIdentity } from '../../platform/identity-confirmation.js';
+import { approveReportSignature, approveSignedReport, authorizedReportFilter, issueAuditRelease, reportToSign } from './audit-release.js';
 import { verifyReportSignature } from '../../platform/report-signing.js';
 
 const sha256Hex = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
@@ -23,6 +24,8 @@ export const assembleAuditBundleSchema = z.strictObject({
 
 export const signAuditDeliverableSchema = z.strictObject({
   reportDate: z.iso.date().optional(),
+  /** Until the certificate is live: the Partner signed and stamped a paper original, and says where it is kept. */
+  paperOriginal: z.strictObject({ signedAndStamped: z.literal(true), reference: z.string().trim().min(5).max(500) }).optional(),
 });
 
 export const dispatchHoldingLetterSchema = z.strictObject({
@@ -50,23 +53,38 @@ function parseOrThrow<T>(schema: z.ZodType<T>, input: unknown): T {
 /**
  * Signs an audit opinion deliverable using D08 Partner signature and firm seal specimens.
  */
-export async function signAuditDeliverable(actorId: string, deliverableId: string, input?: unknown) {
-  const idParsed = uuid.safeParse(deliverableId);
-  if (!idParsed.success) throw new UiError(400, 'request.invalid', 'Invalid deliverable ID');
-  const { reportDate } = parseOrThrow(signAuditDeliverableSchema, input ?? {});
-
-  const opinion = await db.auditOpinionRecord.findUnique({
-    where: { id: idParsed.data },
-    select: { id: true, engagementId: true, reportDigest: true },
-  });
-  if (!opinion) throw new UiError(404, 'not.found', 'Audit report deliverable not found');
-
-  return approveReportSignature(actorId, opinion.engagementId, {
+export async function signAuditDeliverable(actor: { userId: string; sessionId: string }, deliverableId: string, input?: unknown) {
+  const { opinion, body } = await reportOpinion(deliverableId, signAuditDeliverableSchema, input ?? {});
+  const { reportDate, paperOriginal } = body;
+  if (paperOriginal) await requireConfirmedIdentity(db, actor.sessionId);
+  return approveReportSignature(actor.userId, opinion.engagementId, {
     opinionRecordId: opinion.id,
     expectedReportSha256: opinion.reportDigest,
     requestKey: randomUUID(),
     ...(reportDate && { reportDate }),
-  });
+  }, paperOriginal ? { kind: 'PAPER_ORIGINAL', reference: paperOriginal.reference } : null);
+}
+
+async function reportOpinion<T>(deliverableId: string, schema: z.ZodType<T>, input: unknown) {
+  const id = uuid.safeParse(deliverableId);
+  if (!id.success) throw new UiError(400, 'request.invalid', 'Invalid deliverable ID');
+  const body = parseOrThrow(schema, input);
+  const opinion = await db.auditOpinionRecord.findUnique({ where: { id: id.data }, select: { id: true, firmId: true, engagementId: true, reportDigest: true } });
+  if (!opinion) throw new UiError(404, 'not.found', 'Audit report deliverable not found');
+  return { opinion, body };
+}
+const signedFileSchema = z.strictObject({ reportDate: z.iso.date() });
+
+/** The dated report that the Partner signs with their own certificate. */
+export async function downloadReportToSign(actorId: string, deliverableId: string, input: unknown) {
+  const { opinion, body } = await reportOpinion(deliverableId, signedFileSchema, input);
+  return reportToSign(actorId, opinion.engagementId, { opinionRecordId: opinion.id, expectedReportSha256: opinion.reportDigest, reportDate: body.reportDate });
+}
+/** Takes the file that the Partner signed with their own certificate. */
+export async function uploadSignedReport(actor: { userId: string; sessionId: string }, deliverableId: string, input: unknown, file: Uint8Array) {
+  const { opinion, body } = await reportOpinion(deliverableId, signedFileSchema, input);
+  await requireConfirmedIdentity(db, actor.sessionId);
+  return approveSignedReport(actor.userId, opinion.engagementId, { opinionRecordId: opinion.id, expectedReportSha256: opinion.reportDigest, reportDate: body.reportDate }, file);
 }
 
 /**
@@ -136,7 +154,7 @@ export async function verifyAuditDeliverableSignature(actorId: string, deliverab
         state: 'VALID' as const,
         subject: verification.subject,
         thumbprintSha256: verification.thumbprintSha256,
-        message: verification.message,
+        message: approval.signatureMethod === 'CERTIFICATE' ? `${verification.message} Its trusted timestamp is ${(approval.certificateEvidence as { timestampAt: string }).timestampAt}.` : verification.message,
       };
     }
 
@@ -145,7 +163,7 @@ export async function verifyAuditDeliverableSignature(actorId: string, deliverab
       state: 'NOT_CERTIFICATE_SIGNED' as const,
       subject: null,
       thumbprintSha256: approval.signatureSpecimenSha256,
-      message: 'D08 image signature, firm seal, and canonical report bytes verified intact (visual image approval; no PAdES certificate configured).',
+      message: approval.paperOriginal ? `The stored file is unchanged. The signed and stamped paper original is the legal copy: ${approval.paperOriginal}` : 'D08 image signature, firm seal, and canonical report bytes verified intact (visual image approval; no PAdES certificate configured).',
     };
   });
 }

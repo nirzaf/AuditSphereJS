@@ -99,3 +99,56 @@ export function isRenderablePng(bytes: Uint8Array): boolean {
   }
   return true;
 }
+
+/** The picture as 8-bit RGB on white. Only call it with bytes that passed isRenderablePng. */
+export function decodePng(bytes: Uint8Array): { width: number; height: number; rgb: Buffer } {
+  const size = readPngSize(bytes);
+  if (!size || !isRenderablePng(bytes)) throw new Error('The PNG cannot be decoded.');
+  const { width, height } = size, depth = bytes[24]!, color = bytes[25]!, interlaced = bytes[28] === 1;
+  let palette = new Uint8Array(), transparency = new Uint8Array();
+  const data: Uint8Array[] = [];
+  for (let offset = 8; offset < bytes.length;) {
+    const length = u32(bytes, offset), type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8)), body = bytes.subarray(offset + 8, offset + 8 + length);
+    if (type === 'PLTE') palette = new Uint8Array(body);
+    else if (type === 'tRNS') transparency = new Uint8Array(body);
+    else if (type === 'IDAT') data.push(body);
+    offset += 12 + length;
+  }
+  const raw = inflateSync(Buffer.concat(data)), rgb = Buffer.alloc(width * height * 3);
+  const channels = CHANNELS[color]!, step = Math.max(1, (channels * depth) >> 3), most = 2 ** depth - 1;
+  let at = 0;
+  for (const [x0, y0, dx, dy] of interlaced ? ADAM7 : [[0, 0, 1, 1]]) {
+    const w = Math.ceil((width - x0!) / dx!), h = Math.ceil((height - y0!) / dy!);
+    if (w <= 0 || h <= 0) continue;
+    const stride = Math.ceil((w * channels * depth) / 8);
+    let prior: Uint8Array = new Uint8Array(stride);
+    for (let row = 0; row < h; row++) {
+      const filter = raw[at]!, line = raw.subarray(at + 1, at + 1 + stride);
+      at += 1 + stride;
+      for (let i = 0; i < stride; i++) {
+        const a = i >= step ? line[i - step]! : 0, b = prior[i]!, c = i >= step ? prior[i - step]! : 0;
+        const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+        line[i] = line[i]! + [0, a, b, (a + b) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? b : c][filter]!;
+      }
+      prior = line;
+      const sample = (index: number) => depth === 16 ? (line[index * 2]! << 8) | line[index * 2 + 1]!
+        : depth === 8 ? line[index]! : (line[(index * depth) >> 3]! >> (8 - depth - ((index * depth) & 7))) & most;
+      for (let column = 0; column < w; column++) {
+        const values = Array.from({ length: channels }, (_, channel) => sample(column * channels + channel));
+        let pixel: number[], alpha = 1;
+        if (color === 3) {
+          pixel = [0, 1, 2].map(k => palette[values[0]! * 3 + k] ?? 0);
+          alpha = (transparency[values[0]!] ?? 255) / 255;
+        } else {
+          const shown = color === 0 || color === 4 ? [values[0]!, values[0]!, values[0]!] : values.slice(0, 3);
+          if (color === 4 || color === 6) alpha = values[channels - 1]! / most;
+          else if (transparency.length === channels * 2 && values.every((value, k) => value === ((transparency[k * 2]! << 8) | transparency[k * 2 + 1]!))) alpha = 0;
+          pixel = shown.map(value => (value * 255) / most);
+        }
+        const target = ((y0! + row * dy!) * width + x0! + column * dx!) * 3;
+        for (let k = 0; k < 3; k++) rgb[target + k] = Math.round(pixel[k]! * alpha + 255 * (1 - alpha));
+      }
+    }
+  }
+  return { width, height, rgb };
+}

@@ -48,6 +48,7 @@ export function staffOidcConfig(env: NodeJS.ProcessEnv = process.env): StaffOidc
     if (!URL.canParse(root) || !['http:', 'https:'].includes(new URL(root).protocol) || new URL(root).origin !== root) throw new Error('ENTRA_WEB_AUTHORITY_ROOT must be an origin');
     authorityRoot = root;
   }
+  if (!blank(env.ENTRA_SIGNING_AUTH_CONTEXT) && !/^c([1-9]|[1-9]\d)$/.test(env.ENTRA_SIGNING_AUTH_CONTEXT!)) throw new Error('ENTRA_SIGNING_AUTH_CONTEXT must be the ID of an authentication context, c1 to c99');
   const stateKey = createHash('sha256').update(`auditsphere.ui.oidc-state.v1:${clientSecret}`, 'utf8').digest();
   return { tenantId: tenantId.toLowerCase(), clientId: clientId!.toLowerCase(), clientSecret: clientSecret!, redirectUri: redirect.toString(), authorityRoot, stateKey };
 }

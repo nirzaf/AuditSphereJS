@@ -16,6 +16,8 @@ export type PdfSignatureFieldOptions = {
   location: string;
   /** Bytes reserved for the CMS container; the hex placeholder is twice this long. */
   contentsBytes?: number;
+  /** The signature format named in the file; a personal signature is ETSI.CAdES.detached. */
+  subFilter?: 'adbe.pkcs7.detached' | 'ETSI.CAdES.detached';
 };
 
 export class PdfSignatureFieldError extends Error {}
@@ -58,7 +60,7 @@ export function addPdfSignatureField(pdf: Uint8Array, options: PdfSignatureField
   const objects: Array<[number, number, string]> = [
     [root.number, root.generation, insertBeforeClose(catalog, `/AcroForm ${form} 0 R`)],
     [firstPage.number, firstPage.generation, pageRevision],
-    [signature, 0, `<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached ${BYTE_RANGE_PLACEHOLDER}/Contents <${'0'.repeat(contentsBytes * 2)}> `
+    [signature, 0, `<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /${options.subFilter ?? 'adbe.pkcs7.detached'} ${BYTE_RANGE_PLACEHOLDER}/Contents <${'0'.repeat(contentsBytes * 2)}> `
       + `/M ${pdfDate(options.signingTime)} /Name ${pdfText(options.signerName)} /Reason ${pdfText(options.reason)} /Location ${pdfText(options.location)} >>`],
     [widget, 0, `<< /Type /Annot /Subtype /Widget /FT /Sig /T ${pdfText('Signature1')} /Rect [0 0 0 0] /F 132 /V ${signature} 0 R /P ${firstPage.number} ${firstPage.generation} R >>`],
     [form, 0, `<< /Fields [${widget} 0 R] /SigFlags 3 >>`],
@@ -81,14 +83,14 @@ export function addPdfSignatureField(pdf: Uint8Array, options: PdfSignatureField
 
 type Reference = { number: number; generation: number };
 
-function lastStartXref(text: string): number {
+export function lastStartXref(text: string): number {
   const match = /startxref\s+(\d{1,12})\s+%%EOF\s*$/.exec(text.slice(-1024));
   if (!match) throw new PdfSignatureFieldError('The PDF has no cross-reference position at its end.');
   return Number(match[1]);
 }
 
 /** Reads every classic cross-reference section from the newest back through /Prev; the newest entry for an object wins. */
-function readCrossReferences(text: string, start: number) {
+export function readCrossReferences(text: string, start: number) {
   const offsets = new Map<number, { offset: number; generation: number }>();
   let trailer: string | null = null;
   const seen = new Set<number>();
@@ -125,7 +127,7 @@ function readCrossReferences(text: string, start: number) {
   return { offsets, trailer: trailer! };
 }
 
-function readObjectDictionary(text: string, offsets: Map<number, { offset: number; generation: number }>, ref: Reference): string {
+export function readObjectDictionary(text: string, offsets: Map<number, { offset: number; generation: number }>, ref: Reference): string {
   const entry = offsets.get(ref.number);
   if (!entry || entry.offset < 0 || entry.generation !== ref.generation) throw new PdfSignatureFieldError(`The PDF object ${ref.number} is missing.`);
   const header = /(\d+)\s+(\d+)\s+obj\s*/y;
@@ -189,13 +191,13 @@ function rawEntry(dictionary: string, key: string): string | null {
   return null;
 }
 
-function integerEntry(dictionary: string, key: string): number | null {
+export function integerEntry(dictionary: string, key: string): number | null {
   const raw = rawEntry(dictionary, key);
   const match = raw && /^\/\w+ (\d+)$/.exec(raw);
   return match ? Number(match[1]) : null;
 }
 
-function referenceEntry(dictionary: string, key: string): Reference | null {
+export function referenceEntry(dictionary: string, key: string): Reference | null {
   const raw = rawEntry(dictionary, key);
   const match = raw && /^\/\w+ (\d+)\s+(\d+)\s+R$/.exec(raw);
   return match ? { number: Number(match[1]), generation: Number(match[2]) } : null;

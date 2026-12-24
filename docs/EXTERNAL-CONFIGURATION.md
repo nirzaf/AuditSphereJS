@@ -64,13 +64,19 @@ Check: freeze an engagement archive. The local freeze completes first, and the s
 
 ## 5. Report signing certificate
 
-Signed reports always carry the Partner's image signature and the firm seal (D08). A certificate adds a digital signature on top.
+In production every issued audit report is signed by the Partner personally, with a certificate and a trusted timestamp (R23-D06, docs/parity D-P77). Until the first certificate is live, the signed and stamped paper original is the legal copy.
 
-1. Obtain a signing certificate and private key from your chosen authority, in PEM.
-2. Store them where only the worker can read them and set `REPORT_SIGNING_CERTIFICATE_PATH` and `REPORT_SIGNING_PRIVATE_KEY_PATH`.
-3. Set `REPORT_SIGNING_REQUIRED=true` if every report must carry the certificate. With it required, a missing or unusable certificate blocks signing. With it optional and unconfigured, reports are image-signed only.
+1. Have legal counsel confirm the provider: licensed in Qatar, or accepted by counsel. The provider must keep the private keys in secure hardware and offer PAdES signatures with a trusted timestamp (level B-T).
+2. In Microsoft Entra, create an authentication context (for example `c1`) and a Conditional Access policy for it that demands multi-factor authentication with sign-in frequency "every time". Set `ENTRA_SIGNING_AUTH_CONTEXT=c1` on the API. Without it no report can be signed in production.
+3. Allow the API to reach the provider's certificate status addresses (OCSP and CRL), which are named inside its certificates. Without an answer, signing is refused.
+4. Commercial settings, "Signing audit reports": a firm-wide Partner accepts the certificate of the authority that issues the certificates, and that of the timestamps if it is another one.
+5. Each signing Partner records their name, their number in the register of auditors and their certificate (never the private key). Another Partner or an administrator compares them with the papers and confirms.
 
-Check: sign a test report and verify the signature in a PDF reader. The app makes no PAdES or long-term validation claim; record any such requirement against D06 before relying on it.
+From the first confirmed certificate on, the paper original is no longer accepted. To sign, the Partner confirms their identity on the completion page, downloads the report, signs it in the provider's tool and uploads it.
+
+`REPORT_SIGNING_REQUIRED=true` applies the same rule outside production, for example on staging. `REPORT_SIGNING_CERTIFICATE_PATH` and `REPORT_SIGNING_PRIVATE_KEY_PATH` sign with a certificate file outside production only.
+
+Check: sign one report for a test client with a real certificate and open it in Adobe Acrobat. Files with long-term validation data added after the signature (levels LT and LTA) are refused; tell us if the provider makes only those.
 
 ## 6. Staging environment
 

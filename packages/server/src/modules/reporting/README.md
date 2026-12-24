@@ -168,6 +168,12 @@ Copy verification plans also recompute the records profile and version, released
 
 The local copy register contains requests without provider receipts. Neither an operation status nor a result digest proves remote custody. Unverified results appear blocked on the archive and workflow summaries. Exact result and plan reads return `archive.copy-result-unverified` after authorization. Preserve those rows for investigation. Adding provider observations requires checking the file and permission receipts before exposing success.
 
+## Signing the audit report
+
+`report-signers.ts` decides how a firm signs (`reportSigningMethod`): with the Partner's certificate once the first one is confirmed, otherwise with the paper original in live use, and with the signature image or a certificate file on test systems. `ReportCertificateAuthority` and `ReportSigner` are append-only apart from one confirmation and one end.
+
+`audit-release.ts` holds every condition for signing in `signingBasis`. `reportToSign` returns the dated report; `approveSignedReport` checks the uploaded file outside a transaction, because it asks the certificate provider, and `approveReportSignature` then repeats all conditions and compares the regenerated report under the engagement lock. Renderer output must stay reproducible: a change of `audit-report-pdf.ts` makes unsigned opinions stale, and they must be recorded again. See [the evidence](../../../../../docs/evidence/C20/r23-d06-report-certificates-2026-12-24.md).
+
 ## Nest composition
 
 `reporting.module.ts` registers this module's controllers. Providers belong there too; `AppModule` only imports the module.

@@ -14,6 +14,7 @@ import {
   submitAuditWorkprogram,
 } from './audit-completion.js';
 import { recordAuditOpinion } from './audit-release.js';
+import { UNMODIFIED_BASIS_NOTE } from './audit-report-pdf.js';
 import { managementReviewCopy } from './holding-letter-copy.js';
 import { getEqrApplicability } from './eqr-applicability.js';
 
@@ -42,7 +43,7 @@ function normalizeOpinionInput(body: unknown): unknown {
     const focusArea = typeof obj.focusArea === 'string' && obj.focusArea.trim() ? `[FSLI ${obj.focusArea.trim()}] ` : '';
     const basisOfOpinion =
       opinionType === 'UNMODIFIED' && rawBasis.length < 10
-        ? 'Unmodified audit opinion issued in accordance with ISA 700 based on cleared completion evidence.'
+        ? UNMODIFIED_BASIS_NOTE
         : `${focusArea}${rawBasis}`.trim();
     return { opinionType, basisOfOpinion };
   }

@@ -32,13 +32,15 @@ export function clearedStaffOidcStateCookie(env: NodeJS.ProcessEnv = process.env
   return `${STAFF_OIDC_STATE_COOKIE}=; Path=${STAFF_OIDC_CALLBACK_PATH}; HttpOnly; SameSite=Lax; Max-Age=0${secure(env)}`;
 }
 
-type PendingSignIn = { v: 1; state: string; nonce: string; verifier: string; returnUrl: string; exp: number };
+type PendingSignIn = { v: 1; state: string; nonce: string; verifier: string; returnUrl: string; exp: number;
+  /** Set when a signed-in person proves themselves again; the answer must be about the same person and session. */
+  confirm?: { userId: string; sessionId: string; context: string } };
 
 /** Starts a sign-in: the browser goes to Microsoft carrying state, nonce and a PKCE challenge. */
-export function beginStaffOidcSignIn(config: StaffOidcConfig, returnUrl: unknown, now = Date.now()): { location: string; stateCookie: string } {
+export function beginStaffOidcSignIn(config: StaffOidcConfig, returnUrl: unknown, now = Date.now(), confirm?: PendingSignIn['confirm']): { location: string; stateCookie: string } {
   const pending: PendingSignIn = {
     v: 1, state: b64url(randomBytes(32)), nonce: b64url(randomBytes(32)), verifier: b64url(randomBytes(32)),
-    returnUrl: localReturnUrl(returnUrl), exp: now + STATE_TTL_MS,
+    returnUrl: localReturnUrl(returnUrl), exp: now + STATE_TTL_MS, ...(confirm && { confirm }),
   };
   const payload = b64url(Buffer.from(JSON.stringify(pending), 'utf8'));
   const authorize = new URL(`${config.authorityRoot}/${config.tenantId}/oauth2/v2.0/authorize`);
@@ -46,6 +48,8 @@ export function beginStaffOidcSignIn(config: StaffOidcConfig, returnUrl: unknown
     client_id: config.clientId, response_type: 'code', response_mode: 'query', redirect_uri: config.redirectUri,
     scope: 'openid profile email', state: pending.state, nonce: pending.nonce,
     code_challenge: b64url(createHash('sha256').update(pending.verifier, 'ascii').digest()), code_challenge_method: 'S256',
+    // Microsoft asks for the second factor that the tenant demands for this authentication context.
+    ...(confirm && { prompt: 'login', claims: JSON.stringify({ id_token: { acrs: { essential: true, value: confirm.context } } }) }),
   }).toString();
   return { location: authorize.toString(), stateCookie: `${payload}.${b64url(sign(config.stateKey, payload))}` };
 }
@@ -77,6 +81,7 @@ export function signInDisplayName(claim: unknown): string | null {
 export type StaffOidcDependencies = { fetch?: typeof fetch; keys?: JWTVerifyGetKey };
 export type StaffOidcOutcome =
   | { kind: 'signed-in'; userId: string; returnUrl: string }
+  | { kind: 'confirmed'; userId: string; sessionId: string; returnUrl: string }
   | { kind: 'not-assigned' }
   | { kind: 'setup'; ticket: SetupTicket }
   | { kind: 'failed' };
@@ -139,7 +144,7 @@ export async function completeStaffOidcSignIn(
     where: { tenantId_entraObjectId: { tenantId: config.tenantId, entraObjectId: objectId.toLowerCase() } },
     select: { id: true, active: true },
   });
-  if (!user && approvedSetupIdentity(installationOptions(), tenantId, objectId)) {
+  if (!user && !pending.confirm && approvedSetupIdentity(installationOptions(), tenantId, objectId)) {
     // Only proof-backed setup can use this identity: the ticket names no user, firm or role (docs/parity D-P55).
     const contact = typeof claims.email === 'string' ? claims.email : claims.preferred_username;
     return { kind: 'setup', ticket: {
@@ -148,6 +153,11 @@ export async function completeStaffOidcSignIn(
     } };
   }
   if (!user?.active) return { kind: 'not-assigned' };
+  if (pending.confirm) {
+    const contexts = Array.isArray(claims.acrs) ? claims.acrs : [claims.acrs];
+    return pending.confirm.userId === user.id && contexts.includes(pending.confirm.context)
+      ? { kind: 'confirmed', userId: user.id, sessionId: pending.confirm.sessionId, returnUrl: pending.returnUrl } : { kind: 'failed' };
+  }
   const name = signInDisplayName(claims.name);
   if (name) await db.user.updateMany({ where: { id: user.id, active: true }, data: { displayName: name } });
   return { kind: 'signed-in', userId: user.id, returnUrl: pending.returnUrl };

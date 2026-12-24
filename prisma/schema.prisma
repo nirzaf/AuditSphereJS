@@ -12,6 +12,8 @@ datasource db {
 /// Firm is the top ownership boundary. Firm data must never be visible across firms.
 model Firm {
   clientDataPlaces ClientDataPlace[]
+  reportCertificateAuthorities ReportCertificateAuthority[]
+  reportSigners ReportSigner[]
   accessReviews AccessReview[]
   accessReviewConfirmations AccessReviewConfirmation[]
   nativeControlledCataloguePolicies NativeControlledCataloguePolicy[]
@@ -432,6 +434,11 @@ model User {
   clientLoginLinks ClientLoginLink[] @relation("ClientLoginLinkRequester")
   accessReviewsCompleted AccessReview[]
   clientDataPlacesApproved ClientDataPlace[]
+  reportSigners ReportSigner[] @relation("ReportSignerPerson")
+  reportSignersConfirmed ReportSigner[] @relation("ReportSignerConfirmer")
+  reportSignersEnded ReportSigner[] @relation("ReportSignerEnder")
+  reportCertificateAuthoritiesAccepted ReportCertificateAuthority[] @relation("ReportCertificateAuthorityAccepter")
+  reportCertificateAuthoritiesEnded ReportCertificateAuthority[] @relation("ReportCertificateAuthorityEnder")
   accessReviewConfirmations AccessReviewConfirmation[] @relation("AccessReviewPerson")
   accessReviewsConfirmed AccessReviewConfirmation[] @relation("AccessReviewConfirmer")
   portalAuthenticatorsRevoked PortalAuthenticator[] @relation("PortalAuthenticatorRevoker")
@@ -2459,6 +2466,8 @@ model StaffSession {
   tokenHash String    @unique
   expiresAt DateTime
   revokedAt DateTime?
+  /// The last time this session proved the person again with multi-factor sign-in.
+  identityConfirmedAt DateTime? @db.Timestamptz(6)
   createdAt DateTime  @default(now())
 
   @@index([userId, expiresAt])
@@ -2960,6 +2969,50 @@ model ClientDataPlace {
   letters      CommercialDocument[]
 
   @@unique([firmId, version])
+  @@unique([firmId, id])
+}
+
+/// A certificate authority whose certificates may sign and timestamp audit reports (R23-D06, docs/parity D-P77).
+model ReportCertificateAuthority {
+  id               String    @id @db.Uuid
+  firmId           String    @db.Uuid
+  firm             Firm      @relation(fields: [firmId], references: [id], onDelete: Restrict)
+  certificate      Bytes
+  thumbprintSha256 String    @db.Char(64)
+  subject          String    @db.VarChar(1000)
+  notAfter         DateTime  @db.Timestamptz(6)
+  basis            String    @db.VarChar(24)
+  reference        String    @db.VarChar(1000)
+  acceptedBy       String    @db.Uuid
+  accepter         User      @relation("ReportCertificateAuthorityAccepter", fields: [acceptedBy], references: [id], onDelete: Restrict)
+  acceptedAt       DateTime  @db.Timestamptz(6)
+  endedBy          String?   @db.Uuid
+  ender            User?     @relation("ReportCertificateAuthorityEnder", fields: [endedBy], references: [id], onDelete: Restrict)
+  endedAt          DateTime? @db.Timestamptz(6)
+}
+
+/// The name, registry number and certificate a Partner signs audit reports with, confirmed by another person.
+model ReportSigner {
+  id               String    @id @db.Uuid
+  firmId           String    @db.Uuid
+  firm             Firm      @relation(fields: [firmId], references: [id], onDelete: Restrict)
+  userId           String    @db.Uuid
+  user             User      @relation("ReportSignerPerson", fields: [userId], references: [id], onDelete: Restrict)
+  name             String    @db.VarChar(200)
+  registryNumber   String    @db.VarChar(60)
+  certificate      Bytes?
+  thumbprintSha256 String?   @db.Char(64)
+  subject          String?   @db.VarChar(1000)
+  notAfter         DateTime? @db.Timestamptz(6)
+  recordedAt       DateTime  @db.Timestamptz(6)
+  confirmedBy      String?   @db.Uuid
+  confirmer        User?     @relation("ReportSignerConfirmer", fields: [confirmedBy], references: [id], onDelete: Restrict)
+  confirmedAt      DateTime? @db.Timestamptz(6)
+  endedBy          String?   @db.Uuid
+  ender            User?     @relation("ReportSignerEnder", fields: [endedBy], references: [id], onDelete: Restrict)
+  endedAt          DateTime? @db.Timestamptz(6)
+  signatureApprovals AuditReportSignatureApproval[]
+
   @@unique([firmId, id])
 }
 
@@ -10498,6 +10551,12 @@ model AuditReportSignatureApproval {
   reportDate               DateTime? @db.Date
   approvedAt               DateTime @db.Timestamptz(6)
   requestKey               String   @db.Uuid
+  /// IMAGE, FIRM_FILE, CERTIFICATE or PAPER_ORIGINAL; null on approvals recorded before R23-D06.
+  signatureMethod          String?  @db.VarChar(16)
+  signerId                 String?  @db.Uuid
+  certificateEvidence      Json?
+  paperOriginal            String?  @db.VarChar(500)
+  signer                   ReportSigner? @relation(fields: [firmId, signerId], references: [firmId, id], onDelete: Restrict)
   opinionRecord            AuditOpinionRecord @relation(fields: [firmId, clientId, engagementId, opinionRecordId], references: [firmId, clientId, engagementId, id], onDelete: Restrict)
   signatureSpecimen        SignatureSpecimen  @relation(fields: [firmId, signatureSpecimenId], references: [firmId, id], onDelete: Restrict)
   firmSealSpecimen         FirmSealSpecimen   @relation(fields: [firmId, firmSealSpecimenId], references: [firmId, id], onDelete: Restrict)

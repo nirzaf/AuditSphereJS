@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, HttpCode, Param, Post, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { portalSessionTokenFromCookieHeader } from '../../platform/portal-auth.js';
 import { STAFF_SESSION_COOKIE, cookieFromHeader, resolveStaffSession, type StaffSessionActor } from '../../platform/staff-session.js';
@@ -12,8 +12,10 @@ import {
   dispatchHoldingLetter,
   downloadDeliverableBundleForPortal,
   downloadDeliverableBundleForStaff,
+  downloadReportToSign,
   requestArchiveAmendment,
   signAuditDeliverable,
+  uploadSignedReport,
   verifyAuditDeliverableSignature,
 } from './audit-deliverables-amendments.js';
 import {
@@ -27,6 +29,28 @@ import { SelfChecked } from '../../platform/access-policy.js';
 type StaffRequest = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor };
 type RawRequest = { headers: Record<string, string | string[] | undefined> };
 type Reply = { header(name: string, value: string): Reply; send(data: unknown): unknown };
+
+type UploadRequest = {
+  isMultipart(): boolean;
+  file(options: { limits: { fileSize: number; files: number; fields: number; parts: number }; throwFileSizeLimit: boolean }):
+    Promise<{ fieldname: string; file: AsyncIterable<Uint8Array> & { truncated?: boolean } } | undefined>;
+};
+const MAX_SIGNED_REPORT_BYTES = 5 * 1024 * 1024;
+
+/** The one "file" part of the form, read whole up to the limit. */
+async function readSignedReport(request: UploadRequest): Promise<Buffer> {
+  const refused = () => new UiError(400, 'request.invalid', 'Choose the signed PDF, at most 5 MB.');
+  if (!request.isMultipart()) throw refused();
+  const chunks: Buffer[] = [];
+  let part: Awaited<ReturnType<UploadRequest['file']>>;
+  try {
+    part = await request.file({ limits: { fileSize: MAX_SIGNED_REPORT_BYTES, files: 1, fields: 0, parts: 1 }, throwFileSizeLimit: false });
+    for await (const chunk of part?.file ?? []) chunks.push(Buffer.from(chunk));
+  } catch { throw refused(); }
+  const bytes = Buffer.concat(chunks);
+  if (part?.fieldname !== 'file' || part.file.truncated || !bytes.length) throw refused();
+  return bytes;
+}
 
 const actorOf = (request: StaffRequest) => {
   if (!request.staffActor) throw new UiError(401, 'session.unavailable');
@@ -49,7 +73,26 @@ export class AuditDeliverablesAndAmendmentsUiController {
   @Header('Cache-Control', 'no-store')
   sign(@Req() request: StaffRequest, @Param('id') deliverableId: string, @Body() body: unknown) {
     const actor = actorOf(request);
-    return runWithSessionCheck(request, actor, signAuditDeliverable(actor.userId, deliverableId, body));
+    return runWithSessionCheck(request, actor, signAuditDeliverable(actor, deliverableId, body));
+  }
+
+  /** The dated report that the Partner signs with their own certificate, outside this application. */
+  @Post('deliverables/:id/signing-copy')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  async signingCopy(@Req() request: StaffRequest, @Param('id') deliverableId: string, @Body() body: unknown, @Res() reply: Reply) {
+    const actor = actorOf(request);
+    const copy = await runWithSessionCheck(request, actor, downloadReportToSign(actor.userId, deliverableId, body));
+    return reply.header('Content-Type', 'application/pdf')
+      .header('Content-Disposition', `attachment; filename="${copy.fileName}"`).send(Buffer.from(copy.bytes));
+  }
+
+  @Post('deliverables/:id/signed-copy')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async signedCopy(@Req() request: StaffRequest & UploadRequest, @Param('id') deliverableId: string, @Query() query: unknown) {
+    const actor = actorOf(request), file = await readSignedReport(request);
+    return { value: await runWithSessionCheck(request, actor, uploadSignedReport(actor, deliverableId, query, file)) };
   }
 
   @Get('deliverables/:id/signature')

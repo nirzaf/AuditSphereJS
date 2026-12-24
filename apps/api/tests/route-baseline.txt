@@ -371,6 +371,12 @@ POST /api/ui/commercial-settings/pricing-policy WorkspaceUiController.savePricin
 POST /api/ui/commercial-settings/pricing-policy/:id/approve WorkspaceUiController.approvePricingPolicy staff-session
 POST /api/ui/commercial-settings/pricing-policy/:id/submit WorkspaceUiController.submitPricingPolicy staff-session
 POST /api/ui/commercial-settings/profile WorkspaceUiController.saveCommercialProfile staff-session
+GET /api/ui/commercial-settings/report-signing ReportSignersController.read staff-session
+POST /api/ui/commercial-settings/report-signing/authorities ReportSignersController.accept staff-session
+POST /api/ui/commercial-settings/report-signing/authorities/:id/end ReportSignersController.endAuthority staff-session
+POST /api/ui/commercial-settings/report-signing/signers ReportSignersController.register staff-session
+POST /api/ui/commercial-settings/report-signing/signers/:id/confirm ReportSignersController.confirm staff-session
+POST /api/ui/commercial-settings/report-signing/signers/:id/end ReportSignersController.endSigner staff-session
 POST /api/ui/commercial-settings/rules WorkspaceUiController.saveApprovalRule staff-session
 POST /api/ui/commercial-settings/rules/:id/deactivate WorkspaceUiController.deactivateApprovalRule staff-session
 POST /api/ui/confirmations/:caseId/criticality ManualConfirmationsUiController.sourceCriticality staff-session
@@ -447,6 +453,8 @@ POST /api/ui/deliverables/:id/native-withdraw/preview NativeManagementLetterStaf
 POST /api/ui/deliverables/:id/share NativeManagementLetterStaffUiController.share staff-session
 POST /api/ui/deliverables/:id/sign AuditDeliverablesAndAmendmentsUiController.sign staff-session
 GET /api/ui/deliverables/:id/signature AuditDeliverablesAndAmendmentsUiController.signature staff-session
+POST /api/ui/deliverables/:id/signed-copy AuditDeliverablesAndAmendmentsUiController.signedCopy staff-session
+POST /api/ui/deliverables/:id/signing-copy AuditDeliverablesAndAmendmentsUiController.signingCopy staff-session
 GET /api/ui/engagements/:engagementId/financial-package-builds/:operationId FinancialPackageController.status staff-session
 POST /api/ui/engagements/:engagementId/task-plan/execute EngagementWorkflowPlanUiController.execute staff-session
 POST /api/ui/engagements/:engagementId/task-plan/pbc-drafts EngagementWorkflowPlanUiController.draftRequests staff-session
@@ -1163,6 +1171,7 @@ GET /api/v1/portal/proposals/:id PortalProposalController.read portal-session
 POST /api/v1/portal/proposals/:id/accept PortalProposalController.accept portal-session
 GET /api/v1/system/version SystemController.version public
 GET /auth/access-not-assigned StaffSignInController.accessNotAssigned public
+GET /auth/confirm-identity StaffSignInController.confirmIdentity staff-session
 GET /auth/landing StaffSignInController.landing public
 GET /auth/m365-consent/callback TenantConsentCallbackController.callback public
 GET /auth/m365-consent/identity-callback TenantConsentCallbackController.identityCallback public

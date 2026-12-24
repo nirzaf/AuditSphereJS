@@ -1,4 +1,4 @@
-import { createHash, createPrivateKey, sign as cryptoSign, verify as cryptoVerify, X509Certificate, type KeyObject } from 'node:crypto';
+import { constants, createHash, createPrivateKey, sign as cryptoSign, verify as cryptoVerify, X509Certificate, type KeyObject } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 
@@ -192,7 +192,11 @@ export function createDetachedSignature(content: Uint8Array, credential: ReportS
  * to fit the real offsets, and one `/Contents <00…00>` hex placeholder after it. The signature covers everything except
  * the hex placeholder, as the source's PDF signer does.
  */
-export function embedPdfSignature(prepared: Uint8Array, credential: ReportSigningCredential, signingTime: Date): Buffer {
+export const embedPdfSignature = (prepared: Uint8Array, credential: ReportSigningCredential, signingTime: Date): Buffer =>
+  embedPdfContainer(prepared, content => createDetachedSignature(content, credential, signingTime));
+
+/** The same with a signature container made elsewhere for the signed bytes. */
+export function embedPdfContainer(prepared: Uint8Array, make: (content: Buffer) => Buffer): Buffer {
   const pdf = Buffer.from(prepared);
   const text = pdf.toString('latin1');
   const range = /\/ByteRange\s*\[\s*0\s+0\s+0\s+0\s*\] */g;
@@ -209,7 +213,7 @@ export function embedPdfSignature(prepared: Uint8Array, credential: ReportSignin
   if (byteRange.length > ranges[0][0].length) throw new Error('The byte-range placeholder is too short for this document.');
   pdf.write(byteRange.padEnd(ranges[0][0].length, ' '), rangeAt, 'latin1');
   const signed = Buffer.concat([pdf.subarray(0, gapStart), pdf.subarray(gapEnd)]);
-  const signature = createDetachedSignature(signed, credential, signingTime).toString('hex');
+  const signature = make(signed).toString('hex');
   if (signature.length > placeholder[1].length) throw new Error('The signature contents placeholder is too small for this signature.');
   pdf.write(signature.padEnd(placeholder[1].length, '0'), gapStart + 1, 'latin1');
   return pdf;
@@ -223,8 +227,11 @@ const OID = {
   sha512WithRsa: '1.2.840.113549.1.1.13', sha256: '2.16.840.1.101.3.4.2.1', sha384: '2.16.840.1.101.3.4.2.2', sha512: '2.16.840.1.101.3.4.2.3',
   keyUsage: '2.5.29.15', subjectKeyIdentifier: '2.5.29.14',
 } as const;
-const DIGESTS: Record<string, string> = { [OID.sha256]: 'sha256', [OID.sha384]: 'sha384', [OID.sha512]: 'sha512' };
-const RSA_SIGNATURES: Record<string, string | null> = { [OID.rsaEncryption]: null, [OID.sha256WithRsa]: 'sha256', [OID.sha384WithRsa]: 'sha384', [OID.sha512WithRsa]: 'sha512' };
+export const DIGESTS: Record<string, string> = { [OID.sha256]: 'sha256', [OID.sha384]: 'sha384', [OID.sha512]: 'sha512' };
+const SIGNATURES: Record<string, string> = {
+  [OID.sha256WithRsa]: 'sha256', [OID.sha384WithRsa]: 'sha384', [OID.sha512WithRsa]: 'sha512',
+  '1.2.840.10045.4.3.2': 'sha256', '1.2.840.10045.4.3.3': 'sha384', '1.2.840.10045.4.3.4': 'sha512',
+};
 
 type Node = { tag: number; start: number; header: number; end: number; source: Buffer };
 const value = (node: Node) => node.source.subarray(node.start + node.header, node.end);
@@ -356,6 +363,21 @@ function subjectKeyIdentifier(certificate: X509Certificate): Buffer | null {
 const distinguishedName = (name: string) => name.split('\n').filter(Boolean).reverse().join(', ');
 const day = (date: Date) => date.toISOString().slice(0, 10);
 
+/** Verifies `bytes` with the algorithm named in the file; `digest` is the one named beside it, where there is one. */
+export function signatureHolds(algorithm: Node, digest: string | null, bytes: Uint8Array, signature: Buffer, key: KeyObject): boolean {
+  const [name, parameters] = children(algorithm), oid = decodeOid(name!);
+  const rsa = key.asymmetricKeyType === 'rsa';
+  if (rsa && oid === '1.2.840.113549.1.1.10') {
+    const hash = parameters && children(parameters).find(node => node.tag === 0xa0);
+    const chosen = hash ? DIGESTS[decodeOid(children(children(hash)[0]!)[0]!)] : undefined;
+    return Boolean(chosen && (!digest || digest === chosen))
+      && cryptoVerify(chosen!, bytes, { key, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: constants.RSA_PSS_SALTLEN_AUTO }, signature);
+  }
+  const chosen = oid === OID.rsaEncryption ? digest : SIGNATURES[oid];
+  if (!chosen || (digest && digest !== chosen) || rsa !== oid.startsWith('1.2.840.113549.1.1.') || !(rsa || key.asymmetricKeyType === 'ec')) return false;
+  return cryptoVerify(chosen, bytes, key, signature);
+}
+
 type SignatureCheck = { kind: 'valid'; signer: X509Certificate } | { kind: 'invalid' } | { kind: 'no-single-signer' };
 
 /**
@@ -392,9 +414,7 @@ function checkDetachedSignature(container: Buffer, content: Buffer): SignatureCh
     if (!digest) return { kind: 'invalid' };
     const attributesNode = info[3].tag === 0xa0 ? info[3] : null;
     const rest = info.slice(attributesNode ? 4 : 3);
-    const algorithm = decodeOid(children(rest[0])[0]);
-    if (!(algorithm in RSA_SIGNATURES) || rest[1]?.tag !== 0x04) return { kind: 'invalid' };
-    const signatureDigest = RSA_SIGNATURES[algorithm] ?? digest;
+    if (rest[1]?.tag !== 0x04) return { kind: 'invalid' };
     let signedBytes: Buffer = content;
     if (attributesNode) {
       const attributes = children(attributesNode).map(children);
@@ -406,9 +426,11 @@ function checkDetachedSignature(container: Buffer, content: Buffer): SignatureCh
       if (!createHash(digest).update(content).digest().equals(expected)) return { kind: 'invalid' };
       signedBytes = Buffer.concat([Buffer.from([0x31]), whole(attributesNode).subarray(1)]);
     }
-    return cryptoVerify(signatureDigest, signedBytes, signer.publicKey, Buffer.from(value(rest[1]))) ? { kind: 'valid', signer } : { kind: 'invalid' };
+    return signatureHolds(rest[0], digest, signedBytes, Buffer.from(value(rest[1])), signer.publicKey) ? { kind: 'valid', signer } : { kind: 'invalid' };
   } catch { return { kind: 'invalid' }; }
 }
 
-/** Test and tooling support: the DER writer used to build the signature, for certificates made in tests. */
+/** The DER reader and writer, for the certificate checks of report-signature-check.ts and for certificates made in tests. */
 export const reportSigningDer = { ...der, read, children, value, whole };
+export type DerNode = Node;
+export { certificateParts, certificateValidity, decodeOid, decodeTime, derLength, distinguishedName, keyUsage };

@@ -18,6 +18,7 @@ Use a private local environment file or server secret manager. Preserve database
 | `ENTRA_BROWSER_REDIRECT_URI` | Exact SPA redirect, locally `http://localhost:4200` |
 | `ENTRA_WEB_CLIENT_ID`, `ENTRA_WEB_CLIENT_SECRET` | Confidential web application used by the staff UI's server-side Microsoft sign-in (authorization code with PKCE); set all three `ENTRA_WEB_*` values together or none, in which case `/auth/sign-in` answers 503 |
 | `ENTRA_WEB_REDIRECT_URI` | Exact web redirect ending in `/auth/signin-oidc`; HTTPS, or `http://localhost`/`127.0.0.1` outside production. The callback maps the `tid`/`oid` claims to an existing active user only and never creates one |
+| `ENTRA_SIGNING_AUTH_CONTEXT` | ID (`c1` to `c99`) of the Conditional Access authentication context that a Partner satisfies before signing an audit report; without it no report is signed in production (docs/parity D-P77) |
 | `WEB_ORIGIN` | Matching frontend origin; production requires HTTPS. The API and the worker need the same value: the worker builds the sign-in links of client contacts with it |
 | `PORTAL_SECOND_STEP_KEY` | API only: at least 32 random characters, from which the keys of the client contacts' sign-in apps are derived. The API does not start in production without it. Keep a copy in the secret manager and apart from database backups; a lost or changed value means a new phone set-up for every contact |
 | `STORAGE_PROVIDER` | `graph` |

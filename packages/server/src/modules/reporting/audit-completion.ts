@@ -21,7 +21,8 @@ import { archiveAssemblyClock } from './archive-assembly-clock.js';
 import { auditBundleSelection, buildAuditBundleZip } from './audit-bundle-archive.js';
 import { CONFIRMATION_OPINION_EFFECTS, confirmationClearance, confirmationOpinionBlocker } from './confirmation-opinion.js';
 import { canEditEqrApplicability, currentEqrApplicability, eqrDecisionClosed, eqrIndependenceConflicts, eqrSigningEvidence, recordEqrApplicability } from './eqr-applicability.js';
-import { reportSigningSourceFromEnv, reportSigningStatus, verifyReportSignature } from '../../platform/report-signing.js';
+import { verifyReportSignature } from '../../platform/report-signing.js';
+import { firmReportSigningStatus } from './report-signers.js';
 
 type CompletionClient = typeof db | Prisma.TransactionClient;
 
@@ -1566,8 +1567,8 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
         canApprove: canApproveWorkprogram,
       },
       reportSigning: routeSupported
-        ? (() => {
-            const status = reportSigningStatus(reportSigningSourceFromEnv(), new Date());
+        ? await (async () => {
+            const status = await firmReportSigningStatus(tx, engagement.firmId, actorId);
             const specimensReady = Boolean(specimens && seal);
             return {
               ...status,
@@ -1579,6 +1580,7 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
           })()
         : {
             mode: 'VISUAL' as const,
+            method: 'IMAGE' as const,
             required: false,
             ready: false,
             subject: null,

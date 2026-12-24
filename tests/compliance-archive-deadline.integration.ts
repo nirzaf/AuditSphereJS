@@ -104,6 +104,8 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
         clientId,
         name: 'FY2026 Compliance Countdown Engagement',
         serviceRoute: 'FinancialStatementAudit',
+        periodStart: new Date('2026-01-01'),
+        periodEnd: new Date('2026-12-31'),
         state: 'PARTNER_APPROVAL',
         version: 1,
       },
@@ -219,7 +221,7 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
       },
     });
 
-    const sigBytes = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489', 'hex');
+    const sigBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
     await db.signatureSpecimen.create({
       data: {
         id: randomUUID(),

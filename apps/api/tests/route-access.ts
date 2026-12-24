@@ -64,5 +64,6 @@ export const SELF_CHECKED_HANDLERS = [
   'PortalProposalController.read',
   'StaffSessionController.session',
   'StaffSessionController.signOut',
+  'StaffSignInController.confirmIdentity',
   'StaffSignInController.staffSignOut',
 ];

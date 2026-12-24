@@ -641,9 +641,12 @@
       ]
     },
     "D06": {
-      "status": "Partial",
-      "note": "Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D06). This repository record is not a qualified audit, legal or finance sign-off. Still open: Certificate signing is optional and off, without PAdES, a trusted timestamp or revocation checks.",
+      "status": "Implemented and verified",
+      "note": "Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D06). This repository record is not a qualified audit, legal or finance sign-off. In live use a report counts as signed only with the Partner's own certificate: PAdES, a trusted timestamp, no expired or cancelled certificate, and a multi-factor confirmation of the Partner. Until the first certificate is live the signed and stamped paper original is recorded. Checked against a test provider made with OpenSSL. External: the provider and its legal acceptance, a file signed by the real provider, and the Conditional Access policy.",
       "evidence": [
+        "apps/api/tests/report-certificate-signing-ui.integration.ts",
+        "apps/api/tests/staff-oidc-sign-in.integration.ts",
+        "packages/server/tests/report-signature-check.test.ts",
         "packages/server/tests/report-signing.test.ts",
         "packages/server/tests/pdf-signature-field.test.ts",
         "apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts",

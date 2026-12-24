@@ -491,6 +491,7 @@ export { recordAuditReportingProfile } from './modules/governance/audit-reportin
 export { Microsoft365Module } from './modules/microsoft365/microsoft365.module.js';
 export { GovernanceModule } from './modules/governance/governance.module.js';
 export { CommercialModule } from './modules/commercial/commercial.module.js';
+export { ReportSignersController } from './modules/reporting/report-signers-controller.js';
 export { ReportingModule } from './modules/reporting/reporting.module.js';
 export { PracticeModule } from './modules/practice/practice.module.js';
 export { FieldworkModule } from './modules/fieldwork/fieldwork.module.js';

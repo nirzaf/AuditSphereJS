@@ -54,6 +54,10 @@ const UI_QUESTION_UPLOAD_ROUTE =
 const UI_INTAKE_UPLOAD_ROUTE =
   /^\/api\/ui\/engagements\/(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|:id)\/(?:(?:tb-intake|general-ledger)\/(?:preview|import|reconcile)|general-ledger\/stage(?:\?[^#]*)?)$/i;
 
+/** The audit report that the Partner signed with their own certificate (docs/parity D-P77). */
+const UI_SIGNED_REPORT_UPLOAD_ROUTE =
+  /^\/api\/ui\/deliverables\/(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|:id)\/signed-copy(?:\?reportDate=[0-9-]{10})?$/i;
+
 export function isLocalPbcChunk(method:string,url:string,contentType:string|undefined):boolean {
   return process.env['NATIVE_PBC_PDF_STAGING_ENABLED']==='true' && method==='POST' &&
     contentType==='application/octet-stream' &&
@@ -69,7 +73,7 @@ function isAuthorizedMultipartRoute(method: string, url: string, value: string |
   return ((verb === 'PUT'
     && (/^\/api\/v1\/documents\/uploads\/[0-9a-f-]{36}\/content(?:\?.*)?$/i.test(url)
       || /^\/api\/v1\/engagements\/[0-9a-f-]{36}\/practice\/expenses\/[0-9a-f-]{36}\/receipts(?:\?.*)?$/i.test(url)))
-    || (verb === 'POST' && ((process.env['NODE_ENV'] === 'test' && UI_REPRESENTATION_SCAN_UPLOAD_ROUTE.test(url) && !url.includes(':')) || UI_PNG_UPLOAD_ROUTE.test(url) || UI_FIRM_JOURNAL_UPLOAD_ROUTE.test(url) || ((UI_SIGNED_LETTER_UPLOAD_ROUTE.test(url) || UI_QUESTION_UPLOAD_ROUTE.test(url) || UI_INTAKE_UPLOAD_ROUTE.test(url)) && !url.includes(':')))))
+    || (verb === 'POST' && ((process.env['NODE_ENV'] === 'test' && UI_REPRESENTATION_SCAN_UPLOAD_ROUTE.test(url) && !url.includes(':')) || UI_PNG_UPLOAD_ROUTE.test(url) || UI_FIRM_JOURNAL_UPLOAD_ROUTE.test(url) || ((UI_SIGNED_LETTER_UPLOAD_ROUTE.test(url) || UI_QUESTION_UPLOAD_ROUTE.test(url) || UI_INTAKE_UPLOAD_ROUTE.test(url) || UI_SIGNED_REPORT_UPLOAD_ROUTE.test(url)) && !url.includes(':')))))
     && /^multipart\/form-data\s*;\s*boundary=(?:"[^"]{1,200}"|[^;\s]{1,200})(?:\s*;.*)?$/i.test(value ?? '');
 }
 
@@ -106,7 +110,7 @@ export function rateLimitPolicyFor(method: string, routeUrl: string): RequestRat
   if (verb === 'POST' && /\/portal\/auth\/(?:login|logout|first-password|second-step|invitations\/redeem|password-reset(?:\/complete)?)$/.test(path)) {
     return requestRateLimitPolicies.credentials;
   }
-  if (['POST', 'PUT', 'PATCH'].includes(verb) && (/\/(?:imports|uploads)(?:\/|$)|\/upload(?:-completion|s?)(?:\/|$)/.test(path) || UI_PNG_UPLOAD_ROUTE.test(path) || UI_FIRM_JOURNAL_UPLOAD_ROUTE.test(path) || UI_SIGNED_LETTER_UPLOAD_ROUTE.test(path) || UI_QUESTION_UPLOAD_ROUTE.test(path) || UI_INTAKE_UPLOAD_ROUTE.test(path))) {
+  if (['POST', 'PUT', 'PATCH'].includes(verb) && (/\/(?:imports|uploads)(?:\/|$)|\/upload(?:-completion|s?)(?:\/|$)/.test(path) || UI_PNG_UPLOAD_ROUTE.test(path) || UI_FIRM_JOURNAL_UPLOAD_ROUTE.test(path) || UI_SIGNED_LETTER_UPLOAD_ROUTE.test(path) || UI_QUESTION_UPLOAD_ROUTE.test(path) || UI_INTAKE_UPLOAD_ROUTE.test(path) || UI_SIGNED_REPORT_UPLOAD_ROUTE.test(path))) {
     return requestRateLimitPolicies.uploads;
   }
   if ((verb === 'GET' && /^\/api\/ui\/datasets\/(?:[0-9a-f-]{36}|:id)\/source$/i.test(path)) ||

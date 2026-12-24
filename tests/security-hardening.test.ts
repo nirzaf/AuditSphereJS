@@ -69,6 +69,11 @@ describe('HTTP security envelope', () => {
     expect(requestEnvelopeViolation('POST', `${signedLetter}?x=1`, headers)).toMatchObject({ status: 415 });
     expect(requestEnvelopeViolation('POST', signedLetter.replace('/signed-pdf', '/signed-pdfs'), headers)).toMatchObject({ status: 415 });
     expect(requestEnvelopeViolation('POST', '/api/ui/proposals/:id/documents/:documentId/acceptance/:acceptanceId/signed-pdf', headers)).toMatchObject({ status: 415 });
+    const signedReport = '/api/ui/deliverables/11111111-1111-4111-8111-111111111111/signed-copy';
+    expect(requestEnvelopeViolation('POST', `${signedReport}?reportDate=2027-02-20`, headers)).toBeNull();
+    for (const path of [`${signedReport}?x=1`, `${signedReport}/extra`, '/api/ui/deliverables/:id/signed-copy', '/api/ui/deliverables/11111111-1111-4111-8111-111111111111/sign'])
+      expect(requestEnvelopeViolation('POST', path, headers)).toMatchObject({ status: 415 });
+    expect(rateLimitPolicyFor('POST', '/api/ui/deliverables/:id/signed-copy').key).toBe('uploads');
   });
 
   it('assigns independent, progressively bounded budgets to credentials, uploads, expensive reads and normal traffic', () => {

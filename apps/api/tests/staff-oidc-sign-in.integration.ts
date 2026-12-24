@@ -203,7 +203,38 @@ test('Microsoft web sign-in runs the PKCE code flow, maps only existing active u
     assert.equal(landed.status, 302);
     assert.equal(landed.headers.get('location'), '/ui/');
     assert.equal((await db.user.findUniqueOrThrow({ where: { id: mapped } })).displayName, 'Partner Name');
+
+    // 7. [R23-D06] Before signing a report the same person proves themselves again with multi-factor sign-in, for this session only.
+    const sessionCookie = `auditsphere_session=${cookies(landed).get('auditsphere_session')!.value}`;
+    const confirmation = (cookie = sessionCookie) => fetch(`${api}/auth/confirm-identity?returnUrl=${encodeURIComponent('/ui/app/engagements')}`, { redirect: 'manual', headers: { cookie } });
+    const confirmedSessions = () => db.staffSession.count({ where: { identityConfirmedAt: { not: null } } });
+    assert.equal((await confirmation()).status, 503);
+    assert.throws(() => staffOidcConfig({ ...env, ENTRA_SIGNING_AUTH_CONTEXT: 'mfa' }), /c1 to c99/);
+    process.env.ENTRA_SIGNING_AUTH_CONTEXT = 'c1';
+    assert.equal((await confirmation('')).status, 401);
+    const prove = async (claims: Record<string, unknown>, cookie = sessionCookie) => {
+      const started = await confirmation();
+      assert.equal(started.status, 302);
+      const location = new URL(started.headers.get('location')!), code = randomBytes(16).toString('hex');
+      assert.equal(location.searchParams.get('prompt'), 'login');
+      assert.deepEqual(JSON.parse(location.searchParams.get('claims')!), { id_token: { acrs: { essential: true, value: 'c1' } } });
+      codes.set(code, { challenge: location.searchParams.get('code_challenge')!, nonce: location.searchParams.get('nonce')!, claims, key: signing.privateKey });
+      return fetch(`${api}/auth/signin-oidc?${new URLSearchParams({ code, state: location.searchParams.get('state')! })}`, {
+        redirect: 'manual', headers: { cookie: `auditsphere_oidc=${cookies(started).get('auditsphere_oidc')!.value}; ${cookie}` } });
+    };
+    const colleagueOid = randomUUID();
+    await db.user.create({ data: { email: 'colleague@example.test', role: 'APPROVER', tenantId, entraObjectId: colleagueOid } });
+    await refused(await prove({ oid: mappedOid }));
+    await refused(await prove({ oid: mappedOid, acrs: ['c2'] }));
+    await refused(await prove({ oid: colleagueOid, acrs: ['c1'] }));
+    await refused(await prove({ oid: mappedOid, acrs: ['c1'] }, `auditsphere_session=${jar.get('auditsphere_session')!.value}`));
+    await refused(await prove({ oid: mappedOid, acrs: ['c1'] }, ''));
+    assert.equal(await confirmedSessions(), 0);
+    const proven = await prove({ oid: mappedOid, acrs: ['c1'] });
+    assert.deepEqual([proven.status, proven.headers.get('location'), cookies(proven).has('auditsphere_session')], [302, '/ui/app/engagements', false]);
+    assert.equal(await confirmedSessions(), 1);
   } finally {
+    delete process.env.ENTRA_SIGNING_AUTH_CONTEXT;
     await app?.close();
     await disconnect?.();
     await new Promise(done => issuer ? issuer.close(done) : done(undefined));

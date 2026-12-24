@@ -196,7 +196,7 @@ const validPayload = {
         },
       ],
       reportSigning: {
-        mode: 'CERTIFICATE',
+        mode: 'CERTIFICATE', method: 'FIRM_FILE',
         required: true,
         ready: true,
         subject: 'CN=Test Audit Firm',
@@ -927,7 +927,7 @@ describe('Early compliance lock panel (STE 4.4.3)', () => {
       gates: [{ name: 'Financial-statement audit completion', status: 'UNAVAILABLE', tone: 'warning', authority: null, date: null }],
       opinionTypes: [], partnerApproved: false, releaseCandidateId: null, release: null, canPrepareRelease: false,
       clearance: null, opinion: null, deliverables: [], freeze: null,
-      reportSigning: { mode: 'VISUAL', required: false, ready: false, subject: null, notAfter: null, message: 'Report signing is unavailable: ' + message } });
+      reportSigning: { mode: 'VISUAL', method: 'IMAGE', required: false, ready: false, subject: null, notAfter: null, message: 'Report signing is unavailable: ' + message } });
     const host = f.nativeElement as HTMLElement;
     const unavailable = host.querySelector('[data-service-route-unavailable]');
     expect(unavailable?.getAttribute('role')).toBe('alert');
@@ -1001,7 +1001,7 @@ describe('Report certificate signing (ADR-0016)', () => {
   it('withholds signing while a required certificate is unavailable and says why', () => {
     const blocked = { ...validPayload, deliverables: [draft],
       packageEvidence: { current: false, message: 'The approved source has been returned.' }, partnerApproved: false, canPrepareRelease: false,
-      reportSigning: { mode: 'CERTIFICATE', required: true, ready: false, subject: null, notAfter: null, message: 'No report-signing certificate is configured.' } };
+      reportSigning: { mode: 'CERTIFICATE', method: 'FIRM_FILE', required: true, ready: false, subject: null, notAfter: null, message: 'No report-signing certificate is configured.' } };
     const { f } = open(blocked);
     const host = f.nativeElement as HTMLElement;
     const sign = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('Sign with')) as HTMLButtonElement;
@@ -1016,7 +1016,7 @@ describe('Report certificate signing (ADR-0016)', () => {
   });
 
   it('signs with a separate report date and shows both dates in Doha time', () => {
-    const signing = { mode: 'VISUAL', required: false, ready: true, subject: null, notAfter: null, message: 'Signature image only.' };
+    const signing = { mode: 'VISUAL', method: 'IMAGE', required: false, ready: true, subject: null, notAfter: null, message: 'Signature image only.' };
     const { f, http } = open({ ...validPayload, deliverables: [draft], reportSigning: signing,
       freeze: { ...validPayload.freeze, reportDate: '2026-09-30', reportSignedAt: '2026-10-02T21:30:00Z', signaturePolicyDueAt: '2026-11-28T21:00:00Z' } });
     const host = f.nativeElement as HTMLElement;

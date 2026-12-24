@@ -104,6 +104,11 @@ export async function resolveStaffSession(sessionToken: string | null, now = new
   };
 }
 
+/** Microsoft confirmed the person of this session again with multi-factor sign-in (docs/parity D-P77). */
+export async function confirmStaffIdentity(sessionId: string, now = new Date()): Promise<void> {
+  await db.staffSession.updateMany({ where: { id: sessionId, revokedAt: null, expiresAt: { gt: now } }, data: { identityConfirmedAt: now } });
+}
+
 export async function revokeStaffSession(sessionId: string, now = new Date()): Promise<void> {
   await db.staffSession.updateMany({ where: { id: sessionId, revokedAt: null }, data: { revokedAt: now } });
 }

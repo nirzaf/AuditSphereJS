@@ -424,3 +424,11 @@ The disposable PostgreSQL scenarios in
 `admin-m365-pbc-records-copies-ui.integration.ts` and
 `m365-workspace-provisioning.integration.ts` cover the local checks with
 simulated Microsoft responses. Live tenant exit still needs provider evidence.
+
+### Report signing
+
+2026-12-24, verified locally. Migration `202612240012_report_certificates`. The API login reads and adds accepted certificate
+authorities (`ReportCertificateAuthority`) and signing Partners (`ReportSigner`). It may write only the confirmation and the end of
+such a record, once each, which the database checks for every login. The worker login has no rights on them. The multi-factor
+confirmation uses the existing sign-in application and asks for no new Microsoft permission. It needs an authentication context and
+a Conditional Access policy in the tenant, which were not tested against a live tenant.

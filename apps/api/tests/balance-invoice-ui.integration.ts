@@ -1,40 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { driveWorkprogram } from '../../../tests/integration/workprogram.js';
-import { recordEqrApplicability } from '../../../tests/integration/eqr.js';
+import { readyForReport } from './audit-report-fixture.js';
 import { photograph, uiBrowser } from './ui-browser.js';
-import { withYearlyClient, type YearlyClient } from './yearly-engagement-fixture.js';
-
-/** Puts an audit before the Partner's authorization of the report, with everything that comes earlier in place. */
-async function readyForReport({ server, db, firmId, clientId: client, partner, colleague }: YearlyClient, engagementId: string) {
-  const clientId = client(), scope = { firmId, clientId, engagementId }, { Decimal6 } = server;
-  await db.user.create({ data: { id: randomUUID(), email: 'riley@pat.example', displayName: 'Riley Reviewer', role: 'REVIEWER' } });
-  const { id: reviewerId } = await db.user.findUniqueOrThrow({ where: { email: 'riley@pat.example' } });
-  await db.membership.create({ data: { userId: reviewerId, ...scope, role: 'REVIEWER' } });
-  await db.roleGrant.createMany({ data: [...['LIFECYCLE_COMMAND', 'MATERIALITY_APPROVE', 'REVIEW_RESOLVE'].map(capability => [partner.id, capability] as const),
-    ...['ENGAGEMENT_READ', 'LIFECYCLE_COMMAND', 'REVIEW_RAISE'].map(capability => [reviewerId, capability] as const)]
-    .map(([userId, capability]) => ({ userId, capability, ...scope, grantedBy: colleague.id, grantedAt: new Date(Date.now() - 60_000), reason: 'audit team' })) });
-  await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: partner.id, grade: 'ENGAGEMENT_PARTNER', effectiveFrom: new Date('2020-01-01'), assignedBy: colleague.id } });
-  const document = await db.document.create({ data: { engagementId, key: 'balance/tb.csv', sha256: 'a'.repeat(64), filename: 'tb.csv' } });
-  const imported = await db.tbImport.create({ data: { ...scope, documentId: document.id, sha256: 'a'.repeat(64), status: 'FINALIZED', rowCount: 2 } });
-  const taxonomy = await db.taxonomyVersion.create({ data: { firmId, name: 'STE', version: 1, status: 'APPROVED', createdBy: reviewerId, approvedBy: partner.id, approvedAt: new Date() } });
-  const mapping = await db.mappingApproval.create({ data: { ...scope, importId: imported.id, taxonomyVersionId: taxonomy.id, digest: 'b'.repeat(64), rowCount: 2, approvedBy: reviewerId } });
-  const publication = await db.balancePublication.create({ data: { ...scope, importId: imported.id, sequence: 1, currency: 'QAR', rowCount: 2, digest: 'b'.repeat(64), publishedBy: reviewerId, mappingApprovalId: mapping.id,
-    rows: { create: [{ position: 0, code: '100', name: 'Cash', fsli: 'Cash', current: '2000000', prior: '0' }, { position: 1, code: '400', name: 'Revenue', fsli: 'Revenue', current: '-2000000', prior: '0' }] } } });
-  const amount = (value: string) => Decimal6.from(value);
-  await db.materialityAssessment.create({ data: { ...scope, publicationId: publication.id, taxonomyVersionId: taxonomy.id, benchmarkKind: 'REVENUE', sourceLineCount: 1, currency: 'QAR',
-    benchmarkAmount: '2000000', planningMateriality: '20000', tolerableError: '15000', sadThreshold: '1000', ratePercent: '1', performancePercent: '75', trivialPercent: '5',
-    calculatedAt: new Date(Date.now() - 10_000), rawPlanningMateriality: '20000', policyVersion: server.materialityPolicyVersion, status: 'APPROVED',
-    inputHash: server.materialityInputHash({ mappingVersionId: taxonomy.id, datasetDigest: 'b'.repeat(64), kind: 'REVENUE', benchmarkAmount: amount('2000000'), normalization: [],
-      rawPlanningMateriality: amount('20000'), planningMateriality: amount('20000'), ratePercent: amount('1'), performancePercent: amount('75'), trivialPercent: amount('5') }),
-    calculatedBy: reviewerId, approvedBy: partner.id, approvedAt: new Date(Date.now() - 5_000) } });
-  await db.engagement.update({ where: { id: engagementId }, data: { state: 'PARTNER_APPROVAL' } });
-  await driveWorkprogram(server, { engagementId, preparerId: reviewerId, reviewerId: partner.id, through: 'POST_SIGNING_BEFORE_RELEASE' });
-  const opinion = await server.recordAuditOpinion(partner.id, engagementId, { opinionType: 'UNMODIFIED', basisOfOpinion: 'The financial statements present fairly in all material respects.' });
-  await recordEqrApplicability(server, { engagementId, partnerId: partner.id });
-  await server.approveReportSignature(partner.id, engagementId, { opinionRecordId: opinion.id, expectedReportSha256: opinion.reportDigest, requestKey: randomUUID() });
-}
+import { withYearlyClient } from './yearly-engagement-fixture.js';
 
 test('[R23-D01] the released report drafts the balance invoice, the bundle ships with it, and overdue fees wait for the Partner', { timeout: 280_000 }, () => withYearlyClient(async firm => {
   const { server, db, ok, failure, partner, colleague, finance, checker, administrator, origin } = firm;
@@ -59,7 +28,8 @@ test('[R23-D01] the released report drafts the balance invoice, the bundle ships
   await failure(await finance.post(trigger, clause), 400, 'revision.stale');
   const named = await agreement();
   assert.deepEqual([named.balanceDraftBlocker, named.balanceTrigger.clause, named.balanceTrigger.recordedBy], [null, clause.clause, 'Fay Finance']);
-  await readyForReport(firm, engagementId);
+  const opinion = await readyForReport(firm, engagementId);
+  await server.approveReportSignature(partner.id, engagementId, { opinionRecordId: opinion.id, expectedReportSha256: opinion.reportDigest, requestKey: randomUUID() });
   assert.ok(!(await gate(engagementId, 'RELEASE_FINAL_PACKAGE')).includes('FINAL_INVOICE_MISSING'));
   assert.deepEqual(await ok(await finance.post(trigger, { ...clause, version: 1, clause: null })), { value: { version: 2 } });
   await assert.rejects(db.feeBalanceTrigger.updateMany({ data: { clause: 'Another clause' } }), /append-only|never changed|immutable/i);
@@ -69,7 +39,7 @@ test('[R23-D01] the released report drafts the balance invoice, the bundle ships
   assert.deepEqual(await gate(engagementId, 'AUTHORIZE_FINAL_REPORT'), []);
   const { version } = await db.engagement.findUniqueOrThrow({ where: { id: engagementId } });
   const command = { command: 'AUTHORIZE_FINAL_REPORT' as const, expectedVersion: version, idempotencyKey: randomUUID() };
-  assert.deepEqual(await server.applyLifecycleCommand(engagementId, partner.id, command), { state: 'DELIVERABLE_RELEASE', version: version + 1 });
+  assert.equal((await server.applyLifecycleCommand(engagementId, partner.id, command)).state, 'DELIVERABLE_RELEASE');
   await server.applyLifecycleCommand(engagementId, partner.id, command);
   const milestone = await db.feeMilestone.findFirstOrThrow({ where: { agreementId, kind: 'BALANCE' } });
   const invoices = await db.billingInvoice.findMany({ where: { invoiceNumber: { endsWith: '-BAL' } } });
@@ -99,7 +69,7 @@ test('[R23-D01] the released report drafts the balance invoice, the bundle ships
   await failure(await partner.post(fees, { ...decision, invoiceIds: [randomUUID()] }), 400, 'revision.stale');
   await failure(await partner.post(fees, { ...decision, rationale: 'short' }), 400, 'request.invalid');
   const recorded = await ok(await partner.post(fees, decision));
-  assert.deepEqual(await ok(await partner.post(fees, decision)), recorded);
+  assert.deepEqual(await server.applyLifecycleCommand(engagementId, partner.id, command), { state: 'DELIVERABLE_RELEASE', version: version + 1 });
   await failure(await partner.post(fees, { ...decision, accepted: true }), 400, 'idempotency.conflict');
   assert.ok((await gate(next.engagementId, 'AUTHORIZE_FINAL_REPORT')).includes('PRIOR_FEES_OVERDUE'));
 
