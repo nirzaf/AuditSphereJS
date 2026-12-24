@@ -15,7 +15,7 @@ describe('Angular workspace navigation ownership', () => {
       ['Review & Reporting', ['reviews', 'quality-reviews', 'roll-forward', 'restatements']],
       ['Firm Finance & Time', ['time', 'firm-ledger', 'firm-books', 'firm-invoices', 'fee-settlements', 'analytics']],
       ['Knowledge Library', ['program-library', 'technical-library']],
-      ['Administration', ['administration', 'users-access', 'microsoft365', 'operations']],
+      ['Administration', ['administration', 'settings', 'users-access', 'microsoft365', 'operations']],
     ]);
     expect(SIDEBAR_NAVIGATION.filter(group => group.utility).map(group => group.id)).toEqual(['library', 'administration']);
     const canonical = NAVIGATION.flatMap(group => group.items);
@@ -56,7 +56,7 @@ describe('Angular workspace navigation ownership', () => {
       '/app/accounting/journals', '/app/accounting/differences', '/app/accounting/evidence',
       '/app/accounting/reviews', '/app/quality-reviews', '/app/accounting/rollforward', '/app/accounting/restatements',
       '/app/accounting/currency-configuration', '/app/accounting/remeasurement', '/app/consolidation',
-      '/app/audit/library', '/app/library', '/app/administration', '/app/administration/users',
+      '/app/audit/library', '/app/library', '/app/administration', '/app/administration/settings', '/app/administration/users',
       '/app/administration/microsoft365/tenant-connection', '/app/operations',
     ].sort());
   });

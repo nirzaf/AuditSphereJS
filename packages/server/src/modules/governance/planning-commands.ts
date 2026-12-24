@@ -18,6 +18,7 @@ import { evaluatePracticalRounding, materialityBenchmarks, minimumRiskOwnerRank,
 import { approveMaterialityAssessment, roundMaterialityAssessment } from './materiality-service.js';
 import { assignRiskOwner, clearRiskBand, riskOwnerLevel, riskStaffingRanks, identifiedRisk, identifyRisk, planningRisk, reviewedAssessment, riskProposal, saveRiskBand } from './risk-service.js';
 import { legacyMaterialityApprovalJson } from './materiality-legacy-approval.js';
+import { materialityRangesAt } from './audit-rules.js';
 import { planningBasis } from './planning-basis.js';
 
 const guid = z.uuid().toLowerCase().refine(id => id !== '00000000-0000-0000-0000-000000000000');
@@ -277,7 +278,7 @@ export function planningCommand(actor: Actor, id: string, body: unknown, execute
       else if (assign.ownerUserId === actor.userId) current.blockers.push('You cannot assign this risk to yourself.');
       else if (riskStaffingRanks[level]! < minimumRiskOwnerRank(current.risk.band)) current.blockers.push('The owner does not meet the minimum staffing level.');
     }
-    const proposal = calculate && view ? periodProposal(view, calculate) : null;
+    const proposal = calculate && view ? periodProposal(view, calculate, await materialityRangesAt(tx, actor.firmId, id, new Date())) : null;
     if (proposal?.error) current.blockers.push(proposal.error);
     const figures = proposal?.figures;
     let outcome = calculate ? figures && view ? { benchmarkAmount: figures.benchmarkAmount.toFixed(6), currency: view.currency,

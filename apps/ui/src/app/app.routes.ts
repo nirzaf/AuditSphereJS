@@ -23,6 +23,8 @@ export const routes: Routes = [
     loadComponent: () => import('./features/admin/oversight-access').then(m => m.OversightAccessHistory) },
   { path: 'app/administration/practice-reporting', canActivate: [staffGuard], title: 'Practice reporting settings · AuditSphere',
     loadComponent: () => import('./features/admin/practice-reporting').then(m => m.PracticeReportingPolicy) },
+  { path: 'app/administration/settings', canActivate: [staffGuard], canDeactivate: [unsavedChangesGuard], title: 'Settings · AuditSphere',
+    loadComponent: () => import('./features/settings/settings-centre').then(m => m.SettingsCentre) },
   { path: 'app/administration', pathMatch: 'full', canActivate: [staffGuard], title: 'Administration · AuditSphere',
     loadComponent: () => import('./features/admin/overview').then(m => m.AdministrationOverview) },
   { path: 'portal/published-journals', canActivate: [clientGuard], title: 'Published adjustment journals · AuditSphere',

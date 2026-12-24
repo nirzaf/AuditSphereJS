@@ -11,6 +11,7 @@ datasource db {
 
 /// Firm is the top ownership boundary. Firm data must never be visible across firms.
 model Firm {
+  settingRevisions FirmSettingRevision[]
   clientDataPlaces ClientDataPlace[]
   reportCertificateAuthorities ReportCertificateAuthority[]
   reportSigners ReportSigner[]
@@ -434,6 +435,7 @@ model User {
   clientLoginLinks ClientLoginLink[] @relation("ClientLoginLinkRequester")
   accessReviewsCompleted AccessReview[]
   clientDataPlacesApproved ClientDataPlace[]
+  settingRevisionsApproved FirmSettingRevision[]
   reportSigners ReportSigner[] @relation("ReportSignerPerson")
   reportSignersConfirmed ReportSigner[] @relation("ReportSignerConfirmer")
   reportSignersEnded ReportSigner[] @relation("ReportSignerEnder")
@@ -2970,6 +2972,36 @@ model ClientDataPlace {
 
   @@unique([firmId, version])
   @@unique([firmId, id])
+}
+
+/// One approval of business settings (docs/parity D-P80). Never changed; the highest version of a scope that has started counts.
+model FirmSettingRevision {
+  id            String   @id @db.Uuid
+  firmId        String   @db.Uuid
+  firm          Firm     @relation(fields: [firmId], references: [id], onDelete: Restrict)
+  category      String   @db.VarChar(40)
+  scopeKey      String   @db.VarChar(160)
+  version       Int
+  overrides     Json
+  effectiveFrom DateTime @db.Timestamptz(6)
+  reason        String   @db.VarChar(1000)
+  approvedBy    String   @db.Uuid
+  approver      User     @relation(fields: [approvedBy], references: [id], onDelete: Restrict)
+  approvedAt    DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, category, scopeKey, version])
+}
+
+/// The limits that the database enforces for each setting. Changed by migrations only.
+model FirmSettingLimit {
+  category String   @db.VarChar(40)
+  key      String   @db.VarChar(60)
+  min      Decimal  @db.Decimal(12, 4)
+  max      Decimal  @db.Decimal(12, 4)
+  decimals Int
+  levels   String[]
+
+  @@id([category, key])
 }
 
 /// A certificate authority whose certificates may sign and timestamp audit reports (R23-D06, docs/parity D-P77).

@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { settingRevision } from '../../../tests/factories/firm-settings.js';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -146,6 +147,11 @@ test('[AC-10] [R23-D09] the quality partner classifies the client, decides on th
     assert.deepEqual([options.canRecord, options.recordedCriteria, options.publicInterest], [true, ['PUBLIC_INTEREST_CLIENT'], { publicInterest: true, category: 'BANK' }]);
     assert.deepEqual(new Map(options.reviewers.map(item => [item.userId, item.basis])), new Map([[free, 'FIRM_PARTNER'], [spare, 'FIRM_PARTNER'],
       [former, 'FIRM_PARTNER'], [external, 'EXTERNAL_REGISTERED_AUDITOR']].sort(([a], [b]) => a!.localeCompare(b!)) as [string, string][]));
+    // A firm that wants a longer wait gets it. The standard two years count again after the next approval.
+    await db.firmSettingRevision.create({ data: settingRevision(firmId, 'QUALITY', 1, partner, { reviewerBreakYears: '3', feeSharePercent: '10' }) });
+    const longer = await view() as View & { feeSharePercent: number };
+    assert.deepEqual([longer.reviewers.some(item => item.userId === former), longer.reviewers.some(item => item.userId === free), longer.feeSharePercent], [false, true, 10]);
+    await db.firmSettingRevision.create({ data: settingRevision(firmId, 'QUALITY', 2, partner) });
     const choose = (reviewer: string, basis?: string) => call(asQuality, path, decision(0, reviewer, ['PUBLIC_INTEREST_CLIENT'], basis));
     refused(await choose(partner), 409, 'EQR_REVIEWER_INELIGIBLE', /is the engagement Partner/);
     refused(await choose(quality), 409, 'EQR_REVIEWER_INELIGIBLE', /cannot appoint themselves/);

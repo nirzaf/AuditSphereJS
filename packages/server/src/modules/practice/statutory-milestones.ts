@@ -1,4 +1,5 @@
 import { archiveContentState } from '../governance/public.js';
+import { engagementSettingsAt, resolveSettings } from '../../platform/firm-settings.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { practiceDeadlineCalendar } from '../../typed-sql/generated/sql.js';
@@ -27,9 +28,8 @@ import { MAX_DAY, dateOfDay, dayOf, dayOfWeek, isoDay, todayDay, trimText } from
 type Tx = Prisma.TransactionClient;
 
 export const ARCHIVE_DAYS_AFTER_FINAL_REPORT = 60;
-const MIN_FIELDWORK_DAYS = 14;
-const MIN_REVIEW_DAYS = 7;
-const MIN_FILING_BUFFER_DAYS = 5;
+type Minimums = { minFieldworkDays: string; minReviewDays: string; minFilingBufferDays: string };
+const STANDARD_MINIMUMS: Minimums = resolveSettings('PLANNING', []) as Minimums;
 const REASON_LIMIT = 1000;
 const CHRONOLOGY = 'milestone.chronology-error';
 const CUTOFF_AFTER_PERIOD = 'Statutory filing cutoff must be strictly after the accounting period end date.';
@@ -74,17 +74,18 @@ export function calendarNotes(days: Days): string[] {
 }
 
 /** Source EvaluateWarnings: overridable scheduling warnings. */
-export function milestoneWarnings(cutoff: number, fieldwork: number, draft: number, final: number): string[] {
+export function milestoneWarnings(cutoff: number, fieldwork: number, draft: number, final: number, minimums = STANDARD_MINIMUMS): string[] {
+  const [minFieldwork, minReview, minBuffer] = [minimums.minFieldworkDays, minimums.minReviewDays, minimums.minFilingBufferDays].map(Number) as [number, number, number];
   const warnings: string[] = [];
   const fieldworkDays = draft - fieldwork;
-  if (fieldworkDays < MIN_FIELDWORK_DAYS)
-    warnings.push(`Compressed fieldwork window: planned fieldwork is ${fieldworkDays} days (recommended minimum ${MIN_FIELDWORK_DAYS} days).`);
+  if (fieldworkDays < minFieldwork)
+    warnings.push(`Compressed fieldwork window: planned fieldwork is ${fieldworkDays} days (recommended minimum ${minFieldwork} days).`);
   const reviewDays = final - draft;
-  if (reviewDays < MIN_REVIEW_DAYS)
-    warnings.push(`Compressed review window: ${reviewDays} days between draft report and final report (recommended minimum ${MIN_REVIEW_DAYS} days).`);
+  if (reviewDays < minReview)
+    warnings.push(`Compressed review window: ${reviewDays} days between draft report and final report (recommended minimum ${minReview} days).`);
   const bufferDays = cutoff - final;
-  if (bufferDays < MIN_FILING_BUFFER_DAYS)
-    warnings.push(`Tight statutory filing buffer: final report is scheduled only ${bufferDays} days before filing cutoff (recommended minimum ${MIN_FILING_BUFFER_DAYS} days).`);
+  if (bufferDays < minBuffer)
+    warnings.push(`Tight statutory filing buffer: final report is scheduled only ${bufferDays} days before filing cutoff (recommended minimum ${minBuffer} days).`);
   return warnings;
 }
 
@@ -119,7 +120,7 @@ export type MilestoneRequest = {
 type Evaluated = Days & { periodEnd: number; hasAdjustments: boolean; warnings: string[]; overrideRequired: boolean; notes: string[] };
 
 /** Source chronology check then Evaluate: requested dates replace the defaults, and any change needs a reason. */
-function evaluate(periodEnd: number, request: MilestoneRequest): Evaluated {
+function evaluate(periodEnd: number, request: MilestoneRequest, minimums: Minimums): Evaluated {
   if (request.statutoryFilingCutoff <= periodEnd) throw refusal(CHRONOLOGY, CUTOFF_AFTER_PERIOD);
   let standard: Days;
   let candidate: Days;
@@ -139,7 +140,7 @@ function evaluate(periodEnd: number, request: MilestoneRequest): Evaluated {
   const hasAdjustments = candidate.fieldwork !== standard.fieldwork || candidate.draft !== standard.draft || candidate.final !== standard.final;
   if (hasAdjustments && blank(request.adjustmentReason))
     throw refusal('milestone.invalid', 'An adjustment reason is mandatory when altering calculated statutory milestones.');
-  const warnings = milestoneWarnings(candidate.cutoff, candidate.fieldwork, candidate.draft, candidate.final);
+  const warnings = milestoneWarnings(candidate.cutoff, candidate.fieldwork, candidate.draft, candidate.final, minimums);
   return {
     ...candidate, periodEnd, hasAdjustments, warnings, overrideRequired: warnings.length > 0 && blank(request.warningOverrideReason),
     notes: calendarNotes(candidate),
@@ -229,7 +230,7 @@ export async function previewMilestones(actor: EngagementActor, engagementId: st
   const engagement = await engagementIn(db, actor, engagementId);
   const scope = scopeOf(engagement);
   await requireRead(actor, scope);
-  const calculated = evaluate(periodEndOf(engagement), request);
+  const calculated = evaluate(periodEndOf(engagement), request, await engagementSettingsAt(db, actor.firmId, engagementId, 'PLANNING', new Date()));
   const current = await currentPlan(db, actor.firmId, scope);
   if (!current) return calculatedView(calculated, calculated.notes);
   const notes = [...calculated.notes];
@@ -274,7 +275,7 @@ export async function saveMilestones(actor: EngagementActor, engagementId: strin
     if (!await canManageEngagement(tx, actor, scope)) throw denied();
     if (await archiveContentState(tx, { firmId: actor.firmId, ...scope }) !== 'WRITABLE')
       throw refusal('protected-state.denied', 'The engagement archive is read-only. Milestone revisions are unavailable.');
-    const calculated = evaluate(periodEndOf(engagement), request);
+    const calculated = evaluate(periodEndOf(engagement), request, await engagementSettingsAt(tx, actor.firmId, engagementId, 'PLANNING', new Date()));
     if (calculated.overrideRequired)
       throw refusal('milestone.override-required', 'Scheduling warnings require a documented manager or partner override reason before saving.');
     const latest = await currentPlan(tx, actor.firmId, scope);
@@ -372,20 +373,19 @@ export async function deadlineCalendar(actor: EngagementActor, query: DeadlineQu
 
 // ---------------------------------------------------------------- engagement reminders
 
-const REMINDER_WINDOW_DAYS = 7;
 const REMINDER_LIMIT = 50;
 const TONE_ORDER: Record<string, number> = { OVERDUE: 0, DUE_TODAY: 1, UPCOMING: 2 };
-const taskTone = (due: number, today: number) =>
-  due < today ? ['OVERDUE', 'Task due date has passed.'] : due === today ? ['DUE_TODAY', 'Task is due today.'] : ['UPCOMING', 'Task is due within 7 days.'];
-const milestoneTone = (due: number, today: number) =>
+const taskTone = (due: number, today: number, days: number) =>
+  due < today ? ['OVERDUE', 'Task due date has passed.'] : due === today ? ['DUE_TODAY', 'Task is due today.'] : ['UPCOMING', `Task is due within ${days} days.`];
+const milestoneTone = (due: number, today: number, days: number) =>
   due < today ? ['OVERDUE', 'Recorded milestone date has passed; review its current completion status.']
-    : due === today ? ['DUE_TODAY', 'Recorded milestone is due today.'] : ['UPCOMING', 'Recorded milestone falls within 7 days.'];
+    : due === today ? ['DUE_TODAY', 'Recorded milestone is due today.'] : ['UPCOMING', `Recorded milestone falls within ${days} days.`];
 
 type Reminder = { sourceId: string; kind: string; title: string; dueDate: string | null; tone: string; message: string; sourceHref: string };
 
 const ordinal = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 
-/** Source EngagementDeadlineReminderQuery.GetAsync: tasks and recorded milestones due within seven days, overdue included. */
+/** Source EngagementDeadlineReminderQuery.GetAsync: tasks and recorded milestones due soon (7 days unless the firm says otherwise), overdue included. */
 export async function engagementDeadlineReminders(actor: EngagementActor, engagementId: string) {
   const engagement = await db.engagement.findFirst({ where: { id: engagementId, firmId: actor.firmId }, select: { id: true, clientId: true } });
   if (!engagement) throw refusal('scope.denied', 'Access denied.');
@@ -398,7 +398,8 @@ export async function engagementDeadlineReminders(actor: EngagementActor, engage
     if (!await canWorkOnEngagement(db, actor, scope)) throw denied();
     return noReminders;
   }
-  const window = Math.min(today + REMINDER_WINDOW_DAYS, MAX_DAY);
+  const days = Number((await engagementSettingsAt(db, actor.firmId, engagementId, 'PLANNING', new Date())).reminderDays);
+  const window = Math.min(today + days, MAX_DAY);
   // Source ScheduledTasks limits the exact joined records in PostgreSQL, not the full list of binding IDs.
   const tasks = await db.$queryRaw<{ id: string; title: string; dueDate: string }[]>`
     SELECT t.id, t.title, to_char(t."dueDate", 'YYYY-MM-DD') AS "dueDate"
@@ -417,7 +418,7 @@ export async function engagementDeadlineReminders(actor: EngagementActor, engage
     throw error;
   }
   const reminders: Reminder[] = tasks.map(task => {
-    const [tone, message] = taskTone(dayOf(new Date(`${task.dueDate}T00:00:00Z`)), today);
+    const [tone, message] = taskTone(dayOf(new Date(`${task.dueDate}T00:00:00Z`)), today, days);
     return { sourceId: task.id, kind: 'TASK_DUE', title: task.title, dueDate: task.dueDate, tone, message,
       sourceHref: `/app/work?engagementId=${engagementId}&taskId=${task.id}` };
   });
@@ -425,7 +426,7 @@ export async function engagementDeadlineReminders(actor: EngagementActor, engage
     const milestone = (date: string, kind: string, title: string) => {
       const due = dayOf(new Date(`${date}T00:00:00Z`));
       if (due > window) return;
-      const [tone, message] = milestoneTone(due, today);
+      const [tone, message] = milestoneTone(due, today, days);
       reminders.push({ sourceId: plan!.id, kind, title, dueDate: date, tone, message, sourceHref: `/app/engagements/${engagementId}/audit-plan` });
     };
     milestone(plan.fieldworkStartDate, 'FIELDWORK_START', 'Fieldwork start');

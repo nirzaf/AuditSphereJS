@@ -7,14 +7,15 @@ import { partnerAssignmentAt } from './partner-authority.js';
 import { periodAmount, periodHash, sourceView } from './period-materiality.js';
 import { calculateMaterialitySchema } from '@auditsphere/contracts';
 import { Decimal6 } from '../../platform/decimal6.js';
-import { evaluatePracticalRounding, calculateMateriality, materialityInputHash, materialityPolicyVersion, roundingPolicyMessage, validateMateriality } from './materiality.js';
+import { evaluatePracticalRounding, calculateMateriality, materialityInputHash, materialityPolicyVersion, roundingPolicyMessage, validateMateriality, type MaterialityRanges } from './materiality.js';
+import { materialityRangesAt } from './audit-rules.js';
 
 export function roundingHash(baseHash: string, parent: string, manager: string, rationale: string, te: string, sad: string) {
   return createHash('sha256').update(JSON.stringify(['materiality.rounding.v1', baseHash, parent, manager, rationale, te, sad])).digest('hex');
 }
 
 // Replay the recorded calculation for both new approvals and historical approvals in use.
-function matchesPolicy(saved: MaterialityAssessment, datasetDigest: string) {
+function matchesPolicy(saved: MaterialityAssessment, datasetDigest: string, ranges: MaterialityRanges) {
   if (saved.policyVersion !== materialityPolicyVersion || !saved.rawPlanningMateriality || saved.sourceLineCount < 1) return false;
   const kind = saved.benchmarkKind;
   if (saved.periodAdjustments != null && (!saved.periodMappingId || kind !== 'PROFIT_BEFORE_TAX' ||
@@ -28,7 +29,7 @@ function matchesPolicy(saved: MaterialityAssessment, datasetDigest: string) {
   const performancePercent = Decimal6.from(saved.performancePercent.toFixed(6));
   const trivialPercent = Decimal6.from(saved.trivialPercent.toFixed(6));
   const planningMateriality = Decimal6.from(saved.planningMateriality.toFixed(6));
-  if (!benchmarkAmount.isPositive() || validateMateriality(kind, ratePercent, performancePercent, trivialPercent) ||
+  if (!benchmarkAmount.isPositive() || validateMateriality(kind, ratePercent, performancePercent, trivialPercent, ranges) ||
       roundingPolicyMessage(Decimal6.percentOf(benchmarkAmount, ratePercent), planningMateriality)) return false;
   const figures = calculateMateriality(benchmarkAmount, saved.sourceLineCount, ratePercent, performancePercent, trivialPercent, planningMateriality);
   if (!saved.rawPlanningMateriality.equals(figures.rawPlanningMateriality.toFixed(6))) return false;
@@ -83,13 +84,15 @@ export async function planningBasis(tx: Prisma.TransactionClient, engagementId: 
     ((assessment.periodAdjustments == null && (!Array.isArray(assessment.normalizationAdjustments) || !assessment.normalizationAdjustments.length)) ||
       !!await partnerAssignmentAt(tx, { firmId: assessment.firmId, clientId: assessment.clientId, engagementId },
         assessment.approvedBy, assessment.approvedAt));
+  // The firm's rules when the calculation was made. A later change does not reopen it.
+  const ranges = assessment && await materialityRangesAt(tx, assessment.firmId, engagementId, assessment.calculatedAt);
   if (assessment?.periodMappingId) {
     const { firmId, clientId, explicitContext, periodMappingId, calculatedBy } = assessment;
     const { selected } = await planningSources(tx, { firmId, clientId, engagementId }, calculatedBy,
       explicitContext ? periodMappingId : undefined, 'replay');
     const source = sourceView(selected);
     const option = source?.options.find(o => o.kind === assessment.benchmarkKind);
-    const policyCurrent = matchesPolicy(assessment, assessment.datasetDigest!);
+    const policyCurrent = matchesPolicy(assessment, assessment.datasetDigest!, ranges!);
     const current = policyCurrent && !!source && source.mappingVersionId === periodMappingId &&
       source.mappingVersion === assessment.mappingVersion && source.datasetId === assessment.datasetId &&
       source.datasetDigest === assessment.datasetDigest && source.currency === assessment.currency &&
@@ -103,7 +106,7 @@ export async function planningBasis(tx: Prisma.TransactionClient, engagementId: 
     mapping.rowCount === publication.rowCount && publication.rowCount > 0;
   const totals = matched ? await tx.publishedBalanceRow.aggregate({ where: { publicationId: publication.id },
     _count: true, _sum: { current: true } }) : null;
-  const policyCurrent = !!assessment && !!publication && matchesPolicy(assessment, publication.digest);
+  const policyCurrent = !!assessment && !!publication && matchesPolicy(assessment, publication.digest, ranges!);
   const current = policyCurrent && !!publication && !!totals && totals._count === publication.rowCount && totals._sum.current?.isZero() === true;
   return { assessment, publication, periodSource: null, independent, policyCurrent, current, ready: independent && current };
 }

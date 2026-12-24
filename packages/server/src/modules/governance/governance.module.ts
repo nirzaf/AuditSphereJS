@@ -8,8 +8,10 @@ import { PublicInterestUiController } from './public-interest-ui-controller.js';
 import { RiskController } from './risk-controller.js';
 import { ServiceIndependenceUiController } from './service-independence-ui-controller.js';
 import { GovernanceServicesModule } from './governance-services.module.js';
+import { FirmSettingsController } from './firm-settings-controller.js';
 
 @Module({ imports: [GovernanceServicesModule], controllers: [
+  FirmSettingsController,
   MaterialityController,
   PlanningUiController,
   RiskController,

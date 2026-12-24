@@ -19,6 +19,7 @@ import { PracticeAnalyticsUiController } from './practice-analytics-ui-controlle
 import { PracticePreviewPolicyUiController } from './practice-preview-policy-ui-controller.js';
 import { PracticeRatesController } from './rates-controller.js';
 import { ResourcePlanningUiController } from './resource-planning-ui-controller.js';
+import { StaffGradesUiController } from './staff-grades-ui-controller.js';
 import { StatutoryMilestonesUiController } from './statutory-milestones-ui-controller.js';
 import { TechnicalLibraryUiController } from './technical-library-ui-controller.js';
 import { PracticeTimeEntryController } from './time-entry-controller.js';
@@ -43,6 +44,7 @@ import { PracticeServicesModule } from './practice-services.module.js';
   PracticePreviewPolicyUiController,
   PracticeLedgerController,
   PracticeRatesController,
+  StaffGradesUiController,
   PracticeFirmController,
   PracticeTimeEntryController,
   PortfolioUiController,

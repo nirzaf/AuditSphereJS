@@ -14,6 +14,7 @@ export function archiveAssemblyClock(input: {
   lockedAt: Date | null;
   engagementState: string;
   openHolds: number;
+  rules: { fileTargetDays: string; keepYears: string };
 }) {
   const { opinion, approval, deadline, now, frozen, engagementState, openHolds } = input;
   const signed = opinion && approval?.opinionRecordId === opinion.id && approval.reportSha256 === opinion.reportDigest
@@ -21,6 +22,8 @@ export function archiveAssemblyClock(input: {
   const signedAt = signed?.approvedAt ?? null;
   const policyDueAt = signed ? archiveDeadline(signed) : null;
   if (!signedAt && !deadline && !frozen) return null;
+  // The firm's own target, before the deadline of the requirements (docs/parity D-P80).
+  const target = signed && !frozen ? archiveDeadline(signed, Number(input.rules.fileTargetDays)) : null;
 
   const deadlineView = complianceArchiveDeadlineView(deadline, { now, frozen, engagementState, openHolds });
   return {
@@ -30,6 +33,7 @@ export function archiveAssemblyClock(input: {
     dueAt: deadline?.dueAt.toISOString() ?? null,
     signaturePolicyDueAt: policyDueAt?.toISOString() ?? null,
     policyDueBeforeScheduled: !!policyDueAt && !!deadline && policyDueAt.getTime() < deadline.dueAt.getTime(),
+    targetAt: target?.toISOString() ?? null, targetPassed: !!target && target <= now, keepYears: Number(input.rules.keepYears),
     // Job completion can follow a manual lock, or record a no-op. Only the linked lock dates the freeze.
     frozenAt: frozen ? input.lockedAt?.toISOString() ?? null : null,
     externalReadOnly: frozen ? 'BLOCKED_EXTERNAL' as const : deadline ? 'SCHEDULED' as const : 'NOT_OBSERVED' as const,

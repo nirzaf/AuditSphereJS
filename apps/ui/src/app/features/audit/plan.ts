@@ -403,7 +403,8 @@ function benchmarkRateUnits(value: string): bigint | null {
 
       <section class="panel" aria-labelledby="materiality-engine-heading">
         <h2 id="materiality-engine-heading">Materiality calculator</h2>
-        <p>Multiply the selected benchmark by the base rate to calculate overall materiality. Performance materiality is 50–75% of overall materiality. The clearly trivial threshold is 3–5% of overall materiality. The benchmark-rate ranges follow the active STE policy. For one-off profit adjustments, the assigned engagement partner must review the amounts and reasons before approval.</p>
+        <p><a routerLink="/app/administration/settings" [queryParams]="{ engagementId: p.engagementId }">Rules of this engagement</a></p>
+        <p>Multiply the selected benchmark by the base rate to calculate overall materiality. Performance materiality is {{ percent(p.performanceMin) }}–{{ percent(p.performanceMax) }}% of overall materiality. The clearly trivial threshold is {{ percent(p.trivialMin) }}–{{ percent(p.trivialMax) }}% of overall materiality. The benchmark-rate ranges follow the active STE policy. For one-off profit adjustments, the assigned engagement partner must review the amounts and reasons before approval.</p>
         @if (p.latestCalculation; as c) {
           @if (calculationContextMatches(p)) {
           <p><audit-status [value]="c.state" /> {{ c.route }}</p>
@@ -1139,11 +1140,19 @@ export class AuditPlan {
     this.roundPrefilledFor = '';
     void this.router.navigate([], { relativeTo: this.route, queryParams: { mappingId: selected }, queryParamsHandling: 'merge', replaceUrl: true });
   }
+  protected percent(value: string) { return value.replace(/\.?0+$/, ''); }
   range(p: Plan) { const kind = this.option(p).split('|')[0]; return p.rateRanges.find((r) => r.kind === kind) ?? null; }
   protected selectBenchmark(value: string): void {
     if (this.calc.option === value) return;
     this.calc.option = value;
     this.calc.rate = null;
+    // The usual percentages, moved to the nearest one that the firm's rules allow.
+    const p = this.plan.data();
+    if (p) {
+      const within = (entered: string, min: string, max: string) => Number(entered) > Number(max) ? this.percent(max) : Number(entered) < Number(min) ? this.percent(min) : entered;
+      this.calc.performance = within(this.calc.performance, p.performanceMin, p.performanceMax);
+      this.calc.trivial = within(this.calc.trivial, p.trivialMin, p.trivialMax);
+    }
     this.calc.rationale = '';
     this.calc.adjustments = [];
   }

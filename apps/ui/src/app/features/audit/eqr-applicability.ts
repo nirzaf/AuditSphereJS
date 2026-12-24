@@ -18,7 +18,7 @@ const CRITERIA = [
   { code: 'DIFFERENCE_OF_OPINION', label: 'Unresolved difference of opinion in the team' },
   { code: 'HIGH_RISK_FIRST_YEAR', label: 'First year of a high-risk client' },
   { code: 'OVERSEAS_COMPONENTS', label: 'Group with material overseas components' },
-  { code: 'FEE_CONCENTRATION', label: 'Client above 15% of the firm’s total fees' },
+  { code: 'FEE_CONCENTRATION', label: 'Client above the firm’s limit for one client’s share of total fees' },
 ] as const;
 type Criterion = (typeof CRITERIA)[number]['code'];
 const criterion = oneOf<Criterion>(...CRITERIA.map(item => item.code));
@@ -29,7 +29,7 @@ const result = { id: guid, version: nat, required: bool, reviewerUserId: nullabl
 const receipt = obj(result);
 const retained = obj({ ...result, criteria: arr(criterion, CRITERIA.length), reviewerBasis: nullable(basis), byQualityPartner: bool, rationale: str(4000), decidedAt: instant });
 const currentWorkspace = obj({ current: nullable(retained), canRecord: bool, reviewersAvailable: bool,
-  publicInterest: nullable(publicInterest), recordedCriteria: arr(criterion, CRITERIA.length),
+  publicInterest: nullable(publicInterest), recordedCriteria: arr(criterion, CRITERIA.length), feeSharePercent: nullable(nat),
   reviewers: arr(obj({ userId: guid, name: str(200), basis }), 40) });
 const historyWorkspace = obj({ history: nullable(arr(retained)) });
 function workspace(value: unknown, path: string) {
@@ -124,7 +124,7 @@ type Intent = { requestKey: string; expectedVersion: number; required: boolean; 
             @for (item of allCriteria; track item.code) {
               <label><input #box type="checkbox" [attr.data-criterion]="item.code" [checked]="applies(a, item.code)" [disabled]="a.recordedCriteria.includes(item.code)"
                 (change)="toggle(item.code, box.checked)" />
-                <span>{{ item.label }}{{ a.recordedCriteria.includes(item.code) ? ' (recorded in this file)' : '' }}</span></label>
+                <span>{{ item.label }}{{ item.code === 'FEE_CONCENTRATION' && a.feeSharePercent ? ' (' + a.feeSharePercent + '%)' : '' }}{{ a.recordedCriteria.includes(item.code) ? ' (recorded in this file)' : '' }}</span></label>
             }
           </fieldset>
           @if (selected(a).length) { <p role="status">At least one criterion applies, so the review is mandatory.</p> }

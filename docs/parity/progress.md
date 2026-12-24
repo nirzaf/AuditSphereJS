@@ -998,3 +998,7 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 
 - [A separate setup login](../evidence/C17/setup-login-2026-12-24.md) makes installation and setup changes possible on a server. `db:grants` applies the database rights there.
 - Archive copies can be registered and requested with the everyday login. The verified count stays 283 of 314; lifecycle A waits on a live tenant.
+
+## 2026-12-24 — Settings centre
+
+- [Business rules change in the application](../evidence/C02/settings-centre-2026-12-24.md), per firm, service or engagement, within the requirements, with history, restore, export and import. A checklist shows what the firm still has to fill in. The verified count stays 283 of 314.

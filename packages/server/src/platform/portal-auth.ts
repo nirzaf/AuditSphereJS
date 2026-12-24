@@ -5,12 +5,11 @@ import { effectiveContact } from './client-contact.js';
 import { recordSecurityEvent } from './audit.js';
 import { db } from './db.js';
 import { endSignInApp, signInApp, spendSignInCode } from './portal-second-step.js';
+import { securitySetting } from './firm-settings.js';
 import type { PortalSecondStep } from '@auditsphere/contracts';
 import { withUnitOfWork, type TransactionClient, type UnitOfWork } from './unit-of-work.js';
 
-export const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const RESET_TTL_MS = 30 * 60 * 1000;
-const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+const sessionEnd = async (client: Parameters<typeof securitySetting>[0], now: Date) => new Date(now.getTime() + await securitySetting(client, 'clientSessionHours', now) * 3_600_000);
 const PASSWORD_BYTES = 64;
 const SCRYPT_OPTIONS = { N: 16_384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 
@@ -90,7 +89,7 @@ async function passwordMatches(password: string, encoded: string | null): Promis
 async function createSession(portalUserId: string, mustChangePassword: boolean, now: Date): Promise<PortalSessionCredentials> {
   const sessionToken = randomBytes(32).toString('hex');
   const csrfToken = randomBytes(32).toString('hex');
-  const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
+  const expiresAt = await sessionEnd(db, now);
   await db.portalSession.create({ data: { portalUserId, tokenHash: digest(sessionToken), csrfHash: digest(csrfToken), mustChangePassword, expiresAt } });
   return { sessionToken, csrfToken, expiresAt, mustChangePassword };
 }
@@ -129,7 +128,7 @@ async function invitationMembership(tx: TransactionClient, portalMembershipId: s
 /** Payment activates operational access; a scoped proposal credential permits acceptance-only first login. */
 export async function issuePortalInvitation(portalMembershipId: string, now = new Date(), unitOfWork?: UnitOfWork): Promise<{ token: string; expiresAt: Date }> {
   const token = randomBytes(32).toString('hex');
-  const expiresAt = new Date(now.getTime() + INVITATION_TTL_MS);
+  const expiresAt = new Date(now.getTime() + await securitySetting(db, 'invitationDays', now) * 86_400_000);
   await withUnitOfWork(unitOfWork, async ({ client: tx }) => {
     const membership = await invitationMembership(tx, portalMembershipId, now);
     await tx.portalCredentialToken.updateMany({
@@ -146,7 +145,7 @@ export async function issuePortalPasswordReset(email: string, now = new Date()):
   const user = await db.portalUser.findFirst({ where: { email: email.trim().toLowerCase(), ...currentLogin(now) }, select: { id: true } });
   if (!user) return null;
   const token = randomBytes(32).toString('hex');
-  const expiresAt = new Date(now.getTime() + RESET_TTL_MS);
+  const expiresAt = new Date(now.getTime() + await securitySetting(db, 'resetMinutes', now) * 60_000);
   await db.$transaction(async (tx) => {
     await tx.portalCredentialToken.updateMany({ where: { portalUserId: user.id, purpose: 'PASSWORD_RESET', consumedAt: null }, data: { consumedAt: now } });
     await tx.portalCredentialToken.create({ data: { portalUserId: user.id, tokenHash: digest(token), purpose: 'PASSWORD_RESET', expiresAt } });
@@ -171,7 +170,7 @@ export async function redeemPortalInvitation(token: string, now = new Date()): P
     if (consumed.count !== 1) throw credentialError();
     const sessionToken = randomBytes(32).toString('hex');
     const csrfToken = randomBytes(32).toString('hex');
-    const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
+    const expiresAt = await sessionEnd(tx, now);
     await tx.portalSession.create({ data: { portalUserId: credential.portalUserId, tokenHash: digest(sessionToken), csrfHash: digest(csrfToken), mustChangePassword: true, expiresAt } });
     await tx.portalUser.update({ where: { id: credential.portalUserId }, data: { mustChangePassword: true, lastLoginAt: now } });
     return { sessionToken, csrfToken, expiresAt, mustChangePassword: true };
@@ -250,7 +249,7 @@ export async function completePortalFirstLogin(sessionToken: string, csrfToken: 
     await tx.portalUser.update({ where: { id: current.portalUserId }, data: { passwordHash: encoded, mustChangePassword: false } });
     const sessionTokenNext = randomBytes(32).toString('hex');
     const csrfTokenNext = randomBytes(32).toString('hex');
-    const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
+    const expiresAt = await sessionEnd(tx, now);
     const fresh = await tx.portalSession.create({ data: { portalUserId: current.portalUserId, tokenHash: digest(sessionTokenNext), csrfHash: digest(csrfTokenNext), mustChangePassword: false, expiresAt } });
     // Record the first actual password rotation only, not a reset or later
     // login. A second invitation cannot rewrite the retained first proof.

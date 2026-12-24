@@ -287,6 +287,8 @@ GET /api/ui/administration/practice-reporting/revisions/:version PracticePreview
 GET /api/ui/administration/project-progress AdministrationController.progress staff-session
 GET /api/ui/administration/role-catalogue AdministrationController.roles staff-session
 GET /api/ui/administration/runtime AdministrationController.runtime staff-session
+GET /api/ui/administration/staff-grades StaffGradesUiController.read staff-session
+POST /api/ui/administration/staff-grades StaffGradesUiController.record staff-session
 POST /api/ui/amendments/:id/approve AuditDeliverablesAndAmendmentsUiController.approveAmendment staff-session
 POST /api/ui/amendments/:id/close AuditDeliverablesAndAmendmentsUiController.closeAmendment staff-session
 POST /api/ui/area-assessments/:id/review NativeDifferenceAggregateUiController.review staff-session
@@ -1021,6 +1023,9 @@ GET /api/ui/selections/:id/native-review/receipts/:requestId NativeTbSelectionRe
 POST /api/ui/selections/:id/review NativeTbSelectionReviewUiController.execute staff-session
 GET /api/ui/selections/:id/sample-set NativeTbAccountSchedulesUiController.sampleSet staff-session
 GET /api/ui/session StaffSessionController.session staff-session
+GET /api/ui/settings FirmSettingsController.read staff-session
+POST /api/ui/settings/approvals FirmSettingsController.approve staff-session
+GET /api/ui/settings/firm-setup FirmSetupController.read staff-session
 POST /api/ui/sign-out StaffSessionController.signOut staff-session
 POST /api/ui/signatures WorkspaceUiController.registerSignature staff-session
 POST /api/ui/unlisted-service-requests/:id/decision WorkspaceUiController.decideUnlistedService staff-session

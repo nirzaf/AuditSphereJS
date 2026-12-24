@@ -1031,7 +1031,7 @@ describe('Report certificate signing (ADR-0016)', () => {
     const records = host.querySelector('[aria-labelledby="records-heading"]');
     expect(records?.querySelector('time[datetime="2026-09-30"]')?.textContent).toBe('2026-09-30');
     expect(records?.textContent).toContain('03 Oct 2026, 00:30 Doha time');
-    expect(records?.querySelector('[data-retention-policy]')?.textContent).toContain('ten years');
+    expect(records?.querySelector('[data-retention-policy]')?.textContent).toContain('for 10 years');
     expect(records?.querySelector('[data-assembly-policy-date]')?.textContent).toContain('60 days from the earlier of the report and signature dates');
     expect(records?.querySelector('[data-assembly-policy-date] time')?.textContent).toBe('29 Nov 2026, 00:00 Doha time');
     f.destroy();

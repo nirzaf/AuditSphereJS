@@ -44,6 +44,7 @@ const canonicalNavigation = [
     { id: 'program-library', label: 'Program library', path: '/app/audit/library', icon: 'clipboard-list' },
     { id: 'technical-library', label: 'Technical library', path: '/app/library', icon: 'book-open-text' },
     { id: 'administration', label: 'Administration', path: '/app/administration', icon: 'shield-check', exact: true },
+    { id: 'settings', label: 'Settings', path: '/app/administration/settings', icon: 'sliders-horizontal' },
     { id: 'users-access', label: 'Users & Access', path: '/app/administration/users', icon: 'users-round' },
     { id: 'microsoft365', label: 'Microsoft 365', path: '/app/administration/microsoft365/tenant-connection', icon: 'cloud' },
     { id: 'operations', label: 'Operations', path: '/app/operations', icon: 'activity' },
@@ -80,7 +81,7 @@ const sidebarGroups: readonly (Omit<SidebarGroup, 'items'> & { items: readonly D
   { id: 'library', title: 'Knowledge Library', icon: 'book-open-text', utility: true,
     items: ['program-library', 'technical-library'] },
   { id: 'administration', title: 'Administration', icon: 'shield-check', utility: true,
-    items: ['administration', 'users-access', 'microsoft365', 'operations'] },
+    items: ['administration', 'settings', 'users-access', 'microsoft365', 'operations'] },
 ];
 
 const clientProgressId = 'client-progress';
