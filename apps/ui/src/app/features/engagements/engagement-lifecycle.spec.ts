@@ -238,7 +238,7 @@ describe('Engagement lifecycle rendered projection', () => {
     http.expectOne(path).flush({ code: 'lifecycle.evidence-unsupported' }, { status: 409, statusText: 'Conflict' });
     fixture.detectChanges();
     expect(host.querySelector('[role="alert"]')?.textContent).toContain(
-      'This lifecycle view does not yet support the evidence recorded for this engagement.',
+      'The stage of this engagement cannot be read from its records.',
     );
     expect(host.querySelector('.stages-stepper, article, a')).toBeNull();
     expect(host.textContent).not.toContain('Synthetic scoped blocker');

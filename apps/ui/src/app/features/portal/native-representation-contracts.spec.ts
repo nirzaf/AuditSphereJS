@@ -10,12 +10,17 @@ const proof={...flags,kind:'REPRESENTATION_LETTER',action:'DRAFT',engagementId:i
  grossUncorrected:'100.000000',netUncorrected:'-10.000000',currency:'QAR',approvedTemplateSections:[{heading:'Synthetic scope',paragraphs:['Unsigned draft only']}],
  mandateId:null,recipientLabel:null};
 const client={...flags,engagementId:id(6),signedLetters:null,bundles:null,documents:[{...artifact,reviewId:id(7),
- kind:'REPRESENTATION_LETTER',title:'Synthetic draft',acknowledgedAt:null,downloadPath:'/api/ui/portal/native-representations/'+id(7)+'/download'}]};
+ kind:'REPRESENTATION_LETTER',title:'Representation letter',acknowledgedAt:null,downloadPath:'/api/ui/portal/native-representations/'+id(7)+'/download'}]};
 describe('unsigned representation projections',()=>{
  it('retains reviewed source evidence and rejects fabricated currentness or altered audience',()=>{
   expect(decodeRepresentationPreview(proof,'preview').model?.uncorrectedCount).toBe(3);
   expect(()=>decodeRepresentationModel({...proof,netUncorrected:'-100.000001'},'basis')).toThrow();
   expect(()=>decodeRepresentationPreview({...proof,wholeAuditCurrentnessVerified:true},'preview')).toThrow();
+  const none={...proof,uncorrectedCount:0,grossUncorrected:'0.000000',netUncorrected:'0.000000',differenceAssessmentId:null,differenceReviewId:null,
+    differencePopulationHash:null,differenceRatificationId:null};
+  expect(decodeRepresentationModel(none,'basis').uncorrectedCount).toBe(0);
+  expect(()=>decodeRepresentationModel({...none,grossUncorrected:'1.000000'},'basis')).toThrow();
+  expect(()=>decodeRepresentationModel({...proof,uncorrectedCount:0},'basis')).toThrow();
   expect(()=>decodeRepresentationPreview({...proof,action:'SHARE',mandateId:id(7)},'preview')).toThrow();
  });
  it('binds each client-visible DOCX path, version and literal unsupported channels',()=>{
@@ -29,9 +34,9 @@ describe('unsigned representation projections',()=>{
   expect(()=>decodeRepresentationLookup({...flags,found:true,receipt:null},'receipt')).toThrow();
  });
  it('never lets the preparer share a draft even with aggregate scope',()=>{
-  const state={...flags,kind:'REPRESENTATION_LETTER',engagementId:id(6),sourceDigest:hash,canPrepare:false,canShare:true,
+  const state={...flags,kind:'REPRESENTATION_LETTER',engagementId:id(6),sourceDigest:hash,obstacle:null,canPrepare:false,canShare:true,
     mandate:{mandateId:id(8),recipientLabel:'Verified synthetic recipient'},
-    drafts:[{...artifact,sourceDigest:hash,current:true,preparedByMe:true,canShare:false,reviewId:null,acknowledgedAt:null,
+    drafts:[{...artifact,sourceDigest:hash,current:true,preparedByMe:true,canShare:false,reviewId:null,acknowledgedAt:null,signedCopy:null,
       downloadPath:'/api/ui/deliverables/'+id(1)+'/native-representation/download'}]};
   expect(decodeStaffRepresentations(state,'staff').drafts[0].canShare).toBe(false);
   expect(()=>decodeStaffRepresentations({...state,drafts:[{...state.drafts[0],canShare:true}]},'staff')).toThrow();

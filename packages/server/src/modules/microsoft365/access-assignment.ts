@@ -38,8 +38,8 @@ const auditor = (identity: StaffRole, ...own: Capability[]): Job => ({ identity,
 const JOBS: Partial<Record<(typeof catalogue)[number], Job>> = {
   Administrator: { identity: 'ADMIN', rights: ['ENGAGEMENT_READ'] },
   Partner: auditor('APPROVER', 'COMMERCIAL_MANAGE', 'RISK_MANAGE', 'RISK_PARTNER_CLEAR', 'CURRENCY_CONFIGURE', 'CONSOLIDATION_CREATE', 'DOCUMENT_TEMPLATE_MANAGE',
-    'NATIVE_PRACTICE_FORECAST_READ'),
-  Manager: auditor('REVIEWER', 'CURRENCY_CONFIGURE', 'CONSOLIDATION_CREATE'),
+    'NATIVE_PRACTICE_FORECAST_READ', 'NATIVE_PROCEDURE_INBOX'),
+  Manager: auditor('REVIEWER', 'CURRENCY_CONFIGURE', 'CONSOLIDATION_CREATE', 'NATIVE_PROCEDURE_INBOX'),
   Senior: auditor('PREPARER'),
   Staff: auditor('PREPARER'),
   FinanceManager: { identity: 'BILLING', rights: ['PRACTICE_MANAGE', 'PRACTICE_READ'] },
@@ -47,7 +47,7 @@ const JOBS: Partial<Record<(typeof catalogue)[number], Job>> = {
   QualityPartner: { identity: 'APPROVER', rights: ['EQR_DECIDE'] },
 };
 /** Rights that only make sense for the whole firm. A role for one client leaves them out. */
-const FIRM_RIGHTS: readonly Capability[] = ['CURRENCY_CONFIGURE', 'CONSOLIDATION_CREATE', 'DOCUMENT_TEMPLATE_MANAGE', 'NATIVE_PRACTICE_FORECAST_READ', 'PRACTICE_REOPEN_PERIOD'];
+const FIRM_RIGHTS: readonly Capability[] = ['CURRENCY_CONFIGURE', 'CONSOLIDATION_CREATE', 'DOCUMENT_TEMPLATE_MANAGE', 'NATIVE_PRACTICE_FORECAST_READ', 'NATIVE_PROCEDURE_INBOX', 'PRACTICE_REOPEN_PERIOD'];
 const ROLE_NAMES: Record<StaffRole, string> = { ADMIN: 'administrator', APPROVER: 'Partner', REVIEWER: 'manager', PREPARER: 'staff', BILLING: 'finance' };
 
 async function evaluate(tx: Prisma.TransactionClient, actor: StaffSessionActor, p: Proposal) {

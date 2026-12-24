@@ -4,12 +4,10 @@ import { clientGuard } from './core/client.guard';
 import { unsavedChangesGuard } from './core/unsaved-changes.guard';
 import { staffGuard } from './core/staff.guard';
 export const routes: Routes = [
-  { path: 'app/engagements/:id/audit-fieldwork/representation-scans/:deliverableId', canActivate: [staffGuard], title: 'Manual representation scan review · AuditSphere',
-    loadComponent: () => import('./features/portal/native-representation-scan').then(m => m.NativeRepresentationScan) },
-  { path: 'portal/unsigned-representations', canActivate: [clientGuard], title: 'Unsigned representation drafts · AuditSphere',
-    loadComponent: () => import('./features/portal/native-portal-representations').then(m => m.NativePortalRepresentations) },
-  { path: 'app/engagements/:id/audit-fieldwork/unsigned-representation', canActivate: [staffGuard], title: 'Unsigned representation drafts · AuditSphere',
-    loadComponent: () => import('./features/audit/native-staff-representation').then(m => m.NativeStaffRepresentation) },
+  { path: 'portal/representation-letter', canActivate: [clientGuard], title: 'Representation letter · AuditSphere',
+    loadComponent: () => import('./features/portal/representation-letter').then(m => m.PortalRepresentationLetter) },
+  { path: 'app/engagements/:id/completion/representation-letter', canActivate: [staffGuard], title: 'Representation letter · AuditSphere',
+    loadComponent: () => import('./features/audit/representation-letter').then(m => m.RepresentationLetter) },
   { path: 'setup/microsoft365', title: 'Initial administrator setup · AuditSphere',
     loadComponent: () => import('./features/admin/bootstrap').then(m => m.InstallationBootstrap) },
   { path: 'app/administration/microsoft365/tenant-connection', canActivate: [staffGuard], canDeactivate: [unsavedChangesGuard], title: 'Microsoft tenant connection · AuditSphere',

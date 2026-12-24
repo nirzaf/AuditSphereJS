@@ -1,5 +1,6 @@
 import { coversOutstandingCases, latestHoldingNotice, verifiedHoldingNotice } from './holding-letter.js';
 import { opinionsSinceReturn } from './partner-return.js';
+import { reportEvidenceBlockers } from './report-evidence.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { AuditWorkprogramSubmission, Prisma } from '../../generated/prisma/client.js';
@@ -1575,10 +1576,11 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
         ? await (async () => {
             const status = await firmReportSigningStatus(tx, engagement.firmId, actorId);
             const specimensReady = Boolean(specimens && seal);
+            const [missing] = engagement.state === 'PARTNER_APPROVAL' ? await reportEvidenceBlockers(tx, scope) : [];
             return {
               ...status,
-              ready: status.ready && specimensReady && !plan?.blocked,
-              message: plan?.blocked ? plan.message : status.ready && !specimensReady
+              ready: status.ready && specimensReady && !plan?.blocked && !missing,
+              message: plan?.blocked ? plan.message : missing ? missing.message : status.ready && !specimensReady
                 ? 'Register both a Partner signature specimen PNG and an official firm seal PNG before signing.'
                 : status.message,
             };

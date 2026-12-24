@@ -458,4 +458,62 @@ describe('Engagement workflow saved milestone display', () => {
     fixture.detectChanges();
     fixture.destroy();
   });
+
+  it('records a reviewed decision once and shows the refusal of the server in words', () => {
+    const { fixture, http, path } = nativeStage('PARTNER_APPROVAL', 'PARTNER_SIGNOFF', 'Partner sign-off');
+    const gate = { command: 'AUTHORIZE_FINAL_REPORT', unmet: [] as string[] };
+    http.expectOne(path).flush(stage({ evidenceGate: gate }));
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const button = () => Array.from(host.querySelectorAll('button')).find(b => b.textContent!.trim() === 'Authorize the final report');
+    // Without the right to decide there is a sentence, not a button.
+    expect(button()).toBeUndefined();
+    expect(host.textContent).toContain('An authorized decision is still required.');
+
+    fixture.componentInstance.load();
+    http.expectOne(path).flush(stage({ evidenceGate: { ...gate, decision: { expectedVersion: 5 } } }));
+    fixture.detectChanges();
+    expect(button()!.disabled).toBe(true);
+    const review = host.querySelector<HTMLInputElement>('.phase-card input[type=checkbox]')!;
+    review.click(); fixture.detectChanges();
+    button()!.click(); fixture.detectChanges();
+    const first = http.expectOne(path + '/decision');
+    expect(first.request.body).toMatchObject({ command: 'AUTHORIZE_FINAL_REPORT', expectedVersion: 5, reviewed: true });
+    fixture.componentInstance.decide(fixture.componentInstance.nativeWorkflow()!);
+    http.expectNone(path + '/decision');
+    first.flush({ code: 'gate.blocked', message: 'A new difference is open.' }, { status: 400, statusText: 'Bad Request' });
+    http.expectOne(path).flush(stage({ evidenceGate: { ...gate, decision: { expectedVersion: 5 } } }));
+    fixture.detectChanges();
+    expect(host.querySelector('[role=alert]')!.textContent).toContain('A new difference is open.');
+
+    host.querySelector<HTMLInputElement>('.phase-card input[type=checkbox]')!.click(); fixture.detectChanges();
+    button()!.click();
+    const second = http.expectOne(path + '/decision');
+    expect(second.request.body.idempotencyKey).toBe(first.request.body.idempotencyKey);
+    second.flush({ state: 'DELIVERABLE_RELEASE', version: 6 });
+    http.expectOne(path).flush(stage({ evidenceGate: { ...gate, unmet: ['Something else'] } }));
+    fixture.detectChanges();
+    expect(host.textContent).toContain('The decision is recorded.');
+    http.verify();
+  });
+
+  it('never offers a decision while evidence is open', () => {
+    const { fixture, http, path } = nativeStage('PARTNER_APPROVAL', 'PARTNER_SIGNOFF', 'Partner sign-off');
+    http.expectOne(path).flush(stage({ evidenceGate: { command: 'AUTHORIZE_FINAL_REPORT', unmet: ['Open'], decision: { expectedVersion: 5 } } }));
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Unsupported workflow response format.');
+  });
+
+  let stage: (change: object) => object;
+  function nativeStage(canonicalStage: string, currentPhase: string, canonicalLabel: string) {
+    const path = `/api/ui/engagements/${engagementId}/workflow`;
+    stage = change => ({ nativeActivePlanningOnly: false, auditContext: null, postRelease: null, engagementId,
+      clientId: '22222222-2222-4222-8222-222222222222', serviceRoute: 'FinancialStatementAudit', canonicalStage, currentPhase, canonicalLabel,
+      canonicalIndex: null, phases: null, responsibleRole: null, responsibleUsers: null, nextActions: null, blockers: null, archive: null,
+      evaluatedAtUtc: savedPlan.scheduledAt, tasks: [], ...change });
+    const fixture = TestBed.createComponent(EngagementWorkflow);
+    fixture.componentRef.setInput('engagementId', engagementId);
+    fixture.detectChanges();
+    return { fixture, http: TestBed.inject(HttpTestingController), path };
+  }
 });

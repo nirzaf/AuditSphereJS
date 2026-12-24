@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
-import {spawn} from 'node:child_process';
 
 type H=Record<string,string>;
 type Input={
@@ -12,7 +11,7 @@ type Input={
 const hash=(v:Buffer|string)=>createHash('sha256').update(v).digest('hex');
 const clear=(h:H)=>Object.fromEntries(Object.entries(h).filter(([k])=>!['x-csrf-token','x-xsrf-token'].includes(k.toLowerCase())));
 const ids=/^[a-f0-9-]{36}$/;
-const markers={nativeRepresentationScanOnly:true,syntheticOnly:true,cryptographicSignatureVerified:false,signedByApplication:false,released:false};
+const markers={nativeRepresentationScanOnly:true,cryptographicSignatureVerified:false,signedByApplication:false,released:false};
 const exact=(v:Record<string,unknown>)=>{for(const [k,p] of Object.entries(markers))assert.equal(v[k],p,k);};
 
 export async function exerciseRepresentationScanFeeWitness(x:Input){
@@ -84,8 +83,10 @@ export async function exerciseRepresentationScanFeeWitness(x:Input){
   physicalAssignment.userId,physicalAssignment.staffingLevel,physicalAssignment.membershipRole,physicalAssignment.revokedAt],
   [firmId,clientId,engagementId,partnerId,'ENGAGEMENT_PARTNER','APPROVER',null]);
  const staffCredentials=await x.issuePartnerSession(); // real authenticated session after reviewed assignment
+ // The seat of the Partner brings the right to check the signature. Without the right, the seat is not enough.
  const active=await db.roleGrant.findFirst({where:{...scope,userId:partnerId,capability:'NATIVE_REPRESENTATION_SCAN_VERIFY',revokedAt:null}});
- assert.equal(active,null,'Staffing alone must not automatically grant the scan pilot permission');
+ assert.ok(active,'A Partner on the team checks the signature on the letter');
+ await db.roleGrant.update({where:{id:active.id},data:{revokedAt:new Date(),revokedBy:x.grantedByUserId}});
  await db.$executeRaw`INSERT INTO "NativeRepresentationScanPolicy"(id,"firmId","clientId","engagementId","representationPolicyId","mandateId",
   "assignmentId","assignmentReceiptId","certificationId","certificationReviewId","certificationSourceDigest","authorizedSignatory",
   "signatoryAuthorityDigest","approvedByUserId","validFrom","validUntil")
@@ -94,7 +95,7 @@ export async function exerciseRepresentationScanFeeWitness(x:Input){
   ${cert.sourceDigest},${signatory},${ack.authorityDigest},${x.approvedByUserId}::uuid,now()-interval '5 minutes',now()+interval '2 hours')`;
  await fail(await http(staffPath,staffCredentials),403,'scope.denied');
  const grant=await db.roleGrant.create({data:{...scope,userId:partnerId,capability:'NATIVE_REPRESENTATION_SCAN_VERIFY',
-  grantedBy:x.grantedByUserId,reason:'Exact isolated scan pilot, not inherited from staffing'}});
+  grantedBy:x.grantedByUserId,reason:'Given back for the check of this letter'}});
  const form=(content=syntheticPdf,expectedHash=letterSha256,who=signatory,type='application/pdf')=>{
   const data=new FormData();
   data.set('file',new Blob([new Uint8Array(content)],{type}),'synthetic-representation-scan.pdf');
@@ -120,65 +121,49 @@ export async function exerciseRepresentationScanFeeWitness(x:Input){
   const duplicate=form();duplicate.append('signatory',signatory);
   await fail(await http(uploadPath,portal,duplicate),400,'request.invalid');
   assert.equal((await clientState()).scan,null,'Denied input must not create a retained scan');
-  if(process.env.RUN_NATIVE_REPRESENTATION_SCAN_BROWSER==='1'){
-   await new Promise<void>((resolve,reject)=>{
-    const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
-      env:{...process.env,NATIVE_REPRESENTATION_SCAN_ORIGIN:origin,NATIVE_REPRESENTATION_SCAN_ENGAGEMENT_ID:engagementId,NATIVE_REPRESENTATION_SCAN_CLIENT_ID:clientId,
-       NATIVE_REPRESENTATION_SCAN_DELIVERABLE_ID:deliverableId,NATIVE_REPRESENTATION_SCAN_REVIEW_ID:reviewId,
-       NATIVE_REPRESENTATION_SCAN_PARTNER_COOKIE:staffCredentials.cookie,NATIVE_REPRESENTATION_SCAN_CLIENT_COOKIE:portal.cookie,
-       NATIVE_REPRESENTATION_SCAN_PDF_BASE64:syntheticPdf.toString('base64'),NATIVE_REPRESENTATION_SCAN_SIGNATORY:signatory},
-      stdio:'inherit',
-    });
-    child.once('error',reject);
-    child.once('exit',(c,s)=>c===0?resolve():reject(new Error('Synthetic appointed-Partner scan browser witness did not pass: '+(c??s))));
-   });
-   const s=(await staffState(staffCredentials)).scan;assert.equal(s?.status,'MANUALLY_VERIFIED');
-   scanId=s.scanId;verificationId=s.verificationId;
-  }else{
-   scanId=(await ok(await http(uploadPath,portal,form()))).value;assert.match(scanId,ids);
-   assert.deepEqual(await ok(await http(uploadPath,portal,form())),{value:scanId});
-   const pending=await clientState();assert.deepEqual([pending.canUpload,pending.scan?.scanId,pending.scan?.scanSha256,pending.scan?.status],
-    [false,scanId,contentDigest,'PENDING']);
-   assert.ok(!Object.hasOwn(pending.scan,'verificationActorUserId')&&!Object.hasOwn(pending.scan,'verificationReasonSha256'));
-   const view=await staffState(staffCredentials);
-   assert.deepEqual([view.canVerify,view.scan?.scanId,view.scan?.scanSha256,view.scan?.verificationId],[true,scanId,contentDigest,null]);
-   const r=await http(file(scanId),staffCredentials,undefined,true);
-   assert.equal(r.status,200,await r.clone().text());assert.match(r.headers.get('cache-control')??'',/no-store.*no-transform/);
-   assert.deepEqual([r.headers.get('content-type'),r.headers.get('content-length'),r.headers.get('content-disposition'),
-    r.headers.get('x-content-sha256'),r.headers.get('x-content-type-options')],
-    ['application/pdf',String(syntheticPdf.length),'attachment; filename="Management-signed-LOR-'+scanId+'.pdf"',contentDigest,'nosniff']);
-   assert.deepEqual(Buffer.from(await r.arrayBuffer()),syntheticPdf);
-   await fail(await http(file(scanId),portal,undefined,true),401);
-   await fail(await http(file(scanId),x.independentButNotAppointed,undefined,true),403);
-   const reason='Manually inspected the synthetic signatory authority and complete demo pages; no cryptographic signature or issuance asserted.';
-   const decision={expectedSha256:contentDigest,reason,reviewed:true};
-   await fail(await http(verifyPath(scanId),x.independentButNotAppointed,decision),403,'scope.denied');
-   await fail(await http(verifyPath(scanId),clear(staffCredentials),decision),403,'csrf.invalid');
-   await fail(await http(verifyPath(scanId),staffCredentials,{...decision,reviewed:false}),400,'request.invalid');
-   await fail(await http(verifyPath(scanId),staffCredentials,{...decision,expectedSha256:'f'.repeat(64)}),409,'revision.stale');
-   // Same exact actors and PDF: change only the configured terms version, then restore it.
-   const versionBefore=process.env.NATIVE_PORTAL_TERMS_VERSION;
-   assert.ok(versionBefore);
-   process.env.NATIVE_PORTAL_TERMS_VERSION=versionBefore+'-changed-180';
-   try {
-    await fail(await http(staffPath,staffCredentials),403,'scope.denied');
-    await fail(await http(file(scanId),staffCredentials,undefined,true),403,'scope.denied');
-    await fail(await http(verifyPath(scanId),staffCredentials,decision),403,'scope.denied');
-    const [deniedCount]=await db.$queryRaw<{n:number}[]>`SELECT count(*)::int n FROM "NativeRepresentationScanVerification"
-      WHERE "scanId"=${scanId}::uuid`;
-    assert.equal(deniedCount?.n,0,'A changed terms version must not retain a verification');
-   } finally {process.env.NATIVE_PORTAL_TERMS_VERSION=versionBefore;}
-   const restored=await staffState(staffCredentials);
-   assert.deepEqual([restored.scan?.scanId,restored.canVerify,restored.scan?.verificationId],[scanId,true,null]);
-   verificationId=(await ok(await http(verifyPath(scanId),staffCredentials,decision))).value;assert.match(verificationId,ids);
-   assert.deepEqual(await ok(await http(verifyPath(scanId),staffCredentials,decision)),{value:verificationId});
-   await fail(await http(verifyPath(scanId),staffCredentials,{...decision,reason:'A different reason cannot rewrite a retained verification.'}),409,'idempotency.conflict');
-   const after=await staffState(staffCredentials);
-   assert.deepEqual([after.canVerify,after.scan?.scanSha256,after.scan?.verificationActorUserId,after.scan?.verificationReasonSha256,
-    after.scan?.verificationId,after.scan?.status],[false,contentDigest,partnerId,hash(reason),verificationId,'MANUALLY_VERIFIED']);
-   const visible=await clientState();assert.equal(visible.scan?.verificationId,verificationId);
-   assert.ok(!Object.hasOwn(visible.scan,'verificationActorUserId')&&!Object.hasOwn(visible.scan,'verificationReasonSha256'));
-  }
+  scanId=(await ok(await http(uploadPath,portal,form()))).value;assert.match(scanId,ids);
+  assert.deepEqual(await ok(await http(uploadPath,portal,form())),{value:scanId});
+  const pending=await clientState();assert.deepEqual([pending.canUpload,pending.scan?.scanId,pending.scan?.scanSha256,pending.scan?.status],
+   [false,scanId,contentDigest,'PENDING']);
+  assert.ok(!Object.hasOwn(pending.scan,'verificationActorUserId')&&!Object.hasOwn(pending.scan,'verificationReasonSha256'));
+  const view=await staffState(staffCredentials);
+  assert.deepEqual([view.canVerify,view.scan?.scanId,view.scan?.scanSha256,view.scan?.verificationId],[true,scanId,contentDigest,null]);
+  const r=await http(file(scanId),staffCredentials,undefined,true);
+  assert.equal(r.status,200,await r.clone().text());assert.match(r.headers.get('cache-control')??'',/no-store.*no-transform/);
+  assert.deepEqual([r.headers.get('content-type'),r.headers.get('content-length'),r.headers.get('content-disposition'),
+   r.headers.get('x-content-sha256'),r.headers.get('x-content-type-options')],
+   ['application/pdf',String(syntheticPdf.length),'attachment; filename="Management-signed-LOR-'+scanId+'.pdf"',contentDigest,'nosniff']);
+  assert.deepEqual(Buffer.from(await r.arrayBuffer()),syntheticPdf);
+  await fail(await http(file(scanId),portal,undefined,true),401);
+  await fail(await http(file(scanId),x.independentButNotAppointed,undefined,true),403);
+  const reason='Manually inspected the synthetic signatory authority and complete demo pages; no cryptographic signature or issuance asserted.';
+  const decision={expectedSha256:contentDigest,reason,reviewed:true};
+  await fail(await http(verifyPath(scanId),x.independentButNotAppointed,decision),403,'scope.denied');
+  await fail(await http(verifyPath(scanId),clear(staffCredentials),decision),403,'csrf.invalid');
+  await fail(await http(verifyPath(scanId),staffCredentials,{...decision,reviewed:false}),400,'request.invalid');
+  await fail(await http(verifyPath(scanId),staffCredentials,{...decision,expectedSha256:'f'.repeat(64)}),409,'revision.stale');
+  // Same exact actors and PDF: change only the configured terms version, then restore it.
+  const versionBefore=process.env.NATIVE_PORTAL_TERMS_VERSION;
+  assert.ok(versionBefore);
+  process.env.NATIVE_PORTAL_TERMS_VERSION=versionBefore+'-changed-180';
+  try {
+   await fail(await http(staffPath,staffCredentials),403,'scope.denied');
+   await fail(await http(file(scanId),staffCredentials,undefined,true),403,'scope.denied');
+   await fail(await http(verifyPath(scanId),staffCredentials,decision),403,'scope.denied');
+   const [deniedCount]=await db.$queryRaw<{n:number}[]>`SELECT count(*)::int n FROM "NativeRepresentationScanVerification"
+     WHERE "scanId"=${scanId}::uuid`;
+   assert.equal(deniedCount?.n,0,'A changed terms version must not retain a verification');
+  } finally {process.env.NATIVE_PORTAL_TERMS_VERSION=versionBefore;}
+  const restored=await staffState(staffCredentials);
+  assert.deepEqual([restored.scan?.scanId,restored.canVerify,restored.scan?.verificationId],[scanId,true,null]);
+  verificationId=(await ok(await http(verifyPath(scanId),staffCredentials,decision))).value;assert.match(verificationId,ids);
+  assert.deepEqual(await ok(await http(verifyPath(scanId),staffCredentials,decision)),{value:verificationId});
+  await fail(await http(verifyPath(scanId),staffCredentials,{...decision,reason:'A different reason cannot rewrite a retained verification.'}),409,'idempotency.conflict');
+  const after=await staffState(staffCredentials);
+  assert.deepEqual([after.canVerify,after.scan?.scanSha256,after.scan?.verificationActorUserId,after.scan?.verificationReasonSha256,
+   after.scan?.verificationId,after.scan?.status],[false,contentDigest,partnerId,hash(reason),verificationId,'MANUALLY_VERIFIED']);
+  const visible=await clientState();assert.equal(visible.scan?.verificationId,verificationId);
+  assert.ok(!Object.hasOwn(visible.scan,'verificationActorUserId')&&!Object.hasOwn(visible.scan,'verificationReasonSha256'));
   const rows=await db.$queryRaw<Array<{actorPortalUserId:string;actorUserId:string;certificationReviewId:string;assignmentReceiptId:string;
    signatoryAuthorityDigest:string;letterSha256:string;scanSha256:string;physicalSha:string;acknowledgementId:string}>>`
    SELECT s."actorPortalUserId",v."actorUserId",v."certificationReviewId",v."assignmentReceiptId",v."signatoryAuthorityDigest",

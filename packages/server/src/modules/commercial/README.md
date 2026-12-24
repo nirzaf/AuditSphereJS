@@ -70,3 +70,10 @@ When replaying or exporting an offboarding review, compare its acknowledged acti
 one rule for the balance: the report is released (`statementsReleasedAt` of governance) or the letter names a day. `draftBalanceOnRelease`
 runs after the release has committed and never undoes it. `finalFeeNote` is the fee note of the final bundle. Test:
 `apps/api/tests/balance-invoice-ui.integration.ts`.
+
+### Stage and progress of an audit
+
+`audit-stage-summary.ts` describes the stages after planning. It trusts the recorded step into a stage, never the stage name alone, and
+reads the open evidence for the assigned Partner. `engagement-lifecycle-ui.ts` joins it with the commercial stages. An engagement whose
+records allow no figure stays in the progress lists and says so. The audit team sees the open evidence; the reason of a hold stays with
+firm-wide management.

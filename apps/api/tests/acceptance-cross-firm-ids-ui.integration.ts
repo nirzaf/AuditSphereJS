@@ -32,7 +32,6 @@ test('[AC-43] swapped firm, client and engagement identifiers are refused withou
     const { db, fixtureUser, WorkspaceUiController, PortfolioUiController, ManualConfirmationsUiController, StaffSessionController, StaffSignInController, StaffSessionGuard,
       applyLifecycleCommand, CommercialDocumentDownloadController, DeliverableBundlesDownloadController, NativePbcPdfTransferController,
       NativeManagementLetterArtifactController, NativeRepresentationStaffUiController, NativeRepresentationScanDownloadController,
-      NATIVE_REPRESENTATION_TEST_POLICY, NATIVE_REPRESENTATION_SCAN_TEST_POLICY,
       createStaffSession, staffXsrfToken, STAFF_SESSION_COOKIE, STAFF_XSRF_COOKIE, opportunityBasisSha256 } = server;
     disconnect = () => db.$disconnect();
 
@@ -64,14 +63,11 @@ test('[AC-43] swapped firm, client and engagement identifiers are refused withou
     await db.roleGrant.create({ data: { userId: admin, capability: 'LIFECYCLE_COMMAND', firmId: alpha, clientId: a.client, engagementId: a.engagement,
       grantedBy: fixtureUser, reason: 'AC-43 attempted elevation' } as never });
 
-    const representationPolicyId = randomUUID(), representationScanPolicyId = randomUUID();
     class AcceptanceModule {}
     Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, PortfolioUiController, ManualConfirmationsUiController, CommercialDocumentDownloadController,
       DeliverableBundlesDownloadController, NativePbcPdfTransferController, NativeManagementLetterArtifactController,
       NativeRepresentationStaffUiController, NativeRepresentationScanDownloadController],
-    providers: [StaffSessionGuard,
-      { provide: NATIVE_REPRESENTATION_TEST_POLICY, useValue: { policyId: representationPolicyId } },
-      { provide: NATIVE_REPRESENTATION_SCAN_TEST_POLICY, useValue: { policyId: representationScanPolicyId } }] })(AcceptanceModule);
+    providers: [StaffSessionGuard] })(AcceptanceModule);
     app = await NestFactory.create<NestFastifyApplication>(AcceptanceModule, createFastifyAdapter(), { logger: false });
     await configureHttpSecurity(app, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
     app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'api/commercial/{*splat}',

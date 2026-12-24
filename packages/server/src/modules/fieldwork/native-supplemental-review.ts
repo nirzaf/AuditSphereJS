@@ -28,7 +28,7 @@ type Candidate = { firmId:string; clientId:string; engagementId:string };
 
 async function exactAuthority(tx:Tx, actor:Actor, g:string) {
   const ctx=await completionAuthority(tx,actor,g);
-  if (ctx.staffRole!=='APPROVER' || !ctx.prepare || !ctx.review ||
+  if (ctx.staffRole==='PREPARER' || !ctx.prepare || !ctx.review ||
       !await planningCapability(tx,actor.userId,'NATIVE_MANUAL_RESULT_REVIEW',ctx.scope)) throw denied();
   if (ctx.obstacle || !reviewStages.has(ctx.stage)) throw blocked();
   return ctx;
@@ -39,7 +39,7 @@ async function firmInbox(tx:Tx, actor:Actor) {
   await requireStaffSession(tx,actor);
   const user=await tx.user.findUnique({where:{id:actor.userId},select:{active:true,role:true}});
   const now=new Date();
-  if (user?.role!=='APPROVER' || !user.active || !await tx.roleGrant.findFirst({
+  if (!user?.active || !['REVIEWER','APPROVER'].includes(user.role) || !await tx.roleGrant.findFirst({
     where:{firmId:actor.firmId,userId:actor.userId,clientId:null,engagementId:null,capability:'NATIVE_PROCEDURE_INBOX',
       grantedAt:{lte:now},revokedAt:null,OR:[{expiresAt:null},{expiresAt:{gt:now}}]},select:{id:true},
   })) throw denied();
@@ -53,7 +53,7 @@ async function allowedInbox(tx:Tx,actor:Actor):Promise<Allowed[]> {
   const memberships=await tx.$queryRaw<Candidate[]>`
     SELECT m."firmId",m."clientId",m."engagementId"
     FROM "Membership" m JOIN "Engagement" e ON (e."firmId",e."clientId",e.id)=(m."firmId",m."clientId",m."engagementId")
-    WHERE (m."firmId",m."userId",m.role)=(${actor.firmId}::uuid,${actor.userId}::uuid,'APPROVER')
+    WHERE (m."firmId",m."userId")=(${actor.firmId}::uuid,${actor.userId}::uuid) AND m.role IN ('REVIEWER','APPROVER')
       AND e."serviceRoute"='FinancialStatementAudit'
       AND NOT EXISTS (
         SELECT FROM unnest(ARRAY['ENGAGEMENT_READ','FIELDWORK_WRITE','REVIEW_RESOLVE','NATIVE_MANUAL_RESULT_REVIEW']) power(cap)
@@ -187,11 +187,11 @@ export function nativeSupplementalProcedureReview(actor:Actor,rawId:string,rawQu
   parse(z.strictObject({}),rawQuery);
   return stable(async tx=>{
     // This locator returns only candidate scope metadata; no workpaper or procedure content is selected
-    // until the exact scoped APPROVER, FIELDWORK_WRITE, ENGAGEMENT_READ and REVIEW_RESOLVE check.
+    // until the exact scoped reviewing seat, FIELDWORK_WRITE, ENGAGEMENT_READ and REVIEW_RESOLVE check.
     const [location]=await tx.$queryRaw<Candidate[]>`
       SELECT d."firmId",d."clientId",d."engagementId" FROM "NativeManualProcedureDefinition" d
-      JOIN "Membership" m ON (m."firmId",m."clientId",m."engagementId",m."userId",m.role)=
-       (d."firmId",d."clientId",d."engagementId",${actor.userId}::uuid,'APPROVER')
+      JOIN "Membership" m ON (m."firmId",m."clientId",m."engagementId",m."userId")=
+       (d."firmId",d."clientId",d."engagementId",${actor.userId}::uuid) AND m.role IN ('REVIEWER','APPROVER')
       WHERE (d."firmId",d.id)=(${actor.firmId}::uuid,${id}::uuid)`;
     if (!location) throw denied();
     const ctx=await exactAuthority(tx,actor,location.engagementId);

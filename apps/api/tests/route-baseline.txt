@@ -703,6 +703,8 @@ POST /api/ui/engagements/:id/reconciliation-preparation PreparationUiController.
 POST /api/ui/engagements/:id/reconciliation-preparation/preview PreparationUiController.previewReconciliation staff-session
 GET /api/ui/engagements/:id/reconciliation-preparation/receipts/:requestId PreparationUiController.lookupReconciliation staff-session
 GET /api/ui/engagements/:id/reconciliation-preparation/state PreparationUiController.reconciliationState staff-session
+GET /api/ui/engagements/:id/representation-letter NativeRepresentationStaffUiController.basis staff-session
+POST /api/ui/engagements/:id/representation-letter NativeRepresentationStaffUiController.saveBasis staff-session
 GET /api/ui/engagements/:id/service-independence ServiceIndependenceUiController.view staff-session
 POST /api/ui/engagements/:id/service-independence ServiceIndependenceUiController.record staff-session
 GET /api/ui/engagements/:id/specialist-preparation PreparationUiController.specialistContext staff-session
@@ -727,6 +729,7 @@ POST /api/ui/engagements/:id/tb-intake/import LedgerIntakeUiController.import st
 POST /api/ui/engagements/:id/tb-intake/preview LedgerIntakeUiController.preview staff-session
 POST /api/ui/engagements/:id/tb-intake/reconcile LedgerIntakeUiController.reconcile staff-session
 GET /api/ui/engagements/:id/workflow PlanningUiController.workflow staff-session
+POST /api/ui/engagements/:id/workflow/decision PlanningUiController.workflowDecision staff-session
 GET /api/ui/engagements/:id/workprogram WorkprogramUiController.get staff-session
 POST /api/ui/engagements/:id/workprogram/adopt WorkprogramUiController.adopt staff-session
 POST /api/ui/engagements/:id/workprogram/drafts WorkprogramUiController.drafts staff-session
@@ -1005,6 +1008,8 @@ POST /api/ui/records/archives/:id/review RecordsArchiveUiController.review staff
 GET /api/ui/releases/:id AuditDeliverablesAndAmendmentsUiController.releaseDetail staff-session
 POST /api/ui/releases/:id/checkpoint AuditDeliverablesAndAmendmentsUiController.checkpoint staff-session
 POST /api/ui/releases/:id/issue AuditDeliverablesAndAmendmentsUiController.issue staff-session
+GET /api/ui/releases/:id/manifest AuditDeliverablesAndAmendmentsUiController.releaseManifest staff-session
+POST /api/ui/representation-scans/:scanId/return NativeRepresentationScanStaffUiController.sendBack staff-session
 POST /api/ui/representation-scans/:scanId/verify NativeRepresentationScanStaffUiController.verify staff-session
 POST /api/ui/review-notes NativeManualNoteUiController.open staff-session
 POST /api/ui/review-notes/:id/events NativeManualNoteUiController.event staff-session

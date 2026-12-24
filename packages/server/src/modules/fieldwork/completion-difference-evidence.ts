@@ -11,7 +11,7 @@ type ReviewedDifferences = {
 /** Reuse the exact native population recomputation and independent review chain used for
  * representation preparation. No native declarations is not evidence about imported records.
  * Commands already holding the engagement lock also lock the ratifying authority's basis. */
-export async function nativeDifferenceCompletionEvidence(tx: Prisma.TransactionClient, scope: Scope, locked = false) {
+export async function nativeDifferenceCompletionEvidence(tx: Pick<Prisma.TransactionClient, 'nativeAuditDifferenceEvent' | 'engagementActivation' | '$queryRaw'>, scope: Scope, locked = false) {
   const declared = await tx.nativeAuditDifferenceEvent.findFirst({ where: { ...scope, action: 'DECLARE' }, select: { id: true } });
   if (!declared) return { state: 'NO_NATIVE_DIFFERENCES' } as const;
   const activation = await tx.engagementActivation.findFirst({ where: scope, select: { id: true } });

@@ -102,11 +102,18 @@
             @for (message of gate.unmet; track $index) { <li>{{ message }}</li> }
           </ul>
         } @else {
-          <p>No missing evidence is visible with your access. An authorized decision is still required.</p>
+          @if (gate.decision && decisions[gate.command]; as decision) {
+            <p>Nothing is open. Your decision is needed.</p>
+            <label><input type="checkbox" [checked]="decisionReviewed()" (change)="decisionReviewed.set($any($event.target).checked)" [disabled]="deciding()" /> {{ decision.effect }}</label>
+            <button matButton="filled" type="button" (click)="decide(native)" [disabled]="!decisionReviewed() || deciding()">{{ deciding() ? 'Saving…' : decision.button }}</button>
+          } @else {
+            <p>No missing evidence is visible with your access. An authorized decision is still required.</p>
+          }
         }
       } @else if (!native.postRelease?.readOnly) {
         <p>Gate readiness unavailable.</p>
       }
+      @if (decisionMessage()) { <p [attr.role]="decisionFailed() ? 'alert' : 'status'" [class.error-text]="decisionFailed()">{{ decisionMessage() }}</p> }
       <p>Completing tasks does not grant professional clearance or advance the engagement.</p>
       <h5>Engagement tasks</h5>
       <ul aria-label="Engagement tasks">

@@ -116,7 +116,11 @@ test('engagement creation previews, creates one blocked draft and recovers its r
       await scopeGrant('REVIEW_RESOLVE');
       await refuseProgress(betaAudit, 403, 'scope.denied');
       await refuseProgress(foreignId, 403, 'scope.denied');
-      await refuseProgress(advisoryId, 409, 'progress.evidence-unsupported');
+      // A service without audit stages shows its task plan. No audit stage and no percentage is invented for it.
+      const advisory = await (await get(progressUrl(advisoryId))).json();
+      assert.deepEqual([advisory.engagementId, advisory.serviceRoute, advisory.lifecycleRoute, advisory.stageIndex, advisory.canonicalStage, advisory.phase,
+        advisory.percentComplete, advisory.gateOpen, advisory.gates],
+      [advisoryId, 'TaxAdvisory', false, null, null, 'No task plan adopted', null, true, ['The engagement is still open.']]);
 
       const restrictedGates = ['Some engagement readiness details are restricted to firm-wide management.'];
       const empty = await readProgress();
@@ -186,8 +190,11 @@ test('engagement creation previews, creates one blocked draft and recovers its r
         return response.json();
       };
       for (const url of [clientProgress, portfolioProgress]) {
-        await listRefused(url, 409, 'progress.evidence-unsupported');
-        await listRefused(url + '?page=1', 409, 'progress.evidence-unsupported');
+        // The advisory engagement neither hides the audit nor gets an audit stage.
+        const list = await listView(url);
+        assert.deepEqual([list.total, list.items.map((item: { engagementId: string; lifecycleRoute: boolean }) => [item.engagementId, item.lifecycleRoute]).sort()],
+          [2, [[progressId, true], [advisoryId, false]].sort()]);
+        assert.deepEqual((await listView(url + '?page=1')).items, []);
       }
       await db.roleGrant.update({ where: { id: readGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
       await refuseProgress(progressId, 403, 'scope.denied');
@@ -289,7 +296,12 @@ test('engagement creation previews, creates one blocked draft and recovers its r
           assert.deepEqual([drilldown.totalVisibleEngagements, drilldown.items.map((entry: { engagementId: string }) => entry.engagementId)],
             [2, expectedIds]);
         }
-        await listRefused(groupedUrl + '?search=progress', 409, 'progress.evidence-unsupported');
+        // Records without a complete period stay in the list and say that there is no figure for them.
+        const incomplete = (await listView(groupedDetail(progressClient))).items.filter((entry: { evaluationComplete: boolean }) => !entry.evaluationComplete);
+        assert.deepEqual(incomplete.map((entry: { periodStart: string; periodEnd: string; phase: string; percentComplete: number | null; gateOpen: boolean }) =>
+          [entry.periodStart, entry.periodEnd, entry.phase, entry.percentComplete, entry.gateOpen]).sort(),
+        [['', '2027-12-31', 'Stage unavailable', null, true], ['2026-01-01', '', 'Stage unavailable', null, true]]);
+        assert.equal((await listView(groupedUrl + '?search=progress')).totalVisibleEngagements, 6);
         await db.roleGrant.updateMany({ where: { id: { in: incompleteWorkIds } }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
 
         await listRefused(groupedDetail(foreign), 403, 'scope.denied');

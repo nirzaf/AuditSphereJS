@@ -345,9 +345,7 @@ export { NativeTbSelectionReviewUiController } from './modules/fieldwork/native-
 export { NativeTbItemLimitationUiController } from './modules/fieldwork/native-tb-item-limitation-ui-controller.js';
 export { NativeManagementLetterStaffUiController, NativeManagementLetterArtifactController, NativeManagementLetterPortalController } from './modules/fieldwork/native-management-letter-ui-controller.js';
 export { NativeRepresentationStaffUiController, NativeRepresentationPortalUiController } from './modules/fieldwork/native-representation-ui-controller.js';
-export { NATIVE_REPRESENTATION_TEST_POLICY } from './modules/fieldwork/native-representation.js';
 export { NativeRepresentationScanStaffUiController, NativeRepresentationScanPortalUiController, NativeRepresentationScanDownloadController } from './modules/fieldwork/native-representation-scan-ui-controller.js';
-export { NATIVE_REPRESENTATION_SCAN_TEST_POLICY } from './modules/fieldwork/native-representation-scan.js';
 export { NativeControlledCatalogueUiController } from './modules/fieldwork/native-controlled-catalogue-ui-controller.js';
 export { NativeBankScheduleUiController, NativeBankReconciliationUiController } from './modules/fieldwork/native-bank-controls-ui-controller.js';
 export { NativeBookedBankSourceUiController } from './modules/fieldwork/native-booked-bank-source-ui-controller.js';
@@ -492,7 +490,7 @@ export {
 } from './modules/reporting/records-archive-copies.js';
 export { closeNativePeriod } from './modules/fieldwork/native-operational-period-close.js';
 export { recordConfirmationResponseReview } from './modules/fieldwork/confirmation-response-review.js';
-export { validateRepresentationAlignment } from './modules/reporting/audit-release.js';
+export { validateRepresentationAlignment } from './modules/reporting/representation-alignment.js';
 export { recordSupplementaryArchiveDocument } from './modules/reporting/audit-deliverables-amendments.js';
 export { retrieveVerifiedBytes } from './platform/storage.js';
 export { recordAuditReportingProfile } from './modules/governance/audit-reporting-profile.js';

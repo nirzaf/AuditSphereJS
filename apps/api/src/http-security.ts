@@ -5,8 +5,9 @@ import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fa
 import { apiProblemSchema } from '@auditsphere/contracts';
 import { RequestMethod } from '@nestjs/common';
 import { ApiProblemExceptionFilter } from './problem-filter.js';
-import { BODY_LIMIT_BYTES, RATE_LIMIT_WINDOW_MS, isLocalPbcChunk, rateLimitPolicyFor, requestEnvelopeViolation, requestRateLimitPolicies } from './security-controls.js';
+import { BODY_LIMIT_BYTES, RATE_LIMIT_WINDOW_MS, isLocalPbcChunk, presentedSession, rateLimitPolicyFor, requestEnvelopeViolation, requestRateLimitPolicies } from './security-controls.js';
 import { randomUUID } from 'node:crypto';
+import type { FastifyRequest } from 'fastify';
 import type { IncomingMessage } from 'node:http';
 import { performance } from 'node:perf_hooks';
 import { operationalMetrics } from '@auditsphere/server/observability/metrics';
@@ -49,10 +50,11 @@ export function createRequestId(request: Pick<IncomingMessage, 'headers'>): stri
   return typeof incoming === 'string' && SAFE_CORRELATION_ID.test(incoming) ? incoming : randomUUID();
 }
 
-export function createFastifyAdapter(): FastifyAdapter {
+/** Only the named proxies may state the address of a caller. Without one, the address is the peer of the connection. */
+export function createFastifyAdapter(trustedProxies: string[] = []): FastifyAdapter {
   return new FastifyAdapter({
     bodyLimit: BODY_LIMIT_BYTES,
-    trustProxy: false,
+    trustProxy: trustedProxies.length ? trustedProxies : false,
     requestIdHeader: false,
     genReqId: createRequestId,
     logger: { redact: { paths: REDACTED_LOG_PATHS, censor: '[REDACTED]' } },
@@ -92,10 +94,13 @@ export async function configureHttpSecurity(app: NestFastifyApplication, config:
     timeWindow: RATE_LIMIT_WINDOW_MS,
     skipOnError: false,
   });
-  const limiters = new Map(Object.values(requestRateLimitPolicies).map(policy => [
-    policy.key,
-    fastify.createRateLimit({ max: policy.max, timeWindow: RATE_LIMIT_WINDOW_MS }),
-  ]));
+  const limiter = (max: number, keyGenerator: (request: FastifyRequest) => string) =>
+    ({ max, check: fastify.createRateLimit({ max, timeWindow: RATE_LIMIT_WINDOW_MS, keyGenerator }) });
+  const byAddress = (request: FastifyRequest) => request.ip, bySession = (request: FastifyRequest) => `${request.ip} ${presentedSession(request.headers)}`;
+  const limiters = new Map(Object.values(requestRateLimitPolicies).map(policy => [policy.key, {
+    anonymous: [limiter(policy.max, byAddress)],
+    signedIn: policy.session === null ? null : [limiter(policy.session, bySession), limiter(policy.address, byAddress)],
+  }]));
   fastify.addHook('onRequest', async (request, reply) => {
     reply.header(CORRELATION_ID_HEADER, request.id);
     const violation = requestEnvelopeViolation(request.method, request.raw.url ?? '', request.headers);
@@ -115,19 +120,25 @@ export async function configureHttpSecurity(app: NestFastifyApplication, config:
           correlationId: request.id, runbook: 'docs/runbooks/queue-monitor.md#interrupted-uploads' });
       });
     }
-    const limiter = limiters.get(policy.key);
-    if (!limiter) throw new Error('HTTP rate-limit policy is not configured');
-    const result = await limiter(request);
+    const configured = limiters.get(policy.key);
+    if (!configured) throw new Error('HTTP rate-limit policy is not configured');
+    const [budget, ...ceilings] = configured.signedIn && presentedSession(request.headers) ? configured.signedIn : configured.anonymous;
+    let result = await budget!.check(request), max = budget!.max;
+    for (const ceiling of ceilings) {
+      if (!result.isAllowed && result.isExceeded) break;
+      const above = await ceiling.check(request);
+      if (!above.isAllowed && above.isExceeded) { result = above; max = ceiling.max; }
+    }
     if (!result.isAllowed && result.isExceeded) {
       reply.header('retry-after', String(result.ttlInSeconds));
-      reply.header('x-ratelimit-limit', String(policy.max));
+      reply.header('x-ratelimit-limit', String(max));
       reply.header('x-ratelimit-remaining', '0');
       return reply.code(429).send(apiProblemSchema.parse({ error: {
         code: 'TOO_MANY_REQUESTS', status: 429, message: 'Request rate limit exceeded.', correlationId: request.id,
       } }));
     }
-    reply.header('x-ratelimit-limit', String(policy.max));
-    reply.header('x-ratelimit-remaining', String(result.isAllowed ? policy.max : result.remaining));
+    reply.header('x-ratelimit-limit', String(max));
+    reply.header('x-ratelimit-remaining', String(result.isAllowed ? max : result.remaining));
     reply.header('x-ratelimit-reset', String(result.isAllowed ? 0 : result.ttlInSeconds));
   });
   app.enableCors({ origin: config.WEB_ORIGIN, credentials: true });

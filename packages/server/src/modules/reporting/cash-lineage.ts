@@ -32,7 +32,9 @@ export function cashLineage(schedules: Pick<Schedules, 'cashAccountCodes' | 'cas
     const movement = schedules.cashFlowLines[index];
     const total = Decimal6.sum(links.map(l => money(l.signedAmount)));
     const complete = movement.isNonCash || links.every(l => projected.get(l.transactionId)?.equals(effects.get(l.transactionId)!));
-    return { links, resolved: !!links.length && complete && (movement.isNonCash ? total : total.negate()).equals(money(movement.amount)) };
+    // A kind of activity the client did not have is stated with an amount of zero. No ledger entry can stand behind it (D-P91).
+    const none = !links.length && !movement.scheduleSourceAllocations?.length && money(movement.amount).isZero();
+    return { links, resolved: none || !!links.length && complete && (movement.isNonCash ? total : total.negate()).equals(money(movement.amount)) };
   });
   const resolved = movements.filter(m => m.resolved).length;
   return { movements, unexplained, resolved, passed: resolved === movements.length && unexplained === 0 };

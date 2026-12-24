@@ -29,6 +29,9 @@ const schema = z.object({
     return ['http:', 'https:'].includes(origin.protocol) && origin.origin === value;
   }, 'WEB_ORIGIN must be an HTTP(S) origin without a path, query or fragment').default('http://127.0.0.1:4200'),
   HOST: z.string().default('127.0.0.1'),
+  /** Addresses or ranges of the proxies in front of the API, separated by commas. Only they may state the address of a caller. */
+  TRUSTED_PROXIES: z.string().default('').transform(value => value.split(',').map(item => item.trim()).filter(Boolean))
+    .pipe(z.array(z.union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()]).refine(value => !value.endsWith('/0'), 'A trusted proxy cannot be every address'))),
   /** The folder with the built interfaces (`dist`). Set, the API serves them; empty, another web server does. */
   WEB_ROOT: z.preprocess(value => value === '' ? undefined : value, z.string().min(1).optional()),
 });

@@ -22,6 +22,7 @@ import {
   createReleaseCandidate,
   getReleaseCandidate,
   issueReleaseCandidate,
+  releaseCandidateManifest,
   verifyReleaseCheckpoint,
 } from './audit-release-candidates.js';
 import { SelfChecked } from '../../platform/access-policy.js';
@@ -162,6 +163,13 @@ export class AuditDeliverablesAndAmendmentsUiController {
   releaseDetail(@Req() request: StaffRequest, @Param('id') candidateId: string) {
     const actor = actorOf(request);
     return runWithSessionCheck(request, actor, getReleaseCandidate(actor.userId, candidateId));
+  }
+
+  @Get('releases/:id/manifest')
+  @Header('Cache-Control', 'no-store')
+  releaseManifest(@Req() request: StaffRequest, @Param('id') candidateId: string) {
+    const actor = actorOf(request);
+    return runWithSessionCheck(request, actor, releaseCandidateManifest(actor.userId, candidateId));
   }
 
   @Post('releases/:id/checkpoint')

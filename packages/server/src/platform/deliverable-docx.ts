@@ -12,7 +12,7 @@ export type DeliverableSection = { heading: string; paragraphs: string[] };
 export type DeliverableSignature = { png: Uint8Array; widthPixels: number; heightPixels: number; signatoryName: string; signatoryRole: string; date: Date };
 export type DeliverableModel = {
   firmName: string; title: string; reference: string; date: Date; addressedTo: string; sections: DeliverableSection[];
-  signatureLabel?: string | null; signature?: DeliverableSignature | null; firmSeal?: Uint8Array | null;
+  signatureLabel?: string | null; signatureLines?: string[]; signature?: DeliverableSignature | null; firmSeal?: Uint8Array | null;
 };
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -42,6 +42,8 @@ export function renderDeliverableDocx(model: DeliverableModel): Uint8Array {
       blocks.push({ kind: 'image', png: s.png, widthPixels: s.widthPixels, heightPixels: s.heightPixels, imageId: 1, name: 'Signature' });
       blocks.push(text(`${s.signatoryName}, ${s.signatoryRole}`, { size: 20 }));
       blocks.push(text(deliverableDate(s.date), { size: 18 }));
+    } else if (model.signatureLines) {
+      for (const row of model.signatureLines) blocks.push(text(row, { size: 20, spaceBefore: 200 }));
     } else {
       blocks.push(text('Signature: ______________________________   (unsigned draft)', { size: 20, spaceBefore: 200 }));
     }

@@ -78,14 +78,18 @@ export async function portalClientWorkspace(token: string, query: unknown) {
     const [grant] = grants;
     if (!grant) throw new UiError(403, 'scope.denied');
     const { id, firmId, clientId, engagementId, version } = grant;
-    return { scope: { id, firmId, clientId, engagementId, version, portalUserId: session.portalUserId }, sessionId: session.id, pbc, delegated };
+    // The two letters appear once the audit team shared one with this contact.
+    const where = { firmId, clientId, engagementId, membershipId: id };
+    const letters = { nativeUnsignedManagementLettersAvailable: !!await tx.nativeManagementLetterDisclosure.findFirst({ where: { ...where, action: 'SHARE' }, select: { id: true } }),
+      representationLetterAvailable: !!await tx.nativeRepresentationDisclosure.findFirst({ where, select: { id: true } }) };
+    return { scope: { id, firmId, clientId, engagementId, version, portalUserId: session.portalUserId }, sessionId: session.id, pbc, delegated, letters };
   });
   const result = await readRequests();
   const packages = await clientPackageWorkspace(token, query);
   if (!isDeepStrictEqual(result, await readRequests())) throw new UiError(409, 'revision.stale');
   return {
     ...packages,
-    nativeUnsignedManagementLettersAvailable: true,
+    ...result.letters,
     ...result.delegated,
     ...(result.pbc.nativePortalTextPbcAvailable ? result.pbc : { requests: null, hasMoreRequests: null }),
   };

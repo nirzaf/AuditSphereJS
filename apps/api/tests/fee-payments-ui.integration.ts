@@ -85,8 +85,6 @@ const withFeeBrowser = [
   'RUN_NATIVE_TB_SELECTION_REVIEW_BROWSER',
   'RUN_NATIVE_TB_ITEM_LIMITATION_BROWSER',
   'RUN_NATIVE_MANAGEMENT_LETTER_BROWSER',
-  'RUN_NATIVE_UNSIGNED_REPRESENTATION_BROWSER',
-  'RUN_NATIVE_REPRESENTATION_SCAN_BROWSER',
   'RUN_NATIVE_BANK_SCHEDULES_BROWSER',
   'RUN_NATIVE_BOOKED_SOURCE_BROWSER',
   'RUN_NATIVE_INDEPENDENT_CATALOGUE_BROWSER',
@@ -677,8 +675,12 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
     assert.deepEqual([progress.phase, progress.stageIndex, progress.gates, progress.nextActionLink, progress.gateOpen],
       ['Audit planning', 5, planningDetails.summary.blockedReasons, planningDetails.summary.deepLink, true]);
     await db.tbImport.update({ where: { id: pendingImport.id }, data: { status: 'FAILED' } });
-    await failure(await get(lifecycle), 409, 'lifecycle.evidence-unsupported');
-    await failure(await get(progressPath), 409, 'progress.evidence-unsupported');
+    // After the first trial balance the stage stays readable: the plan gate says what is still open.
+    const afterImport = await ok(await get(lifecycle));
+    assert.deepEqual([afterImport.summary.stageIndex, afterImport.summary.blockedReasons.length > 0, afterImport.summary.deepLink],
+      [5, true, `/app/engagements/${engagementId}/audit-plan`]);
+    const importProgress = await ok(await get(progressPath));
+    assert.deepEqual([importProgress.phase, importProgress.stageIndex, importProgress.gates], ['Audit planning', 5, afterImport.summary.blockedReasons]);
     // Restore the synthetic pending import so the later recall test depends on payment, not on an unrelated import.
     await db.tbImport.update({ where: { id: pendingImport.id }, data: { status: 'PARSING' } });
 
@@ -1150,15 +1152,13 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
     const pbcAuth = await issuePbcStaff(pbcPreparerId);
     const pbcReviewerAuth = await issuePbcStaff(pbcReviewerId);
     const representationPolicy192=randomUUID(),scanPolicy193=randomUUID();
-    async function withPbcDraftListener<T>(inspect: (pbcOrigin: string) => Promise<T>,options:{representationPolicyId?:string;scanPolicyId?:string}={}): Promise<T> {
+    async function withPbcDraftListener<T>(inspect: (pbcOrigin: string) => Promise<T>): Promise<T> {
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.PortalFinanceController, server.PortalPackageController, server.PortalAuthController,
         server.NativeSharedPbcStaffController, server.NativeSharedPbcPortalController,
         server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.NativeAuditDifferencesUiController, server.NativeDifferenceAggregateUiController, server.NativeDifferencesAreaUiController, server.NativeTbAccountSchedulesUiController, server.NativeTbSelectionReviewUiController, server.NativeTbItemLimitationUiController, server.NativeManagementLetterStaffUiController, server.NativeManagementLetterArtifactController, server.NativeManagementLetterPortalController, server.NativeBankScheduleUiController, server.NativeControlledCatalogueUiController, server.NativeBookedBankSourceUiController, server.NativeBankReconciliationUiController, server.NativeLocalTaskRemindersUiController, server.WorkflowReminderRulesUiController, server.NativeGlCutOffUiController, server.NativeRepresentationScanStaffUiController, server.NativeRepresentationScanPortalUiController, server.NativeRepresentationScanDownloadController, server.ResourcePlanningUiController, server.BudgetUiController, server.NativeRepresentationStaffUiController, server.NativeRepresentationPortalUiController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
-        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewPointOriginController, server.NativeSupplementalReviewPointController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.NativeQualitativeRiskUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, ...server.PERIOD_UI_CONTROLLERS, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard,{provide:server.NATIVE_PBC_VERIFIED_TRANSFER_TEST_POLICY,useValue:{policyId:simulationPolicy262}},
-        ...(options.scanPolicyId?[{provide:server.NATIVE_REPRESENTATION_SCAN_TEST_POLICY,useValue:{policyId:options.scanPolicyId}}]:[]),
-        ...(options.representationPolicyId?[{provide:server.NATIVE_REPRESENTATION_TEST_POLICY,useValue:{policyId:options.representationPolicyId}}]:[]),] })(PbcDraftTestModule);
+        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewPointOriginController, server.NativeSupplementalReviewPointController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.NativeQualitativeRiskUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, ...server.PERIOD_UI_CONTROLLERS, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard,{provide:server.NATIVE_PBC_VERIFIED_TRANSFER_TEST_POLICY,useValue:{policyId:simulationPolicy262}}] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
       const previousPbcOrigin = process.env.WEB_ORIGIN;
       process.env.WORKFLOW_EXPERIENCE_ENABLED = 'true';
@@ -4901,7 +4901,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
                     }finally{
                       for(const [k,v] of Object.entries(restore192)) { if(v===undefined)delete process.env[k];else process.env[k]=v; }
                     }
-                  },{representationPolicyId:representationPolicy192,scanPolicyId:scanPolicy193});
+                  });
 
                   if(process.env['RUN_NATIVE_UNCORRECTED_DIFFERENCES_BROWSER']==='1'){
                     await new Promise<void>((done,reject)=>{
@@ -7120,7 +7120,8 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
     const recalled = await ok(await get(review));
     assert.ok(recalled.blockers.some((b: { code: string }) => b.code === 'advance.unpaid'));
     assert.equal(recalled.activation.id, activationFirst.value.id);
-    await failure(await get(progressPath), 409, 'progress.evidence-unsupported');
+    const withheld = await ok(await get(progressPath));
+    assert.deepEqual([withheld.evaluationComplete, withheld.stageIndex, withheld.percentComplete, withheld.gateOpen], [false, null, null, true]);
     assert.equal((await ok(await get(`clients/${clientId}`))).portalIntent.state, 'AWAITING_ACCEPTANCE');
     await db.client.update({ where: { id: clientId }, data: { inputGeneration: { increment: 1n } } });
     assert.equal((await ok(await get(`clients/${clientId}`))).portalIntent.state, 'AWAITING_ACCEPTANCE');

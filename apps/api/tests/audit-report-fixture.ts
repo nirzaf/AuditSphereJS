@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { driveWorkprogram } from '../../../tests/integration/workprogram.js';
 import { recordEqrApplicability } from '../../../tests/integration/eqr.js';
+import { seedManagementEvidence } from './management-evidence.js';
 import type { YearlyClient } from './yearly-engagement-fixture.js';
 
 /** Records the opinion on an audit, with everything in place that comes before the Partner signs the report. */
@@ -30,5 +31,6 @@ export async function readyForReport({ server, db, firmId, clientId: client, par
   await driveWorkprogram(server, { engagementId, preparerId: reviewerId, reviewerId: partner.id, through: 'POST_SIGNING_BEFORE_RELEASE' });
   const opinion = await server.recordAuditOpinion(partner.id, engagementId, { opinionType: 'UNMODIFIED', basisOfOpinion: 'The financial statements present fairly in all material respects.' });
   await recordEqrApplicability(server, { engagementId, partnerId: partner.id });
+  await seedManagementEvidence(db, scope, { partnerId: partner.id, reviewerId, preparerId: colleague.id });
   return opinion;
 }

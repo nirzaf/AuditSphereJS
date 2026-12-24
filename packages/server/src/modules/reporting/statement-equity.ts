@@ -21,12 +21,15 @@ function period(input: Period) {
     const key = profitSections.has(section) ? 'PROFIT' : section;
     totals.set(key, (totals.get(key) ?? Decimal6.zero()).add(money(balance.amount)));
   }
-  const complete = components.size > 0 && ['PROFIT', 'EQUITY', 'OCI'].every(k => totals.has(k));
+  // Most companies have no other comprehensive income. The schedule states it for every component, so a client without an OCI
+  // account is complete when all of them say zero (docs/parity D-P91).
+  const complete = components.size > 0 && ['PROFIT', 'EQUITY'].every(k => totals.has(k));
+  const noOci = Decimal6.zero();
   const sum = (key: 'closingAmount' | 'profitOrLossAmount' | 'ociAmount') => Decimal6.sum(movements.map(m => money(m[key])));
   const roll = movements.length > 0 && movements.every(m => m.reconciled);
   const profit = complete && sum('profitOrLossAmount').add(totals.get('PROFIT')!).isZero();
-  const oci = complete && sum('ociAmount').add(totals.get('OCI')!).isZero();
-  const closing = complete && totals.get('EQUITY')!.add(totals.get('PROFIT')!).add(totals.get('OCI')!);
+  const oci = complete && sum('ociAmount').add(totals.get('OCI') ?? noOci).isZero();
+  const closing = complete && totals.get('EQUITY')!.add(totals.get('PROFIT')!).add(totals.get('OCI') ?? noOci);
   const scheduled = sum('closingAmount');
   const sfp = !!closing && scheduled.add(closing).isZero();
   return { components, transfers, roll, profit, oci, closing, scheduled, sfp };

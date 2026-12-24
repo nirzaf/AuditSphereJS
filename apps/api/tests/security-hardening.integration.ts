@@ -117,7 +117,43 @@ test('API transport enforces exact CORS, JSON envelope limits, separate rate pol
     assert.equal(errorText.includes('secret=private-test-value'), false);
     assert.equal(errorText.includes('test-secret'), false);
     assert.ok(internalError.headers.get('x-correlation-id'));
+
+    // Everybody without a session shares the budget of the address. A signed-in person has one of their own.
+    const probe = (headers: Record<string, string> = {}) => fetch(`${base}/api/v1/probe/ip`, { headers });
+    const limitOf = async (headers?: Record<string, string>) => { const answer = await probe(headers); return [answer.status, answer.headers.get('x-ratelimit-limit'), answer.headers.get('x-ratelimit-remaining')]; };
+    while ((await probe()).status === 200);
+    assert.deepEqual(await limitOf(), [429, '180', '0']);
+    const first = { cookie: 'theme=dark; auditsphere_session=first' }, second = { cookie: 'auditsphere_portal_session=second' };
+    assert.deepEqual(await limitOf(first), [200, '600', '599'], 'a session is not held back by other callers of the address');
+    assert.deepEqual(await limitOf(first), [200, '600', '598']);
+    assert.deepEqual(await limitOf(second), [200, '600', '599']);
+    assert.deepEqual(await limitOf({ authorization: 'Bearer third' }), [200, '600', '599']);
+    // A made-up session for every request ends at the ceiling of the address.
+    let made = 0, stopped: unknown[] = [];
+    while (made < 3100 && !stopped.length) {
+      const answers = await Promise.all(Array.from({ length: 50 }, () => probe({ cookie: `auditsphere_session=made-up-${made++}` })));
+      const refused = answers.find(answer => answer.status === 429);
+      if (refused) stopped = [refused.headers.get('x-ratelimit-limit'), refused.headers.get('x-ratelimit-remaining')];
+    }
+    assert.deepEqual(stopped, ['3000', '0']);
+    const signIn = await fetch(`${base}/api/v1/portal/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json', ...second }, body: '{}' });
+    assert.equal(signIn.status, 429, 'a session cookie does not reset the count of sign-in attempts');
   } finally {
     await app.close();
+  }
+});
+
+test('only the named proxies state the address of a caller', { timeout: 30_000 }, async () => {
+  const names = (value: string) => readConfiguration({ NODE_ENV: 'test', DATABASE_URL: 'postgresql://localhost/auditsphere_test', REDIS_URL: 'redis://localhost', TRUSTED_PROXIES: value }).TRUSTED_PROXIES;
+  assert.deepEqual([names(''), names(' 127.0.0.1, 10.1.0.0/16 '), names('::1')], [[], ['127.0.0.1', '10.1.0.0/16'], ['::1']]);
+  for (const wrong of ['true', '0.0.0.0/0', '::/0', 'proxy.example', '1']) assert.throws(() => names(wrong), /TRUSTED_PROXIES/);
+  for (const [trusted, seen] of [[['127.0.0.1'], '203.0.113.9'], [['10.0.0.5'], '127.0.0.1']] as const) {
+    const app = await NestFactory.create<NestFastifyApplication>(SecurityProbeModule, createFastifyAdapter([...trusted]), { logger: false });
+    try {
+      await app.listen(0, '127.0.0.1');
+      const { port } = app.getHttpServer().address() as { port: number };
+      const answer = await fetch(`http://127.0.0.1:${port}/probe/ip`, { headers: { 'x-forwarded-for': '203.0.113.9' } });
+      assert.equal((await answer.json() as { ip: string }).ip, seen);
+    } finally { await app.close(); }
   }
 });

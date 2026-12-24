@@ -170,9 +170,14 @@ test('engagement staffing assigns and revokes reviewed source levels with retain
     // The source plain route: the client-site review is required, one Engagement Partner, a same-level repeat is the same assignment.
     await failure(await post('/staffing', { userId: pam, level: 'ENGAGEMENT_PARTNER' }), 400, 'staffing.review-required');
     const pamAssignment = (await ok(await post('/staffing', { userId: pam, level: 'ENGAGEMENT_PARTNER', reviewedClientSiteAccess: true }))).id;
-    // A role-based assignment cannot confer separately controlled declarations or independent approvals.
-    assert.equal(await db.roleGrant.count({ where: { engagementId, userId: { in: [sam, pam] },
-      capability: { in: [...explicitWorkflowCapabilities] }, revokedAt: null } }), 0);
+    // D-P88: the seat brings the rights of its work, and never both sides of a review.
+    const special = async (userId: string) => (await db.roleGrant.findMany({ where: { engagementId, clientId, userId, capability: { in: [...explicitWorkflowCapabilities] }, revokedAt: null },
+      orderBy: { capability: 'asc' }, select: { capability: true } })).map(row => row.capability);
+    const prepares = ['NATIVE_BANK_SCHEDULE_PREPARE', 'NATIVE_DIFFERENCE_PREPARE', 'NATIVE_GL_CUTOFF_PREPARE', 'NATIVE_MANAGEMENT_LETTER_PREPARE', 'NATIVE_TB_ITEM_LIMITATION_PREPARE', 'NATIVE_TB_SCHEDULE_PREPARE'];
+    const pamHolds = await special(pam);
+    assert.deepEqual(await special(sam), prepares);
+    assert.equal(pamHolds.some(capability => prepares.includes(capability)), false);
+    for (const decision of ['NATIVE_DIFFERENCE_PARTNER', 'NATIVE_DIFFERENCE_REVIEW', 'NATIVE_REPRESENTATION_DISCLOSE', 'NATIVE_REPRESENTATION_SCAN_VERIFY']) assert.ok(pamHolds.includes(decision), decision);
     assert.deepEqual(await ok(await post('/staffing', { userId: pam, level: 'ENGAGEMENT_PARTNER', reviewedClientSiteAccess: true })), { id: pamAssignment });
     assert.deepEqual(await failure(await post('/staffing', { userId: pam, level: 'AUDIT_MANAGER', reviewedClientSiteAccess: true }), 400, 'staffing.conflict'), { code: 'staffing.conflict' });
     await failure(await post('/staffing', { userId: pete, level: 'ENGAGEMENT_PARTNER', reviewedClientSiteAccess: true }), 400, 'staffing.conflict');

@@ -75,7 +75,7 @@ export async function recordPackageDecision(actor: Actor, packageId: string, bod
       return { value: prior.id };
     }
     const open = await tx.engagement.findFirst({ where: { id: scope.engagementId, firmId: scope.firmId, clientId: scope.clientId,
-      state: { in: ['FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW'] }, client: { status: { not: 'ARCHIVED' } },
+      state: { in: ['FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW', 'PARTNER_APPROVAL'] }, client: { status: { not: 'ARCHIVED' } },
       holds: { none: { releasedAt: null } } }, select: { id: true } });
     if (!open) throw blocked('This engagement is closed to formal review.');
     const pin = await tx.statementPin.findFirst({ where: { id: pinId, packageId, package: { build: scope },

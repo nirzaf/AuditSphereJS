@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
-import {spawn} from 'node:child_process';
 
 type Headers=Record<string,string>;
 type Inputs={
@@ -95,59 +94,45 @@ export async function exerciseUnsignedRepresentationFeeWitness(x:Inputs){
   for(const h of [p.artifactSha256,p.sourceDigest,p.requestHash,p.reviewBasis,p.templateSha256])assert.match(h,match);
   assert.match(p.fileName,/^representation-letter-[a-f0-9-]{36}-v[1-9][0-9]*\.docx$/);
   let expected:{deliverableId:string;reviewId:string;artifactSha256:string;byteCount:number;fileName:string};
-  if(process.env.RUN_NATIVE_UNSIGNED_REPRESENTATION_BROWSER==='1'){
-   await new Promise<void>((resolve,reject)=>{
-    const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
-     env:{...process.env,NATIVE_UNSIGNED_REPRESENTATION_ORIGIN:origin,NATIVE_UNSIGNED_REPRESENTATION_ENGAGEMENT_ID:engagementId,NATIVE_UNSIGNED_REPRESENTATION_CLIENT_ID:clientId,
-      NATIVE_UNSIGNED_REPRESENTATION_MAKER_COOKIE:maker.cookie,NATIVE_UNSIGNED_REPRESENTATION_REVIEWER_COOKIE:reviewer.cookie,
-      NATIVE_UNSIGNED_REPRESENTATION_CLIENT_COOKIE:client.cookie,NATIVE_UNSIGNED_REPRESENTATION_MANDATE_ID:mandateId},stdio:'inherit',
-    });
-    child.once('error',reject);
-    child.once('exit',(code,signal)=>code===0?resolve():reject(new Error('Native representation Chromium witness failed: '+(code??signal))));
-   });
-   const v=await get(portal,client);assert.equal(v.documents.length,1);assert.ok(v.documents[0].acknowledgedAt);
-   expected=v.documents[0];
-  }else{
-   await fail(await req(base+'/completion/reports',maker,{...exact(d,p),expectedRequestHash:'0'.repeat(64)}),409,'revision.stale');
-   const created=(await ok(await req(base+'/completion/reports',maker,exact(d,p)))).value;
-   const deliverableId=created.deliverableId;
-   assert.equal(deliverableId,p.deliverableId);assert.match(created.message,/unsigned/i);
-   const recovered=await lookup('DRAFT',p,maker);
-   assert.deepEqual([recovered.found,recovered.receipt.deliverableId,recovered.receipt.actorUserId,recovered.receipt.reviewId],
-    [true,deliverableId,makerId,null]);
-   const raw='/deliverables/'+deliverableId+'/native-representation/download';
-   const bytes=await download(raw,reviewer,p);
-   await fail(await req(raw,{}),401);
-   if(x.wrongStaff)await fail(await req(raw,x.wrongStaff),[403,404]);
-   assert.deepEqual((await get(portal,client)).documents,[]);
-   const sh={kind:K,requestId:uuid(),mandateId};
-   const sharePath='/deliverables/'+deliverableId+'/share', sharePreview='/deliverables/'+deliverableId+'/native-representation-share/preview';
-   await fail(await req(sharePreview,maker,sh),403,'scope.denied');
-   await fail(await req(sharePreview,reviewer,{...sh,mandateId:uuid()}),403,'scope.denied');
-   const sp=await preview(sharePreview,reviewer,sh);
-   assert.deepEqual([sp.deliverableId,sp.mandateId,sp.recipientLabel,sp.artifactSha256,sp.byteCount,sp.fileName],
-    [deliverableId,mandateId,to.mandate.recipientLabel,p.artifactSha256,p.byteCount,p.fileName]);
-   await fail(await req(sharePath,noCsrf(reviewer),exact(sh,sp)),403,'csrf.invalid');
-   const reviewId=(await ok(await req(sharePath,reviewer,exact(sh,sp)))).value;
-   const shared=await lookup('SHARE',sp,reviewer);
-   assert.deepEqual([shared.found,shared.receipt.deliverableId,shared.receipt.reviewId,shared.receipt.actorUserId,shared.receipt.artifactSha256],
-    [true,deliverableId,reviewId,reviewerId,p.artifactSha256]);
-   const available=await get(portal,client);
-   assert.equal(available.documents.length,1);assert.equal(available.documents[0].acknowledgedAt,null);
-   assert.deepEqual([available.signedLetters,available.bundles],[null,null]);
-   const portalFile=portal+'/'+reviewId+'/download';assert.deepEqual(await download(portalFile,client,p),bytes);
-   if(x.wrongClient)await fail(await req(portalFile,x.wrongClient),[401,403,404]);
-   const ack=portal+'/'+reviewId+'/acknowledge';
-   await fail(await req(ack,noCsrf(client),{sha256:p.artifactSha256,reviewed:true}),403,'csrf.invalid');
-   await fail(await req(ack,client,{sha256:'a'.repeat(64),reviewed:true}),409,'revision.stale');
-   await fail(await req(ack,client,{sha256:p.artifactSha256,reviewed:false}),400,'request.invalid');
-   assert.deepEqual(await ok(await req(ack,client,{sha256:p.artifactSha256,reviewed:true})),{value:true});
-   const now=await get(portal,client);
-   const current=now.documents.find((r:{reviewId:string})=>r.reviewId===reviewId);
-   assert.deepEqual([current?.deliverableId,current?.artifactSha256,current?.version],[deliverableId,p.artifactSha256,p.version]);
-   assert.ok(current?.acknowledgedAt);
-   expected={deliverableId,reviewId,artifactSha256:p.artifactSha256,byteCount:p.byteCount,fileName:p.fileName};
-  }
+  await fail(await req(base+'/completion/reports',maker,{...exact(d,p),expectedRequestHash:'0'.repeat(64)}),409,'revision.stale');
+  const created=(await ok(await req(base+'/completion/reports',maker,exact(d,p)))).value;
+  const deliverableId=created.deliverableId;
+  assert.equal(deliverableId,p.deliverableId);assert.match(created.message,/unsigned/i);
+  const recovered=await lookup('DRAFT',p,maker);
+  assert.deepEqual([recovered.found,recovered.receipt.deliverableId,recovered.receipt.actorUserId,recovered.receipt.reviewId],
+   [true,deliverableId,makerId,null]);
+  const raw='/deliverables/'+deliverableId+'/native-representation/download';
+  const bytes=await download(raw,reviewer,p);
+  await fail(await req(raw,{}),401);
+  if(x.wrongStaff)await fail(await req(raw,x.wrongStaff),[403,404]);
+  assert.deepEqual((await get(portal,client)).documents,[]);
+  const sh={kind:K,requestId:uuid(),mandateId};
+  const sharePath='/deliverables/'+deliverableId+'/share', sharePreview='/deliverables/'+deliverableId+'/native-representation-share/preview';
+  await fail(await req(sharePreview,maker,sh),403,'scope.denied');
+  await fail(await req(sharePreview,reviewer,{...sh,mandateId:uuid()}),403,'scope.denied');
+  const sp=await preview(sharePreview,reviewer,sh);
+  assert.deepEqual([sp.deliverableId,sp.mandateId,sp.recipientLabel,sp.artifactSha256,sp.byteCount,sp.fileName],
+   [deliverableId,mandateId,to.mandate.recipientLabel,p.artifactSha256,p.byteCount,p.fileName]);
+  await fail(await req(sharePath,noCsrf(reviewer),exact(sh,sp)),403,'csrf.invalid');
+  const reviewId=(await ok(await req(sharePath,reviewer,exact(sh,sp)))).value;
+  const shared=await lookup('SHARE',sp,reviewer);
+  assert.deepEqual([shared.found,shared.receipt.deliverableId,shared.receipt.reviewId,shared.receipt.actorUserId,shared.receipt.artifactSha256],
+   [true,deliverableId,reviewId,reviewerId,p.artifactSha256]);
+  const available=await get(portal,client);
+  assert.equal(available.documents.length,1);assert.equal(available.documents[0].acknowledgedAt,null);
+  assert.deepEqual([available.signedLetters,available.bundles],[null,null]);
+  const portalFile=portal+'/'+reviewId+'/download';assert.deepEqual(await download(portalFile,client,p),bytes);
+  if(x.wrongClient)await fail(await req(portalFile,x.wrongClient),[401,403,404]);
+  const ack=portal+'/'+reviewId+'/acknowledge';
+  await fail(await req(ack,noCsrf(client),{sha256:p.artifactSha256,reviewed:true}),403,'csrf.invalid');
+  await fail(await req(ack,client,{sha256:'a'.repeat(64),reviewed:true}),409,'revision.stale');
+  await fail(await req(ack,client,{sha256:p.artifactSha256,reviewed:false}),400,'request.invalid');
+  assert.deepEqual(await ok(await req(ack,client,{sha256:p.artifactSha256,reviewed:true})),{value:true});
+  const now=await get(portal,client);
+  const current=now.documents.find((r:{reviewId:string})=>r.reviewId===reviewId);
+  assert.deepEqual([current?.deliverableId,current?.artifactSha256,current?.version],[deliverableId,p.artifactSha256,p.version]);
+  assert.ok(current?.acknowledgedAt);
+  expected={deliverableId,reviewId,artifactSha256:p.artifactSha256,byteCount:p.byteCount,fileName:p.fileName};
   await x.assertPhysical(expected);
   assert.deepEqual([await outbound(),await outbox()],before);
   return expected;

@@ -10,8 +10,6 @@ export default defineConfig({
     process.env['RUN_NATIVE_BANK_RECONCILIATION_BROWSER'] === '1' && process.env['NATIVE_BANK_ORIGIN'] ? 'native-bank-reconciliation.live.ts' :
     process.env['RUN_NATIVE_TASK_DUE_EXECUTIONS_BROWSER'] === '1' && process.env['NATIVE_TASK_DUE_EXECUTIONS_ORIGIN'] ? 'native-task-due-executions.live.ts' :
     process.env['RUN_NATIVE_GL_CUTOFF_BROWSER'] === '1' && process.env['NATIVE_GL_CUTOFF_ORIGIN'] ? 'native-gl-cutoff.live.ts' :
-    process.env['RUN_NATIVE_REPRESENTATION_SCAN_BROWSER'] === '1' && process.env['NATIVE_REPRESENTATION_SCAN_ORIGIN'] ? 'native-representation-scan.live.ts' :
-    process.env['RUN_NATIVE_UNSIGNED_REPRESENTATION_BROWSER'] === '1' && process.env['NATIVE_UNSIGNED_REPRESENTATION_ORIGIN'] ? 'native-unsigned-representation.live.ts' :
     process.env['RUN_NATIVE_MANAGEMENT_LETTER_BROWSER'] === '1' && process.env['NATIVE_MANAGEMENT_LETTER_ORIGIN'] ? 'native-management-letter.live.ts' :
     process.env['RUN_NATIVE_TB_ITEM_LIMITATION_BROWSER'] === '1' && process.env['NATIVE_TB_ITEM_LIMITATION_ORIGIN'] ? 'native-tb-item-limitation.live.ts' :
     process.env['RUN_NATIVE_TB_SELECTION_REVIEW_BROWSER'] === '1' && process.env['NATIVE_TB_SELECTION_REVIEW_ORIGIN'] ? 'native-tb-selection-review.live.ts' :
@@ -64,8 +62,6 @@ export default defineConfig({
     process.env['RUN_NATIVE_BANK_RECONCILIATION_BROWSER'] === '1' && process.env['NATIVE_BANK_ORIGIN'] ? '../../dist/parity-native-bank-reconciliation' :
     process.env['RUN_NATIVE_TASK_DUE_EXECUTIONS_BROWSER'] === '1' && process.env['NATIVE_TASK_DUE_EXECUTIONS_ORIGIN'] ? '../../dist/parity-native-task-due-executions' :
     process.env['RUN_NATIVE_GL_CUTOFF_BROWSER'] === '1' && process.env['NATIVE_GL_CUTOFF_ORIGIN'] ? '../../dist/parity-native-gl-cutoff' :
-    process.env['RUN_NATIVE_REPRESENTATION_SCAN_BROWSER'] === '1' && process.env['NATIVE_REPRESENTATION_SCAN_ORIGIN'] ? '../../dist/parity-native-representation-scan' :
-    process.env['RUN_NATIVE_UNSIGNED_REPRESENTATION_BROWSER'] === '1' && process.env['NATIVE_UNSIGNED_REPRESENTATION_ORIGIN'] ? '../../dist/parity-native-unsigned-representation' :
     process.env['RUN_NATIVE_MANAGEMENT_LETTER_BROWSER'] === '1' && process.env['NATIVE_MANAGEMENT_LETTER_ORIGIN'] ? '../../dist/parity-native-management-letter' :
     process.env['RUN_NATIVE_TB_ITEM_LIMITATION_BROWSER'] === '1' && process.env['NATIVE_TB_ITEM_LIMITATION_ORIGIN'] ? '../../dist/parity-native-tb-item-limitation' :
     process.env['RUN_NATIVE_TB_SELECTION_REVIEW_BROWSER'] === '1' && process.env['NATIVE_TB_SELECTION_REVIEW_ORIGIN'] ? '../../dist/parity-native-tb-selection-review' :

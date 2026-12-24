@@ -35,7 +35,7 @@ async function canRead(tx:Tx,ctx:Context,a:Actor){
    await exactDedicatedGrant(tx,a.userId,'NATIVE_BANK_SCHEDULE_PREPARE',ctx.scope,now);
 }
 async function canApprove(tx:Tx,ctx:Context,a:Actor){
- if(ctx.staffRole!=='APPROVER'||!ctx.prepare||!ctx.review||ctx.currency!=='QAR'||
+ if(ctx.staffRole==='PREPARER'||!ctx.prepare||!ctx.review||ctx.currency!=='QAR'||
   !await exactDedicatedGrant(tx,a.userId,'NATIVE_BANK_SOURCE_APPROVE',ctx.scope,new Date()))return false;
  const [grade]=await tx.$queryRawUnsafe<{rank:number|null}[]>(
   "SELECT (native_qualitative_risk_staff($1::uuid,$2::uuid,$3::uuid,$4::uuid)->>'rank')::int AS rank",...coords(ctx),a.userId);

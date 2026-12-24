@@ -1,4 +1,5 @@
 import { setSystemTime } from 'bun:test';
+import { seedManagementEvidence } from '../apps/api/tests/management-evidence.js';
 import { sampleArchiveDeadlines } from '../packages/server/src/platform/observability/archive-deadlines.js';
 import { OperationalMetrics } from '../packages/server/src/platform/observability/metrics.js';
 import { checkCompletionEvent } from './integration/completion-telemetry.js';
@@ -251,6 +252,7 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
       basisOfOpinion: 'Financial statements present fairly under the approved materiality basis.',
     });
     await recordEqrApplicability(await import('@auditsphere/server'), { engagementId, partnerId });
+    await seedManagementEvidence(db, scope, { partnerId, reviewerId, preparerId: reviewerId });
     const previousApproval = await approveReportSignature(partnerId, engagementId, {
       opinionRecordId: opinion.id,
       expectedReportSha256: opinion.reportDigest,
@@ -372,19 +374,6 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     const firstSignInId = randomUUID();
     const portalSessionId = randomUUID();
     const oldPortalSessionId = randomUUID();
-    const acceptanceDecisionId = randomUUID();
-    const activationId = randomUUID();
-    const repPolicyId = randomUUID();
-    const mandateId = randomUUID();
-    const draftId = randomUUID();
-    const disclosureId = randomUUID();
-    const ackId = randomUUID();
-    const certId = randomUUID();
-    const certReviewId = randomUUID();
-    const staffChangeId = randomUUID();
-    const scanPolicyId = randomUUID();
-    const scanId = randomUUID();
-    const scanVerificationId = randomUUID();
 
     await db.$transaction(async (tx) => {
       await tx.portalUser.create({ data: { id: portalUserId, email: 'client@deadline.test', passwordHash: 'synthetic', mustChangePassword: false, active: true } });
@@ -433,100 +422,6 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     await issueInvoice(billingId, engagementId, { idempotencyKey: randomUUID(), kind: 'ADVANCE_50', dueOn: '2026-12-31' });
     await issueInvoice(billingId, engagementId, { idempotencyKey: randomUUID(), kind: 'FINAL_50', dueOn: '2027-01-15' });
 
-    await db.clientAcceptanceDecision.create({
-      data: {
-        id: acceptanceDecisionId, ...scope, decision: 'Accepted', serviceRoute: 'FinancialStatementAudit',
-        generation: BigInt(1), path: 'NEW_CLIENT', rationale: 'Accepted', evaluationTemplateVersion: 'CE-1.1',
-        evaluationSnapshotDigest: 'c'.repeat(64), decidedByUserId: partnerId, decidedAt: pastGrant,
-      },
-    });
-    await db.engagementActivation.create({
-      data: {
-        id: activationId, ...scope, actorId: partnerId, actorGeneration: '1', requestId: randomUUID(),
-        requestHash: 'd'.repeat(64), reviewBasis: 'e'.repeat(64), acceptanceDecisionId, acceptancePath: 'NEW_CLIENT',
-        clientGeneration: BigInt(1), engagementGeneration: 1, resultGeneration: 2, activatedAt: pastGrant, evidence: {},
-      },
-    });
-    const templateText = 'Management representation letter template for synthetic 60-day compliance archive scheduler integration test.';
-    const templateSha256 = sha256(templateText);
-    const draftContent = Buffer.alloc(240, 0x43);
-    const draftSha256 = sha256(draftContent);
-    const scanPdf = Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\nSigned\n%%EOF\n', 'utf8');
-    const scanSha256 = sha256(scanPdf);
-    await db.nativeRepresentationPolicy.create({
-      data: {
-        id: repPolicyId, ...scope, activationId, templateText, templateSha256, templateVersion: 'LOCAL-REPRESENTATION-V1',
-        approvalReference: 'REP-POLICY-001', approvalEvidenceSha256: '2'.repeat(64), authoredByUserId: reviewerId, approvedByUserId: partnerId,
-        validFrom: new Date(Date.now() - 3600_000), validUntil: new Date(Date.now() + 86400_000),
-      },
-    });
-    await db.nativeRepresentationMandate.create({
-      data: {
-        id: mandateId, ...scope, policyId: repPolicyId, membershipId: portalMembershipId, membershipVersion: 1,
-        portalUserId, termsReceiptId: firstSignInId, termsDigest: '1'.repeat(64), authorityReference: 'BOARD-MANDATE-001',
-        authorityEvidenceSha256: '3'.repeat(64), approvedByUserId: partnerId,
-        validFrom: new Date(Date.now() - 3600_000), validUntil: new Date(Date.now() + 86400_000),
-      },
-    });
-    await db.nativeRepresentationDraft.create({
-      data: {
-        id: draftId, ...scope, policyId: repPolicyId, activationId, version: 1, artifactDate: new Date('2026-12-18'),
-        templateSha256, sourceDigest: '4'.repeat(64), sourceModel: { synthetic: true }, artifactSha256: draftSha256, content: draftContent,
-        fileName: `representation-letter-${draftId}-v1.docx`, actorUserId: reviewerId, actorSessionId: randomUUID(), actorEpoch: BigInt(1),
-        requestId: draftId, reviewBasis: '5'.repeat(64), requestHash: '6'.repeat(64), receipt: { draftId }, createdAt: pastGrant,
-      },
-    });
-    await db.nativeRepresentationDisclosure.create({
-      data: {
-        id: disclosureId, ...scope, draftId, mandateId, membershipId: portalMembershipId, membershipVersion: 1,
-        portalUserId, termsReceiptId: firstSignInId, artifactSha256: draftSha256, sourceDigest: '4'.repeat(64),
-        actorUserId: reviewerId, actorSessionId: randomUUID(), actorEpoch: BigInt(1), requestId: disclosureId,
-        reviewBasis: '7'.repeat(64), requestHash: '8'.repeat(64), receipt: { disclosureId }, createdAt: pastGrant,
-      },
-    });
-    await db.nativeRepresentationAcknowledgement.create({
-      data: { id: ackId, ...scope, reviewId: disclosureId, portalUserId, portalSessionId, artifactSha256: draftSha256, reviewed: true, createdAt: pastGrant },
-    });
-    await db.staffCertification.create({
-      data: { id: certId, firmId, userId: partnerId, name: 'CPA', issuer: 'QFCRA', recordedAt: pastGrant, recordedByUserId: reviewerId },
-    });
-    await db.staffCertificationReview.create({
-      data: {
-        id: certReviewId, firmId, certificationId: certId, revision: BigInt(1), requestId: randomUUID(), requestDigest: '9'.repeat(64),
-        subjectUserId: partnerId, sourceName: 'CPA', sourceIssuer: 'QFCRA', sourceRecordedAt: pastGrant, sourceRecordedByUserId: reviewerId,
-        sourceDigest: 'a'.repeat(64), decision: 'VERIFIED', reviewedByUserId: adminId, reviewedAt: pastGrant, evidenceReference: 'CERT-1', reason: 'Verified',
-      },
-    });
-    await db.engagementStaffingChange.create({
-      data: {
-        id: staffChangeId, firmId, engagementId, assignmentId: partnerAssignmentId, targetUserId: partnerId, actorId: reviewerId,
-        actorGeneration: '1', requestId: randomUUID(), action: 'ASSIGN', requestHash: 'b'.repeat(64), reviewBasis: 'c'.repeat(64), previewJson: '{}', createdAt: pastGrant,
-      },
-    });
-    await db.nativeRepresentationScanPolicy.create({
-      data: {
-        id: scanPolicyId, ...scope, representationPolicyId: repPolicyId, mandateId, assignmentId: partnerAssignmentId,
-        assignmentReceiptId: staffChangeId, certificationId: certId, certificationReviewId: certReviewId, certificationSourceDigest: 'a'.repeat(64),
-        authorizedSignatory: 'Authorized Client Signatory', signatoryAuthorityDigest: '3'.repeat(64), approvedByUserId: partnerId,
-        validFrom: new Date(Date.now() - 3600_000), validUntil: new Date(Date.now() + 86400_000),
-      },
-    });
-    await db.nativeRepresentationScan.create({
-      data: {
-        id: scanId, ...scope, policyId: scanPolicyId, deliverableId: draftId, reviewId: disclosureId, acknowledgementId: ackId,
-        mandateId, membershipId: portalMembershipId, membershipVersion: 1, consentReceiptId: firstSignInId,
-        actorPortalUserId: portalUserId, actorPortalSessionId: portalSessionId, letterSha256: draftSha256, sourceDigest: '4'.repeat(64),
-        scanSha256, signatory: 'Authorized Client Signatory', content: scanPdf, uploadedAt: pastGrant,
-      },
-    });
-    await db.nativeRepresentationScanVerification.create({
-      data: {
-        id: scanVerificationId, ...scope, scanId, policyId: scanPolicyId, assignmentId: partnerAssignmentId, assignmentReceiptId: staffChangeId,
-        certificationId: certId, certificationReviewId: certReviewId, actorUserId: partnerId, actorSessionId: randomUUID(), actorEpoch: BigInt(0),
-        letterSha256: draftSha256, scanSha256, signatoryAuthorityDigest: '3'.repeat(64), reason: 'Partner verified signed management representation scan against letter hash', reviewed: true,
-        verifiedAt: new Date(), receipt: { verificationId: scanVerificationId },
-      },
-    });
 
     // A second signature on the same opinion does not authorize both approvals.
     await assert.rejects(issueAuditRelease(partnerId, engagementId, {

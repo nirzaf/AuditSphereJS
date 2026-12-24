@@ -3,7 +3,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { canViewDetails, progressRead, progressSnapshot, renderProgress } from './engagement-lifecycle-ui.js';
-import { progressPageIndex, requireProgressSupport, visibleProgressRows } from './progress-page-scope.js';
+import { progressPageIndex, visibleProgressRows } from './progress-page-scope.js';
 
 export type GroupedProgressQuery = { search?: unknown; clientState?: unknown; service?: unknown; periodFrom?: unknown; periodTo?: unknown;
   page?: unknown; pageSize?: unknown };
@@ -36,14 +36,14 @@ type Data = Awaited<ReturnType<typeof visibleProgressRows>>[number];
 function overlapsPeriod(row: Data, { periodFrom, periodTo }: Page['filter']) {
   if (!periodFrom && !periodTo) return true;
   // A one-sided filter still needs both retained dates to establish the period.
-  // Unfiltered results continue through the existing unsupported-evidence check.
+  // Without a filter such an engagement stays in the list, without a percentage.
   if (!row.periodStart || !row.periodEnd || row.periodStart > row.periodEnd) return false;
   return (!periodFrom || day(row.periodEnd) >= periodFrom) && (!periodTo || day(row.periodStart) <= periodTo);
 }
 
 /** The service selector is scoped independently of filtering. Never build client names or counts from unassigned rows. */
 async function groupBasis(tx: Tx, actor: StaffSessionActor, { filter }: Page, selected?: string) {
-  const records = await visibleProgressRows(tx, actor, undefined, 'grouped');
+  const records = await visibleProgressRows(tx, actor);
   const clients = new Map<string, { clientId: string; clientName: string; isArchived: boolean; rows: Data[] }>();
   for (const row of records) {
     const c = row.client;
@@ -62,7 +62,6 @@ async function groupBasis(tx: Tx, actor: StaffSessionActor, { filter }: Page, se
   const matching = [...clients.values()].filter(c =>
     (!selected || selected === c.clientId) && (filter.clientState === 'all' || c.isArchived === (filter.clientState === 'archived')) &&
     (c.clientId === term || c.clientName.toLowerCase().includes(term)) && (!narrow || c.rows.length > 0));
-  for (const client of matching) requireProgressSupport(client.rows);
   matching.sort((a, b) => a.clientName < b.clientName ? -1 : a.clientName > b.clientName ? 1 : a.clientId.localeCompare(b.clientId));
   return { records, serviceOptions, matching, narrow };
 }

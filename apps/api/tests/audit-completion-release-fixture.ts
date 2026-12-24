@@ -815,9 +815,11 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
       const srm = await srmRes.json() as { id: string };
       return srm;
     };
-    const approveStatements = async () => {
-      const textRenderId = randomUUID();
+    const approveStatements = async (decision = 'APPROVED') => {
+      const latestDecision = () => db.packageDecision.findFirst({ where: { packageId }, orderBy: { sequence: 'desc' } });
+      const textRenderId = (await latestDecision())?.textRenderId ?? randomUUID();
       const textBytes = Buffer.from('FY2026 Final Financial Statements', 'utf8');
+      if (!await latestDecision()) {
       await db.packageTextRender.create({
         data: {
           id: textRenderId,
@@ -836,6 +838,7 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
           finishedAt: new Date(),
         },
       });
+      }
       await db.packageDecision.create({
         data: {
           id: randomUUID(),
@@ -844,10 +847,11 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
           portalUserId,
           portalMembershipId,
           requestId: randomUUID(),
-          requestHash: sha256('mgmt-approve-2026'),
-          sequence: 1,
+          requestHash: sha256(randomUUID()),
+          previousId: (await latestDecision())?.id ?? null,
+          sequence: ((await latestDecision())?.sequence ?? 0) + 1,
           stage: 'MANAGEMENT_APPROVAL',
-          decision: 'APPROVED',
+          decision,
           evidenceMode: 'SIGNED_IN',
           evidenceReference: 'BOARD-APPROVAL-2026',
           comment: 'Management approved final financial statements',
@@ -1027,6 +1031,7 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
       assert.equal(opinionResponse.status, 200, await opinionResponse.clone().text());
       const opinion = await opinionResponse.json() as { id: string; reportDigest: string };
 
+      await approveStatements();
       // R23-D09: the modified opinion cannot be signed before the quality review concurs.
       const sign = () => req(`/api/ui/deliverables/${opinion.id}/sign`, partnerHeaders, {});
       await refused(await sign(), 'EQR_');
@@ -1060,7 +1065,6 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
       const checkpoint = await req(`/api/ui/releases/${candidateId}/checkpoint`, partnerHeaders, { expectedCandidateRevision: revision,
         authorizedReleaseKey: 'REL-2026', manifestDigest, manifestBytesBase64: manifest.toString('base64') });
       assert.equal(checkpoint.status, 200, await checkpoint.clone().text());
-      await approveStatements();
       const issue = async () => req(`/api/ui/releases/${candidateId}/issue`, partnerHeaders, { expectedRevision: (await candidate()).revision, manifestDigest, releaseKey: 'REL-2026' });
       await reply('BANK-OPEN', 'RETURNED_RELIABLE');
       assert.equal((await candidate()).preflightReady, false);
@@ -1287,6 +1291,10 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
       basisOfOpinion: 'Financial statements present fairly under the approved materiality basis.',
     });
     await recordEqrApplicability(await import('@auditsphere/server'), { engagementId, partnerId });
+    // D-P90: the report is signed on statements that management approved.
+    const early = await req(`/api/ui/deliverables/${opinion.id}/sign`, partnerHeaders, {});
+    assert.deepEqual([early.status, (await early.json() as { code: string }).code], [400, 'STATEMENTS_NOT_MANAGEMENT_APPROVED']);
+    await approveStatements();
     assert.equal((await req(`/api/ui/deliverables/${opinion.id}/sign`, partnerHeaders, {})).status, 200);
     await applyLifecycleCommand(engagementId, partnerId, { command: 'AUTHORIZE_FINAL_REPORT', expectedVersion: 3, idempotencyKey: randomUUID() });
 
@@ -1295,6 +1303,14 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
     await db.auditReportSignatureApproval.create({ data: {
       ...sigRow, certificateEvidence: undefined, id: randomUUID(), requestKey: randomUUID(), approvedAt: new Date(sigRow.approvedAt.getTime() + 86_400_000),
     } });
+
+    // [AC-25] Final release is blocked while the engagement's FinancialPackage lacks management approval: here management
+    // asks for a change after the report was signed, and approves again.
+    await approveStatements('CHANGES_REQUIRED');
+    const { issueAuditRelease } = await import('@auditsphere/server');
+    await assert.rejects(issueAuditRelease(partnerId, engagementId, { signatureApprovalId: sigRow.id, expectedSignedReportSha256: sigRow.signedReportSha256, requestKey: randomUUID() }),
+      /STATEMENTS_NOT_MANAGEMENT_APPROVED/);
+    await approveStatements();
 
     // 4. Prepare Release Candidate -> Read /releases/:id -> Checkpoint (bad 409, good 200) -> Issue Release
     const rcCreate = await req(`/api/ui/engagements/${engagementId}/completion/release-candidate`, partnerHeaders, { packageId });
@@ -1320,7 +1336,7 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
 
     const manifestBytes = Buffer.from(JSON.stringify({
       schemaVersion: 'release-candidate-manifest.v1',
-      firmId, clientId, engagementId, packageId, targetRevision: 1,
+      firmId, clientId, engagementId, packageId, targetRevision: 3,
       calculationHash: sha256('pkg-calc-2026'),
       opinionId: opinion.id, reportDigest: opinion.reportDigest,
       signatureApprovalId: sigRow.id, signedReportSha256: sigRow.signedReportSha256,
@@ -1356,7 +1372,7 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
         const checkpoint = page.getByRole('region', { name: 'Record manifest checkpoint' });
         const issue = page.getByRole('region', { name: 'Issue exact package' });
         const issueButton = issue.getByRole('button', { name: 'Issue release' });
-        const file = checkpoint.getByLabel('Exact candidate manifest file');
+        const file = checkpoint.getByLabel('Or check a saved copy of the manifest file');
         const select = (buffer: Buffer) => file.setInputFiles({ name: 'manifest.json', mimeType: 'application/json', buffer });
         await issue.getByLabel('Authorized release key').fill('synthetic-reference');
         await expect(issueButton).toBeDisabled();
@@ -1388,17 +1404,6 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
     const rcVerified = await (await req(`/api/ui/releases/${candidateId}`, reviewerHeaders)).json() as { revision: number; checkpoint: { state: string } };
     assert.equal(rcVerified.checkpoint.state, 'VERIFIED');
     assert.equal(rcVerified.revision, 2);
-
-    // [AC-25] Final release is blocked while the engagement's FinancialPackage lacks management approval.
-    const unapprovedIssueRes = await req(`/api/ui/releases/${candidateId}/issue`, partnerHeaders, {
-      expectedRevision: rcVerified.revision,
-      manifestDigest: rcDetail.manifestDigest,
-      releaseKey: 'REL-2026',
-    });
-    assert.equal(unapprovedIssueRes.status, 409, await unapprovedIssueRes.clone().text());
-    assert.match(await unapprovedIssueRes.text(), /STATEMENTS_NOT_MANAGEMENT_APPROVED/);
-
-    await approveStatements();
 
     const issueBody = { expectedRevision: rcVerified.revision, manifestDigest: rcDetail.manifestDigest, releaseKey: 'REL-2026' };
     const issue = (changes: object = {}) => req(`/api/ui/releases/${candidateId}/issue`, partnerHeaders, { ...issueBody, ...changes });
@@ -1696,7 +1701,7 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
     const manifestDigest = rcDetail.manifestDigest;
     await db.auditReleaseCandidate.create({ data: {
       ...scope, id: legacyId, financialPackageId: packageId, targetKind: 'FINANCIAL_PACKAGE',
-      targetRevision: 1, revision: 3, status: 'ISSUED', manifestDigest, releaseId: bundleId,
+      targetRevision: 3, revision: 3, status: 'ISSUED', manifestDigest, releaseId: bundleId,
       issuedAt: issuedRelease.issuedAt, createdByUserId: partnerId, preflightReady: true,
     } });
     await db.auditReleaseCheckpoint.create({ data: {

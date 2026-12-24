@@ -38,7 +38,7 @@ async function admission(tx:Tx,ctx:Context,a:Actor){
   const t=new Date();
   if(ctx.staffRole==='PREPARER'&&ctx.prepare)
     return {make:!!await planningCapability(tx,a.userId,'NATIVE_BANK_SCHEDULE_PREPARE',ctx.scope,t),judge:false};
-  if(ctx.staffRole==='APPROVER'&&ctx.prepare&&ctx.review&&await planningCapability(tx,a.userId,'NATIVE_BANK_SCHEDULE_REVIEW',ctx.scope,t)){
+  if(ctx.staffRole!=='PREPARER'&&ctx.prepare&&ctx.review&&await planningCapability(tx,a.userId,'NATIVE_BANK_SCHEDULE_REVIEW',ctx.scope,t)){
     const [rank]=await tx.$queryRawUnsafe<{rank:number|null}[]>(
      "SELECT (native_qualitative_risk_staff($1::uuid,$2::uuid,$3::uuid,$4::uuid)->>'rank')::int AS rank",...coordinates(ctx),a.userId);
     return {make:false,judge:(rank?.rank??0)>=3};

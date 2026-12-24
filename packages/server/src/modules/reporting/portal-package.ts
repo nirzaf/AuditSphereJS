@@ -213,7 +213,7 @@ export async function clientDecision(token: string, packageId: string, body: unk
       return { value: prior.id };
     }
     if (!await tx.engagement.findFirst({ where: { id: engagementId, firmId, clientId,
-      state: { in: ['FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW'] }, client: { status: { not: 'ARCHIVED' } },
+      state: { in: ['FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW', 'PARTNER_APPROVAL'] }, client: { status: { not: 'ARCHIVED' } },
       holds: { none: { releasedAt: null } } } })) throw unavailable();
     const { view } = await current(tx, first.grants, packageId, grant);
     if (data.expectedHash !== view.packageHash || data.expectedLatestDecisionId !== view.latestDecisionId ||

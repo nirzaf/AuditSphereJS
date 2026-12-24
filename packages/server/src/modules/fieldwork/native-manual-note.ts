@@ -32,7 +32,7 @@ export async function attachNotes<T extends Submitted>(tx:Tx,ctx:Context,actor:A
     select:{noteId:true,resultId:true,ordinal:true,actorUserId:true,kind:true,body:true,createdAt:true},
   });
   if (events.length>500) throw blocked('The scoped note event history exceeds the display limit.');
-  const review=ctx.staffRole==='APPROVER'&&await planningCapability(tx,actor.userId,'NATIVE_MANUAL_NOTE_REVIEW',ctx.scope);
+  const review=ctx.staffRole!=='PREPARER'&&await planningCapability(tx,actor.userId,'NATIVE_MANUAL_NOTE_REVIEW',ctx.scope);
   const respond=ctx.staffRole==='PREPARER'&&await planningCapability(tx,actor.userId,'NATIVE_MANUAL_NOTE_RESPOND',ctx.scope);
   return rows.map(row=>{
     if (!row.resultId) return row;

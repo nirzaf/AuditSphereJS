@@ -9,6 +9,7 @@ import { deflateSync } from 'node:zlib';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { seedManagementEvidence } from './management-evidence.js';
 import { ArchiveRecoveryPostgreSql, ArchiveRestoreTarget, backupReviewedArchive, recoverFrozenArchive, stopRecoveredArchive, verifyArchiveAlert } from './archive-pitr.js';
 import { driveWorkprogram } from '../../../tests/integration/workprogram.js';
 import { recordEqrApplicability } from '../../../tests/integration/eqr.js';
@@ -316,20 +317,20 @@ test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, rel
 
     // Gate check before opinion
     const beforeOpinionGates = (await lifecycleGates(engagementId, partnerId)).commands.find((c) => c.command === 'AUTHORIZE_FINAL_REPORT');
-    assert.deepEqual(beforeOpinionGates?.unmet.map((u) => u.code), ['REPORT_OPINION_MISSING', 'PARTNER_IMAGE_APPROVAL_MISSING', 'EQR_APPLICABILITY_MISSING']);
+    assert.deepEqual(beforeOpinionGates?.unmet.map((u) => u.code), ['REPORT_OPINION_MISSING', 'PARTNER_IMAGE_APPROVAL_MISSING', 'STATEMENTS_MISSING', 'SIGNED_LOR_MISSING', 'EQR_APPLICABILITY_MISSING']);
     await assert.rejects(
       applyLifecycleCommand(engagementId, partnerId, { command: 'AUTHORIZE_FINAL_REPORT', expectedVersion: 1, idempotencyKey: randomUUID() }),
       /REPORT_OPINION_MISSING/,
     );
 
-    // Record opinion -> now only PARTNER_IMAGE_APPROVAL_MISSING blocks authorization
+    // Record opinion -> the signature and what it rests on still block authorization
     const opinion = await recordAuditOpinion(partnerId, engagementId, {
       opinionType: 'UNMODIFIED',
       basisOfOpinion: 'Financial statements present fairly in all material respects under the approved materiality basis.',
     });
     assert.equal(opinion.materialityAssessmentId, materiality.id);
     const afterOpinionGates = (await lifecycleGates(engagementId, partnerId)).commands.find((c) => c.command === 'AUTHORIZE_FINAL_REPORT');
-    assert.deepEqual(afterOpinionGates?.unmet.map((u) => u.code), ['PARTNER_IMAGE_APPROVAL_MISSING', 'EQR_APPLICABILITY_MISSING']);
+    assert.deepEqual(afterOpinionGates?.unmet.map((u) => u.code), ['PARTNER_IMAGE_APPROVAL_MISSING', 'STATEMENTS_MISSING', 'SIGNED_LOR_MISSING', 'EQR_APPLICABILITY_MISSING']);
 
     // Register Partner PNG signature specimen & firm seal via UI endpoints
     const uploadPng = async (path: string, bytes: Buffer) => {
@@ -361,43 +362,12 @@ test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, rel
     await db.engagement.update({ where: { id: internalAudit.id }, data: { state: 'LEAD_INGESTION' } });
     assert.equal(await independenceGate(), false);
 
-    // D08 image-signature + seal approval bound to exact report bytes
-    const sigRequestKey = randomUUID();
-    const signatureApproval = await approveReportSignature(partnerId, engagementId, {
-      opinionRecordId: opinion.id,
-      expectedReportSha256: opinion.reportDigest,
-      requestKey: sigRequestKey,
-    });
-    assert.equal(signatureApproval.signatureSpecimenId, sigRes.value);
-    assert.equal(signatureApproval.firmSealSpecimenId, sealRes.value);
-    const sigReplay = await approveReportSignature(partnerId, engagementId, {
-      opinionRecordId: opinion.id,
-      expectedReportSha256: opinion.reportDigest,
-      requestKey: sigRequestKey,
-    });
-    assert.equal(sigReplay.id, signatureApproval.id);
-
-    // Open review note blocks AUTHORIZE_FINAL_REPORT until independently resolved
-    const note = await raiseReviewNote(reviewerId, engagementId, { workpackage: 'Completion', body: 'Verify footnote disclosure' });
-    await assert.rejects(
-      applyLifecycleCommand(engagementId, partnerId, { command: 'AUTHORIZE_FINAL_REPORT', expectedVersion: 1, idempotencyKey: randomUUID() }),
-      /OPEN_REVIEW_NOTES/,
-    );
-    await resolveReviewNote(partnerId, engagementId, note.id, { resolution: 'Verified against approved presentation.' });
-
-    // AUTHORIZE_FINAL_REPORT -> DELIVERABLE_RELEASE
-    const authRes = await applyLifecycleCommand(engagementId, partnerId, {
-      command: 'AUTHORIZE_FINAL_REPORT',
-      expectedVersion: 1,
-      idempotencyKey: randomUUID(),
-    });
-    assert.deepEqual(authRes, { state: 'DELIVERABLE_RELEASE', version: 2 });
-
-    // RELEASE_FINAL_PACKAGE is still blocked until verified LOR + final invoice + release bundle
-    await assert.rejects(
-      applyLifecycleCommand(engagementId, partnerId, { command: 'RELEASE_FINAL_PACKAGE', expectedVersion: 2, idempotencyKey: randomUUID() }),
-      /SIGNED_LOR_MISSING/,
-    );
+    // D-P90: nothing is signed before management approved the statements and signed its representations.
+    const refusedAs = (code: string) => (error: unknown) => (error as { getResponse(): { code: string } }).getResponse().code === code;
+    const signNow = () => approveReportSignature(partnerId, engagementId, { opinionRecordId: opinion.id, expectedReportSha256: opinion.reportDigest, requestKey: randomUUID() });
+    await assert.rejects(signNow(), refusedAs('STATEMENTS_MISSING'));
+    await seedManagementEvidence(db, { firmId, clientId, engagementId }, { partnerId, reviewerId, preparerId: reviewerId }, { letter: false });
+    await assert.rejects(signNow(), refusedAs('SIGNED_LOR_MISSING'));
 
     // Seed verified NativeRepresentationScanVerification chain + FINAL_50 invoice
     const portalUserId = randomUUID();
@@ -802,6 +772,45 @@ test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, rel
         receipt: { verificationId: scanVerificationId, scanSha256 },
       },
     });
+
+    // D08 image-signature + seal approval bound to exact report bytes
+    const sigRequestKey = randomUUID();
+    const signatureApproval = await approveReportSignature(partnerId, engagementId, {
+      opinionRecordId: opinion.id,
+      expectedReportSha256: opinion.reportDigest,
+      requestKey: sigRequestKey,
+    });
+    assert.equal(signatureApproval.signatureSpecimenId, sigRes.value);
+    assert.equal(signatureApproval.firmSealSpecimenId, sealRes.value);
+    const sigReplay = await approveReportSignature(partnerId, engagementId, {
+      opinionRecordId: opinion.id,
+      expectedReportSha256: opinion.reportDigest,
+      requestKey: sigRequestKey,
+    });
+    assert.equal(sigReplay.id, signatureApproval.id);
+
+    // Open review note blocks AUTHORIZE_FINAL_REPORT until independently resolved
+    const note = await raiseReviewNote(reviewerId, engagementId, { workpackage: 'Completion', body: 'Verify footnote disclosure' });
+    await assert.rejects(
+      applyLifecycleCommand(engagementId, partnerId, { command: 'AUTHORIZE_FINAL_REPORT', expectedVersion: 1, idempotencyKey: randomUUID() }),
+      /OPEN_REVIEW_NOTES/,
+    );
+    await resolveReviewNote(partnerId, engagementId, note.id, { resolution: 'Verified against approved presentation.' });
+
+    // AUTHORIZE_FINAL_REPORT -> DELIVERABLE_RELEASE
+    const authRes = await applyLifecycleCommand(engagementId, partnerId, {
+      command: 'AUTHORIZE_FINAL_REPORT',
+      expectedVersion: 1,
+      idempotencyKey: randomUUID(),
+    });
+    assert.deepEqual(authRes, { state: 'DELIVERABLE_RELEASE', version: 2 });
+
+    // RELEASE_FINAL_PACKAGE is still blocked until the release bundle exists.
+    await assert.rejects(
+      applyLifecycleCommand(engagementId, partnerId, { command: 'RELEASE_FINAL_PACKAGE', expectedVersion: 2, idempotencyKey: randomUUID() }),
+      /FINAL_BUNDLE_MISSING/,
+    );
+
 
     // [AC-25] A newer representation letter replaces the verified one: its earlier signed scan no longer allows
     // release (source AuditDeliverableService.Bundle). Probed in a transaction that is rolled back.

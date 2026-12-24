@@ -1,0 +1,382 @@
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import type { Page } from '@playwright/test';
+import { finishPortalSignIn } from './portal-sign-in.js';
+import { photograph, uiBrowser } from './ui-browser.js';
+import { withYearlyClient, type YearlyClient } from './yearly-engagement-fixture.js';
+
+type Person = Pick<YearlyClient['partner'], 'id' | 'get' | 'post'>;
+const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+
+/** A one-page PDF, as a scanner makes it. */
+function scannedPage(text: string) {
+  const stream = `BT /F1 12 Tf 72 720 Td (${text}) Tj ET`, at: number[] = [];
+  let file = '%PDF-1.4\n';
+  for (const body of ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>']) {
+    at.push(file.length);
+    file += `${at.length} 0 obj\n${body}\nendobj\n`;
+  }
+  const start = file.length;
+  file += `xref\n0 6\n0000000000 65535 f \n${at.map(n => String(n).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${start}\n%%EOF\n`;
+  return { name: 'signed letter.pdf', mimeType: 'application/pdf', buffer: Buffer.from(file, 'latin1') };
+}
+
+const accounts = [
+  ['1000', 'Cash at bank', 'ASSET', 'CASH', 'ASSETS', 40000, 55000], ['1100', 'Trade receivables', 'ASSET', 'RECEIVABLES', 'ASSETS', 60000, 80000],
+  ['1200', 'Inventory', 'ASSET', 'INVENTORY', 'ASSETS', 50000, 60000], ['1500', 'Property and equipment', 'ASSET', 'PPE', 'ASSETS', 100000, 95000],
+  ['2000', 'Trade payables', 'LIABILITY', 'PAYABLES', 'LIABILITIES', -30000, -45000], ['2500', 'Bank loan', 'LIABILITY', 'LOANS', 'LIABILITIES', -50000, -40000],
+  ['3000', 'Share capital', 'EQUITY', 'CAPITAL', 'EQUITY', -100000, -100000], ['3100', 'Retained earnings', 'EQUITY', 'RETAINED', 'EQUITY', -40000, -70000],
+  ['4000', 'Revenue', 'INCOME', 'REVENUE', 'INCOME', -300000, -380000], ['5000', 'Cost of sales', 'EXPENSE', 'COST_OF_SALES', 'EXPENSE', 180000, 230000],
+  ['6000', 'Operating expenses', 'EXPENSE', 'EXPENSES', 'EXPENSE', 90000, 115000],
+] as const;
+/** The entries of the year: number, day, debit account, credit account, amount. */
+const journals = [['J1', '2026-03-31', '1100', '4000', 380000], ['J2', '2026-06-30', '1000', '1100', 360000], ['J3', '2026-04-30', '1200', '2000', 240000],
+  ['J4', '2026-12-31', '5000', '1200', 230000], ['J5', '2026-07-31', '2000', '1000', 225000], ['J6', '2026-09-30', '6000', '1000', 110000],
+  ['J7', '2026-12-31', '6000', '1500', 5000], ['J8', '2026-06-30', '2500', '1000', 10000]] as const;
+
+/**
+ * One audit from the first enquiry to the closed file, through the routes and screens people use, with the rights the
+ * application gave them. Only the firm's list of statement lines is inserted. Chromium also renders the statements, so this
+ * suite needs it.
+ */
+test('[D33] a small firm takes one audit from the enquiry to the closed file', { timeout: 900_000 }, () => withYearlyClient(async firm => {
+  const { db, server, origin, ok, failure, partner, administrator, finance, checker } = firm;
+  Object.assign(process.env, { WEB_ORIGIN: origin });
+  const { engagementId } = await firm.year('2026-01-01', '2026-12-31'), clientId = firm.clientId();
+  const e = `engagements/${engagementId}`, client = `accounting/clients/${clientId}`;
+  const read = async (who: Person, path: string) => ok(await who.get(path));
+  // Some commands answer without content.
+  const send = async (who: Person, path: string, body: object = {}) => { const answer = await who.post(path, body); return ok(answer, answer.status === 204 ? 204 : 200); };
+
+  // The team. A Partner records the manager's certification and an administrator checks it.
+  const manager = await firm.hire('Mia Manager', 'Manager'), senior = await firm.hire('Sam Senior', 'Senior'), associate = await firm.hire('Ali Associate', 'Staff');
+  const certificationId = (await send(partner, 'practice/resources/certifications', { userId: manager.id, name: 'ACCA', expiresOn: null })).value;
+  const { sourceDigest } = await read(administrator, `practice/resources/certifications/${certificationId}/review`);
+  await send(administrator, 'practice/resources/certifications/reviews', { certificationId, requestId: randomUUID(), sourceDigest, decision: 'VERIFIED',
+    evidenceReference: 'Register extract', reason: 'Checked against the register', expectedRevision: '0', reviewed: true });
+  for (const [who, level] of [[manager, 'AUDIT_MANAGER'], [senior, 'SENIOR_AUDITOR'], [associate, 'STAFF_ASSOCIATE']] as const)
+    await send(partner, `${e}/staffing`, { userId: who.id, level, reviewedClientSiteAccess: true });
+  const { today } = await read(administrator, 'administration/staff-grades');
+  for (const [who, grade] of [[partner, 'ENGAGEMENT_PARTNER'], [manager, 'AUDIT_MANAGER'], [senior, 'AUDIT_SENIOR'], [associate, 'AUDIT_ASSOCIATE']] as const)
+    await send(administrator, 'administration/staff-grades', { userId: who.id, grade, from: today, version: 0, reviewed: true });
+
+  // The books of the client: profile, two periods, trial balances, chart and general ledger.
+  await send(manager, `${client}/profile`, { profileId: null, revision: '0', jurisdiction: 'QA', currency: 'QAR', fiscalMonth: 1, fiscalDay: 1,
+    sourceSystem: 'Client ERP', sourceIdentifier: 'HQ', sourceMode: 'EXTERNAL_SOURCE', reviewed: true });
+  const period = (code: string, priorPeriodId?: string) => send(manager, `${client}/periods`, { code, start: `${code}-01-01`, end: `${code}-12-31`, basis: 'Accrual',
+    currency: 'QAR', reviewed: true, ...(priorPeriodId && { priorPeriodId }) });
+  const { id: periodId } = await period('2026', (await period('2025')).id);
+  const intake = async (path: string, name: string, lines: string[], action: string, review?: { revision: string; fileSha256: string }) => {
+    const form = new FormData();
+    form.set('file', new Blob([lines.join('\n')], { type: 'text/csv' }), name);
+    if (review) { form.set('reviewed', 'true'); form.set('revision', review.revision); form.set('fileSha256', review.fileSha256); }
+    return (await ok(await senior.post(`${e}/${path}/${action}`, form))).value;
+  };
+  const accept = async (url: string, evidenceReference: string) => send(manager, url, { revision: (await read(manager, url)).revision, evidenceReference, reviewed: true });
+  const balances = ['PeriodCode,Entity,AccountCode,AccountName,NetClosingBalance,Currency,MappingCode',
+    ...[2025, 2026].flatMap((year, i) => accounts.map(row => `${year},HQ,${row[0]},${row[1]},${row[5 + i]},QAR,`))];
+  await intake('tb-intake', 'TB 2026.csv', balances, 'import', await intake('tb-intake', 'TB 2026.csv', balances, 'preview'));
+  await server.validatePendingPeriods();
+  const { periods } = await intake('tb-intake', 'TB 2026.csv', balances, 'reconcile');
+  for (const { datasetId } of periods) await accept(`datasets/${datasetId}/source/acceptance`, 'Client trial balance of 10 January 2027');
+  const { datasetId } = periods.at(-1);
+  await send(senior, `${client}/charts`, { latestVersion: '0', sourceScope: 'HQ', effectiveFrom: '2025-01-01', reviewed: true });
+  const { items: [chart] } = await read(manager, `${client}/charts`);
+  await send(senior, `${client}/charts/${chart.id}/accounts`, { version: String(chart.version), reviewed: true, accounts: accounts.map(([code, accountName, accountType]) => ({
+    stableIdentity: code, accountCode: code, accountName, accountType, normalBalance: ['ASSET', 'EXPENSE'].includes(accountType) ? 'DEBIT' : 'CREDIT', isPosting: true, parentStableIdentity: null })) });
+  const publication = await read(manager, `${client}/charts/${chart.id}/publication`);
+  await send(manager, `${client}/charts/${chart.id}/publish`, { version: String(publication.version ?? chart.version), reviewed: true, digest: publication.digest });
+  const entries = ['PeriodCode,Entity,Currency,JournalId,LineId,DocumentNumber,PostingDate,SourceSystem,SourceUser,AccountCode,Debit,Credit,OriginalCurrency,OriginalAmount,FunctionalAmount',
+    ...journals.flatMap(([id, day, debit, credit, amount]) => [`2026,HQ,QAR,${id},${id}-1,DOC-${id},${day},ERP,Clerk,${debit},${amount},0,QAR,${amount},${amount}`,
+      `2026,HQ,QAR,${id},${id}-2,DOC-${id},${day},ERP,Clerk,${credit},0,${amount},QAR,-${amount},-${amount}`])];
+  const { importBatchId } = await intake('general-ledger', 'general ledger 2026.csv', entries, 'import', await intake('general-ledger', 'general ledger 2026.csv', entries, 'preview'));
+  await accept(`gl-sources/${importBatchId}/acceptance`, 'Ledger export of 10 January 2027');
+
+  // The mapping to the statement lines. The Partner approves it.
+  await db.taxonomyVersion.create({ data: { firmId: firm.firmId, name: 'tax-v1', version: 1, createdBy: manager.id,
+    lines: { create: accounts.map(([, label, , code, statementSection], sortOrder) => ({ code, label, statementSection, sortOrder })) } } });
+  await db.taxonomyVersion.updateMany({ data: { status: 'APPROVED', approvedBy: partner.id, approvedAt: new Date() } });
+  const mappingId = (await send(senior, `datasets/${datasetId}/draft-mapping`, { taxonomyVersion: 'tax-v1',
+    allocations: accounts.map(([accountCode, , , destination, section]) => ({ accountCode, destination, section })) })).value;
+  const mapping = `accounting/mappings/${mappingId}/approval`;
+  await send(partner, mapping, { revision: (await read(partner, mapping)).revision, reviewed: true });
+
+  // The plan: materiality, a significant risk with its work, the programme, the calendar, and the Partner's approval.
+  const empty = { calculate: null, round: null, approve: null, createRisk: null, assessRisk: null, assignRiskOwner: null, clearRisk: null, linkProcedureRisk: null };
+  const planning = async (who: Person, action: string, query: Record<string, string>, fields: object) => {
+    const url = `${e}/audit-plan/commands`, { reviewBasis } = await read(who, `${url}/state?${new URLSearchParams({ action, ...query })}`);
+    const draft = { requestId: randomUUID(), reviewBasis, reviewed: false, expectedRequestHash: null, fields: { action, ...empty, ...fields } };
+    const { value } = await send(who, `${url}/preview`, draft);
+    assert.deepEqual(value.state.blockers, []);
+    return (await send(who, `${url}/actions`, { ...draft, fields: value.canonicalInput, reviewed: true, expectedRequestHash: value.requestHash })).value.result.resultId as string;
+  };
+  const source = (await read(partner, `${e}/audit-plan?mappingId=${mappingId}`)).materialitySource;
+  const pins = { mappingId, expectedDatasetId: source.datasetId, expectedMappingVersion: String(source.mappingVersion), expectedDatasetDigest: source.datasetDigest };
+  const assessmentId = await planning(manager, 'CALCULATE_MATERIALITY', pins, { calculate: { ...pins, benchmarkKind: 'REVENUE', destinationCode: null, ratePercent: '1', performancePercent: '75',
+    trivialPercent: '5', rationale: 'Revenue is the stable measure of this trading company', qualitativeConsiderations: 'The bank reads the statements' } });
+  await planning(partner, 'APPROVE_MATERIALITY', { assessmentId }, { approve: { assessmentId } });
+  const riskId = await planning(manager, 'CREATE_RISK', {}, { createRisk: { area: 'Revenue', assertion: 'Occurrence', description: 'Revenue recognised before delivery', drivers: 'Sales bonus',
+    significanceDecision: 'SIGNIFICANT', response: 'Cut-off and confirmation work', controlsConsidered: 'Delivery notes' } });
+  const { preview: { procedures: _, ...programme } } = await read(manager, `${e}/workprogram`);
+  await send(manager, `${e}/workprogram/adopt`, { ...programme, reviewed: true });
+  /** The senior does every open procedure that is due in a phase, the manager reads and accepts it. */
+  const work = async (phase: string) => {
+    const { procedures } = await read(senior, `${e}/workprogram`), due = procedures.filter((p: { duePhase: string; status: string }) => p.duePhase === phase && p.status === 'OPEN');
+    assert.ok(due.length, `No open procedure is due in ${phase}`);
+    for (const { id, procedureCode } of due) {
+      const path = `${e}/workprogram/procedures/${procedureCode}`;
+      await send(senior, `${path}/submit`, { expected: { procedureId: id, revision: 0 }, workPerformed: `Work on ${procedureCode} performed and documented.`,
+        evidenceReferences: [`WP-${procedureCode}`], conclusion: 'No exception was found.' });
+      await send(manager, `${path}/review`, { expected: { procedureId: id, revision: 1 }, decision: 'ACCEPT', rationale: 'Read with the evidence. Agreed.' });
+    }
+  };
+  await work('PLANNING_APPROVAL');
+  await send(manager, `${e}/milestones`, { statutoryFilingCutoff: '2027-04-30' });
+  await planning(manager, 'ASSESS_RISK', { riskId }, { assessRisk: { riskId, accountCode: '4000', likelihood: 2, magnitude: 3, fraud: false, criticalEstimate: false, rationale: 'High volume near the year end' } });
+  const procedureId = (await read(senior, `${e}/workprogram`)).procedures.find((p: { duePhase: string }) => p.duePhase === 'FIELDWORK_SUBMISSION' && /revenue/i.test(JSON.stringify(p))).id;
+  await planning(manager, 'LINK_PROCEDURE_RISK', { procedureId, riskId }, { linkProcedureRisk: { procedureId, riskId, expectedRiskId: null } });
+  const expectedAssessmentId = (await read(partner, `${e}/audit-plan`)).routing[0].assessmentId;
+  await planning(partner, 'CLEAR_RISK', { riskId }, { clearRisk: { riskId, expectedAssessmentId, note: 'The planned response answers the risk' } });
+  await planning(partner, 'ASSIGN_RISK_OWNER', { riskId }, { assignRiskOwner: { riskId, expectedAssessmentId, ownerUserId: manager.id } });
+  const { initialApproval } = await read(partner, `${e}/audit-plan`);
+  await send(partner, `${e}/audit-plan/approval`, { expectedPlanDigest: initialApproval.expectedPlanDigest, expectedVersion: initialApproval.expectedVersion,
+    idempotencyKey: randomUUID(), reason: 'The plan answers the risks', reviewed: true });
+
+  // The statements: adjustments, cash flow, equity, layout, the reviewed version and its files.
+  const plans = `datasets/${datasetId}/adjustment-plans`;
+  const draftPlan = { requestId: randomUUID(), action: 'CREATE', reviewBasis: (await read(senior, plans)).reviewBasis, reason: 'No adjustment is needed', evidenceReference: 'WP-ADJ', journals: [] };
+  const { planId } = (await send(senior, plans, { ...draftPlan, reviewed: true })).value, plan = `accounting/adjustment-plans/${planId}`;
+  await send(senior, `${plan}/finalization`, { ...draftPlan, requestId: randomUUID(), action: 'FINALIZE', reviewBasis: (await read(senior, plan)).reviewBasis, reviewed: true });
+  const sources = await read(senior, `${e}/specialist-preparation/source-lines?periodId=${periodId}&mappingVersionId=${mappingId}`);
+  const from = (journal: string, account: string) => {
+    const line = sources.lines.find((item: { journal: string; accountCode: string }) => item.journal === journal && item.accountCode === account);
+    return { generalLedgerLineId: line.lineId, signedAmount: line.signedAmount };
+  };
+  const flow = (section: string, description: string, amount: string, sourceAllocations: object[]) => ({ section, description, amount, isNonCash: false, movementDate: '2026-12-31',
+    activityCode: section, sourceReferences: ['WP-CF'], classificationRationale: 'Read with the bank statements', ...(sourceAllocations.length && { sourceAllocations }) });
+  const equity = (lineCode: string, description: string, openingAmount: string, profitOrLossAmount: string, closingAmount: string) => ({ lineCode, description, openingAmount, profitOrLossAmount,
+    ociAmount: '0', capitalMovementAmount: '0', dividendsAmount: '0', closingAmount, evidenceReference: 'WP-EQ' });
+  const buildId = (await send(senior, 'accounting/packages/builds', { adjustmentPlanId: planId, mappingVersionId: mappingId, framework: 'IFRS', periodStart: '2026-01-01', periodEnd: '2026-12-31',
+    templateVersion: 'v1', supplementaryInformation: { cashBeginning: '40000', cashEnding: '55000', cashAccountCodes: ['1000'], openingCashEvidenceReferences: ['WP-CASH-1'],
+      closingCashEvidenceReferences: ['WP-CASH-2'], fxCashAssessment: { state: 'ASSESSED_ZERO', evidenceReference: 'WP-FX', rationale: 'All cash is held in riyals' },
+      // This company neither invested nor has other comprehensive income. Both are stated with zero.
+      cashFlowLines: [flow('OPERATING', 'Cash from operations', '25000', [from('J2', '1100'), from('J5', '2000'), from('J6', '6000')]),
+        flow('INVESTING', 'No investing activities', '0', []), flow('FINANCING', 'Loan repaid', '-10000', [from('J8', '2500')])],
+      equityLines: [equity('CAPITAL', 'Share capital', '100000', '0', '100000'), equity('RETAINED', 'Retained earnings', '70000', '35000', '105000')],
+      disclosures: [{ code: 'N1', response: 'Basis of preparation: IFRS', notApplicable: false }] } })).value;
+  await server.calculatePendingPackages();
+  const { packageId } = await read(senior, `${e}/financial-package-builds/${buildId}`), pkg = `accounting/packages/${packageId}`;
+  const code = (value: string) => value.toLowerCase();
+  const lines = [...accounts.map(([, label, , taxonomyNodeCode, section], i) => ({ lineCode: code(taxonomyNodeCode), label, taxonomyNodeCode, kind: 'MAPPED_TAXONOMY_BALANCE', order: i + 1,
+    section: ['INCOME', 'EXPENSE'].includes(section) ? 'profit_or_loss' : 'financial_position', displaySign: ['ASSETS', 'EXPENSE'].includes(section) ? 'SIGNED' : 'INVERTED' })),
+  { lineCode: 'assets', label: 'Total assets', section: 'financial_position', kind: 'SUM_CHILD_LINES', order: accounts.length + 1, taxonomyNodeCode: null, displaySign: 'SIGNED',
+    childLineCodes: accounts.filter(row => row[4] === 'ASSETS').map(row => code(row[3])), isSubtotal: true }];
+  const layout = (await send(senior, `${client}/statement-layouts/drafts`, { requestId: randomUUID(), layoutVersionId: null, expectedLayoutHash: null, reviewed: true,
+    draft: { clientId, frameworkPolicy: 'IFRS', name: 'Annual statements', lines, supersedesLayoutId: null } })).value;
+  await send(manager, `${client}/statement-layouts/${layout.layoutVersionId}/publish`, { requestId: randomUUID(), expectedLayoutHash: layout.resultLayoutHash, reason: 'Read and agreed', reviewed: true });
+  const { linkDigest } = await read(manager, `${pkg}/cash-flow-source-review`);
+  await send(manager, `${pkg}/cash-flow-source-review`, { requestId: randomUUID(), decision: 'APPROVED', reason: null, expectedPreviousReviewId: null, expectedLinkDigest: linkDigest });
+  const renderer = new server.StatementRenderService(db, server.renderStatementDraftPdf);
+  const rendered = async () => { while (await renderer.renderNext()); };
+  const { manifest } = await read(senior, `${pkg}/presentation`), pinned = await send(senior, `${pkg}/presentation/pins`, { layoutVersionId: manifest.layoutVersionId });
+  const pin = `${pkg}/presentation/pins/${pinned.revisionId}`;
+  await send(manager, `${pin}/content-review`, { requestId: randomUUID(), decision: 'APPROVED', reason: null, expectedPreviousReviewId: null, expectedSnapshotSha256Hex: pinned.snapshotSha256Hex });
+  await send(senior, `${pin}/artifacts/prepare`, { format: 'pdf' });
+  await rendered();
+  assert.equal((await senior.post(`${pin}/artifacts`, { format: 'pdf' })).headers.get('content-type'), 'application/pdf');
+  await send(senior, `${pin}/candidate/prepare`);
+  await rendered();
+  const { revisionId } = await send(senior, `${pin}/candidate`);
+  let composed = false;
+  const composing = send(senior, `${pkg}/presentation/pins/${revisionId}/composition`).finally(() => { composed = true; });
+  while (!composed) { await rendered(); await new Promise(done => setTimeout(done, 100)); }
+  const { value: composition } = await composing;
+
+  // Fieldwork goes to the manager, then to the Partner.
+  await work('FIELDWORK_SUBMISSION');
+  const { expectedPlanDigest, expectedVersion } = (await read(senior, `${e}/audit-plan`)).fieldwork.submission;
+  await send(senior, `${e}/audit-plan/submission`, { expectedPlanDigest, expectedVersion, idempotencyKey: randomUUID(), reviewed: true });
+  await send(manager, `${e}/completion/workprogram-approval`, { rationale: 'All fieldwork read and agreed' });
+  await send(manager, `${e}/completion/srm`, { recommendations: 'The work supports an unmodified opinion.' });
+  const { partnerClearanceBasis } = await read(partner, `${e}/completion`);
+  await send(partner, `${e}/completion/clearance`, { srmId: partnerClearanceBasis.currentSrmId, keyRiskAreasComment: 'Revenue answered', notesComment: 'No open notes', criticalConfirmationsCleared: true });
+
+  // The client contact signs in to the portal and accepts its terms.
+  const { recommended } = await read(partner, 'commercial-settings/portal-terms');
+  await send(partner, 'commercial-settings/portal-terms', { version: 0, text: recommended, reason: 'Read by our lawyer', approved: true });
+  const { memberships: [place] } = await db.portalUser.findUniqueOrThrow({ where: { email: 'noor@gulf.example' }, include: { memberships: true } });
+  const { token } = await server.issuePortalInvitation(place!.id);
+  const portal = await finishPortalSignIn(server, await server.redeemPortalInvitation(token), 'A long and private phrase 2027');
+  const portalCookies = { auditsphere_portal_session: portal.sessionToken, auditsphere_portal_csrf: portal.csrfToken };
+  const cookie = Object.entries(portalCookies).map(pair => pair.join('=')).join('; ');
+  const contact = { get: (path: string) => fetch(`${origin}/api/ui/portal${path}`, { headers: { cookie } }),
+    post: (path: string, body: object) => fetch(`${origin}/api/ui/portal${path}`, { method: 'POST', headers: { cookie, origin, 'x-csrf-token': portal.csrfToken, 'content-type': 'application/json' }, body: JSON.stringify(body) }) };
+  await ok(await contact.post('/first-sign-in', { acknowledged: true, termsDigest: sha256(recommended), engagementId }));
+
+  const browser = await uiBrowser(origin);
+  assert.ok(browser, 'This suite needs Chromium: the application renders the statements with it');
+  try {
+    const cookies = (values: Record<string, string>) => Object.entries(values).map(([name, value]) => ({ name, value, url: origin, sameSite: 'Lax' as const }));
+    const open = async (who: Person) => {
+      const { sessionToken } = await server.createStaffSession(who.id);
+      return browser.open(cookies({ auditsphere_session: sessionToken, 'XSRF-TOKEN': server.staffXsrfToken(sessionToken) }));
+    };
+    const desk = { manager: await open(manager), partner: await open(partner), client: await browser.open(cookies(portalCookies)) };
+    const visit = (page: Page, path: string) => page.goto(`${origin}/ui/${path}`);
+    const wide = (page: Page) => page.setViewportSize({ width: 1440, height: 900 });
+    /** The next step of the audit, recorded in the Workflow panel of the engagement. */
+    const decide = async (who: 'manager' | 'partner', button: string, stage: string) => {
+      const { page } = desk[who];
+      await visit(page, `app/${e}`);
+      const panel = page.locator('audit-engagement-workflow');
+      await panel.getByRole('checkbox').check();
+      await panel.getByRole('button', { name: button }).click();
+      await panel.getByText('The decision is recorded.').waitFor();
+      assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: engagementId } })).state, stage);
+      return panel;
+    };
+
+    // The senior sees what is still open, but only the staffed manager or Partner decides.
+    const early = { command: 'APPROVE_MANAGER_REVIEW', expectedVersion: 4, idempotencyKey: randomUUID(), reviewed: true };
+    await failure(await senior.post(`${e}/workflow/decision`, early), 403, 'scope.denied');
+    await decide('manager', 'Pass the audit to the Partner', 'PARTNER_APPROVAL');
+    const { summary } = await read(senior, `${e}/lifecycle`);
+    assert.deepEqual([summary.stageIndex, summary.stageLabel, summary.responsibleRole], [8, 'Partner Approval & Signing', 'EngagementPartner']);
+    assert.ok(summary.blockedReasons.includes('The signed representation letter is missing, or the Partner has not checked it yet.'));
+    assert.deepEqual([(await read(senior, `${e}/progress`)).phase, (await read(senior, 'portfolio/progress')).total], ['Partner sign-off', 1]);
+    await failure(await partner.post(`${e}/workflow/decision`, { ...early, command: 'AUTHORIZE_FINAL_REPORT', expectedVersion: 5 }), 400, 'gate.blocked');
+    await work('PRE_SIGNING_REVIEW');
+
+    // The report waits for the client's approval of the statements and for the signed letter.
+    const quality = await firm.hire('Quinn Quality', 'QualityPartner');
+    await send(quality, `quality-reviews/clients/${clientId}/public-interest`, { publicInterest: false, category: null, rationale: 'Private trading company without public accountability', requestKey: randomUUID(), expectedVersion: 0 });
+    await send(quality, `${e}/completion/eqr-applicability`, { required: false, criteria: [], rationale: 'No criterion applies to this private trading company', reviewerUserId: null,
+      reviewerBasis: null, requestKey: randomUUID(), expectedVersion: 0 });
+    const opinion = await send(partner, `${e}/completion/opinion`, { opinionType: 'UNMODIFIED', basisOfOpinion: 'The financial statements present fairly in all material respects.' });
+    const sign = () => partner.post(`deliverables/${opinion.id}/sign`, {});
+    await failure(await sign(), 400, 'STATEMENTS_NOT_MANAGEMENT_APPROVED');
+    const seen = await ok(await contact.get(`/accounting/packages/${packageId}`));
+    await ok(await contact.post(`/accounting/packages/${packageId}/decision`, { decision: 'APPROVED', reviewed: true, expectedHash: seen.packageHash, requestId: randomUUID(), expectedLatestDecisionId: seen.latestDecisionId,
+      presentationRevisionId: seen.composition.presentationRevisionId, presentationCompositionId: seen.composition.compositionId, compositionManifestDigest: seen.composition.compositionManifestDigest,
+      comment: '', evidenceReference: 'Board resolution of 20 March 2027' }));
+    for (const [who, stage] of [[manager, 'ACCOUNTING_REVIEW'], [partner, 'PARTNER_APPROVAL']] as const)
+      await send(who, `${pkg}/reviews`, { requestId: randomUUID(), expectedLatestDecisionId: (await read(who, pkg)).reviews.at(-1).id, stage, decision: 'APPROVED', evidenceMode: 'SIGNED_IN',
+        evidenceReference: 'Read in full', comment: null, presentationRevisionId: revisionId, presentationCompositionId: composition.id, compositionManifestDigest: composition.manifestDigest });
+    await failure(await sign(), 400, 'SIGNED_LOR_MISSING');
+
+    // The manager prepares the letter, the Partner approves and shares it.
+    const letter = `app/${e}/completion/representation-letter`;
+    await failure(await senior.post(`${e}/representation-letter`, {}), 400, 'request.invalid');
+    { const { page, problems } = desk.manager;
+      await visit(page, letter);
+      await page.getByLabel('Client contact who gets the letter').selectOption({ label: 'noor@gulf.example' });
+      await page.getByLabel('Name of the person who signs').fill('Salma Al Kuwari');
+      await page.getByLabel('Position in the company').fill('General manager');
+      await page.getByLabel('Why this person may sign for the company').fill('General manager according to the commercial registration on file.');
+      await page.getByRole('checkbox', { name: 'I checked the text against the audit file, and who signs it.' }).check();
+      await photograph(page, 'representation-letter-text', problems);
+      await wide(page);
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await page.getByRole('button', { name: 'Create the letter' }).click();
+      await page.getByRole('button', { name: 'Create this version' }).click();
+      await page.getByRole('heading', { name: 'Version 1' }).waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Approve and share with the client' }).count(), 0); }
+    { const { page } = desk.partner;
+      await visit(page, letter);
+      await page.getByRole('button', { name: 'Approve and share with the client' }).click();
+      await page.getByRole('button', { name: 'Approve and share', exact: true }).click();
+      await page.getByText('noor@gulf.example').first().waitFor();
+      await page.getByRole('button', { name: 'Approve and share with the client' }).waitFor({ state: 'detached' }); }
+
+    // The client reads it, signs it and sends it. The first scan misses a page, so the Partner sends it back.
+    const upload = async (text: string) => {
+      const { page } = desk.client;
+      await page.getByLabel('Signed letter as PDF').setInputFiles(scannedPage(text));
+      await page.getByRole('checkbox', { name: /has all pages of the letter, signed by Salma Al Kuwari/ }).check();
+      await page.getByRole('button', { name: 'Send the signed letter' }).click();
+      await page.getByText(/Your signed letter arrived on/).waitFor();
+    };
+    { const { page } = desk.client;
+      await visit(page, 'portal');
+      await page.getByRole('link', { name: 'Open the letter' }).click();
+      await page.getByRole('checkbox', { name: /I received this letter/ }).check();
+      await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+      await upload('Signed letter, first page only'); }
+    const check = async (text: string, button: string) => {
+      const { page } = desk.partner;
+      await visit(page, `app/${e}/completion`);
+      const open = page.locator('[data-signed-letter]', { has: page.getByRole('button', { name: button }) });
+      await open.getByRole('textbox').fill(text);
+      await open.getByRole('checkbox').check();
+      await open.getByRole('button', { name: button }).click();
+      await open.waitFor({ state: 'detached' });
+    };
+    await check('The second page is missing.', 'Send it back to the client');
+    { const { page, problems } = desk.client;
+      await page.reload();
+      await page.getByText(/sent the copy of .* back: The second page is missing\. Please send a new one\./).waitFor();
+      await photograph(page, 'representation-letter-client', problems);
+      await wide(page);
+      await upload('Signed letter, all pages'); }
+    const { scan } = await read(partner, `deliverables/${(await db.nativeRepresentationScan.findFirstOrThrow({ orderBy: { uploadedAt: 'desc' } })).deliverableId}/native-representation-scan`);
+    await failure(await manager.post(`representation-scans/${scan.scanId}/verify`, { expectedSha256: scan.scanSha256, reason: 'Signature checked', reviewed: true }), 403, 'scope.denied');
+    await check('Signature, person and all pages checked', 'The letter is in order');
+    { const { page, problems } = desk.partner;
+      await visit(page, letter);
+      await page.getByRole('heading', { name: 'Version 1' }).waitFor();
+      await photograph(page, 'representation-letter-checked', problems);
+      await wide(page); }
+
+    // The Partner signs and authorizes the report. Finance posts the balance invoice that this drafted.
+    await ok(await sign());
+    await decide('partner', 'Authorize the final report', 'DELIVERABLE_RELEASE');
+    const { items } = await read(finance, 'finance/invoices'), balance = items.find((item: { invoiceNumber: string }) => item.invoiceNumber.endsWith('-BAL'));
+    assert.equal(balance.status, 'DRAFT');
+    await send(finance, `finance/invoices/${balance.id}/submit`);
+    await send(checker, `finance/invoices/${balance.id}/approve`, { reviewed: true });
+    await send(finance, `finance/invoices/${balance.id}/post`);
+
+    // The Partner reads what leaves the firm together, and issues it.
+    const { value: candidateId } = await send(partner, `${e}/completion/release-candidate`, { packageId });
+    { const { page, problems } = desk.partner;
+      await visit(page, `app/releases/${candidateId}`);
+      const checkpoint = page.getByRole('region', { name: 'Record manifest checkpoint' });
+      await checkpoint.getByRole('button', { name: 'Read the manifest of this candidate' }).click();
+      await checkpoint.getByText(packageId, { exact: true }).waitFor();
+      assert.equal(await checkpoint.getByText('Missing', { exact: true }).count(), 0);
+      await photograph(page, 'release-candidate', problems);
+      await wide(page);
+      await checkpoint.getByLabel('Authorized release key').fill('REL-2026-GULF');
+      await checkpoint.getByRole('checkbox').check();
+      await checkpoint.getByRole('button', { name: 'Record checkpoint' }).click();
+      const issue = page.getByRole('region', { name: 'Issue exact package' });
+      await page.getByText(/^verified — Checkpoint verified/).waitFor();
+      await issue.getByLabel('Authorized release key').fill('REL-2026-GULF');
+      await issue.getByRole('button', { name: 'Issue release' }).click();
+      await page.getByText('This candidate already has an immutable release event.').waitFor(); }
+    await work('POST_SIGNING_BEFORE_RELEASE');
+    const released = await decide('partner', 'Release the final package', 'COMPLIANCE_COUNTDOWN');
+    await photograph(desk.partner.page, 'workflow-released', desk.partner.problems);
+    await released.getByText('Lock compliance archive').waitFor();
+    assert.deepEqual((({ stageIndex, complianceCountdownDays, localArchiveState }) => [stageIndex, complianceCountdownDays, localArchiveState])((await read(senior, `${e}/lifecycle`)).summary), [10, 60, 'SCHEDULED']);
+
+    // The client collects the final documents. After the file is closed they are gone from the portal.
+    { const { page } = desk.client;
+      await visit(page, 'portal');
+      const documents = page.getByRole('region', { name: 'Final documents' });
+      const download = page.waitForEvent('download');
+      await documents.getByRole('link', { name: /Download the final documents/ }).click();
+      assert.match((await download).suggestedFilename(), /\.zip$/); }
+    const ready = await read(partner, `${e}/early-lock/readiness`);
+    assert.deepEqual(ready.blockers, []);
+    await send(partner, `${e}/early-lock`, { expectedRevision: String(ready.revision), partnerConfirmed: true, rationale: 'All papers are complete and filed.', archiveReadinessDigest: ready.archiveReadinessDigest });
+    const closed = await read(senior, `${e}/progress`);
+    assert.deepEqual([closed.canonicalStage, closed.gateOpen, closed.gates], ['ARCHIVED_READ_ONLY', false, []]);
+    assert.deepEqual(await ok(await contact.get('/bundles')), { bundles: [] });
+    // The readiness panel tells the manager that commercial evidence is for other roles.
+    assert.deepEqual(Object.values(desk).flatMap(place => place.problems).filter(problem => !problem.endsWith('/onboarding-readiness answered 403')), []);
+  } finally { await browser.close(); }
+}));

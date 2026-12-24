@@ -201,3 +201,9 @@ payload to infer the release actor when transition access is unavailable.
 `OverdueFeeAssessment` is the Engagement Partner's append-only decision on the invoices that `overduePriorFees` of practice lists. The gate
 `PRIOR_FEES_OVERDUE` stops the authorization of an audit report until every listed invoice is settled or covered. An assessment covers an
 invoice only up to the amount owed when it was made.
+
+### Steps after fieldwork
+
+`workflow-decision.ts` records the manager's approval, the authorization of the report and the final package for the staff interface.
+The staffed manager or Partner ends the manager review; the other two need the assigned Partner. `applyLifecycleCommand` checks the
+evidence again. The plan, the return to fieldwork and the archive lock keep their own commands. Test: `apps/api/tests/whole-audit.integration.ts`.

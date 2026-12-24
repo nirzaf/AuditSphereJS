@@ -187,7 +187,8 @@ test('[AC-52] unsupported service routes stay unavailable and never reach a stat
       await refused(await post(`engagements/${id}/completion/eqr-applicability`, { required: false, criteria: [], rationale: 'Not a public-interest entity.', reviewerUserId: null, reviewerBasis: null, requestKey: randomUUID(), expectedVersion: 0 }),
         409, 'AUDIT_SERVICE_ROUTE_REQUIRED');
       // No progress percentage is invented for a route without supported evidence.
-      await refused(await get(`engagements/${id}/progress`), 409, 'progress.evidence-unsupported');
+      const progress = await (await get(`engagements/${id}/progress`)).json();
+      assert.deepEqual([progress.lifecycleRoute, progress.stageIndex, progress.canonicalStage, progress.percentComplete, progress.gateOpen], [false, null, null, null, true]);
       assert.deepEqual(await db.engagement.findUniqueOrThrow({ where: { id }, select: { state: true, version: true } }),
         { state: 'PORTAL_ACTIVE_PLANNING', version });
     }

@@ -4749,7 +4749,7 @@
               "type": "boolean"
             },
             "unmet": {
-              "maxItems": 45,
+              "maxItems": 50,
               "type": "array",
               "items": {
                 "type": "object",
@@ -4789,6 +4789,11 @@
                       "REPORT_OPINION_MISSING",
                       "PARTNER_IMAGE_APPROVAL_MISSING",
                       "SIGNED_LOR_MISSING",
+                      "REPRESENTATION_DIFFERENCES_CHANGED",
+                      "REPRESENTATION_DATE_INVALID",
+                      "REPRESENTATION_PERIOD_MISMATCH",
+                      "STATEMENTS_MISSING",
+                      "STATEMENTS_NOT_MANAGEMENT_APPROVED",
                       "FINAL_BUNDLE_MISSING",
                       "FINAL_INVOICE_MISSING",
                       "CLIENT_UPLOAD_FREEZE_MISSING",

@@ -72,12 +72,12 @@ export function nativeAggregatePrepare(actor:Actor,engagementId:string,body:unkn
 }
 export async function nativeAggregateReview(actor:Actor,engagementId:string|null,assessmentId:string,body:unknown,execute:boolean){
   // The source direct route names only the assessment. Resolve through the caller's exact
-  // firm and current APPROVER seat; canonical scoped write reauthorizes under lock.
+  // firm and current reviewing seat; canonical scoped write reauthorizes under lock.
   if(!engagementId){
     if(!actor.staff)throw denied();
     const [row]=await db.$queryRaw<{engagementId:string}[]>`SELECT a."engagementId" FROM "NativeDifferenceAggregateEvent" a
-      JOIN "Membership" m ON (m."firmId",m."clientId",m."engagementId",m."userId",m.role)=
-        (a."firmId",a."clientId",a."engagementId",${actor.userId}::uuid,'APPROVER')
+      JOIN "Membership" m ON (m."firmId",m."clientId",m."engagementId",m."userId")=
+        (a."firmId",a."clientId",a."engagementId",${actor.userId}::uuid) AND m.role IN ('REVIEWER','APPROVER')
       WHERE (a."firmId",a.id,a.action)=(${actor.firmId}::uuid,${assessmentId}::uuid,'PREPARE')`;
     if(!row)throw denied();
     engagementId=row.engagementId;

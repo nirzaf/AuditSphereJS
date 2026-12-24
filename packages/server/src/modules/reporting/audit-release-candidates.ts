@@ -8,6 +8,7 @@ import { completionPlan, partnerAssignmentAt, requireCurrentCompletionPlan } fro
 import { confirmationOpinionBlocker } from './confirmation-opinion.js';
 import { authorizedReportFilter, issueAuditRelease } from './audit-release.js';
 import { opinionsSinceReturn } from './partner-return.js';
+import { statementsApprovalBlocker } from './report-evidence.js';
 
 const sha256Hex = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
 const uuid = z.uuid().toLowerCase().refine((v) => v !== '00000000-0000-0000-0000-000000000000');
@@ -88,11 +89,11 @@ async function currentManifest(tx: Prisma.TransactionClient, scope: Scope, stage
     signedReportSha256: sigApproval?.signedReportSha256 ?? null,
     scanVerificationId: scanVerif?.id ?? null,
   };
-  const manifestDigest = sha256Hex(JSON.stringify(manifestPayload));
-  const preflightReady = Boolean(opinion && sigApproval && scanVerif &&
+  const manifestText = JSON.stringify(manifestPayload), manifestDigest = sha256Hex(manifestText);
+  const preflightReady = Boolean(opinion && sigApproval && scanVerif && !await statementsApprovalBlocker(tx, scope) &&
     sigApproval.opinionRecordId === opinion.id && sigApproval.reportSha256 === opinion.reportDigest);
 
-  return { pkg, targetRevision, manifestDigest, preflightReady, sigApproval, scanVerif };
+  return { pkg, targetRevision, manifestText, manifestDigest, preflightReady, sigApproval, scanVerif };
 }
 
 async function lockEngagement(tx: Prisma.TransactionClient, scope: Scope) {
@@ -261,6 +262,19 @@ export async function getReleaseCandidate(actorId: string, candidateId: string) 
       preflightReady: Boolean(candidate.preflightReady && current && (issued ? sigApproval && scanVerif : manifest?.preflightReady) && !confirmations),
     };
   });
+}
+
+/** The exact manifest a Partner reviews and authorizes: which statements, report, signature and letter leave the firm together. */
+export async function releaseCandidateManifest(actorId: string, candidateId: string) {
+  const { manifestDigest } = await getReleaseCandidate(actorId, candidateId);
+  return db.$transaction(async tx => {
+    const { firmId, clientId, engagementId } = await tx.auditReleaseCandidate.findUniqueOrThrow({ where: { id: candidateId }, select: { firmId: true, clientId: true, engagementId: true } });
+    const scope: Scope = { firmId, clientId, engagementId };
+    const { state } = await tx.engagement.findUniqueOrThrow({ where: { id: engagementId }, select: { state: true } });
+    const manifest = await currentManifest(tx, scope, state);
+    if (manifest?.manifestDigest !== manifestDigest) throw new UiError(400, 'revision.stale', 'The statements, the report or the letter changed. Prepare a new release candidate.');
+    return { text: manifest.manifestText, digest: manifestDigest };
+  }, { isolationLevel: 'RepeatableRead' });
 }
 
 /**

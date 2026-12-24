@@ -9,7 +9,7 @@ import { arr, decode, guid, obj, str } from '../../core/decode';
 import {
   WORKFLOW_PHASES, EngagementMilestonePlan, EngagementWorkflowReport, PhaseChecklist, WorkbenchLink, WorkflowMilestoneRow,
   decodeEngagementMilestonePlan, decodeEngagementWorkflowReport, decodeEngagementWorkflowTasks, EngagementWorkflowTask,
-  decodeNativeActiveWorkflow, NativeActiveWorkflow, phaseChecklists, projectWorkflowMilestones, workbenchLinksFor,
+  decodeNativeActiveWorkflow, NativeActiveWorkflow, WORKFLOW_DECISIONS, phaseChecklists, projectWorkflowMilestones, workbenchLinksFor,
 } from './engagement-workflow-contracts';
 import { EngagementReminders } from './engagement-reminders';
 import { WorkflowTaskCreate } from './workflow-task-create';
@@ -37,6 +37,7 @@ const assigneeOptionsDecoder = arr(obj({ userId: guid, displayName: str(200) }),
 export class EngagementWorkflow {
   readonly engagementId = input.required<string>();
   readonly workflowPhases = WORKFLOW_PHASES;
+  readonly decisions = WORKFLOW_DECISIONS;
   readonly nativeWorkflow = signal<NativeActiveWorkflow | null>(null);
   readonly data = signal<EngagementWorkflowReport | null>(null);
   readonly milestonePlan = signal<EngagementMilestonePlan | null>(null);
@@ -59,6 +60,10 @@ export class EngagementWorkflow {
   readonly assignmentBusy = signal(false);
   readonly assignmentMessage = signal('');
   readonly assignmentFailed = signal(false);
+  readonly decisionReviewed = signal(false);
+  readonly deciding = signal(false);
+  readonly decisionMessage = signal('');
+  readonly decisionFailed = signal(false);
 
   private readonly http = inject(HttpClient);
   private readonly session = inject(SessionService);
@@ -66,6 +71,9 @@ export class EngagementWorkflow {
   private milestoneRequest?: Subscription;
   private taskRequest?: Subscription;
   private assignmentRequest?: Subscription;
+  private decisionRequest?: Subscription;
+  /** One key per decision and version, so a repeated click is the same decision. */
+  private decisionKey: { decision: string; key: string } | null = null;
   private destroyed = false;
 
   constructor() {
@@ -85,6 +93,9 @@ export class EngagementWorkflow {
         this.assignmentUserId.set('');
         this.assignmentReviewed.set(false);
         this.assignmentRequest?.unsubscribe();
+        this.decisionRequest?.unsubscribe();
+        this.deciding.set(false);
+        this.decisionMessage.set('');
         this.checklistError.set('');
         this.nativeWorkflow.set(null);
         this.data.set(null);
@@ -104,6 +115,7 @@ export class EngagementWorkflow {
       this.milestoneRequest?.unsubscribe();
       this.taskRequest?.unsubscribe();
       this.assignmentRequest?.unsubscribe();
+      this.decisionRequest?.unsubscribe();
     });
   }
 
@@ -232,6 +244,34 @@ export class EngagementWorkflow {
       });
   }
 
+  /** Records the step the evidence allows. The server checks the evidence and the authority again. */
+  decide(report: NativeActiveWorkflow): void {
+    const gate = report.evidenceGate, version = gate?.decision?.expectedVersion;
+    if (!gate || version === undefined || !this.decisionReviewed() || this.deciding()) return;
+    const decision = `${report.engagementId}:${gate.command}:${version}`, generation = this.session.invalidation();
+    if (this.decisionKey?.decision !== decision) this.decisionKey = { decision, key: crypto.randomUUID() };
+    this.deciding.set(true); this.decisionFailed.set(false); this.decisionMessage.set('');
+    const current = () => !this.destroyed && generation === this.session.invalidation() && this.engagementId().toLowerCase() === report.engagementId.toLowerCase();
+    this.decisionRequest = this.http.post<unknown>(`/api/ui/engagements/${report.engagementId}/workflow/decision`,
+      { command: gate.command, expectedVersion: version, idempotencyKey: this.decisionKey.key, reviewed: true }).pipe(timeout(60000)).subscribe({
+        next: () => {
+          if (!current()) return;
+          this.deciding.set(false); this.decisionReviewed.set(false);
+          this.load();
+          this.decisionMessage.set('The decision is recorded.');
+        },
+        error: (error: { status?: number; error?: { message?: unknown } }) => {
+          if (!current()) return;
+          this.deciding.set(false); this.decisionFailed.set(true);
+          if (error.status === 401) { this.session.clear(); return; }
+          const message = error.error?.message;
+          this.load();
+          this.decisionMessage.set(error.status === 400 && typeof message === 'string' ? message
+            : error.status === 403 ? 'Your role does not allow this decision.' : 'The decision is not confirmed. Check the stage above before you try again.');
+        },
+      });
+  }
+
   taskStateLabel(status: string): string {
     return ({ OPEN: 'Open', IN_PROGRESS: 'In progress', COMPLETED: 'Done', CANCELLED: 'Cancelled' } as Record<string, string>)[status] ?? 'Unknown';
   }
@@ -241,6 +281,7 @@ export class EngagementWorkflow {
   }
 
   load(): void {
+    this.decisionReviewed.set(false);
     const id = this.engagementId()?.toLowerCase();
     if (!id || !guidPattern.test(id)) {
       this.nativeWorkflow.set(null);

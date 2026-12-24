@@ -11,13 +11,13 @@ import { renderDeliverableDocx } from '../../platform/deliverable-docx.js';
 import { portalTermsKnown, requireNativePortalTerms } from '../commercial/public.js';
 import { completionWrite,type CompletionTx } from './completion-authority.js';
 import { currentDifferencePlanning } from './native-audit-differences.js';
+import { representationObstacle,representationPolicyId } from './representation-basis.js';
+import { planningCapability,type Scope } from '../../platform/authorization.js';
 
-export const NATIVE_REPRESENTATION_TEST_POLICY=Symbol('NATIVE_REPRESENTATION_TEST_POLICY');
-export type NativeRepresentationTestPolicy={readonly policyId:string};
 export const representationMime='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 export const representationKind='REPRESENTATION_LETTER';
-export const representationTitle='Unsigned representation letter draft';
-export const representationMessage='Unsigned representation-letter draft generated for review. Not signed, released or audited for whole-engagement completeness.';
+export const representationTitle='Representation letter';
+export const representationMessage='The representation letter was created. It is unsigned, and the client cannot see it yet.';
 const flags={nativePreIssueRepresentationOnly:true,wholeAuditCurrentnessVerified:false,signed:false,released:false} as const;
 const maxBytes=524_288;
 const format=z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
@@ -41,7 +41,6 @@ const stale=()=>new UiError(409,'revision.stale');
 const blocked=()=>new UiError(409,'gate.blocked');
 type Actor=StaffSessionActor;
 type Tx=CompletionTx;
-type Fixture=NativeRepresentationTestPolicy|undefined;
 type Action='DRAFT'|'SHARE';
 const sha=(v:Uint8Array|string)=>createHash('sha256').update(v).digest('hex');
 function input<S extends z.ZodType>(schema:S,v:unknown):z.output<S>{
@@ -50,9 +49,10 @@ function input<S extends z.ZodType>(schema:S,v:unknown):z.output<S>{
 function output<S extends z.ZodType>(schema:S,v:unknown):z.output<S>{
  const p=schema.safeParse(v);if(!p.success)throw blocked();return p.data;
 }
-function exactPolicy(f:Fixture){
- if(process.env.NODE_ENV!=='test'||!f||!format.safeParse(f.policyId).success)throw unavailable();
- return f.policyId;
+/** The text and signatory a letter was made from. The database refuses it once a newer text replaces it. */
+async function policyOfDraft(client:Pick<Tx,'nativeRepresentationDraft'>,firmId:string,id:string){
+ const row=await client.nativeRepresentationDraft.findFirst({where:{firmId,id},select:{policyId:true}});
+ if(!row)throw denied();return row.policyId;
 }
 async function sql<T>(tx:Tx,q:Prisma.Sql):Promise<T>{
  const [r]=await tx.$queryRaw<{v:T}[]>(q);if(!r)throw blocked();return r.v;
@@ -74,20 +74,31 @@ async function pg<T>(f:()=>Promise<T>){
 }
 const actorId=(a:Actor)=>{if(!a.staff||!epoch.safeParse(a.generation).success)throw denied();};
 const location=z.object({firmId:format,clientId:format,engagementId:format});
-async function staffLocation(a:Actor,p:string,d:string){
- actorId(a);await requireStaffSession(db,a);
+async function staffLocation(a:Actor,d:string){
+ actorId(a);await requireStaffSession(db,a);const p=await policyOfDraft(db,a.firmId,d);
  const v=await pg(()=>sql(db,Prisma.sql`SELECT public.native_representation_locator(
    ${p}::uuid,'STAFF_DRAFT'::text,${d}::uuid,${a.userId}::uuid,${a.firmId}::uuid) v`));
  if(v===null)throw denied();
- const g=output(location,v);if(g.firmId!==a.firmId)throw denied();return g;
+ const g=output(location,v);if(g.firmId!==a.firmId)throw denied();return {...g,policyId:p};
 }
-function staff<T>(a:Actor,p:string,g:string,fn:(tx:Tx,k:Prisma.Sql)=>Promise<T>,known?:z.output<typeof location>,checkPlanning=true){
+function staff<T>(a:Actor,g:string,fn:(tx:Tx,k:Prisma.Sql,scope:Scope)=>Promise<T>,known?:z.output<typeof location>&{policyId:string},checkPlanning=true,none?:(tx:Tx,obstacle:string|null)=>Promise<T>){
  actorId(a);
  return pg(()=>completionWrite(a,g,async(tx,ctx)=>{
   if(known&&(known.clientId!==ctx.scope.clientId||known.engagementId!==g||known.firmId!==ctx.scope.firmId))throw denied();
+  const p=known?.policyId??await representationPolicyId(tx,ctx.scope.firmId,g);
+  if(none){
+   // Without a text, or while the file is not ready for a letter, the page says what comes first.
+   const obstacle=await representationObstacle(tx,ctx);
+   if(!p||obstacle){
+    if(!await planningCapability(tx,a.userId,'NATIVE_REPRESENTATION_PREPARE',ctx.scope)&&
+       !await planningCapability(tx,a.userId,'NATIVE_REPRESENTATION_DISCLOSE',ctx.scope))throw denied();
+    return none(tx,obstacle);
+   }
+  }
+  if(!p)throw unavailable();
   const k=Prisma.sql`${ctx.scope.firmId}::uuid,${ctx.scope.clientId}::uuid,${g}::uuid,${a.userId}::uuid,${a.sessionId}::uuid,
     ${BigInt(a.generation)}::bigint,${p}::uuid`;
-  const value=await fn(tx,k);
+  const value=await fn(tx,k,ctx.scope);
   if(checkPlanning&&(ctx.obstacle||!await currentDifferencePlanning(tx,ctx)))throw blocked();
   return value;
  }));
@@ -103,8 +114,9 @@ async function currentTerms(tx:Tx,firmId:string,raw:unknown){
 const section=z.strictObject({heading:text(200),paragraphs:z.array(text(2000)).min(1).max(12)});
 const renderProof=z.object({
  sourceModel:z.object({firmName:text(400),clientName:text(400),periodStart:z.iso.date(),periodEnd:z.iso.date(),currency:z.string().regex(/^[A-Z]{3}$/),
-  materialityAssessmentId:format,differenceAssessmentId:format,differenceReviewId:format,differencePopulationHash:digest,differenceRatificationId:format,
-  uncorrectedCount:z.coerce.number().int().min(1).max(500),grossUncorrected:f6,netUncorrected:f6,
+  materialityAssessmentId:format,differenceAssessmentId:format.nullable(),differenceReviewId:format.nullable(),
+  differencePopulationHash:digest.nullable(),differenceRatificationId:format.nullable(),signatoryName:text(200).optional(),signatoryPosition:text(200).optional(),
+  uncorrectedCount:z.coerce.number().int().min(0).max(500),grossUncorrected:f6,netUncorrected:f6,
   approvedTemplateSections:z.array(section).min(1).max(10)}).passthrough(),
  templateText:text(16000),templateSha256:digest,sourceDigest:digest,version,artifactDate:z.iso.date(),
 });
@@ -112,19 +124,20 @@ async function render(tx:Tx,k:Prisma.Sql,r:string){
  const v=output(renderProof,await staffRead(tx,k,'RENDER'));
  let parsed:unknown;try{parsed=JSON.parse(v.templateText);}catch{throw blocked();}
  if(sha(v.templateText)!==v.templateSha256||!isDeepStrictEqual(parsed,v.sourceModel.approvedTemplateSections))throw blocked();
- const {firmName,clientName,periodEnd,currency,grossUncorrected,netUncorrected}=v.sourceModel;
- const b=renderDeliverableDocx({firmName,title:representationTitle,
-  reference:'representation-letter-'+r+'-v'+v.version,date:new Date(v.artifactDate+'T00:00:00.000Z'),
-  addressedTo:'The authorized representative for '+clientName,
+ const {firmName,clientName,currency,grossUncorrected,netUncorrected,uncorrectedCount,signatoryName,signatoryPosition}=v.sourceModel;
+ // The client puts this on its own letterhead, so its name leads and the audit firm is addressed.
+ const b=renderDeliverableDocx({firmName:clientName,title:representationTitle,
+  reference:'representation-letter-'+r+'-v'+v.version,date:new Date(v.artifactDate+'T00:00:00.000Z'),addressedTo:firmName,
   sections:[
-   {heading:'Unsigned pre-issue draft for review',paragraphs:[
-    'Period ended '+periodEnd+'. This draft is limited to the approved accounting source and the independently reviewed uncorrected differences recorded for this scope.',
-    'No audit opinion, signature, verification, whole-audit completeness statement or release is included.',
-   ]},
    ...v.sourceModel.approvedTemplateSections,
-   {heading:'Recorded uncorrected differences in this draft scope',
-    paragraphs:['Gross recorded amount: '+grossUncorrected+' '+currency+'.','Net signed amount: '+netUncorrected+' '+currency+'.']},
+   {heading:'Uncorrected misstatements',paragraphs:uncorrectedCount===0
+    ?['No uncorrected misstatements were recorded in the audit documentation at the date of this letter.']
+    :['Uncorrected misstatements recorded in the audit documentation: '+uncorrectedCount+'. Gross amount: '+grossUncorrected+' '+currency+
+      '. Net signed amount: '+netUncorrected+' '+currency+'.',
+      'In our opinion, their effects are immaterial, individually and in aggregate, to the financial statements taken as a whole.']},
   ],
+  signatureLabel:'Signed on behalf of management',
+  signatureLines:['Name: '+(signatoryName??''),'Position: '+(signatoryPosition??''),'Signature: ______________________________','Date: ______________________________'],
  });
  if(b.byteLength<200||b.byteLength>maxBytes)throw blocked();
  return {bytes:b,sha:sha(b),v};
@@ -166,23 +179,35 @@ const stateModel=z.object({
  drafts:z.array(z.object({deliverableId:format,version,artifactSha256:digest,sourceDigest:digest,current:z.boolean(),
   reviewId:format.nullable(),acknowledgedAt:z.string().nullable(),preparedByMe:z.boolean(),fileName:text(100),byteCount:z.number().int().min(200).max(maxBytes)})).max(100),
 });
-export function nativeRepresentationState(a:Actor,f:Fixture,g0:unknown,q:unknown){
- const p=exactPolicy(f),g=input(format,g0);input(empty,q);
- return staff(a,p,g,async(tx,k)=>{
+/** The newest signed copy of each letter: waiting for the Partner, sent back to the client, or checked. */
+async function signedCopies(tx:Tx,scope:Scope,letters:string[]){
+ const copies=letters.length?await tx.nativeRepresentationScan.findMany({where:{...scope,deliverableId:{in:letters}},
+  orderBy:[{uploadedAt:'asc'},{id:'asc'}],select:{id:true,deliverableId:true,uploadedAt:true}}):[];
+ const ids=copies.map(c=>c.id);
+ const [checked,returned]=[await tx.nativeRepresentationScanVerification.findMany({where:{scanId:{in:ids}},select:{scanId:true}}),
+  await tx.nativeRepresentationScanReturn.findMany({where:{scanId:{in:ids}},select:{scanId:true}})].map(rows=>new Set(rows.map(row=>row.scanId)));
+ return new Map(copies.map(c=>[c.deliverableId,{uploadedAt:c.uploadedAt,
+  status:checked!.has(c.id)?'MANUALLY_VERIFIED' as const:returned!.has(c.id)?'RETURNED' as const:'PENDING' as const}]));
+}
+export function nativeRepresentationState(a:Actor,g0:unknown,q:unknown){
+ const g=input(format,g0);input(empty,q);
+ return staff(a,g,async(tx,k,scope)=>{
   const s=output(stateModel,await staffRead(tx,k,'ROOT'));
   if(s.engagementId!==g||s.drafts.some(d=>d.fileName!==fileName(d.deliverableId,d.version)))throw stale();
   if(s.mandate)await currentTerms(tx,a.firmId,s.mandate);
   const mandate=s.mandate?{mandateId:s.mandate.mandateId,recipientLabel:s.mandate.recipientLabel}:null;
-  return {...s,mandate,...flags,kind:representationKind,drafts:s.drafts.map(d=>({...d,
+  const copies=await signedCopies(tx,scope,s.drafts.map(d=>d.deliverableId));
+  return {...s,mandate,...flags,kind:representationKind,obstacle:null as string|null,drafts:s.drafts.map(d=>({...d,signedCopy:copies.get(d.deliverableId)??null,
    canShare:s.canShare&&d.current&&!d.preparedByMe&&d.reviewId===null,
    downloadPath:d.current?'/api/ui/deliverables/'+d.deliverableId+'/native-representation/download':null}))};
- });
+ },undefined,true,async(_tx,obstacle)=>({engagementId:g,canPrepare:false,canShare:false,sourceDigest:null,
+  mandate:null,...flags,kind:representationKind,obstacle,drafts:[]}));
 }
-export function nativeRepresentationDraft(a:Actor,f:Fixture,g0:unknown,raw:unknown,apply:boolean,q:unknown={}){
- const p=exactPolicy(f),g=input(format,g0);input(empty,q);
+export function nativeRepresentationDraft(a:Actor,g0:unknown,raw:unknown,apply:boolean,q:unknown={}){
+ const g=input(format,g0);input(empty,q);
  const x=apply?input(draftAction,raw):null;
  const r=x?.requestId??input(draft,raw).requestId;
- return staff(a,p,g,async(tx,k)=>{
+ return staff(a,g,async(tx,k)=>{
   if(x){
    const prior=await staffRead(tx,k,'RECEIPT_DRAFT',null,r,x.expectedRequestHash);
    if(prior!==null){
@@ -203,10 +228,10 @@ export function nativeRepresentationDraft(a:Actor,f:Fixture,g0:unknown,raw:unkno
   return {value:{deliverableId:stored.deliverableId,message:representationMessage}};
  });
 }
-export async function nativeRepresentationShare(a:Actor,f:Fixture,d0:unknown,raw:unknown,apply:boolean,q:unknown={}){
- const p=exactPolicy(f),d=input(format,d0);input(empty,q);
- const action=apply?input(shareAction,raw):null,x=action??input(share,raw),g=await staffLocation(a,p,d);
- return staff(a,p,g.engagementId,async(tx,k)=>{
+export async function nativeRepresentationShare(a:Actor,d0:unknown,raw:unknown,apply:boolean,q:unknown={}){
+ const d=input(format,d0);input(empty,q);
+ const action=apply?input(shareAction,raw):null,x=action??input(share,raw),g=await staffLocation(a,d);
+ return staff(a,g.engagementId,async(tx,k)=>{
   const root=output(stateModel,await staffRead(tx,k,'ROOT'));
   if(!root.mandate||root.mandate.mandateId!==x.mandateId)throw denied();
   await currentTerms(tx,a.firmId,root.mandate);
@@ -224,9 +249,9 @@ export async function nativeRepresentationShare(a:Actor,f:Fixture,d0:unknown,raw
   return {value:stored.reviewId};
  },g);
 }
-export function nativeRepresentationReceipt(a:Actor,f:Fixture,g0:unknown,r0:unknown,q:unknown){
- const p=exactPolicy(f),g=input(format,g0),r=input(format,r0),x=input(receiptQuery,q);
- return staff(a,p,g,async(tx,k)=>{
+export function nativeRepresentationReceipt(a:Actor,g0:unknown,r0:unknown,q:unknown){
+ const g=input(format,g0),r=input(format,r0),x=input(receiptQuery,q);
+ return staff(a,g,async(tx,k)=>{
   const mode=x.action==='DRAFT'?'RECEIPT_DRAFT':'RECEIPT_SHARE';
   const v=await staffRead(tx,k,mode,null,r,x.requestHash);
   return {...flags,found:v!==null,receipt:v===null?null:presentReceipt(v,a,g,r,x.action,x.requestHash)};
@@ -242,15 +267,15 @@ function bytes(v:unknown,expected?:string){
   content[0]!==0x50||content[1]!==0x4b||content[2]!==3||content[3]!==4)throw stale();
  return {content,fileName:b.fileName,sha256:b.artifactSha256};
 }
-export async function nativeRepresentationStaffDownload(a:Actor,f:Fixture,d0:unknown,q:unknown){
- const p=exactPolicy(f),d=input(format,d0);input(empty,q);
- const g=await staffLocation(a,p,d);
- return staff(a,p,g.engagementId,async(tx,k)=>bytes(await staffRead(tx,k,'STAFF_DOWNLOAD',d),d),g);
+export async function nativeRepresentationStaffDownload(a:Actor,d0:unknown,q:unknown){
+ const d=input(format,d0);input(empty,q);
+ const g=await staffLocation(a,d);
+ return staff(a,g.engagementId,async(tx,k)=>bytes(await staffRead(tx,k,'STAFF_DOWNLOAD',d),d),g);
 }
 type Grant=PortalFinanceGrant;
-type PortalMode='LIST'|'DOWNLOAD'|'ACK';
+type PortalMode='LIST'|'NONE'|'DOWNLOAD'|'ACK';
 const grantKey=(s:Grant)=>[s.id,s.version,s.firmId,s.clientId,s.engagementId].join(':');
-async function portal<T>(token:string,p:string,mode:PortalMode,w:string|null,h:string|null,csrf:string|null,
+async function portal<T>(token:string,mode:PortalMode,w:string|null,h:string|null,csrf:string|null,
  project:(value:unknown,g:Grant)=>T){
  if(csrf!==null){try{await requirePortalCsrf(token,csrf);}catch{throw new UiError(403,'csrf.invalid');}}
  return pg(()=>db.$transaction(async tx=>{
@@ -262,6 +287,9 @@ async function portal<T>(token:string,p:string,mode:PortalMode,w:string|null,h:s
     expiresAt:{gt:new Date()},mustChangePassword:false},select:{id:true}});
    if(!check)throw new UiError(403,'csrf.invalid');
   }
+  const p=await representationPolicyId(tx,firmId,engagementId);
+  if(mode==='NONE'||!p&&mode==='LIST')return project({engagementId,documents:[]},grant);
+  if(!p)throw unavailable();
   const key=Prisma.sql`${firmId}::uuid,${clientId}::uuid,${engagementId}::uuid,${u}::uuid,${s}::uuid,${p}::uuid`;
   if(mode==='ACK'){
    const list=await sql(tx,Prisma.sql`SELECT public.native_representation_portal(${key},NULL::uuid,'LIST'::text,NULL::text,NULL::boolean) v`);
@@ -280,20 +308,25 @@ const portalDocs=z.object({engagementId:format,documents:z.array(z.object({
  reviewId:format,deliverableId:format,version,fileName:text(100),byteCount:z.number().int().min(200).max(maxBytes),
  artifactSha256:digest,acknowledgedAt:z.string().nullable(),
 })).max(50)});
-export function nativeRepresentationClientList(token:string,f:Fixture,q:unknown){
- const p=exactPolicy(f);input(empty,q);
- return portal(token,p,'LIST',null,null,null,(raw,g)=>{
+export function nativeRepresentationClientList(token:string,q:unknown){
+ input(empty,q);
+ const present=(raw:unknown,g:Grant)=>{
   const v=output(portalDocs,raw);
   if(v.engagementId!==g.engagementId||v.documents.some(d=>d.fileName!==fileName(d.deliverableId,d.version)))throw stale();
   return {...flags,engagementId:v.engagementId,documents:v.documents.map(d=>({...d,kind:representationKind,title:representationTitle,
    downloadPath:'/api/ui/portal/native-representations/'+d.reviewId+'/download'})),signedLetters:null,bundles:null};
+ };
+ // A colleague of the person who gets the letter, or a letter that is being changed: nothing to show, and no error either.
+ return portal(token,'LIST',null,null,null,present).catch(error=>{
+  if(error instanceof UiError&&[403,409].includes(error.getStatus()))return portal(token,'NONE',null,null,null,present);
+  throw error;
  });
 }
-export function nativeRepresentationClientDownload(token:string,f:Fixture,w0:unknown,q:unknown){
- const p=exactPolicy(f),w=input(format,w0);input(empty,q);
- return portal(token,p,'DOWNLOAD',w,null,null,v=>bytes(v));
+export function nativeRepresentationClientDownload(token:string,w0:unknown,q:unknown){
+ const w=input(format,w0);input(empty,q);
+ return portal(token,'DOWNLOAD',w,null,null,v=>bytes(v));
 }
-export function nativeRepresentationAck(token:string,csrf:string,f:Fixture,w0:unknown,b:unknown,q:unknown){
- const p=exactPolicy(f),w=input(format,w0),x=input(acknowledgement,b);input(empty,q);
- return portal(token,p,'ACK',w,x.sha256,csrf,v=>{if(v!==true)throw stale();return {value:true};});
+export function nativeRepresentationAck(token:string,csrf:string,w0:unknown,b:unknown,q:unknown){
+ const w=input(format,w0),x=input(acknowledgement,b);input(empty,q);
+ return portal(token,'ACK',w,x.sha256,csrf,v=>{if(v!==true)throw stale();return {value:true};});
 }

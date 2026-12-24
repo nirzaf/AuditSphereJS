@@ -26,7 +26,13 @@ test('[AC-27] equity controls preserve deficit signs and distinguish missing dat
   assert.equal(result.statement.rows.at(-1)?.current, '-3.000001');
   assert.ok(result.statement.rows.every(row => row.prior === null));
   assert.equal(result.checks.at(-1)?.code, 'EQUITY_COMPARATIVE');
-  const missing = equityStatement({ ...period, balances: period.balances.slice(0, 2) });
+  // D-P91: the schedule says zero for OCI, so a client without an OCI account is complete. An amount without an account is not.
+  const noOci = equityStatement({ ...period, balances: period.balances.slice(0, 2) });
+  assert.deepEqual(noOci.checks, equityStatement(period).checks);
+  assert.deepEqual(noOci.checks.filter(c => /^EQUITY_(ROLL|PROFIT|OCI|SFP)/.test(c.code)).map(c => c.passed), [true, true, true, true]);
+  const unmapped = equityStatement({ equityLines: [{ ...line, ociAmount: '1', closingAmount: '-2.000001' }], balances: period.balances.slice(0, 2) });
+  assert.deepEqual(unmapped.checks.filter(c => c.passed).map(c => c.code), ['EQUITY_ROLLFORWARD', 'EQUITY_PROFIT_CROSS_CAST']);
+  const missing = equityStatement({ ...period, balances: period.balances.slice(0, 1) });
   assert.deepEqual(missing.checks.filter(c => c.passed).map(c => c.code), ['EQUITY_ROLLFORWARD']);
   const reversed = equityStatement({ ...period, equityLines: [{ ...line, closingAmount: '3.000001' }] });
   assert.deepEqual(reversed.checks.filter(c => c.passed).map(c => c.code), ['EQUITY_PROFIT_CROSS_CAST', 'EQUITY_OCI_CROSS_CAST']);

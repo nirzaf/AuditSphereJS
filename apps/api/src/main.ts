@@ -48,7 +48,7 @@ export async function configureApiHttp(app: NestFastifyApplication, config = rea
 
 export async function main() {
   const config = readConfiguration();
-  const app = await NestFactory.create<NestFastifyApplication>(AppModule, createFastifyAdapter());
+  const app = await NestFactory.create<NestFastifyApplication>(AppModule, createFastifyAdapter(config.TRUSTED_PROXIES));
   await installRealtimeRedisAdapter(app, config.REDIS_URL);
   app.enableShutdownHooks();
   await configureApiHttp(app, config);

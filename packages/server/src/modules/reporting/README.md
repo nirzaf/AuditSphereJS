@@ -177,3 +177,10 @@ The local copy register contains requests without provider receipts. Neither an 
 ## Nest composition
 
 `reporting.module.ts` registers this module's controllers. Providers belong there too; `AppModule` only imports the module.
+
+## Evidence for the report
+
+`report-evidence.ts` says what the report still needs: statements that the client's management approved and a signed representation
+letter that the Partner checked. Signing, authorization, the release candidate and the release all ask it. `releaseCandidateManifest`
+returns the exact manifest that the Partner authorizes. In the statements a part that a company does not have is stated with zero
+(D-P91).

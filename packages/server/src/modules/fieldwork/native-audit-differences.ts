@@ -63,7 +63,7 @@ export function publicDifferenceProof(p:Proof){
 export async function canDifference(tx:Tx,actor:Actor,ctx:Context,action:AuthorityAction){
   const {scope,staffRole}=ctx;
   const maker=action==='DECLARE'||action==='AGGREGATE', partner=action==='RATIFY_MATERIALITY';
-  if(staffRole!==(maker?'PREPARER':'APPROVER'))return false;
+  if((staffRole==='PREPARER')!==maker||partner&&staffRole!=='APPROVER')return false;
   const at=new Date();
   const base=await Promise.all([
     planningCapability(tx,actor.userId,'FIELDWORK_WRITE',scope,at),
@@ -170,7 +170,7 @@ export async function nativeDifferenceList(actor:Actor,engagementId:string,query
     if(rows.length>500)throw blocked('The difference register exceeds the supported limit.');
     return {nativeUncorrectedOnly:true,nativeAggregateAvailable:declare||review,engagementId,currency:ctx.currency,canDeclare:!!p&&!!current&&declare&&rows.length<500,
       planning:p&&current?{materialityAssessmentId:p.assessmentId,ratificationId:current.ratificationId,
-        canRatify:partner&&!current.ratificationId&&!current.partnerDeclared&&p.materialityApproverId!==actor.userId&&current.authorId!==actor.userId}:null,
+        canRatify:partner&&!current.ratificationId&&!current.partnerDeclared&&current.authorId!==actor.userId}:null,
       items:rows.map(({fields,...r})=>({...r,...fields}))};
   });
 }
@@ -182,7 +182,7 @@ export async function accountingNativeDifferences(actor:Actor,query:unknown){
     const at=new Date();
     const candidates=await activeGrants(tx,actor.userId,'NATIVE_DIFFERENCE_REVIEW',at);
     if(!candidates.some(g=>g.firmId===actor.firmId))throw denied();
-    const seats=await tx.membership.findMany({where:{firmId:actor.firmId,userId:actor.userId,role:'APPROVER',user:{active:true,role:'APPROVER'}},
+    const seats=await tx.membership.findMany({where:{firmId:actor.firmId,userId:actor.userId,role:{in:['REVIEWER','APPROVER']},user:{active:true}},
       select:{clientId:true,engagementId:true},take:501});
     if(seats.length>500)throw blocked('The accounting review scope exceeds the supported limit.');
     const scopes:string[]=[];

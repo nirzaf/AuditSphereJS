@@ -32,6 +32,7 @@ import { advanceInvoiceEvidence, milestoneRevision } from '../practice/public.js
 import { acceptedInvoiceContract, draftBalanceOnRelease, engagementLetterTermsState, finalFeeNote, hasClientAcceptanceEvidence, openClientPortal } from '../commercial/public.js';
 import {
   auditFinalReleaseEvidence,
+  reportEvidenceBlockers,
   auditManagerReviewEvidence,
   confirmationOpinionBlocker,
   auditReportAuthorizationEvidence,
@@ -808,6 +809,8 @@ export async function evaluateEvidence(client: LifecycleClient, engagement: Plan
       values.signatureSpecimenId = reportEvidence.signatureApproval.signatureSpecimenId;
       values.firmSealSpecimenId = reportEvidence.signatureApproval.firmSealSpecimenId;
     }
+    // D-P90: the statements are approved by management and the representation letter is signed before the report is authorized.
+    for (const blocker of await reportEvidenceBlockers(client, scope, reportEvidence.signatureApproval?.reportDate ? new Date(reportEvidence.signatureApproval.reportDate) : null)) fail(blocker.code, blocker.message);
     // Revision 2.3 completion rule: review and completion procedures are reviewed before signing.
     const signing = evaluateWorkprogramGate(await loadWorkprogramReadiness(client, scope), 'REPORT_SIGNING');
     if (!signing.ready) fail('WORKPROGRAM_PRE_SIGNING_REVIEW_INCOMPLETE', describeGate('REPORT_SIGNING', signing));

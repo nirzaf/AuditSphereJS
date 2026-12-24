@@ -37,6 +37,7 @@ const root = obj({
   hasMoreRequests:(v:unknown,path:string)=>v===null?null:bool(v,path),
   nativeDelegatedSummaries:(v:unknown,p:string)=>v===undefined||v===null?null:arr(delegatedSummary,100)(v,p),
   nativeUnsignedManagementLettersAvailable:(v:unknown)=>v===true,
+  representationLetterAvailable:(v:unknown)=>v===true,
   nativePublishedJournalsAvailable:(v:unknown)=>v===true,
   packages:arr(packageSummary,50),asOfDateUtc:calendarDate,hasMorePackages:bool,packagePage:nat,packagePageSize:nat,
 });
@@ -103,6 +104,11 @@ export const decodeNativePortalWorkspace: Decoder<ReturnType<typeof root>> = (v,
           }
           @if (page.nativeUnsignedManagementLettersAvailable) {
             <p><a routerLink="/portal/unsigned-management-letters">Unsigned management letter drafts</a></p>
+          }
+          @if (page.representationLetterAvailable) {
+            <section class="panel" aria-labelledby="portal-representation"><h2 id="portal-representation">Representation letter</h2>
+              <p>Your auditors prepared the letter that your management signs before the audit report is issued.</p>
+              <p><a matButton="filled" routerLink="/portal/representation-letter">Open the letter</a></p></section>
           }
           @if (page.nativePublishedJournalsAvailable) {
             <p><a routerLink="/portal/published-journals">Published adjustment journals</a></p>

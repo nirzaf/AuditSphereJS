@@ -48,7 +48,7 @@ async function eligibleRecipient(tx:Tx,scope:Scope,membershipId:string){
 
 async function can(tx:Tx,ctx:Context,actor:Actor,a:StaffAction){
   const maker=a==='DRAFT';
-  if(ctx.staffRole!==(maker?'PREPARER':'APPROVER')||!ctx.prepare)return false;
+  if((ctx.staffRole==='PREPARER')!==maker||!ctx.prepare)return false;
   const t=new Date();
   const yes=await planningCapability(tx,actor.userId,maker?'NATIVE_MANAGEMENT_LETTER_PREPARE':'NATIVE_MANAGEMENT_LETTER_SHARE',ctx.scope,t);
   if(!yes||(!maker&&!ctx.review))return false;

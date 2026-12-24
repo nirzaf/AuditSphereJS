@@ -1,14 +1,20 @@
+import { createHash } from 'node:crypto';
 import type { ApiProblemCode } from '@auditsphere/contracts';
 
 export const BODY_LIMIT_BYTES = 16 * 1024 * 1024;
 export const MAX_REQUEST_URL_LENGTH = 8 * 1024;
 export const RATE_LIMIT_WINDOW_MS = 60_000;
 
+/**
+ * Requests per minute. `max` counts everything without a session from one address. A signed-in person has a budget of their
+ * own (`session`), so an office behind one address does not share one. A made-up session cookie does not help much: all
+ * sessions of one address together stay under `address`. Sign-in attempts always count per address.
+ */
 export const requestRateLimitPolicies = {
-  credentials: { key: 'credentials', max: 8 },
-  uploads: { key: 'uploads', max: 20 },
-  expensiveReads: { key: 'expensive-reads', max: 60 },
-  general: { key: 'general', max: 180 },
+  credentials: { key: 'credentials', max: 8, session: null, address: null },
+  uploads: { key: 'uploads', max: 20, session: 60, address: 300 },
+  expensiveReads: { key: 'expensive-reads', max: 60, session: 120, address: 600 },
+  general: { key: 'general', max: 180, session: 600, address: 3000 },
 } as const;
 
 export type RequestRateLimitPolicy = (typeof requestRateLimitPolicies)[keyof typeof requestRateLimitPolicies];
@@ -74,7 +80,7 @@ function isAuthorizedMultipartRoute(method: string, url: string, value: string |
   return ((verb === 'PUT'
     && (/^\/api\/v1\/documents\/uploads\/[0-9a-f-]{36}\/content(?:\?.*)?$/i.test(url)
       || /^\/api\/v1\/engagements\/[0-9a-f-]{36}\/practice\/expenses\/[0-9a-f-]{36}\/receipts(?:\?.*)?$/i.test(url)))
-    || (verb === 'POST' && ((process.env['NODE_ENV'] === 'test' && UI_REPRESENTATION_SCAN_UPLOAD_ROUTE.test(url) && !url.includes(':')) || UI_PNG_UPLOAD_ROUTE.test(url) || UI_FIRM_JOURNAL_UPLOAD_ROUTE.test(url) || ((UI_SIGNED_LETTER_UPLOAD_ROUTE.test(url) || UI_QUESTION_UPLOAD_ROUTE.test(url) || UI_INTAKE_UPLOAD_ROUTE.test(url) || UI_SIGNED_REPORT_UPLOAD_ROUTE.test(url)) && !url.includes(':')))))
+    || (verb === 'POST' && ((UI_REPRESENTATION_SCAN_UPLOAD_ROUTE.test(url) && !url.includes(':')) || UI_PNG_UPLOAD_ROUTE.test(url) || UI_FIRM_JOURNAL_UPLOAD_ROUTE.test(url) || ((UI_SIGNED_LETTER_UPLOAD_ROUTE.test(url) || UI_QUESTION_UPLOAD_ROUTE.test(url) || UI_INTAKE_UPLOAD_ROUTE.test(url) || UI_SIGNED_REPORT_UPLOAD_ROUTE.test(url)) && !url.includes(':')))))
     && /^multipart\/form-data\s*;\s*boundary=(?:"[^"]{1,200}"|[^;\s]{1,200})(?:\s*;.*)?$/i.test(value ?? '');
 }
 
@@ -94,7 +100,13 @@ export function requestEnvelopeViolation(method: string, url: string, headers: R
   return null;
 }
 
-/** Per-IP policies keep credential, upload and expensive-read budgets independent. */
+/** The session a request presents, as a digest for counting only. Whether the session is real is decided later, by the guards. */
+export function presentedSession(headers: { cookie?: string; authorization?: string }): string | null {
+  const token = /(?:^|;)\s*auditsphere_(?:portal_)?session=([^;]+)/.exec(headers.cookie ?? '')?.[1] ?? headers.authorization;
+  return token ? createHash('sha256').update(token).digest('base64url') : null;
+}
+
+/** Separate policies keep the credential, upload and expensive-read budgets independent. */
 export function rateLimitPolicyFor(method: string, routeUrl: string): RequestRateLimitPolicy {
   const verb = method.toUpperCase();
   const path = routeUrl.split('?', 1)[0].replace(/\/$/, '') || '/';

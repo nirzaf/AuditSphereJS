@@ -1,6 +1,6 @@
 import { reportingProfileWorkspace, submitReportingProfile } from './audit-reporting-profile.js';
 import { approvePlan, returnPlanForRework, submitFieldwork } from './plan-approval.js';
-import { workflowEvidenceGate } from './lifecycle.js';
+import { decideWorkflow, workflowDecisionGate } from './workflow-decision.js';
 import { nativeEngagementWorkflow } from '../fieldwork/public.js';
 import { auditPlan } from './audit-plan.js';
 import { approvePeriodMateriality, calculateSourceMateriality, planningCommand, planningLookup, planningState, recordSourceProcedureRisk, roundSourceMateriality } from './planning-commands.js';
@@ -65,7 +65,14 @@ export class PlanningUiController {
   @Get('engagements/:id/workflow')
   workflow(@Req() request: Request, @Param('id') id: string, @Query() query: unknown,
     @Res({ passthrough: true }) reply: Reply) {
-    return this.respond(request, reply, () => nativeEngagementWorkflow(request.staffActor, id, query, workflowEvidenceGate));
+    return this.respond(request, reply, () => nativeEngagementWorkflow(request.staffActor, id, query, workflowDecisionGate));
+  }
+
+  @Post('engagements/:id/workflow/decision')
+  @HttpCode(200)
+  workflowDecision(@Req() request: Request, @Param('id') id: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => decideWorkflow(request.staffActor, id, body));
   }
 
   @Get('engagements/:id/audit-plan')

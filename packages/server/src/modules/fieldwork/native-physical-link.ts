@@ -42,7 +42,7 @@ export async function linkPhysicalProcedure(actor:Actor,itemKey:string,raw:unkno
   });
   if (!owner) throw denied();
   const review=await db.membership.findFirst({
-    where:{firmId:actor.firmId,clientId:owner.clientId,engagementId:owner.engagementId,userId:actor.userId,role:'APPROVER'},
+    where:{firmId:actor.firmId,clientId:owner.clientId,engagementId:owner.engagementId,userId:actor.userId,role:{in:['REVIEWER','APPROVER']}},
     select:{userId:true},
   });
   return manualCommand(actor,owner.engagementId,powers,!!review,async(tx,ctx)=>{

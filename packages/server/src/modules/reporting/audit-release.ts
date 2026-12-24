@@ -10,6 +10,8 @@ import { hasCapability, requireCapability, requireStaffRole, type Scope } from '
 import { unresolvedReviewNotes } from '../fieldwork/public.js';
 import { confirmationOpinionBlocker } from './confirmation-opinion.js';
 import { opinionsSinceReturn } from './partner-return.js';
+import { reportEvidenceBlockers, statementsApprovalBlocker } from './report-evidence.js';
+import { validateRepresentationAlignment } from './representation-alignment.js';
 import { partnerAssignmentAt, planningBasis, requireCurrentCompletionPlan, serviceIndependenceBlockers } from '../governance/public.js';
 import { finalFeeNote } from '../commercial/public.js';
 import { eqrSigningEvidence } from './eqr-applicability.js';
@@ -24,91 +26,8 @@ import { acceptedAuthorities, currentSigner, reportSigningMethod } from './repor
 import { createRoutedNotification, type AuthorizedContact } from '../../platform/notifications.js';
 
 type ReleaseClient = typeof db | Prisma.TransactionClient;
-
-/**
- * The Partner-verified signed scan of the engagement's current representation letter (source
- * AuditDeliverableService.Bundle: the scan must be of the latest representation letter deliverable and carry its
- * exact content hash). A newer letter version replaces the old one, so an earlier verified scan no longer counts.
- */
-export type RepresentationAlignmentResult =
-  | { ok: true; verificationId: string; scanId: string; scanSha256: string; letterId: string; artifactDate: string }
-  | { ok: false; code: 'SIGNED_LOR_MISSING' | 'REPRESENTATION_DATE_INVALID' | 'REPRESENTATION_PERIOD_MISMATCH'; message: string };
-
 const utcIsoDate = (date: Date) => date.toISOString().slice(0, 10);
 
-export async function validateRepresentationAlignment(
-  client: ReleaseClient,
-  scope: Scope,
-  options?: { reportDate?: Date | null },
-): Promise<RepresentationAlignmentResult> {
-  const [verification, letter, engagement] = await Promise.all([
-    client.nativeRepresentationScanVerification.findFirst({
-      where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId, reviewed: true },
-      orderBy: [{ verifiedAt: 'desc' }, { id: 'desc' }],
-      select: { id: true, scanId: true, scanSha256: true, letterSha256: true },
-    }),
-    client.nativeRepresentationDraft.findFirst({
-      where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId },
-      orderBy: [{ version: 'desc' }, { id: 'desc' }],
-      select: { id: true, artifactSha256: true, artifactDate: true, sourceModel: true },
-    }),
-    client.engagement.findUnique({
-      where: { id: scope.engagementId },
-      select: { periodStart: true, periodEnd: true },
-    }),
-  ]);
-  const scan = verification ? await client.nativeRepresentationScan.findUnique({
-    where: { id: verification.scanId },
-    select: { id: true, firmId: true, clientId: true, engagementId: true, deliverableId: true, scanSha256: true, letterSha256: true },
-  }) : null;
-  const current = Boolean(verification && scan && letter &&
-    scan.firmId === scope.firmId && scan.clientId === scope.clientId && scan.engagementId === scope.engagementId &&
-    scan.scanSha256 === verification.scanSha256 && scan.letterSha256 === verification.letterSha256 &&
-    scan.deliverableId === letter.id && scan.letterSha256 === letter.artifactSha256);
-  if (!current || !verification || !scan || !letter) {
-    return {
-      ok: false,
-      code: 'SIGNED_LOR_MISSING',
-      message: 'A current engagement-matched verified signed representation is required',
-    };
-  }
-  const sourceModel = letter.sourceModel && typeof letter.sourceModel === 'object' && !Array.isArray(letter.sourceModel)
-    ? letter.sourceModel as Record<string, unknown>
-    : null;
-  if (sourceModel && engagement) {
-    const modelStart = typeof sourceModel['periodStart'] === 'string' ? sourceModel['periodStart'] : null;
-    const modelEnd = typeof sourceModel['periodEnd'] === 'string' ? sourceModel['periodEnd'] : null;
-    if ((modelStart && engagement.periodStart && modelStart !== utcIsoDate(engagement.periodStart)) ||
-        (modelEnd && engagement.periodEnd && modelEnd !== utcIsoDate(engagement.periodEnd))) {
-      return {
-        ok: false,
-        code: 'REPRESENTATION_PERIOD_MISMATCH',
-        message: 'Management representation letter period does not match the engagement reporting period',
-      };
-    }
-  }
-  const signed = options?.reportDate ? null : await client.auditReportSignatureApproval.findFirst({
-    where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId, opinionRecord: await opinionsSinceReturn(client, scope) },
-    orderBy: [{ approvedAt: 'desc' }, { id: 'desc' }],
-    select: { reportDate: true, approvedAt: true },
-  });
-  const reportDate = options?.reportDate ?? signed?.reportDate ?? signed?.approvedAt ?? null;
-  if (reportDate && utcIsoDate(letter.artifactDate) > utcIsoDate(reportDate)) {
-    return {
-      ok: false,
-      code: 'REPRESENTATION_DATE_INVALID',
-      message: `Management representation letter date (${utcIsoDate(letter.artifactDate)}) cannot be later than the auditor report date (${utcIsoDate(reportDate)})`,
-    };
-  }
-  return {
-    ok: true,
-    verificationId: verification.id,
-    scanId: scan.id,
-    scanSha256: scan.scanSha256,
-    letterId: letter.id,
-    artifactDate: utcIsoDate(letter.artifactDate),
-  };
-}
 
 async function currentVerifiedRepresentation(client: ReleaseClient, scope: Scope, reportDate?: Date | null) {
   const result = await validateRepresentationAlignment(client, scope, { reportDate });
@@ -306,9 +225,9 @@ async function resolveReportDate(tx: Prisma.TransactionClient, scope: Scope, cho
   const clearance = await tx.auditPartnerClearance.findFirst({ where: scope, orderBy: { version: 'desc' }, select: { clearedAt: true } });
   if (clearance && date.isBefore(AccountingDate.fromDohaInstant(clearance.clearedAt)))
     throw new ConflictException('REPORT_DATE_INVALID: The report cannot be dated before the Partner clearance was recorded');
-  const representation = await validateRepresentationAlignment(tx, scope, { reportDate: date.startOfUtcDay() });
-  if (!representation.ok && representation.code === 'REPRESENTATION_DATE_INVALID')
-    throw new ConflictException(`${representation.code}: ${representation.message}`);
+  // ISA 700.49 and ISA 580.14: the statements are approved and the representations signed on or before the day of the report.
+  const [missing] = await reportEvidenceBlockers(tx, scope, date.startOfUtcDay());
+  if (missing) throw new UiError(400, missing.code, missing.message);
   return date;
 }
 
@@ -669,29 +588,9 @@ export async function issueAuditRelease(actorId: string, engagementId: string, i
       throw new ConflictException(`${representation.code}: ${representation.message}`);
     }
 
-    // AC-25: When a final financial statement package exists for the engagement, it must be
-    // management-approved before final bundle release.
-    const latestPackage = await tx.financialPackage.findFirst({
-      where: { build: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id } },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: {
-        id: true,
-        packageDecisions: {
-          where: { stage: 'MANAGEMENT_APPROVAL' },
-          orderBy: [{ sequence: 'desc' }, { id: 'desc' }],
-          take: 1,
-          select: { decision: true },
-        },
-      },
-    });
-    if (latestPackage) {
-      const mgmt = latestPackage.packageDecisions[0];
-      if (!mgmt || !['APPROVE', 'APPROVED'].includes(mgmt.decision)) {
-        throw new ConflictException(
-          `STATEMENTS_NOT_MANAGEMENT_APPROVED: Final financial package ${latestPackage.id} lacks current management approval`,
-        );
-      }
-    }
+    // AC-25 and D-P90: the statements were approved before signing. Nobody asked for a change since.
+    const statements = await statementsApprovalBlocker(tx, scope);
+    if (statements) throw new ConflictException(`${statements.code}: ${statements.message}`);
 
     const invoice = await finalFeeNote(tx, scope);
     if (!invoice) {

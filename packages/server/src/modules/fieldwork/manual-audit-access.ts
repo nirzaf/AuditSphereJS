@@ -42,7 +42,7 @@ async function permissions(tx: Tx, actor: Actor, ctx: Context, powers: ManualPow
     throw blocked();
   const canPrepare = ctx.prepare && ctx.staffRole === 'PREPARER' &&
     await planningCapability(tx,actor.userId,powers.prepare,ctx.scope);
-  const canReview = ctx.review && ctx.staffRole === 'APPROVER' &&
+  const canReview = ctx.review && ctx.staffRole !== 'PREPARER' &&
     (powers.review === 'NATIVE_MANUAL_PROCEDURE_PUBLISH' || ctx.prepare) &&
     await planningCapability(tx,actor.userId,powers.review,ctx.scope);
   if (!canPrepare && !canReview) throw denied();

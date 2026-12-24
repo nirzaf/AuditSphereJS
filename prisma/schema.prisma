@@ -10045,12 +10045,13 @@ model NativeRepresentationPolicy {
  approvalReference String @db.VarChar(160)
  approvalEvidenceSha256 String @db.Char(64)
  authoredByUserId String @db.Uuid
- approvedByUserId String @db.Uuid
+ /// Null for a letter written in the application: whoever shares it approves it (D-P89).
+ approvedByUserId String? @db.Uuid
  validFrom DateTime @db.Timestamptz(6)
  validUntil DateTime @db.Timestamptz(6)
  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
  @@unique([firmId, clientId, engagementId, id])
- @@unique([firmId, clientId, engagementId, activationId])
+ @@index([engagementId, createdAt(sort: Desc)], map: "native_representation_policy_newest")
 }
 model NativeRepresentationPolicyRevocation {
  policyId String @id @db.Uuid
@@ -10071,7 +10072,10 @@ model NativeRepresentationMandate {
  termsDigest String @db.Char(64)
  authorityReference String @db.VarChar(160)
  authorityEvidenceSha256 String @db.Char(64)
- approvedByUserId String @db.Uuid
+ approvedByUserId String? @db.Uuid
+ signatoryName String? @db.VarChar(200)
+ signatoryPosition String? @db.VarChar(200)
+ authorityStatement String? @db.VarChar(2000)
  validFrom DateTime @db.Timestamptz(6)
  validUntil DateTime @db.Timestamptz(6)
  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
@@ -10156,14 +10160,14 @@ model NativeRepresentationScanPolicy {
  engagementId String @db.Uuid
  representationPolicyId String @db.Uuid
  mandateId String @db.Uuid
- assignmentId String @db.Uuid
- assignmentReceiptId String @db.Uuid
- certificationId String @db.Uuid
- certificationReviewId String @db.Uuid
- certificationSourceDigest String @db.Char(64)
+ assignmentId String? @db.Uuid
+ assignmentReceiptId String? @db.Uuid
+ certificationId String? @db.Uuid
+ certificationReviewId String? @db.Uuid
+ certificationSourceDigest String? @db.Char(64)
  authorizedSignatory String @db.VarChar(200)
  signatoryAuthorityDigest String @db.Char(64)
- approvedByUserId String @db.Uuid
+ approvedByUserId String? @db.Uuid
  validFrom DateTime @db.Timestamptz(6)
  validUntil DateTime @db.Timestamptz(6)
  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
@@ -10183,7 +10187,7 @@ model NativeRepresentationScan {
  engagementId String @db.Uuid
  policyId String @db.Uuid
  deliverableId String @db.Uuid
- reviewId String @unique @db.Uuid
+ reviewId String @db.Uuid
  acknowledgementId String @db.Uuid
  mandateId String @db.Uuid
  membershipId String @db.Uuid
@@ -10198,6 +10202,17 @@ model NativeRepresentationScan {
  content Bytes
  uploadedAt DateTime @db.Timestamptz(6)
  @@unique([firmId, clientId, engagementId, id])
+ @@index([reviewId, uploadedAt(sort: Desc)], map: "native_representation_scan_newest")
+}
+/// A signed copy that went back to the client. The copy stays on file.
+model NativeRepresentationScanReturn {
+ scanId String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ engagementId String @db.Uuid
+ actorUserId String @db.Uuid
+ reason String @db.VarChar(2000)
+ returnedAt DateTime @db.Timestamptz(6)
 }
 model NativeRepresentationScanVerification {
  id String @id @db.Uuid
@@ -10207,9 +10222,9 @@ model NativeRepresentationScanVerification {
  scanId String @unique @db.Uuid
  policyId String @db.Uuid
  assignmentId String @db.Uuid
- assignmentReceiptId String @db.Uuid
- certificationId String @db.Uuid
- certificationReviewId String @db.Uuid
+ assignmentReceiptId String? @db.Uuid
+ certificationId String? @db.Uuid
+ certificationReviewId String? @db.Uuid
  actorUserId String @db.Uuid
  actorSessionId String @db.Uuid
  actorEpoch BigInt

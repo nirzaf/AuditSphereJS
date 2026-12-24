@@ -54,7 +54,7 @@ export function nativeEngagementWorkflow(
   id: string,
   query: unknown,
   readGate: (tx: CompletionTx, scope: CompletionAuthority['scope'], actorId: string) =>
-    Promise<{ command: string; unmet: string[] } | null>,
+    Promise<{ command: string; unmet: string[]; decision?: { expectedVersion: number } } | null>,
 ) {
   if (!engagement.safeParse(id).success) throw denied();
   if (!z.object({}).strict().safeParse(query).success) throw new UiError(400, 'request.invalid');

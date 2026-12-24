@@ -7,11 +7,12 @@ import { WORK_ROLES } from '../practice/public.js';
 
 type Tx = Prisma.TransactionClient;
 const scopeDenied = () => new UiError(403, 'scope.denied', 'Progress unavailable.');
-export const progressUnsupported = () => new UiError(409, 'progress.evidence-unsupported',
-  'Progress requires supported task and lifecycle evidence. No percentage is available.');
+/** The rows are cheap: only the engagements of the shown page are evaluated. */
+const MAX_ROWS = 1000;
+const progressUnsupported = () => new UiError(409, 'progress.evidence-unsupported', 'There are too many engagements for one list. Choose one client.');
 
 /** Apply both grants and the current membership ceiling before counting, paging or reading any workload. */
-export async function visibleProgressRows(tx: Tx, actor: StaffSessionActor, clientId?: string, view: 'page' | 'grouped' = 'page') {
+export async function visibleProgressRows(tx: Tx, actor: StaffSessionActor, clientId?: string) {
   const { userId, firmId } = actor;
   const at = new Date();
   const [identity, readGrants, workGrants] = await Promise.all([
@@ -37,20 +38,13 @@ export async function visibleProgressRows(tx: Tx, actor: StaffSessionActor, clie
   const rows = await tx.engagement.findMany({
     where: { firmId, ...(clientId ? { clientId } : {}), memberships: { some: { userId, firmId, role: { in: roles } } },
       AND: [covers(readGrants), covers(workGrants)] },
-    orderBy: [{ periodEnd: 'desc' }, { id: 'asc' }], take: 101,
+    orderBy: [{ periodEnd: 'desc' }, { id: 'asc' }], take: MAX_ROWS + 1,
     select: { id: true, clientId: true, serviceRoute: true, periodStart: true, periodEnd: true, state: true,
       client: { select: { name: true, legalName: true, status: true } } },
   });
   if (!rows.length) throw scopeDenied();
-  if (rows.length > 100) throw progressUnsupported();
-  if (view === 'page') requireProgressSupport(rows);
+  if (rows.length > MAX_ROWS) throw progressUnsupported();
   return rows;
-}
-
-export function requireProgressSupport(rows: Awaited<ReturnType<typeof visibleProgressRows>>) {
-  if (rows.some(row => row.serviceRoute !== 'FinancialStatementAudit' || !row.periodStart || !row.periodEnd ||
-      row.periodStart > row.periodEnd || !['LEAD_INGESTION', 'PROPOSAL_GENERATION', 'DUAL_KEY_PENDING', 'ADVANCE_BILLING',
-        'PORTAL_ACTIVE_PLANNING'].includes(row.state))) throw progressUnsupported();
 }
 
 export function progressPageIndex(raw: unknown): number {

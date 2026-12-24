@@ -1,0 +1,44 @@
+# One audit from the enquiry to the closed file
+
+Date: 2026-12-24. Decision: [D33](../../decisions/D33-delegated-product-choices.md), D-P88 to D-P94. It continues
+[what a live installation needs](../C02/live-installation-2026-12-24.md).
+
+## Why
+
+Many suites insert users, rights, approvals and letters directly into the database. They prove single rules, but not that a
+firm can do an audit with the application. So one audit was walked through the real routes. Every step that worked only with
+inserted records was changed until the walk reached the closed file.
+
+## What the walk found, and what changed
+
+| Found | Changed |
+| :--- | :--- |
+| A place on the team brought too few rights, and only a Partner could review | Every level brings what its work needs. The staffed manager reviews |
+| The representation letter existed only for a test cohort | A page for the team, a page for the client, and the check of the signed copy with a way back |
+| The report could be signed without approved statements and without the signed letter | Both are checked at signing, at authorization and at release. This corrects the claim in line 122 of the [checklist](../../parity/requirements-html-checklist.md) |
+| A company without other comprehensive income or investments could not finish its statements | A stated zero is enough |
+| No screen for the steps to the Partner, to the authorized report and to the final package | A reviewed decision in the Workflow panel |
+| Stage and progress ended with the first trial balance | All eleven stages, with the open evidence |
+| The Partner was asked for a manifest file that nothing provided | The page reads it from the server and shows its contents |
+| The whole office shared one request limit | One budget per signed-in person |
+
+## Checks
+
+`apps/api/tests/whole-audit.integration.ts` is the permanent form of the walk. It starts with an enquiry and ends when the Partner
+closes the file: team, books, mapping, plan, 165 procedures, statements as PDF, Word and Excel, manager review, clearance, letter,
+signature, balance invoice, release and the client's download. It uses the rights that the application gave to each person, the
+deployed database logins, and Chromium for the new screens at 1440 and 390 px. It also checks the refusals on the way: a senior
+cannot decide, a manager cannot accept the signed letter, and the report waits for statements and letter.
+
+## Limits
+
+- The firm's list of statement lines is still inserted. It exists only in the earlier workspace.
+- The signed letter is checked by a person. The application neither verifies a signature nor scans the PDF for malware.
+- The report carries the image of the signature. A certificate still needs the provider (R23-D06).
+- Nobody outside the project has read the suggested letter. An audit Partner must do that before the first use.
+- Microsoft 365 and e-mail are not part of the walk.
+
+## Rollback
+
+Migration `202612240018` widens rules and adds one table. An earlier release works with it, but refuses again what it refused
+before. Letters that were prepared stay readable.

@@ -484,7 +484,7 @@ describe('Release checkpoint UI handoff', () => {
     const params = new BehaviorSubject(convertToParamMap({ id: id1 }));
     TestBed.configureTestingModule({
       imports: [ReleaseCandidate],
-      providers: [provideRouter([]), provideHttpClient(),
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
         { provide: ActivatedRoute, useValue: { paramMap: params } },
         { provide: Api, useValue: api }, { provide: SessionService, useValue: session }],
     });
@@ -523,6 +523,28 @@ describe('Release checkpoint UI handoff', () => {
     expect(component.checkpointBytes()).toBeNull();
     expect(component.cmd.message()).toContain('Checkpoint ' + id2 + ' recorded');
     expect(component.cmd.message()).not.toContain('verified checkpoint');
+    fixture.destroy();
+  });
+
+  it('reads the exact manifest from the server and shows what leaves the firm together', async () => {
+    const { fixture, component, data } = openRelease();
+    const text = JSON.stringify({ packageId: id3, reportDigest: hash64, signedReportSha256: null });
+    const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))), x => x.toString(16).padStart(2, '0')).join('');
+    data.set({ ...data()!, manifestDigest: digest });
+    const http = TestBed.inject(HttpTestingController);
+    const read = component.readCheckpointManifest();
+    http.expectOne(`/api/ui/releases/${id1}/manifest`).flush({ text, digest });
+    await read; fixture.detectChanges();
+    expect(component.checkpointManifestReady()).toBe(true);
+    const shown = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Contents of the manifest"]')!.textContent;
+    expect(shown).toContain(id3);
+    expect(shown).toContain('Missing');
+    // Bytes that do not belong to the shown candidate are never offered for authorization.
+    const other = component.readCheckpointManifest();
+    http.expectOne(`/api/ui/releases/${id1}/manifest`).flush({ text: '{}', digest });
+    await other;
+    expect(component.checkpointManifestReady()).toBe(false);
+    expect(component.checkpointManifestMessage()).toContain('does not match');
     fixture.destroy();
   });
 

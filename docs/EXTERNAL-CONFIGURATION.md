@@ -92,6 +92,10 @@ the API and set `WEB_ORIGIN` to the public address.
 | `/portal` | Where client contacts sign in |
 | `/workspace` | The earlier engagement workspace, still used for document templates |
 
+If a load balancer or another proxy stands in front of the API, name its address or range in `TRUSTED_PROXIES`. Otherwise every
+visitor seems to come from the proxy, and the limits for sign-in attempts and other requests without a session count for all of them
+together. Name only proxies that set `X-Forwarded-For` themselves.
+
 If another web server delivers the files, leave `WEB_ROOT` empty and give it the same addresses, the same security headers and the
 `web/browser` and `ui/browser` folders of the release archive `web.tar.gz`.
 

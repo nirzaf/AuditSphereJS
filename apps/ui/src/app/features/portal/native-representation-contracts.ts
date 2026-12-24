@@ -18,12 +18,12 @@ const amount=(x:string)=>BigInt(x.replace('.',''));
 const section=obj({heading:text(200),paragraphs:arr(text(2000),12)});
 const currency:Decoder<string>=(v,p)=>{const s=str(3)(v,p);if(!/^[A-Z]{3}$/.test(s))throw new Error(p+': exact currency required');return s;};
 const modelRecord=obj({clientName:text(500),periodStart:date,periodEnd:date,templateSha256:sha256,
- materialityAssessmentId:guid,differenceAssessmentId:guid,differenceReviewId:guid,differencePopulationHash:sha256,
- differenceRatificationId:guid,uncorrectedCount:nat,grossUncorrected:money,netUncorrected:money,currency,
+ materialityAssessmentId:guid,differenceAssessmentId:nullable(guid),differenceReviewId:nullable(guid),differencePopulationHash:nullable(sha256),
+ differenceRatificationId:nullable(guid),uncorrectedCount:nat,grossUncorrected:money,netUncorrected:money,currency,
  approvedTemplateSections:arr(section,10)});
 export function decodeRepresentationModel(v:unknown,p:string){
  const m=modelRecord(v,p),gross=amount(m.grossUncorrected),net=amount(m.netUncorrected);
- if(m.periodStart>m.periodEnd||!m.uncorrectedCount||m.uncorrectedCount>500||gross<0n||(net<0n?-net:net)>gross||
+ if(m.periodStart>m.periodEnd||m.uncorrectedCount>500||(m.uncorrectedCount===0)!==(m.differencePopulationHash===null)||!m.uncorrectedCount&&(gross!==0n||net!==0n)||gross<0n||(net<0n?-net:net)>gross||
     !m.approvedTemplateSections.length||m.approvedTemplateSections.some(s=>!s.paragraphs.length)||
     m.approvedTemplateSections.flatMap(s=>[s.heading,...s.paragraphs]).join('').length>16000)
   throw new Error(p+': inconsistent current template or difference control');
@@ -60,15 +60,16 @@ export function decodeRepresentationPreview(v:unknown,p:string){
  return {...r,...artifact,...target,model};
 }
 export type RepresentationPreview=ReturnType<typeof decodeRepresentationPreview>;
+const signedCopy=obj({status:oneOf('PENDING','RETURNED','MANUALLY_VERIFIED'),uploadedAt:instant});
 function staffDraft(v:unknown,p:string){
- const draft=obj({current:bool,preparedByMe:bool,canShare:bool,sourceDigest:sha256,reviewId:nullable(guid),acknowledgedAt:nullable(instant),
+ const draft=obj({signedCopy:nullable(signedCopy),current:bool,preparedByMe:bool,canShare:bool,sourceDigest:sha256,reviewId:nullable(guid),acknowledgedAt:nullable(instant),
   downloadPath:nullable(text(250))})(v,p),artifact=decodeArtifact(v,p);
  if(draft.downloadPath!==(draft.current?representationPath(artifact):null)||!draft.reviewId&&draft.acknowledgedAt||draft.canShare&&(!draft.current||draft.preparedByMe||!!draft.reviewId))
   throw new Error(p+': unexpected retained staff draft scope');
  return {...draft,...artifact};
 }
 export function decodeStaffRepresentations(v:unknown,p:string){
- const x=obj({...representationMarker,kind:oneOf(representationKind),engagementId:guid,canPrepare:bool,canShare:bool,sourceDigest:nullable(sha256),mandate:nullable(mandate),
+ const x=obj({...representationMarker,kind:oneOf(representationKind),engagementId:guid,canPrepare:bool,canShare:bool,obstacle:nullable(text(1000)),sourceDigest:nullable(sha256),mandate:nullable(mandate),
   drafts:arr(staffDraft,100)})(v,p);
  if(new Set(x.drafts.map(d=>d.deliverableId)).size!==x.drafts.length||x.drafts.filter(d=>d.current).length>1||
     x.drafts.some(d=>d.current&&d.sourceDigest!==x.sourceDigest||d.canShare&&!x.canShare)||x.canPrepare&&!x.sourceDigest||x.canShare&&(!x.mandate||!x.sourceDigest))

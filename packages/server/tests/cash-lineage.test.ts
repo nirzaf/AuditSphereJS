@@ -20,6 +20,15 @@ test('cash allocations reconcile at six places and match the System.Text.Json so
     .toMatchObject({ passed: false, resolved: 2, unexplained: 1 });
 });
 
+test('a kind of activity the client did not have is stated with zero and needs no ledger entry', () => {
+  const first = movement('10.000001', '-10.000001');
+  const none = { ...movement('0', '0'), section: 'INVESTING' as const, description: 'No investing activities', sourceAllocations: [] };
+  const both = (extra: typeof none) => cashLineage({ cashAccountCodes: ['001'], cashFlowLines: [first, extra] }, ledger);
+  expect(both(none)).toMatchObject({ passed: true, resolved: 2, unexplained: 0 });
+  // An amount without a ledger entry stays unexplained.
+  expect(both({ ...none, amount: '0.000001' })).toMatchObject({ passed: false, resolved: 1 });
+});
+
 test('cash links reject cumulative overdraw, wrong direction, missing lines and cash counterparts', () => {
   const first = movement('10', '-10');
   expect(() => cashLineage(schedules(first, movement('0.000002', '-0.000002')), ledger)).toThrow();

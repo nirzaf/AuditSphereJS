@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { capabilities, explicitWorkflowCapabilities, qualityReviewCapabilities, staffRoles } from '@auditsphere/contracts';
+import { capabilities, qualityReviewCapabilities, staffRoles } from '@auditsphere/contracts';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { type Capability, roleCapabilityAllowed } from '../../platform/authorization.js';
 import { db } from '../../platform/db.js';
@@ -35,8 +35,12 @@ export const STAFFING_LEVELS: Readonly<Record<string, Level>> = Object.freeze({
   SENIOR_AUDITOR: { rank: 2, label: 'Senior Auditor', role: 'Senior', membershipRole: 'PREPARER', identities: ['PREPARER', 'REVIEWER', 'APPROVER'] },
   STAFF_ASSOCIATE: { rank: 1, label: 'Staff Associate', role: 'Staff', membershipRole: 'PREPARER', identities: ['PREPARER', 'REVIEWER', 'APPROVER'] },
 });
+/**
+ * D-P88: a seat on the team brings every right its work needs, so an audit can be finished without a grant made by hand. The person
+ * who prepared something still never reviews it: that is checked where the work is reviewed. The quality review stays outside the team.
+ */
+const NOT_FROM_A_SEAT = new Set<string>(qualityReviewCapabilities);
 /** Firm configuration and firm-wide commercial work never come from an engagement staffing grant. */
-const EXPLICIT_WORKFLOW_GRANTS = new Set<string>([...explicitWorkflowCapabilities, ...qualityReviewCapabilities]);
 const FIRM_ONLY: readonly string[] = ['CURRENCY_CONFIGURE', 'CONSOLIDATION_CREATE', 'COMMERCIAL_MANAGE', 'DOCUMENT_TEMPLATE_MANAGE'];
 /** Source ActorRankAsync over the actor's role: a Partner staffs any level, a Manager up to Audit Manager. */
 const ACTOR_RANK: Readonly<Record<string, number>> = Object.freeze({ APPROVER: 4, REVIEWER: 3 });
@@ -105,7 +109,7 @@ async function actorRank(client: Client, a: Actor) {
 /** Engagement-scoped capabilities the membership ceiling allows for this identity. */
 export function staffingCapabilities(membershipRole: string, identityRole: string): Capability[] {
   return (capabilities as readonly Capability[])
-    .filter(c => !FIRM_ONLY.includes(c) && !EXPLICIT_WORKFLOW_GRANTS.has(c) && roleCapabilityAllowed(membershipRole, c) && roleCapabilityAllowed(membershipRole, c, identityRole))
+    .filter(c => !FIRM_ONLY.includes(c) && !NOT_FROM_A_SEAT.has(c) && roleCapabilityAllowed(membershipRole, c) && roleCapabilityAllowed(membershipRole, c, identityRole))
     .sort();
 }
 

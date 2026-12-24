@@ -30,7 +30,7 @@ export function listManualResults(actor:Actor,key:string,query:unknown) {
     const current=await supplementalPlanning(tx,ctx);
     // A single scoped availability check for the list. The item route independently
     // replays the immutable workpaper, review command and current planning basis.
-    const showPoints = !!current && access.canReview && ctx.staffRole === 'APPROVER' && !ctx.obstacle &&
+    const showPoints = !!current && access.canReview && ctx.staffRole !== 'PREPARER' && !ctx.obstacle &&
       await planningCapability(tx,actor.userId,'NATIVE_SUPPLEMENTAL_REVIEW_POINT',ctx.scope);
     const exact=pins(ctx);
     const eligible=await tx.nativeManualProcedureDecision.findMany({

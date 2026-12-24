@@ -383,6 +383,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       assert.equal(await db.engagementTransition.count({ where: { engagementId } }), 1, 'reading progress never writes a transition');
 
       // Changing just one scope field must not relabel an earlier start as approved for that scope.
+      const renewal = (sections: string) => 'Partner impact review is required for changes to ' + sections;
       const approvedScope = { periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31'), serviceProfileId: null };
       for (const change of [{ periodStart: new Date('2026-02-01') }, { periodEnd: new Date('2026-11-30') }, { serviceProfileId: 'alternative' }]) {
         await db.engagement.update({ where: { id: engagementId }, data: { ...approvedScope, ...change } });
@@ -390,8 +391,8 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         assert.deepEqual(gate?.changedPlanSections, ['scope']);
         assert.match(gate?.planDigest ?? '', /^[a-f0-9]{64}$/);
         const changed = await progress();
-        assert.equal(changed.status, 409, 'changed ' + Object.keys(change)[0] + ' must suspend fieldwork progress');
-        assert.equal((await changed.json()).code, 'progress.evidence-unsupported');
+        assert.equal(changed.status, 200);
+        assert.ok((await changed.json()).gates.includes(renewal('scope')), 'changed ' + Object.keys(change)[0] + ' must ask for a renewed plan before fieldwork goes on');
       }
       await db.engagement.update({ where: { id: engagementId }, data: approvedScope });
       assert.equal((await progress()).status, 200, 'the original approved scope remains readable');
@@ -410,7 +411,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
           sourceType: 'WORKPROGRAM', commandId: randomUUID(), definitionRevision: 2, title: procedure.title,
           previousWording: procedure.title, customWording: 'Obtain confirmations for every account',
           rationale: 'Changed account population', actorUserId: reviewerId } });
-        assert.equal((await progressSnapshot(tx, viewer, engagementId)).result, null, 'a wording change suspends reliance on the plan');
+        assert.ok((await progressSnapshot(tx, viewer, engagementId)).result?.gates.includes(renewal('procedures')), 'a wording change suspends reliance on the plan');
         const { evaluateEvidence } = await import('../packages/server/src/modules/governance/lifecycle.js');
         const review = async () => evaluateEvidence(tx, await tx.engagement.findUniqueOrThrow({ where: { id: engagementId } }), 'REAPPROVE_PLAN', approverId);
         const changed = await review();
@@ -481,9 +482,10 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       await seedAssessment(publication2.id, 'd', null);
       const submissionGate = (await lifecycleGates(engagementId)).commands.find(g => g.command === 'SUBMIT_FOR_REVIEW');
       const staleProgress = await progress();
-      assert.equal(staleProgress.status, 409);
-      assert.equal((await staleProgress.json()).code, 'progress.evidence-unsupported');
-      assert.ok(submissionGate?.unmet.some(reason => reason.code === 'APPROVED_MATERIALITY_MISSING'));
+      assert.equal(staleProgress.status, 200);
+      const missing = submissionGate?.unmet.find(reason => reason.code === 'APPROVED_MATERIALITY_MISSING');
+      assert.ok(missing);
+      assert.ok((await staleProgress.json()).gates.includes(missing.message));
       await assert.rejects(applyLifecycleCommand(engagementId, actorId, {
         command: 'SUBMIT_FOR_REVIEW', expectedVersion: 2, idempotencyKey: key('03'),
       }), /APPROVED_MATERIALITY_MISSING/);
@@ -756,9 +758,9 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       // The Partner's EQR applicability decision (no review required) isolates report evidence below.
       await recordEqrApplicability(await import('@auditsphere/server'), { engagementId: reportId, partnerId: approverId });
       // R23-D03: the internal audit opened above for the same client also blocks the report. It is returned to draft here.
-      assert.deepEqual(await reportGate(approverId), ['APPROVED_MATERIALITY_MISSING', 'REPORT_OPINION_MISSING', 'PARTNER_IMAGE_APPROVAL_MISSING', 'SERVICE_INDEPENDENCE_UNRESOLVED']);
+      assert.deepEqual(await reportGate(approverId), ['APPROVED_MATERIALITY_MISSING', 'REPORT_OPINION_MISSING', 'PARTNER_IMAGE_APPROVAL_MISSING', 'STATEMENTS_MISSING', 'SIGNED_LOR_MISSING', 'SERVICE_INDEPENDENCE_UNRESOLVED']);
       await db.engagement.update({ where: { id: otherService.id }, data: { state: 'LEAD_INGESTION' } });
-      assert.deepEqual(await reportGate(approverId), ['APPROVED_MATERIALITY_MISSING', 'REPORT_OPINION_MISSING', 'PARTNER_IMAGE_APPROVAL_MISSING'],
+      assert.deepEqual(await reportGate(approverId), ['APPROVED_MATERIALITY_MISSING', 'REPORT_OPINION_MISSING', 'PARTNER_IMAGE_APPROVAL_MISSING', 'STATEMENTS_MISSING', 'SIGNED_LOR_MISSING'],
         'the assigned Partner cannot use the other engagement’s materiality approval');
       await assert.rejects(applyLifecycleCommand(reportId, approverId, authorizeReport), /APPROVED_MATERIALITY_MISSING/);
 
@@ -769,7 +771,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       await db.roleGrant.create({ data: { ...grant, engagementId: reportId, grantedAt: before, reason: 'Scoped historical report materiality approval' } });
       const reportPublication = await seedPublication(1, reportImport.id, 'f', reportId);
       await seedAssessment(reportPublication.id, 'f', approverId, 'QAR', reportId);
-      assert.deepEqual(await reportGate(approverId), ['REPORT_OPINION_MISSING', 'PARTNER_IMAGE_APPROVAL_MISSING'],
+      assert.deepEqual(await reportGate(approverId), ['REPORT_OPINION_MISSING', 'PARTNER_IMAGE_APPROVAL_MISSING', 'STATEMENTS_MISSING', 'SIGNED_LOR_MISSING'],
         'current materiality satisfies only its own prerequisite; the manager engagement’s open note does not leak');
       // The reviewer's REVIEWER membership on this engagement was created for the workprogram fixture above.
       for (const [userId, capability] of [
@@ -780,7 +782,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       }
       const noteBody = 'A late evidence question, not part of the gate response';
       const reportNote = await raiseReviewNote(reviewerId, reportId, { workpackage: 'Report review', body: noteBody });
-      assert.deepEqual(await reportGate(approverId), ['OPEN_REVIEW_NOTES', 'REPORT_OPINION_MISSING', 'PARTNER_IMAGE_APPROVAL_MISSING']);
+      assert.deepEqual(await reportGate(approverId), ['OPEN_REVIEW_NOTES', 'REPORT_OPINION_MISSING', 'PARTNER_IMAGE_APPROVAL_MISSING', 'STATEMENTS_MISSING', 'SIGNED_LOR_MISSING']);
       const serializedGate = JSON.stringify(await lifecycleGates(reportId, approverId));
       assert.ok(!serializedGate.includes(reportNote.id) && !serializedGate.includes(noteBody), 'gate reports only the general blocker');
       assert.deepEqual(await reportGate(reviewerId), ['REPORT_PARTNER_AUTHORITY_REQUIRED']);
@@ -789,10 +791,10 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         /cannot resolve their own/);
       assert.ok((await reportGate(approverId)).includes('OPEN_REVIEW_NOTES'));
       await resolveReviewNote(approverId, reportId, reportNote.id, { resolution: 'Independent reviewer verified the retained evidence' });
-      assert.deepEqual(await reportGate(approverId), ['REPORT_OPINION_MISSING', 'PARTNER_IMAGE_APPROVAL_MISSING']);
+      assert.deepEqual(await reportGate(approverId), ['REPORT_OPINION_MISSING', 'PARTNER_IMAGE_APPROVAL_MISSING', 'STATEMENTS_MISSING', 'SIGNED_LOR_MISSING']);
       await assert.rejects(applyLifecycleCommand(reportId, approverId, authorizeReport), /REPORT_OPINION_MISSING/);
       await seedAssessment(reportPublication.id, 'f', null, 'QAR', reportId);
-      assert.deepEqual(await reportGate(approverId), ['APPROVED_MATERIALITY_MISSING', 'REPORT_OPINION_MISSING', 'PARTNER_IMAGE_APPROVAL_MISSING']);
+      assert.deepEqual(await reportGate(approverId), ['APPROVED_MATERIALITY_MISSING', 'REPORT_OPINION_MISSING', 'PARTNER_IMAGE_APPROVAL_MISSING', 'STATEMENTS_MISSING', 'SIGNED_LOR_MISSING']);
       await assert.rejects(applyLifecycleCommand(reportId, approverId, authorizeReport), /APPROVED_MATERIALITY_MISSING/);
 
       await db.engagementStaffAssignment.update({ where: { id: assignmentId }, data: { revokedAt: new Date(), revokedByUserId: reviewerId } });

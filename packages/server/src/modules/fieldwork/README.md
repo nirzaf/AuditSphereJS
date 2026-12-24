@@ -281,3 +281,9 @@ after sealing. No historical values are inferred.
 ## Staff UI controllers
 
 The accounting and fieldwork routes under `api/ui` are one controller per use case, listed in `period-ui-controllers.ts`: consolidation, native invoices, native ledger, accounting periods, accounting setup, ledger intake, preparation, adjustment journals, mapping and statements, and workpapers. `ui-controller-support.ts` holds their shared transport helpers (identifier check, upload reading, and the no-store answer with its session recheck). A handler parses input, calls one domain function and maps the result.
+
+## Representation letter
+
+`representation-basis.ts` holds the text and the person who signs, and names what must come first. Preparing needs the staffed manager
+or Partner; sharing needs somebody else and approves the letter. The assigned Partner accepts a signed copy or sends it back with a
+reason. Differences that change after a letter was made ask for a new letter. Test: `apps/api/tests/whole-audit.integration.ts`.

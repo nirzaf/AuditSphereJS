@@ -11,11 +11,8 @@ import {portalTermsKnown,requireNativePortalTerms} from '../commercial/public.js
 import {completionWrite,type CompletionTx} from './completion-authority.js';
 import {REPRESENTATION_PDF_MAX} from './native-representation-scan-multipart.js';
 
-export const NATIVE_REPRESENTATION_SCAN_TEST_POLICY=Symbol('NATIVE_REPRESENTATION_SCAN_TEST_POLICY');
-export type NativeRepresentationScanTestPolicy={readonly policyId:string};
-const markers={nativeRepresentationScanOnly:true,syntheticOnly:true,cryptographicSignatureVerified:false,signedByApplication:false,released:false} as const;
+const markers={nativeRepresentationScanOnly:true,cryptographicSignatureVerified:false,signedByApplication:false,released:false} as const;
 type Tx=CompletionTx;
-type Pilot=NativeRepresentationScanTestPolicy|undefined;
 type Actor=StaffSessionActor;
 const uuid=z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
  .refine(v=>v!=='00000000-0000-0000-0000-000000000000');
@@ -32,7 +29,8 @@ const pdf=z.object({
  scanSha256:hash,byteCount:count,
 });
 const scan=z.object({
- scanId:uuid,scanSha256:hash,byteCount:count,uploadedAt:z.string(),verificationId:uuid.nullable(),status:z.enum(['PENDING','MANUALLY_VERIFIED']),
+ scanId:uuid,scanSha256:hash,byteCount:count,uploadedAt:z.string(),verificationId:uuid.nullable(),status:z.enum(['PENDING','RETURNED','MANUALLY_VERIFIED']),
+ returnReason:z.string().max(2000).optional(),returnedAt:z.string().optional(),
  signatory:signatory.optional(),verificationActorUserId:uuid.nullable().optional(),verificationReasonSha256:hash.nullable().optional(),verifiedAt:z.string().nullable().optional(),
 });
 const state=z.object({
@@ -55,9 +53,15 @@ function input<S extends z.ZodType>(s:S,v:unknown):z.output<S>{
 function output<S extends z.ZodType>(s:S,v:unknown):z.output<S>{
  const check=s.safeParse(v);if(!check.success)throw blocked();return check.data;
 }
-function profile(f:Pilot){
- if(process.env.NODE_ENV!=='test'||!f||!uuid.safeParse(f.policyId).success)throw hidden();
- return f.policyId;
+/** Who signs, and who checks the signature. It belongs to the text the letter was made from. */
+async function policyOfLetter(client:Pick<Tx,'nativeRepresentationDraft'|'nativeRepresentationScanPolicy'>,id:string){
+ const letter=await client.nativeRepresentationDraft.findUnique({where:{id},select:{policyId:true}});
+ const row=letter&&await client.nativeRepresentationScanPolicy.findFirst({where:{representationPolicyId:letter.policyId},select:{id:true}});
+ if(!row)throw denied();return row.id;
+}
+async function policyOfScan(client:Pick<Tx,'nativeRepresentationScan'>,firmId:string,id:string){
+ const row=await client.nativeRepresentationScan.findFirst({where:{id,firmId},select:{policyId:true}});
+ if(!row)throw denied();return row.policyId;
 }
 async function requireConfiguredTerms(tx:Tx,firmId:string,raw:unknown){
  if(!await portalTermsKnown(tx,firmId,output(terms,raw)))throw denied();
@@ -83,25 +87,27 @@ async function one<T>(tx:Tx,k:Prisma.Sql):Promise<T>{
 function cleanState(raw:unknown,side:'PORTAL'|'STAFF',g:string,d:string){
  const v=output(state,raw),s=v.scan;
  if(v.engagementId!==g||v.deliverableId!==d||
-  s&&(s.status==='PENDING')!==(s.verificationId===null)||
-  side==='PORTAL'&&(!v.authorizedSignatory||typeof v.canUpload!=='boolean'||v.canUpload&&s!==null)||
+  s&&(s.status==='MANUALLY_VERIFIED')!==(s.verificationId!==null)||s&&(s.status==='RETURNED')!==!!s.returnReason||
+  side==='PORTAL'&&(!v.authorizedSignatory||typeof v.canUpload!=='boolean'||v.canUpload&&s!==null&&s.status!=='RETURNED')||
   side==='STAFF'&&(typeof v.canVerify!=='boolean'||v.canVerify&&s?.status!=='PENDING'||
    s?.status==='MANUALLY_VERIFIED'&&(!s.verificationActorUserId||!s.verificationReasonSha256||!s.verifiedAt)))throw stale();
  return {...markers,engagementId:g,deliverableId:d,reviewId:v.reviewId,letterSha256:v.letterSha256,
   authorizedSignatory:side==='PORTAL'?v.authorizedSignatory:null,
   canUpload:side==='PORTAL'?v.canUpload===true:false,canVerify:side==='STAFF'?v.canVerify===true:false,
   scan:s?{scanId:s.scanId,scanSha256:s.scanSha256,byteCount:s.byteCount,uploadedAt:s.uploadedAt,status:s.status,verificationId:s.verificationId,
+   returnReason:s.returnReason??null,returnedAt:s.returnedAt??null,
    ...(side==='STAFF'?{signatory:s.signatory,verificationActorUserId:s.verificationActorUserId??null,
     verificationReasonSha256:s.verificationReasonSha256??null,verifiedAt:s.verifiedAt??null}:{})}:null};
 }
 const exactGrant=(a:PortalFinanceGrant,b:PortalFinanceGrant)=>a.id===b.id&&a.version===b.version&&a.firmId===b.firmId&&a.clientId===b.clientId&&a.engagementId===b.engagementId;
-async function portal<T>(token:string,p:string,d:string,csrf:string|null,run:(tx:Tx,k:Prisma.Sql,g:PortalFinanceGrant)=>Promise<T>){
+async function portal<T>(token:string,d:string,csrf:string|null,run:(tx:Tx,k:Prisma.Sql,g:PortalFinanceGrant)=>Promise<T>){
  if(csrf!==null){try{await requirePortalCsrf(token,csrf);}catch{throw csrfError();}}
  return pg(()=>db.$transaction(async tx=>{
   const f=await financeIdentity(tx,token);
   const {grant:g}=await requireNativePortalTerms(tx,f.grants,f.session.portalUserId),u=f.session.portalUserId,s=f.session.id;
   if(csrf!==null&&!(await tx.portalSession.findFirst({where:{id:s,portalUserId:u,csrfHash:sha(csrf),
    revokedAt:null,mustChangePassword:false,expiresAt:{gt:new Date()}},select:{id:true}})))throw csrfError();
+  const p=await policyOfLetter(tx,d);
   const k=Prisma.sql`${g.firmId}::uuid,${g.clientId}::uuid,${g.engagementId}::uuid,${u}::uuid,${s}::uuid,${p}::uuid,${d}::uuid`;
   const value=await run(tx,k,g);
   const a=await financeIdentity(tx,token);
@@ -113,18 +119,18 @@ async function portal<T>(token:string,p:string,d:string,csrf:string|null,run:(tx
 function portalState(tx:Tx,k:Prisma.Sql){
  return one(tx,Prisma.sql`SELECT public.native_representation_scan_portal(${k},'STATE'::text,NULL::text,NULL::text,NULL::bytea) v`);
 }
-export function nativeRepresentationScanPortalState(token:string,f:Pilot,d0:unknown,query:unknown,csrf:string|null=null){
- const p=profile(f),d=input(uuid,d0);input(empty,query);
- return portal(token,p,d,csrf,async(tx,k,g)=>{
+export function nativeRepresentationScanPortalState(token:string,d0:unknown,query:unknown,csrf:string|null=null){
+ const d=input(uuid,d0);input(empty,query);
+ return portal(token,d,csrf,async(tx,k,g)=>{
   const v=await portalState(tx,k);await requireConfiguredTerms(tx,g.firmId,v);return cleanState(v,'PORTAL',g.engagementId,d);
  });
 }
-export async function nativeRepresentationScanUpload(token:string,f:Pilot,d0:unknown,csrf:string,
+export async function nativeRepresentationScanUpload(token:string,d0:unknown,csrf:string,
  body:{expectedHash:string;signatory:string;bytes:Buffer}){
- const p=profile(f),d=input(uuid,d0),expected=input(hash,body.expectedHash),who=input(signatory,body.signatory),bytes=body.bytes;
+ const d=input(uuid,d0),expected=input(hash,body.expectedHash),who=input(signatory,body.signatory),bytes=body.bytes;
  if(!Buffer.isBuffer(bytes)||bytes.length<32||bytes.length>REPRESENTATION_PDF_MAX||!await inspectReadability(bytes,'pdf-admission'))throw invalid();
  const check=sha(bytes);
- return portal(token,p,d,csrf,async(tx,k,g)=>{
+ return portal(token,d,csrf,async(tx,k,g)=>{
   const v=await portalState(tx,k);await requireConfiguredTerms(tx,g.firmId,v);
   const before=cleanState(v,'PORTAL',g.engagementId,d);
   if(before.letterSha256!==expected)throw stale();
@@ -141,11 +147,11 @@ export async function nativeRepresentationScanUpload(token:string,f:Pilot,d0:unk
   return {value:s.scanId};
  });
 }
-type StaffMode='STATE'|'DOWNLOAD'|'VERIFY';
-async function staff<T>(a:Actor,p:string,k:string,m:StaffMode,f:(tx:Tx,coords:Prisma.Sql,g:string)=>Promise<T>){
+type StaffMode='STATE'|'DOWNLOAD'|'VERIFY'|'RETURN';
+async function staff<T>(a:Actor,k:string,m:StaffMode,f:(tx:Tx,coords:Prisma.Sql,g:string)=>Promise<T>){
  if(!a.staff||!epoch.safeParse(a.generation).success)throw denied();
  await requireStaffSession(db,a);
- const loc=m==='STATE'?'STAFF_DRAFT':'STAFF_SCAN';
+ const loc=m==='STATE'?'STAFF_DRAFT':'STAFF_SCAN',p=m==='STATE'?await policyOfLetter(db,k):await policyOfScan(db,a.firmId,k);
  const q=await pg(()=>one(db,Prisma.sql`SELECT public.native_representation_scan_locator(
   ${p}::uuid,${loc}::text,${k}::uuid,${a.userId}::uuid,${a.firmId}::uuid) v`));
  if(q===null)throw denied();
@@ -157,17 +163,17 @@ async function staff<T>(a:Actor,p:string,k:string,m:StaffMode,f:(tx:Tx,coords:Pr
   return f(tx,coords,s.engagementId);
  }));
 }
-export function nativeRepresentationScanStaffState(a:Actor,f:Pilot,d0:unknown,q:unknown){
- const p=profile(f),d=input(uuid,d0);input(empty,q);
- return staff(a,p,d,'STATE',async(tx,k,g)=>{
+export function nativeRepresentationScanStaffState(a:Actor,d0:unknown,q:unknown){
+ const d=input(uuid,d0);input(empty,q);
+ return staff(a,d,'STATE',async(tx,k,g)=>{
   const v=await one(tx,Prisma.sql`SELECT public.native_representation_scan_staff(${k},NULL::text,NULL::text,NULL::boolean) v`);
   await requireConfiguredTerms(tx,a.firmId,v);
   return cleanState(v,'STAFF',g,d);
  });
 }
-export function nativeRepresentationScanDownload(a:Actor,f:Pilot,s0:unknown,q:unknown){
- const p=profile(f),scanId=input(uuid,s0);input(empty,q);
- return staff(a,p,scanId,'DOWNLOAD',async(tx,k)=>{
+export function nativeRepresentationScanDownload(a:Actor,s0:unknown,q:unknown){
+ const scanId=input(uuid,s0);input(empty,q);
+ return staff(a,scanId,'DOWNLOAD',async(tx,k)=>{
   const v=await one(tx,Prisma.sql`SELECT public.native_representation_scan_staff(${k},NULL::text,NULL::text,NULL::boolean) v`);
   await requireConfiguredTerms(tx,a.firmId,v);
   const b=output(pdf,v),content=Buffer.from(b.contentBase64,'base64');
@@ -176,9 +182,9 @@ export function nativeRepresentationScanDownload(a:Actor,f:Pilot,s0:unknown,q:un
   return {content,sha256:b.scanSha256,fileName:b.fileName};
  });
 }
-export function nativeRepresentationScanVerify(a:Actor,f:Pilot,s0:unknown,b:unknown,q:unknown){
- const p=profile(f),scanId=input(uuid,s0),v=input(verify,b);input(empty,q);
- return staff(a,p,scanId,'VERIFY',async(tx,k)=>{
+export function nativeRepresentationScanVerify(a:Actor,s0:unknown,b:unknown,q:unknown){
+ const scanId=input(uuid,s0),v=input(verify,b);input(empty,q);
+ return staff(a,scanId,'VERIFY',async(tx,k)=>{
   const raw=await one(tx,Prisma.sql`SELECT public.native_representation_scan_staff(${k},
    ${v.expectedSha256}::text,${v.reason}::text,true) v`);
   // Reject within completionWrite so a stale terms policy rolls back the verification.
@@ -187,5 +193,17 @@ export function nativeRepresentationScanVerify(a:Actor,f:Pilot,s0:unknown,b:unkn
   if(saved.scanId!==scanId||saved.scanSha256!==v.expectedSha256||
    saved.verificationActorUserId!==a.userId||saved.verificationReasonSha256!==sha(v.reason))throw stale();
   return {value:saved.verificationId};
+ });
+}
+/** The copy goes back to the client with the reason. It stays in the file, and the client sends another one. */
+export function nativeRepresentationScanReturn(a:Actor,s0:unknown,b:unknown,q:unknown){
+ const scanId=input(uuid,s0),v=input(verify,b);input(empty,q);
+ return staff(a,scanId,'RETURN',async(tx,k)=>{
+  const raw=await one(tx,Prisma.sql`SELECT public.native_representation_scan_staff(${k},
+   ${v.expectedSha256}::text,${v.reason}::text,true) v`);
+  await requireConfiguredTerms(tx,a.firmId,raw);
+  const saved=output(z.object({scanId:uuid,scanSha256:hash,status:z.literal('RETURNED')}),raw);
+  if(saved.scanId!==scanId||saved.scanSha256!==v.expectedSha256)throw stale();
+  return {value:saved.scanId};
  });
 }

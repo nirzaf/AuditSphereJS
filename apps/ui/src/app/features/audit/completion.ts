@@ -44,7 +44,7 @@ export const decodeCompletion = obj({ engagementId: guid,
   opinion: nullable(obj({ id: guid, partnerClearanceId: guid, decidedByUserId: guid, decidedAt: instant, opinionType: text, label: text, focusArea: nullable(text) })),
   opinionAreas: arr(obj({ id: guid, code: text, name: text }), 2000),
   shared: arr(obj({ title: text, openComments: arr(obj({ id: guid, body: text }), 500) }), 500),
-  signedLetters: arr(obj({ id: guid, deliverableId: guid, version: nat, managementSignatory: text, contentSha256: text, uploadedAt: instant, verified: bool, current: bool }), 100),
+  signedLetters: arr(obj({ id: guid, deliverableId: guid, version: nat, managementSignatory: text, contentSha256: text, uploadedAt: instant, verified: bool, current: bool, returnReason: nullable(text) }), 100),
   bundles: nullable(obj({ blockers: arr(text, 100), bundles: arr(obj({ id: guid, sha256: text, assembledAt: instant }), 100) })),
   opinionTypes: arr(text, 10),
   pendingReleaseAssembly: nullable(obj({ status: oneOf('PENDING', 'OVERDUE', 'UNVERIFIED'), dueAt: nullable(instant) })),
@@ -125,8 +125,6 @@ const roundedRatioToEven = (numerator: bigint, denominator: bigint): bigint => {
 };
 type Completion = ReturnType<typeof decodeCompletion>;
 const OPINION_LABELS: Record<string, string> = { UNMODIFIED: 'Clean (unmodified)', QUALIFIED: 'Qualified', ADVERSE: 'Adverse', DISCLAIMER: 'Disclaimer of opinion' };
-const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings Report'], ['MANAGEMENT_LETTER', 'Management Letter'],
-  ['REPRESENTATION_LETTER', 'Representation Letter'], ['INDEPENDENT_AUDITORS_REPORT', "Independent Auditor's Report"]];
 
 @Component({
   selector: 'audit-completion',
@@ -464,14 +462,15 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
         }
 
         <h3>Deliverables</h3>
-        <p class="actions">@for (r of reports; track r[0]) { <button matButton="outlined" (click)="report(r[0])" [disabled]="cmd.busy()">Generate {{ r[1] }}</button> }</p>
+        <p>The audit report appears here once the Partner records the opinion. The two letters to the client have their own pages.</p>
+        <p class="actions"><a matButton="outlined" [routerLink]="['/app/engagements', id(), 'audit-fieldwork', 'unsigned-management-letter']">Management letter</a>
+          <a matButton="outlined" [routerLink]="['/app/engagements', id(), 'completion', 'representation-letter']">Representation letter</a></p>
         @if (w.deliverables.length) {
           <div class="table-scroll" role="region" tabindex="0" aria-label="Scrollable generated deliverables"><table aria-label="Generated deliverables">
             <thead><tr><th>Document</th><th>Version</th><th>State</th><th>SHA-256</th><th><span class="sr-only">Actions</span></th></tr></thead>
             <tbody>@for (d of w.deliverables; track d.id) {
               <tr [attr.data-completion-deliverable]="d.id"><td><a [href]="'/api/deliverables/' + d.id + '/download'">{{ d.title }}</a><br /><small>Document ID: <code>{{ d.id }}</code></small></td><td>v{{ d.version }}{{ d.signatureKind === 'CERTIFICATE' ? ' certificate-signed' : d.signed ? ' signed (image only)' : '' }}@if (d.certificateSubject) { <small>{{ d.certificateSubject }}</small> }</td><td>{{ d.current ? 'Current' : 'Stale' }}</td><td><code>{{ d.contentSha256 }}</code></td>
                 <td class="actions">
-                  @if (!d.signed && d.kind !== 'SUMMARY_REVIEW_MEMORANDUM' && d.kind !== 'HOLDING_LETTER') { <button matButton (click)="send('/api/ui/deliverables/' + d.id + '/share', {}, 'Shared with client management.')" [disabled]="cmd.busy()" [attr.aria-label]="'Share ' + d.title + ' v' + d.version + ' with the client'">Share with client</button> }
                   @if (!d.signed && d.kind === 'INDEPENDENT_AUDITORS_REPORT' && d.current && (w.reportSigning.method === 'IMAGE' || w.reportSigning.method === 'FIRM_FILE')) { <label>Report date (Doha) <input type="date" name="reportDate" required [(ngModel)]="f.reportDate" [max]="today" /></label>
                     <button matButton="filled" (click)="send('/api/ui/deliverables/' + d.id + '/sign', { reportDate: f.reportDate }, 'Report signed; the signed version, its date and its hash are recorded.')" [disabled]="cmd.busy() || !w.reportSigning.ready || !f.reportDate">{{ w.reportSigning.mode === 'CERTIFICATE' ? 'Sign with signature and firm certificate' : 'Sign with registered signature' }}</button> }
                   @if (d.signed && d.kind === 'INDEPENDENT_AUDITORS_REPORT') { <button matButton (click)="verifySignature(d.id)" [disabled]="verifying()" [attr.aria-label]="'Check the signature on ' + d.title + ' v' + d.version">Check signature</button> }
@@ -487,22 +486,23 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
         }
         @for (s of w.shared; track s.title) { @for (c of s.openComments; track c.id) {
           <div class="inline-form"><span>Client comment on {{ s.title }}: “{{ c.body }}”</span>
-            <label>Resolution <input [(ngModel)]="f.resolution" [name]="'res-' + c.id" [attr.aria-label]="'Resolution for comment on ' + s.title" /></label>
-            <button matButton (click)="send('/api/ui/deliverable-comments/' + c.id + '/resolve', { resolution: f.resolution }, 'Comment resolved.')" [disabled]="cmd.busy()">Resolve</button></div> } }
+            <a matButton [routerLink]="['/app/engagements', id(), 'audit-fieldwork', 'unsigned-management-letter']">Answer on the page of the management letter</a></div> } }
 
-        <h3>Management-signed representation letter</h3>
-        <p>Client management uploads the signed PDF for the exact shared version in the portal. The Engagement Partner verifies the signature, authority and completeness before signing the report.</p>
+        <h3 id="signed-representation">Signed representation letter</h3>
+        <p>The client sends the signed letter through the portal. The Partner who leads the audit opens it and checks that the right person signed every page of the right version.</p>
         @for (scan of w.signedLetters; track scan.id) {
           <div [attr.data-signed-letter]="scan.id">
-            <a [href]="'/api/representation-scans/' + scan.id + '/download'">Management-signed LOR v{{ scan.version }} — {{ scan.managementSignatory }}</a>
-            <audit-status [value]="scan.current ? (scan.verified ? 'VERIFIED' : 'PENDING_REVIEW') : 'STALE'" /> <p><small>Scan ID: <code>{{ scan.id }}</code> · source document: <code>{{ scan.deliverableId }}</code></small><br />SHA-256: <code>{{ scan.contentSha256 }}</code></p>
-            @if (scan.current && !scan.verified) {
-              <label>Signature verification evidence <textarea [(ngModel)]="f.scanReason" [name]="'sr-' + scan.id" maxlength="2000" aria-label="Signature verification evidence"></textarea></label>
-              <label><span><input type="checkbox" [(ngModel)]="f.scanReviewed" [name]="'sv-' + scan.id" /> I reviewed this exact scan and verified management authority, signature and completeness.</span></label>
-              <button matButton="outlined" (click)="send('/api/ui/representation-scans/' + scan.id + '/verify', { expectedSha256: scan.contentSha256, reason: f.scanReason, reviewed: f.scanReviewed }, 'Signed representation verified for its exact version.')" [disabled]="cmd.busy() || !f.scanReviewed">Verify signed representation (Partner)</button>
+            <a [href]="'/api/representation-scans/' + scan.id + '/download'">Signed letter, {{ scan.managementSignatory }}, {{ scan.uploadedAt | dohaTime }}</a>
+            <audit-status [value]="!scan.current ? 'STALE' : scan.verified ? 'VERIFIED' : scan.returnReason ? 'RETURNED' : 'PENDING_REVIEW'" />
+            @if (scan.returnReason) { <p>Sent back to the client: {{ scan.returnReason }}</p> }
+            @if (scan.current && !scan.verified && !scan.returnReason) {
+              <label>What you checked, or what the client has to correct <textarea [(ngModel)]="f.scanReason" [name]="'sr-' + scan.id" maxlength="2000"></textarea></label>
+              <label><span><input type="checkbox" [(ngModel)]="f.scanReviewed" [name]="'sv-' + scan.id" /> I opened this file and checked the signature, the person and all pages.</span></label>
+              <div class="actions"><button matButton="filled" (click)="send('/api/ui/representation-scans/' + scan.id + '/verify', { expectedSha256: scan.contentSha256, reason: f.scanReason.trim(), reviewed: f.scanReviewed }, 'The signed letter is checked and on file.')" [disabled]="cmd.busy() || !f.scanReviewed || f.scanReason.trim().length < 10">The letter is in order</button>
+                <button matButton="outlined" (click)="send('/api/ui/representation-scans/' + scan.id + '/return', { expectedSha256: scan.contentSha256, reason: f.scanReason.trim(), reviewed: f.scanReviewed }, 'Sent back. The client sees your reason and sends a new copy.')" [disabled]="cmd.busy() || !f.scanReviewed || f.scanReason.trim().length < 10">Send it back to the client</button></div>
             }
           </div>
-        } @empty { <p>No signed representation scan has been uploaded.</p> }
+        } @empty { <p>The client has not sent a signed letter yet.</p> }
 
         <h3>Five-part final bundle</h3>
         <p>Signed report and certified financial statements; management letter; representation template and management-signed scan; correspondence audit trail; posted final balance fee note.</p>
@@ -726,10 +726,9 @@ export class EngagementCompletion {
   }, archiveReadiness, this.partnerOnlyMessage);
   early = { confirmed: false, rationale: '' };
   rearm = { rationale: '' };
-  readonly reports = REPORTS;
   protected readonly signingMethods = { IMAGE: 'signature image only', FIRM_FILE: 'firm certificate', PAPER_ORIGINAL: 'paper original', CERTIFICATE: 'certificate of the Partner' };
   readonly today = dohaToday();
-  f = { reportDate: dohaToday(), recommendations: '', risks: '', notes: '', opinion: '', focus: '', basis: '', resolution: '', scanReason: '', scanReviewed: false,
+  f = { reportDate: dohaToday(), recommendations: '', risks: '', notes: '', opinion: '', focus: '', basis: '', scanReason: '', scanReviewed: false,
     statementsReviewed: false, amendment: '', lockKey: '', workprogramRationale: '', workprogramReviewed: false };
 
   private readonly opinionProjectionOwner = signal<{ projection: Completion; viewer: string } | null>(null);
@@ -1343,9 +1342,6 @@ export class EngagementCompletion {
       this.rearm = { rationale: '' };
       this.ws.reload();
     }
-  }
-  report(kind: string): void {
-    void this.cmd.run<{ message: string }>(this.base() + '/reports', { kind }, '', (v) => this.cmd.message.set(v.message)).finally(() => this.ws.reload());
   }
   upload(event: Event, url: string, ok: string): void {
     const file = (event.target as HTMLInputElement).files?.[0];

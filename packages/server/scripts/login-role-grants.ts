@@ -500,12 +500,15 @@ export async function grantLoginRights(client: Pick<Client, 'query'>) {
   await client.query('GRANT UPDATE ("recordedAt") ON "InvoicePayment", "StaffCertification" TO auditsphere_api');
   await client.query('GRANT UPDATE ("createdAt") ON "FirmApprovedAsset" TO auditsphere_worker');
   // Completion and release check that the signed representation is current, and the archive retains the signed scan.
-  // The letter content, signing sessions, mandates and policies stay behind the native representation functions.
-  await client.query('GRANT SELECT (id, "firmId", "clientId", "engagementId", version, "artifactDate", "artifactSha256", "sourceModel", "createdAt") ON "NativeRepresentationDraft" TO auditsphere_api');
-  await client.query('GRANT SELECT (id, "firmId", "clientId", "engagementId", "draftId") ON "NativeRepresentationDisclosure" TO auditsphere_api');
+  // The letter content and the signing sessions stay behind the native representation functions. The text of a letter, its signatory
+  // and its recipient are written in the application and never changed (D-P89).
+  await client.query('GRANT SELECT (id, "firmId", "clientId", "engagementId", "policyId", version, "artifactDate", "artifactSha256", "sourceModel", "createdAt") ON "NativeRepresentationDraft" TO auditsphere_api');
+  await client.query('GRANT SELECT (id, "firmId", "clientId", "engagementId", "draftId", "membershipId") ON "NativeRepresentationDisclosure" TO auditsphere_api');
   await client.query('GRANT SELECT (id, "firmId", "clientId", "engagementId", "reviewId", "createdAt") ON "NativeRepresentationAcknowledgement" TO auditsphere_api');
-  await client.query('GRANT SELECT (id, "firmId", "clientId", "engagementId", "deliverableId", "acknowledgementId", "letterSha256", "scanSha256", signatory, content, "uploadedAt") ON "NativeRepresentationScan" TO auditsphere_api');
+  await client.query('GRANT SELECT (id, "firmId", "clientId", "engagementId", "policyId", "deliverableId", "acknowledgementId", "letterSha256", "scanSha256", signatory, content, "uploadedAt") ON "NativeRepresentationScan" TO auditsphere_api');
   await client.query('GRANT SELECT (id, "firmId", "clientId", "engagementId", "scanId", "letterSha256", "scanSha256", reviewed, "verifiedAt") ON "NativeRepresentationScanVerification" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "NativeRepresentationPolicy", "NativeRepresentationMandate", "NativeRepresentationScanPolicy" TO auditsphere_api');
+  await client.query('GRANT SELECT ON "NativeRepresentationScanReturn" TO auditsphere_api');
   // The outcome of one delivery attempt: the worker records it, and a person reconciles an unknown one.
   await client.query('GRANT UPDATE (state, "providerStatus", "providerReceipt", "failureCode", "completedAt") ON "DeliveryAttempt" TO auditsphere_api, auditsphere_worker');
   // The worker asks only whether a queued message's recipients are still current. It may not read contacts or their routing.

@@ -460,3 +460,11 @@ an approval. No Microsoft 365 permission changes.
 2026-12-24, verified locally. Migration `202612240017_portal_terms_revision`. The API login reads and adds approved terms
 (`PortalTermsRevision`); nobody changes or deletes them. Administrators now change the role of an identity (`User.role`) together
 with its rights. No Microsoft 365 permission changes: local roles stay separate from Microsoft Entra roles.
+
+### Representation letter
+
+2026-12-24, verified locally. Migration `202612240018_manager_reviews_and_representation_letter`. The API login reads and adds the
+text and signatory of a letter (`NativeRepresentationPolicy`, `NativeRepresentationMandate`, `NativeRepresentationScanPolicy`) and
+reads the copies that were sent back (`NativeRepresentationScanReturn`). Copies, checks and returns are written only by the checked
+database functions. Nobody changes or deletes one. A place on an engagement team now brings all rights its level needs, so more people
+hold local rights for that one engagement. No Microsoft 365 permission changes.

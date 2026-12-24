@@ -223,6 +223,9 @@ export async function fieldworkCompletionSnapshot(
       })
     : [];
   const verifiedScanIds = new Set(scanVerifications.filter((v) => v.reviewed).map((v) => v.scanId));
+  const returnedScans = new Map((scans.length
+    ? await tx.nativeRepresentationScanReturn.findMany({ where: { ...scope, scanId: { in: scans.map((s) => s.id) } }, select: { scanId: true, reason: true } })
+    : []).map((row) => [row.scanId, row.reason]));
 
   const latestDraftId = repDrafts[0]?.id ?? null;
   const signedLetters = scans.map((s, idx) => ({
@@ -233,6 +236,7 @@ export async function fieldworkCompletionSnapshot(
     contentSha256: s.scanSha256,
     uploadedAt: s.uploadedAt.toISOString(),
     verified: verifiedScanIds.has(s.id),
+    returnReason: returnedScans.get(s.id) ?? null,
     current: latestDraftId !== null ? s.deliverableId === latestDraftId : idx === 0,
   }));
 

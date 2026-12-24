@@ -2,7 +2,7 @@ import { bool,guid,instant,nat,nullable,obj,oneOf,sha256,str,type Decoder } from
 import { scanMaxBytes } from './native-representation-scan-pdf';
 
 const literal=<T extends boolean>(expected:T):Decoder<T>=>(v,p)=>{
- if(v!==expected)throw new Error(p+': unexpected pilot scope or unsupported signature claim');
+ if(v!==expected)throw new Error(p+': unsupported signature claim');
  return expected;
 };
 const text=(max:number):Decoder<string>=>(v,p)=>{
@@ -12,11 +12,12 @@ const size:Decoder<number>=(v,p)=>{
  const n=nat(v,p);if(n<20||n>scanMaxBytes)throw new Error(p+': invalid PDF length');return n;
 };
 const scope={
- nativeRepresentationScanOnly:literal(true),syntheticOnly:literal(true),cryptographicSignatureVerified:literal(false),
+ nativeRepresentationScanOnly:literal(true),cryptographicSignatureVerified:literal(false),
  signedByApplication:literal(false),released:literal(false),
  engagementId:guid,deliverableId:guid,reviewId:guid,letterSha256:sha256,
 };
-const scan=obj({scanId:guid,scanSha256:sha256,byteCount:size,uploadedAt:instant,verificationId:nullable(guid),status:oneOf('PENDING','MANUALLY_VERIFIED'),
+const scan=obj({scanId:guid,scanSha256:sha256,byteCount:size,uploadedAt:instant,verificationId:nullable(guid),status:oneOf('PENDING','RETURNED','MANUALLY_VERIFIED'),
+ returnReason:nullable(text(2000)),returnedAt:nullable(instant),
  signatory:nullable(text(200)),verificationActorUserId:nullable(guid),verificationReasonSha256:nullable(sha256),verifiedAt:nullable(instant)});
 const shape=obj({...scope,scan:nullable(scan),canUpload:bool,authorizedSignatory:nullable(text(200)),canVerify:bool});
 export type ScopedRepresentationScan=ReturnType<typeof shape>;
@@ -28,7 +29,7 @@ export function decodeScopedRepresentationScan(v:unknown,p:string,staff:boolean)
  const x=shape(v,p),s=x.scan;
  if(s&&((s.status==='MANUALLY_VERIFIED')!==!!s.verificationId||s.verificationId===s.scanId||
     !s.verificationId&&(s.verificationActorUserId!==null||s.verificationReasonSha256!==null||s.verifiedAt!==null))||
-   staff&&(x.canUpload||x.authorizedSignatory!==null)||!staff&&(x.canVerify||!x.authorizedSignatory)||x.canUpload&&(!x.authorizedSignatory||s!==null)||
+   staff&&(x.canUpload||x.authorizedSignatory!==null)||!staff&&(x.canVerify||!x.authorizedSignatory)||x.canUpload&&(!x.authorizedSignatory||s!==null&&s.status!=='RETURNED')||s&&(s.status==='RETURNED')!==!!s.returnReason||
    x.canVerify&&s?.status!=='PENDING'||
    staff&&s?.status==='MANUALLY_VERIFIED'&&(!s.verificationActorUserId||!s.verificationReasonSha256||!s.verifiedAt)||
    !staff&&s&&(s.signatory!==null||s.verificationActorUserId!==null||s.verificationReasonSha256!==null))

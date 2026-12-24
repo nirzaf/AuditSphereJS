@@ -26,7 +26,7 @@ const sampling=z.strictObject({requestId:id,procedureId:id,scheduleId:id,method:
 
 async function can(tx:Tx,actor:Actor,ctx:Context,action:Action){
   const review=action==='APPROVE', at=new Date();
-  if(ctx.staffRole!==(review?'APPROVER':'PREPARER'))return false;
+  if((ctx.staffRole==='PREPARER')===review)return false;
   const [write,power,extra]=await Promise.all([
     planningCapability(tx,actor.userId,'FIELDWORK_WRITE',ctx.scope,at),
     exactTbPower(tx,actor,ctx,review?'NATIVE_TB_SCHEDULE_REVIEW':'NATIVE_TB_SCHEDULE_PREPARE',at),

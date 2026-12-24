@@ -42,7 +42,7 @@ async function admission(tx:Tx,ctx:Context,a:Actor){
   if(ctx.currency!=='QAR')return {make:false,judge:false};
   if(ctx.staffRole==='PREPARER'&&ctx.prepare)
     return {make:!!await exactDedicatedGrant(tx,a.userId,'NATIVE_GL_CUTOFF_PREPARE',ctx.scope,new Date()),judge:false};
-  if(ctx.staffRole==='APPROVER'&&ctx.prepare&&ctx.review&&await exactDedicatedGrant(tx,a.userId,'NATIVE_GL_CUTOFF_REVIEW',ctx.scope,new Date())){
+  if(ctx.staffRole!=='PREPARER'&&ctx.prepare&&ctx.review&&await exactDedicatedGrant(tx,a.userId,'NATIVE_GL_CUTOFF_REVIEW',ctx.scope,new Date())){
     const [rank]=await tx.$queryRawUnsafe<{rank:number|null}[]>(
      "SELECT (native_qualitative_risk_staff($1::uuid,$2::uuid,$3::uuid,$4::uuid)->>'rank')::int AS rank",...coords(ctx),a.userId);
     return {make:false,judge:(rank?.rank??0)>=3};

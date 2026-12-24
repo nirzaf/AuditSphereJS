@@ -333,9 +333,15 @@ export class ReviewPointRecord {
           <p><small>No external records-provider acceptance is claimed by this workbench.</small></p></section>
         <section class="panel" aria-labelledby="checkpoint-heading"><h2 id="checkpoint-heading">Record manifest checkpoint</h2>
           <p>The server checks the manifest bytes and records your authorization. This step does not contact an external provider.</p>
-          <label>Exact candidate manifest file<input type="file" accept="application/json,.json" (change)="selectCheckpointManifest($event)" [disabled]="cmd.busy() || cmd.uncertain()" /></label>
+          <p><button matButton="outlined" type="button" (click)="readCheckpointManifest()" [disabled]="cmd.busy() || cmd.uncertain()">Read the manifest of this candidate</button></p>
+          <label>Or check a saved copy of the manifest file<input type="file" accept="application/json,.json" (change)="selectCheckpointManifest($event)" [disabled]="cmd.busy() || cmd.uncertain()" /></label>
           @if (checkpointManifestMessage()) { <p [attr.role]="checkpointManifestReady() ? 'status' : 'alert'">{{ checkpointManifestMessage() }}</p> }
           @if (checkpointManifestDigest()) { <p>Selected file SHA-256 <code>{{ checkpointManifestDigest() }}</code> · candidate <code>{{ c.manifestDigest }}</code></p> }
+          @if (checkpointEntries().length) {
+            <dl class="facts" aria-label="Contents of the manifest">
+              @for (entry of checkpointEntries(); track entry.label) { <dt>{{ entry.label }}</dt><dd><code>{{ entry.value }}</code></dd> }
+            </dl>
+          }
           <label>Authorized release key <input type="password" name="checkpointKey" [(ngModel)]="checkpointKey" maxlength="200" autocomplete="off" required (ngModelChange)="checkpointReviewed.set(false)" /></label>
           <label><input type="checkbox" [ngModel]="checkpointReviewed()" (ngModelChange)="checkpointReviewed.set($event)" name="checkpointReviewed" /> I reviewed this exact candidate digest and authorize the checkpoint request.</label>
           <button matButton="outlined" type="button" (click)="requestCheckpoint(c)" [disabled]="!canRequestCheckpoint(c) || cmd.busy() || cmd.uncertain()">{{ cmd.busy() ? 'Recording checkpoint…' : 'Record checkpoint' }}</button>
@@ -353,6 +359,7 @@ export class ReviewPointRecord {
 })
 export class ReleaseCandidate {
   private readonly api = inject(Api);
+  private readonly http = inject(HttpClient);
   private readonly session = inject(SessionService);
   readonly id = routeGuid();
   readonly rec = this.api.resource(() => (this.id() ? `/api/ui/releases/${this.id()}` : null), (raw, path) => {
@@ -374,6 +381,19 @@ export class ReleaseCandidate {
   readonly checkpointManifestDigest = signal('');
   readonly checkpointManifestMessage = signal('');
   readonly checkpointManifestReady = signal(false);
+  /** What leaves the firm together, read from the checked file. */
+  readonly checkpointEntries = computed(() => {
+    const bytes = this.checkpointBytes();
+    if (!bytes) return [];
+    let content: unknown;
+    try { content = JSON.parse(new TextDecoder().decode(bytes)); } catch { return []; }
+    if (!content || typeof content !== 'object') return [];
+    const values = new Map(Object.entries(content));
+    return [['packageId', 'Financial statements'], ['calculationHash', 'Fingerprint of the statements'], ['reportDigest', 'Fingerprint of the report'],
+      ['signedReportSha256', 'Fingerprint of the signed report'], ['signatureApprovalId', 'Signature of the Partner'],
+      ['scanVerificationId', 'Check of the signed representation letter']]
+      .map(([key, label]) => ({ label, value: typeof values.get(key) === 'string' ? String(values.get(key)) : 'Missing' }));
+  });
   readonly checkpointReviewed = signal(false);
   checkpointKey = '';
   private checkpointOwner: { id: string; epoch: number } | null = null;
@@ -415,19 +435,33 @@ export class ReleaseCandidate {
       this.checkpointManifestMessage.set('The manifest file is empty or exceeds the supported 7 MB bound.'); return;
     }
     if (!owner) { this.checkpointManifestMessage.set('Load the exact release candidate before selecting its manifest.'); return; }
+    await this.checkCheckpointManifest(owner, async () => new Uint8Array(await file.arrayBuffer()), 'selected file', 'The manifest file could not be read or hashed. No request was sent.');
+  }
+  /** The server gives the exact bytes, this page checks them against the shown digest. */
+  async readCheckpointManifest(): Promise<void> {
+    const owner = this.id() ? { id: this.id()!, epoch: this.session.invalidation() } : null;
+    this.clearCheckpointInput();
+    if (!owner) return;
+    this.checkpointManifestMessage.set('Reading the manifest…');
+    await this.checkCheckpointManifest(owner, async () => {
+      const raw = await firstValueFrom(this.http.get<unknown>(`/api/ui/releases/${owner.id}/manifest`).pipe(timeout(30000)));
+      return new TextEncoder().encode(decode(obj({ text, digest: sha256 }), raw).text);
+    }, 'manifest', 'The manifest could not be read. If the statements, the report or the letter changed, prepare a new release candidate.');
+  }
+  private async checkCheckpointManifest(owner: { id: string; epoch: number }, read: () => Promise<Uint8Array<ArrayBuffer>>, what: string, unreadable: string): Promise<void> {
     this.checkpointOwner = owner;
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
+      const bytes = await read();
       const digest = hexDigest(await crypto.subtle.digest('SHA-256', bytes));
       if (!this.checkpointOwnerIsCurrent(owner)) return;
       const candidate = this.rec.data();
-      if (bytes.length !== file.size || !candidate || candidate.id !== owner.id || digest !== candidate.manifestDigest.toLowerCase()) {
-        this.checkpointManifestMessage.set('The selected file does not match the currently displayed candidate digest. No request was sent.'); return;
+      if (!bytes.length || !candidate || candidate.id !== owner.id || digest !== candidate.manifestDigest.toLowerCase()) {
+        this.checkpointManifestMessage.set(`The ${what} does not match the currently displayed candidate digest. No request was sent.`); return;
       }
       this.checkpointBytes.set(bytes); this.checkpointManifestDigest.set(digest); this.checkpointManifestReady.set(true);
       this.checkpointManifestMessage.set(`Exact manifest verified locally (${bytes.length} bytes). Review the key and request explicitly.`);
     } catch {
-      if (this.checkpointOwnerIsCurrent(owner)) this.checkpointManifestMessage.set('The manifest file could not be read or hashed. No request was sent.');
+      if (this.checkpointOwnerIsCurrent(owner)) this.checkpointManifestMessage.set(unreadable);
     }
   }
   canRequestCheckpoint(candidate: ReturnType<typeof decodeRelease>): boolean {

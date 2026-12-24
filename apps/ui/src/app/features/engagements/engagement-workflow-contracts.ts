@@ -146,6 +146,12 @@ const absentWorkflowFact = (value: unknown, path: string) => {
   if (value !== null) throw new Error(`${path}: expected unavailable workflow fact`);
   return null;
 };
+/** What a decision does, in the words the person confirms. The plan and the archive have their own pages. */
+export const WORKFLOW_DECISIONS: Readonly<Record<string, { button: string; effect: string }>> = {
+  APPROVE_MANAGER_REVIEW: { button: 'Pass the audit to the Partner', effect: 'I reviewed the work of this audit. It goes to the Engagement Partner.' },
+  AUTHORIZE_FINAL_REPORT: { button: 'Authorize the final report', effect: 'I authorize the signed report. The balance invoice is drafted if the engagement letter says so.' },
+  RELEASE_FINAL_PACKAGE: { button: 'Release the final package', effect: 'The final package goes to the client. The time to complete the file starts, and no new audit work is accepted.' },
+};
 const activeStages = {
   PORTAL_ACTIVE_PLANNING: ['AUDIT_PLANNING', 'Active audit planning', 'START_FIELDWORK', 'Start fieldwork'],
   FIELDWORK_EXECUTION: ['AUDIT_FIELDWORK', 'Audit fieldwork', 'SUBMIT_FOR_REVIEW', 'Submit for manager review'],
@@ -182,13 +188,17 @@ const postReleaseShape = obj({
   readOnly: bool,
 });
 
+const decisionShape = obj({ expectedVersion: int });
+/** Present only when nothing is open and this person may decide. */
+const workflowDecision = (value: unknown, path: string) => value === undefined ? null : decisionShape(value, path);
+
 const nativeActiveWorkflowShape = obj({
   nativeActivePlanningOnly: bool,
   auditContext: nullable(obj({ sourceMode: nullable(oneOf('EXTERNAL_SOURCE', 'NATIVE_BOOKKEEPING')),
     clientName: str(500), legalName: nullable(str(500)), periodStart: date, periodEnd: date,
     schedule: nullable(obj({ fieldworkStart: date, draftReport: date, finalReport: date, filingCutoff: date, plannedArchive: date })),
     staffing: arr(obj({ role: str(100), name: str(200) }), 100) })),
-  evidenceGate: nullable(obj({ command: str(100), unmet: arr(str(2000), 100) })),
+  evidenceGate: nullable(obj({ command: str(100), unmet: arr(str(2000), 100), decision: workflowDecision })),
   postRelease: nullable(postReleaseShape),
   engagementId: guid, clientId: guid, serviceRoute: str(200),
   canonicalStage: oneOf(
@@ -209,6 +219,8 @@ export function decodeNativeActiveWorkflow(value: unknown) {
   if (command !== null && report.evidenceGate && (report.evidenceGate.command !== command ||
       report.evidenceGate.unmet.some(message => !message.trim()))) throw new Error('Invalid workflow gate');
   if (command === null && report.evidenceGate !== null) throw new Error('Invalid workflow gate');
+  if (report.evidenceGate?.decision && (report.evidenceGate.unmet.length || !WORKFLOW_DECISIONS[report.evidenceGate.command]))
+    throw new Error('Invalid workflow decision');
   if (report.nativeActivePlanningOnly !== (report.canonicalStage === 'PORTAL_ACTIVE_PLANNING') ||
       report.currentPhase !== phase || report.canonicalLabel !== label) {
     throw new Error('Inconsistent native workflow phase');

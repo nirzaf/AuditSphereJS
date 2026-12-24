@@ -15,6 +15,10 @@ reversible. They are not an audit, legal or finance sign-off, and no Partner has
 | Client portal without a valid session | It answers 401 | The person has to sign in first, whatever they asked for |
 | Changing the firm's audit figures later | Partners and administrators change them in the settings centre ([guide](../guides/16-settings.md)), within the limits of the requirements. Looser values need a changed requirement first | The firm can adapt without a developer, and no setting can break the standard |
 | What the firm must still fill in | A checklist on the same page names each item and its place | The project owner asked to fill these in themselves |
+| Who reviews audit work | The staffed audit manager or the Partner, never the person who did it. The Partner alone approves materiality, clears risks, signs and releases | A small firm has one or two Partners. It is the source's rule and the usual division of work |
+| Representation letter | The application suggests a text along ISA 580. The team changes it, names the person who signs and shares it. The client prints, signs and uploads it. The Partner checks it by eye | The signature stays a signature on paper, as Qatari clients use it. The suggested text needs the review of an audit Partner before the first use |
+| Report date and statements | The Partner cannot sign before the client's management approved the statements and the signed letter is on file and checked | ISA 700 and ISA 580 ask for both before the report date |
+| No investing or no other comprehensive income | The preparer writes zero. No account and no ledger entry is needed for it | Many clients have neither. A missing part is still refused |
 | Automatic fee invoice drafts | Off until a Partner switches them on in the application and names the finance manager. Finance still reviews, posts and sends | Two people stay responsible, and no operator is needed |
 
 ## Not decided here

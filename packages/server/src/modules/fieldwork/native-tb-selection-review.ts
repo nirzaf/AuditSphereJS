@@ -21,14 +21,14 @@ async function scopeOf(actor:Actor,selectionId:string){
   await requireStaffSession(db,actor);
   const [row]=await db.$queryRaw<{engagementId:string}[]>`
     SELECT x."engagementId" FROM "NativeTbScheduleEvent" x JOIN "Membership" m ON
-      (m."firmId",m."clientId",m."engagementId",m."userId",m.role)=(x."firmId",x."clientId",x."engagementId",${actor.userId}::uuid,'APPROVER')
+      (m."firmId",m."clientId",m."engagementId",m."userId")=(x."firmId",x."clientId",x."engagementId",${actor.userId}::uuid) AND m.role IN ('REVIEWER','APPROVER')
     WHERE (x."firmId",x."selectionId",x.action)=(${actor.firmId}::uuid,${selectionId}::uuid,'SAMPLE')`;
   if(!row)throw denied();
   return row.engagementId;
 }
 
 async function reviewAuthority(tx:Tx,ctx:Context,actor:Actor){
-  if(ctx.staffRole!=='APPROVER')throw denied();
+  if(ctx.staffRole==='PREPARER')throw denied();
   const {firmId,clientId,engagementId}=ctx.scope;
   const at=new Date();
   const granted=await Promise.all([

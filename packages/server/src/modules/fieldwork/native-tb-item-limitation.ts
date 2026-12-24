@@ -24,21 +24,20 @@ const reviewer=z.strictObject({...base,decision:z.enum(['REVIEWED','CHANGES_REQU
 async function targetOf(actor:Actor,a:Action,recordId:string):Promise<Target>{
   if(!actor.staff)throw denied();
   await requireStaffSession(db,actor);
-  const scope=a==='RECORD'?'PREPARER':'APPROVER';
   const rows=a==='RECORD'?await db.$queryRaw<Target[]>`
     SELECT i."engagementId",i.id AS "itemId",NULL::uuid AS "testId" FROM "NativeTbSampleItem" i JOIN "Membership" m ON
-     (m."firmId",m."clientId",m."engagementId",m."userId",m.role)=(i."firmId",i."clientId",i."engagementId",${actor.userId}::uuid,${scope})
+     (m."firmId",m."clientId",m."engagementId",m."userId",m.role)=(i."firmId",i."clientId",i."engagementId",${actor.userId}::uuid,'PREPARER')
     WHERE (i."firmId",i.id)=(${actor.firmId}::uuid,${recordId}::uuid)`
   :await db.$queryRaw<Target[]>`
     SELECT i."engagementId",i."selectionItemId" AS "itemId",i.id AS "testId" FROM "NativeTbItemLimitationEvent" i JOIN "Membership" m ON
-      (m."firmId",m."clientId",m."engagementId",m."userId",m.role)=(i."firmId",i."clientId",i."engagementId",${actor.userId}::uuid,${scope})
+      (m."firmId",m."clientId",m."engagementId",m."userId")=(i."firmId",i."clientId",i."engagementId",${actor.userId}::uuid) AND m.role IN ('REVIEWER','APPROVER')
     WHERE (i."firmId",i.id,i.action)=(${actor.firmId}::uuid,${recordId}::uuid,'RECORD')`;
   if(!rows[0])throw denied();
   return rows[0];
 }
 async function allowed(tx:Tx,ctx:Context,actor:Actor,a:Action){
   const review=a==='REVIEW';
-  if(ctx.staffRole!==(review?'APPROVER':'PREPARER'))return false;
+  if((ctx.staffRole==='PREPARER')===review)return false;
   const at=new Date();
   const caps=await Promise.all([
     exactTbPower(tx,actor,ctx,review?'NATIVE_TB_ITEM_LIMITATION_REVIEW':'NATIVE_TB_ITEM_LIMITATION_PREPARE',at),
