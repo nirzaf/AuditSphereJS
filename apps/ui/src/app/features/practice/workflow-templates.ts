@@ -173,7 +173,7 @@ function emptyDraft(templateId: string | null = null): TemplateDraft {
                   <label><span>Required task</span><input type="checkbox" [name]="'step-required-' + i" [(ngModel)]="step.requiredTask" /></label>
                   @if (step.requiredTask) {
                     <label>Applies when (optional) <input [name]="'step-condition-' + i" [(ngModel)]="step.applicabilityCondition" maxlength="500" /></label>
-                    <small class="hint">Leave blank for a mandatory step. A conditional step counts toward progress unless it is cancelled with a reason as not applicable.</small>
+                    <small class="hint">Leave blank for a step that always applies. A template with a condition is a checklist to read and creates no tasks yet. For work that applies only sometimes, make the step optional and cancel its task with a reason.</small>
                   }
                 </div>
                 <button matButton type="button" (click)="removeStep(i)" [disabled]="draft.steps.length <= 1">Remove step</button>

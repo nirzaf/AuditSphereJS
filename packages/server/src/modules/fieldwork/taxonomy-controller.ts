@@ -32,7 +32,7 @@ export class TaxonomyController {
   @ApiCreatedResponse({ standardSchema: taxonomyApprovedResultSchema })
   @SerializeOptions({ schema: taxonomyApprovedResultSchema })
   approve(@Param('engagementId') engagementId: string, @Param('taxonomyVersionId') taxonomyVersionId: string, @ReqActor() actorId: string, @Body({ schema: approveTaxonomySchema }) body: unknown) {
-    return approveTaxonomyVersion(actorId, engagementId, taxonomyVersionId, body);
+    return approveTaxonomyVersion(actorId, engagementId, taxonomyVersionId, body, undefined, true);
   }
 
   @Post('imports/:importId/mapping-approval')

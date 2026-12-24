@@ -152,3 +152,12 @@ test('workbench labels follow .NET custom format midpoints independently of mone
   assert.equal(report.comparison[0]!.current, 'A (0.01%); B (100.00%)');
   assert.deepEqual(report.impacts.map(i => i.amount), ['0.000000', '0.010000']);
 });
+
+test('an approved mapping outranks a name that points elsewhere', () => {
+  const nodes = [{ code: 'B', name: 'Prepayments', statementSection: 'ASSETS' }, { code: 'C', name: 'Cash and bank', statementSection: 'ASSETS' }];
+  const accounts = [line('01', '5', 'Cash in transit'), line('02', '7', 'Cash at bank')];
+  // Account 01 was mapped to B before. Only the account without a mapping gets a suggestion, and nothing is applied.
+  const report = mappingReport(accounts, nodes, [prior], [prior]);
+  assert.deepEqual(report.suggestions.map(s => [s.accountCode, s.candidates.map(c => c.code)]), [['02', ['C']]]);
+  assert.deepEqual(report.impacts.map(i => [i.destinationCode, i.amount]), [['B', '5.000000']]);
+});

@@ -186,6 +186,16 @@ test('[AC-41] firm receivables age every invoice type at a prior date before lat
     assert.equal(row(august, dollar)?.bucket, 'OVERDUE_OVER_90');
     reconciles(august);
 
+    // The client pays 700 for the time invoice of 500. The rest is not hidden in another invoice: 200 stay unallocated and every other row stands.
+    const over = randomUUID();
+    await db.billingReceipt.create({ data: { id: over, firmId, billingAccountId: qar, amount: '700', currency: 'QAR', reference: 'Bank transfer 7999', recordedByUserId: finance, receivedAt: at('2026-08-10T07:00:00Z') } });
+    await db.billingReceiptAllocation.create({ data: { id: randomUUID(), firmId, receiptId: over, invoiceId: time, amount: '500', createdAt: at('2026-08-10T08:00:00Z') } });
+    const september = await receivablesAging(actor, '2026-09-01');
+    assert.deepEqual([String(row(september, time)?.outstanding), row(september, time)?.bucket, String(row(september, final)?.outstanding)], ['0', 'SETTLED', '10000']);
+    assert.deepEqual(totals(september), { QAR: [4, '20800', '10500', '300', '10000'], USD: [1, '800', '0', '0', '800'] });
+    reconciles(september);
+    assert.deepEqual(await receivablesAging(actor, '2026-08-01'), august);
+
     // Nothing is aged before the first posting, and the draft never appears.
     assert.deepEqual((await receivablesAging(actor, '2026-01-09')).rows, []);
     assert.equal(august.rows.some(item => item.invoiceNumber === 'DRAFT-0001'), false);

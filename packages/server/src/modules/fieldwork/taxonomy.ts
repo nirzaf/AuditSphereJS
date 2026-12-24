@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { db } from '../../platform/db.js';
 import { requireCapability, type Scope } from '../../platform/authorization.js';
@@ -55,7 +55,8 @@ export async function createTaxonomyVersion(actorId: string, engagementId: strin
   });
 }
 
-export async function approveTaxonomyVersion(actorId: string, engagementId: string, taxonomyVersionId: string, input: unknown, unitOfWork?: UnitOfWork) {
+/** `independent` is set by every route: somebody else approves the list that one person prepared (docs/parity D-P95). */
+export async function approveTaxonomyVersion(actorId: string, engagementId: string, taxonomyVersionId: string, input: unknown, unitOfWork?: UnitOfWork, independent = false) {
   const parsed = approveTaxonomySchema.safeParse(input);
   if (!parsed.success) throw new BadRequestException(parsed.error.issues);
   return withUnitOfWork(unitOfWork, async ({ client: tx }) => {
@@ -66,6 +67,7 @@ export async function approveTaxonomyVersion(actorId: string, engagementId: stri
     const version = await tx.taxonomyVersion.findFirst({ where: { id: taxonomyVersionId, firmId: engagement.firmId } });
     if (!version) throw new NotFoundException('Taxonomy version not found');
     if (version.status !== 'DRAFT') throw new ConflictException('Only a draft taxonomy version can be approved');
+    if (independent && version.createdBy === actorId) throw new ForbiddenException('Somebody else approves the list that you prepared.');
     if (version.version !== parsed.data.expectedVersion) throw new ConflictException('Taxonomy version changed; reload before approving');
     const lineCount = await tx.taxonomyLine.count({ where: { taxonomyVersionId } });
     if (!lineCount) throw new ConflictException('A taxonomy version needs at least one line before approval');

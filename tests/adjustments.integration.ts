@@ -71,6 +71,8 @@ test('adjustment journals stay balanced, separate from the firm ledger, and post
       await assert.rejects(postAdjustmentJournal(reviewerId, engagementId, draft.journalId, { expectedVersion: 99 }), /changed; reload/);
 
       const posted = await postAdjustmentJournal(reviewerId, engagementId, draft.journalId, { expectedVersion: 1 }) as { status: string; version: number };
+      // A second click posts nothing twice.
+      await assert.rejects(postAdjustmentJournal(reviewerId, engagementId, draft.journalId, { expectedVersion: posted.version }), /Only a draft/);
       assert.equal(posted.status, 'POSTED');
       assert.equal(posted.version, 2);
 

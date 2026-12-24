@@ -42,6 +42,8 @@ test('taxonomy versions are immutable when approved and a mapping approval goes 
       await assert.rejects(createTaxonomyVersion(actorId, engagementId, { name: 'STE-STATUTORY', lines: [lines[0], lines[0]] }), /Duplicate taxonomy code/);
       await assert.rejects(createTaxonomyVersion(outsiderId, engagementId, { name: 'OTHER', lines }), /not granted/i);
 
+      // The routes ask for a second person.
+      await assert.rejects(approveTaxonomyVersion(actorId, engagementId, v1.id, { expectedVersion: 1 }, undefined, true), /Somebody else approves/);
       await assert.rejects(approveTaxonomyVersion(actorId, engagementId, v1.id, { expectedVersion: 2 }), /Taxonomy version changed/);
       await approveTaxonomyVersion(actorId, engagementId, v1.id, { expectedVersion: v1.version });
       // An approved version and its lines can never be changed or removed.

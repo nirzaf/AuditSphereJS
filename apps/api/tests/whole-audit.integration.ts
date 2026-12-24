@@ -569,6 +569,12 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
     await released.getByText('Lock compliance archive').waitFor();
     assert.deepEqual((({ stageIndex, complianceCountdownDays, localArchiveState }) => [stageIndex, complianceCountdownDays, localArchiveState])((await read(senior, `${e}/lifecycle`)).summary), [10, 60, 'SCHEDULED']);
 
+    // After the release nobody sends or decides on documents any more, and staff change no working paper.
+    const late = scannedPage('Too late').buffer;
+    assert.notEqual((await contact.post(`/requests/${requested}/uploads`, { requestId: randomUUID(), fileName: 'late.pdf', contentType: 'application/pdf', byteCount: String(late.length), sha256: createHash('sha256').update(late).digest('hex') })).status, 200);
+    assert.notEqual((await senior.post(samples, { ...asPlanned, digest: repeated.digest, reviewed: true })).status, 200);
+    assert.equal(await db.nativePbcPdfUpload.count(), 2);
+
     // The client collects the final documents. After the file is closed they are gone from the portal.
     { const { page } = desk.client;
       await visit(page, 'portal');
