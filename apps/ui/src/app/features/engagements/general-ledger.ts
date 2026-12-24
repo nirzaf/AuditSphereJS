@@ -52,7 +52,7 @@ type JournalRiskCandidate = ReturnType<typeof decodeJournalRiskCandidates>[numbe
                 Origin {{ item.originKind
                 }}{{
                   item.originKind === 'NATIVE_LEDGER'
-                    ? ' · Generated native source, not an uploaded file'
+                    ? ' · Source from the books kept here, not an uploaded file'
                     : ''
                 }}
               </p>
@@ -140,7 +140,7 @@ type JournalRiskCandidate = ReturnType<typeof decodeJournalRiskCandidates>[numbe
             <dt>File digest</dt>
             <dd>
               @if (s.context.originKind === 'NATIVE_LEDGER') {
-                Generated native source · no uploaded file
+                Source from the books kept here · no uploaded file
               } @else {
                 <code>{{ s.context.rawFileSha256 }}</code>
               }
@@ -162,7 +162,7 @@ type JournalRiskCandidate = ReturnType<typeof decodeJournalRiskCandidates>[numbe
           </dl>
           @if (s.context.originKind === 'NATIVE_LEDGER') {
             <p>
-              Generated from native ledger evidence. Independent acceptance and completeness remain
+              Generated from ledger evidence. Independent acceptance and completeness remain
               separate; unavailable source metadata is not inferred.
             </p>
             <p>
@@ -174,7 +174,7 @@ type JournalRiskCandidate = ReturnType<typeof decodeJournalRiskCandidates>[numbe
                   'native-gl-sources',
                   s.context.batchId,
                 ]"
-                >Inspect retained native GL source and generated artifacts</a
+                >Inspect retained GL source and generated artifacts</a
               >
             </p>
             <ul>

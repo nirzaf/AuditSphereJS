@@ -48,17 +48,17 @@ export function balancedNativeOpening(lines: Line[]): boolean {
 }
 @Component({
   selector: 'audit-native-manual-opening', imports: [FormsModule, MatButtonModule],
-  template: `<section aria-label="First native opening balances">
-    <h3>First native opening balances</h3>
+  template: `<section aria-label="First opening balances">
+    <h3>First opening balances</h3>
     <p>{{ setup().period.code }} · {{ setup().period.start }} · {{ setup().period.currency }}</p>
     <p>Balance-sheet amounts only. No AR/AP open items or predecessor are supported here. The evidence reference and SHA-256 are supplied by staff, not verified uploads.</p>
-    <button matButton type="button" [disabled]="busy()" (click)="load()">Refresh native opening balances</button>
+    <button matButton type="button" [disabled]="busy()" (click)="load()">Refresh opening balances</button>
     @if (error()) { <p role="alert">{{ error() }}</p> }
     @if (snapshot(); as saved) {
-      <p>{{ saved.approvedByUserId ? 'Independently approved native opening' : 'Awaiting independent opening approval' }}</p>
+      <p>{{ saved.approvedByUserId ? 'Independently approved opening' : 'Awaiting independent opening approval' }}</p>
       <p>Evidence: {{ saved.evidenceReference }} · SHA-256 {{ saved.evidenceSha256 }}</p>
       <p>Manifest SHA-256 {{ saved.manifestSha256 }}</p>
-      <table><caption>Retained native opening balances</caption><thead><tr><th>Account</th><th>Debit</th><th>Credit</th></tr></thead>
+      <table><caption>Retained opening balances</caption><thead><tr><th>Account</th><th>Debit</th><th>Credit</th></tr></thead>
       <tbody>@for (row of saved.lines; track row.accountCode) { <tr><td>{{ row.accountCode }} · {{ row.accountName }}</td><td>{{ row.debit }}</td><td>{{ row.credit }}</td></tr> }</tbody></table>
       @if (mayApprove()) {
         <label><input type="checkbox" [ngModel]="reviewed()" (ngModelChange)="reviewed.set($event)" /> I independently checked this exact opening manifest.</label>
@@ -69,7 +69,7 @@ export function balancedNativeOpening(lines: Line[]): boolean {
       <form #entry="ngForm" (ngSubmit)="entry.valid && prepare()">
         <label>Opening evidence reference <input name="ref" [(ngModel)]="reference" (ngModelChange)="reviewed.set(false)" required maxlength="1000" /></label>
         <label>Opening evidence SHA-256 <input name="hash" [(ngModel)]="hash" (ngModelChange)="reviewed.set(false)" required maxlength="64" /></label>
-        <table><caption>Manual native opening lines</caption><thead><tr><th>Account code</th><th>Debit</th><th>Credit</th></tr></thead>
+        <table><caption>Manual opening lines</caption><thead><tr><th>Account code</th><th>Debit</th><th>Credit</th></tr></thead>
         <tbody>@for (row of lines(); track $index) { <tr>
           <td><input aria-label="Opening account code" [name]="'code' + $index" [(ngModel)]="row.accountCode" (ngModelChange)="reviewed.set(false)" required maxlength="100" /></td>
           <td><input aria-label="Opening debit" [name]="'debit' + $index" [(ngModel)]="row.debit" (ngModelChange)="reviewed.set(false)" required /></td>
@@ -78,7 +78,7 @@ export function balancedNativeOpening(lines: Line[]): boolean {
         </tr> }</tbody></table>
         <button matButton type="button" [disabled]="lines().length >= 5000" (click)="add()">Add opening row</button>
         <label><input name="review" type="checkbox" [ngModel]="reviewed()" (ngModelChange)="reviewed.set($event)" /> I reviewed these exact opening amounts and evidence.</label>
-        <button matButton type="submit" [disabled]="entry.invalid || busy() || !reviewed() || !valid()">Save native opening balances</button>
+        <button matButton type="submit" [disabled]="entry.invalid || busy() || !reviewed() || !valid()">Save opening balances</button>
       </form>
     }
   </section>`,
@@ -133,9 +133,9 @@ export class NativeManualOpening {
             throw new Error('Invalid native opening');
           this.snapshot.set(opening); this.read.set(true);
           if (!this.uncertain() || opening?.approvedByUserId || opening && setup.canPrepare) this.uncertain.set(false);
-        } catch { this.error.set('This opening could not be verified against the exact first native period.'); }
+        } catch { this.error.set('This opening could not be verified against the exact first period.'); }
       },
-      error: failure => { if (!this.current(client, setup, generation)) return; this.busy.set(false); this.error.set('Native opening is unavailable.'); if (failure.status === 401) this.session.clear(); },
+      error: failure => { if (!this.current(client, setup, generation)) return; this.busy.set(false); this.error.set('Opening is unavailable.'); if (failure.status === 401) this.session.clear(); },
     });
   }
   prepare(): void {

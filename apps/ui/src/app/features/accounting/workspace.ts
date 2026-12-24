@@ -278,13 +278,13 @@ function isProfileSaveAcknowledgement(value: unknown, profile: Profile | null): 
         }
         @if (w.profile; as p) { <h3>Accounting profile</h3><dl><dt>Jurisdiction</dt><dd>{{ p.jurisdiction }}</dd>
           <dt>Functional currency</dt><dd>{{ p.currency }}</dd><dt>Fiscal year start</dt><dd>{{ p.fiscalMonth }}/{{ p.fiscalDay }}</dd>
-          <dt>Book source mode</dt><dd>{{ p.sourceMode === 'NATIVE_BOOKKEEPING' ? 'Native client bookkeeping' : 'External source' }}</dd>
+          <dt>Book source mode</dt><dd>{{ p.sourceMode === 'NATIVE_BOOKKEEPING' ? 'Client bookkeeping' : 'External source' }}</dd>
           <dt>Source system</dt><dd>{{ p.sourceSystem }}</dd><dt>Source identifier</dt><dd>{{ p.sourceIdentifier }}</dd>
           <dt>Status / revision</dt><dd>{{ p.status }} / {{ p.revision }}</dd></dl>
         } @else { <p>Accounting profile is not configured.</p> }
         @if (nativeSetupProfileOnly(w)) {
-          <p>Native bookkeeping profile setup only. The client-level bookkeeping mandate is {{ w.nativeBookkeepingSetup?.active ? 'current' : 'not current' }}.</p>
-          <p>Native books, external imports and ledger posting are not enabled here.</p>
+          <p>Bookkeeping profile setup only. The client-level bookkeeping mandate is {{ w.nativeBookkeepingSetup?.active ? 'current' : 'not current' }}.</p>
+          <p>Books kept here, external imports and ledger posting are not enabled here.</p>
           @if (w.nativeBookkeepingSetup?.allocationSetup; as allocationSetup) {
             @if (allocationSetup.canPrepare || allocationSetup.canReview) { <audit-native-open-item-allocations [clientId]="w.clientId" [setup]="allocationSetup" /> }
           }
@@ -312,21 +312,21 @@ function isProfileSaveAcknowledgement(value: unknown, profile: Profile | null): 
             <audit-native-period-readiness [clientId]="w.clientId" [setup]="readiness" />
           }
           @if (w.nativeBookkeepingSetup?.periodSetup; as setup) {
-            <section aria-label="Initial native reporting period">
-              <h3>Native reporting period</h3>
+            <section aria-label="Initial reporting period">
+              <h3>Reporting period</h3>
               <p>This sets up one draft reporting period. It does not activate the period, post to a ledger, or create a reporting book.</p>
               @for (nativePeriod of setup.periods; track nativePeriod.id) {
                 <p>{{ nativePeriod.code }} · {{ nativePeriod.start }} to {{ nativePeriod.end }} · {{ nativePeriod.currency }} · DRAFT · revision {{ nativePeriod.revision }}</p>
               }
               @if (setup.canCreate) {
                 <form #nativePeriodForm="ngForm" (ngSubmit)="nativePeriodForm.valid && createPeriod()">
-                  <label>Native period code <input name="nativeCode" [(ngModel)]="period.code" (ngModelChange)="periodReviewed = false" required maxlength="50" /></label>
-                  <label>Native period start <input name="nativeStart" type="date" [(ngModel)]="period.start" (ngModelChange)="periodReviewed = false" required /></label>
-                  <label>Native period end <input name="nativeEnd" type="date" [(ngModel)]="period.end" (ngModelChange)="periodReviewed = false" required /></label>
-                  <label>Native period reporting basis <input name="nativeBasis" [(ngModel)]="period.basis" (ngModelChange)="periodReviewed = false" required maxlength="50" /></label>
-                  <p>Native reporting currency: {{ w.profile?.currency }}</p>
-                  <label><input name="nativePeriodReviewed" type="checkbox" [(ngModel)]="periodReviewed" /> I reviewed the client, dates and profile currency for this first native period.</label>
-                  <button matButton type="submit" [disabled]="nativePeriodForm.invalid || period.start > period.end || !periodReviewed || saving() || writeBlocked()">Create first native period</button>
+                  <label>Period code <input name="nativeCode" [(ngModel)]="period.code" (ngModelChange)="periodReviewed = false" required maxlength="50" /></label>
+                  <label>Period start <input name="nativeStart" type="date" [(ngModel)]="period.start" (ngModelChange)="periodReviewed = false" required /></label>
+                  <label>Period end <input name="nativeEnd" type="date" [(ngModel)]="period.end" (ngModelChange)="periodReviewed = false" required /></label>
+                  <label>Period reporting basis <input name="nativeBasis" [(ngModel)]="period.basis" (ngModelChange)="periodReviewed = false" required maxlength="50" /></label>
+                  <p>Reporting currency: {{ w.profile?.currency }}</p>
+                  <label><input name="nativePeriodReviewed" type="checkbox" [(ngModel)]="periodReviewed" /> I reviewed the client, dates and profile currency for this first period.</label>
+                  <button matButton type="submit" [disabled]="nativePeriodForm.invalid || period.start > period.end || !periodReviewed || saving() || writeBlocked()">Create first period</button>
                 </form>
               }
             </section>
@@ -351,7 +351,7 @@ function isProfileSaveAcknowledgement(value: unknown, profile: Profile | null): 
           <label>Source identifier <input name="identifier" [(ngModel)]="form.identifier" maxlength="200" /></label>
           <label>Book source mode <select name="sourceMode" [(ngModel)]="form.sourceMode" (ngModelChange)="reviewed = false" [disabled]="sourceModeSelectionDisabled(w)">
             <option value="EXTERNAL_SOURCE">External source</option>
-            @if (!w.nativeBookkeepingSetup || w.nativeBookkeepingSetup.canCreate) { <option value="NATIVE_BOOKKEEPING">Native client bookkeeping</option> }
+            @if (!w.nativeBookkeepingSetup || w.nativeBookkeepingSetup.canCreate) { <option value="NATIVE_BOOKKEEPING">Client bookkeeping</option> }
           </select></label>
           @if (form.sourceMode === 'NATIVE_BOOKKEEPING' && w.nativeBookkeepingSetup?.canCreate) {
             <p>First profile only. Creating it records setup against the current accepted client-level bookkeeping mandate. It does not create a period, post to a ledger or send anything.</p>
@@ -361,9 +361,9 @@ function isProfileSaveAcknowledgement(value: unknown, profile: Profile | null): 
             <p>A meaningful reason is required when changing jurisdiction, functional currency or fiscal calendar.</p>
           }
           @if (w.periods.length || w.hasMorePeriods) {
-            <p>Native mode requires an accepted client-level BOOKKEEPING service decision. Source mode is locked while reporting periods exist. Changes to jurisdiction, currency, fiscal calendar or source identity remain blocked until a reviewed cutover is configured; a reason does not enable that cutover. VAT/tax and ancillary modules remain optional.</p>
+            <p>Keeping the books here requires an accepted client-level BOOKKEEPING service decision. Source mode is locked while reporting periods exist. Changes to jurisdiction, currency, fiscal calendar or source identity remain blocked until a reviewed cutover is configured; a reason does not enable that cutover. VAT/tax and ancillary modules remain optional.</p>
           } @else {
-            <p>Native mode requires an accepted client-level BOOKKEEPING service decision. Changing currency, fiscal calendar, source identity, jurisdiction or source mode after periods exist requires a reviewed cutover. VAT/tax and ancillary modules remain optional.</p>
+            <p>Keeping the books here requires an accepted client-level BOOKKEEPING service decision. Changing currency, fiscal calendar, source identity, jurisdiction or source mode after periods exist requires a reviewed cutover. VAT/tax and ancillary modules remain optional.</p>
           }
           <label><input name="reviewed" type="checkbox" [(ngModel)]="reviewed" /> I reviewed this client profile and revision {{ w.profile?.revision ?? '0' }}.</label>
           <button matButton type="submit" [disabled]="profileForm.invalid || !fiscalCalendarValid() || profileReasonInvalid(w) || !reviewed || saving() || writeBlocked()">Save profile</button>
@@ -373,10 +373,10 @@ function isProfileSaveAcknowledgement(value: unknown, profile: Profile | null): 
         </form>
         @if (w.profile?.sourceMode === 'NATIVE_BOOKKEEPING') {
           <section aria-labelledby="native-source-links">
-            <h3 id="native-source-links">Native generated trial balance source</h3>
-            <p>Capture whole-period native evidence with no reporting book. Technical validation and independent source acceptance remain separate.</p>
+            <h3 id="native-source-links">Generated trial balance source</h3>
+            <p>Capture whole-period evidence with no reporting book. Technical validation and independent source acceptance remain separate.</p>
             <ul>@for (p of w.periods; track p.id) { @if (p.status === 'ACTIVE' || p.status === 'DRAFT') {
-              <li><a [routerLink]="['/app/accounting/clients', w.clientId, 'native-sources', 'new']" [queryParams]="{ periodId: p.id }">Capture {{ p.code }} native source · revision {{ p.revision }}</a></li>
+              <li><a [routerLink]="['/app/accounting/clients', w.clientId, 'native-sources', 'new']" [queryParams]="{ periodId: p.id }">Capture {{ p.code }} source · revision {{ p.revision }}</a></li>
             } }</ul>
           </section>
           <audit-client-operational-opening-balances [clientId]="w.clientId" [currency]="w.profile.currency" [periods]="w.periods" />
@@ -740,7 +740,7 @@ export class AccountingWorkspace {
         const receipt = value as { id?: unknown } | null;
         if (native && (typeof receipt?.id !== 'string' || !guidPattern.test(receipt.id))) {
           this.periodReviewed = false; this.uncertain.set(true);
-          this.error.set('Native period creation was not confirmed. Reopen this client to inspect persisted periods before another attempt.');
+          this.error.set('Period creation was not confirmed. Reopen this client to inspect persisted periods before another attempt.');
           return;
         }
         this.select(w.clientId);

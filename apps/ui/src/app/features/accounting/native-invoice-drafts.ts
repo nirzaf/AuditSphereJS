@@ -44,15 +44,15 @@ interface SavedInvoice { canSubmit: boolean; periodId: string; revision: string;
   lines: { accountCode: string; description: string; quantity: string; unitPrice: string; discount: string; net: string }[] }
 @Component({
   selector: 'audit-native-invoice-drafts', imports: [FormsModule, MatButtonModule, NativeInvoiceReview],
-  template: `<section aria-label="Native manual invoice drafts">
-    <h3>Native manual invoice drafts</h3>
+  template: `<section aria-label="Manual invoice drafts">
+    <h3>Manual invoice drafts</h3>
     <p>{{ setup().period.code }} · {{ setup().period.currency }}. Preparation only. No tax, AR/AP balances, submission, issuing, sending or posting. The evidence reference is staff-entered text, not a verified upload.</p>
     <p>Currency precision: two decimal places, midpoint to even, residuals rejected.</p>
     <label>Invoice draft type <select [ngModel]="mode()" (ngModelChange)="changeMode($event)" [disabled]="busy() || !!pending()"><option value="sales">Sales</option><option value="purchase">Purchase</option></select></label>
     @if (error()) { <p role="alert">{{ error() }}</p> }
     @if (pending(); as request) {
       <p>Unconfirmed or pending request {{ request.commandId }}. Recovery is read only; this draft will not automatically be sent again.</p>
-      <button matButton type="button" [disabled]="busy()" (click)="recover()">Recover exact native invoice draft</button>
+      <button matButton type="button" [disabled]="busy()" (click)="recover()">Recover exact invoice draft</button>
     }
     @if (setup().canCreate) {
       <button matButton type="button" [disabled]="busy() || !!pending()" (click)="loadParties()">Load eligible invoice parties</button>
@@ -82,7 +82,7 @@ interface SavedInvoice { canSubmit: boolean; periodId: string; revision: string;
           <button matButton type="button" [disabled]="lines().length >= 99" (click)="add()">Add invoice line</button>
           @if (mode() === 'purchase') { <label>Stated purchase total (net equals gross) <input name="total" [(ngModel)]="stated" (ngModelChange)="reviewed.set(false)" required /></label> }
           <label><input name="review" type="checkbox" [ngModel]="reviewed()" (ngModelChange)="reviewed.set($event)" /> I reviewed the exact party, dates, account codes and draft amounts.</label>
-          <button matButton type="submit" [disabled]="form.invalid || !reviewed() || !valid()">{{ revisionBasis() ? 'Save native invoice revision' : 'Save native invoice draft' }}</button>
+          <button matButton type="submit" [disabled]="form.invalid || !reviewed() || !valid()">{{ revisionBasis() ? 'Save invoice revision' : 'Save invoice draft' }}</button>
         </fieldset></form>
       }
     }
@@ -156,11 +156,11 @@ export class NativeInvoiceDrafts {
       next: data => {
         if (!current()) return;
         this.busy.set(false);
-        try { receive(data); } catch { this.error.set('The response could not be bound to the exact native invoice or party.'); }
+        try { receive(data); } catch { this.error.set('The response could not be bound to the exact invoice or party.'); }
       },
       error: failure => {
         if (!current()) return;
-        this.busy.set(false); this.error.set(this.pending() ? 'Invoice draft outcome unconfirmed. Recover without resending.' : 'Native invoice data is unavailable.');
+        this.busy.set(false); this.error.set(this.pending() ? 'Invoice draft outcome unconfirmed. Recover without resending.' : 'Invoice data is unavailable.');
         if (failure.status === 401) this.session.clear();
       },
     });

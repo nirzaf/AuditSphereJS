@@ -95,8 +95,8 @@ export function validDraftLines(lines: Line[]): boolean {
 }
 @Component({
   selector: 'audit-native-journal-drafts', imports: [FormsModule, MatButtonModule],
-  template: `<section aria-label="Native standard journal drafts">
-    <h3>Native standard journal drafts</h3>
+  template: `<section aria-label="Standard journal drafts">
+    <h3>Standard journal drafts</h3>
     @if (lifecycle()) {
       <p>Prepare a standard draft, submit it for independent review, or return it with a reason. Rework is available only to the original preparer when granted. No external records are imported. Posting is available only when separately authorized for this exact standard journal.</p>
     } @else {
@@ -114,14 +114,14 @@ export function validDraftLines(lines: Line[]): boolean {
       <button matButton type="button" [disabled]="busy()" (click)="recoverPost()">Recover posting receipt</button>
     }
     @if (receipt(); as posted) {
-      <p>Confirmed native journal posting · submitted revision {{ posted.submittedRevision }} · posted revision {{ posted.postedRevision }}</p>
+      <p>Confirmed journal posting · submitted revision {{ posted.submittedRevision }} · posted revision {{ posted.postedRevision }}</p>
       @if (showLedgerAllowed()) {
-        <button matButton type="button" [disabled]="busy()" (click)="readLedger()">Show native manual posted ledger</button>
+        <button matButton type="button" [disabled]="busy()" (click)="readLedger()">Show manual posted ledger</button>
       }
     }
     @if (ledger(); as currentLedger) {
-      <section aria-label="Native manual ledger journal movements">
-        <h4>Native manual posted ledger</h4>
+      <section aria-label="Manual ledger journal movements">
+        <h4>Manual posted ledger</h4>
         <p>Exact signed movements for the confirmed journal. This is not an external, opening-balance or full ledger report.</p>
         <table><caption>Confirmed manual journal movements</caption><thead><tr><th>Account</th><th>Date</th><th>Signed movement</th></tr></thead><tbody>
           @for (row of currentLedger; track row.lineNumber) { <tr><td>{{ row.accountCode }}</td><td>{{ row.postingDate }}</td><td>{{ row.signed }}</td></tr> }
@@ -137,10 +137,10 @@ export function validDraftLines(lines: Line[]): boolean {
       <button matButton type="button" [disabled]="busy()" (click)="inspectReview()">Reload exact journal</button>
     }
     @if (unknown()) { <p role="alert">Draft save unconfirmed. Inspect saved drafts before starting a separate draft.</p> }
-    <label>Native journal period <select [ngModel]="periodId()" (ngModelChange)="selectPeriod($event)" [disabled]="busy() || !!editing() || !!pendingEdit()">
+    <label>Journal period <select [ngModel]="periodId()" (ngModelChange)="selectPeriod($event)" [disabled]="busy() || !!editing() || !!pendingEdit()">
       <option value="">Choose draft period</option> @for (p of setup().periods; track p.id) { <option [value]="p.id">{{ p.code }} · {{ p.currency }}</option> }
     </select></label>
-    <button matButton type="button" [disabled]="!period() || busy()" (click)="load()">Refresh native journal drafts</button>
+    <button matButton type="button" [disabled]="!period() || busy()" (click)="load()">Refresh journal drafts</button>
     @if (list(); as saved) {
       <table><caption>Saved standard journal drafts</caption><thead><tr><th>Journal</th><th>Accounting date</th><th>Status</th></tr></thead><tbody>
         @for (row of saved.journals; track row.id) { <tr><td><button matButton type="button" [disabled]="busy()" (click)="open(row.id)">{{ row.journalNumber }}</button></td><td>{{ row.postingDate }}</td><td>{{ row.status }} · revision {{ row.revision }}</td></tr> }
@@ -157,7 +157,7 @@ export function validDraftLines(lines: Line[]): boolean {
       @if (draft.reversalOf; as reversal) { <p>Immutable full reversal draft of {{ reversal.originalJournalId }} · original revision {{ reversal.originalRevision }}</p> }
       @if (draft.reversedBy; as linked) { <p>Linked reversal {{ linked.reversalJournalId }} · {{ linked.reversalStatus }}. The original remains posted.</p> }
       @if (canReverse()) {
-        <section aria-label="Prepare full native reversal">
+        <section aria-label="Prepare full reversal">
           <p>Verify the posted ledger before creating an opposite draft for {{ draft.journalNumber }} · {{ draft.postingDate }} · revision {{ draft.revision }}. The original remains unchanged.</p>
           <button matButton type="button" [disabled]="busy()" (click)="readLedger(true)">Check original posted movements</button>
           @if (reversalVerified() === draft.id) {
@@ -171,7 +171,7 @@ export function validDraftLines(lines: Line[]): boolean {
         </section>
       }
       @if (canEditDraft() || canReworkDraft()) {
-        <button matButton type="button" [disabled]="busy()" (click)="beginEdit()">{{ draft.status === 'RETURNED' ? 'Rework returned native journal' : 'Edit native journal draft' }}</button>
+        <button matButton type="button" [disabled]="busy()" (click)="beginEdit()">{{ draft.status === 'RETURNED' ? 'Rework returned journal' : 'Edit journal draft' }}</button>
       }
       @if (lifecycle() && (draft.status !== 'DRAFT' || draft.decisions.length > 0)) {
         <button matButton type="button" [disabled]="busy()" (click)="readSnapshots()">Show retained submission snapshots</button>
@@ -201,13 +201,13 @@ export function validDraftLines(lines: Line[]): boolean {
         }
       }
       @if (canPost()) {
-        <button matButton type="button" [disabled]="busy()" (click)="loadPreview(true)">Preview native journal for posting</button>
+        <button matButton type="button" [disabled]="busy()" (click)="loadPreview(true)">Preview journal for posting</button>
         @if (preview(); as exact) {
-          <section aria-label="Independent native posting review">
+          <section aria-label="Independent posting review">
             <p>Confirm these current server amounts · {{ exact.currency }} · debit {{ exact.totalDebit }} · credit {{ exact.totalCredit }} · revision {{ exact.revision }}</p>
-            <label>Native posting reason <textarea [ngModel]="postReason" (ngModelChange)="postReason = $event; reviewedPost.set(false)" maxlength="2000" [disabled]="busy()"></textarea></label>
-            <label><input type="checkbox" [ngModel]="reviewedPost()" (ngModelChange)="reviewedPost.set($event)" [disabled]="busy()" /> I independently reviewed this exact journal and approve posting these amounts to the native ledger.</label>
-            <button matButton type="button" [disabled]="busy() || !reviewedPost() || !postReason.trim()" (click)="post()">Approve and post native journal</button>
+            <label>Posting reason <textarea [ngModel]="postReason" (ngModelChange)="postReason = $event; reviewedPost.set(false)" maxlength="2000" [disabled]="busy()"></textarea></label>
+            <label><input type="checkbox" [ngModel]="reviewedPost()" (ngModelChange)="reviewedPost.set($event)" [disabled]="busy()" /> I independently reviewed this exact journal and approve posting these amounts to the client ledger.</label>
+            <button matButton type="button" [disabled]="busy() || !reviewedPost() || !postReason.trim()" (click)="post()">Approve and post journal</button>
           </section>
         }
       }
@@ -221,7 +221,7 @@ export function validDraftLines(lines: Line[]): boolean {
     }
     @if (canWrite() || editing()) {
       <form #form="ngForm" (ngSubmit)="form.valid && save()"><fieldset [disabled]="busy() || unknown()">
-        <legend>{{ editing()?.action === 'rework' ? 'Rework returned native draft' : editing() ? 'Edit native journal draft' : 'Create standard native journal draft' }}</legend>
+        <legend>{{ editing()?.action === 'rework' ? 'Rework returned draft' : editing() ? 'Edit journal draft' : 'Create standard journal draft' }}</legend>
         @if (editing(); as editingBasis) {
           <p>Journal {{ editingBasis.journalNumber }} · exact revision {{ editingBasis.revision }}. Journal number and period cannot change.</p>
         } @else {
@@ -240,7 +240,7 @@ export function validDraftLines(lines: Line[]): boolean {
         </tbody></table>
         <button matButton type="button" [disabled]="lines().length >= 100" (click)="add()">Add journal line</button>
         <label><input name="reviewed" type="checkbox" [(ngModel)]="draftReviewed" /> I reviewed this client, date, accounts and exact balanced amounts for a draft only.</label>
-        <button matButton type="submit" [disabled]="form.invalid || !reviewed() || !validDraft() || !!pendingEdit()">{{ editing()?.action === 'rework' ? 'Save reworked native draft' : editing() ? 'Save native draft changes' : 'Save standard journal draft' }}</button>
+        <button matButton type="submit" [disabled]="form.invalid || !reviewed() || !validDraft() || !!pendingEdit()">{{ editing()?.action === 'rework' ? 'Save reworked draft' : editing() ? 'Save draft changes' : 'Save standard journal draft' }}</button>
         @if (editing()) { <button matButton type="button" [disabled]="busy()" (click)="cancelEdit()">Cancel journal draft changes</button> }
       </fieldset></form>
     }
@@ -516,7 +516,7 @@ export class NativeJournalDrafts {
           if (receipt.journalId !== pending.id || receipt.submittedRevision !== pending.revision || receipt.previewDigest !== pending.digest ||
               receipt.invoiceOrigin || Number.isNaN(Date.parse(receipt.recordedAt))) throw new Error('Receipt does not match native journal');
           this.receipt.set(receipt); this.pendingPost.set(null); this.read(receipt.journalId);
-        } catch { this.error.set('The retained receipt could not be verified against the exact native posting command.'); }
+        } catch { this.error.set('The retained receipt could not be verified against the exact posting command.'); }
       },
       error: failure => {
         if (!this.current(pending.clientId, pending.generation, decision, pending.periodId)) return;
@@ -581,7 +581,7 @@ export class NativeJournalDrafts {
         },
         error: failure => {
           if (!this.current(basis.clientId, basis.generation, decision, p.id)) return;
-          this.busy.set(false); this.error.set('The native ledger could not be read.');
+          this.busy.set(false); this.error.set('The ledger could not be read.');
           if (failure.status === 401) this.session.clear();
         },
       });

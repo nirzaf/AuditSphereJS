@@ -35,38 +35,38 @@ export function verifyNativeCapture(raw: unknown, p: Proof) {
 
 @Component({
   selector: 'audit-native-ledger-capture', imports: [FormsModule, RouterLink, MatButtonModule],
-  template: `<section class="panel" aria-label="Native ledger capture">
-    <h4>Native ledger source capture</h4>
-    <p>Capture the authorized native period ledger without book inference or external intake. Sealing a source does not accept it for an audit.</p>
+  template: `<section class="panel" aria-label="Ledger capture">
+    <h4>Ledger source capture</h4>
+    <p>Capture the authorized period ledger without book inference or external intake. Sealing a source does not accept it for an audit.</p>
     <p>Exact engagement {{ setup().engagementId }}</p>
     @if (message()) { <p role="status">{{ message() }}</p> }
     @if (pending()) {
       <p role="alert">The previous seal remains unresolved. It will not be resent.</p>
       <button matButton type="button" (click)="recover()" [disabled]="busy()">Look up exact capture receipt</button>
     }
-    <button matButton type="button" (click)="periods()" [disabled]="busy() || !!pending()">Read eligible native periods</button>
-    <label>Native capture period <select [ngModel]="periodId" (ngModelChange)="periodId = $event; invalidate()" [disabled]="busy() || !!pending()">
+    <button matButton type="button" (click)="periods()" [disabled]="busy() || !!pending()">Read eligible periods</button>
+    <label>Capture period <select [ngModel]="periodId" (ngModelChange)="periodId = $event; invalidate()" [disabled]="busy() || !!pending()">
       <option value="">Select the exact period</option>
       @for (period of available(); track period.id) { <option [value]="period.id">{{ period.code }} · {{ period.currency }}</option> }
     </select></label>
     <label>Capture date <input type="date" [ngModel]="cutoff" (ngModelChange)="cutoff = $event; invalidate()" [disabled]="busy() || !!pending()" /></label>
     <label>Legal entity key <input [ngModel]="entity" (ngModelChange)="entity = $event; invalidate()" maxlength="200" [disabled]="busy() || !!pending()" /></label>
     <label>Capture evidence reference <textarea [ngModel]="evidence" (ngModelChange)="evidence = $event; invalidate()" maxlength="2000" [disabled]="busy() || !!pending()"></textarea></label>
-    <label><input type="checkbox" [ngModel]="periodReview" (ngModelChange)="periodReview = $event; invalidate()" [disabled]="busy() || !!pending()" /> I reviewed the whole native period ledger without a separate book.</label>
-    <button matButton type="button" (click)="preview('TB')" [disabled]="busy() || !!pending() || !periodReview">Preview native trial balance</button>
+    <label><input type="checkbox" [ngModel]="periodReview" (ngModelChange)="periodReview = $event; invalidate()" [disabled]="busy() || !!pending()" /> I reviewed the whole period ledger without a separate book.</label>
+    <button matButton type="button" (click)="preview('TB')" [disabled]="busy() || !!pending() || !periodReview">Preview trial balance</button>
     <label>Exact retained TB dataset ID <input [ngModel]="dataset" (ngModelChange)="dataset = $event; invalidate()" [disabled]="busy() || !!pending()" /></label>
-    <button matButton type="button" (click)="preview('GL')" [disabled]="busy() || !!pending() || !periodReview">Preview native general ledger</button>
+    <button matButton type="button" (click)="preview('GL')" [disabled]="busy() || !!pending() || !periodReview">Preview general ledger</button>
     @if (intent(); as exact) {
-      <section aria-label="Exact native ledger capture proof">
+      <section aria-label="Exact ledger capture proof">
         <p>{{ exact.proof.kind }} · period {{ exact.proof.period }} · manifest {{ exact.proof.manifest }} · rows {{ exact.proof.rows }}</p>
         <p>{{ previewSummary() }}</p>
         <label><input type="checkbox" [ngModel]="reviewed()" (ngModelChange)="reviewed.set($event)" [disabled]="busy()" /> I verified this exact capture and its retained proof.</label>
         <button matButton="filled" type="button" (click)="seal()" [disabled]="busy() || !!pending() || !reviewed()">Seal {{ exact.proof.kind }} source</button>
       </section>
     }
-    @if (trial(); as result) { <p>Sealed native TB dataset <code>{{ result.datasetId }}</code>
+    @if (trial(); as result) { <p>Sealed TB dataset <code>{{ result.datasetId }}</code>
       <a [routerLink]="['/app/accounting/clients', clientId(), 'native-sources', result.datasetId]">Read retained TB source and artifact</a></p> }
-    @if (ledger(); as result) { <p>Sealed native GL batch <code>{{ result.importBatchId }}</code>
+    @if (ledger(); as result) { <p>Sealed GL batch <code>{{ result.importBatchId }}</code>
       <a [routerLink]="['/app/accounting/clients', clientId(), 'native-gl-sources', result.importBatchId]">Read retained GL source and artifact</a></p> }
   </section>`,
 })

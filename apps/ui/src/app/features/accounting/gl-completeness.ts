@@ -247,7 +247,7 @@ export class GeneralLedgerCompleteness implements NavigationProtected {
       this.workspace()?.context.source.originKind === 'NATIVE_LEDGER'
     ) {
       this.message.set(
-        'Native opening evidence is inherited from the retained source; no imported opening is selected.',
+        'Opening evidence is inherited from the retained source; no imported opening is selected.',
       );
       return;
     }
@@ -379,7 +379,7 @@ export class GeneralLedgerCompleteness implements NavigationProtected {
       return;
     if (this.workspace()!.context.source.originKind === 'NATIVE_LEDGER' && m.openingId) {
       this.message.set(
-        'Recover the exact native source intent without an imported opening dataset.',
+        'Recover the exact source intent without an imported opening dataset.',
       );
       return;
     }

@@ -206,7 +206,7 @@ function minor(value: string): bigint { if (!nativeJournalAmount(value)) throw n
   template: `
     <section aria-labelledby="operational-journals-heading">
       <h3 id="operational-journals-heading">Client bookkeeping journals</h3>
-      <p>Native client book · {{ bookCurrency() }}. These official-book journals are separate from imported GL and reporting adjustments.</p>
+      <p>Client book · {{ bookCurrency() }}. These official-book journals are separate from imported GL and reporting adjustments.</p>
       <section aria-label="Saved client journals">
         <h4>Saved journals</h4>
         <label for="native-list-period">Saved journal period</label><select id="native-list-period" [ngModel]="listPeriod" (ngModelChange)="listPeriod = $event; journalList.set(null)">
@@ -220,7 +220,7 @@ function minor(value: string): bigint { if (!nativeJournalAmount(value)) throw n
         @if (journalList(); as result) {
           <p>{{ result.totalJournals }} saved journals · Page {{ result.page + 1 }}. Each refresh uses current saved state.</p>
           @if (!result.journals.length) { <p>No journals match the selected filters.</p> }
-          <div class="table-scroll"><table><caption>Saved native client journals</caption><thead><tr><th>Journal</th><th>Date</th><th>Description</th><th>Currency</th><th>Status</th><th>Origin</th><th>Revision</th></tr></thead>
+          <div class="table-scroll"><table><caption>Saved client journals</caption><thead><tr><th>Journal</th><th>Date</th><th>Description</th><th>Currency</th><th>Status</th><th>Origin</th><th>Revision</th></tr></thead>
             <tbody>@for (j of result.journals; track j.id) { <tr><td><button matButton type="button" [disabled]="busy()" (click)="lookupId = j.id; load()">{{ j.journalNumber }}</button></td><td>{{ j.postingDate }}</td><td>{{ j.description }}</td><td>{{ j.currency }}</td><td>{{ j.status }}</td><td>{{ j.invoiceOrigin ? 'Client sales invoice' : 'Manual journal' }}</td><td>{{ j.revision }}</td></tr> }</tbody>
           </table></div>
           <button matButton type="button" [disabled]="listLoading() || result.page === 0" (click)="loadList(result.page - 1)">Previous journals</button>
@@ -325,7 +325,7 @@ function minor(value: string): bigint { if (!nativeJournalAmount(value)) throw n
       }
       <section aria-labelledby="posted-ledger-heading">
         <h4 id="posted-ledger-heading">Posted General Ledger activity</h4>
-        <p>Native client journal movements for the selected period. Opening activity is from all earlier posted dates within this period. Date and account-code filters set the Trial Balance basis; source, reference and counterparty filters narrow matching ledger lines only. Approved native opening-balance snapshots are included in opening balances; prior-period carry-forward, imported GL and reporting adjustments are not included.</p>
+        <p>Client journal movements for the selected period. Opening activity is from all earlier posted dates within this period. Date and account-code filters set the Trial Balance basis; source, reference and counterparty filters narrow matching ledger lines only. Approved opening-balance snapshots are included in opening balances; prior-period carry-forward, imported GL and reporting adjustments are not included.</p>
         <label for="native-ledger-period">Ledger reporting period</label><select id="native-ledger-period" [ngModel]="ledgerPeriodId" (ngModelChange)="ledgerPeriodId = $event; ledgerFrom = ''; ledgerTo = ''; resetLedgerPaging()">
           <option value="">Choose period</option>@for (p of periods(); track p.id) { <option [value]="p.id">{{ p.code }} · {{ p.currency }} · {{ p.status }}</option> }
         </select>
@@ -334,7 +334,7 @@ function minor(value: string): bigint { if (!nativeJournalAmount(value)) throw n
         <label>Account code from <input maxlength="100" [ngModel]="ledgerAccountFrom" (ngModelChange)="ledgerAccountFrom = $event; resetLedgerPaging()" /></label>
         <label>Account code to <input maxlength="100" [ngModel]="ledgerAccountTo" (ngModelChange)="ledgerAccountTo = $event; resetLedgerPaging()" /></label>
         <label>Journal/source type <select [ngModel]="ledgerSourceType" (ngModelChange)="ledgerSourceType = $event; resetLedgerPaging()">
-          <option value="">All posted sources</option><option value="NATIVE_JOURNAL">Native journal</option><option value="REVERSAL">Reversal</option>
+          <option value="">All posted sources</option><option value="NATIVE_JOURNAL">Journal</option><option value="REVERSAL">Reversal</option>
           <option value="SALES_INVOICE">Sales invoice</option><option value="PURCHASE_INVOICE">Purchase invoice</option>
           <option value="SALES_CREDIT_NOTE">Sales credit note</option><option value="PURCHASE_CREDIT_NOTE">Purchase credit note</option>
           <option value="SALES_RECEIPT">Customer receipt</option><option value="SUPPLIER_PAYMENT">Supplier payment</option>
@@ -348,15 +348,15 @@ function minor(value: string): bigint { if (!nativeJournalAmount(value)) throw n
         @if (ledger(); as l) {
           <p>{{ l.periodCode }} · {{ l.basis }} · {{ l.currency }} · {{ l.totalEntries }} matching posted lines of {{ l.periodTotalEntries }} in the date range</p>
           <p>Report snapshot through posting sequence {{ l.postingSnapshotThrough }}. Refresh to include later postings.</p>
-          <div class="table-scroll" role="region" tabindex="0" aria-label="Native Trial Balance"><table><caption>Official native Trial Balance · {{ l.trialBalance.fromDate }} to {{ l.trialBalance.toDate }}</caption>
+          <div class="table-scroll" role="region" tabindex="0" aria-label="Trial Balance"><table><caption>Official Trial Balance · {{ l.trialBalance.fromDate }} to {{ l.trialBalance.toDate }}</caption>
             <thead><tr><th scope="col">Account</th><th scope="col">Opening debit</th><th scope="col">Opening credit</th><th scope="col">Period debits</th><th scope="col">Period credits</th><th scope="col">Closing debit</th><th scope="col">Closing credit</th></tr></thead>
             <tbody>@for (a of l.trialBalance.rows; track a.accountId) { <tr><th scope="row">{{ a.accountCode }} · {{ a.accountName }}</th><td>{{ a.openingDebit }}</td><td>{{ a.openingCredit }}</td><td>{{ a.periodDebit }}</td><td>{{ a.periodCredit }}</td><td>{{ a.closingDebit }}</td><td>{{ a.closingCredit }}</td></tr> }</tbody>
             <tfoot><tr><th scope="row">Full result totals</th><td>{{ l.trialBalance.openingDebit }}</td><td>{{ l.trialBalance.openingCredit }}</td><td>{{ l.trialBalance.periodDebit }}</td><td>{{ l.trialBalance.periodCredit }}</td><td>{{ l.trialBalance.closingDebit }}</td><td>{{ l.trialBalance.closingCredit }}</td></tr></tfoot>
           </table></div>
-          @if (!l.entries.length) { <p>No posted native journal lines in this period.</p> }
-          @if (l.accounts.length) { <div class="table-scroll" role="region" tabindex="0" aria-label="Native account movements"><table><caption>Account debit, credit and net movement</caption><thead><tr><th scope="col">Account</th><th scope="col">Debits</th><th scope="col">Credits</th><th scope="col">Net movement</th></tr></thead>
+          @if (!l.entries.length) { <p>No posted journal lines in this period.</p> }
+          @if (l.accounts.length) { <div class="table-scroll" role="region" tabindex="0" aria-label="Account movements"><table><caption>Account debit, credit and net movement</caption><thead><tr><th scope="col">Account</th><th scope="col">Debits</th><th scope="col">Credits</th><th scope="col">Net movement</th></tr></thead>
             <tbody>@for (a of l.accounts; track a.accountId) { <tr><th scope="row">{{ a.accountCode }} · {{ a.accountName }}</th><td>{{ a.debitMovement }}</td><td>{{ a.creditMovement }}</td><td>{{ a.netMovement }}</td></tr> }</tbody></table></div> }
-          @if (l.entries.length) { <div class="table-scroll" role="region" tabindex="0" aria-label="Native posted journal lines"><table><caption>Posted journal line detail</caption><thead><tr><th scope="col">Date / journal</th><th scope="col">Correction</th><th scope="col">Account</th><th scope="col">Description</th><th scope="col">Debit</th><th scope="col">Credit</th></tr></thead>
+          @if (l.entries.length) { <div class="table-scroll" role="region" tabindex="0" aria-label="Posted journal lines"><table><caption>Posted journal line detail</caption><thead><tr><th scope="col">Date / journal</th><th scope="col">Correction</th><th scope="col">Account</th><th scope="col">Description</th><th scope="col">Debit</th><th scope="col">Credit</th></tr></thead>
             <tbody>@for (e of l.entries; track e.journalId + ':' + e.lineNumber) { <tr><th scope="row"><button matButton type="button" (click)="lookupId = e.journalId; load()">{{ e.postingDate }} · {{ e.journalNumber }}</button></th>
               <td>@if (e.reversesJournalId) { Full reversal of {{ e.reversesJournalId }} }
                 @if (e.reversedByJournalId) { Correction {{ e.reversedByJournalId }} · {{ e.reversedByStatus }} }</td>
@@ -486,7 +486,7 @@ export class ClientOperationalJournals {
   create(): void {
     const clientId = this.clientId(); const period = this.periods().find(p => p.id === this.periodId && p.status !== 'CLOSED');
     if (!period || !this.reviewed() || !this.balanced() || this.busy() || this.uncertain()) return;
-    if (this.postingDate < period.start || this.postingDate > period.end || period.currency !== this.bookCurrency()) { this.error.set('Choose a posting date and period matching the native book currency.'); return; }
+    if (this.postingDate < period.start || this.postingDate > period.end || period.currency !== this.bookCurrency()) { this.error.set('Choose a posting date and period matching the book currency.'); return; }
     const edit = this.editing();
     if (edit && (edit.invoiceOrigin || edit.clientId !== clientId || edit.id !== this.journal()?.id || edit.revision !== this.journal()?.revision || edit.periodId !== period.id)) return;
     const generation = this.session.invalidation(); this.busy.set(true); this.error.set('');

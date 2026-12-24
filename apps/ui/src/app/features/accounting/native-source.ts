@@ -155,7 +155,7 @@ export class NativeSourcePage implements NavigationProtected {
             s.activityOnly !== this.preview()!.activityOnly || s.rowCount !== this.preview()!.rowCount)) throw new Error('Seal identity mismatch');
       this.sealed.set(s); this.preview.set(null); this.intent = null;
       this.pending.set(null); this.uncertain.set(false); this.drafts.clear(this.draftScope().entity);
-      this.message.set('Native generated source sealed. Technical validation and independent acceptance remain separate.');
+      this.message.set('Generated source sealed. Technical validation and independent acceptance remain separate.');
     } catch {
       this.uncertain.set(true); this.message.set('The seal response could not be verified. Its original request identity remains retained; do not start another capture.');
     }

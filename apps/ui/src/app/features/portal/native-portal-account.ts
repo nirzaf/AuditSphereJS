@@ -77,7 +77,7 @@ export class NativePortalAccount {
         this.operation++; this.state.set(null); this.pending.set(null); this.assent.set(false);
         this.busy.set(false); this.loading.set(false); this.error.set('');
         if (actor?.staff === false && actor.nativePortalAccount) void this.load();
-        else this.error.set('The native portal account is not enabled for this session.');
+        else this.error.set('The portal account is not enabled for this session.');
       });
     });
     inject(DestroyRef).onDestroy(() => { this.operation++; });

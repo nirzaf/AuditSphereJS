@@ -269,7 +269,7 @@ export function decodeAcceptanceDraft(raw: unknown): { evidenceReference: string
             <dd>
               {{
                 r.originKind === 'NATIVE_LEDGER'
-                  ? 'Generated native source · no uploaded file'
+                  ? 'Source from the books kept here · no uploaded file'
                   : r.rawFileSha256 || 'Unavailable'
               }}
             </dd>
@@ -299,7 +299,7 @@ export function decodeAcceptanceDraft(raw: unknown): { evidenceReference: string
         </dl>
         @if (r.kind === 'GL' && r.originKind === 'NATIVE_LEDGER') {
           <p>
-            Generated native evidence, not an uploaded GL file. Manual and year-end classifications
+            Generated evidence, not an uploaded GL file. Manual and year-end classifications
             are unknown; unavailable source metadata is not inferred.
           </p>
           <p>

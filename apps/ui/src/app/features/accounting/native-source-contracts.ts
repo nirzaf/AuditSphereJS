@@ -28,8 +28,8 @@ export function decodeNativeContext(raw: unknown, clientId: string) {
   const c = context(raw, 'context');
   if (c.clientId === clientId && c.profile?.sourceMode !== 'NATIVE_BOOKKEEPING')
     throw new DecodeRefusal(c.profile
-      ? 'This client\'s books are not kept natively in AuditSphere, so native trial balance sources and opening balances do not apply. Use its imported sources instead.'
-      : 'This client has no accounting profile yet. Set it up for native bookkeeping in the accounting workspace before creating native sources or opening balances.');
+      ? 'This client\'s books are not kept in AuditSphere, so there is nothing to capture here. Use its imported sources instead.'
+      : 'This client has no accounting profile yet. Set it up for bookkeeping in the accounting workspace before you capture sources or enter opening balances.');
   if (c.clientId !== clientId || c.profile?.sourceMode !== 'NATIVE_BOOKKEEPING' ||
       !/^[A-Z]{3}$/.test(c.profile.currency) || new Set(c.periods.map(p => p.id)).size !== c.periods.length ||
       c.periods.some(p => p.start > p.end || !/^[A-Z]{3}$/.test(p.currency))) throw new Error('Unsupported native context');

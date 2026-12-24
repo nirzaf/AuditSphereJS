@@ -32,12 +32,12 @@ function attachmentIdentity(value:string){
       @if(opened()){
         <audit-state [loading]="drilldown.loading()" [error]="drilldown.error()" label="exact mapped statement drill-down" />
         @if(drilldown.data();as d){
-          <section aria-label="Full native mapped statement drill-down">
+          <section aria-label="Full mapped statement drill-down">
             <p>{{d.currency}} · mapping version {{d.mappingVersion}} · {{d.balances?'Mapped balances reconcile':'Mapped balance reconciliation differs'}}</p>
             @for(s of [d.profitOrLoss,d.financialPosition];track s.title){
               <h4>{{s.title}}</h4><p>{{s.totalLabel}}: {{s.total}}</p>
               <div class="table-scroll"><table>
-                <caption>{{s.title}} · full native mapping</caption>
+                <caption>{{s.title}} · full mapping</caption>
                 <thead><tr><th scope="col">Line</th><th scope="col">Section</th><th scope="col">Amount</th><th scope="col">Source accounts</th></tr></thead>
                 <tbody>@for(l of s.lines;track l.statementSection+':'+l.destinationCode){
                   <tr><th scope="row">{{l.destinationCode}}</th><td>{{l.statementSection}}</td><td>{{l.amount}}</td>

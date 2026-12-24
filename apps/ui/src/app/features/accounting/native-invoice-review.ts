@@ -73,11 +73,11 @@ export function parseNativeReturnPreview(value: unknown, client: string, actor: 
 }
 @Component({
   selector: 'audit-native-invoice-review', imports: [FormsModule, MatButtonModule],
-  template: `<section [attr.aria-label]="makerDraft() ? 'Native invoice submission' : 'Independent native invoice return'">
-    <h4>{{ makerDraft() ? 'Submit retained native draft' : 'Return retained native submission' }}</h4>
-    <p>Preparation and independent review. Where explicitly authorized, approval posts and creates a native open item. No present action issues, sends, or settles an invoice.</p>
+  template: `<section [attr.aria-label]="makerDraft() ? 'Invoice submission' : 'Independent invoice return'">
+    <h4>{{ makerDraft() ? 'Submit retained draft' : 'Return retained submission' }}</h4>
+    <p>Preparation and independent review. Where explicitly authorized, approval posts and creates an open item. No present action issues, sends, or settles an invoice.</p>
     @if (error()) { <p role="alert">{{ error() }}</p> }
-    @if (outcome(); as receipt) { <p>{{ receipt.kind === 'SUBMIT' ? 'Native invoice submitted' : receipt.posted ? 'Native invoice posting confirmed; not issued' : 'Native invoice returned' }} · Submission ID {{ receipt.submission }}</p> }
+    @if (outcome(); as receipt) { <p>{{ receipt.kind === 'SUBMIT' ? 'Invoice submitted' : receipt.posted ? 'Invoice posting confirmed; not issued' : 'Invoice returned' }} · Submission ID {{ receipt.submission }}</p> }
     @if (pending()) {
       <p>Command outcome unconfirmed. Lookup only; do not resend.</p>
       <button matButton type="button" [disabled]="busy()" (click)="recover()">Recover exact invoice command</button>
@@ -93,30 +93,30 @@ export function parseNativeReturnPreview(value: unknown, client: string, actor: 
         <label>Manual sales source basis <input [ngModel]="sourceBasis" (ngModelChange)="sourceBasis = $event; resetPreview()" maxlength="2000" [disabled]="busy() || !!pending()" /></label>
         <label>Sales no-tax explanation (optional) <input [ngModel]="noTax" (ngModelChange)="noTax = $event; resetPreview()" maxlength="2000" [disabled]="busy() || !!pending()" /></label>
       }
-      <button matButton type="button" [disabled]="busy() || !!pending() || !!outcome()" (click)="previewSubmit()">Preview native invoice submission</button>
+      <button matButton type="button" [disabled]="busy() || !!pending() || !!outcome()" (click)="previewSubmit()">Preview invoice submission</button>
     } @else {
       <label>Submitted invoice type <select [ngModel]="kind" (ngModelChange)="kind = $event; resetPreview()" [disabled]="busy() || !!pending()"><option value="sales">Sales</option><option value="purchase">Purchase</option></select></label>
-      <label>Retained native submission ID <input [ngModel]="submissionId" (ngModelChange)="submissionId = $event; resetPreview()" [disabled]="busy() || !!pending()" /></label>
-      <button matButton type="button" [disabled]="busy() || !!pending()" (click)="previewReturn()">Open retained native submission</button>
+      <label>Retained submission ID <input [ngModel]="submissionId" (ngModelChange)="submissionId = $event; resetPreview()" [disabled]="busy() || !!pending()" /></label>
+      <button matButton type="button" [disabled]="busy() || !!pending()" (click)="previewReturn()">Open retained submission</button>
     }
     @if (preview(); as p) {
       <p>Invoice {{ p.invoiceId }} · draft {{ p.draftId }} · manifest {{ p.digest }}</p>
       <table><caption>Exact proposed invoice review lines (not posted)</caption><thead><tr><th>Account</th><th>Debit</th><th>Credit</th></tr></thead>
         <tbody>@for (row of p.rows; track $index) { <tr><td>{{ row.accountCode }}</td><td>{{ row.debit }}</td><td>{{ row.credit }}</td></tr> }</tbody></table>
       @if (!makerDraft()) {
-        <label>Native invoice return reason <textarea [ngModel]="reason" (ngModelChange)="reason = $event; reviewed.set(false)" maxlength="2000" [disabled]="busy() || !!pending()"></textarea></label>
+        <label>Invoice return reason <textarea [ngModel]="reason" (ngModelChange)="reason = $event; reviewed.set(false)" maxlength="2000" [disabled]="busy() || !!pending()"></textarea></label>
       }
       @if (p.canApprove) {
-        <label>Native invoice decision <select [ngModel]="decision" (ngModelChange)="decision = $event; reviewed.set(false)">
+        <label>Invoice decision <select [ngModel]="decision" (ngModelChange)="decision = $event; reviewed.set(false)">
           <option value="RETURN">Return without posting</option><option value="APPROVE">Approve and post exact invoice</option>
         </select></label>
         @if (decision === 'APPROVE' && p.duplicateWarning) {
           <label>Duplicate resolution reason <textarea [ngModel]="duplicateReason" (ngModelChange)="duplicateReason = $event; reviewed.set(false)" maxlength="2000"></textarea></label>
         }
-        @if (decision === 'APPROVE') { <p>Confirm this exact invoice will post to the native ledger and establish an open item; it will not be issued or paid.</p> }
+        @if (decision === 'APPROVE') { <p>Confirm this exact invoice will post to the client ledger and establish an open item; it will not be issued or paid.</p> }
       }
       <label><input type="checkbox" [ngModel]="reviewed()" (ngModelChange)="reviewed.set($event)" [disabled]="busy() || !!pending()" /> I reviewed the exact retained invoice and proposed lines.</label>
-      <button matButton type="button" [disabled]="busy() || !!pending() || !reviewed() || (!makerDraft() && !reason.trim())" (click)="execute()">{{ makerDraft() ? 'Submit native invoice for independent review' : decision === 'APPROVE' ? 'Approve and post exact invoice' : 'Return native invoice to preparer' }}</button>
+      <button matButton type="button" [disabled]="busy() || !!pending() || !reviewed() || (!makerDraft() && !reason.trim())" (click)="execute()">{{ makerDraft() ? 'Submit invoice for independent review' : decision === 'APPROVE' ? 'Approve and post exact invoice' : 'Return invoice to preparer' }}</button>
     }
   </section>`,
 })
@@ -153,7 +153,7 @@ export class NativeInvoiceReview {
       mode === this.mode() && epoch === this.session.invalidation() && actor === this.session.current()?.userId;
     this.operation = request.pipe(timeout(15000)).subscribe({
       next: v => { if (!current()) return; this.busy.set(false); try { receive(v, actor); } catch { this.error.set('The exact retained invoice response could not be verified.'); } },
-      error: failure => { if (!current()) return; this.busy.set(false); this.error.set(this.pending() ? 'The invoice command is unconfirmed; recover without resending.' : 'The exact native review is unavailable.'); if (failure.status === 401) this.session.clear(); },
+      error: failure => { if (!current()) return; this.busy.set(false); this.error.set(this.pending() ? 'The invoice command is unconfirmed; recover without resending.' : 'The exact review is unavailable.'); if (failure.status === 401) this.session.clear(); },
     });
   }
   previewSubmit(): void {

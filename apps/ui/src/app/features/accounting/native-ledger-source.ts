@@ -143,7 +143,7 @@ export class NativeLedgerSourcePage implements NavigationProtected {
           this.wholePeriod.set(false);
           this.model.set({ evidenceReference: saved.draft.value.evidenceReference });
           this.message.set(
-            'A prior native GL seal remains unresolved. Explicit recovery uses its original reviewed request; no new capture is started.',
+            'A prior GL seal remains unresolved. Explicit recovery uses its original reviewed request; no new capture is started.',
           );
         } else if (saved.state !== 'absent') {
           this.blockedPending.set(true);
@@ -200,7 +200,7 @@ export class NativeLedgerSourcePage implements NavigationProtected {
       this.preview.set(p);
     } catch (e) {
       if (generation === this.generation)
-        this.message.set(e instanceof Error ? e.message : 'Native GL preview unavailable.');
+        this.message.set(e instanceof Error ? e.message : 'GL preview unavailable.');
     } finally {
       if (generation === this.generation) this.busy.set(false);
     }
@@ -273,7 +273,7 @@ export class NativeLedgerSourcePage implements NavigationProtected {
       this.uncertain.set(false);
       this.invalidatePreview();
       this.message.set(
-        'Native generated GL source sealed. Independent GL acceptance and downstream completeness remain separate workflows.',
+        'Generated GL source sealed. Independent GL acceptance and downstream completeness remain separate workflows.',
       );
     } catch {
       this.uncertain.set(true);

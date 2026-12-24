@@ -53,9 +53,9 @@ export function nativePurchaseHistory(value: unknown, client: string) {
 }
 @Component({
   selector: 'audit-native-invoice-history', imports: [FormsModule, MatButtonModule],
-  template: `<section aria-label="Native invoice history">
-    <h4>Native invoice history</h4>
-    <p>Read-only manual submissions and retained decisions. Where retained, shows native posting and open-item evidence only. Posted does not mean issued or settled. External invoices are excluded.</p>
+  template: `<section aria-label="Invoice history">
+    <h4>Invoice history</h4>
+    <p>Read-only manual submissions and retained decisions. Where retained, shows posting and open-item evidence only. Posted does not mean issued or settled. External invoices are excluded.</p>
     <label>My exact sales invoice ID <input [ngModel]="salesId" (ngModelChange)="salesId = $event; sales.set(null)" [disabled]="busy()" /></label>
     <button matButton type="button" [disabled]="busy()" (click)="readSales()">Read exact sales lifecycle</button>
     <button matButton type="button" [disabled]="busy()" (click)="readPurchase()">Read retained purchase submissions</button>
@@ -64,7 +64,7 @@ export function nativePurchaseHistory(value: unknown, client: string) {
       <section aria-label="Exact retained sales lifecycle">
         <p>Sales state {{ s.state }} · current draft revision {{ s.draftRevision }}</p>
         @if (s.submissionId) { <p>Retained sales submission {{ s.submissionId }}</p> }
-        @if (s.posted) { <p>Unissued native AR open item: {{ s.openAmount }} {{ s.currency }} · due {{ s.dueDate }}</p> }
+        @if (s.posted) { <p>Unissued AR open item: {{ s.openAmount }} {{ s.currency }} · due {{ s.dueDate }}</p> }
         @if (s.decisionReason) { <p>Retained {{ s.posted ? 'approval' : 'return' }} reason: {{ s.decisionReason }}</p> }
         @if (s.sourceLines.length) {
           <table><caption>Retained sales source lines (latest submitted revision when present)</caption><thead><tr><th>Account</th><th>Description</th><th>Amount</th></tr></thead>
@@ -74,8 +74,8 @@ export function nativePurchaseHistory(value: unknown, client: string) {
     }
     @if (purchases(); as list) {
       <p>Up to 100 scoped retained manual purchase submissions. An invoice can have multiple submissions.</p>
-      <table><caption>Retained native purchase submissions</caption><thead><tr><th>Voucher</th><th>Submission ID</th><th>State</th><th>Gross</th><th>Decision reason</th></tr></thead>
-        <tbody>@for (row of list; track row.submissionId) { <tr><td>{{ row.voucherReference }}</td><td>{{ row.submissionId }}</td><td>{{ row.state }} @if (row.state === 'POSTED') { · Native AP open item; not issued or paid }</td><td>{{ row.gross }} {{ row.currency }}</td><td>{{ row.decisionReason }}</td></tr> }</tbody></table>
+      <table><caption>Retained purchase submissions</caption><thead><tr><th>Voucher</th><th>Submission ID</th><th>State</th><th>Gross</th><th>Decision reason</th></tr></thead>
+        <tbody>@for (row of list; track row.submissionId) { <tr><td>{{ row.voucherReference }}</td><td>{{ row.submissionId }}</td><td>{{ row.state }} @if (row.state === 'POSTED') { · AP open item; not issued or paid }</td><td>{{ row.gross }} {{ row.currency }}</td><td>{{ row.decisionReason }}</td></tr> }</tbody></table>
       @if (!list.length) { <p>No supported retained purchase submissions in this scope.</p> }
     }
   </section>`,
@@ -104,7 +104,7 @@ export class NativeInvoiceHistory {
       next: value => { if (!current()) return; this.busy.set(false); try { consume(value, actor); } catch { this.error.set('This retained invoice history could not be verified.'); } },
       error: failure => {
         if (!current()) return;
-        this.busy.set(false); this.error.set('Native invoice history is unavailable in this scope.');
+        this.busy.set(false); this.error.set('Invoice history is unavailable in this scope.');
         if (failure.status === 401) this.session.clear();
       },
     });

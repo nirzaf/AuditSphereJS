@@ -36,13 +36,13 @@ export function decodeNativePeriodReadiness(value: unknown, path: string) {
   selector: 'audit-native-period-readiness',
   imports: [MatButtonModule],
   template: `
-    <section aria-label="Native period readiness">
-      <h3>Native period readiness</h3>
-      <p>This view checks a limited set of native records only. No close readiness determination is made.</p>
+    <section aria-label="Period readiness">
+      <h3>Period readiness</h3>
+      <p>This view checks a limited set of records only. No close readiness determination is made.</p>
       <p>Close, reopen and restatement are not available here. Financial packages and other release checks are not assessed.</p>
-      <button matButton type="button" (click)="state.reload()" [disabled]="state.loading()">Refresh native checks</button>
+      <button matButton type="button" (click)="state.reload()" [disabled]="state.loading()">Refresh checks</button>
       @if (state.loading()) { <p role="status">Checking the current draft period.</p> }
-      @if (state.error()) { <p role="alert">Native period readiness is unavailable in the current scope.</p> }
+      @if (state.error()) { <p role="alert">Period readiness is unavailable in the current scope.</p> }
       @if (state.data(); as report) {
         <p>Period {{ report.periodCode }} · Draft</p>
         <ul aria-label="Recorded blockers and unavailable checks">

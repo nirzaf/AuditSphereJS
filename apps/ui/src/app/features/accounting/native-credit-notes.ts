@@ -8,9 +8,9 @@ import { creditHistory, CreditLine, CreditPending, CreditPreview, creditReceipt,
 
 @Component({
   selector: 'audit-native-credit-notes', imports: [FormsModule, MatButtonModule],
-  template: `<section class="panel" aria-label="Native credit notes">
-    <h4>Native credit notes</h4>
-    <p>Linked corrections only for approved native untaxed invoices. These credits may be submitted or returned for correction. @if (setup().canApprove) { An independent approved credit may be posted to the native ledger only. No issue, refund, settlement or payment is made. }
+  template: `<section class="panel" aria-label="Credit notes">
+    <h4>Credit notes</h4>
+    <p>Linked corrections only for approved untaxed invoices. These credits may be submitted or returned for correction. @if (setup().canApprove) { An independent approved credit may be posted to the client ledger only. No issue, refund, settlement or payment is made. }
       @else { No issuing, posting or payment is available in this scope. }</p>
     @if (message()) { <p role="status">{{ message() }}</p> }
     @if (pending()) {
@@ -19,7 +19,7 @@ import { creditHistory, CreditLine, CreditPending, CreditPreview, creditReceipt,
     }
     @if (retainedSubmission()) { <p>Retained credit submission <code>{{ retainedSubmission() }}</code></p> }
     @if (lastApproval()) {
-      <button matButton type="button" [disabled]="busy() || !!pending()" (click)="readHistory()">Verify posted native credit in retained history</button>
+      <button matButton type="button" [disabled]="busy() || !!pending()" (click)="readHistory()">Verify posted credit in retained history</button>
     }
     <label>Credit note type
       <select [ngModel]="side()" (ngModelChange)="chooseSide($event)" [disabled]="busy() || !!pending()">
@@ -32,7 +32,7 @@ import { creditHistory, CreditLine, CreditPending, CreditPreview, creditReceipt,
         <label>Original sales invoice ID <input [ngModel]="salesInvoiceId" (ngModelChange)="salesInvoiceId = $event; clearOrigin()" [disabled]="busy() || !!pending()" /></label>
         <button matButton type="button" [disabled]="busy() || !!pending()" (click)="readOrigin()">Read exact original sales invoice</button>
       } @else {
-        <button matButton type="button" [disabled]="busy() || !!pending()" (click)="readOrigin()">Read eligible native purchase invoices</button>
+        <button matButton type="button" [disabled]="busy() || !!pending()" (click)="readOrigin()">Read eligible purchase invoices</button>
         @if (choices(); as origins) {
           <label>Original purchase invoice
             <select [ngModel]="origin()?.invoiceId ?? ''" (ngModelChange)="chooseOriginal($event)" [disabled]="busy() || !!pending()">
@@ -69,7 +69,7 @@ import { creditHistory, CreditLine, CreditPending, CreditPreview, creditReceipt,
       <button matButton type="button" [disabled]="busy() || !!pending()" (click)="readReview()">Read independent return preview</button>
     }
     @if (currentPreview(); as view) {
-      <section aria-label="Exact native credit preview">
+      <section aria-label="Exact credit preview">
         <p>Credit {{ view.reference }} against {{ view.invoiceId }} · {{ view.total }} {{ view.currency }}. Proposed lines only; nothing is posted.</p>
         <table><caption>Exact credit lines</caption><thead><tr><th scope="col">Original line</th><th scope="col">Account</th><th scope="col">Debit</th><th scope="col">Credit</th></tr></thead>
           <tbody>@for (row of view.rows; track row.originalLineNumber) {
@@ -86,8 +86,8 @@ import { creditHistory, CreditLine, CreditPending, CreditPreview, creditReceipt,
             <label>Duplicate review reason <textarea [ngModel]="duplicateReason" [disabled]="busy() || !!pending()" (ngModelChange)="duplicateReason = $event; confirmed.set(false)" maxlength="2000"></textarea></label>
           }
         }
-        <label><input type="checkbox" [ngModel]="confirmed()" (ngModelChange)="confirmed.set($event)" [disabled]="busy() || !!pending()" /> I reviewed this exact native credit preview.</label>
-        <button matButton="filled" type="button" (click)="commit()" [disabled]="!confirmed() || busy() || !!pending()">{{ view.submissionId ? decision() === 'APPROVE' ? 'Approve and post native credit' : 'Return native credit' : 'Submit native credit for review' }}</button>
+        <label><input type="checkbox" [ngModel]="confirmed()" (ngModelChange)="confirmed.set($event)" [disabled]="busy() || !!pending()" /> I reviewed this exact credit preview.</label>
+        <button matButton="filled" type="button" (click)="commit()" [disabled]="!confirmed() || busy() || !!pending()">{{ view.submissionId ? decision() === 'APPROVE' ? 'Approve and post credit' : 'Return credit' : 'Submit credit for review' }}</button>
       </section>
     }
     @if (history(); as rows) {
@@ -183,7 +183,7 @@ export class NativeCreditNotes {
         const choices = await this.api.get(this.base() + '/purchase-invoices', value => purchaseOrigins(value, context.client));
         if (context.matches()) this.choices.set(choices);
       }
-    } catch { if (context.matches()) this.message.set('The posted original could not be verified for a native linked credit.'); }
+    } catch { if (context.matches()) this.message.set('The posted original could not be verified for a linked credit.'); }
     finally { if (context.matches()) this.busy.set(false); }
   }
   async preview() {
@@ -238,10 +238,10 @@ export class NativeCreditNotes {
       if (context.matches()) {
         this.history.set(rows);
         if (approval) this.message.set(rows.some(row => row.creditNoteId === approval.credit && row.submissionId === approval.submission &&
-          row.state === 'POSTED') ? 'Posted native credit verified in retained history. No settlement or payment was made.' :
+          row.state === 'POSTED') ? 'Posted credit verified in retained history. No settlement or payment was made.' :
           'The posted credit could not be independently verified in retained history.');
       }
-    } catch { if (context.matches()) this.message.set('Retained native credit history is unavailable.'); }
+    } catch { if (context.matches()) this.message.set('Retained credit history is unavailable.'); }
     finally { if (context.matches()) this.busy.set(false); }
   }
   async commit() {
@@ -286,8 +286,8 @@ export class NativeCreditNotes {
       this.message.set('Approval receipt retained. Verify the posted credit in retained history.');
       return;
     }
-    this.message.set(p.kind === 'SUBMIT' ? 'Native credit submitted for independent review. Nothing was posted.' :
-      'Native credit returned for correction. Nothing was posted.');
+    this.message.set(p.kind === 'SUBMIT' ? 'Credit submitted for independent review. Nothing was posted.' :
+      'Credit returned for correction. Nothing was posted.');
   }
   private key(actor: string, client: string) { return 'auditsphere.native-credit.reference.v1:' + actor + ':' + client; }
   private loadPending(actor: string, client: string): CreditPending | null {

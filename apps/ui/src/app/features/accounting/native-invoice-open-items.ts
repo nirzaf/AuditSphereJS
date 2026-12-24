@@ -84,21 +84,21 @@ export function decodeNativeOpenReconciliation(value: unknown, clientId: string,
 }
 @Component({
   selector: 'audit-native-invoice-open-items', imports: [FormsModule, MatButtonModule],
-  template: `<section aria-label="Native invoice open balances">
-    <h4>Native invoice open principals and control reconciliation</h4>
+  template: `<section aria-label="Invoice open balances">
+    <h4>Invoice open principals and control reconciliation</h4>
     <p>{{ setup().periodCode }} · {{ setup().currency }}. Posted invoices and linked credits, including current approved applications to their original invoices. No cash settlement or payment is made here. Aggregate non-control opening balances are not individual AR/AP items.</p>
-    <label>Native balances as of <input type="date" [min]="setup().start" [max]="setup().end" [ngModel]="asOf" (ngModelChange)="asOf = $event; clear()" [disabled]="busy()" /></label>
-    <button matButton type="button" [disabled]="busy() || !validDate()" (click)="load()">Read native invoice balances and reconciliation</button>
+    <label>Balances as of <input type="date" [min]="setup().start" [max]="setup().end" [ngModel]="asOf" (ngModelChange)="asOf = $event; clear()" [disabled]="busy()" /></label>
+    <button matButton type="button" [disabled]="busy() || !validDate()" (click)="load()">Read invoice balances and reconciliation</button>
     @if (error()) { <p role="alert">{{ error() }}</p> }
     @if (reconciliation()?.allocated) { <p>Current approved linked allocations on both visible principals are included. The date selects visible principals, not a historical decision-date snapshot.</p> }
     @if (balances(); as rows) {
-      <table><caption>Retained native invoice open principals</caption><thead><tr><th>Kind</th><th>Counterparty</th><th>Open principal</th><th>Due</th></tr></thead><tbody>
+      <table><caption>Retained invoice open principals</caption><thead><tr><th>Kind</th><th>Counterparty</th><th>Open principal</th><th>Due</th></tr></thead><tbody>
         @for (row of rows; track row.openItemId) {
           @if (!row.credit) { <tr><td>{{ row.kind }}</td><td>{{ row.counterpartyName }}</td><td>{{ row.openAmount }} @if (row.allocated) { · applied {{ row.appliedAmount }} }</td><td>{{ row.dueDate }}</td></tr> }
         }
       </tbody></table>
       @if (reconciliation()?.combined) {
-        <table><caption>Retained unapplied native credits</caption><thead><tr><th>Kind</th><th>Counterparty</th><th>Credit note ID</th><th>Open credit</th></tr></thead><tbody>
+        <table><caption>Retained unapplied credits</caption><thead><tr><th>Kind</th><th>Counterparty</th><th>Credit note ID</th><th>Open credit</th></tr></thead><tbody>
           @for (row of rows; track row.openItemId) {
             @if (row.credit) { <tr><td>{{ row.kind }}</td><td>{{ row.counterpartyName }}</td><td>{{ row.sourceDocumentId }}</td><td>{{ row.openAmount }} @if (row.allocated) { · applied {{ row.appliedAmount }} }</td></tr> }
           }
@@ -109,7 +109,7 @@ export function decodeNativeOpenReconciliation(value: unknown, clientId: string,
       @if (r.combined) { <p>Reconciliation nets the open credits against the open invoices. Original principals remain unchanged.</p> }
       <p>{{ r.reconciled ? 'Reconciled on this no-settlement basis' : 'Not reconciled on this no-settlement basis' }}</p>
       @if (r.opening === 'AGGREGATE_OPENING_DETAIL_NOT_INCLUDED') { <p>Aggregate opening amounts do not supply item-level AR/AP opening detail.</p> }
-      <table><caption>Native AR/AP control reconciliation</caption><thead><tr><th>Role</th><th>Account</th><th>Ledger control</th><th>{{ r.combined ? 'Net retained amount' : 'Retained principals' }}</th><th>Difference</th><th>{{ r.combined ? 'Invoices and credits' : 'Items' }}</th></tr></thead><tbody>
+      <table><caption>AR/AP control reconciliation</caption><thead><tr><th>Role</th><th>Account</th><th>Ledger control</th><th>{{ r.combined ? 'Net retained amount' : 'Retained principals' }}</th><th>Difference</th><th>{{ r.combined ? 'Invoices and credits' : 'Items' }}</th></tr></thead><tbody>
         @for (row of r.accounts; track row.role + ':' + row.accountId) { <tr><td>{{ row.role }}</td><td>{{ row.accountCode }} · {{ row.accountName }}</td><td>{{ row.ledgerBalance }}</td><td>{{ row.openItemBalance }}</td><td>{{ row.difference }}</td><td>{{ row.openItemCount }}</td></tr> }
       </tbody></table>
     }
@@ -163,7 +163,7 @@ export class NativeInvoiceOpenItems {
       },
       error: failure => {
         if (!current()) return;
-        this.busy.set(false); this.error.set('Native balances are unavailable for this exact period and date.');
+        this.busy.set(false); this.error.set('Balances are unavailable for this exact period and date.');
         if (failure.status === 401) this.session.clear();
       },
     });

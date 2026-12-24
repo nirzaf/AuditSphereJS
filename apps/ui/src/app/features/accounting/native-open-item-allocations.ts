@@ -10,8 +10,8 @@ type HistoryRow = ReturnType<typeof linkedHistory>['rows'][number];
 
 @Component({
   selector: 'audit-native-open-item-allocations', imports: [FormsModule, MatButtonModule],
-  template: `<section class="panel" aria-label="Native linked credit allocations">
-    <h4>Native linked credit allocations</h4>
+  template: `<section class="panel" aria-label="Linked credit allocations">
+    <h4>Linked credit allocations</h4>
     <p>Allocate a posted credit only to its original linked invoice or reverse a retained allocation on that same pair. There is no cash payment or journal posting. The selected date controls which principals are visible; allocations show current approved effects, not decision-date history.</p>
     @if (message()) { <p role="status">{{ message() }}</p> }
     @if (retained()) { <p>Retained allocation submission <code>{{ retained() }}</code></p> }
@@ -50,7 +50,7 @@ type HistoryRow = ReturnType<typeof linkedHistory>['rows'][number];
     }
     <button matButton type="button" (click)="readHistory(0)" [disabled]="busy() || !!pending()">Read approved allocation history</button>
     @if (history(); as h) {
-      <section aria-label="Native approved allocation history">
+      <section aria-label="Approved allocation history">
         <ul>@for (row of h.rows; track row.allocationLineId) {
           <li>{{ row.reference }} · source {{ row.sourceItemId }} · original invoice {{ row.targetOpenItemId }} · reversible {{ row.reversibleAmount }} {{ row.currency }}</li>
         } @empty { <li>No retained allocation lines on this page.</li> }</ul>
@@ -264,7 +264,7 @@ export class NativeOpenItemAllocations {
     if (!c.actor || this.busy() || (!withPending && this.pending())) return;
     this.busy.set(true); this.message.set('');
     try { await work(); }
-    catch { if (c.matches()) this.message.set(withPending ? 'No exact actor-owned receipt was verified. Do not resend.' : 'The requested native allocation basis could not be verified.'); }
+    catch { if (c.matches()) this.message.set(withPending ? 'No exact actor-owned receipt was verified. Do not resend.' : 'The requested allocation basis could not be verified.'); }
     finally { if (c.matches()) this.busy.set(false); }
   }
   private accept(ref: AllocationRef, submission: string) {

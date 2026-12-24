@@ -279,7 +279,7 @@ export function retainedNativeSettlement(raw: unknown, journalId: string) {
 }
 
 @Component({ selector: 'audit-open-item-allocations', imports: [FormsModule, MatButtonModule], template: `
-  <section [attr.aria-label]="nativeSettlement() ? 'Native manual settlement drafts' : 'Client receivables, payables and allocations'">
+  <section [attr.aria-label]="nativeSettlement() ? 'Manual settlement drafts' : 'Client receivables, payables and allocations'">
     @if (!nativeSettlement()) {
     <h3>Receivables, payables and credit allocations</h3>
     <p>Balances are derived from posted client invoices, credits, and reviewed settlements. Recording a settlement creates a client ledger journal; it does not initiate or verify a bank payment.</p>
@@ -301,7 +301,7 @@ export function retainedNativeSettlement(raw: unknown, journalId: string) {
     <button matButton type="button" [disabled]="busy()" (click)="load()">Refresh balances</button>
     @if (reportingContextError()) { <p role="alert">{{ reportingContextError() }}</p> }
     @if (reconciliation(); as recon) { <section aria-label="Receivables and payables control reconciliation"><h4>AR/AP control reconciliation · {{ recon.periodCode }} · {{ recon.asOfDate }}</h4>
-      <p>Ledger basis: approved opening position and posted native client journals through the selected date. Current approved allocations are included because they have no separate effective date.
+      <p>Ledger basis: approved opening position and posted client journals through the selected date. Current approved allocations are included because they have no separate effective date.
         @if (recon.openingDetailStatus === 'REVIEWED_OPENING_DETAIL_INCLUDED') { Reviewed opening invoice detail is included in ageing and control totals, and can be used as a target for independently reviewed settlements. }
         @else if (recon.openingDetailStatus === 'AGGREGATE_OPENING_DETAIL_NOT_INCLUDED') { Opening balances are aggregate-only; invoice ageing and settlement are incomplete at cutover. }
         @else if (recon.openingDetailStatus === 'NO_APPROVED_OPENING') { No approved cutover opening applies to this period. }

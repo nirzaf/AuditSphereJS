@@ -651,9 +651,9 @@ export class ClientOperationalOpeningBalances {
   selector: 'audit-native-successor-opening-page',
   imports: [ClientOperationalOpeningBalances, RouterLink, ...SHARED],
   template: `
-    <nav aria-label="Breadcrumb"><a routerLink="/app/accounting">Accounting workspace</a> / Native successor opening</nav>
-    <h1>Native successor opening</h1>
-    <audit-state [loading]="context.loading()" [error]="context.error()" label="authorized native client periods" />
+    <nav aria-label="Breadcrumb"><a routerLink="/app/accounting">Accounting workspace</a> / Successor opening</nav>
+    <h1>Successor opening</h1>
+    <audit-state [loading]="context.loading()" [error]="context.error()" label="authorized client periods" />
     @if (context.data(); as client) {
       @if (client.profile; as profile) {
         <p>{{ client.name }} · choose an existing target period with its actual predecessor linkage. No period is created or activated here.</p>
