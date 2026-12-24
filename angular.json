@@ -16,6 +16,7 @@
               "apps/web/src/styles.css"
             ],
             "outputPath": "dist/web",
+            "optimization": { "scripts": true, "styles": { "minify": true, "inlineCritical": false }, "fonts": true },
             "assets": [
               {
                 "glob": "**/*",
@@ -68,6 +69,7 @@
             "index": "apps/ui/src/index.html",
             "inlineStyleLanguage": "scss",
             "outputPath": "dist/ui",
+            "optimization": { "scripts": true, "styles": { "minify": true, "inlineCritical": false }, "fonts": true },
             "assets": [
               {
                 "glob": "**/*",

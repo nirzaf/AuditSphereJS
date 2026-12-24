@@ -60,7 +60,8 @@ export function createFastifyAdapter(): FastifyAdapter {
 }
 
 export async function configureHttpSecurity(app: NestFastifyApplication, config: { NODE_ENV: string; WEB_ORIGIN: string }): Promise<void> {
-  await app.register(helmet, { contentSecurityPolicy: config.NODE_ENV === 'production' });
+  // The earlier engagement workspace fetches its Microsoft token itself. Everything else stays on this address.
+  await app.register(helmet, { contentSecurityPolicy: config.NODE_ENV === 'production' && { directives: { connectSrc: ["'self'", 'https://login.microsoftonline.com'] } } });
   await app.register(multipart, { limits: { fileSize: 15_000_000, files: 1, fields: 0, parts: 1 } });
   // /api/ui, /api/setup and /auth are the ported AuditSphere UI's same-origin contract (docs/parity/README.md).
   app.setGlobalPrefix('api/v1', { exclude: ['/', 'health', 'health/{*splat}', 'api/ui/{*splat}', 'api/pbc/uploads/{*splat}', 'api/deliverables/{*splat}', 'api/deliverable-bundles/{*splat}', { path: 'api/representation-scans/:scanId/download', method: RequestMethod.GET }, 'api/setup/{*splat}', 'api/commercial/{*splat}', 'auth/{*splat}'] });
@@ -103,6 +104,7 @@ export async function configureHttpSecurity(app: NestFastifyApplication, config:
         code: violation.code, status: violation.status, message: violation.message, correlationId: request.id,
       } }));
     }
+    if (request.routeOptions.config.webFile) return;
     const policy = rateLimitPolicyFor(request.method, request.routeOptions.url ?? request.raw.url ?? '');
     if (request.routeOptions.url && policy.key === requestRateLimitPolicies.uploads.key) {
       // An upload can be fully received yet lose its response while waiting for a commit.

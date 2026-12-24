@@ -41,7 +41,7 @@ bun install --frozen-lockfile --ignore-scripts
 bun --bun run setup:local      # writes ignored .env, prints nothing
 bun --bun run infra:up         # postgres, redis (AOF/noeviction), rustfs
 bun --bun run db:generate && bun --bun run db:migrate && bun --bun run db:roles && bun --bun run db:seed
-bun --bun run dev              # api :3000, web :4200 proxying /api, worker
+bun --bun run dev              # api :3000, worker, web :4200 proxying /api and /ui, ui :4300
 ```
 
 | Command | Use |
@@ -120,7 +120,7 @@ After completing every minor task or logical unit of work, follow these steps in
 
 - `bun --bun run verify:task` has no fallback. An ID absent from the recipe map in `scripts/verify-task.ts` throws `Task T### has no recorded verification recipe. It cannot be verified.` Implementing a task means adding its recipe in the same change, and it must run through Bun.
 - Cross-module access is permitted only through `../<module>/public.js` (`scripts/check-boundaries.ts`). `commercial` and `practice` already have a `public.ts`; add exports there rather than importing implementation files. `fieldwork`, `governance` and `reporting` have none yet — create it in the same change that first needs it. Browser code may import nothing matching `@auditsphere/server`, `@prisma/` or `packages/server`.
-- Health routes are excluded from the `api/v1` global prefix: `/health`, `/health/live`, `/health/ready`. Everything else is `/api/v1/...`, `/api/docs` exists only outside production, and Angular emits to `dist/web/browser` (what CI packages). `dev:web` proxies `/api`, so browser code uses relative paths.
+- Health routes are excluded from the `api/v1` global prefix: `/health`, `/health/live`, `/health/ready`. Everything else is `/api/v1/...`, `/api/docs` exists only outside production, and Angular emits to `dist/web/browser` and `dist/ui/browser`. The API serves both when `WEB_ROOT` is set (`apps/api/src/web-files.ts`), and CI packages both. `dev:web` proxies `/api`, so browser code uses relative paths.
 - `docs/evidence/<T###>/` and `docs/benchmarks-local.json` are measured history. Append; never overwrite a prior result or reuse an older pass on a new build.
 - Bun 1.5.0 is pinned by `engines` and `packageManager`. Node 26.15.0 LTS is the narrow tooling fallback pinned in `.node-version`, used only for the Playwright CLI and the Node fallback smoke check. No new package without `docs/guides/02-compatibility-matrix.md` and `docs/guides/03-library-register.md` review.
 - Docker socket and `host.docker.internal` failures on Windows: `docs/runbooks/docker-windows-sockets.md`.

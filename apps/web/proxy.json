@@ -3,6 +3,15 @@
     "target": "http://127.0.0.1:3000",
     "secure": false
   },
+  "/ui": {
+    "target": "http://127.0.0.1:4300",
+    "secure": false,
+    "ws": true
+  },
+  "/auth": {
+    "target": "http://127.0.0.1:3000",
+    "secure": false
+  },
   "/socket.io": {
     "target": "http://127.0.0.1:3000",
     "secure": false,

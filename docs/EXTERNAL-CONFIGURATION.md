@@ -81,6 +81,20 @@ Check: sign one report for a test client with a real certificate and open it in 
 
 ## 6. Staging environment
 
+**What runs:** one API process, one worker, PostgreSQL and Redis. The API also serves the interfaces when `WEB_ROOT` names the
+folder that `bun run build` writes (`dist`; the container image sets it). No second web server is needed. Put HTTPS in front of
+the API and set `WEB_ORIGIN` to the public address.
+
+| Address | What it is |
+| :--- | :--- |
+| `/` | Goes to `/ui/app`, the main workspace for staff |
+| `/ui/portal` | The client portal |
+| `/portal` | Where client contacts sign in |
+| `/workspace` | The earlier engagement workspace, still used for document templates |
+
+If another web server delivers the files, leave `WEB_ROOT` empty and give it the same addresses, the same security headers and the
+`web/browser` and `ui/browser` folders of the release archive `web.tar.gz`.
+
 Most operational controls need a production-shaped environment to measure against. You need PostgreSQL 18, Redis, the API, the worker and the static `apps/ui` build behind HTTPS.
 
 1. Hosting and owners: choose the region, in Qatar where possible. A firm-wide Partner records it under Commercial settings before the first engagement letter. Record the accountable owners for operations, security and records.

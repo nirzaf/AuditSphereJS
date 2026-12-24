@@ -163,7 +163,7 @@ assert.match(
 );
 assert.match(
   image,
-  /verify:task -- T035[\s\S]*?smoke:linux[\s\S]*?name: Package verified build[\s\S]*?docker create auditsphere-local:compatibility[\s\S]*?docker cp "\$container:\/app\/dist\/web\/browser\/\."[\s\S]*?test -s dist\/web\/browser\/index.html[\s\S]*?tar -czf release\/web.tar.gz -C dist\/web\/browser/,
+  /verify:task -- T035[\s\S]*?smoke:linux[\s\S]*?name: Package verified build[\s\S]*?docker create auditsphere-local:compatibility[\s\S]*?for name in web ui; do[\s\S]*?docker cp "\$container:\/app\/dist\/\$name\/browser\/\."[\s\S]*?test -s "dist\/\$name\/browser\/index.html"[\s\S]*?tar -czf release\/web.tar.gz -C dist web\/browser ui\/browser/,
   "Package only the Angular output extracted from the verified image",
 );
 assert.match(

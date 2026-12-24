@@ -7,6 +7,7 @@ import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { RealtimeModule, RuntimeModule, Readiness, installRealtimeRedisAdapter, readConfiguration, CorrelationContextInterceptor, Microsoft365Module, GovernanceModule, CommercialModule, ReportingModule, PracticeModule, FieldworkModule, AccessModule, IdentityModule, DocumentsModule, PlatformHttpModule } from '@auditsphere/server';
 import { configureHttpSecurity, createFastifyAdapter } from './http-security.js';
 import { OperationsModule } from './operations.module.js';
+import { serveWebFiles } from './web-files.js';
 export { createFastifyAdapter, createRequestId } from './http-security.js';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,6 +41,7 @@ export function createOpenApiDocument(app: NestFastifyApplication) {
 
 export async function configureApiHttp(app: NestFastifyApplication, config = readConfiguration()): Promise<void> {
   await configureHttpSecurity(app, config);
+  if (config.WEB_ROOT) await serveWebFiles(app, config.WEB_ROOT);
   app.useGlobalInterceptors(new CorrelationContextInterceptor());
   if (config.NODE_ENV !== 'production') SwaggerModule.setup('api/docs', app, createOpenApiDocument(app));
 }

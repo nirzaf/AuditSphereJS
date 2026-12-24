@@ -96,7 +96,7 @@ Approved by a firm-wide administrator.
 | Who approves discounts and special terms | Commercial settings | Partner |
 | Scores and thresholds of client acceptance | The acceptance questionnaire of a client | Another Partner than the author |
 | Audit programmes and procedures | Audit program library | Partner, independent review |
-| Document templates | Document templates, in the engagement workspace at `/` | An independent approver |
+| Document templates | Document templates, in the earlier workspace at `/workspace` | An independent approver |
 | Task lists, evidence and due dates | Workflow templates | Independent reviewer |
 | Reminders | Reminder rules | Independent reviewer |
 | Charge-out rates | Charge-out rates | A second person |

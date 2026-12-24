@@ -1003,3 +1003,5 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 
 - [Business rules change in the application](../evidence/C02/settings-centre-2026-12-24.md), per firm, service or engagement, within the requirements, with history, restore, export and import. A checklist shows what the firm still has to fill in. The verified count stays 283 of 314.
 - [Automatic fee invoice drafts](../evidence/C07/automatic-invoices-2026-12-24.md) are switched on and off by a Partner in the application, without server variables or a restart.
+- [An installation serves its own interfaces](../evidence/C02/web-files-2026-12-24.md). Before, nothing served the main workspace, and the security headers would have blocked its styles.
+- The forms of the earlier workspace that saved nothing are replaced by links to the screens that do ([module coverage](../evidence/UI-MODULES.md)).

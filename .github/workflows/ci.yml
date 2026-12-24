@@ -111,6 +111,7 @@ jobs:
             apps/api/tests/firm-settings-ui.integration.ts
             apps/api/tests/staff-grades-ui.integration.ts
             apps/api/tests/automatic-invoices-ui.integration.ts
+            apps/api/tests/web-files.integration.ts
             apps/api/tests/invoice-income-ui.integration.ts
             apps/api/tests/balance-invoice-ui.integration.ts
             apps/api/tests/report-certificate-signing-ui.integration.ts
@@ -449,13 +450,16 @@ jobs:
         if: github.event_name != 'pull_request'
         run: |
           mkdir -p release image
-          # Use the exact Angular bundle that passed the image gate for this SHA.
+          # Use the exact Angular bundles that passed the image gate for this SHA: the main workspace (ui) and the
+          # client sign-in with the earlier workspace (web). The archive is laid out as WEB_ROOT expects it.
           container="$(docker create auditsphere-local:compatibility)"
           trap 'docker rm "$container" >/dev/null' EXIT
-          mkdir -p dist/web/browser
-          docker cp "$container:/app/dist/web/browser/." dist/web/browser/
-          test -s dist/web/browser/index.html
-          tar -czf release/web.tar.gz -C dist/web/browser .
+          for name in web ui; do
+            mkdir -p "dist/$name/browser"
+            docker cp "$container:/app/dist/$name/browser/." "dist/$name/browser/"
+            test -s "dist/$name/browser/index.html"
+          done
+          tar -czf release/web.tar.gz -C dist web/browser ui/browser
           (cd release && sha256sum web.tar.gz > SHA256SUMS)
           compress="$(command -v pigz || command -v gzip)"
           docker save auditsphere-local:compatibility | "$compress" -1 > image/compatibility-image.tar.gz

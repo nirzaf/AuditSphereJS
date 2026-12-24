@@ -29,6 +29,8 @@ const schema = z.object({
     return ['http:', 'https:'].includes(origin.protocol) && origin.origin === value;
   }, 'WEB_ORIGIN must be an HTTP(S) origin without a path, query or fragment').default('http://127.0.0.1:4200'),
   HOST: z.string().default('127.0.0.1'),
+  /** The folder with the built interfaces (`dist`). Set, the API serves them; empty, another web server does. */
+  WEB_ROOT: z.preprocess(value => value === '' ? undefined : value, z.string().min(1).optional()),
 });
 export function readConfiguration(env = process.env) {
   const parsed = schema.safeParse({ ...env, DATABASE_URL: runtimeDatabaseUrl(env) });
