@@ -4,6 +4,7 @@ import { commercialClientGenerationLock } from '../../typed-sql/generated/sql.js
 import { canPrepareClient } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
+import { endLoginOfEarlierAddress } from './client-login-records.js';
 
 /**
  * Reviewed, generation-fenced client profile and contact maintenance for the ported UI (source
@@ -345,6 +346,7 @@ async function executeMaintenance(actor: StaffSessionActor, clientId: string, ta
           clientPrimary: c.primary, isActive: c.isActive,
         },
       });
+      await endLoginOfEarlierAddress(tx, actor.userId, { firmId: actor.firmId, clientId }, target.contactId, c.email, new Date());
       await tx.client.update({ where: { id: clientId }, data: { inputGeneration: before + 1n } });
     }
     const row = await tx.clientMaintenanceReceipt.create({

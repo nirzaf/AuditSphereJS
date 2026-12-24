@@ -21,7 +21,7 @@ describe('Native client profile bounds and metadata', () => {
     expect(decodeClient({ ...payload, restrictedProfile: 'PRIVATE' })).not.toHaveProperty('restrictedProfile');
     expect(clientUtcTime(payload.createdAt)).toBe('2026-01-02 12:30 UTC');
     expect(clientUtcTime('bad')).toBe('Unsupported timestamp');
-    expect(portalIntentExplanation('INVITED')).toContain('checked separately');
+    expect(portalIntentExplanation('INVITED')).toContain('has a login for the active engagement');
   });
   it('rejects broken counts, response page bounds, duplicate rows and unsupported portal states', () => {
     for (const v of [

@@ -28,8 +28,8 @@ type Login = 'auditsphere_api' | 'auditsphere_worker';
  * Files that only the worker process runs, by path below packages/server/src. Every other file counts for the API.
  * Jobs in shared files run with the worker's rights in their own suites (deployed-login-rights.ts).
  */
-const WORKER_ONLY = ['worker.ts', 'modules/commercial/commercial-mail-delivery.ts', 'modules/commercial/fee-invoice-drafting.ts',
-  'modules/fieldwork/import-worker.ts', 'modules/fieldwork/ledger-proof-worker.ts', 'modules/fieldwork/period-intake-worker.ts',
+const WORKER_ONLY = ['worker.ts', 'modules/commercial/client-login-mail.ts', 'modules/commercial/commercial-mail-delivery.ts',
+  'modules/commercial/fee-invoice-drafting.ts', 'modules/fieldwork/import-worker.ts', 'modules/fieldwork/ledger-proof-worker.ts', 'modules/fieldwork/period-intake-worker.ts',
   'modules/practice/native-local-task-reminder-worker.ts', 'modules/reporting/package-worker.ts', 'modules/reporting/statement-render-worker.ts',
   'platform/observability/archive-deadlines.ts', 'platform/observability/repository-bindings.ts', 'platform/observability/uncertain-outcomes.ts'];
 const loginOf = (file: string): Login => WORKER_ONLY.includes(file) ? 'auditsphere_worker' : 'auditsphere_api';

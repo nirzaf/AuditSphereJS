@@ -21,14 +21,10 @@ test('[AC-06] a client contact with two open engagements chooses between them in
   const first = await firm.year(...periods[0]), second = await firm.year(...periods[1]);
   const scope = { firmId, clientId: firm.clientId() };
 
-  // Nothing in the application creates a client's login yet, so the test gives Noor a place on each engagement.
+  // Each activation gave Noor a place on its engagement (client-logins-ui.integration.ts).
   const email = 'noor@gulf.example', password = 'A long and private phrase 2027';
-  const { id: portalUserId } = await db.portalUser.create({ data: { email } });
-  const place = async (engagementId: string) => {
-    const { activatedAt } = await db.engagementActivation.findUniqueOrThrow({ where: { engagementId } });
-    return (await db.portalMembership.create({ data: { ...scope, portalUserId, engagementId, advanceClearedAt: activatedAt } })).id;
-  };
-  const places = { [first.engagementId]: await place(first.engagementId), [second.engagementId]: await place(second.engagementId) };
+  const { id: portalUserId, memberships } = await db.portalUser.findUniqueOrThrow({ where: { email }, include: { memberships: true } });
+  const places = Object.fromEntries(memberships.map(place => [place.engagementId, place.id]));
 
   const window = ({ sessionToken, csrfToken }: { sessionToken: string; csrfToken: string }) => {
     const cookie = `auditsphere_portal_session=${sessionToken}; auditsphere_portal_csrf=${csrfToken}`;

@@ -252,7 +252,11 @@ async function open(closing: Array<() => Promise<unknown>>) {
     assert.ok(eligible, JSON.stringify(blockers));
     const intent = { requestId: randomUUID(), reviewBasis };
     const { requestHash } = (await ok(await partner.post(`${review}/preview`, intent))).value;
-    return (await ok(await partner.post(review, { ...intent, reviewed: true, expectedRequestHash: requestHash }))).value;
+    const command = { ...intent, reviewed: true, expectedRequestHash: requestHash };
+    const { value } = await ok(await partner.post(review, command));
+    // The answer may get lost, so the same request can come again. It gives the same outcome and does nothing twice.
+    assert.deepEqual((await ok(await partner.post(review, command))).value, value);
+    return value;
   }
 
   /**

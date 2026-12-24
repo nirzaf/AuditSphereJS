@@ -55,8 +55,8 @@ export function clientUtcTime(value: string): string {
 export function portalIntentExplanation(state: string): string {
   switch (state) {
     case 'AWAITING_ACCEPTANCE': return 'Recorded at conversion. Acceptance and Partner activation are required before invitation.';
-    case 'READY_TO_INVITE': return 'An engagement is active. An administrator can invite this contact with reviewed client-scoped access.';
-    case 'INVITED': return 'Portal onboarding was recorded. Current identity, grants and first-sign-in requirements are checked separately on every portal request.';
+    case 'READY_TO_INVITE': return 'An engagement is active. An administrator opens this contact\'s login, or sends a new link, under Users & Access.';
+    case 'INVITED': return 'This contact has a login for the active engagement. An administrator sends new links and ends logins under Users & Access.';
     default: return 'Portal intent is unavailable. Refresh before taking an action.';
   }
 }

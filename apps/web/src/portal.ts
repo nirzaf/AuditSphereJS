@@ -5,11 +5,12 @@ import { firstValueFrom } from 'rxjs';
 import { PortalAuthClient } from './portal-auth-client.js';
 import { PortalProposal } from './portal-proposal.js';
 
-type PortalMode = 'login' | 'invitation' | 'reset-token' | 'first-password' | 'signed-in';
+type PortalMode = 'login' | 'link' | 'invitation' | 'reset-token' | 'first-password' | 'signed-in';
 
 @Component({
   selector: 'client-portal',
   imports: [FormField, NgOptimizedImage, PortalProposal],
+  host: { '(window:hashchange)': 'readLink()' },
   template: `
     <a class="skip-link" href="#portal-content">Skip to client portal</a>
     <main class="portal-layout" id="portal-content" tabindex="-1">
@@ -36,7 +37,13 @@ type PortalMode = 'login' | 'invitation' | 'reset-token' | 'first-password' | 's
             <label for="client-password">Password</label>
             <input id="client-password" type="password" autocomplete="current-password" [formField]="loginForm.password">
             <button class="primary" type="submit" [disabled]="busy() || loginForm().invalid()">{{ busy() ? 'Signing in…' : 'Sign in' }}</button>
-            <button class="portal-text-button" type="button" (click)="selectMode('reset-token')">Reset password with a one-time link</button>
+            <p class="field-help">Forgot your password? Ask your engagement team for a new sign-in link.</p>
+            <button class="portal-text-button" type="button" (click)="selectMode('reset-token')">Reset password with a one-time code</button>
+          </form>
+        } @else if (mode() === 'link') {
+          <form class="portal-form" (submit)="redeem($event)" novalidate>
+            <p class="portal-callout">This is your personal sign-in link. Continue to choose your password. The link works once.</p>
+            <button class="primary" type="submit" [disabled]="busy() || invitationForm().invalid()">{{ busy() ? 'Checking your link…' : 'Continue' }}</button>
           </form>
         } @else if (mode() === 'invitation') {
           <form class="portal-form" (submit)="redeem($event)" novalidate>
@@ -67,7 +74,7 @@ type PortalMode = 'login' | 'invitation' | 'reset-token' | 'first-password' | 's
           <div class="portal-callout" role="status">
             <h2>Signed in</h2>
             <p>{{ identity()?.email }}</p>
-            <p>Your secure session is active. Engagement requests appear here when your workspace is ready.</p>
+            <p><a href="/ui/portal">Open your engagement</a></p>
           </div>
           <portal-proposal />
           <button class="secondary" type="button" [disabled]="busy()" (click)="signOut()">Sign out</button>
@@ -96,6 +103,19 @@ export class Portal {
   readonly invitationForm = form(this.invitationModel, (path) => { required(path.token); minLength(path.token, 64); });
   readonly resetForm = form(this.resetModel, (path) => { required(path.token); minLength(path.token, 64); required(path.password); minLength(path.password, 12); });
   readonly passwordForm = form(this.passwordModel, (path) => { required(path.password); minLength(path.password, 12); });
+
+  constructor() { this.readLink(); }
+
+  /** A link from an e-mail carries its code after "#". It leaves the address bar at once and is used on a click, never by itself. */
+  protected readLink(): void {
+    const token = /^#invitation=([0-9a-f]{64})$/.exec(location.hash)?.[1];
+    if (!token || this.identity()) return;
+    history.replaceState(history.state, '', location.pathname + location.search);
+    this.invitationModel.set({ token });
+    this.error.set('');
+    this.notice.set('');
+    this.mode.set('link');
+  }
 
   selectMode(mode: 'login' | 'invitation' | 'reset-token'): void {
     this.error.set('');
@@ -145,9 +165,10 @@ export class Portal {
         const identity = await firstValueFrom(this.auth.me());
         this.identity.set(identity);
         this.mode.set('first-password');
+        this.invitationModel.set({ token: '' });
         this.notice.set('Invitation accepted. Set your password to continue.');
       } catch {
-        this.error.set('This invitation is invalid, expired, already used, or not yet available. Contact your engagement team.');
+        this.error.set('This link or code is invalid, expired, already used, or not yet available. Ask your engagement team for a new one.');
       } finally { this.busy.set(false); }
     } });
   }

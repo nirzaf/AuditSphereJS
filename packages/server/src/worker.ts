@@ -22,6 +22,7 @@ import { dispatchPendingOutbox } from './platform/outbox.js';
 import { createScheduledDeadlineProcessor, enqueueDueDeadlines } from './platform/scheduler.js';
 import { COMPLIANCE_ARCHIVE_LOCK_DAYS, COMPLIANCE_ARCHIVE_LOCK_EVENT, enforceComplianceArchiveDeadline } from './modules/governance/lifecycle.js';
 import { configuredGraphMailProvider, dispatchPendingNotifications } from './platform/notifications.js';
+import { ClientLoginMailService } from './modules/commercial/client-login-mail.js';
 import { CommercialMailDeliveryService } from './modules/commercial/commercial-mail-delivery.js';
 import { CommercialServicesModule } from './modules/commercial/commercial-services.module.js';
 import { feeInvoiceAutomationPolicy } from './platform/fee-invoice-automation-config.js';
@@ -272,6 +273,15 @@ export async function runWorker() {
   const commercialMailTimer = setInterval(() => { void deliverCommercialMailOnce(); }, 5_000);
   void deliverCommercialMailOnce();
 
+  // Sign-in links of client contacts. One e-mail per pass.
+  let loginMailInFlight: Promise<void> | undefined;
+  const sendLoginLinkOnce = () => loginMailInFlight ??= app.get(ClientLoginMailService).deliver(notificationProvider).then(pass => {
+    if (pass.sent || pass.refused || pass.unknown) console.log('Client login links', JSON.stringify(pass));
+  }).catch(() => { console.error('Client login link pass failed; requested links remain in PostgreSQL'); })
+    .finally(() => { loginMailInFlight = undefined; });
+  const loginMailTimer = setInterval(() => { void sendLoginLinkOnce(); }, 5_000);
+  void sendLoginLinkOnce();
+
   // Discover the sealed period sources retained in PostgreSQL. Only one local scan at a time.
   let validationInFlight: Promise<void> | undefined;
   const validateOnce = () => validationInFlight ??= validatePendingPeriods().then(() => calculatePendingProofs()).then(() => calculatePendingPackages()).then(() => undefined)
@@ -348,9 +358,10 @@ export async function runWorker() {
     clearInterval(renderTimer);
     clearInterval(notificationTimer);
     clearInterval(commercialMailTimer);
+    clearInterval(loginMailTimer);
     if (feeDraftTimer) clearInterval(feeDraftTimer);
     if (workspaceTimer) clearInterval(workspaceTimer);
-    await Promise.allSettled([uncertaintyInFlight, bindingsInFlight, archiveInFlight, relayInFlight, renderInFlight, validationInFlight, sweepInFlight, notificationInFlight, commercialMailInFlight, deadlineScanInFlight, feeDraftInFlight, workspaceInFlight].filter((job): job is Promise<void> => !!job));
+    await Promise.allSettled([uncertaintyInFlight, bindingsInFlight, archiveInFlight, relayInFlight, renderInFlight, validationInFlight, sweepInFlight, notificationInFlight, commercialMailInFlight, loginMailInFlight, deadlineScanInFlight, feeDraftInFlight, workspaceInFlight].filter((job): job is Promise<void> => !!job));
     // close() stops new claims and waits for the current import to reach its transaction boundary.
     await Promise.all([worker.close(), deadlineWorker.close()]);
     await Promise.all([queue.close(), deadlineQueue.close()]);

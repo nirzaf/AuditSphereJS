@@ -27,6 +27,8 @@ export function presentationBase(): '/' | '/ui/' {
 }
 export function workspaceSignInHref(path: string, query: string, base: '/' | '/ui/'): string {
   const native = base === '/' ? path : path.startsWith('/ui/') ? path.slice(3) : '';
+  // Clients sign in on their own page, with their own password.
+  if (base === '/ui/' && /^\/portal(?:\/|$)/.test(native)) return '/portal';
   const destination = workspaceRoute(native) ? path + query : migratedHref('/app', base)!;
   return '/auth/sign-in?returnUrl=' + encodeURIComponent(destination);
 }

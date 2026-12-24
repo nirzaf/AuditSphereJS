@@ -776,10 +776,11 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
     assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'LIFECYCLE_ACTIVATE_PORTAL' } }), 1);
     assert.equal(await db.clientPortalIntent.count({ where: { firmId, clientId, activatedEngagementId: engagementId, state: 'READY_TO_INVITE' } }), 1);
     const clientProfile = (await ok(await get(`clients/${clientId}`))).portalIntent;
-    assert.deepEqual([clientProfile.state, clientProfile.contactHasClientAccess], ['READY_TO_INVITE', false]);
-    // An invitation for another year, or a proposal-only membership, is not operational access.
-    const portal = await db.portalUser.create({ data: { email: clientProfile.recipientEmail, mustChangePassword: false } });
+    assert.deepEqual([clientProfile.state, clientProfile.contactHasClientAccess], ['INVITED', true]);
+    // The activation opened the recipient's login. A place for another year, or one that is not open yet, is not operational access.
+    const portal = await db.portalUser.update({ where: { email: clientProfile.recipientEmail }, data: { mustChangePassword: false } });
     const access = { firmId, clientId, portalUserId: portal.id };
+    const staged = await db.portalMembership.update({ where: { portalUserId_engagementId: { portalUserId: portal.id, engagementId } }, data: { advanceClearedAt: null } });
     await db.portalMembership.create({ data: { ...access, engagementId: engagement, advanceClearedAt: new Date() } });
     const join = (userId: string, id: string) => server.authorizeRealtimeJoin(
       { kind: 'portal', userId }, { engagementId: id, resource: { type: 'engagement' } },
@@ -789,7 +790,6 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
     const deniedJoin = /Realtime room access denied/;
     await assert.rejects(server.assertPortalUploadAllowed(portal.id, engagement), deniedUpload);
     await assert.rejects(join(portal.id, engagement), deniedJoin);
-    const staged = await db.portalMembership.create({ data: { ...access, engagementId } });
     const portalStatus = async () => (await ok(await get(`clients/${clientId}`))).portalIntent;
     assert.equal((await portalStatus()).contactHasClientAccess, false);
     await assert.rejects(server.issuePortalInvitation(staged.id), /Portal credentials are invalid or expired/);

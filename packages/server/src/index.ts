@@ -1,4 +1,6 @@
 export { db, databasePool } from './platform/db.js';
+export { ClientLoginMailService } from './modules/commercial/client-login-mail.js';
+export { ClientLoginsController } from './modules/commercial/client-logins-controller.js';
 export { CommercialMailDeliveryService, commercialMailAuthority, COMMERCIAL_MAIL_LEASE_MS } from './modules/commercial/commercial-mail-delivery.js';
 export type { CommercialMailProvider, CommercialMailPass } from './modules/commercial/commercial-mail-delivery.js';
 export { CommercialController } from './modules/commercial/commercial-controller.js';

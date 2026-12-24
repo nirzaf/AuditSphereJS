@@ -27,7 +27,7 @@ import { hasCapability, requireCapability, requireStaffRole, type Scope, type St
 import { withUnitOfWork, type UnitOfWork } from '../../platform/unit-of-work.js';
 import { planningTeam } from './planning-team.js';
 import { advanceInvoiceEvidence, finalInvoiceEvidence, milestoneRevision } from '../practice/public.js';
-import { acceptedInvoiceContract, engagementLetterTermsState, hasClientAcceptanceEvidence } from '../commercial/public.js';
+import { acceptedInvoiceContract, engagementLetterTermsState, hasClientAcceptanceEvidence, openClientPortal } from '../commercial/public.js';
 import {
   auditFinalReleaseEvidence,
   auditManagerReviewEvidence,
@@ -1022,6 +1022,7 @@ export async function applyLifecycleCommand(engagementId: string, actorId: strin
         version: engagement.version,
       },
     });
+    if (body.command === 'ACTIVATE_PORTAL') await openClientPortal(tx, actorId, { ...engagement, state: definition.to }, transition.createdAt);
     if (definition.to === 'COMPLIANCE_COUNTDOWN') {
       if (!checked.archiveSchedule) throw new ConflictException('A signed release is required for the archive deadline');
       const dueAt = new Date(checked.archiveSchedule.archiveDueAt);

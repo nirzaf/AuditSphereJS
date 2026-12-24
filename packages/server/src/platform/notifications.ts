@@ -153,14 +153,15 @@ export class GraphMailProvider {
   }
   /** Acquire and gate the mail token before a caller commits a dispatch, so a local authorization failure never reads as a send. */
   async preflight(): Promise<void> { await this.accessToken(); }
-  async send(message: { recipients: readonly { email: string }[]; subject: string; textBody: string; attachments?: readonly MailAttachment[] }): Promise<GraphSendResult> {
+  /** `keepNoCopy` leaves nothing in the firm's Sent Items, for a message that holds a sign-in link. */
+  async send(message: { recipients: readonly { email: string }[]; subject: string; textBody: string; attachments?: readonly MailAttachment[]; keepNoCopy?: boolean }): Promise<GraphSendResult> {
     const attachments = (message.attachments ?? []).map(validAttachment);
     const token = await this.accessToken();
     const correlationId = randomUUID();
     const response = await this.request(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(this.config.sender)}/sendMail`, {
       method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'client-request-id': correlationId, 'return-client-request-id': 'true' },
       body: JSON.stringify({ message: { subject: message.subject, body: { contentType: 'Text', content: message.textBody }, toRecipients: message.recipients.map(({ email }) => ({ emailAddress: { address: email } })),
-        ...(attachments.length ? { attachments } : {}) }, saveToSentItems: true }),
+        ...(attachments.length ? { attachments } : {}) }, saveToSentItems: !message.keepNoCopy }),
       redirect: 'error', signal: AbortSignal.timeout(30_000),
     });
     if (response.status === 202) return { accepted: true, status: 202, receipt: (response.headers.get('request-id') ?? correlationId).slice(0, 500) };

@@ -6,7 +6,7 @@ import { withUnitOfWork, lockForUpdate } from '../../platform/unit-of-work.js';
 import { issuePortalInvitation } from '../../platform/portal-auth.js';
 import { consumeProposalCredential, credentialDigest, issueProposalCredential, invalidProposalCredential, proposalPortalIdentity } from '../../platform/proposal-credentials.js';
 import { hasCurrentPresentedTerms, proposalTerms, proposalTermsDigest } from './proposal-evidence.js';
-import { effectiveContact } from './contacts.js';
+import { effectiveContact } from '../../platform/client-contact.js';
 
 function proposalRecipient(scope: { firmId: string; clientId: string }, email: string) {
   return { firmId: scope.firmId, clientId: scope.clientId, email, role: 'MANAGING_DIRECTOR' as const,

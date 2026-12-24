@@ -7,7 +7,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { uiDate, uiEngagementStatus, uiServiceRoute } from '../../platform/ui-scope.js';
-import { activationEvidence, activatePortalIntent } from '../commercial/public.js';
+import { activationEvidence, activatePortalIntent, openClientPortal } from '../commercial/public.js';
 import { serviceIndependenceBlockers } from './service-independence.js';
 
 type Tx = Prisma.TransactionClient;
@@ -203,6 +203,7 @@ function commit(actor: Actor, id: string, request: z.infer<typeof confirmation> 
     await tx.auditEvent.create({ data: { engagementId: id, actorId, action: 'LIFECYCLE_ACTIVATE_PORTAL',
       payload: { from: e.state, to: toState, ...evidence } } });
     await activatePortalIntent(tx, e, state.commercial.proposalId, activatedAt);
+    await openClientPortal(tx, actorId, { id, firmId, clientId, state: toState }, activatedAt);
     return receipt(row);
   });
 }

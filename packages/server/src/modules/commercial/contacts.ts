@@ -4,6 +4,7 @@ import { firmCommercialAuthority } from '../../platform/ui-scope.js';
 import { db } from '../../platform/db.js';
 import { requireCapability, type Scope } from '../../platform/authorization.js';
 import { createContactSchema, documentCategoryRole, type documentCategories } from '@auditsphere/contracts';
+import { effectiveContact } from '../../platform/client-contact.js';
 import { loadEngagement } from './proposals.js';
 
 /**
@@ -71,15 +72,4 @@ export async function resolveRecipient(engagementId: string, category: (typeof d
     throw new ConflictException(`Dispatch blocked: no primary ${role} contact is configured for this client (category ${category})`);
   }
   return { contactId: contact.id, clientId: contact.clientId, name: contact.name, email: contact.email, role, resolvedAt: new Date().toISOString() };
-}
-
-/**
- * Only an active contact inside its effective window receives a document or an acceptance request,
- * as the source routing requires (source ContactIsEffectiveAt).
- */
-export function effectiveContact(at: Date) {
-  return {
-    isActive: true,
-    AND: [{ OR: [{ validFrom: null }, { validFrom: { lte: at } }] }, { OR: [{ validTo: null }, { validTo: { gte: at } }] }],
-  };
 }

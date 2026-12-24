@@ -24,6 +24,7 @@ http.Server.prototype.emit = function (this: http.Server, event: string | symbol
 const WORKER_JOBS: Record<string, string[]> = {
   // Automatic fee-invoice drafting is missing on purpose: it is off by default and reads letters that the worker login may
   // not read (login-table-rights.integration.ts). Its suite keeps the owner's rights.
+  'modules/commercial/client-login-mail.js': ['ClientLoginMailService.deliver'],
   'modules/commercial/commercial-mail-delivery.js': ['CommercialMailDeliveryService.deliver', 'CommercialMailDeliveryService.expireStale'],
   'modules/fieldwork/import-worker.js': ['createTrialBalanceImportProcessor()'],
   'modules/fieldwork/ledger-proof-worker.js': ['calculatePendingProofs'],

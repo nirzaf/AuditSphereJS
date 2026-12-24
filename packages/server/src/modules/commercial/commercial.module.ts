@@ -1,12 +1,15 @@
 import { Module } from '@nestjs/common';
+import { ClientLoginsController } from './client-logins-controller.js';
 import { CommercialController } from './commercial-controller.js';
 import { CommercialDocumentDownloadController } from './commercial-document-download-controller.js';
+import { CommercialServicesModule } from './commercial-services.module.js';
 import { PortalBrandingController } from './portal-branding-controller.js';
 import { PortalFinanceController } from './portal-finance-controller.js';
 import { PortalProposalController } from './portal-proposal-controller.js';
 import { WorkspaceUiController } from './workspace-ui-controller.js';
 
-@Module({ controllers: [
+@Module({ imports: [CommercialServicesModule], controllers: [
+  ClientLoginsController,
   PortalProposalController,
   PortalFinanceController,
   PortalBrandingController,

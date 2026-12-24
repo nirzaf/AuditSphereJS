@@ -104,6 +104,7 @@ jobs:
             tests/xlsx-import.integration.ts
             apps/api/tests/screen-render-ui.integration.ts
             apps/api/tests/portal-engagement-choice.integration.ts
+            apps/api/tests/client-logins-ui.integration.ts
           id: browser
         - files: |
             apps/api/tests/audit-release-archive-ui.integration.ts

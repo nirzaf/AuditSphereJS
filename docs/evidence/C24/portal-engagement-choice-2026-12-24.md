@@ -66,7 +66,8 @@ Run on 2026-12-24.
 - Requests shared under an earlier text of the terms stay with that acceptance. After a
   new text is accepted, staff share them again.
 - Staff cannot create a client contact's login in the application yet; the test creates
-  it in the database. That is the next step.
+  it in the database. That is the next step. Added later on the same day:
+  [logins of client contacts](../T073/client-logins-2026-12-24.md).
 - The portal does not list the released final bundle yet.
 - Rollback: the previous release runs on the changed tables. It refuses contacts with
   two open engagements again.

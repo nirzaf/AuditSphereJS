@@ -126,6 +126,21 @@ The internal projection is unavailable directly to all three logins. Application
 authorization still checks the administrator, command review and fresh recipient
 authority. Database permissions do not enable a provider or grant Graph scopes.
 
+### Sign-in links of client contacts
+
+2026-12-24, verified locally. Migration `202612240005_client_logins` adds the logins of client contacts and their sign-in links.
+
+| Login | Allowed | Excluded |
+| --- | --- | --- |
+| Worker | Ask whether a link waits, start one, record its outcome and expire a sending that was cut off, through four functions | Direct reads of client logins, links, contacts, passwords and sign-ins |
+| API | Open and end logins and places, ask for a link, withdraw a link that waits | Starting or finishing a sending |
+| Reporting | Nothing | Everything above |
+
+The link opens the client portal, so whoever reads the e-mail can choose the password. Graph is therefore told
+not to keep a copy in Sent Items (`saveToSentItems: false`), unlike for every other e-mail. The recipient is the
+address of the login, and only while its contact is active with that same address. No Graph permission is added:
+this uses the planned `Mail.Send` application and sender. No such message has been sent to a real mailbox.
+
 ## Client-site staff review
 
 2026-12-22 · Local administrator review only (D-P59). The API counts distinct active local users with preparer, reviewer or approver memberships in the selected firm and client. A missing or foreign tenant identity, a ready workspace in another tenant, or more than 500 staff blocks the entire review. Refresh after changes to the roster, workspace target, connection revision or latest receipt.

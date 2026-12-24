@@ -7,6 +7,7 @@ import { SessionService } from '../../core/session';
 import { SHARED } from '../../core/ui';
 import { membershipReview, accessWorkspace, accessUser, accessLine, accessGrantEvidence, copyableInvitation } from './access-contracts';
 import { RoleAssignmentDialog, AccessRevocationDialog, roleScopeDescription } from './roles';
+import { ClientLogins } from './client-logins';
 import { MicrosoftDirectory } from './directory';
 import { AccessHistory } from './access-history';
 import { tenantWorkspace } from './tenant-contracts';
@@ -15,7 +16,7 @@ import { ManagedGroupsDialog } from './groups';
 import { TenantOperationRecoveryDialog } from './operation-recovery';
 import { capabilityAvailable, recoverableOperation } from './operations-contracts';
 
-@Component({ selector: 'audit-user-access', imports: [ReactiveFormsModule, MatButtonModule, MicrosoftDirectory, AccessHistory, ...SHARED], styles: [`
+@Component({ selector: 'audit-user-access', imports: [ReactiveFormsModule, MatButtonModule, ClientLogins, MicrosoftDirectory, AccessHistory, ...SHARED], styles: [`
   .user-card { display: grid; gap: .75rem; }
   .user-head { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
   .user-avatar { display: grid; place-items: center; flex: none; width: 2.5rem; height: 2.5rem; border-radius: 50%;
@@ -134,6 +135,7 @@ import { capabilityAvailable, recoverableOperation } from './operations-contract
         <p>Check Microsoft 365 access separately. This review changes no permissions.</p>
       </section>
     }
+    <audit-client-logins [clients]="w.clients" />
     <form [formGroup]="filter" (ngSubmit)="search()"><label for="access-search">Search local users</label><input id="access-search" formControlName="query" maxlength="100" />
       <label><input type="checkbox" formControlName="disabled" /> Disabled or revoked users</label><button matButton="filled" type="submit">Search local access</button></form>
     <div class="actions"><button matButton (click)="page.set(page() - 1)" [disabled]="page() === 0">Previous users</button><span>Page {{ page() + 1 }}</span>

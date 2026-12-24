@@ -1,10 +1,11 @@
 import { createHash, randomBytes, scrypt as nodeScrypt, timingSafeEqual } from 'node:crypto';
 import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { commercialOnboardingCleared } from '../modules/commercial/public.js';
+import { effectiveContact } from './client-contact.js';
 import { db } from './db.js';
 import { withUnitOfWork, type TransactionClient, type UnitOfWork } from './unit-of-work.js';
 
-const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const RESET_TTL_MS = 30 * 60 * 1000;
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const PASSWORD_BYTES = 64;
@@ -50,6 +51,11 @@ function equalHex(left: string, right: string): boolean {
   return a.length === 32 && b.length === 32 && timingSafeEqual(a, b);
 }
 
+/** A login works as long as its contact does. A contact who left the client, or whose dates have passed, is signed out. */
+function currentLogin(now: Date) {
+  return { active: true, OR: [{ clientContactId: null }, { clientContact: effectiveContact(now) }] };
+}
+
 function credentialError(): UnauthorizedException {
   return new UnauthorizedException('Portal credentials are invalid or expired');
 }
@@ -92,10 +98,9 @@ const operationalEngagement = { state: { notIn: ['COMPLIANCE_COUNTDOWN', 'ARCHIV
 
 async function invitationMembership(tx: TransactionClient, portalMembershipId: string, now: Date) {
   const membership = await tx.portalMembership.findUnique({
-    where: { id: portalMembershipId, engagement: operationalEngagement },
-    include: { portalUser: { select: { active: true } } },
+    where: { id: portalMembershipId, engagement: operationalEngagement, portalUser: currentLogin(now) },
   });
-  if (!membership?.portalUser.active || membership.releasedAt || membership.revokedAt || membership.archivedAt) throw credentialError();
+  if (!membership || membership.releasedAt || membership.revokedAt || membership.archivedAt) throw credentialError();
   if (!membership.advanceClearedAt || membership.advanceClearedAt > now) {
     const proposalCredential = await tx.portalCredentialToken.findFirst({ where: {
       portalMembershipId: membership.id, portalUserId: membership.portalUserId, purpose: 'PROPOSAL_ACCEPTANCE',
@@ -115,7 +120,7 @@ export async function issuePortalInvitation(portalMembershipId: string, now = ne
   await withUnitOfWork(unitOfWork, async ({ client: tx }) => {
     const membership = await invitationMembership(tx, portalMembershipId, now);
     await tx.portalCredentialToken.updateMany({
-      where: { portalUserId: membership.portalUserId, portalMembershipId: membership.id, purpose: 'INVITATION', consumedAt: null },
+      where: { portalUserId: membership.portalUserId, purpose: 'INVITATION', consumedAt: null },
       data: { consumedAt: now },
     });
     await tx.portalCredentialToken.create({ data: { portalUserId: membership.portalUserId, portalMembershipId: membership.id, tokenHash: digest(token), purpose: 'INVITATION', expiresAt } });
@@ -125,8 +130,8 @@ export async function issuePortalInvitation(portalMembershipId: string, now = ne
 
 /** Reset delivery is an adapter boundary: the raw token is returned once and never persisted or logged. */
 export async function issuePortalPasswordReset(email: string, now = new Date()): Promise<{ token: string; expiresAt: Date } | null> {
-  const user = await db.portalUser.findUnique({ where: { email: email.trim().toLowerCase() }, select: { id: true, active: true } });
-  if (!user?.active) return null;
+  const user = await db.portalUser.findFirst({ where: { email: email.trim().toLowerCase(), ...currentLogin(now) }, select: { id: true } });
+  if (!user) return null;
   const token = randomBytes(32).toString('hex');
   const expiresAt = new Date(now.getTime() + RESET_TTL_MS);
   await db.$transaction(async (tx) => {
@@ -142,7 +147,7 @@ export async function redeemPortalInvitation(token: string, now = new Date()): P
     const credential = await tx.portalCredentialToken.findFirst({
       where: {
         tokenHash, purpose: 'INVITATION', consumedAt: null, expiresAt: { gt: now }, portalMembershipId: { not: null },
-        portalUser: { active: true },
+        portalUser: currentLogin(now),
         membership: { releasedAt: null, archivedAt: null, revokedAt: null },
       },
       select: { id: true, portalUserId: true, portalMembershipId: true },
@@ -162,20 +167,20 @@ export async function redeemPortalInvitation(token: string, now = new Date()): P
 
 export async function loginPortalUser(email: string, password: string, now = new Date()): Promise<PortalSessionCredentials> {
   const normalizedEmail = email.trim().toLowerCase();
-  const user = await db.portalUser.findUnique({ where: { email: normalizedEmail }, select: { id: true, active: true, passwordHash: true, mustChangePassword: true } });
+  const user = await db.portalUser.findFirst({ where: { email: normalizedEmail, ...currentLogin(now) }, select: { id: true, passwordHash: true, mustChangePassword: true } });
   const matches = await passwordMatches(password, user?.passwordHash ?? null);
-  if (!user?.active || !matches || user.mustChangePassword) throw credentialError();
+  if (!user || !matches || user.mustChangePassword) throw credentialError();
   await db.portalUser.update({ where: { id: user.id }, data: { lastLoginAt: now } });
   return createSession(user.id, false, now);
 }
 
 export async function completePortalPasswordReset(token: string, password: string, now = new Date()): Promise<void> {
   const tokenHash = digest(token);
-  const eligible = await db.portalCredentialToken.findFirst({ where: { tokenHash, purpose: 'PASSWORD_RESET', consumedAt: null, expiresAt: { gt: now }, portalUser: { active: true } }, select: { id: true } });
+  const eligible = await db.portalCredentialToken.findFirst({ where: { tokenHash, purpose: 'PASSWORD_RESET', consumedAt: null, expiresAt: { gt: now }, portalUser: currentLogin(now) }, select: { id: true } });
   if (!eligible) throw credentialError();
   const encoded = await passwordHash(password);
   await db.$transaction(async (tx) => {
-    const credential = await tx.portalCredentialToken.findFirst({ where: { tokenHash, purpose: 'PASSWORD_RESET', consumedAt: null, expiresAt: { gt: now }, portalUser: { active: true } }, select: { id: true, portalUserId: true } });
+    const credential = await tx.portalCredentialToken.findFirst({ where: { tokenHash, purpose: 'PASSWORD_RESET', consumedAt: null, expiresAt: { gt: now }, portalUser: currentLogin(now) }, select: { id: true, portalUserId: true } });
     if (!credential) throw credentialError();
     const consumed = await tx.portalCredentialToken.updateMany({ where: { id: credential.id, consumedAt: null, expiresAt: { gt: now } }, data: { consumedAt: now } });
     if (consumed.count !== 1) throw credentialError();
@@ -187,19 +192,21 @@ export async function completePortalPasswordReset(token: string, password: strin
 export async function completePortalFirstLogin(sessionToken: string, csrfToken: string, password: string, now = new Date()): Promise<PortalSessionCredentials> {
   const tokenHash = digest(sessionToken);
   const preflight = await db.portalSession.findFirst({
-    where: { tokenHash, csrfHash: digest(csrfToken), revokedAt: null, expiresAt: { gt: now }, mustChangePassword: true, portalUser: { active: true, mustChangePassword: true } },
+    where: { tokenHash, csrfHash: digest(csrfToken), revokedAt: null, expiresAt: { gt: now }, mustChangePassword: true, portalUser: { ...currentLogin(now), mustChangePassword: true } },
     select: { id: true },
   });
   if (!preflight) throw credentialError();
   const encoded = await passwordHash(password);
   return db.$transaction(async (tx) => {
     const current = await tx.portalSession.findFirst({
-      where: { tokenHash, csrfHash: digest(csrfToken), revokedAt: null, expiresAt: { gt: now }, mustChangePassword: true, portalUser: { active: true, mustChangePassword: true } },
+      where: { tokenHash, csrfHash: digest(csrfToken), revokedAt: null, expiresAt: { gt: now }, mustChangePassword: true, portalUser: { ...currentLogin(now), mustChangePassword: true } },
       select: { id: true, portalUserId: true },
     });
     if (!current) throw credentialError();
     const revoked = await tx.portalSession.updateMany({ where: { id: current.id, revokedAt: null, expiresAt: { gt: now } }, data: { revokedAt: now } });
     if (revoked.count !== 1) throw credentialError();
+    // A new password ends every sign-in made with the old one.
+    await tx.portalSession.updateMany({ where: { portalUserId: current.portalUserId, revokedAt: null }, data: { revokedAt: now } });
     await tx.portalUser.update({ where: { id: current.portalUserId }, data: { passwordHash: encoded, mustChangePassword: false } });
     const sessionTokenNext = randomBytes(32).toString('hex');
     const csrfTokenNext = randomBytes(32).toString('hex');
@@ -217,7 +224,7 @@ export async function completePortalFirstLogin(sessionToken: string, csrfToken: 
 
 export async function resolvePortalSession(sessionToken: string, allowFirstReset = false, now = new Date()): Promise<{ sessionId: string; identity: PortalIdentity; csrfHash: string }> {
   const session = await db.portalSession.findFirst({
-    where: { tokenHash: digest(sessionToken), revokedAt: null, expiresAt: { gt: now }, portalUser: { active: true } },
+    where: { tokenHash: digest(sessionToken), revokedAt: null, expiresAt: { gt: now }, portalUser: currentLogin(now) },
     include: { portalUser: { select: { id: true, email: true, mustChangePassword: true } } },
   });
   if (!session || (!allowFirstReset && (session.mustChangePassword || session.portalUser.mustChangePassword))) throw credentialError();
@@ -235,11 +242,12 @@ export async function logoutPortalSession(sessionToken: string, csrfToken: strin
 // A payment reversal must take effect even when the original membership timestamp remains.
 export function hasOperationalPortalAccess(portalUserId: string, engagementId: string): Promise<boolean> {
   return db.$transaction(async tx => {
+    const now = new Date();
     const membership = await tx.portalMembership.findFirst({
       where: {
-        portalUserId, engagementId, engagement: operationalEngagement, advanceClearedAt: { lte: new Date() },
+        portalUserId, engagementId, engagement: operationalEngagement, advanceClearedAt: { lte: now },
         releasedAt: null, archivedAt: null, revokedAt: null,
-        portalUser: { active: true, mustChangePassword: false },
+        portalUser: { ...currentLogin(now), mustChangePassword: false },
       },
       select: { firmId: true, clientId: true, engagementId: true },
     });
@@ -262,9 +270,10 @@ export async function assertPortalUploadAllowed(portalUserId: string, engagement
  */
 export async function financeIdentity(tx: TransactionClient, token: string) {
   if (!token) throw credentialError();
+  const now = new Date();
   const session = await tx.portalSession.findFirst({
-    where: { tokenHash: digest(token), revokedAt: null, expiresAt: { gt: new Date() }, mustChangePassword: false,
-      portalUser: { active: true, mustChangePassword: false } },
+    where: { tokenHash: digest(token), revokedAt: null, expiresAt: { gt: now }, mustChangePassword: false,
+      portalUser: { ...currentLogin(now), mustChangePassword: false } },
     select: { id: true, portalUserId: true, expiresAt: true, createdAt: true, portalMembershipId: true },
   });
   if (!session) throw credentialError();
@@ -326,7 +335,7 @@ async function releasedBundleIdentity(tx: TransactionClient, token: string) {
   const session = await tx.portalSession.findFirst({
     where: {
       tokenHash: digest(token), revokedAt: null, expiresAt: { gt: now },
-      mustChangePassword: false, portalUser: { active: true, mustChangePassword: false },
+      mustChangePassword: false, portalUser: { ...currentLogin(now), mustChangePassword: false },
     },
     select: { id: true, portalUserId: true, expiresAt: true, createdAt: true },
   });

@@ -267,7 +267,7 @@ export async function grantLoginRights(client: Pick<Client, 'query'>) {
   await client.query('GRANT SELECT, INSERT ON "EngagementInvoiceLine" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT, UPDATE ON "InvoiceNumberSequence" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "PracticeTimeEntryCorrection" TO auditsphere_api');
-  await client.query('GRANT SELECT, UPDATE ON "PortalUser" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT, UPDATE ON "PortalUser" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativeQualitativeRiskEvent" TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION native_qualitative_risk_staff(uuid,uuid,uuid,uuid), native_qualitative_risk_context(uuid,uuid,uuid,uuid,uuid,bigint,text), native_qualitative_risk_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid,uuid,bigint,text,jsonb) TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativePortalJournalPublication", "NativePortalJournalRevocation", "NativePortalJournalDecision" TO auditsphere_api');
@@ -361,7 +361,11 @@ export async function grantLoginRights(client: Pick<Client, 'query'>) {
   await client.query('GRANT EXECUTE ON FUNCTION public.native_gl_cutoff_schedule(uuid,uuid,uuid,uuid) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_gl_cutoff_selection(uuid,uuid,uuid,uuid) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_gl_cutoff_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid,text,jsonb) TO auditsphere_api');
-  await client.query('GRANT SELECT ON "PortalMembership" TO auditsphere_api');
+  // Administrators open and end client logins (D-P70). The worker sends the sign-in links through functions alone.
+  await client.query('GRANT SELECT, INSERT, UPDATE ("advanceClearedAt", "revokedAt", version) ON "PortalMembership" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT, UPDATE (state, "completedAt") ON "ClientLoginLink" TO auditsphere_api');
+  await client.query(`GRANT EXECUTE ON FUNCTION public.client_login_link_waiting(), public.start_client_login_link(text,timestamptz,timestamptz),
+    public.finish_client_login_link(uuid,text,text,text,timestamptz), public.expire_client_login_links(timestamptz) TO auditsphere_worker`);
   await client.query('GRANT SELECT, INSERT ON "NativePortalPasswordRotation", "NativePortalTermsConsent" TO auditsphere_api');
   await client.query('GRANT SELECT ON "PortalFirstSignInReceipt" TO auditsphere_api');
   await client.query('GRANT INSERT (id, "firmId", "clientId", "engagementId", "portalUserId", "membershipId", "termsVersion") ON "PortalFirstSignInReceipt" TO auditsphere_api');

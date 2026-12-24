@@ -104,6 +104,7 @@ describe('Angular workspace navigation ownership', () => {
     expect(workspaceSignInHref(path,'?tab=engagements','/')).toBe('/auth/sign-in?returnUrl='+encodeURIComponent(path+'?tab=engagements'));
     expect(workspaceSignInHref('/ui'+path,'','/ui/')).toBe('/auth/sign-in?returnUrl='+encodeURIComponent('/ui'+path));
     expect(workspaceSignInHref('/portal','','/')).toBe('/auth/sign-in?returnUrl=%2Fportal');
+    expect(workspaceSignInHref('/ui/portal/documents','?tab=files','/ui/')).toBe('/portal');
     expect(workspaceSignInHref('/api/ui/session','','/')).toBe('/auth/sign-in?returnUrl=%2Fapp');
     expect(workspaceSignInHref('/app/no-such-page','','/ui/')).toBe('/auth/sign-in?returnUrl=%2Fui%2Fapp');
   });

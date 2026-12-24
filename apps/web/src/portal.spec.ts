@@ -63,6 +63,30 @@ describe('Client portal authentication', () => {
     fixture.destroy();
   });
 
+  it('takes the code of an e-mailed link out of the address bar and uses it only on a click', async () => {
+    const link = () => { history.replaceState(null, '', '/portal#invitation=' + 'b'.repeat(64)); };
+    link();
+    const fixture = TestBed.createComponent(Portal);
+    fixture.detectChanges();
+    expect(location.pathname + location.hash).toBe('/portal');
+    expect(fixture.componentInstance.mode()).toBe('link');
+    expect(auth.redeemInvitation).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.innerHTML).not.toContain('b'.repeat(64));
+    const button = [...fixture.nativeElement.querySelectorAll('button')].find((b: HTMLButtonElement) => b.textContent.includes('Continue')) as HTMLButtonElement;
+    button.click();
+    await vi.waitFor(() => expect(fixture.componentInstance.mode()).toBe('first-password'));
+    expect(auth.redeemInvitation).toHaveBeenCalledExactlyOnceWith('b'.repeat(64));
+    expect(fixture.componentInstance.invitationModel().token).toBe('');
+
+    // Someone who is signed in keeps their own session when another link is opened in the same window.
+    fixture.componentInstance.identity.set({ email: 'client@example.test' });
+    link();
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    expect(fixture.componentInstance.mode()).toBe('first-password');
+    history.replaceState(null, '', '/');
+    fixture.destroy();
+  });
+
   it('shows a non-enumerating sign-in error when credentials are rejected', async () => {
     auth.login.mockReturnValue(throwError(() => new Error('invalid credentials')));
     const fixture = TestBed.createComponent(Portal);

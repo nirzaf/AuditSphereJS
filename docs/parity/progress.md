@@ -936,3 +936,10 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 - [A contact with several open engagements chooses between them in the portal](../evidence/C24/portal-engagement-choice-2026-12-24.md). Until now the portal closed completely as soon as the second one opened.
 - The new browser test found two older faults, both fixed. The client's request list failed when uploads were on. [Every check read and parsed the signed letter again](../evidence/PERF-01/signed-letter-check-2026-12-24.md); the client's start page now takes 0.6 instead of 2.7 seconds.
 - AC-06 stays Partial. Next: client logins created by staff, then the second sign-in step. The verified count is unchanged at 276 of 314.
+
+## 2026-12-24 — Logins of client contacts
+
+- [A client contact now gets a login in the application](../evidence/T073/client-logins-2026-12-24.md). Until now it had to be written into the database. The paid advance opens the login of the audit liaison and asks for a sign-in link by e-mail; administrators open, renew and end logins on the page Users & Access.
+- One login opens one company. It stops with its contact, and ends when the contact gets another address.
+- No e-mail was sent to a real mailbox: the tenant has no consent and no sender for it yet.
+- AC-06 stays Partial for the live Microsoft 365 checks. Next: the second sign-in step of client contacts, then the released bundle in the client portal. The verified count is unchanged at 276 of 314.

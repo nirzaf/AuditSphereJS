@@ -155,6 +155,7 @@ model ClientContact {
   routings  ClientContactRouting[]
   commercialNotifications CommercialNotification[]
   portalIntents           ClientPortalIntent[]
+  portalLogins            PortalUser[]
 
   correspondenceDispatches CorrespondenceDispatchRecord[]
   @@unique([firmId, clientId, id])
@@ -425,6 +426,7 @@ model Engagement {
 }
 
 model User {
+  clientLoginLinks ClientLoginLink[] @relation("ClientLoginLinkRequester")
   procedureDrafts AuditProcedureDraft[]
   auditReportingProfiles AuditReportingProfile[]
   auditReportingDecisions AuditReportingDecision[]
@@ -682,9 +684,16 @@ model PortalUser {
   active             Boolean                 @default(true)
   createdAt          DateTime                @default(now())
   lastLoginAt        DateTime?
+  /// The contact this login belongs to, and so its only company (R23-D08). One active login for each contact, in SQL.
+  /// Null only for a login from before migration 202612240005 that no administrator has opened again.
+  firmId             String?                 @db.Uuid
+  clientId           String?                 @db.Uuid
+  clientContactId    String?                 @db.Uuid
+  clientContact      ClientContact?          @relation(fields: [firmId, clientId, clientContactId], references: [firmId, clientId, id], onDelete: Restrict, map: "PortalUser_contact_fkey")
   memberships        PortalMembership[]
   sessions           PortalSession[]
   credentialTokens   PortalCredentialToken[]
+  loginLinks         ClientLoginLink[]
 }
 
 /// A CLIENT principal can only act within the explicitly bound engagement tuple.
@@ -712,6 +721,7 @@ model PortalMembership {
   engagement       Engagement              @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict)
   credentialTokens PortalCredentialToken[]
   sessions         PortalSession[]
+  loginLinks       ClientLoginLink[]
   firstSignInScopeReceipts PortalFirstSignInReceipt[] @relation("FirstSignInMembershipScope")
   firstSignInUserReceipts PortalFirstSignInReceipt[] @relation("FirstSignInMembershipUser")
 
@@ -739,6 +749,26 @@ model PortalCredentialToken {
   membership         PortalMembership? @relation(fields: [portalUserId, portalMembershipId], references: [portalUserId, id], onDelete: Restrict)
 
   @@index([portalUserId, purpose, expiresAt])
+}
+
+/// A sign-in link somebody asked for. The worker makes the link when it sends the e-mail; only its digest is kept, as a
+/// PortalCredentialToken. At most one waits for each login (partial unique index in SQL). A sent link is never sent again.
+model ClientLoginLink {
+  id                 String           @id @default(uuid()) @db.Uuid
+  portalUserId       String           @db.Uuid
+  portalUser         PortalUser       @relation(fields: [portalUserId], references: [id], onDelete: Restrict)
+  portalMembershipId String           @db.Uuid
+  membership         PortalMembership @relation(fields: [portalUserId, portalMembershipId], references: [portalUserId, id], onDelete: Restrict)
+  requestedBy        String           @db.Uuid
+  requester          User             @relation("ClientLoginLinkRequester", fields: [requestedBy], references: [id], onDelete: Restrict)
+  state              String           @default("QUEUED") @db.VarChar(12)
+  code               String?          @db.VarChar(120)
+  providerReceipt    String?          @db.VarChar(500)
+  createdAt          DateTime         @default(now()) @db.Timestamptz(6)
+  leaseExpiresAt     DateTime?        @db.Timestamptz(6)
+  completedAt        DateTime?        @db.Timestamptz(6)
+
+  @@index([portalUserId, createdAt(sort: Desc)], map: "ClientLoginLink_login_idx")
 }
 
 enum PortalFirstSignInIdentityPath {
