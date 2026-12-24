@@ -23,7 +23,7 @@ test('Accept exact deployed synthetic terms with a genuine portal session, recov
       if (request.method() !== 'GET') {
         writes.push(request.method() + ':' + url.pathname);
         if (request.method() !== 'POST' || url.pathname !== endpoint || posted) return route.abort();
-        expect(request.postDataJSON()).toEqual({ acknowledged: true, termsDigest: digest });
+        expect(request.postDataJSON()).toEqual({ acknowledged: true, termsDigest: digest, engagementId: expect.any(String) });
         const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
         expect(response.ok()).toBe(true);
         expect(await response.json()).toMatchObject({ value: true });

@@ -42,6 +42,8 @@
 </header>
 @if (session.current()?.staff && !publicSetup()) {
   <audit-workspace-context />
+} @else if (session.current() && !publicSetup()) {
+  <audit-portal-engagement-switch />
 }
 <audit-pending-outcomes />
 <div class="workspace" [class.nav-compact]="navigationCompact() && !compact()"

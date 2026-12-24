@@ -4,10 +4,9 @@ import { z } from 'zod';
 import { db } from '../../platform/db.js';
 import { planningCapability } from '../../platform/authorization.js';
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
-import type { PortalFinanceGrant } from '../../platform/portal-auth.js';
-import { financeIdentity,portalFinanceSnapshot,requirePortalCsrf } from '../../platform/portal-auth.js';
+import { financeIdentity,portalFinanceSnapshot,requirePortalCsrf,type PortalFinanceGrant } from '../../platform/portal-auth.js';
 import { renderDeliverableDocx } from '../../platform/deliverable-docx.js';
-import { commercialOnboardingCleared,requireNativePortalTerms } from '../commercial/public.js';
+import { commercialOnboardingCleared,portalContactTerms,requireNativePortalTerms,type AcceptedPortalTerms } from '../commercial/public.js';
 import { blocked,completionWrite,conflict,denied,type CompletionActor as Actor,type CompletionAuthority as Context,type CompletionTx as Tx } from './completion-authority.js';
 import { differenceRead,digest,exactQuery,id,invalid,mapSql,requestLookup,stale } from './native-audit-differences.js';
 
@@ -38,27 +37,12 @@ const exactInput=(v:{reviewBasis?:string;expectedRequestHash?:string;reviewed?:b
   if(apply?!v.reviewBasis||!v.expectedRequestHash||!v.reviewed:v.reviewed!==undefined||v.expectedRequestHash!==undefined)throw invalid();
 };
 const asScope=(v:Scope):Scope=>({firmId:v.firmId,clientId:v.clientId,engagementId:v.engagementId});
-async function currentTerm(tx:Tx,grants:PortalFinanceGrant[],userId:string){
-  await requireNativePortalTerms(tx,grants,userId);
-  const grant=grants[0];
-  if(!grant||grants.length!==1)throw denied();
-  const consent=await tx.portalFirstSignInReceipt.findFirst({where:{...asScope(grant),portalUserId:userId,membershipId:grant.id,identityPath:'UNOBSERVED'},
-    select:{id:true,nativeConsent:{select:{termsDigest:true,membershipVersion:true}}}});
-  if(!consent?.nativeConsent||consent.nativeConsent.membershipVersion!==grant.version)throw denied();
-  return {grant,receiptId:consent.id,termsDigest:consent.nativeConsent.termsDigest,userId};
-}
 async function eligibleRecipient(tx:Tx,scope:Scope,membershipId:string){
   const [r]=await tx.$queryRaw<{a:{membershipId:string;membershipVersion:number;userId:string;receiptId:string;termsDigest:string;label:string}|null}[]>`
     SELECT native_management_letter_audience(${scope.firmId}::uuid,${scope.clientId}::uuid,${scope.engagementId}::uuid,${membershipId}::uuid) AS a`;
   if(!r?.a)throw denied();
-  const records=await tx.portalMembership.findMany({where:{portalUserId:r.a.userId,revokedAt:null,releasedAt:null,archivedAt:null,
-    advanceClearedAt:{not:null},engagement:{state:{notIn:['COMPLIANCE_COUNTDOWN','ARCHIVED_READ_ONLY']}}},
-    select:{id:true,version:true,firmId:true,clientId:true,engagementId:true,advanceClearedAt:true},take:51});
-  if(records.length>50||new Set(records.map(x=>x.firmId)).size!==1)throw denied();
-  const usable:PortalFinanceGrant[]=[];
-  for(const row of records)if(await commercialOnboardingCleared(tx,row))usable.push(row);
-  const terms=await currentTerm(tx,usable,r.a.userId);
-  if(terms.grant.id!==membershipId||terms.receiptId!==r.a.receiptId||terms.termsDigest!==r.a.termsDigest)throw denied();
+  const terms=await portalContactTerms(tx,scope,membershipId);
+  if(terms.portalUserId!==r.a.userId||terms.receipt!==r.a.receiptId||terms.digest!==r.a.termsDigest)throw denied();
   return r.a;
 }
 
@@ -303,9 +287,11 @@ export function nativeLetterStaffList(actor:Actor,engagementId:string,query:unkn
   });
 }
 
-type PortalProof=Awaited<ReturnType<typeof currentTerm>>;
+type PortalProof=AcceptedPortalTerms&{userId:string};
+const portalProof=async(tx:Tx,grants:PortalFinanceGrant[],userId:string):Promise<PortalProof>=>
+  ({...await requireNativePortalTerms(tx,grants,userId),userId});
 const withPortalCurrent=<T>(token:string,read:(tx:Tx,proof:PortalProof)=>Promise<T>)=>portalFinanceSnapshot(token,async(tx,grants,session)=>{
-  const proof=await currentTerm(tx,grants,session.portalUserId);
+  const proof=await portalProof(tx,grants,session.portalUserId);
   if(!await commercialOnboardingCleared(tx,proof.grant))throw denied();
   return read(tx,proof);
 });
@@ -351,12 +337,12 @@ export function nativePortalLetterDownload(token:string,w:string){
 async function clientWrite<T>(token:string,csrf:string,w:string,work:(tx:Tx,p:PortalProof,sessionId:string,expected:string)=>Promise<T>){
   await requirePortalCsrf(token,csrf);
   return mapSql(()=>db.$transaction(async tx=>{
-    const first=await financeIdentity(tx,token), p=await currentTerm(tx,first.grants,first.session.portalUserId);
+    const first=await financeIdentity(tx,token), p=await portalProof(tx,first.grants,first.session.portalUserId);
     const {firmId,clientId,engagementId}=p.grant;
     const [d]=await tx.$queryRaw<{expected:string}[]>`SELECT native_management_letter_client(
       ${firmId}::uuid,${clientId}::uuid,${engagementId}::uuid,${w}::uuid,${p.userId}::uuid,${first.session.id}::uuid) AS expected`;
     if(!d?.expected)throw denied();
-    const fresh=await financeIdentity(tx,token), after=await currentTerm(tx,fresh.grants,fresh.session.portalUserId);
+    const fresh=await financeIdentity(tx,token), after=await portalProof(tx,fresh.grants,fresh.session.portalUserId);
     if(first.session.id!==fresh.session.id||!isDeepStrictEqual(p,after)||!await commercialOnboardingCleared(tx,p.grant))throw denied();
     const [proof]=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "PortalSession" WHERE id=${fresh.session.id}::uuid
       AND "portalUserId"=${p.userId}::uuid AND "csrfHash"=${sha(csrf)} AND "revokedAt" IS NULL AND NOT "mustChangePassword" FOR SHARE`;

@@ -4,17 +4,16 @@ import { z } from 'zod';
 import type { NativePbcPdfUpload, NativeSharedPbcEvent, Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { hasCapability } from '../../platform/authorization.js';
-import { financeIdentity, type PortalFinanceGrant } from '../../platform/portal-auth.js';
+import { financeIdentity } from '../../platform/portal-auth.js';
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { inspectReadability } from '../../platform/pdf-readability.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { commercialOnboardingCleared, requireNativePortalTerms } from '../commercial/public.js';
+import { portalContactTerms, requireNativePortalTerms, type AcceptedPortalTerms } from '../commercial/public.js';
 
 type Tx=Prisma.TransactionClient;
 type Session={id:string;portalUserId:string};
 type Scope={firmId:string;clientId:string;engagementId:string};
-type Consent={grant:PortalFinanceGrant;receipt:string;digest:string};
 const uid=z.guid().toLowerCase().refine(x=>x!=='00000000-0000-0000-0000-000000000000');
 const hash=z.string().regex(/^[a-f0-9]{64}$/);
 const suppliedHash=z.string().regex(/^[a-fA-F0-9]{64}$/).toLowerCase();
@@ -56,24 +55,6 @@ async function pg<T>(f:()=>Promise<T>,chunk=false){
   }
 }
 const txOptions={isolationLevel:'ReadCommitted' as const,timeout:30_000};
-async function consent(tx:Tx,grants:PortalFinanceGrant[],u:string):Promise<Consent>{
-  await requireNativePortalTerms(tx,grants,u);
-  const g=grants.length===1?grants[0]:undefined;
-  if(!g||!await commercialOnboardingCleared(tx,g))throw denied();
-  const r=await tx.portalFirstSignInReceipt.findFirst({where:{...scope(g),portalUserId:u,membershipId:g.id,identityPath:'UNOBSERVED',
-    observedSignInAt:null},select:{id:true,nativeConsent:{select:{termsDigest:true,membershipVersion:true}}}});
-  if(!r?.nativeConsent||r.nativeConsent.membershipVersion!==g.version)throw denied();
-  return {grant:g,receipt:r.id,digest:r.nativeConsent.termsDigest};
-}
-async function exactGrants(tx:Tx,u:string){
-  const rows=await tx.portalMembership.findMany({where:{portalUserId:u,revokedAt:null,releasedAt:null,archivedAt:null,
-    advanceClearedAt:{not:null},engagement:{state:{notIn:['COMPLIANCE_COUNTDOWN','ARCHIVED_READ_ONLY']}}},
-    select:{id:true,version:true,firmId:true,clientId:true,engagementId:true,advanceClearedAt:true},take:51});
-  if(rows.length>50||new Set(rows.map(x=>x.firmId)).size!==1)throw denied();
-  const current:PortalFinanceGrant[]=[];
-  for(const g of rows)if(await commercialOnboardingCleared(tx,g))current.push(g);
-  return current;
-}
 async function reviewerEligible(tx:Tx,p:NativeSharedPbcEvent){
   if(!enabled())return false;
   const m=await tx.membership.findFirst({where:{...scope(p),userId:p.reviewerUserId,role:{in:['APPROVER','REVIEWER']},
@@ -83,13 +64,13 @@ async function reviewerEligible(tx:Tx,p:NativeSharedPbcEvent){
     if(!await hasCapability(tx,p.reviewerUserId,cap,scope(p)))return false;
   return true;
 }
-async function currentParticipant(tx:Tx,p:NativeSharedPbcEvent,c:Consent,s:Session){
+async function currentParticipant(tx:Tx,p:NativeSharedPbcEvent,c:AcceptedPortalTerms,s:Session){
   if(!enabled()||p.action!=='PUBLISH'||p.recipientUserId!==s.portalUserId||p.recipientMembershipId!==c.grant.id||
     p.recipientMembershipVersion!==c.grant.version||p.termsReceiptId!==c.receipt||p.termsDigest!==c.digest)throw denied();
   await tx.$queryRaw`SELECT native_pbc_pdf_participant(${p.firmId}::uuid,${p.clientId}::uuid,${p.engagementId}::uuid,
     ${s.portalUserId}::uuid,${s.id}::uuid,${p.id}::uuid,${c.receipt}::uuid,${c.digest}::text)::text`;
 }
-async function published(tx:Tx,c:Consent,s:Session,id:string){
+async function published(tx:Tx,c:AcceptedPortalTerms,s:Session,id:string){
   const p=await tx.nativeSharedPbcEvent.findFirst({where:{...scope(c.grant),id,action:'PUBLISH'}});
   if(!p)throw denied();
   await currentParticipant(tx,p,c,s);
@@ -114,7 +95,7 @@ export function nativePbcPdfStart(token:string,rawId:string,raw:unknown){
   if(!enabled())throw denied();
   const id=parse(uid,rawId),input=parse(startInput,raw);
   return pg(()=>db.$transaction(async tx=>{
-    const {session,grants}=await financeIdentity(tx,token),c=await consent(tx,grants,session.portalUserId);
+    const {session,grants}=await financeIdentity(tx,token),c=await requireNativePortalTerms(tx,grants,session.portalUserId);
     const p=await published(tx,c,session,id);
     const prior=await tx.nativePbcPdfUpload.findFirst({where:{firmId:p.firmId,portalUserId:session.portalUserId,requestId:input.requestId}});
     if(prior){
@@ -133,7 +114,7 @@ export function nativePbcPdfResume(token:string,rawId:string,rawUpload:string,ra
   if(!enabled())throw denied();
   const id=parse(uid,rawId),x=parse(uid,rawUpload),input=parse(resumeInput,raw);
   return pg(()=>db.$transaction(async tx=>{
-    const {session,grants}=await financeIdentity(tx,token),c=await consent(tx,grants,session.portalUserId);
+    const {session,grants}=await financeIdentity(tx,token),c=await requireNativePortalTerms(tx,grants,session.portalUserId);
     const p=await published(tx,c,session,id);
     const a=await tx.nativePbcPdfUpload.findFirst({where:{...scope(p),id:x,pbcRequestId:p.id,portalUserId:session.portalUserId}});
     if(!a)throw denied();
@@ -157,10 +138,12 @@ export function nativePbcPdfChunk(rawUpload:string,rawIndex:string,rawOffset:unk
   return pg(()=>db.$transaction(async tx=>{
     const [row]=await tx.$queryRaw<{v:unknown}[]>`SELECT native_pbc_pdf_transport(${x}::uuid,${H(transport)}::text,${H(csrf)}::text) AS v`;
     const {portalUserId,sessionId}=z.object({portalUserId:uid,sessionId:uid}).parse(row?.v);
-    const s={portalUserId,id:sessionId},c=await consent(tx,await exactGrants(tx,portalUserId),portalUserId);
-    const a=await tx.nativePbcPdfUpload.findFirst({where:{...scope(c.grant),id:x,portalUserId}});
+    const a=await tx.nativePbcPdfUpload.findFirst({where:{id:x,portalUserId}});
     if(!a)throw denied();
-    await published(tx,c,s,a.pbcRequestId);
+    // The upload belongs to its request's engagement, also after the client switched the portal to another one.
+    const p=await tx.nativeSharedPbcEvent.findFirst({where:{...scope(a),id:a.pbcRequestId,action:'PUBLISH'}});
+    if(!p)throw denied();
+    await currentParticipant(tx,p,await portalContactTerms(tx,a,p.recipientMembershipId),{portalUserId,id:sessionId});
     if(o.data+body.length+(15-i.data)*NATIVE_PBC_PDF_CHUNK_CAP<a.declaredByteCount)throw new UiError(400,'pbc.chunk.invalid');
     const [ack]=await tx.$queryRaw<{v:unknown}[]>`SELECT native_pbc_pdf_append_chunk(${x}::uuid,${portalUserId}::uuid,${sessionId}::uuid,
       ${H(h.data)}::text,${i.data}::int,${o.data}::int,${d.data}::text,${body}::bytea) AS v`;
@@ -175,8 +158,8 @@ async function staffProof(tx:Tx,actor:StaffSessionActor,x:string,staged:boolean)
   if(!a)throw denied();
   const p=await tx.nativeSharedPbcEvent.findFirst({where:{...scope(a),id:a.pbcRequestId,action:'PUBLISH',reviewerUserId:actor.userId}});
   if(!p||!await reviewerEligible(tx,p))throw denied();
-  const c=await consent(tx,await exactGrants(tx,a.portalUserId),a.portalUserId);
-  if(c.grant.id!==p.recipientMembershipId||c.grant.version!==p.recipientMembershipVersion||
+  const c=await portalContactTerms(tx,a,p.recipientMembershipId);
+  if(c.portalUserId!==a.portalUserId||c.grant.version!==p.recipientMembershipVersion||
     c.receipt!==a.termsReceiptId||c.digest!==a.termsDigest)throw denied();
   const [row]=await tx.$queryRaw<{v:unknown}[]>`SELECT native_pbc_pdf_staff_read(${x}::uuid,${actor.firmId}::uuid,${actor.userId}::uuid,
     ${actor.sessionId}::uuid,${BigInt(actor.generation)}::bigint,${staged}) AS v`;
@@ -242,7 +225,7 @@ function summary(a:NativePbcPdfUpload,v:z.output<typeof state>,staff:boolean){
     sha256:a.declaredSha256,canComplete:staff&&v.state==='CHUNKING'&&v.receivedByteCount===a.declaredByteCount,
     canDownload:staff&&v.state==='STAGED',transferDispatchEnabled:false as const};
 }
-export async function nativePbcPdfPortalProjection(tx:Tx,p:NativeSharedPbcEvent,c:Consent,s:Session) {
+export async function nativePbcPdfPortalProjection(tx:Tx,p:NativeSharedPbcEvent,c:AcceptedPortalTerms,s:Session) {
   if(!await reviewerEligible(tx,p))return {};
   await currentParticipant(tx,p,c,s);
   const a=await tx.nativePbcPdfUpload.findFirst({where:{...scope(p),pbcRequestId:p.id,portalUserId:s.portalUserId}});

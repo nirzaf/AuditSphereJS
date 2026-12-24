@@ -31,6 +31,22 @@ describe('protected shell', () => {
     }
   });
 
+  it('offers a client with several engagements the way to another one', async () => {
+    TestBed.configureTestingModule({
+      imports: [App],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(App);
+    const [current, other] = ['a1', 'a2'].map(end => ({ id: '00000000-0000-0000-0000-0000000000' + end, clientName: 'Gulf Trading WLL',
+      serviceRoute: 'FinancialStatementAudit', periodStart: '2026-01-01', periodEnd: '2026-12-31' }));
+    TestBed.inject(HttpTestingController).expectOne('/api/ui/session').flush({ userId: current.id, firmId: other.id, generation: '1', staff: false,
+      nativePortalAccount: true, engagementId: current.id, engagements: [current, other] });
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('audit-portal-engagement-switch select')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('audit-workspace-context')).toBeNull();
+    fixture.destroy();
+  });
+
   it('shows no workspace when the session is unavailable', async () => {
     TestBed.configureTestingModule({
       imports: [App],

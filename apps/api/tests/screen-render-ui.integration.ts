@@ -1,9 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { deflateSync } from 'node:zlib';
 import { Module } from '@nestjs/common';
@@ -13,6 +12,7 @@ import multipart from '@fastify/multipart';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { approveNativePlanningBasisFixture } from './native-planning-basis-fixture.js';
 import { prerequisiteEvidence, questionUpload } from './question-evidence-fixture.js';
+import { photograph, screenshots, uiBrowser, type UiBrowser } from './ui-browser.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
@@ -99,36 +99,15 @@ type Sessions = Record<Role, { session: string; xsrf: string }>;
  * page heading shows, no error state or page error appears, no UI read answers 5xx or 403, it stays on its route and
  * it fits a 390 px viewport. Screenshots at 1440 and 390 px go to dist/parity-screens.
  */
-async function renderScreens(origin: string, root: string, sessions: Sessions, screens: readonly ScreenRoute[]) {
-  const { chromium } = await import('@playwright/test');
-  const out = resolve('dist/parity-screens');
-  mkdirSync(out, { recursive: true });
-  const browser = await chromium.launch({ headless: true, args: ['--disable-dev-shm-usage'] });
+async function renderScreens(origin: string, browser: UiBrowser, sessions: Sessions, screens: readonly ScreenRoute[]) {
   const results: { path: string; as: Role; heading: string | null; problems: string[]; pending: string | null }[] = [];
   try {
     for (const route of screens) {
-      const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US', viewport: { width: 1440, height: 900 } });
       const { session, xsrf } = sessions[route.as];
-      await context.addCookies([
+      const { page, problems, close } = await browser.open([
         { name: 'auditsphere_session', value: encodeURIComponent(session), url: origin, httpOnly: true, sameSite: 'Lax' },
         { name: 'XSRF-TOKEN', value: xsrf, url: origin, sameSite: 'Strict' },
       ]);
-      const page = await context.newPage();
-      const problems: string[] = [];
-      page.on('pageerror', error => problems.push('page error: ' + error.message.slice(0, 160)));
-      page.on('response', response => {
-        const url = new URL(response.url());
-        if (url.pathname.startsWith('/api/ui/') && (response.status() >= 500 || response.status() === 403))
-          problems.push(`${response.request().method()} ${url.pathname} answered ${response.status()}`);
-      });
-      await page.route('**/ui/**', async handled => {
-        const url = new URL(handled.request().url());
-        if (url.origin !== origin) return handled.abort();
-        if (!url.pathname.startsWith('/ui/')) return handled.continue();
-        const file = resolve(root, handled.request().isNavigationRequest() ? 'index.html' : url.pathname.slice(4));
-        if (!file.startsWith(root + sep)) return handled.abort();
-        return handled.fulfill({ path: file });
-      });
       let heading: string | null = null;
       try {
         await page.goto(origin + '/ui/' + (route.url ?? route.path), { timeout: 30_000 });
@@ -187,26 +166,8 @@ async function renderScreens(origin: string, root: string, sessions: Sessions, s
       for (const message of await page.locator('.state-error').allInnerTexts()) if (message.trim() !== route.gate) problems.push('error state: ' + message.trim().slice(0, 160));
       const at = new URL(page.url()).pathname;
       if (at !== '/ui/' + (route.redirect ?? route.url ?? route.path)) problems.push('ended at ' + at);
-      const name = (route.url ?? route.path).replace(/[^a-z0-9]+/gi, '-');
-      await page.screenshot({ path: resolve(out, `${name}-1440.png`), fullPage: true }).catch(() => undefined);
-      await page.setViewportSize({ width: 390, height: 844 });
-      await page.waitForTimeout(250);
-      // The usable width excludes the scrollbar. Comparing with the full 390 px hid a page that wider fonts pushed over the edge in CI.
-      if (!await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1).catch(() => true)) {
-        // Name the innermost elements that cross the right edge, so a width problem can be traced to its markup.
-        const culprits = await page.evaluate(() => {
-          const edge = document.documentElement.clientWidth + 1;
-          // Content inside a scrolling container may cross the edge without widening the page.
-          const scrolls = (el: HTMLElement | null): boolean => !!el && el !== document.body &&
-            (getComputedStyle(el).overflowX !== 'visible' || scrolls(el.parentElement));
-          const wide = [...document.body.querySelectorAll<HTMLElement>('*')].filter(el => el.getBoundingClientRect().right > edge && !scrolls(el.parentElement));
-          return wide.filter(el => !wide.some(other => other !== el && el.contains(other))).slice(0, 4).map(el =>
-            `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${[...el.classList].slice(0, 2).map(c => '.' + c).join('')} ${Math.round(el.getBoundingClientRect().right)}px`);
-        }).catch(() => [] as string[]);
-        problems.push(`wider than 390 px${culprits.length ? ` (${culprits.join(', ')})` : ''}`);
-      }
-      await page.screenshot({ path: resolve(out, `${name}-390.png`), fullPage: true }).catch(() => undefined);
-      await context.close();
+      await photograph(page, (route.url ?? route.path).replace(/[^a-z0-9]+/gi, '-'), problems);
+      await close();
       const unique = [...new Set(problems)];
       results.push({ path: route.path, as: route.as, heading, problems: unique, pending: route.pending ?? null });
       console.log(`SCREEN ${unique.length ? (route.pending ? 'PENDING' : 'FAIL') : 'PASS'} /${route.path}${route.label ? ` (${route.label})` : ''} as ${route.as} | ${heading ?? '-'}${unique.length ? ' | ' + unique.join('; ') : ''}`);
@@ -214,7 +175,7 @@ async function renderScreens(origin: string, root: string, sessions: Sessions, s
   } finally {
     await browser.close();
   }
-  writeFileSync(resolve(out, 'summary.json'), JSON.stringify(results, null, 2));
+  writeFileSync(resolve(screenshots, 'summary.json'), JSON.stringify(results, null, 2));
   return results.filter(r => r.problems.length && !r.pending).map(r => `/${r.path}: ${r.problems.join('; ')}`);
 }
 
@@ -636,17 +597,9 @@ test('ported Angular screens render against a seeded fixture for the role that m
     await db.engagementStaffAssignment.create({ data: { id: randomUUID(), firmId, clientId, engagementId, userId: fixtureUser, staffingLevel: 'ENGAGEMENT_PARTNER',
       membershipRole: 'APPROVER', assignedAt: new Date(), assignedByUserId: colleague } });
 
-    // The CI installer fetches Playwright's headless shell; any installed Chromium build will do.
-    const cache = process.env['PLAYWRIGHT_BROWSERS_PATH'] || join(homedir(), '.cache', 'ms-playwright');
-    if (!existsSync(cache) || !readdirSync(cache).some(entry => entry.startsWith('chromium'))) {
-      // Only the CI browser shard installs Chromium; it must run there.
-      assert.notEqual(process.env['GITHUB_ACTIONS'], 'true', 'Chromium is required for the screen render checks in CI');
-      console.log('Screen render checks skipped: no Chromium in this environment.');
-      return;
-    }
-    if (!existsSync('dist/ui/browser/index.html'))
-      execFileSync(process.execPath, ['--bun', 'node_modules/@angular/cli/bin/ng.js', 'build', 'ui'], { stdio: 'inherit', timeout: 600_000 });
-    const failures = await renderScreens(origin, resolve('dist/ui/browser'), sessions, [...routes, ...recordRoutes({ clientId, engagementId, accountsId, proposalId, prospectId, decisionId, libraryEntryId: String(libraryEntryId), agreementId, invoiceId, findingId, populationId, reconciliationId, activatedEngagementId: prospectEngagement, nativeClientId: nativeClient, nativeDatasetId, nativeImportBatchId, reviewPointId, periodId: String(basis.period), datasetId: String(basis.dataset) })]);
+    const browser = await uiBrowser(origin);
+    if (!browser) return;
+    const failures = await renderScreens(origin, browser, sessions, [...routes, ...recordRoutes({ clientId, engagementId, accountsId, proposalId, prospectId, decisionId, libraryEntryId: String(libraryEntryId), agreementId, invoiceId, findingId, populationId, reconciliationId, activatedEngagementId: prospectEngagement, nativeClientId: nativeClient, nativeDatasetId, nativeImportBatchId, reviewPointId, periodId: String(basis.period), datasetId: String(basis.dataset) })]);
     assert.deepEqual(failures, [], 'Screens that did not render cleanly');
   } finally {
     await app?.close();

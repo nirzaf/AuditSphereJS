@@ -6,9 +6,9 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { hasCapability } from '../../platform/authorization.js';
 import { db } from '../../platform/db.js';
-import { financeIdentity, portalFinanceSnapshot, type PortalFinanceGrant } from '../../platform/portal-auth.js';
+import { financeIdentity, portalFinanceSnapshot } from '../../platform/portal-auth.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { commercialOnboardingCleared, requireNativePortalTerms } from '../commercial/public.js';
+import { portalContactTerms, requireNativePortalTerms, type AcceptedPortalTerms } from '../commercial/public.js';
 
 type Tx = Prisma.TransactionClient;
 type Scope = { firmId: string; clientId: string; engagementId: string };
@@ -60,16 +60,6 @@ async function pg<T>(fn:()=>Promise<T>):Promise<T>{
       case '42501':throw denied();case '23514':throw gate();case '40001':case 'P2034':throw stale();default:throw e;}
   }
 }
-const terms = async (tx:Tx,grants:PortalFinanceGrant[],u:string) => {
-  await requireNativePortalTerms(tx,grants,u);
-  const grant=grants.length===1 ? grants[0] : undefined;
-  if(!grant) throw denied();
-  const proof=await tx.portalFirstSignInReceipt.findFirst({where:{firmId:grant.firmId,clientId:grant.clientId,
-    engagementId:grant.engagementId,membershipId:grant.id,portalUserId:u,identityPath:'UNOBSERVED',observedSignInAt:null},
-    select:{id:true,nativeConsent:{select:{termsDigest:true,membershipVersion:true}}}});
-  if(!proof?.nativeConsent || proof.nativeConsent.membershipVersion!==grant.version) throw denied();
-  return {grant,receipt:proof.id,digest:proof.nativeConsent.termsDigest};
-};
 export async function nativePortalJournalWorkspaceHint(tx:Tx,scope:Scope):Promise<boolean>{
   const e=await tx.engagement.findFirst({where:{id:scope.engagementId,firmId:scope.firmId,clientId:scope.clientId},select:{state:true}});
   const client=await tx.client.findFirst({where:{id:scope.clientId,firmId:scope.firmId,status:'ACTIVE'},select:{id:true}});
@@ -98,21 +88,6 @@ export async function nativeJournalPublicationHint(actor:StaffSessionActor,journ
     return !!previous || j.status==='DRAFT' && await nativePortalJournalWorkspaceHint(tx,scope);
   });} catch(e){if(e instanceof UiError && [400,401,403].includes(e.getStatus())) return false; throw e;}
 }
-async function recipient(tx:Tx,scope:Scope,membershipId:string) {
-  const m=await tx.portalMembership.findFirst({where:{...scope,id:membershipId,revokedAt:null,releasedAt:null,archivedAt:null,
-    advanceClearedAt:{lte:new Date()},portalUser:{active:true,mustChangePassword:false}},
-    select:{id:true,portalUserId:true,portalUser:{select:{email:true}}}});
-  if(!m) throw denied();
-  const candidates=await tx.portalMembership.findMany({where:{portalUserId:m.portalUserId,revokedAt:null,releasedAt:null,archivedAt:null,
-    advanceClearedAt:{not:null},engagement:{state:{notIn:['COMPLIANCE_COUNTDOWN','ARCHIVED_READ_ONLY']}}},
-    select:{id:true,version:true,firmId:true,clientId:true,engagementId:true,advanceClearedAt:true},take:51});
-  if(candidates.length>50 || new Set(candidates.map(x=>x.firmId)).size!==1) throw denied();
-  const eligible:PortalFinanceGrant[]=[];
-  for(const item of candidates) if(await commercialOnboardingCleared(tx,item)) eligible.push(item);
-  const p=await terms(tx,eligible,m.portalUserId);
-  if(p.grant.id!==m.id) throw denied();
-  return {...p,displayLabel:m.portalUser.email};
-}
 function fresh<T>(read:()=>Promise<T>) {
   return (async()=>{const a=await read();if(!isDeepStrictEqual(a,await read())) throw stale();return a;})();
 }
@@ -129,7 +104,7 @@ export function nativeStaffPublicationState(actor:StaffSessionActor,rawId:string
         advanceClearedAt:{lte:new Date()},portalUser:{active:true,mustChangePassword:false}},select:{id:true},orderBy:{id:'asc'},take:51});
       if(candidates.length>50) throw gate();
       for(const m of candidates){
-        try{const r=await recipient(tx,scope,m.id);recipients.push({membershipId:m.id,displayLabel:r.displayLabel});}
+        try{const r=await portalContactTerms(tx,scope,m.id);recipients.push({membershipId:m.id,displayLabel:r.name});}
         catch(e){if(!(e instanceof UiError)||e.getStatus()!==403)throw e;}
       }
     }
@@ -182,7 +157,7 @@ export function nativeStaffPublicationCommand(actor:StaffSessionActor,rawId:stri
     const old=b.action==='REVOKE'?await tx.nativePortalJournalPublication.findFirst({
       where:{...scope,journalId:id,journalRevision:j.version,membershipId:b.membershipId}}):null;
     if(b.action==='REVOKE'&&!old) throw denied();
-    const m=old?{receipt:old.termsReceiptId,digest:old.termsDigest}:await recipient(tx,scope,b.membershipId);
+    const m=old?{receipt:old.termsReceiptId,digest:old.termsDigest}:await portalContactTerms(tx,scope,b.membershipId);
     const [row]=await tx.$queryRaw<Array<{proof:unknown}>>`SELECT native_portal_journal_publication_preview(
       ${f}::uuid,${c}::uuid,${g}::uuid,${actor.userId}::uuid,${actor.sessionId}::uuid,${actor.generation}::bigint,
       ${id}::uuid,${j.version}::integer,${b.membershipId}::uuid,${m.receipt}::uuid,${m.digest}::text,
@@ -199,7 +174,7 @@ export function nativeStaffPublicationCommand(actor:StaffSessionActor,rawId:stri
       return {value:staffReceipt(old,revoke)};
     }
     // Recheck actual selected recipient after SQL obtained the shared engagement and exact consent locks.
-    const p=await recipient(tx,scope,b.membershipId);
+    const p=await portalContactTerms(tx,scope,b.membershipId);
     if(p.receipt!==m.receipt||p.digest!==m.digest||p.grant.version!==proof.membershipVersion)throw stale();
     const [published]=await tx.$queryRaw<NativePortalJournalPublication[]>`INSERT INTO "NativePortalJournalPublication"
       (id,"firmId","clientId","engagementId","journalId","journalRevision","membershipId","termsReceiptId","termsDigest",
@@ -212,7 +187,7 @@ export function nativeStaffPublicationCommand(actor:StaffSessionActor,rawId:stri
   },{isolationLevel:'ReadCommitted',timeout:30_000}));
 }
 
-async function portalPublication(tx:Tx,p:Awaited<ReturnType<typeof terms>>,u:string,journal:string) {
+async function portalPublication(tx:Tx,p:AcceptedPortalTerms,u:string,journal:string) {
   const {grant,receipt,digest}=p,{firmId,clientId,engagementId}=grant;
   if(!await nativePortalJournalWorkspaceHint(tx,grant))throw denied();
   const publication=await tx.nativePortalJournalPublication.findFirst({where:{firmId,clientId,engagementId,
@@ -245,9 +220,9 @@ function portalReceipt(row:NativePortalJournalDecision,pub:NativePortalJournalPu
 function portalPrior(tx:Tx,pub:NativePortalJournalPublication,u:string,q:string){
   return tx.nativePortalJournalDecision.findFirst({where:{firmId:pub.firmId,portalUserId:u,requestId:q}});
 }
-function consistentPortal<T>(token:string,read:(tx:Tx,p:Awaited<ReturnType<typeof terms>>,session:{id:string;portalUserId:string})=>Promise<T>){
+function consistentPortal<T>(token:string,read:(tx:Tx,p:AcceptedPortalTerms,session:{id:string;portalUserId:string})=>Promise<T>){
   return pg(()=>fresh(()=>portalFinanceSnapshot(token,async(tx,grants,session)=>{
-    const p=await terms(tx,grants,session.portalUserId);
+    const p=await requireNativePortalTerms(tx,grants,session.portalUserId);
     const result=await read(tx,p,session);
     return result;
   })));
@@ -307,7 +282,7 @@ export function nativePortalJournalCommand(token:string,rawId:string,body:unknow
   if(b.reviewed!==execute || (execute?!b.expectedRequestHash:!!b.expectedRequestHash))throw invalid();
   return pg(()=>db.$transaction(async tx=>{
     const auth=await financeIdentity(tx,token),s=auth.session,u=s.portalUserId;
-    const p=await terms(tx,auth.grants,u);
+    const p=await requireNativePortalTerms(tx,auth.grants,u);
     const pub=await portalPublication(tx,p,u,id);
     const {reviewBasis}=await portalSnapshot(tx,pub,u,s.id);
     if(execute){
@@ -329,7 +304,7 @@ export function nativePortalJournalCommand(token:string,rawId:string,body:unknow
     if(!execute)return {value:{reviewBasis,requestHash:proof.requestHash,decision:b.decision,evidenceMode:'SIGNED_IN',
       reason:b.reason,evidenceReference:b.evidenceReference,canProceed:true,blocker:null}};
     if(proof.requestHash!==b.expectedRequestHash)throw stale();
-    const again=await financeIdentity(tx,token),p2=await terms(tx,again.grants,u);
+    const again=await financeIdentity(tx,token),p2=await requireNativePortalTerms(tx,again.grants,u);
     if(again.session.id!==s.id||p2.grant.id!==p.grant.id||p2.grant.version!==p.grant.version||p2.receipt!==p.receipt||p2.digest!==p.digest)
       throw stale();
     const [retained]=await tx.$queryRaw<NativePortalJournalDecision[]>`INSERT INTO "NativePortalJournalDecision"

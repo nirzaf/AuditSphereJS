@@ -711,6 +711,7 @@ model PortalMembership {
   portalUser       PortalUser              @relation(fields: [portalUserId], references: [id], onDelete: Restrict)
   engagement       Engagement              @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict)
   credentialTokens PortalCredentialToken[]
+  sessions         PortalSession[]
   firstSignInScopeReceipts PortalFirstSignInReceipt[] @relation("FirstSignInMembershipScope")
   firstSignInUserReceipts PortalFirstSignInReceipt[] @relation("FirstSignInMembershipUser")
 
@@ -762,7 +763,7 @@ model PortalFirstSignInReceipt {
   scopeMembership  PortalMembership              @relation("FirstSignInMembershipScope", fields: [firmId, clientId, engagementId, membershipId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, onUpdate: Restrict, map: "PortalFirstSignInReceipt_scope_fkey")
   userMembership   PortalMembership              @relation("FirstSignInMembershipUser", fields: [portalUserId, membershipId], references: [portalUserId, id], onDelete: Restrict, onUpdate: Restrict, map: "PortalFirstSignInReceipt_user_fkey")
 
-  @@unique([firmId, portalUserId])
+  @@index([portalUserId, membershipId])
 }
 
 /// Opaque client web sessions; staff bearer-token middleware never consults this table.
@@ -775,7 +776,10 @@ model PortalSession {
   expiresAt          DateTime
   revokedAt          DateTime?
   createdAt          DateTime   @default(now())
+  /// The engagement the client chose to work in. Null shows the one opened last.
+  portalMembershipId String?    @db.Uuid
   portalUser         PortalUser @relation(fields: [portalUserId], references: [id], onDelete: Restrict)
+  portalMembership   PortalMembership? @relation(fields: [portalUserId, portalMembershipId], references: [portalUserId, id], onDelete: Restrict, onUpdate: Restrict, map: "PortalSession_membership_fkey")
 
   @@index([portalUserId, expiresAt])
 }

@@ -68,6 +68,42 @@ describe('session invalidation', () => {
     expect(await request).toBe(false);
     expect(session.current()).toBeNull();
   });
+  it('starts every page over when the portal shows another engagement', async () => {
+    const session = TestBed.inject(SessionService), http = TestBed.inject(HttpTestingController);
+    const [older, newer] = ['0000000000a1', '0000000000a2'].map((end, index) => ({ id: '00000000-0000-0000-0000-' + end, clientName: 'Gulf Trading WLL',
+      serviceRoute: 'FinancialStatementAudit', periodStart: `202${6 + index}-01-01`, periodEnd: `202${6 + index}-12-31` }));
+    const answer = (value: object) => http.expectOne('/api/ui/session').flush({ ...first, staff: false, nativePortalAccount: true, ...value });
+    let read = session.refresh();
+    answer({ engagementId: newer.id, engagements: [newer, older] });
+    expect(await read).toBe(true);
+    expect(session.current()?.engagements).toEqual([newer, older]);
+    read = session.refresh();
+    answer({ engagementId: older.id, engagements: [newer, older] });
+    await read;
+    expect([session.current()?.engagementId, session.invalidation()]).toEqual([older.id, 1]);
+    // One engagement less changes the list, not the page the client works on.
+    read = session.refresh();
+    answer({ engagementId: older.id, engagements: [older] });
+    await read;
+    expect([session.current()?.engagements, session.invalidation()]).toEqual([[older], 1]);
+    for (const value of [{ engagementId: newer.id, engagements: [older] }, { engagementId: older.id, engagements: [{ ...older, periodEnd: 'soon' }] },
+      { staff: true, engagementId: older.id, engagements: [older] }]) {
+      read = session.refresh();
+      answer(value);
+      expect(await read).toBe(false);
+      expect(session.current()).toBeNull();
+    }
+  });
+  it('asks again after a check that started earlier', async () => {
+    const session = TestBed.inject(SessionService), http = TestBed.inject(HttpTestingController);
+    const earlier = session.refresh(), latest = session.recheck();
+    http.expectOne('/api/ui/session').flush(first);
+    await earlier;
+    await Promise.resolve();
+    http.expectOne('/api/ui/session').flush({ ...first, displayName: 'Alex Reviewer' });
+    expect(await latest).toBe(true);
+    expect(session.current()?.displayName).toBe('Alex Reviewer');
+  });
   it('refreshes account presentation without changing authority and refuses malformed identity details', async () => {
     const session = TestBed.inject(SessionService), http = TestBed.inject(HttpTestingController);
     let read = session.refresh();

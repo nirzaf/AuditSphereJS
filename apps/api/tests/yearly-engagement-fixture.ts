@@ -67,7 +67,7 @@ async function open(closing: Array<() => Promise<unknown>>) {
   const firmId = randomUUID();
   await db.firm.create({ data: { id: firmId, name: 'Pat & Partners' } });
   /** A signed-in member of staff with firm-wide rights. */
-  async function staff(name: string, role: 'APPROVER' | 'BILLING' | 'ADMIN', capabilities: Capability[]) {
+  async function staff(name: string, role: 'APPROVER' | 'PREPARER' | 'BILLING' | 'ADMIN', capabilities: Capability[]) {
     const id = randomUUID(), email = `${name.split(' ')[0]!.toLowerCase()}@pat.example`;
     await db.user.create({ data: { id, email, displayName: name, role } });
     await db.roleGrant.createMany({ data: capabilities.map(capability => ({ userId: id, capability, firmId, grantedBy: id, reason: 'firm-wide' })) });
@@ -279,7 +279,7 @@ async function open(closing: Array<() => Promise<unknown>>) {
   }
 
   return {
-    server, db, app, origin, firmId, legalName, partner, colleague, finance, checker, administrator, ok, failure,
+    server, db, app, origin, firmId, legalName, staff, partner, colleague, finance, checker, administrator, ok, failure,
     clientId: () => clientId, contact, opportunity, evaluate, decide, accept, proposal, letter, advance, createEngagement, appoint, activate, year,
   };
 }

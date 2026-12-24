@@ -1,7 +1,9 @@
 import { test } from 'bun:test';
+import { createHash, randomUUID } from 'node:crypto';
 import { crc32, deflateSync } from 'node:zlib';
 import assert from 'node:assert/strict';
-import { inspectReadability } from '../../../packages/server/src/platform/pdf-readability.js';
+import { inspectReadability, isReadablePdf, isReadableStoredPdf } from '../../../packages/server/src/platform/pdf-readability.js';
+import { prerequisiteEvidence } from './question-evidence-fixture.js';
 import { alteredDocument, docx, jpeg, png } from './question-file-fixture.js';
 
 test('question evidence must decode and retain a complete image container', async () => {
@@ -78,4 +80,17 @@ test('the image preview limit does not make a previously admitted 16 MP+ downloa
   assert.equal(await inspectReadability(monoPng(4000), 'png-admission'), true);
   assert.equal(await inspectReadability(previous, 'png-admission'), false);
   assert.equal(await inspectReadability(previous, 'png'), true);
+});
+
+test('a stored PDF that opened is loaded once, and only under its own checksum', async () => {
+  const { content } = prerequisiteEvidence(randomUUID(), randomUUID(), randomUUID(), 'signed letter');
+  const checksum = createHash('sha256').update(content).digest('hex');
+  let loads = 0;
+  const from = (bytes: Uint8Array) => async () => { loads++; return bytes; };
+  assert.equal(await isReadableStoredPdf(checksum, from(content.subarray(0, -1))), false);
+  assert.equal(await isReadableStoredPdf(checksum, from(content)), true);
+  assert.equal(await isReadableStoredPdf(checksum, from(content)), true);
+  assert.equal(await isReadablePdf(content), true);
+  assert.equal(loads, 2);
+  assert.equal(await isReadablePdf(content.subarray(0, 200)), false);
 });

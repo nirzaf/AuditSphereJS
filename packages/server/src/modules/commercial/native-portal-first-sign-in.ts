@@ -4,13 +4,14 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { financeIdentity, portalFinanceSnapshot, type PortalFinanceGrant, requirePortalCsrf } from '../../platform/portal-auth.js';
 import { UiError } from '../../platform/ui-errors.js';
+import { commercialOnboardingCleared } from './activation-evidence.js';
 
 type Tx = Prisma.TransactionClient;
 const deny = () => new UiError(403,'scope.denied','Portal unavailable.');
 const unavailable = () => new UiError(409,'gate.blocked','The current local portal terms cannot be accepted.');
 const changed = () => new UiError(409,'revision.stale','The portal terms have changed. Refresh and review them again.');
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
-const request = z.strictObject({acknowledged:z.literal(true),termsDigest:digest});
+const request = z.strictObject({acknowledged:z.literal(true),termsDigest:digest,engagementId:z.guid().toLowerCase().optional()});
 const empty = z.strictObject({});
 const validFirstTermsVersion = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$/;
 
@@ -24,35 +25,31 @@ function terms() {
   return {version,sha,text};
 }
 
+/** The engagement the client works in: `financeIdentity` puts it first. */
 function currentGrant(grants:readonly PortalFinanceGrant[]) {
-  // No firm switcher or arbitrary client membership selection. Terms are unique per firm/user.
-  if (grants.length !== 1) throw deny();
-  const [g] = grants;
-  if (!g || !g.advanceClearedAt || g.advanceClearedAt > new Date()) throw deny();
-  return g;
+  const [current] = grants;
+  if (!current) throw deny();
+  return current;
 }
 
-async function consentState(tx:Tx, g:PortalFinanceGrant, portalUserId:string, policy:ReturnType<typeof terms>) {
-  const where = {firmId_portalUserId:{firmId:g.firmId,portalUserId}};
-  const saved = await tx.portalFirstSignInReceipt.findUnique({where,select:{
-    id:true, termsVersion:true, identityPath:true, clientId:true, engagementId:true,membershipId:true,
-    nativeConsent:{select:{termsDigest:true,membershipVersion:true}},
-  }});
-  const same = !!policy && saved?.identityPath === 'UNOBSERVED' &&
-    saved.clientId === g.clientId && saved.engagementId === g.engagementId && saved.membershipId === g.id &&
-    saved.termsVersion === policy.version && saved.nativeConsent?.termsDigest === policy.sha && saved.nativeConsent.membershipVersion === g.version;
+/** Terms are accepted for one place on one engagement, its version and the exact text. */
+async function acceptance(tx:Tx, grant:PortalFinanceGrant, portalUserId:string, policy:ReturnType<typeof terms>) {
+  const receipt = policy && await tx.portalFirstSignInReceipt.findFirst({where:{
+    firmId:grant.firmId,clientId:grant.clientId,engagementId:grant.engagementId,membershipId:grant.id,portalUserId,
+    identityPath:'UNOBSERVED',observedSignInAt:null,termsVersion:policy.version,
+    nativeConsent:{termsDigest:policy.sha,membershipVersion:grant.version},
+  },select:{id:true}});
   const rotated = !!await tx.nativePortalPasswordRotation.findUnique({where:{portalUserId},select:{portalUserId:true}});
-  return {saved, same, rotated};
+  return {receipt:receipt?.id ?? null, rotated};
 }
 
 export function nativePortalTermsState(token:string, query:unknown) {
   if (!empty.safeParse(query).success) throw new UiError(400,'request.invalid');
   const policy = terms();
   return portalFinanceSnapshot(token, async (tx,grants,session) => {
-    const g = currentGrant(grants);
-    const state = await consentState(tx,g,session.portalUserId,policy);
-    const visible = !!policy && state.rotated && (!state.saved || state.same);
-    return {available:visible && !state.same,completed:state.same,
+    const {receipt,rotated} = await acceptance(tx,currentGrant(grants),session.portalUserId,policy);
+    const visible = !!policy && rotated;
+    return {available:visible && !receipt,completed:!!receipt,
       termsVersion:visible ? policy.version : null, termsDigest:visible ? policy.sha : null,
       termsText:visible ? policy.text : null};
   });
@@ -69,6 +66,8 @@ export async function nativeAcceptPortalTerms(token:string, csrf:string, body:un
   return db.$transaction(async tx=>{
     const first = await financeIdentity(tx,token);
     const g = currentGrant(first.grants);
+    // Another window can have switched the portal to a different engagement since this text was shown.
+    if ((decoded.data.engagementId ?? g.engagementId) !== g.engagementId) throw changed();
     // Existing portal-package lock order: firm, client, engagement, portal user, membership, session.
     await tx.$queryRaw`SELECT id FROM "Firm" WHERE id=${g.firmId}::uuid FOR SHARE`;
     await tx.$queryRaw`SELECT id FROM "Client" WHERE id=${g.clientId}::uuid AND "firmId"=${g.firmId}::uuid FOR SHARE`;
@@ -94,12 +93,9 @@ export async function nativeAcceptPortalTerms(token:string, csrf:string, body:un
     if (!policyNow || policyNow.sha!==policy.sha || policyNow.version!==policy.version) throw changed();
 
     const portalUserId = live.session.portalUserId;
-    const state = await consentState(tx,fresh,portalUserId,policy);
+    const state = await acceptance(tx,fresh,portalUserId,policy);
     if (!state.rotated) throw unavailable();
-    if (state.saved) {
-      if (!state.same) throw unavailable();
-      return {value:true as const};
-    }
+    if (state.receipt) return {value:true as const};
     // Names only the columns the API login may insert: the database sets the identity path and the completion time.
     const receiptId=randomUUID();
     await tx.$executeRaw`
@@ -112,7 +108,34 @@ export async function nativeAcceptPortalTerms(token:string, csrf:string, body:un
   },{isolationLevel:'ReadCommitted',timeout:15000});
 }
 
-export async function requireNativePortalTerms(tx:Tx, grants:readonly PortalFinanceGrant[], userId:string) {
-  const current = await consentState(tx,currentGrant(grants),userId,terms());
-  if (!current.same || !current.rotated) throw deny();
+export type AcceptedPortalTerms = {grant:PortalFinanceGrant; receipt:string; digest:string};
+
+async function accepted(tx:Tx, grant:PortalFinanceGrant, portalUserId:string):Promise<AcceptedPortalTerms> {
+  const policy = terms();
+  const {receipt,rotated} = await acceptance(tx,grant,portalUserId,policy);
+  if (!policy || !receipt || !rotated) throw deny();
+  return {grant,receipt,digest:policy.sha};
+}
+
+/** The engagement the client works in, once its terms are accepted. */
+export function requireNativePortalTerms(tx:Tx, grants:readonly PortalFinanceGrant[], userId:string) {
+  return accepted(tx,currentGrant(grants),userId);
+}
+
+/**
+ * The same proof for a client contact chosen by staff. It holds for exactly this place on this engagement, whichever
+ * engagement that person has open in the portal.
+ */
+export async function portalContactTerms(tx:Tx, scope:{firmId:string;clientId:string;engagementId:string}, membershipId:string) {
+  const {firmId,clientId,engagementId} = scope;
+  const live = {revokedAt:null,releasedAt:null,archivedAt:null,advanceClearedAt:{lte:new Date()}};
+  const contact = await tx.portalMembership.findFirst({where:{...live,id:membershipId,firmId,clientId,engagementId,
+    engagement:{state:{notIn:['COMPLIANCE_COUNTDOWN','ARCHIVED_READ_ONLY']}},portalUser:{active:true,mustChangePassword:false}},
+    select:{id:true,version:true,firmId:true,clientId:true,engagementId:true,advanceClearedAt:true,portalUserId:true,
+      portalUser:{select:{email:true}}}});
+  if (!contact || !await commercialOnboardingCleared(tx,scope)) throw deny();
+  const {portalUserId,portalUser,...grant} = contact;
+  // A person known to two firms cannot use the portal, so nothing can be shared with them.
+  if (await tx.portalMembership.findFirst({where:{...live,portalUserId,firmId:{not:firmId}},select:{id:true}})) throw deny();
+  return {...await accepted(tx,grant,portalUserId),portalUserId,name:portalUser.email};
 }

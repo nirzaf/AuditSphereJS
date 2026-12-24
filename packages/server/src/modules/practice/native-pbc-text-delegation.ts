@@ -8,12 +8,11 @@ import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { financeIdentity, portalFinanceSnapshot, type PortalFinanceGrant } from '../../platform/portal-auth.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { commercialOnboardingCleared, requireNativePortalTerms } from '../commercial/public.js';
+import { portalContactTerms, requireNativePortalTerms, type AcceptedPortalTerms } from '../commercial/public.js';
 
 type Tx=Prisma.TransactionClient;
 type Scope={firmId:string;clientId:string;engagementId:string};
 type PortalSession={id:string;portalUserId:string};
-type Consent={grant:PortalFinanceGrant;receipt:string;digest:string};
 type Action='PERMIT'|'DELEGATE'|'REVOKE';
 const uid=z.guid().toLowerCase().refine(x=>x!=='00000000-0000-0000-0000-000000000000');
 const sha=z.string().regex(/^[a-f0-9]{64}$/);
@@ -49,35 +48,17 @@ async function pg<T>(f:()=>Promise<T>){
   }
 }
 async function consistent<T>(f:()=>Promise<T>){const a=await f();if(!isDeepStrictEqual(a,await f()))throw stale();return a;}
-async function consent(tx:Tx,grants:PortalFinanceGrant[],u:string):Promise<Consent>{
-  await requireNativePortalTerms(tx,grants,u);
-  const g=grants.length===1?grants[0]:undefined;
-  if(!g||!await commercialOnboardingCleared(tx,g))throw deny();
-  const r=await tx.portalFirstSignInReceipt.findFirst({where:{...asScope(g),portalUserId:u,membershipId:g.id,identityPath:'UNOBSERVED',
-    observedSignInAt:null},select:{id:true,nativeConsent:{select:{termsDigest:true,membershipVersion:true}}}});
-  if(!r?.nativeConsent||r.nativeConsent.membershipVersion!==g.version)throw deny();
-  return {grant:g,receipt:r.id,digest:r.nativeConsent.termsDigest};
-}
-async function currentGrant(tx:Tx,u:string){
-  const candidates=await tx.portalMembership.findMany({where:{portalUserId:u,portalUser:{active:true,mustChangePassword:false},
-    revokedAt:null,releasedAt:null,archivedAt:null,advanceClearedAt:{not:null},engagement:{state:{notIn:['COMPLIANCE_COUNTDOWN','ARCHIVED_READ_ONLY']}}},
-    select:{id:true,version:true,firmId:true,clientId:true,engagementId:true,advanceClearedAt:true},take:51});
-  if(candidates.length>50||new Set(candidates.map(g=>g.firmId)).size!==1)throw deny();
-  const grants:PortalFinanceGrant[]=[];
-  for(const g of candidates)if(await commercialOnboardingCleared(tx,g))grants.push(g);
-  return consent(tx,grants,u);
-}
 async function pub(tx:Tx,p:string,f:string){
   const row=await tx.nativeSharedPbcEvent.findFirst({where:{id:p,firmId:f,action:'PUBLISH'}});
   if(!row)throw deny();
   return row;
 }
-function exactTerms(p:NativeSharedPbcEvent,c:Consent){
+function exactTerms(p:NativeSharedPbcEvent,c:AcceptedPortalTerms){
   const g=c.grant;
   return p.firmId===g.firmId&&p.clientId===g.clientId&&p.engagementId===g.engagementId&&p.recipientMembershipId===g.id&&
     p.recipientMembershipVersion===g.version&&p.termsReceiptId===c.receipt&&p.termsDigest===c.digest;
 }
-async function owner(tx:Tx,p:NativeSharedPbcEvent,c:Consent,s:PortalSession){
+async function owner(tx:Tx,p:NativeSharedPbcEvent,c:AcceptedPortalTerms,s:PortalSession){
   if(!exactTerms(p,c)||p.recipientUserId!==s.portalUserId)throw deny();
   await tx.$queryRaw`SELECT native_pbc_delegate_owner(${p.firmId}::uuid,${p.clientId}::uuid,${p.engagementId}::uuid,${p.id}::uuid,
     ${s.portalUserId}::uuid,${s.id}::uuid)`;
@@ -88,14 +69,12 @@ async function staff(tx:Tx,p:NativeSharedPbcEvent,a:StaffSessionActor){
   await tx.$queryRaw`SELECT native_shared_pbc_context(${p.firmId}::uuid,${p.clientId}::uuid,${p.engagementId}::uuid)`;
   await tx.$queryRaw`SELECT native_pbc_delegate_staff(${p.firmId}::uuid,${p.clientId}::uuid,${p.engagementId}::uuid,${p.id}::uuid,
     ${a.userId}::uuid,${a.sessionId}::uuid,${BigInt(a.generation)}::bigint)::text`;
-  if(!exactTerms(p,await currentGrant(tx,p.recipientUserId)))throw deny();
+  if(!exactTerms(p,await portalContactTerms(tx,p,p.recipientMembershipId)))throw deny();
 }
 async function target(tx:Tx,p:NativeSharedPbcEvent,m:string){
-  const row=await tx.portalMembership.findFirst({where:{...asScope(p),id:m},select:{portalUserId:true}});
-  if(!row||row.portalUserId===p.recipientUserId)throw deny();
-  const c=await currentGrant(tx,row.portalUserId);
-  if(c.grant.id!==m)throw deny();
-  return {...c,userId:row.portalUserId};
+  const c=await portalContactTerms(tx,p,m);
+  if(c.portalUserId===p.recipientUserId)throw deny();
+  return c;
 }
 async function preview(tx:Tx,p:NativeSharedPbcEvent,u:string,s:string,e:bigint,q:string,a:Action,t:string|null,
   r:string|null,d:string|null,fields:unknown){
@@ -163,7 +142,7 @@ export function nativePbcOwnerDelegationCommand(token:string,key:string,revokeId
   const b=revoked?{...parse(revokeInput,raw),userId:null,permitId:null}:parse(grantInput,raw);check(b,execute);
   const verb:Action=revoked?'REVOKE':'DELEGATE';
   return pg(()=>db.$transaction(async tx=>{
-    const {session:s,grants}=await financeIdentity(tx,token),c=await consent(tx,grants,s.portalUserId);
+    const {session:s,grants}=await financeIdentity(tx,token),c=await requireNativePortalTerms(tx,grants,s.portalUserId);
     const p=await pub(tx,id,c.grant.firmId);await owner(tx,p,c,s);
     const {permitId,userId:targetId}=b;
     const existing=await ownerPrior(tx,p,s,b.requestId);
@@ -177,7 +156,7 @@ export function nativePbcOwnerDelegationCommand(token:string,key:string,revokeId
         ownerUserId:s.portalUserId}});
       if(!permit||permit.delegateUserId!==targetId)throw deny();
       const selected=await target(tx,p,permit.delegateMembershipId);
-      if(selected.receipt!==permit.delegateTermsReceiptId||selected.digest!==permit.delegateTermsDigest||selected.userId!==targetId)throw stale();
+      if(selected.receipt!==permit.delegateTermsReceiptId||selected.digest!==permit.delegateTermsDigest||selected.portalUserId!==targetId)throw stale();
     }
     const v=await preview(tx,p,s.portalUserId,s.id,0n,b.requestId,verb,revoked??permitId,null,null,
       revoked?{}:{userId:targetId,permitId});
@@ -198,7 +177,7 @@ export function nativePbcOwnerDelegationReceipt(token:string,key:string,request:
   if(!enabled())throw deny();
   const id=parse(uid,key),q=parse(uid,request),{requestHash}=parse(lookup,query);
   return pg(()=>consistent(()=>portalFinanceSnapshot(token,async(tx,grants,s)=>{
-    const c=await consent(tx,grants,s.portalUserId),p=await pub(tx,id,c.grant.firmId);
+    const c=await requireNativePortalTerms(tx,grants,s.portalUserId),p=await pub(tx,id,c.grant.firmId);
     await owner(tx,p,c,s);
     const found=await ownerPrior(tx,p,s,q);
     if(found&&found.saved.requestHash!==requestHash)throw conflict();
@@ -214,11 +193,11 @@ export async function nativePbcPermitHint(tx:Tx,p:NativeSharedPbcEvent,a:StaffSe
     isActive:true,email:{equals:primary.email,mode:'insensitive'},
     AND:[{OR:[{validFrom:null},{validFrom:{lte:now}}]},{OR:[{validTo:null},{validTo:{gt:now}}]}]},select:{id:true}});
   if(!contact)return {};
-  try{if(!exactTerms(p,await currentGrant(tx,p.recipientUserId)))return {};}
+  try{if(!exactTerms(p,await portalContactTerms(tx,p,p.recipientMembershipId)))return {};}
   catch(e){if(e instanceof UiError&&e.getStatus()===403)return {};throw e;}
   return {canPermitTextDelegation:true as const};
 }
-export async function nativePbcOwnerDelegationProjection(tx:Tx,p:NativeSharedPbcEvent,c:Consent,s:PortalSession){
+export async function nativePbcOwnerDelegationProjection(tx:Tx,p:NativeSharedPbcEvent,c:AcceptedPortalTerms,s:PortalSession){
   if(!enabled()||p.recipientUserId!==s.portalUserId||!exactTerms(p,c))return {};
   const [r]=await tx.$queryRaw<{available:boolean}[]>`SELECT native_pbc_delegate_owner_available(${p.firmId}::uuid,${p.clientId}::uuid,
     ${p.engagementId}::uuid,${p.id}::uuid,${s.portalUserId}::uuid,${s.id}::uuid) AS available`;
@@ -234,7 +213,7 @@ export async function nativePbcOwnerDelegationProjection(tx:Tx,p:NativeSharedPbc
         delegations.push({id:used.id,userId:x.delegateUserId,name:x.delegateUser.email,createdAt:used.createdAt.toISOString(),expiresAt:x.expiresAt.toISOString()});
       continue;
     }
-    let active:Consent;
+    let active:AcceptedPortalTerms;
     try{active=await target(tx,p,x.delegateMembershipId);}
     catch(e){if(e instanceof UiError&&e.getStatus()===403)continue;throw e;}
     if(active.receipt!==x.delegateTermsReceiptId||active.digest!==x.delegateTermsDigest)continue;
@@ -244,7 +223,7 @@ export async function nativePbcOwnerDelegationProjection(tx:Tx,p:NativeSharedPbc
   }
   return {nativeTextDelegationOnly:true as const,canManageDelegations:true as const,canDelegate:candidates.length>0,candidates,delegations};
 }
-async function availableSummaries(tx:Tx,c:Consent,s:PortalSession,pbcRequestId?:string){
+async function availableSummaries(tx:Tx,c:AcceptedPortalTerms,s:PortalSession,pbcRequestId?:string){
   if(!enabled())return [];
   const scope=asScope(c.grant);
   // Target already has their ordinary portal access. This query cannot add any other role or membership.
@@ -264,10 +243,10 @@ async function availableSummaries(tx:Tx,c:Consent,s:PortalSession,pbcRequestId?:
 }
 export async function nativePbcDelegatedSummaries(tx:Tx,grants:PortalFinanceGrant[],s:PortalSession){
   if(!enabled())return {};
-  const c=await consent(tx,grants,s.portalUserId),results=await availableSummaries(tx,c,s);
+  const c=await requireNativePortalTerms(tx,grants,s.portalUserId),results=await availableSummaries(tx,c,s);
   return {nativeDelegatedSummaries:results.map(({id,summary,dueDate})=>({id,summary,dueDate}))};
 }
-export async function nativePbcDelegatedDetail(tx:Tx,c:Consent,s:PortalSession,id:string){
+export async function nativePbcDelegatedDetail(tx:Tx,c:AcceptedPortalTerms,s:PortalSession,id:string){
   const [summary]=await availableSummaries(tx,c,s,id);
   return summary??null;
 }

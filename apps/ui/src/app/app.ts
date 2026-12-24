@@ -16,6 +16,7 @@ import { WorkspaceNavigation } from './core/workspace-navigation';
 import { WorkspaceNavigationIcon } from './core/workspace-navigation-icon';
 import type { WorkspaceNavigationDialog } from './core/workspace-navigation-dialog';
 import { WorkspaceContext } from './core/workspace-context';
+import { PortalEngagementSwitch } from './core/portal-engagement-switch';
 
 function isSetupRoute(url: string): boolean {
   return url.split(/[?#]/)[0] === '/setup/microsoft365';
@@ -30,7 +31,7 @@ function storedCompactNavigation(): boolean {
 
 @Component({
   selector: 'app-root',
-  imports: [GlobalSearch, WorkspaceNavigation, WorkspaceNavigationIcon, RouterOutlet, PendingOutcomesBanner, UserAccount, WorkspaceContext],
+  imports: [GlobalSearch, WorkspaceNavigation, WorkspaceNavigationIcon, RouterOutlet, PendingOutcomesBanner, UserAccount, WorkspaceContext, PortalEngagementSwitch],
   templateUrl: './app.html',
   styleUrl: './app.scss',
 })

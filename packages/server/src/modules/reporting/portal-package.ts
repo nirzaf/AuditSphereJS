@@ -118,9 +118,7 @@ export async function clientPackageWorkspace(token: string, query: unknown) {
   const packagePage = parsed.data.packagePage ?? 0, packagePageSize = parsed.data.packagePageSize ?? 10;
   const asOfDateUtc = new Date().toISOString().slice(0, 10);
   const read = () => portalFinanceSnapshot(token, async (tx, grants, session) => {
-    await requireNativePortalTerms(tx, grants, session.portalUserId);
-    const [grant] = grants;
-    if (!grant || grants.length !== 1) throw denied();
+    const { grant } = await requireNativePortalTerms(tx, grants, session.portalUserId);
     const { firmId, clientId, engagementId } = grant;
     const candidates = await tx.financialPackage.findMany({
       where: { build: { firmId, clientId, engagementId, operation: { state: 'COMPLETED', type: BUILD_PACKAGE } } },

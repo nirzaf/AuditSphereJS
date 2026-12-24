@@ -8,7 +8,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { financeIdentity, portalFinanceSnapshot, type PortalFinanceGrant } from '../../platform/portal-auth.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { commercialOnboardingCleared, requireNativePortalTerms } from '../commercial/public.js';
+import { commercialOnboardingCleared, portalContactTerms, requireNativePortalTerms, type AcceptedPortalTerms } from '../commercial/public.js';
 import { nativePbcPdfPortalProjection, nativePbcPdfStaffProjection } from './native-pbc-pdf.js';
 import { nativePbcDelegatedDetail, nativePbcOwnerDelegationProjection, nativePbcPermitHint } from './native-pbc-text-delegation.js';
 
@@ -133,36 +133,12 @@ export async function issuedNativeRequestReader(tx: Tx, actor: StaffSessionActor
   };
 }
 
-async function terms(tx:Tx,grants:PortalFinanceGrant[],portalUserId:string){
-  await requireNativePortalTerms(tx,grants,portalUserId);
-  const g=grants.length===1?grants[0]:undefined;
-  if(!g)throw denied();
-  const proof=await tx.portalFirstSignInReceipt.findFirst({where:{...asScope(g),portalUserId,membershipId:g.id,
-    identityPath:'UNOBSERVED',observedSignInAt:null},select:{id:true,nativeConsent:{select:{termsDigest:true,membershipVersion:true}}}});
-  if(!proof?.nativeConsent || proof.nativeConsent.membershipVersion!==g.version)throw denied();
-  return {grant:g,receipt:proof.id,digest:proof.nativeConsent.termsDigest};
-}
-async function recipient(tx:Tx,scope:Scope,membershipId:string){
-  const named=await tx.portalMembership.findFirst({where:{...scope,id:membershipId,revokedAt:null,releasedAt:null,archivedAt:null,
-    advanceClearedAt:{lte:new Date()},portalUser:{active:true,mustChangePassword:false}},
-    select:{id:true,portalUserId:true,portalUser:{select:{email:true}}}});
-  if(!named)throw denied();
-  const candidates=await tx.portalMembership.findMany({where:{portalUserId:named.portalUserId,revokedAt:null,releasedAt:null,archivedAt:null,
-    advanceClearedAt:{not:null},engagement:{state:{notIn:['COMPLIANCE_COUNTDOWN','ARCHIVED_READ_ONLY']}}},
-    select:{id:true,version:true,firmId:true,clientId:true,engagementId:true,advanceClearedAt:true},take:51});
-  if(candidates.length>50 || new Set(candidates.map(x=>x.firmId)).size!==1)throw denied();
-  const grants:PortalFinanceGrant[]=[];
-  for(const g of candidates)if(await commercialOnboardingCleared(tx,g))grants.push(g);
-  const t=await terms(tx,grants,named.portalUserId);
-  if(t.grant.id!==named.id)throw denied();
-  return {...t,portalUserId:named.portalUserId,name:named.portalUser.email};
-}
 async function publication(tx:Tx,scope:Scope,id:string){
   const row=await tx.nativeSharedPbcEvent.findFirst({where:{...scope,id,action:'PUBLISH'}});
   if(!row)throw denied();
   return row;
 }
-async function requireClient(tx:Tx,p:Awaited<ReturnType<typeof terms>>,s:ClientSession,id:string){
+async function requireClient(tx:Tx,p:AcceptedPortalTerms,s:ClientSession,id:string){
   const row=await publication(tx,asScope(p.grant),id);
   if(row.recipientMembershipId!==p.grant.id || row.recipientMembershipVersion!==p.grant.version ||
     row.recipientUserId!==s.portalUserId || row.termsReceiptId!==p.receipt || row.termsDigest!==p.digest)throw denied();
@@ -207,7 +183,7 @@ export function nativeSharedPbcStaffWorkspace(actor:StaffSessionActor,rawEngagem
       advanceClearedAt:{lte:new Date()},portalUser:{active:true,mustChangePassword:false}},orderBy:{id:'asc'},select:{id:true},take:51});
     if(owners.length>50)throw gate();
     const clientOwners=[];
-    for(const o of owners)try{const r=await recipient(tx,scope,o.id);clientOwners.push({id:r.portalUserId,membershipId:o.id,name:r.name});}
+    for(const o of owners)try{const r=await portalContactTerms(tx,scope,o.id);clientOwners.push({id:r.portalUserId,membershipId:o.id,name:r.name});}
       catch(e){if(!(e instanceof UiError)||e.getStatus()!==403)throw e;}
     const reviewSeats=await tx.membership.findMany({where:{...scope,role:{in:['REVIEWER','APPROVER']},user:{active:true}},
       select:{userId:true,user:{select:{displayName:true,email:true}}},orderBy:{userId:'asc'},take:51});
@@ -294,7 +270,7 @@ export function nativeSharedPbcStaffAction(actor:StaffSessionActor,rawId:string,
       return {value:a==='MORE_FILES'?true:row.id};
     }
     const m='membershipId' in material?material.membershipId:(await publication(tx,scope,id)).recipientMembershipId;
-    const contact=await recipient(tx,scope,m);
+    const contact=await portalContactTerms(tx,scope,m);
     if('clientOwnerId' in material&&material.clientOwnerId!==contact.portalUserId)throw denied();
     const proof=await preview(tx,scope,actor.userId,actor.sessionId,epoch,a,target,requestId,contact,material);
     // The proposal identity is a separately bound SQL target, not a field the
@@ -318,15 +294,15 @@ export function nativeSharedPbcStaffReceipt(actor:StaffSessionActor,rawEngagemen
   },{isolationLevel:'ReadCommitted',timeout:30_000})));
 }
 
-function clientRead<T>(token:string,read:(tx:Tx,p:Awaited<ReturnType<typeof terms>>,s:ClientSession)=>Promise<T>){
+function clientRead<T>(token:string,read:(tx:Tx,p:AcceptedPortalTerms,s:ClientSession)=>Promise<T>){
   return pg(()=>consistent(()=>portalFinanceSnapshot(token,async(tx,grants,s)=>{
-    const p=await terms(tx,grants,s.portalUserId);
+    const p=await requireNativePortalTerms(tx,grants,s.portalUserId);
     await sqlScope(tx,asScope(p.grant));
     return read(tx,p,s);
   })));
 }
 export async function nativeSharedPbcPortalWorkspace(tx:Tx,grants:PortalFinanceGrant[],s:ClientSession,page:number,pageSize:number) {
-  const p=await terms(tx,grants,s.portalUserId),scope=asScope(p.grant);
+  const p=await requireNativePortalTerms(tx,grants,s.portalUserId),scope=asScope(p.grant);
   if(!await admitted(tx,scope))return {nativePortalTextPbcAvailable:false as const,requests:null,hasMoreRequests:null};
   if(!Number.isInteger(page)||page<0||page>10000||![10,25,50].includes(pageSize))throw invalid();
   const ctx=await sqlScope(tx,scope);
@@ -383,7 +359,7 @@ export function nativeSharedPbcReplyCommand(token:string,rawId:string,raw:unknow
   const {requestId,reviewed:_reviewed,reviewBasis,expectedRequestHash,...fields}=b;
   return pg(()=>db.$transaction(async tx=>{
     const auth=await financeIdentity(tx,token),s=auth.session;
-    const p=await terms(tx,auth.grants,s.portalUserId);
+    const p=await requireNativePortalTerms(tx,auth.grants,s.portalUserId);
     const pub=await requireClient(tx,p,s,id),scope=asScope(pub);
     const row=await prior(tx,scope,'CLIENT',s.portalUserId,s.id,0n,requestId);
     if(row){
@@ -394,7 +370,7 @@ export function nativeSharedPbcReplyCommand(token:string,rawId:string,raw:unknow
     const result=await preview(tx,scope,s.portalUserId,s.id,0n,'REPLY',id,requestId,p,fields);
     if(!execute)return {value:result};
     if(reviewBasis!==result.reviewBasis||expectedRequestHash!==result.requestHash)throw stale();
-    const current=await financeIdentity(tx,token),p2=await terms(tx,current.grants,s.portalUserId);
+    const current=await financeIdentity(tx,token),p2=await requireNativePortalTerms(tx,current.grants,s.portalUserId);
     if(current.session.id!==s.id||p2.grant.id!==p.grant.id||p2.grant.version!==p.grant.version||p2.receipt!==p.receipt||p2.digest!==p.digest)
       throw stale();
     const saved=await write(tx,scope,s.portalUserId,s.id,0n,'REPLY',id,requestId,p,result);

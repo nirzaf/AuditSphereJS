@@ -9,7 +9,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
 import { amendmentBasis, readAmendedTerms } from './letter-amendment-terms.js';
 import { db } from '../../platform/db.js';
-import { isReadablePdf } from '../../platform/pdf-readability.js';
+import { isReadablePdf, isReadableStoredPdf } from '../../platform/pdf-readability.js';
 import type { Scope } from '../../platform/authorization.js';
 import { firmCommercialAuthority } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -129,13 +129,20 @@ async function currentVerification(client: Client, firmId: string, letter: Curre
   const verifications = await client.engagementLetterSignedPdfVerification.findMany({ where: { firmId, clientId: letter.clientId, acceptanceId: acceptance.id }, take: 2 });
   if (verifications.length !== 1) return null;
   const verification = verifications[0];
-  const pdf = await client.engagementLetterSignedPdf.findFirst({ where: { firmId, clientId: letter.clientId, acceptanceId: acceptance.id, id: verification.signedPdfId } });
-  if (!pdf || verification.letterSha256 !== letter.document.sha256Hex || verification.signedPdfSha256 !== pdf.contentSha256
-      || pdf.content.length < 1 || pdf.content.length > MAX_SIGNED_LETTER_PDF_BYTES || sha256(pdf.content) !== pdf.contentSha256
+  const pdf = await client.engagementLetterSignedPdf.findFirst({
+    where: { firmId, clientId: letter.clientId, acceptanceId: acceptance.id, id: verification.signedPdfId }, omit: { content: true },
+  });
+  if (!pdf) return null;
+  // Every check of an engagement or a portal session comes here, so the database confirms the stored bytes without sending them.
+  const [stored] = await client.$queryRaw<{ sha256: string; size: number }[]>`
+    SELECT encode(sha256("content"), 'hex') AS sha256, octet_length("content") AS size FROM "EngagementLetterSignedPdf" WHERE id = ${pdf.id}::uuid`;
+  if (!stored || verification.letterSha256 !== letter.document.sha256Hex || verification.signedPdfSha256 !== pdf.contentSha256
+      || stored.size < 1 || stored.size > MAX_SIGNED_LETTER_PDF_BYTES || stored.sha256 !== pdf.contentSha256
       || verification.verifiedAt < pdf.uploadedAt || verification.verifiedAt > new Date()
       || blank(verification.reason) || verification.reason.length < 10 || verification.reason.length > 2000
       || verification.requestHash !== verificationHash(verification.verifiedByUserId, acceptance.id, pdf.id, verification.letterSha256, verification.signedPdfSha256, verification.reason)
-      || !(await isReadablePdf(pdf.content)))
+      || !(await isReadableStoredPdf(pdf.contentSha256, async () =>
+        (await client.engagementLetterSignedPdf.findUniqueOrThrow({ where: { id: pdf.id }, select: { content: true } })).content)))
     return null;
   return verification;
 }

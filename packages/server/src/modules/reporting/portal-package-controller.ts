@@ -1,14 +1,16 @@
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req, Res, UseFilters } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
-import { portalFinanceSnapshot, portalSessionTokenFromCookieHeader, requirePortalCsrf } from '../../platform/portal-auth.js';
+import { z } from 'zod';
+import { choosePortalEngagement, portalSessionTokenFromCookieHeader, requirePortalCsrf } from '../../platform/portal-auth.js';
 import { csrfCookie, requireSameOrigin } from '../../platform/portal-auth-controller.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { clientDecision, clientPackage, clientPdf, clientReceipt } from './portal-package.js';
-import { portalClientWorkspace } from './portal-client-workspace.js';
+import { portalClientSession, portalClientWorkspace } from './portal-client-workspace.js';
 import { acknowledgePortalBundle } from './audit-deliverables-amendments.js';
 import { SelfChecked } from '../../platform/access-policy.js';
 import { PortalSession } from '../../platform/portal-session-guard.js';
 
+const engagementChoice = z.strictObject({ engagementId: z.guid().toLowerCase() });
 const INPUT_FIRST = 'The service checks its input before the session, then resolves the portal session and client scope.';
 
 type Request = { headers: { cookie?: string; origin?: string; 'x-csrf-token'?: string }; portalToken?: string };
@@ -28,11 +30,18 @@ export class PortalPackageController {
   @Header('cache-control', 'no-store')
   @PortalSession()
   session(@Req() req: Request) {
-    return portalFinanceSnapshot(token(req), async (_tx, grants, session) => {
-      if (!grants[0]) throw new UiError(403, 'scope.denied');
-      return { userId: session.portalUserId, firmId: grants[0].firmId, staff: false, nativePortalAccount: true,
-        generation: String(session.createdAt.getTime()), microsoftAccount: false };
-    });
+    return portalClientSession(token(req));
+  }
+
+  @Post('session/engagement')
+  @HttpCode(200)
+  @Header('cache-control', 'no-store')
+  @PortalSession(commandToken)
+  async chooseEngagement(@Req() req: Request, @Body() body: unknown) {
+    const choice = engagementChoice.safeParse(body);
+    if (!choice.success) throw new UiError(400, 'request.invalid');
+    await choosePortalEngagement(req.portalToken!, choice.data.engagementId);
+    return { value: true };
   }
 
   @Get()

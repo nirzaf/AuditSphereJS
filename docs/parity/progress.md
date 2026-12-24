@@ -929,3 +929,10 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 - [Evaluating or accepting a client for a later year no longer stops the engagements that are still open](../evidence/C06/next-year-evaluation-2026-12-24.md). A decision against the client still does, and so does a changed fact, until the Partner accepts the work again.
 - Open question for the firm: whether a new or changed contact should count as such a fact.
 - AC-06 stays Partial. Next: a client portal for several engagements, then client logins created by staff. The verified count is unchanged at 276 of 314.
+
+## 2026-12-24 — A client with two open engagements
+
+- CI run 51507722655 for `182cd1d0` passed on `main`.
+- [A contact with several open engagements chooses between them in the portal](../evidence/C24/portal-engagement-choice-2026-12-24.md). Until now the portal closed completely as soon as the second one opened.
+- The new browser test found two older faults, both fixed. The client's request list failed when uploads were on. [Every check read and parsed the signed letter again](../evidence/PERF-01/signed-letter-check-2026-12-24.md); the client's start page now takes 0.6 instead of 2.7 seconds.
+- AC-06 stays Partial. Next: client logins created by staff, then the second sign-in step. The verified count is unchanged at 276 of 314.

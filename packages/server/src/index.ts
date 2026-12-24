@@ -264,7 +264,7 @@ export {
   hasAcceptedTermsForFeeAgreement, letterTermsWorkspace, MAX_SIGNED_LETTER_PDF_BYTES, recordLetterAcceptance, recordLetterAuthorization, recordLetterDispatch,
   signedLetterPdf, uploadSignedLetterPdf, verifySignedLetterPdf,
 } from './modules/commercial/engagement-letter-terms-ui.js';
-export { isReadablePdf } from './platform/pdf-readability.js';
+export { isReadablePdf, isReadableStoredPdf } from './platform/pdf-readability.js';
 export { CommercialDocumentDownloadController } from './modules/commercial/commercial-document-download-controller.js';
 export { renderDocx, readDocxCustomProperties, unzip, DOCX_CONTENT_TYPE } from './platform/docx.js';
 export { approveRateCard, initializeSteRateBaseline, rateCardWorkspace, saveRateCard, steCanonicalRole, STE_RATES, STE_RATE_ACTIVITY, STE_RATE_CURRENCY, STE_RATE_POLICY_VERSION } from './modules/practice/rate-cards-ui.js';

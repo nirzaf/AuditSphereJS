@@ -256,26 +256,31 @@ export async function assertPortalUploadAllowed(portalUserId: string, engagement
     throw new ForbiddenException('Portal uploads are not available for this engagement');
 }
 
-/** The portal has no firm switcher. Never pool a participant's memberships across tenants. */
+/**
+ * The portal has no firm switcher. Never pool a participant's memberships across tenants.
+ * The first grant is the engagement the client works in: the one chosen for this sign-in, otherwise the one opened last.
+ */
 export async function financeIdentity(tx: TransactionClient, token: string) {
   if (!token) throw credentialError();
   const session = await tx.portalSession.findFirst({
     where: { tokenHash: digest(token), revokedAt: null, expiresAt: { gt: new Date() }, mustChangePassword: false,
       portalUser: { active: true, mustChangePassword: false } },
-    select: { id: true, portalUserId: true, expiresAt: true, createdAt: true },
+    select: { id: true, portalUserId: true, expiresAt: true, createdAt: true, portalMembershipId: true },
   });
   if (!session) throw credentialError();
   const memberships = await tx.portalMembership.findMany({
     where: { portalUserId: session.portalUserId, engagement: operationalEngagement, advanceClearedAt: { not: null },
       releasedAt: null, revokedAt: null, archivedAt: null },
     select: { id: true, version: true, firmId: true, clientId: true, engagementId: true, advanceClearedAt: true },
-    orderBy: { id: 'asc' },
+    orderBy: [{ advanceClearedAt: 'desc' }, { id: 'asc' }],
   });
   if (new Set(memberships.map(m => m.firmId)).size > 1) throw new ForbiddenException('Finance documents unavailable.');
   const grants = [];
   for (const m of memberships) {
     if (await commercialOnboardingCleared(tx, m)) grants.push(m);
   }
+  const chosen = grants.findIndex(grant => grant.id === session.portalMembershipId);
+  if (chosen > 0) grants.unshift(...grants.splice(chosen, 1));
   return { session, grants };
 }
 
@@ -284,14 +289,30 @@ export type PortalFinanceGrant = Awaited<ReturnType<typeof financeIdentity>>['gr
 /** Bind the snapshot to the exact session and current activation evidence, then fence a concurrent recall. */
 export async function portalFinanceSnapshot<T>(token: string, read: (tx: TransactionClient, grants: PortalFinanceGrant[], session: Awaited<ReturnType<typeof financeIdentity>>['session']) => Promise<T>) {
   const options = { isolationLevel: 'RepeatableRead' as const, timeout: 30_000 };
-  const { identity, result } = await db.$transaction(async tx => {
-    const identity = await financeIdentity(tx, token);
-    const result = await read(tx, identity.grants, identity.session);
-    return { identity, result };
-  }, options);
-  const current = await db.$transaction(tx => financeIdentity(tx, token), options);
-  if (JSON.stringify(identity) !== JSON.stringify(current)) throw new ForbiddenException('Finance documents unavailable.');
-  return result;
+  for (let repeated = false; ; repeated = true) {
+    const { identity, result } = await db.$transaction(async tx => {
+      const identity = await financeIdentity(tx, token);
+      const result = await read(tx, identity.grants, identity.session);
+      return { identity, result };
+    }, options);
+    const current = await db.$transaction(tx => financeIdentity(tx, token), options);
+    if (JSON.stringify(identity) === JSON.stringify(current)) return result;
+    // The client opened another of their engagements meanwhile: read once more, for that one. Any other change is a refusal.
+    if (repeated || identity.session.portalMembershipId === current.session.portalMembershipId) throw new ForbiddenException('Finance documents unavailable.');
+  }
+}
+
+/** The client chooses which of their open engagements to work in. The choice lasts for this sign-in. */
+export async function choosePortalEngagement(token: string, engagementId: string): Promise<void> {
+  await db.$transaction(async tx => {
+    const { session, grants } = await financeIdentity(tx, token);
+    const grant = grants.find(candidate => candidate.engagementId === engagementId);
+    if (!grant) throw new ForbiddenException('This engagement is unavailable.');
+    const { count } = await tx.portalSession.updateMany({
+      where: { id: session.id, revokedAt: null, expiresAt: { gt: new Date() } }, data: { portalMembershipId: grant.id },
+    });
+    if (count !== 1) throw credentialError();
+  });
 }
 
 export async function requirePortalCsrf(token: string, csrf: string) {

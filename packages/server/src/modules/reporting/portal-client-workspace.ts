@@ -12,6 +12,29 @@ const paging = z.strictObject({
   packagePage: pageNumber.optional(), packagePageSize: pageSize.optional(),
 });
 
+const day = (value: Date | null) => value?.toISOString().slice(0, 10) ?? null;
+
+/** Who is signed in, the engagements open to them and the one the portal shows. */
+export function portalClientSession(token: string) {
+  return portalFinanceSnapshot(token, async (tx, grants, session) => {
+    const [shown] = grants;
+    if (!shown) throw new UiError(403, 'scope.denied');
+    const engagements = await tx.engagement.findMany({
+      where: { firmId: shown.firmId, id: { in: grants.map(grant => grant.engagementId) } },
+      select: { id: true, serviceRoute: true, periodStart: true, periodEnd: true, client: { select: { name: true, legalName: true } } },
+      orderBy: [{ periodEnd: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }],
+    });
+    return {
+      userId: session.portalUserId, firmId: shown.firmId, staff: false, nativePortalAccount: true,
+      generation: String(session.createdAt.getTime()), microsoftAccount: false,
+      engagementId: shown.engagementId,
+      engagements: engagements.map(({ id, serviceRoute, periodStart, periodEnd, client }) => ({
+        id, clientName: client.legalName?.trim() || client.name, serviceRoute, periodStart: day(periodStart), periodEnd: day(periodEnd),
+      })),
+    };
+  });
+}
+
 /**
  * The package projection retains its own full two-pass policy and is never an
  * authorization for client correspondence. Fence that read with matching,
@@ -24,7 +47,7 @@ export async function portalClientWorkspace(token: string, query: unknown) {
     const delegated = await nativePbcDelegatedSummaries(tx, grants, session);
     const pbc = await nativeSharedPbcPortalWorkspace(tx, grants, session, parsed.data.page ?? 0, parsed.data.pageSize ?? 25);
     const [grant] = grants;
-    if (grants.length !== 1 || !grant) throw new UiError(403, 'scope.denied');
+    if (!grant) throw new UiError(403, 'scope.denied');
     const { id, firmId, clientId, engagementId, version } = grant;
     return { scope: { id, firmId, clientId, engagementId, version, portalUserId: session.portalUserId }, sessionId: session.id, pbc, delegated };
   });

@@ -101,17 +101,14 @@ async function portal<T>(token:string,p:string,d:string,csrf:string|null,run:(tx
  if(csrf!==null){try{await requirePortalCsrf(token,csrf);}catch{throw csrfError();}}
  return pg(()=>db.$transaction(async tx=>{
   const f=await financeIdentity(tx,token);
-  await requireNativePortalTerms(tx,f.grants,f.session.portalUserId);
-  const g=f.grants[0],u=f.session.portalUserId,s=f.session.id;
-  if(!g||f.grants.length!==1)throw denied();
+  const {grant:g}=await requireNativePortalTerms(tx,f.grants,f.session.portalUserId),u=f.session.portalUserId,s=f.session.id;
   if(csrf!==null&&!(await tx.portalSession.findFirst({where:{id:s,portalUserId:u,csrfHash:sha(csrf),
    revokedAt:null,mustChangePassword:false,expiresAt:{gt:new Date()}},select:{id:true}})))throw csrfError();
   const k=Prisma.sql`${g.firmId}::uuid,${g.clientId}::uuid,${g.engagementId}::uuid,${u}::uuid,${s}::uuid,${p}::uuid,${d}::uuid`;
   const value=await run(tx,k,g);
   const a=await financeIdentity(tx,token);
-  await requireNativePortalTerms(tx,a.grants,a.session.portalUserId);
-  const fresh=a.grants[0];
-  if(!fresh||a.grants.length!==1||!exactGrant(g,fresh)||a.session.id!==s||a.session.portalUserId!==u)throw denied();
+  const {grant:fresh}=await requireNativePortalTerms(tx,a.grants,a.session.portalUserId);
+  if(!exactGrant(g,fresh)||a.session.id!==s||a.session.portalUserId!==u)throw denied();
   return value;
  },{isolationLevel:'ReadCommitted',maxWait:5000,timeout:30_000}));
 }

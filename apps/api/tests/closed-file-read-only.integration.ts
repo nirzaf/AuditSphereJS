@@ -10,7 +10,7 @@ import { startedApi } from './route-inventory.js';
 /** Tables that reach an engagement and stay open on purpose once its file is closed, by reason. */
 const OPEN: Record<string, string> = {
   'who may read the closed file': `Membership RoleGrant EngagementStaffAssignment EngagementStaffingChange PortalMembership
-    PortalFirstSignInReceipt PortalCredentialToken NativePortalTermsConsent UserAccessInvitation M365AdministratorBootstrap`,
+    PortalSession PortalFirstSignInReceipt PortalCredentialToken NativePortalTermsConsent UserAccessInvitation M365AdministratorBootstrap`,
   'what happened, and jobs that refuse a closed file themselves': `AuditEvent AuditChainHead AuditChainRecord SecurityEvent CommandReceipt
     EngagementTransition OutboxEvent operation_requests background_operations BackgroundOperationEvent scheduled_deadlines
     OperatorCommandEvent OperatorCommandReceipt WorkflowTaskEvidenceRequestKey NativeTaskReminderRun NativeTaskReminderOutcome`,

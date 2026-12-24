@@ -1,15 +1,32 @@
+import { createHash } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
 import { ServiceUnavailableException } from '@nestjs/common';
 import { IMAGE_DECODING_UNAVAILABLE, imageDecoder } from './image-decoder.js';
 
 const READABILITY_TIMEOUT_MS = 10_000;
 
+const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+// Whether a PDF opens depends on its bytes alone, while a parse costs a worker and tens of milliseconds. So the files
+// that opened are remembered by their checksum. A refusal or a fault is not remembered.
+const opened = new Set<string>();
+const REMEMBERED_FILES = 5_000;
+
 /**
  * Whether untrusted bytes are a readable, unencrypted PDF with at least one page (source ValidPdf). The PDF is parsed
  * away from the API event loop with a memory and time bound; an unavailable or stuck parser fails the request.
  */
 export async function isReadablePdf(bytes: Uint8Array): Promise<boolean> {
-  return inspectReadability(bytes, 'pdf');
+  return isReadableStoredPdf(digest(bytes), async () => bytes);
+}
+
+/** The same for a stored file whose current checksum the caller has just read. A file that is new to this process is loaded once. */
+export async function isReadableStoredPdf(sha256: string, load: () => Promise<Uint8Array>): Promise<boolean> {
+  if (opened.has(sha256)) return true;
+  const bytes = await load();
+  if (digest(bytes) !== sha256 || !await inspectReadability(bytes, 'pdf')) return false;
+  if (opened.size >= REMEMBERED_FILES) opened.delete(opened.values().next().value!);
+  opened.add(sha256);
+  return true;
 }
 
 export async function inspectReadability(bytes: Uint8Array, format: 'pdf' | 'pdf-admission' | 'doc' | 'doc-admission' | 'jpeg' | 'png' | 'docx' | 'docx-admission' | 'jpeg-admission' | 'png-admission'): Promise<boolean> {

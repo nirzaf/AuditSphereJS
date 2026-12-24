@@ -861,6 +861,7 @@ POST /api/ui/portal/requests/:id/reply/preview NativeSharedPbcPortalController.p
 POST /api/ui/portal/requests/:id/uploads NativePbcPdfPortalController.start portal-session
 POST /api/ui/portal/requests/:id/uploads/:uploadId/resume NativePbcPdfPortalController.resume portal-session
 GET /api/ui/portal/session PortalPackageController.session portal-session
+POST /api/ui/portal/session/engagement PortalPackageController.chooseEngagement portal-session
 GET /api/ui/portfolio PortfolioUiController.clients staff-session
 GET /api/ui/portfolio/client-progress WorkspaceUiController.groupedProgressSummary staff-session
 GET /api/ui/portfolio/client-progress/:id/engagements WorkspaceUiController.groupedProgressDetail staff-session

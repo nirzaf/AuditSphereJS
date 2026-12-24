@@ -1316,8 +1316,8 @@ export async function exerciseStatementCandidate(f: Fixture) {
             });
           }
         }
-        const receipt=await db.portalFirstSignInReceipt.findUniqueOrThrow({
-          where:{firmId_portalUserId:{firmId,portalUserId:manager.access.portalUserId}},include:{nativeConsent:true}});
+        const receipt=await db.portalFirstSignInReceipt.findFirstOrThrow({
+          where:{firmId,portalUserId:manager.access.portalUserId},include:{nativeConsent:true}});
         assert.deepEqual([receipt.membershipId,receipt.termsVersion,receipt.identityPath,receipt.nativeConsent?.termsDigest],
           [manager.access.id,termsVersion,'UNOBSERVED',termsDigest]);
       } finally {

@@ -21,7 +21,7 @@ export const proposalFields=obj({description:objective,clientOwnerId:guid,member
 export const textFields=obj({body:message,expectedConversationRevision:revision});
 const portalRequestSummaryShape={id:guid,area:str(200),objective,dueDate:date};
 export const portalTextRequestSummary=obj({...portalRequestSummaryShape,periodStart:date,periodEnd:date,state:oneOf('Sent'),delegated:falseOnly,clarificationReason:nil,
-  clarificationReasonTruncated:falseOnly,canWrite:bool,canUpload:falseOnly,canReply:bool});
+  clarificationReasonTruncated:falseOnly,canWrite:bool,canUpload:bool,canReply:bool});
 export const staffPbcInbox=obj({nativePortalTextPbcOnly:trueOnly,engagementId:guid,canPropose:bool,canPublish:bool,
   serviceRoute:str(70),periodStart:date,periodEnd:date,
   clientOwners:arr(obj({id:guid,membershipId:guid,name:requiredText(300)}),100),

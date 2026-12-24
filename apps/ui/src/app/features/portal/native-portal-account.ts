@@ -1,4 +1,4 @@
-import { Component, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { RouterLink } from '@angular/router';
@@ -41,6 +41,7 @@ const endpoint = '/api/ui/portal/first-sign-in';
             <pre class="terms">{{ s.termsText }}</pre>
           }
           @if (s.available) {
+            @if (severalEngagements()) { <p>You accept these terms separately for each of your engagements.</p> }
             <label><input type="checkbox" [ngModel]="assent()" (ngModelChange)="assent.set($event)" [disabled]="busy()" />
               I have read and accept these exact portal terms.</label>
             <button matButton type="button" [disabled]="!assent() || busy() || loading()" (click)="accept()">Accept exact portal terms</button>
@@ -66,6 +67,7 @@ export class NativePortalAccount {
   readonly busy = signal(false);
   readonly assent = signal(false);
   readonly error = signal('');
+  readonly severalEngagements = computed(() => (this.session.current()?.engagements?.length ?? 0) > 1);
   private operation = 0;
   constructor() {
     effect(() => {
@@ -119,7 +121,7 @@ export class NativePortalAccount {
     this.pending.set({ termsDigest, termsVersion: s.termsVersion });
     this.state.set(null); this.assent.set(false); this.busy.set(true); this.error.set('');
     try {
-      const result = await this.api.command(endpoint, { acknowledged: true, termsDigest });
+      const result = await this.api.command(endpoint, { acknowledged: true, termsDigest, engagementId: actor.engagementId });
       if (!valid()) return;
       if (!result.ok && !result.unknown) {
         this.pending.set(null);

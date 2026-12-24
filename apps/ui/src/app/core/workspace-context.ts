@@ -46,10 +46,31 @@ const engagementContext = obj({
 const resourceParent = obj({ id: guid, engagementId: guid });
 const choicePageSize = 100;
 
-function serviceLabel(value: string): string {
+export function serviceLabel(value: string): string {
   const words = value.trim().replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').split(/\s+/).filter(Boolean);
   return words.length ? words.map(word => word.toLowerCase()).map(word => word[0].toUpperCase() + word.slice(1)).join(' ') : 'Engagement';
 }
+
+/** The bar below the header, for staff and for clients with several engagements. */
+export const contextBarStyles = `
+    :host { display: block; }
+    .context-bar { display: flex; align-items: center; justify-content: space-between; gap: .75rem 1rem;
+      flex-wrap: wrap; padding: .5rem 1rem; border-bottom: 1px solid var(--as-shell-border, #dbe3ef);
+      background: var(--as-surface, #fff); color: var(--as-text, #172033); }
+    .context-summary, .context-actions { display: flex; align-items: center; gap: .5rem .85rem; flex-wrap: wrap; min-width: 0; }
+    .context-caption { color: var(--as-muted, #526078); font-size: .8rem; }
+    .context-summary strong { overflow-wrap: anywhere; }
+    .context-actions label { display: inline-flex; align-items: center; gap: .4rem; }
+    select, button, a { min-height: 2.5rem; }
+    select { max-width: min(32rem, 80vw); }
+    a { display: inline-flex; align-items: center; }
+    :focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+    @media (max-width: 520px) {
+      .context-bar { align-items: flex-start; padding-inline: .75rem; }
+      .context-actions, .context-actions label { width: 100%; }
+      select { flex: 1; min-width: 0; max-width: 100%; }
+    }
+  `;
 
 /** Route-derived, read-only context. It never changes the authenticated firm or grants. */
 @Component({
@@ -103,25 +124,7 @@ function serviceLabel(value: string): string {
       </section>
     }
   `,
-  styles: `
-    :host { display: block; }
-    .context-bar { display: flex; align-items: center; justify-content: space-between; gap: .75rem 1rem;
-      flex-wrap: wrap; padding: .5rem 1rem; border-bottom: 1px solid var(--as-shell-border, #dbe3ef);
-      background: var(--as-surface, #fff); color: var(--as-text, #172033); }
-    .context-summary, .context-actions { display: flex; align-items: center; gap: .5rem .85rem; flex-wrap: wrap; min-width: 0; }
-    .context-caption { color: var(--as-muted, #526078); font-size: .8rem; }
-    .context-summary strong { overflow-wrap: anywhere; }
-    .context-actions label { display: inline-flex; align-items: center; gap: .4rem; }
-    select, button, a { min-height: 2.5rem; }
-    select { max-width: min(32rem, 80vw); }
-    a { display: inline-flex; align-items: center; }
-    :focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
-    @media (max-width: 520px) {
-      .context-bar { align-items: flex-start; padding-inline: .75rem; }
-      .context-actions, .context-actions label { width: 100%; }
-      select { flex: 1; min-width: 0; max-width: 100%; }
-    }
-  `,
+  styles: contextBarStyles,
 })
 export class WorkspaceContext {
   private readonly router = inject(Router);

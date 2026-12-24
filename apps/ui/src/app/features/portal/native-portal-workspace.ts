@@ -127,7 +127,7 @@ export class NativePortalWorkspace {
   private readonly session = inject(SessionService);
   private readonly scope = computed(() => {
     const s = this.session.current();
-    return s?.staff === false && s.nativePortalAccount ? JSON.stringify([s.userId,s.firmId,s.generation,this.session.invalidation()]) : null;
+    return s?.staff === false && s.nativePortalAccount && !this.session.opening() ? JSON.stringify([s.userId,s.firmId,s.generation,this.session.invalidation()]) : null;
   });
   readonly terms = this.api.resource(() => this.scope() ? '/api/ui/portal/first-sign-in' : null, portalTermsState);
   private readonly page = linkedSignal({source: this.scope,computation: () => 0});

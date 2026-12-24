@@ -382,6 +382,15 @@ test('[AC-03] a Partner authorizes, dispatches and records the client\'s signed 
         throw rollback;
       }), error => error === rollback);
     }
+    // The server remembers that this PDF opens, but still confirms the stored bytes on every check.
+    const undo = new Error('restore the signed PDF');
+    await assert.rejects(db.$transaction(async tx => {
+      await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
+      await tx.engagementLetterSignedPdf.update({ where: { id: firstPdf }, data: { content: new Uint8Array(rescanned) } });
+      assert.equal(await server.hasAcceptedTermsForFeeAgreement(tx, agreement), false);
+      throw undo;
+    }), error => error === undo);
+    assert.equal(await server.hasAcceptedTermsForFeeAgreement(db, agreement), true);
     const verified = await readiness();
     assert.deepEqual([verified.engagementLetter.status, verified.advancePayment.status, verified.activation.status],
       ['ISSUED', 'NOT_LINKED', 'BLOCKED']);

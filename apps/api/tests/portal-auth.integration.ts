@@ -184,7 +184,7 @@ test('[AC-06] client portal invitation, first reset, session isolation and payme
       data: [receiptData], skipDuplicates: true,
     })));
     assert.deepEqual(competingWrites.map(({ count }) => count).sort(), [0, 1]);
-    const receipt = await db.portalFirstSignInReceipt.findUniqueOrThrow({ where: { firmId_portalUserId: { firmId, portalUserId } } });
+    const receipt = await db.portalFirstSignInReceipt.findFirstOrThrow({ where: { firmId, portalUserId } });
     assert.deepEqual({
       firmId: receipt.firmId, clientId: receipt.clientId, engagementId: receipt.engagementId,
       portalUserId: receipt.portalUserId, membershipId: receipt.membershipId, termsVersion: receipt.termsVersion,
