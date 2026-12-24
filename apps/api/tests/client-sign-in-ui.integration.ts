@@ -125,7 +125,7 @@ test('[AC-06] a client signs in with a password and a code from their phone, and
       await photograph(page, 'client-sign-in', problems);
       await page.getByRole('button', { name: 'Sign in', exact: true }).last().click();
       await page.getByRole('link', { name: 'Open your engagement' }).click();
-      await page.getByText('needs current terms acceptance').waitFor();
+      await page.getByText('Please accept the terms of the portal first.').waitFor();
       assert.equal(new URL(page.url()).pathname, '/ui/portal');
     };
     await visit().catch(async error => { throw new Error(`The client sees: ${await page.locator('body').innerText()} ${problems.join('; ')}`, { cause: error }); });

@@ -2205,7 +2205,7 @@ if (process.env['CLIENT_PACKAGE']) test('Client reviews sealed package and recov
     const save = page.getByRole('button', { name: 'Record decision' });
     await expect(save).toBeDisabled();
     await page.getByLabel('Evidence reference').fill('Reviewed QAR report');
-    await page.getByRole('checkbox', { name: /I reviewed this exact report/ }).check();
+    await page.getByRole('checkbox', { name: /I reviewed this report/ }).check();
     let committed = false;
     await page.route(origin + '/api/ui/portal/accounting/packages/' + id + '/decision', async route => {
       const response = await route.fetch();
@@ -2284,7 +2284,7 @@ if (process.env['FIGURES_PACKAGE']) test('Client acknowledges figures before a r
     const save = page.getByRole('button', { name: 'Record decision' });
     await page.getByLabel('Evidence reference').fill('Figures only');
     await expect(save).toBeDisabled();
-    await page.getByRole('checkbox', { name: /I reviewed this exact package/ }).check();
+    await page.getByRole('checkbox', { name: /I reviewed this package/ }).check();
     await save.click();
     await expect(page.getByText('Management decision recorded for this package.')).toBeVisible();
     await page.reload();

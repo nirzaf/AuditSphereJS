@@ -93,7 +93,7 @@ describe('client package decision receipt recovery', () => {
     expect(post.request.body.evidenceReference).toBe('Board minute 4');
     post.flush({ value: decisionId });
     await harness.fixture.whenStable();
-    expect(harness.routeNativeElement?.textContent).toContain('Management decision recorded for this exact package');
+    expect(harness.routeNativeElement?.textContent).toContain('Management decision recorded for this package');
     expect(sessionStorage.length).toBe(0);
     http.expectOne(`/api/ui/portal/accounting/packages/${packageId}`).flush({ ...packageView, managementDecision: 'APPROVED', latestDecisionId: decisionId });
     await harness.fixture.whenStable();
