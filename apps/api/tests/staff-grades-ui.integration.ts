@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { photograph, uiBrowser } from './ui-browser.js';
 import { withYearlyClient } from './yearly-engagement-fixture.js';
 
-test('[AC-08] an administrator records staff grades before anybody can lead an engagement', { timeout: 280_000 }, () => withYearlyClient(async firm => {
+test('[D33] an administrator records staff grades before anybody can lead an engagement', { timeout: 280_000 }, () => withYearlyClient(async firm => {
   const { server, db, ok, failure, firmId, partner, colleague, finance, administrator, origin } = firm;
   const url = 'administration/staff-grades', at = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10), today = at(0);
   type People = { userId: string; name: string; grades: string[]; history: { grade: string; from: string; until: string | null; version: number; recordedBy: string }[] }[];
