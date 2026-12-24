@@ -29,12 +29,6 @@ const taxonomyLineFields: readonly ScreenField[] = [
   { key: 'statementSection', label: 'Statement section', type: 'select', options: taxonomyStatementSections, required: true },
   { key: 'sortOrder', label: 'Sort order', type: 'integer', required: true },
 ];
-const preparationLineFields: Record<string,readonly ScreenField[]> = {
- procedure:[{key:'instruction',label:'Procedure instruction',required:true},{key:'evidence',label:'Evidence reference',required:false},{key:'finding',label:'Prepared finding',required:false}],
- evidence:[{key:'reference',label:'Evidence reference',required:true},{key:'kind',label:'Reference type',type:'select',options:['Digital file','Physical binder'],required:true},{key:'location',label:'File location or binder index',required:true}],
- confirmation:[{key:'counterparty',label:'Counterparty',required:true},{key:'email',label:'Contact email',type:'email',required:false},{key:'reference',label:'Confirmation reference',required:true},{key:'note',label:'Prepared follow-up note',required:false}],
- schedule:[{key:'staff',label:'Team member',required:true},{key:'role',label:'Proposed role',type:'select',options:['Preparer','Reviewer','Engagement Partner'],required:true},{key:'allocation',label:'Proposed assignment',required:true}],
-};
 // Presentation drafts only. No localStorage, tokens, approval or business state.
 const sessionDrafts = new Map<string, DraftValues>();
 let sessionIdentity = ''; // Memory only; clear drafts when the authenticated session changes.
@@ -127,15 +121,18 @@ export class ModuleWorkspace {
   }
   refresh() { void this.run(generation => this.read(generation)); }
   onLineChanges(event: { rows: EditorRow[]; valid: boolean }) { this.lines.set(event.rows); this.linesValid.set(event.valid); this.confirm.set(false); this.commandKey=crypto.randomUUID(); this.error.set('');this.keepDraft(); }
-  lineFields(screen: ModuleScreen): readonly ScreenField[] { return screen.lineKind === 'taxonomy' ? taxonomyLineFields : screen.lineKind==='adjustment'?adjustmentLineFields:preparationLineFields[screen.lineKind??'']??[]; }
+  lineFields(screen: ModuleScreen): readonly ScreenField[] { return screen.lineKind === 'taxonomy' ? taxonomyLineFields : adjustmentLineFields; }
   lineMinimum(screen: ModuleScreen): number { return screen.lineKind === 'adjustment' ? 2 : 1; }
-  lineTitle(screen: ModuleScreen): string { return screen.lineKind === 'taxonomy' ? 'Taxonomy lines' : screen.lineKind==='adjustment'?'Journal lines':screen.lineKind==='procedure'?'Procedure steps':screen.lineKind==='evidence'?'Evidence references':screen.lineKind==='confirmation'?'Confirmation counterparties':'Proposed team assignments'; }
+  lineTitle(screen: ModuleScreen): string { return screen.lineKind === 'taxonomy' ? 'Taxonomy lines' : 'Journal lines'; }
+  /** The screen in the main workspace. Without a chosen engagement the person starts from their portfolio. */
+  workspaceLink(path: string): string {
+    const id = this.engagementId().trim().toLowerCase(), known = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id);
+    return '/ui' + (path.includes('{e}') ? known ? path.replace('{e}', id) : '/app' : path);
+  }
   prepare() {
     this.submitted.set(true); this.form.markAllAsTouched(); if (this.form.invalid) {this.error.set('Complete the highlighted fields before continuing.');this.focus('[data-form-error]');return;}
     if (this.screen().lineKind && !this.linesValid()) { this.error.set('Review the structured lines before confirming.');this.focus('[data-form-error]');return; }
-    if (this.screen().action) { this.confirm.set(true);this.focus('.confirmation h2'); return; }
-    this.keepDraft();
-    this.message.set('Draft kept in this session. It has not been submitted or approved. Closing or reloading the application clears session drafts.');
+    this.confirm.set(true); this.focus('.confirmation h2');
   }
   discard() { sessionDrafts.delete(`${this.engagementId()}:${this.screenId()}`); this.form.reset(Object.fromEntries(Object.keys(this.form.controls).map(key => [key,'']))); this.lines.set([]); this.linesValid.set(false); this.lines.set([]);this.editorRevision.update(value=>value+1);this.submitted.set(false);this.message.set('Draft cleared.'); this.confirm.set(false); this.error.set(''); }
   save() {
@@ -153,8 +150,7 @@ export class ModuleWorkspace {
       if (!this.linesValid()) { this.error.set('Review one or more taxonomy lines before confirming.'); return; }
       body['lines'] = this.lines().map((row, index) => ({ code: row['code'], label: row['label'], statementSection: row['statementSection'], sortOrder: Number(row['sortOrder'] ?? index) }));
     }
-    // Session-only workspaces use one confirmation gate for the whole preparation; the
-    // adjustments and taxonomy editors keep their own line lists outside that draft form.
+    // The adjustments and taxonomy editors keep their own line lists outside the form.
     const schema = screen.id === 'materiality' ? calculateMaterialitySchema : screen.id === 'risks' ? createRiskSchema : screen.id === 'reviews' ? raiseReviewNoteSchema : screen.id === 'publications' ? publishSchema : screen.id === 'proposals' ? createProposalSchema : screen.id === 'dual-key' ? recordRiskClearanceSchema : screen.id === 'advance' ? issueInvoiceSchema : screen.lineKind === 'taxonomy' ? createTaxonomySchema : createAdjustmentJournalSchema;
     const parsed = schema.safeParse(body);
     if (!parsed.success) { this.error.set(parsed.error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join(' · ')); return; }

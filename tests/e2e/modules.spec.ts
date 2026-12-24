@@ -8,8 +8,8 @@ test('every module workspace renders with clear authority boundaries and mobile 
     await page.goto(`/?module=${screen.module}&view=${screen.id}`);
     await expect(page.getByRole('navigation',{name:'Module workspaces'}).getByRole('button',{name:screen.title,exact:true})).toHaveAttribute('aria-current','page');
     await expect(page.locator('main h1')).toBeVisible();
-    if (!screen.endpoint && screen.fields.length > 0 && screen.id!=='trial-balance') await expect(page.getByText('Preparation only',{exact:true})).toBeVisible();
-    if (!screen.endpoint && screen.fields.length > 0) {
+    if (screen.workspace) await expect(page.locator('.preparation-notice').getByRole('link',{name:`Open ${screen.workspace.name}`})).toBeVisible();
+    if (screen.fields.length > 0) {
       const unnamedFields = await page.locator('.editor-panel form :is(input,select,textarea)').evaluateAll(elements => elements.filter(element => !(element as HTMLInputElement).name).length);
       expect(unnamedFields, `${screen.id} form fields need stable names`).toBe(0);
       const emailField = screen.fields.find(field => field.type === 'email');
@@ -87,14 +87,14 @@ test('Practice expenses creates and posts a classified journal through the real 
 });
 test('session drafts survive module navigation and browser history preserves the workspace', async ({page}) => {
   await page.route('**/api/v1/identity/config',route=>route.fulfill({json:{provider:'development'}}));
-  await page.goto('/?module=Commercial&view=leads');
-  await page.getByLabel('Legal entity name').fill('Synthetic draft');
-  await page.getByRole('navigation',{name:'Business modules'}).getByRole('button',{name:'Governance',exact:true}).click();
-  await expect(page.getByRole('heading',{name:'Acceptance & continuance',exact:true})).toBeVisible();
+  await page.goto('/?module=Governance&view=risks');
+  await page.getByLabel('Risk title').fill('Synthetic draft');
+  await page.getByRole('navigation',{name:'Business modules'}).getByRole('button',{name:'Commercial',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Lead pipeline',exact:true})).toBeVisible();
   await page.goBack();
-  await expect(page.getByLabel('Legal entity name')).toHaveValue('Synthetic draft');
+  await expect(page.getByLabel('Risk title')).toHaveValue('Synthetic draft');
   await page.getByRole('button',{name:'Clear draft',exact:true}).click();
-  await expect(page.getByLabel('Legal entity name')).toHaveValue('');
+  await expect(page.getByLabel('Risk title')).toHaveValue('');
 });
 test('protected risk submission requires confirmation and displays server authorization errors',async({page})=>{
   await page.route('**/api/v1/identity/config',route=>route.fulfill({json:{provider:'development'}}));

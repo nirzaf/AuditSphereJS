@@ -34,18 +34,35 @@ it('mounts the real monthly firm statement through the Practice workspace catalo
   expect(moduleScreens.find(item => item.id === 'profit-loss')?.module).toBe('Practice');
   fixture.destroy();
 });
-it('validates preparation drafts without sending a business mutation and isolates engagements', async () => {
+it('validates a draft without sending a business mutation and isolates engagements', async () => {
   const request = vi.fn(); vi.stubGlobal('fetch',request);
-  const fixture = await create('leads'); const view = fixture.componentInstance;
+  const fixture = await create('risks'); const view = fixture.componentInstance;
   view.prepare(); expect(view.form.invalid).toBe(true); expect(request).not.toHaveBeenCalled();
-  view.form.patchValue({legalName:'Draft entity',channel:'Email',contactName:'Liaison',email:'liaison@example.test',scope:'Annual audit'});
-  view.prepare(); expect(view.message()).toContain('not been submitted');
+  view.form.patchValue({title:'Draft risk',description:'Revenue cut-off'});
+  view.prepare(); expect(view.confirm()).toBe(true); expect(request).not.toHaveBeenCalled();
   fixture.componentRef.setInput('engagementId','engagement-b'); fixture.detectChanges(); await fixture.whenStable();
-  expect(view.form.controls['legalName'].value).toBe('');
+  expect(view.form.controls['title'].value).toBe('');
   fixture.componentRef.setInput('engagementId','engagement-a'); fixture.detectChanges(); await fixture.whenStable();
-  expect(view.form.controls['legalName'].value).toBe('Draft entity');
+  expect(view.form.controls['title'].value).toBe('Draft risk');
   fixture.componentRef.setInput('token','different-session'); fixture.detectChanges(); await fixture.whenStable();
-  expect(view.form.controls['legalName'].value).toBe(''); fixture.destroy();
+  expect(view.form.controls['title'].value).toBe(''); fixture.destroy();
+});
+it('has no form that saves nothing: the other work opens in the main workspace', async () => {
+  const request = vi.fn(); vi.stubGlobal('fetch',request);
+  for (const screen of moduleScreens) expect(!!screen.endpoint || screen.fields.length === 0, screen.id).toBe(true);
+  const others = moduleScreens.filter(screen => screen.workspace);
+  expect(others).toHaveLength(22);
+  const id = 'AAAAAAAA-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  for (const screen of others) {
+    const fixture = await create(screen.id); const link = () => (fixture.nativeElement as HTMLElement).querySelector('.preparation-notice a')!.getAttribute('href')!;
+    expect((fixture.nativeElement as HTMLElement).querySelector('form'), screen.id).toBeNull();
+    // Without a real engagement the person starts from the portfolio.
+    expect(link()).toBe('/ui' + (screen.workspace!.path.includes('{e}') ? '/app' : screen.workspace!.path));
+    fixture.componentRef.setInput('engagementId', id); fixture.detectChanges(); await fixture.whenStable();
+    expect(link()).toBe('/ui' + screen.workspace!.path.replace('{e}', id.toLowerCase()));
+    fixture.destroy();
+  }
+  expect(request).not.toHaveBeenCalled();
 });
 it('requires review and sends decimal strings to the exact engagement scope', async () => {
   const request = vi.fn().mockImplementation(async () => new Response(JSON.stringify([]))); vi.stubGlobal('fetch',request);
@@ -111,12 +128,12 @@ it('discards a late response after changing engagement scope', async () => {
 });
 
 it('clears a restored draft instead of resetting to its original saved values', async () => {
-  const fixture = await create('leads','clear-session'); const view = fixture.componentInstance;
-  view.form.controls['legalName'].setValue('Prepared name');
-  fixture.componentRef.setInput('screenId','entities'); fixture.detectChanges(); await fixture.whenStable();
-  fixture.componentRef.setInput('screenId','leads'); fixture.detectChanges(); await fixture.whenStable();
-  expect(view.form.controls['legalName'].value).toBe('Prepared name'); view.discard();
-  expect(view.form.controls['legalName'].value).toBe(''); fixture.destroy();
+  const fixture = await create('risks','clear-session'); const view = fixture.componentInstance;
+  view.form.controls['title'].setValue('Prepared name');
+  fixture.componentRef.setInput('screenId','reviews'); fixture.detectChanges(); await fixture.whenStable();
+  fixture.componentRef.setInput('screenId','risks'); fixture.detectChanges(); await fixture.whenStable();
+  expect(view.form.controls['title'].value).toBe('Prepared name'); view.discard();
+  expect(view.form.controls['title'].value).toBe(''); fixture.destroy();
 });
 it('posts the exact loaded journal version and never overwrites its monetary lines', async () => {
   const request = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({id:'journal-a',version:3,lines:[{accountCode:'1000',debit:'10.000000',credit:'0.000000'}]}))).mockImplementation(async () => new Response('[]')); vi.stubGlobal('fetch',request);
@@ -267,14 +284,8 @@ it('requires another review after editing structured lines',async()=>{
   view.form.patchValue({reference:'Reference',memo:'Explanation'});view.onLineChanges({rows:[{accountCode:'1000',debit:'10',credit:'0'},{accountCode:'2000',debit:'0',credit:'10'}],valid:true});view.prepare();expect(view.confirm()).toBe(true);
   view.onLineChanges({rows:[{accountCode:'1000',debit:'20',credit:'0'},{accountCode:'2000',debit:'0',credit:'20'}],valid:true});expect(view.confirm()).toBe(false);fixture.destroy();
 });
-it('keeps repeated workprogram preparation in session without calling a business API',async()=>{
-  const request=vi.fn();vi.stubGlobal('fetch',request);const fixture=await create('workprogram','procedure-session');const view=fixture.componentInstance;
-  view.form.patchValue({fsli:'Cash and equivalents',assertion:'Existence',assignee:'Synthetic preparer',procedure:'Verify bank reconciliation'});
-  view.onLineChanges({valid:true,rows:[{instruction:'Inspect reconciliation',evidence:'Draft reference',finding:''},{instruction:'Prepare exception follow-up',evidence:'',finding:''}]});view.prepare();
-  expect(view.message()).toContain('not been submitted');expect(request).not.toHaveBeenCalled();fixture.destroy();
-});
-it('focuses an announced error summary after invalid preparation',async()=>{
-  const fixture=await create('leads','focus-session');const view=fixture.componentInstance;view.prepare();fixture.detectChanges();await fixture.whenStable();
+it('focuses an announced error summary after invalid input',async()=>{
+  const fixture=await create('risks','focus-session');const view=fixture.componentInstance;view.prepare();fixture.detectChanges();await fixture.whenStable();
   const summary=fixture.nativeElement.querySelector('[data-form-error]');expect(summary).not.toBeNull();expect(document.activeElement).toBe(summary);expect(summary.getAttribute('role')).toBe('alert');fixture.destroy();
 });
 

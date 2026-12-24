@@ -77,7 +77,7 @@ it('shows the selected-engagement state instead of asking the user to select aga
   expect(fixture.nativeElement.querySelector('main h1')?.textContent).toContain('Workprograms');
   expect(fixture.nativeElement.textContent).toContain('Engagement selected. The server checks your access again for every request.');
   expect(fixture.nativeElement.textContent).not.toContain('Choose an engagement to continue;');
-  expect(fixture.nativeElement.textContent).toContain('Preparation only');
+  expect(fixture.nativeElement.querySelector('.preparation-notice a')?.getAttribute('href')).toBe(`/ui/app/engagements/${engagementId}/audit-fieldwork`);
   expect(fixture.nativeElement.textContent).not.toContain('Load its records to continue.');
   expect(fixture.nativeElement.querySelector('p.notice')).toBeNull();
 

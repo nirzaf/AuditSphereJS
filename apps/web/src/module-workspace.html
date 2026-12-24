@@ -11,7 +11,7 @@
 } @else if (screen().id === 'templates') {
   <document-templates [token]="token()" [engagementId]="engagementId()" [entra]="entra()" />
 } @else {
-  <section class="intro title-row"><div><div class="eyebrow">{{ screen().module }} WORKSPACE</div><h1>{{ screen().title }}</h1><p>{{ screen().description }}</p></div><span class="availability">{{ screen().endpoint ? 'Engagement records' : 'Preparation workspace' }}</span></section>
+  <section class="intro title-row"><div><div class="eyebrow">{{ screen().module }} WORKSPACE</div><h1>{{ screen().title }}</h1><p>{{ screen().description }}</p></div><span class="availability">{{ screen().endpoint ? 'Engagement records' : 'Main workspace' }}</span></section>
   <div class="module-layout">
     <div class="module-main">
       @if(error()) { <div class="error-notice" role="alert" tabindex="-1" data-form-error><h2>Review the requested action</h2><p>{{error()}}</p><ul>@for(field of screen().fields;track field.key){@if(invalid(field)){<li><a [href]="'#' + screen().id + '-' + field.key">Review {{field.label.toLowerCase()}}</a></li>}}</ul></div> }
@@ -32,9 +32,9 @@
             </td></tr> }</tbody></table></div>
           } @else { <div class="record-empty"><span class="empty-mark" aria-hidden="true">≡</span><h3>{{ loaded() ? (search() ? 'No matching records' : 'No records yet') : 'Your engagement records' }}</h3><p>{{ loaded() ? 'Create a record where available, or adjust your search.' : 'Connect above, then load records. No client data is shown before authorization.' }}</p></div> }
         </section>
-      } @else { <div class="preparation-notice"><strong>Preparation only</strong><p>This workflow is not yet available for submission. Drafts stay in this session and do not create client records, send messages, record payments or grant approval.</p></div> }
+      } @else if (screen().workspace; as target) { <div class="preparation-notice"><strong>{{ target.name }}</strong><p>This work is done in the main workspace of AuditSphere, where it is saved, reviewed and approved.</p><p><a [href]="workspaceLink(target.path)">Open {{ target.name }}</a></p></div> }
       @if (screen().fields.length) {
-        <section class="panel editor-panel"><div class="panel-top"><div><h2>{{ screen().action ? screen().action : 'Prepare a draft' }}</h2><p>Required fields are marked with an asterisk.</p></div></div>
+        <section class="panel editor-panel"><div class="panel-top"><div><h2>{{ screen().action }}</h2><p>Required fields are marked with an asterisk.</p></div></div>
           <form [formGroup]="form" autocomplete="off" (ngSubmit)="prepare()"><div class="form-grid">
             @for(field of screen().fields; track field.key) { <div class="form-field" [class.full-width]="field.type === 'textarea'"><label [for]="screen().id + '-' + field.key">{{ field.label }}{{ field.required ? ' *' : '' }}</label>
               @if(field.type === 'select') { <select [id]="screen().id + '-' + field.key" [name]="screen().id + '-' + field.key" autocomplete="off" [formControlName]="field.key" [attr.aria-invalid]="invalid(field) ? 'true' : null" [attr.aria-describedby]="invalid(field) ? field.key + '-error' : null"><option value="" disabled>Select {{ field.label.toLowerCase() }}</option>@for(option of field.options; track option) { <option [value]="option">{{ option }}</option> }</select> }
@@ -44,7 +44,7 @@
             </div> }
           </div>
           @if(screen().lineKind) { <line-editor [fields]="lineFields(screen())" [scopeKey]="engagementId() + ':' + screen().id + ':' + editorRevision()" [submitted]="submitted()" [initialValues]="lines()" [minimum]="lineMinimum(screen())" [title]="lineTitle(screen())" (changed)="onLineChanges($event)" /> }
-          <div class="form-footer"><button type="button" (click)="discard()" [disabled]="busy()">Clear draft</button><button class="primary" [disabled]="busy()">{{ screen().action ? 'Review ' + screen().action?.toLowerCase() : 'Keep draft in session' }}</button></div></form>
+          <div class="form-footer"><button type="button" (click)="discard()" [disabled]="busy()">Clear draft</button><button class="primary" [disabled]="busy()">{{ 'Review ' + screen().action?.toLowerCase() }}</button></div></form>
         </section>
       }
       @if(confirm()) { <section class="panel confirmation" aria-label="Review submission"><h2 tabindex="-1">Confirm engagement submission</h2><p>This action sends the prepared values to the selected engagement. The server verifies your authority and workflow gates.</p><dl>@for(field of screen().fields; track field.key) { <dt>{{field.label}}</dt><dd>{{form.controls[field.key].value || 'Not provided'}}</dd> }@if(screen().lineKind) { <dt>{{lineTitle(screen())}}</dt><dd>{{lines().length}} reviewed {{linesValid() ? 'and valid' : 'but incomplete'}}.</dd> }</dl><button (click)="confirm.set(false)" [disabled]="busy()">Continue editing</button><button class="primary" (click)="save()" [disabled]="busy()">Confirm and submit</button></section> }
@@ -70,6 +70,6 @@
       }
       @if(message()) { <p class="success-notice" role="status">{{message()}}</p> }
     </div>
-    <aside class="workflow-guide"><h2>Workflow guidance</h2><ol>@for(step of screen().guidance; track $index) { <li>{{ step }}</li> }</ol><div class="guide-boundary"><strong>{{ screen().endpoint ? 'Authority stays with your engagement role' : 'Drafts are not business records' }}</strong><p>{{ screen().endpoint ? 'Navigation does not grant permission. Approvals and workflow checks run on the server.' : 'Complete workflow submission and professional approval remain separate from preparation.' }}</p></div></aside>
+    @if (screen().endpoint) { <aside class="workflow-guide"><h2>Workflow guidance</h2><ol>@for(step of screen().guidance; track $index) { <li>{{ step }}</li> }</ol><div class="guide-boundary"><strong>Authority stays with your engagement role</strong><p>Navigation does not grant permission. Approvals and workflow checks run on the server.</p></div></aside> }
   </div>
 }

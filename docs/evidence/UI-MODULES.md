@@ -1,5 +1,10 @@
 # Module UI coverage
 
+**2026-12-24:** the forms that saved nothing are gone. Twenty-two workspaces of this earlier interface (`/`) now name the screen of
+the main workspace (`/ui`) where the work is saved, reviewed and approved, and link to it. Seventeen connected workspaces are
+unchanged. `apps/web/src/module-workspace.spec.ts` fails if a form without a server route comes back. The table and the text
+below describe the state of 2026-10-08.
+
 Verified 2026-10-04; recounted 2026-10-08 from the table below: 39 workspaces across five modules; 14 connected views and 25 preparation-only views (the earlier summary said 38, 11 and 27, which did not match the table). Preparation forms keep memory-only drafts and cannot approve, bill, send, sign, release or archive records.
 
 | Module | Workspace | Current UI boundary |

@@ -1,5 +1,8 @@
 # Preparation-workspace removal guideline
 
+> **Done on 2026-12-24.** The workflows listed here are served in the main workspace (`/ui`, `docs/parity/README.md`). The preparation
+> forms were replaced by links to those screens. This page is kept as the record of the plan.
+
 **Status:** Approved for implementation planning under the repository owner's existing delegation to Codex for implementation defaults (2026-10-08). This is a task map, not evidence that a screen is implemented or accepted. It does not change `docs/requirements/CURRENT.md`. Professional methodology, security and records acceptance remains under T168/T158.
 
 ## Rule for removing a preparation form
