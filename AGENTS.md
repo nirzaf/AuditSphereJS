@@ -4,7 +4,7 @@ NestJS 12 + Fastify 5 modular monolith, Angular 22 standalone SPA, one PostgreSQ
 
 ## Read in this order
 
-1. [docs/00-index.md](docs/00-index.md) — what is done (skip it), what remains, open decisions, and the remaining-work entry for your task. `docs/IMPLEMENTATION-STATUS.md` is history; read it only for a specific dated entry.
+1. [docs/COMPLETION-REPORT.md](docs/COMPLETION-REPORT.md) — what is proven, the known limits and what the firm still owes. Then [docs/00-index.md](docs/00-index.md) — what is done (skip it), what remains, open decisions, and the remaining-work entry for your task. `docs/IMPLEMENTATION-STATUS.md` is history; read it only for a specific dated entry.
 2. The target task `docs/tasks/<phase>/T###-*.md` — outcome, allowed areas, non-goals, acceptance criteria and the exact `CURRENT.md` line ranges it must satisfy.
 3. The task's verified delta in `docs/00-index.md` §3 and §4 (the `docs/plan/stories/` files it names are not in the repository yet).
 4. The owning module README `packages/server/src/modules/<module>/README.md` — purpose, owned records, exported facades, invariants, tests.
@@ -19,10 +19,11 @@ Token budget: quote the `CURRENT.md` line ranges the task cites instead of loadi
 | Path | Role |
 | :--- | :--- |
 | `apps/api/src/main.ts`, `apps/worker/src/main.ts` | Process composition. The API imports the domain and platform modules and wires global prefix, helmet, correlation id, log redaction, error filter and Swagger here; no business logic. |
-| `apps/web/src/main.ts` | Angular bootstrap with lazy routes `''` workspace, `'portal'` client portal, `**` redirect. |
-| `apps/web/src/module-catalog.ts`, `module-workspace.ts`, `line-editor.ts` | The five modules' workspace screens and the shared repeating-line editor; per-screen connectivity boundary in `docs/evidence/UI-MODULES.md`. |
+| `apps/ui/src/app/` | **The main workspace** for staff and clients, served under `/ui`: routes in `app.routes.ts`, screens in `features/<area>/`, `/api/ui/*` calls in `core/`. Its specs run with `bun --bun run test:ui`. |
+| `apps/web/src/main.ts` | Earlier workspace and sign-in pages: Angular bootstrap with lazy routes `''` workspace, `'portal'` client portal, `**` redirect. |
+| `apps/web/src/module-catalog.ts`, `module-workspace.ts`, `line-editor.ts` | The five modules' screens of the earlier workspace and the shared repeating-line editor; per-screen connectivity boundary in `docs/evidence/UI-MODULES.md`. |
 | `packages/server/src/modules/<module>/` | Domain services plus `*-controller.ts` for `commercial`, `governance`, `fieldwork`, `reporting`, `practice`. |
-| `packages/server/src/platform/` | Shared mechanisms: money, clock, unit of work, auth/authz, audit chain, leases, storage, repository, config, db, runtime. Flat files, not the nested `platform/<area>/` folders the guide 04 sketch shows. |
+| `packages/server/src/platform/` | Shared mechanisms: money, clock, unit of work, auth/authz, audit chain, leases, storage, repository, config, db, runtime. Mostly flat files. |
 | `packages/server/src/worker.ts` | Outbox relay, queue consumer and import parsing behavior. |
 | `packages/server/src/generated/prisma/` | Generated client and model types. Regenerate with `bun --bun run db:generate`; never hand-edit. |
 | `packages/contracts/src/` | Browser-safe transport schemas, enums and generated types, including lifecycle commands. |
@@ -119,7 +120,7 @@ After completing every minor task or logical unit of work, follow these steps in
 ## Traps
 
 - `bun --bun run verify:task` has no fallback. An ID absent from the recipe map in `scripts/verify-task.ts` throws `Task T### has no recorded verification recipe. It cannot be verified.` Implementing a task means adding its recipe in the same change, and it must run through Bun.
-- Cross-module access is permitted only through `../<module>/public.js` (`scripts/check-boundaries.ts`). `commercial` and `practice` already have a `public.ts`; add exports there rather than importing implementation files. `fieldwork`, `governance` and `reporting` have none yet — create it in the same change that first needs it. Browser code may import nothing matching `@auditsphere/server`, `@prisma/` or `packages/server`.
+- Cross-module access is permitted only through `../<module>/public.js` (`scripts/check-boundaries.ts`). Every module has a `public.ts`; add exports there rather than importing implementation files. Browser code may import nothing matching `@auditsphere/server`, `@prisma/` or `packages/server`.
 - Health routes are excluded from the `api/v1` global prefix: `/health`, `/health/live`, `/health/ready`. Everything else is `/api/v1/...`, `/api/docs` exists only outside production, and Angular emits to `dist/web/browser` and `dist/ui/browser`. The API serves both when `WEB_ROOT` is set (`apps/api/src/web-files.ts`), and CI packages both. `dev:web` proxies `/api`, so browser code uses relative paths.
 - `docs/evidence/<T###>/` and `docs/benchmarks-local.json` are measured history. Append; never overwrite a prior result or reuse an older pass on a new build.
 - Bun 1.5.0 is pinned by `engines` and `packageManager`. Node 26.15.0 LTS is the narrow tooling fallback pinned in `.node-version`, used only for the Playwright CLI and the Node fallback smoke check. No new package without `docs/guides/02-compatibility-matrix.md` and `docs/guides/03-library-register.md` review.

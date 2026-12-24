@@ -7,20 +7,18 @@ One TypeScript modular monolith, one PostgreSQL business database, one Angular S
 ```text
 apps/
   api/                 Nest/Fastify HTTP and realtime composition
-  web/                 Angular standalone application
+  ui/                  Main workspace for staff and clients, served under /ui
+  web/                 Sign-in pages, client portal sign-in and the earlier workspace
   worker/              Background process composition
 packages/
   server/src/
-    modules/
-      commercial/ governance/ fieldwork/ reporting/ practice/
-    platform/
-      auth/ authorization/ database/ audit/ jobs/ documents/
-      storage/ portal/ realtime/ notifications/ observability/
+    modules/           commercial, governance, fieldwork, reporting, practice, microsoft365
+    platform/          Shared mechanisms, mostly flat files
+    worker.ts          Outbox relay, queue consumer, imports
   contracts/           Browser-safe transport schemas, enums and generated types
-  testing/             Small reusable fixtures and real-service test helpers
+  config/ observability/ testing/   Reserved names without code; see platform/observability and the test folders
 prisma/
   migrations/          One ordered reviewed migration history
-infra/                 Reproducible deployment/test configuration
 docs/                  Requirements, decisions, module contracts and evidence
 ```
 
@@ -33,8 +31,8 @@ This reusable `packages/server` arrangement replaces the older plan's assumption
 | Identity/platform | Principals, firm/client/engagement scope, memberships, sessions, durable operations, audit events and document metadata. |
 | Commercial | Leads, corporate relationships, contacts, proposals, commercial approvals and engagement-letter requests. |
 | Governance | One acceptance/continuance review, team/capacity/milestones, materiality versions and planning/risk sign-offs. |
-| Fieldwork | TB source/import/mapping versions, FSLIs, workprogram/evidence links, analytical review, sampling, client audit adjustments, notes, confirmations and SRM. |
-| Reporting | Opinion/basis, financial-statement/report snapshots, LOR workflow, signature orchestration, bundle release and archive lifecycle. |
+| Fieldwork | TB source/import/mapping versions, statement lines, workprogram/evidence links, analytical review, samples with their results, client audit adjustments, notes, confirmations, the review memorandum, the representation letter and SRM. |
+| Reporting | Opinion/basis, financial-statement/report snapshots, LOR workflow, signature orchestration, bundle release with its final documents and archive lifecycle. |
 | Practice | Chart of accounts, fiscal periods, invoices, payments/allocations, receipts, all firm ledger postings/reversals, time/rates/budgets and financial reports. |
 
 Client audit adjustments are not the audit firm's journal entries. Commercial/Reporting call Practice's invoice/posting facade under the caller's transaction where appropriate. They never create an alternative financial ledger. Reports read canonical postings and snapshot source versions when signed.
