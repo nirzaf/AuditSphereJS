@@ -6,6 +6,7 @@ import {financeIdentity,requirePortalCsrf,type PortalFinanceGrant} from '../../p
 import type {StaffSessionActor} from '../../platform/staff-session.js';
 import {requireStaffSession} from '../../platform/staff-session-lock.js';
 import {inspectReadability} from '../../platform/pdf-readability.js';
+import {requireCleanClientFile} from '../../platform/client-file-scan.js';
 import {UiError} from '../../platform/ui-errors.js';
 import {portalTermsKnown,requireNativePortalTerms} from '../commercial/public.js';
 import {completionWrite,type CompletionTx} from './completion-authority.js';
@@ -171,9 +172,9 @@ export function nativeRepresentationScanStaffState(a:Actor,d0:unknown,q:unknown)
   return cleanState(v,'STAFF',g,d);
  });
 }
-export function nativeRepresentationScanDownload(a:Actor,s0:unknown,q:unknown){
+export async function nativeRepresentationScanDownload(a:Actor,s0:unknown,q:unknown){
  const scanId=input(uuid,s0);input(empty,q);
- return staff(a,scanId,'DOWNLOAD',async(tx,k)=>{
+ const file=await staff(a,scanId,'DOWNLOAD',async(tx,k)=>{
   const v=await one(tx,Prisma.sql`SELECT public.native_representation_scan_staff(${k},NULL::text,NULL::text,NULL::boolean) v`);
   await requireConfiguredTerms(tx,a.firmId,v);
   const b=output(pdf,v),content=Buffer.from(b.contentBase64,'base64');
@@ -181,9 +182,13 @@ export function nativeRepresentationScanDownload(a:Actor,s0:unknown,q:unknown){
    content.length!==b.byteCount||sha(content)!==b.scanSha256||content.subarray(0,5).toString('ascii')!=='%PDF-')throw stale();
   return {content,sha256:b.scanSha256,fileName:b.fileName};
  });
+ await requireCleanClientFile(file.content);
+ return file;
 }
-export function nativeRepresentationScanVerify(a:Actor,s0:unknown,b:unknown,q:unknown){
+export async function nativeRepresentationScanVerify(a:Actor,s0:unknown,b:unknown,q:unknown){
  const scanId=input(uuid,s0),v=input(verify,b);input(empty,q);
+ // Nobody relies on a copy that the virus scan refuses.
+ await nativeRepresentationScanDownload(a,scanId,{});
  return staff(a,scanId,'VERIFY',async(tx,k)=>{
   const raw=await one(tx,Prisma.sql`SELECT public.native_representation_scan_staff(${k},
    ${v.expectedSha256}::text,${v.reason}::text,true) v`);

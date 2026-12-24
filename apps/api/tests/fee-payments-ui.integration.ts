@@ -1,3 +1,4 @@
+import { virusScanner } from './evidence-storage-fixture.js';
 import { commercialWorker } from './commercial-mail-fixture.js';
 import { RequestMethod } from '@nestjs/common';
 import { test } from 'node:test';
@@ -97,12 +98,15 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
+  let scanner: Awaited<ReturnType<typeof virusScanner>> | undefined;
   try {
     const uri = container.getConnectionUri();
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-billing-token', AUTH_PROVIDER: 'development' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     const { run: runMail } = commercialWorker(uri);
     Object.assign(process.env, env);
+    // Staff open files that the client sent, so every one goes through a virus scan first.
+    scanner = await virusScanner();
     const server = await import('@auditsphere/server');
     const { db, fixtureUser, opportunityBasisSha256, FinanceUiController, NativePbcDraftUiController, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController } = server;
     disconnect = () => db.$disconnect();
@@ -7182,6 +7186,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
     assert.equal((await runMail('accept')).claimed, 0);
   } finally {
     await app?.close();
+    await scanner?.close();
     await disconnect?.();
     await container.stop();
   }

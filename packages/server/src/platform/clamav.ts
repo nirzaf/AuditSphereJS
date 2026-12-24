@@ -62,7 +62,18 @@ async function readReply(socket: Socket, timeoutMs: number): Promise<string> {
 }
 
 /** Streams a local private spool through clamd's INSTREAM protocol; file bytes are never buffered whole. */
-export async function scanFileWithClamAv(filePath: string, options: ClamAvOptions): Promise<void> {
+export function scanFileWithClamAv(filePath: string, options: ClamAvOptions): Promise<void> {
+  return scan(() => createReadStream(filePath), options);
+}
+
+/** The same scan for a small file that is already in memory. */
+export function scanBytesWithClamAv(bytes: Buffer, options: ClamAvOptions): Promise<void> {
+  return scan(function* () {
+    for (let at = 0; at < bytes.length; at += CHUNK_BYTES) yield bytes.subarray(at, at + CHUNK_BYTES);
+  }, options);
+}
+
+async function scan(parts: () => AsyncIterable<Buffer | string> | Iterable<Buffer>, options: ClamAvOptions): Promise<void> {
   if (!options.host || !Number.isSafeInteger(options.port) || options.port < 1 || options.port > 65535) {
     throw new MalwareScannerUnavailableError('The malware scanner endpoint is not configured');
   }
@@ -80,7 +91,7 @@ export async function scanFileWithClamAv(filePath: string, options: ClamAvOption
 
     const responsePromise = readReply(socket, timeoutMs);
     await write(socket, Buffer.from('zINSTREAM\0', 'ascii'));
-    for await (const chunk of createReadStream(filePath)) {
+    for await (const chunk of parts()) {
       const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       const length = Buffer.allocUnsafe(4);
       length.writeUInt32BE(bytes.byteLength);

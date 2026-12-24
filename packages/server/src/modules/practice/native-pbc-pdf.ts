@@ -10,6 +10,7 @@ import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { inspectReadability } from '../../platform/pdf-readability.js';
 import { finalizeDocumentUpload, initiateDocumentUpload, receiveDocumentUpload } from '../../platform/document-uploads.js';
+import { requireCleanClientFile } from '../../platform/client-file-scan.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { portalContactTerms, requireNativePortalTerms, type AcceptedPortalTerms } from '../commercial/public.js';
 import { portalPdfUploads } from '../../platform/feature-switches.js';
@@ -223,6 +224,7 @@ export async function nativePbcPdfDownload(actor:StaffSessionActor,rawId:string)
     },txOptions);
     const initial=await read(),bytes=await readable(initial.proof),last=await read();
     if(!isDeepStrictEqual(initial,last))throw stale();
+    await requireCleanClientFile(Buffer.from(bytes));
     return {id:x,fileName:fileName.parse(last.a.fileName),bytes,sha256:last.proof.contentSha256};
   });
 }

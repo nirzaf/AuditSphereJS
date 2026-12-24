@@ -117,6 +117,11 @@ export class StaffLocalPbcPdf {
     try{
       const response=await fetch('/api/pbc/uploads/'+u.uploadIntentId+'/download',{credentials:'same-origin',redirect:'error',cache:'no-store'});
       if(this.serial!==serial||this.scope()!==scope||this.upload()!==u)return;
+      if(!response.ok){
+        const refusal=await response.json() as {message?:unknown};
+        if(this.serial!==serial)return;
+        if(typeof refusal.message==='string'&&refusal.message){this.notice.set(refusal.message);return;}
+      }
       if(!response.ok||response.headers.get('content-type')?.split(';')[0]!=='application/pdf'||
          !/^attachment(?:;|$)/i.test(response.headers.get('content-disposition')??'')||
          response.headers.get('x-pbc-upload-id')!==u.uploadIntentId||response.headers.get('x-content-sha256')!==u.sha256||

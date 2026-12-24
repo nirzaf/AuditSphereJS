@@ -63,7 +63,7 @@ name, the service, the period and the firm's partners, nothing from the file.
 A published request takes one PDF at a time (`native-pbc-pdf.ts`). The reviewer named in the request checks the file, then accepts it or
 returns it with a reason (`PbcDocumentDecision`, docs/parity D-P99). Acceptance goes through the platform's document upload: virus scan,
 check for active content, storage, one immutable document version. The database allows one decision per file, only by that reviewer and
-only for the checked bytes. After a return the client sends another file; the earlier one stays on record. `issuedNativeRequestReader`
+only for the checked bytes. The virus scan also runs before staff download the file (`platform/client-file-scan.ts`, docs/parity D-P108). After a return the client sends another file; the earlier one stays on record. `issuedNativeRequestReader`
 reports an accepted request as resolved.
 
 ## Nest composition

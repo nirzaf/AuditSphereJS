@@ -23,7 +23,8 @@ Newest first. Nothing here was deployed by the project. Installing a release is 
   needs, and the staffed manager reviews. A panel on the engagement shows the stage and records the next step.
 - **Representation letter:** a suggested text, sharing in the portal, the signed copy and its check. The Partner can sign the report only
   after the client approved the statements and the letter is in order.
-- **Client documents:** a file for a request is accepted as evidence or sent back with a reason.
+- **Client documents:** a file for a request is accepted as evidence or sent back with a reason. Staff receive it, and a signed letter, only after
+  a clean virus scan.
 - **Samples** of ledger entries: monetary unit, systematic and in groups, with results, projection and review.
 - **Final documents:** the client downloads report, statements, management letter, representation letter, correspondence and fee note as PDF and
   Word files. The archive also holds the working papers.

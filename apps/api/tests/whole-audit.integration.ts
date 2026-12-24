@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { Page } from '@playwright/test';
-import { evidenceStorage, TEST_VIRUS } from './evidence-storage-fixture.js';
+import { evidenceStorage, TEST_VIRUS, virusScanner } from './evidence-storage-fixture.js';
 import { finishPortalSignIn } from './portal-sign-in.js';
 import { photograph, uiBrowser } from './ui-browser.js';
 import { withYearlyClient, type YearlyClient } from './yearly-engagement-fixture.js';
@@ -222,6 +222,7 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
 
   const browser = await uiBrowser(origin);
   assert.ok(browser, 'This suite needs Chromium: the application renders the statements with it');
+  let scanner: Awaited<ReturnType<typeof virusScanner>> | undefined;
   try {
     const cookies = (values: Record<string, string>) => Object.entries(values).map(([name, value]) => ({ name, value, url: origin, sameSite: 'Lax' as const }));
     const open = async (who: Person) => {
@@ -265,8 +266,10 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
         await office.getByRole('button', { name: 'Check the file' }).click();
         await office.getByRole('button', { name: 'Accept as evidence' }).waitFor();
       };
-      // A file with a virus is never filed. The manager sends it back and the client reads why.
+      // A file with a virus is neither opened nor filed. The manager sends it back and the client reads why.
       await deliver('bank december.pdf', TEST_VIRUS);
+      await office.getByRole('button', { name: 'Download the PDF' }).click();
+      await office.getByText('The virus scan refused this file. Do not open it.').waitFor();
       await office.getByRole('button', { name: 'Accept as evidence' }).click();
       await office.getByText('Uploaded file was rejected by security scanning.').waitFor();
       assert.deepEqual([evidence.stored.size, await db.pbcDocumentDecision.count()], [0, 0]);
@@ -299,6 +302,8 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
       await assert.rejects(db.pbcDocumentDecision.updateMany({ data: { reason: 'Something else' } }));
       assert.equal(await db.document.count({ where: { engagementId } }), 1);
     } finally { await evidence.close(); }
+    // The signed letter goes through the virus scan too.
+    scanner = await virusScanner();
 
     // A sample of the payments from the bank. Nobody chooses the entries, and an exception stays.
     const samples = `${e}/samples`, submitSampled = async () => senior.post(`${e}/workprogram/procedures/${sampledCode}/submit`, { expected: { procedureId, revision: 0 },
@@ -611,5 +616,5 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
     assert.deepEqual(await ok(await contact.get('/bundles')), { bundles: [] });
     // The readiness panel tells the manager that commercial evidence is for other roles.
     assert.deepEqual(Object.values(desk).flatMap(place => place.problems).filter(problem => !problem.endsWith('/onboarding-readiness answered 403')), []);
-  } finally { await browser.close(); }
+  } finally { await scanner?.close(); await browser.close(); }
 }));
