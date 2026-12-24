@@ -1,6 +1,6 @@
 # One audit from the enquiry to the closed file
 
-Date: 2026-12-24. Decision: [D33](../../decisions/D33-delegated-product-choices.md), D-P88 to D-P102. It continues
+Date: 2026-12-24. Decision: [D33](../../decisions/D33-delegated-product-choices.md), D-P88 to D-P105. It continues
 [what a live installation needs](../C02/live-installation-2026-12-24.md).
 
 ## Why
@@ -26,6 +26,8 @@ inserted records was changed until the walk reached the closed file.
 | The plan approval was missing without a reason | The Partner reads what is still open |
 | The fieldwork page led neither to the procedures nor to six other pages | It leads to all of them |
 | A client's document could be uploaded, but never accepted or returned | The named reviewer decides. An accepted file is scanned, stored and filed |
+| Sampling existed only as a calculation | A page draws, tests and reviews samples of ledger entries |
+| The client's final bundle held technical data files, and the archive only four released files | Readable documents, and an archive with the working papers |
 
 ## Checks
 
@@ -48,5 +50,5 @@ cannot decide, a manager cannot accept the signed letter, and the report waits f
 
 ## Rollback
 
-Migrations `202612240018` and `202612240019` widen rules and add one table each. An earlier release works with it, but refuses again what it refused
+Migration `202612240018` widens rules and adds one table. `202612240019` to `202612240021` add tables. An earlier release works with it, but refuses again what it refused
 before. Letters that were prepared stay readable.

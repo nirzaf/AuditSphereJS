@@ -99,6 +99,19 @@ export { nativePbcDelegatedSummaries } from './native-pbc-text-delegation.js';
 /** Published, audience-qualified technical-library entries for staff search. */
 export { searchLibrary } from './technical-library.js';
 
+/** What the audit team asked the client in the portal, and how each request ended. */
+export async function clientRequestHistory(tx: Prisma.TransactionClient, scope: { firmId: string; clientId: string; engagementId: string }) {
+  const where = { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId };
+  const requests = await tx.nativeSharedPbcEvent.findMany({ where: { ...where, action: 'PUBLISH' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 1000,
+    select: { id: true, createdAt: true, requestSnapshot: true, documentDecisions: { select: { decision: true } } } });
+  const messages = await tx.nativeSharedPbcEvent.groupBy({ by: ['pbcRequestId'], where: { ...where, action: { in: ['MORE_FILES', 'REPLY'] } }, _count: true });
+  return requests.map(row => {
+    const accepted = row.documentDecisions.some(item => item.decision === 'ACCEPTED'), returned = row.documentDecisions.some(item => item.decision === 'RETURNED');
+    const { objective } = row.requestSnapshot as { objective: string };
+    return { sentAt: row.createdAt.toISOString(), objective, messages: messages.find(item => item.pbcRequestId === row.id)?._count ?? 0,
+      result: accepted ? 'Document accepted' : returned ? 'Document sent back' : 'No document accepted' };
+  });
+}
 /** Only for a caller with client-wide read and work grants and complete engagement coverage.
  * Never treat a client-only task as covered by an engagement grant. */
 export function offboardingTaskPage(tx: Prisma.TransactionClient, firmId: string, clientId: string, after: string | undefined, take: number) {

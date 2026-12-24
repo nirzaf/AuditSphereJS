@@ -1,3 +1,4 @@
+import { workingPapers } from './archive-records.js';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   localArchiveCopyStatus,
@@ -480,6 +481,8 @@ export async function buildArchiveManifest(actor: StaffSessionActor, archiveId: 
       throw new UiError(409, 'gate.blocked', 'Released deliverable bytes failed integrity verification before manifest build.');
     }
 
+    const documents = await tx.auditReleaseDocument.findMany({ where: { releaseId: release.id }, orderBy: { ordinal: 'asc' }, select: { fileName: true, content: true } });
+    const papers = await workingPapers(tx, { firmId: archive.firmId, clientId: archive.clientId, engagementId: archive.engagementId });
     const bundleManifestBytes = Buffer.from(JSON.stringify(release.bundleManifestJson), 'utf8');
     const rawEntries = [
       {
@@ -506,6 +509,8 @@ export async function buildArchiveManifest(actor: StaffSessionActor, archiveId: 
         relativeName: 'release/deliverable-release-bundle.json',
         payloadBytes: bundleManifestBytes,
       },
+      ...[...documents.map(file => ({ entryKind: 'CLIENT_DOCUMENT', relativeName: `client-bundle/${file.fileName}`, payloadBytes: Buffer.from(file.content) })), ...papers]
+        .map((item, index) => ({ ...item, ordinal: index + 5 })),
     ].map((item) => ({
       ...item,
       contentHash: sha256Hex(item.payloadBytes),

@@ -1092,9 +1092,10 @@ export async function exerciseCompletion(scenario: 'release' | 'confirmation-lim
       assert.deepEqual([release.finalInvoiceId, release.balanceInvoiceId, release.balanceTriggerId], [null, balanceInvoiceId, null]);
       const bundle = await req(`/api/deliverable-bundles/${release.id}/download`, reviewerHeaders);
       assert.equal(bundle.status, 200, await bundle.clone().text());
-      // The archive stores its parts uncompressed.
-      const note = /05-final-balance-fee-note\.json(\{[^}]*\})/.exec(Buffer.from(await bundle.arrayBuffer()).toString('utf8'))?.[1];
-      assert.deepEqual(JSON.parse(note ?? 'null'), { bundleId: release.id, engagementId, finalInvoiceId: balanceInvoiceId, milestone: 'FINAL_50', invoiceNumber: 'AGR-1-BAL' });
+      const { unzip } = await import('../../../packages/server/dist/platform/docx.js');
+      const parts = unzip(Buffer.from(await bundle.arrayBuffer()))!, note = unzip(parts.get('5-fee-note.docx')!)!.get('word/document.xml')!.toString('utf8');
+      assert.match(note, /AGR-1-BAL/);
+      assert.deepEqual([...parts.keys()].filter(name => name.endsWith('.json')), []);
       const events = await db.auditEvent.findMany({ where: { engagementId, action: 'AUDIT_PARTNER_CLEARANCE_RECORDED' }, select: { payload: true } });
       assert.deepEqual(events.map(event => (event.payload as { opinionEffect?: string }).opinionEffect), ['QUALIFIED']);
       return;

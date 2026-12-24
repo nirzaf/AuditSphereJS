@@ -187,3 +187,10 @@ returns the exact manifest that the Partner authorizes. In the statements a part
 
 `standardLayout` builds a first statement layout from the mapped lines. Profit and other comprehensive income of the year are part of
 equity there, because the books of the year are not closed yet. Tests: `packages/server/tests/standard-layout.test.ts`.
+
+## Final documents and archive
+
+`release-documents.ts` writes the parts of the final bundle with the release (docs/parity D-P104); a later download gives the same bytes. The
+points of the management letter, the confirmations and the client requests come through the public files of the fieldwork, commercial and
+practice modules. `archive-records.ts` turns the working papers into tables for the records archive (D-P105). Evidence files are listed with
+checksum and place, not copied.

@@ -966,7 +966,12 @@ test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, rel
     assert.equal(built.archiveId, archiveId);
     assert.equal(built.manifestVersion, 1);
     assert.equal(built.status, 'BUILT');
-    assert.equal(built.entryCount, 4);
+    // The archive holds the released files and the working papers behind them.
+    const archived = await db.recordsArchiveManifestEntry.findMany({ where: { manifestId: built.manifestId }, orderBy: { ordinal: 'asc' }, select: { entryKind: true, relativeName: true } });
+    assert.equal(built.entryCount, archived.length);
+    assert.deepEqual(archived.slice(0, 4).map(entry => entry.entryKind), ['AUDIT_OPINION', 'SIGNED_REPORT', 'REPRESENTATION_SCAN', 'RELEASE_BUNDLE_MANIFEST']);
+    assert.deepEqual(archived.filter(entry => entry.entryKind === 'WORKING_PAPER').map(entry => entry.relativeName.slice('working-papers/'.length)),
+      ['procedures.csv', 'samples.csv', 'sample-reviews.csv', 'review-notes.csv', 'confirmations.csv', 'trial-balances.csv', 'adjustments.csv', 'review-memorandum.csv', 'evidence-documents.csv', 'audit-trail.csv']);
     assert.equal(built.completenessStatus, 'COMPLETE');
 
     const buildReplay = await req(`/api/ui/records/archives/${archiveId}/build`, partnerHeaders, {
@@ -1026,7 +1031,7 @@ test('[AC-25] [AC-35] [AC-48] [AC-49] audit opinion, D08 signature approval, rel
     tempDirs.push(restoreDir);
     const restored = verifyAndRestoreArchiveExport(exportBytes, { firmId, archiveId }, restoreDir);
     assert.equal(restored.manifestDigest, built.digest);
-    assert.equal(restored.restoredFiles.length, 4);
+    assert.equal(restored.restoredFiles.length, built.entryCount);
     for (const file of restored.restoredFiles) {
       const diskBytes = readFileSync(join(restoreDir, file.relativeName));
       assert.equal(sha256(diskBytes), file.contentHash);

@@ -10684,6 +10684,7 @@ model AuditReportSignatureApproval {
 
 /// Append-only deliverable bundle release and portal upload freeze receipt (Step J).
 model AuditDeliverableRelease {
+  documents AuditReleaseDocument[]
   id                               String   @id @db.Uuid
   firmId                           String   @db.Uuid
   clientId                         String   @db.Uuid
@@ -12095,4 +12096,20 @@ model AuditSampleDecision {
   sample AuditSample @relation(fields:[firmId,clientId,engagementId,sampleId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"audit_sample_decision_sample_fkey")
   decider User @relation(fields:[decidedBy],references:[id],onDelete:Restrict,onUpdate:NoAction)
   @@index([sampleId,decidedAt(sort: Desc)],map:"audit_sample_decision_sample")
+}
+
+/// One file of the deliverables bundle, written with the release and never changed.
+model AuditReleaseDocument {
+  releaseId String @db.Uuid
+  ordinal Int
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  fileName String @db.VarChar(120)
+  sha256 String @db.Char(64)
+  content Bytes
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  release AuditDeliverableRelease @relation(fields:[firmId,clientId,engagementId,releaseId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"audit_release_document_release_fkey")
+  @@id([releaseId,ordinal])
+  @@unique([releaseId,fileName],map:"audit_release_document_name_key")
 }

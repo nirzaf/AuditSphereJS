@@ -484,3 +484,8 @@ uploads already use. No Microsoft 365 permission changes. The transfer to a live
 2026-12-24, verified locally. Migration `202612240020_audit_samples`. The API login reads and adds samples, their entries, results and
 reviews (`AuditSample`, `AuditSampleItem`, `AuditSampleResult`, `AuditSampleDecision`). Nobody changes or deletes one. The rights come from
 the place on the engagement team. No Microsoft 365 permission changes.
+
+### Documents of a release
+
+2026-12-24, verified locally. Migration `202612240021_release_documents`. The API login reads and adds the files of a release
+(`AuditReleaseDocument`). They are written once, with the release. No Microsoft 365 permission changes.

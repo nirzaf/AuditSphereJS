@@ -14,6 +14,7 @@ import { reportEvidenceBlockers, statementsApprovalBlocker } from './report-evid
 import { validateRepresentationAlignment } from './representation-alignment.js';
 import { partnerAssignmentAt, planningBasis, requireCurrentCompletionPlan, serviceIndependenceBlockers } from '../governance/public.js';
 import { finalFeeNote } from '../commercial/public.js';
+import { storeReleaseDocuments } from './release-documents.js';
 import { eqrSigningEvidence } from './eqr-applicability.js';
 import { reportCertificateEvidence, reportSigningSourceFromEnv, resolveReportSigning, verifyReportSignature } from '../../platform/report-signing.js';
 import { signPdf } from '../../platform/pdf-signature-field.js';
@@ -641,6 +642,7 @@ export async function issueAuditRelease(actorId: string, engagementId: string, i
         finalInvoiceId: true, balanceInvoiceId: true, bundleManifestSha256: true, portalUploadsFrozenAt: true, issuedAt: true,
       },
     });
+    const documents = await storeReleaseDocuments(tx, scope, release, invoice);
 
     await tx.auditEvent.create({
       data: {
@@ -652,6 +654,7 @@ export async function issueAuditRelease(actorId: string, engagementId: string, i
           signatureApprovalId: release.signatureApprovalId,
           representationScanVerificationId: release.representationScanVerificationId,
           ...feeNote,
+          documents,
           bundleManifestSha256: release.bundleManifestSha256,
           portalUploadsFrozenAt: release.portalUploadsFrozenAt.toISOString(),
         },

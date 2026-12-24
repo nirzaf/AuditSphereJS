@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { Page } from '@playwright/test';
 import { evidenceStorage, TEST_VIRUS } from './evidence-storage-fixture.js';
@@ -552,7 +553,29 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
       const documents = page.getByRole('region', { name: 'Final documents' });
       const download = page.waitForEvent('download');
       await documents.getByRole('link', { name: /Download the final documents/ }).click();
-      assert.match((await download).suggestedFilename(), /\.zip$/); }
+      const file = await download;
+      assert.match(file.suggestedFilename(), /\.zip$/);
+      // Five parts that the client can read. Nothing in them is technical data.
+      const { unzip } = await import('../../../packages/server/dist/platform/docx.js');
+      const parts = unzip(readFileSync(await file.path()))!, words = (name: string) => unzip(parts.get(name)!)!.get('word/document.xml')!.toString('utf8').replace(/<[^>]+>/g, ' ');
+      assert.deepEqual([...parts.keys()], ['1-auditors-report.pdf', '1-financial-statements.pdf', '2-management-letter.docx', '3-representation-letter.pdf', '4-correspondence.docx', '5-fee-note.docx']);
+      for (const name of [...parts.keys()].filter(key => key.endsWith('.pdf'))) assert.equal(parts.get(name)!.subarray(0, 5).toString(), '%PDF-', name);
+      assert.deepEqual(parts.get('3-representation-letter.pdf'), scannedPage('Signed letter, all pages').buffer);
+      assert.match(words('2-management-letter.docx'), /We have no points about internal control to report/);
+      assert.match(words('4-correspondence.docx'), /Bank statement of December 2026.*Document accepted/s);
+      assert.match(words('5-fee-note.docx'), new RegExp(`${balance.invoiceNumber}.*Total`, 's')); }
+    // The archive takes the working papers with it: work, evidence, samples and reviews.
+    const { archiveId } = await send(partner, 'records/archives', { clientId, engagementId, profileId: 'FSA_STATUTORY_ARCHIVE', profileVersion: 1 });
+    const { value: built } = await send(partner, `records/archives/${archiveId}/build`, { commercialBundleId: null, requestKey: randomUUID() });
+    const archived = new Map((await db.recordsArchiveManifestEntry.findMany({ where: { manifestId: built.manifestId } })).map(entry => [entry.relativeName, Buffer.from(entry.payloadBytes).toString('utf8')]));
+    const inPaper = (name: string, pattern: RegExp) => assert.match(archived.get(`working-papers/${name}.csv`)!, pattern);
+    inPaper('procedures', /WF-20-10,.*Signed report of today.*Sam Senior/);
+    inPaper('samples', /1000,CREDIT,MONETARY_UNIT,2,J6,.*true,109000,"The bank statement shows 109,000\.",WP-BANK-2,Sam Senior/);
+    inPaper('sample-reviews', /ACCEPTED,The difference is below the tolerable amount and is recorded\.,Mia Manager/);
+    inPaper('evidence-documents', /bank december clean\.pdf,03_Fieldwork & Testing,1,[a-f0-9]{64}/);
+    inPaper('trial-balances', /HQ,1000,Cash at bank,55000,QAR/);
+    inPaper('audit-trail', /Pat Partner,AUDIT_DELIVERABLE_RELEASED/);
+    assert.ok(archived.has('client-bundle/4-correspondence.docx'));
     const ready = await read(partner, `${e}/early-lock/readiness`);
     assert.deepEqual(ready.blockers, []);
     await send(partner, `${e}/early-lock`, { expectedRevision: String(ready.revision), partnerConfirmed: true, rationale: 'All papers are complete and filed.', archiveReadinessDigest: ready.archiveReadinessDigest });

@@ -8,6 +8,7 @@ export const auditBundleSelection = {
   signatureApprovalId: true, representationScanVerificationId: true, finalInvoiceId: true, balanceInvoiceId: true,
   bundleManifestJson: true, bundleManifestSha256: true, portalUploadsFrozenAt: true,
   issuedByUserId: true, issuedAt: true,
+  documents: { orderBy: { ordinal: 'asc' }, select: { fileName: true, content: true } },
   signatureApproval: {
     select: {
       signedReportBytes: true, signedReportSha256: true, reportSha256: true,
@@ -21,7 +22,8 @@ export type AuditBundleSource = Prisma.AuditDeliverableReleaseGetPayload<{ selec
 const jsonBytes = (value: unknown): Buffer => Buffer.from(JSON.stringify(value, null, 2), 'utf8');
 
 /**
- * Deterministically assembles the canonical five-part final audit deliverable bundle ZIP:
+ * The five parts of the final bundle, as the files that were stored with the release (docs/parity D-P104).
+ * A release from before those files existed keeps its first form, so that its checksum stays the same:
  *  1. Signed Auditor's Report PDF (`01-auditors-report-and-statements.pdf`)
  *  2. Management Letter & correspondence disclosure summary (`02-management-letter.json`)
  *  3. Verified Letter of Representation summary (`03-representation-letter.json`)
@@ -38,7 +40,7 @@ export function buildAuditBundleZip(source: AuditBundleSource): {
       ? (source.bundleManifestJson as Record<string, unknown>)
       : {};
 
-  const bytes = buildDeterministicZip([
+  const bytes = buildDeterministicZip(source.documents.length ? source.documents.map(file => ({ name: file.fileName, bytes: Buffer.from(file.content) })) : [
     {
       name: '01-auditors-report-and-statements.pdf',
       bytes: source.signatureApproval.signedReportBytes,
