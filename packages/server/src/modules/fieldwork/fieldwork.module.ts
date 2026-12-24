@@ -37,6 +37,7 @@ import { PhysicalCustodyUiController } from './physical-custody-ui-controller.js
 import { PublicationController } from './publication-controller.js';
 import { ReviewNoteController } from './review-notes-controller.js';
 import { FieldworkServicesModule } from './fieldwork-services.module.js';
+import { AuditSamplesUiController } from './audit-samples-ui-controller.js';
 import { StatementLinesUiController } from './statement-lines-ui-controller.js';
 import { SubsequentEventsUiController } from './subsequent-events-ui-controller.js';
 import { TaxonomyController } from './taxonomy-controller.js';
@@ -44,6 +45,7 @@ import { WorkprogramUiController, FieldworkProgramUiController } from './workpro
 
 @Module({ imports: [FieldworkServicesModule], controllers: [
   StatementLinesUiController,
+  AuditSamplesUiController,
   NativeRepresentationScanStaffUiController,
   NativeRepresentationScanPortalUiController,
   NativeRepresentationScanDownloadController,

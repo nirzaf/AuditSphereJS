@@ -27,7 +27,9 @@ application refuses a step that comes too early and says what is missing.
 
 1. **Requests to the client** on the audit plan: one person proposes a request, a reviewer publishes it. The client sends a PDF in the
    portal. The reviewer accepts it as evidence or sends it back with a reason. Acceptance works during fieldwork.
-2. **Audit fieldwork:** work through the procedures, attach the exact evidence, select samples, record exceptions.
+2. **Audit fieldwork:** work through the procedures, attach the exact evidence, record exceptions.
+   **Samples of ledger entries:** choose an account and a method. The application draws the entries, you record each result, and somebody
+   else reviews the sample. A procedure waits until its sample is finished.
 3. **Confirmations:** banks, customers, suppliers and lawyers. A missing critical reply blocks an unmodified opinion.
 4. **Differences and journals:** propose adjustments. The client answers in the portal.
 5. **Statements:** cash flow, equity and notes. The standard layout is ready-made from the mapping. The client approves the statements in

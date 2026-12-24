@@ -59,9 +59,11 @@ async function open(closing: Array<() => Promise<unknown>>) {
     assert.equal(response.status, status, await response.clone().text());
     return status === 204 ? null : response.json();
   };
-  const failure = async (response: Response, status: number, code: string) => {
+  const failure = async (response: Response, status: number, code: string, message?: string) => {
     assert.equal(response.status, status, await response.clone().text());
-    assert.equal((await response.json()).code, code);
+    const refusal = await response.json();
+    assert.equal(refusal.code, code);
+    if (message !== undefined) assert.equal(refusal.message, message);
   };
 
   const firmId = randomUUID();

@@ -294,3 +294,11 @@ reason. Differences that change after a letter was made ask for a new letter. Te
 name, one person prepares it and another approves it, and an approved version never changes. `suggestedChartAccounts` proposes the
 accounts of accepted trial balances for a draft chart; nothing is stored before a person has checked the types. `mappedStatementLines`
 gives reporting the lines of the client's latest approved mapping.
+
+## Samples of ledger entries
+
+`sample-selection.ts` draws and evaluates a sample without a database; the hand-calculated examples in `docs/decisions/T003-methodology-golden.json`
+are its test. `audit-samples.ts` keeps the draw, each result and the review for one procedure of the workprogram (docs/parity D-P103). The seed
+comes from the ledger and the plan. `sampleObstacle` stops the submission of a procedure with untested entries and its acceptance without a
+reviewed sample. A sample with an exception cannot be withdrawn, also when the exception was corrected later. When another ledger is accepted,
+earlier samples stay on record and the procedure needs a new one.

@@ -306,6 +306,7 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+  auditSamples AuditSample[]
   nativePbcSimulationPolicies NativePbcSimulationPolicy[]
   nativeManualProcedureDefinitions NativeManualProcedureDefinition[]
   workpaperReservations WorkpaperReservation[]
@@ -434,6 +435,9 @@ model Engagement {
 }
 
 model User {
+  auditSamples AuditSample[]
+  auditSampleResults AuditSampleResult[]
+  auditSampleDecisions AuditSampleDecision[]
   pbcDocumentDecisions PbcDocumentDecision[] @relation("PbcDocumentDecisionActor")
   clientLoginLinks ClientLoginLink[] @relation("ClientLoginLinkRequester")
   accessReviewsCompleted AccessReview[]
@@ -4451,6 +4455,7 @@ model ClientLedgerPart {
 
 /// External client GL evidence. Row content is immutable after the single staging-to-sealed transition.
 model ClientLedgerBatch {
+  auditSamples AuditSample[]
   stagedStreamId String? @db.Uuid
   @@unique([engagementId, importedByUserId, stagedStreamId], map: "client_gl_stream_owner")
   riskFlags RetainedJournalRisk[]
@@ -4530,6 +4535,7 @@ model ClientLedgerJournal {
 }
 
 model ClientLedgerLine {
+  auditSampleItems AuditSampleItem[]
   nativeGlCutOffItems NativeGlCutOffSampleItem[]
   id                      String @id @db.Uuid
   batchId                 String @db.Uuid
@@ -11049,6 +11055,7 @@ model WorkprogramRiskLink {
 
 /// Append-only engagement procedure entry (canonical WF-01-01..WF-20-10 or ad-hoc ADHOC-*).
 model AuditWorkprogramProcedure {
+  samples AuditSample[]
   drafts AuditProcedureDraft[]
   riskLinks WorkprogramRiskLink[]
   id              String   @id @db.Uuid
@@ -12008,4 +12015,84 @@ model OverdueFeeAssessment {
   decidedAt       DateTime @db.Timestamptz(6)
 
   @@unique([firmId, engagementId, version])
+}
+
+/// A sample of the entries of one ledger account for one procedure. Nothing of it is changed later.
+model AuditSample {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  procedureId String @db.Uuid
+  batchId String @db.Uuid
+  accountCode String @db.VarChar(100)
+  side String @db.VarChar(6)
+  method String @db.VarChar(20)
+  plan Json
+  objective String @db.VarChar(1000)
+  rationale String @db.VarChar(2000)
+  tolerable Decimal @db.Decimal(20,6)
+  populationDigest String @db.Char(64)
+  selection Json
+  createdBy String @db.Uuid
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  engagement Engagement @relation(fields:[firmId,clientId,engagementId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"audit_sample_engagement_fkey")
+  procedure AuditWorkprogramProcedure @relation(fields:[firmId,clientId,engagementId,procedureId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"audit_sample_procedure_fkey")
+  batch ClientLedgerBatch @relation(fields:[batchId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  creator User @relation(fields:[createdBy],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  items AuditSampleItem[]
+  decisions AuditSampleDecision[]
+  @@unique([firmId,clientId,engagementId,id],map:"audit_sample_scope_key")
+  @@index([engagementId,procedureId],map:"audit_sample_procedure")
+}
+model AuditSampleItem {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  sampleId String @db.Uuid
+  ordinal Int
+  ledgerLineId String @db.Uuid
+  amount Decimal @db.Decimal(20,6)
+  stratum String? @db.VarChar(100)
+  reason String @db.VarChar(300)
+  sample AuditSample @relation(fields:[firmId,clientId,engagementId,sampleId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"audit_sample_item_sample_fkey")
+  ledgerLine ClientLedgerLine @relation(fields:[ledgerLineId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  results AuditSampleResult[]
+  @@unique([firmId,clientId,engagementId,id],map:"audit_sample_item_scope_key")
+  @@unique([sampleId,ordinal],map:"audit_sample_item_ordinal_key")
+  @@unique([sampleId,ledgerLineId],map:"audit_sample_item_line_key")
+}
+/// What the test of one item showed. A correction is a new revision.
+model AuditSampleResult {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  itemId String @db.Uuid
+  revision Int
+  deviation Boolean
+  auditedAmount Decimal? @db.Decimal(20,6)
+  workPerformed String @db.VarChar(4000)
+  evidenceReference String @db.VarChar(1000)
+  testedBy String @db.Uuid
+  testedAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  item AuditSampleItem @relation(fields:[firmId,clientId,engagementId,itemId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"audit_sample_result_item_fkey")
+  tester User @relation(fields:[testedBy],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  @@unique([itemId,revision],map:"audit_sample_result_revision_key")
+}
+model AuditSampleDecision {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  sampleId String @db.Uuid
+  decision String @db.VarChar(9)
+  basis String @db.Char(64)
+  comment String @db.VarChar(2000)
+  decidedBy String @db.Uuid
+  decidedAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  sample AuditSample @relation(fields:[firmId,clientId,engagementId,sampleId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"audit_sample_decision_sample_fkey")
+  decider User @relation(fields:[decidedBy],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  @@index([sampleId,decidedAt(sort: Desc)],map:"audit_sample_decision_sample")
 }

@@ -95,6 +95,7 @@ export class AuditFieldwork {
   /** Parts of the fieldwork with a page of their own. */
   protected readonly morePages = [
     { path: 'uncorrected-differences', label: 'Uncorrected differences' },
+    { path: 'samples', label: 'Samples of ledger entries' },
     { path: 'tb-account-sampling', label: 'Selection of account balances' },
     { path: 'bank-booked-sources', label: 'Booked amounts for bank confirmations' },
     { path: 'bank-booked-source-approval', label: 'Approve a booked amount' },

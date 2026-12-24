@@ -710,6 +710,12 @@ GET /api/ui/engagements/:id/reconciliation-preparation/receipts/:requestId Prepa
 GET /api/ui/engagements/:id/reconciliation-preparation/state PreparationUiController.reconciliationState staff-session
 GET /api/ui/engagements/:id/representation-letter NativeRepresentationStaffUiController.basis staff-session
 POST /api/ui/engagements/:id/representation-letter NativeRepresentationStaffUiController.saveBasis staff-session
+GET /api/ui/engagements/:id/samples AuditSamplesUiController.list staff-session
+POST /api/ui/engagements/:id/samples AuditSamplesUiController.create staff-session
+GET /api/ui/engagements/:id/samples/:sampleId AuditSamplesUiController.detail staff-session
+POST /api/ui/engagements/:id/samples/:sampleId/decision AuditSamplesUiController.decide staff-session
+POST /api/ui/engagements/:id/samples/:sampleId/results AuditSamplesUiController.results staff-session
+POST /api/ui/engagements/:id/samples/preview AuditSamplesUiController.preview staff-session
 GET /api/ui/engagements/:id/service-independence ServiceIndependenceUiController.view staff-session
 POST /api/ui/engagements/:id/service-independence ServiceIndependenceUiController.record staff-session
 GET /api/ui/engagements/:id/specialist-preparation PreparationUiController.specialistContext staff-session

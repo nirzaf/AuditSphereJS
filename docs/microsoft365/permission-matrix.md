@@ -478,3 +478,9 @@ already use the same right of their engagement team.
 file (`PbcDocumentDecision`). The database takes it only from the reviewer named in the request, for exactly the checked file, and
 nobody changes or deletes it. Accepted files go to the evidence repository of the client with the application permission that staff
 uploads already use. No Microsoft 365 permission changes. The transfer to a live SharePoint repository is not verified.
+
+### Samples of ledger entries
+
+2026-12-24, verified locally. Migration `202612240020_audit_samples`. The API login reads and adds samples, their entries, results and
+reviews (`AuditSample`, `AuditSampleItem`, `AuditSampleResult`, `AuditSampleDecision`). Nobody changes or deletes one. The rights come from
+the place on the engagement team. No Microsoft 365 permission changes.

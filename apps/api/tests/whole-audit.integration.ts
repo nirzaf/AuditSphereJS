@@ -299,6 +299,80 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
       assert.equal(await db.document.count({ where: { engagementId } }), 1);
     } finally { await evidence.close(); }
 
+    // A sample of the payments from the bank. Nobody chooses the entries, and an exception stays.
+    const samples = `${e}/samples`, submitSampled = async () => senior.post(`${e}/workprogram/procedures/${sampledCode}/submit`, { expected: { procedureId, revision: 0 },
+      workPerformed: 'Payments compared with the bank statements.', evidenceReferences: ['WP-BANK'], conclusion: 'One payment is too high.' });
+    const sampledCode = (await read(senior, `${e}/workprogram`)).procedures.find((p: { id: string }) => p.id === procedureId).procedureCode;
+    { const { page, problems } = desk.senior;
+      await visit(page, `app/${e}/audit-fieldwork/samples`);
+      await page.getByRole('button', { name: 'Draw a sample' }).click();
+      await page.getByLabel(/^Procedure/).selectOption(procedureId);
+      await page.getByLabel('Ledger account').selectOption('1000');
+      await page.getByLabel('Entries to test').selectOption('CREDIT');
+      await page.getByText('3 entries, 345,000.00 QAR.').waitFor();
+      await page.getByLabel('Interval in QAR').fill('100000');
+      await page.getByLabel('Tolerable misstatement in QAR').fill('2850');
+      await page.getByLabel('What the sample shall show').fill('Payments are booked with the right amount.');
+      await page.getByLabel('Why this method and size').fill('Large payments carry the risk of this account.');
+      await page.getByRole('button', { name: 'Show the sample' }).click();
+      await page.getByText('2 of 3 entries, 335,000.00 of 345,000.00 QAR.').waitFor();
+      await photograph(page, 'sample-plan', problems);
+      await wide(page);
+      await page.getByRole('checkbox', { name: 'The plan fits the procedure.' }).check();
+      await page.getByRole('button', { name: 'Keep this sample' }).click();
+      await page.getByText('0 of 2, 0 exceptions').waitFor(); }
+    const { samples: [drawn], accounts: ledgerAccounts } = await read(senior, samples);
+    assert.deepEqual(ledgerAccounts.map((row: { code: string }) => row.code), [...new Set(journals.flatMap(([, , debit, credit]) => [debit, credit]))].sort());
+    assert.deepEqual([drawn.status, drawn.untested, drawn.selection.oppositeCount, drawn.evaluation.projected], ['TESTING', 2, 1, null]);
+    await failure(await submitSampled(), 400, 'gate.blocked', '2 selected ledger entries of this procedure are not tested yet.');
+    // The same plan gives the same sample, so a second try changes nothing. A size that the ledger does not have is refused.
+    const asPlanned = { procedureId, accountCode: '1000', side: 'CREDIT', plan: { method: 'MONETARY_UNIT', interval: '100000' }, tolerable: '2850', objective: 'Payments are booked with the right amount.',
+      rationale: 'Large payments carry the risk of this account.' };
+    const repeated = await send(senior, `${samples}/preview`, asPlanned);
+    await failure(await senior.post(samples, { ...asPlanned, digest: repeated.digest, reviewed: true }), 400, 'gate.blocked');
+    await failure(await senior.post(samples, { ...asPlanned, digest: 'a'.repeat(64), reviewed: true }), 400, 'revision.stale');
+    await failure(await senior.post(`${samples}/preview`, { ...asPlanned, plan: { method: 'SYSTEMATIC', size: 4 } }), 400, 'gate.blocked');
+    const overlap = [{ name: 'Small', from: '0', below: '200000', size: 1 }, { name: 'Large', from: '150000', below: null, size: null }];
+    await failure(await senior.post(`${samples}/preview`, { ...asPlanned, plan: { method: 'STRATIFIED', strata: overlap } }), 400, 'gate.blocked', 'Groups "Small" and "Large" overlap.');
+    await failure(await finance.get(samples), 403, 'scope.denied');
+    { const { page, problems } = desk.senior;
+      await page.getByRole('checkbox', { name: 'Choose entry 1' }).check();
+      await page.getByLabel('Work performed').fill('Agreed to the bank statement and the invoice.');
+      await page.getByLabel('Evidence').fill('WP-BANK-1');
+      await page.getByRole('button', { name: 'Save the result' }).click();
+      await page.getByText('1 of 2, 0 exceptions').waitFor();
+      await page.getByRole('checkbox', { name: 'Choose entry 2' }).check();
+      await page.getByRole('checkbox', { name: 'Exception: the entry is wrong or something is missing.' }).check();
+      await page.getByLabel('Correct amount, if the amount is wrong').fill('109000');
+      await page.getByLabel('Work performed').fill('The bank statement shows 109,000.');
+      await page.getByLabel('Evidence').fill('WP-BANK-2');
+      await page.getByRole('button', { name: 'Save the result' }).click();
+      await page.getByText('2 of 2, 1 exceptions').waitFor();
+      await page.getByText('1,000.00 QAR, tolerable 2,850.00 QAR.').waitFor();
+      await photograph(page, 'sample-tested', problems);
+      await wide(page); }
+    const tested = await read(senior, `${samples}/${drawn.id}`), verdict = { basis: tested.basis, comment: 'Read with the bank statement.', reviewed: true };
+    assert.deepEqual([tested.status, tested.canDecide, tested.canTest, tested.evaluation.known], ['TO_REVIEW', false, true, '1000']);
+    await failure(await senior.post(`${samples}/${drawn.id}/decision`, { ...verdict, decision: 'ACCEPTED' }), 403, 'scope.denied');
+    await failure(await manager.post(`${samples}/${drawn.id}/decision`, { ...verdict, decision: 'WITHDRAWN' }), 400, 'gate.blocked');
+    await failure(await manager.post(`${samples}/${drawn.id}/decision`, { ...verdict, basis: 'b'.repeat(64), decision: 'ACCEPTED' }), 400, 'revision.stale');
+    await assert.rejects(db.auditSampleResult.updateMany({ data: { deviation: false } }));
+    await assert.rejects(db.auditSampleItem.create({ data: { firmId: senior.actor.firmId, clientId, engagementId, sampleId: drawn.id, id: randomUUID(), ordinal: 3,
+      ledgerLineId: (await db.clientLedgerLine.findFirstOrThrow({ where: { accountCode: '4000' } })).id, amount: '1', reason: 'Another account' } }), /not an entry of this population/);
+    await send(senior, `${e}/workprogram/procedures/${sampledCode}/submit`, { expected: { procedureId, revision: 0 }, workPerformed: 'Payments compared with the bank statements.', evidenceReferences: ['WP-BANK'],
+      conclusion: 'One payment is too high.' });
+    // Submitted work is not written over, also not without naming the version.
+    await failure(await senior.post(`${e}/workprogram/procedures/${sampledCode}/submit`, { workPerformed: 'Something else entirely.', evidenceReferences: ['WP-X'], conclusion: 'Nothing found.' }), 409, 'state.conflict');
+    const acceptWork = { expected: { procedureId, revision: 1 }, decision: 'ACCEPT', rationale: 'Read with the evidence. Agreed.' };
+    await failure(await manager.post(`${e}/workprogram/procedures/${sampledCode}/review`, acceptWork), 400, 'gate.blocked', 'Review the sample of this procedure first.');
+    { const { page } = desk.manager;
+      await visit(page, `app/${e}/audit-fieldwork/samples`);
+      await page.getByRole('button', { name: /^Open sample of/ }).click();
+      await page.getByLabel('Your conclusion or reason').fill('The difference is below the tolerable amount and is recorded.');
+      await page.getByRole('button', { name: 'Accept the sample' }).click();
+      await page.getByText(/Accepted by Mia Manager/).waitFor(); }
+    await send(manager, `${e}/workprogram/procedures/${sampledCode}/review`, acceptWork);
+
     // Fieldwork goes to the manager, then to the Partner.
     await work('FIELDWORK_SUBMISSION');
     const { expectedPlanDigest, expectedVersion } = (await read(senior, `${e}/audit-plan`)).fieldwork.submission;

@@ -209,6 +209,8 @@ export const routes: Routes = [
     loadComponent: () => import('./features/audit/physical-custody').then(m => m.PhysicalCustody) },
   { path: 'app/engagements/:id/audit-fieldwork/investigations', canActivate: [staffGuard], title: 'Scoped investigation suggestions · AuditSphere',
     loadComponent: () => import('./features/audit/native-investigations-page').then(m => m.NativeInvestigationsPage) },
+  { path: 'app/engagements/:id/audit-fieldwork/samples', canActivate: [staffGuard], title: 'Samples · AuditSphere',
+    loadComponent: () => import('./features/audit/audit-samples').then(m => m.AuditSamples) },
   { path: 'app/engagements/:id/audit-fieldwork/tb-account-sampling', canActivate: [staffGuard], title: 'Trial balance account selection · AuditSphere',
     loadComponent: () => import('./features/audit/native-tb-account-sampling').then(m => m.NativeTbAccountSampling) },
   { path: 'app/engagements/:id/audit-fieldwork/tb-account-selection/:selectionId', canActivate: [staffGuard], title: 'Review account balance selection · AuditSphere',

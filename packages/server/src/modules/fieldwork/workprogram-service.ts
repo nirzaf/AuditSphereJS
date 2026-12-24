@@ -6,6 +6,7 @@ import { hasCapability, requireCapability, requireStaffRole, type Scope } from '
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
 import { requireAssemblyWindow, withinAssemblyWindow } from './assembly-window.js';
+import { sampleObstacle } from './audit-samples.js';
 import { readNativeControlledCatalogue } from './native-controlled-catalogue.js';
 import { UiError } from '../../platform/ui-errors.js';
 import {
@@ -739,6 +740,11 @@ export async function submitProcedureWork(
     if (latest?.applicability === 'NOT_APPLICABLE') {
       throw new UiError(409, 'state.conflict', `Procedure ${procedureCode} is marked NOT_APPLICABLE`);
     }
+    // Work that waits for its review stays as the reviewer reads it. New work after the review is a new revision and needs a new review.
+    if (latest?.status === 'SUBMITTED')
+      throw new UiError(409, 'state.conflict', 'This procedure waits for its review. The reviewer returns it before it changes.');
+    const untested = await sampleObstacle(tx, scope, proc.id, 'SUBMIT');
+    if (untested) throw new UiError(400, 'gate.blocked', untested);
     const revision = (latest?.revision ?? 0) + 1;
 
     const event = await tx.auditWorkprogramProcedureEvent.create({
@@ -802,6 +808,11 @@ export async function reviewProcedureWork(
     }
     if (latest.actorUserId === actorId) {
       throw new UiError(409, 'WORKPROGRAM_SELF_REVIEW_FORBIDDEN', 'Independent procedure review cannot be performed by the preparer who submitted it');
+    }
+
+    if (body.decision === 'ACCEPT') {
+      const unread = await sampleObstacle(tx, scope, proc.id, 'ACCEPT');
+      if (unread) throw new UiError(400, 'gate.blocked', unread);
     }
 
     const revision = latest.revision + 1;
