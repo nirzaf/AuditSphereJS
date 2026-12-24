@@ -407,3 +407,13 @@ export async function submitMapping(actor: StaffSessionActor, id: string, body: 
     return { value: stored.receipt };
   }, { timeout: 15000 });
 }
+
+/** The statement lines that the client's latest approved mapping uses, in the order of the firm's list. */
+export async function mappedStatementLines(tx: Prisma.TransactionClient, scope: { firmId: string; clientId: string }) {
+  const mapping = await tx.periodMapping.findFirst({ where: { firmId: scope.firmId, clientId: scope.clientId, review: { isNot: null } },
+    orderBy: [{ review: { reviewedAt: 'desc' } }, { version: 'desc' }, { id: 'desc' }], select: { id: true, taxonomyId: true } });
+  if (!mapping) return [];
+  const used = await tx.periodMappingAllocation.findMany({ where: { mappingId: mapping.id }, distinct: ['destinationCode'], select: { destinationCode: true } });
+  const lines = await tx.taxonomyLine.findMany({ where: { taxonomyVersionId: mapping.taxonomyId, code: { in: used.map(row => row.destinationCode) } }, orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }] });
+  return lines.map(line => ({ code: line.code, label: line.label, section: line.statementSection }));
+}

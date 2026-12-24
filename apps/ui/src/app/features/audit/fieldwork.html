@@ -5,6 +5,12 @@
     <audit-page-header title="Controlled audit fieldwork" eyebrow="Engagement audit" [description]="ws.data()?.canManageFieldwork ? 'Fieldwork procedures, differences, and aggregate conclusion on this engagement.' : 'Review submitted procedure results and resolve review notes for this engagement.'" />
     <audit-state [loading]="ws.loading()" [error]="ws.error()" label="fieldwork coverage" />
     @if (retained(); as register) {
+      <section class="panel" aria-labelledby="fieldwork-procedures"><h2 id="fieldwork-procedures">Procedures</h2>
+        <p>The workprogram holds every procedure of this audit: what was done, the evidence, the conclusion and the review.</p>
+        <a matButton="filled" [routerLink]="['/app/engagements', register.engagementId, 'audit-plan']" [queryParams]="{ workprogram: 'open' }">Open the workprogram</a>
+        <h3>More fieldwork</h3>
+        <ul>@for (page of morePages; track page.path) { <li><a [routerLink]="['/app/engagements', register.engagementId, 'audit-fieldwork', page.path]">{{ page.label }}</a></li> }</ul>
+      </section>
       <section class="panel" aria-labelledby="retained-heading">
         <h2 id="retained-heading">Procedure risk links</h2>
         <p>Link financial-statement risks to retained procedures or the current workprogram. Only applicable procedures count toward risk coverage.</p>

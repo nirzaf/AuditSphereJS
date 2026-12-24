@@ -184,3 +184,6 @@ The local copy register contains requests without provider receipts. Neither an 
 letter that the Partner checked. Signing, authorization, the release candidate and the release all ask it. `releaseCandidateManifest`
 returns the exact manifest that the Partner authorizes. In the statements a part that a company does not have is stated with zero
 (D-P91).
+
+`standardLayout` builds a first statement layout from the mapped lines. Profit and other comprehensive income of the year are part of
+equity there, because the books of the year are not closed yet. Tests: `packages/server/tests/standard-layout.test.ts`.

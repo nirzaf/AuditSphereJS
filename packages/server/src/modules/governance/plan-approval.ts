@@ -29,7 +29,8 @@ export async function planApproval(tx: TransactionClient, actor: StaffSessionAct
   if (engagement.state === 'PORTAL_ACTIVE_PLANNING') {
     const review = await evaluateEvidence(tx, engagement, 'START_FIELDWORK', actor.userId);
     if (review.reportingBlocker) return { reportingBlocker: review.reportingBlocker };
-    if (review.unmet.length || !review.planDigest || !review.initialReview) return null;
+    if (review.unmet.length || !review.planDigest || !review.initialReview)
+      return { openItems: [...review.unmet.map(item => item.message), ...(await planningTeam(tx, scope)).unmatched].slice(0, 100) };
     return { initialApproval: { ...review.initialReview, currency: engagement.currency,
       receiptedService: await planningReceiptedService(tx, actor, scope, review.initialReview.receiptedProposalRevision),
       acceptedProposal: await planningProposal(tx, actor, scope.clientId, review.proposalReference),

@@ -10,6 +10,8 @@ const staffingLevel: Record<string, string> = {
   AUDIT_ASSOCIATE: 'STAFF_ASSOCIATE', AUDIT_JUNIOR: 'STAFF_ASSOCIATE',
 };
 
+const words = (level: string) => level.toLowerCase().replaceAll('_', ' ').replace(/^engagement partner$/, 'Engagement Partner');
+
 export async function planningTeam(tx: Tx, scope: Scope) {
   const at = new Date();
   const members = await tx.membership.findMany({ where: { ...scope, role: { not: 'BILLING' }, user: { active: true } },
@@ -38,5 +40,13 @@ export async function planningTeam(tx: Tx, scope: Scope) {
   });
   const byMember = new Map(assignments.map(a => [a.userId, a.id]));
   const staffing = team.map(member => ({ engagementAssignmentId: byMember.get(member.userId)!, gradeAssignmentId: member.assignmentId }));
-  return { team, names, staffing };
+  /** People who were named for the audit but do not count, because their grade does not fit their place. */
+  const counted = new Set(team.map(member => member.userId));
+  const unmatched = assignments.filter(a => !counted.has(a.userId)).map(a => {
+    const grade = byUser.get(a.userId)?.grade, person = `${names.get(a.userId)} is on the team as ${words(a.staffingLevel)}`;
+    return !grade ? `${person}, but has no staff grade. An administrator records it under Staff grades.`
+      : staffingLevel[grade] !== a.staffingLevel ? `${person}, but has the staff grade ${words(grade)}. Give them the matching grade or another place on the team.`
+      : `${person}, but their rights for this engagement are not complete. Revoke the place and name them again.`;
+  });
+  return { team, names, staffing, unmatched };
 }

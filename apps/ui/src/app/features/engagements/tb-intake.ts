@@ -1,4 +1,14 @@
-import { Component, DestroyRef, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  computed,
+  effect,
+  inject,
+  linkedSignal,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
@@ -9,6 +19,7 @@ import { SHARED } from '../../core/ui';
 import { IntakeCurrencyReview } from './currency-review';
 import { TrialBalanceUpload } from './tb-upload';
 import { TrialBalanceSource } from './tb-source';
+import { linesBySection, statementLines } from '../accounting/statement-lines';
 export { decodeCurrencyReview } from './currency-review';
 
 export const decodeIntake = obj({
@@ -133,18 +144,20 @@ export const decodeMemory = obj({
                       @if (p.allocations.length) {
                         {{ describe(p.allocations) }}
                       } @else {
-                        <input
-                          [attr.aria-label]="'Destination for ' + p.accountCode"
-                          placeholder="Destination"
+                        <select
+                          [attr.aria-label]="'Statement line for ' + p.accountCode"
                           [(ngModel)]="entry(p.accountCode).destination"
                           [name]="'d-' + p.accountCode"
-                        />
-                        <input
-                          [attr.aria-label]="'Section for ' + p.accountCode"
-                          placeholder="Section"
-                          [(ngModel)]="entry(p.accountCode).section"
-                          [name]="'s-' + p.accountCode"
-                        />
+                        >
+                          <option value="">Choose a line</option>
+                          @for (group of destinations(); track group.section) {
+                            <optgroup [label]="group.name">
+                              @for (line of group.lines; track line.code) {
+                                <option [value]="line.code">{{ line.label }}</option>
+                              }
+                            </optgroup>
+                          }
+                        </select>
                       }
                     </td>
                   </tr>
@@ -152,12 +165,27 @@ export const decodeMemory = obj({
               </tbody>
             </table>
           </div>
-          <div class="inline-form">
-            <label>Taxonomy version <input [(ngModel)]="taxonomy" name="taxonomy" /></label>
-            <button matButton="filled" (click)="createDraft(m.datasetId)" [disabled]="cmd.busy()">
-              Create draft mapping for approval
-            </button>
-          </div>
+          <audit-state [error]="lists.error()" label="statement lines" />
+          @if (approvedLists().length) {
+            <div class="inline-form">
+              <label>
+                List of statement lines
+                <select [ngModel]="taxonomy()" (ngModelChange)="taxonomy.set($event)" name="taxonomy">
+                  @for (list of approvedLists(); track list.id) {
+                    <option [value]="list.name">{{ list.name }}</option>
+                  }
+                </select>
+              </label>
+              <button matButton="filled" (click)="createDraft(m.datasetId)" [disabled]="cmd.busy()">
+                Create draft mapping for approval
+              </button>
+            </div>
+          } @else if (lists.data()) {
+            <p role="status">
+              The firm has no approved list of statement lines yet.
+              <a routerLink="/app/accounting/statement-lines">Prepare one</a>
+            </p>
+          }
         }
       </section>
       <audit-intake-currency-review
@@ -190,13 +218,24 @@ export class TrialBalanceIntake {
   private datasetRequest = 0;
   private memoryRequest = 0;
   private destroyed = false;
-  private readonly entries = new Map<string, { destination: string; section: string }>();
+  private readonly entries = new Map<string, { destination: string }>();
   datasetId = '';
-  taxonomy = 'tax-v1';
+  /** The approved lists of the firm, the newest first. */
+  readonly lists = this.api.resource(
+    () => (this.id() ? '/api/ui/accounting/statement-lines' : null),
+    statementLines,
+  );
+  readonly approvedLists = computed(
+    () => this.lists.data()?.lists.filter((list) => list.status === 'APPROVED') ?? [],
+  );
+  readonly taxonomy = linkedSignal(() => this.approvedLists()[0]?.name ?? '');
+  readonly destinations = computed(() =>
+    linesBySection(this.approvedLists().find((list) => list.name === this.taxonomy())?.lines ?? []),
+  );
 
   entry(code: string) {
     let e = this.entries.get(code);
-    if (!e) this.entries.set(code, (e = { destination: '', section: '' }));
+    if (!e) this.entries.set(code, (e = { destination: '' }));
     return e;
   }
   describe(a: { destinationCode: string; statementSection: string }[]): string {
@@ -267,12 +306,16 @@ export class TrialBalanceIntake {
     }
   }
   createDraft(datasetId: string): void {
-    const allocations = [...this.entries]
-      .filter(([, v]) => v.destination.trim())
-      .map(([accountCode, v]) => ({ accountCode, destination: v.destination, section: v.section }));
+    const sections = new Map(
+      this.destinations().flatMap((group) => group.lines.map((line) => [line.code, line.section])),
+    );
+    const allocations = [...this.entries].flatMap(([accountCode, { destination }]) => {
+      const section = sections.get(destination);
+      return section ? [{ accountCode, destination, section }] : [];
+    });
     this.cmd.run(
       `/api/ui/datasets/${datasetId}/draft-mapping`,
-      { taxonomyVersion: this.taxonomy, allocations },
+      { taxonomyVersion: this.taxonomy(), allocations },
       'Draft mapping created; a reviewer must approve it before it becomes current.',
     );
   }

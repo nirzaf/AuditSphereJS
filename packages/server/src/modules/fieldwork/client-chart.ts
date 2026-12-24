@@ -31,7 +31,8 @@ const aliasSchema = z.object({ clientAccountId: z.guid().toLowerCase().refine(x 
   sourceSystem: text(100), aliasCode: text(100), aliasName: z.string().max(200).trim().refine(x => !x.includes('\0')).nullish() });
 const revision = z.object({ version: ordinal(1), reviewed: z.literal(true) });
 const batch = <T extends z.ZodType>(schema: T) => z.array(schema).min(1).max(100);
-const accountInput = revision.extend({ accounts: batch(accountSchema) });
+/** A whole trial balance is taken over in one step. */
+const accountInput = revision.extend({ accounts: z.array(accountSchema).min(1).max(2000) });
 const aliasInput = revision.extend({ aliases: batch(aliasSchema) });
 const publishInput = revision.extend({ digest: z.string().regex(/^[a-f0-9]{64}$/) });
 const dimensionInput = z.object({ reviewed: z.literal(true), dimensions: batch(z.object({
@@ -133,6 +134,36 @@ export function chartAccounts(actor: Actor, clientId: string, chartId: string, q
       WHERE a."firmId"=${scope.firmId}::uuid AND a."clientId"=${clientId}::uuid AND a."chartId"=${chartId}::uuid
       ORDER BY a."accountCode" COLLATE "C", a.id LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`;
     return { items, totalCount, page, pageSize };
+  });
+}
+
+const digitTypes: Record<string, string> = { 1: 'ASSET', 2: 'LIABILITY', 3: 'EQUITY', 4: 'INCOME', 5: 'EXPENSE', 6: 'EXPENSE', 7: 'EXPENSE', 8: 'EXPENSE', 9: 'EXPENSE' };
+/** A first classification from the usual numbering and the side of the balance. `sure` is false when the two disagree. */
+export function suggestedAccountType(accountCode: string, balance: Prisma.Decimal) {
+  const debit = balance.gte(0), byCode = digitTypes[accountCode.trim()[0] ?? ''];
+  const agrees = byCode !== undefined && (balance.isZero() || debit === ['ASSET', 'EXPENSE'].includes(byCode));
+  return { accountType: byCode ?? (debit ? 'ASSET' : 'LIABILITY'), sure: agrees };
+}
+
+/** Accounts of the accepted trial balances that the draft chart does not have yet, for a person to classify. */
+export function suggestedChartAccounts(actor: Actor, clientId: string, chartId: string) {
+  return read(actor, clientId, async (tx, scope) => {
+    await chartOf(tx, scope, chartId);
+    const accepted = await tx.periodSourceDecision.findMany({ where: scope, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 12, select: { datasetId: true } });
+    const datasetIds = [...new Set(accepted.map(row => row.datasetId))];
+    const rows = await tx.periodDatasetRow.findMany({ where: { datasetId: { in: datasetIds } }, select: { datasetId: true, accountCode: true, accountName: true, amount: true },
+      orderBy: { accountCode: 'asc' }, take: 40_001 });
+    if (rows.length > 40_000) throw new UiError(400, 'window.exceeded', 'The trial balances are too large to take the accounts over.');
+    const known = new Set((await tx.clientLedgerAccount.findMany({ where: { ...scope, chartId }, select: { accountCode: true }, take: 10_001 })).map(row => codeKey(row.accountCode)));
+    const found = new Map<string, { accountCode: string; accountName: string; newest: number; balance: Prisma.Decimal }>();
+    for (const row of rows) {
+      const key = codeKey(row.accountCode), age = datasetIds.indexOf(row.datasetId), seen = found.get(key);
+      if (known.has(key)) continue;
+      if (!seen) found.set(key, { accountCode: row.accountCode, accountName: row.accountName, newest: age, balance: row.amount });
+      else { seen.balance = seen.balance.add(row.amount); if (age < seen.newest) Object.assign(seen, { accountName: row.accountName, newest: age }); }
+    }
+    return { trialBalances: datasetIds.length, accounts: [...found.values()].sort((a, b) => a.accountCode < b.accountCode ? -1 : 1).slice(0, 2000)
+      .map(({ accountCode, accountName, balance }) => ({ accountCode, accountName, ...suggestedAccountType(accountCode, balance) })) };
   });
 }
 

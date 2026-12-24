@@ -7,6 +7,8 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { clientAcceptanceAuthority, readableUiScope } from '../../platform/ui-scope.js';
+import { mappedStatementLines } from '../fieldwork/public.js';
+import { standardLayout } from './standard-layout.js';
 import { layoutHash, layoutLines, presentationReady, validateLayout } from './statement-layout.js';
 
 type Tx = Prisma.TransactionClient;
@@ -66,6 +68,14 @@ export async function layoutCatalogue(actor: Actor, clientId: string, page: stri
   const totalCount = count[0]!.total;
   return { clientId, page: Number(page), pageSize, totalCount, hasMore: (Number(page) + 1) * pageSize < totalCount,
     ...access, items: rows.map(row => describe(row, actor, access).item) };
+}
+
+/** A complete first draft from the lines the client's accounts are mapped to. Nothing is stored. */
+export async function standardLayoutLines(actor: Actor, clientId: string) {
+  if (!(await permissions(db, actor, clientId)).canCreate) throw denied();
+  const source = await mappedStatementLines(db, { firmId: actor.firmId, clientId });
+  if (!source.length) throw new UiError(400, 'gate.blocked', 'Map a trial balance of this client and have the mapping approved first.');
+  return { clientId, lines: standardLayout(source) };
 }
 
 export async function layoutDetail(actor: Actor, clientId: string, id: string) {

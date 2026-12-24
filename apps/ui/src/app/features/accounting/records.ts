@@ -31,6 +31,7 @@ const PAGE_SIZES = [10, 25, 50] as const;
     <button type="button" (click)="reload()">Refresh queue</button>
     @switch (mode()) {
       @case ('mappings') {
+        <p><a routerLink="/app/accounting/statement-lines">Statement lines</a> that accounts are mapped to</p>
         <audit-state [loading]="mappings.loading()" [error]="mappings.error()" label="scoped accounting records" />
         @if (mappings.data(); as rows) {
           <p role="status">{{ rows.length }} mapping versions shown · {{ chartBound(rows) }} chart-bound</p>

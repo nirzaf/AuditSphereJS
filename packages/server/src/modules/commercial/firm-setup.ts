@@ -34,6 +34,7 @@ export class FirmSetupService {
         ['DATA_PLACE', await tx.clientDataPlace.count({ where: { firmId } }) > 0],
         ['PORTAL_TERMS', await currentPortalTerms(tx, firmId) !== null],
         ['STAFF_GRADES', await tx.practiceStaffGradeAssignment.count({ where: { firmId, grade: 'ENGAGEMENT_PARTNER', effectiveFrom: { lte: now }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }], user: { active: true, role: 'APPROVER' } } }) > 0],
+        ['STATEMENT_LINES', await tx.taxonomyVersion.count({ where: { firmId, status: 'APPROVED' } }) > 0],
         ['QUALITY_PARTNER', await people('APPROVER', 'EQR_DECIDE') > 0],
         ['SECOND_PARTNER', await people('APPROVER', 'COMMERCIAL_MANAGE') > 1],
         ['SECOND_ADMINISTRATOR', await people('ADMIN') > 1],

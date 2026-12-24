@@ -287,3 +287,10 @@ The accounting and fieldwork routes under `api/ui` are one controller per use ca
 `representation-basis.ts` holds the text and the person who signs, and names what must come first. Preparing needs the staffed manager
 or Partner; sharing needs somebody else and approves the letter. The assigned Partner accepts a signed copy or sends it back with a
 reason. Differences that change after a letter was made ask for a new letter. Test: `apps/api/tests/whole-audit.integration.ts`.
+
+## Statement lines and charts
+
+`StatementLineService` (`statement-lines.ts`) owns the firm's list of statement lines, stored as `TaxonomyVersion`. A version has its own
+name, one person prepares it and another approves it, and an approved version never changes. `suggestedChartAccounts` proposes the
+accounts of accepted trial balances for a draft chart; nothing is stored before a person has checked the types. `mappedStatementLines`
+gives reporting the lines of the client's latest approved mapping.

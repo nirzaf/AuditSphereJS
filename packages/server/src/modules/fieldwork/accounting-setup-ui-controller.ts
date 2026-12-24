@@ -9,7 +9,7 @@ import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res, UseFilte
 import { ApiExcludeController } from '@nestjs/swagger';
 import { StaffSessionGuard } from '../../platform/staff-session-controller.js';
 import { UiErrorFilter } from '../../platform/ui-errors.js';
-import { clientCharts, createClientChart, chartAccounts, addChartAccounts, chartAliases, addChartAliases, reviewClientChart, publishClientChart, clientDimensions, addClientDimensions } from './client-chart.js';
+import { clientCharts, createClientChart, chartAccounts, suggestedChartAccounts, addChartAccounts, chartAliases, addChartAliases, reviewClientChart, publishClientChart, clientDimensions, addClientDimensions } from './client-chart.js';
 import { guid, respond, type Request, type Reply } from './ui-controller-support.js';
 
 /** Client accounting profiles, counterparties, roles, charts, dimensions, currency and remeasurement. */
@@ -222,6 +222,12 @@ export class AccountingSetupUiController {
   chartAccounts(@Req() request: Request, @Param('id') id: string, @Param('chartId') chartId: string,
     @Query() query: Record<string, unknown>, @Res({ passthrough: true }) reply: Reply) {
     return respond(request, reply, () => chartAccounts(request.staffActor, guid(id), guid(chartId), query));
+  }
+
+  @Get('accounting/clients/:id/charts/:chartId/suggested-accounts')
+  suggestedChartAccounts(@Req() request: Request, @Param('id') id: string, @Param('chartId') chartId: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return respond(request, reply, () => suggestedChartAccounts(request.staffActor, guid(id), guid(chartId)));
   }
 
   @Post('accounting/clients/:id/charts/:chartId/accounts')

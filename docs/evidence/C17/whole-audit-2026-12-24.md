@@ -1,6 +1,6 @@
 # One audit from the enquiry to the closed file
 
-Date: 2026-12-24. Decision: [D33](../../decisions/D33-delegated-product-choices.md), D-P88 to D-P94. It continues
+Date: 2026-12-24. Decision: [D33](../../decisions/D33-delegated-product-choices.md), D-P88 to D-P98. It continues
 [what a live installation needs](../C02/live-installation-2026-12-24.md).
 
 ## Why
@@ -21,6 +21,10 @@ inserted records was changed until the walk reached the closed file.
 | Stage and progress ended with the first trial balance | All eleven stages, with the open evidence |
 | The Partner was asked for a manifest file that nothing provided | The page reads it from the server and shows its contents |
 | The whole office shared one request limit | One budget per signed-in person |
+| Statement lines only in the earlier workspace; mapping by typed codes | A page with a suggested list that a second person approves, and a choice by name |
+| Chart of accounts and statement layout typed line by line | Taken over from the trial balance, and a ready-made layout from the mapping |
+| The plan approval was missing without a reason | The Partner reads what is still open |
+| The fieldwork page led neither to the procedures nor to six other pages | It leads to all of them |
 
 ## Checks
 
@@ -32,7 +36,8 @@ cannot decide, a manager cannot accept the signed letter, and the report waits f
 
 ## Limits
 
-- The firm's list of statement lines is still inserted. It exists only in the earlier workspace.
+- The shared fixture still inserts what a firm has before its first client: the firm and its first administrator, letterhead, rate card,
+  place of the data, the Partner's certificate, the lead and the evidence files of the acceptance questions. Other suites cover their screens.
 - The signed letter is checked by a person. The application neither verifies a signature nor scans the PDF for malware.
 - The report carries the image of the signature. A certificate still needs the provider (R23-D06).
 - Nobody outside the project has read the suggested letter. An audit Partner must do that before the first use.

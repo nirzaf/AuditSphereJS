@@ -7,6 +7,7 @@ import { Subscription, timeout } from 'rxjs';
 import { Api } from '../../core/api';
 import { SessionService } from '../../core/session';
 import { guidPattern } from '../../core/contracts';
+import { ChartFromTrialBalance } from './chart-from-trial-balance';
 interface Chart { id: string; version: string; sourceScope: string; status: string; effectiveFrom: string; effectiveTo: string | null; preparedBy: string; publishedBy: string | null; publishedAt: string | null }
 interface Charts { clientId: string; items: Chart[]; hasMore: boolean; canSaveDimensionSchema: boolean; canPublishDimensionSchema: boolean }
 interface Account { id: string; stableIdentity: string; accountCode: string; accountName: string; accountType: string; normalBalance: string; isPosting: boolean; parentAccountId: string | null; parentAccountCode: string | null; childCount: number }
@@ -123,7 +124,7 @@ export function decodeAliases(value: unknown): Alias[] {
   }
   return value as Alias[];
 }
-@Component({ selector: 'audit-accounting-charts', imports: [FormsModule, MatButtonModule, RouterLink], template: `
+@Component({ selector: 'audit-accounting-charts', imports: [FormsModule, MatButtonModule, RouterLink, ChartFromTrialBalance], template: `
   <section>
     @if (!reviewOnly()) {
     <h3>Chart of accounts</h3><p>Client chart revisions and account hierarchy. Published revisions retain their original identities.</p>
@@ -144,6 +145,7 @@ export function decodeAliases(value: unknown): Alias[] {
       @if (charts.hasMore) { <p>Showing the latest 100 chart revisions.</p> }
     }
     @for (c of data()?.items ?? []; track c.id) { @if (c.id === selected && c.status === 'DRAFT') {
+      <audit-chart-from-trial-balance [clientId]="clientId()" [chartId]="c.id" [version]="c.version" (saved)="select(c.id)" />
       <form #accountForm="ngForm" (ngSubmit)="accountForm.valid && addAccount(c)"><h4>Add account to revision {{ c.version }}</h4>
         <label>Stable account identity <input name="stable" [(ngModel)]="account.stable" (ngModelChange)="accountReviewed = false" required maxlength="200" /></label>
         <label>Account code <input name="code" [(ngModel)]="account.code" (ngModelChange)="accountReviewed = false" required maxlength="100" /></label>

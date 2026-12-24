@@ -16,6 +16,7 @@ import { ReviewedPeriodMaintenance } from './period-maintenance-reviewed-state';
   template: `
     <a routerLink="/app/accounting">← Back to accounting workspace</a>
     <audit-page-header title="Period roll-forward" eyebrow="Accounting period maintenance" description="New draft reporting period created with explicit opening-balance evidence." />
+    <p><a routerLink="/app/accounting/external-periods">Reporting periods of clients with their own books</a></p>
     <audit-state [loading]="overview.loading()" [error]="overview.error()" label="scoped periods" />
     @if (overview.data(); as o) {
       <p role="note">Roll-forward creates a new draft period and draft books. Prior approvals are not copied; opening balances require explicit source evidence and remain separately reviewable.</p>

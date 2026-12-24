@@ -3,7 +3,7 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-session-controller.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
-import { layoutCatalogue, layoutCommand, layoutDetail, layoutReceipt } from './layout-workspace.js';
+import { layoutCatalogue, layoutCommand, layoutDetail, layoutReceipt, standardLayoutLines } from './layout-workspace.js';
 
 type Request = { headers: Record<string, string | string[] | undefined>; staffActor: StaffSessionActor };
 function guid(value: string) {
@@ -26,6 +26,12 @@ export class StatementLayoutController {
   @Header('cache-control', 'no-store')
   catalogue(@Req() req: Request, @Param('clientId') client: string, @Query('page') page = '0') {
     return this.respond(req, layoutCatalogue(req.staffActor, guid(client), page));
+  }
+
+  @Get('statement-layouts/standard')
+  @Header('cache-control', 'no-store')
+  standard(@Req() req: Request, @Param('clientId') client: string) {
+    return this.respond(req, standardLayoutLines(req.staffActor, guid(client)));
   }
 
   @Get('statement-layouts/:layoutId')

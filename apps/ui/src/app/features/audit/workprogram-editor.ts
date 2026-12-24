@@ -194,10 +194,12 @@ const receipt = obj({ procedureCode: text, revision: nat, status });
 })
 export class WorkprogramEditor {
   readonly engagementId = input.required<string>();
+  /** Another page can send people straight to the procedures. */
+  readonly startOpen = input(false);
   readonly closed = output<void>();
   private readonly api = inject(Api);
   private readonly base = computed(() => '/api/ui/engagements/' + this.engagementId() + '/workprogram');
-  protected readonly open = linkedSignal(() => { this.engagementId(); return false; });
+  protected readonly open = linkedSignal(() => { this.engagementId(); return this.startOpen(); });
   protected readonly code = linkedSignal(() => { this.open(); return ''; });
   protected readonly query = linkedSignal(() => { this.open(); return ''; });
   protected readonly busy = signal(false);

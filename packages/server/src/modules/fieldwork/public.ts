@@ -1,3 +1,4 @@
+export { mappedStatementLines } from './period-mapping.js';
 export { requireAssemblyWindow } from './assembly-window.js';
 export { lockPeriodWork, requireIntakeScope } from './period-ui.js';
 export { packageContext, packageStatement, packageLedger, selectedPackageLedger } from './package-source.js';

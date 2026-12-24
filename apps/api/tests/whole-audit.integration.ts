@@ -39,8 +39,7 @@ const journals = [['J1', '2026-03-31', '1100', '4000', 380000], ['J2', '2026-06-
 
 /**
  * One audit from the first enquiry to the closed file, through the routes and screens people use, with the rights the
- * application gave them. Only the firm's list of statement lines is inserted. Chromium also renders the statements, so this
- * suite needs it.
+ * application gave them. Chromium also renders the statements, so this suite needs it.
  */
 test('[D33] a small firm takes one audit from the enquiry to the closed file', { timeout: 900_000 }, () => withYearlyClient(async firm => {
   const { db, server, origin, ok, failure, partner, administrator, finance, checker } = firm;
@@ -60,8 +59,10 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
   for (const [who, level] of [[manager, 'AUDIT_MANAGER'], [senior, 'SENIOR_AUDITOR'], [associate, 'STAFF_ASSOCIATE']] as const)
     await send(partner, `${e}/staffing`, { userId: who.id, level, reviewedClientSiteAccess: true });
   const { today } = await read(administrator, 'administration/staff-grades');
-  for (const [who, grade] of [[partner, 'ENGAGEMENT_PARTNER'], [manager, 'AUDIT_MANAGER'], [senior, 'AUDIT_SENIOR'], [associate, 'AUDIT_ASSOCIATE']] as const)
-    await send(administrator, 'administration/staff-grades', { userId: who.id, grade, from: today, version: 0, reviewed: true });
+  const grade = (who: Person, value: string) => send(administrator, 'administration/staff-grades', { userId: who.id, grade: value, from: today, version: 0, reviewed: true });
+  await grade(partner, 'ENGAGEMENT_PARTNER');
+  await grade(manager, 'AUDIT_MANAGER');
+  await grade(senior, 'AUDIT_SENIOR');
 
   // The books of the client: profile, two periods, trial balances, chart and general ledger.
   await send(manager, `${client}/profile`, { profileId: null, revision: '0', jurisdiction: 'QA', currency: 'QAR', fiscalMonth: 1, fiscalDay: 1,
@@ -85,8 +86,12 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
   const { datasetId } = periods.at(-1);
   await send(senior, `${client}/charts`, { latestVersion: '0', sourceScope: 'HQ', effectiveFrom: '2025-01-01', reviewed: true });
   const { items: [chart] } = await read(manager, `${client}/charts`);
-  await send(senior, `${client}/charts/${chart.id}/accounts`, { version: String(chart.version), reviewed: true, accounts: accounts.map(([code, accountName, accountType]) => ({
-    stableIdentity: code, accountCode: code, accountName, accountType, normalBalance: ['ASSET', 'EXPENSE'].includes(accountType) ? 'DEBIT' : 'CREDIT', isPosting: true, parentStableIdentity: null })) });
+  // The accounts come from the trial balance. The numbering tells their type, and the balances agree with it.
+  const taken = await read(senior, `${client}/charts/${chart.id}/suggested-accounts`);
+  assert.deepEqual(taken, { trialBalances: 2, accounts: accounts.map(([accountCode, accountName, accountType]) => ({ accountCode, accountName, accountType, sure: true })) });
+  await send(senior, `${client}/charts/${chart.id}/accounts`, { version: String(chart.version), reviewed: true, accounts: accounts.map(([accountCode, accountName, accountType]) => ({
+    stableIdentity: accountCode, accountCode, accountName, accountType, normalBalance: ['ASSET', 'EXPENSE'].includes(accountType) ? 'DEBIT' : 'CREDIT', isPosting: true, parentStableIdentity: null })) });
+  assert.deepEqual((await read(senior, `${client}/charts/${chart.id}/suggested-accounts`)).accounts, []);
   const publication = await read(manager, `${client}/charts/${chart.id}/publication`);
   await send(manager, `${client}/charts/${chart.id}/publish`, { version: String(publication.version ?? chart.version), reviewed: true, digest: publication.digest });
   const entries = ['PeriodCode,Entity,Currency,JournalId,LineId,DocumentNumber,PostingDate,SourceSystem,SourceUser,AccountCode,Debit,Credit,OriginalCurrency,OriginalAmount,FunctionalAmount',
@@ -95,11 +100,16 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
   const { importBatchId } = await intake('general-ledger', 'general ledger 2026.csv', entries, 'import', await intake('general-ledger', 'general ledger 2026.csv', entries, 'preview'));
   await accept(`gl-sources/${importBatchId}/acceptance`, 'Ledger export of 10 January 2027');
 
-  // The mapping to the statement lines. The Partner approves it.
-  await db.taxonomyVersion.create({ data: { firmId: firm.firmId, name: 'tax-v1', version: 1, createdBy: manager.id,
-    lines: { create: accounts.map(([, label, , code, statementSection], sortOrder) => ({ code, label, statementSection, sortOrder })) } } });
-  await db.taxonomyVersion.updateMany({ data: { status: 'APPROVED', approvedBy: partner.id, approvedAt: new Date() } });
-  const mappingId = (await send(senior, `datasets/${datasetId}/draft-mapping`, { taxonomyVersion: 'tax-v1',
+  // The firm's list of statement lines, then the mapping to them. The Partner approves both.
+  const linesPath = 'accounting/statement-lines', { suggested } = await read(manager, linesPath);
+  await failure(await associate.post(linesPath, { expectedVersion: 0, lines: suggested, reviewed: true }), 403, 'scope.denied');
+  await failure(await manager.post(linesPath, { expectedVersion: 0, lines: [...suggested, suggested[0]], reviewed: true }), 400, 'request.invalid');
+  await send(manager, linesPath, { expectedVersion: 0, lines: suggested, reviewed: true });
+  await failure(await manager.post(`${linesPath}/approval`, { version: 1, reviewed: true }), 400, 'gate.blocked');
+  await send(partner, `${linesPath}/approval`, { version: 1, reviewed: true });
+  const { lists: [approved] } = await read(associate, linesPath);
+  assert.deepEqual([approved.name, approved.status, approved.preparedBy, approved.lines], ['Statement lines 1', 'APPROVED', 'Mia Manager', suggested]);
+  const mappingId = (await send(senior, `datasets/${datasetId}/draft-mapping`, { taxonomyVersion: approved.name,
     allocations: accounts.map(([accountCode, , , destination, section]) => ({ accountCode, destination, section })) })).value;
   const mapping = `accounting/mappings/${mappingId}/approval`;
   await send(partner, mapping, { revision: (await read(partner, mapping)).revision, reviewed: true });
@@ -134,13 +144,17 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
     }
   };
   await work('PLANNING_APPROVAL');
-  await send(manager, `${e}/milestones`, { statutoryFilingCutoff: '2027-04-30' });
   await planning(manager, 'ASSESS_RISK', { riskId }, { assessRisk: { riskId, accountCode: '4000', likelihood: 2, magnitude: 3, fraud: false, criticalEstimate: false, rationale: 'High volume near the year end' } });
   const procedureId = (await read(senior, `${e}/workprogram`)).procedures.find((p: { duePhase: string }) => p.duePhase === 'FIELDWORK_SUBMISSION' && /revenue/i.test(JSON.stringify(p))).id;
   await planning(manager, 'LINK_PROCEDURE_RISK', { procedureId, riskId }, { linkProcedureRisk: { procedureId, riskId, expectedRiskId: null } });
   const expectedAssessmentId = (await read(partner, `${e}/audit-plan`)).routing[0].assessmentId;
   await planning(partner, 'CLEAR_RISK', { riskId }, { clearRisk: { riskId, expectedAssessmentId, note: 'The planned response answers the risk' } });
   await planning(partner, 'ASSIGN_RISK_OWNER', { riskId }, { assignRiskOwner: { riskId, expectedAssessmentId, ownerUserId: manager.id } });
+  // The page says what is still open, also that a person's grade is missing.
+  const { openItems } = await read(partner, `${e}/audit-plan`);
+  assert.ok(openItems.includes('Ali Associate is on the team as staff associate, but has no staff grade. An administrator records it under Staff grades.'), JSON.stringify(openItems));
+  await grade(associate, 'AUDIT_ASSOCIATE');
+  await send(manager, `${e}/milestones`, { statutoryFilingCutoff: '2027-04-30' });
   const { initialApproval } = await read(partner, `${e}/audit-plan`);
   await send(partner, `${e}/audit-plan/approval`, { expectedPlanDigest: initialApproval.expectedPlanDigest, expectedVersion: initialApproval.expectedVersion,
     idempotencyKey: randomUUID(), reason: 'The plan answers the risks', reviewed: true });
@@ -169,11 +183,8 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
       disclosures: [{ code: 'N1', response: 'Basis of preparation: IFRS', notApplicable: false }] } })).value;
   await server.calculatePendingPackages();
   const { packageId } = await read(senior, `${e}/financial-package-builds/${buildId}`), pkg = `accounting/packages/${packageId}`;
-  const code = (value: string) => value.toLowerCase();
-  const lines = [...accounts.map(([, label, , taxonomyNodeCode, section], i) => ({ lineCode: code(taxonomyNodeCode), label, taxonomyNodeCode, kind: 'MAPPED_TAXONOMY_BALANCE', order: i + 1,
-    section: ['INCOME', 'EXPENSE'].includes(section) ? 'profit_or_loss' : 'financial_position', displaySign: ['ASSETS', 'EXPENSE'].includes(section) ? 'SIGNED' : 'INVERTED' })),
-  { lineCode: 'assets', label: 'Total assets', section: 'financial_position', kind: 'SUM_CHILD_LINES', order: accounts.length + 1, taxonomyNodeCode: null, displaySign: 'SIGNED',
-    childLineCodes: accounts.filter(row => row[4] === 'ASSETS').map(row => code(row[3])), isSubtotal: true }];
+  // The layout comes ready made from the lines that the accounts are mapped to.
+  const { lines } = await read(senior, `${client}/statement-layouts/standard`);
   const layout = (await send(senior, `${client}/statement-layouts/drafts`, { requestId: randomUUID(), layoutVersionId: null, expectedLayoutHash: null, reviewed: true,
     draft: { clientId, frameworkPolicy: 'IFRS', name: 'Annual statements', lines, supersedesLayoutId: null } })).value;
   await send(manager, `${client}/statement-layouts/${layout.layoutVersionId}/publish`, { requestId: randomUUID(), expectedLayoutHash: layout.resultLayoutHash, reason: 'Read and agreed', reviewed: true });
@@ -224,7 +235,7 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
       const { sessionToken } = await server.createStaffSession(who.id);
       return browser.open(cookies({ auditsphere_session: sessionToken, 'XSRF-TOKEN': server.staffXsrfToken(sessionToken) }));
     };
-    const desk = { manager: await open(manager), partner: await open(partner), client: await browser.open(cookies(portalCookies)) };
+    const desk = { senior: await open(senior), manager: await open(manager), partner: await open(partner), client: await browser.open(cookies(portalCookies)) };
     const visit = (page: Page, path: string) => page.goto(`${origin}/ui/${path}`);
     const wide = (page: Page) => page.setViewportSize({ width: 1440, height: 900 });
     /** The next step of the audit, recorded in the Workflow panel of the engagement. */
@@ -242,6 +253,24 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
     // The senior sees what is still open, but only the staffed manager or Partner decides.
     const early = { command: 'APPROVE_MANAGER_REVIEW', expectedVersion: 4, idempotencyKey: randomUUID(), reviewed: true };
     await failure(await senior.post(`${e}/workflow/decision`, early), 403, 'scope.denied');
+    { const { page, problems } = desk.manager;
+      await visit(page, 'app/accounting/statement-lines');
+      await page.getByText('Statement lines 1, approved by Pat Partner').waitFor();
+      await photograph(page, 'statement-lines', problems);
+      await wide(page);
+      await page.getByRole('button', { name: 'Change the list' }).click();
+      await page.getByLabel('Code').first().waitFor();
+      // From the fieldwork page to the procedures, and to the pages that nothing linked to before.
+      await visit(page, `app/${e}/audit-fieldwork`);
+      await page.getByRole('link', { name: 'Open the workprogram' }).click();
+      await page.getByRole('heading', { name: 'Audit workprogram' }).waitFor();
+      for (const place of ['uncorrected-differences', 'tb-account-sampling', 'bank-booked-sources', 'bank-closing-controls', 'gl-transaction-cutoff']) {
+        await visit(page, `app/${e}/audit-fieldwork`);
+        await page.locator(`a[href$="/audit-fieldwork/${place}"]`).click();
+        await page.waitForURL(url => url.pathname.endsWith(place));
+        await page.waitForLoadState('networkidle');
+        assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1, place);
+      } }
     await decide('manager', 'Pass the audit to the Partner', 'PARTNER_APPROVAL');
     const { summary } = await read(senior, `${e}/lifecycle`);
     assert.deepEqual([summary.stageIndex, summary.stageLabel, summary.responsibleRole], [8, 'Partner Approval & Signing', 'EngagementPartner']);
@@ -357,7 +386,23 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
       await issue.getByLabel('Authorized release key').fill('REL-2026-GULF');
       await issue.getByRole('button', { name: 'Issue release' }).click();
       await page.getByText('This candidate already has an immutable release event.').waitFor(); }
-    await work('POST_SIGNING_BEFORE_RELEASE');
+    // The last procedure is due after the signature. The senior does it and the manager accepts it, both on the screen.
+    const last = async (who: 'senior' | 'manager') => {
+      const { page } = desk[who];
+      await visit(page, `app/${e}/audit-plan?workprogram=open`);
+      await page.locator('audit-workprogram-editor select').selectOption('WF-20-10');
+      return page;
+    };
+    { const page = await last('senior');
+      await page.getByLabel('Work performed').fill('The signed report and the statements were put together.');
+      await page.getByLabel('Evidence references').fill('Signed report of today');
+      await page.getByRole('textbox', { name: 'Conclusion' }).fill('Complete and ready for the client.');
+      await page.getByRole('button', { name: 'Submit procedure for review' }).click();
+      await page.getByText('Submitted · Revision 1').waitFor(); }
+    { const page = await last('manager');
+      await page.getByLabel('Review comments').fill('Compared with the signed files.');
+      await page.getByRole('button', { name: 'Accept procedure' }).click();
+      await page.getByText('Reviewed · Revision 2').waitFor(); }
     const released = await decide('partner', 'Release the final package', 'COMPLIANCE_COUNTDOWN');
     await photograph(desk.partner.page, 'workflow-released', desk.partner.problems);
     await released.getByText('Lock compliance archive').waitFor();

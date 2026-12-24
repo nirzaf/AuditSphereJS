@@ -68,9 +68,8 @@ function benchmarkRateUnits(value: string): bigint | null {
         <a routerLink="/app/audit/library">Program library</a>
         <a [routerLink]="['/app/engagements', p.engagementId, 'completion']">Completion checklist</a>
       </p>
-      @if (!p.professionalWorkBlocked) {
-        <audit-workprogram-editor [engagementId]="p.engagementId" (closed)="refreshPlan()" />
-      }
+      <!-- Some procedures are due after fieldwork, when the plan itself is closed. -->
+      <audit-workprogram-editor [engagementId]="p.engagementId" [startOpen]="openProgram" (closed)="refreshPlan()" />
       @if (approvalMessage(); as message) { <p role="status">{{ message }}</p> }
       @if (p.fieldwork?.returnReason; as reason) {
         <section class="panel" aria-labelledby="corrections-heading">
@@ -144,6 +143,10 @@ function benchmarkRateUnits(value: string): bigint | null {
             <p>Audit reporting profile revision {{ blocker.revision }} needs independent method-owner approval. Record that decision before reviewing the plan.</p>
           }
         </section>
+      }
+      @if (p.openItems.length) {
+        <section class="panel" role="status" aria-labelledby="open-items-heading"><h2 id="open-items-heading">Still open before the plan can be approved</h2>
+          <ul>@for (item of p.openItems; track $index) { <li>{{ item }}</li> }</ul></section>
       }
       @if (approval(); as review) {
         <section class="panel" aria-labelledby="impact-heading"
@@ -745,6 +748,7 @@ export class AuditPlan {
   private readonly changeDetector = inject(ChangeDetectorRef);
   readonly session = inject(SessionService);
   readonly id = routeGuid();
+  protected readonly openProgram = this.route.snapshot.queryParamMap.has('workprogram');
   readonly selectedMappingId = toSignal(this.route.queryParamMap.pipe(map(params => params.get('mappingId'))),
     { initialValue: this.route.snapshot.queryParamMap.get('mappingId') });
   private readonly readback = this.api.resource(() => {

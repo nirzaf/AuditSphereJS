@@ -36,11 +36,14 @@ import { PERIOD_UI_CONTROLLERS } from './period-ui-controllers.js';
 import { PhysicalCustodyUiController } from './physical-custody-ui-controller.js';
 import { PublicationController } from './publication-controller.js';
 import { ReviewNoteController } from './review-notes-controller.js';
+import { FieldworkServicesModule } from './fieldwork-services.module.js';
+import { StatementLinesUiController } from './statement-lines-ui-controller.js';
 import { SubsequentEventsUiController } from './subsequent-events-ui-controller.js';
 import { TaxonomyController } from './taxonomy-controller.js';
 import { WorkprogramUiController, FieldworkProgramUiController } from './workprogram-ui-controller.js';
 
-@Module({ controllers: [
+@Module({ imports: [FieldworkServicesModule], controllers: [
+  StatementLinesUiController,
   NativeRepresentationScanStaffUiController,
   NativeRepresentationScanPortalUiController,
   NativeRepresentationScanDownloadController,

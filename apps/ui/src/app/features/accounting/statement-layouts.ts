@@ -15,6 +15,7 @@ const line = obj({ lineCode: str(60), label: str(300), kind: str(40), section: s
   displaySign: str(20), taxonomyNodeCode: nullable(str(100)), childLineCodes: nullable(arr(str(60), 500)),
   referencedLineCodes: nullable(arr(str(60), 500)), operations: nullable(arr(str(20), 500)),
   zeroDenominatorYieldsZero: bool, denominatorLineCode: nullable(str(60)), isSubtotal: bool });
+export const decodeStandardLayout = obj({ clientId: guid, lines: arr(line, 500) });
 const errorShape = obj({ lineCode: str(60), code: str(100), message: str(1000) });
 const catalogueItem = obj({ layoutVersionId: guid, frameworkPolicy: str(100), name: str(200), versionNumber: nat,
   status: str(30), layoutHash: sha256, lineCount: nat, authorId: guid, publisherId: nullable(guid),
@@ -56,6 +57,10 @@ interface LayoutIntent {
 const emptyLine = (order: number): EditableLine => ({ lineCode: '', label: '', kind: 'HEADING', section: 'FINANCIAL_POSITION',
   order, displaySign: 'SIGNED', taxonomyNodeCode: '', childLineCodes: '', referencedLineCodes: '', operations: '',
   zeroDenominatorYieldsZero: false, denominatorLineCode: '', isSubtotal: false });
+const toEditableLine = (x: LayoutLine): EditableLine => ({ lineCode: x.lineCode, label: x.label, kind: x.kind, section: x.section, order: x.order,
+  displaySign: x.displaySign, taxonomyNodeCode: x.taxonomyNodeCode ?? '', childLineCodes: x.childLineCodes?.join(', ') ?? '',
+  referencedLineCodes: x.referencedLineCodes?.join(', ') ?? '', operations: x.operations?.join(', ') ?? '',
+  zeroDenominatorYieldsZero: x.zeroDenominatorYieldsZero, denominatorLineCode: x.denominatorLineCode ?? '', isSubtotal: x.isSubtotal });
 const emptyDraft = (): EditableLayoutDraft => ({ frameworkPolicy: '', name: '', supersedesLayoutId: null, lines: [emptyLine(1)] });
 const lineKinds = ['HEADING', 'MAPPED_TAXONOMY_BALANCE', 'SUM_CHILD_LINES', 'TOTAL_REFERENCED_LINES', 'RATIO'];
 const sections = ['FINANCIAL_POSITION', 'PROFIT_OR_LOSS', 'OCI', 'CHANGES_IN_EQUITY', 'CASH_FLOWS', 'NOTES'];
@@ -165,6 +170,8 @@ function statementLayoutEditableDraft(raw: unknown): EditableLayoutDraft | null 
                 <option [ngValue]="null">No predecessor</option>
                 @for (item of matchingPredecessors(); track item.layoutVersionId) { <option [ngValue]="item.layoutVersionId">{{ item.frameworkPolicy }} · {{ item.name }} · v{{ item.versionNumber }}</option> }
               </select></label> }
+            @if (!layoutVersionId()) { <div><button matButton="outlined" type="button" (click)="useStandard()" [disabled]="busy()">Use the standard layout</button>
+              <p>Both statements in their usual order, with the lines that this client's accounts are mapped to. It replaces the lines below.</p></div> }
             <div class="line-editor"><h3>Typed lines</h3><p>Use the existing statement-line grammar. Structural validation findings remain on the draft for correction; unsupported renderer sections and ratios cannot be published here.</p>
               @for (entry of model().lines; track $index; let i = $index) {
                 <fieldset class="line"><legend>Line {{ i + 1 }}</legend>
@@ -291,10 +298,7 @@ export class StatementLayoutSetup implements NavigationProtected {
   private scope(id = this.clientId()!) { return { entity: `statement-layout/${id}/command`, baseRevision: '0'.repeat(64) }; }
   private fromDetail(d: ReturnType<typeof decodeStatementLayoutDetail>): EditableLayoutDraft {
     return { frameworkPolicy: d.frameworkPolicy, name: d.name, supersedesLayoutId: d.supersedesLayoutId,
-      lines: d.lines.map(x => ({ lineCode: x.lineCode, label: x.label, kind: x.kind, section: x.section, order: x.order,
-        displaySign: x.displaySign, taxonomyNodeCode: x.taxonomyNodeCode ?? '', childLineCodes: x.childLineCodes?.join(', ') ?? '',
-        referencedLineCodes: x.referencedLineCodes?.join(', ') ?? '', operations: x.operations?.join(', ') ?? '',
-        zeroDenominatorYieldsZero: x.zeroDenominatorYieldsZero, denominatorLineCode: x.denominatorLineCode ?? '', isSubtotal: x.isSubtotal })) };
+      lines: d.lines.map(toEditableLine) };
   }
   setModel(change: Partial<EditableLayoutDraft>) { this.model.update(x => ({ ...x, ...change })); this.reviewed.set(false); }
   setLine(i: number, change: Partial<EditableLine>) {
@@ -306,6 +310,20 @@ export class StatementLayoutSetup implements NavigationProtected {
   newDraft() { if (this.busy() || this.uncertain() || !this.catalogue.data()?.canCreate) return;
     this.selectedId.set(null); this.selected.set(null); this.loadedKey = ''; this.layoutVersionId.set(null);
     this.model.set(emptyDraft()); this.baseline = JSON.stringify(this.model()); this.publishReason.set(''); this.reviewed.set(false); this.message.set(''); }
+  /** The first draft is ready made. The team changes it and somebody else publishes it. */
+  async useStandard() {
+    const client = this.clientId(), generation = this.generation;
+    if (!client || this.busy() || this.uncertain() || this.layoutVersionId()) return;
+    this.busy.set(true); this.message.set('');
+    try {
+      const { lines } = await this.api.get(`${this.root()}/standard`, decodeStandardLayout);
+      if (client !== this.clientId() || generation !== this.generation) return;
+      this.setModel({ frameworkPolicy: this.model().frameworkPolicy || 'IFRS', name: this.model().name || 'Annual statements', lines: lines.map(toEditableLine) });
+      this.message.set('The standard layout is ready. Check the lines and the framework before you save it.');
+    } catch (error) {
+      if (client === this.clientId() && generation === this.generation) this.message.set(error instanceof Error ? error.message : 'The standard layout is unavailable.');
+    } finally { if (client === this.clientId() && generation === this.generation) this.busy.set(false); }
+  }
   private toLines(d: EditableLayoutDraft): LayoutLine[] { return d.lines.map((x, i) => ({ lineCode: x.lineCode.trim().toUpperCase(), label: x.label.trim(),
     kind: x.kind, section: x.section, order: i + 1, displaySign: x.displaySign, taxonomyNodeCode: x.taxonomyNodeCode.trim() || null,
     childLineCodes: referenceList(x.childLineCodes), referencedLineCodes: referenceList(x.referencedLineCodes),

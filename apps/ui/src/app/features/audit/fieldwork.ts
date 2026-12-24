@@ -92,6 +92,15 @@ function bankCommandPending(raw: unknown): PendingBankCommand | null {
   `,
 })
 export class AuditFieldwork {
+  /** Parts of the fieldwork with a page of their own. */
+  protected readonly morePages = [
+    { path: 'uncorrected-differences', label: 'Uncorrected differences' },
+    { path: 'tb-account-sampling', label: 'Selection of account balances' },
+    { path: 'bank-booked-sources', label: 'Booked amounts for bank confirmations' },
+    { path: 'bank-booked-source-approval', label: 'Approve a booked amount' },
+    { path: 'bank-closing-controls', label: 'Bank closing controls' },
+    { path: 'gl-transaction-cutoff', label: 'Cut-off of ledger transactions' },
+  ];
   readonly areaOptions = [
     ['CASH_BANK', 'Cash & bank'], ['RECEIVABLES', 'Trade receivables'], ['INVENTORY', 'Inventory'],
     ['REVENUE', 'Revenue / sales'], ['PAYABLES', 'Purchases & trade payables'], ['FIXED_ASSETS', 'Fixed assets'],

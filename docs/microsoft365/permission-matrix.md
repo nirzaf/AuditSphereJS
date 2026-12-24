@@ -468,3 +468,6 @@ text and signatory of a letter (`NativeRepresentationPolicy`, `NativeRepresentat
 reads the copies that were sent back (`NativeRepresentationScanReturn`). Copies, checks and returns are written only by the checked
 database functions. Nobody changes or deletes one. A place on an engagement team now brings all rights its level needs, so more people
 hold local rights for that one engagement. No Microsoft 365 permission changes.
+
+Firm-wide Partners and managers also get the local right to keep the statement lines (`TAXONOMY_MANAGE`). People who have their role
+already use the same right of their engagement team.

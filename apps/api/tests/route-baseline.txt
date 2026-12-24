@@ -103,6 +103,7 @@ GET /api/ui/accounting/clients/:clientId/statement-layouts/:layoutId StatementLa
 POST /api/ui/accounting/clients/:clientId/statement-layouts/:layoutId/publish StatementLayoutController.publish staff-session
 POST /api/ui/accounting/clients/:clientId/statement-layouts/drafts StatementLayoutController.save staff-session
 GET /api/ui/accounting/clients/:clientId/statement-layouts/receipts/:requestId StatementLayoutController.receipt staff-session
+GET /api/ui/accounting/clients/:clientId/statement-layouts/standard StatementLayoutController.standard staff-session
 GET /api/ui/accounting/clients/:id AccountingSetupUiController.accountingClient staff-session
 POST /api/ui/accounting/clients/:id/books AccountingPeriodUiController.createBook staff-session
 GET /api/ui/accounting/clients/:id/charts AccountingSetupUiController.clientCharts staff-session
@@ -113,6 +114,7 @@ GET /api/ui/accounting/clients/:id/charts/:chartId/aliases AccountingSetupUiCont
 POST /api/ui/accounting/clients/:id/charts/:chartId/aliases AccountingSetupUiController.addChartAliases staff-session
 GET /api/ui/accounting/clients/:id/charts/:chartId/publication AccountingSetupUiController.reviewClientChart staff-session
 POST /api/ui/accounting/clients/:id/charts/:chartId/publish AccountingSetupUiController.publishClientChart staff-session
+GET /api/ui/accounting/clients/:id/charts/:chartId/suggested-accounts AccountingSetupUiController.suggestedChartAccounts staff-session
 GET /api/ui/accounting/clients/:id/dimensions AccountingSetupUiController.clientDimensions staff-session
 POST /api/ui/accounting/clients/:id/dimensions AccountingSetupUiController.addClientDimensions staff-session
 POST /api/ui/accounting/clients/:id/opening-bridges/:bridgeId/approve AccountingMaintenanceAndSuccessorsUiController.approveBridge staff-session
@@ -220,6 +222,9 @@ GET /api/ui/accounting/remeasurement/choices AccountingSetupUiController.remeasu
 POST /api/ui/accounting/restatements/:id/approve AccountingMaintenanceAndSuccessorsUiController.approveRestatement staff-session
 GET /api/ui/accounting/reviews FinancialPackageController.queue staff-session
 GET /api/ui/accounting/reviews/page FinancialPackageController.queuePage staff-session
+GET /api/ui/accounting/statement-lines StatementLinesUiController.read staff-session
+POST /api/ui/accounting/statement-lines StatementLinesUiController.prepare staff-session
+POST /api/ui/accounting/statement-lines/approval StatementLinesUiController.approve staff-session
 GET /api/ui/accounting/task-owners AccountingSetupUiController.accountingTaskOwners staff-session
 GET /api/ui/administration/access AdministrationController.access staff-session
 GET /api/ui/administration/access-review AccessReviewController.read staff-session

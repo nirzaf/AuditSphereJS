@@ -184,6 +184,7 @@ export const decodePlan = obj({
     return review;
   }),
   reportingProfileAvailable: (v: unknown, path: string) => v === undefined ? false : bool(v, path),
+  openItems: (value: unknown, path: string) => value === undefined ? [] : arr(str(2000), 100)(value, path),
   reportingBlocker: nullable(obj({
     revision: (value: unknown, path: string) => {
       const revision = nat(value, path);
