@@ -29,6 +29,7 @@ const decoder = obj({
   metrics: obj({ engagements: nat, workBlocked: nat, contacts: nat }),
   paging: obj({ engagementPage: nat, engagementPageSize: nat, contactPage: nat, contactPageSize: nat }),
   engagements: arr(obj({ id: guid, serviceRoute: str(200), status: str(100), periodStart: str(100), periodEnd: str(100), professionalWorkBlocked: bool }), 50),
+  withoutApprover: arr(obj({ id: guid, serviceRoute: str(200), periodStart: str(100), periodEnd: str(100) }), 50),
   contacts: arr(obj({ id: guid, name: str(2000), email: str(254), role: str(200), primary: bool }), 50),
   portalIntent: nullable(obj({ state: oneOf('AWAITING_ACCEPTANCE', 'READY_TO_INVITE', 'INVITED'), recipientEmail: str(254), updatedAt: instant, contactHasClientAccess: bool })),
 });

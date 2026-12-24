@@ -85,6 +85,63 @@ async function teamPlaces(client: RehearsalClient) {
       EXISTS (SELECT 1 FROM "Membership" m WHERE m."userId" = u.id) AS member, EXISTS (SELECT 1 FROM "Notification" n WHERE n."recipientUserId" = u.id) AS notified
     FROM "User" u WHERE u.email LIKE '%@places.invalid' ORDER BY u.email`)).rows.map(row => [row.email.split('@')[0], row.member, row.notified]);
 }
+const portalUpgrade = '202612240002_portal_intent_per_engagement';
+/**
+ * Clients who came back while a client could have only one portal record. The later engagements have none, and one
+ * record stayed behind at its activation because the contact had changed.
+ */
+async function seedPortalRecords(client: RehearsalClient) {
+  const { firm } = (await client.query<{ firm: string }>('SELECT "firmId" AS firm FROM "Engagement" ORDER BY id LIMIT 1')).rows[0]!;
+  const [maker, reviewer] = [randomUUID(), randomUUID()], digest = 'c'.repeat(64);
+  for (const user of [maker, reviewer]) await client.query(`INSERT INTO "User" (id,email,role) VALUES ($1,$2,'APPROVER')`, [user, user + '@example.invalid']);
+  for (const [name, contacts, years] of [
+    ['Portal changed contact', ['left', 'current'], [['2025', 'E2025', 'left']]],
+    ['Portal returning', ['first', 'current'], [['2025', 'E2025', 'first'], ['2026', 'E2026', null], ['2027', null, null]]],
+    ['Portal without contact', ['left'], [['2025', 'E2025', 'left'], ['2026', 'E2026', null]]],
+  ] as const) {
+    const account = randomUUID(), lead = randomUUID(), decision = randomUUID(), people = new Map<string, string>();
+    await client.query(`INSERT INTO "Client" (id,"firmId",name,status,"inputGeneration") VALUES ($1,$2,$3,'ACTIVE',1)`, [account, firm, name]);
+    await client.query(`INSERT INTO "Lead" (id,"firmId",source,"legalName","createdBy") VALUES ($1,$2,'REFERRAL',$3,$4)`, [lead, firm, name, maker]);
+    await client.query(`INSERT INTO "ClientAcceptanceDecision" (id,"firmId","clientId",decision,"serviceRoute",generation,path,"decidedByUserId","decidedAt")
+      VALUES ($1,$2,$3,'Accepted','FinancialStatementAudit',1,'NEW_CLIENT',$4,now())`, [decision, firm, account, maker]);
+    for (const person of contacts) {
+      people.set(person, randomUUID());
+      await client.query(`INSERT INTO "ClientContact" (id,"firmId","clientId",name,email,role,"clientPrimary","isActive","createdBy")
+        VALUES ($1,$2,$3,$4,$5,'AUDIT_LIAISON',$6,$6,$7)`, [people.get(person), firm, account, person, person + '@portal.invalid', person === 'current', maker]);
+    }
+    for (const [year, engagementName, recorded] of years) {
+      const opportunity = randomUUID(), proposal = randomUUID(), from = year + '-01-01', to = year + '-12-31', at = year + '-02-01T08:00:00Z';
+      await client.query(`INSERT INTO "Opportunity" (id,"firmId","leadId","serviceRoute","entityScope","periodStart","periodEnd")
+        VALUES ($1,$2,$3,'FinancialStatementAudit','Synthetic scope',$4,$5)`, [opportunity, firm, lead, from, to]);
+      await client.query(`INSERT INTO "OpportunityProposal" (id,"firmId","opportunityId",revision,"serviceProfileId",scope,exclusions,deliverables,dependencies,
+        fee,currency,"periodStart","periodEnd","createdAt",status,"practiceClientId","preparedByUserId","approvedByUserId","approvedAt","sentAt","sentOfferSha256",
+        "responseAt","responseOfferSha256","respondentName","respondentEmail")
+        VALUES ($1,$2,$3,1,'FinancialStatementAudit',$4,'','Synthetic report','',0,'QAR',$5,$6,$7,'ACCEPTED',$8,$9,$10,$7,$7,$11,$7,$11,'Synthetic','client@portal.invalid')`,
+        [proposal, firm, opportunity, year, from, to, at, account, maker, reviewer, digest]);
+      await client.query(`INSERT INTO "ClientConversion" (id,"firmId","proposalId","clientId","actorId","actorGeneration","requestId","requestHash","reviewBasis","previewJson","createdAt")
+        VALUES (gen_random_uuid(),$1,$2,$3,$4,'0',gen_random_uuid(),$5,$5,'{}',$6)`, [firm, proposal, account, maker, digest, at]);
+      let engagement: string | null = null;
+      if (engagementName) {
+        engagement = 'ffffffff' + randomUUID().slice(8); // Later steps work on the first engagement by id.
+        await client.query(`INSERT INTO "Engagement" (id,"firmId","clientId",name,state,"serviceRoute","periodStart","periodEnd",currency,version)
+          VALUES ($1,$2,$3,$4,'PORTAL_ACTIVE_PLANNING','FinancialStatementAudit',$5,$6,'QAR',2)`, [engagement, firm, account, engagementName, from, to]);
+        await client.query(`INSERT INTO "EngagementActivation" (id,"firmId","clientId","engagementId","actorId","actorGeneration","requestId","requestHash","reviewBasis",
+          "acceptanceDecisionId","acceptancePath","clientGeneration","engagementGeneration","resultGeneration","activatedAt",evidence)
+          VALUES (gen_random_uuid(),$1,$2,$3,$4,'0',gen_random_uuid(),$5,$5,$6,'NEW_CLIENT',1,1,2,$7::timestamptz + interval '1 day',$8)`,
+          [firm, account, engagement, maker, digest, decision, at, JSON.stringify({ state: { commercial: { proposalId: proposal } } })]);
+      }
+      if (recorded) await client.query(`INSERT INTO "ClientPortalIntent" (id,"firmId","clientId","clientContactId","recipientEmail","sourceProposalId",state,"activatedEngagementId","createdAt","updatedAt")
+        VALUES (gen_random_uuid(),$1,$2,$3,$4,$5,$6,$7,$8,$8)`, [firm, account, people.get(recorded), recorded + '@portal.invalid', proposal,
+        recorded === 'left' && contacts.length > 1 ? 'AWAITING_ACCEPTANCE' : 'READY_TO_INVITE', recorded === 'left' && contacts.length > 1 ? null : engagement, at]);
+    }
+  }
+}
+async function portalRecords(client: RehearsalClient) {
+  return (await client.query<Record<string, string | null>>(`SELECT c.name, p.scope AS year, split_part(i."recipientEmail",'@',1) AS person, i.state, e.name AS engagement,
+      to_char(i."createdAt" AT TIME ZONE 'UTC','YYYY-MM-DD') AS created, to_char(i."updatedAt" AT TIME ZONE 'UTC','YYYY-MM-DD') AS updated
+    FROM "ClientPortalIntent" i JOIN "Client" c ON c.id = i."clientId" JOIN "OpportunityProposal" p ON p.id = i."sourceProposalId"
+    LEFT JOIN "Engagement" e ON e.id = i."activatedEngagementId" WHERE c.name LIKE 'Portal %' ORDER BY c.name, p.scope`)).rows.map(row => Object.values(row));
+}
 type ReminderRole = 'auditsphere_api' | 'auditsphere_worker' | 'auditsphere_report';
 const retainedReminderTables = ['"NativeTaskReminderRun"', '"NativeTaskReminderOutcome"'] as const;
 async function asReminderRole<T>(client: RehearsalClient, role: ReminderRole, run: () => Promise<T>) {
@@ -543,8 +600,20 @@ try {
     ['-1234.560001', '0.000001'], ['9007199254740993.123456', '-0.000001'],
   ]);
   const beforeDumpMs = await pg('pg_dump', '-U', user, '-Fc', '-f', '/tmp/before.dump', 'auditsphere');
-  ids.slice(split).forEach(copy);
+  const portalAt = ids.indexOf(portalUpgrade);
+  assert.ok(portalAt > split);
+  ids.slice(split, portalAt).forEach(copy);
   run('Forward migration', prisma, 'migrate', 'deploy');
+  await connect(url, async client => {
+    await seedPortalRecords(client);
+    assert.deepEqual(await portalRecords(client), [
+      ['Portal changed contact', '2025', 'left', 'AWAITING_ACCEPTANCE', null, '2025-02-01', '2025-02-01'],
+      ['Portal returning', '2025', 'first', 'READY_TO_INVITE', 'E2025', '2025-02-01', '2025-02-01'],
+      ['Portal without contact', '2025', 'left', 'READY_TO_INVITE', 'E2025', '2025-02-01', '2025-02-01'],
+    ]);
+  });
+  ids.slice(portalAt).forEach(copy);
+  run('Forward migration with portal records', prisma, 'migrate', 'deploy');
   run('Replay', prisma, 'migrate', 'deploy');
   run('Role provisioning', resolve('packages/server/scripts/provision-local-roles.ts'));
   await connect(url, async client => {
@@ -597,6 +666,14 @@ try {
     assert.deepEqual(await capturePreUpgradeReceivables(client), before.finance, 'migration must preserve financial records and their reconciliation');
     assert.deepEqual(await teamPlaces(client), [['firm-wide', true, true], ['left', false, true], ['not-notified', true, false], ['returned', true, true]],
       'only the place that a notification alone had kept ends, and every notification is retained');
+    assert.deepEqual(await portalRecords(client), [
+      ['Portal changed contact', '2025', 'left', 'READY_TO_INVITE', 'E2025', '2025-02-01', '2025-02-02'],
+      ['Portal returning', '2025', 'first', 'READY_TO_INVITE', 'E2025', '2025-02-01', '2025-02-01'],
+      ['Portal returning', '2026', 'current', 'READY_TO_INVITE', 'E2026', '2026-02-01', '2026-02-02'],
+      ['Portal returning', '2027', 'current', 'AWAITING_ACCEPTANCE', null, '2027-02-01', '2027-02-01'],
+      ['Portal without contact', '2025', 'left', 'READY_TO_INVITE', 'E2025', '2025-02-01', '2025-02-01'],
+      ['Portal without contact', '2026', 'left', 'READY_TO_INVITE', 'E2026', '2026-02-01', '2026-02-02'],
+    ], 'every accepted proposal has its own portal record, tied to the engagement that was activated for it');
     for (const table of ['RetainedWorkpaper', 'RetainedWorkpaperContent', 'WorkpaperCommand', 'ProcedureRiskLink', 'WorkprogramRiskLink', 'CurrencyConfiguration', 'CurrencyObservation', 'CurrencyApproval', 'AccountingProfileRevision', 'FxSchedule', 'FxDecision', 'ExternalPack', 'ExternalPackDecision', 'ComponentPin', 'PinApproval', 'ComponentTranslation', 'TranslationReview', 'IntercompanyMatch', 'MatchApproval', 'GroupProfile', 'AuditReportingProfile', 'AuditReportingDecision', 'GroupAcceptance', 'PerimeterApproval', 'GroupJournal', 'GroupReview', 'MatchReservation', 'ConsolidationRun', 'RunApproval', 'GroupDeliverable', 'GroupDeliveryAction', 'AdvancedSchedule', 'AdvancedExecution', 'ScheduleReview', 'ExecutionReview', 'ConsolidationOwnership', 'ConsolidationScope', 'ConsolidationGroup', 'ConsolidationGrant', 'ConsolidationRevocation', 'ConsolidationMember', 'PlanningReceipt', 'AccountingEvidenceAction', 'RetainedAccountingLink', 'AcceptanceQuestionEvidence', 'EngagementActivation', 'EngagementDirectory', 'EngagementDirectoryCategory', 'ClientOffboardingRecord',
       'StatementPin', 'StatementContentReview', 'StatementArtifact', 'StatementComposition', 'PackageDecision', 'StatementRender', 'ClientLedgerProof', 'ClientLedgerProofReview', 'ClientLedgerPart', 'ClientLedgerBatch', 'ClientLedgerJournal', 'ClientLedgerLine', 'ClientLedgerDecision',
       'ClientDimensionRevision', 'ClientDimensionEdit',

@@ -1,5 +1,5 @@
 import { db } from '../../platform/db.js';
-import { clientPreparationScope } from '../../platform/ui-scope.js';
+import { canPrepareClient } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { commercialReportingDate as calendarDate } from './commercial-reporting-date.js';
@@ -40,10 +40,7 @@ const trim = (value: string) => value.replace(/^\p{White_Space}+|\p{White_Space}
 const blank = (value: unknown) => typeof value !== 'string' || trim(value).length === 0;
 const requestInvalid = () => new UiError(400, 'request.invalid');
 
-async function authorized(actor: StaffSessionActor, clientId: string) {
-  const scope = await clientPreparationScope(actor);
-  return !!scope?.clientIds.has(clientId);
-}
+const authorized = (actor: StaffSessionActor, clientId: string) => canPrepareClient(actor, clientId);
 
 const dateText = (value: Date | null) => value ? value.toISOString().slice(0, 10) : null;
 

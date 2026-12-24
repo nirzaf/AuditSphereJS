@@ -58,7 +58,7 @@
           <td><audit-status [value]="engagement.status" /></td>
           <td>{{ engagement.professionalWorkBlocked ? 'Blocked' : 'Clear' }}</td>
           <td><a [routerLink]="['/app/engagements', engagement.id]">Open engagement</a>
-            @if (client.canCreateEngagement) { <a [routerLink]="['/app/clients', client.id, 'engagements', 'new']" [queryParams]="{ annualSourceEngagementId: engagement.id }">Prepare next annual period</a> }
+            @if (client.canCreateEngagement) { · <a [routerLink]="['/app/clients', client.id, 'engagements', 'new']" [queryParams]="{ annualSourceEngagementId: engagement.id }">Prepare next annual period</a> }
           </td>
         </tr> }</tbody>
       </table></div>
@@ -71,6 +71,15 @@
       <button matButton [disabled]="(client.paging.engagementPage + 1) * client.paging.engagementPageSize >= client.metrics.engagements" (click)="page('engagement', client.paging.engagementPage + 1)">Next engagements</button>
     </nav>
   </section>
+  @if (client.withoutApprover.length) {
+    <section aria-labelledby="client-partner-missing">
+      <h2 id="client-partner-missing">Engagements without an Engagement Partner</h2>
+      <p>Only its team can open an engagement, so choose who leads these first. They add the rest of the team.</p>
+      <ul>@for (engagement of client.withoutApprover; track engagement.id) {
+        <li><a [routerLink]="['/app/engagements', engagement.id, 'partner']">Choose the Engagement Partner: {{ engagement.serviceRoute | codeLabel }}, {{ engagement.periodStart }} to {{ engagement.periodEnd }}</a></li>
+      }</ul>
+    </section>
+  }
       @if (client.canCreateEngagement) {
         <section>
           <h2>Create engagement</h2>

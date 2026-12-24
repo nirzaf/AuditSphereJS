@@ -10,7 +10,7 @@ import {
 } from './budget-workspaces.js';
 import { approveEngagementBudget, saveEngagementBudget } from './engagement-budgets.js';
 import { engagementPlanning } from './engagement-planning.js';
-import { assignStaffing, executeStaffingChange, lookupStaffingChange, previewStaffingChange, revokeStaffing } from './engagement-staffing.js';
+import { assignStaffing, engagementPartnerChoice, executeStaffingChange, lookupStaffingChange, previewStaffingChange, revokeStaffing } from './engagement-staffing.js';
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The source routes declare {id:guid}; any other segment matches no route. */
@@ -142,6 +142,14 @@ export class BudgetUiController {
     if (typeof requestHash !== 'string') throw new UiError(400, 'request.invalid');
     const actor = actorOf(request);
     return read(request, actor, () => lookupBudgetApproval(actor, engagementId, reference, requestHash));
+  }
+
+  /** docs/parity D-P5: whom the first Engagement Partner of an engagement without a team can be. POST staffing assigns them. */
+  @Get('engagements/:id/partner')
+  async partner(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const engagementId = guid(id), actor = actorOf(request);
+    return read(request, actor, () => engagementPartnerChoice(actor, engagementId));
   }
 
   /** Source POST /api/ui/engagements/{id}/staffing: { id }, or { code } with 403 for scope.denied and 400 otherwise. */

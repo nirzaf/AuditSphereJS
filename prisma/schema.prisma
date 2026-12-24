@@ -3161,9 +3161,10 @@ model ClientConversion {
   @@index([firmId, clientId], map: "ClientConversion_client_idx")
 }
 
-/// Source ClientPortalIntent: recorded once per client at conversion for its primary contact. It grants
-/// nothing; professional acceptance and activation come later (migration 202612150009 trigger: retained,
-/// recipient and source immutable).
+/// Source ClientPortalIntent, recorded at conversion for the client's primary contact. It grants nothing;
+/// professional acceptance and activation come later (migration 202612150009 trigger: retained, recipient and
+/// source immutable). Each accepted proposal has its own row, because it opens its own engagement
+/// (migration 202612240002): a client who comes back for another year or service accepts another proposal.
 model ClientPortalIntent {
   id                    String              @id @db.Uuid
   firmId                String              @db.Uuid
@@ -3180,7 +3181,9 @@ model ClientPortalIntent {
   createdAt             DateTime            @db.Timestamptz(6)
   updatedAt             DateTime            @db.Timestamptz(6)
 
-  @@unique([firmId, clientId], map: "ClientPortalIntent_client_key")
+  @@unique([sourceProposalId], map: "ClientPortalIntent_proposal_key")
+  @@unique([activatedEngagementId], map: "ClientPortalIntent_engagement_key")
+  @@index([firmId, clientId], map: "ClientPortalIntent_client_idx")
 }
 
 /// Source EngagementFeeAgreement: one per accepted, converted proposal, carrying the approved quotation's fee

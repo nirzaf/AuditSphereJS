@@ -38,6 +38,7 @@ describe('Client Detail Contracts', () => {
       canManageArchive: true,
       safetyGeneration: '1001',
       canCreateEngagement: true,
+      withoutApprover: [],
     };
 
     const decoded = decodeClient(raw);

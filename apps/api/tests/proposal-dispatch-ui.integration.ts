@@ -173,14 +173,16 @@ test('a reviewed proposal is dispatched once with a frozen recipient and the exa
     await failure(await send(invalid.proposalId), 400, 'gate.blocked');
     assert.equal((await db.opportunityProposal.findUniqueOrThrow({ where: { id: invalid.proposalId } })).status, 'INTERNAL_REVIEW');
 
-    // A linked client is sent to its designated COMMERCIAL contact, once the session user may prepare for that client.
+    // A linked client is sent to its designated COMMERCIAL contact. Once the client has a team, only its people send.
     const doha = await pricedProposal('Doha Retail WLL', { contactName: 'Lead Contact', contactEmail: 'lead@doha.example' });
     await server.reviewProposal(actor(colleague), doha.proposalId);
     await db.opportunityProposal.update({ where: { id: doha.proposalId }, data: { practiceClientId: doha.clientId } });
     const quotationDocument = await render(doha.proposalId, doha.quotationId);
-    await failure(await send(doha.proposalId), 403, 'scope.denied');
     const engagement = (await db.engagement.create({ data: { firmId, clientId: doha.clientId, name: 'Audit', serviceRoute: 'FinancialStatementAudit', serviceProfileId: 'standard', periodStart: new Date('2026-01-01T00:00:00Z'), periodEnd: new Date('2026-12-31T00:00:00Z') } })).id;
-    await db.membership.create({ data: { userId: fixtureUser, firmId, clientId: doha.clientId, engagementId: engagement, role: 'APPROVER' } });
+    const join = (userId: string) => db.membership.create({ data: { userId, firmId, clientId: doha.clientId, engagementId: engagement, role: 'APPROVER' } });
+    await join(colleague);
+    await failure(await send(doha.proposalId), 403, 'scope.denied');
+    await join(fixtureUser);
     await failure(await send(doha.proposalId), 400, 'gate.blocked');
     const mona = (await db.clientContact.create({ data: { firmId, clientId: doha.clientId, name: 'Mona Saleh', email: 'mona@doha.example', contactRole: 'Finance Director', createdBy: fixtureUser } })).id;
     const routing = (await db.clientContactRouting.create({ data: { firmId, clientId: doha.clientId, clientContactId: mona, purpose: 'COMMERCIAL', isPrimaryForPurpose: true, createdBy: fixtureUser } })).id;

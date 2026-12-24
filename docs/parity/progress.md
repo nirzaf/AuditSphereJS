@@ -915,3 +915,11 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 - [The database refuses every change to a closed engagement file](../evidence/C20/d08-closed-files-2026-12-24.md), for every command, worker job and login. 203 tables are protected. The others stay open for a listed reason, and a test fails when a new table has neither.
 - A person reads why the change was refused. Client downloads end when the file closes.
 - D08 stays Partial. Next: creating a client contact's login, a second sign-in step and the released bundle in the client portal, then the quarterly access review. The verified count is unchanged at 276 of 314.
+
+## 2026-12-24 — A client's first engagement and the one of the next year
+
+- [A new client can now get its first engagement in the application](../evidence/C07/first-and-next-engagement-2026-12-24.md). Preparing a client needed a place on its team, which a client without engagements does not have.
+- Another partner chooses the Engagement Partner on a new page, because nobody may choose themself. A firm with one partner still cannot; that is a question for the firm.
+- The second engagement of a returning client opens for work. Every accepted proposal has its own portal record; the migration adds the missing ones.
+- A new test takes one client from the lead to an active engagement for two years through the complete application.
+- AC-06 stays Partial. Next: starting next year's evaluation must not block the engagement that is still open, then client logins created by staff and a portal for several engagements. The verified count is unchanged at 276 of 314.

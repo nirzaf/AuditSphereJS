@@ -242,7 +242,8 @@
           Acknowledge creation result
         </button>
       } @else {
-        <a [routerLink]="['/app/engagements', r.engagementId]">Inspect engagement</a>
+        <p>Only its team can open this engagement. Choose its Engagement Partner next, who adds the rest of the team.</p>
+        <a matButton="filled" [routerLink]="['/app/engagements', r.engagementId, 'partner']">Choose the Engagement Partner</a>
         @if (r.fields.annualSourceEngagementId) {
           <p>Next: an authorized Manager or Partner must select and review a published task template against the new engagement’s staffing and schedule. Prior-year task completion and deadlines are not copied.</p>
           <a [routerLink]="['/app/engagements', r.engagementId]" [queryParams]="{ templateRevisionId: r.fields.annualTemplateRevisionId }" fragment="engagement-task-plan">Review current-year task plan</a>

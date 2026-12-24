@@ -9,7 +9,7 @@ import { clientLocation, clientUtcTime, decodeClient, defaultClientLocation, por
 const id = '11111111-1111-4111-8111-111111111111', other = '22222222-2222-4222-8222-222222222222';
 const payload = { id, name: 'Scoped synthetic client', status: 'PROSPECT', commercialName: 'Synthetic trading', registrationNumber: 'SYNTHETIC-REG',
   jurisdiction: 'QA', createdAt: '2026-01-02T12:30:00Z', isArchived: false, lastArchivedAt: null, lifecycleRevision: '0',
-  safetyGeneration: '9007199254740993', canManageContacts: true, canManageArchive: true, canCreateEngagement: false,
+  safetyGeneration: '9007199254740993', canManageContacts: true, canManageArchive: true, canCreateEngagement: false, withoutApprover: [],
   metrics: { engagements: 27, workBlocked: 13, contacts: 27 }, paging: { ...defaultClientLocation },
   engagements: [{ id, serviceRoute: 'Audit', status: 'Draft', periodStart: '2026-01-01', periodEnd: '2026-12-31', professionalWorkBlocked: true }],
   contacts: [{ id, name: 'Synthetic contact', email: 'client@example.test', role: 'Finance', primary: true }],
@@ -160,6 +160,12 @@ describe('Client profile request and command ownership', () => {
     TestBed.inject(SessionService).clear(); TestBed.tick();
     expect(f.componentInstance.data()).toBeNull();
     expect(f.nativeElement.textContent).not.toContain('SYNTHETIC-REG');
+  });
+  it('lists the engagements that still wait for an Engagement Partner, each with its own page', () => {
+    const f = open(); read().flush({ ...payload, withoutApprover: [{ id: other, serviceRoute: 'FinancialStatementAudit', periodStart: '2027-01-01', periodEnd: '2027-12-31' }] }); TestBed.tick();
+    const link = f.nativeElement.querySelector('a[href$="/partner"]');
+    expect(link.getAttribute('href')).toBe('/app/engagements/' + other + '/partner');
+    expect(link.textContent).toBe('Choose the Engagement Partner: Financial Statement Audit, 2027-01-01 to 2027-12-31');
   });
   it('links authorized creation to separate native route segments and preserves source pages',()=>{
     const f=open();read().flush({...payload,canCreateEngagement:true});TestBed.tick();

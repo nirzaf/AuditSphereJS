@@ -35,19 +35,18 @@ test('[AC-07] client organization relationships page, create, revoke and hide un
     await db.firm.create({ data: { id: firmId, name: 'Relationship firm' } });
     await db.user.create({ data: { id: fixtureUser, email: 'partner@example.test', role: 'APPROVER' } });
     await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'PRACTICE_READ', firmId, grantedBy: fixtureUser, reason: 'session firm' } });
-    const client = async (name: string, data: Record<string, unknown> = {}, member = true) => {
+    const other = (await db.user.create({ data: { email: 'other@example.test', role: 'APPROVER' } })).id;
+    const client = async (name: string, data: Record<string, unknown> = {}, userId = fixtureUser) => {
       const id = (await db.client.create({ data: { firmId, name, ...data } })).id;
-      if (member) {
-        const engagement = (await db.engagement.create({ data: { firmId, clientId: id, name: 'Audit', serviceRoute: 'StatutoryAudit', serviceProfileId: 'standard', periodStart: new Date('2025-01-01T00:00:00Z'), periodEnd: new Date('2025-12-31T00:00:00Z') } })).id;
-        await db.membership.create({ data: { userId: fixtureUser, firmId, clientId: id, engagementId: engagement, role: 'APPROVER' } });
-      }
+      const engagement = (await db.engagement.create({ data: { firmId, clientId: id, name: 'Audit', serviceRoute: 'StatutoryAudit', serviceProfileId: 'standard', periodStart: new Date('2025-01-01T00:00:00Z'), periodEnd: new Date('2025-12-31T00:00:00Z') } })).id;
+      await db.membership.create({ data: { userId, firmId, clientId: id, engagementId: engagement, role: 'APPROVER' } });
       return id;
     };
     const alpha = await client('Alpha', { legalName: 'Alpha Holdings WLL', taxId: 'TRN-1', legalForm: 'WLL' });
     const beta = await client('Beta');
     const gamma = await client('Gamma Trading', { commercialName: 'Gamma Brand' });
-    const hidden = await client('Hidden', {}, false);
-    // Firm-wide commercial authority; the clients it reaches are those the user is a member of.
+    const hidden = await client('Hidden', {}, other);
+    // Firm-wide commercial authority. A client with a team is reached by that team alone.
     await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'COMMERCIAL_MANAGE', firmId, grantedBy: fixtureUser, reason: 'firm-wide' } });
 
     app = await NestFactory.create((() => {

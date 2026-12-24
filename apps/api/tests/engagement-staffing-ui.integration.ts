@@ -25,7 +25,7 @@ test('engagement staffing assigns and revokes reviewed source levels with retain
     const server = await import('@auditsphere/server');
     const {
       db, fixtureUser, BudgetUiController, StaffSessionController, StaffSignInController, StaffSessionGuard, certificationSourceDigest,
-      previewStaffingChange, revokeStaffing, canWorkOnEngagement, engagementPlanning, listNotificationInbox,
+      previewStaffingChange, assignStaffing, engagementPartnerChoice, revokeStaffing, canWorkOnEngagement, engagementPlanning, listNotificationInbox,
     } = server;
     disconnect = () => db.$disconnect();
 
@@ -217,6 +217,38 @@ test('engagement staffing assigns and revokes reviewed source levels with retain
     await grant(sam, 'ENGAGEMENT_READ', { clientId, engagementId: accountsId });
     await failure(await post('/staffing-change/preview', { requestId: randomUUID(), fields: assign(sam, 'STAFF_ASSOCIATE') }), 400, 'staffing.independence',
       'The audit and the accounts preparation of one client need separate teams. This person works or worked on the other one.');
+
+    // docs/parity D-P5: the accounts engagement has Sam but no approver. A commercial right that names the client or covers
+    // the firm lets a colleague choose its first Engagement Partner, and nothing else.
+    const cora = randomUUID(), carl = randomUUID(), accounts = `engagements/${accountsId}`, partner = 'ENGAGEMENT_PARTNER';
+    await user(cora, 'Cora Commercial', 'APPROVER');
+    await user(carl, 'Carl Colleague', 'APPROVER');
+    await failure(await get('/partner', accounts), 403, 'scope.denied', 'The Engagement Partner of this engagement is not yours to choose.');
+    await failure(await post('/staffing', { userId: pete, level: partner, reviewedClientSiteAccess: true }, true, accounts), 403, 'scope.denied');
+    await grant(cora, 'COMMERCIAL_MANAGE', { clientId });
+    for (const u of [carl, fixtureUser]) await grant(u, 'COMMERCIAL_MANAGE');
+    const accountsChoice = { engagementId: accountsId, clientId, clientName: 'Client one', serviceRoute: 'AccountsPreparation', periodStart: '2026-01-01', periodEnd: '2026-12-31' };
+    // The audit started with Pam on its team, so she cannot lead the accounts work.
+    await db.engagement.update({ where: { id: engagementId }, data: { state: 'PARTNER_APPROVAL' } });
+    const uncertified = (userId: string, name: string) => ({ userId, name, problem: 'CERTIFICATION' });
+    const auditPartner = { userId: pam, name: 'Pam Partner', problem: 'SEPARATE_TEAM' }, free = { userId: pete, name: 'Pete Partner', problem: null };
+    assert.deepEqual(await ok(await get('/partner', accounts)), { ...accountsChoice, canOpenClient: true, partner: null,
+      candidates: [uncertified(carl, 'Carl Colleague'), uncertified(cora, 'Cora Commercial'), auditPartner, free] });
+    assert.deepEqual(await engagementPartnerChoice(actor(cora), accountsId), { ...accountsChoice, canOpenClient: false, partner: null,
+      candidates: [uncertified(carl, 'Carl Colleague'), auditPartner, uncertified(fixtureUser, 'Paula Partner'), free] });
+    await assert.rejects(assignStaffing(actor(cora), accountsId, pam, partner), refused('staffing.independence'));
+    await assert.rejects(assignStaffing(actor(cora), accountsId, carl, partner), refused('staffing.certification'));
+    for (const [who, whom, level] of [[cora, cora, partner], [cora, mo, 'STAFF_ASSOCIATE'], [pete, pam, partner], [cleo, pete, partner]] as const)
+      await assert.rejects(assignStaffing(actor(who), accountsId, whom, level), refused('scope.denied'));
+    await assert.rejects(engagementPartnerChoice(actor(cora), otherEngagement), refused('scope.denied'));
+    const chosen = await assignStaffing(actor(cora), accountsId, pete, partner);
+    assert.equal(await assignStaffing(actor(cora), accountsId, pete, partner), chosen);
+    assert.deepEqual(await engagementPartnerChoice(actor(cora), accountsId), { ...accountsChoice, canOpenClient: false, partner: 'Pete Partner', candidates: [] });
+    // From here on the Engagement Partner manages the team.
+    await assert.rejects(engagementPartnerChoice(actor(carl), accountsId), refused('scope.denied', 'This engagement already has an approver, who manages its team.'));
+    for (const who of [cora, carl]) await assert.rejects(assignStaffing(actor(who), accountsId, pam, partner), refused('scope.denied'));
+    assert.equal(await canWorkOnEngagement(db, actor(cora), { clientId, engagementId: accountsId }), false);
+    assert.ok(await assignStaffing(actor(pete), accountsId, mo, 'STAFF_ASSOCIATE'));
 
     // The plain revoke: a Manager cannot revoke the Engagement Partner; the Partner can, and a repeat is quiet.
     await assert.rejects(revokeStaffing(actor(rita), engagementId, pamAssignment), refused('scope.denied'));

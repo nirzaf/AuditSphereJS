@@ -414,6 +414,8 @@ describe('Native engagement creation review, tab recovery and ownership', () => 
       .find((candidate) => candidate.textContent?.trim() === 'Review current-year milestone plan');
     expect(link?.getAttribute('href')).toBe('/app/engagements/' + createdEngagementId + '/audit-plan');
     expect(link?.getAttribute('href')).not.toContain(other);
+    const partner = anchorCandidates.find((candidate) => candidate.textContent?.trim() === 'Choose the Engagement Partner');
+    expect(partner?.getAttribute('href')).toBe('/app/engagements/' + createdEngagementId + '/partner');
   });
   it('hides all prior milestone dates when the annual reference is restricted', () => {
     queries.next(convertToParamMap({ annualSourceEngagementId: other }));

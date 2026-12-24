@@ -160,9 +160,10 @@
     },
     "AC-06": {
       "status": "Partial",
-      "note": "apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): proves commercial onboarding clearance gating, portal credential issuance, first sign-in terms consent, and idempotent activation recovery. Still open: live Microsoft 365 SharePoint workspace creation and external SMTP delivery remain externally gated.",
+      "note": "apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): proves commercial onboarding clearance gating, portal credential issuance, first sign-in terms consent, and idempotent activation recovery. apps/api/tests/returning-client.integration.ts (PostgreSQL, the complete API with every guard): a new client gets its first engagement and the same client the one of the next year, from the lead to activation; each accepted proposal has its own portal record tied to its engagement; people outside the team are refused. Still open: staff cannot create a client contact's login yet and the portal serves a contact with one open engagement only; live Microsoft 365 SharePoint workspace creation and external SMTP delivery remain externally gated.",
       "evidence": [
-        "apps/api/tests/acceptance-commercial-planning-ui.integration.ts"
+        "apps/api/tests/acceptance-commercial-planning-ui.integration.ts",
+        "apps/api/tests/returning-client.integration.ts"
       ]
     },
     "AC-07": {

@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { z } from 'zod';
-import { clientPreparationScope, firmCommercialAuthority } from '../../platform/ui-scope.js';
+import { canPrepareClient, firmCommercialAuthority } from '../../platform/ui-scope.js';
 import { db } from '../../platform/db.js';
 import { requireCapability, type Scope } from '../../platform/authorization.js';
 import { createClientSchema, setClientParentSchema, updateClientProfileSchema } from '@auditsphere/contracts';
@@ -66,8 +66,7 @@ export async function updateClientProfile(actorId: string, engagementId: string,
     }
     // An archive or restore through the profile keeps the archive revision the UI fences on.
     if (body.status && body.status !== client.status && (body.status === 'ARCHIVED' || client.status === 'ARCHIVED')) {
-      const preparation = await clientPreparationScope({ userId: actorId, firmId: engagement.firmId }, new Date(), tx);
-      if (!preparation?.clientIds.has(clientId)) throw new ForbiddenException('Client-wide authority is required to archive or restore a client');
+      if (!await canPrepareClient({ userId: actorId, firmId: engagement.firmId }, clientId, new Date(), tx)) throw new ForbiddenException('Client-wide authority is required to archive or restore a client');
       await appendClientLifecycleEvent(tx, engagement.firmId, clientId, actorId, body.status === 'ARCHIVED');
     }
     const updated = await tx.client.update({

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { db } from '../../platform/db.js';
 import { commercialClientGenerationLock } from '../../typed-sql/generated/sql.js';
-import { clientPreparationScope } from '../../platform/ui-scope.js';
+import { canPrepareClient } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 
@@ -176,10 +176,7 @@ const requestHash = (actor: StaffSessionActor, clientId: string, target: Target,
   requestId: request.requestId, reviewBasis: request.reviewBasis, profile: request.profile, contact: request.contact,
 });
 
-async function authorized(actor: StaffSessionActor, clientId: string) {
-  const scope = await clientPreparationScope(actor);
-  return !!scope?.clientIds.has(clientId);
-}
+const authorized = (actor: StaffSessionActor, clientId: string) => canPrepareClient(actor, clientId);
 
 /** The source serializes receipt documents with PascalCase names; the receipts keep that shape. */
 const sourceProfile = (p: ProfileMaintenanceFields) => ({

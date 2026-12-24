@@ -16,7 +16,8 @@ const NOTHING = '00000000-0000-4000-8000-0000000000ff';
  * Every registered staff route that names an engagement is called for two engagements the caller is not assigned to:
  * another year of a client they work for, and another client. The caller holds every right that can be given together,
  * first for their own engagement only and then for the whole firm. Every call must be refused, without naming the file.
- * An engagement without a team shows a firm-wide partner its onboarding readiness and nothing else.
+ * An engagement without a team shows a firm-wide partner its onboarding readiness and the page where they choose its
+ * Engagement Partner. A team that lost its approver shows them only that page.
  *
  * Calls that change something carry an empty body, so some are refused as invalid before the engagement is looked up.
  * The module suites send complete requests as an unassigned colleague.
@@ -47,10 +48,12 @@ test('[R23-D08] no engagement route serves staff who are not assigned to the eng
     const own = await engagement(clients[0]!.id, 'Assigned FY2026'), sibling = await engagement(clients[0]!.id, 'Sibling FY2025'),
       other = await engagement(clients[1]!.id, 'Other FY2026'), unstaffed = await engagement(clients[1]!.id, 'Unstaffed FY2027');
     await db.user.create({ data: { id: fixtureUser, email: 'member@assignment.test', displayName: 'Assigned Member', role: 'APPROVER' } });
-    const colleague = (await db.user.create({ data: { email: 'colleague@assignment.test', displayName: 'Their Team', role: 'PREPARER' } })).id;
+    const [approver, preparer] = await Promise.all((['APPROVER', 'PREPARER'] as const).map(role =>
+      db.user.create({ data: { email: `${role.toLowerCase()}@assignment.test`, displayName: 'Their Team', role } })));
     await db.membership.createMany({ data: [
       { firmId, clientId: own.clientId, engagementId: own.id, userId: fixtureUser, role: 'APPROVER' },
-      ...[sibling, other].map(file => ({ firmId, clientId: file.clientId, engagementId: file.id, userId: colleague, role: 'PREPARER' })),
+      { firmId, clientId: sibling.clientId, engagementId: sibling.id, userId: approver!.id, role: 'APPROVER' },
+      { firmId, clientId: other.clientId, engagementId: other.id, userId: preparer!.id, role: 'PREPARER' },
     ] });
     const { sessionToken } = await createStaffSession(fixtureUser);
     const uiHeaders = { cookie: `${STAFF_SESSION_COOKIE}=${sessionToken}; ${STAFF_XSRF_COOKIE}=${staffXsrfToken(sessionToken)}`,
@@ -102,9 +105,9 @@ test('[R23-D08] no engagement route serves staff who are not assigned to the eng
         assert.ok(served >= 30, `${role} with rights on ${scope} was served only ${served} screens of their own engagement`);
       }
     }
-    assert.deepEqual(opened, []);
+    assert.deepEqual(opened, ['APPROVER with rights on the firm: GET /api/ui/engagements/:id/partner for Other FY2026: 200']);
     assert.deepEqual(named, []);
-    assert.deepEqual(beforeTheTeam, ['APPROVER with rights on the firm: /api/ui/engagements/:id/onboarding-readiness']);
+    assert.deepEqual(beforeTheTeam.sort(), ['onboarding-readiness', 'partner'].map(page => `APPROVER with rights on the firm: /api/ui/engagements/:id/${page}`));
   } finally {
     await close?.();
     await container.stop();

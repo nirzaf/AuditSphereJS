@@ -51,6 +51,13 @@ out. Ending the assignment ends the place, unless another current right names
 the engagement. `apps/api/tests/staff-assignment-boundary.integration.ts` asks
 every engagement route as staff who are not on the team.
 
+A new engagement has no team, so nobody could staff it by that rule. Until it has
+an approver, `mayAssign` also accepts its first Engagement Partner from someone
+who may name one (`approverNamingAuthority`, docs/parity D-P5), never for
+themself and with the same certification and team rules.
+`engagementPartnerChoice` serves the page where they do so. It shows the client's
+name, the service, the period and the firm's partners, nothing from the file.
+
 ## Nest composition
 
 `practice.module.ts` registers this module's controllers. Providers belong there too; `AppModule` only imports the module.

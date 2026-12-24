@@ -187,6 +187,8 @@ export class WorkspaceContext {
   private describe(path: string): ContextRoute | null {
     const segments = path.split('/').filter(Boolean);
     if (segments[0] !== 'app') return null;
+    // Choosing an Engagement Partner gives no right to the engagement's file. That page names the client and the period itself.
+    if (segments[1] === 'engagements' && segments[3] === 'partner') return null;
     if (segments[1] === 'engagements' && segments[2]) return { kind: 'engagement', id: segments[2] };
     // These route components take an engagement ID and read its existing authorized workspace.
     if (segments[1] === 'completion' && segments[2]) return { kind: 'engagement', id: segments[2] };

@@ -51,6 +51,7 @@ describe('responsive workspace navigation', () => {
       provideRouter([
         {path: 'app', component: TestWorkspace},
         {path: 'app/engagements/:id', component: TestWorkspace, canDeactivate: [unsavedChangesGuard]},
+        {path: 'app/engagements/:id/partner', component: TestWorkspace},
         {path: 'app/audit/workpapers/:id', component: TestWorkspace, canDeactivate: [unsavedChangesGuard]},
         {path: 'app/accounting/packages/:id', component: TestWorkspace, canDeactivate: [() => allow]},
         {path: 'app/clients/:id', component: TestWorkspace, canDeactivate: [() => allow]},
@@ -253,6 +254,15 @@ describe('responsive workspace navigation', () => {
     expect(s.router.url).toBe(`/app/engagements/${engagementB}`);
     expect(root.textContent).toContain('Loading authorized context');
     expect(root.textContent).not.toContain('Cedar Audit Client');
+    s.fixture.destroy();
+  });
+
+  it('shows no context bar on the Engagement Partner page, whose reader may not open the engagement', async () => {
+    const s = await setup(), http = TestBed.inject(HttpTestingController), engagement = contextId(17);
+    expect(await s.router.navigateByUrl(`/app/engagements/${engagement}/partner`)).toBe(true);
+    s.fixture.detectChanges();
+    http.expectNone(request => request.url.startsWith('/api/ui/engagements/') || request.url.startsWith('/api/ui/portfolio/context-choices'));
+    expect((s.fixture.nativeElement as HTMLElement).querySelector('.context-bar')).toBeNull();
     s.fixture.destroy();
   });
 

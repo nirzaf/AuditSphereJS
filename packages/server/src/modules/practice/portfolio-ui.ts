@@ -4,7 +4,7 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { qualityPartnerUntil } from '../governance/public.js';
 import { nativeTaskAvailability } from './workflow-queue.js';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { readableUiScope, uiDate, uiEngagementStatus, uiServiceRoute } from '../../platform/ui-scope.js';
+import { clientPreparationScope, readableUiScope, uiDate, uiEngagementStatus, uiServiceRoute } from '../../platform/ui-scope.js';
 import type { UiScope } from '../../platform/ui-scope.js';
 import { UiError } from '../../platform/ui-errors.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -238,7 +238,7 @@ export async function workspaceAvailability(actor: StaffSessionActor, at = new D
 
 /**
  * Context choices for the workspace context picker (source: PortfolioQuery.ContextChoices.cs):
- * the readable engagements of one visible client, in id order, with an opaque continuation.
+ * the readable engagements of one client the actor may open, in id order, with an opaque continuation.
  * The continuation is bound to the session (HMAC keyed by the session secret), the client, the
  * page size and a stamp of the readable scope, so a scope change between pages answers 409
  * scope.changed instead of mixing two views.
@@ -284,11 +284,13 @@ export async function portfolioContextChoices(actor: StaffSessionActor, sessionS
     after = cursor.a; expectedStamp = cursor.t;
   }
   const { scope, clientName } = await db.$transaction(async tx => {
-    const scope = await readableUiScope(actor, 'ENGAGEMENT_READ', at, clientId, tx);
+    const readable = await readableUiScope(actor, 'ENGAGEMENT_READ', at, clientId, tx);
+    // A client whose files nobody works on yet opens for the people who prepare the first one (docs/parity D-P5): nothing to switch to.
+    const scope = readable ?? await clientPreparationScope(actor, at, tx, clientId);
     if (!scope) throw new UiError(403, 'scope.denied', 'Context unavailable.');
-    const [client] = await visibleClients(tx, actor.firmId, scope.engagements);
+    const [client] = await visibleClients(tx, actor.firmId, readable?.engagements ?? [{ clientId, clientStatus: '' }]);
     if (!client || client.id !== clientId) throw new UiError(403, 'scope.denied', 'Context unavailable.');
-    return { scope, clientName: client.name };
+    return { scope: { engagements: readable?.engagements ?? [], validUntil: scope.validUntil }, clientName: client.name };
   }, { isolationLevel: 'RepeatableRead' });
   const engagements = [...scope.engagements].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const stamp = createHash('sha256').update(engagements.map(e => e.id).join(',')).digest('hex');

@@ -96,28 +96,41 @@ export type ClientPreparationScope = { clientIds: Set<string>; validUntil: Date 
  * COMMERCIAL_MANAGE grant scoped to the client or to the session firm, never to one engagement,
  * because an engagement grant cannot show that a successor period is missing; and a membership
  * on that client whose role permits COMMERCIAL_MANAGE, which supplies the role ceiling
- * (docs/parity C04).
+ * (docs/parity C04). While nobody is assigned to a client the grant is enough, with the person's own role as the
+ * ceiling (R23-D08, see {@link openToActor}): a new client's contacts and first engagement come before its first team.
+ * Naming a client limits the read to it.
  */
 export async function clientPreparationScope(actor: Pick<StaffSessionActor, 'userId' | 'firmId'>, at = new Date(),
-  client: AuthClient = db): Promise<ClientPreparationScope | null> {
+  client: AuthClient & Pick<typeof db, 'client'> = db, clientId?: string): Promise<ClientPreparationScope | null> {
+  const one = clientId ? { clientId } : {};
   const [identity, memberships, grants] = await Promise.all([
     client.user.findUnique({ where: { id: actor.userId }, select: { active: true, role: true } }),
-    client.membership.findMany({ where: { userId: actor.userId, firmId: actor.firmId }, select: { clientId: true, role: true } }),
+    client.membership.findMany({ where: { userId: actor.userId, firmId: actor.firmId, ...one }, select: { clientId: true, role: true } }),
     activeGrants(client, actor.userId, 'COMMERCIAL_MANAGE', at),
   ]);
-  if (!identity?.active) return null;
   const wide = grants.filter(grant => isActive(grant, at) && grant.firmId === actor.firmId && grant.engagementId === null);
+  if (!identity?.active || !wide.length) return null;
+  const permitted = (role: string) => roleCapabilityAllowed(role, 'COMMERCIAL_MANAGE', identity.role);
+  const unassigned = permitted(identity.role) ? await client.client.findMany({
+    where: { firmId: actor.firmId, ...(clientId ? { id: clientId } : {}), engagements: { none: { memberships: { some: {} } } } }, select: { id: true },
+  }) : [];
   const clientIds = new Set<string>();
   let validUntil: Date | null = null;
-  for (const clientId of new Set(memberships.filter(m => roleCapabilityAllowed(m.role, 'COMMERCIAL_MANAGE', identity.role)).map(m => m.clientId))) {
-    const covering = wide.filter(grant => grant.clientId === null || grant.clientId === clientId);
+  for (const id of new Set([...memberships.filter(m => permitted(m.role)).map(m => m.clientId), ...unassigned.map(c => c.id)])) {
+    const covering = wide.filter(grant => grant.clientId === null || grant.clientId === id);
     if (!covering.length) continue;
-    clientIds.add(clientId);
+    clientIds.add(id);
     const expiry = covering.some(grant => grant.expiresAt === null) ? null
       : new Date(Math.max(...covering.map(grant => grant.expiresAt!.getTime())));
     if (expiry && (!validUntil || expiry < validUntil)) validUntil = expiry;
   }
   return clientIds.size ? { clientIds, validUntil } : null;
+}
+
+/** {@link clientPreparationScope} for one client. */
+export async function canPrepareClient(actor: Pick<StaffSessionActor, 'userId' | 'firmId'>, clientId: string, at = new Date(),
+  client: AuthClient & Pick<typeof db, 'client'> = db): Promise<boolean> {
+  return !!(await clientPreparationScope(actor, at, client, clientId))?.clientIds.has(clientId);
 }
 
 /**
@@ -153,6 +166,18 @@ async function openToActor(actor: Pick<StaffSessionActor, 'userId' | 'firmId'>, 
 export async function engagementCommercialAuthority(actor: Pick<StaffSessionActor, 'userId' | 'firmId'>, engagementId: string,
   at = new Date(), client: AuthClient = db): Promise<boolean> {
   return await firmCommercialAuthority(actor, at, client) && openToActor(actor, 'COMMERCIAL_MANAGE', { engagementId }, client);
+}
+
+/**
+ * What lets a person name the approver of an engagement that has none (docs/parity D-P5): engagement preparation for its
+ * client, or a commercial right that names the client or covers the firm, because a partner cannot name themself and the
+ * colleague who does so need not be on one of the client's teams. It opens no file. Callers check that the engagement has
+ * no approver.
+ */
+export async function approverNamingAuthority(actor: Pick<StaffSessionActor, 'userId' | 'firmId'>, clientId: string, at = new Date(),
+  client: AuthClient & Pick<typeof db, 'client'> = db): Promise<'CLIENT_PREPARATION' | 'COMMERCIAL_RIGHT' | null> {
+  if (await canPrepareClient(actor, clientId, at, client)) return 'CLIENT_PREPARATION';
+  return await clientRecordAuthority(actor, 'COMMERCIAL_MANAGE', clientId, at, client) ? 'COMMERCIAL_RIGHT' : null;
 }
 
 /** The widest current grant of a capability on this client: naming it, or the whole firm. The user's own role is the ceiling. */

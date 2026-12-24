@@ -263,11 +263,13 @@ test('[AC-03] a Partner authorizes, dispatches and records the client\'s signed 
     const { id: authorizationId } = await ok(await post(`${base}/authorization`, { letterSha256, reviewed: true }));
     assert.deepEqual(await ok(await post(`${base}/authorization`, { letterSha256: letterSha256.toUpperCase(), reviewed: true })), { id: authorizationId });
 
-    // Dispatch goes only to the client's designated commercial signatory, whom the Partner may prepare for.
+    // Dispatch goes only to the client's designated commercial signatory. Once the client has a team, only its people send.
     const dispatch = (body: Record<string, unknown>) => post(`${base}/dispatch`, { letterSha256, channel: 'EMAIL', evidenceReference: 'Sent from the partner mailbox', reviewed: true, ...body });
-    await failure(await dispatch({}), 403, 'scope.denied');
     const engagement = (await db.engagement.create({ data: { firmId, clientId: gulf.clientId, name: 'Next year audit', serviceRoute: 'FinancialStatementAudit', serviceProfileId: 'standard', periodStart: new Date('2027-01-01T00:00:00Z'), periodEnd: new Date('2027-12-31T00:00:00Z') } })).id;
-    await db.membership.create({ data: { userId: fixtureUser, firmId, clientId: gulf.clientId, engagementId: engagement, role: 'APPROVER' } });
+    const join = (userId: string) => db.membership.create({ data: { userId, firmId, clientId: gulf.clientId, engagementId: engagement, role: 'APPROVER' } });
+    await join(colleague);
+    await failure(await dispatch({}), 403, 'scope.denied');
+    await join(fixtureUser);
     view = await terms();
     assert.deepEqual([view.status, view.authorizationEvidenceId, view.canRecordDispatch], ['PARTNER_AUTHORIZED', authorizationId, false]);
     await failure(await dispatch({}), 400, 'gate.blocked');

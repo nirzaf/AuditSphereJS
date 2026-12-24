@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
-import { clientPreparationScope } from '../../platform/ui-scope.js';
+import { canPrepareClient } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { acknowledgedActions, matchesReviewHistory, reviewedEvidence } from './client-offboarding-evidence.js';
@@ -38,9 +38,7 @@ export async function appendClientLifecycleEvent(tx: Tx, firmId: string, clientI
   });
 }
 
-async function authorized(actor: StaffSessionActor, clientId: string) {
-  return !!(await clientPreparationScope(actor))?.clientIds.has(clientId);
-}
+const authorized = (actor: StaffSessionActor, clientId: string) => canPrepareClient(actor, clientId);
 
 export async function setClientArchiveState(actor: StaffSessionActor, clientId: string, body: unknown): Promise<ClientArchiveState> {
   const input = body && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : null;

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { db } from '../../platform/db.js';
 import type { Prisma } from '../../generated/prisma/client.js';
-import { clientPreparationScope } from '../../platform/ui-scope.js';
+import { canPrepareClient } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 
@@ -85,10 +85,7 @@ const requestHash = (actor: StaffSessionActor, clientId: string, request: Creati
   requestId: request.requestId, action: 'CLIENT_CONTACT_CREATION', fields: request.fields,
 });
 
-async function authorized(actor: StaffSessionActor, clientId: string) {
-  const scope = await clientPreparationScope(actor);
-  return !!scope?.clientIds.has(clientId);
-}
+const authorized = (actor: StaffSessionActor, clientId: string) => canPrepareClient(actor, clientId);
 
 type Reader = Pick<typeof db, 'client' | 'clientContact'>;
 

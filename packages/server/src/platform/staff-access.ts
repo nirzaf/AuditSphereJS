@@ -5,7 +5,7 @@ import { assignEngagementStaffSchema, qualityReviewCapabilities, revokeEngagemen
 import { db } from './db.js';
 import { requireCapability, requireStaffRole, roleCapabilityAllowed, type Scope } from './authorization.js';
 import { onSeparatedTeam } from './team-separation.js';
-import { clientPreparationScope } from './ui-scope.js';
+import { approverNamingAuthority } from './ui-scope.js';
 
 type AssignmentResult = {
   userId: string;
@@ -31,14 +31,15 @@ async function authorizeTeamChange(tx: Prisma.TransactionClient, actorId: string
   await requireStaffRole(tx, actorId, ['APPROVER'], 'Team assignment changes', scope);
 }
 
-type TeamAuthority = 'ENGAGEMENT_APPROVER' | 'CLIENT_PREPARATION';
+type TeamAuthority = 'ENGAGEMENT_APPROVER' | 'CLIENT_PREPARATION' | 'COMMERCIAL_RIGHT';
 
 /**
  * A newly created engagement has no members, so nobody holds the approver assignment that team
  * changes need (docs/parity D-P5). The user chose that someone with client-wide preparation
- * authority (the authority that creates engagements) adds the first approver. That path opens
- * only for an APPROVER assignment while the engagement, locked by the caller, has no APPROVER
- * membership at all; every other team change still needs the assigned engagement approver.
+ * authority (the authority that creates engagements) adds the first approver; a commercial right that
+ * names the client or covers the firm does too. That path opens only for an APPROVER assignment while the
+ * engagement, locked by the caller, has no APPROVER membership at all; every other team change still
+ * needs the assigned engagement approver.
  */
 async function authorizeAssignment(tx: Prisma.TransactionClient, actorId: string, scope: Scope, role: string, idempotencyKey: string): Promise<TeamAuthority> {
   if (role === 'APPROVER') {
@@ -46,8 +47,8 @@ async function authorizeAssignment(tx: Prisma.TransactionClient, actorId: string
     // A retry of the preparer's own committed first assignment still reaches its receipt.
     const ownRetry = approvers > 0 && await tx.commandReceipt.count({ where: { key: idempotencyKey, actorId, engagementId: scope.engagementId } }) > 0;
     if (approvers === 0 || ownRetry) {
-      const preparation = await clientPreparationScope({ userId: actorId, firmId: scope.firmId }, new Date(), tx);
-      if (preparation?.clientIds.has(scope.clientId)) return 'CLIENT_PREPARATION';
+      const authority = await approverNamingAuthority({ userId: actorId, firmId: scope.firmId }, scope.clientId, new Date(), tx);
+      if (authority) return authority;
     }
   }
   await authorizeTeamChange(tx, actorId, scope);
@@ -63,8 +64,8 @@ function replayReceipt(receipt: { actorId: string; engagementId: string; hash: s
 
 /**
  * Replace an engagement membership role and its direct engagement-scoped grants atomically.
- * The assigned engagement approver manages a team; a client-wide preparer may add the first
- * approver (see authorizeAssignment). Every grant is finite, reasoned, and constrained by the
+ * The assigned engagement approver manages a team; whoever may name an engagement's approver may add
+ * the first one (see authorizeAssignment). Every grant is finite, reasoned, and constrained by the
  * target membership role's capability ceiling.
  */
 export async function assignEngagementStaff(actorId: string, engagementId: string, input: unknown) {
@@ -151,7 +152,7 @@ export async function assignEngagementStaff(actorId: string, engagementId: strin
         data: {
           engagementId,
           actorId,
-          action: authority === 'CLIENT_PREPARATION' ? 'ENGAGEMENT_FIRST_APPROVER_ASSIGNED' : 'ENGAGEMENT_STAFF_ASSIGNED',
+          action: authority === 'ENGAGEMENT_APPROVER' ? 'ENGAGEMENT_STAFF_ASSIGNED' : 'ENGAGEMENT_FIRST_APPROVER_ASSIGNED',
           payload: { ...result, authority, previousRole: existing?.role ?? null, replacedGrantCount: replaced.count, reason: body.reason },
         },
       });

@@ -875,7 +875,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
           const scope192={firmId,clientId,engagementId};
           const primary192=await db.clientContact.findFirstOrThrow({where:{firmId,clientId,clientPrimary:true,isActive:true,
             AND:[{OR:[{validFrom:null},{validFrom:{lte:new Date()}}]},{OR:[{validTo:null},{validTo:{gte:new Date()}}]}]}});
-          const intent192=await db.clientPortalIntent.findUniqueOrThrow({where:{firmId_clientId:{firmId,clientId}}});
+          const intent192=await db.clientPortalIntent.findUniqueOrThrow({where:{activatedEngagementId:engagementId}});
           assert.deepEqual([primary192.id,primary192.email.toLowerCase(),intent192.activatedEngagementId,intent192.state],
             [intent192.clientContactId,portal.email.toLowerCase(),engagementId,'READY_TO_INVITE']);
           const member192=await db.portalMembership.findUniqueOrThrow({where:{id:staged.id}});

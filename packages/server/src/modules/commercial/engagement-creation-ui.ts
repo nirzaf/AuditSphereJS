@@ -2,7 +2,7 @@ import { provisionAcceptedDirectory } from './accepted-directory.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
-import { clientPreparationScope } from '../../platform/ui-scope.js';
+import { canPrepareClient } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { validateAnnualReference } from './annual-engagement-reference.js';
@@ -106,10 +106,7 @@ const requestHash = (actor: StaffSessionActor, clientId: string, request: Creati
   requestId: request.requestId, action: 'BLOCKED_ENGAGEMENT_CREATION', fields: request.fields,
 });
 
-async function authorized(actor: StaffSessionActor, clientId: string) {
-  const scope = await clientPreparationScope(actor);
-  return !!scope?.clientIds.has(clientId);
-}
+const authorized = (actor: StaffSessionActor, clientId: string) => canPrepareClient(actor, clientId);
 
 type Reader = Parameters<typeof validateAnnualReference>[0];
 const day = (value: string) => new Date(`${value}T00:00:00Z`);

@@ -203,12 +203,14 @@ async function convert(tx: Prisma.TransactionClient, actor: StaffSessionActor, p
     throw refuse('crm.duplicate', 'Canonical client identity is ambiguous; reviewed resolution is required.');
   const lead = await tx.lead.findFirst({ where: { firmId: actor.firmId, id: opportunity.leadId } });
   if (!lead) throw unavailable();
-  const email = mailAddress(lead.contactEmail) === null ? null : lead.contactEmail!;
-  if (email === null) throw refuse('gate.blocked', 'Add a valid primary client contact before commercial conversion and portal onboarding.');
+  const noContact = () => refuse('gate.blocked', 'Add a valid primary client contact before commercial conversion and portal onboarding.');
+  if (mailAddress(lead.contactEmail) === null) throw noContact();
   const primary = await tx.clientContact.findFirst({
     where: { firmId: actor.firmId, clientId: client.id, clientPrimary: true, isActive: true }, orderBy: { id: 'asc' },
   });
   if (!primary) throw refuse('gate.blocked', 'A primary client contact must be established before professional acceptance and commercial conversion.');
+  // Work on the engagement and the client's portal both need the record written below, and that needs an address.
+  if (primary.email.length <= 3) throw noContact();
 
   const now = new Date();
   await tx.opportunityProposal.update({ where: { id: proposal.id }, data: { practiceClientId: client.id } });
@@ -220,15 +222,13 @@ async function convert(tx: Prisma.TransactionClient, actor: StaffSessionActor, p
       proposalId: proposal.id, proposalRevision: proposal.revision, clientId: client.id,
     },
   });
-  // Conversion is the explicit portal trigger: one pending intent per client, which grants nothing.
-  if (email.length > 3 && !(await tx.clientPortalIntent.findFirst({ where: { firmId: actor.firmId, clientId: client.id }, select: { id: true } }))) {
-    await tx.clientPortalIntent.create({
-      data: {
-        id: randomUUID(), firmId: actor.firmId, clientId: client.id, clientContactId: primary.id, recipientEmail: primary.email,
-        sourceProposalId: proposal.id, createdAt: now, updatedAt: now,
-      },
-    });
-  }
+  // Conversion is the explicit portal trigger: one pending intent per accepted proposal, which grants nothing.
+  await tx.clientPortalIntent.create({
+    data: {
+      id: randomUUID(), firmId: actor.firmId, clientId: client.id, clientContactId: primary.id, recipientEmail: primary.email,
+      sourceProposalId: proposal.id, createdAt: now, updatedAt: now,
+    },
+  });
   if (!(await authorized(actor, tx))) throw refuse('scope.denied', 'Access denied.');
   return client.id;
 }

@@ -177,6 +177,11 @@ test('an accepted proposal is converted once, after review, to the prospect the 
 
     const current = (await ok(await post(`${base(gulf.proposalId)}/preview`, { requestId, fields: fields() }))).value;
     const changed = (await ok(await post(`${base(gulf.proposalId)}/preview`, { requestId, fields: fields({ commercialName: 'Gulf Group' }) }))).value;
+    // The portal record needs an address; without that record the engagement could never open (migration 202612240002).
+    await db.clientContact.update({ where: { id: primary.id }, data: { email: 'n@g' } });
+    await failure(await execute(confirm(current)), 400, 'gate.blocked');
+    assert.deepEqual([await db.clientConversion.count(), await db.clientPortalIntent.count()], [0, 0]);
+    await db.clientContact.update({ where: { id: primary.id }, data: { email: primary.email } });
     const receipt = (await ok(await execute(confirm(current)))).value;
     const row = await db.clientConversion.findFirstOrThrow({ where: { proposalId: gulf.proposalId } });
     assert.deepEqual(receipt, {

@@ -70,7 +70,7 @@ test('the ported UI client, engagement and context-choice reads stay inside the 
     assert.deepEqual({ ...view, createdAt: 'x', contacts: view.contacts.map((c: { name: string; primary: boolean }) => [c.name, c.primary]) }, {
       id: clientId, name: 'Harbour Logistics', status: 'ACTIVE', commercialName: null, registrationNumber: null, jurisdiction: null, createdAt: 'x',
       isArchived: false, lastArchivedAt: null, lifecycleRevision: '0', safetyGeneration: '1',
-      canManageContacts: false, canManageArchive: false, canCreateEngagement: false,
+      canManageContacts: false, canManageArchive: false, canCreateEngagement: false, withoutApprover: [],
       metrics: { engagements: 3, workBlocked: 2, contacts: 3 },
       paging: { engagementPage: 0, engagementPageSize: 10, contactPage: 0, contactPageSize: 10 },
       engagements: [

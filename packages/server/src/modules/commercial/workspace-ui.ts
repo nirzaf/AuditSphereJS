@@ -2,7 +2,7 @@ import { portalIntentView } from './activation-evidence.js';
 import { canReviewActivation } from '../governance/public.js';
 import { db } from '../../platform/db.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { clientPreparationScope, readableUiScope, uiDate, uiEngagementStatus, uiProfessionalWorkBlocked, uiServiceRoute } from '../../platform/ui-scope.js';
+import { canPrepareClient, readableUiScope, uiDate, uiEngagementStatus, uiProfessionalWorkBlocked, uiServiceRoute } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { AUDIT, servicePairs } from '../../platform/team-separation.js';
 import { clientArchiveHistory } from './client-archive-ui.js';
@@ -11,14 +11,15 @@ import { clientArchiveHistory } from './client-archive-ui.js';
  * Client workspace read for the ported AuditSphere UI (source: WorkspaceQuery.Client.cs).
  *
  * Differences from the source, recorded in docs/parity C04:
- * - A client opens through a readable engagement in it (platform/ui-scope.ts); the source also
- *   accepted client-scoped role grants on their own.
+ * - A client opens through a readable engagement in it or client preparation (platform/ui-scope.ts); the source
+ *   also accepted client-scoped role grants on their own.
  * - Portal access is checked against scoped portal memberships. The safety generation is
  *   Client.inputGeneration; the lifecycle revision and last archive time come from the client's
  *   archive history (client-archive-ui.ts), and the archive state follows Client.status.
  * - canManageContacts, canManageArchive and canCreateEngagement follow the client preparation scope
- *   that their commands require. A contact's "primary" is the client-level primary contact
- *   (ClientContact.clientPrimary), not a document-dispatch routing primary (decision D-P6).
+ *   that their commands require. The same people see the open engagements that still wait for their first
+ *   approver (D-P5). A contact's "primary" is the client-level primary contact (ClientContact.clientPrimary),
+ *   not a document-dispatch routing primary (decision D-P6).
  */
 const PAGE_SIZES = new Set([10, 25, 50]);
 const pageNumber = (value: unknown): number | null => {
@@ -37,11 +38,11 @@ export async function clientWorkspace(actor: StaffSessionActor, clientId: string
       (!legacy && (!PAGE_SIZES.has(engagementPageSize) || !PAGE_SIZES.has(contactPageSize))))
     throw new UiError(400, 'request.invalid');
 
-  const scope = await readableUiScope(actor, 'ENGAGEMENT_READ', new Date(), clientId);
-  if (!scope) throw new UiError(403, 'scope.denied');
+  const [scope, canPrepare] = await Promise.all([readableUiScope(actor, 'ENGAGEMENT_READ', new Date(), clientId), canPrepareClient(actor, clientId)]);
+  if (!scope && !canPrepare) throw new UiError(403, 'scope.denied');
   const client = await db.client.findFirst({ where: { id: clientId, firmId: actor.firmId }, select: { id: true, name: true, status: true, createdAt: true, inputGeneration: true, commercialName: true, registrationNumber: true, jurisdiction: true } });
   if (!client) throw new UiError(403, 'scope.denied');
-  const [contactTotal, contacts, preparation, archive] = await Promise.all([
+  const [contactTotal, contacts, withoutApprover, archive] = await Promise.all([
     db.clientContact.count({ where: { firmId: actor.firmId, clientId } }),
     db.clientContact.findMany({
       where: { firmId: actor.firmId, clientId },
@@ -49,22 +50,25 @@ export async function clientWorkspace(actor: StaffSessionActor, clientId: string
       skip: contactPage * contactPageSize, take: contactPageSize,
       select: { id: true, name: true, email: true, role: true, contactRole: true, clientPrimary: true },
     }),
-    clientPreparationScope(actor),
+    canPrepare ? db.engagement.findMany({
+      where: { firmId: actor.firmId, clientId, state: { notIn: ['COMPLIANCE_COUNTDOWN', 'ARCHIVED_READ_ONLY'] }, memberships: { none: { role: 'APPROVER' } } }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: 50,
+      select: { id: true, name: true, serviceRoute: true, periodStart: true, periodEnd: true },
+    }) : [],
     clientArchiveHistory(db, actor.firmId, clientId),
   ]);
-  const engagements = [...scope.engagements].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const engagements = [...scope?.engagements ?? []].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return {
     id: client.id, name: client.name, status: client.status, commercialName: client.commercialName, registrationNumber: client.registrationNumber, jurisdiction: client.jurisdiction,
     createdAt: client.createdAt.toISOString(), isArchived: client.status === 'ARCHIVED',
     lastArchivedAt: archive.lastArchivedAt?.toISOString() ?? null, lifecycleRevision: archive.revision.toString(),
-    safetyGeneration: client.inputGeneration.toString(), canManageContacts: !!preparation?.clientIds.has(clientId),
-    canManageArchive: !!preparation?.clientIds.has(clientId), canCreateEngagement: !!preparation?.clientIds.has(clientId),
+    safetyGeneration: client.inputGeneration.toString(), canManageContacts: canPrepare, canManageArchive: canPrepare, canCreateEngagement: canPrepare,
     metrics: { engagements: engagements.length, workBlocked: engagements.filter(e => uiProfessionalWorkBlocked(e.state)).length, contacts: contactTotal },
     paging: { engagementPage, engagementPageSize, contactPage, contactPageSize },
     engagements: engagements.slice(engagementPage * engagementPageSize, engagementPage * engagementPageSize + engagementPageSize).map(e => ({
       id: e.id, serviceRoute: uiServiceRoute(e), status: uiEngagementStatus(e.state), periodStart: uiDate(e.periodStart), periodEnd: uiDate(e.periodEnd),
       professionalWorkBlocked: uiProfessionalWorkBlocked(e.state),
     })),
+    withoutApprover: withoutApprover.map(e => ({ id: e.id, serviceRoute: uiServiceRoute(e), periodStart: uiDate(e.periodStart), periodEnd: uiDate(e.periodEnd) })),
     contacts: contacts.map(c => ({ id: c.id, name: c.name, email: c.email, role: c.contactRole ?? c.role ?? '', primary: c.clientPrimary })),
     portalIntent: await db.$transaction(tx => portalIntentView(tx, actor.firmId, clientId), {
       isolationLevel: 'RepeatableRead', timeout: 30_000,

@@ -68,16 +68,14 @@ export async function activationEvidence(tx: Tx, actor: StaffSessionActor, e: En
   };
 }
 
-/** Readiness is not an invitation or a portal grant. Never retarget another proposal's contact. */
+/**
+ * Ties the proposal's portal record to the engagement that was activated for it, whoever the contact is by now. Without
+ * that record neither the work nor the client's portal would ever open. It invites nobody: an invitation has its own checks.
+ */
 export async function activatePortalIntent(tx: Tx, e: Engagement, sourceProposalId: string, at: Date) {
-  const where = { firmId: e.firmId, clientId: e.clientId, sourceProposalId, state: 'AWAITING_ACCEPTANCE', activatedEngagementId: null };
-  const intent = await tx.clientPortalIntent.findFirst({ where, include: { clientContact: true } });
-  if (!intent) return;
-  const contact = intent.clientContact;
-  if (!contact.isActive || (contact.validFrom && contact.validFrom > at) || (contact.validTo && contact.validTo <= at) ||
-      contact.email?.trim().toLowerCase() !== intent.recipientEmail.trim().toLowerCase()) return;
   await tx.clientPortalIntent.updateMany({
-    where: { ...where, id: intent.id }, data: { state: 'READY_TO_INVITE', activatedEngagementId: e.id, updatedAt: at },
+    where: { firmId: e.firmId, clientId: e.clientId, sourceProposalId, state: 'AWAITING_ACCEPTANCE', activatedEngagementId: null },
+    data: { state: 'READY_TO_INVITE', activatedEngagementId: e.id, updatedAt: at },
   });
 }
 
@@ -114,23 +112,25 @@ async function onboardingCleared(tx: Tx, firmId: string, clientId: string, engag
 }
 
 /**
- * Conversion binds operational access to one engagement and one accepted proposal.
+ * Conversion binds operational access to one engagement and one accepted proposal. A client who comes back has one
+ * record for each accepted proposal, and an engagement opens only with its own.
  * Older portal memberships have no conversion intent and keep the original payment gate.
  */
 export async function commercialOnboardingCleared(tx: Tx, scope: { firmId: string; clientId: string; engagementId: string; advanceClearedAt?: Date | null }, now = new Date()) {
   // Staff scope checks lack a membership. Portal grants must already be effective.
   if (scope.advanceClearedAt !== undefined && (!scope.advanceClearedAt || scope.advanceClearedAt > now)) return false;
   const { firmId, clientId, engagementId } = scope;
-  const intent = await tx.clientPortalIntent.findUnique({
-    where: { firmId_clientId: { firmId, clientId } },
-    select: { activatedEngagementId: true, sourceProposalId: true },
+  const intents = await tx.clientPortalIntent.findMany({
+    where: { firmId, clientId }, select: { activatedEngagementId: true, sourceProposalId: true },
   });
-  return !intent || (intent.activatedEngagementId === engagementId &&
-    await onboardingCleared(tx, firmId, clientId, engagementId, intent.sourceProposalId));
+  if (!intents.length) return true;
+  const own = intents.find(row => row.activatedEngagementId === engagementId);
+  return !!own && await onboardingCleared(tx, firmId, clientId, engagementId, own.sourceProposalId);
 }
 
+/** The client page shows the record of the newest accepted proposal. */
 export async function portalIntentView(tx: Tx, firmId: string, clientId: string) {
-  const intent = await tx.clientPortalIntent.findFirst({ where: { firmId, clientId } });
+  const intent = await tx.clientPortalIntent.findFirst({ where: { firmId, clientId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
   if (!intent) return null;
   const { activatedEngagementId, sourceProposalId, recipientEmail, updatedAt } = intent;
   const cleared = !!activatedEngagementId && await onboardingCleared(tx, firmId, clientId, activatedEngagementId, sourceProposalId);

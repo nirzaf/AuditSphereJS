@@ -11,6 +11,7 @@ import { uuidv7 } from '../../platform/uuid.js';
 import { certificationApplicable } from './resource-certification-reviews.js';
 import { todayDay } from './resource-planning.js';
 import { ACTIVE_GRANT } from '../../platform/authorization.js';
+import { approverNamingAuthority, uiDate, uiServiceRoute } from '../../platform/ui-scope.js';
 
 /**
  * Engagement staffing (source StaffingService and StaffingChangeWorkspace, docs/parity D-P61). The source staffs a Staff
@@ -82,6 +83,18 @@ async function engagementOf(client: Client, firmId: string, id: string) {
 /** Source Authorized: an Administrator, Partner or Manager covering the engagement; here management authority (D-P50). */
 async function authorized(client: Client, a: Actor, engagement: { id: string; clientId: string } | null) {
   return engagement !== null && (await canManageEngagement(client, a, { clientId: engagement.clientId, engagementId: engagement.id }));
+}
+
+/**
+ * docs/parity D-P5: a new engagement has no team, so nobody holds management authority on it yet. Someone who may name
+ * its approver adds the first Engagement Partner, who staffs the rest. Their own completed assignment stays valid for a repeat.
+ */
+async function mayAssign(client: Client, a: Actor, engagement: Engagement | null, fields: StaffingChangeFields) {
+  if (await authorized(client, a, engagement)) return true;
+  if (engagement === null || fields.level !== 'ENGAGEMENT_PARTNER' || !await approverNamingAuthority(a, engagement.clientId, new Date(), client)) return false;
+  return !await client.membership.findFirst({ where: { engagementId: engagement.id, role: 'APPROVER' }, select: { userId: true } }) ||
+    !!await client.engagementStaffAssignment.findFirst({ where: { firmId: a.firmId, engagementId: engagement.id, userId: fields.userId,
+      staffingLevel: fields.level, assignedByUserId: a.userId, revokedAt: null }, select: { id: true } });
 }
 
 async function actorRank(client: Client, a: Actor) {
@@ -336,17 +349,18 @@ export async function lookupStaffingChange(a: Actor, id: string, requestIdRaw: s
 
 /**
  * Source POST /api/ui/engagements/{id}/staffing (StaffingService.AssignAsync without a review receipt). The caller has
- * already confirmed the client-site review; the same checks run inside one locked transaction.
+ * already confirmed the client-site review; the same checks run inside one locked transaction. This is also how a new
+ * engagement gets its first Engagement Partner, see {@link mayAssign}.
  */
 export async function assignStaffing(a: Actor, id: string, userIdRaw: unknown, levelRaw: unknown): Promise<string> {
   const fields = canonicalStaffingFields({ action: 'ASSIGN', userId: userIdRaw, level: levelRaw, assignmentId: null });
   if (fields === null) throw refusal('request.invalid', 'Select a staff member and level.');
   const first = await engagementOf(db, a.firmId, id);
-  if (!(await authorized(db, a, first))) throw denied();
+  if (!(await mayAssign(db, a, first, fields))) throw denied();
   return db.$transaction(async tx => {
     await lockStaffing(tx, a, first!, fields.userId);
     const engagement = await engagementOf(tx, a.firmId, id);
-    if (!(await authorized(tx, a, engagement))) throw denied();
+    if (!(await mayAssign(tx, a, engagement, fields))) throw denied();
     const existing = await tx.engagementStaffAssignment.findFirst({ where: { firmId: a.firmId, engagementId: id, userId: fields.userId, revokedAt: null } });
     // Source: the same level again is the existing assignment; another level is a conflict.
     if (existing) {
@@ -355,9 +369,38 @@ export async function assignStaffing(a: Actor, id: string, userIdRaw: unknown, l
     }
     await previewIn(tx, a, engagement!, uuidv7(), fields);
     const assignmentId = await assignIn(tx, a, engagement!, fields, new Date());
-    if (!(await authorized(tx, a, engagement))) throw denied();
+    if (!(await mayAssign(tx, a, engagement, fields))) throw denied();
     return assignmentId;
   });
+}
+
+/**
+ * The Engagement Partner page of an engagement without an approver (docs/parity D-P5), for those who may name one: the
+ * partners of the firm, with the staffing rule that stops each one who cannot be chosen. Once they have named the partner
+ * it shows only that name, because the file belongs to its team from then on.
+ */
+export async function engagementPartnerChoice(a: Actor, id: string) {
+  const engagement = await db.engagement.findFirst({ where: { firmId: a.firmId, id },
+    select: { clientId: true, name: true, serviceRoute: true, periodStart: true, periodEnd: true, client: { select: { name: true } }, memberships: { select: { userId: true, role: true } } } });
+  const authority = engagement && await approverNamingAuthority(a, engagement.clientId);
+  if (!engagement || !authority) throw refusal('scope.denied', 'The Engagement Partner of this engagement is not yours to choose.');
+  const scope = { firmId: a.firmId, clientId: engagement.clientId, engagementId: id };
+  const chosen = await db.engagementStaffAssignment.findFirst({ where: { ...scope, staffingLevel: 'ENGAGEMENT_PARTNER', assignedByUserId: a.userId, revokedAt: null }, select: { userId: true } });
+  if (chosen === null && engagement.memberships.some(place => place.role === 'APPROVER'))
+    throw refusal('scope.denied', 'This engagement already has an approver, who manages its team.');
+  const partners = await db.user.findMany({
+    where: chosen ? { id: chosen.userId } : { id: { not: a.userId }, active: true, role: 'APPROVER', grants: { some: ACTIVE_GRANT(a.firmId, new Date()) } },
+    orderBy: [{ displayName: 'asc' }, { email: 'asc' }, { id: 'asc' }], select: { id: true, displayName: true, email: true }, take: 100,
+  });
+  const problem = async (userId: string) => engagement.memberships.some(place => place.userId === userId) ? 'OTHER_PLACE' as const
+    : await onSeparatedTeam(db, scope, userId) ? 'SEPARATE_TEAM' as const
+      : (await certified(db, a.firmId, userId)).any ? null : 'CERTIFICATION' as const;
+  return {
+    engagementId: id, clientId: engagement.clientId, clientName: engagement.client.name, serviceRoute: uiServiceRoute(engagement),
+    periodStart: uiDate(engagement.periodStart), periodEnd: uiDate(engagement.periodEnd), canOpenClient: authority === 'CLIENT_PREPARATION',
+    partner: chosen ? nameOf(partners[0]!) : null,
+    candidates: chosen ? [] : await Promise.all(partners.map(async partner => ({ userId: partner.id, name: nameOf(partner), problem: await problem(partner.id) }))),
+  };
 }
 
 /** Source POST /api/ui/engagements/{id}/staffing/{assignmentId}/revoke (StaffingService.RevokeAsync). */

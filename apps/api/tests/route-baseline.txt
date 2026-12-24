@@ -663,6 +663,7 @@ POST /api/ui/engagements/:id/native-tb-account-schedules/actions NativeTbAccount
 POST /api/ui/engagements/:id/native-tb-account-schedules/preview NativeTbAccountSchedulesUiController.schedulePreview staff-session
 GET /api/ui/engagements/:id/native-tb-account-schedules/receipts/:requestId NativeTbAccountSchedulesUiController.receipt staff-session
 GET /api/ui/engagements/:id/onboarding-readiness WorkspaceUiController.onboarding staff-session
+GET /api/ui/engagements/:id/partner BudgetUiController.partner staff-session
 GET /api/ui/engagements/:id/pbc NativeSharedPbcStaffController.workspace staff-session
 POST /api/ui/engagements/:id/pbc NativeSharedPbcStaffController.publish staff-session
 GET /api/ui/engagements/:id/pbc/drafts NativePbcDraftUiController.workspace staff-session

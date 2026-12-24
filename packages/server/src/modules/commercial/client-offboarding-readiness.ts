@@ -7,7 +7,7 @@ import { db } from '../../platform/db.js';
 import { jsonText } from '../../platform/dotnet-json.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { clientPreparationScope, readableUiScope, uiEngagementStatus } from '../../platform/ui-scope.js';
+import { canPrepareClient, readableUiScope, uiEngagementStatus } from '../../platform/ui-scope.js';
 import { unresolvedClientRequests } from '../fieldwork/public.js';
 import { issuedNativeRequestReader, financeAuthority, offboardingFinance, offboardingTaskPage } from '../practice/public.js';
 import { canViewDetails } from './engagement-lifecycle-ui.js';
@@ -114,7 +114,7 @@ const coverageNotes = [
 
 const deny = () => new UiError(403, 'scope.denied', 'Access denied.');
 export async function requirePreparation(client: Tx, actor: StaffSessionActor, clientId: string) {
-  if (!(await clientPreparationScope(actor, new Date(), client))?.clientIds.has(clientId)) throw deny();
+  if (!await canPrepareClient(actor, clientId, new Date(), client)) throw deny();
 }
 
 async function readableWork(tx: Tx, actor: StaffSessionActor, clientId: string,

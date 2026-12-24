@@ -52,7 +52,7 @@ const recordPending: Record<string, string> = {
   statements: 'shows the source gate: no approved mapping in a reporting context',
   accounting: 'shows the source gate: the client has no accounting profile',
 };
-type RecordIds = { clientId: string; engagementId: string; proposalId: string; prospectId: string; decisionId: string; libraryEntryId: string; agreementId: string; invoiceId: string; findingId: string; populationId: string; reconciliationId: string; activatedEngagementId: string; nativeClientId: string; nativeDatasetId: string; nativeImportBatchId: string; reviewPointId: string; periodId: string; datasetId: string };
+type RecordIds = { clientId: string; engagementId: string; proposalId: string; prospectId: string; decisionId: string; libraryEntryId: string; agreementId: string; invoiceId: string; findingId: string; populationId: string; reconciliationId: string; activatedEngagementId: string; nativeClientId: string; nativeDatasetId: string; nativeImportBatchId: string; reviewPointId: string; periodId: string; datasetId: string; accountsId: string };
 const recordRoutes = (ids: RecordIds): ScreenRoute[] => [
   // The source resolves an assessment link to its client's acceptance workspace (AssessmentRoute).
   { path: 'app/assessments/:id', url: `app/assessments/${ids.prospectId}`, redirect: `app/clients/${ids.prospectId}/assessment`, as: 'partner' },
@@ -86,6 +86,9 @@ const recordRoutes = (ids: RecordIds): ScreenRoute[] => [
   { path: 'app/clients/:id/contacts/new', url: `app/clients/${ids.clientId}/contacts/new`, as: 'partner' },
   { path: 'app/accounting/clients/:clientId/operational-opening-balances', url: `app/accounting/clients/${ids.nativeClientId}/operational-opening-balances`, as: 'partner' },
   { path: 'app/accounting/clients/:clientId/native-sources/new', url: `app/accounting/clients/${ids.nativeClientId}/native-sources/new`, as: 'partner' },
+  // docs/parity D-P5: the client page leads to the engagement that still waits for its Engagement Partner.
+  { path: 'app/clients/:id', url: `app/clients/${ids.clientId}`, as: 'partner', gate: 'Progress requires supported task and lifecycle evidence. No percentage is available.' },
+  { path: 'app/engagements/:id/partner', url: `app/engagements/${ids.accountsId}/partner`, as: 'partner' },
 ];
 
 type Role = 'admin' | 'partner' | 'finance' | 'quality';
@@ -169,6 +172,17 @@ async function renderScreens(origin: string, root: string, sessions: Sessions, s
         await panel.getByRole('button', { name: 'Record decision', exact: true }).click();
         await panel.getByText('Decision revision 1 recorded.').waitFor({ timeout: 15_000 }).catch(() => problems.push('independence decision not recorded'));
         if (!await page.getByText('ISAs, before the revised fraud and going-concern standards', { exact: true }).isVisible()) problems.push('standards edition not shown');
+      }
+      if (route.path === 'app/clients/:id' &&
+          !await page.getByRole('link', { name: 'Choose the Engagement Partner: Accounts Preparation, 2026-01-01 to 2026-12-31', exact: true }).isVisible())
+        problems.push('no way to the engagement without an Engagement Partner');
+      if (route.path === 'app/engagements/:id/partner') {
+        await page.getByLabel('Partner', { exact: true }).selectOption({ label: 'Casey Colleague' });
+        await page.getByRole('checkbox', { name: /^I reviewed the role and its access/ }).check();
+        await page.getByRole('button', { name: 'Choose Engagement Partner', exact: true }).click();
+        const result = page.getByRole('heading', { name: 'Casey Colleague is the Engagement Partner', exact: true });
+        await result.waitFor({ timeout: 15_000 }).catch(() => problems.push('Engagement Partner not recorded'));
+        if (!await result.evaluate(heading => heading === document.activeElement).catch(() => false)) problems.push('the result did not take the focus');
       }
       for (const message of await page.locator('.state-error').allInnerTexts()) if (message.trim() !== route.gate) problems.push('error state: ' + message.trim().slice(0, 160));
       const at = new URL(page.url()).pathname;
@@ -607,8 +621,17 @@ test('ported Angular screens render against a seeded fixture for the role that m
     assert.equal(reconciliationRead.status, 200, await reconciliationRead.clone().text());
 
     // R23-D03: the firm also prepares this audit client's accounts, so the engagement page asks its Engagement Partner about independence.
-    await db.engagement.create({ data: { firmId, clientId, name: 'Accounts 2026', serviceRoute: 'AccountsPreparation', state: 'LEAD_INGESTION',
-      periodStart: new Date('2026-01-01T00:00:00Z'), periodEnd: new Date('2026-12-31T00:00:00Z') } });
+    const accountsId = (await db.engagement.create({ data: { firmId, clientId, name: 'Accounts 2026', serviceRoute: 'AccountsPreparation', state: 'LEAD_INGESTION',
+      periodStart: new Date('2026-01-01T00:00:00Z'), periodEnd: new Date('2026-12-31T00:00:00Z') } })).id;
+    // Its own Engagement Partner can be the colleague, whose certification the administrator verified.
+    const certificate = { id: randomUUID(), firmId, userId: colleague, name: 'ACCA', issuer: 'ACCA', expiresOn: null, recordedAt: new Date('2026-01-02T00:00:00Z'), recordedByUserId: colleague };
+    await db.staffCertification.create({ data: certificate });
+    await db.staffCertificationReview.create({ data: {
+      id: randomUUID(), firmId, certificationId: certificate.id, revision: 1n, requestId: randomUUID(), requestDigest: 'a'.repeat(64), subjectUserId: colleague,
+      sourceName: certificate.name, sourceIssuer: certificate.issuer, sourceExpiresOn: null, sourceRecordedAt: certificate.recordedAt, sourceRecordedByUserId: colleague,
+      sourceDigest: server.certificationSourceDigest(certificate), decision: 'VERIFIED', reviewedByUserId: admin, reviewedAt: new Date('2026-01-03T00:00:00Z'),
+      evidenceReference: 'Register extract', reason: 'Checked against the register',
+    } });
     await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: fixtureUser, grade: 'ENGAGEMENT_PARTNER', effectiveFrom: new Date('2020-01-01'), assignedBy: colleague } });
     await db.engagementStaffAssignment.create({ data: { id: randomUUID(), firmId, clientId, engagementId, userId: fixtureUser, staffingLevel: 'ENGAGEMENT_PARTNER',
       membershipRole: 'APPROVER', assignedAt: new Date(), assignedByUserId: colleague } });
@@ -623,7 +646,7 @@ test('ported Angular screens render against a seeded fixture for the role that m
     }
     if (!existsSync('dist/ui/browser/index.html'))
       execFileSync(process.execPath, ['--bun', 'node_modules/@angular/cli/bin/ng.js', 'build', 'ui'], { stdio: 'inherit', timeout: 600_000 });
-    const failures = await renderScreens(origin, resolve('dist/ui/browser'), sessions, [...routes, ...recordRoutes({ clientId, engagementId, proposalId, prospectId, decisionId, libraryEntryId: String(libraryEntryId), agreementId, invoiceId, findingId, populationId, reconciliationId, activatedEngagementId: prospectEngagement, nativeClientId: nativeClient, nativeDatasetId, nativeImportBatchId, reviewPointId, periodId: String(basis.period), datasetId: String(basis.dataset) })]);
+    const failures = await renderScreens(origin, resolve('dist/ui/browser'), sessions, [...routes, ...recordRoutes({ clientId, engagementId, accountsId, proposalId, prospectId, decisionId, libraryEntryId: String(libraryEntryId), agreementId, invoiceId, findingId, populationId, reconciliationId, activatedEngagementId: prospectEngagement, nativeClientId: nativeClient, nativeDatasetId, nativeImportBatchId, reviewPointId, periodId: String(basis.period), datasetId: String(basis.dataset) })]);
     assert.deepEqual(failures, [], 'Screens that did not render cleanly');
   } finally {
     await app?.close();

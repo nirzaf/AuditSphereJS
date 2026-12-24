@@ -105,6 +105,24 @@ test('a client-wide preparer adds only the first approver of an unstaffed engage
       await db.membership.create({ data: { userId: staffId, firmId, clientId, engagementId: secondNewEngagementId, role: 'PREPARER' } });
       await assignEngagementStaff(preparerId, secondNewEngagementId, approverBody(secondPartnerId));
       assert.equal(await db.membership.count({ where: { engagementId: secondNewEngagementId, role: 'APPROVER' } }), 1);
+
+      // A partner cannot name themself, so a colleague who is on none of the client's teams can, by a commercial right that
+      // covers the firm or names the client. It gives them no place on the engagement and no other change to its team.
+      await db.membership.create({ data: { userId: staffId, firmId, clientId: otherClientId, engagementId: otherClientEngagementId, role: 'PREPARER' } });
+      for (const grantedClientId of [null, otherClientId]) {
+        const colleagueId = randomUUID(), engagementId = randomUUID();
+        await db.engagement.create({ data: { id: engagementId, firmId, clientId: otherClientId, name: 'Further period' } });
+        await db.user.create({ data: { id: colleagueId, email: `${colleagueId}@first-approver.test`, role: 'APPROVER' } });
+        await assert.rejects(assignEngagementStaff(colleagueId, engagementId, approverBody(partnerId)), denied);
+        await db.roleGrant.create({ data: { userId: colleagueId, capability: 'COMMERCIAL_MANAGE', firmId, clientId: grantedClientId, grantedBy: preparerId } });
+        await assert.rejects(assignEngagementStaff(colleagueId, engagementId, { ...approverBody(staffId), role: 'PREPARER', capabilities: ['ENGAGEMENT_READ'] }), denied);
+        const named = approverBody(partnerId);
+        assert.deepEqual(await assignEngagementStaff(colleagueId, engagementId, named), await assignEngagementStaff(colleagueId, engagementId, named));
+        const { action, payload } = await db.auditEvent.findFirstOrThrow({ where: { engagementId, actorId: colleagueId } });
+        assert.deepEqual([action, (payload as { authority: string }).authority], ['ENGAGEMENT_FIRST_APPROVER_ASSIGNED', 'COMMERCIAL_RIGHT']);
+        await assert.rejects(assignEngagementStaff(colleagueId, engagementId, approverBody(secondPartnerId, 2)), denied);
+        assert.equal(await hasCapability(db, colleagueId, 'ENGAGEMENT_READ', { firmId, clientId: otherClientId, engagementId }), false);
+      }
     } finally {
       await db.$disconnect();
     }
