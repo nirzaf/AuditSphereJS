@@ -11,7 +11,7 @@ const basis = { scopeId, componentId, packDigest: 'a'.repeat(64), groupRevision:
 const line = { id, taxonomyCode: 'CAP', amount: '0.000000', sourceLineReference: 'ROW-1', purpose: 'HISTORICAL' };
 const rate = { purpose: line.purpose, rateDate: '2025-11-01', rate: '0.250000' };
 const zero = '0.000000';
-const draft = { ...basis, status: 'DRAFT', lines: [line], rates: [rate] };
+const draft = { ...basis, status: 'DRAFT', opening: null, lines: [{ ...line, section: 'EQUITY' }], rates: [rate] };
 const result = { ...basis, version: 'INITIAL_EXTERNAL_TRANSLATION_V1', closingRate: '0.274725', closingDate: '2026-06-30',
   policyId: scopeId, setId: componentId, equityDifference: zero, profitDifference: zero, openingReserve: zero,
   reserveMovement: zero, closingReserve: zero, translatedTotal: zero, functionalTotal: zero,
@@ -35,7 +35,7 @@ function setup(raw: unknown, openingRunHash: string | null = null) {
   fixture.componentRef.setInput('canPrepare', true);
   data.set(decode(raw, 'workspace'));
   fixture.detectChanges();
-  return { panel: fixture.componentInstance, command, decode };
+  return { panel: fixture.componentInstance, command, decode, fixture };
 }
 
 describe('component translation', () => {
@@ -56,7 +56,7 @@ describe('component translation', () => {
   });
   it('rejects unrelated, duplicated and inconsistent retained evidence', () => {
     const { decode } = setup(draft);
-    for (const value of [{ ...draft, groupRevision: 4 }, { ...draft, lines: [line, line] },
+    for (const value of [{ ...draft, groupRevision: 4 }, { ...draft, lines: [draft.lines[0], draft.lines[0]] },
       { ...draft, packDigest: digest }, { ...submitted, status: 'APPROVED' }, { ...submitted, approvedByUserId: id }])
       expect(() => decode(value, 'workspace')).toThrow();
   });
@@ -76,7 +76,7 @@ describe('component translation', () => {
     expect(panel.cmd.failed()).toBe(true);
   });
   it('distinguishes equal same-day rates by purpose and clears acknowledgement on a switch', async () => {
-    const income = { ...line, taxonomyCode: 'SALES', purpose: 'AVERAGE' };
+    const income = { ...line, taxonomyCode: 'SALES', section: 'INCOME', purpose: 'AVERAGE' };
     const average = { ...rate, purpose: 'AVERAGE' };
     const transaction = { ...rate, purpose: 'TRANSACTION' };
     const { panel, command } = setup({ ...draft, lines: [income], rates: [average, transaction] });
@@ -97,6 +97,52 @@ describe('component translation', () => {
     panel.edit(id, 'rateKey', 'TRANSACTION/' + rate.rateDate);
     expect(panel.receipt()).toBeNull();
     expect(panel.acknowledged()).toBe('');
+  });
+  it('carries a prior reserve only with the result placed in equity and leaves unchanged equity without a rate', async () => {
+    const opening = { reserve: '-222.500000', closingDate: '2026-06-30', closingRate: '0.250000',
+      result: { functional: '-200.000000', translated: '-50.000000' },
+      equity: [{ taxonomyCode: 'CAP', section: 'EQUITY', functional: '0.000000', translated: '0.000000' },
+        { taxonomyCode: 'FV', section: 'OCI', functional: '-4.000000', translated: '-1.000000' }] };
+    const retained = { ...line, id: componentId, taxonomyCode: 'RE', section: 'EQUITY', sourceLineReference: 'ROW-2' };
+    const { panel, command, fixture } = setup({ ...draft, opening, lines: [draft.lines[0], retained] }, digest);
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.textContent).toContain('Translation reserve -222.500000 USD');
+    expect([...root.querySelectorAll('select')].length).toBe(4);
+    const data = panel.workspace.data();
+    if (data?.status !== 'DRAFT') throw new Error('Expected draft');
+    expect(panel.selections()).toEqual([]);
+    await panel.calculate(data);
+    expect(command, 'the prior result needs a line and an explanation').not.toHaveBeenCalled();
+    panel.place('resultLineId', componentId);
+    panel.place('evidence', ' Closing entry ');
+    panel.edit(componentId, 'rateKey', 'HISTORICAL/' + rate.rateDate);
+    await panel.calculate(data);
+    expect(command, 'a rate without evidence is incomplete').not.toHaveBeenCalled();
+    panel.edit(componentId, 'evidence', 'Dividend');
+    const carriedLine = { ...result.lines[0], purpose: 'OPENING', evidence: null, openingAmount: zero, openingTranslated: zero, movement: zero };
+    const moved = { ...result.lines[0], ...retained, evidence: 'Dividend', openingAmount: '-200.000000', openingTranslated: '-50.000000', movement: '200.000000' };
+    const carried = { ...result, version: 'CARRIED_OPENING_TRANSLATION_V1', openingRunHash: digest, openingReserve: opening.reserve,
+      openingSource: { scopeId: id, componentId: id, digest, closingReserve: opening.reserve }, openingDifference: zero,
+      openingChoice: { resultLineId: componentId, evidence: 'Closing entry' }, lines: [carriedLine, moved] };
+    command.mockResolvedValue({ ok: true, value: { status: 'PREVIEW', digest, result: carried } });
+    await panel.calculate(data);
+    expect(command.mock.calls[0]?.[1]).toEqual({ expectedGroupRevision: 3, expectedPackDigest: basis.packDigest,
+      selections: [{ lineId: componentId, rateDate: rate.rateDate, evidence: 'Dividend' }],
+      opening: { resultLineId: componentId, evidence: 'Closing entry' } });
+    fixture.detectChanges();
+    expect(panel.receipt()?.digest).toBe(digest);
+    expect(root.textContent).toContain('Carried from the prior period');
+    expect(root.textContent).toContain('Prior result in RE');
+    panel.place('ociLineId', componentId);
+    expect(panel.receipt()).toBeNull();
+  });
+  it('refuses a carried reserve that differs from the approved prior component', () => {
+    const carried = { ...result, version: 'CARRIED_OPENING_TRANSLATION_V1', openingRunHash: digest, openingReserve: '-1.000000',
+      openingChoice: { evidence: 'None' }, openingSource: { scopeId: id, componentId: id, digest, closingReserve: '-1.000000' } };
+    const { decode } = setup({ ...submitted, result: carried }, digest);
+    for (const patch of [{ openingReserve: '-2.000000' }, { openingReserve: zero }, { version: 'ZERO_OPENING_TRANSLATION_V1' },
+      { openingSource: undefined }, { openingChoice: undefined }])
+      expect(() => decode({ ...submitted, result: { ...carried, ...patch } }, 'workspace')).toThrow();
   });
   it('blocks self-review even if consent is set', async () => {
     const { panel, command } = setup({ ...submitted, canApprove: false });

@@ -142,6 +142,42 @@ test('translated history cannot roll a nonzero component reserve into a successo
   }
 });
 
+test('translated history follows a component reserve into the next period', () => {
+  const root = mkdtempSync(join(tmpdir(), 'group-reserve-'));
+  try {
+    const clientId = randomUUID(), close = [randomUUID(), randomUUID()] as const;
+    const period = (n: 0 | 1, prior?: { scopeVersionId: string; runHash: string }, patch: { cites?: string; currency?: string; client?: string } = {}) => {
+      const scopeVersionId = randomUUID(), componentId = pin.componentId;
+      const from = patch.currency ?? 'USD';
+      const fx = { digest: (n ? 'e' : 'c').repeat(64), fromCurrency: from, observationId: close[n],
+        rateDate: n ? '2027-12-31' : '2026-12-31', rate: n ? '3.700000' : '3.640000', purpose: 'CLOSING' };
+      const opening = prior ? { openingBasis: 'APPROVED_PRIOR_SCOPE', priorScopeVersionId: prior.scopeVersionId, openingRunHash: prior.runHash }
+        : { openingBasis: 'INITIAL_CONSOLIDATION' };
+      const equity = n ? { ...fx, observationId: patch.cites ?? close[0], rateDate: '2026-12-31', rate: '3.640000', purpose: 'OPENING' }
+        : { ...fx, observationId: randomUUID(), rateDate: '2026-01-01', rate: '3.600000', purpose: 'HISTORICAL' };
+      const result = calculateGroup({ ...opening, method: foreignMethod, reportingCurrency: 'QAR', groupRevision: 2 }, [
+        { ...pin, translation: fx, taxonomyCode: 'ASSET', sourceLineId: randomUUID(), amount: n ? '6.000000' : '5.000000' },
+        { ...pin, translation: equity, taxonomyCode: 'CAPITAL', sourceLineId: randomUUID(), amount: '-4.000000' },
+        { ...pin, translation: fx, taxonomyCode: 'CTA_RESERVE', sourceLineId: 'CTA:' + fx.digest, amount: n ? '-2.000000' : '-1.000000' }], []);
+      const bytes = Buffer.from(JSON.stringify({ ...identity, scopeVersionId, formatVersion: 'GROUP_DELIVERABLE_V1',
+        method: foreignMethod, openingBasis: opening.openingBasis, reportingCurrency: 'QAR', groupRevision: 2, runId: randomUUID(),
+        inputManifest: result.inputManifest, runHash: result.runHash,
+        components: [{ ...pin, currency: from, sourceType: 'EXTERNAL_PACK', clientId: patch.client ?? clientId,
+          clientName: 'Example', ownershipPercent: '100.000000', controlMethod: 'CONTROLLED' }],
+        lines: reportLines(result.lines, new Map([[componentId, 'Example']])),
+      }).replace(/"(-?\d+\.\d{6})"/g, '$1'));
+      return { bytes, scopeVersionId, expectedSha256: createHash('sha256').update(bytes).digest('hex'), runHash: result.runHash };
+    };
+    const first = period(0);
+    for (const patch of [{ cites: randomUUID() }, { currency: 'EUR' }, { client: randomUUID() }])
+      expect(() => verifyAndRestoreGroupHistory(identity, [first, period(1, first, patch)], root)).toThrow('nonzero');
+    expect(readdirSync(root)).toEqual([]);
+    expect(verifyAndRestoreGroupHistory(identity, [first, period(1, first)], root).periods).toHaveLength(2);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('offline restore command requires independently pinned local files and an isolated destination', () => {
   const root = mkdtempSync(join(tmpdir(), 'group-offline-'));
   try {

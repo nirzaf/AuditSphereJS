@@ -98,10 +98,35 @@ function reconcile(doc: z.infer<typeof payload>) {
   const names = new Map(doc.components.map(c => [c.componentId, c.clientName]));
   if (!isDeepStrictEqual(reportLines([...balances, ...adjustments], names), doc.lines))
     throw new Error('Group report does not match the retained run');
-  return {
-    opening: prior ? { scopeVersionId: prior[1], runHash: prior[2] } : null,
-    hasReserve: balances.some(b => b.translation && b.taxonomyCode === 'CTA_RESERVE' && b.amount !== '0.000000'),
-  };
+  const translations = new Map<string, Translated>();
+  for (const { componentId, taxonomyCode, amount, translation: fx } of balances) {
+    const clientId = components.get(componentId)?.clientId.toLowerCase();
+    if (!fx || !clientId) continue;
+    const held = translations.get(clientId) ?? { currency: fx.fromCurrency, reserve: null, carried: new Set<string>(), equity: false };
+    const observation = [fx.observationId.toLowerCase(), fx.rateDate, fx.rate].join('/');
+    if (taxonomyCode === 'CTA_RESERVE' && amount !== '0.000000') held.reserve = observation;
+    if (fx.purpose === 'OPENING') held.carried.add(observation);
+    if (fx.purpose === 'OPENING' || fx.purpose === 'HISTORICAL') held.equity = true;
+    translations.set(clientId, held);
+  }
+  return { opening: prior ? { scopeVersionId: prior[1], runHash: prior[2] } : null, translations };
+}
+
+type Translated = { currency: string; reserve: string | null; carried: Set<string>; equity: boolean };
+
+// The v1 bytes hold translated amounts, not last year's placement of the result. They do show that a
+// component with a reserve continues in the same currency and that its unchanged equity cites the
+// closing rate of the preceding period. Equity cannot be carried without such a predecessor.
+function carriesReserves(before: Map<string, Translated>, after: Map<string, Translated>) {
+  for (const [clientId, { currency, reserve }] of before) {
+    const next = after.get(clientId);
+    if (reserve && (!next || next.currency !== currency || !next.equity)) return false;
+  }
+  for (const [clientId, { carried }] of after) {
+    const reserve = before.get(clientId)?.reserve;
+    if ([...carried].some(observation => observation !== reserve)) return false;
+  }
+  return true;
 }
 
 // A retry can finish an interrupted restore of the same bytes. Publish the receipt last.
@@ -192,7 +217,8 @@ export function verifyAndRestoreGroupHistory(
         previous.currency !== current.currency || previous.groupRevision !== current.groupRevision :
         opening !== null)
       throw new Error('Group history does not match the retained opening');
-    if (previous?.hasReserve) throw new Error('Group history has a nonzero translated opening reserve');
+    if (!carriesReserves(previous?.translations ?? new Map(), current.translations))
+      throw new Error('Group history does not carry a nonzero translated opening reserve forward');
     scopes.add(manifest.scopeVersionId);
     runs.add(runKey);
     const file = 'group-deliverable-' + manifest.scopeVersionId + '.json';

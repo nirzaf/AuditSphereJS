@@ -69,7 +69,7 @@ export const readComponentTranslation = (actor: Actor, scopeId: string, componen
     if (!row) {
       if (!workspace) throw denied();
       const pack = await approvedSource(tx, ctx, actor, componentId);
-      return { componentId, ...await translationChoices(tx, ctx.scope, pack) };
+      return { componentId, ...await translationChoices(tx, ctx.scope, componentId, pack) };
     }
     return { status: row.approval ? 'APPROVED' : 'SUBMITTED', digest: row.digest, result: JSON.parse(row.resultJson) as unknown,
       createdAt: row.createdAt, createdByUserId: row.createdByUserId, approvedAt: row.approval?.approvedAt ?? null,

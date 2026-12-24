@@ -10,6 +10,44 @@
   @if (workspace.data(); as data) {
     @if (data.status === 'DRAFT') {
       <p>Closing rates apply automatically. For each other line, select an approved rate and explain its policy basis. For income and expenses, document the transaction date or justify the average.</p>
+      @if (opening(); as prior) {
+        <h4>Balances from the prior period</h4>
+        <p>Translation reserve {{ prior.reserve }} {{ data.toCurrency }} at the prior closing rate {{ prior.closingRate }} on {{ prior.closingDate }}. Equity keeps the amounts translated earlier. Select a historical rate only for an equity line that changed in this period.</p>
+        <div class="scroll">
+          <table>
+            <caption>Approved equity at the end of the prior period</caption>
+            <thead><tr><th scope="col">Balance</th><th scope="col">{{ data.fromCurrency }}</th><th scope="col">{{ data.toCurrency }}</th></tr></thead>
+            <tbody>
+              @for (row of prior.equity; track row.taxonomyCode) {
+                <tr><th scope="row">{{ row.taxonomyCode }}</th><td>{{ row.functional }}</td><td>{{ row.translated }}</td></tr>
+              }
+              <tr><th scope="row">Result of the prior period</th><td>{{ prior.result.functional }}</td><td>{{ prior.result.translated }}</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <fieldset class="rates" [disabled]="locked() || !canPrepare()">
+          <legend>Where these balances are now</legend>
+          @if (prior.hasResult) {
+            <label>Equity line that received the prior result
+              <select #resultLine (change)="place('resultLineId', resultLine.value)">
+                <option value="">Select equity line</option>
+                @for (line of prior.lines; track line.id) { <option [value]="line.id">{{ line.taxonomyCode }} · {{ line.sourceLineReference }}</option> }
+              </select>
+            </label>
+          }
+          @if (prior.hasOci) {
+            <label>Prior other comprehensive income
+              <select #ociLine (change)="place('ociLineId', ociLine.value)">
+                <option value="">Stays on the same lines</option>
+                @for (line of prior.lines; track line.id) { <option [value]="line.id">Moved to {{ line.taxonomyCode }} · {{ line.sourceLineReference }}</option> }
+              </select>
+            </label>
+          }
+          <label>Evidence for the carried balances
+            <textarea #carriedBasis maxlength="2000" (input)="place('evidence', carriedBasis.value)"></textarea>
+          </label>
+        </fieldset>
+      }
       <div class="rates">
         @for (line of data.lines; track line.id) {
           <fieldset [disabled]="locked() || !canPrepare()">
@@ -38,7 +76,7 @@
         }
       </div>
       @if (canPrepare()) {
-        <button type="button" matButton="outlined" [disabled]="locked() || !selections()" (click)="calculate(data)">Preview translation</button>
+        <button type="button" matButton="outlined" [disabled]="locked() || !ready()" (click)="calculate(data)">Preview translation</button>
       }
     }
   }
@@ -54,14 +92,25 @@
           @for (line of r.lines; track line.id) {
             <tr><th scope="row">{{ line.taxonomyCode }} · {{ line.sourceLineReference }} · {{ line.section }}</th>
               <td>{{ line.amount }}</td><td>{{ line.purpose }} {{ line.rateDate }} · {{ line.rate }}</td>
-              <td>{{ line.evidence ?? 'Period end' }}</td><td>{{ line.translated }}</td><td>{{ line.atClosing }}</td><td>{{ line.difference }}</td></tr>
+              <td>{{ line.evidence ?? (line.purpose === 'OPENING' ? 'Carried from the prior period' : 'Period end') }}
+                @if (line.movement !== null && line.purpose !== 'OPENING') {
+                  <br>Opening {{ line.openingAmount }} {{ r.fromCurrency }} = {{ line.openingTranslated }} {{ r.toCurrency }}, change {{ line.movement }} {{ r.fromCurrency }}
+                }</td><td>{{ line.translated }}</td><td>{{ line.atClosing }}</td><td>{{ line.difference }}</td></tr>
           }
         </tbody>
       </table>
     </div>
-    <p>Equity difference {{ r.equityDifference }} · Profit difference {{ r.profitDifference }}</p>
+    <p>@if (r.openingDifference !== null) { Opening net assets difference {{ r.openingDifference }} · }Equity difference {{ r.equityDifference }} · Profit difference {{ r.profitDifference }}</p>
     @if (r.openingRunHash) {
       <p>Approved prior run <code>{{ r.openingRunHash }}</code></p>
+      @if (r.openingChoice; as choice) {
+        <p>Carried balances: {{ choice.evidence }}
+          @for (line of r.lines; track line.id) {
+            @if (line.id === choice.resultLineId) { · Prior result in {{ line.taxonomyCode }} · {{ line.sourceLineReference }} }
+            @if (line.id === choice.ociLineId) { · Prior other comprehensive income in {{ line.taxonomyCode }} · {{ line.sourceLineReference }} }
+          }
+        </p>
+      }
       @if (r.openingSource; as source) {
         <p>Prior component <code>{{ source.componentId }}</code> · Closing reserve {{ source.closingReserve }} {{ r.toCurrency }}</p>
         <p>Prior translation digest <code>{{ source.digest }}</code></p>

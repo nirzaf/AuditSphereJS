@@ -977,3 +977,9 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 - [In live use the Partner signs each report personally](../evidence/C20/r23-d06-report-certificates-2026-12-24.md) with a provider's certificate and a trusted timestamp, after a multi-factor confirmation. The server asks the provider whether the certificate is cancelled. Until the first certificate is live, the signed and stamped paper original is recorded.
 - The report now names the client, the period, the opinion and the Partner. Before, it held record numbers only.
 - D06 is verified against a test provider. M4-05 stays Partial until a file of the firm's real provider is tested. Next: the remaining partial entries. The verified count is 281 of 314.
+
+## 2026-12-24 — Foreign subsidiaries keep their translation reserve
+
+- [The next year continues the approved reserve](../evidence/C15/m3-08-translation-reserve-2026-12-24.md) of each foreign subsidiary. Before, a second year was possible only if exchange rates had not moved. Equity keeps its earlier translated amounts and only its changes use a dated rate.
+- The database and the offline restore check the carried reserve. Three consecutive years are tested, one of them on the screen.
+- M3-08 is verified. Partial ownership, acquisitions and nested groups stay closed under D10. Next: the remaining partial entries. The verified count is 282 of 314.

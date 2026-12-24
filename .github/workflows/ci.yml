@@ -111,6 +111,7 @@ jobs:
             apps/api/tests/invoice-income-ui.integration.ts
             apps/api/tests/balance-invoice-ui.integration.ts
             apps/api/tests/report-certificate-signing-ui.integration.ts
+            apps/api/tests/consolidation-reserve-carry-ui.integration.ts
             apps/api/tests/audit-completion-releases-bundles-ui.integration.ts
           id: browser
         - files: |

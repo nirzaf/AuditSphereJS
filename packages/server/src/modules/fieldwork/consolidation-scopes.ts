@@ -103,7 +103,7 @@ export const scopeOptions = (a: Actor, groupId: string, query: unknown = {}) => 
       JOIN "RunApproval" ra ON ra."runId" = r.id
     WHERE s."firmId" = ${firmId}::uuid AND s."groupId" = ${groupId}::uuid AND (
       (s.method = ${domestic} AND s."reportingCurrency" = n.currency) OR
-      (s.method = ${translated} AND n.currency = p.currency AND zero_translation_opening(s.id)))
+      (s.method = ${translated} AND n.currency = p.currency AND reviewed_translation_opening(s.id)))
       AND s."groupRevision" = ${1 + group._count.members} AND n.id = ANY(${periods.map(p => p.id)}::uuid[])
       AND (${!source} OR (s.id = ${source?.priorScopeVersionId ?? null}::uuid AND r."runHash" = ${source?.openingRunHash ?? null}::text))
     ORDER BY p."endDate" DESC, s.version DESC, s.id, n.id
@@ -114,7 +114,7 @@ export const scopeOptions = (a: Actor, groupId: string, query: unknown = {}) => 
     methods: [{ code: domestic, label: 'Fully owned · same currency', enabled: true,
       guidance: 'Enabled first profile. All submitted components must remain 100% controlled and in the selected reporting currency.' },
     { code: translated, label: 'Controlled foreign operation translation', enabled, guidance: enabled
-      ? 'Use an approved matching rate set and policy. Roll-forward requires the same policy and a zero closing reserve on every translated component.'
+      ? 'Use an approved matching rate set and policy. The next period requires the same policy and an approved translation of every foreign component. Its reserve carries forward.'
       : 'Unavailable until an approved exchange-rate set and translation policy exist.' }],
     rateSetPage, hasMoreRateSets: sets.length > configurationPageSize,
     policyPage, hasMorePolicies: policies.length > configurationPageSize,
@@ -198,10 +198,10 @@ export const createScope = (a: Actor, body: unknown) => guarded(a, true, async (
     await verifyRun(tx, prior, run, a);
     if (method === translated) {
       const [basis] = await tx.$queryRaw<{ valid: boolean }[]>`
-        SELECT zero_translation_opening(${prior.id}::uuid) AND currency = ${period.currency} AS valid
+        SELECT reviewed_translation_opening(${prior.id}::uuid) AND currency = ${period.currency} AS valid
         FROM "ClientReportingPeriod" WHERE id = ${prior.periodId}::uuid`;
       if (!basis?.valid || !translationPolicyVersionId || prior.translationPolicyVersionId !== translationPolicyVersionId)
-        throw blocked('Foreign roll-forward requires the same policy and currency and a zero closing reserve on every translated component.');
+        throw blocked('Foreign roll-forward requires the same policy and currency and an approved translation of every foreign component.');
     }
   } else if (openingBasis !== 'INITIAL_CONSOLIDATION' || priorScopeVersionId || openingRunHash)
     throw blocked('A group roll-forward requires an approved prior consolidation scope and run.');

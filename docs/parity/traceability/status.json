@@ -416,12 +416,13 @@
     },
     "AC-38": {
       "status": "Implemented and verified",
-      "note": "PostgreSQL and Fastify verified unchanged trial balances, local adjustments and pack hashes through approved group runs. The mixed USD/QAR report reconciled a -0.207250 USD reserve using the documented average and -0.167250 USD using the transaction rate. Chromium verified independent approval after a group-only journal changed the run, six-place reserve and elimination values, and a zero net total. Separate acquisition and ownership tests compare retained NCI statements with approved schedules. M3-08 remains partial.",
+      "note": "PostgreSQL and Fastify verified unchanged trial balances, local adjustments and pack hashes through approved group runs. The mixed USD/QAR report reconciled a -0.207250 USD reserve using the documented average and -0.167250 USD using the transaction rate. Chromium verified independent approval after a group-only journal changed the run, six-place reserve and elimination values, and a zero net total. Separate acquisition and ownership tests compare retained NCI statements with approved schedules. A foreign subsidiary kept its reserve over three approved years.",
       "evidence": [
         "apps/api/tests/intercompany-ui.integration.ts",
         "apps/api/tests/advanced-consolidation-ui.integration.ts",
         "apps/api/tests/consolidation-period-alignment-ui.integration.ts",
-        "packages/server/tests/component-translation.test.ts"
+        "packages/server/tests/component-translation.test.ts",
+        "apps/api/tests/consolidation-reserve-carry-ui.integration.ts"
       ]
     },
     "AC-39": {
@@ -714,7 +715,8 @@
         "apps/api/tests/advanced-consolidation-ui.integration.ts",
         "apps/api/tests/consolidation-launch-perimeter-ui.integration.ts",
         "prisma/migrations/202612230008_wholly_owned_launch_perimeter/migration.sql",
-        "docs/decisions/R23-owner-adoption-2026-12-23.md"
+        "docs/decisions/R23-owner-adoption-2026-12-23.md",
+        "apps/api/tests/consolidation-reserve-carry-ui.integration.ts"
       ]
     }
   },

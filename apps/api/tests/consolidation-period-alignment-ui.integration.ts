@@ -434,11 +434,9 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
       startDate: new Date('2026-07-01'), endDate: new Date('2026-12-31'), createdAt: new Date(), createdByUserId: maker.id } });
     const successor = { ...fx, exchangeRateSetVersionId: nextSet.id, openingBasis: 'APPROVED_PRIOR_SCOPE', periodId: next.id, translationRateDate: '2026-12-31',
       priorScopeVersionId: translated, expectedOpeningRunHash: updated.runHash };
-    const refused = await maker.request('/scopes', successor);
-    assert.equal(refused.status, 400);
-    assert.match((await refused.json()).message, /zero closing reserve/);
+    // consolidation-reserve-carry-ui.integration.ts continues such a reserve. This suite continues the zero reserve below.
     const options = '/groups/' + groupId + '/scope-options';
-    assert.ok(!(await maker.ok(options)).approvedPriorScopes.some((x: { id: string }) => x.id === translated));
+    assert.ok((await maker.ok(options)).approvedPriorScopes.some((x: { id: string }) => x.id === translated));
     const initialCorrection = (await maker.ok('/scopes', correction)).value;
     assert.equal((await maker.ok('/scopes/' + initialCorrection)).components.length, 0);
     const zeroId = (await maker.ok('/scopes', fx)).value;
@@ -531,7 +529,7 @@ test('[AC-36][AC-38] component periods and translated scopes require aligned evi
     const nextId = (await maker.ok('/scopes', { ...roll, expectedOpeningRunHash: zeroRun.runHash })).value;
     const pinned = await db.consolidationScope.findUniqueOrThrow({ where: { id: nextId } });
     await assert.rejects(db.consolidationScope.create({ data: { ...pinned, id: randomUUID(), version: pinned.version + 1,
-      priorScopeVersionId: translated, openingRunHash: updated.runHash } }), /approved adjacent opening/);
+      priorScopeVersionId: translated, openingRunHash: zeroRun.runHash } }), /approved adjacent opening/);
     const nextRun = await complete(nextId, true, zeroRun.runHash);
     // Displace the approved inputs from both default lists without changing the reviewed scope.
     const extraSets = Array.from({ length: 200 }, (_, i) => ({ ...configuration, id: randomUUID(),

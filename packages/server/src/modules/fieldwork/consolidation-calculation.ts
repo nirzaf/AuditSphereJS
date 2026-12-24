@@ -68,7 +68,7 @@ export function calculateManifest(scope: Basis, balances: Balance[], elimination
     if (fx && (!/^[a-f0-9]{64}$/.test(fx.digest) || !/^[A-Z]{3}$/.test(fx.fromCurrency) ||
       fx.fromCurrency === reportingCurrency || fx.observationId === emptyId || !observationId.safeParse(fx.observationId).success ||
       !rateDate.safeParse(fx.rateDate).success ||
-      !['CLOSING', 'AVERAGE', 'HISTORICAL', 'TRANSACTION'].includes(fx.purpose) || !amount(fx.rate).isPositive()))
+      !['CLOSING', 'AVERAGE', 'HISTORICAL', 'TRANSACTION', 'OPENING'].includes(fx.purpose) || !amount(fx.rate).isPositive()))
       throw blocked('Invalid translation evidence.');
     // A component pins one reviewed translation. Rate observations vary by line.
     if (foreign) {
