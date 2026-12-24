@@ -113,10 +113,10 @@ test('brief quotations and comprehensive proposals are generated once per approv
     const profileGate = 'Configure the firm commercial profile before generating documents.';
     assert.deepEqual({ ...workspace, letterBlockers: undefined, terms: undefined }, {
       proposalId, quotationId: null, profileVersion: null, firmName: null, history: null, credentials: null, methodology: null,
-      commonBlockers: [quotationGate, profileGate], letterBlockers: undefined, tenderBlockers: [quotationGate, profileGate], documents: [], quotationBlockers: [], terms: undefined,
+      commonBlockers: [quotationGate, profileGate], letterBlockers: undefined, tenderBlockers: [quotationGate, profileGate], documents: [], quotationBlockers: [], terms: undefined, dataPlaceNews: false,
     });
     assert.deepEqual(workspace.letterBlockers, [quotationGate, profileGate, 'Record client commercial acceptance and convert the proposal to a prospect client.',
-      'Register the approved Partner signature and official firm seal.']);
+      'Register the approved Partner signature and official firm seal.', 'Record where client data is kept in Commercial settings.']);
     assert.deepEqual([workspace.terms.status, workspace.terms.documentId, workspace.terms.canRecordAuthorization], ['NOT_GENERATED', null, false]);
     await failure(await get(`proposals/${randomUUID()}/documents`), 403, 'scope.denied');
     assert.equal((await get('proposals/not-a-guid/documents')).status, 404);

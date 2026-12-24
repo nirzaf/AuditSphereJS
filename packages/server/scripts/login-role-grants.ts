@@ -368,6 +368,7 @@ export async function grantLoginRights(client: Pick<Client, 'query'>) {
   await client.query(`GRANT EXECUTE ON FUNCTION public.client_login_link_waiting(), public.start_client_login_link(text,timestamptz,timestamptz),
     public.finish_client_login_link(uuid,text,text,text,timestamptz), public.expire_client_login_links(timestamptz) TO auditsphere_worker`);
   await client.query('GRANT SELECT, INSERT ON "NativePortalPasswordRotation", "NativePortalTermsConsent" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "AccessReview", "AccessReviewConfirmation", "ClientDataPlace" TO auditsphere_api');
   await client.query('GRANT SELECT ON "PortalFirstSignInReceipt" TO auditsphere_api');
   await client.query('GRANT INSERT (id, "firmId", "clientId", "engagementId", "portalUserId", "membershipId", "termsVersion") ON "PortalFirstSignInReceipt" TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION lock_local_portal_terms_membership(uuid,uuid,uuid,uuid,uuid,integer) TO auditsphere_api');

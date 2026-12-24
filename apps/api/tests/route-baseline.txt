@@ -222,6 +222,9 @@ GET /api/ui/accounting/reviews FinancialPackageController.queue staff-session
 GET /api/ui/accounting/reviews/page FinancialPackageController.queuePage staff-session
 GET /api/ui/accounting/task-owners AccountingSetupUiController.accountingTaskOwners staff-session
 GET /api/ui/administration/access AdministrationController.access staff-session
+GET /api/ui/administration/access-review AccessReviewController.read staff-session
+POST /api/ui/administration/access-review/complete AccessReviewController.complete staff-session
+POST /api/ui/administration/access-review/confirm AccessReviewController.confirm staff-session
 POST /api/ui/administration/access/assign AdministrationController.assign staff-session
 POST /api/ui/administration/access/assign-invitation AdministrationController.assignInvitation staff-session
 POST /api/ui/administration/access/bind-manual AdministrationController.bindManual staff-session
@@ -361,6 +364,8 @@ POST /api/ui/clients/:id/routings WorkspaceUiController.assignRouting staff-sess
 DELETE /api/ui/clients/:id/routings/:routingId WorkspaceUiController.revokeRouting staff-session
 GET /api/ui/clients/:id/routings/resolve WorkspaceUiController.resolveRouting staff-session
 GET /api/ui/commercial-settings WorkspaceUiController.commercialSettings staff-session
+GET /api/ui/commercial-settings/data-place ClientDataPlaceController.read staff-session
+POST /api/ui/commercial-settings/data-place ClientDataPlaceController.approve staff-session
 GET /api/ui/commercial-settings/pricing-policy WorkspaceUiController.pricingPolicies staff-session
 POST /api/ui/commercial-settings/pricing-policy WorkspaceUiController.savePricingPolicy staff-session
 POST /api/ui/commercial-settings/pricing-policy/:id/approve WorkspaceUiController.approvePricingPolicy staff-session

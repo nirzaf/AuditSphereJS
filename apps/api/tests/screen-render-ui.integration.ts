@@ -26,6 +26,7 @@ type ScreenRoute = { path: string; as: Role; redirect?: string; pending?: string
 const routes: readonly ScreenRoute[] = [
   { path: 'app/administration', as: 'admin' },
   { path: 'app/administration/users', as: 'admin' },
+  { path: 'app/administration/access-review', as: 'admin' },
   { path: 'app/administration/oversight-access', as: 'admin' },
   { path: 'app/administration/microsoft365', as: 'admin', redirect: 'app/administration/microsoft365/tenant-connection' },
   { path: 'app/administration/microsoft365/tenant-connection', as: 'admin' }, { path: 'app/operations', as: 'admin' },
@@ -283,6 +284,7 @@ test('ported Angular screens render against a seeded fixture for the role that m
       return response.status === 204 ? null : response.json();
     };
     await db.roleGrant.create({ data: { userId: colleague, capability: 'COMMERCIAL_MANAGE', firmId, grantedBy: fixtureUser, reason: 'firm-wide reviewer' } });
+    await db.clientDataPlace.create({ data: { firmId, version: 1, outsideQatar: false, place: 'Doha, Qatar', provider: 'Own server room', approvedBy: fixtureUser, approvedAt: new Date() } });
     await db.firmCommercialProfile.create({ data: {
       id: randomUUID(), firmId, version: 1n, legalName: 'Screens & Partners', address: 'West Bay, Doha', contactEmail: 'office@screens.example', contactPhone: '+974 4000 0000',
       accentColorHex: '#0F4C81', closingText: 'We look forward to working with you.', firmHistoryAndRegistrations: 'Founded 2001.', industryCredentials: 'Trading sector.',

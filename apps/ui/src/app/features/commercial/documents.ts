@@ -50,6 +50,7 @@ interface Workspace {
   commonBlockers: string[];
   quotationBlockers?: string[] | null;
   letterBlockers: string[];
+  dataPlaceNews?: boolean;
   tenderBlockers: string[];
   documents: Artifact[];
   terms: LetterTerms;
@@ -77,6 +78,7 @@ export function decodeDocuments(value: unknown): Workspace {
         (v[k] as unknown[]).length <= 20 &&
         (v[k] as unknown[]).every((x) => typeof x === 'string'),
     ) ||
+    !(v['dataPlaceNews'] === undefined || typeof v['dataPlaceNews'] === 'boolean') ||
     !(v['quotationBlockers'] === undefined || v['quotationBlockers'] === null ||
       (Array.isArray(v['quotationBlockers']) && v['quotationBlockers'].length <= 20 &&
        v['quotationBlockers'].every((item: unknown) => typeof item === 'string'))) ||
@@ -326,7 +328,7 @@ function localDateTimeNow(): string {
               }
             }
             @if (w.terms.editableTerms; as basis) {
-              <audit-letter-amendment [basis]="basis" [blocked]="busy() || uncertain() || basisNeedsReview()"
+              <audit-letter-amendment [basis]="basis" [dataPlaceNews]="!!w.dataPlaceNews" [blocked]="busy() || uncertain() || basisNeedsReview()"
                 (amend)="amendLetter(w, $event)" />
             }
             <p>Recorded evidence does not establish electronic-signature provider acceptance or legal validity.</p>

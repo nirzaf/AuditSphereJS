@@ -9,6 +9,7 @@ import {
   money, n2, optionalPlaces, QUOTATION_TEMPLATE, renderCommercialDocx, signed, type DocumentSection,
 } from './commercial-document-renderer.js';
 import { renderDeliverableDocx, type DeliverableSection } from '../../platform/deliverable-docx.js';
+import { currentDataPlace, DATA_PLACE_REQUIRED, dataPlaceSection, letterTellsPlace } from './client-data-place.js';
 import { riskDecisionForPeriod } from './engagement-risk-evidence.js';
 import { ensureAgreement } from './fee-agreements-ui.js';
 import { isCurrentAcceptedResponse, matchesAcceptedResponse } from './proposal-response-evidence.js';
@@ -84,6 +85,8 @@ export async function documentsWorkspace(actor: StaffSessionActor, proposalId: s
   if (!resolveEngagementLetterTemplate(view.serviceRoute)) letter.push('The engagement letter template is not configured for this service route.');
   if (!(await currentSignatureSpecimen(actor.firmId, actor.userId)) || !(await latestFirmSeal(actor.firmId)))
     letter.push('Register the approved Partner signature and official firm seal.');
+  const dataPlace = await currentDataPlace(db, actor.firmId);
+  if (!dataPlace) letter.push(DATA_PLACE_REQUIRED);
   const tender = [...common];
   if (profile && [profile.firmHistoryAndRegistrations, profile.industryCredentials, profile.auditMethodology].some(blank))
     tender.push('Configure reviewed firm history, industry credentials and methodology chapters in Commercial settings.');
@@ -96,6 +99,8 @@ export async function documentsWorkspace(actor: StaffSessionActor, proposalId: s
   if (blank(proposal.timeline) && (!quotation || !(await db.commercialDocument.findFirst({
     where: { firmId: actor.firmId, quotationVersionId: quotation.id, kind: DOCUMENT_QUOTATION }, select: { id: true },
   })))) quotationBlockers.push(QUOTATION_TIMELINE_REQUIRED);
+  const written = await db.commercialDocument.findFirst({ where: { firmId: actor.firmId, proposalId, kind: DOCUMENT_ENGAGEMENT_LETTER },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { clientDataPlace: true } });
   await proposalWorkspace(actor, proposalId).catch(() => { throw denied(); });
   const terms = await letterTermsWorkspace(actor, proposal, db, letter.length === 0);
   return {
@@ -106,7 +111,7 @@ export async function documentsWorkspace(actor: StaffSessionActor, proposalId: s
       id: d.id, quotationId: d.quotationVersionId, kind: d.kind, templateVersion: d.templateVersion, profileVersion: d.profileVersion.toString(),
       fileName: d.fileName, contentType: d.contentType, sha256: d.sha256Hex, createdAt: d.createdAt.toISOString(),
     })),
-    quotationBlockers, terms,
+    quotationBlockers, terms, dataPlaceNews: !!written && !!dataPlace && !letterTellsPlace(written.clientDataPlace, dataPlace),
   };
 }
 
@@ -272,7 +277,8 @@ export async function generateEngagementLetter(actor: StaffSessionActor, proposa
       const addressee = blank(lead.contactName) ? clientName : `${clientName} (attention ${lead.contactName})`;
       const signature = await currentSignatureSpecimen(actor.firmId, actor.userId, tx);
       const seal = await latestFirmSeal(actor.firmId, tx);
-      if (!signature || !seal) throw refuse('gate.blocked');
+      const dataPlace = await currentDataPlace(tx, actor.firmId);
+      if (!signature || !seal || !dataPlace) throw refuse('gate.blocked');
       const signatory = await tx.user.findFirst({ where: { id: actor.userId }, select: { displayName: true, email: true } });
       if (!signatory) throw refuse('scope.denied');
 
@@ -300,6 +306,7 @@ export async function generateEngagementLetter(actor: StaffSessionActor, proposa
           `The agreed fee is ${money(text(fee), quotation.currency)}.`,
           `50% (${money(text(advance), quotation.currency)}) is payable in advance to activate the engagement and is recorded manually on receipt.`,
           `The remaining 50% (${money(text(balance), quotation.currency)}) is invoiced on delivery and sign-off of the final report.`] },
+        dataPlaceSection(dataPlace),
         { heading: 'Acceptance', paragraphs: ['For the client: ________________________   Date: __________'] },
       ];
       const bytes = renderDeliverableDocx({
@@ -323,7 +330,7 @@ export async function generateEngagementLetter(actor: StaffSessionActor, proposa
           id, firmId: actor.firmId, proposalId: proposal.id, quotationVersionId: quotation.id, kind: DOCUMENT_ENGAGEMENT_LETTER,
           templateVersion: template.id, profileVersion: profile.version, fileName: `EngagementLetter-${reference}.docx`,
           contentType: DOCX_CONTENT_TYPE, bytes: Buffer.from(bytes), sha256Hex: sha256(bytes), createdByUserId: actor.userId, createdAt: now,
-          acceptanceDecisionId: risk.id, commercialAcceptedAt: proposal.responseAt, signatureSpecimenId: signature.id, firmSealSpecimenId: seal.id,
+          acceptanceDecisionId: risk.id, commercialAcceptedAt: proposal.responseAt, signatureSpecimenId: signature.id, firmSealSpecimenId: seal.id, clientDataPlaceId: dataPlace.id,
         },
       });
       return { id };
@@ -338,7 +345,7 @@ export async function generateEngagementLetter(actor: StaffSessionActor, proposa
 
 type AmendmentInput = { letterSha256: string; reason: string; changes: Partial<Record<AmendmentField, string | null>> };
 
-/** The reviewed amendment request: the exact current letter digest, a reason and at least one changed term. */
+/** The reviewed amendment request: the exact current letter digest, a reason and the changed terms, if any. */
 function amendmentInput(payload: unknown): AmendmentInput {
   const body = record(payload);
   const changes = body ? record(field(body, 'changes')) : null;
@@ -349,7 +356,7 @@ function amendmentInput(payload: unknown): AmendmentInput {
   const reason = netTrim(reasonRaw);
   if (reason.length < 10 || reason.length > 2000 || reason.includes('\u0000')) throw invalid();
   const entries = Object.entries(changes);
-  if (!entries.length || entries.some(([key]) => !(AMENDMENT_FIELDS as readonly string[]).includes(key))) throw invalid();
+  if (entries.some(([key]) => !(AMENDMENT_FIELDS as readonly string[]).includes(key))) throw invalid();
   const parsed: Partial<Record<AmendmentField, string | null>> = {};
   for (const [key, raw] of entries) {
     if (typeof raw !== 'string' || raw.length > 4000 || raw.includes('\u0000')) throw invalid();
@@ -388,7 +395,7 @@ export async function amendEngagementLetter(actor: StaffSessionActor, proposalId
       if (!profile) throw refuse('gate.blocked');
       const latest = await tx.commercialDocument.findFirst({
         where: { firmId: actor.firmId, proposalId, kind: DOCUMENT_ENGAGEMENT_LETTER },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], include: { clientDataPlace: true },
       });
       if (!latest || latest.id !== documentId || latest.sha256Hex.toLowerCase() !== input.letterSha256) throw refuse('generation.stale');
       if (latest.quotationVersionId !== quotation.id || latest.acceptanceDecisionId === null) throw refuse('gate.blocked');
@@ -398,7 +405,9 @@ export async function amendEngagementLetter(actor: StaffSessionActor, proposalId
       if (!current) throw refuse('gate.blocked');
       const amended: Record<AmendmentField, string | null> = { ...current };
       for (const key of AMENDMENT_FIELDS) if (key in input.changes) amended[key] = input.changes[key] ?? null;
-      if (AMENDMENT_FIELDS.every(key => (amended[key] ?? '') === (current[key] ?? ''))) throw refuse('request.invalid');
+      const dataPlace = await currentDataPlace(tx, actor.firmId);
+      // New data places are news to the client too (R23-D08), also when no other term changes.
+      if (AMENDMENT_FIELDS.every(key => (amended[key] ?? '') === (current[key] ?? '')) && (!dataPlace || letterTellsPlace(latest.clientDataPlace, dataPlace))) throw refuse('request.invalid');
       const clientId = proposal.practiceClientId;
       const client = await tx.client.findFirst({ where: { firmId: actor.firmId, id: clientId }, select: { name: true, legalName: true } });
       const lead = await tx.lead.findFirst({ where: { firmId: actor.firmId, id: opportunity.leadId } });
@@ -406,7 +415,7 @@ export async function amendEngagementLetter(actor: StaffSessionActor, proposalId
       const signature = await currentSignatureSpecimen(actor.firmId, actor.userId, tx);
       const seal = await latestFirmSeal(actor.firmId, tx);
       const signatory = await tx.user.findFirst({ where: { id: actor.userId }, select: { displayName: true, email: true } });
-      if (!signature || !seal || !signatory) throw refuse('gate.blocked');
+      if (!signature || !seal || !signatory || !dataPlace) throw refuse('gate.blocked');
       const clientName = client.legalName ?? client.name;
       const addressee = blank(lead.contactName) ? clientName : `${clientName} (attention ${lead.contactName})`;
       const version = await tx.commercialDocument.count({
@@ -439,6 +448,7 @@ export async function amendEngagementLetter(actor: StaffSessionActor, proposalId
           `The agreed fee is ${money(text(fee), quotation.currency)}.`,
           `50% (${money(text(advance), quotation.currency)}) is payable in advance to activate the engagement and is recorded manually on receipt.`,
           `The remaining 50% (${money(text(balance), quotation.currency)}) is invoiced on delivery and sign-off of the final report.`] },
+        dataPlaceSection(dataPlace),
         { heading: 'Acceptance', paragraphs: ['For the client: ________________________   Date: __________'] },
       ];
       const bytes = renderDeliverableDocx({
@@ -454,7 +464,7 @@ export async function amendEngagementLetter(actor: StaffSessionActor, proposalId
         templateVersion: template.id, profileVersion: profile.version, fileName: `EngagementLetter-${reference}.docx`,
         contentType: DOCX_CONTENT_TYPE, bytes: Buffer.from(bytes), sha256Hex: sha256(bytes), createdByUserId: actor.userId, createdAt: now,
         acceptanceDecisionId: latest.acceptanceDecisionId, commercialAcceptedAt: latest.commercialAcceptedAt ?? proposal.responseAt,
-        signatureSpecimenId: signature.id, firmSealSpecimenId: seal.id, supersedesDocumentId: latest.id, amendmentReason: input.reason,
+        signatureSpecimenId: signature.id, firmSealSpecimenId: seal.id, clientDataPlaceId: dataPlace.id, supersedesDocumentId: latest.id, amendmentReason: input.reason,
       } });
       return { id };
     });

@@ -169,15 +169,18 @@ test('a firm-wide Partner generates one signed and sealed engagement letter from
     const preview = (await ok(await post(`${conversion}/preview`, { requestId: randomUUID(), fields: { legalName: 'Gulf Trading WLL', commercialName: null, registrationNumber: null, jurisdiction: null, restrictedProfile: null } }))).value;
     await ok(await post(conversion, { requestId: preview.requestId, fields: preview.fields, reviewBasis: preview.reviewBasis, requestHash: preview.requestHash, reviewed: true }));
 
-    // Everything is in place except the Partner's signature and the firm seal.
-    const register = 'Register the approved Partner signature and official firm seal.';
-    assert.deepEqual(await blockers(gulf.proposalId), [register]);
+    // Everything is in place except the Partner's signature, the firm seal and the place of client data.
+    const register = 'Register the approved Partner signature and official firm seal.', dataPlace = 'Record where client data is kept in Commercial settings.';
+    assert.deepEqual(await blockers(gulf.proposalId), [register, dataPlace]);
     await failure(await generate(gulf.proposalId, input(gulf.quotationId)), 400, 'gate.blocked');
     await server.registerSignature(actor(fixtureUser), png(240, 80));
-    assert.deepEqual(await blockers(gulf.proposalId), [register]);
+    assert.deepEqual(await blockers(gulf.proposalId), [register, dataPlace]);
     await failure(await generate(gulf.proposalId, input(gulf.quotationId)), 400, 'gate.blocked');
     const sealPng = png(120, 120, { shade: 0x30 });
     await server.registerFirmSeal(actor(fixtureUser), sealPng);
+    assert.deepEqual(await blockers(gulf.proposalId), [dataPlace]);
+    await failure(await generate(gulf.proposalId, input(gulf.quotationId)), 400, 'gate.blocked');
+    await db.clientDataPlace.create({ data: { firmId, version: 1, outsideQatar: false, place: 'Doha, Qatar', provider: 'Own server room', approvedBy: fixtureUser, approvedAt: new Date() } });
     assert.deepEqual(await blockers(gulf.proposalId), []);
 
     // The request is validated and bound to the current quotation and profile, and needs the request token.
@@ -220,7 +223,7 @@ test('a firm-wide Partner generates one signed and sealed engagement letter from
       'We look forward to working with you.', 'Total agreed fee: 9,095.62 QAR.', '50% (4,547.81 QAR) is payable in advance to activate the engagement and is recorded manually on receipt.',
       'For the client: ________________________   Date: __________', 'Engagement Partner', 'Pat Partner, Engagement Partner', 'Official firm seal'])
       assert.ok(text.includes(expected), `${expected} in ${JSON.stringify(text)}`);
-    assert.ok(!text.some(t => t.includes('unsigned draft')));
+    assert.ok(!text.some(t => t.includes('unsigned draft') || t.includes('Where your information is kept')));
 
     // Generating the letter ensured the fee agreement, which now waits on the client's acceptance of the terms.
     const agreement = await db.engagementFeeAgreement.findFirstOrThrow({ where: { proposalId: gulf.proposalId } });

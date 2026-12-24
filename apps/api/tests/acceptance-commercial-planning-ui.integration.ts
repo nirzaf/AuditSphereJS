@@ -258,6 +258,7 @@ test('[AC-01] [AC-02] [AC-03] [AC-06] [AC-07] [AC-11] [AC-50] commercial dual-ke
         approvedByUserId: partnerId, approvedAt: past,
       },
     });
+    await db.clientDataPlace.create({ data: { firmId, version: 1, outsideQatar: false, place: 'Doha, Qatar', provider: 'Own server room', approvedBy: partnerId, approvedAt: new Date() } });
     await db.firmCommercialProfile.create({
       data: {
         id: randomUUID(), firmId, version: 1n, legalName: 'Doha Audit Partners LLP', address: 'West Bay, Doha',

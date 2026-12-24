@@ -1,4 +1,6 @@
 export { db, databasePool } from './platform/db.js';
+export { AccessReviewController } from './modules/microsoft365/access-review-controller.js';
+export { ClientDataPlaceController } from './modules/commercial/client-data-place-controller.js';
 export { ClientLoginMailService } from './modules/commercial/client-login-mail.js';
 export { ClientLoginsController } from './modules/commercial/client-logins-controller.js';
 export { CommercialMailDeliveryService, commercialMailAuthority, COMMERCIAL_MAIL_LEASE_MS } from './modules/commercial/commercial-mail-delivery.js';

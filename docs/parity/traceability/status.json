@@ -661,13 +661,15 @@
     },
     "D08": {
       "status": "Partial",
-      "note": "Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D08). This repository record is not a qualified audit, legal or finance sign-off. Staff open only the engagements they are assigned to: every engagement route refuses a colleague who is not on the team, whatever rights they hold on the firm, and leaving the team ends access. Client acceptance and onboarding readiness stay open to a firm-wide right only until the first team exists. A place in a group for group accounts does not open a member's engagement. The application gives staff no right on SharePoint and direct staff access can no longer be configured. PostgreSQL refuses every change to a closed file for every command, worker job and login, and a client's downloads end when the file closes. Each client contact has a login of their own, for one company; activation or an administrator opens it, and an administrator can end it at once. They sign in with a password and a code from an app on their phone; an administrator ends the app of a lost phone. The portal lists the released final documents until the file closes, also after the last engagement is released. Still open: there is no quarterly access review, and hosting, load and recovery targets need staging. A tenant administrator must confirm that no staff account holds a direct right on a document site.",
+      "note": "Owner-adopted 2026-12-23: firm adoption recorded in register.json (R23-D08). This repository record is not a qualified audit, legal or finance sign-off. Staff open only the engagements they are assigned to: every engagement route refuses a colleague who is not on the team, whatever rights they hold on the firm, and leaving the team ends access. Client acceptance and onboarding readiness stay open to a firm-wide right only until the first team exists. A place in a group for group accounts does not open a member's engagement. The application gives staff no right on SharePoint and direct staff access can no longer be configured. PostgreSQL refuses every change to a closed file for every command, worker job and login, and a client's downloads end when the file closes. Each client contact has a login of their own, for one company; activation or an administrator opens it, and an administrator can end it at once. They sign in with a password and a code from an app on their phone; an administrator ends the app of a lost phone. The portal lists the released final documents until the file closes, also after the last engagement is released. An administrator confirms the rights of every staff member and client contact once a quarter, never their own, and a missed quarter stays visible. A firm-wide Partner records where client data is kept before any engagement letter is written; outside Qatar a reason is required and every new or amended letter tells the client. Still open: the hosting place itself, and the proof of the adopted load, availability and recovery targets in staging. A tenant administrator must confirm that no staff account holds a direct right on a document site.",
       "evidence": [
         "apps/api/tests/staff-assignment-boundary.integration.ts",
         "apps/api/tests/closed-file-read-only.integration.ts",
         "apps/api/tests/client-logins-ui.integration.ts",
         "apps/api/tests/client-sign-in-ui.integration.ts",
         "apps/api/tests/audit-completion-releases-bundles-ui.integration.ts",
+        "apps/api/tests/access-review-ui.integration.ts",
+        "apps/api/tests/client-data-place-ui.integration.ts",
         "tests/staff-access.integration.ts",
         "apps/api/tests/client-acceptance-ui.integration.ts",
         "apps/api/tests/consolidation-ui.integration.ts",
@@ -680,6 +682,8 @@
         "docs/evidence/T073/client-logins-2026-12-24.md",
         "docs/evidence/T073/client-second-step-2026-12-24.md",
         "docs/evidence/C20/client-final-documents-2026-12-24.md",
+        "docs/evidence/C02/access-review-2026-12-24.md",
+        "docs/evidence/C02/client-data-place-2026-12-24.md",
         "docs/decisions/R23-owner-adoption-2026-12-23.md"
       ]
     },

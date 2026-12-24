@@ -80,7 +80,7 @@ Run on 2026-12-24.
 
 - No e-mail was sent to a real mailbox. The tenant has no consent for `Mail.Send` and
   no sender yet; the test uses a simulated mail service.
-- The second sign-in step (multi-factor) is the next change.
+- The second sign-in step followed on the same day: [password and code](client-second-step-2026-12-24.md).
 - For the firm: a contact of two companies needs two e-mail addresses.
 - Logins that existed before this change keep working. They name no contact, so an
   administrator can end them but not send a new link; opening the login for the contact

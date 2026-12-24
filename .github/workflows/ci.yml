@@ -106,6 +106,8 @@ jobs:
             apps/api/tests/portal-engagement-choice.integration.ts
             apps/api/tests/client-logins-ui.integration.ts
             apps/api/tests/client-sign-in-ui.integration.ts
+            apps/api/tests/access-review-ui.integration.ts
+            apps/api/tests/client-data-place-ui.integration.ts
             apps/api/tests/audit-completion-releases-bundles-ui.integration.ts
           id: browser
         - files: |

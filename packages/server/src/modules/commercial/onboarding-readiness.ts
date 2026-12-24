@@ -4,6 +4,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { engagementCommercialAuthority, uiServiceRoute } from '../../platform/ui-scope.js';
 import { activationEligibleInSnapshot, canReviewActivation } from '../governance/public.js';
+import { currentDataPlace, DATA_PLACE_REQUIRED } from './client-data-place.js';
 import { hasCurrentLetterAcceptance } from './engagement-letter-terms-ui.js';
 import { coversOpportunity, latestEngagementRiskDecision } from './engagement-risk-evidence.js';
 import { feeAgreementInSnapshot, type FeeAgreementWorkspace } from './fee-agreements-ui.js';
@@ -152,6 +153,7 @@ async function letterCard(tx: Tx, e: Engagement, proposal: OpportunityProposal |
     return card('NOT_ELIGIBLE', 'Configure the firm commercial profile before the letter can be generated.');
   if (!await tx.firmSealSpecimen.findFirst({ where: { firmId }, select: { id: true } }))
     return card('NOT_ELIGIBLE', 'Register the official firm seal before the letter can be generated.');
+  if (!await currentDataPlace(tx, firmId)) return card('NOT_ELIGIBLE', DATA_PLACE_REQUIRED);
   return card('ELIGIBLE', 'Both keys, the template, the profile and the seal are ready. Only a firm-wide Partner with a registered signature can generate the letter.');
 }
 

@@ -17,6 +17,8 @@ export const routes: Routes = [
   { path: 'app/administration/microsoft365', pathMatch: 'full', redirectTo: 'app/administration/microsoft365/tenant-connection' },
   { path: 'app/administration/users', canActivate: [staffGuard], title: 'Users & Access · AuditSphere',
     loadComponent: () => import('./features/admin/access').then(m => m.UserAccess) },
+  { path: 'app/administration/access-review', canActivate: [staffGuard], title: 'Quarterly access review · AuditSphere',
+    loadComponent: () => import('./features/admin/access-review').then(m => m.AccessReview) },
   { path: 'app/administration/oversight-access', canActivate: [staffGuard], title: 'Oversight access · AuditSphere',
     loadComponent: () => import('./features/admin/oversight-access').then(m => m.OversightAccessHistory) },
   { path: 'app/administration/practice-reporting', canActivate: [staffGuard], title: 'Practice reporting settings · AuditSphere',

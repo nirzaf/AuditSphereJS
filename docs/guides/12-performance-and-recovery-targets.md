@@ -1,6 +1,19 @@
 # Capacity, performance and recovery acceptance plan
 
-The requirements do not provide user counts, hosting resources, latency budgets, RPO/RTO, file-size limits or maximum accounting dimensions. Do not turn an example such as 50,000 TB rows into a proven capacity guarantee or an artificial product-license cap. D11 records the workload and operational decisions.
+The requirements do not provide hosting resources, latency budgets, file-size limits or maximum accounting dimensions. The firm adopted the user counts, availability and recovery targets on 2026-12-23 (R23-D08); see below. Do not turn an example such as 50,000 TB rows into a proven capacity guarantee or an artificial product-license cap. D11 records the workload and operational decisions.
+
+## Adopted operating targets
+
+| Target | Value |
+| :--- | :--- |
+| Users | 25 staff and 20 client users |
+| Availability | 99.5% a month |
+| Maximum data loss (RPO) | 15 minutes |
+| Time to recover (RTO) | 4 hours |
+| Proof | A timed recovery test before the January–April season, then twice a year |
+| Data location | Qatar where possible. Outside it, the Partner approves on the Commercial settings page and the engagement letter tells the client. |
+
+None of these is proven yet: each needs the staging environment. Response-time budgets are still only proposed.
 
 ## Proposed workload fixtures — approval pending
 
@@ -29,11 +42,11 @@ Limit request bodies, uploaded compressed/uncompressed sizes, workbook rows/cell
 
 | Objective | Required decision/evidence |
 | :--- | :--- |
-| RPO | Approved tolerable data-loss window for PostgreSQL, document versions and external effects. |
-| RTO | Approved restoration time and proof from an isolated restore drill. |
+| RPO | 15 minutes adopted. Prove it for PostgreSQL, document versions and external effects. |
+| RTO | 4 hours adopted. Prove it with an isolated restore drill. |
 | Archive integrity | Full-file manifest/object-version hashes verify after restore; records protection remains active. |
 | Queue recovery | Nonterminal durable operations are reconciled without repeating irreversible actions blindly. |
-| Region/provider | Approved data-residency, retention, availability and license/support constraints. |
+| Region/provider | The Partner's recorded data location, and approved retention, availability and license/support constraints. |
 | Incident response | Named owner, alert route, authorization path and rollback/data-repair runbook. |
 
 A backup existing is not a successful restore. A restored DB is not sufficient when its evidence object versions are missing. Record the observed recovery results in T162 rather than asserting recovery objectives have been met from configuration alone.

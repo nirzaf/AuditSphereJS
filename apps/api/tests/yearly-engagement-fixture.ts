@@ -100,6 +100,7 @@ async function open(closing: Array<() => Promise<unknown>>) {
   const rateCardId = randomUUID();
   await db.rateCardVersion.create({ data: { id: rateCardId, firmId, version: 1n, role: 'Audit Manager', activity: 'General', currency: 'QAR', ratePerHour: '1000',
     status: 'APPROVED', createdByUserId: colleague.id, createdAt: new Date(), approvedByUserId: partner.id, approvedAt: new Date() } });
+  await db.clientDataPlace.create({ data: { firmId, version: 1, outsideQatar: false, place: 'Doha, Qatar', provider: 'Own server room', approvedBy: partner.id, approvedAt: new Date() } });
   await db.firmCommercialProfile.create({ data: {
     id: randomUUID(), firmId, version: 1n, legalName: 'Pat & Partners', address: 'West Bay, Doha', contactEmail: 'office@pat.example', contactPhone: '+974 4000 0000',
     accentColorHex: '#0F4C81', closingText: 'We look forward to working with you.', firmHistoryAndRegistrations: 'Founded 2001.', industryCredentials: 'Trading sector.',

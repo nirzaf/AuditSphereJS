@@ -25,6 +25,7 @@ export type AmendmentRequest = { changes: Partial<Record<keyof EditableTerms, st
     <details>
       <summary>Amend accepted letter</summary>
       <p>Start with the accepted terms. Clear an optional field to remove it. The new letter needs fresh Partner authorization, dispatch and client acceptance.</p>
+      @if (dataPlaceNews()) { <p>Client data is kept elsewhere now. The amended letter tells the client, also when no term changes.</p> }
       @for (field of fields; track field[0]) {
         <label>{{ field[1] }}
           <textarea rows="3" maxlength="4000" [disabled]="blocked()" [required]="field[0] === 'scope' || field[0] === 'deliverables'"
@@ -57,6 +58,8 @@ export type AmendmentRequest = { changes: Partial<Record<keyof EditableTerms, st
 export class LetterAmendment {
   readonly basis = input.required<EditableTerms>();
   readonly blocked = input.required<boolean>();
+  /** Client data is kept elsewhere now, which is news enough for an amended letter. */
+  readonly dataPlaceNews = input(false);
   readonly amend = output<AmendmentRequest>();
   readonly fields = fields;
   readonly draft = linkedSignal(() => ({ values: this.basis(), reason: '', reviewed: new FormControl(false, { nonNullable: true }) }));
@@ -65,7 +68,7 @@ export class LetterAmendment {
     return value === (this.basis()[key]?.trim() ?? '') ? [] : [{ key, label, value }];
   }));
   readonly issue = computed(() => {
-    if (!this.changes().length) return 'Change at least one term.';
+    if (!this.changes().length && !this.dataPlaceNews()) return 'Change at least one term.';
     if (this.changes().some(c => !c.value && (c.key === 'scope' || c.key === 'deliverables')))
       return 'Scope of work and deliverables are required.';
     if (this.changes().some(c => c.value.length > 4000)) return 'Each changed term must be at most 4,000 characters.';

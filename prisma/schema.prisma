@@ -11,6 +11,9 @@ datasource db {
 
 /// Firm is the top ownership boundary. Firm data must never be visible across firms.
 model Firm {
+  clientDataPlaces ClientDataPlace[]
+  accessReviews AccessReview[]
+  accessReviewConfirmations AccessReviewConfirmation[]
   nativeControlledCataloguePolicies NativeControlledCataloguePolicy[]
   consolidationGroups ConsolidationGroup[]
   currencyConfigurations CurrencyConfiguration[]
@@ -427,6 +430,10 @@ model Engagement {
 
 model User {
   clientLoginLinks ClientLoginLink[] @relation("ClientLoginLinkRequester")
+  accessReviewsCompleted AccessReview[]
+  clientDataPlacesApproved ClientDataPlace[]
+  accessReviewConfirmations AccessReviewConfirmation[] @relation("AccessReviewPerson")
+  accessReviewsConfirmed AccessReviewConfirmation[] @relation("AccessReviewConfirmer")
   portalAuthenticatorsRevoked PortalAuthenticator[] @relation("PortalAuthenticatorRevoker")
   procedureDrafts AuditProcedureDraft[]
   auditReportingProfiles AuditReportingProfile[]
@@ -666,6 +673,7 @@ model User {
 /// Client identities are isolated from staff identity, membership and role grants.
 /// One client principal may have independently revocable memberships across engagements.
 model PortalUser {
+  accessReviewConfirmations AccessReviewConfirmation[]
   nativeLetterDisclosures NativeManagementLetterDisclosure[]
   nativeLetterComments NativeManagementLetterComment[]
   nativeLetterAcknowledgements NativeManagementLetterAcknowledgement[]
@@ -884,6 +892,40 @@ model Membership {
 
   @@id([userId, engagementId])
   @@index([firmId, clientId, engagementId])
+}
+
+/// One person's rights as an administrator found them right in a quarter (R23-D08). Never changed.
+model AccessReviewConfirmation {
+  id           String      @id @default(uuid()) @db.Uuid
+  firmId       String      @db.Uuid
+  firm         Firm        @relation(fields: [firmId], references: [id], onDelete: Restrict)
+  quarter      String      @db.Char(7)
+  userId       String?     @db.Uuid
+  user         User?       @relation("AccessReviewPerson", fields: [userId], references: [id], onDelete: Restrict)
+  portalUserId String?     @db.Uuid
+  portalUser   PortalUser? @relation(fields: [portalUserId], references: [id], onDelete: Restrict)
+  rights       String[]
+  confirmedBy  String      @db.Uuid
+  confirmer    User        @relation("AccessReviewConfirmer", fields: [confirmedBy], references: [id], onDelete: Restrict)
+  confirmedAt  DateTime    @db.Timestamptz(6)
+
+  @@index([firmId, quarter], map: "AccessReviewConfirmation_quarter_idx")
+}
+
+/// The completed access review of one quarter (R23-D08). Never changed.
+model AccessReview {
+  id             String   @id @default(uuid()) @db.Uuid
+  firmId         String   @db.Uuid
+  firm           Firm     @relation(fields: [firmId], references: [id], onDelete: Restrict)
+  quarter        String   @db.Char(7)
+  staff          Int
+  clientLogins   Int
+  microsoftCheck String   @db.VarChar(1000)
+  completedBy    String   @db.Uuid
+  completer      User     @relation(fields: [completedBy], references: [id], onDelete: Restrict)
+  completedAt    DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, quarter])
 }
 
 /// An internal inbox item for one person on one engagement. The database refuses a recipient who is not
@@ -2902,6 +2944,25 @@ model FirmPricingPolicy {
 }
 
 /// Source FirmCommercialProfile: an immutable version of the firm's branding and tender chapters.
+/// Where client data is kept, approved by a Partner (R23-D08). Never changed; the highest version counts.
+model ClientDataPlace {
+  id           String               @id @default(uuid()) @db.Uuid
+  firmId       String               @db.Uuid
+  firm         Firm                 @relation(fields: [firmId], references: [id], onDelete: Restrict)
+  version      Int
+  outsideQatar Boolean
+  place        String               @db.VarChar(300)
+  provider     String               @db.VarChar(200)
+  reason       String?              @db.VarChar(1000)
+  approvedBy   String               @db.Uuid
+  approver     User                 @relation(fields: [approvedBy], references: [id], onDelete: Restrict)
+  approvedAt   DateTime             @db.Timestamptz(6)
+  letters      CommercialDocument[]
+
+  @@unique([firmId, version])
+  @@unique([firmId, id])
+}
+
 model FirmCommercialProfile {
   id                          String   @id @db.Uuid
   firmId                      String   @db.Uuid
@@ -3126,6 +3187,9 @@ model CommercialDocument {
   quotationVersion   QuotationVersion?    @relation(fields: [firmId, quotationVersionId], references: [firmId, id], onDelete: Restrict, map: "CommercialDocument_quotationVersion_fkey")
   createdBy          User                 @relation("CommercialDocumentAuthor", fields: [createdByUserId], references: [id], onDelete: Restrict, map: "CommercialDocument_createdBy_fkey")
 
+  /// Engagement letters only (migration 202612240009): where client data was kept when the letter was written.
+  clientDataPlaceId  String?              @db.Uuid
+  clientDataPlace    ClientDataPlace?     @relation(fields: [firmId, clientDataPlaceId], references: [firmId, id], onDelete: Restrict, map: "CommercialDocument_clientDataPlace_fkey")
   notifications      CommercialNotification[]
 
   letterAuthorizations EngagementLetterAuthorization[] @relation("EngagementLetterAuthorizations")

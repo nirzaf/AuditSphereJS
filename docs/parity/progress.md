@@ -950,3 +950,10 @@ M3-08 stays partial. The qualified group-reporting owner must confirm how to acc
 - [The portal lists the released final documents until the engagement file closes](../evidence/C20/client-final-documents-2026-12-24.md). Until now nothing in the portal led to them, and after the last release the portal turned the client away.
 - Every existing client contact needs a new link after the update, and the API needs the secret `PORTAL_SECOND_STEP_KEY`.
 - AC-06 and AC-32 stay Partial for the live Microsoft 365 checks. Next: the quarterly review of access rights. The verified count is unchanged at 276 of 314.
+
+## 2026-12-24 — Access rights every quarter, and where client data is kept
+
+- [An administrator confirms everybody's rights once a quarter](../evidence/C02/access-review-2026-12-24.md), never their own. A quarter without a review stays visible.
+- [A firm-wide Partner records where client data is kept](../evidence/C02/client-data-place-2026-12-24.md) before any engagement letter is written. Outside Qatar, the letter tells the client.
+- The adopted operating targets are recorded: 25 staff and 20 client users, 99.5% availability a month, 15 minutes of data loss, 4 hours to recover. None is proven, because there is no staging environment yet.
+- D08 stays Partial for that proof, the hosting place and the tenant checks. Next: D07, dated VAT settings and revenue on release. The verified count is unchanged at 276 of 314.

@@ -126,6 +126,13 @@ The internal projection is unavailable directly to all three logins. Application
 authorization still checks the administrator, command review and fresh recipient
 authority. Database permissions do not enable a provider or grant Graph scopes.
 
+### Quarterly access review
+
+2026-12-24, verified locally. Migration `202612240008_access_review`. The API login reads and adds confirmations and completed
+reviews; it cannot change or delete them, and the database refuses that to every login. The worker and reporting logins have no
+right. The review shows the rights inside AuditSphere only. The administrator checks the document sites in Microsoft 365
+separately and writes down who did it.
+
 ### Sign-in links of client contacts
 
 2026-12-24, verified locally. Migration `202612240005_client_logins` adds the logins of client contacts and their sign-in links.

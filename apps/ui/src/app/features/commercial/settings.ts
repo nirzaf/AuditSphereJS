@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { DataPlace } from './data-place';
 import { PageSection, SectionTabs } from '../../core/section-tabs';
 import { MatDialog } from '@angular/material/dialog';
 import { TabDrafts, DraftScope } from '../../core/tab-drafts';
@@ -193,7 +194,7 @@ const blank = (): Profile => ({
 });
 @Component({
   selector: 'audit-commercial-settings',
-  imports: [RouterLink, FormsModule, MatButtonModule, MatProgressBarModule, SectionTabs],
+  imports: [RouterLink, FormsModule, MatButtonModule, MatProgressBarModule, SectionTabs, DataPlace],
   templateUrl: './settings.html',
   styleUrl: './settings.scss',
 })
@@ -202,6 +203,7 @@ export class CommercialSettings {
     { id: 'settings-letterhead', label: 'Firm letterhead' },
     { id: 'settings-approval', label: 'Approval matrix' },
     { id: 'settings-pricing-policy', label: 'Pricing basis and limits' },
+    { id: 'settings-data-place', label: 'Where client data is kept' },
   ];
   private readonly http = inject(HttpClient);
   private readonly session = inject(SessionService);
