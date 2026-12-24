@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import { DataModule } from '../../platform/data.module.js';
 import { AuditCompletionUiController } from './audit-completion-ui-controller.js';
 import { AuditDeliverablesAndAmendmentsUiController, DeliverableBundlesDownloadController } from './audit-deliverables-amendments-ui-controller.js';
 import { StatementLayoutController } from './layout-controller.js';
@@ -9,9 +8,9 @@ import { QualityReviewsUiController } from './quality-reviews-ui-controller.js';
 import { RecordsArchiveCopiesUiController } from './records-archive-copies-ui-controller.js';
 import { RecordsArchiveUiController } from './records-archive-ui-controller.js';
 import { ReportSignersController } from './report-signers-controller.js';
-import { ReportSignersService } from './report-signers.js';
+import { ReportingServicesModule } from './reporting-services.module.js';
 
-@Module({ imports: [DataModule], providers: [ReportSignersService], controllers: [
+@Module({ imports: [ReportingServicesModule], controllers: [
   StatementLayoutController,
   FinancialPackageController,
   PortalPackageController,
